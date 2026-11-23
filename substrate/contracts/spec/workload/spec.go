@@ -298,6 +298,10 @@ type MultiTurnSpec struct {
 	ContextGrowth string `yaml:"context_growth"`
 	// SingleSession keeps one session per client.
 	SingleSession bool `yaml:"single_session,omitempty"`
+	// FollowUpInputDist is the length of the new prompt tokens of every round after the
+	// first; round 0 keeps the client's input_distribution. Unset, every round draws its new
+	// tokens from input_distribution.
+	FollowUpInputDist *DistSpec `yaml:"follow_up_input_distribution,omitempty"`
 }
 
 // ServeGenDataSpec names ServeGen data a converter expands into clients, in multi-period
@@ -595,6 +599,9 @@ func common(p *validate.Problems, at string, timeout, sloTarget *int64, r *Reaso
 		}
 		if mt.ContextGrowth != "" && mt.ContextGrowth != "accumulate" {
 			p.Field(at+".reasoning.multi_turn.context_growth", "%q is not accumulate or empty", mt.ContextGrowth)
+		}
+		if mt.FollowUpInputDist != nil {
+			mt.FollowUpInputDist.validate(p, at+".reasoning.multi_turn.follow_up_input_distribution")
 		}
 	}
 }
