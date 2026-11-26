@@ -89,6 +89,13 @@ type Runtime struct {
 	// MambaSize is the state slots of a hybrid model's pool (max_mamba_cache_size after the solve of
 	// _handle_max_mamba_cache); 0 is a model with none.
 	MambaSize int
+	// BudgetBytes is the memory the KV pool may take: _profile_available_bytes, the device's free
+	// memory after the weights less the static memory fraction's slack
+	// (kv_cache_configurator.py:2990-3060@297e54fd). CellBytes is the pool's per-token cost, the
+	// figure TokenCapacity divides the budget by. They are the sizing's own terms, so a report of
+	// the pool states what this sizing used rather than recomputing it.
+	BudgetBytes int64
+	CellBytes   int64
 }
 
 // requestRowLen is the request pool's row length: the context length plus the headroom of
@@ -276,7 +283,8 @@ func PoolPlan(k kernel.Kernel, in PoolInput) (Runtime, error) {
 		return Runtime{}, err
 	}
 	reqs := cache.MaxNumReqs(tokens, in.ContextLen, in.MaxRunningRequests, 1)
-	return Runtime{MaxTotalNumTokens: tokens, ReqPoolSize: reqs, MaxRunningRequests: reqs, ContextLen: in.ContextLen}, nil
+	return Runtime{MaxTotalNumTokens: tokens, ReqPoolSize: reqs, MaxRunningRequests: reqs, ContextLen: in.ContextLen,
+		BudgetBytes: budget, CellBytes: cell}, nil
 }
 
 // mambaConfig is the recurrent-state settings the scheduler reads for a hybrid model whose states

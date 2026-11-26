@@ -2200,8 +2200,11 @@
           }
         ],
         "memory": {
+          "aggregate_blocks": 321974,
           "block_size_tokens": 16,
           "cuda_graph_in_budget": true,
+          "data_parallel": 1,
+          "engine": "vllm",
           "gpus_per_replica": 8,
           "kv_blocks": 321974,
           "kv_bytes_per_block": 131072,
@@ -2217,6 +2220,7 @@
             "kv_pool_bytes": 42202029947,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 0,
             "weights_bytes": 90394960000
           },
           "per_replica": {
@@ -2230,6 +2234,7 @@
             "kv_pool_bytes": 337616239576,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 0,
             "weights_bytes": 723159680000
           }
         },

@@ -7,21 +7,30 @@ import (
 )
 
 // poolMemory is the memory breakdown of one pool's GPU, as the engine sized its KV pool at
-// start-up (vLLM's request_memory and determine_available_memory): the device's memory as the
-// driver reports it, the share gpu_memory_utilization allows, and what that share is spent on.
-// It is the Result's reports.kernel.<role>.memory. Every figure is in bytes; the figures in
-// PerGPU are one GPU's (the kernel's rank, one tensor-parallel shard), and PerReplica holds the
-// same figures summed over the GPUs of one replica.
+// start-up: the device's memory as the driver reports it, the share the engine budgets for the
+// pool, and what that share is spent on. It is the Result's reports.kernel.<role>.memory. Every
+// figure is in bytes; the figures in PerGPU are one GPU's (the kernel's rank, one tensor-parallel
+// shard), and PerReplica holds the same figures summed over the GPUs of one replica.
 //
 // The parts add up to the budget:
 //
 //	weights + activation_peak + cuda_graph + eplb_redundant + comm_buffers + non_torch_in_budget
-//	  + engine_buffers + lora_reserved + kv_pool == budget
+//	  + engine_buffers + lora_reserved + kv_pool + slack == budget
 //
 // except that cuda_graph is left out of the sum when CUDAGraphInBudget is false: vLLM's
 // profiler then does not estimate the graphs, and the engine does not take them from the
-// budget.
+// budget. Slack is the part of the budget no term claims: zero for an engine that charges every
+// admitted term (vLLM), and the figure an engine that subtracts its weights and a flat
+// memory-fraction slack leaves instead (SGLang). It can be negative when the kernel's other
+// fixed terms exceed the share such an engine sets aside, which is stated rather than hidden.
+//
+// Engine is the serving runtime whose sizing the block states, so a client that models more than
+// one engine can read each block on its own terms. DataParallel is the width of one instance's
+// data-parallel group, and AggregateBlocks is the KV blocks one instance holds: blocks x
+// DataParallel where the engine sizes its DP cores into one pool (a model with experts), and the
+// per-rank count where data parallelism is replicas.
 type poolMemory struct {
+	Engine string      `json:"engine"`
 	PerGPU memoryBytes `json:"per_gpu"`
 	// PerReplica is PerGPU times GPUsPerReplica. Absent under pipeline parallelism, where the
 	// stages hold different weights and the per-GPU figures are one stage's.
@@ -30,28 +39,38 @@ type poolMemory struct {
 	CUDAGraphInBudget bool `json:"cuda_graph_in_budget"`
 	// GPUsPerReplica is the GPUs one replica (one engine core) occupies.
 	GPUsPerReplica int `json:"gpus_per_replica"`
+	// DataParallel is the data-parallel width of one instance.
+	DataParallel int `json:"data_parallel"`
 	// BlockSizeTokens is the tokens one KV block holds.
 	BlockSizeTokens int64 `json:"block_size_tokens"`
 	// KVBytesPerBlock is the bytes one KV block takes on one GPU, as the kernel prices it.
 	// Absent when the kernel states none (a model whose every layer's cache is bounded).
 	KVBytesPerBlock int64 `json:"kv_bytes_per_block,omitempty"`
-	// NumGPUBlocks is the blocks the KV pool is sized to hold on one GPU, vLLM's num_gpu_blocks
-	// (the count its start-up log states). For a model with one KV cache group,
-	// NumGPUBlocks x BlockSizeTokens is kv_capacity_tokens_per_replica.
+	// NumGPUBlocks is the blocks the KV pool is sized to hold on one GPU, the count the engine's
+	// start-up sizing produces (vLLM's num_gpu_blocks). Where the pool holds one KV cache group,
+	// NumGPUBlocks x BlockSizeTokens is the pool's token capacity on one GPU.
 	NumGPUBlocks int64 `json:"num_gpu_blocks,omitempty"`
 	// KVBlocks is the blocks of the pool a request can use on one data-parallel rank: the
-	// instance's per-rank count, one less than NumGPUBlocks because the engine keeps block 0 as
-	// vLLM's null block. For a pool of several instances it is the smallest. Absent when no
-	// instance of the pool ran.
+	// instance's per-rank count. An engine that reserves a null block reports it one less than
+	// NumGPUBlocks (vLLM keeps block 0 as its null block); one that does not reports the two the
+	// same. For a pool of several instances it is the smallest. Absent when no instance of the
+	// pool ran.
 	KVBlocks int64 `json:"kv_blocks,omitempty"`
+	// AggregateBlocks is the usable KV blocks one instance holds: KVBlocks times DataParallel
+	// where the engine sizes its DP cores into one pool, KVBlocks otherwise. Absent when no
+	// instance of the pool ran.
+	AggregateBlocks int64 `json:"aggregate_blocks,omitempty"`
 }
 
 // memoryBytes is the split of a GPU's memory, or of a replica's.
 type memoryBytes struct {
-	// DeviceTotal is the memory the CUDA driver reports for the GPU.
+	// DeviceTotal is the device's total memory: the CUDA driver's figure, or the memory.total
+	// nvidia-smi states where the engine reads that instead.
 	DeviceTotal int64 `json:"device_total_bytes"`
-	// Budget is DeviceTotal times gpu_memory_utilization, rounded up to a byte, or Fixed plus
-	// kv_cache_memory_bytes when kv_cache_memory_bytes is stated.
+	// Budget is the memory the pool may use: DeviceTotal times gpu_memory_utilization, rounded
+	// up to a byte, or Fixed plus kv_cache_memory_bytes when kv_cache_memory_bytes is stated. An
+	// engine that budgets from the device's free memory before the weights load states that
+	// figure instead.
 	Budget int64 `json:"budget_bytes"`
 	// Weights is the model parameters resident on the GPU.
 	Weights int64 `json:"weights_bytes"`
@@ -73,15 +92,30 @@ type memoryBytes struct {
 	// is sized; zero without adapters or when kv_cache_memory_bytes is stated (the profiling
 	// that nets it out is skipped).
 	LoRAReserved int64 `json:"lora_reserved_bytes"`
-	// KVPool is what is left for the KV cache: Budget minus every part above.
+	// KVPool is what is left for the KV cache: Budget minus every part above and Slack.
 	KVPool int64 `json:"kv_pool_bytes"`
+	// Slack is the part of the budget that neither an admitted fixed term nor the KV pool
+	// claims: an engine's memory-fraction slack and any device reservation it leaves. Zero when
+	// the engine charges every admitted term to the budget.
+	SlackBytes int64 `json:"slack_bytes"`
 }
 
 // scaled is b with every figure multiplied by n.
 func (b memoryBytes) scaled(n int64) memoryBytes {
-	return memoryBytes{b.DeviceTotal * n, b.Budget * n, b.Weights * n, b.ActivationPeak * n,
-		b.CUDAGraph * n, b.EPLBRedundant * n, b.CommBuffers * n, b.NonTorchInBudget * n,
-		b.EngineBuffers * n, b.LoRAReserved * n, b.KVPool * n}
+	return memoryBytes{
+		DeviceTotal:      b.DeviceTotal * n,
+		Budget:           b.Budget * n,
+		Weights:          b.Weights * n,
+		ActivationPeak:   b.ActivationPeak * n,
+		CUDAGraph:        b.CUDAGraph * n,
+		EPLBRedundant:    b.EPLBRedundant * n,
+		CommBuffers:      b.CommBuffers * n,
+		NonTorchInBudget: b.NonTorchInBudget * n,
+		EngineBuffers:    b.EngineBuffers * n,
+		LoRAReserved:     b.LoRAReserved * n,
+		KVPool:           b.KVPool * n,
+		SlackBytes:       b.SlackBytes * n,
+	}
 }
 
 // poolKVBlocks is the per-rank KV blocks each opened pool's instances were built with, by pool
@@ -113,13 +147,12 @@ func poolKVBlocks(cs *cluster.ClusterSimulator) map[string]int64 {
 }
 
 // memorySection is each opened pool's memory breakdown, keyed by pool role, for the Result's
-// reports.kernel. Empty when no kernel was opened or when the run uses SGLang (whose
-// kernelOpened is the host's vLLM twin, not SGLang's pool). A pool whose memory cannot be split
-// is left out with a warning: the run has already sized its KV pool from the same figures, so
-// this does not happen for a run that started.
+// reports.kernel. Empty when no kernel was opened. A pool whose memory cannot be split is left
+// out with a warning: the run has already sized its KV pool from the same figures, so this does
+// not happen for a run that started.
 func memorySection(models []*engineModel, cs *cluster.ClusterSimulator) map[string]poolMemory {
 	if scenarioEngine.Kind == engineKindSGLang {
-		return nil
+		return sglangMemorySection()
 	}
 	out := map[string]poolMemory{}
 	blocks := poolKVBlocks(cs)
