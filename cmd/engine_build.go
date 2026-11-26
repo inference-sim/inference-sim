@@ -1333,34 +1333,31 @@ func EngineReleases() []stack.Upstream {
 	}
 }
 
-// vllmEngineModel is the vLLM engine as this build runs it, for `blis engines`. Two releases are
-// recorded, and they are different facts:
+// vllmEngineModel is the vLLM engine as this build runs it, for `blis version`. The record states
+// two pins, and they are different facts:
 //
-//   - ModeledVersion is the release whose serving behaviour the kernel prices (the substrate's
-//     EngineBehaviourVersion), which is the release every Result's kernel assumptions cite. A
-//     benchmarked figure is comparable with it.
-//   - BuildVersion is the upstream tree the engine's rules were ported from
-//     (blisvllm.Upstream). It may be a commit with no release tag, so it is provenance only and a
-//     price is never reported against it.
+//   - Version and Commit are the upstream tree the build runs (blisvllm.Upstream): the pair
+//     stack.json records and every Result's engine record states, and the tree the engine's rules
+//     were ported from.
+//   - KernelBehaviourVersion and KernelBehaviourCommit are the release whose engine behaviour the
+//     cost model runs (the substrate's EngineBehaviourVersion). They are a separate pin from the
+//     engine tree the rules came from, and need not name the same release.
 //
-// A vLLM pool can take any deployment role: colocated, or one side of a prefill/decode
-// deployment. Whether a particular model can disaggregate (its attention backend may have no KV
-// connector) is a per-model fact the run itself refuses, not a fact about the kind.
+// Roles are the engine's own declaration (core/vllm.Roles), not a list held here. A vLLM pool can
+// take any deployment role: colocated, or one side of a prefill/decode deployment. Whether a
+// particular model can disaggregate (its attention backend may have no KV connector) is a
+// per-model fact the run itself refuses, not a fact about the kind.
 func vllmEngineModel() engineReport {
 	// The upstream tree the rules came from is the build's own pin, read where stack.json and
 	// `blis version` read it, so the two reports cannot drift.
 	upstream := builtEngines()[blisvllm.Kind]
 	return engineReport{
-		Kind:           upstream.Kind,
-		ModeledVersion: latencykernel.EngineBehaviourVersion,
-		ModeledCommit:  latencykernel.EngineBehaviourCommit,
-		BuildVersion:   upstream.Version,
-		BuildCommit:    upstream.Commit,
-		Roles: []deployment.Role{
-			deployment.RoleColocated,
-			deployment.RolePrefill,
-			deployment.RoleDecode,
-		},
+		Kind:                   upstream.Kind,
+		Version:                upstream.Version,
+		Commit:                 upstream.Commit,
+		KernelBehaviourVersion: latencykernel.EngineBehaviourVersion,
+		KernelBehaviourCommit:  latencykernel.EngineBehaviourCommit,
+		Roles:                  coreengine.Roles(),
 	}
 }
 

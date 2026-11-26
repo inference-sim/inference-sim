@@ -130,22 +130,22 @@ func sglangEngineRelease() (kind, version, commit string) {
 	return engineKindSGLang, blissglang.Upstream.Version, blissglang.Upstream.Commit
 }
 
-// sglangEngineModel is the SGLang engine as this build runs it, for `blis engines`. SGLang has no
-// separate kernel-behaviour pin: the one upstream release the engine models
-// (blissglang.Upstream) is both the release it prices and the tree its rules were ported from, so
-// both members of the record name it.
+// sglangEngineModel is the SGLang engine as this build runs it, for `blis version`. SGLang's
+// rules encode its own release, so the engine's own pin and the kernel-behaviour pin are the same
+// pair (blissglang.Upstream): the release it prices and the tree its rules were ported from.
 //
 // An SGLang pool is colocated only: the engine refuses prefill/decode disaggregation
-// (engines/sglang/core/sglang, Engine.Add, names inference-sim/inference-sim#2351).
+// (engines/sglang/core/sglang, Engine.Add, names inference-sim/inference-sim#2351), and Roles is
+// the engine's own declaration of that.
 func sglangEngineModel() engineReport {
 	upstream := builtEngines()[engineKindSGLang]
 	return engineReport{
-		Kind:           upstream.Kind,
-		ModeledVersion: upstream.Version,
-		ModeledCommit:  upstream.Commit,
-		BuildVersion:   upstream.Version,
-		BuildCommit:    upstream.Commit,
-		Roles:          []deployment.Role{deployment.RoleColocated},
+		Kind:                   upstream.Kind,
+		Version:                upstream.Version,
+		Commit:                 upstream.Commit,
+		KernelBehaviourVersion: upstream.Version,
+		KernelBehaviourCommit:  upstream.Commit,
+		Roles:                  sglangengine.Roles(),
 	}
 }
 
