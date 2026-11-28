@@ -22,7 +22,7 @@ spec and runs the search; the same steps work by hand with `blis`.
 | 3 | Search | `run ... --front-blis <blis>` | the spec | a run directory | when to stop |
 | 4 | Read the report | `report --blis-only` | the run directory | `report.html`, `report.json` | which candidates to measure |
 | 5 | Measure a few | your own benchmark | the chosen candidates | measured throughput, interactivity, TTFT | whether the simulator's order held |
-| 6 | Refit | `blis front fit` (**pending**) | your measured runs | a decision artifact | whether to use it |
+| 6 | Refit | `blis front fit` | your measured runs, the simulator's results for them | a decision artifact with its held-out grades | whether to use it |
 | 7 | Repeat | step 3 with `--front-artifact` | the new artifact | a new report | whether the front has settled |
 
 ### 1. Describe the scenario
@@ -121,12 +121,27 @@ What to read, and how far to trust it:
 - **Simulated latencies.** Check the SLO against the level rows (the TTFT, ITL and end-to-end
   percentiles of each run). They are the simulator's predictions. The SLO check says what the
   simulator predicts, not what the hardware will do.
-- **Certified pairs.** Neither `blis front` nor the skill reports whether a pair is certified. The
-  paper's analysis (its protocol, section 62) calls a pair certified when its predicted margin
-  exceeds an upper bound on the separating error, estimated from training residuals only. It is
-  stated here as what it is: a few percent of the pairs, accurate about nine times in ten when
-  certified, and almost never for front membership (the table below gives the counts). It tells you
-  how much of a ranking could ever be guaranteed. It does not mark your pairs.
+- **Certified pairs.** With `--pair` or `--all-pairs`, each pair carries `certified`, and the report
+  has a `certification` member: `alpha`, and for each front its `bound`, the training pairs behind it,
+  the pairs placed, how many are `certified` (`coverage`), and how many of the pairs in which the
+  simulator predicts a winner (`dominance_pairs`) are certified (`certified_dominance`). A pair is
+  certified when the smaller of its two margins exceeds the front's bound, strictly. The margin is how
+  far the simulator's predicted differences stand beyond the 5 percent tolerance (the amount by which
+  the predicted relation, a wins, b wins or neither, would have to be wrong); the bound is the 1 - alpha
+  quantile (alpha is 0.10 in the shipped artifact) of the separating error, the larger of the two
+  points' errors in a difference of predictions, over training pairs of which one point measurably
+  dominates. It uses training rows only (DEC-2) and nothing of your case.
+
+  What it gives, from the held-out folds of the paper's analysis (its protocol, section 62; keys
+  `cert-folds-blis-a10-share` and `-acc`, and `-fon-share` for front points): about nine in ten certified
+  pairs are right (0.92), and 3 percent of the pairs with a measured winner are certified. So a certified
+  pair can be relied on, most pairs are not certified, and front membership is almost never certifiable:
+  the report certifies pairs, not front points. The share is of pairs with a measured winner; the
+  `coverage` in your report is over every pair of your points, which includes the pairs that neither
+  point dominates, so the two are not the same number. A pair with an estimated point is never certified,
+  and an artifact without bounds (schema version 1 or 2) certifies nothing and says
+  `"available": false`. `blis front fit` writes the bounds of your own fit, from your training rows, and
+  grades them on held-out groups: `chosen.grades.certification` in its `artifact.json`.
 
 ### 5. Measure a few
 
@@ -138,14 +153,62 @@ GPU, the interactivity and the p90 TTFT of each, at cluster scope, as `blis fron
 
 ### 6. Refit
 
-`blis front fit` refits the decision artifact on your measured runs. **Pending.** It is being added
-by another change and is not in this build: at this commit `blis front fit` is read as a result file
-named `fit`. Its interface will be documented in its own `--help`; this page names no flag for it.
-The rules it keeps are those of the shipped artifact: training rows only (DEC-2), and the artifact's
-provenance (DEC-5; Part 2, item 4).
+`blis front fit` refits the decision artifact on your measured runs. It runs the writer of the shipped
+artifact, `substrate/tools/frontfit/frontfit.py`, on your data, so the same rows give the same models. It
+needs python3 with the packages in `substrate/tools/frontfit/requirements.txt` (numpy, scikit-learn,
+xgboost 2.1.4), and it finds the tool in a checkout, or at `$BLIS_FRONTFIT`.
 
-Until it lands, step 5's measurements are the evidence you use by hand: compare the measured order
-with the order `blis front` gave, and take the measured one.
+You give it three things, one file per point named by the point:
+
+- `measured/`: the Result document of each measured run. Its `input` states the deployment, its figures
+  `total_tokens_per_second_per_gpu`, `itl_p90_ms` and `ttft_p90_ms` (cluster scope) are what you measured.
+- `simulated/`: the simulator's Result for the same point (`blis run` on the same scenario), or a refusal
+  document. A point with no document, or a refusal, is one the simulator did not answer; only the
+  fallback model learns from it.
+- `roles.json`: `{"<name>": "fit"}`, one entry per point, each `fit`, `select` or `validate`. A point
+  marked `held` or `anchor`, or not marked, is refused (DEC-2), and nothing is written. A point may also
+  carry `{"role", "unit", "case", "group"}` to name its ledger unit, its decision case or its model-chip
+  group; otherwise they come from the Result (the scenario's model and hardware, and its workload).
+
+```sh
+blis front fit --measured measured --simulated simulated --roles roles.json \
+    --context context.json --out artifact
+blis front --artifact artifact simulated/*.json --front XIT
+```
+
+`--context` is the file `blis front --context` takes (the model and chip properties the Results do not
+hold). Before it writes anything, the fit is graded on held-out units (DEC-5): each model-chip group of
+your points is held out in turn (`--cv-by case` holds out cases, for one group), the models are fitted
+on the rest, and the front F1 and configuration order of the combined rule are printed beside those of
+the simulator alone, and stored in `artifact.json` with the same for the artifact being replaced
+(`--replaces`, by default the shipped one). It refuses to fit when fewer than two units can be held
+out. `artifact.json` also records the hash of the training data, the role counts, epsilon, the writer's
+commit and the digests of your input files. Read the grades before you use the artifact: with few
+points, the simulator alone can score higher than the refit.
+
+A small run, on 108 made-up points (three model-chip groups; the made-up serving law is in the tool's
+test), prints the grades of each front and writes the artifact:
+
+```
+wrote artifact: training data sha256:45806d6d..., role counts {'fit': 72, 'select': 36, 'validate': 0}
+  XI: held-out front F1 0.859 (simulator alone 0.811), configuration order 0.984
+  XT: held-out front F1 0.762 (simulator alone 0.680), configuration order 0.994
+  IT: held-out front F1 0.622 (simulator alone 0.657), configuration order 0.989
+  XIT: held-out front F1 0.740 (simulator alone 0.755), configuration order 1.000
+```
+
+Here the refit beats the simulator alone on two fronts and not on the other two: use the artifact
+where its grades are better, and say which fronts. `blis front --artifact artifact` then reports
+`certification` with the bounds of this fit (`--alpha`, default 0.10; `--min-pairs`, default 30, below
+which a front has no bound and certifies nothing).
+
+To start from the shipped artifact's training data and add yours, give `--base POINTER.json`, a
+`{"kind": "TrainingDataPointer", "path": "<table>", "sha256": "<digest>"}` that names the points table
+of the training data (one JSON line per point, as the shipped writer exports it). The table stays where
+it is: its digest is checked, its rows are read and not copied, and `artifact.json` records the pointer
+and the digest. The rows whose ledger unit is `held`, `anchor` or cannot be told are left out of the
+fit, as in the shipped writer. Given the shipped table alone, the tool writes the shipped artifact's
+models byte for byte.
 
 ### 7. Repeat
 
@@ -167,7 +230,7 @@ interval.
 | Where nothing was measured: speculative decoding | With speculation removed from training, Decisim orders the affected pairs better than the learner by +0.218 (+0.144 to +0.297; adjusted p = 0.00327; 17 groups). The simulator's differences carry information the measurements do not. | `f19-order-nosimall-specon` and its `-lo`, `-hi`, `-p`, `-groups` |
 | Where nothing was measured: data-parallel attention | With it removed from training, +0.127 (+0.038 to +0.240; adjusted p = 0.0367; 18 groups). Weaker evidence than speculation. | `f19-order-nosimall-dpa` and its `-lo`, `-hi`, `-p`, `-groups` |
 | An unmeasured cluster size | The simulator does not help. Differences from the learner are -0.018 (2 GPUs), -0.025 (4), +0.021 (8) and +0.048 (more than 8; 6 groups, too few to detect a modest gain); every adjusted p is 1. Measure at the size you will run. | `f19-order-nosimall-sz2`, `-sz4`, `-sz8`, `-szgt8`, `-sz4-p`, `f19-order-nosimall-szgt8-groups` |
-| Certified pairs | On the ten folds, 223 of 7,504 eligible pairs (0.030) clear the bound, and 0.924 of them are right (0.881 to 0.955), against 0.691 of all answered pairs and 0.680 of the uncertified. On the 75 non-tuning cases, 83 of 2,062 (0.040) are certified at 0.916. Of 3,510 predicted on-front points, 0 are certified. So a certified pair can be relied on; most pairs are not certified, and front membership almost never is. | `cert-folds-blis-a10-cert`, `-elig`, `-share`, `-acc`, `-acc-lo`, `-acc-hi`, `-accans`, `-unc`, `-fon-cert`, `-fon`; `cert-s40-blis-a10-cert`, `-elig`, `-share`, `-acc` |
+| Certified pairs | `blis front` marks them (step 4). On the ten folds, 223 of 7,504 eligible pairs (0.030) clear the bound, and 0.924 of them are right (0.881 to 0.955), against 0.691 of all answered pairs and 0.680 of the uncertified. On the 75 non-tuning cases, 83 of 2,062 (0.040) are certified at 0.916. Of 3,510 predicted on-front points, 0 are certified. So a certified pair can be relied on; most pairs are not certified, and front membership almost never is. | `cert-folds-blis-a10-cert`, `-elig`, `-share`, `-acc`, `-acc-lo`, `-acc-hi`, `-accans`, `-unc`, `-fon-cert`, `-fon`; `cert-s40-blis-a10-cert`, `-elig`, `-share`, `-acc` |
 
 Two cautions. The cases are InferenceX decision cases on NVIDIA hardware; the numbers say nothing
 about other families. And the folds remove one kind of setting at a time from training, so they
@@ -311,13 +374,13 @@ held-out grades before landing), D2 (no unit under two roles).
 
 The artifact is `substrate/decision/artifact/`; `substrate/decision/README.md` describes its files.
 
-1. Write it with the writer, which is `blis front fit` once that lands (**pending**). Today the
-   writer is a script kept with the training-table generator outside this repository.
+1. Write it with `blis front fit` (step 6 of the operator's workflow), on the shipped training data
+   through `--base`.
 2. Train on rows whose ledger role is `fit` or `select` only. The writer drops `held` and `anchor`
    rows and every row whose role cannot be told, and fails when one is among its inputs; a record in
    no ledger unit is kept and counted in `chosen.ledger`.
 3. Record provenance in `artifact.json`: the writer's commit, the content hash of the training table,
-   the role counts, the tolerance, the feature list and the chosen settings.
+   the role counts, the tolerance, the feature list, the certification bounds and the chosen settings.
 4. Load it under the same checks the build applies, then run the stage's tests:
 
 ```sh

@@ -534,3 +534,116 @@ func TestFrontCountsAColocatedPoolsInstances(t *testing.T) {
 		}
 	}
 }
+
+// certifiedArtifact is the shipped artifact's files with schema version 3 and the same bound on every front.
+func certifiedArtifact(t *testing.T, bound float64) string {
+	t.Helper()
+	dir := t.TempDir()
+	files, _ := filepath.Glob("../substrate/decision/artifact/*.json")
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(f) == "artifact.json" {
+			var m map[string]any
+			if err := json.Unmarshal(b, &m); err != nil {
+				t.Fatal(err)
+			}
+			fr := map[string]any{}
+			for _, f := range decision.Fronts {
+				fr[string(f)] = map[string]any{"bound": bound, "pairs": 100}
+			}
+			m["schema_version"], m["certification"] = 3, map[string]any{"alpha": 0.1, "min_pairs": 30, "fronts": fr}
+			b, _ = json.Marshal(m)
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(f)), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// The report marks a pair certified when its margin exceeds the artifact's bound, states the coverage and
+// alpha, and never certifies a pair with an estimated point; with the shipped artifact, which has no bound,
+// nothing is certified and the report says so.
+func TestFrontMarksCertifiedPairsAndStatesTheCoverage(t *testing.T) {
+	base, _ := aRealResult(t, "4")
+	dir := t.TempDir()
+	// near and far differ by a factor of ten on every objective; near and also-near differ by a hair.
+	files := []string{
+		writeFrontResult(t, dir, variant(t, base, "far", 1000, 2, 40)),
+		writeFrontResult(t, dir, variant(t, base, "near", 100, 20, 400)),
+		writeFrontResult(t, dir, variant(t, base, "also-near", 101, 19.9, 401)),
+	}
+	noTTFT := variant(t, base, "no-ttft", 5, 90, 900)
+	delete(noTTFT.Metrics, frontMetricT)
+	files = append(files, writeFrontResult(t, dir, noTTFT))
+	opts := func(artifact string) frontOptions {
+		return frontOptions{Artifact: artifact, Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files}
+	}
+	pairs := func(rep frontReport, front string) map[string]frontPairProb {
+		m := map[string]frontPairProb{}
+		for _, p := range rep.Pairs {
+			if p.Front == front {
+				m[p.A+":"+p.B] = p
+			}
+		}
+		return m
+	}
+	rep := frontOut(t, opts(certifiedArtifact(t, 0.5)))
+	if !rep.Certification.Available || rep.Certification.Alpha != 0.1 {
+		t.Fatalf("certification %+v", rep.Certification)
+	}
+	pm := pairs(rep, "XIT")
+	if !pm["far:near"].Certified || !pm["also-near:far"].Certified {
+		t.Errorf("a pair a factor of ten apart on every objective is certified by a bound of 0.5: %+v", pm)
+	}
+	if pm["also-near:near"].Certified {
+		t.Errorf("a pair a hair apart is not certified")
+	}
+	for k, p := range pm {
+		if strings.Contains(k, "no-ttft") && p.Certified {
+			t.Errorf("the pair %s has an estimated point and was certified", k)
+		}
+	}
+	// On XI, which does not judge TTFT, the simulator answers the point without TTFT; its Result is still an estimated point, which certifies nothing.
+	if pairs(rep, "XI")["far:no-ttft"].Certified || pairs(rep, "XI")["near:no-ttft"].Certified {
+		t.Errorf("a pair with an estimated point was certified on XI")
+	}
+	c := rep.Certification.Fronts["XIT"]
+	if c.Pairs != 6 || c.Bound == nil || *c.Bound != 0.5 || c.Certified < 2 || c.Coverage != float64(c.Certified)/6 || c.CertifiedDominance > c.DominancePairs {
+		t.Errorf("coverage of XIT: %+v", c)
+	}
+	// a bound beyond every margin certifies nothing; the shipped artifact has no bound
+	none := frontOut(t, opts(certifiedArtifact(t, 1000)))
+	for _, p := range none.Pairs {
+		if p.Certified {
+			t.Fatalf("a bound of 1000 certified %+v", p)
+		}
+	}
+	// an artifact of version 2 states no bound and certifies nothing, and says so
+	v2 := certifiedArtifact(t, 0.5)
+	var doc map[string]any
+	raw, _ := os.ReadFile(filepath.Join(v2, "artifact.json"))
+	_ = json.Unmarshal(raw, &doc)
+	delete(doc, "certification")
+	doc["schema_version"] = 2
+	raw, _ = json.Marshal(doc)
+	if err := os.WriteFile(filepath.Join(v2, "artifact.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := frontOut(t, opts(v2))
+	if old.Certification.Available || len(old.Certification.Fronts) != 0 {
+		t.Errorf("an artifact without bounds reports certification %+v", old.Certification)
+	}
+	for _, p := range old.Pairs {
+		if p.Certified {
+			t.Fatalf("an artifact without bounds certified %+v", p)
+		}
+	}
+	// the shipped artifact carries bounds
+	if sh := frontOut(t, opts("")); !sh.Certification.Available || sh.Certification.Alpha != 0.1 || sh.Certification.Fronts["XI"].Bound == nil {
+		t.Errorf("the shipped artifact reports %+v", sh.Certification)
+	}
+}

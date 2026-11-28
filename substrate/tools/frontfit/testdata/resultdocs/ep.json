@@ -1,0 +1,401 @@
+{
+ "data": {
+  "build": "unreleased",
+  "catalog": {
+   "combined_hash": "eb23c1484632bfa63da14c67cddccdba1ad4f8ca46299a31c0e34caf038585e5",
+   "hash": "eb23c1484632bfa63da14c67cddccdba1ad4f8ca46299a31c0e34caf038585e5",
+   "source": "path"
+  },
+  "registry": {
+   "combined_hash": "316e7969a3e6fef0b68b5b6fb617b951977f7044e8844a06deb1db4dec9c39d7",
+   "hash": "316e7969a3e6fef0b68b5b6fb617b951977f7044e8844a06deb1db4dec9c39d7",
+   "source": "path"
+  },
+  "released_data": false
+ },
+ "engine": {
+  "commit": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+  "kind": "vllm",
+  "version": "0.34.0+0fda86a35419"
+ },
+ "estimate": {
+  "no_interval": "one replication: the figures are point estimates with no interval, so the randomness of the workload is not covered",
+  "replications": 1
+ },
+ "frame": {
+  "acceptance": [
+   {
+    "condition": "unfinished_fraction_at_most",
+    "met": true,
+    "observed": 0,
+    "threshold": 1
+   }
+  ],
+  "generator": {
+   "load": {
+    "concurrency": 4
+   },
+   "rng": "sha256-seeded math/rand/v2 PCG-DXSM, v1",
+   "seed": 7
+  },
+  "initial_state": {
+   "caches": "empty"
+  },
+  "kind": "terminating",
+  "metrics": [
+   "e2e_mean_ms",
+   "e2e_p50_ms",
+   "e2e_p90_ms",
+   "e2e_p95_ms",
+   "e2e_p99_ms",
+   "icl_mean_ms",
+   "icl_p50_ms",
+   "icl_p90_ms",
+   "icl_p95_ms",
+   "icl_p99_ms",
+   "interactivity_mean",
+   "interactivity_of_mean_tpot",
+   "interactivity_p50",
+   "interactivity_p90",
+   "itl_mean_ms",
+   "itl_p50_ms",
+   "itl_p90_ms",
+   "itl_p95_ms",
+   "itl_p99_ms",
+   "output_tok_s",
+   "output_tok_s_per_gpu",
+   "preemptions",
+   "request_throughput",
+   "step_interval_mean_ms",
+   "step_interval_p50_ms",
+   "step_interval_p90_ms",
+   "step_interval_p95_ms",
+   "step_interval_p99_ms",
+   "total_tokens_per_second_per_gpu",
+   "tpot_mean_ms",
+   "tpot_p50_ms",
+   "tpot_p90_ms",
+   "tpot_p99_ms",
+   "ttft_mean_ms",
+   "ttft_p50_ms",
+   "ttft_p90_ms",
+   "ttft_p95_ms",
+   "ttft_p99_ms"
+  ],
+  "phases": {
+   "drain": {
+    "rule": "until_complete"
+   },
+   "measured": {
+    "start": "first_arrival_after_warmup",
+    "stop": "last_completion"
+   },
+   "warmup": {
+    "rule": "none"
+   }
+  },
+  "stop": {
+   "requests": 40
+  }
+ },
+ "input": {
+  "deployment": {
+   "kind": "Deployment",
+   "name": "llama-3.1-70b-instruct-h200-fp8-vllm-tp4",
+   "pools": [
+    {
+     "engine": {
+      "max_model_len": 32768,
+      "quantization": "fp8"
+     },
+     "nodes": 1,
+     "parallel": {
+      "dp": 1,
+      "enable_expert_parallel": true,
+      "pp": 1,
+      "tp": 4
+     },
+     "role": "colocated"
+    }
+   ]
+  },
+  "files": [
+   {
+    "content": "# BLIS defaults.yaml — shipped LoRA control-plane defaults.\n#\n# There is no per-model `defaults:` block any more (#1768). The deployment is the\n# blis-schemas scenario named by --scenario on `blis run` and `blis replay`, never inferred\n# per-model, and the model config is read from the catalog located by --catalog /\n# BLIS_CATALOG (#1731). A `defaults:` key left in a hand-maintained copy of this file is\n# rejected by strict parsing (R10) — delete the block and name a scenario.\n#\n# There is no `workloads:` block any more (#1769). The named workload presets (chatbot,\n# summarization, contentgen, multidoc) live in the catalog, at\n# \u003ccatalog\u003e/workloads/\u003cname\u003e.yaml — one copy, read by `blis run --workload` and\n# `blis convert preset --name` alike. They used to be\n# duplicated here as well, with nothing keeping the two copies in sync. A `workloads:` key\n# left in a hand-maintained copy of this file is now rejected by strict parsing (R10) —\n# delete the block and point --catalog / BLIS_CATALOG at a catalog that defines the preset.\n\n# There is no `trained_physics_coefficients:` block any more (#1851). BLIS takes every\n# latency, memory and transfer price from blis-latency-kernel, whose fitted coefficients\n# live in blis-registry (--registry). A stale block in a hand-maintained copy of this file\n# is rejected by strict parsing (R10) — delete it.\n\n# LoRA control-plane defaults (#1464). INERT: these seed the --lora-* flag defaults\n# but are only applied to a run when adapters are configured. With no adapters\n# declared, the subsystem is a no-op and output is byte-identical to a pre-feature\n# build (INV-6). adapter_capacity is intentionally absent (nil =\u003e inert); the adapter\n# registry is declared per-run via a config file, not here.\nlora:\n  load_base_latency_us: 1500.0\n  load_bandwidth_bytes_us: 2.0e6\n  footprint_bytes_per_rank: 2.0e6\n  step_overhead_tiers:\n    8: {k6: 0.02, k7: 1.0}\n    16: {k6: 0.035, k7: 1.0}\n    32: {k6: 0.06, k7: 1.0}\n# KV-cache offload storage-device physics (H5, #1587) used to live here as a\n# `kv_offload_devices:` block. #1770 removed it: the table was duplicated with the\n# catalog's devices/storage.yaml and nothing kept the copies in sync, so the CATALOG is\n# now the single source of truth. Each tier of the scenario's `offload` block resolves\n# against \u003ccatalog\u003e/devices/storage.yaml (--catalog / BLIS_CATALOG names the catalog clone\n# root). Re-adding the block here does not work: strict parsing (R10) refuses it.\nversion: 0.0.1\n",
+    "path": "defaults-filepath",
+    "sha256": "55c6978daa14a230b80835f73e784cd2c743414f29d8a4bcc2f2ccce852a884f"
+   }
+  ],
+  "options": [
+   {
+    "name": "concurrency",
+    "source": "command_line",
+    "value": "4"
+   },
+   {
+    "name": "defaults-filepath",
+    "source": "command_line",
+    "value": "sha256:55c6978daa14a230b80835f73e784cd2c743414f29d8a4bcc2f2ccce852a884f"
+   },
+   {
+    "name": "num-requests",
+    "source": "command_line",
+    "value": "40"
+   },
+   {
+    "name": "seed",
+    "source": "command_line",
+    "value": "7"
+   }
+  ],
+  "scenario": {
+   "cluster": {
+    "gpus_per_node": 8,
+    "hardware": "h200",
+    "nodes": 1
+   },
+   "coefficients": [
+    "cost-model-primitives",
+    "cost-model-collectives",
+    "cost-model-host-overheads",
+    "cost-model-attention",
+    "cost-model-recurrent",
+    "cost-model-memory",
+    "cost-model-offload-tiers"
+   ],
+   "engine": {
+    "kind": "vllm"
+   },
+   "kind": "Scenario",
+   "model": "llama-3.1-70b-instruct",
+   "name": "llama-3.1-70b-instruct-h200-fp8-vllm-tp4"
+  }
+ },
+ "kind": "Result",
+ "metrics": {
+  "e2e_mean_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 6360.81905
+  },
+  "e2e_p50_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 6254.102
+  },
+  "e2e_p90_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 10237.6849
+  },
+  "e2e_p95_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 11279.723250000001
+  },
+  "e2e_p99_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 12730.39497
+  },
+  "icl_mean_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.791568115395494
+  },
+  "icl_p50_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.645
+  },
+  "icl_p90_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.687
+  },
+  "icl_p95_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.699
+  },
+  "icl_p99_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.711
+  },
+  "interactivity_mean": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 84.83190496531611
+  },
+  "interactivity_of_mean_tpot": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 84.82764859984101
+  },
+  "interactivity_p50": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 84.80879999617392
+  },
+  "interactivity_p90": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 84.06507115339849
+  },
+  "itl_mean_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.791568115395494
+  },
+  "itl_p50_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.645
+  },
+  "itl_p90_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 14
+  },
+  "itl_p95_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.699
+  },
+  "itl_p99_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.711
+  },
+  "output_tok_s": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 321.8620082135841
+  },
+  "output_tok_s_per_gpu": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 80.46550205339602
+  },
+  "preemptions": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 0
+  },
+  "request_throughput": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 0.6057438754372525
+  },
+  "step_interval_mean_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.791568115395494
+  },
+  "step_interval_p50_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.645
+  },
+  "step_interval_p90_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.687
+  },
+  "step_interval_p95_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.699
+  },
+  "step_interval_p99_ms": {
+   "samples": 21214,
+   "scope": "cluster",
+   "value": 11.711
+  },
+  "total_tokens_per_second_per_gpu": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 210
+  },
+  "tpot_mean_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 11.78860921534343
+  },
+  "tpot_p50_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 11.791229212594851
+  },
+  "tpot_p90_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 11.895546940955311
+  },
+  "tpot_p99_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 11.972240012147335
+  },
+  "ttft_mean_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 107.1609
+  },
+  "ttft_p50_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 99.8835
+  },
+  "ttft_p90_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 300
+  },
+  "ttft_p95_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 213.283
+  },
+  "ttft_p99_ms": {
+   "samples": 40,
+   "scope": "cluster",
+   "value": 213.283
+  }
+ },
+ "name": "ep",
+ "overrides": [
+  {
+   "input": "",
+   "run": "sha256:55c6978daa14a230b80835f73e784cd2c743414f29d8a4bcc2f2ccce852a884f",
+   "setting": "defaults-filepath",
+   "source": "--defaults-filepath"
+  }
+ ],
+ "requests": {
+  "completed": 40,
+  "generated": 40,
+  "in_flight_at_horizon": 0,
+  "length_capped": 0,
+  "not_started": 0,
+  "queued_at_horizon": 0,
+  "timed_out": 0
+ },
+ "revisions": {
+  "engine_module": "(devel)",
+  "router": "v1.0.0-blis.6",
+  "simulator": "(devel)",
+  "substrate": "(devel)"
+ },
+ "schema_version": 4,
+ "selected_entries": {
+  "closeness_version": 2
+ },
+ "window": {
+  "duration_s": 66.03451,
+  "end_us": 66034510,
+  "requests": 40,
+  "start_us": 0
+ }
+}

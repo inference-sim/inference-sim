@@ -14,7 +14,7 @@ directory under the same checks (`LoadStage`), so a candidate can be judged befo
 |---|---|
 | `model-<front>.json` | the simulator model: it reads the simulator's predicted differences of the two points, and is monotone in them. It is fitted on pairs whose two points the simulator answered. |
 | `fallback-<front>.json` | the fallback model: the same inputs with every simulator difference missing. It is fitted on every pair, answered or not. |
-| `artifact.json` | schema version 2 (below), the dominance tolerance, the content hash of the training table, the role counts, the writer's commit, the feature list, and the settings chosen. |
+| `artifact.json` | schema version 3 (below), the dominance tolerance, the content hash of the training table, the role counts, the writer's commit, the feature list, and the settings chosen. |
 
 ### The combined rule
 
@@ -33,6 +33,23 @@ Version 2 adds to version 1 the four `fallback-<front>.json` files and the field
 differences). The stage passes them to the fallback as missing, as they were in every row it was fitted on.
 `LoadStage` refuses a version 2 artifact with a missing or mismatched fallback model, with no masked list, or
 with a masked name that is not a feature. Version 1 artifacts still load.
+
+### Schema version 3: certification
+
+Version 3 is version 2 with `certification`: `alpha`, `min_pairs`, and for each front a `bound` (null when
+fewer than `min_pairs` training pairs were eligible) and the `pairs` it rests on. The bound is the
+1 - alpha quantile (the smallest order statistic at or above it) of the separating error over the training pairs of one case with
+different configurations and the same concurrency, one measured above the other by more than the
+tolerance on every objective of the front, both answered by the simulator. The separating error of a
+pair is the larger, over the front's objectives, of the difference between the two points'
+simulator errors (prediction minus measurement). It reads training rows only (DEC-2).
+`Stage.Certified` certifies a pair when both points are answered on the front and the smaller of the
+two margins of the simulator's predicted relation exceeds the bound, strictly; `blis front` also
+withholds it from any pair with an estimated point. Versions 1 and 2 load, and certify nothing. The shipped
+artifact's bounds were added to the version 2 artifact with
+`frontfit.py --add-certification substrate/decision/artifact --base <pointer to the training table>`,
+which changes no model. Its test, `certify_test.go`, holds the decisions to those of the analysis that defined
+them (`substrate/decision/testdata/certify/parity.json`, written by that analysis's own code).
 
 ## The writer
 

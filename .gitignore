@@ -50,9 +50,11 @@ __pycache__/*
 !sim/workload/testdata/agentx/*.json
 !substrate/decision/artifact/*.json
 !substrate/decision/testdata/**/*.json
+!substrate/tools/frontfit/testdata/**/*.json
 data/
 *.txt
 !testdata/bytegate/cases.txt
+!substrate/tools/frontfit/requirements.txt
 
 # binaries
 #

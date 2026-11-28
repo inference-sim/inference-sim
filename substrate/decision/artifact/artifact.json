@@ -1,6 +1,6 @@
 {
  "kind": "DecisionArtifact",
- "schema_version": 2,
+ "schema_version": 3,
  "epsilon": 0.05,
  "training_data_hash": "sha256:b0017d303e10e72682272aa8713cce9ef48787f4e8583b6a0e622b0f234b768f",
  "role_counts": {
@@ -175,6 +175,42 @@
    "validate_units_note": "a unit that is on no published list and no legacy side cannot be placed in select, validate or held without the seed: it is dropped, so no validate unit is counted"
   },
   "sources": "S40 decision points, other-version rows of the same corpus, the vLLM CI perf API and the SGLang nightly metrics (the last two are training-only sources)",
-  "features_not_inputs": "adjusted-TTFT, calibration-stage and engine-version columns; the simulator's other groups repeat dX, dI, dT under this base"
+  "features_not_inputs": "adjusted-TTFT, calibration-stage and engine-version columns; the simulator's other groups repeat dX, dI, dT under this base",
+  "certification_source": {
+   "pointer": {
+    "kind": "TrainingDataPointer",
+    "path": "shipped-table.jsonl.gz",
+    "sha256": "f023995edaf9e14d3df9d4f0ffa772629cb9c68f7847aaf253d7c35053621b1a"
+   },
+   "table_sha256": "f023995edaf9e14d3df9d4f0ffa772629cb9c68f7847aaf253d7c35053621b1a",
+   "rows": 13259,
+   "rows_left_out": 3453,
+   "writer": {
+    "tool": "frontfit",
+    "version": "1"
+   }
+  }
+ },
+ "certification": {
+  "alpha": 0.1,
+  "min_pairs": 30,
+  "fronts": {
+   "XI": {
+    "bound": 0.9455368609463028,
+    "pairs": 212
+   },
+   "XT": {
+    "bound": 1.7887151051172914,
+    "pairs": 145
+   },
+   "IT": {
+    "bound": 1.1738242307012072,
+    "pairs": 271
+   },
+   "XIT": {
+    "bound": 1.823009782438259,
+    "pairs": 81
+   }
+  }
  }
 }

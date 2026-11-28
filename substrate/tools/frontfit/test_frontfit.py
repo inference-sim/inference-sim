@@ -1,0 +1,493 @@
+# Original to this repository.
+"""Tests of the fit tool. Run: python3 -m pytest substrate/tools/frontfit -q
+
+The expected values come from outside the tool: the shipped writer's own functions (testdata/subset, written by the
+pipeline that wrote the shipped artifact), the features the stage's Go tests are held to (substrate/decision/testdata/
+features.json), and `blis front`'s own reading of the Results in testdata/resultdocs (testdata/points.json, checked by
+cmd/front_fit_command_test.go). FRONTFIT_DIR names another copy of frontfit.py to test (the mutation checks use it).
+"""
+import copy
+import json
+import math
+import os
+import sys
+
+import numpy as np
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.environ.get("FRONTFIT_DIR", HERE))
+import frontfit as F  # noqa: E402
+
+TESTDATA = os.path.join(HERE, "testdata")
+DECISION = os.path.join(HERE, "..", "..", "decision")
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+# ------------------------------------------------------------------ parity with the pipeline that wrote the shipped artifact
+def subset_points():
+    rows = [F.row_of_table(json.loads(ln)) for ln in open(os.path.join(TESTDATA, "subset", "table.jsonl"))]
+    return F.Points(rows)
+
+
+def test_the_shipped_writers_models_are_reproduced_from_the_same_rows():
+    exp = json.load(open(os.path.join(TESTDATA, "subset", "expected.json")))
+    assert exp["xgboost"] == pytest.importorskip("xgboost").__version__
+    P = subset_points()
+    left_out = F.excluded_points(P)
+    assert 0 < left_out.sum() < P.n, "the fixture must hold points the ledger leaves out"
+    pairs = F.Pairs(P, F.EPSILON)
+    models, fallbacks, digest, record = F.fit_all(pairs, ~left_out, {f: 2 for f in F.FRONTS})
+    assert digest == exp["training_data_hash"]
+    assert {k: v["rows"] for k, v in record.items()} == exp["rows"]
+    probe = np.array([[np.nan if v is None else v for v in r] for r in exp["probe"]], np.float32)
+    worst = 0.0
+    for f in F.FRONTS:
+        for kind, d in (("model", models), ("fallback", fallbacks)):
+            X = probe.copy()
+            if kind == "fallback":
+                X[:, :3] = np.nan
+            got = d[f].predict_proba(X)[:, 1]
+            worst = max(worst, float(np.abs(got - np.array(exp["proba"][f"{kind}-{f}"])).max()))
+    assert worst < 1e-6, worst
+
+
+def test_pair_features_equal_the_ones_the_stage_is_held_to():
+    fx = json.load(open(os.path.join(DECISION, "testdata", "features.json")))
+    assert fx["feats"] == F.FEATS
+    rows = []
+    for k, p in enumerate(fx["points"]):
+        d = dict(p, case="c", group="g", unit=str(k), role="fit", measured=[0, 0, 0], simulated=[p["sim_log_x"], p["sim_log_i"], p["sim_log_t"]], ok=True)
+        rows.append(F.row_of_table(d))
+    P = F.Points(rows)
+    for pr in fx["pairs"]:
+        X = F.pair_features(P, np.array([pr["a"]]), np.array([pr["b"]]))[0]
+        want = np.array([np.nan if v is None else v for v in pr["x"]], np.float32)
+        assert np.allclose(X, want, rtol=1e-6, atol=1e-6, equal_nan=True), (pr["a"], pr["b"])
+
+
+def test_labels_follow_the_dominance_tolerance():
+    rows = [dict(id=str(i), case="c", group="g", unit=str(i), role="fit", measured=m, simulated=None, ok=False, kind=0, lconc=1.0)
+            for i, m in enumerate([[1.0, 1.0, 1.0], [1.0 + math.log(1.06), 1.0 + math.log(1.06), 1.0 - math.log(1.06)], [1.0 + math.log(1.04), 1.0, 1.0]])]
+    P = F.Points([F.row_of_table(r) for r in rows])
+    ia, ib = np.array([1, 2, 0]), np.array([0, 0, 1])
+    # point 1 beats 0 by 6% on X, I and T (log T lower is better: stored as -log T above); 2 beats 0 by 4% on X only; 0 does not beat 1
+    assert F.pair_labels(P, ia, ib, "XI", 0.05).tolist() == [1.0, 0.0, 0.0]
+    assert F.pair_labels(P, ia, ib, "XI", 0.03).tolist() == [1.0, 0.0, 0.0]
+    assert F.pair_labels(P, np.array([2]), np.array([0]), "XI", 0.03).tolist() == [0.0]   # 4% on X alone is not better on I
+    P.V[0, 2] = np.nan
+    assert np.isnan(F.pair_labels(P, np.array([1]), np.array([0]), "XT", 0.05)).all()
+
+
+# ------------------------------------------------------------------ a Result is read as blis front reads it
+def test_results_are_read_as_blis_front_reads_them():
+    want = json.load(open(os.path.join(TESTDATA, "points.json")))
+    rdir = os.path.join(TESTDATA, "resultdocs")
+    seen = 0
+    for name, w in want.items():
+        doc = F.load_doc(os.path.join(rdir, name + ".json"))
+        row = F.operator_row(name, doc, doc, {"role": "fit"}, {})
+        got = {"LogX": row["V"][0], "LogI": row["V"][1], "LogT": None if row["V"][2] is None else -row["V"][2]}
+        for k in ("LogX", "LogI", "LogT"):
+            assert (got[k] is None) == (w[k] is None) and (w[k] is None or abs(got[k] - w[k]) < 1e-12), (name, k)
+        for k, col in (("Kind", "kind"), ("TP", "tp"), ("EP", "ep"), ("DP", "dp"), ("GPUs", "gpus"), ("PD", "pd"), ("Spec", "spec"),
+                       ("Seqs", "seqs"), ("Btok", "btok"), ("PDFrac", "pdfrac"), ("LConc", "lconc"), ("Engine", "engine")):
+            g = row[col]
+            assert (g is None) == (w[k] is None) and (w[k] is None or abs(g - w[k]) < 1e-12), (name, k, g, w[k])
+        assert row["ok"] == w["Simulated"] or name == "nofigures"
+        seen += 1
+    assert seen == 8
+
+
+# ------------------------------------------------------------------ an operator's runs
+BASE = json.load(open(os.path.join(TESTDATA, "base_result.json")))
+
+
+def result(name, model, chip, tp, conc, spec, x, itl, ttft, seqs=128):
+    r = copy.deepcopy(BASE)
+    r["name"] = name
+    r["input"]["scenario"]["model"], r["input"]["scenario"]["cluster"]["hardware"] = model, chip
+    pool = r["input"]["deployment"]["pools"][0]
+    pool["parallel"]["tp"] = tp
+    pool["engine"]["max_num_seqs"] = seqs
+    if spec:
+        pool["engine"]["speculative_config"] = {"method": "ngram"}
+    r["frame"]["generator"]["load"] = {"concurrency": conc}
+    for mid, v in (("total_tokens_per_second_per_gpu", x), ("itl_p90_ms", itl), ("ttft_p90_ms", ttft)):
+        r["metrics"][mid]["value"] = v
+    return r
+
+
+def make_operator(tmp, groups=3, seed=1, refuse=()):
+    """Measured and simulated Results of `groups` model-chip groups, one case each, from a made-up serving law. Returns the paths and the roles."""
+    rng = np.random.default_rng(seed)
+    md, sd = tmp / "measured", tmp / "simulated"
+    md.mkdir()
+    sd.mkdir()
+    roles = {}
+    for g in range(groups):
+        model, chip = f"model-{g}", ["h100", "h200", "b200"][g % 3]
+        shift = rng.normal(0, 0.3)
+        for tp in (1, 2, 4):
+            for conc in (4, 16, 64):
+                for spec in (0, 1):
+                    for seqs in (128, 256):
+                        name = f"g{g}-tp{tp}-c{conc}-s{spec}-q{seqs}"
+                        u = np.exp(rng.normal(0, 0.05, 3))
+                        big = seqs == 256
+                        x = 400 * conc ** 0.4 / tp ** 0.5 * (1.3 if spec else 1.0) * (1.15 if big else 1.0) * u[0]
+                        itl = 8 * tp ** -0.3 * (1 + conc / 40) * (0.8 if spec else 1.0) * (0.9 if big else 1.0) * u[1]
+                        ttft = 80 * (1 + conc / 8) / tp ** 0.2 * (0.85 if spec else 1.0) * (0.9 if big else 1.0) * u[2]
+                        json.dump(result(name, model, chip, tp, conc, spec, x, itl, ttft, seqs), open(md / f"{name}.json", "w"))
+                        if name in refuse:
+                            json.dump({"kind": "Refusal", "name": name, "reason": "unsupported layout"}, open(sd / f"{name}.json", "w"))
+                        else:
+                            e = np.exp(rng.normal(shift, 0.1, 3))
+                            json.dump(result(name, model, chip, tp, conc, spec, x * e[0], itl * e[1], ttft * e[2], seqs), open(sd / f"{name}.json", "w"))
+                        roles[name] = "fit" if tp != 4 else "select"
+    json.dump(roles, open(tmp / "roles.json", "w"))
+    json.dump({"*": {"m_tot": 3.4, "m_act": 3.4, "c_hbm": 80.0, "c_bw": 3.35, "c_fp8": 1.98, "lisl": 7.0, "losl": 6.0}}, open(tmp / "context.json", "w"))
+    return roles
+
+
+def argv(tmp, out, *extra):
+    return ["--measured", str(tmp / "measured"), "--simulated", str(tmp / "simulated"), "--roles", str(tmp / "roles.json"),
+            "--context", str(tmp / "context.json"), "--out", str(out), "--replaces", "none", "--writer-commit", COMMIT, *extra]
+
+
+@pytest.fixture(scope="module")
+def fitted(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("op")
+    roles = make_operator(tmp, refuse=("g0-tp2-c16-s1-q128",))
+    out = tmp / "artifact"
+    art = F.run(F.parser().parse_args(argv(tmp, out)))
+    return tmp, out, roles, art
+
+
+def test_the_artifact_is_a_schema_2_decision_artifact_with_every_model(fitted):
+    tmp, out, roles, art = fitted
+    on_disk = json.load(open(out / "artifact.json"))
+    assert on_disk == json.loads(json.dumps(art))
+    assert on_disk["kind"] == "DecisionArtifact" and on_disk["schema_version"] == 3
+    assert on_disk["features"] == F.FEATS and len(F.FEATS) == 29
+    assert on_disk["fallback_masked_features"] == ["dX", "dI", "dT"]
+    for f in F.FRONTS:
+        for pre in ("model-", "fallback-"):
+            assert (out / f"{pre}{f}.json").stat().st_size > 0
+    import xgboost as xgb
+    c = xgb.XGBClassifier()
+    c.load_model(str(out / "model-XIT.json"))
+    assert c.n_features_in_ == 29
+
+
+def test_the_models_are_monotone_in_the_simulators_differences(fitted):
+    import xgboost as xgb
+    tmp, out, roles, art = fitted
+    rng = np.random.default_rng(3)
+    for f, signs in (("XI", (1, 1, 0)), ("XT", (1, 0, -1)), ("IT", (0, 1, -1)), ("XIT", (1, 1, -1))):
+        c = xgb.XGBClassifier()
+        c.load_model(str(out / f"model-{f}.json"))
+        X = rng.normal(0, 1, (300, 29)).astype(np.float32)
+        X[:, 3:5] = rng.integers(0, 4, (300, 2))
+        for col, s in enumerate(signs):
+            if s == 0:
+                continue
+            lo, hi = X.copy(), X.copy()
+            hi[:, col] += 1.5
+            d = (c.predict_proba(hi)[:, 1] - c.predict_proba(lo)[:, 1]) * s
+            assert d.min() >= -1e-7, (f, col)
+
+
+def test_provenance_is_recorded_and_follows_the_data(fitted, tmp_path):
+    tmp, out, roles, art = fitted
+    assert art["epsilon"] == F.EPSILON and art["writer_commit"] == COMMIT
+    assert art["training_data_hash"].startswith("sha256:") and len(art["training_data_hash"]) == 71
+    assert art["role_counts"] == dict(fit=sum(1 for r in roles.values() if r == "fit"), select=sum(1 for r in roles.values() if r == "select"), validate=0)
+    w = art["chosen"]["writer"]
+    assert w["tool"] == "frontfit" and w["version"] == F.WRITER_VERSION and w["xgboost"]
+    src = art["chosen"]["sources"]["operator"]
+    assert src["points"] == len(roles) and len(src["measured_sha256"]) == 64
+    assert art["chosen"]["sources"]["base"] is None
+    # the same inputs give the same hash; one changed figure gives another
+    again = F.run(F.parser().parse_args(argv(tmp, tmp_path / "again")))
+    assert again["training_data_hash"] == art["training_data_hash"]
+    p = tmp / "measured" / "g1-tp1-c4-s0-q128.json"
+    doc = json.load(open(p))
+    doc["metrics"]["itl_p90_ms"]["value"] *= 3
+    json.dump(doc, open(p, "w"))
+    try:
+        changed = F.run(F.parser().parse_args(argv(tmp, tmp_path / "changed")))
+    finally:
+        doc["metrics"]["itl_p90_ms"]["value"] /= 3
+        json.dump(doc, open(p, "w"))
+    assert changed["training_data_hash"] != art["training_data_hash"]
+    assert changed["chosen"]["sources"]["operator"]["measured_sha256"] != src["measured_sha256"]
+
+
+# ------------------------------------------------------------------ DEC-2: only rows marked for training
+@pytest.mark.parametrize("mark", ["held", "anchor", None, "test"])
+def test_a_row_not_marked_for_training_is_refused_and_nothing_is_written(tmp_path, mark):
+    roles = make_operator(tmp_path)
+    name = "g1-tp2-c16-s0-q128"
+    marks = dict(roles)
+    if mark is None:
+        del marks[name]
+    else:
+        marks[name] = mark
+    json.dump(marks, open(tmp_path / "roles.json", "w"))
+    with pytest.raises(F.Refusal) as e:
+        F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out")))
+    assert name in str(e.value) and "DEC-2" in str(e.value)
+    assert not (tmp_path / "out").exists()
+
+
+def base_pointer(tmp, rows):
+    table = tmp / "base.jsonl"
+    table.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    ptr = tmp / "pointer.json"
+    json.dump({"kind": "TrainingDataPointer", "path": "base.jsonl", "sha256": F.sha_file(str(table))}, open(ptr, "w"))
+    return ptr
+
+
+def test_held_and_anchor_rows_of_the_base_data_never_reach_a_fit(tmp_path):
+    rows = [json.loads(ln) for ln in open(os.path.join(TESTDATA, "subset", "table.jsonl"))]
+    roles = {r["role"] for r in rows}
+    assert {"held", "anchor"} & roles, "the fixture must hold held or anchor rows"
+    make_operator(tmp_path)
+    kept = [r for r in rows if r["role"] not in ("held", "anchor", "undetermined")]
+    with_all = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "a", "--base", str(base_pointer(tmp_path, rows)))))
+    ptr2 = base_pointer(tmp_path, kept)
+    only_kept = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "b", "--base", str(ptr2))))
+    assert with_all["training_data_hash"] == only_kept["training_data_hash"]
+    assert with_all["role_counts"] == only_kept["role_counts"]
+    assert with_all["certification"] == only_kept["certification"]       # the bounds read training rows only (DEC-2)
+    assert with_all["chosen"]["ledger"]["rows_dropped_held_or_anchor_or_undetermined"] > 0
+    for f in F.FRONTS:
+        assert (tmp_path / "a" / f"model-{f}.json").read_bytes() == (tmp_path / "b" / f"model-{f}.json").read_bytes()
+
+
+def test_the_base_data_is_read_by_pointer_and_digest_and_never_copied(tmp_path):
+    rows = [json.loads(ln) for ln in open(os.path.join(TESTDATA, "subset", "table.jsonl"))]
+    make_operator(tmp_path)
+    ptr = base_pointer(tmp_path, rows)
+    art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out", "--base", str(ptr))))
+    base = art["chosen"]["sources"]["base"]
+    assert base["table_sha256"] == F.sha_file(str(tmp_path / "base.jsonl")) and base["rows"] == len(rows)
+    text = (tmp_path / "out" / "artifact.json").read_text()
+    assert rows[0]["id"] not in text and rows[0]["case"] not in text
+    # a table whose digest differs from its pointer is refused
+    (tmp_path / "base.jsonl").write_text((tmp_path / "base.jsonl").read_text() + "\n")
+    with pytest.raises(F.Refusal, match="sha256"):
+        F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out2", "--base", str(ptr))))
+
+
+# ------------------------------------------------------------------ DEC-5: held-out grades before the artifact
+def test_the_artifact_carries_held_out_grades_for_every_front(fitted):
+    tmp, out, roles, art = fitted
+    g = art["chosen"]["grades"]
+    assert {"fit", "simulator_alone", "all_points_rule"} <= set(g)
+    for f in F.FRONTS:
+        assert 0 <= g["fit"][f]["front_f1"] <= 1 and g["fit"][f]["cases"] == 3
+        assert g["fit"][f]["configuration_order"] is not None and g["fit"][f]["ordered_pairs"] > 0
+        assert g["simulator_alone"][f]["front_f1"] is not None
+    cv = art["chosen"]["cross_validation"]
+    assert cv["by"] == "group" and sorted(h for fold in cv["folds"] for h in fold["held_out"]) == ["model-0|h100", "model-1|h200", "model-2|b200"]
+
+
+def test_each_fold_is_fitted_without_the_group_it_is_graded_on(tmp_path, monkeypatch):
+    make_operator(tmp_path)
+    seen = []
+    real = F.fit_all
+
+    def spy(pairs, include, hp):
+        seen.append(include.copy())
+        return real(pairs, include, hp)
+    monkeypatch.setattr(F, "fit_all", spy)
+    F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out")))
+    # the first calls are the folds, the last is the final fit on everything
+    assert len(seen) == 4
+    final = seen[-1]
+    for inc in seen[:-1]:
+        left = np.where(final & ~inc)[0]
+        assert len(left) == 36
+    held_union = np.zeros(len(final), bool)
+    for inc in seen[:-1]:
+        held_union |= final & ~inc
+    assert held_union.sum() == 108
+
+
+def test_a_fit_that_cannot_be_graded_is_refused(tmp_path):
+    roles = make_operator(tmp_path)
+    marks = {n: {"role": r, "group": "one-group"} for n, r in roles.items()}      # three cases, one model-chip group
+    json.dump(marks, open(tmp_path / "roles.json", "w"))
+    with pytest.raises(F.Refusal, match="DEC-5"):
+        F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out")))
+    assert not (tmp_path / "out").exists()
+    art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out", "--cv-by", "case")))      # graded by case instead
+    assert art["chosen"]["cross_validation"]["by"] == "case" and art["chosen"]["grades"]["fit"]["XI"]["cases"] == 3
+
+
+def test_no_artifact_is_written_without_grades(tmp_path):
+    class Dummy:
+        def save_model(self, p):
+            open(p, "w").write("{}")
+    for grades in (None, {}, {"fit": {f: {"front_f1": None} for f in F.FRONTS}}):
+        with pytest.raises(F.Refusal, match="DEC-5"):
+            F.write_artifact(str(tmp_path / "o"), {f: Dummy() for f in F.FRONTS}, {f: Dummy() for f in F.FRONTS}, "sha256:" + "0" * 64,
+                             dict(fit=1, select=0, validate=0), 0.05, COMMIT, {}, grades, {})
+        assert not (tmp_path / "o").exists()
+
+
+def test_the_replaced_artifact_is_graded_on_the_same_held_out_cases(tmp_path):
+    make_operator(tmp_path)
+    art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out")))
+    args = argv(tmp_path, tmp_path / "out2")
+    args[args.index("--replaces") + 1] = os.path.join(DECISION, "artifact")
+    again = F.run(F.parser().parse_args(args))
+    r = again["chosen"]["grades"]["replaced_artifact"]
+    assert all(r[f]["cases"] == 3 and r[f]["front_f1"] is not None for f in F.FRONTS)
+    assert "replaced_artifact" not in art["chosen"]["grades"]
+
+
+def test_hyper_parameters_can_be_chosen_on_inner_folds(tmp_path):
+    make_operator(tmp_path)
+    art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out", "--select-hyper-parameters")))
+    votes = art["chosen"]["inner_fold_mean_f1_by_hyper_parameters"]
+    assert set(votes) == set(F.FRONTS) and all(len(v) == len(F.HPS) for v in votes.values())
+
+
+# ------------------------------------------------------------------ the simulator's refusals
+def test_a_point_the_simulator_refused_trains_only_the_fallback(fitted):
+    tmp, out, roles, art = fitted
+    t = art["chosen"]["training"]
+    assert t["fallback-XI"]["rows"] > t["model-XI"]["rows"]
+
+
+# ------------------------------------------------------------------ certification (protocol 62)
+CERT = json.load(open(os.path.join(TESTDATA, "certify.json")))
+EPS = CERT["eps"]
+
+
+def cert_points(cases):
+    """Points of fixture cases, a configuration string becoming a distinct tensor-parallel degree."""
+    cfgs, rows = {}, []
+    for c in cases:
+        for k, i in enumerate(c["ids"]):
+            tp = cfgs.setdefault(c["config"][k], len(cfgs) + 1)
+            p = c["pred"][k]
+            rows.append(dict(id=f"{c['case']}#{i}", case=c["case"], group=c["group"], unit=f"{c['case']}#{i}", role="fit", ok=p[0] is not None,
+                             measured=[c["meas"][k][0], c["meas"][k][1], None], simulated=[p[0], p[1], None], kind=0, tp=float(tp), lconc=math.log(c["conc"][k])))
+    return F.Points([F.row_of_table(r) for r in rows])
+
+
+def test_the_bound_is_the_certify_scripts_quantile_of_the_training_separating_errors():
+    P = cert_points(CERT["train"])
+    for alpha, want in CERT["bound"].items():
+        got = F.certification_bounds(P, np.ones(P.n, bool), float(alpha), CERT["min_pairs"], F.math.log(1.05))
+        assert got["fronts"]["XI"]["pairs"] == CERT["training_pairs"]
+        assert got["fronts"]["XI"]["bound"] == want, alpha
+
+
+def test_certified_pairs_and_their_correctness_are_counted_as_the_certify_script_counts_them():
+    seen = 0
+    for c in CERT["test"]:
+        pred = np.array([[np.nan if v is None else v for v in r] for r in c["pred"]])
+        meas, conc = np.array(c["meas"]), np.array(c["conc"])
+        for alpha, want in c["by_alpha"].items():
+            o = F.certify_outcomes(pred, meas, c["config"], conc, CERT["bound"][alpha], EPS)
+            w = want["counts"]
+            assert (o["eligible"], o["certified"], o["certified_correct"]) == (w["eligible"], w["certified"], w["certified_correct"]), (c["case"], alpha)
+            seen += o["certified"]
+    assert seen > 100
+
+
+def test_a_front_with_fewer_training_pairs_than_the_minimum_has_no_bound():
+    P = cert_points(CERT["train"])
+    c = F.certification_bounds(P, np.ones(P.n, bool), 0.1, CERT["training_pairs"] + 1, EPS)
+    assert c["fronts"]["XI"]["bound"] is None and c["fronts"]["XI"]["pairs"] == CERT["training_pairs"]
+    assert c["fronts"]["XT"]["bound"] is None            # no time-to-first-token in the fixture: no eligible pair on a front that judges it
+
+
+def test_the_bound_reads_only_the_points_marked_for_training():
+    P = cert_points(CERT["train"])
+    half = np.arange(P.n) % 2 == 0
+    full = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 5, EPS)["fronts"]["XI"]
+    part = F.certification_bounds(P, half, 0.1, 5, EPS)["fronts"]["XI"]
+    assert part["pairs"] < full["pairs"] and part["bound"] != full["bound"]
+    P.V[~half] += 100.0                         # the measurements of the points left out change nothing
+    assert F.certification_bounds(P, half, 0.1, 5, EPS)["fronts"]["XI"] == part
+
+
+def test_the_artifact_records_alpha_the_bounds_and_the_pairs_behind_them(fitted):
+    tmp, out, roles, art = fitted
+    c = art["certification"]
+    assert c["alpha"] == 0.10 and c["min_pairs"] == 30 and set(c["fronts"]) == set(F.FRONTS)
+    assert all(v["bound"] is not None and v["bound"] >= 0 and v["pairs"] >= 30 for v in c["fronts"].values())
+    assert json.load(open(out / "artifact.json"))["certification"] == c
+    g = art["chosen"]["grades"]["certification"]
+    assert g["alpha"] == 0.10 and all(g["fronts"][f]["eligible_pairs"] > 0 for f in F.FRONTS)
+
+
+def test_a_front_with_too_few_pairs_certifies_nothing_and_the_option_sets_alpha(tmp_path):
+    make_operator(tmp_path)
+    art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "a", "--min-pairs", "1000000", "--alpha", "0.2")))
+    assert art["certification"]["alpha"] == 0.2 and all(v["bound"] is None for v in art["certification"]["fronts"].values())
+    loose = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "b", "--alpha", "0.5")))
+    strict = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "c", "--alpha", "0.05")))
+    for f in F.FRONTS:
+        assert loose["certification"]["fronts"][f]["bound"] <= strict["certification"]["fronts"][f]["bound"]
+
+
+def test_a_margin_equal_to_the_bound_is_not_certified_and_one_beyond_it_is():
+    e = EPS
+    P = np.array([[5.0 + e + 0.3, 2.0 + e + 0.6], [5.0, 2.0]])
+    M = np.array([[5.0 + 2 * e, 2.0 + 2 * e], [5.0, 2.0]])           # measured: the first dominates, in agreement
+    cfg, conc = ["a", "b"], [4.0, 4.0]
+    margin = float(F.margins(P, e)[0, 1])
+    assert math.isclose(margin, 0.3)
+    got = lambda b: F.certify_outcomes(P, M, cfg, conc, b, e)
+    assert got(np.nextafter(margin, 0))["certified"] == 1 and got(np.nextafter(margin, 0))["certified_correct"] == 1
+    assert got(margin)["certified"] == 0
+    assert got(np.nextafter(margin, 1))["certified"] == 0
+
+
+def test_eligible_pairs_differ_in_configuration_and_share_a_concurrency():
+    M = np.array([[2.0, 2.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]])
+    el = F.eligible(M, ["a", "b", "a", "b"], [4.0, 4.0, 4.0, 8.0], EPS)
+    assert el[0, 1] and not el[0, 2] and not el[0, 3] and not el[1, 0]       # same configuration, other concurrency, or the wrong direction: none
+
+
+def test_each_folds_bound_is_estimated_without_the_group_it_is_certified_on(tmp_path, monkeypatch):
+    make_operator(tmp_path)
+    seen = []
+    real = F.certification_bounds
+
+    def spy(P, include, alpha, min_pairs, eps):
+        seen.append(include.copy())
+        return real(P, include, alpha, min_pairs, eps)
+    monkeypatch.setattr(F, "certification_bounds", spy)
+    F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out")))
+    final = seen[-1]
+    assert len(seen) == 4 and final.sum() == 108
+    for inc in seen[:-1]:
+        assert (final & ~inc).sum() == 36 and not (inc & ~final).any()
+
+
+def test_bounds_can_be_added_to_an_artifact_without_touching_its_models(tmp_path):
+    rows = [json.loads(ln) for ln in open(os.path.join(TESTDATA, "subset", "table.jsonl"))]
+    ptr = base_pointer(tmp_path, rows)
+    art = json.load(open(os.path.join(DECISION, "artifact", "artifact.json")))
+    art.pop("certification", None)
+    art["schema_version"] = 2
+    d = tmp_path / "old"
+    d.mkdir()
+    (d / "model-XI.json").write_text("{}")
+    json.dump(art, open(d / "artifact.json", "w"))
+    a = F.parser().parse_args(["--add-certification", str(d), "--base", str(ptr)])
+    new = F.add_certification(a)
+    P = F.Points([F.row_of_table(r) for r in rows])
+    want = F.certification_bounds(P, ~F.excluded_points(P), 0.10, 30, math.log(1.05))
+    assert new["schema_version"] == 3 and new["certification"] == want
+    assert (d / "model-XI.json").read_text() == "{}" and new["training_data_hash"] == art["training_data_hash"]
+    with pytest.raises(F.Refusal, match="version 2"):
+        F.add_certification(a)

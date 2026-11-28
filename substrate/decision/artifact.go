@@ -18,6 +18,9 @@ const (
 	ArtifactKind            = "DecisionArtifact"
 	ArtifactVersion         = 1
 	ArtifactVersionFallback = 2
+	// ArtifactVersionCertified is version 2 with the certification bounds: for each front, the bound
+	// on the simulator's separating error that a pair's predicted margin must exceed to be certified.
+	ArtifactVersionCertified = 3
 )
 
 // DefaultEpsilon is the dominance tolerance the dashboard and blis front use unless told another.
@@ -42,8 +45,29 @@ type Artifact struct {
 	// differences. They were missing in every training row of the fallback, and the stage passes
 	// them as missing. Version 2 requires it; version 1 has no fallback and must not have it.
 	FallbackMasked []string `json:"fallback_masked_features,omitempty"`
+	// Certification holds the bound of each front (version 3). A version 1 or 2 artifact has none and certifies nothing.
+	Certification *Certification `json:"certification,omitempty"`
 	// Chosen records the forms and settings the select units chose; free-form.
 	Chosen map[string]any `json:"chosen,omitempty"`
+}
+
+// Certification is what makes a pair certifiable: a pair is certified when the margin of its predicted
+// relation, from the simulator's differences, exceeds the bound of the front. The bound is the 1 - Alpha
+// quantile of the separating error (the largest difference between the simulator's errors at the two
+// points, over the objectives of the front) over the training pairs of which one point dominates the other
+// in the measurements, from training rows only (DEC-2). It is recorded with the pairs behind it.
+type Certification struct {
+	Alpha    float64 `json:"alpha"`
+	MinPairs int     `json:"min_pairs"`
+	// Fronts is keyed by front name; each of the four is present.
+	Fronts map[string]FrontBound `json:"fronts"`
+}
+
+// FrontBound is one front's bound. Bound is null when fewer than MinPairs training pairs were eligible:
+// nothing is certified on that front.
+type FrontBound struct {
+	Bound *float64 `json:"bound"`
+	Pairs int      `json:"pairs"`
 }
 
 // RoleCounts counts the training units by role.
@@ -70,8 +94,8 @@ func (a *Artifact) Validate() error {
 	if a.Kind != ArtifactKind {
 		bad = append(bad, fmt.Sprintf("kind is %q, want %q", a.Kind, ArtifactKind))
 	}
-	if a.SchemaVersion != ArtifactVersion && a.SchemaVersion != ArtifactVersionFallback {
-		bad = append(bad, fmt.Sprintf("schema_version is %d, want %d or %d", a.SchemaVersion, ArtifactVersion, ArtifactVersionFallback))
+	if a.SchemaVersion != ArtifactVersion && a.SchemaVersion != ArtifactVersionFallback && a.SchemaVersion != ArtifactVersionCertified {
+		bad = append(bad, fmt.Sprintf("schema_version is %d, want %d, %d or %d", a.SchemaVersion, ArtifactVersion, ArtifactVersionFallback, ArtifactVersionCertified))
 	}
 	if !(a.Epsilon > 0 && a.Epsilon < 1) || math.IsNaN(a.Epsilon) {
 		bad = append(bad, fmt.Sprintf("epsilon %v is not in (0, 1)", a.Epsilon))
@@ -111,9 +135,10 @@ func (a *Artifact) Validate() error {
 	switch {
 	case a.SchemaVersion == ArtifactVersion && len(a.FallbackMasked) > 0:
 		bad = append(bad, "fallback_masked_features is set, and schema version 1 has no fallback models")
-	case a.SchemaVersion == ArtifactVersionFallback && len(a.FallbackMasked) == 0:
+	case a.SchemaVersion >= ArtifactVersionFallback && len(a.FallbackMasked) == 0:
 		bad = append(bad, "fallback_masked_features is empty: a version 2 artifact names the simulator differences its fallback models never read")
 	}
+	bad = append(bad, a.validateCertification()...)
 	for _, n := range a.FallbackMasked {
 		if !seen[n] {
 			bad = append(bad, fmt.Sprintf("fallback_masked_features names %q, which is not a feature", n))
@@ -124,6 +149,41 @@ func (a *Artifact) Validate() error {
 		return fmt.Errorf("artifact.json: %s", joinProblems(bad))
 	}
 	return nil
+}
+
+func (a *Artifact) validateCertification() []string {
+	c := a.Certification
+	if a.SchemaVersion != ArtifactVersionCertified {
+		if c != nil {
+			return []string{fmt.Sprintf("certification is set, and schema version %d has none (version %d does)", a.SchemaVersion, ArtifactVersionCertified)}
+		}
+		return nil
+	}
+	if c == nil {
+		return []string{"a version 3 artifact states its certification"}
+	}
+	var bad []string
+	if !(c.Alpha > 0 && c.Alpha < 1) {
+		bad = append(bad, fmt.Sprintf("certification alpha %v is not in (0, 1)", c.Alpha))
+	}
+	if c.MinPairs < 1 {
+		bad = append(bad, fmt.Sprintf("certification min_pairs %d is below 1", c.MinPairs))
+	}
+	for _, f := range Fronts {
+		b, ok := c.Fronts[string(f)]
+		switch {
+		case !ok:
+			bad = append(bad, fmt.Sprintf("certification has no entry for front %s", f))
+		case b.Bound != nil && (math.IsNaN(*b.Bound) || math.IsInf(*b.Bound, 0) || *b.Bound < 0):
+			bad = append(bad, fmt.Sprintf("certification bound of front %s is %v, not a finite number of at least 0", f, *b.Bound))
+		case b.Bound != nil && b.Pairs < c.MinPairs:
+			bad = append(bad, fmt.Sprintf("certification bound of front %s rests on %d pairs, below min_pairs %d", f, b.Pairs, c.MinPairs))
+		}
+	}
+	if len(c.Fronts) > len(Fronts) {
+		bad = append(bad, "certification names a front that does not exist")
+	}
+	return bad
 }
 
 func joinProblems(p []string) string {
@@ -185,7 +245,8 @@ func loadStageFS(fsys fs.FS, label string, epsilon float64) (*Stage, *Artifact, 
 			return nil, nil, err
 		}
 	}
-	if a.SchemaVersion == ArtifactVersionFallback {
+	s.Cert = a.Certification
+	if a.SchemaVersion >= ArtifactVersionFallback {
 		s.Fallback = map[Front]*Model{}
 		for _, f := range Fronts {
 			if s.Fallback[f], err = read(FallbackFile(f), f); err != nil {

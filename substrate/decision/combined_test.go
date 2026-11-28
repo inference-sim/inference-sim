@@ -88,7 +88,7 @@ func TestTheShippedArtifactLoadsWithItsFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.SchemaVersion != ArtifactVersionFallback || len(s.Models) != 4 || len(s.Fallback) != 4 || !s.HasFallback() {
+	if a.SchemaVersion != ArtifactVersionCertified || s.Cert == nil || len(s.Models) != 4 || len(s.Fallback) != 4 || !s.HasFallback() {
 		t.Fatalf("stage %+v artifact %+v", s, a)
 	}
 	if len(a.Features) != len(PairFeatureNames) || a.RoleCounts.Fit < 1 || a.Epsilon != DefaultEpsilon {

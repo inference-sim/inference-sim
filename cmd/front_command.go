@@ -102,6 +102,33 @@ type frontReport struct {
 	Epsilon       float64           `json:"epsilon"`
 	Points        []frontPoint      `json:"points"`
 	Pairs         []frontPairProb   `json:"pairs,omitempty"`
+	// Certification says whether the artifact can certify pairs, with what bound, and how many pairs it did.
+	Certification frontCertification `json:"certification"`
+}
+
+// frontCertification is the certification of the report's pairs. A pair is certified when the margin of
+// the relation the simulator's differences predict exceeds the front's bound, estimated by the artifact
+// from its training rows at level 1 - Alpha; the relation (one point dominates, the other does, or neither)
+// is then the measured one, with the frequency the artifact's grades state. A pair with an estimated
+// point is never certified. Without a bound nothing is.
+type frontCertification struct {
+	Available bool                         `json:"available"`
+	Alpha     float64                      `json:"alpha,omitempty"`
+	Fronts    map[string]frontCertCoverage `json:"fronts,omitempty"`
+}
+
+// frontCertCoverage counts, for one front, the unordered pairs of the points the report places.
+type frontCertCoverage struct {
+	Bound         *float64 `json:"bound"`
+	TrainingPairs int      `json:"training_pairs"`
+	Pairs         int      `json:"pairs"`
+	Certified     int      `json:"certified"`
+	// Coverage is Certified over Pairs.
+	Coverage float64 `json:"coverage"`
+	// DominancePairs are the pairs in which the simulator predicts one point to dominate the other, and
+	// CertifiedDominance those of them that are certified: the decisions that name a winner.
+	DominancePairs     int `json:"dominance_pairs"`
+	CertifiedDominance int `json:"certified_dominance"`
 }
 
 type frontArtifactInfo struct {
@@ -156,6 +183,8 @@ type frontPairProb struct {
 	// front, "fallback" otherwise, and then the pair's probabilities are estimates.
 	Basis     string `json:"basis"`
 	Estimated bool   `json:"estimated,omitempty"`
+	// Certified: the artifact's bound is exceeded by the margin of the predicted relation, and both points are simulated.
+	Certified bool `json:"certified"`
 }
 
 // refusal is the document of a point the simulator refused to simulate.
@@ -313,11 +342,50 @@ func runFront(w io.Writer, o frontOptions) error {
 			}
 			basis := stage.PairBasis(f, points[a], points[b])
 			out.Pairs = append(out.Pairs, frontPairProb{Front: string(f), A: pr[0], B: pr[1], ADominatesB: pi[a][b], BDominatesA: pi[b][a],
-				Basis: string(basis), Estimated: basis == decision.BasisFallback})
+				Basis: string(basis), Estimated: basis == decision.BasisFallback,
+				Certified: pairCertified(stage, f, report[placed[a]], report[placed[b]], points[a], points[b])})
 		}
 	}
+	out.Certification = certificationReport(stage, art, fronts, report, placed, points)
 	out.Points = report
 	return writeJSON(w, out)
+}
+
+// pairCertified is the stage's certification of a pair, withheld when either point is not simulated: a
+// point estimated by the fallback, for the whole of its Result or for one objective, certifies no pair.
+func pairCertified(stage *decision.Stage, f decision.Front, ra, rb frontPoint, a, b decision.Point) bool {
+	return ra.Basis == basisSimulated && rb.Basis == basisSimulated && stage.Certified(f, a, b)
+}
+
+func certificationReport(stage *decision.Stage, art *decision.Artifact, fronts []decision.Front, report []frontPoint, placed []int, points []decision.Point) frontCertification {
+	if art.Certification == nil {
+		return frontCertification{}
+	}
+	out := frontCertification{Available: true, Alpha: art.Certification.Alpha, Fronts: map[string]frontCertCoverage{}}
+	for _, f := range fronts {
+		fb := art.Certification.Fronts[string(f)]
+		c := frontCertCoverage{Bound: fb.Bound, TrainingPairs: fb.Pairs}
+		for i := range points {
+			for j := i + 1; j < len(points); j++ {
+				c.Pairs++
+				dom := stage.PredictedDominance(f, points[i], points[j]) || stage.PredictedDominance(f, points[j], points[i])
+				if dom {
+					c.DominancePairs++
+				}
+				if pairCertified(stage, f, report[placed[i]], report[placed[j]], points[i], points[j]) {
+					c.Certified++
+					if dom {
+						c.CertifiedDominance++
+					}
+				}
+			}
+		}
+		if c.Pairs > 0 {
+			c.Coverage = float64(c.Certified) / float64(c.Pairs)
+		}
+		out.Fronts[string(f)] = c
+	}
+	return out
 }
 
 func validFront(f decision.Front) bool {

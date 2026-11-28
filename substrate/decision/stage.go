@@ -48,7 +48,9 @@ type Stage struct {
 	// simulator's differences missing, and was fitted on every pair. A stage without it places
 	// only the points the simulator answered.
 	Fallback map[Front]*Model
-	masked   []int // positions in Features that the fallback reads as missing
+	// Cert is the certification of the artifact, or nil: a stage without it certifies no pair.
+	Cert   *Certification
+	masked []int // positions in Features that the fallback reads as missing
 }
 
 // Basis says which model answered a pair.
@@ -220,4 +222,90 @@ func (s *Stage) Front(f Front, pts []Point) (m []Membership, pi [][]float64, err
 		}
 	}
 	return m, pi, nil
+}
+
+// CertifiedBound is the bound a pair's margin must exceed on the front, and whether the stage has one.
+func (s *Stage) CertifiedBound(f Front) (float64, bool) {
+	if s.Cert == nil {
+		return 0, false
+	}
+	b, ok := s.Cert.Fronts[string(f)]
+	if !ok || b.Bound == nil {
+		return 0, false
+	}
+	return *b.Bound, true
+}
+
+// Certified reports whether the stage certifies that the predicted dominance relation of p and q on the
+// front is the measured one: the simulator answered both points on the front, and the smaller of the
+// two margins of the predicted relation exceeds the front's bound, strictly. A pair with a point the
+// simulator did not answer on the front (an estimated point) is never certified, nor is any pair when
+// the artifact has no bound for the front.
+//
+// The margin of the ordered pair (p, q) is, with D the simulator's predicted difference p minus q on
+// each objective of the front (log scale, time to first token negated) and e = log(1 + Epsilon):
+// min_k(D_k - e) when p is predicted to dominate q (every D_k above e), and max_k(e - D_k) otherwise.
+func (s *Stage) Certified(f Front, p, q Point) bool {
+	bound, ok := s.CertifiedBound(f)
+	if !ok || !p.Answered(f) || !q.Answered(f) {
+		return false
+	}
+	e := math.Log(1 + s.Epsilon)
+	d := f.objectives(p, q)
+	neg := make([]float64, len(d))
+	for i := range d {
+		neg[i] = -d[i]
+	}
+	return math.Min(margin(d, e), margin(neg, e)) > bound
+}
+
+// objectives lists the predicted differences p minus q on the front's objectives, higher better.
+func (f Front) objectives(p, q Point) []float64 {
+	x, i, t := f.uses()
+	var d []float64
+	if x {
+		d = append(d, p.LogX-q.LogX)
+	}
+	if i {
+		d = append(d, p.LogI-q.LogI)
+	}
+	if t {
+		d = append(d, -(p.LogT - q.LogT))
+	}
+	return d
+}
+
+func margin(d []float64, e float64) float64 {
+	dominates := true
+	for _, v := range d {
+		dominates = dominates && v > e
+	}
+	m := math.Inf(1)
+	if !dominates {
+		m = math.Inf(-1)
+	}
+	for _, v := range d {
+		if dominates {
+			m = math.Min(m, v-e)
+		} else {
+			m = math.Max(m, e-v)
+		}
+	}
+	return m
+}
+
+// PredictedDominance reports whether the simulator's own predictions put p above q by more than the
+// tolerance on every objective of the front: the relation whose margin Certified tests. False when
+// either point is not answered on the front.
+func (s *Stage) PredictedDominance(f Front, p, q Point) bool {
+	if !p.Answered(f) || !q.Answered(f) {
+		return false
+	}
+	e := math.Log(1 + s.Epsilon)
+	for _, v := range f.objectives(p, q) {
+		if !(v > e) {
+			return false
+		}
+	}
+	return true
 }
