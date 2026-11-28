@@ -25,9 +25,14 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
 # ------------------------------------------------------------------ parity with the pipeline that wrote the shipped artifact
+def subset_table():
+    """The fixture's rows. Their units and roles are synthetic and kept in a file of their own: a committed file may not pair an identifier with a role (D4)."""
+    roles = json.load(open(os.path.join(TESTDATA, "subset", "roles.json")))
+    return [dict(json.loads(ln), **roles[json.loads(ln)["id"]]) for ln in open(os.path.join(TESTDATA, "subset", "table.jsonl"))]
+
+
 def subset_points():
-    rows = [F.row_of_table(json.loads(ln)) for ln in open(os.path.join(TESTDATA, "subset", "table.jsonl"))]
-    return F.Points(rows)
+    return F.Points([F.row_of_table(r) for r in subset_table()])
 
 
 def test_the_shipped_writers_models_are_reproduced_from_the_same_rows():
@@ -250,7 +255,7 @@ def base_pointer(tmp, rows):
 
 
 def test_held_and_anchor_rows_of_the_base_data_never_reach_a_fit(tmp_path):
-    rows = [json.loads(ln) for ln in open(os.path.join(TESTDATA, "subset", "table.jsonl"))]
+    rows = subset_table()
     roles = {r["role"] for r in rows}
     assert {"held", "anchor"} & roles, "the fixture must hold held or anchor rows"
     make_operator(tmp_path)
@@ -267,7 +272,7 @@ def test_held_and_anchor_rows_of_the_base_data_never_reach_a_fit(tmp_path):
 
 
 def test_the_base_data_is_read_by_pointer_and_digest_and_never_copied(tmp_path):
-    rows = [json.loads(ln) for ln in open(os.path.join(TESTDATA, "subset", "table.jsonl"))]
+    rows = subset_table()
     make_operator(tmp_path)
     ptr = base_pointer(tmp_path, rows)
     art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out", "--base", str(ptr))))
@@ -474,7 +479,7 @@ def test_each_folds_bound_is_estimated_without_the_group_it_is_certified_on(tmp_
 
 
 def test_bounds_can_be_added_to_an_artifact_without_touching_its_models(tmp_path):
-    rows = [json.loads(ln) for ln in open(os.path.join(TESTDATA, "subset", "table.jsonl"))]
+    rows = subset_table()
     ptr = base_pointer(tmp_path, rows)
     art = json.load(open(os.path.join(DECISION, "artifact", "artifact.json")))
     art.pop("certification", None)
