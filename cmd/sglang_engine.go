@@ -126,6 +126,7 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 		Kernel: k, Chip: chip, Model: facts, Args: args,
 		PreModelLoadGiB: in.Chip.MemoryGiB - overhead,
 		ContextLen:      ctx, VocabSize: in.Model.Global.VocabSize, Graph: in.Model,
+		HostKVTier: hostKVTier(in.Deployment.PoolOffload(in.PoolIndex)),
 		// The catalog carries no tokenizer. The simulator assigns each request its output and ends
 		// it at the script's end (engine.Request.Output), so the end-of-sequence id is one no script
 		// holds: the first id past the vocabulary.
@@ -434,3 +435,7 @@ func sglangDraftedTokens(blk map[string]any) int {
 	}
 	return asInt(blk["speculative_num_steps"])
 }
+
+// hostKVTier reports whether a pool's offload block names a tier below HBM: HiCache's host tier, which
+// the SGLang engine does not model at this release and refuses by name.
+func hostKVTier(o *deployment.Offload) bool { return o != nil && len(o.Tiers) > 0 }

@@ -451,3 +451,30 @@ func TestSGLangChipWithoutPreModelLoadFigureIsRefused(t *testing.T) {
 		t.Fatalf("an unlisted chip must be refused by name; got %v", err)
 	}
 }
+
+// A host KV tier in the deployment's offload block is HiCache's host tier, which the SGLang engine
+// does not model at this release: the scenario is refused by name, citing the issue that ports it,
+// instead of being answered with the tier left out. The same scenario without the tier starts.
+func TestSGLangScenarioWithAHostKVTierIsRefusedByName(t *testing.T) {
+	const name = "glm-5-h200-fp8-sglang-tp8.yaml"
+	build := func(withTier bool) error {
+		dir := sglangScenarioCopy(t, name, func(s string) string {
+			if withTier {
+				s = strings.Replace(s, "cost-model-memory]", "cost-model-memory, cost-model-fabric, cost-model-offload-tiers]", 1)
+				s = strings.TrimRight(s, "\n") + "\noffload:\n  tiers:\n    - {tier: cpu_dram, bytes: 884763262976}\n"
+			}
+			return s
+		})
+		_, data := sglangTestSpec(t, name)
+		spec := engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "1.0.0+c4af57ff93f3", Roots: contractRoots(filepath.Join(dir, name)), Seed: 1}
+		_, err := newContractEngine(spec, data)
+		return err
+	}
+	if err := build(false); err != nil {
+		t.Fatalf("the scenario without a tier does not start: %v", err)
+	}
+	err := build(true)
+	if err == nil || !strings.Contains(err.Error(), "host KV tier") || !strings.Contains(err.Error(), "inference-sim/inference-sim#2719") {
+		t.Fatalf("got %v, want a refusal naming the host KV tier and inference-sim/inference-sim#2719", err)
+	}
+}

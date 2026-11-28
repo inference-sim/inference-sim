@@ -117,3 +117,21 @@ func TestHybridSchedulerWithSpeculationIsRefusedByName(t *testing.T) {
 		t.Fatalf("got %v, want a refusal naming speculation on the state cache and %s", err, SpecRefusal)
 	}
 }
+
+// HiCache (the hierarchical cache or a host KV tier) is not modelled at this pin: a scheduler built
+// with it on is refused by name, citing the issue that ports it, and one built without it starts.
+func TestSchedulerWithHiCacheIsRefusedByName(t *testing.T) {
+	var tr trace
+	for _, path := range loadGoldens(t) {
+		readJSON(t, path, &tr)
+		break
+	}
+	if _, err := build(tr.Config, 13); err != nil {
+		t.Fatalf("the scheduler without HiCache does not start: %v", err)
+	}
+	tr.Config.HiCache = true
+	_, err := build(tr.Config, 13)
+	if err == nil || !strings.Contains(err.Error(), "HiCache") || !strings.Contains(err.Error(), HiCacheRefusal) {
+		t.Fatalf("got %v, want a refusal naming HiCache and %s", err, HiCacheRefusal)
+	}
+}

@@ -50,6 +50,8 @@ type SchedArgs struct {
 	// extra_buffer_lazy) of a hybrid model that keeps its states in the radix cache; empty for any
 	// other model, whose state (if any) is the one latest state a request holds.
 	MambaStrategy string
+	// HiCache is --enable-hierarchical-cache or a host KV tier in the pool's deployment.
+	HiCache bool
 	// HybridCacheCheckpointsLevel, MambaTrackInterval and MambaMaxStatesPerPath are the settings of the
 	// same names. MambaStateChunkSize is the model's mamba_chunk_size, 0 for the kernel's default (64).
 	HybridCacheCheckpointsLevel int
@@ -157,6 +159,7 @@ func SchedConfig(a SchedArgs, rt Runtime, env Env) (sched.Config, error) {
 	}
 	return sched.Config{
 		Mamba:               mamba,
+		HiCache:             a.HiCache,
 		PageSize:            a.PageSize,
 		Policy:              policy,
 		MaxTotalNumTokens:   rt.MaxTotalNumTokens,

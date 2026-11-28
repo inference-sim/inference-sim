@@ -98,6 +98,9 @@ type Config struct {
 	// no speculation. A verify pass feeds the request's pending token and SpecNumDraftTokens-1
 	// drafts.
 	SpecNumSteps int `json:"speculative_num_steps,omitempty"`
+	// HiCache is the hierarchical cache (--enable-hierarchical-cache) or a host KV tier of the pool's
+	// deployment being on. Neither is modelled at this pin: the scheduler refuses it.
+	HiCache bool `json:"hicache,omitempty"`
 	// Mamba is the recurrent-state settings of a hybrid model; nil is a model with none.
 	Mamba *MambaConfig `json:"mamba,omitempty"`
 	// MambaChunkGrid is mamba_prefill_chunk_grid (schedule_policy.py:1031): the grid a truncated prefill cut
@@ -105,6 +108,10 @@ type Config struct {
 	MambaChunkGrid     int `json:"mamba_chunk_grid,omitempty"`
 	SpecNumDraftTokens int `json:"speculative_num_draft_tokens,omitempty"`
 }
+
+// HiCacheRefusal is the open issue that ports HiCache (the hierarchical cache and a host KV tier) to the
+// pinned SGLang: until it lands, a configuration that enables either is refused by name.
+const HiCacheRefusal = "inference-sim/inference-sim#2719"
 
 // SpecRefusal is the open issue the speculation the port does not model cites (X28).
 const SpecRefusal = "inference-sim/inference-sim#2355"
@@ -231,6 +238,9 @@ func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.R
 		s.hybrid = hp
 	} else if cfg.Mamba != nil {
 		return nil, fmt.Errorf("sched: the mamba settings need the hybrid request pool")
+	}
+	if cfg.HiCache {
+		return nil, refusedAt("HiCache (the hierarchical cache or a host KV tier)", HiCacheRefusal)
 	}
 	if cfg.Mamba != nil && cfg.speculative() {
 		// A verify pass moves the state tracking by the tokens it accepts (mamba_lazy_spec_prepare, the

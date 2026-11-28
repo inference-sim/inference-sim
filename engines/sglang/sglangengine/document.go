@@ -12,6 +12,7 @@ import (
 	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
 	"github.com/inference-sim/inference-sim/engines/sglang/config"
 	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
+	"github.com/inference-sim/inference-sim/engines/sglang/core/sched"
 	"github.com/inference-sim/inference-sim/engines/sglang/core/sglang"
 	"github.com/inference-sim/inference-sim/engines/sglang/lower"
 )
@@ -27,7 +28,9 @@ type Pool struct {
 	PreModelLoadGiB float64
 	ContextLen      int
 	// Graph is the pool's model graph: a hybrid model's state per request is read from its dimensions.
-	Graph       *model.Graph
+	Graph *model.Graph
+	// HostKVTier is a host KV tier (offload tiers) in the pool's deployment: HiCache's host tier.
+	HostKVTier  bool
 	EOSTokenIDs []int64
 	VocabSize   int
 	// Args are the pool's ServerArgs fields by SGLang's names, as the host lowered the pool with
@@ -107,6 +110,9 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	if pool.HostKVTier {
+		return nil, fmt.Errorf("sglangengine: a host KV tier (the deployment's offload tiers) is HiCache's host tier, which is not modelled at this release; refused until it is ported (%s)", sched.HiCacheRefusal)
+	}
 	in := sglang.PoolInput{PreModelLoadGiB: pool.PreModelLoadGiB, MemFractionStatic: *a.MemFractionStatic,
 		PageSize: sa.PageSize, MaxTotalTokens: a.MaxTotalTokens, MaxRunningRequests: a.MaxRunningRequests,
 		ContextLen: pool.ContextLen, AttnDPSize: max(a.AttnDpSize, 1)}
@@ -174,7 +180,7 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 	case a.UsesMambaRadixCache && a.EnableInt8MambaCheckpoint:
 		return fmt.Errorf("sglangengine: int8 mamba checkpoints are not modelled by the engine (inference-sim/inference-sim#2460)")
 	case a.EnableHierarchicalCache:
-		return fmt.Errorf("sglangengine: HiCache is not modelled by the engine (inference-sim/inference-sim#2341)")
+		return fmt.Errorf("sglangengine: HiCache (enable_hierarchical_cache) is not modelled at this release; refused until it is ported (%s)", sched.HiCacheRefusal)
 	}
 	return nil
 }
@@ -196,6 +202,7 @@ func schedArgs(a *config.ServerArgs, seed int64) (sglang.SchedArgs, error) {
 		EnablePriorityScheduling:   a.EnablePriorityScheduling, DisablePriorityPreemption: a.DisablePriorityPreemption,
 		PriorityPreemptionThreshold: a.PrioritySchedulingPreemptionThreshold, ScheduleLowPriorityValuesFirst: a.ScheduleLowPriorityValuesFirst,
 		AbortOnPriorityWhenDisabled: a.AbortOnPriorityWhenDisabled, MaxQueuedRequests: a.MaxQueuedRequests,
+		HiCache:            a.EnableHierarchicalCache,
 		PrefillMaxRequests: a.PrefillMaxRequests, RetractionPolicy: a.RetractionPolicy, AllowAutoTruncate: a.AllowAutoTruncate,
 		RandomSeed: rs, DisaggregationMode: a.DisaggregationMode, PPSize: a.PpSize, PPMaxMicroBatchSize: a.PpMaxMicroBatchSize,
 		RadixEvictionPolicy: a.RadixEvictionPolicy, EnableMetrics: a.EnableMetrics, DecodeLogInterval: a.DecodeLogInterval,
