@@ -1,7 +1,8 @@
 # The decision stage
 
 `substrate/decision/` gives, for an ordered pair of points of one case and one front (XI, XT, IT,
-XIT), the probability that the first dominates the second (design §15.3). `blis front` reads it.
+XIT), the probability that the first dominates the second (design §15.3). `blis front` reads it. How an operator uses it, and how a maintainer keeps it correct, is in
+`docs/workflows.md`.
 
 ## The artifact
 
