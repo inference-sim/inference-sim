@@ -67,13 +67,12 @@ var frontCmd = &cobra.Command{
 }
 
 func init() {
-	f := frontCmd.Flags()
-	f.StringVar(&frontArtifact, "artifact", "", "the decision stage's artifact directory (default: the artifact shipped with this build)")
-	f.Float64Var(&frontEpsilon, "epsilon", decision.DefaultEpsilon, "dominance tolerance; the artifact must record the same")
-	f.StringVar(&frontContext, "context", "", "JSON file of case properties a Result does not hold")
-	f.StringArrayVar(&frontPairs, "pair", nil, "report the probabilities for the pair a:b of point names (repeatable)")
-	f.BoolVar(&frontAllPairs, "all-pairs", false, "report the probabilities of every pair of simulated points")
-	f.StringSliceVar(&frontFronts, "front", nil, "limit the output to these fronts of XI, XT, IT, XIT (default all four)")
+	frontCmd.Flags().StringVar(&frontArtifact, "artifact", "", "the decision stage's artifact directory (default: the artifact shipped with this build)")
+	frontCmd.Flags().Float64Var(&frontEpsilon, "epsilon", decision.DefaultEpsilon, "dominance tolerance; the artifact must record the same")
+	frontCmd.Flags().StringVar(&frontContext, "context", "", "JSON file of case properties a Result does not hold")
+	frontCmd.Flags().StringArrayVar(&frontPairs, "pair", nil, "report the probabilities for the pair a:b of point names (repeatable)")
+	frontCmd.Flags().BoolVar(&frontAllPairs, "all-pairs", false, "report the probabilities of every pair of simulated points")
+	frontCmd.Flags().StringSliceVar(&frontFronts, "front", nil, "limit the output to these fronts of XI, XT, IT, XIT (default all four)")
 	rootCmd.AddCommand(frontCmd)
 }
 
@@ -337,7 +336,7 @@ func runFront(w io.Writer, o frontOptions) error {
 		}
 		for _, pr := range pairs {
 			a, b := local[pr[0]], local[pr[1]]
-			if !(mem[a].Answered || mem[a].Estimated) || !(mem[b].Answered || mem[b].Estimated) {
+			if (!mem[a].Answered && !mem[a].Estimated) || (!mem[b].Answered && !mem[b].Estimated) {
 				continue
 			}
 			basis := stage.PairBasis(f, points[a], points[b])

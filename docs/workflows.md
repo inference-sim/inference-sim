@@ -208,7 +208,8 @@ of the training data (one JSON line per point, as the shipped writer exports it)
 it is: its digest is checked, its rows are read and not copied, and `artifact.json` records the pointer
 and the digest. The rows whose ledger unit is `held`, `anchor` or cannot be told are left out of the
 fit, as in the shipped writer. Given the shipped table alone, the tool writes the shipped artifact's
-models byte for byte.
+models byte for byte on the platform they were written on (macOS, arm64); on another CPU XGBoost grows
+different trees from the same rows, with the same training-data hash.
 
 ### 7. Repeat
 
