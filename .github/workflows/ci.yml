@@ -960,6 +960,13 @@ jobs:
 
       - run: pip install --require-hashes -r substrate/tools/frontfit/requirements.txt
 
+      - name: Diagnostic (temporary)
+        working-directory: substrate/tools/frontfit
+        run: |
+          pip freeze | sed 's/^/FREEZE /'
+          python diag_tmp.py /tmp/diag_ci.json
+          sed 's/^/DIAG /' /tmp/diag_ci.json
+
       - name: The fit tool's tests
         working-directory: substrate/tools/frontfit
         run: python -m pytest -q
