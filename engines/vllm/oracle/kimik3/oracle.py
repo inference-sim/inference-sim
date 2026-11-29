@@ -96,7 +96,7 @@ def cases():
     # kimi-k3.1's layer counts (the catalog graph's: 24 DSA layers, 69 KDA layers) and three other hybrids.
     for (dsa, kda), state, mla, head, fp4, draft, tp, align in itertools.product(
             ((24, 69), (12, 36), (8, 24), (10, 54)),
-            (9437184, 4718592),            # KDA state page bytes: a model-sized page, and half of it
+            (9437184, 4718592, 841728, 814080),  # KDA state page bytes: two model-sized pages, and Kimi-K3.1's at tensor parallelism 8 with three drafted tokens and with none
             (656, 1152, 576),              # one token of the main latent: fp8_ds_mla, bf16, fp8
             (128, 64),                     # the indexer's head width
             (False, True),                 # MXFP4 indexer keys
