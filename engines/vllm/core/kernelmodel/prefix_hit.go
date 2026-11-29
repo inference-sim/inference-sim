@@ -191,6 +191,12 @@ func (m *Model) PrefixHit(override *bool) PrefixHitResolution {
 		return r
 	}
 	block := m.engine.BlockSize
+	if l.windowBlock <= 0 {
+		// The rules the pool was opened with fix no page for the window ring (they are not this
+		// release's), so the scheduler block cannot be cut against one.
+		r.Note = "the rules fix no page for the window cache, so the hit stays the full-attention prefix"
+		return r
+	}
 	if block <= 0 || block%l.windowBlock != 0 {
 		r.Note = fmt.Sprintf("engine block %d is not the scheduler block (the LCM with the "+
 			"%d-token window page)", block, l.windowBlock)
