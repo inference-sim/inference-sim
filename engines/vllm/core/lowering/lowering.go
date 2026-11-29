@@ -256,6 +256,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		return nil, err
 	}
 	p.Collectives.Runs = runs
+	// The method the deployment states; a shard with none stated falls back to its checkpoint's own.
 	c.shard.quantization, c.draftShard.quantization = strings.ToLower(eng.Quantization), strings.ToLower(eng.Quantization)
 	p.Sharding = nodeLayouts(c.shard, c.draftShard, g, sp, draftKinds, targetKinds)
 	out.Reported.SMAllReduce = lay.CustomAllReduce

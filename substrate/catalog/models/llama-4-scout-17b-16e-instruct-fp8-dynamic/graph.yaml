@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: fp8
   architecture: Llama4ForConditionalGeneration
+  quant_method: compressed-tensors
 layer_kinds:
 - id: attn_moe
   nodes:

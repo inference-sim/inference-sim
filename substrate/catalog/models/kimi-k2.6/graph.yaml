@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: int4
   architecture: KimiK25ForConditionalGeneration
+  quant_method: compressed-tensors
   weight_scale:
     elements: 32
     bytes: 2

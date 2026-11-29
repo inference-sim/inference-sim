@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: mxfp4
   architecture: GlmMoeDsaForCausalLM
+  quant_method: compressed-tensors
 layer_kinds:
 - id: attn_dense_indexed
   nodes:

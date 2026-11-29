@@ -155,6 +155,14 @@ type GlobalShape struct {
 	// treats specially is its rules pack's to say. Empty means not stated.
 	Architecture string `yaml:"architecture,omitempty"`
 
+	// QuantMethod is the quantization_config.quant_method the checkpoint declares, lower-cased
+	// ("awq", "gptq", "fp8", "compressed-tensors"); empty when the checkpoint declares none. It is a
+	// fact of the checkpoint and no rule: it prices nothing by itself. An engine that lays out a layer
+	// differently under a method reads it where the deployment states no method of its own (the
+	// deployment's --quantization wins; vLLM refuses a stated method that differs from the
+	// checkpoint's).
+	QuantMethod string `yaml:"quant_method,omitempty"`
+
 	// PipelineBoundaryBytesPerToken is what one token costs to hand from one pipeline
 	// stage to the next: the intermediate tensors the engine sends at a stage boundary.
 	// Zero means vLLM's standard pair, hidden_states and residual, each one hidden-width

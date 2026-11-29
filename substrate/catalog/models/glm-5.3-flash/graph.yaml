@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: fp8
   architecture: Glm5NextForConditionalGeneration
+  quant_method: fp8
   weight_scale:
     elements: 16384
     bytes: 4

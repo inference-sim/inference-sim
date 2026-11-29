@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: true
   weight_dtype: fp8
   architecture: Gemma4ForConditionalGeneration
+  quant_method: compressed-tensors
 layer_kinds:
 - id: swa_moe
   nodes:

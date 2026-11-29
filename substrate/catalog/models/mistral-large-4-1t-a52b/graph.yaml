@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: fp8
   architecture: PixtralForConditionalGeneration
+  quant_method: fp8
   context_window: 1048576
   weight_scale:
     elements: 16384

@@ -29,11 +29,23 @@ type sharding struct {
 	// quantization is the method the deployment states (--quantization), lower-cased; "" when it
 	// states none.
 	quantization string
+	// checkpoint is the method the checkpoint itself declares (graph global.quant_method), lower-cased;
+	// vLLM takes it when the deployment states none.
+	checkpoint string
+}
+
+// method is the quantization method the engine builds: the one the deployment states, else the
+// checkpoint's own (ModelConfig._verify_quantization, vllm/config/model.py:1383-1462@v0.33.0).
+func (s sharding) method() string {
+	if s.quantization != "" {
+		return s.quantization
+	}
+	return s.checkpoint
 }
 
 // shardingOf reads the facts the rules need from a graph and the engine's rules.
 func shardingOf(rules enginefacts.EngineRules, g *model.Graph) sharding {
-	s := sharding{arch: g.Global.Architecture}
+	s := sharding{arch: g.Global.Architecture, checkpoint: strings.ToLower(g.Global.QuantMethod)}
 	if o, ok := rules.(ownSequenceParallel); ok {
 		s.own = o.OwnsSequenceParallel(s.arch)
 	}
@@ -52,7 +64,7 @@ func (s sharding) tpLayout(n model.Node) plan.TPLayout {
 	// AutoAWQ, AutoGPTQ or INC quantization config on CUDA, whose quantized linears cannot be split
 	// that way (maybe_disable_tp, vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:853-871
 	// at v0.33.0 4ba787ec9959).
-	if n.Op == model.OpGEMM && n.Role == "recurrent_in_proj_ba" && gdnBAReplicatedMethods[s.quantization] {
+	if n.Op == model.OpGEMM && n.Role == "recurrent_in_proj_ba" && gdnBAReplicatedMethods[s.method()] {
 		return plan.TPReplicated
 	}
 	key := string(n.Op) + "/" + n.Role
@@ -143,8 +155,6 @@ const (
 )
 
 // gdnBAReplicatedMethods are the quantization methods for which vLLM builds AutoAWQConfig,
-// AutoGPTQConfig or INCConfig on CUDA. The graph states no quantization method of the checkpoint, so
-// the rule reads the method the deployment states; a checkpoint that declares one of these itself, with
-// none stated, is not seen (no catalog checkpoint declares one: the 87 pinned configs state fp8,
-// modelopt, compressed-tensors, mxfp8, mxfp4 or none).
+// AutoGPTQConfig or INCConfig on CUDA. The method is the one the deployment states or, when it states
+// none, the one the checkpoint declares (graph global.quant_method).
 var gdnBAReplicatedMethods = map[string]bool{"awq": true, "gptq": true, "auto-round": true, "inc": true}

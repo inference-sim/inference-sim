@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: MuseSparkForConditionalGeneration
+  quant_method: modelopt
   context_window: 1048576
   pipeline_boundary_bytes_per_token: 32768
 layer_kinds:

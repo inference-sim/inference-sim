@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: GptOssForCausalLM
+  quant_method: mxfp4
 layer_kinds:
 - id: swa_moe
   nodes:

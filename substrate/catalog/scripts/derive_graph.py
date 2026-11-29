@@ -9301,6 +9301,20 @@ def architecture_of(raw: dict, model: str) -> str:
     return archs[0]
 
 
+def declared_quant_method(cfg: dict[str, Any], raw: dict[str, Any]) -> str:
+    """The checkpoint's own quantization_config.quant_method, lower-cased, or "".
+
+    A fact of the checkpoint and nothing else (SUB-15): the graph records which method the
+    checkpoint declares, and each engine decides what that method means for its layers (vLLM
+    replicates a Qwen3.5 DeltaNet in_proj_ba under awq, gptq, auto-round and inc). No width, layout
+    or rule is derived from it here."""
+    quant = raw.get("quantization_config") or cfg.get("quantization_config") or {}
+    if not isinstance(quant, dict):
+        return ""
+    method = quant.get("quant_method")
+    return method.strip().lower() if isinstance(method, str) else ""
+
+
 EXTRA_GLOBAL_KEYS = frozenset({"architecture", "weight_scale", "context_window",
                                "default_context_window",
                                "pipeline_boundary_bytes_per_token"})
@@ -9573,6 +9587,9 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
         "stack": stack,
     }
     apply_node_biases(graph, cfg, raw, arch, model)
+    declared = declared_quant_method(cfg, raw)
+    if declared:
+        graph["global"]["quant_method"] = declared
 
     # A config that nests its text shapes beside another tower describes more than
     # this graph prices, and the graph says so rather than leaving a reader to find out

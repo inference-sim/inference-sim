@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: fp8
   architecture: MiniMaxM3SparseForConditionalGeneration
+  quant_method: mxfp8
   weight_scale:
     elements: 32
     bytes: 1

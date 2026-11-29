@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: Qwen4ExpForConditionalGeneration
+  quant_method: modelopt
 layer_kinds:
 - id: gdn_moe
   nodes:

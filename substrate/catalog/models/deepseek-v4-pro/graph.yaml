@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: fp8
   architecture: DeepseekV4ForCausalLM
+  quant_method: fp8
   context_window: 1048576
   pipeline_boundary_bytes_per_token: 57344
 layer_kinds:

@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: MiniMaxM2ForCausalLM
+  quant_method: modelopt
 layer_kinds:
 - id: attn_moe
   nodes:

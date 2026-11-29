@@ -7981,7 +7981,10 @@ def test_m3_nvfp4_graph_charges_the_weights_the_checkpoint_stores():
 
 def test_m3_nvfp4_graph_differs_from_the_mxfp8_one_in_the_expert_widths_only():
     a, b = graph_of(MODELS / "minimax-m3-mxfp8"), graph_of(M3_NVFP4)
-    assert a["global"] == b["global"] and a["head"] == b["head"] and a["stack"] == b["stack"]
+    # The checkpoints declare different methods (global.quant_method, a fact of each); every other
+    # global is the same.
+    drop = lambda g: {k: v for k, v in g.items() if k != "quant_method"}
+    assert drop(a["global"]) == drop(b["global"]) and a["head"] == b["head"] and a["stack"] == b["stack"]
     assert a["embedding"] == b["embedding"] and a["speculator"] == b["speculator"]
     ka, kb = {k["id"]: k for k in a["layer_kinds"]}, {k["id"]: k for k in b["layer_kinds"]}
     assert ka["dense"] == kb["dense"]
@@ -10543,3 +10546,39 @@ def test_mimo_vision_tower_is_bf16_and_audio_is_a_recorded_omission():
         assert nodes["attention"].get("window") == window
         assert (nodes["attention"]["n_heads"], nodes["attention"]["d_h"]) == (32, 64)
     assert [(o["modality"], o["issue"]) for o in enc["omitted"]] == [("audio", "inference-sim/inference-sim#2474")]
+
+
+def test_a_checkpoints_declared_quantization_method_is_a_graph_fact_and_nothing_more(tmp_path):
+    """global.quant_method is the checkpoint's own quantization_config.quant_method, lower-cased,
+    and absent when it declares none (SUB-15). It moves no width and no node: a checkpoint that
+    declares gptq derives the same nodes and the same weight width as the one that declares nothing,
+    but for the fact itself."""
+    sys.path.insert(0, str(DERIVER.parent))
+    import derive_graph  # noqa: E402
+    src = MODELS / "qwen3.5-397b-a17b"
+    raw = config_of(src)
+    assert "quantization_config" not in raw, "the base checkpoint is the unquantized one"
+
+    def derived(quant):
+        cfg = dict(raw)
+        if quant is not None:
+            cfg["quantization_config"] = quant
+        p = tmp_path / "config.json"
+        p.write_text(json.dumps(cfg))
+        return derive_graph.derive(p, "qwen3.5-397b-a17b")
+
+    plain = derived(None)
+    assert "quant_method" not in plain["global"]
+    fp8 = derived({"quant_method": "FP8", "fmt": "e4m3", "weight_block_size": [128, 128]})
+    assert fp8["global"]["quant_method"] == "fp8"
+    # Fact only: the method name moves no node and no stack; the quantized width it brings is the
+    # existing width rules' and shows only in weight_dtype.
+    shape = lambda g: [[(n["op"], n.get("role")) for n in k["nodes"]] for k in g["layer_kinds"]]
+    assert shape(fp8) == shape(plain)
+    assert fp8["stack"] == plain["stack"]
+    # awq and gptq checkpoints carry the fact in the engine's rules (vLLM replicates a DeltaNet's
+    # in_proj_ba under them) but the deriver cannot yet state their stored width, so it refuses
+    # them by name rather than guess one.
+    for method in ("gptq", "awq"):
+        with pytest.raises(derive_graph.DeriveError, match="no group widths"):
+            derived({"quant_method": method, "bits": 4, "group_size": 128})

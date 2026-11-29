@@ -262,3 +262,36 @@ func TestTheEnginesCachePagingIsWhatTheGraphsStated(t *testing.T) {
 		})
 	}
 }
+
+// A checkpoint that declares gptq itself, with no quantization stated, gets the replicated in_proj_ba
+// vLLM builds for it; a stated method wins over the checkpoint's.
+func TestACheckpointsOwnQuantizationMethodDecidesInProjBAWhenNothingIsStated(t *testing.T) {
+	base, err := data.Model("qwen3.5-397b-a17b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		declared, stated string
+		want             plan.TPLayout
+	}{
+		{"gptq", "", plan.TPReplicated}, {"awq", "", plan.TPReplicated}, {"GPTQ", "", plan.TPReplicated},
+		{"fp8", "", plan.TPColumn}, {"", "", plan.TPColumn},
+		{"fp8", "gptq", plan.TPReplicated}, {"gptq", "fp8", plan.TPColumn},
+	} {
+		g := *base
+		g.Global.QuantMethod = c.declared
+		s := shardingOf(vllmrules.Lookup(rulesVersion), &g)
+		s.quantization = c.stated
+		var got plan.TPLayout
+		for _, lk := range g.LayerKinds {
+			for _, n := range lk.Nodes {
+				if n.Role == "recurrent_in_proj_ba" {
+					got = s.tpLayout(n)
+				}
+			}
+		}
+		if got != c.want {
+			t.Errorf("checkpoint declares %q, deployment states %q: in_proj_ba is %q, want %q", c.declared, c.stated, got, c.want)
+		}
+	}
+}
