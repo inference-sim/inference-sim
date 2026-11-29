@@ -25,6 +25,7 @@ Usage:
 
 <vllm source root> is a directory holding vllm/ at commit 0fda86a35419c9c70dbfada224c838c10fbb62ad.
 """
+import __future__
 import ast
 import itertools
 import json
@@ -62,7 +63,9 @@ def constant(tree, name):
 def run(nodes, ns, rel):
     mod = ast.Module(body=nodes, type_ignores=[])
     ast.fix_missing_locations(mod)
-    exec(compile(mod, rel, "exec"), ns)
+    # Annotations are not evaluated (as under `from __future__ import annotations`): the signatures
+    # name vLLM types (VllmConfig) this namespace does not hold, and no decision reads an annotation.
+    exec(compile(mod, rel, "exec", flags=__future__.annotations.compiler_flag), ns)
 
 
 def load(root):
