@@ -288,6 +288,12 @@ go test ./cmd -run ClusterMatrix
    upstream refuses it) or a defect, which cites an open issue (X28). A defect means an engine does
    not lower the architecture: fix it in the engine (SUB-15), never in the catalog.
 5. Run the documentation check (below) and `blis catalog resolve --model <name> --chip <chip>`.
+6. Price it. Every kernel implementation the engines lower the model to needs a registry entry with a
+   stated method (VAL-2). A missing measurement gets a roofline or assumed entry, labelled on every
+   point that uses it, and is never a refusal. New entries follow §3.
+7. The decision stage needs no refit to answer the new model, because it reads the simulator's results
+   and the configuration's features. Its grades on the new model stay unmeasured until measured runs
+   of it exist, and the report says so. Once they exist, refresh the artifact (§4).
 
 ### 2. Move to a new engine version
 
@@ -337,6 +343,24 @@ go test ./internal/bytegate
    removes or changes, from the report's source and kernel-implementation parts. The plan states
    every launch; no default is resolved in the cost model.
 7. Update `stack.json` in the same change; `blis version` prints the pins.
+8. Refresh the decision artifact (§4), because the simulator's results moved. Then score the release
+   once (COV-9): coverage and the closeness grades may not fall against the previous release.
+
+What a move to a new engine version changes, and what it must not change:
+
+| Layer | Changes when the engine moves? | How |
+|---|---|---|
+| Engine module: scheduler, KV managers, connectors, resolution, lowering | yes | ported as a diff, oracle-equal on CPU (steps 3 to 5) |
+| The launches each step states | where upstream changed them | stated in the pull request (step 6); FID-11 |
+| Device coefficients, keyed by kernel implementation and chip | no, unless the release runs a kernel implementation the registry has no entry for; that one gets its own entry by §3 | registry |
+| Host costs of the engine's own code paths, keyed by code identity | only where that code changed | §3 |
+| Catalog | no | |
+| Decision artifact | refreshed | step 8 |
+
+Today a launch is priced at its host entry and added to the device time of the step
+(`substrate/kernel`). So a release that changes the number of launches moves every step's price, even
+where the GPU would hide the launch behind longer device work. For that reason, a change in launch
+counts also runs the end-to-end gate of §3 step 4.
 
 ### 3. Refit registry coefficients
 
