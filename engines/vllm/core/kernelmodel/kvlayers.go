@@ -373,6 +373,15 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 					case c.Owned && c.Kind == model.CacheKV,
 						c.Owned && c.Kind == model.CacheWindow && n.AttentionKind == model.AttentionSWA && c.Window == n.Window:
 						r.StateBytes = statedHeadBytes(n, c, ds.cacheDType, g)
+					case c.Owned && c.Kind == model.CacheIndex && n.AttentionKind == model.AttentionGQA:
+						// The MTP module is a decoder layer built with a sparse attention (MiniMaxM3DecoderLayer
+						// force_sparse_attn, vllm/models/minimax_m3/nvidia/mtp.py), so it registers the indexer's
+						// key cache as a target sparse layer does, marked the drafter's.
+						b, err := m3IndexerElemBytes(engine.IndexerKVDType, c, n.HeadDim)
+						if err != nil {
+							return nil, fmt.Errorf("drafter layer kind %s: %w", id, err)
+						}
+						r.Spec, r.NumKVHeads, r.ElemBytes = "indexer", 1, b
 					default:
 						return nil, fmt.Errorf("drafter layer kind %s states a %s cache, which is not mapped to a KV cache spec", id, c.Kind)
 					}
