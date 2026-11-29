@@ -162,3 +162,12 @@ func (r panicTagged) OwnsSequenceParallel(architecture string) bool {
 	}
 	return false
 }
+
+// Paging forwards the optional question to the rules, which answer none when they carry no such rule.
+func (r panicTagged) Paging(architecture string, family int, cache string) (int, int, bool) {
+	defer tag()
+	if o, ok := r.EngineRules.(pagingRules); ok {
+		return o.Paging(architecture, family, cache)
+	}
+	return 0, 0, false
+}

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 
@@ -131,6 +132,11 @@ func completeRuns(in Inputs) Inputs {
 			l.Plan.Stages = append(l.Plan.Stages, plan.LayerSpan{Start: s[0], End: s[1]})
 		}
 	}
+	// The page the engine's backends give each cache they page, as the catalog graphs stated it before
+	// the engines took it over (the recorded oracle, testdata/graph-sharding/pre-strip-paging.tsv).
+	if len(l.Plan.Cache.Paging) == 0 {
+		l.Plan.Cache.Paging = fixturePaging(in, family)
+	}
 	// The pages a request holds in each window ring, as an engine's lowering states them, unless
 	// the case already did: by the test rules, which are the answer the cost model itself gave
 	// before the engine stated it.
@@ -142,7 +148,17 @@ func completeRuns(in Inputs) Inputs {
 		}
 		maxInFlight := batches * int(l.Plan.Batch.Tokens)
 		spec, retained := max(l.Plan.Drafts.Chain, 0), int(l.Plan.Drafts.RetainedTokens)
-		for _, r := range model.WindowRings(g, in.Draft) {
+		rings := model.WindowRings(g, in.Draft)
+		for _, pg := range l.Plan.Cache.Paging {
+			g.EachNode(func(_ string, n model.Node) {
+				for _, c := range n.Caches {
+					if c.Kind == model.CacheWindow && c.Name == pg.Cache && c.Window > 0 && pg.BlockSize > 0 {
+						rings = append(rings, model.WindowRing{Window: c.Window, Block: pg.BlockSize})
+					}
+				}
+			})
+		}
+		for _, r := range rings {
 			c := model.Cache{Kind: model.CacheWindow, Window: r.Window, BlockSize: r.Block}
 			pages := func(inFlight, extra int) int {
 				return in.Rules.WindowPagesPerRequest(c, block, inFlight, extra, maxLen)
@@ -335,4 +351,62 @@ func restated(in Inputs) Inputs {
 	low.Plan.Sharding = nil
 	in.Lowered = &low
 	return completeRuns(in)
+}
+
+var (
+	pagingOracleOnce sync.Once
+	pagingOracle     map[string]plan.CachePaging
+)
+
+// fixturePaging is the page the catalog graphs of the target and the drafter stated for each owned
+// cache on this chip's capability family, from the recorded oracle: what an engine's lowering states.
+func fixturePaging(in Inputs, family int) []plan.CachePaging {
+	pagingOracleOnce.Do(func() {
+		pagingOracle = map[string]plan.CachePaging{}
+		f, err := os.Open("../../testdata/graph-sharding/pre-strip-paging.tsv")
+		if err != nil {
+			panic(err)
+		}
+		defer f.Close()
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			p := strings.Split(sc.Text(), "\t")
+			var b, a int
+			fmt.Sscanf(p[3], "%d", &b)
+			fmt.Sscanf(p[4], "%d", &a)
+			pagingOracle[strings.Join(p[:3], "\t")] = plan.CachePaging{Cache: p[2], BlockSize: b, PageAlignment: a}
+		}
+	})
+	var out []plan.CachePaging
+	seen := map[string]bool{}
+	for _, m := range []*model.Graph{in.Model, in.Draft} {
+		if m == nil {
+			continue
+		}
+		names := collectCacheNames(m)
+		sorted := make([]string, 0, len(names))
+		for name := range names {
+			sorted = append(sorted, name)
+		}
+		sort.Strings(sorted)
+		for _, name := range sorted {
+			if pg, ok := pagingOracle[fmt.Sprintf("%s\t%d\t%s", m.Name, family, name)]; ok && !seen[name] {
+				seen[name] = true
+				out = append(out, pg)
+			}
+		}
+	}
+	return out
+}
+
+func collectCacheNames(g *model.Graph) map[string]bool {
+	out := map[string]bool{}
+	g.EachNode(func(_ string, n model.Node) {
+		for _, c := range n.Caches {
+			if c.Owned {
+				out[c.Name] = true
+			}
+		}
+	})
+	return out
 }

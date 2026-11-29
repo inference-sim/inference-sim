@@ -3,8 +3,6 @@ package lowering
 import (
 	"testing"
 
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
-
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 )
 
@@ -20,10 +18,10 @@ func TestThePlanStatesThePagesARequestHoldsInEachWindowRing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rings := model.WindowRings(g)
+	rings := windowRings(l.Plan.Cache.Paging, g)
 	holds := l.Plan.Cache.WindowHolds
 	if len(rings) == 0 || len(holds) != len(rings) {
-		t.Fatalf("the model names %d window rings and the plan states %d holds", len(rings), len(holds))
+		t.Fatalf("the model names %d window rings (at the pages the engine gives them) and the plan states %d holds", len(rings), len(holds))
 	}
 	page, maxLen := int(l.Plan.PageTokens), int(l.Plan.MaxContext)
 	batches := 1

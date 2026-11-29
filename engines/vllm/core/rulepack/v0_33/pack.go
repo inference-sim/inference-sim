@@ -190,6 +190,21 @@ func Pack() *pack.Pack {
 		// DeepSeek-V4's (vllm/models/deepseek_v4/nvidia/model.py) keeps pipeline parallelism one
 		// for the data-parallel route only: (use_mega_moe or (data_parallel_size > 1 and
 		// pipeline_parallel_size == 1)).
+		// The pages the attention backends of DeepSeek-V4 and V4.1 give the caches they own. V4.1's
+		// sparse MLA and indexer backends accept only 64-token pages on SM90 and 128 on SM100
+		// (deepseek_v41/sparse_mla.py:89-90; v1/attention/backends/mla/indexer.py:277-278); the
+		// compressed and indexer caches take the engine's block, which is 64 here for both chips
+		// (known to differ on SM100, inference-sim/inference-sim#2470), and the window ring takes 32-token
+		// blocks (attention.py:554). Every packed record pads its page to the decode kernel's 576 B TMA
+		// stride on SM90 (attention.py:512, 1174-1176) and to 512 B on SM100 (attention.py:125-126). V4's
+		// compressed and indexer caches take 256-token pages, FlashMLA's and the V4 indexer's, and its
+		// window ring 64-token ones (attention.py:345-352; sparse_swa.py:82-84), padded to 576 B on both.
+		CachePagingRules: map[string]pack.ArchPaging{
+			enginefacts.ArchDeepseekV41: {Blocks: map[string]int{"compressed": 64, "index": 64, "swa": 32},
+				Alignment: map[int]int{9: 576, 10: 512}},
+			enginefacts.ArchDeepseekV4: {Blocks: map[string]int{"compressed": 256, "index": 256, "swa": 64},
+				Alignment: map[int]int{9: 576, 10: 576}},
+		},
 		ModelSequenceParallelRules: map[string]pack.SequenceParallelCondition{
 			enginefacts.ArchDeepseekV41: pack.SequenceParallelCondition{ExpertParallel: true,
 				TensorParallelAboveOne: true, MegaMoEOrDataParallelAboveOne: true},
@@ -534,7 +549,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 					// which a cache with its own page size lowers. One test covers both
 					// halves of the assert: a size above the block leaves the block itself
 					// as the remainder.
-					blocks := effectiveBlocks(in.Model, stated, pool.Parallel.PCP)
+					blocks := effectiveBlocks(p, in.Model, stated, pool.Parallel.PCP)
 					failing := 0
 					for _, b := range blocks {
 						if b%size != 0 {
@@ -1355,10 +1370,15 @@ func modelHasRecurrent(in pack.Input) bool {
 // answer is possible. When no group participates the engine takes the minimum over all groups,
 // which a model with only non-participating caches does not reach here (its KV and index
 // caches participate).
-func effectiveBlocks(g *model.Graph, stated, pcp int) []int {
+func effectiveBlocks(p *pack.Pack, g *model.Graph, stated, pcp int) []int {
 	sure, window := stated, stated
 	g.EachNode(func(_ string, n model.Node) {
 		for _, c := range n.Caches {
+			// The page a cache has is the backends' (CachePagingRules), which a graph does not state. The
+			// block sizes agree across the capability families a graph states, so the base family's holds.
+			if b, _, ok := p.Paging(g.Global.Architecture, 9, c.Name); ok && c.Owned {
+				c.BlockSize = b
+			}
 			if c.BlockSize < 1 {
 				continue
 			}

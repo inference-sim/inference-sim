@@ -46,6 +46,9 @@ type Pack struct {
 	// parallelism in this release, each with its condition, which ModelSequenceParallel
 	// evaluates.
 	ModelSequenceParallelRules map[string]SequenceParallelCondition
+	// CachePagingRules are the architectures whose attention backends fix the page of each cache they
+	// own, which the graph does not state (SUB-15): see ArchPaging and Paging.
+	CachePagingRules map[string]ArchPaging
 
 	// DefaultAll2AllBackend is the backend an unstated all2all_backend selects, and
 	// All2AllBackendRenames the accepted names the engine replaces with another before
@@ -448,4 +451,27 @@ func (p *Pack) DBOEngages(enabled bool, totalTokens int, uniformDecode bool) boo
 func (p *Pack) OwnsSequenceParallel(architecture string) bool {
 	_, ok := p.ModelSequenceParallelRules[architecture]
 	return ok
+}
+
+// ArchPaging is how an architecture's attention backends page the caches they own: the tokens a page
+// holds for each cache by name, and the byte alignment a packed record's page is padded to by the
+// capability family of the chip (the CUDA compute-capability major version).
+type ArchPaging struct {
+	Blocks    map[string]int
+	Alignment map[int]int
+}
+
+// Paging is the page this release's backends give the owned cache called cache of the architecture on
+// a chip of the capability family: its tokens and the alignment of its page in bytes, and whether the
+// architecture fixes one. A family the release states no alignment for gets none.
+func (p *Pack) Paging(architecture string, family int, cache string) (blockSize, pageAlignment int, ok bool) {
+	a, ok := p.CachePagingRules[architecture]
+	if !ok {
+		return 0, 0, false
+	}
+	b, ok := a.Blocks[cache]
+	if !ok {
+		return 0, 0, false
+	}
+	return b, a.Alignment[family], true
 }

@@ -177,6 +177,9 @@ type Model struct {
 	// indexerRules resolves the DeepSeek indexer's cache dtype, from the release's rules; nil when
 	// they carry no such rule (indexerKVDTypeRules).
 	indexerRules indexerKVDTypeRules
+	// pagingRules is the release's rule for how its backends page the caches they own; nil when they
+	// carry none.
+	pagingRules pagingRules
 	// resolveDPLB is the release's rule for the load-balancing mode a pool runs
 	// (enginefacts.EngineRules.ResolveDPLoadBalancing); nil when the build has no rules.
 	resolveDPLB func(deployment.Parallelism) deployment.DPLoadBalancing
@@ -516,6 +519,7 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 		m.substitutions = append(m.substitutions, *quant)
 	}
 	m.indexerRules, _ = in.Rules.(indexerKVDTypeRules)
+	m.pagingRules, _ = in.Rules.(pagingRules)
 	if in.Rules != nil {
 		m.resolveDPLB = in.Rules.ResolveDPLoadBalancing
 		m.windowPages = in.Rules.WindowPagesPerRequest

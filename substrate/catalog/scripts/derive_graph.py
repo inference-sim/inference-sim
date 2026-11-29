@@ -3343,12 +3343,6 @@ def ct_place_dense_mlp(kinds: list[dict[str, Any]], stack: dict[str, Any], quant
 # dtype to fp8_ds_mla (attention.py:106-122), whose pages pad to FlashMLA's 576 B stride
 # (attention.py:873; v1/attention/backends/mla/sparse_swa.py:84).
 DSV4_KV_RECORD_BYTES = 584
-DSV4_PAGE_ALIGNMENT = 576
-# The compressed and indexer caches take 256-token pages: FlashMLA and the V4 indexer
-# accept exactly that (sparse_mla.py:60-61; v1/attention/backends/mla/indexer.py:
-# 260-262), and the engine sizes its block from the backends' common size
-# (platforms/interface.py:616-697), so a page holds 64 entries at ratio 4 and 2 at 128.
-DSV4_SPARSE_BLOCK_TOKENS = 256
 
 
 def v4_expert_width(raw: dict[str, Any], cfg: dict[str, Any], by_expert_dtype: str,
@@ -3823,9 +3817,7 @@ def handler_deepseek_v4(cfg, raw, model):
              "kind": "sparse_mla",
              "n_q": index_heads, "n_kv": 1, "d_h": index_dim, "compress_ratio": 4,
              "caches": [{"name": "index", "kind": "index", "owned": True,
-                         "bytes_per_entry": index_record, "tokens_per_entry": 4,
-                         "block_size": DSV4_SPARSE_BLOCK_TOKENS,
-                         "page_alignment": DSV4_PAGE_ALIGNMENT}, state]},
+                         "bytes_per_entry": index_record, "tokens_per_entry": 4}, state]},
             # The logits land as an FP32 row per query token over the scanned entries,
             # read back by the top-k (sparse_attn_indexer.py:583-626, 726-785).
             context_work("index_logits_topk", per="query_token", bytes_per_entry=2 * fp32,
@@ -3849,13 +3841,10 @@ def handler_deepseek_v4(cfg, raw, model):
             index_topk=topk if ratio == 4 else None,
         )
         node["caches"] = [{"name": "swa", "kind": "window", "owned": True,
-                           "bytes_per_entry": record, "window": window,
-                           "block_size": 64, "page_alignment": DSV4_PAGE_ALIGNMENT}]
+                           "bytes_per_entry": record, "window": window}]
         if ratio > 1:
             node["caches"].append({"name": "compressed", "kind": "kv", "owned": True,
-                                   "bytes_per_entry": record, "tokens_per_entry": ratio,
-                                   "block_size": DSV4_SPARSE_BLOCK_TOKENS,
-                                   "page_alignment": DSV4_PAGE_ALIGNMENT})
+                                   "bytes_per_entry": record, "tokens_per_entry": ratio})
         node["caches"] += extra_caches
         return node
 
@@ -4156,14 +4145,6 @@ DSV41_SM90_KV_RECORD_BYTES = 584
 # of them: `index_head_dim + index_head_dim // 128 * 4` (attention.py:89-97). The
 # MXFP4 layout is opt-in and raises on anything but SM100
 # (v1/attention/backends/mla/indexer.py:58-73).
-# Every packed V4.1 page is padded to the SM90 decode kernel's 576 B TMA stride
-# (attention.py:512, 1174-1176); SM100's 512 is the architecture overlay's.
-DSV41_SM90_PAGE_ALIGNMENT = 576
-# The compressed and indexer caches take the engine's block, which V4.1's backends fix:
-# its sparse MLA and indexer backends accept only 64-token pages on SM90 and 128 on
-# SM100 (deepseek_v41/sparse_mla.py:89-90; v1/attention/backends/mla/indexer.py:277-278),
-# and the engine picks the size every backend accepts (platforms/interface.py:616-697).
-DSV41_SM90_SPARSE_BLOCK_TOKENS = 64
 # MXFP8 weights' resident scale: the checkpoint's 32 x 32 UE8M0 blocks repeated to one
 # byte per 32 elements of a row at load (model_executor/layers/quantization/modelopt.py:
 # 2200-2248).
@@ -4527,22 +4508,17 @@ def handler_deepseek_v41(cfg, raw, model):
     # 1166-1195; compressor.py:146-163). A reader states its owner's record exactly and
     # finds the owner by name, as the nearest earlier layer that owns one -- vLLM's own
     # `max(s for s in kv_source_layers if s <= layer_id)` (attention.py:333-338).
-    # Pages: the window ring takes 32-token blocks (attention.py:554); every packed
-    # record pads its page to the decode kernel's 576 B TMA stride on SM90 (:512, and
-    # :1174-1176 for the index cache, which shares the block).
+    # How the engine pages these caches (the window ring's block, the records' padding) is the
+    # engine's lowering of the model, not a fact of the checkpoint (SUB-15).
     def window_cache():
         return {"name": "swa", "kind": "window", "owned": True,
-                "bytes_per_entry": record, "window": window, "block_size": 32,
-                "page_alignment": DSV41_SM90_PAGE_ALIGNMENT}
+                "bytes_per_entry": record, "window": window}
 
     def compressed_cache(ratio, owned):
         cache = {"name": "compressed", "kind": "kv", "owned": owned,
                  "bytes_per_entry": record}
         if ratio > 1:
             cache["tokens_per_entry"] = ratio
-        if owned:
-            cache["block_size"] = DSV41_SM90_SPARSE_BLOCK_TOKENS
-            cache["page_alignment"] = DSV41_SM90_PAGE_ALIGNMENT
         return cache
 
     def index_cache(ratio, owned):
@@ -4550,9 +4526,6 @@ def handler_deepseek_v41(cfg, raw, model):
                  "bytes_per_entry": index_record}
         if ratio > 1:
             cache["tokens_per_entry"] = ratio
-        if owned:
-            cache["block_size"] = DSV41_SM90_SPARSE_BLOCK_TOKENS
-            cache["page_alignment"] = DSV41_SM90_PAGE_ALIGNMENT
         return cache
 
     def ring_cache():
@@ -5054,10 +5027,9 @@ def handler_deepseek_v41(cfg, raw, model):
             "capability_family": 10,
             "nodes": [{"role": "wo_a", "weight_dtype": "fp8"}],
             "caches": [
-                {"name": "swa", "bytes_per_entry": 528, "page_alignment": 512},
-                {"name": "compressed", "bytes_per_entry": 528, "page_alignment": 512,
+                {"name": "swa", "bytes_per_entry": 528},
+                {"name": "compressed", "bytes_per_entry": 528,
                  "bytes_by_cache_dtype": {"nvfp4_ds_mla": 288}},
-                {"name": "index", "page_alignment": 512},
             ],
         }],
     }

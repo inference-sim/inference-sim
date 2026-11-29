@@ -74,15 +74,11 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 64
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: true
       bytes_per_entry: 584
       tokens_per_entry: 128
-      block_size: 256
-      page_alignment: 576
     - name: compressor_state
       kind: state
       owned: true
@@ -262,15 +258,11 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 64
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: true
       bytes_per_entry: 584
       tokens_per_entry: 128
-      block_size: 256
-      page_alignment: 576
     - name: compressor_state
       kind: state
       owned: true
@@ -471,8 +463,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 132
       tokens_per_entry: 4
-      block_size: 256
-      page_alignment: 576
     - name: index_compressor_state
       kind: state
       owned: true
@@ -507,15 +497,11 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 64
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: true
       bytes_per_entry: 584
       tokens_per_entry: 4
-      block_size: 256
-      page_alignment: 576
     - name: compressor_state
       kind: state
       owned: true
@@ -711,15 +697,11 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 64
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: true
       bytes_per_entry: 584
       tokens_per_entry: 128
-      block_size: 256
-      page_alignment: 576
     - name: compressor_state
       kind: state
       owned: true
@@ -912,8 +894,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 132
       tokens_per_entry: 4
-      block_size: 256
-      page_alignment: 576
     - name: index_compressor_state
       kind: state
       owned: true
@@ -948,15 +928,11 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 64
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: true
       bytes_per_entry: 584
       tokens_per_entry: 4
-      block_size: 256
-      page_alignment: 576
     - name: compressor_state
       kind: state
       owned: true
@@ -1139,8 +1115,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 64
-      page_alignment: 576
   - op: Elementwise
     role: o_inv_rope_quant
     bytes_per_token: 198656

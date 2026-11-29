@@ -126,9 +126,6 @@ func TestV41FieldRejects(t *testing.T) {
 		{"empty per-dtype key", "caches[1].bytes_by_cache_dtype: a cache dtype name is empty", func(g *Graph) {
 			source(g)[1].Caches[1].BytesByCacheDType = map[string]int{"": 288}
 		}},
-		{"reader restating paging", "caches[1].page_alignment: describes how the owning layer pages", func(g *Graph) {
-			g.LayerKinds[1].Nodes[0].Caches[1].PageAlignment = 576
-		}},
 		{"reader missing the owner's per-dtype record", "but layer 0 owns it", func(g *Graph) {
 			source(g)[1].Caches[1].BytesByCacheDType = map[string]int{"nvfp4_ds_mla": 288}
 		}},

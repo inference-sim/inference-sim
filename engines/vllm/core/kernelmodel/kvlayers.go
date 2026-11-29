@@ -85,7 +85,7 @@ func (m *Model) KVLayers() ([]KVLayerRun, error) {
 // serving is what the layers' caches turn on beside the graph and the pool.
 func (m *Model) serving(runner string) deepseekServing {
 	return deepseekServing{runner: runner, family: m.id.capabilityMajor, cacheDType: m.cacheDType,
-		indexer: m.indexerRules, mamba: m.resolved.mamba, mambaErr: m.resolved.mambaErr}
+		indexer: m.indexerRules, paging: m.pagingRules, mamba: m.resolved.mamba, mambaErr: m.resolved.mambaErr}
 }
 
 // PipelineStages is the pool's pipeline_parallel_size, at least one.
@@ -477,6 +477,9 @@ type deepseekServing struct {
 	// indexer resolves attention_config.indexer_kv_dtype for the DeepSeek indexer; nil when the
 	// release's rules carry no such rule.
 	indexer indexerKVDTypeRules
+	// paging is the release's rule for the page the attention backends give an owned cache, nil where
+	// the rules carry none (SUB-15).
+	paging pagingRules
 	// mamba is the spec the model's recurrent layers build (planMamba), nil for a model with none,
 	// and mambaErr why they are not mapped.
 	mamba    *mambaPlan
@@ -557,6 +560,13 @@ func deepseekKVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 			scorer := n.Role == "block_index_scores"
 			for i := range n.Caches {
 				c := &n.Caches[i]
+				if c.Owned && ds.paging != nil {
+					if b, a, ok := ds.paging.Paging(g.Global.Architecture, ds.family, c.Name); ok {
+						paged := *c
+						paged.BlockSize, paged.PageAlignment = b, a
+						c = &paged
+					}
+				}
 				if !c.Owned {
 					continue
 				}
@@ -680,4 +690,10 @@ func v4CompressorState(c *model.Cache, ratio, alignment int) KVLayerRun {
 	}
 	return KVLayerRun{Spec: "sliding_window_mla", SlidingWindow: coff * ratio, NumKVHeads: 1,
 		HeadSize: c.BytesPerEntry / 4, BlockSize: block, ElemBytes: 4, Alignment: alignment}
+}
+
+// pagingRules is the release's rule for the page the attention backends give an owned cache of an
+// architecture on a chip of a capability family.
+type pagingRules interface {
+	Paging(architecture string, family int, cache string) (blockSize, pageAlignment int, ok bool)
 }

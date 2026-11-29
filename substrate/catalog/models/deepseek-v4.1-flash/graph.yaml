@@ -58,8 +58,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
@@ -222,8 +220,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
@@ -407,8 +403,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 132
       tokens_per_entry: 2
-      block_size: 64
-      page_alignment: 576
   - op: Elementwise
     role: index_logits_topk
     context:
@@ -438,15 +432,11 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: true
       bytes_per_entry: 584
       tokens_per_entry: 2
-      block_size: 64
-      page_alignment: 576
     - name: compressor_ring
       kind: state
       owned: true
@@ -619,8 +609,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: false
@@ -832,8 +820,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 132
       tokens_per_entry: 2
-      block_size: 64
-      page_alignment: 576
   - op: Elementwise
     role: index_logits_topk
     context:
@@ -863,15 +849,11 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: true
       bytes_per_entry: 584
       tokens_per_entry: 2
-      block_size: 64
-      page_alignment: 576
     - name: compressor_ring
       kind: state
       owned: true
@@ -1088,8 +1070,6 @@ layer_kinds:
       kind: index
       owned: true
       bytes_per_entry: 132
-      block_size: 64
-      page_alignment: 576
   - op: Elementwise
     role: index_logits_topk
     context:
@@ -1130,14 +1110,10 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: true
       bytes_per_entry: 584
-      block_size: 64
-      page_alignment: 576
   - op: Elementwise
     role: prefill_dequant_gather
     context:
@@ -1309,8 +1285,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: false
@@ -1503,8 +1477,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: false
@@ -1666,8 +1638,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
@@ -1802,8 +1772,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
@@ -1938,8 +1906,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
@@ -2171,14 +2137,10 @@ arch_overrides:
   caches:
   - name: swa
     bytes_per_entry: 528
-    page_alignment: 512
   - name: compressed
     bytes_per_entry: 528
-    page_alignment: 512
     bytes_by_cache_dtype:
       nvfp4_ds_mla: 288
-  - name: index
-    page_alignment: 512
 speculator:
   method: dspark
   num_spec_tokens: 5

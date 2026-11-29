@@ -65,6 +65,19 @@ type CacheFormat struct {
 	// How many pages an engine lets a request hold is its KV manager's rule (X3), so the cost model
 	// reads the count and derives none (SUB-6). A ring with no entry is refused.
 	WindowHolds []WindowHold
+	// Paging states the page the engine's attention backends give each cache the model's graph names
+	// that they fix the page of, by the cache's name: its tokens and the alignment its page's bytes
+	// round up to (SUB-15). A cache with no entry takes the engine's block size and no padding.
+	Paging []CachePaging
+}
+
+// CachePaging is the page of one owned cache of the pool's model graph.
+type CachePaging struct {
+	// Cache is the cache's name in the graph.
+	Cache string
+	// BlockSize is the tokens one page holds, and PageAlignment the byte multiple a page's size
+	// rounds up to; zero is the engine's block size, and no padding.
+	BlockSize, PageAlignment int
 }
 
 // WindowHold is the pages one request holds in one window ring (a window of Window tokens in
@@ -382,6 +395,19 @@ func (p PoolPlan) ValidateResolved() error {
 		for j := range i {
 			if p.TokenShardedRoles[j] == r {
 				bad = append(bad, fmt.Sprintf("TokenShardedRoles[%d] names role %q, which TokenShardedRoles[%d] already does", i, r, j))
+			}
+		}
+	}
+	for i, c := range p.Cache.Paging {
+		switch {
+		case c.Cache == "":
+			bad = append(bad, fmt.Sprintf("Cache.Paging[%d] names no cache", i))
+		case c.BlockSize < 0 || c.PageAlignment < 0:
+			bad = append(bad, fmt.Sprintf("Cache.Paging[%d] (%s) states a negative size", i, c.Cache))
+		}
+		for j := range i {
+			if p.Cache.Paging[j].Cache == c.Cache {
+				bad = append(bad, fmt.Sprintf("Cache.Paging[%d] names cache %q, which Cache.Paging[%d] already does", i, c.Cache, j))
 			}
 		}
 	}

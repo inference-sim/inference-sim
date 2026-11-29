@@ -208,3 +208,57 @@ func TestAQuantizedDeltaNetsInProjBAIsReplicatedWhereVLLMReplicatesIt(t *testing
 		}
 	}
 }
+
+// The page the release's attention backends give each owned cache of the DeepSeek-V4 and V4.1 graphs
+// is what the graphs stated before the engine took it over (testdata/graph-sharding/pre-strip-paging.tsv):
+// every row of the recorded oracle, and no cache the oracle does not record.
+func TestTheEnginesCachePagingIsWhatTheGraphsStated(t *testing.T) {
+	f, err := os.Open("../../../../testdata/graph-sharding/pre-strip-paging.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	rules := vllmrules.Lookup(rulesVersion)
+	recorded := map[string]bool{}
+	rows := 0
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		p := strings.Split(sc.Text(), "\t")
+		var family, block, align int
+		fmt.Sscanf(p[1], "%d", &family)
+		fmt.Sscanf(p[3], "%d", &block)
+		fmt.Sscanf(p[4], "%d", &align)
+		g, err := data.Model(p[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		recorded[fmt.Sprintf("%s\t%d\t%s", p[0], family, p[2])] = true
+		b, a, ok := rules.Paging(g.Global.Architecture, family, p[2])
+		if !ok || b != block || a != align {
+			t.Errorf("%s on family %d: cache %s is paged %d tokens aligned to %d by the engine (%t), the graph stated %d and %d",
+				p[0], family, p[2], b, a, ok, block, align)
+		}
+		rows++
+	}
+	if rows != 24 {
+		t.Errorf("the oracle has %d rows, want 24", rows)
+	}
+	// And no owned cache the oracle does not record is paged by the engine.
+	ents, _ := os.ReadDir("../../../../substrate/catalog/models")
+	for _, e := range ents {
+		g, err := data.Model(e.Name())
+		if err != nil {
+			continue
+		}
+		g.EachNode(func(_ string, n model.Node) {
+			for _, c := range n.Caches {
+				for _, family := range []int{9, 10} {
+					if _, _, ok := rules.Paging(g.Global.Architecture, family, c.Name); ok && c.Owned &&
+						!recorded[fmt.Sprintf("%s\t%d\t%s", e.Name(), family, c.Name)] {
+						t.Errorf("%s: the engine pages cache %s on family %d, which the graph never stated", e.Name(), c.Name, family)
+					}
+				}
+			}
+		})
+	}
+}

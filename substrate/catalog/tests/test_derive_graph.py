@@ -4025,11 +4025,10 @@ def test_deepseek_v41_blackwell_overlay_runs_wo_a_natively_and_stores_the_mxfp8_
                 assert weight_cost(a, glob) == weight_cost(b, glob), a.get("role")
     # 3 x 528/2 + 528 for the stream, and the indexer keys unchanged at 330.
     assert v41_kv_bytes_per_context_token(sm100) == 1_650
-    compressed = {(c["bytes_per_entry"], c.get("page_alignment"),
-                   frozen(c.get("bytes_by_cache_dtype")))
+    compressed = {(c["bytes_per_entry"], frozen(c.get("bytes_by_cache_dtype")))
                   for nodes in expanded_layers(sm100) for n in nodes
                   for c in n.get("caches", []) if c["name"] == "compressed" and c["owned"]}
-    assert compressed == {(528, 512, frozen({"nvfp4_ds_mla": 288}))}
+    assert compressed == {(528, frozen({"nvfp4_ds_mla": 288}))}
 
 
 def test_deepseek_v41_engram_tables_live_in_host_memory_at_their_stored_width():
@@ -5093,8 +5092,6 @@ def test_deepseek_v4_owned_caches_hold_what_vllm_allocates():
                    g, g["speculator"]["stack"])
                for n in nodes for c in n.get("caches", []) if c["kind"] == "window"]
     assert len(windows) == t["num_hidden_layers"] + 1
-    assert {(c["window"], c["bytes_per_entry"], c["block_size"], c["page_alignment"])
-            for c in windows} == {(128, 584, 64, 576)}
 
 
 def v4_expected_traffic(t: dict, role: str, ratio: int) -> float | None:
@@ -5321,19 +5318,6 @@ def test_deepseek_v4_launch_rules_hold_for_any_ratio_vector():
         check_v4_launches(v4_derive(t), t, draw)
 
 
-def test_deepseek_v4_states_the_pages_vllm_allocates():
-    """Each owned cache's record, tokens per entry, page size and alignment, as
-    literals: 584 B records in 64-token window pages and 256-token compressed pages,
-    132 B indexer keys in 256-token pages, all padded to FlashMLA's 576 B stride
-    (sparse_swa.py:82-84; sparse_mla.py:60-61; attention.py:865-879, 1010-1021)."""
-    g = v4_graph()
-    held = {(c["name"], c["bytes_per_entry"], c.get("tokens_per_entry", 1),
-             c.get("block_size"), c.get("page_alignment"))
-            for nodes in expanded_layers(g) + expanded_layers(g, g["speculator"]["stack"])
-            for n in nodes for c in n.get("caches", []) if c["kind"] != "state"}
-    assert held == {("swa", 584, 1, 64, 576), ("compressed", 584, 4, 256, 576),
-                    ("compressed", 584, 128, 256, 576), ("index", 132, 4, 256, 576)}
-
 
 def test_deepseek_v4_state_rows_follow_the_tokens_in_flight():
     """Without a draft, one token is in flight per decode step, so each state holds
@@ -5349,35 +5333,6 @@ def test_deepseek_v4_state_rows_follow_the_tokens_in_flight():
     assert states == {("compressor_state", 8192, 12), ("compressor_state", 4096, 136),
                       ("index_compressor_state", 2048, 12)}
 
-
-def test_deepseek_v41_states_the_pages_vllm_allocates():
-    """V4.1's owned caches, as literals, on SM90 and under the SM100 overlay: 584 B
-    records in 32-token window pages (attention.py:547-558) and 64-token compressed
-    and indexer pages on SM90 (sparse_mla.py:89-90; indexer.py:277-278), padded to
-    576 B; the 132 B key; the 8-row FP32 ring. SM100 stores the 528 B MXFP8 record,
-    pads to 512 B, and adds the 288 B NVFP4 compressed record (attention.py:500-517)."""
-    g = v41_graph()
-    def held(graph):
-        return {(c["name"], c["bytes_per_entry"], c.get("tokens_per_entry", 1),
-                 c.get("block_size"), c.get("page_alignment"),
-                 frozen(c.get("bytes_by_cache_dtype")), c.get("entries"))
-                for nodes in expanded_layers(graph) + expanded_layers(
-                    graph, graph["speculator"]["stack"])
-                for n in nodes for c in n.get("caches", []) if c["owned"]}
-    assert held(g) == {
-        ("swa", 584, 1, 32, 576, None, None),
-        ("compressed", 584, 2, 64, 576, None, None),
-        ("compressed", 584, 1, 64, 576, None, None),
-        ("index", 132, 2, 64, 576, None, None),
-        ("index", 132, 1, 64, 576, None, None),
-        ("compressor_ring", 4096, 1, None, None, None, 8)}
-    assert held(apply_capability_overlay(g, 10)) == {
-        ("swa", 528, 1, 32, 512, None, None),
-        ("compressed", 528, 2, 64, 512, frozen({"nvfp4_ds_mla": 288}), None),
-        ("compressed", 528, 1, 64, 512, frozen({"nvfp4_ds_mla": 288}), None),
-        ("index", 132, 2, 64, 512, None, None),
-        ("index", 132, 1, 64, 512, None, None),
-        ("compressor_ring", 4096, 1, None, None, None, 8)}
 
 
 def test_deepseek_v41_ring_grows_with_the_draft_block():

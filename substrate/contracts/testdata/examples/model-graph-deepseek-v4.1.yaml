@@ -47,8 +47,7 @@ layer_kinds:
     qk_rope_head_dim: 64
     window: 128
     caches:
-    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128,
-       block_size: 32, page_alignment: 576}
+    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128}
   # MXFP8 is a Blackwell-only BMM, so on SM90 wo_a is dequantized to BF16 at load; its
   # E8M0 scales stay resident.
   - {op: GEMM, role: wo_a, n: 8192, k: 4096, weight_dtype: bf16,
@@ -86,8 +85,7 @@ layer_kinds:
     qk_rope_head_dim: 64
     window: 128
     caches:
-    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128,
-       block_size: 32, page_alignment: 576}
+    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128}
   edges: [[0, 1], [1, 2], [2, 3]]
 
 # Layers 2, 8 and 14 own the ratio-2 compressed cache, the indexer key cache and the
@@ -110,8 +108,7 @@ layer_kinds:
     d_h: 128
     compress_ratio: 2
     caches:
-    - {name: index, kind: index, owned: true, bytes_per_entry: 132, tokens_per_entry: 2,
-       page_alignment: 576}
+    - {name: index, kind: index, owned: true, bytes_per_entry: 132, tokens_per_entry: 2}
   - op: Attention
     holds_engine_kv: true
     kind: sparse_mla
@@ -123,10 +120,8 @@ layer_kinds:
     index_topk: 512
     compress_ratio: 2
     caches:
-    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128,
-       block_size: 32, page_alignment: 576}
-    - {name: compressed, kind: kv, owned: true, bytes_per_entry: 584, tokens_per_entry: 2,
-       page_alignment: 576}
+    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128}
+    - {name: compressed, kind: kv, owned: true, bytes_per_entry: 584, tokens_per_entry: 2}
     - {name: compressor_ring, kind: state, owned: true, bytes_per_entry: 4096, entries: 8}
   # The prefill path dequantizes the whole compressed stream into a BF16 workspace once
   # per step: read each record, whatever size it is on the chip and cache dtype, and
@@ -152,8 +147,7 @@ layer_kinds:
     d_h: 128
     compress_ratio: 2
     caches:
-    - {name: index, kind: index, owned: true, bytes_per_entry: 132, tokens_per_entry: 2,
-       page_alignment: 576}
+    - {name: index, kind: index, owned: true, bytes_per_entry: 132, tokens_per_entry: 2}
   - op: Attention
     holds_engine_kv: true
     kind: sparse_mla
@@ -165,10 +159,8 @@ layer_kinds:
     index_topk: 512
     compress_ratio: 2
     caches:
-    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128,
-       block_size: 32, page_alignment: 576}
-    - {name: compressed, kind: kv, owned: true, bytes_per_entry: 584, tokens_per_entry: 2,
-       page_alignment: 576}
+    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128}
+    - {name: compressed, kind: kv, owned: true, bytes_per_entry: 584, tokens_per_entry: 2}
     - {name: compressor_ring, kind: state, owned: true, bytes_per_entry: 4096, entries: 8}
   edges: [[0, 1], [1, 2], [2, 3]]
 - id: csa2_reader
@@ -184,8 +176,7 @@ layer_kinds:
     index_topk: 512
     compress_ratio: 2
     caches:
-    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128,
-       block_size: 32, page_alignment: 576}
+    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128}
     - {name: compressed, kind: kv, owned: false, bytes_per_entry: 584, tokens_per_entry: 2}
 
 # Layer 20 owns the ratio-1 compressed and indexer caches the rest of the stack reads.
@@ -200,7 +191,7 @@ layer_kinds:
     d_h: 128
     compress_ratio: 1
     caches:
-    - {name: index, kind: index, owned: true, bytes_per_entry: 132, page_alignment: 576}
+    - {name: index, kind: index, owned: true, bytes_per_entry: 132}
   - op: Attention
     holds_engine_kv: true
     kind: sparse_mla
@@ -212,9 +203,8 @@ layer_kinds:
     index_topk: 512
     compress_ratio: 1
     caches:
-    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128,
-       block_size: 32, page_alignment: 576}
-    - {name: compressed, kind: kv, owned: true, bytes_per_entry: 584, page_alignment: 576}
+    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128}
+    - {name: compressed, kind: kv, owned: true, bytes_per_entry: 584}
   edges: [[0, 1]]
 - id: csa1_reader
   nodes:
@@ -229,8 +219,7 @@ layer_kinds:
     index_topk: 512
     compress_ratio: 1
     caches:
-    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128,
-       block_size: 32, page_alignment: 576}
+    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128}
     - {name: compressed, kind: kv, owned: false, bytes_per_entry: 584}
 # Layers 24, 28, 32 and 36 score the context with their own queries over layer 20's
 # indexer keys, and mask the FP32 scores to layer 20's candidate blocks with -inf stores:
@@ -261,8 +250,7 @@ layer_kinds:
     index_topk: 512
     compress_ratio: 1
     caches:
-    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128,
-       block_size: 32, page_alignment: 576}
+    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128}
     - {name: compressed, kind: kv, owned: false, bytes_per_entry: 584}
   edges: [[0, 1], [1, 2]]
 
@@ -280,8 +268,7 @@ layer_kinds:
     qk_rope_head_dim: 64
     window: 133
     caches:
-    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128,
-       block_size: 32, page_alignment: 576}
+    - {name: swa, kind: window, owned: true, bytes_per_entry: 584, window: 128}
   - {op: GroupedGEMM, shared: false, role: experts, n: 2304, k: 5120, experts: 128, top_k: 3,
      weight_dtype: mxfp4}
   - {op: All2All, role: moe_dispatch_combine}
@@ -350,7 +337,6 @@ arch_overrides:
   nodes:
   - {role: wo_a, weight_dtype: fp8}
   caches:
-  - {name: swa, bytes_per_entry: 528, page_alignment: 512}
-  - {name: compressed, bytes_per_entry: 528, page_alignment: 512,
+  - {name: swa, bytes_per_entry: 528}
+  - {name: compressed, bytes_per_entry: 528,
      bytes_by_cache_dtype: {nvfp4_ds_mla: 288}}
-  - {name: index, page_alignment: 512}

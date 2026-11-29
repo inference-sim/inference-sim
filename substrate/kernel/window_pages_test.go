@@ -138,3 +138,40 @@ func TestEachWindowHoldTheEngineStatesMovesAHold(t *testing.T) {
 		t.Fatal("every ring holds the same steady pages, so exchanging them proves nothing")
 	}, steady)
 }
+
+// SUB-15: how the engine's attention backends page a cache is its statement (Plan.Cache.Paging), not
+// the graph's. A cache the plan states another page for is sized at it; one it names no page for takes
+// the engine's block and no padding.
+func TestTheCachePagingTheEngineStatesMovesThePrice(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := planCase(t, d, "deepseek-v4.1-flash", "h200", 1, "tp: 8, pp: 1, dp: 1", nil)
+	if len(in.Lowered.Plan.Cache.Paging) == 0 {
+		t.Fatal("the fixture states no paging for a model whose backends fix the pages of its caches")
+	}
+	was := prices(t, in)
+	for name, edit := range map[string]func(*plan.CachePaging){
+		"BlockSize":     func(p *plan.CachePaging) { p.BlockSize *= 2 },
+		"PageAlignment": func(p *plan.CachePaging) { p.PageAlignment = 1024 },
+		"Cache":         func(p *plan.CachePaging) { p.Cache = "nowhere" },
+	} {
+		changed := planCase(t, d, "deepseek-v4.1-flash", "h200", 1, "tp: 8, pp: 1, dp: 1", nil)
+		l := cloneLowered(*changed.Lowered)
+		l.Plan.Cache.Paging = append([]plan.CachePaging(nil), l.Plan.Cache.Paging...)
+		for i := range l.Plan.Cache.Paging {
+			if name == "Cache" && i > 0 {
+				break // two entries cannot name one cache
+			}
+			edit(&l.Plan.Cache.Paging[i])
+		}
+		changed.Lowered = &l
+		// A window cache's hold is stated for the page it is paged at, so the holds follow it.
+		l.Plan.Cache.WindowHolds = nil
+		changed = completeRuns(changed)
+		if got := prices(t, changed); got == was {
+			t.Errorf("%s: stating another value leaves every price unchanged", name)
+		}
+	}
+}

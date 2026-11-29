@@ -109,6 +109,13 @@ func (k *Kernel) cacheTerms(stated []price.PlannedCache, count, layer int) []cac
 			// A reader adds read traffic and nothing resident: the cache is its owner's.
 			continue
 		}
+		// The page the engine's backends give the cache is its statement (Plan.Cache.Paging), not the
+		// graph's.
+		for _, g := range k.low.Cache.Paging {
+			if g.Cache == c.Name {
+				c.BlockSize, c.PageAlignment = g.BlockSize, g.PageAlignment
+			}
+		}
 		block := c.BlockSize
 		if block < 1 {
 			block = max(k.blockSize, 1)
