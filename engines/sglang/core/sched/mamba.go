@@ -55,8 +55,8 @@ type mambaTrack struct {
 	// LazySpecPositions is mamba_lazy_spec_track_positions_cpu: each request's planned tracking position
 	// for the verify pass (-1 has no slot).
 	LazySpecPositions []int
-	CowDst         []int64
-	ClearIdx       []int64
+	CowDst            []int64
+	ClearIdx          []int64
 }
 
 // dropTracks is what merge_batch does to the fields (schedule_batch.py:3498-3507): the tracking
