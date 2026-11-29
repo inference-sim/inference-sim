@@ -48,7 +48,7 @@ type Provenance struct {
 	// Module is this module's version as the build recorded it: a release tag, or a
 	// pseudo-version naming the commit; "(devel)" in a build of this repository itself.
 	Module string `json:"module" yaml:"module"`
-	// Behaviour names the behaviour the engine executes: "vllm-0.33.0", or a compatibility
+	// Behaviour names the behaviour the engine executes: "vllm-" followed by Upstream.Version, or a compatibility
 	// behaviour a scenario selected (see Compat).
 	Behaviour string `json:"behaviour" yaml:"behaviour"`
 	// Backports are the vLLM commits, newer than UpstreamCommit, whose model code the build
