@@ -334,6 +334,11 @@ jobs:
           for s in oracle/scenarios-sched-mamba/*.json; do
             python -I oracle/run_sched_mamba.py sglang-source "$s" "shard-out/oracle-traces-mamba-pools/sched/$(basename "$s" .json).trace.json"
           done
+          # The scheduler under speculation, the EAGLE worker's passes scripted (oracle/run_sched_spec.py).
+          mkdir -p shard-out/oracle-traces-mamba-pools/spec
+          for s in oracle/scenarios-sched-spec/*.json; do
+            python -I oracle/run_sched_spec.py sglang-source "$s" "shard-out/oracle-traces-mamba-pools/spec/$(basename "$s" .json).trace.json"
+          done
       # S13: the normal scheduling loop, with the state each step leaves (oracle/run_sched.py).
       # The scenarios, sorted by name, go to the shards in turn: shard i runs scenarios i, i+N, ...
       - name: trace the scheduling loop
