@@ -1,7 +1,7 @@
 {
  "description": "The lazy extra buffer under speculation with an interval no wider than a verify: two verifies in flight cross in a row, so the second plan names the slot the first promoted.",
  "model": "Qwen/Qwen3.5-397B-A17B (reduced)",
- "model_dir": "tiny-hybrid-mtp",
+ "model_dir": "tiny-hybrid-mtp-c4",
  "seed": 0,
  "vocab_size": 248320,
  "sampled_token": 13,

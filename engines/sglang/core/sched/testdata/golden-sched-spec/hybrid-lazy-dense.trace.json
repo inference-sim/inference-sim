@@ -31,7 +31,7 @@
    "mamba_size": 24,
    "path_state_cap": 1,
    "ping_pong_size": 2,
-   "state_chunk_size": 64,
+   "state_chunk_size": 4,
    "track_interval": 4,
    "tree_slot_interval": 64
   },
@@ -92,7 +92,7 @@
   "max_total_num_tokens": 4096
  },
  "provenance": {
-  "blis_sglang_commit": "a24c3e77ee5b12463908ab0fb2554d8949b52865+dirty",
+  "blis_sglang_commit": "c33632462b77be7853afc7ccfbe890dd6786f05f+dirty",
   "lockfile_sha256": "6e08f237723633701d731058a3358d19c93e36841ae681ac8f19e58a1b6c7d77",
   "mock_version": "gpu-mock/13+157ab4c8fb9f",
   "model": "Qwen/Qwen3.5-397B-A17B (reduced)",
@@ -106,14 +106,14 @@
    "oracle/run_sched_mamba.py": "7755db109b89c55ee11a904c8d0e8dd5d7b379320e51c7e6295cd5ae15dfe9d4",
    "oracle/run_sched_spec.py": "c616edf8af9f94a7a959a207aa39c51845abad693b987b1cbb0107e197a23ae2",
    "oracle/run_scheduler.py": "7d624d8c7cf66f9daf849d6029f7e5af71bc9ed06fca712f0c1b5b7aa9a96ceb",
-   "oracle/scenarios-sched-spec/hybrid-lazy-dense.json": "d6b3d94a70bac23474d5f7787884ecbace83e17064c69299e75d293315edb24d",
+   "oracle/scenarios-sched-spec/hybrid-lazy-dense.json": "c9ffe91ad4612aa7dfea750846657b1d7d7162b9323e4ed38080a4d985419764",
    "oracle/stubs.py": "e30a3a770e3a4f91008449145089328ba8fbb83b35bda7082e1c77e323eb1692",
    "oracle/traces.py": "66d1818a2eb1b3d8bbfa3c5988bc088a8741798e46e536152ab368961bbd28a6"
   },
   "platform": "darwin-arm64",
   "python": "3.12.16",
   "requirements_lock_sha256": "800ae40c627115119e8e011de073df8005a70924979f4a1597411c7768d9f807",
-  "scenario_sha256": "d6b3d94a70bac23474d5f7787884ecbace83e17064c69299e75d293315edb24d",
+  "scenario_sha256": "c9ffe91ad4612aa7dfea750846657b1d7d7162b9323e4ed38080a4d985419764",
   "seed": 0,
   "sglang_commit": "c4af57ff93f301846fa1da4c31f8523c08c7510d",
   "tier": 2

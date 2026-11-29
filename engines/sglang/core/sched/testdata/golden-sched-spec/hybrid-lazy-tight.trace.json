@@ -28,11 +28,11 @@
    "extra_buffer": true,
    "initial_tracking_slots": 1,
    "lazy": true,
-   "mamba_size": 4,
+   "mamba_size": 6,
    "path_state_cap": 1,
    "ping_pong_size": 2,
-   "state_chunk_size": 64,
-   "track_interval": 8,
+   "state_chunk_size": 4,
+   "track_interval": 4,
    "tree_slot_interval": 64
   },
   "mamba_chunk_grid": 1,
@@ -84,6 +84,14 @@
     "type": "length"
    },
    "step": 17
+  },
+  "c": {
+   "reason": {
+    "ignored_stop": null,
+    "length": 30,
+    "type": "length"
+   },
+   "step": 27
   }
  },
  "harness_problems": [],
@@ -92,7 +100,7 @@
   "max_total_num_tokens": 4096
  },
  "provenance": {
-  "blis_sglang_commit": "a24c3e77ee5b12463908ab0fb2554d8949b52865+dirty",
+  "blis_sglang_commit": "c33632462b77be7853afc7ccfbe890dd6786f05f+dirty",
   "lockfile_sha256": "6e08f237723633701d731058a3358d19c93e36841ae681ac8f19e58a1b6c7d77",
   "mock_version": "gpu-mock/13+157ab4c8fb9f",
   "model": "Qwen/Qwen3.5-397B-A17B (reduced)",
@@ -106,14 +114,14 @@
    "oracle/run_sched_mamba.py": "7755db109b89c55ee11a904c8d0e8dd5d7b379320e51c7e6295cd5ae15dfe9d4",
    "oracle/run_sched_spec.py": "c616edf8af9f94a7a959a207aa39c51845abad693b987b1cbb0107e197a23ae2",
    "oracle/run_scheduler.py": "7d624d8c7cf66f9daf849d6029f7e5af71bc9ed06fca712f0c1b5b7aa9a96ceb",
-   "oracle/scenarios-sched-spec/hybrid-lazy-tight.json": "3169c3e68e063a860ed197c9601564474c94588d8faa4447decb5332f070c69e",
+   "oracle/scenarios-sched-spec/hybrid-lazy-tight.json": "84ad25f6388e97de6d8bf67f05bef2ede2cd6e48484da45a33a43d69165972f6",
    "oracle/stubs.py": "e30a3a770e3a4f91008449145089328ba8fbb83b35bda7082e1c77e323eb1692",
    "oracle/traces.py": "66d1818a2eb1b3d8bbfa3c5988bc088a8741798e46e536152ab368961bbd28a6"
   },
   "platform": "darwin-arm64",
   "python": "3.12.16",
   "requirements_lock_sha256": "800ae40c627115119e8e011de073df8005a70924979f4a1597411c7768d9f807",
-  "scenario_sha256": "3169c3e68e063a860ed197c9601564474c94588d8faa4447decb5332f070c69e",
+  "scenario_sha256": "84ad25f6388e97de6d8bf67f05bef2ede2cd6e48484da45a33a43d69165972f6",
   "seed": 0,
   "sglang_commit": "c4af57ff93f301846fa1da4c31f8523c08c7510d",
   "tier": 2
@@ -125,8 +133,8 @@
  "resolved": {
   "chunked_prefill_size": 8192,
   "mamba_radix_cache_strategy": "extra_buffer_lazy",
-  "mamba_track_interval": 8,
-  "max_mamba_cache_size": 4,
+  "mamba_track_interval": 4,
+  "max_mamba_cache_size": 6,
   "max_running_requests": 8,
   "max_total_tokens": 4096,
   "page_size": 1,
@@ -149,7 +157,7 @@
     "forward_ct": 1,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 2,
+     "mamba_available": 4,
      "running_mamba": [],
      "tree_mamba_evictable": 0,
      "tree_mamba_protected": 0,
@@ -224,7 +232,7 @@
     "forward_ct": 2,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 1,
+     "mamba_available": 3,
      "running_mamba": [
       {
        "branching": null,
@@ -261,6 +269,19 @@
        "mamba_pool_idx": null,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
       }
      ]
     },
@@ -278,11 +299,13 @@
      }
     ],
     "waiting": [
-     "b"
+     "b",
+     "c"
     ]
    },
    "arrivals": [
-    "b"
+    "b",
+    "c"
    ],
    "forwards": [
     {
@@ -332,7 +355,7 @@
     "forward_ct": 3,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 1,
+     "mamba_available": 3,
      "running_mamba": [
       {
        "branching": null,
@@ -369,6 +392,19 @@
        "mamba_pool_idx": null,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
       }
      ]
     },
@@ -386,7 +422,8 @@
      }
     ],
     "waiting": [
-     "b"
+     "b",
+     "c"
     ]
    },
    "arrivals": [],
@@ -438,7 +475,7 @@
     "forward_ct": 4,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 2,
+     "mamba_available": 4,
      "running_mamba": [
       {
        "branching": null,
@@ -475,6 +512,19 @@
        "mamba_pool_idx": null,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
       }
      ]
     },
@@ -492,7 +542,8 @@
      }
     ],
     "waiting": [
-     "b"
+     "b",
+     "c"
     ]
    },
    "arrivals": [],
@@ -544,7 +595,7 @@
     "forward_ct": 5,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 2,
+     "mamba_available": 4,
      "running_mamba": [
       {
        "branching": null,
@@ -581,6 +632,19 @@
        "mamba_pool_idx": null,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
       }
      ]
     },
@@ -598,7 +662,8 @@
      }
     ],
     "waiting": [
-     "b"
+     "b",
+     "c"
     ]
    },
    "arrivals": [],
@@ -650,7 +715,7 @@
     "forward_ct": 6,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 2,
+     "mamba_available": 4,
      "running_mamba": [
       {
        "branching": null,
@@ -687,6 +752,19 @@
        "mamba_pool_idx": null,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
       }
      ]
     },
@@ -704,7 +782,8 @@
      }
     ],
     "waiting": [
-     "b"
+     "b",
+     "c"
     ]
    },
    "arrivals": [],
@@ -756,7 +835,7 @@
     "forward_ct": 7,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 3,
+     "mamba_available": 5,
      "running_mamba": [
       {
        "branching": null,
@@ -787,6 +866,19 @@
        "mamba_pool_idx": null,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
       }
      ]
     },
@@ -804,7 +896,8 @@
      }
     ],
     "waiting": [
-     "b"
+     "b",
+     "c"
     ]
    },
    "arrivals": [],
@@ -863,24 +956,40 @@
   {
    "after": {
     "available_tokens": 3992,
-    "batch_is_full": false,
+    "batch_is_full": true,
     "chunked": null,
     "evictable": 64,
     "forward_ct": 8,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 1,
+     "mamba_available": 3,
      "running_mamba": [],
      "tree_mamba_evictable": 1,
      "tree_mamba_protected": 0,
-     "waiting_mamba": []
+     "waiting_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ]
     },
     "new_token_ratio": 0.6939799999999998,
     "processed_tokens": 98,
     "protected": 0,
     "req_pool_available": 0,
     "running": [],
-    "waiting": []
+    "waiting": [
+     "c"
+    ]
    },
    "arrivals": [],
    "forwards": [
@@ -906,7 +1015,7 @@
        false
       ],
       "mamba_track_indices": [
-       2
+       3
       ],
       "mamba_track_mask": [
        false
@@ -936,13 +1045,13 @@
   {
    "after": {
     "available_tokens": 3984,
-    "batch_is_full": false,
+    "batch_is_full": true,
     "chunked": null,
     "evictable": 64,
     "forward_ct": 9,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 1,
+     "mamba_available": 3,
      "running_mamba": [
       {
        "branching": null,
@@ -956,17 +1065,31 @@
         true
        ],
        "mamba_ping_pong_track_buffer": [
-        2,
+        3,
         -1
        ],
-       "mamba_pool_idx": 3,
+       "mamba_pool_idx": 1,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
       }
      ],
      "tree_mamba_evictable": 1,
      "tree_mamba_protected": 0,
-     "waiting_mamba": []
+     "waiting_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ]
     },
     "new_token_ratio": 0.6929766666666665,
     "processed_tokens": 98,
@@ -981,7 +1104,9 @@
       "rid": "b"
      }
     ],
-    "waiting": []
+    "waiting": [
+     "c"
+    ]
    },
    "arrivals": [],
    "forwards": [
@@ -1005,7 +1130,7 @@
        0
       ],
       "mamba_track_indices": [
-       2
+       3
       ]
      },
      "mode": "TARGET_VERIFY",
@@ -1026,13 +1151,13 @@
   {
    "after": {
     "available_tokens": 3984,
-    "batch_is_full": false,
+    "batch_is_full": true,
     "chunked": null,
     "evictable": 64,
     "forward_ct": 10,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 1,
+     "mamba_available": 3,
      "running_mamba": [
       {
        "branching": null,
@@ -1046,17 +1171,31 @@
         true
        ],
        "mamba_ping_pong_track_buffer": [
-        2,
+        3,
         -1
        ],
-       "mamba_pool_idx": 3,
+       "mamba_pool_idx": 1,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
       }
      ],
      "tree_mamba_evictable": 1,
      "tree_mamba_protected": 0,
-     "waiting_mamba": []
+     "waiting_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ]
     },
     "new_token_ratio": 0.6919733333333331,
     "processed_tokens": 98,
@@ -1071,7 +1210,9 @@
       "rid": "b"
      }
     ],
-    "waiting": []
+    "waiting": [
+     "c"
+    ]
    },
    "arrivals": [],
    "forwards": [
@@ -1095,7 +1236,7 @@
        0
       ],
       "mamba_track_indices": [
-       2
+       3
       ]
      },
      "mode": "TARGET_VERIFY",
@@ -1116,13 +1257,13 @@
   {
    "after": {
     "available_tokens": 3981,
-    "batch_is_full": false,
+    "batch_is_full": true,
     "chunked": null,
     "evictable": 64,
     "forward_ct": 11,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 1,
+     "mamba_available": 3,
      "running_mamba": [
       {
        "branching": null,
@@ -1136,17 +1277,31 @@
         true
        ],
        "mamba_ping_pong_track_buffer": [
-        2,
+        3,
         -1
        ],
-       "mamba_pool_idx": 3,
+       "mamba_pool_idx": 1,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
       }
      ],
      "tree_mamba_evictable": 1,
      "tree_mamba_protected": 0,
-     "waiting_mamba": []
+     "waiting_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ]
     },
     "new_token_ratio": 0.6909699999999998,
     "processed_tokens": 98,
@@ -1161,7 +1316,9 @@
       "rid": "b"
      }
     ],
-    "waiting": []
+    "waiting": [
+     "c"
+    ]
    },
    "arrivals": [],
    "forwards": [
@@ -1185,7 +1342,7 @@
        0
       ],
       "mamba_track_indices": [
-       2
+       3
       ]
      },
      "mode": "TARGET_VERIFY",
@@ -1206,13 +1363,13 @@
   {
    "after": {
     "available_tokens": 3977,
-    "batch_is_full": false,
+    "batch_is_full": true,
     "chunked": null,
     "evictable": 64,
     "forward_ct": 12,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 1,
+     "mamba_available": 3,
      "running_mamba": [
       {
        "branching": null,
@@ -1226,17 +1383,31 @@
         true
        ],
        "mamba_ping_pong_track_buffer": [
-        2,
+        3,
         -1
        ],
-       "mamba_pool_idx": 3,
+       "mamba_pool_idx": 1,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
       }
      ],
      "tree_mamba_evictable": 1,
      "tree_mamba_protected": 0,
-     "waiting_mamba": []
+     "waiting_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ]
     },
     "new_token_ratio": 0.6899666666666664,
     "processed_tokens": 98,
@@ -1251,7 +1422,9 @@
       "rid": "b"
      }
     ],
-    "waiting": []
+    "waiting": [
+     "c"
+    ]
    },
    "arrivals": [],
    "forwards": [
@@ -1275,7 +1448,7 @@
        0
       ],
       "mamba_track_indices": [
-       2
+       3
       ]
      },
      "mode": "TARGET_VERIFY",
@@ -1296,13 +1469,13 @@
   {
    "after": {
     "available_tokens": 3975,
-    "batch_is_full": false,
+    "batch_is_full": true,
     "chunked": null,
     "evictable": 64,
     "forward_ct": 13,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 1,
+     "mamba_available": 3,
      "running_mamba": [
       {
        "branching": null,
@@ -1316,17 +1489,31 @@
         true
        ],
        "mamba_ping_pong_track_buffer": [
-        2,
+        3,
         -1
        ],
-       "mamba_pool_idx": 3,
+       "mamba_pool_idx": 1,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
       }
      ],
      "tree_mamba_evictable": 1,
      "tree_mamba_protected": 0,
-     "waiting_mamba": []
+     "waiting_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ]
     },
     "new_token_ratio": 0.688963333333333,
     "processed_tokens": 98,
@@ -1341,7 +1528,9 @@
       "rid": "b"
      }
     ],
-    "waiting": []
+    "waiting": [
+     "c"
+    ]
    },
    "arrivals": [],
    "forwards": [
@@ -1365,7 +1554,7 @@
        0
       ],
       "mamba_track_indices": [
-       2
+       3
       ]
      },
      "mode": "TARGET_VERIFY",
@@ -1386,13 +1575,13 @@
   {
    "after": {
     "available_tokens": 3971,
-    "batch_is_full": false,
+    "batch_is_full": true,
     "chunked": null,
     "evictable": 64,
     "forward_ct": 14,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 1,
+     "mamba_available": 3,
      "running_mamba": [
       {
        "branching": null,
@@ -1406,17 +1595,31 @@
         true
        ],
        "mamba_ping_pong_track_buffer": [
-        2,
+        3,
         -1
        ],
-       "mamba_pool_idx": 3,
+       "mamba_pool_idx": 1,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
       }
      ],
      "tree_mamba_evictable": 1,
      "tree_mamba_protected": 0,
-     "waiting_mamba": []
+     "waiting_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ]
     },
     "new_token_ratio": 0.6879599999999997,
     "processed_tokens": 98,
@@ -1431,7 +1634,9 @@
       "rid": "b"
      }
     ],
-    "waiting": []
+    "waiting": [
+     "c"
+    ]
    },
    "arrivals": [],
    "forwards": [
@@ -1455,7 +1660,7 @@
        0
       ],
       "mamba_track_indices": [
-       2
+       3
       ]
      },
      "mode": "TARGET_VERIFY",
@@ -1476,13 +1681,13 @@
   {
    "after": {
     "available_tokens": 3968,
-    "batch_is_full": false,
+    "batch_is_full": true,
     "chunked": null,
     "evictable": 64,
     "forward_ct": 15,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 0,
+     "mamba_available": 2,
      "running_mamba": [
       {
        "branching": null,
@@ -1496,17 +1701,31 @@
         false
        ],
        "mamba_ping_pong_track_buffer": [
-        2,
-        1
+        3,
+        2
        ],
-       "mamba_pool_idx": 3,
+       "mamba_pool_idx": 1,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
       }
      ],
      "tree_mamba_evictable": 1,
      "tree_mamba_protected": 0,
-     "waiting_mamba": []
+     "waiting_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ]
     },
     "new_token_ratio": 0.6869566666666663,
     "processed_tokens": 98,
@@ -1521,7 +1740,9 @@
       "rid": "b"
      }
     ],
-    "waiting": []
+    "waiting": [
+     "c"
+    ]
    },
    "arrivals": [],
    "forwards": [
@@ -1545,7 +1766,7 @@
        1
       ],
       "mamba_track_indices": [
-       1
+       2
       ]
      },
      "mode": "TARGET_VERIFY",
@@ -1566,13 +1787,13 @@
   {
    "after": {
     "available_tokens": 3964,
-    "batch_is_full": false,
+    "batch_is_full": true,
     "chunked": null,
     "evictable": 64,
     "forward_ct": 16,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 0,
+     "mamba_available": 2,
      "running_mamba": [
       {
        "branching": null,
@@ -1586,17 +1807,31 @@
         false
        ],
        "mamba_ping_pong_track_buffer": [
-        2,
-        1
+        3,
+        2
        ],
-       "mamba_pool_idx": 3,
+       "mamba_pool_idx": 1,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
       }
      ],
      "tree_mamba_evictable": 1,
      "tree_mamba_protected": 0,
-     "waiting_mamba": []
+     "waiting_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ]
     },
     "new_token_ratio": 0.685953333333333,
     "processed_tokens": 98,
@@ -1611,7 +1846,9 @@
       "rid": "b"
      }
     ],
-    "waiting": []
+    "waiting": [
+     "c"
+    ]
    },
    "arrivals": [],
    "forwards": [
@@ -1635,7 +1872,7 @@
        1
       ],
       "mamba_track_indices": [
-       1
+       2
       ]
      },
      "mode": "TARGET_VERIFY",
@@ -1656,13 +1893,13 @@
   {
    "after": {
     "available_tokens": 3962,
-    "batch_is_full": false,
+    "batch_is_full": true,
     "chunked": null,
     "evictable": 64,
     "forward_ct": 17,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 1,
+     "mamba_available": 3,
      "running_mamba": [
       {
        "branching": null,
@@ -1677,16 +1914,30 @@
        ],
        "mamba_ping_pong_track_buffer": [
         -1,
-        1
+        2
        ],
-       "mamba_pool_idx": 3,
+       "mamba_pool_idx": 1,
        "mamba_prev_track_seqlen": null,
        "rid": "b"
       }
      ],
      "tree_mamba_evictable": 1,
      "tree_mamba_protected": 0,
-     "waiting_mamba": []
+     "waiting_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ]
     },
     "new_token_ratio": 0.6849499999999996,
     "processed_tokens": 98,
@@ -1701,7 +1952,9 @@
       "rid": "b"
      }
     ],
-    "waiting": []
+    "waiting": [
+     "c"
+    ]
    },
    "arrivals": [],
    "forwards": [
@@ -1725,7 +1978,7 @@
        1
       ],
       "mamba_track_indices": [
-       1
+       2
       ]
      },
      "mode": "TARGET_VERIFY",
@@ -1746,13 +1999,13 @@
   {
    "after": {
     "available_tokens": 3968,
-    "batch_is_full": false,
+    "batch_is_full": true,
     "chunked": null,
     "evictable": 128,
     "forward_ct": 18,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 2,
+     "mamba_available": 4,
      "running_mamba": [
       {
        "branching": null,
@@ -1770,7 +2023,21 @@
      ],
      "tree_mamba_evictable": 2,
      "tree_mamba_protected": 0,
-     "waiting_mamba": []
+     "waiting_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ]
     },
     "new_token_ratio": 0.6839466666666663,
     "processed_tokens": 98,
@@ -1785,7 +2052,9 @@
       "rid": "b"
      }
     ],
-    "waiting": []
+    "waiting": [
+     "c"
+    ]
    },
    "arrivals": [],
    "forwards": [
@@ -1809,7 +2078,7 @@
        1
       ],
       "mamba_track_indices": [
-       1
+       2
       ]
      },
      "mode": "TARGET_VERIFY",
@@ -1841,11 +2110,901 @@
    "step": 17
   },
   {
+   "after": {
+    "available_tokens": 3928,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 128,
+    "forward_ct": 19,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 2,
+     "running_mamba": [],
+     "tree_mamba_evictable": 2,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6839466666666663,
+    "processed_tokens": 138,
+    "protected": 0,
+    "req_pool_available": 0,
+    "running": [],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "available_tokens": 3928,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "extend_prefix_lens": [
+      0
+     ],
+     "extend_seq_lens": [
+      40
+     ],
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_prefill_track_mask_cpu": [
+       false
+      ],
+      "mamba_track_indices": [
+       3
+      ],
+      "mamba_track_mask": [
+       false
+      ],
+      "mamba_track_seqlens": [
+       -1
+      ],
+      "mamba_track_seqlens_cpu": [
+       -1
+      ]
+     },
+     "mode": "EXTEND",
+     "req_pool_indices": [
+      1
+     ],
+     "rids": [
+      "c"
+     ],
+     "seq_lens": [
+      40
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 18
+  },
+  {
+   "after": {
+    "available_tokens": 3920,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 128,
+    "forward_ct": 20,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 2,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        true
+       ],
+       "mamba_ping_pong_track_buffer": [
+        3,
+        -1
+       ],
+       "mamba_pool_idx": 6,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ],
+     "tree_mamba_evictable": 2,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6829433333333329,
+    "processed_tokens": 138,
+    "protected": 0,
+    "req_pool_available": 0,
+    "running": [
+     {
+      "kv_allocated": 48,
+      "kv_committed": 40,
+      "output_len": 1,
+      "prefix_len": 40,
+      "rid": "c"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      3
+     ],
+     "available_tokens": 3920,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 4,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       0
+      ],
+      "mamba_track_indices": [
+       3
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      1
+     ],
+     "rids": [
+      "c"
+     ],
+     "seq_lens": [
+      40
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 19
+  },
+  {
+   "after": {
+    "available_tokens": 3920,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 128,
+    "forward_ct": 21,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 2,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        true
+       ],
+       "mamba_ping_pong_track_buffer": [
+        3,
+        -1
+       ],
+       "mamba_pool_idx": 6,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ],
+     "tree_mamba_evictable": 2,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6819399999999995,
+    "processed_tokens": 138,
+    "protected": 0,
+    "req_pool_available": 0,
+    "running": [
+     {
+      "kv_allocated": 48,
+      "kv_committed": 44,
+      "output_len": 5,
+      "prefix_len": 40,
+      "rid": "c"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      3
+     ],
+     "available_tokens": 3920,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 4,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       0
+      ],
+      "mamba_track_indices": [
+       3
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      1
+     ],
+     "rids": [
+      "c"
+     ],
+     "seq_lens": [
+      44
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 20
+  },
+  {
+   "after": {
+    "available_tokens": 3916,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 128,
+    "forward_ct": 22,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 2,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        true
+       ],
+       "mamba_ping_pong_track_buffer": [
+        3,
+        -1
+       ],
+       "mamba_pool_idx": 6,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ],
+     "tree_mamba_evictable": 2,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6809366666666662,
+    "processed_tokens": 138,
+    "protected": 0,
+    "req_pool_available": 0,
+    "running": [
+     {
+      "kv_allocated": 52,
+      "kv_committed": 48,
+      "output_len": 9,
+      "prefix_len": 40,
+      "rid": "c"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      2
+     ],
+     "available_tokens": 3916,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 4,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       0
+      ],
+      "mamba_track_indices": [
+       3
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      1
+     ],
+     "rids": [
+      "c"
+     ],
+     "seq_lens": [
+      48
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 21
+  },
+  {
+   "after": {
+    "available_tokens": 3912,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 128,
+    "forward_ct": 23,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 2,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        true
+       ],
+       "mamba_ping_pong_track_buffer": [
+        3,
+        -1
+       ],
+       "mamba_pool_idx": 6,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ],
+     "tree_mamba_evictable": 2,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6799333333333328,
+    "processed_tokens": 138,
+    "protected": 0,
+    "req_pool_available": 0,
+    "running": [
+     {
+      "kv_allocated": 56,
+      "kv_committed": 51,
+      "output_len": 12,
+      "prefix_len": 40,
+      "rid": "c"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      3
+     ],
+     "available_tokens": 3912,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 4,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       0
+      ],
+      "mamba_track_indices": [
+       3
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      1
+     ],
+     "rids": [
+      "c"
+     ],
+     "seq_lens": [
+      51
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 22
+  },
+  {
+   "after": {
+    "available_tokens": 3909,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 128,
+    "forward_ct": 24,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 2,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        true
+       ],
+       "mamba_ping_pong_track_buffer": [
+        3,
+        -1
+       ],
+       "mamba_pool_idx": 6,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ],
+     "tree_mamba_evictable": 2,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6789299999999995,
+    "processed_tokens": 138,
+    "protected": 0,
+    "req_pool_available": 0,
+    "running": [
+     {
+      "kv_allocated": 59,
+      "kv_committed": 55,
+      "output_len": 16,
+      "prefix_len": 40,
+      "rid": "c"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      3
+     ],
+     "available_tokens": 3909,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 4,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       0
+      ],
+      "mamba_track_indices": [
+       3
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      1
+     ],
+     "rids": [
+      "c"
+     ],
+     "seq_lens": [
+      55
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 23
+  },
+  {
+   "after": {
+    "available_tokens": 3905,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 128,
+    "forward_ct": 25,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 2,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        true
+       ],
+       "mamba_ping_pong_track_buffer": [
+        3,
+        -1
+       ],
+       "mamba_pool_idx": 6,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ],
+     "tree_mamba_evictable": 2,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6779266666666661,
+    "processed_tokens": 138,
+    "protected": 0,
+    "req_pool_available": 0,
+    "running": [
+     {
+      "kv_allocated": 63,
+      "kv_committed": 59,
+      "output_len": 20,
+      "prefix_len": 40,
+      "rid": "c"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      2
+     ],
+     "available_tokens": 3905,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 4,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       0
+      ],
+      "mamba_track_indices": [
+       3
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      1
+     ],
+     "rids": [
+      "c"
+     ],
+     "seq_lens": [
+      59
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 24
+  },
+  {
+   "after": {
+    "available_tokens": 3901,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 128,
+    "forward_ct": 26,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 1,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        3,
+        1
+       ],
+       "mamba_pool_idx": 6,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ],
+     "tree_mamba_evictable": 2,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6769233333333328,
+    "processed_tokens": 138,
+    "protected": 0,
+    "req_pool_available": 0,
+    "running": [
+     {
+      "kv_allocated": 67,
+      "kv_committed": 62,
+      "output_len": 23,
+      "prefix_len": 40,
+      "rid": "c"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      3
+     ],
+     "available_tokens": 3901,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 4,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       1
+      ],
+      "mamba_track_indices": [
+       1
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      1
+     ],
+     "rids": [
+      "c"
+     ],
+     "seq_lens": [
+      62
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 25
+  },
+  {
+   "after": {
+    "available_tokens": 3898,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 128,
+    "forward_ct": 27,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 2,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 64,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 1,
+       "mamba_ping_pong_empty": [
+        true,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        -1,
+        1
+       ],
+       "mamba_pool_idx": 6,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ],
+     "tree_mamba_evictable": 2,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6759199999999994,
+    "processed_tokens": 138,
+    "protected": 0,
+    "req_pool_available": 0,
+    "running": [
+     {
+      "kv_allocated": 70,
+      "kv_committed": 66,
+      "output_len": 27,
+      "prefix_len": 40,
+      "rid": "c"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      3
+     ],
+     "available_tokens": 3898,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 4,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       1
+      ],
+      "mamba_track_indices": [
+       1
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      1
+     ],
+     "rids": [
+      "c"
+     ],
+     "seq_lens": [
+      66
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 26
+  },
+  {
+   "after": {
+    "available_tokens": 3904,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 192,
+    "forward_ct": 28,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 3,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "c"
+      }
+     ],
+     "tree_mamba_evictable": 3,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.674916666666666,
+    "processed_tokens": 138,
+    "protected": 0,
+    "req_pool_available": 1,
+    "running": [
+     {
+      "kv_allocated": 0,
+      "kv_committed": 70,
+      "output_len": 31,
+      "prefix_len": 40,
+      "rid": "c"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      2
+     ],
+     "available_tokens": 3894,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 4,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       1
+      ],
+      "mamba_track_indices": [
+       1
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      1
+     ],
+     "rids": [
+      "c"
+     ],
+     "seq_lens": [
+      70
+     ]
+    }
+   ],
+   "outputs": [
+    {
+     "finished": [
+      "c"
+     ],
+     "output_lens": [
+      30
+     ],
+     "rids": [
+      "c"
+     ],
+     "type": "BatchTokenIDOutput"
+    }
+   ],
+   "step": 27
+  },
+  {
    "arrivals": [],
    "forwards": [],
    "outputs": [],
    "shutdown": true,
-   "step": 18
+   "step": 28
   }
  ],
  "truncated": false
