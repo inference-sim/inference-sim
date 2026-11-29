@@ -47,6 +47,7 @@ __pycache__/*
 !testdata/bytegate/golden/*.json
 !specs/**/*.json
 !cmd/testdata/**/*.json
+!engines/vllm/oracle/*/replacements.json
 !sim/workload/testdata/agentx/*.json
 data/
 *.txt
