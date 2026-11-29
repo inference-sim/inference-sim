@@ -587,6 +587,14 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		p.MoE.RedundantExperts = e.NumRedundantExperts
 	}
 	p.MoE.Dispatch = dispatchKernel(backend)
+	// The MoE's dispatch is the engine's to state (X3, SUB-6): the width of the group it spans,
+	// whether it runs, and whether it moves the routed bytes point to point. With expert
+	// parallelism off, a data-parallel MoE always falls back to the all-gather and
+	// reduce-scatter dispatch, whatever backend is named (all2all_utils.py:202-214).
+	p.Collectives.MoEGroupWidth = lay.MoEGroupWidth
+	p.Collectives.MoEDispatches = lay.moeDispatches()
+	p.Collectives.MoERoutedAll2All = pl.EnableExpertParallel && p.Collectives.MoEDispatches &&
+		p.MoE.Dispatch != (plan.KernelImpl{})
 	if stackRoutedExperts(g) > 0 && backend != eng.All2AllBackend && (eng.All2AllBackend != "" || backend != in.Rules.EffectiveAll2AllBackend("")) {
 		// The plan states the backend the engine runs, which is not the one stated: a deprecated
 		// alias or the binding to passthrough beside a self-communicating MoE backend.

@@ -828,21 +828,11 @@ func (k *Kernel) agrsDispatchSeconds(bytes, funnel float64) float64 {
 // to point, rather than dense per-token bytes in two ring phases. The distinction changes
 // both the volume and the cross-node scaling, and it is a property of the backend rather
 // than of the primitive's name.
+//
+// The engine states it (Plan.Collectives.MoERoutedAll2All): whether expert parallelism is on,
+// whether any dispatch runs, and whether the kernel it runs moves routed bytes are its rules.
 func (k *Kernel) routedAll2All() bool {
-	if !k.pool.Parallel.EnableExpertParallel {
-		// With expert parallelism off, a data-parallel MoE always falls back to the
-		// all-gather/reduce-scatter dispatch, whatever backend is named
-		// (vllm/model_executor/layers/fused_moe/all2all_utils.py:202-214 at v0.31.0).
-		return false
-	}
-	if !k.layout.MoEDispatches() {
-		// use_all2all_kernels is false, so no backend's kernels run
-		// (vllm/model_executor/layers/fused_moe/config.py:1024-1027).
-		return false
-	}
-	// The dispatch kernel the engine runs, if any: none is the gather-and-scatter dispatch,
-	// which moves dense per-token bytes (Plan.MoE.Dispatch).
-	return k.low.MoE.Dispatch != (plan.KernelImpl{})
+	return k.layout.MoERoutedAll2All
 }
 
 // chunk is one prefill request's shape within a step: `sched` new tokens resuming on a

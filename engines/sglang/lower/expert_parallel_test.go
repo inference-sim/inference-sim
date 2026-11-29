@@ -42,3 +42,34 @@ func TestExpertParallelStaysRefusedWhereEpSizeCannotStateIt(t *testing.T) {
 		t.Error("a block stating ep_size 4 beside an expert-parallel pool of tp 8 was accepted")
 	}
 }
+
+// X3, SUB-6: the plan states the MoE dispatch. Data parallelism without expert parallelism shares
+// the experts across tp x dp ranks and gathers their tokens; one data-parallel rank, with or
+// without expert parallelism over the tensor group, dispatches nothing.
+func TestThePlanStatesWhereTheMoEDispatchesAndHowWide(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		ep     bool
+		tp, dp int
+		width  int
+		runs   bool
+	}{
+		{"tensor parallel alone", false, 8, 1, 1, false},
+		{"data parallel gathers across tp x dp", false, 2, 4, 8, true},
+		{"expert parallel over the tensor group", true, 8, 1, 8, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := pool(t, c.tp, "mem_fraction_static: 0.82\n")
+			d.Pools[0].Parallel.EnableExpertParallel, d.Pools[0].Parallel.DP = c.ep, c.dp
+			l, err := Pool(PoolInput{Deployment: d, Model: graph(t, "deepseek-r1-0528"), Chip: h200(t)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := l.Plan.Collectives
+			if got.MoEDispatches != c.runs || got.MoEGroupWidth != c.width || got.MoERoutedAll2All {
+				t.Errorf("states width %d, dispatches %t, routed %t; want %d, %t, false",
+					got.MoEGroupWidth, got.MoEDispatches, got.MoERoutedAll2All, c.width, c.runs)
+			}
+		})
+	}
+}

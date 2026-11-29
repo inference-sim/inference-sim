@@ -83,3 +83,21 @@ func collectiveRuns(a *config.ServerArgs, g *model.Graph) ([]plan.CollectiveRun,
 	}
 	return runs, nil
 }
+
+// moeGroup states the group an MoE layer's dispatch and combine span, and whether they run. With
+// expert parallelism on (which this lowering allows only without data parallelism) the experts
+// are whole on each rank of the tensor-parallel group, whose tokens every rank already holds, so
+// nothing is dispatched. With it off, the MoE shares its experts across the data-parallel ranks
+// when there are several, and dispatches across tp x dp ranks; with one it dispatches nothing.
+// This lowering models no sequence-parallel MoE input, and states no dispatch kernel, so the
+// dispatch is never the routed point-to-point form.
+func moeGroup(a *config.ServerArgs) (width int, dispatches bool) {
+	tp, dp := max(a.TpSize, 1), max(a.DpSize, 1)
+	switch {
+	case a.EpSize > 1:
+		return tp, false
+	case dp > 1:
+		return tp * dp, true
+	}
+	return 1, false
+}

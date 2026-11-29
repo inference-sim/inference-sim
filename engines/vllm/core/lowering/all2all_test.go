@@ -97,3 +97,41 @@ func TestTheLoweringRefusesWhatVLLMsPassthroughBindingRefuses(t *testing.T) {
 		}
 	}
 }
+
+// X3, SUB-6: the plan states the MoE dispatch, for the cost model to price and not to derive.
+// With expert parallelism off, a data-parallel MoE shares its experts across the data-parallel
+// ranks and gathers their tokens (tp x dp ranks); with it on and one data-parallel rank, the
+// experts see every token and nothing is dispatched; with it on over several ranks, the
+// dispatch spans the expert group, and moves routed bytes only where a DeepEP-style kernel runs.
+func TestThePlanStatesWhereTheMoEDispatchesAndHowWide(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		parallel string
+		s        vllmsettings.Settings
+		width    int
+		runs     bool
+		routed   bool
+	}{
+		{"tensor parallel alone dispatches nothing", "tp: 8, pp: 1, dp: 1", vllmsettings.Settings{}, 8 / 8, false, false},
+		{"data parallel without expert parallelism gathers across tp x dp", "tp: 2, pp: 1, dp: 4",
+			vllmsettings.Settings{}, 8, true, false},
+		{"expert parallelism over the tensor group dispatches nothing", "tp: 8, pp: 1, dp: 1, enable_expert_parallel: true",
+			vllmsettings.Settings{}, 8, false, false},
+		{"expert parallelism across data-parallel ranks gathers by default", "tp: 1, pp: 1, dp: 8, enable_expert_parallel: true",
+			vllmsettings.Settings{}, 8, true, false},
+		{"a DeepEP kernel moves routed bytes", "tp: 1, pp: 1, dp: 8, enable_expert_parallel: true",
+			vllmsettings.Settings{All2AllBackend: "deepep_low_latency"}, 8, true, true},
+		{"a stated kernel with expert parallelism off still gathers", "tp: 1, pp: 1, dp: 8",
+			vllmsettings.Settings{All2AllBackend: "deepep_low_latency"}, 8, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			at := moe
+			at.parallel = c.parallel
+			got := lowered(t, at, c.s).Plan.Collectives
+			if got.MoEDispatches != c.runs || got.MoERoutedAll2All != c.routed || max(got.MoEGroupWidth, 1) != max(c.width, 1) {
+				t.Errorf("states width %d, dispatches %t, routed %t; want %d, %t, %t",
+					got.MoEGroupWidth, got.MoEDispatches, got.MoERoutedAll2All, c.width, c.runs, c.routed)
+			}
+		})
+	}
+}

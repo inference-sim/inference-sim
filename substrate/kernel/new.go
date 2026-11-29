@@ -268,7 +268,7 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 	in.Model = g
 
-	layout, err := resolve.ResolveGeometry(pk, pool, fab)
+	layout, err := resolve.ResolveGeometry(pk, pool, fab, in.Lowered.Plan.Collectives.MoEGroupWidth)
 	if err != nil {
 		return nil, fmt.Errorf("resolving the layout: %w", err)
 	}

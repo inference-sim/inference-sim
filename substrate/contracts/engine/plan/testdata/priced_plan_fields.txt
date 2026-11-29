@@ -88,3 +88,6 @@ GroupMove.Group # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 GroupMove.Tokens # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 NodeMoves.Moves # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 GroupMoves.Moves # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
+CollectivePlan.MoEGroupWidth # kernel: TestTheMoEDispatchTheEngineStatesMovesThePrice
+CollectivePlan.MoEDispatches # kernel: TestTheMoEDispatchTheEngineStatesMovesThePrice
+CollectivePlan.MoERoutedAll2All # kernel: TestTheMoEDispatchTheEngineStatesMovesThePrice

@@ -161,6 +161,20 @@ type CollectivePlan struct {
 	// Unstated is read from ReportedSettings.SMAllReduce: true is AllReduceCustom, false is
 	// AllReduceNCCL, which is what an engine that predates this field states.
 	AllReduce AllReduceBackend
+	// MoEGroupWidth is how many ranks an MoE layer's dispatch and combine span, where the engine
+	// runs the MoE over a group wider than the expert-parallel group (a data-parallel MoE with
+	// expert parallelism off shares its experts across the data-parallel ranks). Zero, or a width
+	// below the expert-parallel width, is the expert-parallel width. Which ranks an engine's MoE
+	// spans is the engine's lowering of the layout (X3), so the cost model reads the width and
+	// derives none (SUB-6).
+	MoEGroupWidth int
+	// MoEDispatches is true when an MoE layer runs a dispatch and combine at all. False is the
+	// layer whose experts see every token already, so the tensor-parallel all-reduce is the only
+	// collective it runs.
+	MoEDispatches bool
+	// MoERoutedAll2All is true when the dispatch moves each token's top-k-selected bytes point to
+	// point, rather than gathering every rank's tokens. It is false whenever MoEDispatches is.
+	MoERoutedAll2All bool
 	// Runs states, for each collective node of the pool's model graph, whether the engine
 	// runs it under this layout. Which collectives an engine's layers launch -- an all-reduce
 	// where the layout is tensor-parallel, an all-gather and reduce-scatter where its

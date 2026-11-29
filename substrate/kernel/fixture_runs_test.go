@@ -67,6 +67,16 @@ func completeRuns(in Inputs) Inputs {
 		lay.MoEGroupWidth = pl.TP * max(pl.PCP, 1) * pl.DP
 	}
 	l := cloneLowered(*in.Lowered)
+	// The MoE dispatch, stated as an engine's lowering states it, unless the case already did:
+	// the answer the cost model itself gave before the engine stated it.
+	if c := &l.Plan.Collectives; c.MoEGroupWidth == 0 && !c.MoEDispatches && !c.MoERoutedAll2All {
+		c.MoEGroupWidth = lay.MoEGroupWidth
+		c.MoEDispatches = lay.ExpertWidth > 1 &&
+			(lay.ExpertWidth > max(lay.TP, 1) || lay.SequenceParallelMoE || lay.ModelSequenceParallel) ||
+			lay.ExpertWidth <= 1 && lay.MoEGroupWidth > 1
+		c.MoERoutedAll2All = pl.EnableExpertParallel && c.MoEDispatches && l.Plan.MoE.Dispatch != (plan.KernelImpl{})
+	}
+	lay.MoEGroupWidth, lay.MoEDispatch = l.Plan.Collectives.MoEGroupWidth, l.Plan.Collectives.MoEDispatches
 	have := map[collectiveKey]bool{}
 	for _, r := range l.Plan.Collectives.Runs {
 		have[collectiveKey{r.Section, r.Op, r.Role}] = true
