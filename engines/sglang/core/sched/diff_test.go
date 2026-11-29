@@ -93,7 +93,7 @@ func build(cfg Config, sampled int64) (*Scheduler, error) {
 		alloc = cache.NewPagedAllocator(cfg.MaxTotalNumTokens, cfg.PageSize, nil, cfg.NeedSort)
 	}
 	pool := cache.NewRequestPool(cfg.ReqPoolSize, cfg.MaxContextLen)
-	tree, err := cache.NewRadixCache(cache.RadixConfig{PageSize: cfg.PageSize, Disable: cfg.Disable, EvictionPolicy: cfg.radixEvictionPolicy()}, alloc, pool)
+	tree, err := cache.NewRadixCache(cache.RadixConfig{PageSize: cfg.PageSize, Disable: cfg.Disable, EvictionPolicy: cfg.radixEvictionPolicy(), IsEagle: cfg.speculative()}, alloc, pool)
 	if err != nil {
 		return nil, err
 	}

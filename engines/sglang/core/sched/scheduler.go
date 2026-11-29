@@ -195,6 +195,9 @@ type Scheduler struct {
 
 	// accepted is the drafts the verify of the result being processed accepted, by request.
 	accepted map[string]int
+	// AcceptedFor, when set, gives the drafts the verify of the result being processed accepted for a
+	// request that accepted gives none for: the replay test supplies the oracle scenario's counts.
+	AcceptedFor func(rid string) int
 
 	processedTokens  int
 	forwardCt        int
@@ -788,7 +791,11 @@ func (s *Scheduler) runBatch(b *Batch) Forward {
 	if (b.Mode == Extend || b.Mode == Mixed) && b.ExtendNumTokens > 0 {
 		s.processedTokens += b.ExtendNumTokens
 	}
-	f := Forward{Mode: b.Mode, BatchSize: b.Size(), SeqLens: slices.Clone(b.SeqLens),
+	mode := b.Mode
+	if mode == Decode && s.cfg.speculative() {
+		mode = TargetVerify
+	}
+	f := Forward{Mode: mode, BatchSize: b.Size(), SeqLens: slices.Clone(b.SeqLens),
 		ReqPoolIndices: slices.Clone(b.ReqPoolIndices), Chunked: ridOrNil(b.ChunkedReq),
 		AvailableTokens: s.alloc.AvailableSize()}
 	for _, r := range b.Reqs {
@@ -888,11 +895,14 @@ func (s *Scheduler) processSpecDecode(b *Batch) {
 		if r.Finished() || r.IsRetracted {
 			continue
 		}
-		acceptLen := min(max(s.accepted[r.RID()], 0), drafts) + 1
-		for i := 0; i < acceptLen && !r.Finished(); i++ {
+		acceptLen := min(max(s.acceptedDrafts(r.RID()), 0), drafts) + 1
+		appended := 0
+		for appended < acceptLen && !r.Finished() {
 			r.C.OutputIDs = append(r.C.OutputIDs, s.tokenFor(r))
 			r.UpdateFinishState(s.cfg.EOSTokenIDs)
+			appended++
 		}
+		r.OverAccepted += acceptLen - appended
 		r.C.KV.KVCommittedLen += acceptLen
 		if r.Finished() {
 			s.noteFinished(r)
@@ -961,11 +971,20 @@ func (s *Scheduler) State() State {
 		st.Waiting = append(st.Waiting, r.RID())
 	}
 	for _, r := range s.running.Reqs {
-		st.Running = append(st.Running, RunningReq{r.RID(), len(r.C.OutputIDs), r.C.KV.KVCommittedLen,
+		st.Running = append(st.Running, RunningReq{r.RID(), len(r.C.OutputIDs) + r.OverAccepted, r.C.KV.KVCommittedLen,
 			r.C.KV.KVAllocatedLen, r.C.PrefixLen})
 	}
 	if s.hybrid != nil {
 		st.Mamba = s.mambaState()
 	}
 	return st
+}
+
+// acceptedDrafts is the drafts the verify pass accepted for a request: the engine's statement, or the
+// replay's.
+func (s *Scheduler) acceptedDrafts(rid string) int {
+	if n, ok := s.accepted[rid]; ok || s.AcceptedFor == nil {
+		return n
+	}
+	return s.AcceptedFor(rid)
 }
