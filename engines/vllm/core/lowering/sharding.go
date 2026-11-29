@@ -1,0 +1,88 @@
+// Original to blis-vllm.
+
+package lowering
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
+)
+
+// How vLLM shards a model across tensor-parallel ranks, and which collectives its layers run,
+// are the engine's lowering of the model (SUB-15), not facts of the checkpoint. The rules are
+// decoderTP, collectiveEmit and their tables (sharding_tables.go).
+
+// ownSequenceParallel is the optional question to the rules: does this release have a rule for the
+// sequence parallelism an architecture's own code decides.
+type ownSequenceParallel interface {
+	OwnsSequenceParallel(architecture string) bool
+}
+
+// sharding answers for one model graph.
+type sharding struct {
+	arch     string
+	own      bool // the architecture's own code decides sequence parallelism in this release
+	modelMoE bool // some layer of the model runs routed experts
+}
+
+// shardingOf reads the facts the rules need from a graph and the engine's rules.
+func shardingOf(rules enginefacts.EngineRules, g *model.Graph) sharding {
+	s := sharding{arch: g.Global.Architecture}
+	if o, ok := rules.(ownSequenceParallel); ok {
+		s.own = o.OwnsSequenceParallel(s.arch)
+	}
+	g.EachNode(func(_ string, n model.Node) {
+		s.modelMoE = s.modelMoE || runsRoutedExperts(n)
+	})
+	return s
+}
+
+func runsRoutedExperts(n model.Node) bool { return n.Op == model.OpGroupedGEMM && !n.IsSharedExpert() }
+
+// tpLayout is how the engine shards a node of the decoder: the layout vLLM's model code gives its
+// module, "" where the graph states none and the consumer infers it.
+func (s sharding) tpLayout(n model.Node) model.TPLayout {
+	key := string(n.Op) + "/" + n.Role
+	if v, ok := decoderTPByArch[s.arch][key]; ok {
+		return v
+	}
+	return decoderTP[key]
+}
+
+// encoderTPLayout is the same for a node of a tower the engine shards by tensor parallelism. A tower
+// the model code builds replicated is replicated whole (EncoderReplicated), which the consumer
+// reads from an absent layout.
+func (s sharding) encoderTPLayout(n model.EncoderNode) model.TPLayout {
+	key := "encoder:" + string(n.Op) + "/" + n.Role
+	if v, ok := decoderTPByArch[s.arch][key]; ok {
+		return v
+	}
+	return decoderTP[key]
+}
+
+// emitCondition is the condition under which a collective of the model exists, from where it sits
+// (section: "layer", "embedding", "head" or a speculator part), whether its layer runs routed
+// experts, and its op and role.
+func (s sharding) emitCondition(section string, layerMoE bool, n model.Node) (model.EmitCondition, error) {
+	key := fmt.Sprintf("%s|%t|%t|%s|%s|%t", section, layerMoE, s.modelMoE, n.Op, n.Role, s.own)
+	if v, ok := collectiveEmitByArch[s.arch][key]; ok {
+		return v, nil
+	}
+	if v, ok := collectiveEmit[key]; ok {
+		return v, nil
+	}
+	return "", fmt.Errorf("this engine's lowering has no rule for the %s %q of %s (%s)",
+		n.Op, n.Role, strings.TrimSpace(s.arch), section)
+}
+
+// layerRunsRoutedExperts is whether a layer kind's nodes run routed experts.
+func layerRunsRoutedExperts(nodes []model.Node) bool {
+	for _, n := range nodes {
+		if runsRoutedExperts(n) {
+			return true
+		}
+	}
+	return false
+}

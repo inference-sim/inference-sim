@@ -2,15 +2,15 @@ package lowering
 
 import (
 	"bufio"
-	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
+
+	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
 )
 
 // The sharding the catalog graphs stated before the engines took it over (SUB-15): for every
@@ -25,9 +25,6 @@ import (
 // "layer:<kind id>", "head", "speculator.embedding", "speculator.head", "speculator.sequential_head",
 // or "encoder.<index>.<modality>.embedding", "encoder.<tower>.layer:<kind id>", "encoder.<tower>.projector".
 const shardingOraclePath = "../../../../testdata/graph-sharding/pre-strip.tsv"
-
-var writeShardingOracle = flag.Bool("write-sharding-oracle", false,
-	"write testdata/graph-sharding/pre-strip.tsv from the catalog graphs (only while they still state markings)")
 
 type shardingRow struct {
 	model, section, op, role string
@@ -98,22 +95,6 @@ func catalogMarkings(t *testing.T) []shardingRow {
 	return out
 }
 
-func TestWriteTheShardingOracle(t *testing.T) {
-	if !*writeShardingOracle {
-		t.Skip("run with -write-sharding-oracle to record the oracle")
-	}
-	var b strings.Builder
-	for _, r := range catalogMarkings(t) {
-		b.WriteString(r.String() + "\n")
-	}
-	if err := os.MkdirAll(filepath.Dir(shardingOraclePath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(shardingOraclePath, []byte(b.String()), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // readShardingOracle reads the recorded oracle.
 func readShardingOracle(t *testing.T) []shardingRow {
 	t.Helper()
@@ -147,5 +128,95 @@ func TestNoCatalogGraphStatesAShardingTheOracleDoesNotRecord(t *testing.T) {
 		if !recorded[r.String()] {
 			t.Errorf("the graphs state %q, which the recorded pre-strip oracle does not", r)
 		}
+	}
+}
+
+// The engine's own rules say, of every node of every catalog graph, what the graphs stated before
+// the move: the tensor-parallel layout of every node and the condition of every collective, "" for
+// the nodes that stated none. The rule is the engine's; the oracle is what holds it to the move
+// being byte-identical.
+func TestTheEnginesShardingRulesAreWhatTheGraphsStated(t *testing.T) {
+	want := map[string][2]string{}
+	for _, r := range readShardingOracle(t) {
+		want[fmt.Sprintf("%s\t%s\t%s\t%s\t%d", r.model, r.section, r.op, r.role, r.k)] = [2]string{r.tp, r.emit}
+	}
+	ents, err := os.ReadDir("../../../../substrate/catalog/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, collectives := 0, 0
+	for _, e := range ents {
+		g, err := data.Model(e.Name())
+		if err != nil {
+			continue
+		}
+		s := shardingOf(vllmrules.Lookup(rulesVersion), g)
+		section := func(name, class string, nodes []model.Node) {
+			layerMoE := layerRunsRoutedExperts(nodes)
+			seen := map[string]int{}
+			for _, n := range nodes {
+				k := string(n.Op) + "/" + n.Role
+				key := fmt.Sprintf("%s\t%s\t%s\t%s\t%d", e.Name(), name, n.Op, n.Role, seen[k])
+				seen[k]++
+				exp := want[key]
+				checked++
+				if n.Op.Collective() {
+					collectives++
+					got, err := s.emitCondition(class, layerMoE, n)
+					if err != nil {
+						t.Errorf("%s: %v", key, err)
+					} else if string(got) != exp[1] {
+						t.Errorf("%s: the engine's condition is %q, the graph stated %q", key, got, exp[1])
+					}
+					continue
+				}
+				if got := s.tpLayout(n); string(got) != exp[0] {
+					t.Errorf("%s: the engine's layout is %q, the graph stated %q", key, got, exp[0])
+				}
+			}
+		}
+		section("embedding", "embedding", g.Embedding)
+		for _, lk := range g.LayerKinds {
+			section("layer:"+lk.ID, "layer", lk.Nodes)
+		}
+		section("head", "head", g.Head)
+		if sp := g.Speculator; sp != nil {
+			section("speculator.embedding", "speculator.embedding", sp.Embedding)
+			section("speculator.head", "speculator.head", sp.Head)
+			section("speculator.sequential_head", "speculator.sequential_head", sp.SequentialHead)
+		}
+		if g.Encoder != nil {
+			for ti, tw := range g.Encoder.Towers {
+				tn := fmt.Sprintf("%d.%s", ti, tw.Modality)
+				enc := func(name string, ns []model.EncoderNode) {
+					seen := map[string]int{}
+					for _, n := range ns {
+						k := string(n.Op) + "/" + n.Role
+						key := fmt.Sprintf("%s\t%s\t%s\t%s\t%d", e.Name(), name, n.Op, n.Role, seen[k])
+						seen[k]++
+						exp := want[key][0]
+						checked++
+						if tw.Parallel == model.EncoderReplicated {
+							// The consumer reads an absent layout as replicated.
+							if exp != "" && exp != string(model.TPReplicated) {
+								t.Errorf("%s: a replicated tower's node stated %q", key, exp)
+							}
+							continue
+						}
+						if got := s.encoderTPLayout(n); string(got) != exp {
+							t.Errorf("%s: the engine's layout is %q, the graph stated %q", key, got, exp)
+						}
+					}
+				}
+				enc("encoder."+tn+".embedding", tw.Embedding)
+				for _, lk := range tw.LayerKinds {
+					enc("encoder."+tn+".layer:"+lk.ID, lk.Nodes)
+				}
+				enc("encoder."+tn+".projector", tw.Projector)
+			}
+		}
+	}
+	if checked < 5000 || collectives < 800 {
+		t.Errorf("only %d nodes (%d collectives) were checked", checked, collectives)
 	}
 }

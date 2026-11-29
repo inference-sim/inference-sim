@@ -441,3 +441,11 @@ func (p *Pack) DBOEngages(enabled bool, totalTokens int, uniformDecode bool) boo
 	}
 	return totalTokens >= threshold
 }
+
+// OwnsSequenceParallel reports whether this release has a rule for the sequence parallelism an
+// architecture's own code decides (ModelSequenceParallelRules). An architecture without one never
+// shards its residual stream by token in this release, whatever its graph names.
+func (p *Pack) OwnsSequenceParallel(architecture string) bool {
+	_, ok := p.ModelSequenceParallelRules[architecture]
+	return ok
+}
