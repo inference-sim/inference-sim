@@ -912,8 +912,14 @@ class TestCommittedLists(unittest.TestCase):
 
     def test_each_recorded_divergence_is_refused_under_the_issue_the_record_names(self):
         status = self.load("tools/surface/status.json")["items"]
-        for d in self.load(gen_surface.DIVERGENCES)["divergences"]:
-            self.assertEqual(status["tree_core_divergence:" + d["sequence"]]["issue"], d["issue"], d["sequence"])
+        recorded = self.load(gen_surface.DIVERGENCES)["divergences"]
+        count = {}
+        for d in recorded:
+            count[d["sequence"]] = count.get(d["sequence"], 0) + 1
+        for d in recorded:
+            # A sequence with several divergences names each by its call (sequence@call).
+            name = d["sequence"] if count[d["sequence"]] == 1 else "%s@%d" % (d["sequence"], d["call"])
+            self.assertEqual(status["tree_core_divergence:" + name]["issue"], d["issue"], name)
 
 
 class TestCommandLine(Base):

@@ -2176,11 +2176,87 @@
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2449"
   },
-  "tree_core_divergence:namespaced-keys": {
+  "tree_core_divergence:insert-over-a-cached-prefix@10": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:insert-over-a-cached-prefix@11": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:lock-held-across-an-eviction": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:namespaced-keys@9": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:namespaced-keys@10": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:namespaced-keys@11": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:namespaced-keys@12": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:namespaced-keys@17": {
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
   },
   "tree_core_divergence:namespaced-keys-dynamo": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:page16-events@7": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:page16-events@8": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:paged-partial-pages@5": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:paged-partial-pages@6": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:policy-fifo": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:policy-filo": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:policy-lfu": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:policy-mru": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:policy-priority": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:policy-slru": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:recency-orders-eviction": {
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
+  },
+  "tree_core_divergence:unlock-after-a-split": {
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2345"
   },

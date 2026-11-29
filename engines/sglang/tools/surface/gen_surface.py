@@ -85,7 +85,8 @@ under python/sglang/srt/; each item's "site" is the file and line it was read at
   tree_core            also: which core is the default (the SGLANG_UNIFIED_RADIX_TREE_CORE_BACKEND
                        declaration in environ.py) and what forces a core (arg_groups/kv_shard_hook.py).
   tree_core_divergence each difference between the Rust and Python cores that
-                       oracle/treecore-divergences.json records; its status must cite the issue recorded there.
+                       oracle/treecore-divergences.json records, named by its sequence (and, when a sequence has
+                       several, the call: sequence@call); its status must cite the issue recorded there.
   spec_running_requests  the max_running_requests each speculative handler of arg_groups/speculative_hook.py
                        resolves.
   scheduler_loop       each event loop Scheduler._dispatch_event_loop_once runs, with the condition that selects it.
@@ -1206,13 +1207,16 @@ def divergences(src, repo):
     if len(rust) != 1:
         raise GenError("%s: the Rust core is not registered, so no divergence from it can be recorded" % TREE_CORES)
     out = []
+    per_sequence = {}
+    for d in recorded:
+        per_sequence[d.get("sequence")] = per_sequence.get(d.get("sequence"), 0) + 1
     for d in recorded:
         for k in ("sequence", "what", "issue", "why"):
             if not isinstance(d.get(k), str) or not d[k]:
                 raise GenError("%s: a divergence has no %s" % (DIVERGENCES, k))
         if not ISSUE.match(d["issue"]):
             raise GenError("%s: divergence %s names %r, not an issue URL" % (DIVERGENCES, d["sequence"], d["issue"]))
-        out.append(item("tree_core_divergence", d["sequence"], TREE_CORES, int(rust[0]["site"].rsplit(":", 1)[1]),
+        out.append(item("tree_core_divergence", d["sequence"] if per_sequence[d["sequence"]] == 1 else "%s@%d" % (d["sequence"], d["call"]), TREE_CORES, int(rust[0]["site"].rsplit(":", 1)[1]),
                         core="rust", against="python", difference=d["why"], divergence_issue=d["issue"],
                         recorded_in=DIVERGENCES))
     return out
