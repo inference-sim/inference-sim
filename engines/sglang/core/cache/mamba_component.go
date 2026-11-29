@@ -110,7 +110,7 @@ func (m *MambaLifecycle) defersCheckpoint(req *Req, tokenIDsLen, checkpointLen i
 	if b := req.MambaBranchingSeqlen; b != nil && checkpointLen == *b {
 		return false
 	}
-	return !(m.PrefillWorker && tokenIDsLen >= len(req.OriginInputIDs))
+	return !m.PrefillWorker || tokenIDsLen < len(req.OriginInputIDs)
 }
 
 // FreeMambaValue is _free_mamba_value (:576-580) without the int8 pool: the donated slot goes back

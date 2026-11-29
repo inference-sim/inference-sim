@@ -400,7 +400,7 @@ func (p *HybridRequestPool) AcquireRows(reqs []*Req) ([]int, error) {
 		if !ok {
 			for i, r := range reqs {
 				if fresh[i] {
-					p.RequestPool.Free(r)
+					p.Free(r)
 				}
 			}
 			return nil, ErrMambaExhausted

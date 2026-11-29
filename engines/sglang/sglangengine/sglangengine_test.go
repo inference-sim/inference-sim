@@ -413,7 +413,7 @@ type hybridHost struct{ fakeHost }
 
 func (h hybridHost) Open(s engine.Spec) (Pool, error) {
 	p, err := h.fakeHost.Open(s)
-	p.Kernel = hybridKernel{fakeKernel: h.fakeHost.k}
+	p.Kernel = hybridKernel{fakeKernel: h.k}
 	return p, err
 }
 

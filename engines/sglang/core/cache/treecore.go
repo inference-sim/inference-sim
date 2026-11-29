@@ -806,12 +806,7 @@ func (t *treeCore) TakeEvents() []Event { return t.events.take() }
 func (t *treeCore) RootNodeHandle(extraKey *string) NodeID { return t.root.id }
 func (t *treeCore) SupportsFastMatchPrefix() bool          { return false }
 
-// totalSize is total_size (:3752-3769): the FULL slots on the device, and the state slots.
-func (t *treeCore) totalSize() int {
-	full, _ := t.TotalSize()
-	return full
-}
-
+// TotalSize is total_size (:3752-3769): the FULL slots on the device, and the state slots.
 func (t *treeCore) TotalSize() (int, int) {
 	total, state := 0, 0
 	stack := []*node{t.root}
