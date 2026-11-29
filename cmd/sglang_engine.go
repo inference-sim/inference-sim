@@ -156,18 +156,6 @@ var sglangSpeculation struct {
 	Drafts    int
 }
 
-// sglangSpeculationRefusal is the refusal for an acceptance flag on an SGLang scenario that
-// speculates: the host resolves acceptance from the vLLM-form speculative block the twin
-// carries, which states no drafts, so it cannot resolve this scenario's (inference-sim/inference-sim#2355).
-func sglangSpeculationRefusal(flag string) error {
-	drafts := ""
-	if sglangSpeculation.Drafts > 0 {
-		drafts = fmt.Sprintf(", %d drafts", sglangSpeculation.Drafts)
-	}
-	return fmt.Errorf("--%s: scenario %q speculates through the SGLang engine (speculative_algorithm %s%s), and the host cannot yet resolve an SGLang scenario's acceptance (inference-sim/inference-sim#2355)",
-		flag, kernelScenario, sglangSpeculation.Algorithm, drafts)
-}
-
 // engineScenarioPath is the scenario file the engine factory reads: the SGLang scenario when the
 // run adopted one, else the run's scenario.
 func engineScenarioPath() string {
