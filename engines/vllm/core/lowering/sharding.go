@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
@@ -85,4 +86,32 @@ func layerRunsRoutedExperts(nodes []model.Node) bool {
 		}
 	}
 	return false
+}
+
+// towerLayouts states how the engine divides each node of the model's priced image tower, for the
+// nodes it states a layout for. A tower the model code builds replicated states none: every node is
+// replicated.
+func (s sharding) towerLayouts(g *model.Graph) []plan.NodeLayout {
+	t, ok := g.ImageTower()
+	if !ok || t.Parallel == model.EncoderReplicated {
+		return nil
+	}
+	var out []plan.NodeLayout
+	section := func(name string, nodes []model.EncoderNode) {
+		nth := map[string]int{}
+		for _, n := range nodes {
+			key := string(n.Op) + "/" + n.Role
+			i := nth[key]
+			nth[key]++
+			if l := s.encoderTPLayout(n); l != "" {
+				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: string(l)})
+			}
+		}
+	}
+	section("embedding", t.Embedding)
+	for _, lk := range t.LayerKinds {
+		section("layer:"+lk.ID, lk.Nodes)
+	}
+	section("projector", t.Projector)
+	return out
 }

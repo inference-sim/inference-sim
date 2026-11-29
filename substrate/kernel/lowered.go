@@ -19,6 +19,11 @@ func cloneLowered(l plan.Lowered) plan.Lowered {
 	l.Plan.Stages = slices.Clone(l.Plan.Stages)
 	l.Plan.Sharding = slices.Clone(l.Plan.Sharding)
 	l.Plan.Collectives.Runs = slices.Clone(l.Plan.Collectives.Runs)
+	if e := l.Encoder; e != nil {
+		c := *e
+		c.Sharding = slices.Clone(c.Sharding)
+		l.Encoder = &c
+	}
 	if w := l.ServedLayout; w != nil {
 		c := *w
 		l.ServedLayout = &c

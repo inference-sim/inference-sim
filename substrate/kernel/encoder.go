@@ -56,7 +56,7 @@ func (k *Kernel) imageTowerRun() (model.Tower, plan.EncoderMode, bool) {
 	if !ok {
 		return model.Tower{}, "", false
 	}
-	return t, k.encoder.Mode, true
+	return withLayouts(t, k.encoder.Sharding), k.encoder.Mode, true
 }
 
 // tensorShards is how many ways a node's weight divides on a rank.
@@ -299,4 +299,37 @@ func (k *Kernel) towerNodeSeconds(t model.Tower, mode plan.EncoderMode, n model.
 		return rows * float64(n.BytesPerRow) / div / k.hbmBytesPerSecond
 	}
 	return 0
+}
+
+// withLayouts is the tower with the layout the engine states for each of its nodes (EncoderRun.Sharding),
+// divided as the engine divides it; a node with no entry is replicated.
+func withLayouts(t model.Tower, layouts []plan.NodeLayout) model.Tower {
+	type key struct {
+		section, op, role string
+		index             int
+	}
+	by := make(map[key]model.TPLayout, len(layouts))
+	for _, l := range layouts {
+		by[key{l.Section, l.Op, l.Role, l.Index}] = model.TPLayout(l.TP)
+	}
+	apply := func(section string, in []model.EncoderNode) []model.EncoderNode {
+		out := make([]model.EncoderNode, len(in))
+		nth := map[string]int{}
+		for i, n := range in {
+			k := string(n.Op) + "/" + n.Role
+			n.TP = by[key{section, string(n.Op), n.Role, nth[k]}]
+			nth[k]++
+			out[i] = n
+		}
+		return out
+	}
+	t.Embedding = apply("embedding", t.Embedding)
+	kinds := make([]model.EncoderLayerKind, len(t.LayerKinds))
+	for i, lk := range t.LayerKinds {
+		lk.Nodes = apply("layer:"+lk.ID, lk.Nodes)
+		kinds[i] = lk
+	}
+	t.LayerKinds = kinds
+	t.Projector = apply("projector", t.Projector)
+	return t
 }

@@ -460,6 +460,10 @@ type EncoderRun struct {
 	Resident bool
 	// Mode is how a resident tower divides over the pool's tensor-parallel ranks.
 	Mode EncoderMode
+	// Sharding is how the engine divides each node of the priced tower across the ranks, for the
+	// nodes it states a layout for, by the tower's part: Section is "embedding", "layer:<kind id>"
+	// or "projector". An absent entry is replicated.
+	Sharding []NodeLayout
 }
 
 // EncoderMode is how the engine divides a tower over the tensor-parallel ranks.

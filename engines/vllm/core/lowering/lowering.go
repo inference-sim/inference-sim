@@ -254,6 +254,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.Sharding = nodeLayouts(c.shard, c.draftShard, g, sp, draftKinds, targetKinds)
 	out.Reported.SMAllReduce = lay.CustomAllReduce
 	out.Encoder = encoderRun(eng, g, pl.TP, pl.PP)
+	if out.Encoder != nil && out.Encoder.Resident {
+		out.Encoder.Sharding = c.shard.towerLayouts(g)
+	}
 
 	// The served weight format.
 	quantization := eng.Quantization

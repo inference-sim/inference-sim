@@ -60,6 +60,14 @@ func towerCase(t *testing.T, tp int, tower func(int) model.Tower, run *plan.Enco
 		in := c.in
 		in.Model = &g
 		lw := *in.Lowered
+		if run != nil {
+			// The tower states its own nodes' layouts in these cases; an engine states them in its plan.
+			r := *run
+			if r.Resident && len(r.Sharding) == 0 {
+				r.Sharding = towerFixtureLayouts(g.Encoder.Towers[0])
+			}
+			run = &r
+		}
 		lw.Encoder = run
 		in.Lowered = &lw
 		return in
@@ -232,5 +240,44 @@ func TestBatchSplitSpreadsImagesOverRanks(t *testing.T) {
 	}
 	if shard.Total <= 0 || split.Total <= 0 {
 		t.Errorf("both modes should price: %v %v", shard.Total, split.Total)
+	}
+}
+
+// towerFixtureLayouts is the layout each node of the tower states for itself, as the plan an
+// engine's lowering states them.
+func towerFixtureLayouts(t model.Tower) []plan.NodeLayout {
+	var out []plan.NodeLayout
+	section := func(name string, nodes []model.EncoderNode) {
+		nth := map[string]int{}
+		for _, n := range nodes {
+			k := string(n.Op) + "/" + n.Role
+			i := nth[k]
+			nth[k]++
+			if n.TP != "" {
+				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: string(n.TP)})
+			}
+		}
+	}
+	section("embedding", t.Embedding)
+	for _, lk := range t.LayerKinds {
+		section("layer:"+lk.ID, lk.Nodes)
+	}
+	section("projector", t.Projector)
+	return out
+}
+
+// SUB-15: how a tower's nodes divide is the engine's statement (EncoderRun.Sharding). A tower the
+// engine states no layout for is held whole on every rank, however the graph's nodes are written.
+func TestATowersLayoutsAreTheOnesTheEngineStates(t *testing.T) {
+	const tp = 4
+	in := towerCase(t, tp, towerOf, &plan.EncoderRun{Resident: true, Mode: plan.EncoderWeightsSharded})
+	sharded := build(t, in).FixedBytes().Weights
+	none := cloneLowered(*in.Lowered)
+	e := *none.Encoder
+	e.Sharding = []plan.NodeLayout{{Section: "layer:nowhere", Op: "gemm", Role: "x", TP: "column"}}
+	none.Encoder = &e
+	in.Lowered = &none
+	if whole := build(t, in).FixedBytes().Weights; whole <= sharded {
+		t.Errorf("a tower the engine states no layout for holds %d bytes, no more than the sharded tower's %d", whole, sharded)
 	}
 }
