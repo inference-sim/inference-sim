@@ -695,6 +695,19 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	// Where an Engram table lives (blis-schemas deployment.EngramConfig).
 	onHost, shards := lowerEngram(in, c.pool, eng, lay)
 	p.Engram = plan.EngramPlacement{Host: onHost, Shards: shards}
+
+	// Weight offload: cpu_offload_gb keeps that many GiB of each rank's weights in pinned host
+	// memory, read through UVA on every forward pass (UVAOffloader, offloader/uva.py; "auto" picks
+	// it when cpu_offload_gb is set and no prefetch group is, config/offload.py:116-134). Each
+	// pipeline stage would offload its own modules' parameters in turn, which the plan does not
+	// describe, so pipeline parallelism is refused by name.
+	if gb := eng.CPUOffloadGB; gb > 0 {
+		if pl.PP > 1 {
+			return nil, fmt.Errorf("cpu_offload_gb %g beside pipeline_parallel_size %d: each stage offloads the parameters of its own "+
+				"modules in turn, which is not modelled", gb, pl.PP)
+		}
+		p.WeightOffload = plan.WeightOffload{Bytes: units.Bytes(gb * (1 << 30)), Backend: "uva"}
+	}
 	if graphRunsEngram(g, sp, c.speculatorKinds, spec > 0) {
 		ec := eng.EngramConfig
 		if ec == nil || ec.CPUOffload == nil {

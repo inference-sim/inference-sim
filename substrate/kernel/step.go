@@ -893,6 +893,15 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		// because the normalization those tables use is not documented with the data. So
 		// this is the better of two assumptions on the evidence available, and the SM term
 		// for a high-top_k MoE model is the least certain part of this kernel.
+		// Weights the engine keeps in host memory are read through UVA over the host link on every
+		// step, instead of from HBM: the dense weights this step reads and the routed experts it
+		// touches, for the share of this layer kind's layers that are offloaded. The read is inside
+		// the layer's kernels, so it composes with the layer's compute as every HBM read does.
+		if f := k.offloadShare(i); f > 0 {
+			hostSeconds += f * (weightBytes + routedWeightBytes) / k.hostBytesPerSecond
+			weightBytes *= 1 - f
+			routedWeightBytes *= 1 - f
+		}
 		ramp := price.Efficiency(tokensF, k.epsMax, k.mHalf)
 		denseSM := flops/(k.computeFLOPsPerSecond*ramp)*smDerate +
 			denseShapedSeconds*smDerate + recurrentSeconds + attnSMSeconds + mhcSM

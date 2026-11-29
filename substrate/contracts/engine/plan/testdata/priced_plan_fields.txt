@@ -88,3 +88,5 @@ GroupMove.Group # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 GroupMove.Tokens # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 NodeMoves.Moves # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 GroupMoves.Moves # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
+PoolPlan.WeightOffload # kernel: TestEachResolvedPlanSettingMovesAPrice
+WeightOffload.Bytes # kernel: TestEachResolvedPlanSettingMovesAPrice

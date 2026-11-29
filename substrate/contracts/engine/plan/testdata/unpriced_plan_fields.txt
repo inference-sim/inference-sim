@@ -84,3 +84,4 @@ Transfer.Tokens # not yet priced: the cost model reads a plan in the boundary tr
 AdmissionQueue.Servers # not priced: the simulator's admission queue reads it as a count of queues; the cost model prices the demand a request makes of one (kernel.HostDemand)
 AdmissionQueue.WorkersPerServer # not priced: the simulator's admission queue reads it as a count of servers; the cost model prices the demand a request makes of one (kernel.HostDemand)
 HostPlan.Admission # not priced: the simulator's admission queue reads the shape; the cost model prices the demand (kernel.HostDemand)
+WeightOffload.Backend # names the offloader the plan describes; WeightOffload.Valid accepts only "uva" and refuses any other, so no value of it moves a price
