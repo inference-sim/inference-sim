@@ -112,7 +112,7 @@ func TestThePlanStatesWhereTheMoEDispatchesAndHowWide(t *testing.T) {
 		runs     bool
 		routed   bool
 	}{
-		{"tensor parallel alone dispatches nothing", "tp: 8, pp: 1, dp: 1", vllmsettings.Settings{}, 8 / 8, false, false},
+		{"tensor parallel alone dispatches nothing", "tp: 8, pp: 1, dp: 1", vllmsettings.Settings{}, 1, false, false},
 		{"data parallel without expert parallelism gathers across tp x dp", "tp: 2, pp: 1, dp: 4",
 			vllmsettings.Settings{}, 8, true, false},
 		{"expert parallelism over the tensor group dispatches nothing", "tp: 8, pp: 1, dp: 1, enable_expert_parallel: true",
