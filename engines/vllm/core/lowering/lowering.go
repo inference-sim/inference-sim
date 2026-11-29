@@ -149,6 +149,7 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 	// The pages a request holds in each window ring, which the cost model reads and derives none
 	// of (SUB-6, X3). Stated here, after the plan's batch, page and context settings are final.
 	low.Plan.Cache.WindowHolds = windowHolds(in, &low.Plan, c.pool.Parallel.PP, g, draftGraph)
+	low.Plan.Stages = ppStages(len(g.Stack.Expand()), c.pool.Parallel.PP)
 	return low, nil
 }
 

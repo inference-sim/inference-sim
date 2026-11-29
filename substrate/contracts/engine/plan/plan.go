@@ -82,6 +82,11 @@ type PoolPlan struct {
 	MoE MoEPlan
 	// Collectives says which collectives the engine's layers run.
 	Collectives CollectivePlan
+	// Stages are the layers each pipeline stage holds, as the engine partitions them, when the pool
+	// runs pipeline parallelism: stage i holds the layers [Stages[i].Start, Stages[i].End) of the
+	// model's stack. Which layers a stage holds is the engine's rule (X3), so the cost model reads
+	// the ranges and derives none (SUB-6). Empty is no pipeline.
+	Stages []LayerSpan
 	// DecodeContext is how a decode-context-parallel group combines and stripes; read only when
 	// the layout's decode-context width exceeds one.
 	DecodeContext DecodeContextPlan
@@ -886,3 +891,6 @@ const (
 func (k TransferKind) Valid() bool {
 	return k == TransferToTier || k == TransferFromTier || k == TransferPeer
 }
+
+// LayerSpan is the layers [Start, End) of a model's stack.
+type LayerSpan struct{ Start, End int }

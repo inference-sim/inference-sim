@@ -180,27 +180,6 @@ func (k *Kernel) rankMemory() rankMemoryView {
 		caches: statedCaches{terms: k.caches, pool: k.kvPool}}
 }
 
-// ppIndices is get_pp_indices (vllm/distributed/utils.py:126-169@5df63a72) without
-// VLLM_PP_LAYER_PARTITION, which a deployment cannot state: each stage's [start, end).
-func ppIndices(layers, pp int) [][2]int {
-	parts := make([]int, pp)
-	for i := range parts {
-		parts[i] = layers / pp
-	}
-	if rem := layers % pp; rem > 0 {
-		for i := 2; i < rem+2; i++ {
-			parts[pp-i]++
-		}
-	}
-	out := make([][2]int, pp)
-	start := 0
-	for i, n := range parts {
-		out[i] = [2]int{start, start + n}
-		start += n
-	}
-	return out
-}
-
 // liftPipeline splits the plan into stages, once. Called after lift, so every layer kind's
 // fits and KV are resolved.
 func (k *Kernel) liftPipeline(g *model.Graph) error {
@@ -247,7 +226,10 @@ func (k *Kernel) liftPipeline(g *model.Graph) error {
 		return false
 	}
 	k.stages = make([]pipelineStage, pp)
-	spans := ppIndices(len(seq), pp)
+	spans, err := k.stageSpans(len(seq), pp)
+	if err != nil {
+		return err
+	}
 	for s, span := range spans {
 		counts := map[string]int{}
 		for _, id := range seq[span[0]:span[1]] {
@@ -834,4 +816,29 @@ func (k *Kernel) priceStage(st *pipelineStage, b kernel.Batch, s *stepShape,
 	}
 	ts := k.shapeOf(tb)
 	return k.priceSplit(st.lo, st.hi, b.TailFrom, s, &ts, per)
+}
+
+// stageSpans are the layers [start, end) each pipeline stage holds, as the plan states them
+// (Plan.Stages): the engine partitions the layers, and the cost model refuses a plan whose stages
+// are not pp consecutive ranges that cover the stack (SUB-6).
+func (k *Kernel) stageSpans(layers, pp int) ([][2]int, error) {
+	st := k.low.Stages
+	if len(st) != pp {
+		return nil, fmt.Errorf("pipeline parallelism %d needs the plan to state %d stages "+
+			"(Plan.Stages) and it states %d; the engine partitions the layers (SUB-6)", pp, pp, len(st))
+	}
+	out := make([][2]int, pp)
+	next := 0
+	for i, s := range st {
+		if s.Start != next || s.End < s.Start {
+			return nil, fmt.Errorf("Plan.Stages[%d] holds layers [%d, %d), where the stages must "+
+				"be consecutive ranges and this one starts at %d", i, s.Start, s.End, next)
+		}
+		out[i] = [2]int{s.Start, s.End}
+		next = s.End
+	}
+	if next != layers {
+		return nil, fmt.Errorf("Plan.Stages cover %d layers and the model's stack has %d", next, layers)
+	}
+	return out, nil
 }

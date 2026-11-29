@@ -67,6 +67,11 @@ func completeRuns(in Inputs) Inputs {
 		lay.MoEGroupWidth = pl.TP * max(pl.PCP, 1) * pl.DP
 	}
 	l := cloneLowered(*in.Lowered)
+	if pp := in.Deployment.Pools[in.PoolIndex].Parallel.PP; pp > 1 && len(l.Plan.Stages) == 0 {
+		for _, s := range ppIndices(len(g.Stack.Expand()), pp) {
+			l.Plan.Stages = append(l.Plan.Stages, plan.LayerSpan{Start: s[0], End: s[1]})
+		}
+	}
 	// The pages a request holds in each window ring, as an engine's lowering states them, unless
 	// the case already did: by the test rules, which are the answer the cost model itself gave
 	// before the engine stated it.
@@ -125,4 +130,26 @@ func completeRuns(in Inputs) Inputs {
 	}
 	in.Lowered = &l
 	return in
+}
+
+// ppIndices is the layers [start, end) each pipeline stage holds, by the rule vLLM's
+// get_pp_indices gives (the engine states it in Plan.Stages): the fixtures' own copy, so a plan of
+// plain values states what an engine's lowering states.
+func ppIndices(layers, pp int) [][2]int {
+	parts := make([]int, pp)
+	for i := range parts {
+		parts[i] = layers / pp
+	}
+	if rem := layers % pp; rem > 0 {
+		for i := 2; i < rem+2; i++ {
+			parts[pp-i]++
+		}
+	}
+	out := make([][2]int, pp)
+	start := 0
+	for i, n := range parts {
+		out[i] = [2]int{start, start + n}
+		start += n
+	}
+	return out
 }

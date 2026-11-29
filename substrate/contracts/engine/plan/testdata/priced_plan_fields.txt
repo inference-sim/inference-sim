@@ -23,6 +23,9 @@ RequestStep.TailRows # kernel: TestARequestsRowsAreItsOwnAndAllOfThemIsNoTail
 PaddedShape.TailTokens # kernel: TestAStepShapeStatesTheTailInTheEnginesWords
 BatchLimits.Requests # kernel: TestEachResolvedPlanSettingMovesAPrice
 BatchLimits.Tokens # kernel: TestEachResolvedPlanSettingMovesAPrice
+PoolPlan.Stages # kernel: TestThePipelineStagesTheEngineStatesMoveThePriceAndAreChecked
+LayerSpan.Start # kernel: TestThePipelineStagesTheEngineStatesMoveThePriceAndAreChecked
+LayerSpan.End # kernel: TestThePipelineStagesTheEngineStatesMoveThePriceAndAreChecked
 WindowHold.Window # kernel: TestEachWindowHoldTheEngineStatesMovesAHold
 WindowHold.Block # kernel: TestEachWindowHoldTheEngineStatesMovesAHold
 WindowHold.Steady # kernel: TestEachWindowHoldTheEngineStatesMovesAHold

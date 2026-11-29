@@ -16,6 +16,7 @@ func cloneLowered(l plan.Lowered) plan.Lowered {
 	l.Plan.Graphs.Buckets = slices.Clone(l.Plan.Graphs.Buckets)
 	l.Plan.Launches = slices.Clone(l.Plan.Launches)
 	l.Plan.Cache.WindowHolds = slices.Clone(l.Plan.Cache.WindowHolds)
+	l.Plan.Stages = slices.Clone(l.Plan.Stages)
 	l.Plan.Collectives.Runs = slices.Clone(l.Plan.Collectives.Runs)
 	if w := l.ServedLayout; w != nil {
 		c := *w
