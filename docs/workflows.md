@@ -347,7 +347,7 @@ go test ./internal/bytegate
    every launch; no default is resolved in the cost model.
 7. Update `stack.json` in the same change; `blis version` prints the pins.
 8. Refresh the decision artifact (§4), because the simulator's results moved. Then the release is
-   scored once, and COV-9 (design §11.8) holds it to the previous release: "Against the previous
+   scored once, and COV-9 (design v4.2.0, §11.9) holds it to the previous release: "Against the previous
    release on the same anchor units, it does not lower the number of scored points, the share in G1
    and G2, the weighted share of modelled surface items (X9) or the accuracy on any headline metric,
    judged by the paired interval of two releases (§11.8) against the margin d of VAL-6, unless the
