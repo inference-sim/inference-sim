@@ -2194,6 +2194,44 @@
         "busy_share": 0.9564238970867663,
         "cache_hit_rate": 0,
         "cache_hit_rate_whole_run": 0,
+        "class_shares": {
+          "decode": {
+            "seconds": 28.967139000000003,
+            "shares": {
+              "collectives": 0.041833932453561776,
+              "dense_gemm": 0.14030578374468275,
+              "elementwise": 0.00016563317055214,
+              "grouped_moe": 0.4411901593948577,
+              "other_attention": 0.09084205160131494,
+              "uncovered_host": 0.28566243963503074
+            },
+            "steps": 4694
+          },
+          "mixed": {
+            "seconds": 1.5057719999999999,
+            "shares": {
+              "collectives": 0.07712713276959604,
+              "dense_gemm": 0.048807716235927556,
+              "elementwise": 0.0031573006963971063,
+              "grouped_moe": 0.7248565046673163,
+              "other_attention": 0.027124211378672127,
+              "uncovered_host": 0.11892713425209078
+            },
+            "steps": 50
+          },
+          "prefill": {
+            "seconds": 0.055410999999999995,
+            "shares": {
+              "collectives": 0.06979415971739655,
+              "dense_gemm": 0.048952258632688116,
+              "elementwise": 0.0028149701277641976,
+              "grouped_moe": 0.7319805752574144,
+              "other_attention": 0.02812694517531372,
+              "uncovered_host": 0.11833109108942287
+            },
+            "steps": 2
+          }
+        },
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.9081682451125801,
         "engine_admissions": 64,
@@ -2261,6 +2299,44 @@
           "length_capped_requests": 0,
           "measured_window": {
             "busy_share": 0.9952810276987188,
+            "class_shares": {
+              "decode": {
+                "seconds": 15.241893999999991,
+                "shares": {
+                  "collectives": 0.04213465660056017,
+                  "dense_gemm": 0.14185236814722613,
+                  "elementwise": 0.00016258010709381012,
+                  "grouped_moe": 0.4350634999435696,
+                  "other_attention": 0.09187306714258946,
+                  "uncovered_host": 0.28891382805896143
+                },
+                "steps": 2498
+              },
+              "mixed": {
+                "seconds": 0.6215229999999999,
+                "shares": {
+                  "collectives": 0.07673861323858708,
+                  "dense_gemm": 0.049154516952603054,
+                  "elementwise": 0.0031338355676794895,
+                  "grouped_moe": 0.7302255681707363,
+                  "other_attention": 0.027537157151448367,
+                  "uncovered_host": 0.11321030891894565
+                },
+                "steps": 21
+              },
+              "prefill": {
+                "seconds": 0.020888999999999998,
+                "shares": {
+                  "collectives": 0.047098126066562704,
+                  "dense_gemm": 0.051623262479358084,
+                  "elementwise": 0.0016593475317019965,
+                  "grouped_moe": 0.780626625694319,
+                  "other_attention": 0.03459631654815119,
+                  "uncovered_host": 0.0843963216799071
+                },
+                "steps": 1
+              }
+            },
             "decode_busy_share": 0.9555974835886688,
             "e2e_mean_ms": 4077.151222222222,
             "e2e_p50_ms": 3828.248,
@@ -2322,6 +2398,44 @@
           "length_capped_requests": 0,
           "measured_window": {
             "busy_share": 0.9175667664748137,
+            "class_shares": {
+              "decode": {
+                "seconds": 13.72524500000001,
+                "shares": {
+                  "collectives": 0.04149997808176077,
+                  "dense_gemm": 0.1385883007033513,
+                  "elementwise": 0.00016902359961968214,
+                  "grouped_moe": 0.44799381892375,
+                  "other_attention": 0.08969710813455287,
+                  "uncovered_host": 0.28205177055696484
+                },
+                "steps": 2196
+              },
+              "mixed": {
+                "seconds": 0.8842489999999998,
+                "shares": {
+                  "collectives": 0.07740021628393566,
+                  "dense_gemm": 0.04856395613913321,
+                  "elementwise": 0.003173793920812355,
+                  "grouped_moe": 0.7210826847864502,
+                  "other_attention": 0.026833959090534727,
+                  "uncovered_host": 0.12294538977913393
+                },
+                "steps": 29
+              },
+              "prefill": {
+                "seconds": 0.034522,
+                "shares": {
+                  "collectives": 0.0835273572995838,
+                  "dense_gemm": 0.047336054491760905,
+                  "elementwise": 0.0035142285835067185,
+                  "grouped_moe": 0.7025452196124201,
+                  "other_attention": 0.024212377693499168,
+                  "uncovered_host": 0.13886476231922923
+                },
+                "steps": 1
+              }
+            },
             "decode_busy_share": 0.8607390066364913,
             "e2e_mean_ms": 2924.450972972973,
             "e2e_p50_ms": 2832.445,

@@ -289,6 +289,7 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 			Overlap: host, NoOverlap: host,
 			Bottleneck:  kernel.ResourceHost,
 			PerResource: per,
+			PerClass:    map[kernel.Class]time.Duration{kernel.ClassUncoveredHost: host},
 			// An empty step prices only the host's per-step cost, so only the entries a step
 			// with no tokens reads count; the fit ranges are checked at the empty step.
 			Trust: trustOf(k.trust, map[string]float64{
@@ -312,7 +313,7 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 	//
 	// Per-resource totals are still accumulated, because a caller wants to see where the
 	// work went even though the step time is not their max.
-	var perResource [numResources]float64
+	var perResource acct
 	overlapSeconds := k.priceTarget(b, &s, &perResource)
 	if k.plan.Embedding.Count > 0 {
 		overlapSeconds += k.priceLayers([]price.PlannedLayer{k.plan.Embedding}, nil,
@@ -347,7 +348,7 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 	per := into
 	if per == nil {
 		var live int
-		for _, elapsed := range perResource {
+		for _, elapsed := range perResource[:numResources] {
 			if elapsed > 0 {
 				live++
 			}
@@ -390,7 +391,7 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 	// NoOverlap.
 	return kernel.StepEstimate{
 		Overlap: overlap, NoOverlap: noOverlap,
-		Bottleneck: bottleneck, PerResource: per,
+		Bottleneck: bottleneck, PerResource: per, PerClass: classTimes(&perResource),
 		Trust: trustOf(k.trust, s.inputs()),
 	}
 }
@@ -399,7 +400,7 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 // resource's time to per and returning the stage-composed time. fits, where given, are the
 // layers' dense GEMM fits in plan order; kv is each layer's cache view.
 func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv []layerKV,
-	s *stepShape, perResource *[numResources]float64) float64 {
+	s *stepShape, perResource *acct) float64 {
 	var overlapSeconds float64
 	tokensF, smDerate := s.tokensF, s.smDerate
 	sp := k.layout.ModelSequenceParallel
@@ -1074,6 +1075,25 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		perResource[idxHBM] += count * hbm
 		perResource[idxNVLink] += count * onNode
 		perResource[idxNIC] += count * crossNode
+
+		// The same time by class. Attention is the measured attention forms and the raw KV read where none exists, the recurrent update included in other attention;
+		// the grouped experts are the routed halves; the elementwise class is the norm, rotary, activation and quantise bytes, the mixing kernels and the gather of host tables;
+		// collectives are the layer's communication; the dense GEMMs are what remains of the layer's time, so that the classes sum to it exactly.
+		attnClass := clsOtherAttention
+		if latentAttention(l.AttnKind) {
+			attnClass = clsMLA
+		}
+		attn := attnSeconds + attnSMSeconds + kvBytes/k.hbmBytesPerSecond
+		moe := routedSM + routedHBM
+		ew := elementwise/k.hbmBytesPerSecond + mhcSM + hostSeconds
+		comm := onNode + crossNode
+		dense := sm + hbm + comm - attn - recurrentSeconds - moe - ew - comm
+		perResource[attnClass] += count * attn
+		perResource[clsOtherAttention] += count * recurrentSeconds
+		perResource[clsMoE] += count * moe
+		perResource[clsElementwise] += count * ew
+		perResource[clsCollectives] += count * comm
+		perResource[clsDense] += count * dense
 	}
 	return overlapSeconds
 

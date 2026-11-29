@@ -2081,15 +2081,65 @@ const (
 	numResources
 )
 
+// The kernel classes a step's time is reported in (design section 9.5): the accounts that follow the resources in a step's accumulator. The uncovered host is the host
+// resource itself (idxHost), so it is not repeated here; KV transfer is priced outside a step and stays 0 in one.
+const (
+	clsDense = numResources + iota
+	clsMoE
+	clsMLA
+	clsOtherAttention
+	clsElementwise
+	clsCollectives
+	clsKVTransfer
+	numAcct
+)
+
+// acct is a step's accumulator: its time on each resource, then its time in each class. Both sets sum to the step's serialised time (the class accounts and the host).
+type acct [numAcct]float64
+
+// classOf names the class an accumulator slot reports, and false for a resource slot other than the host.
+func classOf(i int) (kernel.Class, bool) {
+	switch i {
+	case idxHost:
+		return kernel.ClassUncoveredHost, true
+	case clsDense:
+		return kernel.ClassDenseGEMM, true
+	case clsMoE:
+		return kernel.ClassGroupedMoE, true
+	case clsMLA:
+		return kernel.ClassMLAAttention, true
+	case clsOtherAttention:
+		return kernel.ClassOtherAttention, true
+	case clsElementwise:
+		return kernel.ClassElementwise, true
+	case clsCollectives:
+		return kernel.ClassCollectives, true
+	case clsKVTransfer:
+		return kernel.ClassKVTransfer, true
+	}
+	return "", false
+}
+
+// classTimes is the step's time in each class, from its accumulator: the device classes and the host, at the accumulator's own rounding (nanoseconds).
+func classTimes(a *acct) map[kernel.Class]time.Duration {
+	out := make(map[kernel.Class]time.Duration, 8)
+	for i := range a {
+		if c, ok := classOf(i); ok && a[i] > 0 {
+			out[c] = seconds(a[i])
+		}
+	}
+	return out
+}
+
 // summarize fills per from the positional totals and returns the serialized total and the
 // busiest resource. Separated from StepTime so both the allocating and the caller-supplied
 // forms share one definition of what the summary means.
-func summarize(totals *[numResources]float64,
+func summarize(totals *acct,
 	per map[kernel.Resource]time.Duration) (time.Duration, kernel.Resource) {
 	var noOverlap time.Duration
 	var largest float64
 	bottleneck := kernel.ResourceSM
-	for i, elapsed := range totals {
+	for i, elapsed := range totals[:numResources] {
 		if elapsed <= 0 {
 			continue
 		}

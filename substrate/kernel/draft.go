@@ -181,7 +181,7 @@ func (k *Kernel) liftDraftPasses(d *price.DraftPlan, drafter string) error {
 // It depends on every rank's batch, so it is the engine's to state and not the target's pad
 // (Batch.PadTokens). A caller that states none prices the draft at its own rows, as before.
 func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
-	perResource *[numResources]float64) (float64, int) {
+	perResource *acct) (float64, int) {
 	d := k.plan.Draft
 	n := k.numSpecTokens()
 
@@ -210,7 +210,7 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 	// below are one row per request, and the first one's head is among them.
 	if k.draftFirstPass {
 		one := []layerKV{{}}
-		var per [numResources]float64
+		var per acct
 		t := k.priceLayers(d.Layers, nil, k.draftLayerKV, s, &per)
 		if d.Embedding.Count > 0 {
 			t += k.priceLayers([]price.PlannedLayer{d.Embedding}, nil, one, s, &per)
@@ -245,7 +245,7 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 	pass.PadTokens = max(b.DraftPaddedTokens-len(drafting)*positions, 0)
 	ps := k.shapeOf(pass)
 	one := []layerKV{{}}
-	var per [numResources]float64
+	var per acct
 	t := k.priceLayers(d.Layers, nil, k.draftLayerKV, &ps, &per)
 	if d.Embedding.Count > 0 {
 		t += k.priceLayers([]price.PlannedLayer{d.Embedding}, nil, one, &ps, &per)
@@ -262,6 +262,7 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 		on, cross := k.logitsGather(d.Head, ps.tokensF)
 		per[idxNVLink] += on
 		per[idxNIC] += cross
+		per[clsCollectives] += on + cross
 		t += math.Max(on, cross)
 	}
 	// An autoregressive drafter's passes differ only in reading one more token of context
@@ -286,7 +287,7 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 		}
 		seq := kernel.Batch{Reqs: drafting, DecodeThreshold: 1, SMBudget: b.SMBudget}
 		ss := k.shapeOf(seq)
-		var per [numResources]float64
+		var per acct
 		t := k.priceLayers([]price.PlannedLayer{d.SequentialHead}, nil, one, &ss, &per)
 		overlap += float64(n) * t
 		for r := range per {

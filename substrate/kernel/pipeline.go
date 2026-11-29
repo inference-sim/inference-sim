@@ -405,12 +405,12 @@ func (k *Kernel) sameRack() bool {
 func (k *Kernel) stagedStepTime(b kernel.Batch,
 	into map[kernel.Resource]time.Duration) kernel.StepEstimate {
 	s := k.shapeOf(b)
-	var total [numResources]float64
+	var total acct
 	stages := make([]kernel.StageEstimate, len(k.stages))
 	var overlap, noOverlap time.Duration
 	for i := range k.stages {
 		st := &k.stages[i]
-		var per [numResources]float64
+		var per acct
 		o := k.priceStage(st, b, &s, &per)
 		if st.first && k.plan.Embedding.Count > 0 {
 			o += k.priceLayers([]price.PlannedLayer{k.plan.Embedding}, nil, []layerKV{{}}, &s, &per)
@@ -430,10 +430,12 @@ func (k *Kernel) stagedStepTime(b kernel.Batch,
 		} else {
 			per[idxNVLink] += send
 		}
+		per[clsCollectives] += send
 		o += send
 		on, cross := k.pipelineRecvGatherSeconds(st, s.tokensF)
 		per[idxNVLink] += on
 		per[idxNIC] += cross
+		per[clsCollectives] += on + cross
 		o += on + cross
 		host := k.stageHost(b, st, draftKernels)
 		per[idxHost] = host.Seconds()
@@ -462,7 +464,7 @@ func (k *Kernel) stagedStepTime(b kernel.Batch,
 	}
 	_, bottleneck := summarize(&total, per)
 	return kernel.StepEstimate{Overlap: overlap, NoOverlap: noOverlap, Bottleneck: bottleneck,
-		PerResource: per, Stages: stages, Trust: trustOf(k.trust, s.inputs())}
+		PerResource: per, PerClass: classTimes(&total), Stages: stages, Trust: trustOf(k.trust, s.inputs())}
 }
 
 // stageHost is one stage's launch-and-replay cost, which every stage's worker pays for its
@@ -827,7 +829,7 @@ func (k *Kernel) PipelineStageMemory() []StageMemory {
 // priceStage prices a stage's layers for a step: on the step's shape, or where the step states a
 // tail (Batch.TailFrom), the stage's layers before it on that shape and the rest on the tail's.
 func (k *Kernel) priceStage(st *pipelineStage, b kernel.Batch, s *stepShape,
-	per *[numResources]float64) float64 {
+	per *acct) float64 {
 	tb, ok := k.tailBatchOf(b)
 	if !ok {
 		return k.priceLayers(st.layers, st.fits, st.kv, s, per)
