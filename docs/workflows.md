@@ -208,8 +208,10 @@ of the training data (one JSON line per point, as the shipped writer exports it)
 it is: its digest is checked, its rows are read and not copied, and `artifact.json` records the pointer
 and the digest. The rows whose ledger unit is `held`, `anchor` or cannot be told are left out of the
 fit, as in the shipped writer. Given the shipped table alone, the tool writes the shipped artifact's
-models byte for byte on the platform they were written on (macOS, arm64); on another CPU XGBoost grows
-different trees from the same rows, with the same training-data hash.
+models byte for byte on macOS, on arm64 and x86-64 (the two agree to 1.2e-7 on the parity fixture). On
+Linux the same rows, settings and versions give the same training-data hash and a different forest: in the
+fixture check, fits that sample columns differ and fits that only sample rows do not, so the column sampler
+draws differently there. Its predictions differed by up to 0.095 on the fixture's 160 probe rows.
 
 ### 7. Repeat
 
