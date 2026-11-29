@@ -483,6 +483,9 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	if err != nil {
 		return nil, err
 	}
+	if err := checkHostBudget(in, k, pk.GPUsPerNode); err != nil {
+		return nil, err
+	}
 	if data != nil {
 		k.RecordSelected(data)
 	}

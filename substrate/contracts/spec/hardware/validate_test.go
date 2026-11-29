@@ -767,3 +767,27 @@ func TestCommentsMentionIgnoresTheRecordItself(t *testing.T) {
 		t.Error("a device named in a comment was not found")
 	}
 }
+
+// A chip entry states its node's host memory only where the product fixes it: the Grace trays do,
+// and a chip that ships in several node types leaves it to the scenario's cluster.
+func TestCommittedHostMemoryIsStatedOnlyWhereTheProductFixesIt(t *testing.T) {
+	files := readCatalogFiles(t, "hardware")
+	want := map[string]float64{"gb200-nvl72": 960, "gb300": 960}
+	for stem, raw := range files {
+		var c Chip
+		if err := yaml.Unmarshal(raw, &c); err != nil {
+			t.Fatalf("%s: %v", stem, err)
+		}
+		if c.HostMemoryGiBPerNode != want[stem] {
+			t.Errorf("%s: HostMemoryGiBPerNode = %g, want %g", stem, c.HostMemoryGiBPerNode, want[stem])
+		}
+	}
+}
+
+func TestChipRefusesANegativeHostMemory(t *testing.T) {
+	c := h200()
+	c.HostMemoryGiBPerNode = -5
+	if p := c.Validate(); p.OK() {
+		t.Fatal("a chip with a negative host memory validated")
+	}
+}

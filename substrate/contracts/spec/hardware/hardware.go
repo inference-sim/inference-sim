@@ -118,6 +118,14 @@ type Chip struct {
 	// by host_cpu applies to such a chip.
 	HostCPU string `yaml:"HostCPU,omitempty"`
 
+	// HostMemoryGiBPerNode is the host (CPU) memory of one node, in GiB, where the chip's
+	// product fixes it: a GB200 or GB300 NVL72 compute tray carries two Grace CPUs with a
+	// fixed 480 GiB of LPDDR5X each, cited in the entry. A chip that ships in several node
+	// types (an HGX board in OEM servers of 1, 2 or 4 TiB) states none, and the scenario's
+	// cluster states host_memory_gib, which also overrides this value for a node that differs.
+	// Zero means not stated: nothing is checked against it (scenario.Cluster.HostMemory).
+	HostMemoryGiBPerNode float64 `yaml:"HostMemoryGiBPerNode,omitempty"`
+
 	// GPUsPerNode and GPUsPerRack describe packaging. GPUsPerRack is non-zero only
 	// where a rack boundary is a distinct link from a node boundary, which is the
 	// third topology tier a two-tier model cannot express.
