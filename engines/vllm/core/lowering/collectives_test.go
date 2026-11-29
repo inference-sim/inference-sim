@@ -9,6 +9,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
+	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 )
 
@@ -80,7 +81,8 @@ func TestEveryCollectiveNodeOfEveryCatalogModelHasADecision(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		runs, err := collectiveRuns(lay, g, g.Speculator, nil, g.LayerKinds)
+		s := shardingOf(vllmrules.Lookup(rulesVersion), g)
+		runs, err := collectiveRuns(lay, s, s, g, g.Speculator, nil, g.LayerKinds)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -131,7 +133,7 @@ func TestADrafterCheckpointsCollectivesAreDecidedUnderTheDraftPrefix(t *testing.
 	lay := layout{TP: 2, DP: 1, ExpertWidth: 1, MoEGroupWidth: 1}
 	target := &model.Graph{}
 	kinds := []model.LayerKind{{ID: "d", Nodes: []model.Node{{Op: model.OpAllReduce, Role: "mlp_out", Emit: model.EmitTensorParallel}}}}
-	runs, err := collectiveRuns(lay, target, nil, kinds, nil)
+	runs, err := collectiveRuns(lay, sharding{}, sharding{}, target, nil, kinds, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

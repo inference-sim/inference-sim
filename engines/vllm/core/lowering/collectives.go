@@ -47,15 +47,23 @@ func (l layout) emits(c model.EmitCondition) (bool, error) {
 // the target graph's layer kinds, head and embedding, and the speculator's embedding and head.
 // A drafter that is a checkpoint of its own joins under plan.DraftKindPrefix, as the cost model
 // grafts it, and the target's own speculator-only kinds leave with the speculator it replaces.
-func collectiveRuns(lay layout, g *model.Graph, sp *model.Speculator, draftKinds []model.LayerKind,
+// The condition of each collective is the engine's own rule (sharding.emitCondition), asked of the
+// graph that holds the node: the target's (s), or the one the speculator and the drafter's kinds
+// belong to (ds), which is the target's unless a drafter checkpoint is grafted on.
+func collectiveRuns(lay layout, s, ds sharding, g *model.Graph, sp *model.Speculator, draftKinds []model.LayerKind,
 	targetKinds []model.LayerKind) ([]plan.CollectiveRun, error) {
 	var runs []plan.CollectiveRun
-	section := func(name string, nodes []model.Node) error {
+	section := func(name, class string, owner sharding, nodes []model.Node) error {
+		layerMoE := layerRunsRoutedExperts(nodes)
 		for _, n := range nodes {
 			if !n.Op.Collective() {
 				continue
 			}
-			r, err := lay.emits(n.Emit)
+			c, err := owner.emitCondition(class, layerMoE, n)
+			if err != nil {
+				return fmt.Errorf("%s %s %q: %w", name, n.Op, n.Role, err)
+			}
+			r, err := lay.emits(c)
 			if err != nil {
 				return fmt.Errorf("%s %s %q: %w", name, n.Op, n.Role, err)
 			}
@@ -64,28 +72,29 @@ func collectiveRuns(lay layout, g *model.Graph, sp *model.Speculator, draftKinds
 		return nil
 	}
 	for _, lk := range targetKinds {
-		if err := section(plan.LayerSection(lk.ID), lk.Nodes); err != nil {
+		if err := section(plan.LayerSection(lk.ID), "layer", s, lk.Nodes); err != nil {
 			return nil, err
 		}
 	}
 	for _, lk := range draftKinds {
-		if err := section(plan.LayerSection(plan.DraftKindPrefix+lk.ID), lk.Nodes); err != nil {
+		if err := section(plan.LayerSection(plan.DraftKindPrefix+lk.ID), "layer", ds, lk.Nodes); err != nil {
 			return nil, err
 		}
 	}
-	if err := section(plan.SectionHead, g.Head); err != nil {
+	if err := section(plan.SectionHead, "head", s, g.Head); err != nil {
 		return nil, err
 	}
-	if err := section(plan.SectionEmbedding, g.Embedding); err != nil {
+	if err := section(plan.SectionEmbedding, "embedding", s, g.Embedding); err != nil {
 		return nil, err
 	}
 	if sp != nil {
-		for _, s := range []struct {
-			name  string
-			nodes []model.Node
-		}{{plan.SectionDraftEmbedding, sp.Embedding}, {plan.SectionDraftHead, sp.Head},
-			{plan.SectionDraftSeqHead, sp.SequentialHead}} {
-			if err := section(s.name, s.nodes); err != nil {
+		for _, p := range []struct {
+			name, class string
+			nodes       []model.Node
+		}{{plan.SectionDraftEmbedding, "speculator.embedding", sp.Embedding},
+			{plan.SectionDraftHead, "speculator.head", sp.Head},
+			{plan.SectionDraftSeqHead, "speculator.sequential_head", sp.SequentialHead}} {
+			if err := section(p.name, p.class, ds, p.nodes); err != nil {
 				return nil, err
 			}
 		}

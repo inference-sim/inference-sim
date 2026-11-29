@@ -38,16 +38,23 @@ func emits(tp, dp int, c model.EmitCondition) (bool, error) {
 }
 
 // collectiveRuns states, for every collective node of the model (its layer kinds, head,
-// embedding and the speculator's embedding and head), whether SGLang runs it.
+// embedding and the speculator's embedding and head), whether SGLang runs it. The condition of each
+// is the engine's own rule (sharding.emitCondition).
 func collectiveRuns(a *config.ServerArgs, g *model.Graph) ([]plan.CollectiveRun, error) {
 	tp, dp := max(a.TpSize, 1), max(a.DpSize, 1)
+	s := shardingOf(g)
 	var runs []plan.CollectiveRun
-	section := func(name string, nodes []model.Node) error {
+	section := func(name, class string, nodes []model.Node) error {
+		layerMoE := layerRunsRoutedExperts(nodes)
 		for _, n := range nodes {
 			if !n.Op.Collective() {
 				continue
 			}
-			r, err := emits(tp, dp, n.Emit)
+			c, err := s.emitCondition(class, layerMoE, n)
+			if err != nil {
+				return fmt.Errorf("%s %s %q: %w", name, n.Op, n.Role, err)
+			}
+			r, err := emits(tp, dp, c)
 			if err != nil {
 				return fmt.Errorf("%s %s %q: %w", name, n.Op, n.Role, err)
 			}
@@ -56,28 +63,28 @@ func collectiveRuns(a *config.ServerArgs, g *model.Graph) ([]plan.CollectiveRun,
 		return nil
 	}
 	for _, lk := range g.LayerKinds {
-		if err := section(plan.LayerSection(lk.ID), lk.Nodes); err != nil {
+		if err := section(plan.LayerSection(lk.ID), "layer", lk.Nodes); err != nil {
 			return nil, err
 		}
 	}
 	parts := []struct {
-		name  string
-		nodes []model.Node
-	}{{plan.SectionHead, g.Head}, {plan.SectionEmbedding, g.Embedding}}
+		name, class string
+		nodes       []model.Node
+	}{{plan.SectionHead, "head", g.Head}, {plan.SectionEmbedding, "embedding", g.Embedding}}
 	if sp := g.Speculator; sp != nil {
 		parts = append(parts, struct {
-			name  string
-			nodes []model.Node
-		}{plan.SectionDraftEmbedding, sp.Embedding}, struct {
-			name  string
-			nodes []model.Node
-		}{plan.SectionDraftHead, sp.Head}, struct {
-			name  string
-			nodes []model.Node
-		}{plan.SectionDraftSeqHead, sp.SequentialHead})
+			name, class string
+			nodes       []model.Node
+		}{plan.SectionDraftEmbedding, "speculator.embedding", sp.Embedding}, struct {
+			name, class string
+			nodes       []model.Node
+		}{plan.SectionDraftHead, "speculator.head", sp.Head}, struct {
+			name, class string
+			nodes       []model.Node
+		}{plan.SectionDraftSeqHead, "speculator.sequential_head", sp.SequentialHead})
 	}
-	for _, s := range parts {
-		if err := section(s.name, s.nodes); err != nil {
+	for _, p := range parts {
+		if err := section(p.name, p.class, p.nodes); err != nil {
 			return nil, err
 		}
 	}

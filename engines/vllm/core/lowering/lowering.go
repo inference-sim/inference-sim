@@ -63,6 +63,9 @@ type lowerContext struct {
 	grafted []model.LayerKind
 	// speculatorKinds are the layer kinds the running speculator's stacks name.
 	speculatorKinds []model.LayerKind
+	// shard answers the engine's sharding rules for the target graph, and draftShard for the graph
+	// the speculator belongs to: the drafter checkpoint's where one is grafted on, else the target's.
+	shard, draftShard sharding
 }
 
 // hopper reports whether the chip is the SM90 family: the stated compute capability, or for a
@@ -125,6 +128,8 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 	}
 	sp := g.Speculator
 	var draftGraph *model.Graph
+	c.shard = shardingOf(in.Rules, g)
+	c.draftShard = c.shard
 	c.speculatorKinds = g.LayerKinds
 	c.grafted = g.LayerKinds
 	if in.Draft != nil {
@@ -133,6 +138,7 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 			return nil, fmt.Errorf("resolving the drafter graph for %s: %w", in.Chip.Name, err)
 		}
 		sp, c.speculatorKinds, draftGraph = d.Speculator, d.LayerKinds, d
+		c.draftShard = shardingOf(in.Rules, d)
 		c.grafted = append(withoutSpeculatorKinds(g), d.LayerKinds...)
 	}
 	pk, err := in.Scenario.Cluster.Packaging(in.Chip)
@@ -240,7 +246,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if in.Draft != nil {
 		targetKinds, draftKinds = withoutSpeculatorKinds(g), c.speculatorKinds
 	}
-	runs, err := collectiveRuns(lay, g, sp, draftKinds, targetKinds)
+	runs, err := collectiveRuns(lay, c.shard, c.draftShard, g, sp, draftKinds, targetKinds)
 	if err != nil {
 		return nil, err
 	}
