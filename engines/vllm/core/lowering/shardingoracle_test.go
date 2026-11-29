@@ -176,3 +176,35 @@ func TestGLMFusedAProjectionIsReplicated(t *testing.T) {
 		}
 	}
 }
+
+// A Qwen3.5 DeltaNet layer's packed in_proj_ba is a MergedColumnParallelLinear that maybe_disable_tp
+// replicates where the quantization config is AutoAWQConfig, AutoGPTQConfig or INCConfig on CUDA
+// (vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:853-871 at v0.33.0 4ba787ec9959),
+// which the quant_method spellings awq, gptq, auto-round and inc build. Any other method (fp8,
+// modelopt, compressed-tensors) or none splits it by columns, as the catalog's graphs stated for
+// every Qwen3.5 entry. The deployment's stated method decides, in the plan's layouts.
+func TestAQuantizedDeltaNetsInProjBAIsReplicatedWhereVLLMReplicatesIt(t *testing.T) {
+	g, err := data.Model("qwen3.5-397b-a17b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A method this kernel does not price is refused by name before any layout is stated; those
+	// are checked at the rule itself, which is what decides once the method is priced.
+	for q, want := range map[string]plan.TPLayout{"": plan.TPColumn, "fp8": plan.TPColumn, "modelopt": plan.TPColumn,
+		"compressed-tensors": plan.TPColumn, "awq": plan.TPReplicated, "gptq": plan.TPReplicated,
+		"auto-round": plan.TPReplicated, "inc": plan.TPReplicated} {
+		s := shardingOf(vllmrules.Lookup(rulesVersion), g)
+		s.quantization = q
+		var got plan.TPLayout
+		for _, lk := range g.LayerKinds {
+			for _, n := range lk.Nodes {
+				if n.Role == "recurrent_in_proj_ba" {
+					got = s.tpLayout(n)
+				}
+			}
+		}
+		if got != want {
+			t.Errorf("quantization %q: the rule gives in_proj_ba %q, want %q", q, got, want)
+		}
+	}
+}

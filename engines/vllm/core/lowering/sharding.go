@@ -26,6 +26,9 @@ type sharding struct {
 	arch     string
 	own      bool // the architecture's own code decides sequence parallelism in this release
 	modelMoE bool // some layer of the model runs routed experts
+	// quantization is the method the deployment states (--quantization), lower-cased; "" when it
+	// states none.
+	quantization string
 }
 
 // shardingOf reads the facts the rules need from a graph and the engine's rules.
@@ -45,6 +48,13 @@ func runsRoutedExperts(n model.Node) bool { return n.Op == model.OpGroupedGEMM &
 // tpLayout is how the engine shards a node of the decoder: the layout vLLM's model code gives its
 // module, "" where the graph states none and the consumer infers it.
 func (s sharding) tpLayout(n model.Node) plan.TPLayout {
+	// A Qwen3.5 DeltaNet layer's packed in_proj_ba is replicated rather than split where vLLM builds an
+	// AutoAWQ, AutoGPTQ or INC quantization config on CUDA, whose quantized linears cannot be split
+	// that way (maybe_disable_tp, vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:853-871
+	// at v0.33.0 4ba787ec9959).
+	if n.Op == model.OpGEMM && n.Role == "recurrent_in_proj_ba" && gdnBAReplicatedMethods[s.quantization] {
+		return plan.TPReplicated
+	}
 	key := string(n.Op) + "/" + n.Role
 	if v, ok := decoderTPByArch[s.arch][key]; ok {
 		return v
@@ -131,3 +141,10 @@ const (
 	emitTensorParallelWithoutExpertParallel     emitCondition = "tensor_parallel_without_expert_parallel"
 	emitExpertParallelWithoutDispatch           emitCondition = "expert_parallel_without_dispatch"
 )
+
+// gdnBAReplicatedMethods are the quantization methods for which vLLM builds AutoAWQConfig,
+// AutoGPTQConfig or INCConfig on CUDA. The graph states no quantization method of the checkpoint, so
+// the rule reads the method the deployment states; a checkpoint that declares one of these itself, with
+// none stated, is not seen (no catalog checkpoint declares one: the 87 pinned configs state fp8,
+// modelopt, compressed-tensors, mxfp8, mxfp4 or none).
+var gdnBAReplicatedMethods = map[string]bool{"awq": true, "gptq": true, "auto-round": true, "inc": true}
