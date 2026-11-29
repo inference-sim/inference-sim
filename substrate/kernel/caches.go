@@ -254,7 +254,7 @@ func (k *Kernel) packCaches(layers []enginefacts.KVCacheLayer) (enginefacts.KVCa
 	// two above K + 1) rows (vllm/models/deepseek_v41/compressor.py:147-149), which the
 	// graph's fixed entry count states only for K below 7.
 	spec := k.numSpecTokens()
-	return k.rules.KVCacheGroups(enginefacts.KVCacheGroupsInput{
+	return k.groupingAnswer(enginefacts.KVCacheGroupsInput{
 		Layers: layers, EngineBlockSize: k.blockSize, CacheDType: k.cacheDType,
 		NumSpecTokens: &spec,
 	})

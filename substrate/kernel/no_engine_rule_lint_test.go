@@ -43,3 +43,39 @@ func TestTheCostModelDoesNotReadTheExpertParallelSwitch(t *testing.T) {
 			"are the engine's to state (Plan.Collectives), never the cost model's to derive", at)
 	}
 }
+
+// SUB-6, X3: how many pages a request holds in a window ring and how an engine packs KV cache
+// layers into groups are its KV manager's rules. The kernel reads the pages the plan states
+// (Plan.Cache.WindowHolds) and the engine's answers to its requests to group layers
+// (Inputs.KVGrouping), and calls neither rule. The one place it names the grouping rule is New,
+// which hands the caller's rules function to NewGrouped for the callers that have no adapter of
+// their own; rulespanic.go only forwards the interface.
+func TestTheCostModelCallsNoKVManagerRule(t *testing.T) {
+	allowed := map[string]map[string]bool{
+		"WindowPagesPerRequest": {"rulespanic.go": true},
+		"KVCacheGroups":         {"rulespanic.go": true, "new.go": true},
+	}
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if s, ok := n.(*ast.SelectorExpr); ok {
+				if files, rule := allowed[s.Sel.Name]; rule && !files[filepath.Base(path)] {
+					t.Errorf("%s calls %s: the engine's KV manager rule is the engine's to apply "+
+						"(Plan.Cache.WindowHolds, Inputs.KVGrouping), never the cost model's", fset.Position(s.Pos()), s.Sel.Name)
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

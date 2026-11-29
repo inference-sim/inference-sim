@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -83,8 +84,14 @@ type Kernel struct {
 	// effective MoE dispatch backend and the Engram defaults.
 	// family is the chip's compute-capability major version (zero when the catalog states
 	// none), and architecture the model class the graph names.
-	rules  resolve.EngineRules
-	family int
+	rules resolve.EngineRules
+	// groupingAnswers are the engine's answers to the requests to group KV cache layers
+	// (Inputs.KVGrouping), groupingCalls how many requests have been made, and groupingSink where
+	// the unanswered ones go.
+	groupingAnswers []KVGrouping
+	groupingCalls   int
+	groupingSink    *[]enginefacts.KVCacheGroupsInput
+	family          int
 	// kvConnector is a deployment that runs a KV connector, for offload or a P/D handoff.
 	kvConnector bool
 	// familyAssumed is that an unstated compute capability's inference has been recorded.

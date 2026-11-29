@@ -52,6 +52,11 @@ type Inputs struct {
 	Coefficients []*coefficient.Set
 	// Rules carry the engine-version behaviour the resolver needs.
 	Rules resolve.EngineRules
+	// KVGrouping are the engine's answers to the requests to group KV cache layers (see
+	// GroupingNeeded), in the order the kernel makes them.
+	KVGrouping []KVGrouping
+	// groupingSink collects the requests the kernel could not answer from KVGrouping.
+	groupingSink *[]enginefacts.KVCacheGroupsInput
 	// Lowered is the pool's plan as the engine's lowering resolved it: every engine setting
 	// the kernel prices, in the plan's neutral words, with the record of how each was resolved
 	// (plan.Lowered). The kernel applies no default to any of it and reads no engine setting
@@ -124,6 +129,15 @@ type Inputs struct {
 // produce a step time that looks plausible and is wrong by whatever the term contributes.
 // validateDocuments extends that strictness to the documents themselves.
 func New(in Inputs) (*Kernel, error) {
+	if isNil(in.Rules) {
+		return newOnce(in)
+	}
+	return NewGrouped(in, panicTagged{in.Rules}.KVCacheGroups)
+}
+
+// newOnce is one build of the kernel from the answers Inputs.KVGrouping holds. It returns a
+// *GroupingNeeded where the build asked the engine to group KV cache layers and had no answer.
+func newOnce(in Inputs) (*Kernel, error) {
 	if in.Scenario == nil || in.Deployment == nil || in.Model == nil || in.Chip == nil {
 		return nil, fmt.Errorf(
 			"a kernel needs a scenario, a deployment, a model graph and a chip")
@@ -144,7 +158,15 @@ func New(in Inputs) (*Kernel, error) {
 		return nil, fmt.Errorf("the engine rules for version %q cannot answer: %w",
 			in.Scenario.EngineRelease(), err)
 	}
-	return buildGuarded(in)
+	// The requests to group KV cache layers the engine has not answered: collected here, and the
+	// caller told (GroupingNeeded), whatever else the build did without the answer.
+	var needed []enginefacts.KVCacheGroupsInput
+	in.groupingSink = &needed
+	k, err := buildGuarded(in)
+	if len(needed) > 0 {
+		return nil, &GroupingNeeded{Inputs: needed}
+	}
+	return k, err
 }
 
 // buildGuarded is New past its nil checks. The rules value is the caller's code, so a rules method
@@ -302,6 +324,7 @@ func construct(in Inputs) (*Kernel, error) {
 	fab.InterNodeEfficiency = fabricEfficiency
 
 	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip, rules: in.Rules,
+		groupingAnswers: in.KVGrouping, groupingSink: in.groupingSink,
 		multiHeadMLAPrefill: in.Scenario == nil || in.Scenario.Engine == nil ||
 			in.Scenario.Engine.Kind == "" || in.Scenario.Engine.Kind == legacyRulesKind,
 		family: family, architecture: g.Global.Architecture, graph: g,
