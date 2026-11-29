@@ -77,7 +77,11 @@ func (k *Kernel) prefillAttention(work float64, s *stepShape, kind model.Attenti
 	if pair.scale <= 0 {
 		return 0, work
 	}
-	scale := price.Efficiency(s.attnTokensF, k.epsMax, k.mHalf) * pair.scale
+	// The kernel's efficiency is a function of the query tokens IT runs, the prefill chunks',
+	// not of the step's whole token count: a decode row adds no work to this kernel, so it must
+	// not make it faster (adding a one-token request to a nine-token prefill chunk lowered the
+	// step from 13256 to 13255 us on llama-3.1-70b/H200 under the step's count).
+	scale := price.Efficiency(float64(s.prefillTokens), k.epsMax, k.mHalf) * pair.scale
 	return pair.floor.Seconds() +
 		work/(k.computeFLOPsPerSecond*scale)*s.smDerate, 0
 }
