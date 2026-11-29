@@ -242,6 +242,9 @@ type MambaPoolInput struct {
 	// recurrent layer. Zero takes it from the cost model's per-sequence bytes, which count the temporal
 	// state alone.
 	StatePerReqBytes int64
+	// SpecDraftTokens is speculative_num_draft_tokens, zero without speculation: each slot of the pool
+	// then holds a state per draft token, which the budget reserves (kv_cache_configurator.py:3229-3411).
+	SpecDraftTokens int
 }
 
 // PoolPlan sizes the pools as SGLang's KV cache configurator does from the memory the kernel's
@@ -328,7 +331,8 @@ func hybridPoolPlan(k kernel.Kernel, in PoolInput, m MambaPoolInput, budget int6
 	}
 	size, restGiB, err := cache.MambaCacheSize(cache.MambaBudget{TotalRestGiB: float64(budget) / gib, PerReqBytes: perReq,
 		MaxRunningRequests: in.MaxRunningRequests, MaxMambaCacheSize: m.MaxMambaCacheSize, AttnDPSize: 1,
-		FullMemoryRatio: m.FullMemoryRatio, Strategy: m.Strategy, DisableOverlap: m.DisableOverlap})
+		FullMemoryRatio: m.FullMemoryRatio, Strategy: m.Strategy, DisableOverlap: m.DisableOverlap,
+		SpecDraftTokens: m.SpecDraftTokens})
 	if err != nil {
 		return Runtime{}, err
 	}

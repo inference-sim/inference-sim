@@ -130,7 +130,8 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 			}
 		}
 		in.Mamba = &sglang.MambaPoolInput{StatePerReqBytes: perReq, Strategy: cache.MambaStrategy(a.MambaRadixCacheStrategy),
-			DisableOverlap: a.DisableOverlapSchedule, MaxMambaCacheSize: a.MaxMambaCacheSize, FullMemoryRatio: ratio}
+			DisableOverlap: a.DisableOverlapSchedule, MaxMambaCacheSize: a.MaxMambaCacheSize, FullMemoryRatio: ratio,
+			SpecDraftTokens: sa.SpeculativeNumDraftTokens}
 		sa.MambaStrategy = a.MambaRadixCacheStrategy
 	}
 	rt, err := sglang.PoolPlan(pool.Kernel, in)
@@ -175,8 +176,8 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 		return fmt.Errorf("sglangengine: pipeline parallelism is not modelled by the engine (inference-sim/inference-sim#2358)")
 	case a.DisaggregationMode != "null":
 		return fmt.Errorf("sglangengine: P/D disaggregation is not modelled by the engine (inference-sim/inference-sim#2351)")
-	case a.UsesMambaRadixCache && a.SpeculativeAlgorithm != nil:
-		return fmt.Errorf("sglangengine: speculative decoding on a hybrid model's state cache is not modelled by the engine (inference-sim/inference-sim#2355)")
+	case a.UsesMambaRadixCache && (a.EnableLinearReplayssm || a.EnableLinearReplayssmSpec):
+		return fmt.Errorf("sglangengine: the replay-SSM state ring (enable_linear_replayssm, enable_linear_replayssm_spec) is not modelled by the engine (inference-sim/inference-sim#2355)")
 	case a.UsesMambaRadixCache && a.EnableInt8MambaCheckpoint:
 		return fmt.Errorf("sglangengine: int8 mamba checkpoints are not modelled by the engine (inference-sim/inference-sim#2460)")
 	case a.EnableHierarchicalCache:

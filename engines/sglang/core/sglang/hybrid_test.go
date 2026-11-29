@@ -252,3 +252,33 @@ func TestHybridPoolPlanTakesTheStatedStateBytes(t *testing.T) {
 		t.Errorf("%d slots, want about %d (0.9/1.9 of 32 GiB over 66 MiB)", stated.MambaSize, want)
 	}
 }
+
+// Speculation on a hybrid model keeps a state per draft token for each running request, which comes
+// out of the budget before the state and KV pools are split (kv_cache_configurator.py:3229-3411): the
+// token capacity shrinks by the draft states of the requests the pool admits, and the plan needs the
+// running-request limit to size them.
+func TestHybridPoolPlanReservesTheDraftStatesOfSpeculation(t *testing.T) {
+	const gib = int64(1 << 30)
+	k := hybridKernel{weights: 40 * gib, perToken: 1 << 20, fixedPerSeq: 3 * 64 << 20}
+	run, size := 16, 40
+	in := PoolInput{PreModelLoadGiB: 80, MemFractionStatic: 0.9, PageSize: 1, ContextLen: 8192, AttnDPSize: 1, MaxRunningRequests: &run,
+		Mamba: &MambaPoolInput{Strategy: cache.MambaExtraBuffer, FullMemoryRatio: 0.9, StatePerReqBytes: 64 << 20, MaxMambaCacheSize: &size}}
+	plain, err := PoolPlan(k, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Mamba.SpecDraftTokens = 4
+	spec, err := PoolPlan(k, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 40 state slots over 5 a request admit 8 requests; each of the 8, and one more, keeps 4 draft states
+	// of 64 MiB: 9 x 4 x 64 MiB of cache gone, in 1 MiB tokens.
+	if gone, want := plain.MaxTotalNumTokens-spec.MaxTotalNumTokens, 9*4*64; gone < want-1 || gone > want+1 {
+		t.Errorf("speculation takes %d tokens of cache, want %d (9 x 4 draft states of 64 MiB)", gone, want)
+	}
+	in.MaxRunningRequests = nil
+	if _, err = PoolPlan(k, in); err == nil {
+		t.Error("speculation on a hybrid model without a running-request limit must be refused: its draft states cannot be sized")
+	}
+}
