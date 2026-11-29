@@ -163,7 +163,7 @@ func tokensKey(t []int64) string {
 // seen before the next pass reads the queue).
 func (s *Scheduler) calcBoundedPriority(queue []*Req) bool {
 	b := &s.bounded
-	if !(b.active || (len(queue) > waitingQueuePrefixMatchMax && s.policy == LPM)) {
+	if !b.active && (len(queue) <= waitingQueuePrefixMatchMax || s.policy != LPM) {
 		return false
 	}
 	if b.active {

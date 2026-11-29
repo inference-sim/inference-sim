@@ -779,13 +779,6 @@ func (r *mtReplay) sameMatch(got, want MatchResult) error {
 	return nil
 }
 
-func ctOf(i int) ComponentType {
-	if i == 2 {
-		return MambaComponentType
-	}
-	return FullComponentType
-}
-
 // wantCore is the tree-core calls the call numbered seq made itself, in order.
 func (r *mtReplay) wantCore(seq int) ([]mtCall, error) {
 	var out []mtCall

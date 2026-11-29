@@ -2,6 +2,55 @@
   "description": "Differences between SGLang's Rust and Python tree cores on the cache sequences that oracle/run_treecore_diff.py finds, each with the open issue that records it (X28).",
   "divergences": [
     {
+      "sequence": "insert-over-a-cached-prefix",
+      "call": 10,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "insert-over-a-cached-prefix",
+      "call": 11,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "lock-held-across-an-eviction",
+      "call": 7,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "namespaced-keys",
+      "call": 9,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "namespaced-keys",
+      "call": 10,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "namespaced-keys",
+      "call": 11,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "namespaced-keys",
+      "call": 12,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
       "sequence": "namespaced-keys",
       "call": 17,
       "what": "prefix_cache.take_events answers differently",
@@ -14,6 +63,90 @@
       "what": "prefix_cache.take_events answers differently",
       "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
       "why": "as namespaced-keys, in the dynamo event format"
+    },
+    {
+      "sequence": "page16-events",
+      "call": 7,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "page16-events",
+      "call": 8,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "paged-partial-pages",
+      "call": 5,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "paged-partial-pages",
+      "call": 6,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "policy-fifo",
+      "call": 15,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "policy-filo",
+      "call": 15,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "policy-lfu",
+      "call": 15,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "policy-mru",
+      "call": 15,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "policy-priority",
+      "call": 15,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "policy-slru",
+      "call": 15,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "recency-orders-eviction",
+      "call": 9,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
+    },
+    {
+      "sequence": "unlock-after-a-split",
+      "call": 5,
+      "what": "prefix_cache.match_prefix answers differently",
+      "issue": "https://github.com/inference-sim/inference-sim/issues/2345",
+      "why": "the two cores answer a different node for the same match (every length and hit equal); a reading, not tested: the Python core splits the node the match ends inside and answers the new one, so its ids run one ahead"
     }
   ]
 }

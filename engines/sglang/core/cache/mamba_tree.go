@@ -87,12 +87,6 @@ func (m *mambaTree) insertMRU(n *node) {
 	m.addAfter(m.head, n)
 }
 
-// insertAfter is insert_after: the node joins the list right after prev.
-func (m *mambaTree) insertAfter(prev, n *node) {
-	m.inList[n] = true
-	m.addAfter(prev, n)
-}
-
 // remove is remove_node.
 func (m *mambaTree) remove(n *node) {
 	if !m.inList[n] {

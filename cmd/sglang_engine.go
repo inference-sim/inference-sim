@@ -156,18 +156,6 @@ var sglangSpeculation struct {
 	Drafts    int
 }
 
-// sglangSpeculationRefusal is the refusal for an acceptance flag on an SGLang scenario that
-// speculates: the host resolves acceptance from the vLLM-form speculative block the twin
-// carries, which states no drafts, so it cannot resolve this scenario's (inference-sim/inference-sim#2355).
-func sglangSpeculationRefusal(flag string) error {
-	drafts := ""
-	if sglangSpeculation.Drafts > 0 {
-		drafts = fmt.Sprintf(", %d drafts", sglangSpeculation.Drafts)
-	}
-	return fmt.Errorf("--%s: scenario %q speculates through the SGLang engine (speculative_algorithm %s%s), and the host cannot yet resolve an SGLang scenario's acceptance (inference-sim/inference-sim#2355)",
-		flag, kernelScenario, sglangSpeculation.Algorithm, drafts)
-}
-
 // engineScenarioPath is the scenario file the engine factory reads: the SGLang scenario when the
 // run adopted one, else the run's scenario.
 func engineScenarioPath() string {
@@ -196,6 +184,7 @@ func adoptSGLangTwin() error {
 	if err != nil {
 		return err
 	}
+	var modelName string
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
@@ -211,6 +200,7 @@ func adoptSGLangTwin() error {
 		switch doc["kind"] {
 		case "Scenario":
 			doc["engine"] = map[string]any{"kind": "vllm"}
+			modelName, _ = doc["model"].(string)
 		case "Deployment":
 			pools, _ := doc["pools"].([]any)
 			for i, p := range pools {
@@ -241,7 +231,11 @@ func adoptSGLangTwin() error {
 				// speculative_num_steps at top-k 1 (the verify width, speculative_num_draft_tokens, is K+1).
 				// Without it the host sees a pool that drafts nothing and cannot resolve an acceptance.
 				if k := sglangDraftedTokens(blk); k > 0 {
-					twin["speculative_config"] = map[string]any{"method": "mtp", "num_speculative_tokens": k}
+					method, err := sglangTwinSpeculativeMethod(modelName)
+					if err != nil {
+						return fmt.Errorf("scenario %s: %w", real, err)
+					}
+					twin["speculative_config"] = map[string]any{"method": method, "num_speculative_tokens": k}
 				}
 				pm["engine"] = twin
 			}
@@ -439,3 +433,20 @@ func sglangDraftedTokens(blk map[string]any) int {
 // hostKVTier reports whether a pool's offload block names a tier below HBM: HiCache's host tier, which
 // the SGLang engine does not model at this release and refuses by name.
 func hostKVTier(o *deployment.Offload) bool { return o != nil && len(o.Tiers) > 0 }
+
+// sglangTwinSpeculativeMethod is the method the vLLM-form twin names for an SGLang pool that drafts. The
+// twin exists to give the host an acceptance to resolve and the host facts of a drafting deployment, so
+// the method is the one the model's graph states for its drafter ("mtp" when the graph states none).
+// Naming "mtp" for a model whose drafter is DSpark made the vLLM lowering of the twin refuse a V4.1
+// pool by vLLM v0.31.0's rule that V4.1 refuses MTP: a rule of another engine judging an SGLang
+// scenario, which SGLang's own lowering and the kernel are the ones to decide.
+func sglangTwinSpeculativeMethod(modelName string) (string, error) {
+	g, err := mustRunData().Model(modelName)
+	if err != nil {
+		return "", err
+	}
+	if g.Speculator != nil && g.Speculator.Method != "" {
+		return g.Speculator.Method, nil
+	}
+	return "mtp", nil
+}

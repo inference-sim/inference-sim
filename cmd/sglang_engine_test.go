@@ -478,3 +478,25 @@ func TestSGLangScenarioWithAHostKVTierIsRefusedByName(t *testing.T) {
 		t.Fatalf("got %v, want a refusal naming the host KV tier and inference-sim/inference-sim#2719", err)
 	}
 }
+
+// A SGLang pool that drafts, for a model whose drafter the graph states as DSpark (DeepSeek V4.1 Flash),
+// is not judged by vLLM v0.31.0's rule that V4.1 refuses MTP. The host adopts a vLLM-form twin of the
+// scenario, which named "mtp" for every drafting pool, so the vLLM lowering of the twin refused the
+// scenario with a rule of another engine. The twin now names the method the graph states; what SGLang
+// cannot run of this scenario is refused by SGLang's own lowering, by name.
+func TestSGLangDraftingPoolIsNotJudgedByVLLMsMTPRule(t *testing.T) {
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "deepseek-v4.1-flash-b200-sglang-eagle.yaml",
+		"--rate", "4", "--num-requests", "4", "--seed", "1", "--speculative-acceptance-length", "2")
+	out := ""
+	if err != nil {
+		out = err.Error()
+	}
+	out += stderr
+	if strings.Contains(out, "refuses MTP") || strings.Contains(out, "its drafter is DSpark") {
+		t.Fatalf("a SGLang scenario is refused by vLLM's rule on MTP for V4.1:\n%s", lastLines(stderr, 3))
+	}
+}

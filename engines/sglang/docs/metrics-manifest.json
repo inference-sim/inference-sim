@@ -7,7 +7,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2334",
+   "site": "srt/observability/metrics_collector.py:2417",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -17,7 +17,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2318",
+   "site": "srt/observability/metrics_collector.py:2401",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -27,7 +27,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2219",
+   "site": "srt/observability/metrics_collector.py:2290",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -37,7 +37,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:388",
+   "site": "srt/observability/metrics_collector.py:400",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -47,7 +47,7 @@
    "labels": [
     "list(labels.keys()) + [\"cache_source\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1934",
+   "site": "srt/observability/metrics_collector.py:2005",
    "class": "later",
    "why": "TokenizerManager-side request counters: the engine front end, S16"
   },
@@ -57,7 +57,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1337",
+   "site": "srt/observability/metrics_collector.py:1390",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -67,7 +67,7 @@
    "labels": [
     "list(labels.keys()) + [\"mode\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:737",
+   "site": "srt/observability/metrics_collector.py:784",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -77,7 +77,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:626",
+   "site": "srt/observability/metrics_collector.py:667",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -87,7 +87,7 @@
    "labels": [
     "list(labels.keys()) + [\"outcome\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:632",
+   "site": "srt/observability/metrics_collector.py:673",
    "class": "later",
    "why": "TokenizerManager-side request counters: the engine front end, S16"
   },
@@ -97,7 +97,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:394",
+   "site": "srt/observability/metrics_collector.py:406",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -107,7 +107,7 @@
    "labels": [
     "list(labels.keys()) + [\"kind\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1152",
+   "site": "srt/observability/metrics_collector.py:1199",
    "class": "later",
    "why": "attention data parallelism, S35"
   },
@@ -117,7 +117,7 @@
    "labels": [
     "list(labels.keys()) + [\"rank_state\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1144",
+   "site": "srt/observability/metrics_collector.py:1191",
    "class": "later",
    "why": "attention data parallelism, S35"
   },
@@ -127,7 +127,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1194",
+   "site": "srt/observability/metrics_collector.py:1241",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -137,7 +137,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1167",
+   "site": "srt/observability/metrics_collector.py:1214",
    "class": "later",
    "why": "attention data parallelism, S35"
   },
@@ -147,7 +147,7 @@
    "labels": [
     "list(labels.keys()) + [\"kind\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1134",
+   "site": "srt/observability/metrics_collector.py:1181",
    "class": "later",
    "why": "attention data parallelism, S35"
   },
@@ -157,7 +157,7 @@
    "labels": [
     "list(labels.keys()) + [\"category\", \"num_prefill_ranks\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1125",
+   "site": "srt/observability/metrics_collector.py:1172",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -167,7 +167,7 @@
    "labels": [
     "list(labels.keys()) + [\"mode\", \"num_prefill_ranks\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1117",
+   "site": "srt/observability/metrics_collector.py:1164",
    "class": "later",
    "why": "attention data parallelism, S35"
   },
@@ -177,7 +177,7 @@
    "labels": [
     "list(labels.keys()) + [\"is_streaming\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2067",
+   "site": "srt/observability/metrics_collector.py:2138",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -187,7 +187,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2672",
+   "site": "srt/observability/metrics_collector.py:2928",
    "class": "unavailable",
    "why": "multimodal encoder disaggregation: no target scenario states it"
   },
@@ -197,7 +197,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2661",
+   "site": "srt/observability/metrics_collector.py:2917",
    "class": "unavailable",
    "why": "multimodal encoder disaggregation: no target scenario states it"
   },
@@ -207,7 +207,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2688",
+   "site": "srt/observability/metrics_collector.py:2944",
    "class": "unavailable",
    "why": "multimodal encoder disaggregation: no target scenario states it"
   },
@@ -217,7 +217,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2678",
+   "site": "srt/observability/metrics_collector.py:2934",
    "class": "unavailable",
    "why": "multimodal encoder disaggregation: no target scenario states it"
   },
@@ -227,7 +227,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2666",
+   "site": "srt/observability/metrics_collector.py:2922",
    "class": "unavailable",
    "why": "multimodal encoder disaggregation: no target scenario states it"
   },
@@ -237,7 +237,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2693",
+   "site": "srt/observability/metrics_collector.py:2949",
    "class": "unavailable",
    "why": "multimodal encoder disaggregation: no target scenario states it"
   },
@@ -247,7 +247,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2683",
+   "site": "srt/observability/metrics_collector.py:2939",
    "class": "unavailable",
    "why": "multimodal encoder disaggregation: no target scenario states it"
   },
@@ -267,7 +267,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2715",
+   "site": "srt/observability/metrics_collector.py:2971",
    "class": "unavailable",
    "why": "multimodal encoder disaggregation: no target scenario states it"
   },
@@ -277,7 +277,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2743",
+   "site": "srt/observability/metrics_collector.py:2999",
    "class": "unavailable",
    "why": "multimodal encoder disaggregation: no target scenario states it"
   },
@@ -287,7 +287,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2777",
+   "site": "srt/observability/metrics_collector.py:3033",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -297,7 +297,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2769",
+   "site": "srt/observability/metrics_collector.py:3025",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -307,7 +307,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2761",
+   "site": "srt/observability/metrics_collector.py:3017",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -317,7 +317,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2751",
+   "site": "srt/observability/metrics_collector.py:3007",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -327,7 +327,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2708",
+   "site": "srt/observability/metrics_collector.py:2964",
    "class": "unavailable",
    "why": "multimodal encoder disaggregation: no target scenario states it"
   },
@@ -337,7 +337,7 @@
    "labels": [
     "list(labels.keys()) + [\"modality\", \"status\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2700",
+   "site": "srt/observability/metrics_collector.py:2956",
    "class": "unavailable",
    "why": "multimodal encoder disaggregation: no target scenario states it"
   },
@@ -347,7 +347,7 @@
    "labels": [
     "list(labels.keys()) + [\"backend\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2785",
+   "site": "srt/observability/metrics_collector.py:3041",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -357,7 +357,7 @@
    "labels": [
     "list(labels.keys()) + [\"forward_mode\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1026",
+   "site": "srt/observability/metrics_collector.py:1073",
    "class": "later",
    "why": "expert-parallel load balancing, S36"
   },
@@ -367,7 +367,7 @@
    "labels": [
     "{\"layer\"}"
    ],
-   "site": "srt/observability/metrics_collector.py:2408",
+   "site": "srt/observability/metrics_collector.py:2533",
    "class": "later",
    "why": "expert-parallel load balancing, S36"
   },
@@ -377,7 +377,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1092",
+   "site": "srt/observability/metrics_collector.py:1139",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -387,7 +387,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1100",
+   "site": "srt/observability/metrics_collector.py:1147",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -397,7 +397,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1108",
+   "site": "srt/observability/metrics_collector.py:1155",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -407,7 +407,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2534",
+   "site": "srt/observability/metrics_collector.py:2659",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -417,14 +417,14 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2524",
+   "site": "srt/observability/metrics_collector.py:2649",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
   {
    "name": "sglang:failed_session_recoveries_total",
    "type": "counter",
-   "site": "srt/disaggregation/mooncake/conn.py:87",
+   "site": "srt/disaggregation/mooncake/conn.py:116",
    "class": "later",
    "why": "prefill/decode disaggregation transfers, stages S25-S27"
   },
@@ -434,7 +434,7 @@
    "labels": [
     "list(labels.keys()) + [\"category\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1054",
+   "site": "srt/observability/metrics_collector.py:1101",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -444,7 +444,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:410",
+   "site": "srt/observability/metrics_collector.py:422",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -464,7 +464,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:710",
+   "site": "srt/observability/metrics_collector.py:757",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -474,7 +474,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:382",
+   "site": "srt/observability/metrics_collector.py:394",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -484,7 +484,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1924",
+   "site": "srt/observability/metrics_collector.py:1995",
    "class": "later",
    "why": "TokenizerManager-side request counters: the engine front end, S16"
   },
@@ -494,7 +494,7 @@
    "labels": [
     "list(labels.keys()) + [\"is_streaming\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1860",
+   "site": "srt/observability/metrics_collector.py:1931",
    "class": "later",
    "why": "TokenizerManager-side request counters: the engine front end, S16"
   },
@@ -504,7 +504,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1946",
+   "site": "srt/observability/metrics_collector.py:2017",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -514,7 +514,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:895",
+   "site": "srt/observability/metrics_collector.py:942",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -524,7 +524,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:967",
+   "site": "srt/observability/metrics_collector.py:1014",
    "class": "later",
    "why": "grammar-constrained decoding, inference-sim/inference-sim#2458"
   },
@@ -534,7 +534,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:939",
+   "site": "srt/observability/metrics_collector.py:986",
    "class": "later",
    "why": "grammar-constrained decoding, inference-sim/inference-sim#2458"
   },
@@ -544,7 +544,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1009",
+   "site": "srt/observability/metrics_collector.py:1056",
    "class": "later",
    "why": "grammar-constrained decoding, inference-sim/inference-sim#2458"
   },
@@ -554,7 +554,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1015",
+   "site": "srt/observability/metrics_collector.py:1062",
    "class": "later",
    "why": "grammar-constrained decoding, inference-sim/inference-sim#2458"
   },
@@ -564,7 +564,7 @@
    "labels": [
     "list(labels.keys()) + [\"phase\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1313",
+   "site": "srt/observability/metrics_collector.py:1366",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -574,7 +574,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2571",
+   "site": "srt/observability/metrics_collector.py:2696",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -584,7 +584,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2275",
+   "site": "srt/observability/metrics_collector.py:2349",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -594,7 +594,17 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2561",
+   "site": "srt/observability/metrics_collector.py:2686",
+   "class": "derived",
+   "why": "a duration or rate: the simulator supplies the time"
+  },
+  {
+   "name": "sglang:hicache_backup_storage_duration_seconds",
+   "type": "histogram",
+   "labels": [
+    "labels.keys()"
+   ],
+   "site": "srt/observability/metrics_collector.py:2448",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -604,7 +614,7 @@
    "labels": [
     "list(labels.keys()) + [\"pool\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2595",
+   "site": "srt/observability/metrics_collector.py:2720",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -614,7 +624,7 @@
    "labels": [
     "list(labels.keys()) + [\"reason\", \"pool\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2606",
+   "site": "srt/observability/metrics_collector.py:2731",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -624,7 +634,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:788",
+   "site": "srt/observability/metrics_collector.py:835",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -634,7 +644,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:782",
+   "site": "srt/observability/metrics_collector.py:829",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -644,7 +654,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:776",
+   "site": "srt/observability/metrics_collector.py:823",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -654,7 +664,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:770",
+   "site": "srt/observability/metrics_collector.py:817",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -664,7 +674,17 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2285",
+   "site": "srt/observability/metrics_collector.py:2359",
+   "class": "later",
+   "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
+  },
+  {
+   "name": "sglang:hicache_storage_backup_failed_tokens_total",
+   "type": "counter",
+   "labels": [
+    "labels.keys()"
+   ],
+   "site": "srt/observability/metrics_collector.py:2367",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -674,7 +694,7 @@
    "labels": [
     "[\"endpoint\", \"method\"]"
    ],
-   "site": "srt/observability/http_request_metrics.py:40",
+   "site": "srt/observability/http_request_metrics.py:42",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -684,7 +704,7 @@
    "labels": [
     "[\"endpoint\", \"method\"]"
    ],
-   "site": "srt/observability/http_request_metrics.py:28",
+   "site": "srt/observability/http_request_metrics.py:30",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -694,7 +714,7 @@
    "labels": [
     "[\"endpoint\", \"status_code\", \"method\"]"
    ],
-   "site": "srt/observability/http_request_metrics.py:34",
+   "site": "srt/observability/http_request_metrics.py:36",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -704,7 +724,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2050",
+   "site": "srt/observability/metrics_collector.py:2121",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -714,7 +734,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:731",
+   "site": "srt/observability/metrics_collector.py:778",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -724,7 +744,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:438",
+   "site": "srt/observability/metrics_collector.py:456",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -734,7 +754,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1307",
+   "site": "srt/observability/metrics_collector.py:1360",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -744,7 +764,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:444",
+   "site": "srt/observability/metrics_collector.py:462",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -754,7 +774,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:688",
+   "site": "srt/observability/metrics_collector.py:735",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -764,7 +784,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:682",
+   "site": "srt/observability/metrics_collector.py:729",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -774,7 +794,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:643",
+   "site": "srt/observability/metrics_collector.py:684",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -784,7 +804,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:637",
+   "site": "srt/observability/metrics_collector.py:678",
    "class": "later",
    "why": "prefill/decode disaggregation transfers, stages S25-S27"
   },
@@ -794,7 +814,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:694",
+   "site": "srt/observability/metrics_collector.py:741",
    "class": "later",
    "why": "prefill/decode disaggregation transfers, stages S25-S27"
   },
@@ -804,9 +824,109 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:450",
+   "site": "srt/observability/metrics_collector.py:468",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
+  },
+  {
+   "name": "sglang:linker_failures_total",
+   "type": "counter",
+   "labels": [
+    "list(labels.keys()) + [\"stage\"]"
+   ],
+   "site": "srt/observability/metrics_collector.py:2809",
+   "class": "later",
+   "why": "the unified cache's external linker: not modelled; HiCache's host tier and storage follow in inference-sim/inference-sim#2719"
+  },
+  {
+   "name": "sglang:linker_finish_wait_seconds",
+   "type": "histogram",
+   "labels": [
+    "labels.keys()"
+   ],
+   "site": "srt/observability/metrics_collector.py:2841",
+   "class": "derived",
+   "why": "a duration or rate: the simulator supplies the time"
+  },
+  {
+   "name": "sglang:linker_forward_wait_seconds",
+   "type": "histogram",
+   "labels": [
+    "labels.keys()"
+   ],
+   "site": "srt/observability/metrics_collector.py:2833",
+   "class": "derived",
+   "why": "a duration or rate: the simulator supplies the time"
+  },
+  {
+   "name": "sglang:linker_hit_tokens_total",
+   "type": "counter",
+   "labels": [
+    "labels.keys()"
+   ],
+   "site": "srt/observability/metrics_collector.py:2788",
+   "class": "later",
+   "why": "the unified cache's external linker: not modelled; HiCache's host tier and storage follow in inference-sim/inference-sim#2719"
+  },
+  {
+   "name": "sglang:linker_load_tokens_total",
+   "type": "counter",
+   "labels": [
+    "list(labels.keys()) + [\"mode\"]"
+   ],
+   "site": "srt/observability/metrics_collector.py:2794",
+   "class": "later",
+   "why": "the unified cache's external linker: not modelled; HiCache's host tier and storage follow in inference-sim/inference-sim#2719"
+  },
+  {
+   "name": "sglang:linker_lookup_tokens_total",
+   "type": "counter",
+   "labels": [
+    "labels.keys()"
+   ],
+   "site": "srt/observability/metrics_collector.py:2781",
+   "class": "later",
+   "why": "the unified cache's external linker: not modelled; HiCache's host tier and storage follow in inference-sim/inference-sim#2719"
+  },
+  {
+   "name": "sglang:linker_offload_duration_seconds",
+   "type": "histogram",
+   "labels": [
+    "labels.keys()"
+   ],
+   "site": "srt/observability/metrics_collector.py:2848",
+   "class": "derived",
+   "why": "a duration or rate: the simulator supplies the time"
+  },
+  {
+   "name": "sglang:linker_offload_tokens_total",
+   "type": "counter",
+   "labels": [
+    "labels.keys()"
+   ],
+   "site": "srt/observability/metrics_collector.py:2804",
+   "class": "later",
+   "why": "the unified cache's external linker: not modelled; HiCache's host tier and storage follow in inference-sim/inference-sim#2719"
+  },
+  {
+   "name": "sglang:linker_offloads_in_flight",
+   "type": "gauge",
+   "labels": [
+    "labels.keys()"
+   ],
+   "site": "srt/observability/metrics_collector.py:2855",
+   "class": "later",
+   "why": "the unified cache's external linker: not modelled; HiCache's host tier and storage follow in inference-sim/inference-sim#2719"
+  },
+  {
+   "name": "sglang:linker_prefetch_requests_total",
+   "type": "counter",
+   "labels": [
+    "list(labels.keys()) + [\"outcome\"]"
+   ],
+   "site": "srt/observability/metrics_collector.py:2819",
+   "class": "later",
+   "why": "the unified cache's external linker: not modelled; HiCache's host tier and storage follow in inference-sim/inference-sim#2719"
   },
   {
    "name": "sglang:load_back_bytes_total",
@@ -814,7 +934,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2583",
+   "site": "srt/observability/metrics_collector.py:2708",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -824,7 +944,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2543",
+   "site": "srt/observability/metrics_collector.py:2668",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -834,7 +954,7 @@
    "labels": [
     "list(labels.keys()) + [\"pool\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2552",
+   "site": "srt/observability/metrics_collector.py:2677",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -844,7 +964,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:753",
+   "site": "srt/observability/metrics_collector.py:800",
    "class": "later",
    "why": "LoRA, inference-sim/inference-sim#2457"
   },
@@ -854,7 +974,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:747",
+   "site": "srt/observability/metrics_collector.py:794",
    "class": "later",
    "why": "LoRA, inference-sim/inference-sim#2457"
   },
@@ -864,7 +984,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:759",
+   "site": "srt/observability/metrics_collector.py:806",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -874,7 +994,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:474",
+   "site": "srt/observability/metrics_collector.py:510",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -884,7 +1004,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:480",
+   "site": "srt/observability/metrics_collector.py:516",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -894,7 +1014,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:422",
+   "site": "srt/observability/metrics_collector.py:440",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -904,7 +1024,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:486",
+   "site": "srt/observability/metrics_collector.py:522",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -914,7 +1034,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1319",
+   "site": "srt/observability/metrics_collector.py:1372",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -924,7 +1044,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1289",
+   "site": "srt/observability/metrics_collector.py:1336",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -934,9 +1054,19 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1295",
+   "site": "srt/observability/metrics_collector.py:1348",
    "class": "later",
-   "why": "hybrid sliding-window pools, S40"
+   "why": "hybrid sliding-window pools and the unified pool's window sub-pools, S40"
+  },
+  {
+   "name": "sglang:max_total_num_tokens_window",
+   "type": "gauge",
+   "labels": [
+    "window_labelnames"
+   ],
+   "site": "srt/observability/metrics_collector.py:1342",
+   "class": "later",
+   "why": "hybrid sliding-window pools and the unified pool's window sub-pools, S40"
   },
   {
    "name": "sglang:new_token_ratio",
@@ -944,7 +1074,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:720",
+   "site": "srt/observability/metrics_collector.py:767",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -954,7 +1084,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1959",
+   "site": "srt/observability/metrics_collector.py:2030",
    "class": "later",
    "why": "TokenizerManager-side request counters: the engine front end, S16"
   },
@@ -964,7 +1094,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:667",
+   "site": "srt/observability/metrics_collector.py:714",
    "class": "later",
    "why": "prefill/decode disaggregation transfers, stages S25-S27"
   },
@@ -974,7 +1104,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:617",
+   "site": "srt/observability/metrics_collector.py:658",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -984,7 +1114,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:606",
+   "site": "srt/observability/metrics_collector.py:647",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -994,7 +1124,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:612",
+   "site": "srt/observability/metrics_collector.py:653",
    "class": "later",
    "why": "prefill/decode disaggregation transfers, stages S25-S27"
   },
@@ -1004,7 +1134,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:594",
+   "site": "srt/observability/metrics_collector.py:635",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1014,7 +1144,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:600",
+   "site": "srt/observability/metrics_collector.py:641",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1024,7 +1154,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:924",
+   "site": "srt/observability/metrics_collector.py:971",
    "class": "later",
    "why": "grammar-constrained decoding, inference-sim/inference-sim#2458"
   },
@@ -1034,7 +1164,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:919",
+   "site": "srt/observability/metrics_collector.py:966",
    "class": "later",
    "why": "grammar-constrained decoding, inference-sim/inference-sim#2458"
   },
@@ -1044,7 +1174,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:376",
+   "site": "srt/observability/metrics_collector.py:388",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1054,7 +1184,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:929",
+   "site": "srt/observability/metrics_collector.py:976",
    "class": "later",
    "why": "grammar-constrained decoding, inference-sim/inference-sim#2458"
   },
@@ -1064,7 +1194,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:934",
+   "site": "srt/observability/metrics_collector.py:981",
    "class": "later",
    "why": "grammar-constrained decoding, inference-sim/inference-sim#2458"
   },
@@ -1074,7 +1204,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1331",
+   "site": "srt/observability/metrics_collector.py:1384",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1084,7 +1214,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:573",
+   "site": "srt/observability/metrics_collector.py:609",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1094,7 +1224,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:582",
+   "site": "srt/observability/metrics_collector.py:618",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1104,7 +1234,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:588",
+   "site": "srt/observability/metrics_collector.py:624",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1114,7 +1244,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:677",
+   "site": "srt/observability/metrics_collector.py:724",
    "class": "later",
    "why": "prefill/decode disaggregation transfers, stages S25-S27"
   },
@@ -1124,7 +1254,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:370",
+   "site": "srt/observability/metrics_collector.py:382",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1134,7 +1264,7 @@
    "labels": [
     "list(labels.keys()) + [\"is_streaming\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1940",
+   "site": "srt/observability/metrics_collector.py:2011",
    "class": "later",
    "why": "TokenizerManager-side request counters: the engine front end, S16"
   },
@@ -1144,7 +1274,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:563",
+   "site": "srt/observability/metrics_collector.py:599",
    "class": "later",
    "why": "scheduler counters and distributions not yet ported (listed gap)"
   },
@@ -1154,7 +1284,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:568",
+   "site": "srt/observability/metrics_collector.py:604",
    "class": "later",
    "why": "scheduler counters and distributions not yet ported (listed gap)"
   },
@@ -1164,7 +1294,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:552",
+   "site": "srt/observability/metrics_collector.py:588",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1174,7 +1304,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:364",
+   "site": "srt/observability/metrics_collector.py:376",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1184,7 +1314,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1953",
+   "site": "srt/observability/metrics_collector.py:2024",
    "class": "later",
    "why": "grammar-constrained decoding, inference-sim/inference-sim#2458"
   },
@@ -1194,7 +1324,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:799",
+   "site": "srt/observability/metrics_collector.py:846",
    "class": "later",
    "why": "streaming sessions, inference-sim/inference-sim#2452"
   },
@@ -1204,7 +1334,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:672",
+   "site": "srt/observability/metrics_collector.py:719",
    "class": "later",
    "why": "prefill/decode disaggregation transfers, stages S25-S27"
   },
@@ -1214,7 +1344,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:815",
+   "site": "srt/observability/metrics_collector.py:862",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1224,7 +1354,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:432",
+   "site": "srt/observability/metrics_collector.py:450",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1234,7 +1364,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1325",
+   "site": "srt/observability/metrics_collector.py:1378",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1244,7 +1374,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:649",
+   "site": "srt/observability/metrics_collector.py:690",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1254,7 +1384,7 @@
    "labels": [
     "list(labels.keys()) + [\"stage\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:884",
+   "site": "srt/observability/metrics_collector.py:931",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -1264,7 +1394,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:655",
+   "site": "srt/observability/metrics_collector.py:696",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1274,9 +1404,19 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:661",
+   "site": "srt/observability/metrics_collector.py:708",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
+  },
+  {
+   "name": "sglang:prealloc_window_token_usage",
+   "type": "gauge",
+   "labels": [
+    "window_labelnames"
+   ],
+   "site": "srt/observability/metrics_collector.py:702",
+   "class": "later",
+   "why": "hybrid sliding-window pools and the unified pool's window sub-pools, S40"
   },
   {
    "name": "sglang:prefetch_bandwidth",
@@ -1284,7 +1424,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2325",
+   "site": "srt/observability/metrics_collector.py:2408",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -1294,7 +1434,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2311",
+   "site": "srt/observability/metrics_collector.py:2394",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -1304,7 +1444,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2212",
+   "site": "srt/observability/metrics_collector.py:2283",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -1314,7 +1454,7 @@
    "labels": [
     "["
    ],
-   "site": "srt/observability/metrics_collector.py:1274",
+   "site": "srt/observability/metrics_collector.py:1321",
    "class": "later",
    "why": "scheduler counters and distributions not yet ported (listed gap)"
   },
@@ -1324,7 +1464,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1244",
+   "site": "srt/observability/metrics_collector.py:1291",
    "class": "later",
    "why": "scheduler counters and distributions not yet ported (listed gap)"
   },
@@ -1334,7 +1474,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1261",
+   "site": "srt/observability/metrics_collector.py:1308",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -1344,7 +1484,7 @@
    "labels": [
     "list(labels.keys()) + [\"mode\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1040",
+   "site": "srt/observability/metrics_collector.py:1087",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1364,7 +1504,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1908",
+   "site": "srt/observability/metrics_collector.py:1979",
    "class": "later",
    "why": "TokenizerManager-side request counters: the engine front end, S16"
   },
@@ -1374,7 +1514,7 @@
    "labels": [
     "list(labels.keys()) + [\"is_streaming\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1855",
+   "site": "srt/observability/metrics_collector.py:1926",
    "class": "later",
    "why": "TokenizerManager-side request counters: the engine front end, S16"
   },
@@ -1384,7 +1524,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:837",
+   "site": "srt/observability/metrics_collector.py:884",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -1394,7 +1534,7 @@
    "labels": [
     "list(labels.keys()) + [\"mode\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1032",
+   "site": "srt/observability/metrics_collector.py:1079",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1404,7 +1544,7 @@
    "labels": [
     "[*labels.keys(), \"is_streaming\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2057",
+   "site": "srt/observability/metrics_collector.py:2128",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -1414,7 +1554,7 @@
    "labels": [
     "list(labels.keys())"
    ],
-   "site": "srt/observability/metrics_collector.py:827",
+   "site": "srt/observability/metrics_collector.py:874",
    "class": "later",
    "why": "scheduler counters and distributions not yet ported (listed gap)"
   },
@@ -1424,14 +1564,14 @@
    "labels": [
     "list(labels.keys())"
    ],
-   "site": "srt/observability/metrics_collector.py:821",
+   "site": "srt/observability/metrics_collector.py:868",
    "class": "later",
    "why": "scheduler counters and distributions not yet ported (listed gap)"
   },
   {
    "name": "sglang:routing_keys_active",
    "type": "gauge",
-   "site": "srt/observability/http_request_metrics.py:48",
+   "site": "srt/observability/http_request_metrics.py:50",
    "class": "later",
    "why": "scheduler counters and distributions not yet ported (listed gap)"
   },
@@ -1441,9 +1581,19 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1062",
+   "site": "srt/observability/metrics_collector.py:1109",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
+  },
+  {
+   "name": "sglang:scheduler_iterations_total",
+   "type": "counter",
+   "labels": [
+    "labels.keys()"
+   ],
+   "site": "srt/observability/metrics_collector.py:630",
+   "class": "derived",
+   "why": "loop iterations, the idle ones included, which depend on the time between arrivals: the simulator supplies the time"
   },
   {
    "name": "sglang:scheduler_process_cpu_seconds_total",
@@ -1451,7 +1601,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1069",
+   "site": "srt/observability/metrics_collector.py:1116",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -1461,7 +1611,7 @@
    "labels": [
     "list(labels.keys()) + [\"category\", \"forward_overlap\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1076",
+   "site": "srt/observability/metrics_collector.py:1123",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -1471,7 +1621,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:511",
+   "site": "srt/observability/metrics_collector.py:547",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1481,7 +1631,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:517",
+   "site": "srt/observability/metrics_collector.py:553",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1491,7 +1641,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:529",
+   "site": "srt/observability/metrics_collector.py:565",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1501,7 +1651,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:523",
+   "site": "srt/observability/metrics_collector.py:559",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1511,7 +1661,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:541",
+   "site": "srt/observability/metrics_collector.py:577",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1521,7 +1671,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:535",
+   "site": "srt/observability/metrics_collector.py:571",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1531,7 +1681,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1865",
+   "site": "srt/observability/metrics_collector.py:1936",
    "class": "later",
    "why": "speculative decoding, S30"
   },
@@ -1541,7 +1691,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1343",
+   "site": "srt/observability/metrics_collector.py:1396",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -1551,17 +1701,7 @@
    "labels": [
     "[*labels.keys(), \"phase\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1848",
-   "class": "unavailable",
-   "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
-  },
-  {
-   "name": "sglang:startup_latency_breakdown_seconds_max",
-   "type": "gauge",
-   "labels": [
-    "[\"context\"]"
-   ],
-   "site": "srt/observability/startup_func_log_and_timer.py:27",
+   "site": "srt/observability/metrics_collector.py:1919",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -1571,7 +1711,7 @@
    "labels": [
     "[*labels.keys(), \"phase\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:1842",
+   "site": "srt/observability/metrics_collector.py:1913",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -1581,7 +1721,7 @@
    "labels": [
     "list(labels.keys()) + [\"reason\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2264",
+   "site": "srt/observability/metrics_collector.py:2338",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -1591,7 +1731,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:2225",
+   "site": "srt/observability/metrics_collector.py:2296",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -1601,7 +1741,7 @@
    "labels": [
     "list(labels.keys()) + [\"reason\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2232",
+   "site": "srt/observability/metrics_collector.py:2303",
    "class": "later",
    "why": "HiCache tiers, stages S20-S22 (and the storage backends, S23)"
   },
@@ -1611,7 +1751,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:805",
+   "site": "srt/observability/metrics_collector.py:852",
    "class": "later",
    "why": "streaming sessions, inference-sim/inference-sim#2452"
   },
@@ -1621,7 +1761,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:456",
+   "site": "srt/observability/metrics_collector.py:492",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1631,7 +1771,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:462",
+   "site": "srt/observability/metrics_collector.py:498",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1641,7 +1781,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:416",
+   "site": "srt/observability/metrics_collector.py:434",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1651,7 +1791,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:468",
+   "site": "srt/observability/metrics_collector.py:504",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1661,7 +1801,7 @@
    "labels": [
     "[*labels.keys(), \"is_streaming\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:2040",
+   "site": "srt/observability/metrics_collector.py:2111",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -1671,7 +1811,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:404",
+   "site": "srt/observability/metrics_collector.py:416",
    "class": "exact",
    "why": "the scheduler decides it; core/metrics reproduces it"
   },
@@ -1681,7 +1821,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1916",
+   "site": "srt/observability/metrics_collector.py:1987",
    "class": "later",
    "why": "TokenizerManager-side request counters: the engine front end, S16"
   },
@@ -1691,7 +1831,7 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:704",
+   "site": "srt/observability/metrics_collector.py:751",
    "class": "derived",
    "why": "a duration or rate: the simulator supplies the time"
   },
@@ -1701,7 +1841,7 @@
    "labels": [
     "[*labels.keys(), \"source\"]"
    ],
-   "site": "srt/observability/metrics_collector.py:496",
+   "site": "srt/observability/metrics_collector.py:532",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
   },
@@ -1711,9 +1851,49 @@
    "labels": [
     "labels.keys()"
    ],
-   "site": "srt/observability/metrics_collector.py:1301",
+   "site": "srt/observability/metrics_collector.py:1354",
    "class": "unavailable",
    "why": "needs the device, the process or a profiler: a CPU scheduler has none of them"
+  },
+  {
+   "name": "sglang:window_available_tokens",
+   "type": "gauge",
+   "labels": [
+    "window_labelnames"
+   ],
+   "site": "srt/observability/metrics_collector.py:474",
+   "class": "later",
+   "why": "hybrid sliding-window pools and the unified pool's window sub-pools, S40"
+  },
+  {
+   "name": "sglang:window_evictable_tokens",
+   "type": "gauge",
+   "labels": [
+    "window_labelnames"
+   ],
+   "site": "srt/observability/metrics_collector.py:480",
+   "class": "later",
+   "why": "hybrid sliding-window pools and the unified pool's window sub-pools, S40"
+  },
+  {
+   "name": "sglang:window_token_usage",
+   "type": "gauge",
+   "labels": [
+    "window_labelnames"
+   ],
+   "site": "srt/observability/metrics_collector.py:428",
+   "class": "later",
+   "why": "hybrid sliding-window pools and the unified pool's window sub-pools, S40"
+  },
+  {
+   "name": "sglang:window_used_tokens",
+   "type": "gauge",
+   "labels": [
+    "window_labelnames"
+   ],
+   "site": "srt/observability/metrics_collector.py:486",
+   "class": "later",
+   "why": "hybrid sliding-window pools and the unified pool's window sub-pools, S40"
   }
  ]
 }
