@@ -697,3 +697,9 @@ func v4CompressorState(c *model.Cache, ratio, alignment int) KVLayerRun {
 type pagingRules interface {
 	Paging(architecture string, family int, cache string) (blockSize, pageAlignment int, ok bool)
 }
+
+// pagingOf is the rules' paging question, nil where they carry none.
+func pagingOf(r enginefacts.EngineRules) pagingRules {
+	p, _ := r.(pagingRules)
+	return p
+}

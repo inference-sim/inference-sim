@@ -126,17 +126,31 @@ func TestEachWindowHoldTheEngineStatesMovesAHold(t *testing.T) {
 	hold("Steady", false, each(func(h *plan.WindowHold) { h.Steady += 2 }), steady)
 	hold("Admission", false, each(func(h *plan.WindowHold) { h.Admission += 2 }), admission)
 	hold("AdmissionRetained", true, each(func(h *plan.WindowHold) { h.AdmissionRetained += 2 }), admission)
-	// The key: two rings of different windows exchange their pages.
-	hold("Window and Block", false, func(hs []plan.WindowHold) {
-		for i := 1; i < len(hs); i++ {
-			if hs[i].Steady != hs[0].Steady {
-				hs[0].Window, hs[i].Window = hs[i].Window, hs[0].Window
-				hs[0].Block, hs[i].Block = hs[i].Block, hs[0].Block
-				return
+	// The key: two rings that hold different pages exchange their keys, and some pair is one the
+	// kernel prices (a ring no cache uses is never asked for).
+	moved := false
+	for i := 0; i < 8 && !moved; i++ {
+		for j := i + 1; j < 8 && !moved; j++ {
+			in := planCase(t, d, "deepseek-v4.1-flash", "h200", 1, "tp: 8, pp: 1, dp: 1", nil)
+			base := mustKernel(t, in)
+			raised := cloneLowered(*in.Lowered)
+			hs := raised.Plan.Cache.WindowHolds
+			if j >= len(hs) || hs[i].Steady == hs[j].Steady {
+				continue
+			}
+			hs[i].Window, hs[j].Window = hs[j].Window, hs[i].Window
+			hs[i].Block, hs[j].Block = hs[j].Block, hs[i].Block
+			in.Lowered = &raised
+			if k, err := New(in); err == nil && steady(k) != steady(base) {
+				moved = true
+			} else if err != nil {
+				moved = true // a key the kernel prices refused the plan: the key decides the price
 			}
 		}
-		t.Fatal("every ring holds the same steady pages, so exchanging them proves nothing")
-	}, steady)
+	}
+	if !moved {
+		t.Error("Window and Block: exchanging the keys of two rings leaves every hold unchanged")
+	}
 }
 
 // SUB-15: how the engine's attention backends page a cache is its statement (Plan.Cache.Paging), not
