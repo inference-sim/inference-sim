@@ -1467,3 +1467,27 @@ func TestSWABoundedReplayMatchSource(t *testing.T) {
 		t.Error("arg_utils.py no longer exposes swa_bounded_replay as --swa-bounded-replay")
 	}
 }
+
+// DeepSeek-V4.1's sparse-MLA and indexer backends accept one page: 64 tokens on SM90, 128 elsewhere
+// (SM100), and the engine gives the compressed and indexer caches that page (#2470). The pack states
+// 64 on family 9 and 128 on family 10 for both caches.
+func TestDeepseekV41SparsePagesMatchSource(t *testing.T) {
+	root := vllmSource(t)
+	want := `return [64 if current_platform.is_device_capability_family(90) else 128]`
+	for _, f := range [][]string{
+		{"vllm", "models", "deepseek_v41", "sparse_mla.py"},
+		{"vllm", "v1", "attention", "backends", "mla", "indexer.py"},
+	} {
+		if src := readSource(t, root, f...); !strings.Contains(src, want) {
+			t.Errorf("%s no longer pages sparse caches 64 on SM90 and 128 otherwise (%q)", filepath.Join(f...), want)
+		}
+	}
+	p := Pack()
+	for _, cache := range []string{"compressed", "index"} {
+		for family, tokens := range map[int]int{9: 64, 10: 128} {
+			if b, _, ok := p.Paging(enginefacts.ArchDeepseekV41, family, cache); !ok || b != tokens {
+				t.Errorf("the pack pages V4.1's %s cache %d tokens on family %d, the engine %d", cache, b, family, tokens)
+			}
+		}
+	}
+}

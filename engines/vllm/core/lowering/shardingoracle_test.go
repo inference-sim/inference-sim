@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
 	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
@@ -234,6 +235,15 @@ func TestTheEnginesCachePagingIsWhatTheGraphsStated(t *testing.T) {
 		}
 		recorded[fmt.Sprintf("%s\t%d\t%s", p[0], family, p[2])] = true
 		b, a, ok := rules.Paging(g.Global.Architecture, family, p[2])
+		// The one correction to what the graphs stated: DeepSeek-V4.1's compressed and indexer caches
+		// take 128-token pages on SM100, which the graph's 64 could not say (#2470). Every other row
+		// is what the graphs stated, to the byte.
+		if family == 10 && g.Global.Architecture == enginefacts.ArchDeepseekV41 && (p[2] == "compressed" || p[2] == "index") {
+			if block != 64 {
+				t.Errorf("%s: the oracle's SM100 %s page is %d, want the 64 the graph stated", p[0], p[2], block)
+			}
+			block = 128
+		}
 		if !ok || b != block || a != align {
 			t.Errorf("%s on family %d: cache %s is paged %d tokens aligned to %d by the engine (%t), the graph stated %d and %d",
 				p[0], family, p[2], b, a, ok, block, align)

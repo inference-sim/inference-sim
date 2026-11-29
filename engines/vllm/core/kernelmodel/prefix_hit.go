@@ -44,7 +44,7 @@ type prefixLayout struct {
 	pcp                    int
 }
 
-func prefixLayoutOf(g *model.Graph, dep *deployment.Deployment, poolIndex int, pool deployment.Pool, engine engineconfig.Engine, paging pagingRules) prefixLayout {
+func prefixLayoutOf(g *model.Graph, dep *deployment.Deployment, poolIndex int, pool deployment.Pool, engine engineconfig.Engine, family int, paging pagingRules) prefixLayout {
 	l := prefixLayout{pcp: max(pool.Parallel.PCP, 1)}
 	sp := engine.Speculative
 	drafting := sp != nil && sp.NumSpecTokens > 0
@@ -63,9 +63,9 @@ func prefixLayoutOf(g *model.Graph, dep *deployment.Deployment, poolIndex int, p
 				for _, c := range n.Caches {
 					if c.Owned {
 						// The page of an owned cache is the engine's rule, which the graph does not
-						// state; the block sizes agree across the capability families (base family 9).
+						// state, and it follows the chip's capability family.
 						if paging != nil {
-							if b, _, ok := paging.Paging(g.Global.Architecture, 9, c.Name); ok {
+							if b, _, ok := paging.Paging(g.Global.Architecture, family, c.Name); ok {
 								c.BlockSize = b
 							}
 						}
