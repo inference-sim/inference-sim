@@ -87,6 +87,26 @@ func (m *Model) StepTimesAcrossDPOfShapes(ranks [][]ReqShape) []int64 {
 // drafters propose drafts: skipDrafts is the group's agreed skip_drafts, every rank's
 // (dp_utils.py:75-88@4ba787ec), so each rank's batch carries it (StepTimeOfStep).
 func (m *Model) StepTimesAcrossDPOfStep(ranks [][]ReqShape, skipDrafts bool) []int64 {
+	kbs := m.lockstepBatches(ranks, skipDrafts)
+	out := make([]int64, len(ranks))
+	for i := range kbs {
+		out[i] = max(1, ticks(m.k.StepTime(kbs[i]).NoOverlap))
+	}
+	return out
+}
+
+// StepClassNanosAcrossDPOfStep is where each rank's time goes, by kernel class, in the lockstep step StepTimesAcrossDPOfStep prices: the same batches, each rank's estimate's PerClass.
+func (m *Model) StepClassNanosAcrossDPOfStep(ranks [][]ReqShape, skipDrafts bool) []map[string]int64 {
+	kbs := m.lockstepBatches(ranks, skipDrafts)
+	out := make([]map[string]int64, len(ranks))
+	for i := range kbs {
+		out[i] = ClassNanos(m.k.StepTime(kbs[i]))
+	}
+	return out
+}
+
+// lockstepBatches is each rank's batch of one lockstep step, with the group's padding and token total (StepTimesAcrossDPOfStep).
+func (m *Model) lockstepBatches(ranks [][]ReqShape, skipDrafts bool) []kernel.Batch {
 	kbs := make([]kernel.Batch, len(ranks))
 	maxTokens := 0
 	allDecode := true
@@ -112,12 +132,10 @@ func (m *Model) StepTimesAcrossDPOfStep(ranks [][]ReqShape, skipDrafts bool) []i
 		}
 		groupTokens += kbs[i].PaddedTokens()
 	}
-	out := make([]int64, len(ranks))
 	for i := range kbs {
 		kbs[i].GroupTokens = groupTokens
-		out[i] = max(1, ticks(m.k.StepTime(kbs[i]).NoOverlap))
 	}
-	return out
+	return kbs
 }
 
 // padDrafters states each rank's drafter launch width (Batch.DraftPaddedTokens), the padding
