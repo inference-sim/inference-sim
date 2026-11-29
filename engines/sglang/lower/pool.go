@@ -368,6 +368,7 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	}
 	p.Collectives.Runs = runs
 	p.Collectives.MoEGroupWidth, p.Collectives.MoEDispatches = moeGroup(a)
+	p.Cache.WindowHolds = windowHolds(g)
 	return out, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
@@ -132,13 +133,27 @@ func (k *Kernel) checkCaches() error {
 	for _, t := range k.caches {
 		if t.cache.Kind == model.CacheWindow {
 			window = true
-			if k.rules.WindowPagesPerRequest(t.cache, k.blockSize, 1, 0, k.maxModelLen) <= 0 {
+			h, ok := k.holdOf(t.cache)
+			if !ok {
+				return fmt.Errorf("the plan states no pages for the window cache %q "+
+					"(Plan.Cache.WindowHolds): the engine states how many pages a request holds "+
+					"in each ring the model names (SUB-6)", t.cache.Name)
+			}
+			if h.Steady <= 0 {
 				return fmt.Errorf("the window cache %q sizes at no pages under these engine "+
 					"rules, so its ring would be free", t.cache.Name)
 			}
 		}
 		if _, ok := t.cache.BytesByCacheDType[k.cacheDType]; !ok {
 			unlisted = true
+		}
+	}
+	// Every inferred ring is one the plan states pages for.
+	for _, w := range k.WindowShapes() {
+		if _, ok := k.holdOf(w.Cache); !ok {
+			return fmt.Errorf("the plan states no pages for the sliding-window ring of %d tokens "+
+				"(Plan.Cache.WindowHolds): the engine states how many pages a request holds in "+
+				"each ring the model names (SUB-6)", w.Cache.Window)
 		}
 	}
 	// A record not listed under the running dtype is the base one, which the base
@@ -337,7 +352,7 @@ func (k *Kernel) variableBytesOf(c statedCaches, tokens int) float64 {
 // pages six pages rather than five. The admission cap is cacheAdmissionBytes, which
 // SequenceAdmissionBytes reports.
 func (k *Kernel) cacheFixedBytes() float64 {
-	return k.cacheBoundedBytes(1+k.numSpecTokens(), 0)
+	return k.boundedBytes(k.heldPages(func(h plan.WindowHold) int { return h.Steady }))
 }
 
 // cacheAdmissionBytes is what the bounded caches reserve for a request at the engine's
@@ -348,23 +363,34 @@ func (k *Kernel) cacheFixedBytes() float64 {
 // capacity figure divides by (get_kv_cache_capacity, vllm/v1/core/kv_cache_utils.py:
 // 2444-2471).
 func (k *Kernel) cacheAdmissionBytes() float64 {
-	return k.cacheBoundedBytes(k.maxInFlightTokens(), k.extraRetainedTokens())
+	return k.boundedBytes(k.heldPages(func(h plan.WindowHold) int {
+		if k.speculating {
+			return h.AdmissionRetained
+		}
+		return h.Admission
+	}))
 }
 
-// cacheBoundedBytes is the bounded caches' bytes for a request with inFlight tokens in flight:
-// each window ring at the pages the rules pack gives it, and each state cache's entries --
-// one pool block a group where the caches are drawn from the shared pool, since a
-// circular-buffer group holds one block a request (CircularBufferSpec.max_memory_usage_bytes,
-// vllm/v1/kv_cache_interface.py:904-907).
-func (k *Kernel) cacheBoundedBytes(inFlight, extraRetained int) float64 {
-	return k.cacheBoundedBytesUpTo(inFlight, extraRetained, k.maxModelLen)
+// heldPages is the pages the plan states for a ring (Plan.Cache.WindowHolds), by the case pick
+// reads out of its entry. A ring the plan states none for holds none; checkCaches has refused a
+// plan that names a ring it states no hold for.
+func (k *Kernel) heldPages(pick func(plan.WindowHold) int) func(WindowShape) int {
+	return func(w WindowShape) int {
+		if h, ok := k.holdOf(w.Cache); ok {
+			return pick(h)
+		}
+		return 0
+	}
 }
 
-// cacheBoundedBytesUpTo is cacheBoundedBytes for a request whose window has seen only
-// tokens context tokens: WindowPagesPerRequest's own min() then caps each ring at those. A
-// negative count is a request that has seen none, whose rings hold no page.
-func (k *Kernel) cacheBoundedBytesUpTo(inFlight, extraRetained, tokens int) float64 {
-	return k.boundedBytes(k.rulesPages(inFlight, extraRetained, tokens))
+// holdOf is the plan's statement for the ring of cache c.
+func (k *Kernel) holdOf(c model.Cache) (plan.WindowHold, bool) {
+	for _, h := range k.low.Cache.WindowHolds {
+		if h.Window == c.Window && h.Block == c.BlockSize {
+			return h, true
+		}
+	}
+	return plan.WindowHold{}, false
 }
 
 // boundedBytes is the bounded caches' bytes with every window ring at the pages pagesOf gives it.
@@ -399,17 +425,6 @@ func (k *Kernel) SequenceBoundedBytesPages(pages []int) int64 {
 		i++
 		return p
 	}))
-}
-
-// rulesPages is the pages the engine's rules give a ring, for a request with inFlight tokens in
-// flight that has seen tokens context tokens; a request that has seen none holds no page.
-func (k *Kernel) rulesPages(inFlight, extraRetained, tokens int) func(WindowShape) int {
-	return func(w WindowShape) int {
-		if tokens < 0 {
-			return 0
-		}
-		return k.rules.WindowPagesPerRequest(w.Cache, w.EngineBlock, inFlight, extraRetained, tokens)
-	}
 }
 
 // ringBytes is what the rank's inferred window rings hold for a request with inFlight tokens
@@ -484,21 +499,6 @@ func (k *Kernel) statedBoundedBytes(pagesOf func(WindowShape) int) float64 {
 		}
 	}
 	return total
-}
-
-// maxInFlightTokens is vLLM's max_in_flight_tokens: max_concurrent_batches x
-// max_num_batched_tokens, the batches being pp + 1 under asynchronous scheduling on the model
-// runner V2 that CUDA defaults to, and pp without it (vllm/config/vllm.py:592-613).
-//
-// COVERAGE LIMIT: the V1 model runner holds pp batches under asynchronous scheduling with
-// pipeline parallelism, one fewer than this; the kernel cannot see which runner the engine
-// picks, and at pp 1 both hold two.
-func (k *Kernel) maxInFlightTokens() int {
-	batches := max(k.layout.PP, 1)
-	if k.asyncScheduling {
-		batches++
-	}
-	return batches * k.batchedTokens
 }
 
 // extraRetainedTokens is the KV tokens a request keeps beyond its context for the drafter to

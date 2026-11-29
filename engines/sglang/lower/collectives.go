@@ -101,3 +101,15 @@ func moeGroup(a *config.ServerArgs) (width int, dispatches bool) {
 	}
 	return 1, false
 }
+
+// windowHolds states the pages a request holds in each window ring of the model: none. SGLang's
+// sliding-window caches are SWA pools, which this lowering does not model
+// (inference-sim/inference-sim#2359), so no page is stated for them, and the cost model refuses a
+// graph that states a window cache and prices an inferred ring at nothing.
+func windowHolds(g *model.Graph) []plan.WindowHold {
+	var out []plan.WindowHold
+	for _, r := range model.WindowRings(g) {
+		out = append(out, plan.WindowHold{Window: r.Window, Block: r.Block})
+	}
+	return out
+}

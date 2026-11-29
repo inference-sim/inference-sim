@@ -67,6 +67,27 @@ func completeRuns(in Inputs) Inputs {
 		lay.MoEGroupWidth = pl.TP * max(pl.PCP, 1) * pl.DP
 	}
 	l := cloneLowered(*in.Lowered)
+	// The pages a request holds in each window ring, as an engine's lowering states them, unless
+	// the case already did: by the test rules, which are the answer the cost model itself gave
+	// before the engine stated it.
+	if len(l.Plan.Cache.WindowHolds) == 0 && in.Rules != nil {
+		maxLen, block := int(l.Plan.MaxContext), int(l.Plan.PageTokens)
+		batches := max(in.Deployment.Pools[in.PoolIndex].Parallel.PP, 1)
+		if l.Plan.InFlight > 1 {
+			batches++
+		}
+		maxInFlight := batches * int(l.Plan.Batch.Tokens)
+		spec, retained := max(l.Plan.Drafts.Chain, 0), int(l.Plan.Drafts.RetainedTokens)
+		for _, r := range model.WindowRings(g, in.Draft) {
+			c := model.Cache{Kind: model.CacheWindow, Window: r.Window, BlockSize: r.Block}
+			pages := func(inFlight, extra int) int {
+				return in.Rules.WindowPagesPerRequest(c, block, inFlight, extra, maxLen)
+			}
+			l.Plan.Cache.WindowHolds = append(l.Plan.Cache.WindowHolds, plan.WindowHold{
+				Window: r.Window, Block: r.Block, Steady: pages(1+spec, 0),
+				Admission: pages(maxInFlight, 0), AdmissionRetained: pages(maxInFlight, retained)})
+		}
+	}
 	// The MoE dispatch, stated as an engine's lowering states it, unless the case already did:
 	// the answer the cost model itself gave before the engine stated it.
 	if c := &l.Plan.Collectives; c.MoEGroupWidth == 0 && !c.MoEDispatches && !c.MoERoutedAll2All {

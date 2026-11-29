@@ -1,49 +1,140 @@
 package latencykernel
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
-// SUB-6, X3: how many pages a request holds in a window ring is the engine's rule. The cost model
-// lists the rings (WindowShapes) and prices the pages a caller states for them, so a caller that
-// states the engine's pages gets the price the engine's rules gave, and one that states more pages
-// pays more.
-func TestTheWindowPagesACallerStatesAreWhatTheBoundedBytesAreBuiltFrom(t *testing.T) {
+// SUB-6, X3: how many pages a request holds in a window ring is the engine's rule. The plan
+// states them (Plan.Cache.WindowHolds) for the cases the cost model reads without a request in
+// hand, and the cost model prices the pages a caller states for the rest (WindowShapes,
+// SequenceBoundedBytesPages): the steady hold is what a decoding request's pages cost, the
+// admission hold what the most tokens in flight cost, and stating other pages moves the price.
+func TestTheWindowPagesThePlanStatesArePricedAsTheEngineStatesThem(t *testing.T) {
 	d, err := load.Embedded()
 	if err != nil {
 		t.Fatal(err)
 	}
 	// planRules group no caches, so every stated cache is sized at its own pages: the path where
 	// each window cache is a ring of its own.
-	k := mustKernel(t, planCase(t, d, "deepseek-v4.1-flash", "h200", 1, "tp: 8, pp: 1, dp: 1", nil))
-	shapes := k.WindowShapes()
-	if len(shapes) == 0 {
+	in := planCase(t, d, "deepseek-v4.1-flash", "h200", 1, "tp: 8, pp: 1, dp: 1", nil)
+	k := mustKernel(t, in)
+	if len(k.WindowShapes()) == 0 {
 		t.Fatal("a model with window caches lists no window ring")
 	}
-	pagesFor := func(inFlight, extra, tokens int) []int {
-		out := make([]int, len(shapes))
-		for i, w := range shapes {
-			if tokens >= 0 {
-				out[i] = k.rules.WindowPagesPerRequest(w.Cache, w.EngineBlock, inFlight, extra, tokens)
+	if k.SequenceFixedBytes() <= 0 || k.SequenceAdmissionBytes() < k.SequenceFixedBytes() {
+		t.Fatalf("steady hold %d, admission hold %d", k.SequenceFixedBytes(), k.SequenceAdmissionBytes())
+	}
+	steady := 1 + max(k.low.Drafts.Chain, 0)
+	if got, want := k.SequenceBoundedBytes(steady), k.SequenceFixedBytes(); got != want {
+		t.Errorf("a request with %d tokens in flight holds %d B by the engine's rule and %d B by the plan's steady hold", steady, got, want)
+	}
+	batches := max(in.Deployment.Pools[0].Parallel.PP, 1)
+	if k.low.InFlight > 1 {
+		batches++
+	}
+	if got, want := k.SequenceBoundedBytes(batches*int(k.low.Batch.Tokens)), k.SequenceAdmissionBytes(); got != want {
+		t.Errorf("a request at the most tokens in flight holds %d B by the engine's rule and %d B by the plan's admission hold", got, want)
+	}
+
+	// Stating more pages for a ring moves the hold, and a ring the plan names no pages for is refused.
+	more := planCase(t, d, "deepseek-v4.1-flash", "h200", 1, "tp: 8, pp: 1, dp: 1", func(l *plan.Lowered) {
+		l.Plan.Cache.WindowHolds = nil
+	})
+	more.Lowered.Plan.Cache.WindowHolds = nil
+	if _, err := New(more); err == nil || !strings.Contains(err.Error(), "WindowHolds") {
+		t.Errorf("a plan that states no pages for the rings of its model was accepted: %v", err)
+	}
+	raised := cloneLowered(*in.Lowered)
+	for i := range raised.Plan.Cache.WindowHolds {
+		raised.Plan.Cache.WindowHolds[i].Steady += 2
+	}
+	in.Lowered = &raised
+	if mustKernel(t, in).SequenceFixedBytes() <= k.SequenceFixedBytes() {
+		t.Error("stating more steady pages in every ring did not raise the steady hold")
+	}
+}
+
+// SequenceBoundedBytes and SequenceBoundedBytesAt are the engine adapter's (the pages a request
+// holds in a ring are the engine's rule); the kernel's tests read them through the test rules.
+func (k *Kernel) SequenceBoundedBytes(inFlightTokens int) int64 {
+	return k.SequenceBoundedBytesPages(k.testPages(max(inFlightTokens, 0), k.maxModelLen))
+}
+
+func (k *Kernel) SequenceBoundedBytesAt(computedTokens, inFlightTokens int) int64 {
+	inFlight := max(inFlightTokens, 0)
+	seen := max(computedTokens, 0) + inFlight
+	if k.maxModelLen > 0 {
+		seen = min(seen, k.maxModelLen)
+	}
+	if seen == 0 {
+		seen = -1
+	}
+	return k.SequenceBoundedBytesPages(k.testPages(inFlight, seen))
+}
+
+func (k *Kernel) testPages(inFlight, tokens int) []int {
+	shapes := k.WindowShapes()
+	out := make([]int, len(shapes))
+	for i, w := range shapes {
+		if tokens >= 0 {
+			out[i] = k.rules.WindowPagesPerRequest(w.Cache, w.EngineBlock, inFlight, k.RetainedTokens(), tokens)
+		}
+	}
+	return out
+}
+
+// Each field of a window hold moves the hold it names: the steady pages the decoding request's, the
+// admission pages the reservation of a request at the most tokens in flight, the retained variant
+// that reservation while the deployment speculates, and the key which ring the pages are for.
+func TestEachWindowHoldTheEngineStatesMovesAHold(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := func(l *plan.Lowered) { l.Plan.Drafts.Chain, l.Plan.Drafts.RetainedTokens = 5, 4 }
+	hold := func(name string, speculating bool, edit func([]plan.WindowHold), read func(*Kernel) int64) {
+		t.Helper()
+		var f func(*plan.Lowered)
+		if speculating {
+			f = spec
+		}
+		in := planCase(t, d, "deepseek-v4.1-flash", "h200", 1, "tp: 8, pp: 1, dp: 1", f)
+		base := mustKernel(t, in)
+		if speculating && !base.speculating {
+			t.Fatalf("%s: the case does not speculate", name)
+		}
+		raised := cloneLowered(*in.Lowered)
+		edit(raised.Plan.Cache.WindowHolds)
+		in.Lowered = &raised
+		if got, was := read(mustKernel(t, in)), read(base); got == was {
+			t.Errorf("%s: stating another value leaves the hold at %d B", name, was)
+		}
+	}
+	each := func(f func(h *plan.WindowHold)) func([]plan.WindowHold) {
+		return func(hs []plan.WindowHold) {
+			for i := range hs {
+				f(&hs[i])
 			}
 		}
-		return out
 	}
-	for _, c := range []struct{ inFlight, tokens int }{{1, 4096}, {6, 4096}, {8192, 262144}, {1, 17}, {512, -1}} {
-		got := k.SequenceBoundedBytesPages(pagesFor(c.inFlight, k.extraRetainedTokens(), c.tokens))
-		want := k.sequenceBoundedBytes(k.cacheBoundedBytesUpTo(c.inFlight, k.extraRetainedTokens(), c.tokens))
-		if got != want {
-			t.Errorf("in flight %d, %d tokens seen: stated pages give %d bytes, the engine's rules %d",
-				c.inFlight, c.tokens, got, want)
+	steady := func(k *Kernel) int64 { return k.SequenceFixedBytes() }
+	admission := func(k *Kernel) int64 { return k.SequenceAdmissionBytes() }
+	hold("Steady", false, each(func(h *plan.WindowHold) { h.Steady += 2 }), steady)
+	hold("Admission", false, each(func(h *plan.WindowHold) { h.Admission += 2 }), admission)
+	hold("AdmissionRetained", true, each(func(h *plan.WindowHold) { h.AdmissionRetained += 2 }), admission)
+	// The key: two rings of different windows exchange their pages.
+	hold("Window and Block", false, func(hs []plan.WindowHold) {
+		for i := 1; i < len(hs); i++ {
+			if hs[i].Steady != hs[0].Steady {
+				hs[0].Window, hs[i].Window = hs[i].Window, hs[0].Window
+				hs[0].Block, hs[i].Block = hs[i].Block, hs[0].Block
+				return
+			}
 		}
-	}
-	more := pagesFor(1, 0, 4096)
-	for i := range more {
-		more[i] += 3
-	}
-	if k.SequenceBoundedBytesPages(more) <= k.SequenceBoundedBytesPages(pagesFor(1, 0, 4096)) {
-		t.Error("stating more pages in every ring did not raise the bounded bytes")
-	}
+		t.Fatal("every ring holds the same steady pages, so exchanging them proves nothing")
+	}, steady)
 }

@@ -124,6 +124,7 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 		return nil, fmt.Errorf("resolving the model graph for %s: %w", in.Chip.Name, err)
 	}
 	sp := g.Speculator
+	var draftGraph *model.Graph
 	c.speculatorKinds = g.LayerKinds
 	c.grafted = g.LayerKinds
 	if in.Draft != nil {
@@ -131,7 +132,7 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolving the drafter graph for %s: %w", in.Chip.Name, err)
 		}
-		sp, c.speculatorKinds = d.Speculator, d.LayerKinds
+		sp, c.speculatorKinds, draftGraph = d.Speculator, d.LayerKinds, d
 		c.grafted = append(withoutSpeculatorKinds(g), d.LayerKinds...)
 	}
 	pk, err := in.Scenario.Cluster.Packaging(in.Chip)
@@ -142,7 +143,13 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 	if c.lay, err = geometry(pk, c.pool); err != nil {
 		return nil, fmt.Errorf("resolving the layout: %w", err)
 	}
-	return lower(in, in.Settings.Clone(), g, sp, c)
+	if low, err = lower(in, in.Settings.Clone(), g, sp, c); err != nil {
+		return nil, err
+	}
+	// The pages a request holds in each window ring, which the cost model reads and derives none
+	// of (SUB-6, X3). Stated here, after the plan's batch, page and context settings are final.
+	low.Plan.Cache.WindowHolds = windowHolds(in, &low.Plan, c.pool.Parallel.PP, g, draftGraph)
+	return low, nil
 }
 
 // rulesAnswer asks a rules value the one question every value answers, its release, and reports

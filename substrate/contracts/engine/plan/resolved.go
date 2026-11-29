@@ -60,6 +60,25 @@ type CacheFormat struct {
 	// TrackingSlots is, under RecurrentTracked, how many slots beside its working slot a request
 	// holds to snapshot its state for the prefix cache; it is 0 under every other word.
 	TrackingSlots int
+	// WindowHolds states, for each window ring the pool's graph names (model.WindowRings), how many
+	// pages one request holds in it, in the cases the cost model reads without a request in hand.
+	// How many pages an engine lets a request hold is its KV manager's rule (X3), so the cost model
+	// reads the count and derives none (SUB-6). A ring with no entry is refused.
+	WindowHolds []WindowHold
+}
+
+// WindowHold is the pages one request holds in one window ring (a window of Window tokens in
+// pages of Block tokens, zero for the engine's block), where the request's context reaches the
+// engine's maximum model length.
+type WindowHold struct {
+	Window, Block int
+	// Steady is the pages of a decoding request: one token plus every drafted token in flight. A
+	// ring that holds none is refused, because its bytes would be free.
+	Steady int
+	// Admission is the pages the engine reserves at admission, for the most tokens in flight at
+	// once, with no tokens retained for a drafter. AdmissionRetained is the same where the
+	// deployment speculates and the drafter retains tokens.
+	Admission, AdmissionRetained int
 }
 
 // RecurrentStates is how many states a recurrent layer keeps for one request.

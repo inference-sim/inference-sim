@@ -180,6 +180,9 @@ type Model struct {
 	// resolveDPLB is the release's rule for the load-balancing mode a pool runs
 	// (enginefacts.EngineRules.ResolveDPLoadBalancing); nil when the build has no rules.
 	resolveDPLB func(deployment.Parallelism) deployment.DPLoadBalancing
+	// windowPages is the release's KV manager rule for the pages a request holds in a window ring
+	// (enginefacts.EngineRules.WindowPagesPerRequest).
+	windowPages func(c model.Cache, engineBlock, inFlight, extraRetained, maxModelLen int) int
 
 	decodeThreshold int
 	smBudget        int
@@ -515,6 +518,7 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	m.indexerRules, _ = in.Rules.(indexerKVDTypeRules)
 	if in.Rules != nil {
 		m.resolveDPLB = in.Rules.ResolveDPLoadBalancing
+		m.windowPages = in.Rules.WindowPagesPerRequest
 	}
 	m.rules = reportRules(in)
 	m.routing = routingRecordOf(in.Routing)
