@@ -1,8 +1,8 @@
 {
  "field": "stream_interval",
  "kind": "observed_reads",
- "release": "v0.5.23 297e54fd105e974cdf401e5b4d20253a22c16f90",
- "claim": "The output streamer sends a request's first token at once and then every stream_interval tokens (managers/scheduler_components/output_streamer.py:455-470@297e54fd): it batches what is sent to the detokenizer and decides no batch, admission or price. The scheduler stores the value at start-up (managers/scheduler.py:508) and passes it to the streamer (output_streamer.py:189), which uses it only to choose the step a streamed frame leaves at. The runs set the field at the default and at each probe on two oracle scenarios, as the harness runs them (no request streams, so the whole trace is the scenario's golden) and with every request streaming, where the first token and the last leave at the same steps at any value and only the spacing of the tokens between them, the inter-token latency the client sees, changes (the projection `frames` compares every step and state, and for each request the tokens it was handed in total and the step it finished). No graded latency is computed from the spacing. lower.TestInertFieldsChangeNoDecision additionally resolves and lowers the DeepSeek-R1 and GLM-5 pools of the h200 recipes with the field at each probe value, and finds every other resolved ServerArgs field and the lowered plan equal to the unset pool's.",
+ "release": "v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d)",
+ "claim": "The output streamer sends a request's first token at once and then every stream_interval tokens (managers/scheduler_components/output_streamer.py:590-610@c4af57ff): it batches what is sent to the detokenizer and decides no batch, admission or price. The scheduler stores the value at start-up (managers/scheduler.py:584) and passes it to the streamer (output_streamer.py:290), which uses it only to choose the step a streamed frame leaves at. The runs set the field at the default and at each probe on two oracle scenarios, as the harness runs them (no request streams, so the whole trace is the scenario's golden) and with every request streaming, where the first token and the last leave at the same steps at any value and only the spacing of the tokens between them, the inter-token latency the client sees, changes (the projection `frames` compares every step and state, and for each request the tokens it was handed in total and the step it finished). No graded latency is computed from the spacing. lower.TestInertFieldsChangeNoDecision additionally resolves and lowers the DeepSeek-R1 and GLM-5 pools of the h200 recipes with the field at each probe value, and finds every other resolved ServerArgs field and the lowered plan equal to the unset pool's.",
  "probes": [
   {
    "value": 1
@@ -28,219 +28,219 @@
  ],
  "consumers": [
   {
-   "at": "python/sglang/srt/managers/scheduler_components/output_streamer.py:456",
-   "expr": "self.default_stream_interval",
-   "why": "the streamer's use of the value the read at output_streamer.py:189 stored: a streaming request without its own interval takes it as the interval that decides the step a frame is sent"
+   "at": "python/sglang/srt/managers/scheduler_components/output_streamer.py:593",
+   "expr": "req.sampling_params.stream_interval or self.default_stream_interval",
+   "why": "the streamer's use of the value the read at output_streamer.py:290 stored: a streaming request without its own interval takes it as the interval that decides the step a frame is sent"
   }
  ],
  "reads": [
   {
-   "at": "python/sglang/srt/managers/scheduler.py:508",
-   "to": 508,
+   "at": "python/sglang/srt/managers/scheduler.py:584",
+   "to": 584,
    "expr": "get_serving().stream_interval"
   },
   {
-   "at": "python/sglang/srt/managers/scheduler_components/output_streamer.py:189",
-   "to": 189,
+   "at": "python/sglang/srt/managers/scheduler_components/output_streamer.py:290",
+   "to": 290,
    "expr": "get_serving().stream_interval"
   }
  ],
  "observed": {
   "golden": {
-   "ov-page16": "9438616210e71fbb65b9ac958ad898244e450385049b50be5795d3112d4d4831",
-   "heavy-fcfs": "5c6a89e60c041e8b3c2b1034c27ebe0fe944af8ea66a139a81123cc5dfb409ca"
+   "ov-page16": "ce0712d21fe343a65a6b3055d5c8bbff065dc565979d65267f5ed819fed73495",
+   "heavy-fcfs": "30f849c7108e56e395f4bf48c4fb9b57c70f34f7dc93e5a3d43bbbcf8f896467"
   },
   "runs": [
    {
     "scenario": "ov-page16",
     "stream": false,
     "value": null,
-    "digest": "9438616210e71fbb65b9ac958ad898244e450385049b50be5795d3112d4d4831",
+    "digest": "ce0712d21fe343a65a6b3055d5c8bbff065dc565979d65267f5ed819fed73495",
     "consumers": [],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "ov-page16",
     "stream": false,
     "value": 1,
-    "digest": "9438616210e71fbb65b9ac958ad898244e450385049b50be5795d3112d4d4831",
+    "digest": "ce0712d21fe343a65a6b3055d5c8bbff065dc565979d65267f5ed819fed73495",
     "consumers": [],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "ov-page16",
     "stream": false,
     "value": 10,
-    "digest": "9438616210e71fbb65b9ac958ad898244e450385049b50be5795d3112d4d4831",
+    "digest": "ce0712d21fe343a65a6b3055d5c8bbff065dc565979d65267f5ed819fed73495",
     "consumers": [],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "ov-page16",
     "stream": false,
     "value": 64,
-    "digest": "9438616210e71fbb65b9ac958ad898244e450385049b50be5795d3112d4d4831",
+    "digest": "ce0712d21fe343a65a6b3055d5c8bbff065dc565979d65267f5ed819fed73495",
     "consumers": [],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "ov-page16",
     "stream": true,
     "value": null,
-    "digest": "e9141e2827957a8c748251f8df8f8fe063e874d59c78bde42ddef65aacbaec4c",
+    "digest": "6067e3522b6f0cf916432e409ddb955c0e37c93734579bb74c59fd82a5cc6fd7",
     "consumers": [
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:456"
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:593"
     ],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "ov-page16",
     "stream": true,
     "value": 1,
-    "digest": "e9141e2827957a8c748251f8df8f8fe063e874d59c78bde42ddef65aacbaec4c",
+    "digest": "6067e3522b6f0cf916432e409ddb955c0e37c93734579bb74c59fd82a5cc6fd7",
     "consumers": [
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:456"
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:593"
     ],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "ov-page16",
     "stream": true,
     "value": 10,
-    "digest": "e9141e2827957a8c748251f8df8f8fe063e874d59c78bde42ddef65aacbaec4c",
+    "digest": "6067e3522b6f0cf916432e409ddb955c0e37c93734579bb74c59fd82a5cc6fd7",
     "consumers": [
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:456"
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:593"
     ],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "ov-page16",
     "stream": true,
     "value": 64,
-    "digest": "e9141e2827957a8c748251f8df8f8fe063e874d59c78bde42ddef65aacbaec4c",
+    "digest": "6067e3522b6f0cf916432e409ddb955c0e37c93734579bb74c59fd82a5cc6fd7",
     "consumers": [
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:456"
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:593"
     ],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "heavy-fcfs",
     "stream": false,
     "value": null,
-    "digest": "5c6a89e60c041e8b3c2b1034c27ebe0fe944af8ea66a139a81123cc5dfb409ca",
+    "digest": "30f849c7108e56e395f4bf48c4fb9b57c70f34f7dc93e5a3d43bbbcf8f896467",
     "consumers": [],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "heavy-fcfs",
     "stream": false,
     "value": 1,
-    "digest": "5c6a89e60c041e8b3c2b1034c27ebe0fe944af8ea66a139a81123cc5dfb409ca",
+    "digest": "30f849c7108e56e395f4bf48c4fb9b57c70f34f7dc93e5a3d43bbbcf8f896467",
     "consumers": [],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "heavy-fcfs",
     "stream": false,
     "value": 10,
-    "digest": "5c6a89e60c041e8b3c2b1034c27ebe0fe944af8ea66a139a81123cc5dfb409ca",
+    "digest": "30f849c7108e56e395f4bf48c4fb9b57c70f34f7dc93e5a3d43bbbcf8f896467",
     "consumers": [],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "heavy-fcfs",
     "stream": false,
     "value": 64,
-    "digest": "5c6a89e60c041e8b3c2b1034c27ebe0fe944af8ea66a139a81123cc5dfb409ca",
+    "digest": "30f849c7108e56e395f4bf48c4fb9b57c70f34f7dc93e5a3d43bbbcf8f896467",
     "consumers": [],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "heavy-fcfs",
     "stream": true,
     "value": null,
-    "digest": "3251a228d3fb105193bb66361061a8be6b5f8befbc0253a727e5d3e92e8575cb",
+    "digest": "cff9088cb8326a1863f20ea120b5f1513ed31bd8b8fc784811d92f0b02d9705b",
     "consumers": [
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:456"
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:593"
     ],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "heavy-fcfs",
     "stream": true,
     "value": 1,
-    "digest": "3251a228d3fb105193bb66361061a8be6b5f8befbc0253a727e5d3e92e8575cb",
+    "digest": "cff9088cb8326a1863f20ea120b5f1513ed31bd8b8fc784811d92f0b02d9705b",
     "consumers": [
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:456"
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:593"
     ],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "heavy-fcfs",
     "stream": true,
     "value": 10,
-    "digest": "3251a228d3fb105193bb66361061a8be6b5f8befbc0253a727e5d3e92e8575cb",
+    "digest": "cff9088cb8326a1863f20ea120b5f1513ed31bd8b8fc784811d92f0b02d9705b",
     "consumers": [
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:456"
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:593"
     ],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    },
    {
     "scenario": "heavy-fcfs",
     "stream": true,
     "value": 64,
-    "digest": "3251a228d3fb105193bb66361061a8be6b5f8befbc0253a727e5d3e92e8575cb",
+    "digest": "cff9088cb8326a1863f20ea120b5f1513ed31bd8b8fc784811d92f0b02d9705b",
     "consumers": [
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:456"
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:593"
     ],
     "executed": [
-     "python/sglang/srt/managers/scheduler.py:508",
-     "python/sglang/srt/managers/scheduler_components/output_streamer.py:189"
+     "python/sglang/srt/managers/scheduler.py:584",
+     "python/sglang/srt/managers/scheduler_components/output_streamer.py:290"
     ]
    }
   ],
