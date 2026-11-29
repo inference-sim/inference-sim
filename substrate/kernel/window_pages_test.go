@@ -81,7 +81,7 @@ func (k *Kernel) testPages(inFlight, tokens int) []int {
 	out := make([]int, len(shapes))
 	for i, w := range shapes {
 		if tokens >= 0 {
-			out[i] = k.rules.WindowPagesPerRequest(w.Cache, w.EngineBlock, inFlight, k.RetainedTokens(), tokens)
+			out[i] = windowedRules{}.WindowPagesPerRequest(w.Cache, w.EngineBlock, inFlight, k.RetainedTokens(), tokens)
 		}
 	}
 	return out

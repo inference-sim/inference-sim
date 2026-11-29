@@ -80,11 +80,8 @@ type Kernel struct {
 	// scenario's --quantization is applied over the checkpoint's own format.
 	servedDType model.DType
 
-	// rules is the engine release's rules, kept for the per-request window sizing, the
-	// effective MoE dispatch backend and the Engram defaults.
 	// family is the chip's compute-capability major version (zero when the catalog states
 	// none), and architecture the model class the graph names.
-	rules resolve.EngineRules
 	// groupingAnswers are the engine's answers to the requests to group KV cache layers
 	// (Inputs.KVGrouping), groupingCalls how many requests have been made, and groupingSink where
 	// the unanswered ones go.

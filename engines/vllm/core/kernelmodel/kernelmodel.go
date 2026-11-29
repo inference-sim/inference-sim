@@ -482,7 +482,7 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	in.DraftFirstPassRows, in.DraftPassRequests = vllmsettings.DraftPasses(engine)
 	// The indexer cache's record under the indexer_kv_dtype stated (lowerIndexerKV).
 	in.Model = lowerIndexerKV(in.Model, engine.IndexerKVDType)
-	k, err := latencykernel.New(in)
+	k, err := latencykernel.NewGrouped(in, latencykernel.GroupWith(in.Rules))
 	if err != nil {
 		return nil, err
 	}

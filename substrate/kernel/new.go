@@ -50,8 +50,17 @@ type Inputs struct {
 	Fabric       *hardware.Fabric
 	Devices      []*hardware.StorageDevice
 	Coefficients []*coefficient.Set
-	// Rules carry the engine-version behaviour the resolver needs.
+	// Rules are the engine release's rules, carried for the engine's adapter, which reads them to
+	// answer the kernel's requests (KVGrouping) and for its own purposes. The cost model reads
+	// none of them: a lint fails if a non-test file under this package reads the field (SUB-6).
 	Rules resolve.EngineRules
+	// Check is what the engine release accepts of the documents, which validation asks of the
+	// scenario's engine block and offload connector options (contracts.EngineChecker). It is the
+	// release's declaration of what is valid, not a rule the cost model applies.
+	Check contracts.EngineChecker
+	// group is the engine's function for the requests to group KV cache layers, set by OpenInputs
+	// from the rules it was given; a caller that builds Inputs itself answers them with NewGrouped.
+	group func(enginefacts.KVCacheGroupsInput) (enginefacts.KVCacheGrouping, error)
 	// KVGrouping are the engine's answers to the requests to group KV cache layers (see
 	// GroupingNeeded), in the order the kernel makes them.
 	KVGrouping []KVGrouping
@@ -129,10 +138,10 @@ type Inputs struct {
 // produce a step time that looks plausible and is wrong by whatever the term contributes.
 // validateDocuments extends that strictness to the documents themselves.
 func New(in Inputs) (*Kernel, error) {
-	if isNil(in.Rules) {
+	if in.group == nil {
 		return newOnce(in)
 	}
-	return NewGrouped(in, panicTagged{in.Rules}.KVCacheGroups)
+	return NewGrouped(in, in.group)
 }
 
 // newOnce is one build of the kernel from the answers Inputs.KVGrouping holds. It returns a
@@ -146,7 +155,7 @@ func newOnce(in Inputs) (*Kernel, error) {
 		return nil, fmt.Errorf("pool index %d is outside the deployment's %d pool(s)",
 			in.PoolIndex, len(in.Deployment.Pools))
 	}
-	if isNil(in.Rules) {
+	if isNil(in.Check) {
 		return nil, fmt.Errorf("a kernel needs engine rules for version %q",
 			in.Scenario.EngineRelease())
 	}
@@ -154,7 +163,7 @@ func newOnce(in Inputs) (*Kernel, error) {
 		return nil, fmt.Errorf("a kernel needs the pool's lowered plan, the settings the " +
 			"engine's lowering resolved (Inputs.Lowered)")
 	}
-	if err := rulesAnswer(in.Rules); err != nil {
+	if err := rulesAnswer(in.Check); err != nil {
 		return nil, fmt.Errorf("the engine rules for version %q cannot answer: %w",
 			in.Scenario.EngineRelease(), err)
 	}
@@ -184,12 +193,8 @@ func buildGuarded(in Inputs) (k *Kernel, err error) {
 				in.Scenario.EngineRelease(), p.(rulesPanic).v)
 		}
 	}()
-	in.Rules = panicTagged{in.Rules}
-	k, err = construct(in)
-	if k != nil {
-		k.rules = k.rules.(panicTagged).EngineRules
-	}
-	return k, err
+	in.Check = checkerTagged{in.Check}
+	return construct(in)
 }
 
 // construct builds the kernel. It runs only under buildGuarded, whose rules are tagged so a panic
@@ -323,7 +328,7 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 	fab.InterNodeEfficiency = fabricEfficiency
 
-	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip, rules: in.Rules,
+	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip,
 		groupingAnswers: in.KVGrouping, groupingSink: in.groupingSink,
 		multiHeadMLAPrefill: in.Scenario == nil || in.Scenario.Engine == nil ||
 			in.Scenario.Engine.Kind == "" || in.Scenario.Engine.Kind == legacyRulesKind,
@@ -2112,7 +2117,7 @@ func validateDocuments(in Inputs) error {
 		Scenario: in.Scenario, Deployment: in.Deployment, Model: in.Model,
 		Chip: in.Chip, Fabric: in.Fabric, Devices: in.Devices,
 		Coefficients: in.Coefficients,
-		Engine:       func(string) contracts.EngineChecker { return in.Rules },
+		Engine:       func(string) contracts.EngineChecker { return in.Check },
 	})
 	enforced := &validate.Problems{}
 	for _, p := range rep.Field.Errors() {
