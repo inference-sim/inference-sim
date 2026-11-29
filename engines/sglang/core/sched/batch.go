@@ -288,6 +288,7 @@ func (b *Batch) PrepareForDecode(s *Scheduler) {
 // the committed context, as SGLang's batch.seq_lens holds it under the speculative scheduler (the
 // pending token is the first of the verify's tokens, not part of the context).
 func (b *Batch) prepareForSpecDecode(s *Scheduler) {
+	b.prepareMambaForSpecDecode(s)
 	ps, reserve := s.cfg.PageSize, s.cfg.specAllocReserve()
 	bs := len(b.Reqs)
 	cur, nxt, need := make([]int, bs), make([]int, bs), 0

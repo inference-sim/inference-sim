@@ -52,6 +52,9 @@ type mambaTrack struct {
 	MaskCPU        []bool
 	MaskNextCPU    []bool
 	DecodeBatchIdx []int
+	// LazySpecPositions is mamba_lazy_spec_track_positions_cpu: each request's planned tracking position
+	// for the verify pass (-1 has no slot).
+	LazySpecPositions []int
 	CowDst         []int64
 	ClearIdx       []int64
 }
@@ -523,4 +526,134 @@ func (s *Scheduler) mambaPrefixCacheUpdate(b *Batch, i int, r *Req, knownBoundar
 		s.advance(r, cache.TrackingAdvance{HasBoundary: true, Boundary: trackSeqlen, LastPosition: posp(trackIdx), PreservePrevious: true})
 	}
 	s.advance(r, cache.TrackingAdvance{NextPosition: posp(s.hybrid.PingPongOtherIdx(trackIdx))})
+}
+
+// prepareMambaForSpecDecode is the mamba part of prepare_for_decode and spec_prepare_for_decode
+// (schedule_batch.py:3300-3330, spec_utils.py:1475-1487@c4af57ff): the fields of the extend and of
+// the plain decode go, and the lazy plan is made before the allocation of the verify's tokens.
+func (b *Batch) prepareMambaForSpecDecode(s *Scheduler) {
+	if s.hybrid == nil {
+		return
+	}
+	m := &b.Mamba
+	m.SeqlensCPU, m.PrefillMaskCPU, m.CowDst, m.ClearIdx = nil, nil, nil, nil
+	m.MaskCPU, m.MaskNextCPU, m.DecodeBatchIdx = nil, nil, nil
+	if s.cfg.Mamba.ExtraBuffer && s.cfg.Mamba.Lazy {
+		b.lazySpecPrepare(s)
+	}
+}
+
+// lazySpecPrepare is mamba_lazy_spec_prepare (schedule_batch.py:3252-3282): the accepted length is
+// unknown, so a request whose next boundary a verify can reach gets the other slot as a pending
+// position without moving its next-track index; a request that gets no slot plans -1.
+func (b *Batch) lazySpecPrepare(s *Scheduler) {
+	interval, window := s.trackGrid(), 2*s.cfg.SpecNumDraftTokens
+	positions := make([]int, len(b.Reqs))
+	var rows []int
+	for i, r := range b.Reqs {
+		mm := r.C.KV.Mamba
+		if mm == nil || mm.PingPongBuffer == nil {
+			panic("lazy spec prepare: a request without a ping-pong track buffer")
+		}
+		seq := r.C.KV.KVCommittedLen
+		if seq/interval == (seq+window)/interval {
+			positions[i] = *mm.NextTrackIdx
+			continue
+		}
+		other := 1 - *mm.NextTrackIdx
+		if mm.PingPongEmpty[other] {
+			rows = append(rows, i)
+		}
+		positions[i] = other
+	}
+	reqs, pos := make([]*Req, len(rows)), make([]int, len(rows))
+	for k, i := range rows {
+		reqs[k], pos[k] = b.Reqs[i], positions[i]
+	}
+	took := s.allocTrackingSlots(reqs, pos)
+	for k, i := range rows {
+		if !took[k] {
+			positions[i] = -1
+		}
+	}
+	b.Mamba.LazySpecPositions = positions
+}
+
+// specVerifyRecord is the batch's mamba fields a TARGET_VERIFY forward sees: prepare_mamba_track_for_verify
+// (spec_utils.py:1139-1175) rebuilds the track indices from the requests, or from the lazy plan, and
+// clears the rest. It runs inside forward isolation, so nothing it sets stays on the batch.
+func (b *Batch) specVerifyRecord(s *Scheduler) *MambaBatch {
+	if !s.cfg.Mamba.ExtraBuffer {
+		return &MambaBatch{}
+	}
+	n := len(b.Reqs)
+	bufs, idx := make([]int, n), make([]int64, n)
+	for i, r := range b.Reqs {
+		nx := r.C.KV.Mamba.NextTrackIdx
+		p := 0
+		if nx != nil {
+			p = *nx
+		}
+		if s.cfg.Mamba.Lazy {
+			p = b.Mamba.LazySpecPositions[i]
+		}
+		bufs[i] = p
+		pos := -1
+		if nx != nil {
+			pos = p
+		}
+		idx[i] = s.hybrid.TrackSlot(b.ReqPoolIndices[i], pos)
+	}
+	return &MambaBatch{TrackBufferIndices: bufs, TrackIndices: idx}
+}
+
+// mambaSpecResult is the mamba part of the result of a verify pass: _mamba_prefix_cache_update with
+// the speculative boundary test (_mamba_check_track_boundary), and the lazy update after it.
+func (s *Scheduler) mambaSpecResult(b *Batch, i int, r *Req, accepted int) {
+	if s.hybrid == nil || !s.cfg.Mamba.ExtraBuffer {
+		return
+	}
+	m := r.C.KV.Mamba
+	if m == nil || m.PingPongBuffer == nil {
+		return
+	}
+	interval := s.trackGrid()
+	cur := len(r.C.OriginInputIDs) + len(r.C.OutputIDs) + r.OverAccepted - 1
+	prev := cur - (accepted + 1)
+	crossed := cur/interval != prev/interval
+	trackSeqlen := cur / interval * interval
+	if s.cfg.Mamba.Lazy {
+		s.lazySpecUpdate(b, i, r, crossed, trackSeqlen)
+		return
+	}
+	if !crossed {
+		return
+	}
+	trackIdx := *m.NextTrackIdx
+	s.advance(r, cache.TrackingAdvance{HasBoundary: true, Boundary: trackSeqlen, LastPosition: posp(trackIdx), PreservePrevious: true})
+	s.advance(r, cache.TrackingAdvance{NextPosition: posp(s.hybrid.PingPongOtherIdx(trackIdx))})
+}
+
+// lazySpecUpdate is _mamba_lazy_spec_update (batch_result_processor.py:1814-1862).
+func (s *Scheduler) lazySpecUpdate(b *Batch, i int, r *Req, crossed bool, trackSeqlen int) {
+	planned := -2 // none: a snapshot without a plan
+	if b.Mamba.LazySpecPositions != nil && i < len(b.Mamba.LazySpecPositions) {
+		planned = b.Mamba.LazySpecPositions[i]
+	}
+	m := r.C.KV.Mamba
+	if r.Finished() {
+		if planned == -2 || (crossed && planned == *m.NextTrackIdx) {
+			r.NoLazyCheckpoint = true
+		}
+		return
+	}
+	if !crossed || planned < 0 {
+		return
+	}
+	old := *m.NextTrackIdx
+	u := cache.TrackingAdvance{HasBoundary: true, Boundary: trackSeqlen, LastPosition: posp(planned), NextPosition: posp(planned)}
+	if planned != old {
+		u.ReleasePositions = []int{old}
+	}
+	s.advance(r, u)
 }

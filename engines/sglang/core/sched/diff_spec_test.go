@@ -28,6 +28,10 @@ type specScenario struct {
 }
 
 func replaySpec(sc specScenario, cfg Config, steps int, tr *trace) ([]StepRecord, error) {
+	build := build
+	if cfg.Mamba != nil {
+		build = buildHybrid
+	}
 	s, err := build(cfg, sc.SampledToken)
 	if err != nil {
 		return nil, err

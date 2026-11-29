@@ -27,9 +27,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import run_sched  # noqa: E402
+import run_sched_mamba  # noqa: E402  (its import registers the hybrid hooks; they are taken and composed below)
+
+HYBRID = dict(run_sched.HOOKS)
 
 EXTRA_SERVER_ARGS = ("speculative_algorithm", "speculative_num_steps", "speculative_eagle_topk",
-                     "speculative_num_draft_tokens", "speculative_draft_model_path", "max_running_requests")
+                     "speculative_num_draft_tokens", "speculative_draft_model_path", "max_running_requests") + run_sched_mamba.EXTRA_SERVER_ARGS
 
 # Per request, the position in its list of accepted counts; and the run the scheduler's process makes.
 _TURN: dict = {}
@@ -37,15 +40,32 @@ RUN = None
 
 
 def config(s, cfg: dict) -> dict:
-    """The speculative settings the scheduler resolved."""
+    """The speculative settings the scheduler resolved, and the hybrid model's when it is one."""
     from sglang.srt.runtime_context import get_spec
 
+    if getattr(s.req_to_token_pool, "mamba_pool", None) is not None:
+        cfg = HYBRID["config"](s, cfg)
     cfg["speculative_num_steps"] = int(get_spec().speculative_num_steps)
     cfg["speculative_num_draft_tokens"] = int(get_spec().speculative_num_draft_tokens)
     return cfg
 
 
 def extend(Base):
+    """The run class: the hybrid scenario's recording of the tracking arrays beneath the speculative one."""
+
+    def both(Base):
+        return spec_extend(HYBRID["run"](Base))
+
+    plain, hybrid = spec_extend(Base), both(Base)
+
+    class Dispatch:
+        def __new__(cls, scenario, sglang_root):
+            return (hybrid if "model_dir" in scenario else plain)(scenario, sglang_root)
+
+    return Dispatch
+
+
+def spec_extend(Base):
     class SpecRun(Base):
         def __init__(self, scenario, sglang_root):
             global RUN
@@ -58,7 +78,12 @@ def extend(Base):
 def setup(scenario: dict) -> None:
     """Name the draft configuration, and replace the EAGLE worker's forward passes."""
     extra = scenario.setdefault("server_args", {})
-    extra["speculative_draft_model_path"] = os.path.join(os.path.dirname(HERE), "oracle", "models", scenario["draft_model_dir"])
+    if "draft_model_dir" in scenario:
+        extra["speculative_draft_model_path"] = os.path.join(os.path.dirname(HERE), "oracle", "models", scenario["draft_model_dir"])
+    if "model_dir" in scenario:
+        # A hybrid target (its own MTP layer is the draft): the configuration of the model, the platform
+        # answers and the pinned memory of oracle/run_sched_mamba.py.
+        HYBRID["setup"](scenario)
     import harness
     import torch
 
@@ -144,6 +169,13 @@ def setup(scenario: dict) -> None:
         accept_lens = torch.tensor([c + 1 for c in counts], dtype=torch.int32)
         predict = torch.full((bs * n,), token, dtype=torch.int32)
         accept_index = torch.arange(bs * (steps + 1), dtype=torch.int32).reshape(bs, steps + 1)
+        if getattr(batch.req_to_token_pool, "mamba_pool", None) is not None:
+            # eagle_prepare_for_verify rebuilds the track indices from the requests before the verify
+            # forward (speculative/spec_utils.py prepare_mamba_track_for_verify); the worker is not run,
+            # the scheduler-visible effect on the batch is.
+            from sglang.srt.speculative.spec_utils import prepare_mamba_track_for_verify
+
+            prepare_mamba_track_for_verify(batch)
         rec = {"mode": "TARGET_VERIFY", "batch_size": bs, "seq_lens": batch.seq_lens.tolist(), "draft_tokens": n,
                "accepted": counts, "available_tokens": int(batch.token_to_kv_pool_allocator.available_size()),
                "loop": harness.running_loop(RUN)}
@@ -158,7 +190,7 @@ def setup(scenario: dict) -> None:
     eagle_worker_v2.EAGLEWorkerV2.forward_batch_generation = scripted
 
 
-run_sched.HOOKS.update(server_args=EXTRA_SERVER_ARGS, inputs=("oracle/run_sched_spec.py",), run=extend, config=config, setup=setup)
+run_sched.HOOKS.update(server_args=EXTRA_SERVER_ARGS, inputs=("oracle/run_sched_spec.py", "oracle/run_sched_mamba.py"), run=extend, config=config, setup=setup)
 
 if __name__ == "__main__":
     sys.exit(run_sched.main())

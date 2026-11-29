@@ -245,11 +245,6 @@ func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.R
 	if cfg.HiCache {
 		return nil, refusedAt("HiCache (the hierarchical cache or a host KV tier)", HiCacheRefusal)
 	}
-	if cfg.Mamba != nil && cfg.speculative() {
-		// A verify pass moves the state tracking by the tokens it accepts (mamba_lazy_spec_prepare, the
-		// spec update of the result): not modelled.
-		return nil, refusedAt("speculative decoding on a hybrid model's state cache", SpecRefusal)
-	}
 	if cfg.Mamba != nil && cfg.EnableMetrics {
 		// The reporter's state-pool gauges (mamba_usage, mamba_used_tokens, ...) are not modelled.
 		return nil, refusedAt("the metrics of a hybrid model's state pool", "inference-sim/inference-sim#2451")
@@ -802,7 +797,11 @@ func (s *Scheduler) runBatch(b *Batch) Forward {
 		f.RIDs = append(f.RIDs, r.RID())
 	}
 	if s.hybrid != nil {
-		f.Mamba = b.Mamba.record()
+		if mode == TargetVerify {
+			f.Mamba = b.specVerifyRecord(s)
+		} else {
+			f.Mamba = b.Mamba.record()
+		}
 	}
 	if b.Mode == Extend || b.Mode == Mixed {
 		f.ExtendSeqLens = slices.Clone(b.ExtendLens)
@@ -891,11 +890,12 @@ func (s *Scheduler) processDecode(b *Batch) {
 func (s *Scheduler) processSpecDecode(b *Batch) {
 	s.alloc.FreeGroupBegin()
 	drafts := s.cfg.SpecNumDraftTokens - 1
-	for _, r := range b.Reqs {
+	for i, r := range b.Reqs {
 		if r.Finished() || r.IsRetracted {
 			continue
 		}
-		acceptLen := min(max(s.acceptedDrafts(r.RID()), 0), drafts) + 1
+		accepted := min(max(s.acceptedDrafts(r.RID()), 0), drafts)
+		acceptLen := accepted + 1
 		appended := 0
 		for appended < acceptLen && !r.Finished() {
 			r.C.OutputIDs = append(r.C.OutputIDs, s.tokenFor(r))
@@ -904,9 +904,10 @@ func (s *Scheduler) processSpecDecode(b *Batch) {
 		}
 		r.OverAccepted += acceptLen - appended
 		r.C.KV.KVCommittedLen += acceptLen
+		s.mambaSpecResult(b, i, r, accepted)
 		if r.Finished() {
 			s.noteFinished(r)
-			s.releaseKVCache(r, true)
+			s.releaseKVCache(r, !(s.hybrid != nil && s.cfg.Mamba.Lazy && r.NoLazyCheckpoint))
 		}
 	}
 	s.alloc.FreeGroupEnd()
