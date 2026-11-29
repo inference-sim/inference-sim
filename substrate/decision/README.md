@@ -53,8 +53,11 @@ them (`substrate/decision/testdata/certify/parity.json`, written by that analysi
 
 ## The writer
 
-The artifact is written offline, in the way coefficients are (§9), by a writer script kept with the
-training-table generator outside this repository. `artifact.json` records the writer's commit and the
+The artifact is written offline, in the way coefficients are (§9), by `substrate/tools/frontfit/frontfit.py`, which
+`blis front fit` runs; its tests are `substrate/tools/frontfit/test_frontfit.py`. Given the shipped training table it
+writes the training-data hash and, on macOS, the models of the shipped artifact byte for byte (arm64 and x86-64 agree to
+1.2e-7 on the parity fixture). On Linux the hash is the same and the column sampler draws differently, so the
+forest differs, by up to 0.095 in probability on the fixture. `artifact.json` records the writer's commit and the
 content hash of the training table the models were fitted on (DEC-5). The writer:
 
 - fits both models of each front on every training row, with no unit held out for grading;
