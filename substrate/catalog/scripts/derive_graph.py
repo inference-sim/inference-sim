@@ -1465,8 +1465,13 @@ def block_fp8_scale(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> dic
         # CompressedTensorsW8A8Fp8 with the BLOCK strategy allocates the same float32 scale per
         # block (create_fp8_scale_parameter with no scale_dtype, schemes/compressed_tensors_w8a8_fp8.py:
         # 90-139@4ba787ec9959), so a group of 8-bit float weights in 128 x 128 blocks holds it too.
-        for group in (quant.get("config_groups") or {}).values():
-            w = (group or {}).get("weights") or {}
+        groups = [((g or {}).get("weights") or {}) for g in (quant.get("config_groups") or {}).values()]
+        if any((w.get("num_bits"), w.get("type"), w.get("strategy")) != (8, "float", "block") for w in groups):
+            # A map that mixes block FP8 with another width (glm-5.2-nvfp4-fp8: attention at block
+            # FP8, every MLP NVFP4) is not a block-FP8 checkpoint; its widths are placed per
+            # module, and the global width is not fp8.
+            return None
+        for w in groups:
             if (w.get("num_bits"), w.get("type"), w.get("strategy")) == (8, "float", "block"):
                 if w.get("block_structure") != [128, 128]:
                     raise DeriveError(f"{model}: block-FP8 block_structure {w.get('block_structure')!r}; "
