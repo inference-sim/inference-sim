@@ -43,17 +43,53 @@ func (l layout) emits(c model.EmitCondition) (bool, error) {
 		"has no answer for; dropping the node or keeping it would invent a cost", c)
 }
 
-// collectiveRuns states, for every collective node of the model, whether the engine runs it:
-// the target graph's layer kinds, head and embedding, and the speculator's embedding and head.
-// A drafter that is a checkpoint of its own joins under plan.DraftKindPrefix, as the cost model
-// grafts it, and the target's own speculator-only kinds leave with the speculator it replaces.
-// The condition of each collective is the engine's own rule (sharding.emitCondition), asked of the
-// graph that holds the node: the target's (s), or the one the speculator and the drafter's kinds
+// sections calls fn for each part of the model whose nodes the engine states something about: the
+// target graph's layer kinds, head and embedding, the drafter checkpoint's layer kinds under
+// plan.DraftKindPrefix, and the speculator's embedding and heads. Each is named as the plan names
+// it (plan.LayerSection and the plan.Section words), with its class for the engine's rules and the
+// graph's sharding that owns it: the target's (s), or the one the speculator and the drafter's kinds
 // belong to (ds), which is the target's unless a drafter checkpoint is grafted on.
+func sections(s, ds sharding, g *model.Graph, sp *model.Speculator, draftKinds []model.LayerKind,
+	targetKinds []model.LayerKind, fn func(name, class string, owner sharding, nodes []model.Node) error) error {
+	for _, lk := range targetKinds {
+		if err := fn(plan.LayerSection(lk.ID), "layer", s, lk.Nodes); err != nil {
+			return err
+		}
+	}
+	for _, lk := range draftKinds {
+		if err := fn(plan.LayerSection(plan.DraftKindPrefix+lk.ID), "layer", ds, lk.Nodes); err != nil {
+			return err
+		}
+	}
+	if err := fn(plan.SectionHead, "head", s, g.Head); err != nil {
+		return err
+	}
+	if err := fn(plan.SectionEmbedding, "embedding", s, g.Embedding); err != nil {
+		return err
+	}
+	if sp != nil {
+		for _, p := range []struct {
+			name, class string
+			nodes       []model.Node
+		}{{plan.SectionDraftEmbedding, "speculator.embedding", sp.Embedding},
+			{plan.SectionDraftHead, "speculator.head", sp.Head},
+			{plan.SectionDraftSeqHead, "speculator.sequential_head", sp.SequentialHead}} {
+			if err := fn(p.name, p.class, ds, p.nodes); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// collectiveRuns states, for every collective node of the model, whether the engine runs it. The
+// condition of each collective is the engine's own rule (sharding.emitCondition). A drafter that is a
+// checkpoint of its own joins under plan.DraftKindPrefix, as the cost model grafts it, and the
+// target's own speculator-only kinds leave with the speculator it replaces.
 func collectiveRuns(lay layout, s, ds sharding, g *model.Graph, sp *model.Speculator, draftKinds []model.LayerKind,
 	targetKinds []model.LayerKind) ([]plan.CollectiveRun, error) {
 	var runs []plan.CollectiveRun
-	section := func(name, class string, owner sharding, nodes []model.Node) error {
+	err := sections(s, ds, g, sp, draftKinds, targetKinds, func(name, class string, owner sharding, nodes []model.Node) error {
 		layerMoE := layerRunsRoutedExperts(nodes)
 		for _, n := range nodes {
 			if !n.Op.Collective() {
@@ -70,34 +106,29 @@ func collectiveRuns(lay layout, s, ds sharding, g *model.Graph, sp *model.Specul
 			runs = append(runs, plan.CollectiveRun{Section: name, Op: string(n.Op), Role: n.Role, Runs: r})
 		}
 		return nil
-	}
-	for _, lk := range targetKinds {
-		if err := section(plan.LayerSection(lk.ID), "layer", s, lk.Nodes); err != nil {
-			return nil, err
-		}
-	}
-	for _, lk := range draftKinds {
-		if err := section(plan.LayerSection(plan.DraftKindPrefix+lk.ID), "layer", ds, lk.Nodes); err != nil {
-			return nil, err
-		}
-	}
-	if err := section(plan.SectionHead, "head", s, g.Head); err != nil {
-		return nil, err
-	}
-	if err := section(plan.SectionEmbedding, "embedding", s, g.Embedding); err != nil {
-		return nil, err
-	}
-	if sp != nil {
-		for _, p := range []struct {
-			name, class string
-			nodes       []model.Node
-		}{{plan.SectionDraftEmbedding, "speculator.embedding", sp.Embedding},
-			{plan.SectionDraftHead, "speculator.head", sp.Head},
-			{plan.SectionDraftSeqHead, "speculator.sequential_head", sp.SequentialHead}} {
-			if err := section(p.name, p.class, ds, p.nodes); err != nil {
-				return nil, err
+	})
+	return runs, err
+}
+
+// nodeLayouts states how the engine divides each node of the model across the tensor-parallel
+// ranks (sharding.tpLayout), for the nodes it states a layout for.
+func nodeLayouts(s, ds sharding, g *model.Graph, sp *model.Speculator, draftKinds []model.LayerKind,
+	targetKinds []model.LayerKind) []plan.NodeLayout {
+	var out []plan.NodeLayout
+	_ = sections(s, ds, g, sp, draftKinds, targetKinds, func(name, _ string, owner sharding, nodes []model.Node) error {
+		nth := map[string]int{}
+		for _, n := range nodes {
+			key := string(n.Op) + "/" + n.Role
+			i := nth[key]
+			nth[key]++
+			if n.Op.Collective() {
+				continue
+			}
+			if l := owner.tpLayout(n); l != "" {
+				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: string(l)})
 			}
 		}
-	}
-	return runs, nil
+		return nil
+	})
+	return out
 }

@@ -425,7 +425,7 @@ func construct(in Inputs) (*Kernel, error) {
 	for _, r := range k.low.TokenShardedRoles {
 		tokenShardedRoles[r] = true
 	}
-	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs), price.PlanOptions{
+	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs, k.low.Sharding), price.PlanOptions{
 		WeightBytesPerParam: func(n model.Node) float64 {
 			return weightBytesPerParam(in.Model, n, served)
 		},
@@ -717,16 +717,33 @@ func clonePool(p deployment.Pool) deployment.Pool {
 
 // emitter answers the plan builder from what the engine stated: whether each collective node of
 // the graph runs (Plan.Collectives.Runs). The cost model evaluates no condition of its own.
-type emitter struct{ runs map[collectiveKey]bool }
+type emitter struct {
+	runs    map[collectiveKey]bool
+	layouts map[layoutKey]model.TPLayout
+}
 
 type collectiveKey struct{ section, op, role string }
 
-func newEmitter(runs []plan.CollectiveRun) emitter {
-	e := emitter{runs: make(map[collectiveKey]bool, len(runs))}
+type layoutKey struct {
+	section, op, role string
+	index             int
+}
+
+func newEmitter(runs []plan.CollectiveRun, layouts []plan.NodeLayout) emitter {
+	e := emitter{runs: make(map[collectiveKey]bool, len(runs)), layouts: make(map[layoutKey]model.TPLayout, len(layouts))}
 	for _, r := range runs {
 		e.runs[collectiveKey{r.Section, r.Op, r.Role}] = r.Runs
 	}
+	for _, l := range layouts {
+		e.layouts[layoutKey{l.Section, l.Op, l.Role, l.Index}] = model.TPLayout(l.TP)
+	}
 	return e
+}
+
+// Layout is how the engine divides the node across the tensor-parallel ranks, "" where it states
+// no layout (Plan.Sharding).
+func (e emitter) Layout(section string, n model.Node, index int) model.TPLayout {
+	return e.layouts[layoutKey{section, string(n.Op), n.Role, index}]
 }
 
 func (e emitter) Runs(section string, n model.Node) (bool, error) {

@@ -13,10 +13,15 @@ type emitAll struct{}
 
 func (emitAll) Runs(string, model.Node) (bool, error) { return true, nil }
 
+// The test graphs state each node's layout themselves; an engine would state it in its plan.
+func (emitAll) Layout(_ string, n model.Node, _ int) model.TPLayout { return n.TP }
+
 // emitNone drops every conditional node, which is the single-rank layout.
 type emitNone struct{}
 
 func (emitNone) Runs(string, model.Node) (bool, error) { return false, nil }
+
+func (emitNone) Layout(_ string, n model.Node, _ int) model.TPLayout { return n.TP }
 
 // emitUnknown decides nothing, standing in for an emitter that is asked about a node it has no
 // decision for.
@@ -25,6 +30,8 @@ type emitUnknown struct{}
 func (emitUnknown) Runs(string, model.Node) (bool, error) {
 	return false, fmt.Errorf("no decision for this node")
 }
+
+func (emitUnknown) Layout(string, model.Node, int) model.TPLayout { return "" }
 
 // hybridGraph mirrors the widest model in the catalog: 108 layers over three kinds, which
 // is the case that shows why a plan aggregates by kind.

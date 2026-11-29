@@ -493,6 +493,10 @@ type PlannedCollective struct {
 // for, which the plan refuses rather than price with the node quietly present or missing.
 type Emitter interface {
 	Runs(section string, n model.Node) (bool, error)
+	// Layout is the engine's tensor-parallel layout for a node: index counts the nodes of the same
+	// op and role in the section, from 0. "" is a node the engine states none for, which the plan
+	// divides as it infers from the node's shape.
+	Layout(section string, n model.Node, index int) model.TPLayout
 }
 
 // ActivationBytes is the width an activation crosses a collective or a normalization at:
@@ -762,12 +766,20 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			routedExperts = n.Experts
 		}
 	}
-	// runs is the engine's decision for each node whose existence depends on the layout. A
-	// node with no condition runs; one with a condition runs where the emitter says so.
+	// layouts is how the engine divides each node across tensor-parallel ranks, where it states one.
+	layouts := make([]model.TPLayout, len(nodes))
+	nth := map[string]int{}
+	for i, n := range nodes {
+		key := string(n.Op) + "/" + n.Role
+		layouts[i] = em.Layout(section, n, nth[key])
+		nth[key]++
+	}
+	// runs is the engine's decision for each node whose existence depends on the layout: the
+	// collectives. Any other node runs.
 	runs := make([]bool, len(nodes))
 	for i, n := range nodes {
 		runs[i] = true
-		if n.Emit == model.EmitAlways {
+		if !n.Op.Collective() {
 			continue
 		}
 		r, err := em.Runs(section, n)
@@ -785,6 +797,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 		if !runs[i] {
 			continue
 		}
+		n.TP = layouts[i]
 		// Every surviving node launches at least one kernel. Counted here, once, so a
 		// conditional node that was resolved away costs no launch either.
 		launches, ok := kernelsPerPrimitive[n.Op]

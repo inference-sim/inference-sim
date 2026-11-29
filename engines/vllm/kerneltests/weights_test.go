@@ -196,8 +196,7 @@ func TestMxfp4PadsTensorParallelExperts(t *testing.T) {
 func TestReplicatedNodesAreNotDividedByTP(t *testing.T) {
 	base := build(t, fixtureInputs(t, v41))
 	in := fixtureInputs(t, v41)
-	editNodes(in.Model, role("wq_b"), func(n *model.Node) { n.TP = model.TPReplicated })
-	repl := build(t, in)
+	repl := buildEditingPlan(t, in, replicateRole("wq_b"))
 	if repl.FixedBytes().Weights <= base.FixedBytes().Weights {
 		t.Error("replicating wq_b did not raise the resident bytes")
 	}
@@ -296,5 +295,17 @@ func TestScaleBytesAreResident(t *testing.T) {
 	})
 	if got := build(t, in).FixedBytes().Weights; got != base {
 		t.Errorf("stating MXFP4's own scale moved the resident bytes from %d to %d", base, got)
+	}
+}
+
+// replicateRole edits a plan so the engine states every node of the role replicated: the layout the
+// graph used to state for it is the engine's statement now (Plan.Sharding).
+func replicateRole(role string) func(*plan.Lowered) {
+	return func(l *plan.Lowered) {
+		for i := range l.Plan.Sharding {
+			if l.Plan.Sharding[i].Role == role {
+				l.Plan.Sharding[i].TP = string(model.TPReplicated)
+			}
+		}
 	}
 }

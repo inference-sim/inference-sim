@@ -251,6 +251,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		return nil, err
 	}
 	p.Collectives.Runs = runs
+	p.Sharding = nodeLayouts(c.shard, c.draftShard, g, sp, draftKinds, targetKinds)
 	out.Reported.SMAllReduce = lay.CustomAllReduce
 	out.Encoder = encoderRun(eng, g, pl.TP, pl.PP)
 

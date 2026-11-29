@@ -167,8 +167,7 @@ func TestReplicatingAGEMMRaisesItsWork(t *testing.T) {
 	b := kernel.Batch{Reqs: []kernel.ReqShape{{Scheduled: 8192, PromptLen: 8192}}}
 	base := build(t, fixtureInputs(t, v41)).StepTime(b).PerResource[kernel.ResourceSM]
 	in := fixtureInputs(t, v41)
-	editNodes(in.Model, role("wq_b"), func(n *model.Node) { n.TP = model.TPReplicated })
-	if repl := build(t, in).StepTime(b).PerResource[kernel.ResourceSM]; repl <= base {
+	if repl := buildEditingPlan(t, in, replicateRole("wq_b")).StepTime(b).PerResource[kernel.ResourceSM]; repl <= base {
 		t.Errorf("replicating wq_b left prefill SM at %v (was %v)", repl, base)
 	}
 }

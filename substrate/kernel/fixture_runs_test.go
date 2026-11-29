@@ -121,6 +121,9 @@ func completeRuns(in Inputs) Inputs {
 	for _, lk := range g.LayerKinds {
 		section(plan.LayerSection(lk.ID), lk.Nodes)
 	}
+	if len(l.Plan.Sharding) == 0 {
+		l.Plan.Sharding = fixtureLayouts(g)
+	}
 	section(plan.SectionHead, g.Head)
 	section(plan.SectionEmbedding, g.Embedding)
 	if sp := g.Speculator; sp != nil {
@@ -150,6 +153,34 @@ func ppIndices(layers, pp int) [][2]int {
 	for i, n := range parts {
 		out[i] = [2]int{start, start + n}
 		start += n
+	}
+	return out
+}
+
+// fixtureLayouts states, as an engine's lowering does, the layout each node of the graph the kernel
+// will plan states for itself: a plan of plain values has to carry how its model is divided.
+func fixtureLayouts(g *model.Graph) []plan.NodeLayout {
+	var out []plan.NodeLayout
+	section := func(name string, nodes []model.Node) {
+		nth := map[string]int{}
+		for _, n := range nodes {
+			key := string(n.Op) + "/" + n.Role
+			i := nth[key]
+			nth[key]++
+			if !n.Op.Collective() && n.TP != "" {
+				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: string(n.TP)})
+			}
+		}
+	}
+	for _, lk := range g.LayerKinds {
+		section(plan.LayerSection(lk.ID), lk.Nodes)
+	}
+	section(plan.SectionHead, g.Head)
+	section(plan.SectionEmbedding, g.Embedding)
+	if sp := g.Speculator; sp != nil {
+		section(plan.SectionDraftEmbedding, sp.Embedding)
+		section(plan.SectionDraftHead, sp.Head)
+		section(plan.SectionDraftSeqHead, sp.SequentialHead)
 	}
 	return out
 }

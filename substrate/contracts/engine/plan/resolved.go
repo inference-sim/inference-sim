@@ -385,6 +385,19 @@ func (p PoolPlan) ValidateResolved() error {
 			}
 		}
 	}
+	for i, l := range p.Sharding {
+		switch {
+		case l.Section == "" || l.Op == "" || l.Index < 0:
+			bad = append(bad, fmt.Sprintf("Sharding[%d] names no section or no op, or a negative index", i))
+		case l.TP != "column" && l.TP != "row" && l.TP != "sharded" && l.TP != "replicated":
+			bad = append(bad, fmt.Sprintf("Sharding[%d] states the layout %q, which is none of column, row, sharded and replicated", i, l.TP))
+		}
+		for j := range i {
+			if o := p.Sharding[j]; o.Section == l.Section && o.Op == l.Op && o.Role == l.Role && o.Index == l.Index {
+				bad = append(bad, fmt.Sprintf("Sharding[%d] names %s %q #%d in %q, which Sharding[%d] already does", i, l.Op, l.Role, l.Index, l.Section, j))
+			}
+		}
+	}
 	for i, r := range p.Collectives.Runs {
 		switch {
 		case r.Section == "" || r.Op == "":

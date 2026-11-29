@@ -82,6 +82,12 @@ type PoolPlan struct {
 	MoE MoEPlan
 	// Collectives says which collectives the engine's layers run.
 	Collectives CollectivePlan
+	// Sharding is how the engine divides each node of the pool's model graph across the
+	// tensor-parallel ranks: its layout (column, row, sharded or replicated) for the nodes the
+	// engine states one for. A node with no entry is divided as the consumer infers it from its
+	// shape. How an engine shards a model is its lowering of it (SUB-15), so the graph states
+	// no layout and the cost model reads this list.
+	Sharding []NodeLayout
 	// Stages are the layers each pipeline stage holds, as the engine partitions them, when the pool
 	// runs pipeline parallelism: stage i holds the layers [Stages[i].Start, Stages[i].End) of the
 	// model's stack. Which layers a stage holds is the engine's rule (X3), so the cost model reads
@@ -894,3 +900,15 @@ func (k TransferKind) Valid() bool {
 
 // LayerSpan is the layers [Start, End) of a model's stack.
 type LayerSpan struct{ Start, End int }
+
+// NodeLayout is the tensor-parallel layout of one node of the pool's model graph: the part of the
+// graph it is in (Section, as for a CollectiveRun), its primitive (Op) and Role, and which of the
+// nodes of that op and role in the section it is (Index, from 0, in the section's order). TP is one
+// of the layout words "column", "row", "sharded" and "replicated".
+type NodeLayout struct {
+	Section string
+	Op      string
+	Role    string
+	Index   int
+	TP      string
+}
