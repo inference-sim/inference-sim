@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
-	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
 // The engine's own sharding rules say, of every node of every catalog graph of an architecture this
@@ -27,13 +27,14 @@ func TestTheEnginesShardingRulesAreWhatTheGraphsStated(t *testing.T) {
 		p := strings.Split(sc.Text(), "\t")
 		want[strings.Join(p[:5], "\t")] = [2]string{p[5], p[6]}
 	}
-	d, err := load.Embedded()
+	ents, err := os.ReadDir("../../../substrate/catalog/models")
 	if err != nil {
 		t.Fatal(err)
 	}
 	checked, collectives := 0, 0
-	for _, name := range d.Models() {
-		g, err := d.Model(name)
+	for _, e := range ents {
+		name := e.Name()
+		g, err := contracts.LoadModelGraph("../../../substrate/catalog/models/" + name + "/graph.yaml")
 		if err != nil {
 			continue
 		}
