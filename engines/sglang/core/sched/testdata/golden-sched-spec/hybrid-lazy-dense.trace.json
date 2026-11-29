@@ -28,21 +28,21 @@
    "extra_buffer": true,
    "initial_tracking_slots": 1,
    "lazy": true,
-   "mamba_size": 24,
+   "mamba_size": 40,
    "path_state_cap": 1,
    "ping_pong_size": 2,
-   "state_chunk_size": 4,
-   "track_interval": 4,
+   "state_chunk_size": 64,
+   "track_interval": 64,
    "tree_slot_interval": 64
   },
   "mamba_chunk_grid": 1,
-  "max_context_len": 4104,
+  "max_context_len": 4224,
   "max_prefill_tokens": 16384,
   "max_queued_requests": null,
   "max_req_input_len": 4090,
   "max_req_len": 4095,
-  "max_running_requests": 6,
-  "max_total_num_tokens": 4096,
+  "max_running_requests": 8,
+  "max_total_num_tokens": 16384,
   "need_sort": false,
   "new_token_ratio": {
    "decay": 0.0010033333333333333,
@@ -51,7 +51,7 @@
   },
   "page_size": 1,
   "policy": "fcfs",
-  "pp_max_micro_batch_size": 6,
+  "pp_max_micro_batch_size": 8,
   "pp_size": 1,
   "prefill_decode_interval": 0,
   "prefill_max_requests": null,
@@ -59,40 +59,72 @@
   "radix_cache_disabled": false,
   "radix_eviction_policy": "lru",
   "random_seed": 0,
-  "req_pool_size": 6,
+  "req_pool_size": 8,
   "retract_decode_steps": 20,
   "retraction_policy": "length",
   "schedule_low_priority_values_first": false,
-  "speculative_num_draft_tokens": 4,
-  "speculative_num_steps": 3,
+  "speculative_num_draft_tokens": 64,
+  "speculative_num_steps": 63,
   "tree_cache": "UnifiedRadixCache",
   "vocab_size": 248320
  },
  "finished": {
-  "a": {
+  "r0": {
    "reason": {
     "ignored_stop": null,
-    "length": 20,
+    "length": 100,
+    "type": "length"
+   },
+   "step": 3
+  },
+  "r1": {
+   "reason": {
+    "ignored_stop": null,
+    "length": 147,
+    "type": "length"
+   },
+   "step": 4
+  },
+  "r2": {
+   "reason": {
+    "ignored_stop": null,
+    "length": 194,
+    "type": "length"
+   },
+   "step": 5
+  },
+  "r3": {
+   "reason": {
+    "ignored_stop": null,
+    "length": 241,
+    "type": "length"
+   },
+   "step": 5
+  },
+  "r4": {
+   "reason": {
+    "ignored_stop": null,
+    "length": 288,
+    "type": "length"
+   },
+   "step": 6
+  },
+  "r5": {
+   "reason": {
+    "ignored_stop": null,
+    "length": 335,
     "type": "length"
    },
    "step": 7
-  },
-  "b": {
-   "reason": {
-    "ignored_stop": null,
-    "length": 30,
-    "type": "length"
-   },
-   "step": 10
   }
  },
  "harness_problems": [],
  "pool": {
   "max_req_input_len": 4090,
-  "max_total_num_tokens": 4096
+  "max_total_num_tokens": 16384
  },
  "provenance": {
-  "blis_sglang_commit": "c33632462b77be7853afc7ccfbe890dd6786f05f+dirty",
+  "blis_sglang_commit": "78cb68453acc208f6d7f8cf4538310584cfa829f",
   "lockfile_sha256": "6e08f237723633701d731058a3358d19c93e36841ae681ac8f19e58a1b6c7d77",
   "mock_version": "gpu-mock/13+157ab4c8fb9f",
   "model": "Qwen/Qwen3.5-397B-A17B (reduced)",
@@ -106,14 +138,13 @@
    "oracle/run_sched_mamba.py": "7755db109b89c55ee11a904c8d0e8dd5d7b379320e51c7e6295cd5ae15dfe9d4",
    "oracle/run_sched_spec.py": "c616edf8af9f94a7a959a207aa39c51845abad693b987b1cbb0107e197a23ae2",
    "oracle/run_scheduler.py": "7d624d8c7cf66f9daf849d6029f7e5af71bc9ed06fca712f0c1b5b7aa9a96ceb",
-   "oracle/scenarios-sched-spec/hybrid-lazy-dense.json": "c9ffe91ad4612aa7dfea750846657b1d7d7162b9323e4ed38080a4d985419764",
    "oracle/stubs.py": "e30a3a770e3a4f91008449145089328ba8fbb83b35bda7082e1c77e323eb1692",
    "oracle/traces.py": "66d1818a2eb1b3d8bbfa3c5988bc088a8741798e46e536152ab368961bbd28a6"
   },
   "platform": "darwin-arm64",
   "python": "3.12.16",
   "requirements_lock_sha256": "800ae40c627115119e8e011de073df8005a70924979f4a1597411c7768d9f807",
-  "scenario_sha256": "c9ffe91ad4612aa7dfea750846657b1d7d7162b9323e4ed38080a4d985419764",
+  "scenario_sha256": "71321dd0f9bd6dc483704c18aab32f7a79af590e4b19b829bb6db60d816076c4",
   "seed": 0,
   "sglang_commit": "c4af57ff93f301846fa1da4c31f8523c08c7510d",
   "tier": 2
@@ -125,15 +156,15 @@
  "resolved": {
   "chunked_prefill_size": 8192,
   "mamba_radix_cache_strategy": "extra_buffer_lazy",
-  "mamba_track_interval": 4,
-  "max_mamba_cache_size": 24,
+  "mamba_track_interval": 64,
+  "max_mamba_cache_size": 40,
   "max_running_requests": 8,
-  "max_total_tokens": 4096,
+  "max_total_tokens": 16384,
   "page_size": 1,
   "schedule_policy": "fcfs",
   "speculative_algorithm": "NEXTN",
-  "speculative_num_draft_tokens": 4,
-  "speculative_num_steps": 3
+  "speculative_num_draft_tokens": 64,
+  "speculative_num_steps": 63
  },
  "sglang_env": {
   "SGLANG_UNIFIED_RADIX_TREE_CORE_BACKEND": "python"
@@ -142,40 +173,55 @@
  "steps": [
   {
    "after": {
-    "available_tokens": 4038,
+    "available_tokens": 16021,
     "batch_is_full": false,
     "chunked": null,
     "evictable": 0,
     "forward_ct": 1,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 22,
+     "mamba_available": 28,
      "running_mamba": [],
      "tree_mamba_evictable": 0,
      "tree_mamba_protected": 0,
      "waiting_mamba": []
     },
     "new_token_ratio": 0.7,
-    "processed_tokens": 58,
+    "processed_tokens": 363,
     "protected": 0,
-    "req_pool_available": 5,
+    "req_pool_available": 2,
     "running": [],
     "waiting": []
    },
    "arrivals": [
-    "a"
+    "r0",
+    "r1",
+    "r2",
+    "r3",
+    "r4",
+    "r5"
    ],
    "forwards": [
     {
-     "available_tokens": 4038,
-     "batch_size": 1,
+     "available_tokens": 16021,
+     "batch_size": 6,
      "chunked": null,
      "decoding": null,
      "extend_prefix_lens": [
+      0,
+      0,
+      0,
+      0,
+      0,
       0
      ],
      "extend_seq_lens": [
-      58
+      58,
+      59,
+      60,
+      61,
+      62,
+      63
      ],
      "loop": {
       "file": "python/sglang/srt/managers/scheduler.py",
@@ -185,30 +231,70 @@
      },
      "mamba_batch": {
       "mamba_prefill_track_mask_cpu": [
+       false,
+       false,
+       false,
+       false,
+       false,
        false
       ],
       "mamba_track_indices": [
-       3
+       13,
+       14,
+       15,
+       16,
+       17,
+       18
       ],
       "mamba_track_mask": [
+       false,
+       false,
+       false,
+       false,
+       false,
        false
       ],
       "mamba_track_seqlens": [
+       -1,
+       -1,
+       -1,
+       -1,
+       -1,
        -1
       ],
       "mamba_track_seqlens_cpu": [
+       -1,
+       -1,
+       -1,
+       -1,
+       -1,
        -1
       ]
      },
      "mode": "EXTEND",
      "req_pool_indices": [
-      6
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
      ],
      "rids": [
-      "a"
+      "r0",
+      "r1",
+      "r2",
+      "r3",
+      "r4",
+      "r5"
      ],
      "seq_lens": [
-      58
+      58,
+      59,
+      60,
+      61,
+      62,
+      63
      ]
     }
    ],
@@ -217,14 +303,14 @@
   },
   {
    "after": {
-    "available_tokens": 3998,
+    "available_tokens": 15253,
     "batch_is_full": false,
     "chunked": null,
     "evictable": 0,
     "forward_ct": 2,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 20,
+     "mamba_available": 22,
      "running_mamba": [
       {
        "branching": null,
@@ -235,51 +321,182 @@
        "mamba_next_track_idx": 0,
        "mamba_ping_pong_empty": [
         false,
-        true
+        false
        ],
        "mamba_ping_pong_track_buffer": [
-        3,
-        -1
+        13,
+        19
        ],
-       "mamba_pool_idx": 2,
+       "mamba_pool_idx": 7,
        "mamba_prev_track_seqlen": null,
-       "rid": "a"
+       "rid": "r0"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        14,
+        20
+       ],
+       "mamba_pool_idx": 8,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r1"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        15,
+        21
+       ],
+       "mamba_pool_idx": 9,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r2"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        16,
+        22
+       ],
+       "mamba_pool_idx": 10,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r3"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        17,
+        23
+       ],
+       "mamba_pool_idx": 11,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r4"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        18,
+        24
+       ],
+       "mamba_pool_idx": 12,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r5"
       }
      ],
      "tree_mamba_evictable": 0,
      "tree_mamba_protected": 0,
      "waiting_mamba": []
     },
-    "new_token_ratio": 0.7,
-    "processed_tokens": 98,
+    "new_token_ratio": 0.6989966666666666,
+    "processed_tokens": 363,
     "protected": 0,
-    "req_pool_available": 4,
+    "req_pool_available": 2,
     "running": [
      {
-      "kv_allocated": 58,
+      "kv_allocated": 186,
       "kv_committed": 58,
       "output_len": 1,
       "prefix_len": 58,
-      "rid": "a"
+      "rid": "r0"
+     },
+     {
+      "kv_allocated": 187,
+      "kv_committed": 59,
+      "output_len": 1,
+      "prefix_len": 59,
+      "rid": "r1"
+     },
+     {
+      "kv_allocated": 188,
+      "kv_committed": 60,
+      "output_len": 1,
+      "prefix_len": 60,
+      "rid": "r2"
+     },
+     {
+      "kv_allocated": 189,
+      "kv_committed": 61,
+      "output_len": 1,
+      "prefix_len": 61,
+      "rid": "r3"
+     },
+     {
+      "kv_allocated": 190,
+      "kv_committed": 62,
+      "output_len": 1,
+      "prefix_len": 62,
+      "rid": "r4"
+     },
+     {
+      "kv_allocated": 191,
+      "kv_committed": 63,
+      "output_len": 1,
+      "prefix_len": 63,
+      "rid": "r5"
      }
     ],
     "waiting": []
    },
-   "arrivals": [
-    "b"
-   ],
+   "arrivals": [],
    "forwards": [
     {
-     "available_tokens": 3998,
-     "batch_size": 1,
+     "accepted": [
+      63,
+      63,
+      60,
+      63,
+      63,
+      60
+     ],
+     "available_tokens": 15253,
+     "batch_size": 6,
      "chunked": null,
      "decoding": null,
-     "extend_prefix_lens": [
-      0
-     ],
-     "extend_seq_lens": [
-      40
-     ],
+     "draft_tokens": 64,
      "loop": {
       "file": "python/sglang/srt/managers/scheduler.py",
       "function": "event_loop_overlap",
@@ -287,31 +504,47 @@
       "upstream_code": true
      },
      "mamba_batch": {
-      "mamba_prefill_track_mask_cpu": [
-       false
+      "mamba_track_buffer_indices": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
       ],
       "mamba_track_indices": [
-       6
-      ],
-      "mamba_track_mask": [
-       false
-      ],
-      "mamba_track_seqlens": [
-       -1
-      ],
-      "mamba_track_seqlens_cpu": [
-       -1
+       19,
+       20,
+       21,
+       22,
+       23,
+       24
       ]
      },
-     "mode": "EXTEND",
+     "mode": "TARGET_VERIFY",
      "req_pool_indices": [
-      5
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
      ],
      "rids": [
-      "b"
+      "r0",
+      "r1",
+      "r2",
+      "r3",
+      "r4",
+      "r5"
      ],
      "seq_lens": [
-      40
+      58,
+      59,
+      60,
+      61,
+      62,
+      63
      ]
     }
    ],
@@ -320,76 +553,180 @@
   },
   {
    "after": {
-    "available_tokens": 3982,
+    "available_tokens": 15253,
     "batch_is_full": false,
     "chunked": null,
     "evictable": 0,
     "forward_ct": 3,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 19,
+     "mamba_available": 28,
      "running_mamba": [
       {
        "branching": null,
        "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 0,
-       "mamba_last_track_seqlen": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 64,
        "mamba_needs_clear": false,
-       "mamba_next_track_idx": 0,
+       "mamba_next_track_idx": 1,
        "mamba_ping_pong_empty": [
-        false,
+        true,
         false
        ],
        "mamba_ping_pong_track_buffer": [
-        3,
-        7
+        -1,
+        19
        ],
-       "mamba_pool_idx": 2,
+       "mamba_pool_idx": 7,
        "mamba_prev_track_seqlen": null,
-       "rid": "a"
+       "rid": "r0"
       },
       {
        "branching": null,
        "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 0,
-       "mamba_last_track_seqlen": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 64,
        "mamba_needs_clear": false,
-       "mamba_next_track_idx": 0,
+       "mamba_next_track_idx": 1,
        "mamba_ping_pong_empty": [
-        false,
-        true
+        true,
+        false
        ],
        "mamba_ping_pong_track_buffer": [
-        6,
-        -1
+        -1,
+        20
        ],
-       "mamba_pool_idx": 5,
+       "mamba_pool_idx": 8,
        "mamba_prev_track_seqlen": null,
-       "rid": "b"
+       "rid": "r1"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 64,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 1,
+       "mamba_ping_pong_empty": [
+        true,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        -1,
+        21
+       ],
+       "mamba_pool_idx": 9,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r2"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 64,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 1,
+       "mamba_ping_pong_empty": [
+        true,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        -1,
+        22
+       ],
+       "mamba_pool_idx": 10,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r3"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 64,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 1,
+       "mamba_ping_pong_empty": [
+        true,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        -1,
+        23
+       ],
+       "mamba_pool_idx": 11,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r4"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 64,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 1,
+       "mamba_ping_pong_empty": [
+        true,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        -1,
+        24
+       ],
+       "mamba_pool_idx": 12,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r5"
       }
      ],
      "tree_mamba_evictable": 0,
      "tree_mamba_protected": 0,
      "waiting_mamba": []
     },
-    "new_token_ratio": 0.6989966666666666,
-    "processed_tokens": 98,
+    "new_token_ratio": 0.6979933333333332,
+    "processed_tokens": 363,
     "protected": 0,
-    "req_pool_available": 4,
+    "req_pool_available": 2,
     "running": [
      {
-      "kv_allocated": 66,
-      "kv_committed": 58,
-      "output_len": 1,
+      "kv_allocated": 186,
+      "kv_committed": 122,
+      "output_len": 65,
       "prefix_len": 58,
-      "rid": "a"
+      "rid": "r0"
      },
      {
-      "kv_allocated": 48,
-      "kv_committed": 40,
-      "output_len": 1,
-      "prefix_len": 40,
-      "rid": "b"
+      "kv_allocated": 187,
+      "kv_committed": 123,
+      "output_len": 65,
+      "prefix_len": 59,
+      "rid": "r1"
+     },
+     {
+      "kv_allocated": 188,
+      "kv_committed": 121,
+      "output_len": 62,
+      "prefix_len": 60,
+      "rid": "r2"
+     },
+     {
+      "kv_allocated": 189,
+      "kv_committed": 125,
+      "output_len": 65,
+      "prefix_len": 61,
+      "rid": "r3"
+     },
+     {
+      "kv_allocated": 190,
+      "kv_committed": 126,
+      "output_len": 65,
+      "prefix_len": 62,
+      "rid": "r4"
+     },
+     {
+      "kv_allocated": 191,
+      "kv_committed": 124,
+      "output_len": 62,
+      "prefix_len": 63,
+      "rid": "r5"
      }
     ],
     "waiting": []
@@ -398,14 +735,18 @@
    "forwards": [
     {
      "accepted": [
-      3,
-      3
+      63,
+      60,
+      63,
+      63,
+      60,
+      63
      ],
-     "available_tokens": 3982,
-     "batch_size": 2,
+     "available_tokens": 15253,
+     "batch_size": 6,
      "chunked": null,
      "decoding": null,
-     "draft_tokens": 4,
+     "draft_tokens": 64,
      "loop": {
       "file": "python/sglang/srt/managers/scheduler.py",
       "function": "event_loop_overlap",
@@ -415,25 +756,45 @@
      "mamba_batch": {
       "mamba_track_buffer_indices": [
        1,
-       0
+       1,
+       1,
+       1,
+       1,
+       1
       ],
       "mamba_track_indices": [
-       7,
-       6
+       19,
+       20,
+       21,
+       22,
+       23,
+       24
       ]
      },
      "mode": "TARGET_VERIFY",
      "req_pool_indices": [
+      3,
+      4,
+      5,
       6,
-      5
+      7,
+      8
      ],
      "rids": [
-      "a",
-      "b"
+      "r0",
+      "r1",
+      "r2",
+      "r3",
+      "r4",
+      "r5"
      ],
      "seq_lens": [
-      58,
-      40
+      122,
+      123,
+      121,
+      125,
+      126,
+      124
      ]
     }
    ],
@@ -442,502 +803,14 @@
   },
   {
    "after": {
-    "available_tokens": 3982,
+    "available_tokens": 15125,
     "batch_is_full": false,
     "chunked": null,
     "evictable": 0,
     "forward_ct": 4,
     "mamba": {
      "chunked_mamba": [],
-     "mamba_available": 19,
-     "running_mamba": [
-      {
-       "branching": null,
-       "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 0,
-       "mamba_last_track_seqlen": null,
-       "mamba_needs_clear": false,
-       "mamba_next_track_idx": 0,
-       "mamba_ping_pong_empty": [
-        false,
-        false
-       ],
-       "mamba_ping_pong_track_buffer": [
-        3,
-        7
-       ],
-       "mamba_pool_idx": 2,
-       "mamba_prev_track_seqlen": null,
-       "rid": "a"
-      },
-      {
-       "branching": null,
-       "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 0,
-       "mamba_last_track_seqlen": null,
-       "mamba_needs_clear": false,
-       "mamba_next_track_idx": 0,
-       "mamba_ping_pong_empty": [
-        false,
-        true
-       ],
-       "mamba_ping_pong_track_buffer": [
-        6,
-        -1
-       ],
-       "mamba_pool_idx": 5,
-       "mamba_prev_track_seqlen": null,
-       "rid": "b"
-      }
-     ],
-     "tree_mamba_evictable": 0,
-     "tree_mamba_protected": 0,
-     "waiting_mamba": []
-    },
-    "new_token_ratio": 0.6979933333333332,
-    "processed_tokens": 98,
-    "protected": 0,
-    "req_pool_available": 4,
-    "running": [
-     {
-      "kv_allocated": 66,
-      "kv_committed": 62,
-      "output_len": 5,
-      "prefix_len": 58,
-      "rid": "a"
-     },
-     {
-      "kv_allocated": 48,
-      "kv_committed": 44,
-      "output_len": 5,
-      "prefix_len": 40,
-      "rid": "b"
-     }
-    ],
-    "waiting": []
-   },
-   "arrivals": [],
-   "forwards": [
-    {
-     "accepted": [
-      3,
-      3
-     ],
-     "available_tokens": 3982,
-     "batch_size": 2,
-     "chunked": null,
-     "decoding": null,
-     "draft_tokens": 4,
-     "loop": {
-      "file": "python/sglang/srt/managers/scheduler.py",
-      "function": "event_loop_overlap",
-      "line": 2254,
-      "upstream_code": true
-     },
-     "mamba_batch": {
-      "mamba_track_buffer_indices": [
-       1,
-       0
-      ],
-      "mamba_track_indices": [
-       7,
-       6
-      ]
-     },
-     "mode": "TARGET_VERIFY",
-     "req_pool_indices": [
-      6,
-      5
-     ],
-     "rids": [
-      "a",
-      "b"
-     ],
-     "seq_lens": [
-      62,
-      44
-     ]
-    }
-   ],
-   "outputs": [],
-   "step": 3
-  },
-  {
-   "after": {
-    "available_tokens": 3974,
-    "batch_is_full": false,
-    "chunked": null,
-    "evictable": 0,
-    "forward_ct": 5,
-    "mamba": {
-     "chunked_mamba": [],
-     "mamba_available": 20,
-     "running_mamba": [
-      {
-       "branching": null,
-       "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 1,
-       "mamba_last_track_seqlen": 64,
-       "mamba_needs_clear": false,
-       "mamba_next_track_idx": 1,
-       "mamba_ping_pong_empty": [
-        true,
-        false
-       ],
-       "mamba_ping_pong_track_buffer": [
-        -1,
-        7
-       ],
-       "mamba_pool_idx": 2,
-       "mamba_prev_track_seqlen": null,
-       "rid": "a"
-      },
-      {
-       "branching": null,
-       "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 0,
-       "mamba_last_track_seqlen": null,
-       "mamba_needs_clear": false,
-       "mamba_next_track_idx": 0,
-       "mamba_ping_pong_empty": [
-        false,
-        true
-       ],
-       "mamba_ping_pong_track_buffer": [
-        6,
-        -1
-       ],
-       "mamba_pool_idx": 5,
-       "mamba_prev_track_seqlen": null,
-       "rid": "b"
-      }
-     ],
-     "tree_mamba_evictable": 0,
-     "tree_mamba_protected": 0,
-     "waiting_mamba": []
-    },
-    "new_token_ratio": 0.6969899999999999,
-    "processed_tokens": 98,
-    "protected": 0,
-    "req_pool_available": 4,
-    "running": [
-     {
-      "kv_allocated": 70,
-      "kv_committed": 66,
-      "output_len": 9,
-      "prefix_len": 58,
-      "rid": "a"
-     },
-     {
-      "kv_allocated": 52,
-      "kv_committed": 48,
-      "output_len": 9,
-      "prefix_len": 40,
-      "rid": "b"
-     }
-    ],
-    "waiting": []
-   },
-   "arrivals": [],
-   "forwards": [
-    {
-     "accepted": [
-      3,
-      3
-     ],
-     "available_tokens": 3974,
-     "batch_size": 2,
-     "chunked": null,
-     "decoding": null,
-     "draft_tokens": 4,
-     "loop": {
-      "file": "python/sglang/srt/managers/scheduler.py",
-      "function": "event_loop_overlap",
-      "line": 2254,
-      "upstream_code": true
-     },
-     "mamba_batch": {
-      "mamba_track_buffer_indices": [
-       1,
-       0
-      ],
-      "mamba_track_indices": [
-       7,
-       6
-      ]
-     },
-     "mode": "TARGET_VERIFY",
-     "req_pool_indices": [
-      6,
-      5
-     ],
-     "rids": [
-      "a",
-      "b"
-     ],
-     "seq_lens": [
-      66,
-      48
-     ]
-    }
-   ],
-   "outputs": [],
-   "step": 4
-  },
-  {
-   "after": {
-    "available_tokens": 3966,
-    "batch_is_full": false,
-    "chunked": null,
-    "evictable": 0,
-    "forward_ct": 6,
-    "mamba": {
-     "chunked_mamba": [],
-     "mamba_available": 20,
-     "running_mamba": [
-      {
-       "branching": null,
-       "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 1,
-       "mamba_last_track_seqlen": 64,
-       "mamba_needs_clear": false,
-       "mamba_next_track_idx": 1,
-       "mamba_ping_pong_empty": [
-        true,
-        false
-       ],
-       "mamba_ping_pong_track_buffer": [
-        -1,
-        7
-       ],
-       "mamba_pool_idx": 2,
-       "mamba_prev_track_seqlen": null,
-       "rid": "a"
-      },
-      {
-       "branching": null,
-       "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 0,
-       "mamba_last_track_seqlen": null,
-       "mamba_needs_clear": false,
-       "mamba_next_track_idx": 0,
-       "mamba_ping_pong_empty": [
-        false,
-        true
-       ],
-       "mamba_ping_pong_track_buffer": [
-        6,
-        -1
-       ],
-       "mamba_pool_idx": 5,
-       "mamba_prev_track_seqlen": null,
-       "rid": "b"
-      }
-     ],
-     "tree_mamba_evictable": 0,
-     "tree_mamba_protected": 0,
-     "waiting_mamba": []
-    },
-    "new_token_ratio": 0.6959866666666665,
-    "processed_tokens": 98,
-    "protected": 0,
-    "req_pool_available": 4,
-    "running": [
-     {
-      "kv_allocated": 74,
-      "kv_committed": 70,
-      "output_len": 13,
-      "prefix_len": 58,
-      "rid": "a"
-     },
-     {
-      "kv_allocated": 56,
-      "kv_committed": 52,
-      "output_len": 13,
-      "prefix_len": 40,
-      "rid": "b"
-     }
-    ],
-    "waiting": []
-   },
-   "arrivals": [],
-   "forwards": [
-    {
-     "accepted": [
-      2,
-      3
-     ],
-     "available_tokens": 3966,
-     "batch_size": 2,
-     "chunked": null,
-     "decoding": null,
-     "draft_tokens": 4,
-     "loop": {
-      "file": "python/sglang/srt/managers/scheduler.py",
-      "function": "event_loop_overlap",
-      "line": 2254,
-      "upstream_code": true
-     },
-     "mamba_batch": {
-      "mamba_track_buffer_indices": [
-       1,
-       0
-      ],
-      "mamba_track_indices": [
-       7,
-       6
-      ]
-     },
-     "mode": "TARGET_VERIFY",
-     "req_pool_indices": [
-      6,
-      5
-     ],
-     "rids": [
-      "a",
-      "b"
-     ],
-     "seq_lens": [
-      70,
-      52
-     ]
-    }
-   ],
-   "outputs": [],
-   "step": 5
-  },
-  {
-   "after": {
-    "available_tokens": 3958,
-    "batch_is_full": false,
-    "chunked": null,
-    "evictable": 0,
-    "forward_ct": 7,
-    "mamba": {
-     "chunked_mamba": [],
-     "mamba_available": 20,
-     "running_mamba": [
-      {
-       "branching": null,
-       "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 1,
-       "mamba_last_track_seqlen": 64,
-       "mamba_needs_clear": false,
-       "mamba_next_track_idx": 1,
-       "mamba_ping_pong_empty": [
-        true,
-        false
-       ],
-       "mamba_ping_pong_track_buffer": [
-        -1,
-        7
-       ],
-       "mamba_pool_idx": 2,
-       "mamba_prev_track_seqlen": null,
-       "rid": "a"
-      },
-      {
-       "branching": null,
-       "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 0,
-       "mamba_last_track_seqlen": null,
-       "mamba_needs_clear": false,
-       "mamba_next_track_idx": 0,
-       "mamba_ping_pong_empty": [
-        false,
-        true
-       ],
-       "mamba_ping_pong_track_buffer": [
-        6,
-        -1
-       ],
-       "mamba_pool_idx": 5,
-       "mamba_prev_track_seqlen": null,
-       "rid": "b"
-      }
-     ],
-     "tree_mamba_evictable": 0,
-     "tree_mamba_protected": 0,
-     "waiting_mamba": []
-    },
-    "new_token_ratio": 0.6949833333333332,
-    "processed_tokens": 98,
-    "protected": 0,
-    "req_pool_available": 4,
-    "running": [
-     {
-      "kv_allocated": 78,
-      "kv_committed": 73,
-      "output_len": 16,
-      "prefix_len": 58,
-      "rid": "a"
-     },
-     {
-      "kv_allocated": 60,
-      "kv_committed": 56,
-      "output_len": 17,
-      "prefix_len": 40,
-      "rid": "b"
-     }
-    ],
-    "waiting": []
-   },
-   "arrivals": [],
-   "forwards": [
-    {
-     "accepted": [
-      3,
-      3
-     ],
-     "available_tokens": 3958,
-     "batch_size": 2,
-     "chunked": null,
-     "decoding": null,
-     "draft_tokens": 4,
-     "loop": {
-      "file": "python/sglang/srt/managers/scheduler.py",
-      "function": "event_loop_overlap",
-      "line": 2254,
-      "upstream_code": true
-     },
-     "mamba_batch": {
-      "mamba_track_buffer_indices": [
-       1,
-       0
-      ],
-      "mamba_track_indices": [
-       7,
-       6
-      ]
-     },
-     "mode": "TARGET_VERIFY",
-     "req_pool_indices": [
-      6,
-      5
-     ],
-     "rids": [
-      "a",
-      "b"
-     ],
-     "seq_lens": [
-      73,
-      56
-     ]
-    }
-   ],
-   "outputs": [],
-   "step": 6
-  },
-  {
-   "after": {
-    "available_tokens": 3968,
-    "batch_is_full": false,
-    "chunked": null,
-    "evictable": 64,
-    "forward_ct": 8,
-    "mamba": {
-     "chunked_mamba": [],
-     "mamba_available": 20,
+     "mamba_available": 25,
      "running_mamba": [
       {
        "branching": null,
@@ -950,50 +823,154 @@
        "mamba_ping_pong_track_buffer": null,
        "mamba_pool_idx": null,
        "mamba_prev_track_seqlen": null,
-       "rid": "a"
+       "rid": "r0"
       },
       {
        "branching": null,
        "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 0,
-       "mamba_last_track_seqlen": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 128,
        "mamba_needs_clear": false,
-       "mamba_next_track_idx": 0,
+       "mamba_next_track_idx": 1,
        "mamba_ping_pong_empty": [
         false,
         false
        ],
        "mamba_ping_pong_track_buffer": [
-        6,
-        8
+        26,
+        20
        ],
-       "mamba_pool_idx": 5,
+       "mamba_pool_idx": 8,
        "mamba_prev_track_seqlen": null,
-       "rid": "b"
+       "rid": "r1"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 128,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 1,
+       "mamba_ping_pong_empty": [
+        false,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        27,
+        21
+       ],
+       "mamba_pool_idx": 9,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r2"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 128,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 1,
+       "mamba_ping_pong_empty": [
+        false,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        28,
+        22
+       ],
+       "mamba_pool_idx": 10,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r3"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 128,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 1,
+       "mamba_ping_pong_empty": [
+        false,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        29,
+        23
+       ],
+       "mamba_pool_idx": 11,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r4"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 128,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 1,
+       "mamba_ping_pong_empty": [
+        false,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        30,
+        24
+       ],
+       "mamba_pool_idx": 12,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r5"
       }
      ],
-     "tree_mamba_evictable": 1,
+     "tree_mamba_evictable": 0,
      "tree_mamba_protected": 0,
      "waiting_mamba": []
     },
-    "new_token_ratio": 0.6939799999999998,
-    "processed_tokens": 98,
+    "new_token_ratio": 0.6969899999999999,
+    "processed_tokens": 363,
     "protected": 0,
-    "req_pool_available": 5,
+    "req_pool_available": 3,
     "running": [
      {
       "kv_allocated": 0,
-      "kv_committed": 77,
-      "output_len": 20,
+      "kv_committed": 186,
+      "output_len": 129,
       "prefix_len": 58,
-      "rid": "a"
+      "rid": "r0"
      },
      {
-      "kv_allocated": 64,
-      "kv_committed": 60,
-      "output_len": 21,
-      "prefix_len": 40,
-      "rid": "b"
+      "kv_allocated": 251,
+      "kv_committed": 184,
+      "output_len": 126,
+      "prefix_len": 59,
+      "rid": "r1"
+     },
+     {
+      "kv_allocated": 249,
+      "kv_committed": 185,
+      "output_len": 126,
+      "prefix_len": 60,
+      "rid": "r2"
+     },
+     {
+      "kv_allocated": 253,
+      "kv_committed": 189,
+      "output_len": 129,
+      "prefix_len": 61,
+      "rid": "r3"
+     },
+     {
+      "kv_allocated": 254,
+      "kv_committed": 187,
+      "output_len": 126,
+      "prefix_len": 62,
+      "rid": "r4"
+     },
+     {
+      "kv_allocated": 252,
+      "kv_committed": 188,
+      "output_len": 126,
+      "prefix_len": 63,
+      "rid": "r5"
      }
     ],
     "waiting": []
@@ -1002,14 +979,582 @@
    "forwards": [
     {
      "accepted": [
-      3,
-      3
+      60,
+      63,
+      50,
+      60,
+      63,
+      50
      ],
-     "available_tokens": 3951,
+     "available_tokens": 14875,
+     "batch_size": 6,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 64,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "mamba_track_indices": [
+       25,
+       26,
+       27,
+       28,
+       29,
+       30
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+     ],
+     "rids": [
+      "r0",
+      "r1",
+      "r2",
+      "r3",
+      "r4",
+      "r5"
+     ],
+     "seq_lens": [
+      186,
+      184,
+      185,
+      189,
+      187,
+      188
+     ]
+    }
+   ],
+   "outputs": [
+    {
+     "finished": [
+      "r0"
+     ],
+     "output_lens": [
+      100
+     ],
+     "rids": [
+      "r0"
+     ],
+     "type": "BatchTokenIDOutput"
+    }
+   ],
+   "step": 3
+  },
+  {
+   "after": {
+    "available_tokens": 14995,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 128,
+    "forward_ct": 5,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 31,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r1"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": 192,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        true
+       ],
+       "mamba_ping_pong_track_buffer": [
+        27,
+        -1
+       ],
+       "mamba_pool_idx": 9,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r2"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": 192,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        true
+       ],
+       "mamba_ping_pong_track_buffer": [
+        28,
+        -1
+       ],
+       "mamba_pool_idx": 10,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r3"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": 192,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        true
+       ],
+       "mamba_ping_pong_track_buffer": [
+        29,
+        -1
+       ],
+       "mamba_pool_idx": 11,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r4"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": 192,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        true
+       ],
+       "mamba_ping_pong_track_buffer": [
+        30,
+        -1
+       ],
+       "mamba_pool_idx": 12,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r5"
+      }
+     ],
+     "tree_mamba_evictable": 1,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6959866666666665,
+    "processed_tokens": 363,
+    "protected": 0,
+    "req_pool_available": 4,
+    "running": [
+     {
+      "kv_allocated": 0,
+      "kv_committed": 248,
+      "output_len": 190,
+      "prefix_len": 59,
+      "rid": "r1"
+     },
+     {
+      "kv_allocated": 313,
+      "kv_committed": 236,
+      "output_len": 177,
+      "prefix_len": 60,
+      "rid": "r2"
+     },
+     {
+      "kv_allocated": 317,
+      "kv_committed": 250,
+      "output_len": 190,
+      "prefix_len": 61,
+      "rid": "r3"
+     },
+     {
+      "kv_allocated": 315,
+      "kv_committed": 251,
+      "output_len": 190,
+      "prefix_len": 62,
+      "rid": "r4"
+     },
+     {
+      "kv_allocated": 316,
+      "kv_committed": 239,
+      "output_len": 177,
+      "prefix_len": 63,
+      "rid": "r5"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      50,
+      63,
+      63,
+      50,
+      63
+     ],
+     "available_tokens": 14811,
+     "batch_size": 5,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 64,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "mamba_track_indices": [
+       26,
+       27,
+       28,
+       29,
+       30
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      4,
+      5,
+      6,
+      7,
+      8
+     ],
+     "rids": [
+      "r1",
+      "r2",
+      "r3",
+      "r4",
+      "r5"
+     ],
+     "seq_lens": [
+      248,
+      236,
+      250,
+      251,
+      239
+     ]
+    }
+   ],
+   "outputs": [
+    {
+     "finished": [
+      "r1"
+     ],
+     "output_lens": [
+      147
+     ],
+     "rids": [
+      "r1"
+     ],
+     "type": "BatchTokenIDOutput"
+    }
+   ],
+   "step": 4
+  },
+  {
+   "after": {
+    "available_tokens": 15510,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 128,
+    "forward_ct": 6,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 33,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r2"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r3"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": 256,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        29,
+        33
+       ],
+       "mamba_pool_idx": 11,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r4"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 0,
+       "mamba_last_track_seqlen": 256,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 0,
+       "mamba_ping_pong_empty": [
+        false,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        30,
+        34
+       ],
+       "mamba_pool_idx": 12,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r5"
+      }
+     ],
+     "tree_mamba_evictable": 1,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6949833333333332,
+    "processed_tokens": 363,
+    "protected": 0,
+    "req_pool_available": 6,
+    "running": [
+     {
+      "kv_allocated": 0,
+      "kv_committed": 300,
+      "output_len": 241,
+      "prefix_len": 60,
+      "rid": "r2"
+     },
+     {
+      "kv_allocated": 0,
+      "kv_committed": 314,
+      "output_len": 254,
+      "prefix_len": 61,
+      "rid": "r3"
+     },
+     {
+      "kv_allocated": 379,
+      "kv_committed": 302,
+      "output_len": 241,
+      "prefix_len": 62,
+      "rid": "r4"
+     },
+     {
+      "kv_allocated": 367,
+      "kv_committed": 303,
+      "output_len": 241,
+      "prefix_len": 63,
+      "rid": "r5"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      60,
+      50,
+      63,
+      60
+     ],
+     "available_tokens": 14768,
+     "batch_size": 4,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 64,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       1,
+       1,
+       1,
+       1
+      ],
+      "mamba_track_indices": [
+       31,
+       32,
+       33,
+       34
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      5,
+      6,
+      7,
+      8
+     ],
+     "rids": [
+      "r2",
+      "r3",
+      "r4",
+      "r5"
+     ],
+     "seq_lens": [
+      300,
+      314,
+      302,
+      303
+     ]
+    }
+   ],
+   "outputs": [
+    {
+     "finished": [
+      "r2",
+      "r3"
+     ],
+     "output_lens": [
+      194,
+      241
+     ],
+     "rids": [
+      "r2",
+      "r3"
+     ],
+     "type": "BatchTokenIDOutput"
+    }
+   ],
+   "step": 5
+  },
+  {
+   "after": {
+    "available_tokens": 15569,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 384,
+    "forward_ct": 7,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 36,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r4"
+      },
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": 1,
+       "mamba_last_track_seqlen": 320,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": 1,
+       "mamba_ping_pong_empty": [
+        true,
+        false
+       ],
+       "mamba_ping_pong_track_buffer": [
+        -1,
+        34
+       ],
+       "mamba_pool_idx": 12,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r5"
+      }
+     ],
+     "tree_mamba_evictable": 2,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6939799999999998,
+    "processed_tokens": 363,
+    "protected": 0,
+    "req_pool_available": 7,
+    "running": [
+     {
+      "kv_allocated": 0,
+      "kv_committed": 366,
+      "output_len": 305,
+      "prefix_len": 62,
+      "rid": "r4"
+     },
+     {
+      "kv_allocated": 431,
+      "kv_committed": 364,
+      "output_len": 302,
+      "prefix_len": 63,
+      "rid": "r5"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      63,
+      63
+     ],
+     "available_tokens": 15395,
      "batch_size": 2,
      "chunked": null,
      "decoding": null,
-     "draft_tokens": 4,
+     "draft_tokens": 64,
      "loop": {
       "file": "python/sglang/srt/managers/scheduler.py",
       "function": "event_loop_overlap",
@@ -1022,35 +1567,132 @@
        1
       ],
       "mamba_track_indices": [
-       7,
-       8
+       33,
+       34
       ]
      },
      "mode": "TARGET_VERIFY",
      "req_pool_indices": [
-      6,
-      5
+      7,
+      8
      ],
      "rids": [
-      "a",
-      "b"
+      "r4",
+      "r5"
      ],
      "seq_lens": [
-      77,
-      60
+      366,
+      364
      ]
     }
    ],
    "outputs": [
     {
      "finished": [
-      "a"
+      "r4"
      ],
      "output_lens": [
-      20
+      288
      ],
      "rids": [
-      "a"
+      "r4"
+     ],
+     "type": "BatchTokenIDOutput"
+    }
+   ],
+   "step": 6
+  },
+  {
+   "after": {
+    "available_tokens": 16000,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 384,
+    "forward_ct": 8,
+    "mamba": {
+     "chunked_mamba": [],
+     "mamba_available": 38,
+     "running_mamba": [
+      {
+       "branching": null,
+       "mamba_cow_src_index": null,
+       "mamba_last_track_idx": null,
+       "mamba_last_track_seqlen": null,
+       "mamba_needs_clear": false,
+       "mamba_next_track_idx": null,
+       "mamba_ping_pong_empty": null,
+       "mamba_ping_pong_track_buffer": null,
+       "mamba_pool_idx": null,
+       "mamba_prev_track_seqlen": null,
+       "rid": "r5"
+      }
+     ],
+     "tree_mamba_evictable": 2,
+     "tree_mamba_protected": 0,
+     "waiting_mamba": []
+    },
+    "new_token_ratio": 0.6929766666666665,
+    "processed_tokens": 363,
+    "protected": 0,
+    "req_pool_available": 8,
+    "running": [
+     {
+      "kv_allocated": 0,
+      "kv_committed": 428,
+      "output_len": 366,
+      "prefix_len": 63,
+      "rid": "r5"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      50
+     ],
+     "available_tokens": 15508,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 64,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_overlap",
+      "line": 2254,
+      "upstream_code": true
+     },
+     "mamba_batch": {
+      "mamba_track_buffer_indices": [
+       0
+      ],
+      "mamba_track_indices": [
+       35
+      ]
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      8
+     ],
+     "rids": [
+      "r5"
+     ],
+     "seq_lens": [
+      428
+     ]
+    }
+   ],
+   "outputs": [
+    {
+     "finished": [
+      "r5"
+     ],
+     "output_lens": [
+      335
+     ],
+     "rids": [
+      "r5"
      ],
      "type": "BatchTokenIDOutput"
     }
@@ -1058,231 +1700,11 @@
    "step": 7
   },
   {
-   "after": {
-    "available_tokens": 3964,
-    "batch_is_full": false,
-    "chunked": null,
-    "evictable": 64,
-    "forward_ct": 9,
-    "mamba": {
-     "chunked_mamba": [],
-     "mamba_available": 21,
-     "running_mamba": [
-      {
-       "branching": null,
-       "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 1,
-       "mamba_last_track_seqlen": 64,
-       "mamba_needs_clear": false,
-       "mamba_next_track_idx": 1,
-       "mamba_ping_pong_empty": [
-        true,
-        false
-       ],
-       "mamba_ping_pong_track_buffer": [
-        -1,
-        8
-       ],
-       "mamba_pool_idx": 5,
-       "mamba_prev_track_seqlen": null,
-       "rid": "b"
-      }
-     ],
-     "tree_mamba_evictable": 1,
-     "tree_mamba_protected": 0,
-     "waiting_mamba": []
-    },
-    "new_token_ratio": 0.6929766666666665,
-    "processed_tokens": 98,
-    "protected": 0,
-    "req_pool_available": 5,
-    "running": [
-     {
-      "kv_allocated": 68,
-      "kv_committed": 64,
-      "output_len": 25,
-      "prefix_len": 40,
-      "rid": "b"
-     }
-    ],
-    "waiting": []
-   },
-   "arrivals": [],
-   "forwards": [
-    {
-     "accepted": [
-      3
-     ],
-     "available_tokens": 3964,
-     "batch_size": 1,
-     "chunked": null,
-     "decoding": null,
-     "draft_tokens": 4,
-     "loop": {
-      "file": "python/sglang/srt/managers/scheduler.py",
-      "function": "event_loop_overlap",
-      "line": 2254,
-      "upstream_code": true
-     },
-     "mamba_batch": {
-      "mamba_track_buffer_indices": [
-       1
-      ],
-      "mamba_track_indices": [
-       8
-      ]
-     },
-     "mode": "TARGET_VERIFY",
-     "req_pool_indices": [
-      5
-     ],
-     "rids": [
-      "b"
-     ],
-     "seq_lens": [
-      64
-     ]
-    }
-   ],
-   "outputs": [],
-   "step": 8
-  },
-  {
-   "after": {
-    "available_tokens": 3960,
-    "batch_is_full": false,
-    "chunked": null,
-    "evictable": 64,
-    "forward_ct": 10,
-    "mamba": {
-     "chunked_mamba": [],
-     "mamba_available": 21,
-     "running_mamba": [
-      {
-       "branching": null,
-       "mamba_cow_src_index": null,
-       "mamba_last_track_idx": 1,
-       "mamba_last_track_seqlen": 64,
-       "mamba_needs_clear": false,
-       "mamba_next_track_idx": 1,
-       "mamba_ping_pong_empty": [
-        true,
-        false
-       ],
-       "mamba_ping_pong_track_buffer": [
-        -1,
-        8
-       ],
-       "mamba_pool_idx": 5,
-       "mamba_prev_track_seqlen": null,
-       "rid": "b"
-      }
-     ],
-     "tree_mamba_evictable": 1,
-     "tree_mamba_protected": 0,
-     "waiting_mamba": []
-    },
-    "new_token_ratio": 0.6919733333333331,
-    "processed_tokens": 98,
-    "protected": 0,
-    "req_pool_available": 5,
-    "running": [
-     {
-      "kv_allocated": 72,
-      "kv_committed": 68,
-      "output_len": 29,
-      "prefix_len": 40,
-      "rid": "b"
-     }
-    ],
-    "waiting": []
-   },
-   "arrivals": [],
-   "forwards": [
-    {
-     "accepted": [
-      3
-     ],
-     "available_tokens": 3960,
-     "batch_size": 1,
-     "chunked": null,
-     "decoding": null,
-     "draft_tokens": 4,
-     "loop": {
-      "file": "python/sglang/srt/managers/scheduler.py",
-      "function": "event_loop_overlap",
-      "line": 2254,
-      "upstream_code": true
-     },
-     "mamba_batch": {
-      "mamba_track_buffer_indices": [
-       1
-      ],
-      "mamba_track_indices": [
-       8
-      ]
-     },
-     "mode": "TARGET_VERIFY",
-     "req_pool_indices": [
-      5
-     ],
-     "rids": [
-      "b"
-     ],
-     "seq_lens": [
-      68
-     ]
-    }
-   ],
-   "outputs": [],
-   "step": 9
-  },
-  {
-   "after": {
-    "available_tokens": 3968,
-    "batch_is_full": false,
-    "chunked": null,
-    "evictable": 128,
-    "forward_ct": 10,
-    "mamba": {
-     "chunked_mamba": [],
-     "mamba_available": 22,
-     "running_mamba": [],
-     "tree_mamba_evictable": 2,
-     "tree_mamba_protected": 0,
-     "waiting_mamba": []
-    },
-    "new_token_ratio": 0.6919733333333331,
-    "processed_tokens": 98,
-    "protected": 0,
-    "req_pool_available": 6,
-    "running": [],
-    "waiting": []
-   },
-   "arrivals": [],
-   "forwards": [],
-   "outputs": [
-    {
-     "finished": [
-      "b"
-     ],
-     "output_lens": [
-      30
-     ],
-     "rids": [
-      "b"
-     ],
-     "type": "BatchTokenIDOutput"
-    }
-   ],
-   "step": 10
-  },
-  {
    "arrivals": [],
    "forwards": [],
    "outputs": [],
    "shutdown": true,
-   "step": 11
+   "step": 8
   }
  ],
  "truncated": false
