@@ -16,7 +16,10 @@ the cost model, a hardware fact, a coefficient or a router; those are the substr
 
 - **One release per build.** A build models one vLLM commit (`provenance.go`, `engines/vllm/internal/upstream/upstream.go`; now
   `0.34.0+0fda86a35419`, the commit `0fda86a35419c9c70dbfada224c838c10fbb62ad`, which `stack.json`
-  also pins). The committed oracle recordings were taken at v0.33.0 and are evidence of that
+  also pins). That commit is a main-branch commit 1,043 commits past the `v0.34.0` tag (and 25 behind it, the tag's release-branch
+  cherry-picks), not the tag: it carries `Inkling2ForConditionalGeneration` and its DSpark drafter, which the
+  `v0.34.0` tag does not (the tag has only Inkling v1), beside `MistralLarge4ForCausalLM`, which both have. The release
+  models that commit, one upstream per release. The committed oracle recordings were taken at v0.33.0 and are evidence of that
   release until a maintainer re-records them (`oracle/README.md`). Every statement about vLLM cites
   `vllm/<path>:<lines>@<commit8>` at that release. A ported file records its source and keeps
   vLLM's licence.
