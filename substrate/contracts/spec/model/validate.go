@@ -99,15 +99,6 @@ func (g *Graph) validateGlobal(p *validate.Problems) {
 			"%d exceeds context_window %d, which the engine would refuse",
 			g.Global.DefaultContextWindow, g.Global.ContextWindow)
 	}
-	// The model's sequence parallelism is decided by its own code, so a node that asks
-	// about it asks a question only a named architecture lets a rules pack answer.
-	if g.Global.Architecture == "" {
-		g.EachNode(func(at string, n Node) {
-			if n.SequenceParallelField() == "emit" {
-				p.Field(at+".emit", "%q needs global.architecture, whose model code decides it", n.Emit)
-			}
-		})
-	}
 	if g.Global.PipelineBoundaryBytesPerToken < 0 {
 		p.Field("global.pipeline_boundary_bytes_per_token", "must not be negative")
 	}
@@ -383,29 +374,6 @@ func (n Node) validate(p *validate.Problems, at string) {
 	if !n.Op.Valid() {
 		p.Field(at+".op", "%q is not a recognized primitive", n.Op)
 		return
-	}
-	if !n.Emit.Valid() {
-		p.Field(at+".emit", "%q is not a recognized emit condition", n.Emit)
-	}
-	// A collective's existence depends on the layout, so it must say under which
-	// layouts it exists. An unconditional collective would be emitted even at tp=1.
-	if n.Op.Collective() && n.Emit == EmitAlways {
-		p.Field(at+".emit",
-			"a collective node must name an emit condition; an unconditional %s would be emitted at tp=1", n.Op)
-	}
-	switch {
-	case !n.Op.Collective() && n.Emit.SequenceParallelOnly():
-		// Work runs in every layout. At tp 1 neither sequence-parallel condition holds,
-		// so work stated twice, once under each, vanishes there.
-		p.Warnf("%s: emit %q on a %s, which is work rather than a collective; at tp 1 neither sequence-parallel condition holds, so state the node once; the engine decides how the mode divides it",
-			at, n.Emit, n.Op)
-	case !n.Op.Collective() && n.Emit != EmitAlways:
-		// Allowed, but unusual enough to flag: a non-collective conditional node
-		// usually means the graph is encoding a deployment rather than a model.
-		p.Warnf("%s: a condition on a non-collective node encodes deployment in the model graph", at)
-	}
-	if !n.TP.ValidFor(n.Op) {
-		p.Field(at+".tp", "%q is not a layout a %s node accepts", n.TP, n.Op)
 	}
 	if n.Aliases != "" && n.Op != OpGEMM && n.Op != OpGather {
 		p.Field(at+".aliases", "only a GEMM or Gather reads weights another node holds")

@@ -659,7 +659,7 @@ layer_kinds:
       - {op: Elementwise, role: input_norm}
       - {op: Attention, holds_engine_kv: true, kind: gqa, n_q: 48, n_kv: 8, d_h: 64}
       - {op: GroupedGEMM, shared: false, role: experts, n: 1536, k: 3072, experts: 224, top_k: 8, shared_experts: 1}
-      - {op: All2All, role: moe, emit: expert_parallel}
+      - {op: All2All, role: moe}
     edges: [[0, 1], [1, 2], [2, 3]]
 stack:
   pattern: [attn_moe]
@@ -685,9 +685,6 @@ stack:
 	}
 	if n[2].Experts != 224 || n[2].TopK != 8 || n[2].SharedExperts != 1 {
 		t.Errorf("grouped-GEMM node did not parse: %+v", n[2])
-	}
-	if n[3].Emit != model.EmitExpertParallel {
-		t.Errorf("collective condition = %q, want %q", n[3].Emit, model.EmitExpertParallel)
 	}
 	if len(g.LayerKinds[0].Edges) != 3 || g.LayerKinds[0].Edges[2] != [2]int{2, 3} {
 		t.Errorf("edges did not parse: %v", g.LayerKinds[0].Edges)

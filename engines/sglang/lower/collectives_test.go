@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
 // The pool states, per collective node of its model, whether SGLang runs it, so the cost model
@@ -14,21 +13,21 @@ import (
 
 func TestEmitsAnswersEachCondition(t *testing.T) {
 	for _, c := range []struct {
-		cond   model.EmitCondition
+		cond   emitCondition
 		tp, dp int
 		want   bool
 	}{
-		{model.EmitAlways, 1, 1, true},
-		{model.EmitTensorParallel, 1, 1, false},
-		{model.EmitTensorParallel, 2, 1, true},
-		{model.EmitTensorParallelUnlessSequenceParallelMoE, 2, 1, true},
-		{model.EmitTensorParallelUnlessSequenceParallel, 2, 1, true},
-		{model.EmitTensorParallelWithoutExpertParallel, 2, 1, true},
-		{model.EmitTensorParallelWithoutExpertParallel, 1, 1, false},
-		{model.EmitExpertParallel, 2, 1, false},
-		{model.EmitExpertParallel, 1, 2, true},
-		{model.EmitSequenceParallel, 4, 2, false},
-		{model.EmitExpertParallelWithoutDispatch, 4, 2, false},
+		{"", 1, 1, true},
+		{emitTensorParallel, 1, 1, false},
+		{emitTensorParallel, 2, 1, true},
+		{emitTensorParallelUnlessSequenceParallelMoE, 2, 1, true},
+		{emitTensorParallelUnlessSequenceParallel, 2, 1, true},
+		{emitTensorParallelWithoutExpertParallel, 2, 1, true},
+		{emitTensorParallelWithoutExpertParallel, 1, 1, false},
+		{emitExpertParallel, 2, 1, false},
+		{emitExpertParallel, 1, 2, true},
+		{emitSequenceParallel, 4, 2, false},
+		{emitExpertParallelWithoutDispatch, 4, 2, false},
 	} {
 		got, err := emits(c.tp, c.dp, c.cond)
 		if err != nil || got != c.want {
@@ -63,8 +62,12 @@ func TestEveryCollectiveNodeOfTheModelHasADecision(t *testing.T) {
 				if !ok {
 					t.Errorf("tp %d: no decision for %s %q in kind %s", tp, nd.Op, nd.Role, lk.ID)
 				}
-				if want := tp > 1; ok && nd.Emit != model.EmitAlways && got != want {
-					t.Errorf("tp %d: %s %q (condition %q) runs = %t, want %t", tp, nd.Op, nd.Role, nd.Emit, got, want)
+				cond, err := shardingOf(g).emitCondition("layer", layerRunsRoutedExperts(lk.Nodes), nd)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := tp > 1; ok && cond != "" && got != want {
+					t.Errorf("tp %d: %s %q (condition %q) runs = %t, want %t", tp, nd.Op, nd.Role, cond, got, want)
 				}
 			}
 		}

@@ -36,7 +36,6 @@ layer_kinds:
     k: 4096
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: Elementwise
@@ -51,7 +50,6 @@ layer_kinds:
     k: 2112
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_mlp_norm
   - op: Elementwise
@@ -60,7 +58,6 @@ layer_kinds:
     role: router
     n: 128
     k: 2816
-    tp: replicated
   - op: Elementwise
     role: pre_experts_norm
   - op: GroupedGEMM
@@ -72,10 +69,8 @@ layer_kinds:
     top_k: 8
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: moe_out
-    emit: tensor_parallel_unless_sp_moe
   - op: Elementwise
     role: post_experts_norm
   - op: Elementwise
@@ -142,7 +137,6 @@ layer_kinds:
     k: 8192
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: Elementwise
@@ -157,7 +151,6 @@ layer_kinds:
     k: 2112
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_mlp_norm
   - op: Elementwise
@@ -166,7 +159,6 @@ layer_kinds:
     role: router
     n: 128
     k: 2816
-    tp: replicated
   - op: Elementwise
     role: pre_experts_norm
   - op: GroupedGEMM
@@ -178,10 +170,8 @@ layer_kinds:
     top_k: 8
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: moe_out
-    emit: tensor_parallel_unless_sp_moe
   - op: Elementwise
     role: post_experts_norm
   - op: Elementwise
@@ -252,7 +242,6 @@ encoder:
       role: patch_embed
       n: 1152
       k: 768
-      tp: replicated
     - op: elementwise
       role: pos_embed
       bytes_per_row: 4608
@@ -264,36 +253,29 @@ encoder:
         role: norms
         bytes_per_row: 18432
         params: 4752
-        tp: replicated
       - op: gemm
         role: qkv
         n: 3456
         k: 1152
-        tp: replicated
       - op: attention
         role: attention
         n_heads: 16
         d_h: 72
-        tp: replicated
       - op: gemm
         role: o_proj
         n: 1152
         k: 1152
-        tp: replicated
       - op: gemm
         role: gate_up
         n: 8608
         k: 1152
-        tp: replicated
       - op: elementwise
         role: act
         bytes_per_row: 25824
-        tp: replicated
       - op: gemm
         role: down
         n: 1152
         k: 4304
-        tp: replicated
     stack:
       pattern:
       - vit_block
@@ -308,7 +290,6 @@ encoder:
       role: embed_vision
       n: 2816
       k: 1152
-      tp: replicated
       rows: output_tokens
 embedding:
 - op: Gather
@@ -320,7 +301,6 @@ embedding:
   shard: rows
 - op: AllReduce
   role: embed_out
-  emit: tensor_parallel
 head:
 - op: Elementwise
   role: final_norm

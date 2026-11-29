@@ -398,80 +398,6 @@ var draftings = map[Drafting]bool{DraftingAutoregressive: true, DraftingParallel
 // Valid reports whether d is a recognized drafting mode.
 func (d Drafting) Valid() bool { return draftings[d] }
 
-// EmitCondition names when a conditional node is part of the graph. A resolver maps each
-// member to a decision from the resolved layout; the graph states which question to ask,
-// never how to answer it.
-type EmitCondition string
-
-const (
-	// EmitAlways is the zero value: the node is unconditional.
-	EmitAlways EmitCondition = ""
-	// EmitTensorParallel: present when the tensor-parallel width exceeds one. The
-	// attention-output and mixer-output reductions.
-	EmitTensorParallel EmitCondition = "tensor_parallel"
-	// EmitExpertParallel: present when the expert-parallel width exceeds one. The MoE
-	// dispatch and combine.
-	EmitExpertParallel EmitCondition = "expert_parallel"
-	// EmitTensorParallelUnlessSequenceParallelMoE: present when the tensor-parallel
-	// width exceeds one AND the engine has not made the MoE input sequence-parallel.
-	// Under sequence-parallel MoE the layer's reduction is replaced by a
-	// reduce-scatter and all-gather pair, so this node and that pair are alternatives
-	// rather than both running.
-	EmitTensorParallelUnlessSequenceParallelMoE EmitCondition = "tensor_parallel_unless_sp_moe"
-	// EmitSequenceParallel: present when the model's own sequence parallelism is on, as a
-	// rules pack decides it for the architecture global.architecture names. DeepSeek-V4.1
-	// then shards the residual stream by token across the tensor-parallel ranks,
-	// all-gathers each attention input and reduce-scatters its output (the engine's models/deepseek_v41/nvidia/model.py:
-	// "x = sp_all_gather(x)" ... "x = sp_reduce_scatter(x)").
-	EmitSequenceParallel EmitCondition = "sequence_parallel"
-	// EmitTensorParallelUnlessSequenceParallel: present when the tensor-parallel width
-	// exceeds one and the model's sequence parallelism is off. The all-reduces that
-	// sequence parallelism replaces carry it.
-	EmitTensorParallelUnlessSequenceParallel EmitCondition = "tensor_parallel_unless_sequence_parallel"
-	// EmitTensorParallelWithoutExpertParallel: present when the tensor-parallel width
-	// exceeds one and expert parallelism is off, so the MoE layer's experts are sharded by
-	// tensor parallelism and their partial outputs need a reduction of their own. A model
-	// whose MoE reduces a different tensor in each mode states one collective per mode:
-	// Muse Spark all-reduces its top_k per-route rows before its post-expert norm under
-	// tensor parallelism, and only the combined latent-width output under expert
-	// parallelism.
-	EmitTensorParallelWithoutExpertParallel EmitCondition = "tensor_parallel_without_expert_parallel"
-	// EmitExpertParallelWithoutDispatch: present when expert parallelism is on, the
-	// tensor-parallel width exceeds one, and the MoE layer dispatches no tokens: every rank
-	// holds every token, because the expert-parallel group is the tensor-parallel group, so
-	// the ranks' partial expert outputs combine by an all-reduce rather than an
-	// all-to-all.
-	EmitExpertParallelWithoutDispatch EmitCondition = "expert_parallel_without_dispatch"
-)
-
-var emitConditions = map[EmitCondition]bool{
-	EmitAlways: true, EmitTensorParallel: true, EmitExpertParallel: true,
-	EmitTensorParallelUnlessSequenceParallelMoE: true, EmitSequenceParallel: true,
-	EmitTensorParallelUnlessSequenceParallel: true, EmitTensorParallelWithoutExpertParallel: true,
-	EmitExpertParallelWithoutDispatch: true,
-}
-
-// SequenceParallelOnly reports whether c is one of the two conditions decided by the
-// model's own sequence parallelism. They belong on the collectives the mode adds or
-// replaces. Work belongs on a node stated once, which the engine's lowering divides under
-// the mode: at tp 1 neither condition holds, so work stated twice, once under each, would
-// vanish there.
-func (c EmitCondition) SequenceParallelOnly() bool {
-	return c == EmitSequenceParallel || c == EmitTensorParallelUnlessSequenceParallel
-}
-
-// Valid reports whether c is a recognized condition.
-func (c EmitCondition) Valid() bool { return emitConditions[c] }
-
-// SequenceParallelField names the field of n that the model's own sequence parallelism
-// decides -- "emit" -- or returns "" when it decides none.
-func (n Node) SequenceParallelField() string {
-	if n.Emit.SequenceParallelOnly() {
-		return "emit"
-	}
-	return ""
-}
-
 // ReadsEngineKV reports whether n is an Attention node that reads the KV cache the engine
 // sizes: its holds_engine_kv is stated true. A node that does not state it (validation
 // refuses that) reads as not holding it, never as holding it.
@@ -492,23 +418,6 @@ func (n Node) IsSharedExpert() bool {
 type Node struct {
 	Op   Op     `yaml:"op"`
 	Role string `yaml:"role,omitempty"` // human label, e.g. "qkv_proj"
-
-	// Emit names the condition under which this node exists. Empty means
-	// unconditional. A collective node must carry one, because whether a collective
-	// runs depends on the parallelism a deployment chooses rather than on the model.
-	//
-	// It is a closed enum rather than an expression. An earlier draft wrote predicates
-	// as strings — "tp > 1 and not sp_moe" — which would have required the kernel to
-	// carry an expression parser, and would have let a graph express a condition no
-	// resolver knows how to evaluate. Every condition the catalog's models need is one
-	// of three, and each is decided by the collective's role rather than by arbitrary
-	// arithmetic, so the enum loses nothing and the resolver becomes a switch.
-	Emit EmitCondition `yaml:"emit,omitempty"`
-
-	// TP is how the node divides across tensor-parallel ranks. Absent means the
-	// consumer's inference, the meaning every graph had before the field existed. See
-	// TPLayout.
-	TP TPLayout `yaml:"tp,omitempty"`
 
 	// Aliases, on a GEMM or Gather, names the node whose weights this one reads, as
 	// "<layer kind id>.<role>", "head.<role>" or "embedding.<role>". The node is priced

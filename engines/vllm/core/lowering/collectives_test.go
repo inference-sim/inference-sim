@@ -4,6 +4,7 @@ package lowering
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
@@ -32,32 +33,32 @@ func TestEmitsAnswersEachConditionFromTheLayout(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		lay  layout
-		cond model.EmitCondition
+		cond emitCondition
 		want bool
 	}{
-		{"always at tp 1", tp1, model.EmitAlways, true},
-		{"tensor_parallel at tp 1", tp1, model.EmitTensorParallel, false},
-		{"tensor_parallel at tp 2", tp2, model.EmitTensorParallel, true},
-		{"tensor_parallel at tp 4", tp4, model.EmitTensorParallel, true},
-		{"expert_parallel with one rank", tp1, model.EmitExpertParallel, false},
-		{"expert_parallel on a tensor-parallel MoE", tp4, model.EmitExpertParallel, false},
-		{"expert_parallel across data-parallel ranks, EP off", tp4dp2, model.EmitExpertParallel, true},
-		{"expert_parallel, EP over the tp group only", tp4ep, model.EmitExpertParallel, false},
-		{"expert_parallel, EP over tp and dp", tp4dp2ep, model.EmitExpertParallel, true},
-		{"expert_parallel, EP over tp with the model's sequence parallelism", spModel, model.EmitExpertParallel, true},
-		{"unless_sp_moe without it", tp4dp2ep, model.EmitTensorParallelUnlessSequenceParallelMoE, true},
-		{"unless_sp_moe with it", spMoE, model.EmitTensorParallelUnlessSequenceParallelMoE, false},
-		{"unless_sp_moe at tp 1", tp1, model.EmitTensorParallelUnlessSequenceParallelMoE, false},
-		{"sequence_parallel off", tp4, model.EmitSequenceParallel, false},
-		{"sequence_parallel on", spModel, model.EmitSequenceParallel, true},
-		{"unless_sequence_parallel off", tp4, model.EmitTensorParallelUnlessSequenceParallel, true},
-		{"unless_sequence_parallel on", spModel, model.EmitTensorParallelUnlessSequenceParallel, false},
-		{"without_expert_parallel, EP off", tp4, model.EmitTensorParallelWithoutExpertParallel, true},
-		{"without_expert_parallel, EP on", tp4ep, model.EmitTensorParallelWithoutExpertParallel, false},
-		{"without_expert_parallel at tp 1", tp1, model.EmitTensorParallelWithoutExpertParallel, false},
-		{"ep_without_dispatch, EP over tp only", tp4ep, model.EmitExpertParallelWithoutDispatch, true},
-		{"ep_without_dispatch, dispatching EP", tp4dp2ep, model.EmitExpertParallelWithoutDispatch, false},
-		{"ep_without_dispatch, EP off", tp4, model.EmitExpertParallelWithoutDispatch, false},
+		{"always at tp 1", tp1, "", true},
+		{"tensor_parallel at tp 1", tp1, emitTensorParallel, false},
+		{"tensor_parallel at tp 2", tp2, emitTensorParallel, true},
+		{"tensor_parallel at tp 4", tp4, emitTensorParallel, true},
+		{"expert_parallel with one rank", tp1, emitExpertParallel, false},
+		{"expert_parallel on a tensor-parallel MoE", tp4, emitExpertParallel, false},
+		{"expert_parallel across data-parallel ranks, EP off", tp4dp2, emitExpertParallel, true},
+		{"expert_parallel, EP over the tp group only", tp4ep, emitExpertParallel, false},
+		{"expert_parallel, EP over tp and dp", tp4dp2ep, emitExpertParallel, true},
+		{"expert_parallel, EP over tp with the model's sequence parallelism", spModel, emitExpertParallel, true},
+		{"unless_sp_moe without it", tp4dp2ep, emitTensorParallelUnlessSequenceParallelMoE, true},
+		{"unless_sp_moe with it", spMoE, emitTensorParallelUnlessSequenceParallelMoE, false},
+		{"unless_sp_moe at tp 1", tp1, emitTensorParallelUnlessSequenceParallelMoE, false},
+		{"sequence_parallel off", tp4, emitSequenceParallel, false},
+		{"sequence_parallel on", spModel, emitSequenceParallel, true},
+		{"unless_sequence_parallel off", tp4, emitTensorParallelUnlessSequenceParallel, true},
+		{"unless_sequence_parallel on", spModel, emitTensorParallelUnlessSequenceParallel, false},
+		{"without_expert_parallel, EP off", tp4, emitTensorParallelWithoutExpertParallel, true},
+		{"without_expert_parallel, EP on", tp4ep, emitTensorParallelWithoutExpertParallel, false},
+		{"without_expert_parallel at tp 1", tp1, emitTensorParallelWithoutExpertParallel, false},
+		{"ep_without_dispatch, EP over tp only", tp4ep, emitExpertParallelWithoutDispatch, true},
+		{"ep_without_dispatch, dispatching EP", tp4dp2ep, emitExpertParallelWithoutDispatch, false},
+		{"ep_without_dispatch, EP off", tp4, emitExpertParallelWithoutDispatch, false},
 	} {
 		got, err := c.lay.emits(c.cond)
 		if err != nil {
@@ -103,11 +104,26 @@ func TestEveryCollectiveNodeOfEveryCatalogModelHasADecision(t *testing.T) {
 				}
 				want++
 				got, ok := have[key{section, string(n.Op), n.Role}]
-				cond, _ := lay.emits(n.Emit)
+				class := section
+				switch {
+				case strings.HasPrefix(section, "layer:"):
+					class = "layer"
+				case section == plan.SectionDraftEmbedding:
+					class = "speculator.embedding"
+				case section == plan.SectionDraftHead:
+					class = "speculator.head"
+				case section == plan.SectionDraftSeqHead:
+					class = "speculator.sequential_head"
+				}
+				c, err := s.emitCondition(class, layerRunsRoutedExperts(nodes), n)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cond, _ := lay.emits(c)
 				if !ok {
 					t.Errorf("%s: no decision for %s %q in %s", name, n.Op, n.Role, section)
 				} else if got != cond {
-					t.Errorf("%s: %s %q in %s runs = %t, its condition %q answers %t", name, n.Op, n.Role, section, got, n.Emit, cond)
+					t.Errorf("%s: %s %q in %s runs = %t, its condition %q answers %t", name, n.Op, n.Role, section, got, c, cond)
 				}
 			}
 		}
@@ -132,7 +148,7 @@ func TestEveryCollectiveNodeOfEveryCatalogModelHasADecision(t *testing.T) {
 func TestADrafterCheckpointsCollectivesAreDecidedUnderTheDraftPrefix(t *testing.T) {
 	lay := layout{TP: 2, DP: 1, ExpertWidth: 1, MoEGroupWidth: 1}
 	target := &model.Graph{}
-	kinds := []model.LayerKind{{ID: "d", Nodes: []model.Node{{Op: model.OpAllReduce, Role: "mlp_out", Emit: model.EmitTensorParallel}}}}
+	kinds := []model.LayerKind{{ID: "d", Nodes: []model.Node{{Op: model.OpAllReduce, Role: "mlp_out"}}}}
 	runs, err := collectiveRuns(lay, sharding{}, sharding{}, target, nil, kinds, nil)
 	if err != nil {
 		t.Fatal(err)

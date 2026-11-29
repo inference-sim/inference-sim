@@ -32,14 +32,12 @@ layer_kinds:
     k: 6144
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
     role: router
     n: 8
     k: 6144
-    tp: replicated
     weight_dtype: bf16
   - op: GroupedGEMM
     shared: false
@@ -50,10 +48,8 @@ layer_kinds:
     top_k: 2
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1

@@ -4,11 +4,11 @@
 
 package lowering
 
-import "github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
+import "github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 
 // decoderTP is how vLLM's model code shards each node, by op and role: the layout the graphs stated, "" where they stated none and the consumer infers it. A role whose layout
 // depends on the architecture lists the architectures that differ from the default in decoderTPByArch.
-var decoderTP = map[string]model.TPLayout{
+var decoderTP = map[string]plan.TPLayout{
 	"Attention/":                                  "",
 	"Attention/block_index_scores":                "replicated",
 	"Elementwise/attention_conv_finish":           "replicated",
@@ -312,7 +312,7 @@ var decoderTP = map[string]model.TPLayout{
 }
 
 // decoderTPByArch lists, for each architecture, the nodes whose layout differs from decoderTP's.
-var decoderTPByArch = map[string]map[string]model.TPLayout{
+var decoderTPByArch = map[string]map[string]plan.TPLayout{
 	"DFlash2DraftModel": {
 		"Elementwise/final_norm": "replicated",
 		"GEMM/lm_head":           "column",
@@ -423,7 +423,7 @@ var decoderTPByArch = map[string]map[string]model.TPLayout{
 // ("layer", "embedding", "head" or a speculator part), whether its layer runs routed experts, whether
 // any layer of the model does, its op and role, and whether the architecture's own code decides
 // sequence parallelism; collectiveEmitByArch lists the architectures that differ.
-var collectiveEmit = map[string]model.EmitCondition{
+var collectiveEmit = map[string]emitCondition{
 	"embedding|false|false|AllReduce|embed_out|false":                   "tensor_parallel",
 	"embedding|false|true|AllReduce|embed_out|false":                    "tensor_parallel",
 	"embedding|false|true|AllReduce|embed_out|true":                     "tensor_parallel",
@@ -465,7 +465,7 @@ var collectiveEmit = map[string]model.EmitCondition{
 	"speculator.head|false|true|AllGather|dspark_head_in|true":          "sequence_parallel",
 }
 
-var collectiveEmitByArch = map[string]map[string]model.EmitCondition{
+var collectiveEmitByArch = map[string]map[string]emitCondition{
 	"Gemma4ForConditionalGeneration": {
 		"layer|true|true|AllReduce|mlp_out|false": "tensor_parallel",
 	},

@@ -53,7 +53,7 @@ func ffn() []model.Node {
 		{Op: model.OpElementwise, Role: "post_attn_norm"},
 		{Op: model.OpGEMM, Role: "mlp_gate_up", N: 4 * hidden, K: hidden},
 		{Op: model.OpGEMM, Role: "mlp_down", N: hidden, K: 2 * hidden},
-		{Op: model.OpAllReduce, Role: "mlp_out", Emit: model.EmitTensorParallel},
+		{Op: model.OpAllReduce, Role: "mlp_out"},
 	}
 }
 
@@ -76,7 +76,7 @@ func attention(kind model.AttentionKind, window int) []model.Node {
 		{Op: model.OpGEMM, Role: "qkv_proj", N: 16*64 + 2*4*64, K: hidden},
 		n,
 		{Op: model.OpGEMM, Role: "o_proj", N: hidden, K: 16 * 64},
-		{Op: model.OpAllReduce, Role: "attn_out", Emit: model.EmitTensorParallel},
+		{Op: model.OpAllReduce, Role: "attn_out"},
 	}
 }
 
@@ -90,7 +90,7 @@ func recurrentNodes() []model.Node {
 		{Op: model.OpRecurrentUpdate, RecurrentKind: model.RecurrentGDN, NumHeads: 16,
 			StateSize: 64, ConvKernel: 4, IntermediateSize: hidden, StateDType: model.DTypeFP32},
 		{Op: model.OpGEMM, Role: "mixer_out", N: hidden, K: hidden},
-		{Op: model.OpAllReduce, Role: "mixer_out_reduce", Emit: model.EmitTensorParallel},
+		{Op: model.OpAllReduce, Role: "mixer_out_reduce"},
 	}
 }
 

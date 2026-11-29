@@ -1,6 +1,12 @@
 package latencykernel
 
 import (
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/kernel/internal/resolve"
@@ -14,27 +20,80 @@ import (
 // itself gave before the engine stated it, kept so that the cases which price one setting hold
 // every other collective where it was.
 
-// runsUnder answers a graph's emit condition for a layout.
-func runsUnder(l resolve.Layout, c model.EmitCondition) bool {
+// runsUnder answers a collective's condition (the labels the recorded oracle holds) for a layout.
+func runsUnder(l resolve.Layout, c string) bool {
 	switch c {
-	case model.EmitAlways:
+	case "":
 		return true
-	case model.EmitTensorParallel:
+	case "tensor_parallel":
 		return l.TP > 1
-	case model.EmitExpertParallel:
+	case "expert_parallel":
 		return l.MoEDispatches()
-	case model.EmitTensorParallelUnlessSequenceParallelMoE:
+	case "tensor_parallel_unless_sp_moe":
 		return l.TP > 1 && !l.SequenceParallelMoE
-	case model.EmitSequenceParallel:
+	case "sequence_parallel":
 		return l.ModelSequenceParallel
-	case model.EmitTensorParallelUnlessSequenceParallel:
+	case "tensor_parallel_unless_sequence_parallel":
 		return l.TP > 1 && !l.ModelSequenceParallel
-	case model.EmitTensorParallelWithoutExpertParallel:
+	case "tensor_parallel_without_expert_parallel":
 		return l.TP > 1 && l.ExpertWidth <= 1
-	case model.EmitExpertParallelWithoutDispatch:
+	case "expert_parallel_without_dispatch":
 		return l.ExpertWidth > 1 && l.TP > 1 && !l.MoEDispatches()
 	}
 	return false
+}
+
+// The sharding the catalog graphs stated before the engines took it over is recorded in
+// testdata/graph-sharding/pre-strip.tsv. A test plan of plain values stands for an engine's lowering
+// and states it from there: the layout of each node and the condition of each collective of a
+// catalog model, as the cases that price a catalog model have always had them. A node of no catalog
+// model (a synthetic graph) has none recorded: its collectives run under the layout's tensor
+// parallelism, or its expert dispatch, and it states no layouts.
+type fixtureMark struct{ tp, emit string }
+
+var (
+	fixtureOracleOnce sync.Once
+	fixtureOracle     map[string]fixtureMark
+	fixtureModels     map[string]bool
+)
+
+func fixtureMarking(modelName, section, op, role string, k int) (fixtureMark, bool) {
+	fixtureOracleOnce.Do(func() {
+		fixtureOracle, fixtureModels = map[string]fixtureMark{}, map[string]bool{}
+		f, err := os.Open("../../testdata/graph-sharding/pre-strip.tsv")
+		if err != nil {
+			panic(err)
+		}
+		defer f.Close()
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			p := strings.Split(sc.Text(), "\t")
+			fixtureOracle[strings.Join(p[:5], "\t")] = fixtureMark{p[5], p[6]}
+			fixtureModels[p[0]] = true
+		}
+	})
+	m, ok := fixtureOracle[fmt.Sprintf("%s\t%s\t%s\t%s\t%d", modelName, section, op, role, k)]
+	return m, ok
+}
+
+// fixtureSection names a part of the kernel's graph as the oracle does, and the model it belongs to:
+// the kinds of a grafted drafter belong to the drafter's own graph.
+func fixtureSection(in Inputs, name string) (modelName, section string) {
+	modelName = in.Model.Name
+	switch {
+	case strings.HasPrefix(name, "layer:"+draftKindPrefix):
+		if in.Draft != nil {
+			modelName = in.Draft.Name
+		}
+		return modelName, "layer:" + strings.TrimPrefix(name, "layer:"+draftKindPrefix)
+	case name == plan.SectionDraftEmbedding || name == plan.SectionDraftHead || name == plan.SectionDraftSeqHead:
+		if in.Draft != nil {
+			modelName = in.Draft.Name
+		}
+		return modelName, map[string]string{plan.SectionDraftEmbedding: "speculator.embedding",
+			plan.SectionDraftHead: "speculator.head", plan.SectionDraftSeqHead: "speculator.sequential_head"}[name]
+	}
+	return modelName, name
 }
 
 // completeRuns is in with a plan that states every collective node of the graph the kernel will
@@ -108,21 +167,32 @@ func completeRuns(in Inputs) Inputs {
 		have[collectiveKey{r.Section, r.Op, r.Role}] = true
 	}
 	section := func(name string, nodes []model.Node) {
+		mn, sn := fixtureSection(in, name)
+		nth := map[string]int{}
 		for _, n := range nodes {
 			k := collectiveKey{name, string(n.Op), n.Role}
+			idx := nth[string(n.Op)+"/"+n.Role]
+			nth[string(n.Op)+"/"+n.Role]++
 			if !n.Op.Collective() || have[k] {
 				continue
 			}
 			have[k] = true
+			label := "tensor_parallel"
+			if n.Op == model.OpAll2All {
+				label = "expert_parallel"
+			}
+			if m, ok := fixtureMarking(mn, sn, string(n.Op), n.Role, idx); ok {
+				label = m.emit
+			}
 			l.Plan.Collectives.Runs = append(l.Plan.Collectives.Runs,
-				plan.CollectiveRun{Section: name, Op: k.op, Role: k.role, Runs: runsUnder(lay, n.Emit)})
+				plan.CollectiveRun{Section: name, Op: k.op, Role: k.role, Runs: runsUnder(lay, label)})
 		}
 	}
 	for _, lk := range g.LayerKinds {
 		section(plan.LayerSection(lk.ID), lk.Nodes)
 	}
 	if len(l.Plan.Sharding) == 0 {
-		l.Plan.Sharding = fixtureLayouts(g)
+		l.Plan.Sharding = fixtureLayouts(in, g)
 	}
 	section(plan.SectionHead, g.Head)
 	section(plan.SectionEmbedding, g.Embedding)
@@ -158,17 +228,22 @@ func ppIndices(layers, pp int) [][2]int {
 }
 
 // fixtureLayouts states, as an engine's lowering does, the layout each node of the graph the kernel
-// will plan states for itself: a plan of plain values has to carry how its model is divided.
-func fixtureLayouts(g *model.Graph) []plan.NodeLayout {
+// will plan states for itself: a plan of plain values has to carry how its model is divided. They
+// are the layouts the catalog graphs stated, from the recorded oracle.
+func fixtureLayouts(in Inputs, g *model.Graph) []plan.NodeLayout {
 	var out []plan.NodeLayout
 	section := func(name string, nodes []model.Node) {
+		mn, sn := fixtureSection(in, name)
 		nth := map[string]int{}
 		for _, n := range nodes {
 			key := string(n.Op) + "/" + n.Role
 			i := nth[key]
 			nth[key]++
-			if !n.Op.Collective() && n.TP != "" {
-				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: string(n.TP)})
+			if n.Op.Collective() {
+				continue
+			}
+			if m, ok := fixtureMarking(mn, sn, string(n.Op), n.Role, i); ok && m.tp != "" {
+				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: plan.TPLayout(m.tp)})
 			}
 		}
 	}
@@ -183,4 +258,21 @@ func fixtureLayouts(g *model.Graph) []plan.NodeLayout {
 		section(plan.SectionDraftSeqHead, sp.SequentialHead)
 	}
 	return out
+}
+
+// statedLayout is the layout the plan states for nodes[j] of the layer kind kindID, "" where it
+// states none.
+func statedLayout(in Inputs, kindID string, nodes []model.Node, j int) plan.TPLayout {
+	idx := 0
+	for _, o := range nodes[:j] {
+		if o.Op == nodes[j].Op && o.Role == nodes[j].Role {
+			idx++
+		}
+	}
+	for _, l := range in.Lowered.Plan.Sharding {
+		if l.Section == plan.LayerSection(kindID) && l.Op == string(nodes[j].Op) && l.Role == nodes[j].Role && l.Index == idx {
+			return l.TP
+		}
+	}
+	return ""
 }

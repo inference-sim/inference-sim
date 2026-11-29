@@ -10,8 +10,8 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "5a3fb643598c64a0ca84b774d46d41845a44bf3d5726925a0cf090b32a0497cb",
-      "combined_hash": "5a3fb643598c64a0ca84b774d46d41845a44bf3d5726925a0cf090b32a0497cb"
+      "hash": "36172e12ee903a2646cbe4d9a5f186feb31c58f4c80966ae95dc80cba14020ac",
+      "combined_hash": "36172e12ee903a2646cbe4d9a5f186feb31c58f4c80966ae95dc80cba14020ac"
     },
     "registry": {
       "source": "path",
@@ -2158,13 +2158,11 @@
           "mamba-cache-mode-matches-model",
           "max-model-len-within-context-window",
           "mla-prefill-backend-known",
-          "model-sequence-parallel-collectives",
           "moe-ep-backend-binds-passthrough",
           "moonep-requirements",
           "offload-spec-known",
           "quantization-known",
           "qwen4-exp-qsa-backend",
-          "sequence-parallel-architecture-known",
           "sequence-parallel-moe-implied"
         ],
         "total": 174

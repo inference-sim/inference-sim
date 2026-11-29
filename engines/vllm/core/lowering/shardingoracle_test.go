@@ -4,10 +4,10 @@ import (
 	"bufio"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
 	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
@@ -36,65 +36,6 @@ func (r shardingRow) String() string {
 	return fmt.Sprintf("%s\t%s\t%s\t%s\t%d\t%s\t%s", r.model, r.section, r.op, r.role, r.k, r.tp, r.emit)
 }
 
-// catalogMarkings reads the markings off the catalog graphs as they stand.
-func catalogMarkings(t *testing.T) []shardingRow {
-	t.Helper()
-	ents, err := os.ReadDir("../../../../substrate/catalog/models")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []shardingRow
-	for _, e := range ents {
-		g, err := data.Model(e.Name())
-		if err != nil {
-			continue
-		}
-		section := func(name string, n int, opAt func(i int) (op, role, tp, emit string)) {
-			seen := map[string]int{}
-			for i := 0; i < n; i++ {
-				op, role, tp, emit := opAt(i)
-				k := seen[op+"/"+role]
-				seen[op+"/"+role]++
-				if tp != "" || emit != "" {
-					out = append(out, shardingRow{e.Name(), name, op, role, k, tp, emit})
-				}
-			}
-		}
-		nodes := func(name string, ns []model.Node) {
-			section(name, len(ns), func(i int) (string, string, string, string) {
-				return string(ns[i].Op), ns[i].Role, string(ns[i].TP), string(ns[i].Emit)
-			})
-		}
-		nodes("embedding", g.Embedding)
-		for _, lk := range g.LayerKinds {
-			nodes("layer:"+lk.ID, lk.Nodes)
-		}
-		nodes("head", g.Head)
-		if sp := g.Speculator; sp != nil {
-			nodes("speculator.embedding", sp.Embedding)
-			nodes("speculator.head", sp.Head)
-			nodes("speculator.sequential_head", sp.SequentialHead)
-		}
-		if g.Encoder != nil {
-			for ti, tw := range g.Encoder.Towers {
-				tn := fmt.Sprintf("%d.%s", ti, tw.Modality)
-				enc := func(name string, ns []model.EncoderNode) {
-					section(name, len(ns), func(i int) (string, string, string, string) {
-						return string(ns[i].Op), ns[i].Role, string(ns[i].TP), ""
-					})
-				}
-				enc("encoder."+tn+".embedding", tw.Embedding)
-				for _, lk := range tw.LayerKinds {
-					enc("encoder."+tn+".layer:"+lk.ID, lk.Nodes)
-				}
-				enc("encoder."+tn+".projector", tw.Projector)
-			}
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].String() < out[j].String() })
-	return out
-}
-
 // readShardingOracle reads the recorded oracle.
 func readShardingOracle(t *testing.T) []shardingRow {
 	t.Helper()
@@ -115,20 +56,6 @@ func readShardingOracle(t *testing.T) []shardingRow {
 		out = append(out, shardingRow{p[0], p[1], p[2], p[3], k, p[5], p[6]})
 	}
 	return out
-}
-
-// While the graphs still state their markings, the oracle is what they state; once removed, no
-// graph states any that the oracle does not (a marking cannot come back under another value).
-func TestNoCatalogGraphStatesAShardingTheOracleDoesNotRecord(t *testing.T) {
-	recorded := map[string]bool{}
-	for _, r := range readShardingOracle(t) {
-		recorded[r.String()] = true
-	}
-	for _, r := range catalogMarkings(t) {
-		if !recorded[r.String()] {
-			t.Errorf("the graphs state %q, which the recorded pre-strip oracle does not", r)
-		}
-	}
 }
 
 // The engine's own rules say, of every node of every catalog graph, what the graphs stated before
@@ -198,7 +125,7 @@ func TestTheEnginesShardingRulesAreWhatTheGraphsStated(t *testing.T) {
 						checked++
 						if tw.Parallel == model.EncoderReplicated {
 							// The consumer reads an absent layout as replicated.
-							if exp != "" && exp != string(model.TPReplicated) {
+							if exp != "" && exp != string(plan.TPReplicated) {
 								t.Errorf("%s: a replicated tower's node stated %q", key, exp)
 							}
 							continue
@@ -218,5 +145,34 @@ func TestTheEnginesShardingRulesAreWhatTheGraphsStated(t *testing.T) {
 	}
 	if checked < 5000 || collectives < 800 {
 		t.Errorf("only %d nodes (%d collectives) were checked", checked, collectives)
+	}
+}
+
+// The fused A-projection of a GLM DSA layer runs whole on every rank: vLLM builds it as
+// DeepSeekV2FusedQkvAProjLinear, a MergedColumnParallelLinear with disable_tp=True
+// (deepseek_v2.py:953-969, built at deepseek_v32/attention.py:247 and glm5next/common/attention.py:428,
+// v0.33.0 4ba787ec). A node left at the default split charged a TP8 rank an eighth of its weight and
+// work. The engine states it replicated for every GLM graph.
+func TestGLMFusedAProjectionIsReplicated(t *testing.T) {
+	for _, name := range []string{"glm-5", "glm-5.2", "glm-5.2-fp8", "glm-5.3", "glm-5.3-flash"} {
+		g, err := data.Model(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := shardingOf(vllmrules.Lookup(rulesVersion), g)
+		seen := 0
+		for _, lk := range g.LayerKinds {
+			for _, n := range lk.Nodes {
+				if n.Role == "qkv_a_proj" {
+					seen++
+					if got := s.tpLayout(n); got != plan.TPReplicated {
+						t.Errorf("%s layer kind %s: the engine divides qkv_a_proj as %q; vLLM runs it whole on every rank", name, lk.ID, got)
+					}
+				}
+			}
+		}
+		if seen == 0 {
+			t.Errorf("%s: no qkv_a_proj node found", name)
+		}
 	}
 }

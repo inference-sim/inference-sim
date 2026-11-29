@@ -44,7 +44,7 @@ func runsRoutedExperts(n model.Node) bool { return n.Op == model.OpGroupedGEMM &
 
 // tpLayout is how the engine shards a node of the decoder: the layout vLLM's model code gives its
 // module, "" where the graph states none and the consumer infers it.
-func (s sharding) tpLayout(n model.Node) model.TPLayout {
+func (s sharding) tpLayout(n model.Node) plan.TPLayout {
 	key := string(n.Op) + "/" + n.Role
 	if v, ok := decoderTPByArch[s.arch][key]; ok {
 		return v
@@ -55,7 +55,7 @@ func (s sharding) tpLayout(n model.Node) model.TPLayout {
 // encoderTPLayout is the same for a node of a tower the engine shards by tensor parallelism. A tower
 // the model code builds replicated is replicated whole (EncoderReplicated), which the consumer
 // reads from an absent layout.
-func (s sharding) encoderTPLayout(n model.EncoderNode) model.TPLayout {
+func (s sharding) encoderTPLayout(n model.EncoderNode) plan.TPLayout {
 	key := "encoder:" + string(n.Op) + "/" + n.Role
 	if v, ok := decoderTPByArch[s.arch][key]; ok {
 		return v
@@ -66,7 +66,7 @@ func (s sharding) encoderTPLayout(n model.EncoderNode) model.TPLayout {
 // emitCondition is the condition under which a collective of the model exists, from where it sits
 // (section: "layer", "embedding", "head" or a speculator part), whether its layer runs routed
 // experts, and its op and role.
-func (s sharding) emitCondition(section string, layerMoE bool, n model.Node) (model.EmitCondition, error) {
+func (s sharding) emitCondition(section string, layerMoE bool, n model.Node) (emitCondition, error) {
 	key := fmt.Sprintf("%s|%t|%t|%s|%s|%t", section, layerMoE, s.modelMoE, n.Op, n.Role, s.own)
 	if v, ok := collectiveEmitByArch[s.arch][key]; ok {
 		return v, nil
@@ -104,7 +104,7 @@ func (s sharding) towerLayouts(g *model.Graph) []plan.NodeLayout {
 			i := nth[key]
 			nth[key]++
 			if l := s.encoderTPLayout(n); l != "" {
-				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: string(l)})
+				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: l})
 			}
 		}
 	}
@@ -115,3 +115,18 @@ func (s sharding) towerLayouts(g *model.Graph) []plan.NodeLayout {
 	section("projector", t.Projector)
 	return out
 }
+
+// emitCondition names the layout under which a collective of a layer exists. It is the engine's own
+// vocabulary (SUB-15): the graph states no condition, and the rules (collectiveEmit) say which one
+// holds for each collective.
+type emitCondition string
+
+const (
+	emitTensorParallel                          emitCondition = "tensor_parallel"
+	emitExpertParallel                          emitCondition = "expert_parallel"
+	emitTensorParallelUnlessSequenceParallelMoE emitCondition = "tensor_parallel_unless_sp_moe"
+	emitSequenceParallel                        emitCondition = "sequence_parallel"
+	emitTensorParallelUnlessSequenceParallel    emitCondition = "tensor_parallel_unless_sequence_parallel"
+	emitTensorParallelWithoutExpertParallel     emitCondition = "tensor_parallel_without_expert_parallel"
+	emitExpertParallelWithoutDispatch           emitCondition = "expert_parallel_without_dispatch"
+)

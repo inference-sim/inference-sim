@@ -21,16 +21,16 @@ import (
 // neither holds. The MoE then dispatches across the data-parallel ranks whenever there are
 // several, as the cost model has always priced it, and a tensor-parallel MoE with one rank
 // dispatches nothing.
-func emits(tp, dp int, c model.EmitCondition) (bool, error) {
+func emits(tp, dp int, c emitCondition) (bool, error) {
 	switch c {
-	case model.EmitAlways:
+	case "":
 		return true, nil
-	case model.EmitTensorParallel, model.EmitTensorParallelUnlessSequenceParallelMoE,
-		model.EmitTensorParallelUnlessSequenceParallel, model.EmitTensorParallelWithoutExpertParallel:
+	case emitTensorParallel, emitTensorParallelUnlessSequenceParallelMoE,
+		emitTensorParallelUnlessSequenceParallel, emitTensorParallelWithoutExpertParallel:
 		return tp > 1, nil
-	case model.EmitExpertParallel:
+	case emitExpertParallel:
 		return dp > 1, nil
-	case model.EmitSequenceParallel, model.EmitExpertParallelWithoutDispatch:
+	case emitSequenceParallel, emitExpertParallelWithoutDispatch:
 		return false, nil
 	}
 	return false, fmt.Errorf("the graph states the condition %q, which this engine's lowering "+
@@ -136,7 +136,7 @@ func nodeLayouts(g *model.Graph) []plan.NodeLayout {
 				continue
 			}
 			if l := s.tpLayout(n); l != "" {
-				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: string(l)})
+				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: l})
 			}
 		}
 	}

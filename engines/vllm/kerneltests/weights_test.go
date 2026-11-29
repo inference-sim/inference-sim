@@ -304,7 +304,7 @@ func replicateRole(role string) func(*plan.Lowered) {
 	return func(l *plan.Lowered) {
 		for i := range l.Plan.Sharding {
 			if l.Plan.Sharding[i].Role == role {
-				l.Plan.Sharding[i].TP = string(model.TPReplicated)
+				l.Plan.Sharding[i].TP = plan.TPReplicated
 			}
 		}
 	}

@@ -21,7 +21,6 @@ layer_kinds:
     role: recurrent_in_proj
     n: 35072
     k: 8192
-    tp: column
     weight_dtype: fp8
   - op: RecurrentUpdate
     recurrent_kind: mamba2
@@ -38,7 +37,6 @@ layer_kinds:
     weight_dtype: fp8
   - op: AllReduce
     role: mixer_out
-    emit: tensor_parallel
   edges:
   - - 0
     - 1
@@ -56,7 +54,6 @@ layer_kinds:
     role: router
     n: 512
     k: 8192
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: routed_expert_down_proj
@@ -82,23 +79,18 @@ layer_kinds:
     n: 10240
     k: 8192
     weight_dtype: fp8
-    tp: column
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 40960
   - op: GEMM
     role: shared_down
     n: 8192
     k: 10240
     weight_dtype: fp8
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
@@ -140,7 +132,6 @@ layer_kinds:
     weight_dtype: bf16
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   edges:
   - - 0
     - 1
@@ -158,7 +149,6 @@ layer_kinds:
     role: router
     n: 512
     k: 8192
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: routed_expert_down_proj
@@ -183,24 +173,19 @@ layer_kinds:
     role: shared_up
     n: 10240
     k: 8192
-    tp: column
     weight_dtype: bf16
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 40960
   - op: GEMM
     role: shared_down
     n: 8192
     k: 10240
-    tp: row
     weight_dtype: bf16
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1

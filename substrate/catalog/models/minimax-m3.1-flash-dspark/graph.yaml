@@ -39,7 +39,6 @@ layer_kinds:
     k: 8192
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
@@ -52,7 +51,6 @@ layer_kinds:
     k: 12288
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel
   edges:
   - - 0
     - 1
@@ -79,11 +77,9 @@ layer_kinds:
     n: 6144
     k: 30720
     weight_dtype: bf16
-    tp: replicated
   - op: Elementwise
     role: dspark_hidden_norm
     bytes_per_token: 24576
-    tp: replicated
   - op: GEMM
     role: dspark_context_kv
     n: 5120
@@ -127,13 +123,11 @@ head:
 - op: Elementwise
   role: final_norm
   bytes_per_token: 24576
-  tp: replicated
 - op: GEMM
   role: lm_head
   n: 200064
   k: 6144
   weight_dtype: bf16
-  tp: column
 speculator:
   method: dspark
   num_spec_tokens: 7
@@ -151,12 +145,10 @@ speculator:
   - op: Elementwise
     role: dspark_final_norm
     bytes_per_token: 24576
-    tp: replicated
   - op: GEMM
     role: dspark_lm_head
     n: 200064
     k: 6144
-    tp: column
     aliases: head.lm_head
   sequential_head:
   - op: Gather
@@ -170,7 +162,6 @@ speculator:
     n: 200064
     k: 256
     weight_dtype: bf16
-    tp: replicated
   aux_hidden_state_layers:
   - 4
   - 18

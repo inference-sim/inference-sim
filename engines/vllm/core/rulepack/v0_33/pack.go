@@ -991,59 +991,6 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			},
 		},
 		{
-			Name:    "sequence-parallel-architecture-known",
-			Because: "a graph's sequence_parallel emit conditions are decided by its architecture's own code, so on an architecture this release has no such rule for they never apply and the graph prices tensor parallelism alone",
-			Check: func(in pack.Input, out *validate.Problems) {
-				if in.Model == nil {
-					return
-				}
-				if _, ok := p.ModelSequenceParallelRules[in.Model.Global.Architecture]; ok {
-					return
-				}
-				reported := false
-				in.Model.EachNode(func(at string, n model.Node) {
-					field := n.SequenceParallelField()
-					if reported || field == "" {
-						return
-					}
-					reported = true
-					out.RuleWarnf("sequence-parallel-architecture-known",
-						"model %s.%s: %q, but engine %s has no sequence-parallelism rule for architecture %q; architectures with one are %v (their CUDA path; on ROCm it is always off)",
-						at, field, n.Emit, p.Version, in.Model.Global.Architecture, ruleArchitectures(p))
-				})
-			},
-		},
-		{
-			Name:    "model-sequence-parallel-collectives",
-			Because: "an architecture that decides its own sequence parallelism never consults the engine-wide sequence-parallel-MoE rule -- DeepSeek-V4.1 passes its own _use_sequence_parallel to its MoE and shared expert, and FusedMoE then skips the final tensor-parallel all-reduce (vllm/model_executor/layers/fused_moe/runner/moe_runner.py, \"Skipped when sequence-parallel is active\") -- so a decoder-layer reduction conditioned on that rule fires or not on the wrong layouts; and a plain tensor-parallel all-reduce inside a decoder layer is replaced under the model's sequence parallelism, which shards the residual stream by token",
-			Check: func(in pack.Input, out *validate.Problems) {
-				if in.Model == nil {
-					return
-				}
-				arch := in.Model.Global.Architecture
-				if _, ok := p.ModelSequenceParallelRules[arch]; !ok {
-					return
-				}
-				// Only decoder layers run on the sharded stream: the embedding reduces before
-				// the stream is sharded and the head after it is gathered back.
-				for i, lk := range in.Model.LayerKinds {
-					for j, n := range lk.Nodes {
-						at := fmt.Sprintf("model layer_kinds[%d].nodes[%d]", i, j)
-						switch {
-						case n.Emit == model.EmitTensorParallelUnlessSequenceParallelMoE:
-							out.RuleErrorf("model-sequence-parallel-collectives",
-								"%s.emit: %q, but %s decides sequence parallelism itself and never consults that rule in engine %s; use %q (on ROCm its sequence parallelism is always off)",
-								at, n.Emit, arch, p.Version, model.EmitTensorParallelUnlessSequenceParallel)
-						case n.Op == model.OpAllReduce && n.Emit == model.EmitTensorParallel:
-							out.RuleWarnf("model-sequence-parallel-collectives",
-								"%s: a tensor-parallel all-reduce in a decoder layer of %s, which engine %s replaces under the model's sequence parallelism; emit it %q, with its replacement under %q",
-								at, arch, p.Version, model.EmitTensorParallelUnlessSequenceParallel, model.EmitSequenceParallel)
-						}
-					}
-				}
-			},
-		},
-		{
 			Name:    "moe-ep-backend-binds-passthrough",
 			Because: "this release binds all2all_backend passthrough (no framework all-to-all) to the MoE backends that dispatch and combine themselves, the FlashInfer MoE-EP megakernels, and refuses at startup any other explicit all2all_backend beside one and passthrough beside any other MoE backend (vllm/config/kernel.py:194-227@5df63a72), so such a pool does not run; left at the default, the backend is rebound to passthrough, which prices no all-to-all",
 			Check: func(in pack.Input, out *validate.Problems) {

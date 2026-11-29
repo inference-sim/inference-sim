@@ -389,8 +389,8 @@ func (p PoolPlan) ValidateResolved() error {
 		switch {
 		case l.Section == "" || l.Op == "" || l.Index < 0:
 			bad = append(bad, fmt.Sprintf("Sharding[%d] names no section or no op, or a negative index", i))
-		case l.TP != "column" && l.TP != "row" && l.TP != "sharded" && l.TP != "replicated":
-			bad = append(bad, fmt.Sprintf("Sharding[%d] states the layout %q, which is none of column, row, sharded and replicated", i, l.TP))
+		case l.TP == TPDefault || !l.TP.ValidFor(l.Op):
+			bad = append(bad, fmt.Sprintf("Sharding[%d] states the layout %q for a %s node, which is not a layout it accepts", i, l.TP, l.Op))
 		}
 		for j := range i {
 			if o := p.Sharding[j]; o.Section == l.Section && o.Op == l.Op && o.Role == l.Role && o.Index == l.Index {

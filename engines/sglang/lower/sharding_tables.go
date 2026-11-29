@@ -4,11 +4,11 @@
 
 package lower
 
-import "github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
+import "github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 
 // decoderTP is how SGLang's model code shards each node, by op and role, "" where the graph states none
 // and the consumer infers it; decoderTPByArch lists the architectures that differ.
-var decoderTP = map[string]model.TPLayout{
+var decoderTP = map[string]plan.TPLayout{
 	"Attention/":                            "",
 	"Attention/block_index_scores":          "replicated",
 	"Elementwise/attn_output_gate":          "",
@@ -47,11 +47,11 @@ var decoderTP = map[string]model.TPLayout{
 	"RecurrentUpdate/":                      "",
 }
 
-var decoderTPByArch = map[string]map[string]model.TPLayout{}
+var decoderTPByArch = map[string]map[string]plan.TPLayout{}
 
 // collectiveEmit is the condition under which each collective exists, by where it sits, whether its layer
 // and the model run routed experts, op and role; collectiveEmitByArch lists the architectures that differ.
-var collectiveEmit = map[string]model.EmitCondition{
+var collectiveEmit = map[string]emitCondition{
 	"layer|false|false|AllReduce|attn_out":         "tensor_parallel",
 	"layer|false|false|AllReduce|mlp_out":          "tensor_parallel",
 	"layer|false|true|AllReduce|attn_out":          "tensor_parallel",
@@ -63,4 +63,4 @@ var collectiveEmit = map[string]model.EmitCondition{
 	"layer|true|true|AllReduce|mlp_out":            "tensor_parallel_unless_sp_moe",
 }
 
-var collectiveEmitByArch = map[string]map[string]model.EmitCondition{}
+var collectiveEmitByArch = map[string]map[string]emitCondition{}

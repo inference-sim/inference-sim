@@ -14,27 +14,27 @@ import (
 // layers launch is the engine's lowering of the model (SUB-15), and the cost model prices only
 // the ones the plan says run (plan.CollectivePlan.Runs). The answers were carried over from
 // blis-substrate's layout resolution, which evaluated these words in the cost model.
-func (l layout) emits(c model.EmitCondition) (bool, error) {
+func (l layout) emits(c emitCondition) (bool, error) {
 	switch c {
-	case model.EmitAlways:
+	case "":
 		return true, nil
-	case model.EmitTensorParallel:
+	case emitTensorParallel:
 		return l.TP > 1, nil
-	case model.EmitExpertParallel:
+	case emitExpertParallel:
 		// The MoE dispatch and combine: the engine runs them only where moeDispatches says.
 		return l.moeDispatches(), nil
-	case model.EmitTensorParallelUnlessSequenceParallelMoE:
+	case emitTensorParallelUnlessSequenceParallelMoE:
 		return l.TP > 1 && !l.SequenceParallelMoE, nil
-	case model.EmitSequenceParallel:
+	case emitSequenceParallel:
 		return l.ModelSequenceParallel, nil
-	case model.EmitTensorParallelUnlessSequenceParallel:
+	case emitTensorParallelUnlessSequenceParallel:
 		return l.TP > 1 && !l.ModelSequenceParallel, nil
-	case model.EmitTensorParallelWithoutExpertParallel:
+	case emitTensorParallelWithoutExpertParallel:
 		// The experts are sharded by tensor parallelism only while expert parallelism is off;
 		// under it every expert is whole on one rank (FusedMoEParallelConfig.make,
 		// vllm/model_executor/layers/fused_moe/config.py: ep_size = tp_size, tp_size = 1).
 		return l.TP > 1 && l.ExpertWidth <= 1, nil
-	case model.EmitExpertParallelWithoutDispatch:
+	case emitExpertParallelWithoutDispatch:
 		// Expert parallelism over a group that holds every token: no all-to-all moves them, so
 		// each rank's partial expert output is all-reduced across the tensor-parallel group.
 		return l.ExpertWidth > 1 && l.TP > 1 && !l.moeDispatches(), nil
@@ -125,7 +125,7 @@ func nodeLayouts(s, ds sharding, g *model.Graph, sp *model.Speculator, draftKind
 				continue
 			}
 			if l := owner.tpLayout(n); l != "" {
-				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: string(l)})
+				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: l})
 			}
 		}
 		return nil

@@ -20,41 +20,34 @@ layer_kinds:
   - op: Elementwise
     role: attn_hc_norm_mix
     bytes_per_token: 25600
-    tp: replicated
   - op: GEMM
     role: attn_hc_down
     n: 320
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: attn_hc_inject
     n: 4
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: attn_hc_up
     n: 10240
     k: 320
-    tp: replicated
     weight_dtype: bf16
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - &id001
     op: GEMM
     role: recurrent_in_proj_qkvz
     n: 16384
     k: 2560
-    tp: column
     weight_dtype: bf16
   - &id002
     op: GEMM
     role: recurrent_in_proj_ba
     n: 96
     k: 2560
-    tp: column
     weight_dtype: bf16
   - &id003
     op: RecurrentUpdate
@@ -73,45 +66,36 @@ layer_kinds:
   - &id005
     op: AllReduce
     role: mixer_out
-    emit: tensor_parallel_unless_sequence_parallel
   - &id006
     op: ReduceScatter
     role: mixer_out
-    emit: sequence_parallel
   - op: Elementwise
     role: attn_hc_combine
     bytes_per_token: 46080
-    tp: replicated
   - op: Elementwise
     role: mlp_hc_norm_mix
     bytes_per_token: 25600
-    tp: replicated
   - op: GEMM
     role: mlp_hc_down
     n: 320
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: mlp_hc_inject
     n: 4
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: mlp_hc_up
     n: 10240
     k: 320
-    tp: replicated
     weight_dtype: bf16
   - op: AllGather
     role: mlp_in
-    emit: sequence_parallel
   - op: GEMM
     role: router
     n: 512
     k: 2560
-    tp: replicated
     weight_dtype: bf16
   - op: GroupedGEMM
     shared: false
@@ -125,40 +109,31 @@ layer_kinds:
     n: 1280
     k: 2560
     weight_dtype: bf16
-    tp: column
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 3840
   - op: GEMM
     role: shared_down
     n: 2560
     k: 640
     weight_dtype: bf16
-    tp: row
   - op: GEMM
     role: shared_expert_gate
     n: 1
     k: 2560
-    tp: replicated
     weight_dtype: bf16
   - op: Elementwise
     role: shared_gate_mul
-    tp: replicated
     bytes_per_token: 10240
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: mlp_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mlp_hc_combine
     bytes_per_token: 46080
-    tp: replicated
   edges:
   - - 0
     - 1
@@ -219,41 +194,34 @@ layer_kinds:
   - op: Elementwise
     role: attn_hc_norm_mix
     bytes_per_token: 25600
-    tp: replicated
   - op: GEMM
     role: attn_hc_down
     n: 320
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: attn_hc_inject
     n: 4
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: attn_hc_up
     n: 10240
     k: 320
-    tp: replicated
     weight_dtype: bf16
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - &id007
     op: GEMM
     role: qkv_proj
     n: 13312
     k: 2560
-    tp: column
     weight_dtype: bf16
   - &id008
     op: GEMM
     role: indexer_qk_proj
     n: 640
     k: 2560
-    tp: replicated
     weight_dtype: bf16
   - &id009
     op: Elementwise
@@ -304,45 +272,36 @@ layer_kinds:
   - &id013
     op: AllReduce
     role: o_proj
-    emit: tensor_parallel_unless_sequence_parallel
   - &id014
     op: ReduceScatter
     role: o_proj
-    emit: sequence_parallel
   - op: Elementwise
     role: attn_hc_combine
     bytes_per_token: 46080
-    tp: replicated
   - op: Elementwise
     role: mlp_hc_norm_mix
     bytes_per_token: 25600
-    tp: replicated
   - op: GEMM
     role: mlp_hc_down
     n: 320
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: mlp_hc_inject
     n: 4
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: mlp_hc_up
     n: 10240
     k: 320
-    tp: replicated
     weight_dtype: bf16
   - op: AllGather
     role: mlp_in
-    emit: sequence_parallel
   - op: GEMM
     role: router
     n: 512
     k: 2560
-    tp: replicated
     weight_dtype: bf16
   - op: GroupedGEMM
     shared: false
@@ -356,40 +315,31 @@ layer_kinds:
     n: 1280
     k: 2560
     weight_dtype: bf16
-    tp: column
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 3840
   - op: GEMM
     role: shared_down
     n: 2560
     k: 640
     weight_dtype: bf16
-    tp: row
   - op: GEMM
     role: shared_expert_gate
     n: 1
     k: 2560
-    tp: replicated
     weight_dtype: bf16
   - op: Elementwise
     role: shared_gate_mul
-    tp: replicated
     bytes_per_token: 10240
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: mlp_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mlp_hc_combine
     bytes_per_token: 46080
-    tp: replicated
   edges:
   - - 0
     - 1
@@ -463,12 +413,10 @@ layer_kinds:
     role: ple_kv_proj
     n: 12800
     k: 2560
-    tp: replicated
     weight_dtype: bf16
   - op: Elementwise
     role: ple_norms
     bytes_per_token: 122880
-    tp: replicated
   - op: RecurrentUpdate
     recurrent_kind: short_conv
     role: ple_conv
@@ -479,36 +427,29 @@ layer_kinds:
   - op: Elementwise
     role: ple_conv_io
     bytes_per_token: 81920
-    tp: replicated
   - op: Elementwise
     role: ple_inject
     bytes_per_token: 61440
-    tp: replicated
   - op: Elementwise
     role: attn_hc_norm_mix
     bytes_per_token: 25600
-    tp: replicated
   - op: GEMM
     role: attn_hc_down
     n: 320
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: attn_hc_inject
     n: 4
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: attn_hc_up
     n: 10240
     k: 320
-    tp: replicated
     weight_dtype: bf16
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - *id001
   - *id002
   - *id003
@@ -518,37 +459,30 @@ layer_kinds:
   - op: Elementwise
     role: attn_hc_combine
     bytes_per_token: 46080
-    tp: replicated
   - op: Elementwise
     role: mlp_hc_norm_mix
     bytes_per_token: 25600
-    tp: replicated
   - op: GEMM
     role: mlp_hc_down
     n: 320
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: mlp_hc_inject
     n: 4
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: mlp_hc_up
     n: 10240
     k: 320
-    tp: replicated
     weight_dtype: bf16
   - op: AllGather
     role: mlp_in
-    emit: sequence_parallel
   - op: GEMM
     role: router
     n: 512
     k: 2560
-    tp: replicated
     weight_dtype: bf16
   - op: GroupedGEMM
     shared: false
@@ -562,40 +496,31 @@ layer_kinds:
     n: 1280
     k: 2560
     weight_dtype: bf16
-    tp: column
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 3840
   - op: GEMM
     role: shared_down
     n: 2560
     k: 640
     weight_dtype: bf16
-    tp: row
   - op: GEMM
     role: shared_expert_gate
     n: 1
     k: 2560
-    tp: replicated
     weight_dtype: bf16
   - op: Elementwise
     role: shared_gate_mul
-    tp: replicated
     bytes_per_token: 10240
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: mlp_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mlp_hc_combine
     bytes_per_token: 46080
-    tp: replicated
   edges:
   - - 0
     - 1
@@ -668,7 +593,6 @@ layer_kinds:
   - op: Elementwise
     role: mtp_pre_fc_norm
     bytes_per_token: 25600
-    tp: replicated
   - op: GEMM
     role: mtp_fc_embedding
     n: 2560
@@ -682,28 +606,23 @@ layer_kinds:
   - op: Elementwise
     role: attn_hc_norm_mix
     bytes_per_token: 25600
-    tp: replicated
   - op: GEMM
     role: attn_hc_down
     n: 320
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: attn_hc_inject
     n: 4
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: attn_hc_up
     n: 10240
     k: 320
-    tp: replicated
     weight_dtype: bf16
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - *id007
   - *id008
   - *id009
@@ -715,37 +634,30 @@ layer_kinds:
   - op: Elementwise
     role: attn_hc_combine
     bytes_per_token: 46080
-    tp: replicated
   - op: Elementwise
     role: mlp_hc_norm_mix
     bytes_per_token: 25600
-    tp: replicated
   - op: GEMM
     role: mlp_hc_down
     n: 320
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: mlp_hc_inject
     n: 4
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: mlp_hc_up
     n: 10240
     k: 320
-    tp: replicated
     weight_dtype: bf16
   - op: AllGather
     role: mlp_in
-    emit: sequence_parallel
   - op: GEMM
     role: router
     n: 512
     k: 2560
-    tp: replicated
     weight_dtype: bf16
   - op: GroupedGEMM
     shared: false
@@ -759,55 +671,43 @@ layer_kinds:
     n: 1280
     k: 2560
     weight_dtype: bf16
-    tp: column
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 3840
   - op: GEMM
     role: shared_down
     n: 2560
     k: 640
     weight_dtype: bf16
-    tp: row
   - op: GEMM
     role: shared_expert_gate
     n: 1
     k: 2560
-    tp: replicated
     weight_dtype: bf16
   - op: Elementwise
     role: shared_gate_mul
-    tp: replicated
     bytes_per_token: 10240
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: mlp_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mlp_hc_combine
     bytes_per_token: 46080
-    tp: replicated
   - op: Elementwise
     role: mtp_final_hc_norm_mix
     bytes_per_token: 25600
-    tp: replicated
   - op: GEMM
     role: mtp_final_hc_down
     n: 320
     k: 10240
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: mtp_final_hc_up
     n: 10240
     k: 320
-    tp: replicated
     weight_dtype: bf16
   edges:
   - - 0
@@ -905,18 +805,15 @@ head:
 - op: Elementwise
   role: final_hc_norm_mix
   bytes_per_token: 25600
-  tp: replicated
 - op: GEMM
   role: final_hc_down
   n: 320
   k: 10240
-  tp: replicated
   weight_dtype: bf16
 - op: GEMM
   role: final_hc_up
   n: 10240
   k: 320
-  tp: replicated
   weight_dtype: bf16
 - op: Elementwise
   role: final_norm

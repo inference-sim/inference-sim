@@ -1,9 +1,14 @@
 package price
 
 import (
+	"bufio"
 	"fmt"
+	"os"
+	"strings"
+	"sync"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
@@ -13,15 +18,18 @@ type emitAll struct{}
 
 func (emitAll) Runs(string, model.Node) (bool, error) { return true, nil }
 
-// The test graphs state each node's layout themselves; an engine would state it in its plan.
-func (emitAll) Layout(_ string, n model.Node, _ int) model.TPLayout { return n.TP }
+// testLayouts is the layout an engine would state in its plan for the roles these tests plan.
+var testLayouts = map[string]plan.TPLayout{"recurrent_in_proj_qkvz": plan.TPColumn, "recurrent_in_proj_ba": plan.TPColumn,
+	"qkv_proj": plan.TPColumn, "index_qk_proj": plan.TPColumn}
+
+func (emitAll) Layout(_ string, n model.Node, _ int) plan.TPLayout { return testLayouts[n.Role] }
 
 // emitNone drops every conditional node, which is the single-rank layout.
 type emitNone struct{}
 
 func (emitNone) Runs(string, model.Node) (bool, error) { return false, nil }
 
-func (emitNone) Layout(_ string, n model.Node, _ int) model.TPLayout { return n.TP }
+func (emitNone) Layout(_ string, n model.Node, _ int) plan.TPLayout { return testLayouts[n.Role] }
 
 // emitUnknown decides nothing, standing in for an emitter that is asked about a node it has no
 // decision for.
@@ -31,7 +39,7 @@ func (emitUnknown) Runs(string, model.Node) (bool, error) {
 	return false, fmt.Errorf("no decision for this node")
 }
 
-func (emitUnknown) Layout(string, model.Node, int) model.TPLayout { return "" }
+func (emitUnknown) Layout(string, model.Node, int) plan.TPLayout { return "" }
 
 // hybridGraph mirrors the widest model in the catalog: 108 layers over three kinds, which
 // is the case that shows why a plan aggregates by kind.
@@ -43,20 +51,20 @@ func hybridGraph() *model.Graph {
 		{Op: model.OpAttention, HoldsEngineKV: model.Bool(true), AttentionKind: model.AttentionGQA,
 			NumQHeads: 64, NumKVHeads: 2, HeadDim: 128},
 		{Op: model.OpGEMM, N: hidden, K: hidden},
-		{Op: model.OpAllReduce, Emit: model.EmitTensorParallel},
+		{Op: model.OpAllReduce},
 	}}
 	moe := model.LayerKind{ID: "moe", Nodes: []model.Node{
 		{Op: model.OpElementwise},
 		{Op: model.OpGroupedGEMM, Shared: model.Bool(false), N: 5120, K: hidden, Experts: 512, TopK: 22,
 			SharedExperts: 1, SharedIntermediateSize: 10240},
-		{Op: model.OpAll2All, Emit: model.EmitExpertParallel},
+		{Op: model.OpAll2All},
 	}}
 	mamba := model.LayerKind{ID: "mamba", Nodes: []model.Node{
 		{Op: model.OpElementwise},
 		{Op: model.OpRecurrentUpdate, RecurrentKind: model.RecurrentMamba2,
 			NumHeads: 256, HeadDim: 64, StateSize: 128, NumGroups: 8, ConvKernel: 4,
 			IntermediateSize: 16384},
-		{Op: model.OpAllReduce, Emit: model.EmitTensorParallel},
+		{Op: model.OpAllReduce},
 	}}
 	seq := make([]string, 0, 108)
 	for len(seq) < 108 {
@@ -656,7 +664,7 @@ func TestTheMoEDispatchCarriesTheLatentWidth(t *testing.T) {
 	const hidden, latent = 8192, 4096
 	experts := model.Node{Op: model.OpGroupedGEMM, Shared: model.Bool(false), Role: "experts", N: 4096, K: hidden,
 		Experts: 256, TopK: 8, LatentSize: latent}
-	a2a := model.Node{Op: model.OpAll2All, Emit: model.EmitExpertParallel}
+	a2a := model.Node{Op: model.OpAll2All}
 	for _, c := range []struct {
 		what  string
 		nodes []model.Node
@@ -719,8 +727,8 @@ func TestGatedDeltaNetInputProjectionsAreTwoMatmuls(t *testing.T) {
 		return pl
 	}
 	gdn := plan(
-		model.Node{Op: model.OpGEMM, Role: "recurrent_in_proj_qkvz", N: 12288, K: hidden, TP: model.TPColumn},
-		model.Node{Op: model.OpGEMM, Role: "recurrent_in_proj_ba", N: 64, K: hidden, TP: model.TPColumn},
+		model.Node{Op: model.OpGEMM, Role: "recurrent_in_proj_qkvz", N: 12288, K: hidden},
+		model.Node{Op: model.OpGEMM, Role: "recurrent_in_proj_ba", N: 64, K: hidden},
 	)
 	if len(gdn.DenseGEMMs) != 2 {
 		t.Fatalf("GDN input projections planned as %d GEMMs, want 2 (vLLM launches two)", len(gdn.DenseGEMMs))
@@ -732,10 +740,41 @@ func TestGatedDeltaNetInputProjectionsAreTwoMatmuls(t *testing.T) {
 		t.Fatalf("GDN input projections launch %d kernels in the plan, want 2", gdn.Kernels)
 	}
 	attn := plan(
-		model.Node{Op: model.OpGEMM, Role: "qkv_proj", N: 9216, K: hidden, TP: model.TPColumn},
-		model.Node{Op: model.OpGEMM, Role: "index_qk_proj", N: 640, K: hidden, TP: model.TPColumn},
+		model.Node{Op: model.OpGEMM, Role: "qkv_proj", N: 9216, K: hidden},
+		model.Node{Op: model.OpGEMM, Role: "index_qk_proj", N: 640, K: hidden},
 	)
 	if len(attn.DenseGEMMs) != 1 || attn.DenseGEMMs[0].N != 9216+640 {
 		t.Fatalf("the engine's merged qkv and indexer projections must stay one GEMM, got %d (first n=%d)", len(attn.DenseGEMMs), attn.DenseGEMMs[0].N)
 	}
+}
+
+// recordedLayouts answers every collective as running, and each node's layout as the catalog graph
+// of the named model stated it before the engines took the sharding over (the recorded oracle,
+// testdata/graph-sharding/pre-strip.tsv): the layouts an engine's lowering states in its plan.
+type recordedLayouts struct{ model string }
+
+var (
+	recordedOnce sync.Once
+	recorded     map[string]plan.TPLayout
+)
+
+func (recordedLayouts) Runs(string, model.Node) (bool, error) { return true, nil }
+
+func (r recordedLayouts) Layout(section string, n model.Node, index int) plan.TPLayout {
+	recordedOnce.Do(func() {
+		recorded = map[string]plan.TPLayout{}
+		f, err := os.Open("../../../../testdata/graph-sharding/pre-strip.tsv")
+		if err != nil {
+			panic(err)
+		}
+		defer f.Close()
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			p := strings.Split(sc.Text(), "\t")
+			if p[5] != "" {
+				recorded[strings.Join(p[:5], "\t")] = plan.TPLayout(p[5])
+			}
+		}
+	})
+	return recorded[fmt.Sprintf("%s\t%s\t%s\t%s\t%d", r.model, section, n.Op, n.Role, index)]
 }

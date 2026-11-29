@@ -16,15 +16,15 @@ func towerOf(hidden int) model.Tower {
 		Modality: model.TowerImage, Input: model.TowerInput{PatchSize: 14, Channels: 3},
 		MergeRatio: 4, OutputHiddenSize: hidden, Parallel: model.EncoderTensor, WeightDType: model.DTypeBF16,
 		Embedding: []model.EncoderNode{
-			{Op: model.EncoderGEMM, Role: "patch_embed", N: 1152, K: 588, Bias: true, TP: model.TPReplicated},
+			{Op: model.EncoderGEMM, Role: "patch_embed", N: 1152, K: 588, Bias: true},
 			{Op: model.EncoderElementwise, Role: "pos_embed", BytesPerRow: 4608, Params: 64 * 64 * 1152},
 		},
 		LayerKinds: []model.EncoderLayerKind{{ID: "block", Nodes: []model.EncoderNode{
-			{Op: model.EncoderGEMM, Role: "qkv", N: 3456, K: 1152, Bias: true, TP: model.TPColumn},
-			{Op: model.EncoderAttention, NumHeads: 16, HeadDim: 72, TP: model.TPSharded},
-			{Op: model.EncoderGEMM, Role: "o", N: 1152, K: 1152, Bias: true, TP: model.TPRow},
-			{Op: model.EncoderGEMM, Role: "fc1", N: 4304, K: 1152, Bias: true, TP: model.TPColumn},
-			{Op: model.EncoderGEMM, Role: "fc2", N: 1152, K: 4304, Bias: true, TP: model.TPRow},
+			{Op: model.EncoderGEMM, Role: "qkv", N: 3456, K: 1152, Bias: true},
+			{Op: model.EncoderAttention, NumHeads: 16, HeadDim: 72},
+			{Op: model.EncoderGEMM, Role: "o", N: 1152, K: 1152, Bias: true},
+			{Op: model.EncoderGEMM, Role: "fc1", N: 4304, K: 1152, Bias: true},
+			{Op: model.EncoderGEMM, Role: "fc2", N: 1152, K: 4304, Bias: true},
 		}}},
 		Stack: model.Stack{Pattern: []string{"block"}, Repeat: 27},
 		Projector: []model.EncoderNode{
@@ -136,7 +136,7 @@ func TestTowerAttentionDoesNotCrossImages(t *testing.T) {
 		tw := towerOf(h)
 		tw.Embedding, tw.Projector = nil, nil
 		tw.LayerKinds = []model.EncoderLayerKind{{ID: "block", Nodes: []model.EncoderNode{
-			{Op: model.EncoderAttention, NumHeads: 16, HeadDim: 72, TP: model.TPSharded}}}}
+			{Op: model.EncoderAttention, NumHeads: 16, HeadDim: 72}}}}
 		return tw
 	}
 	k := build(t, towerCase(t, 4, attnOnly, sharded))
@@ -181,8 +181,8 @@ func TestResidentWeightsIncludeTheTowerUnlessTheEngineDropsIt(t *testing.T) {
 	add := func(n model.EncoderNode) {
 		b := float64(n.ParamCount()) * 2
 		wholeBytes += b
-		switch n.TP {
-		case model.TPColumn, model.TPRow, model.TPSharded:
+		switch towerTestLayout(n) {
+		case plan.TPColumn, plan.TPRow, plan.TPSharded:
 			shardedBytes += b / tp
 		default:
 			shardedBytes += b
@@ -243,8 +243,23 @@ func TestBatchSplitSpreadsImagesOverRanks(t *testing.T) {
 	}
 }
 
-// towerFixtureLayouts is the layout each node of the tower states for itself, as the plan an
-// engine's lowering states them.
+// towerTestLayout is how the engine divides each node of towerOf's tower, by op and role: the
+// layouts the Kimi-MoonViT-shaped tower's nodes divide by in vLLM's model code.
+func towerTestLayout(n model.EncoderNode) plan.TPLayout {
+	switch {
+	case n.Op == model.EncoderAttention:
+		return plan.TPSharded
+	case n.Op == model.EncoderGEMM && n.Role == "patch_embed":
+		return plan.TPReplicated
+	case n.Op == model.EncoderGEMM && (n.Role == "qkv" || n.Role == "fc1"):
+		return plan.TPColumn
+	case n.Op == model.EncoderGEMM && (n.Role == "o" || n.Role == "fc2"):
+		return plan.TPRow
+	}
+	return ""
+}
+
+// towerFixtureLayouts is the plan an engine's lowering states for the tower: each node's layout.
 func towerFixtureLayouts(t model.Tower) []plan.NodeLayout {
 	var out []plan.NodeLayout
 	section := func(name string, nodes []model.EncoderNode) {
@@ -253,8 +268,8 @@ func towerFixtureLayouts(t model.Tower) []plan.NodeLayout {
 			k := string(n.Op) + "/" + n.Role
 			i := nth[k]
 			nth[k]++
-			if n.TP != "" {
-				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: string(n.TP)})
+			if l := towerTestLayout(n); l != "" {
+				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: l})
 			}
 		}
 	}
@@ -274,7 +289,7 @@ func TestATowersLayoutsAreTheOnesTheEngineStates(t *testing.T) {
 	sharded := build(t, in).FixedBytes().Weights
 	none := cloneLowered(*in.Lowered)
 	e := *none.Encoder
-	e.Sharding = []plan.NodeLayout{{Section: "layer:nowhere", Op: "gemm", Role: "x", TP: "column"}}
+	e.Sharding = []plan.NodeLayout{{Section: "layer:nowhere", Op: "gemm", Role: "x", TP: plan.TPColumn}}
 	none.Encoder = &e
 	in.Lowered = &none
 	if whole := build(t, in).FixedBytes().Weights; whole <= sharded {

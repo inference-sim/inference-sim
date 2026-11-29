@@ -3,6 +3,7 @@ package latencykernel
 import (
 	"testing"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"gopkg.in/yaml.v3"
@@ -62,8 +63,12 @@ func withoutRole(t *testing.T, g *model.Graph, kind, role string) (*model.Graph,
 func TestMambaInputProjectionAddsItsWeightAndStepTime(t *testing.T) {
 	c := typedRoleCase(t, "nemotron-3.5-lightning-30b-a3b-bf16")
 	old, node, layers := withoutRole(t, c.in.Model, "mamba", "recurrent_in_proj")
-	if node.Op != model.OpGEMM || node.TP != model.TPColumn {
-		t.Fatalf("recurrent_in_proj is %s with tp %q; want a column-split GEMM", node.Op, node.TP)
+	column := false
+	for _, l := range c.in.Lowered.Plan.Sharding {
+		column = column || (l.Role == "recurrent_in_proj" && l.TP == plan.TPColumn)
+	}
+	if node.Op != model.OpGEMM || !column {
+		t.Fatalf("recurrent_in_proj is %s, column-split in the plan %t; want a column-split GEMM", node.Op, column)
 	}
 	pool := c.in.Deployment.Pools[c.in.PoolIndex].Parallel
 	if pool.PP > 1 {

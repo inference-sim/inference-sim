@@ -37,14 +37,12 @@ layer_kinds:
     weight_dtype: bf16
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
     role: router
     n: 128
     k: 2880
-    tp: replicated
     weight_dtype: bf16
     bias_dtype: bf16
   - op: GroupedGEMM
@@ -58,10 +56,8 @@ layer_kinds:
     bias_dtype: bf16
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
@@ -105,14 +101,12 @@ layer_kinds:
     weight_dtype: bf16
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
     role: router
     n: 128
     k: 2880
-    tp: replicated
     weight_dtype: bf16
     bias_dtype: bf16
   - op: GroupedGEMM
@@ -126,10 +120,8 @@ layer_kinds:
     bias_dtype: bf16
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
