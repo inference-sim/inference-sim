@@ -902,14 +902,14 @@ func (k TransferKind) Valid() bool {
 type LayerSpan struct{ Start, End int }
 
 // NodeLayout is the tensor-parallel layout of one node of the pool's model graph: the part of the
-// graph it is in (Section, as for a CollectiveRun), its primitive (Op) and Role, and which of the
-// nodes of that op and role in the section it is (Index, from 0, in the section's order). TP is the layout.
+// graph it is in (Section, as for a CollectiveRun), its place in that part (Position, from 0, over
+// every node the part lists) and its primitive (Op). A node is found by where it is, not by the
+// label it carries: relabelling a node moves no price (SUB-11, SUB-20).
 type NodeLayout struct {
-	Section string
-	Op      string
-	Role    string
-	Index   int
-	TP      TPLayout
+	Section  string
+	Position int
+	Op       string
+	TP       TPLayout
 }
 
 // TPLayout is how the engine divides one node's work and weights across the tensor-parallel ranks.

@@ -116,16 +116,12 @@ func nodeLayouts(s, ds sharding, g *model.Graph, sp *model.Speculator, draftKind
 	targetKinds []model.LayerKind) []plan.NodeLayout {
 	var out []plan.NodeLayout
 	_ = sections(s, ds, g, sp, draftKinds, targetKinds, func(name, _ string, owner sharding, nodes []model.Node) error {
-		nth := map[string]int{}
-		for _, n := range nodes {
-			key := string(n.Op) + "/" + n.Role
-			i := nth[key]
-			nth[key]++
+		for i, n := range nodes {
 			if n.Op.Collective() {
 				continue
 			}
 			if l := owner.tpLayout(n); l != "" {
-				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: l})
+				out = append(out, plan.NodeLayout{Section: name, Position: i, Op: string(n.Op), TP: l})
 			}
 		}
 		return nil

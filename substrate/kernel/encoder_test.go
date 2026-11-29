@@ -263,13 +263,9 @@ func towerTestLayout(n model.EncoderNode) plan.TPLayout {
 func towerFixtureLayouts(t model.Tower) []plan.NodeLayout {
 	var out []plan.NodeLayout
 	section := func(name string, nodes []model.EncoderNode) {
-		nth := map[string]int{}
-		for _, n := range nodes {
-			k := string(n.Op) + "/" + n.Role
-			i := nth[k]
-			nth[k]++
+		for i, n := range nodes {
 			if l := towerTestLayout(n); l != "" {
-				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: l})
+				out = append(out, plan.NodeLayout{Section: name, Position: i, Op: string(n.Op), TP: l})
 			}
 		}
 	}
@@ -289,7 +285,7 @@ func TestATowersLayoutsAreTheOnesTheEngineStates(t *testing.T) {
 	sharded := build(t, in).FixedBytes().Weights
 	none := cloneLowered(*in.Lowered)
 	e := *none.Encoder
-	e.Sharding = []plan.NodeLayout{{Section: "layer:nowhere", Op: "gemm", Role: "x", TP: plan.TPColumn}}
+	e.Sharding = []plan.NodeLayout{{Section: "layer:nowhere", Op: "gemm", TP: plan.TPColumn}}
 	none.Encoder = &e
 	in.Lowered = &none
 	if whole := build(t, in).FixedBytes().Weights; whole <= sharded {

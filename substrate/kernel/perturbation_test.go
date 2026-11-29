@@ -595,11 +595,12 @@ func TestChangingALabelChangesNoPriceOrIsListed(t *testing.T) {
 				in := c.in
 				in.Model = &g
 				// The plan names a collective by its role, so the decisions are stated again for the
-				// renamed graph: the engine would state them for it, by the same conditions.
+				// renamed graph: the engine states a collective's decision for the node where it is,
+				// by the same conditions.
 				low := cloneLowered(*in.Lowered)
-				low.Plan.Collectives.Runs = nil
+				low.Plan.Collectives.Runs = renamedRuns(c.in, in)
 				in.Lowered = &low
-				k, err := New(completeRuns(in))
+				k, err := New(in)
 				if err != nil {
 					failed[i] = fmt.Sprintf("%s with every role renamed: %v", c.label, err)
 					continue

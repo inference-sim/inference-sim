@@ -387,14 +387,14 @@ func (p PoolPlan) ValidateResolved() error {
 	}
 	for i, l := range p.Sharding {
 		switch {
-		case l.Section == "" || l.Op == "" || l.Index < 0:
-			bad = append(bad, fmt.Sprintf("Sharding[%d] names no section or no op, or a negative index", i))
+		case l.Section == "" || l.Op == "" || l.Position < 0:
+			bad = append(bad, fmt.Sprintf("Sharding[%d] names no section or no op, or a negative position", i))
 		case l.TP == TPDefault || !l.TP.ValidFor(l.Op):
 			bad = append(bad, fmt.Sprintf("Sharding[%d] states the layout %q for a %s node, which is not a layout it accepts", i, l.TP, l.Op))
 		}
 		for j := range i {
-			if o := p.Sharding[j]; o.Section == l.Section && o.Op == l.Op && o.Role == l.Role && o.Index == l.Index {
-				bad = append(bad, fmt.Sprintf("Sharding[%d] names %s %q #%d in %q, which Sharding[%d] already does", i, l.Op, l.Role, l.Index, l.Section, j))
+			if o := p.Sharding[j]; o.Section == l.Section && o.Position == l.Position {
+				bad = append(bad, fmt.Sprintf("Sharding[%d] names position %d of %q, which Sharding[%d] already does", i, l.Position, l.Section, j))
 			}
 		}
 	}

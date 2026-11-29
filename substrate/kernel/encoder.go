@@ -311,20 +311,17 @@ type laidTower struct {
 // laidTower puts the engine's layouts on the tower's nodes.
 func (k *Kernel) laidTower(t model.Tower) laidTower {
 	type key struct {
-		section, op, role string
-		index             int
+		section, op string
+		position    int
 	}
 	by := make(map[key]plan.TPLayout, len(k.encoder.Sharding))
 	for _, l := range k.encoder.Sharding {
-		by[key{l.Section, l.Op, l.Role, l.Index}] = l.TP
+		by[key{l.Section, l.Op, l.Position}] = l.TP
 	}
 	apply := func(section string, in []model.EncoderNode) []towerNode {
 		out := make([]towerNode, len(in))
-		nth := map[string]int{}
 		for i, n := range in {
-			c := string(n.Op) + "/" + n.Role
-			out[i] = towerNode{EncoderNode: n, tp: by[key{section, string(n.Op), n.Role, nth[c]}]}
-			nth[c]++
+			out[i] = towerNode{EncoderNode: n, tp: by[key{section, string(n.Op), i}]}
 		}
 		return out
 	}

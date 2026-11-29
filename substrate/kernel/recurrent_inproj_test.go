@@ -64,8 +64,13 @@ func TestMambaInputProjectionAddsItsWeightAndStepTime(t *testing.T) {
 	c := typedRoleCase(t, "nemotron-3.5-lightning-30b-a3b-bf16")
 	old, node, layers := withoutRole(t, c.in.Model, "mamba", "recurrent_in_proj")
 	column := false
-	for _, l := range c.in.Lowered.Plan.Sharding {
-		column = column || (l.Role == "recurrent_in_proj" && l.TP == plan.TPColumn)
+	for _, k := range c.in.Model.LayerKinds {
+		if k.ID != "mamba" {
+			continue
+		}
+		for j, n := range k.Nodes {
+			column = column || (n.Role == "recurrent_in_proj" && statedLayout(c.in, k.ID, k.Nodes, j) == plan.TPColumn)
+		}
 	}
 	if node.Op != model.OpGEMM || !column {
 		t.Fatalf("recurrent_in_proj is %s, column-split in the plan %t; want a column-split GEMM", node.Op, column)
@@ -80,6 +85,12 @@ func TestMambaInputProjectionAddsItsWeightAndStepTime(t *testing.T) {
 	}
 	in := c.in
 	in.Model = old
+	// The plan states each node by its place in its part, and the node's removal moves the places:
+	// the engine states the layouts of the graph it is given.
+	moved := cloneLowered(*in.Lowered)
+	moved.Plan.Sharding = nil
+	in.Lowered = &moved
+	in = completeRuns(in)
 	without, err := New(in)
 	if err != nil {
 		t.Fatal(err)

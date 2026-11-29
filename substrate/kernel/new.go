@@ -725,8 +725,8 @@ type emitter struct {
 type collectiveKey struct{ section, op, role string }
 
 type layoutKey struct {
-	section, op, role string
-	index             int
+	section, op string
+	position    int
 }
 
 func newEmitter(runs []plan.CollectiveRun, layouts []plan.NodeLayout) emitter {
@@ -735,15 +735,15 @@ func newEmitter(runs []plan.CollectiveRun, layouts []plan.NodeLayout) emitter {
 		e.runs[collectiveKey{r.Section, r.Op, r.Role}] = r.Runs
 	}
 	for _, l := range layouts {
-		e.layouts[layoutKey{l.Section, l.Op, l.Role, l.Index}] = plan.TPLayout(l.TP)
+		e.layouts[layoutKey{l.Section, l.Op, l.Position}] = l.TP
 	}
 	return e
 }
 
 // Layout is how the engine divides the node across the tensor-parallel ranks, "" where it states
 // no layout (Plan.Sharding).
-func (e emitter) Layout(section string, n model.Node, index int) plan.TPLayout {
-	return e.layouts[layoutKey{section, string(n.Op), n.Role, index}]
+func (e emitter) Layout(section string, n model.Node, position int) plan.TPLayout {
+	return e.layouts[layoutKey{section, string(n.Op), position}]
 }
 
 func (e emitter) Runs(section string, n model.Node) (bool, error) {

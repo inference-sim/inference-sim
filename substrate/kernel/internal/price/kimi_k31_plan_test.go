@@ -20,7 +20,7 @@ func kimiK31Plan(t *testing.T) PlannedLayer {
 	if err := yaml.Unmarshal(b, &g); err != nil {
 		t.Fatal(err)
 	}
-	p, err := BuildPlan(&g, recordedLayouts{model: "kimi-k3.1"}, 2, 2)
+	p, err := BuildPlan(&g, recordedLayouts{model: "kimi-k3.1", g: &g}, 2, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

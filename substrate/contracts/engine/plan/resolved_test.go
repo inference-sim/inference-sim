@@ -112,7 +112,7 @@ func TestTPLayoutByOp(t *testing.T) {
 
 // The engine's layouts are refused where the op does not accept them, as the graph's were.
 func TestAPlanThatStatesALayoutItsNodeDoesNotAcceptIsRefused(t *testing.T) {
-	p := PoolPlan{Sharding: []NodeLayout{{Section: "layer:a", Op: "GEMM", Role: "x", TP: TPSharded}}}
+	p := PoolPlan{Sharding: []NodeLayout{{Section: "layer:a", Op: "GEMM", TP: TPSharded}}}
 	if err := p.ValidateResolved(); err == nil || !strings.Contains(err.Error(), "Sharding[0]") {
 		t.Errorf("a sharded GEMM was accepted: %v", err)
 	}

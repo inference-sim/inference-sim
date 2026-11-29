@@ -3,6 +3,7 @@
 package latencykernel_test
 
 import (
+	"fmt"
 	. "github.com/inference-sim/inference-sim/substrate/kernel"
 	"strings"
 
@@ -196,7 +197,7 @@ func TestMxfp4PadsTensorParallelExperts(t *testing.T) {
 func TestReplicatedNodesAreNotDividedByTP(t *testing.T) {
 	base := build(t, fixtureInputs(t, v41))
 	in := fixtureInputs(t, v41)
-	repl := buildEditingPlan(t, in, replicateRole("wq_b"))
+	repl := buildEditingPlan(t, in, replicateRole(in.Model, "wq_b"))
 	if repl.FixedBytes().Weights <= base.FixedBytes().Weights {
 		t.Error("replicating wq_b did not raise the resident bytes")
 	}
@@ -299,12 +300,26 @@ func TestScaleBytesAreResident(t *testing.T) {
 }
 
 // replicateRole edits a plan so the engine states every node of the role replicated: the layout the
-// graph used to state for it is the engine's statement now (Plan.Sharding).
-func replicateRole(role string) func(*plan.Lowered) {
+// graph used to state for it is the engine's statement now (Plan.Sharding), by the node's place in
+// its layer kind. A node with no stated layout gains one.
+func replicateRole(g *model.Graph, role string) func(*plan.Lowered) {
 	return func(l *plan.Lowered) {
-		for i := range l.Plan.Sharding {
-			if l.Plan.Sharding[i].Role == role {
-				l.Plan.Sharding[i].TP = plan.TPReplicated
+		stated := map[string]int{}
+		for i, e := range l.Plan.Sharding {
+			stated[fmt.Sprintf("%s/%d", e.Section, e.Position)] = i
+		}
+		for _, k := range g.LayerKinds {
+			for pos, n := range k.Nodes {
+				if n.Role != role {
+					continue
+				}
+				key := fmt.Sprintf("%s/%d", plan.LayerSection(k.ID), pos)
+				if i, ok := stated[key]; ok {
+					l.Plan.Sharding[i].TP = plan.TPReplicated
+				} else {
+					l.Plan.Sharding = append(l.Plan.Sharding, plan.NodeLayout{Section: plan.LayerSection(k.ID),
+						Position: pos, Op: string(n.Op), TP: plan.TPReplicated})
+				}
 			}
 		}
 	}

@@ -67,12 +67,17 @@ func (s sharding) encoderTPLayout(n model.EncoderNode) plan.TPLayout {
 // (section: "layer", "embedding", "head" or a speculator part), whether its layer runs routed
 // experts, and its op and role.
 func (s sharding) emitCondition(section string, layerMoE bool, n model.Node) (emitCondition, error) {
-	key := fmt.Sprintf("%s|%t|%t|%s|%s|%t", section, layerMoE, s.modelMoE, n.Op, n.Role, s.own)
-	if v, ok := collectiveEmitByArch[s.arch][key]; ok {
-		return v, nil
-	}
-	if v, ok := collectiveEmit[key]; ok {
-		return v, nil
+	// Rules that cannot say whether the architecture owns its sequence parallelism (they are not this
+	// release's pack) leave the question open: the other answer's rule applies, as a graph that named
+	// its condition once did.
+	for _, own := range []bool{s.own, !s.own} {
+		key := fmt.Sprintf("%s|%t|%t|%s|%s|%t", section, layerMoE, s.modelMoE, n.Op, n.Role, own)
+		if v, ok := collectiveEmitByArch[s.arch][key]; ok {
+			return v, nil
+		}
+		if v, ok := collectiveEmit[key]; ok {
+			return v, nil
+		}
 	}
 	return "", fmt.Errorf("this engine's lowering has no rule for the %s %q of %s (%s)",
 		n.Op, n.Role, strings.TrimSpace(s.arch), section)
@@ -98,13 +103,9 @@ func (s sharding) towerLayouts(g *model.Graph) []plan.NodeLayout {
 	}
 	var out []plan.NodeLayout
 	section := func(name string, nodes []model.EncoderNode) {
-		nth := map[string]int{}
-		for _, n := range nodes {
-			key := string(n.Op) + "/" + n.Role
-			i := nth[key]
-			nth[key]++
+		for i, n := range nodes {
 			if l := s.encoderTPLayout(n); l != "" {
-				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: l})
+				out = append(out, plan.NodeLayout{Section: name, Position: i, Op: string(n.Op), TP: l})
 			}
 		}
 	}

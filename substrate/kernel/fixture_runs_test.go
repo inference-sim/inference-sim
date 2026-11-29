@@ -235,7 +235,7 @@ func fixtureLayouts(in Inputs, g *model.Graph) []plan.NodeLayout {
 	section := func(name string, nodes []model.Node) {
 		mn, sn := fixtureSection(in, name)
 		nth := map[string]int{}
-		for _, n := range nodes {
+		for pos, n := range nodes {
 			key := string(n.Op) + "/" + n.Role
 			i := nth[key]
 			nth[key]++
@@ -243,7 +243,7 @@ func fixtureLayouts(in Inputs, g *model.Graph) []plan.NodeLayout {
 				continue
 			}
 			if m, ok := fixtureMarking(mn, sn, string(n.Op), n.Role, i); ok && m.tp != "" {
-				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: plan.TPLayout(m.tp)})
+				out = append(out, plan.NodeLayout{Section: name, Position: pos, Op: string(n.Op), TP: plan.TPLayout(m.tp)})
 			}
 		}
 	}
@@ -263,16 +263,76 @@ func fixtureLayouts(in Inputs, g *model.Graph) []plan.NodeLayout {
 // statedLayout is the layout the plan states for nodes[j] of the layer kind kindID, "" where it
 // states none.
 func statedLayout(in Inputs, kindID string, nodes []model.Node, j int) plan.TPLayout {
-	idx := 0
-	for _, o := range nodes[:j] {
-		if o.Op == nodes[j].Op && o.Role == nodes[j].Role {
-			idx++
-		}
-	}
 	for _, l := range in.Lowered.Plan.Sharding {
-		if l.Section == plan.LayerSection(kindID) && l.Op == string(nodes[j].Op) && l.Role == nodes[j].Role && l.Index == idx {
+		if l.Section == plan.LayerSection(kindID) && l.Op == string(nodes[j].Op) && l.Position == j {
 			return l.TP
 		}
 	}
 	return ""
+}
+
+// fixtureGraph is the graph the kernel will plan for these inputs: the model as the chip's capability
+// family states it, with a drafter grafted on.
+func fixtureGraph(in Inputs) (*model.Graph, bool) {
+	family, _ := in.Chip.CapabilityMajor()
+	g, err := in.Model.ForCapability(family)
+	if err != nil {
+		return nil, false
+	}
+	if in.Draft != nil {
+		d, err := in.Draft.ForCapability(family)
+		if err != nil {
+			return nil, false
+		}
+		if g, err = withDrafter(g, d); err != nil {
+			return nil, false
+		}
+	}
+	return g, true
+}
+
+// renamedRuns restates a plan's collective decisions for a graph whose roles were renamed, node for
+// node by place: the decision of a node is where it is, not what it is called.
+func renamedRuns(in, renamed Inputs) []plan.CollectiveRun {
+	g0, ok0 := fixtureGraph(in)
+	g1, ok1 := fixtureGraph(renamed)
+	if !ok0 || !ok1 {
+		return nil
+	}
+	by := map[collectiveKey]bool{}
+	for _, r := range in.Lowered.Plan.Collectives.Runs {
+		by[collectiveKey{r.Section, r.Op, r.Role}] = r.Runs
+	}
+	var out []plan.CollectiveRun
+	pair := func(name string, a, b []model.Node) {
+		for i := range a {
+			if !a[i].Op.Collective() || i >= len(b) {
+				continue
+			}
+			if r, ok := by[collectiveKey{name, string(a[i].Op), a[i].Role}]; ok {
+				out = append(out, plan.CollectiveRun{Section: name, Op: string(b[i].Op), Role: b[i].Role, Runs: r})
+			}
+		}
+	}
+	for i, lk := range g0.LayerKinds {
+		pair(plan.LayerSection(lk.ID), lk.Nodes, g1.LayerKinds[i].Nodes)
+	}
+	pair(plan.SectionHead, g0.Head, g1.Head)
+	pair(plan.SectionEmbedding, g0.Embedding, g1.Embedding)
+	if g0.Speculator != nil && g1.Speculator != nil {
+		pair(plan.SectionDraftEmbedding, g0.Speculator.Embedding, g1.Speculator.Embedding)
+		pair(plan.SectionDraftHead, g0.Speculator.Head, g1.Speculator.Head)
+		pair(plan.SectionDraftSeqHead, g0.Speculator.SequentialHead, g1.Speculator.SequentialHead)
+	}
+	return out
+}
+
+// restated is the inputs with the layouts an engine states for the model they hold now: the plan
+// names a node by its place in its part, so a test that removes nodes from the graph has the
+// engine state them again.
+func restated(in Inputs) Inputs {
+	low := cloneLowered(*in.Lowered)
+	low.Plan.Sharding = nil
+	in.Lowered = &low
+	return completeRuns(in)
 }

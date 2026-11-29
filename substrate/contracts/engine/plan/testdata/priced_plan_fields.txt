@@ -25,8 +25,7 @@ BatchLimits.Requests # kernel: TestEachResolvedPlanSettingMovesAPrice
 BatchLimits.Tokens # kernel: TestEachResolvedPlanSettingMovesAPrice
 NodeLayout.Section # kernel: TestTheLayoutThePlanStatesForANodeIsWhatTheCostModelDividesItBy
 NodeLayout.Op # kernel: TestTheLayoutThePlanStatesForANodeIsWhatTheCostModelDividesItBy
-NodeLayout.Role # kernel: TestTheLayoutThePlanStatesForANodeIsWhatTheCostModelDividesItBy
-NodeLayout.Index # kernel: TestTheLayoutThePlanStatesForANodeIsWhatTheCostModelDividesItBy
+NodeLayout.Position # kernel: TestTheLayoutThePlanStatesForANodeIsWhatTheCostModelDividesItBy
 NodeLayout.TP # kernel: TestTheLayoutThePlanStatesForANodeIsWhatTheCostModelDividesItBy
 PoolPlan.Sharding # kernel: TestTheLayoutThePlanStatesForANodeIsWhatTheCostModelDividesItBy
 PoolPlan.Stages # kernel: TestThePipelineStagesTheEngineStatesMoveThePriceAndAreChecked

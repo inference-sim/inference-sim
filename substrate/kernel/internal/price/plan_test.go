@@ -751,7 +751,10 @@ func TestGatedDeltaNetInputProjectionsAreTwoMatmuls(t *testing.T) {
 // recordedLayouts answers every collective as running, and each node's layout as the catalog graph
 // of the named model stated it before the engines took the sharding over (the recorded oracle,
 // testdata/graph-sharding/pre-strip.tsv): the layouts an engine's lowering states in its plan.
-type recordedLayouts struct{ model string }
+type recordedLayouts struct {
+	model string
+	g     *model.Graph
+}
 
 var (
 	recordedOnce sync.Once
@@ -760,7 +763,7 @@ var (
 
 func (recordedLayouts) Runs(string, model.Node) (bool, error) { return true, nil }
 
-func (r recordedLayouts) Layout(section string, n model.Node, index int) plan.TPLayout {
+func (r recordedLayouts) Layout(section string, n model.Node, position int) plan.TPLayout {
 	recordedOnce.Do(func() {
 		recorded = map[string]plan.TPLayout{}
 		f, err := os.Open("../../../../testdata/graph-sharding/pre-strip.tsv")
@@ -776,5 +779,24 @@ func (r recordedLayouts) Layout(section string, n model.Node, index int) plan.TP
 			}
 		}
 	})
-	return recorded[fmt.Sprintf("%s\t%s\t%s\t%s\t%d", r.model, section, n.Op, n.Role, index)]
+	var nodes []model.Node
+	switch {
+	case section == plan.SectionHead:
+		nodes = r.g.Head
+	case section == plan.SectionEmbedding:
+		nodes = r.g.Embedding
+	default:
+		for _, lk := range r.g.LayerKinds {
+			if plan.LayerSection(lk.ID) == section {
+				nodes = lk.Nodes
+			}
+		}
+	}
+	k := 0
+	for _, o := range nodes[:position] {
+		if o.Op == n.Op && o.Role == n.Role {
+			k++
+		}
+	}
+	return recorded[fmt.Sprintf("%s\t%s\t%s\t%s\t%d", r.model, section, n.Op, n.Role, k)]
 }

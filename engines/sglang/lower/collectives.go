@@ -127,16 +127,12 @@ func nodeLayouts(g *model.Graph) []plan.NodeLayout {
 	s := shardingOf(g)
 	var out []plan.NodeLayout
 	section := func(name string, nodes []model.Node) {
-		nth := map[string]int{}
-		for _, n := range nodes {
-			key := string(n.Op) + "/" + n.Role
-			i := nth[key]
-			nth[key]++
+		for i, n := range nodes {
 			if n.Op.Collective() {
 				continue
 			}
 			if l := s.tpLayout(n); l != "" {
-				out = append(out, plan.NodeLayout{Section: name, Op: string(n.Op), Role: n.Role, Index: i, TP: l})
+				out = append(out, plan.NodeLayout{Section: name, Position: i, Op: string(n.Op), TP: l})
 			}
 		}
 	}

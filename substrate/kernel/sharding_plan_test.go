@@ -29,11 +29,10 @@ func TestTheLayoutThePlanStatesForANodeIsWhatTheCostModelDividesItBy(t *testing.
 	}
 	was := prices(t, base)
 	for name, edit := range map[string]func(*plan.NodeLayout){
-		"TP":      func(l *plan.NodeLayout) { l.TP = "column" },
-		"Section": func(l *plan.NodeLayout) { l.Section = "layer:nowhere" },
-		"Op":      func(l *plan.NodeLayout) { l.Op = "Elementwise" },
-		"Role":    func(l *plan.NodeLayout) { l.Role = "nothing" },
-		"Index":   func(l *plan.NodeLayout) { l.Index += 7 },
+		"TP":       func(l *plan.NodeLayout) { l.TP = "column" },
+		"Section":  func(l *plan.NodeLayout) { l.Section = "layer:nowhere" },
+		"Op":       func(l *plan.NodeLayout) { l.Op = "Elementwise" },
+		"Position": func(l *plan.NodeLayout) { l.Position += 1000 },
 	} {
 		in := planCase(t, d, "deepseek-v4.1-flash", "h200", 1, parallel, nil)
 		l := cloneLowered(*in.Lowered)
