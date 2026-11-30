@@ -21,6 +21,7 @@ type kvOffload struct {
 	Copies         int    `yaml:"copies"`
 	EvictionPolicy string `yaml:"eviction_policy"`
 	BlockSize      int    `yaml:"block_size"`
+	PromptOnly     *bool  `yaml:"offload_prompt_only"`
 }
 
 func preparedOffload(t *testing.T, spec engine.Spec) (kvOffload, int64) {
@@ -224,6 +225,45 @@ func TestOffloadMappingBlocksPerChunk(t *testing.T) {
 	o, _ := preparedOffload(t, engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r})
 	if o.BlockSize != 64 {
 		t.Fatalf("kv_offload block_size %d, want 4 blocks of 16 tokens", o.BlockSize)
+	}
+}
+
+// offload_prompt_only in the connector options reaches the engine's kv_offload as stated, and an
+// unstated one stays unstated (the engine's default, vLLM's true): with it false a request's
+// generated blocks are offloaded too (vllm/v1/kv_offload/base.py:877-883@3b3ffc97).
+func TestOffloadMappingPromptOnly(t *testing.T) {
+	Register()
+	raw, err := os.ReadFile(filepath.Join("testdata", "muse-h200-roce-armD-pp1-sync.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		options string
+		want    *bool
+	}{
+		"unstated": {"", nil},
+		"false":    {"  connector_options: {offload_prompt_only: false}\n", new(bool)},
+		"true":     {"  connector_options: {offload_prompt_only: true}\n", func() *bool { b := true; return &b }()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := strings.Replace(string(raw), "  eviction_policy: lru\n", "  eviction_policy: lru\n"+c.options, 1)
+			path := filepath.Join(t.TempDir(), "s.yaml")
+			if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			r := roots(t, "muse-h200-roce-armD-pp1-sync.yaml")
+			r[RootScenario] = path
+			o, _ := preparedOffload(t, engine.Spec{Kind: "vllm", UpstreamVersion: "0.33.0", Roots: r})
+			if (o.PromptOnly == nil) != (c.want == nil) || (o.PromptOnly != nil && *o.PromptOnly != *c.want) {
+				show := func(b *bool) string {
+					if b == nil {
+						return "unstated"
+					}
+					return fmt.Sprint(*b)
+				}
+				t.Fatalf("kv_offload offload_prompt_only %s, want %s", show(o.PromptOnly), show(c.want))
+			}
+		})
 	}
 }
 
