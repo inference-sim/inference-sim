@@ -339,7 +339,7 @@ func sparseCausalFLOPs(chunks []chunk, window, topk, ratio int) float64 {
 // hidden-width read and write a step, small beside the LM head. A node that states one --
 // DeepSeek-V4.1's mHC collapse, tens of kilobytes a token -- is.
 func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
-	perResource *[numResources]float64) float64 {
+	perResource *acct) float64 {
 	var headSM, weightBytes float64
 	elementwise := s.tokensF * head.ElementwiseReplicatedBytesPerToken
 	if k.layout.ModelSequenceParallel {
@@ -380,6 +380,9 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 	perResource[idxHBM] += headHBM
 	perResource[idxNVLink] += onNode
 	perResource[idxNIC] += crossNode
+	perResource[clsDense] += headSM - mhcSM + weightBytes/k.hbmBytesPerSecond
+	perResource[clsElementwise] += elementwise/k.hbmBytesPerSecond + mhcSM
+	perResource[clsCollectives] += onNode + crossNode
 	return math.Max(math.Max(headSM, headHBM), math.Max(onNode, crossNode))
 }
 

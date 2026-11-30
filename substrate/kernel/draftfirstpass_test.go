@@ -141,7 +141,7 @@ func TestTheFirstPassIsTheDraftLayersPricedOverTheScheduledRows(t *testing.T) {
 	}
 	b := kernel.Batch{DecodeThreshold: 4, Reqs: reqs}
 	body := func(s stepShape) float64 {
-		var per [numResources]float64
+		var per acct
 		pl := k.plan.Draft
 		t := k.priceLayers(pl.Layers, nil, k.draftLayerKV, &s, &per)
 		return t + k.priceLayers([]price.PlannedLayer{pl.Embedding}, nil, []layerKV{{}}, &s, &per)

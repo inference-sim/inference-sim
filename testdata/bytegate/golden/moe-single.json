@@ -1721,6 +1721,44 @@
         "busy_share": 0.9933862274844316,
         "cache_hit_rate": 0,
         "cache_hit_rate_whole_run": 0,
+        "class_shares": {
+          "decode": {
+            "seconds": 11.030248000000014,
+            "shares": {
+              "collectives": 0.03549514702463962,
+              "dense_gemm": 0.10142201610155945,
+              "elementwise": 0.0002796224134447941,
+              "grouped_moe": 0.5903722547419864,
+              "other_attention": 0.06929523443121809,
+              "uncovered_host": 0.20313572528715063
+            },
+            "steps": 1271
+          },
+          "mixed": {
+            "seconds": 1.0841469999999997,
+            "shares": {
+              "collectives": 0.07194528005295435,
+              "dense_gemm": 0.04946706489267571,
+              "elementwise": 0.002853352778129461,
+              "grouped_moe": 0.7289591995653848,
+              "other_attention": 0.03023787145943326,
+              "uncovered_host": 0.11653723125142255
+            },
+            "steps": 39
+          },
+          "prefill": {
+            "seconds": 0.032529999999999996,
+            "shares": {
+              "collectives": 0.077694090514184,
+              "dense_gemm": 0.047032216863972104,
+              "elementwise": 0.0032299925490559423,
+              "grouped_moe": 0.699836637482829,
+              "other_attention": 0.024835885871383266,
+              "uncovered_host": 0.1473711767185757
+            },
+            "steps": 1
+          }
+        },
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.9058575740819309,
         "engine_admissions": 40,

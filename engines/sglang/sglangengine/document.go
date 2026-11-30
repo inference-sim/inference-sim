@@ -238,6 +238,19 @@ func (p *pricer) StepTime(b engine.Batch) engine.Duration {
 	return max(engine.Duration(p.k.StepTime(p.shape(b)).NoOverlap.Microseconds()), 1)
 }
 
+// StepClassNanos is where the pass's time goes by kernel class (core/sglang.ClassPricer), from the same shape StepTime priced.
+func (p *pricer) StepClassNanos(b engine.Batch) map[string]int64 {
+	e := p.k.StepTime(p.shape(b))
+	if len(e.PerClass) == 0 {
+		return nil
+	}
+	out := make(map[string]int64, len(e.PerClass))
+	for c, d := range e.PerClass {
+		out[string(c)] = d.Nanoseconds()
+	}
+	return out
+}
+
 // shape is the batch the cost model prices for a pass.
 func (p *pricer) shape(b engine.Batch) kernel.Batch {
 	// A request that schedules its decode width is a decode: SGLang's decode pass runs one token per
