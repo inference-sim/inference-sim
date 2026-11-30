@@ -640,9 +640,7 @@ func (cs *ClusterSimulator) wireInstance(inst *InstanceSimulator) {
 	})
 	// A WRITE to a peer is a transfer like a tier copy: it shares the links it crosses.
 	inst.setPeerWritePriced(func(id engine.TransferID, request string, demand kernel.TransferDemand, at int64) {
-		// The arbiter rounds the landing tick up. Use the same rounding for the
-		// uncontended price so a WRITE alone reports zero queueing delay.
-		alone := max(1, ceilTicks(demand.AloneTime().Nanoseconds()))
+		alone := AloneTicks(FlowOf(demand))
 		cs.admitTierFlow(demand, at, func(land int64) {
 			cs.recordP2PWrite(request, at, land, alone)
 			inst.drv.PeerWriteLanded(id, land)
