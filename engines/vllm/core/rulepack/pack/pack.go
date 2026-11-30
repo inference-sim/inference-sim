@@ -10,6 +10,7 @@ package pack
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -456,9 +457,34 @@ func (p *Pack) OwnsSequenceParallel(architecture string) bool {
 // ArchPaging is how an architecture's attention backends page the caches they own: the tokens a page
 // holds for each cache by name, and the byte alignment a packed record's page is padded to by the
 // capability family of the chip (the CUDA compute-capability major version).
+//
+// Blocks holds the tokens every chip gets; BlocksByFamily restates the tokens of the caches whose
+// backends take another page on a chip of that family (DeepSeek-V4.1's sparse caches take 64 on SM90 and
+// 128 on SM100).
 type ArchPaging struct {
-	Blocks    map[string]int
-	Alignment map[int]int
+	Blocks         map[string]int
+	BlocksByFamily map[int]map[string]int
+	Alignment      map[int]int
+}
+
+// Families are the capability families the rule states a page or an alignment for.
+func (a ArchPaging) Families() []int {
+	seen := map[int]bool{}
+	var out []int
+	add := func(f int) {
+		if !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	for f := range a.Alignment {
+		add(f)
+	}
+	for f := range a.BlocksByFamily {
+		add(f)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Paging is the page this release's backends give the owned cache called cache of the architecture on
@@ -470,6 +496,9 @@ func (p *Pack) Paging(architecture string, family int, cache string) (blockSize,
 		return 0, 0, false
 	}
 	b, ok := a.Blocks[cache]
+	if fb, restated := a.BlocksByFamily[family][cache]; restated {
+		b, ok = fb, true
+	}
 	if !ok {
 		return 0, 0, false
 	}

@@ -310,7 +310,7 @@ func identityOf(in latencykernel.Inputs, engine engineconfig.Engine, pk scenario
 		tpRanks:         max(1, pl.TP),
 		latentKV:        allLatent(in.Model),
 		prefillBackoff:  prefillBackoffOf(in.Model, engine.Speculative),
-		prefix:          prefixLayoutOf(in.Model, in.Deployment, in.PoolIndex, pool, engine, pagingOf(in.Rules)),
+		prefix:          prefixLayoutOf(in.Model, in.Deployment, in.PoolIndex, pool, engine, func() int { f, _ := in.Chip.CapabilityMajor(); return f }(), pagingOf(in.Rules)),
 		capabilityMajor: func() int { f, _ := in.Chip.CapabilityMajor(); return f }(),
 	}
 }

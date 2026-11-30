@@ -41,6 +41,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/inference-sim/inference-sim/substrate/contracts/check"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -191,17 +192,19 @@ func Pack() *pack.Pack {
 		// for the data-parallel route only: (use_mega_moe or (data_parallel_size > 1 and
 		// pipeline_parallel_size == 1)).
 		// The pages the attention backends of DeepSeek-V4 and V4.1 give the caches they own. V4.1's
-		// sparse MLA and indexer backends accept only 64-token pages on SM90 and 128 on SM100
-		// (deepseek_v41/sparse_mla.py:89-90; v1/attention/backends/mla/indexer.py:277-278); the
-		// compressed and indexer caches take the engine's block, which is 64 here for both chips
-		// (known to differ on SM100, inference-sim/inference-sim#2470), and the window ring takes 32-token
-		// blocks (attention.py:554). Every packed record pads its page to the decode kernel's 576 B TMA
-		// stride on SM90 (attention.py:512, 1174-1176) and to 512 B on SM100 (attention.py:125-126). V4's
-		// compressed and indexer caches take 256-token pages, FlashMLA's and the V4 indexer's, and its
-		// window ring 64-token ones (attention.py:345-352; sparse_swa.py:82-84), padded to 576 B on both.
+		// sparse MLA, mega-attention and indexer backends accept only 64-token pages on SM90 and 128 on
+		// SM100 (deepseek_v41/sparse_mla.py:117 and :312, v1/attention/backends/mla/indexer.py:281-325
+		// at 0fda86a3), and the engine gives every group the one page all of them accept, so the
+		// compressed and indexer caches take 64 tokens on SM90 and 128 on SM100; the window ring takes
+		// 32-token blocks on both (attention.py:554). Every packed record pads its page to the decode
+		// kernel's 576 B TMA stride on SM90 (attention.py:512, 1174-1176) and to 512 B on SM100
+		// (attention.py:125-126). V4's compressed and indexer caches take 256-token pages, FlashMLA's and
+		// the V4 indexer's, and its window ring 64-token ones (attention.py:345-352; sparse_swa.py:82-84),
+		// padded to 576 B on both.
 		CachePagingRules: map[string]pack.ArchPaging{
 			enginefacts.ArchDeepseekV41: {Blocks: map[string]int{"compressed": 64, "index": 64, "swa": 32},
-				Alignment: map[int]int{9: 576, 10: 512}},
+				BlocksByFamily: map[int]map[string]int{10: {"compressed": 128, "index": 128}},
+				Alignment:      map[int]int{9: 576, 10: 512}},
 			enginefacts.ArchDeepseekV4: {Blocks: map[string]int{"compressed": 256, "index": 256, "swa": 64},
 				Alignment: map[int]int{9: 576, 10: 576}},
 		},
@@ -1362,12 +1365,32 @@ func modelHasRecurrent(in pack.Input) bool {
 // which a model with only non-participating caches does not reach here (its KV and index
 // caches participate).
 func effectiveBlocks(p *pack.Pack, g *model.Graph, stated, pcp int) []int {
+	// The rules see no chip, so the block is taken on every capability family the architecture's
+	// paging states a page for (the base family 9 when it states none); a check that must hold fails
+	// only if it fails on each of them.
+	families := []int{9}
+	if r, ok := p.CachePagingRules[g.Global.Architecture]; ok {
+		if fs := r.Families(); len(fs) > 0 {
+			families = fs
+		}
+	}
+	var out []int
+	for _, family := range families {
+		for _, b := range effectiveBlocksOn(p, g, family, stated, pcp) {
+			if !slices.Contains(out, b) {
+				out = append(out, b)
+			}
+		}
+	}
+	return out
+}
+
+func effectiveBlocksOn(p *pack.Pack, g *model.Graph, family, stated, pcp int) []int {
 	sure, window := stated, stated
 	g.EachNode(func(_ string, n model.Node) {
 		for _, c := range n.Caches {
-			// The page a cache has is the backends' (CachePagingRules), which a graph does not state. The
-			// block sizes agree across the capability families a graph states, so the base family's holds.
-			if b, _, ok := p.Paging(g.Global.Architecture, 9, c.Name); ok && c.Owned {
+			// The page a cache has is the backends' (CachePagingRules), which a graph does not state.
+			if b, _, ok := p.Paging(g.Global.Architecture, family, c.Name); ok && c.Owned {
 				c.BlockSize = b
 			}
 			if c.BlockSize < 1 {

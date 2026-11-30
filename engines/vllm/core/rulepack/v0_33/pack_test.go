@@ -1435,3 +1435,25 @@ func TestQwen4ExpQSABackendRefusals(t *testing.T) {
 		t.Errorf("an offload connector beside the QSA backend was accepted:\n%s", p.Error())
 	}
 }
+
+// DeepSeek-V4.1's compressed and indexer caches take the page their sparse backends accept: 64 tokens
+// on SM90, 128 on SM100 (deepseek_v41/sparse_mla.py:117; mla/indexer.py:325 at 0fda86a3). The window
+// ring is 32 tokens on both, and V4's caches are 256 on both. #2470.
+func TestV41SparseCachesPageByChipFamily(t *testing.T) {
+	p := Pack()
+	for _, c := range []struct {
+		arch, cache   string
+		family, block int
+		align         int
+	}{
+		{enginefacts.ArchDeepseekV41, "compressed", 9, 64, 576}, {enginefacts.ArchDeepseekV41, "compressed", 10, 128, 512},
+		{enginefacts.ArchDeepseekV41, "index", 9, 64, 576}, {enginefacts.ArchDeepseekV41, "index", 10, 128, 512},
+		{enginefacts.ArchDeepseekV41, "swa", 9, 32, 576}, {enginefacts.ArchDeepseekV41, "swa", 10, 32, 512},
+		{enginefacts.ArchDeepseekV4, "compressed", 10, 256, 576}, {enginefacts.ArchDeepseekV4, "index", 9, 256, 576},
+	} {
+		b, a, ok := p.Paging(c.arch, c.family, c.cache)
+		if !ok || b != c.block || a != c.align {
+			t.Errorf("%s %s on family %d: page %d aligned %d (%t), want %d aligned %d", c.arch, c.cache, c.family, b, a, ok, c.block, c.align)
+		}
+	}
+}
