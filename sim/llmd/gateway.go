@@ -252,11 +252,11 @@ func (g *Gateway) Start(host cluster.GatewayHost) (err error) {
 	g.router = router
 	g.rt.setScope(router.Pool().ID())
 
-	var kvBlocks int64
+	var endpointBlocks []int64
 	for _, inst := range host.Instances() {
-		kvBlocks += inst.TotalKVBlocks()
+		endpointBlocks = append(endpointBlocks, inst.TotalKVBlocks())
 	}
-	capacity := int(2 * kvBlocks)
+	capacity := canonCapacity(g.req, endpointBlocks, host.BlockSizeTokens())
 	if g.canonCapacity > 0 {
 		capacity = g.canonCapacity
 	}
@@ -1253,4 +1253,39 @@ func promptBlockSize(wantsKVEvents bool, enginePage int) int {
 		return enginePage
 	}
 	return routerDefaultBlockSizeTokens
+}
+
+// canonCapacity is how many prefix chains the prompt canonicalizer remembers. It remembers a
+// conversation's prefix for at least as long as the router's approximate prefix indexes can: while
+// an index still holds a prompt, a returning conversation's prompt must canonicalize to the same
+// tokens, or the index sees a new prompt and the conversation loses its affinity. An index holds
+// EntriesPerEndpoint entries per endpoint (each endpoint's KV-cache blocks when it follows the
+// endpoint, as llm-d's autoTune does) of BlockTokens tokens each (the endpoint's block, floored at
+// MinBlockTokens, when it follows the endpoint); the canonicalizer's chains are one engine block
+// each. Twice the indexes' total, for the indexes' per-endpoint LRU order to differ from the
+// canonicalizer's one, and never less than twice the engines' KV blocks, the capacity before
+// indexes were counted.
+func canonCapacity(req embed.Requirements, endpointBlocks []int64, engineBlock int64) int {
+	var kv int64
+	for _, b := range endpointBlocks {
+		kv += b
+	}
+	capacity := 2 * kv
+	if engineBlock <= 0 {
+		return int(capacity)
+	}
+	var chains int64
+	for _, ix := range req.ApproxPrefixIndexes {
+		for _, b := range endpointBlocks {
+			entries, block := int64(ix.EntriesPerEndpoint), int64(ix.BlockTokens)
+			if ix.FollowsEndpoint {
+				if b > 0 {
+					entries = b
+				}
+				block = max(engineBlock, int64(ix.MinBlockTokens))
+			}
+			chains += entries * ((block + engineBlock - 1) / engineBlock)
+		}
+	}
+	return int(max(capacity, 2*chains))
 }
