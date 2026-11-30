@@ -2971,7 +2971,7 @@ def handler_dense(cfg, raw, model):
     nodes = attention_block(cfg, model, hidden, raw=raw, window=window)
     nodes += [norm("post_attn_norm")]
     nodes += dense_mlp(cfg, model, hidden)
-    nodes += [collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+    nodes += [collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL)]
     kind = {"id": "dense", "nodes": nodes, "edges": chain(nodes)}
     layers = int(require(cfg, "num_layers", model))
     return [kind], {"pattern": ["dense"], "repeat": layers}
@@ -6338,7 +6338,7 @@ def _handler_qwen3_5(cfg, raw, model, dense):
         n = list(mixer)
         if dense:
             n += [norm("post_attn_norm"), *dense_mlp(cfg, model, hidden),
-                  collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+                  collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL)]
             return n
         n += [norm("post_attn_norm"),
               *moe_block(cfg, model, hidden, raw, family="Qwen3_5MoeForConditionalGeneration"),

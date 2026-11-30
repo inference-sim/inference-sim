@@ -52,7 +52,7 @@ layer_kinds:
     k: 17408
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
+    emit: tensor_parallel
   edges:
   - - 0
     - 1
@@ -108,7 +108,7 @@ layer_kinds:
     k: 17408
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
+    emit: tensor_parallel
   edges:
   - - 0
     - 1
@@ -177,7 +177,7 @@ layer_kinds:
     k: 17408
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
+    emit: tensor_parallel
   edges:
   - - 0
     - 1
