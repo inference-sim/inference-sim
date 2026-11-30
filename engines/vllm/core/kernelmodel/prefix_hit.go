@@ -44,7 +44,7 @@ type prefixLayout struct {
 	pcp                    int
 }
 
-func prefixLayoutOf(g *model.Graph, dep *deployment.Deployment, poolIndex int, pool deployment.Pool, engine engineconfig.Engine) prefixLayout {
+func prefixLayoutOf(g *model.Graph, dep *deployment.Deployment, poolIndex int, pool deployment.Pool, engine engineconfig.Engine, paging pagingRules) prefixLayout {
 	l := prefixLayout{pcp: max(pool.Parallel.PCP, 1)}
 	sp := engine.Speculative
 	drafting := sp != nil && sp.NumSpecTokens > 0
@@ -62,6 +62,13 @@ func prefixLayoutOf(g *model.Graph, dep *deployment.Deployment, poolIndex int, p
 			for _, n := range kinds[id].Nodes {
 				for _, c := range n.Caches {
 					if c.Owned {
+						// The page of an owned cache is the engine's rule, which the graph does not
+						// state; the block sizes agree across the capability families (base family 9).
+						if paging != nil {
+							if b, _, ok := paging.Paging(g.Global.Architecture, 9, c.Name); ok {
+								c.BlockSize = b
+							}
+						}
 						out = append(out, c)
 					}
 				}
@@ -184,6 +191,12 @@ func (m *Model) PrefixHit(override *bool) PrefixHitResolution {
 		return r
 	}
 	block := m.engine.BlockSize
+	if l.windowBlock <= 0 {
+		// The rules the pool was opened with fix no page for the window ring (they are not this
+		// release's), so the scheduler block cannot be cut against one.
+		r.Note = "the rules fix no page for the window cache, so the hit stays the full-attention prefix"
+		return r
+	}
 	if block <= 0 || block%l.windowBlock != 0 {
 		r.Note = fmt.Sprintf("engine block %d is not the scheduler block (the LCM with the "+
 			"%d-token window page)", block, l.windowBlock)

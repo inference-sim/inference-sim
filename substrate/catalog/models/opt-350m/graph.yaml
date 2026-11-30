@@ -33,7 +33,6 @@ layer_kinds:
     bias_dtype: fp16
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: residual_add
     bytes_per_token: 6144
@@ -46,7 +45,6 @@ layer_kinds:
     bias_dtype: fp16
   - op: Elementwise
     role: mlp_act
-    tp: sharded
     bytes_per_token: 16384
   - op: GEMM
     role: fc2
@@ -55,7 +53,6 @@ layer_kinds:
     bias_dtype: fp16
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel
   - op: Elementwise
     role: mlp_residual_add
     bytes_per_token: 6144
@@ -98,7 +95,6 @@ embedding:
   shard: rows
 - op: AllReduce
   role: embed_out
-  emit: tensor_parallel
   bytes_per_token: 1024
 - op: Gather
   role: embed_positions
@@ -111,7 +107,6 @@ embedding:
   role: project_in
   n: 1024
   k: 512
-  tp: replicated
 - op: Elementwise
   role: embed_add
   bytes_per_token: 6144
@@ -120,10 +115,8 @@ head:
   role: project_out
   n: 512
   k: 1024
-  tp: replicated
 - op: GEMM
   role: lm_head
   n: 50272
   k: 512
-  tp: column
   aliases: embedding.embed_tokens

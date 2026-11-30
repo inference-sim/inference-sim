@@ -21,7 +21,6 @@ layer_kinds:
     role: recurrent_in_proj
     n: 18560
     k: 4096
-    tp: column
   - op: RecurrentUpdate
     recurrent_kind: mamba2
     n_heads: 128
@@ -36,7 +35,6 @@ layer_kinds:
     k: 8192
   - op: AllReduce
     role: mixer_out
-    emit: tensor_parallel
   edges:
   - - 0
     - 1
@@ -54,7 +52,6 @@ layer_kinds:
     role: router
     n: 512
     k: 4096
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: routed_expert_down_proj
@@ -76,22 +73,17 @@ layer_kinds:
     role: shared_up
     n: 5376
     k: 4096
-    tp: column
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 21504
   - op: GEMM
     role: shared_down
     n: 4096
     k: 5376
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
@@ -131,7 +123,6 @@ layer_kinds:
     k: 4096
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   edges:
   - - 0
     - 1

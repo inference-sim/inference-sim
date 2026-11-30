@@ -177,9 +177,15 @@ type Model struct {
 	// indexerRules resolves the DeepSeek indexer's cache dtype, from the release's rules; nil when
 	// they carry no such rule (indexerKVDTypeRules).
 	indexerRules indexerKVDTypeRules
+	// pagingRules is the release's rule for how its backends page the caches they own; nil when they
+	// carry none.
+	pagingRules pagingRules
 	// resolveDPLB is the release's rule for the load-balancing mode a pool runs
 	// (enginefacts.EngineRules.ResolveDPLoadBalancing); nil when the build has no rules.
 	resolveDPLB func(deployment.Parallelism) deployment.DPLoadBalancing
+	// windowPages is the release's KV manager rule for the pages a request holds in a window ring
+	// (enginefacts.EngineRules.WindowPagesPerRequest).
+	windowPages func(c model.Cache, engineBlock, inFlight, extraRetained, maxModelLen int) int
 
 	decodeThreshold int
 	smBudget        int
@@ -304,7 +310,7 @@ func identityOf(in latencykernel.Inputs, engine engineconfig.Engine, pk scenario
 		tpRanks:         max(1, pl.TP),
 		latentKV:        allLatent(in.Model),
 		prefillBackoff:  prefillBackoffOf(in.Model, engine.Speculative),
-		prefix:          prefixLayoutOf(in.Model, in.Deployment, in.PoolIndex, pool, engine),
+		prefix:          prefixLayoutOf(in.Model, in.Deployment, in.PoolIndex, pool, engine, pagingOf(in.Rules)),
 		capabilityMajor: func() int { f, _ := in.Chip.CapabilityMajor(); return f }(),
 	}
 }
@@ -479,7 +485,7 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	in.DraftFirstPassRows, in.DraftPassRequests = vllmsettings.DraftPasses(engine)
 	// The indexer cache's record under the indexer_kv_dtype stated (lowerIndexerKV).
 	in.Model = lowerIndexerKV(in.Model, engine.IndexerKVDType)
-	k, err := latencykernel.New(in)
+	k, err := latencykernel.NewGrouped(in, latencykernel.GroupWith(in.Rules))
 	if err != nil {
 		return nil, err
 	}
@@ -513,8 +519,10 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 		m.substitutions = append(m.substitutions, *quant)
 	}
 	m.indexerRules, _ = in.Rules.(indexerKVDTypeRules)
+	m.pagingRules, _ = in.Rules.(pagingRules)
 	if in.Rules != nil {
 		m.resolveDPLB = in.Rules.ResolveDPLoadBalancing
+		m.windowPages = in.Rules.WindowPagesPerRequest
 	}
 	m.rules = reportRules(in)
 	m.routing = routingRecordOf(in.Routing)

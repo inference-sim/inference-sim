@@ -122,7 +122,7 @@ func TestTheGraphDecidesWhetherTheExpertsAndTheRecurrentLayersAreLowered(t *test
 	for i := range dense.LayerKinds {
 		// Dropping nodes would break the edge indices, so replace them by an op the lowering ignores.
 		for j, n := range dense.LayerKinds[i].Nodes {
-			if n.Op == model.OpGroupedGEMM {
+			if n.Op == model.OpGroupedGEMM || n.Op == model.OpAll2All {
 				dense.LayerKinds[i].Nodes[j].Op = model.OpGEMM
 			}
 		}

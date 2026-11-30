@@ -200,10 +200,10 @@ func (g *Graph) validateArchOverrides(p *validate.Problems) {
 			if co.Name == "" {
 				p.Field(cat+".name", "required")
 			}
-			if co.BytesPerEntry < 0 || co.PageAlignment < 0 {
+			if co.BytesPerEntry < 0 {
 				p.Field(cat, "sizes must not be negative")
 			}
-			if co.BytesPerEntry == 0 && co.PageAlignment == 0 && len(co.BytesByCacheDType) == 0 {
+			if co.BytesPerEntry == 0 && len(co.BytesByCacheDType) == 0 {
 				p.Field(cat, "restates nothing; give a size")
 			}
 			for _, k := range sortedKeys(co.BytesByCacheDType) {

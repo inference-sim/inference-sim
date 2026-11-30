@@ -24,7 +24,6 @@ layer_kinds:
     role: qkv_a_proj_0
     n: 2112
     k: 3072
-    tp: replicated
   - op: Elementwise
     role: q_a_layernorm_0
     bytes_per_token: 6144
@@ -63,14 +62,12 @@ layer_kinds:
     k: 4096
   - op: AllReduce
     role: attn_out_0
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm_0
   - op: GEMM
     role: router
     n: 384
     k: 3072
-    tp: replicated
     weight_dtype: fp32
   - op: GroupedGEMM
     shared: false
@@ -81,10 +78,8 @@ layer_kinds:
     top_k: 12
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   - op: Elementwise
     role: zero_expert_identity
     bytes_per_token: 30720
@@ -98,14 +93,12 @@ layer_kinds:
     k: 6144
   - op: AllReduce
     role: mlp_out_0
-    emit: tensor_parallel
   - op: Elementwise
     role: input_norm_1
   - op: GEMM
     role: qkv_a_proj_1
     n: 2112
     k: 3072
-    tp: replicated
   - op: Elementwise
     role: q_a_layernorm_1
     bytes_per_token: 6144
@@ -144,7 +137,6 @@ layer_kinds:
     k: 4096
   - op: AllReduce
     role: attn_out_1
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm_1
   - op: GEMM
@@ -157,7 +149,6 @@ layer_kinds:
     k: 6144
   - op: AllReduce
     role: mlp_out_1
-    emit: tensor_parallel
   - op: Elementwise
     role: moe_shortcut_add
     bytes_per_token: 18432
@@ -238,7 +229,6 @@ embedding:
   shard: rows
 - op: AllReduce
   role: embed_out
-  emit: tensor_parallel
 - op: Gather
   role: ngram_embedders
   rows: 122683536
@@ -248,13 +238,11 @@ embedding:
   shard: rows
 - op: AllReduce
   role: ngram_embed_out
-  emit: tensor_parallel
   bytes_per_token: 6144
 - op: GEMM
   role: ngram_post_projs
   n: 36864
   k: 256
-  tp: replicated
   weight_dtype: bf16
 - op: Elementwise
   role: ngram_mean

@@ -63,6 +63,9 @@ type lowerContext struct {
 	grafted []model.LayerKind
 	// speculatorKinds are the layer kinds the running speculator's stacks name.
 	speculatorKinds []model.LayerKind
+	// shard answers the engine's sharding rules for the target graph, and draftShard for the graph
+	// the speculator belongs to: the drafter checkpoint's where one is grafted on, else the target's.
+	shard, draftShard sharding
 }
 
 // hopper reports whether the chip is the SM90 family: the stated compute capability, or for a
@@ -124,6 +127,9 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 		return nil, fmt.Errorf("resolving the model graph for %s: %w", in.Chip.Name, err)
 	}
 	sp := g.Speculator
+	var draftGraph *model.Graph
+	c.shard = shardingOf(in.Rules, g)
+	c.draftShard = c.shard
 	c.speculatorKinds = g.LayerKinds
 	c.grafted = g.LayerKinds
 	if in.Draft != nil {
@@ -131,7 +137,8 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolving the drafter graph for %s: %w", in.Chip.Name, err)
 		}
-		sp, c.speculatorKinds = d.Speculator, d.LayerKinds
+		sp, c.speculatorKinds, draftGraph = d.Speculator, d.LayerKinds, d
+		c.draftShard = shardingOf(in.Rules, d)
 		c.grafted = append(withoutSpeculatorKinds(g), d.LayerKinds...)
 	}
 	pk, err := in.Scenario.Cluster.Packaging(in.Chip)
@@ -142,7 +149,19 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 	if c.lay, err = geometry(pk, c.pool); err != nil {
 		return nil, fmt.Errorf("resolving the layout: %w", err)
 	}
-	return lower(in, in.Settings.Clone(), g, sp, c)
+	if low, err = lower(in, in.Settings.Clone(), g, sp, c); err != nil {
+		return nil, err
+	}
+	// The pages a request holds in each window ring, which the cost model reads and derives none
+	// of (SUB-6, X3). Stated here, after the plan's batch, page and context settings are final.
+	paging, err := cachePaging(in.Rules, c.family, g, draftGraph)
+	if err != nil {
+		return nil, err
+	}
+	low.Plan.Cache.Paging = paging
+	low.Plan.Cache.WindowHolds = windowHolds(in, &low.Plan, c.pool.Parallel.PP, paging, g, draftGraph)
+	low.Plan.Stages = ppStages(len(g.Stack.Expand()), c.pool.Parallel.PP)
+	return low, nil
 }
 
 // rulesAnswer asks a rules value the one question every value answers, its release, and reports
@@ -232,13 +251,19 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if in.Draft != nil {
 		targetKinds, draftKinds = withoutSpeculatorKinds(g), c.speculatorKinds
 	}
-	runs, err := collectiveRuns(lay, g, sp, draftKinds, targetKinds)
+	runs, err := collectiveRuns(lay, c.shard, c.draftShard, g, sp, draftKinds, targetKinds)
 	if err != nil {
 		return nil, err
 	}
 	p.Collectives.Runs = runs
+	// The method the deployment states; a shard with none stated falls back to its checkpoint's own.
+	c.shard.quantization, c.draftShard.quantization = strings.ToLower(eng.Quantization), strings.ToLower(eng.Quantization)
+	p.Sharding = nodeLayouts(c.shard, c.draftShard, g, sp, draftKinds, targetKinds)
 	out.Reported.SMAllReduce = lay.CustomAllReduce
 	out.Encoder = encoderRun(eng, g, pl.TP, pl.PP)
+	if out.Encoder != nil && out.Encoder.Resident {
+		out.Encoder.Sharding = c.shard.towerLayouts(g)
+	}
 
 	// The served weight format.
 	quantization := eng.Quantization
@@ -587,6 +612,14 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		p.MoE.RedundantExperts = e.NumRedundantExperts
 	}
 	p.MoE.Dispatch = dispatchKernel(backend)
+	// The MoE's dispatch is the engine's to state (X3, SUB-6): the width of the group it spans,
+	// whether it runs, and whether it moves the routed bytes point to point. With expert
+	// parallelism off, a data-parallel MoE always falls back to the all-gather and
+	// reduce-scatter dispatch, whatever backend is named (all2all_utils.py:202-214).
+	p.Collectives.MoEGroupWidth = lay.MoEGroupWidth
+	p.Collectives.MoEDispatches = lay.moeDispatches()
+	p.Collectives.MoERoutedAll2All = pl.EnableExpertParallel && p.Collectives.MoEDispatches &&
+		p.MoE.Dispatch != (plan.KernelImpl{})
 	if stackRoutedExperts(g) > 0 && backend != eng.All2AllBackend && (eng.All2AllBackend != "" || backend != in.Rules.EffectiveAll2AllBackend("")) {
 		// The plan states the backend the engine runs, which is not the one stated: a deprecated
 		// alias or the binding to passthrough beside a self-communicating MoE backend.

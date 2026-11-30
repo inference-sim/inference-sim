@@ -50,8 +50,22 @@ type Inputs struct {
 	Fabric       *hardware.Fabric
 	Devices      []*hardware.StorageDevice
 	Coefficients []*coefficient.Set
-	// Rules carry the engine-version behaviour the resolver needs.
+	// Rules are the engine release's rules, carried for the engine's adapter, which reads them to
+	// answer the kernel's requests (KVGrouping) and for its own purposes. The cost model reads
+	// none of them: a lint fails if a non-test file under this package reads the field (SUB-6).
 	Rules resolve.EngineRules
+	// Check is what the engine release accepts of the documents, which validation asks of the
+	// scenario's engine block and offload connector options (contracts.EngineChecker). It is the
+	// release's declaration of what is valid, not a rule the cost model applies.
+	Check contracts.EngineChecker
+	// group is the engine's function for the requests to group KV cache layers, set by OpenInputs
+	// from the rules it was given; a caller that builds Inputs itself answers them with NewGrouped.
+	group func(enginefacts.KVCacheGroupsInput) (enginefacts.KVCacheGrouping, error)
+	// KVGrouping are the engine's answers to the requests to group KV cache layers (see
+	// GroupingNeeded), in the order the kernel makes them.
+	KVGrouping []KVGrouping
+	// groupingSink collects the requests the kernel could not answer from KVGrouping.
+	groupingSink *[]enginefacts.KVCacheGroupsInput
 	// Lowered is the pool's plan as the engine's lowering resolved it: every engine setting
 	// the kernel prices, in the plan's neutral words, with the record of how each was resolved
 	// (plan.Lowered). The kernel applies no default to any of it and reads no engine setting
@@ -124,6 +138,15 @@ type Inputs struct {
 // produce a step time that looks plausible and is wrong by whatever the term contributes.
 // validateDocuments extends that strictness to the documents themselves.
 func New(in Inputs) (*Kernel, error) {
+	if in.group == nil {
+		return newOnce(in)
+	}
+	return NewGrouped(in, in.group)
+}
+
+// newOnce is one build of the kernel from the answers Inputs.KVGrouping holds. It returns a
+// *GroupingNeeded where the build asked the engine to group KV cache layers and had no answer.
+func newOnce(in Inputs) (*Kernel, error) {
 	if in.Scenario == nil || in.Deployment == nil || in.Model == nil || in.Chip == nil {
 		return nil, fmt.Errorf(
 			"a kernel needs a scenario, a deployment, a model graph and a chip")
@@ -132,7 +155,7 @@ func New(in Inputs) (*Kernel, error) {
 		return nil, fmt.Errorf("pool index %d is outside the deployment's %d pool(s)",
 			in.PoolIndex, len(in.Deployment.Pools))
 	}
-	if isNil(in.Rules) {
+	if isNil(in.Check) {
 		return nil, fmt.Errorf("a kernel needs engine rules for version %q",
 			in.Scenario.EngineRelease())
 	}
@@ -140,11 +163,19 @@ func New(in Inputs) (*Kernel, error) {
 		return nil, fmt.Errorf("a kernel needs the pool's lowered plan, the settings the " +
 			"engine's lowering resolved (Inputs.Lowered)")
 	}
-	if err := rulesAnswer(in.Rules); err != nil {
+	if err := rulesAnswer(in.Check); err != nil {
 		return nil, fmt.Errorf("the engine rules for version %q cannot answer: %w",
 			in.Scenario.EngineRelease(), err)
 	}
-	return buildGuarded(in)
+	// The requests to group KV cache layers the engine has not answered: collected here, and the
+	// caller told (GroupingNeeded), whatever else the build did without the answer.
+	var needed []enginefacts.KVCacheGroupsInput
+	in.groupingSink = &needed
+	k, err := buildGuarded(in)
+	if len(needed) > 0 {
+		return nil, &GroupingNeeded{Inputs: needed}
+	}
+	return k, err
 }
 
 // buildGuarded is New past its nil checks. The rules value is the caller's code, so a rules method
@@ -162,12 +193,8 @@ func buildGuarded(in Inputs) (k *Kernel, err error) {
 				in.Scenario.EngineRelease(), p.(rulesPanic).v)
 		}
 	}()
-	in.Rules = panicTagged{in.Rules}
-	k, err = construct(in)
-	if k != nil {
-		k.rules = k.rules.(panicTagged).EngineRules
-	}
-	return k, err
+	in.Check = checkerTagged{in.Check}
+	return construct(in)
 }
 
 // construct builds the kernel. It runs only under buildGuarded, whose rules are tagged so a panic
@@ -268,7 +295,7 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 	in.Model = g
 
-	layout, err := resolve.ResolveGeometry(pk, pool, fab)
+	layout, err := resolve.ResolveGeometry(pk, pool, fab, in.Lowered.Plan.Collectives.MoEGroupWidth)
 	if err != nil {
 		return nil, fmt.Errorf("resolving the layout: %w", err)
 	}
@@ -301,7 +328,8 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 	fab.InterNodeEfficiency = fabricEfficiency
 
-	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip, rules: in.Rules,
+	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip,
+		groupingAnswers: in.KVGrouping, groupingSink: in.groupingSink,
 		multiHeadMLAPrefill: in.Scenario == nil || in.Scenario.Engine == nil ||
 			in.Scenario.Engine.Kind == "" || in.Scenario.Engine.Kind == legacyRulesKind,
 		family: family, architecture: g.Global.Architecture, graph: g,
@@ -397,7 +425,7 @@ func construct(in Inputs) (*Kernel, error) {
 	for _, r := range k.low.TokenShardedRoles {
 		tokenShardedRoles[r] = true
 	}
-	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs), price.PlanOptions{
+	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs, k.low.Sharding), price.PlanOptions{
 		WeightBytesPerParam: func(n model.Node) float64 {
 			return weightBytesPerParam(in.Model, n, served)
 		},
@@ -689,22 +717,39 @@ func clonePool(p deployment.Pool) deployment.Pool {
 
 // emitter answers the plan builder from what the engine stated: whether each collective node of
 // the graph runs (Plan.Collectives.Runs). The cost model evaluates no condition of its own.
-type emitter struct{ runs map[collectiveKey]bool }
+type emitter struct {
+	runs    map[collectiveKey]bool
+	layouts map[layoutKey]plan.TPLayout
+}
 
 type collectiveKey struct{ section, op, role string }
 
-func newEmitter(runs []plan.CollectiveRun) emitter {
-	e := emitter{runs: make(map[collectiveKey]bool, len(runs))}
+type layoutKey struct {
+	section, op string
+	position    int
+}
+
+func newEmitter(runs []plan.CollectiveRun, layouts []plan.NodeLayout) emitter {
+	e := emitter{runs: make(map[collectiveKey]bool, len(runs)), layouts: make(map[layoutKey]plan.TPLayout, len(layouts))}
 	for _, r := range runs {
 		e.runs[collectiveKey{r.Section, r.Op, r.Role}] = r.Runs
+	}
+	for _, l := range layouts {
+		e.layouts[layoutKey{l.Section, l.Op, l.Position}] = l.TP
 	}
 	return e
 }
 
+// Layout is how the engine divides the node across the tensor-parallel ranks, "" where it states
+// no layout (Plan.Sharding).
+func (e emitter) Layout(section string, n model.Node, position int) plan.TPLayout {
+	return e.layouts[layoutKey{section, string(n.Op), position}]
+}
+
 func (e emitter) Runs(section string, n model.Node) (bool, error) {
 	if !n.Op.Collective() {
-		return false, fmt.Errorf("a %s node (role %q) in %s carries the condition %q, and no engine "+
-			"decides whether work that is not a collective runs", n.Op, n.Role, section, n.Emit)
+		return false, fmt.Errorf("a %s node (role %q) in %s is asked whether it runs, and no engine "+
+			"decides whether work that is not a collective runs", n.Op, n.Role, section)
 	}
 	r, ok := e.runs[collectiveKey{section, string(n.Op), n.Role}]
 	if !ok {
@@ -2102,7 +2147,7 @@ func validateDocuments(in Inputs) error {
 		Scenario: in.Scenario, Deployment: in.Deployment, Model: in.Model,
 		Chip: in.Chip, Fabric: in.Fabric, Devices: in.Devices,
 		Coefficients: in.Coefficients,
-		Engine:       func(string) contracts.EngineChecker { return in.Rules },
+		Engine:       func(string) contracts.EngineChecker { return in.Check },
 	})
 	enforced := &validate.Problems{}
 	for _, p := range rep.Field.Errors() {

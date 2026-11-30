@@ -25,7 +25,6 @@ layer_kinds:
     role: g_proj
     n: 48
     k: 2048
-    tp: column
     weight_dtype: bf16
   - op: Attention
     holds_engine_kv: true
@@ -40,7 +39,6 @@ layer_kinds:
     weight_dtype: bf16
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
@@ -55,7 +53,6 @@ layer_kinds:
     weight_dtype: bf16
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
@@ -88,7 +85,6 @@ layer_kinds:
     role: g_proj
     n: 64
     k: 2048
-    tp: column
     weight_dtype: bf16
   - op: Attention
     holds_engine_kv: true
@@ -104,14 +100,12 @@ layer_kinds:
     weight_dtype: bf16
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
     role: router
     n: 256
     k: 2048
-    tp: replicated
     weight_dtype: bf16
   - op: GroupedGEMM
     shared: false
@@ -126,23 +120,18 @@ layer_kinds:
     n: 1024
     k: 2048
     weight_dtype: nvfp4
-    tp: column
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 3072
   - op: GEMM
     role: shared_down
     n: 2048
     k: 512
     weight_dtype: nvfp4
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
@@ -183,7 +172,6 @@ layer_kinds:
     role: g_proj
     n: 48
     k: 2048
-    tp: column
     weight_dtype: bf16
   - op: Attention
     holds_engine_kv: true
@@ -198,14 +186,12 @@ layer_kinds:
     weight_dtype: bf16
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
     role: router
     n: 256
     k: 2048
-    tp: replicated
     weight_dtype: bf16
   - op: GroupedGEMM
     shared: false
@@ -220,23 +206,18 @@ layer_kinds:
     n: 1024
     k: 2048
     weight_dtype: nvfp4
-    tp: column
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 3072
   - op: GEMM
     role: shared_down
     n: 2048
     k: 512
     weight_dtype: nvfp4
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1

@@ -36,7 +36,6 @@ layer_kinds:
     k: 8192
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: Elementwise
@@ -51,7 +50,6 @@ layer_kinds:
     k: 21504
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_ffn_norm
   edges:
@@ -100,7 +98,6 @@ layer_kinds:
     k: 16384
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: Elementwise
@@ -115,7 +112,6 @@ layer_kinds:
     k: 21504
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_ffn_norm
   edges:
@@ -168,7 +164,6 @@ encoder:
       role: patch_embed
       n: 1152
       k: 768
-      tp: replicated
     - op: elementwise
       role: pos_embed
       bytes_per_row: 4608
@@ -180,36 +175,29 @@ encoder:
         role: norms
         bytes_per_row: 18432
         params: 4752
-        tp: replicated
       - op: gemm
         role: qkv
         n: 3456
         k: 1152
-        tp: replicated
       - op: attention
         role: attention
         n_heads: 16
         d_h: 72
-        tp: replicated
       - op: gemm
         role: o_proj
         n: 1152
         k: 1152
-        tp: replicated
       - op: gemm
         role: gate_up
         n: 8608
         k: 1152
-        tp: replicated
       - op: elementwise
         role: act
         bytes_per_row: 25824
-        tp: replicated
       - op: gemm
         role: down
         n: 1152
         k: 4304
-        tp: replicated
     stack:
       pattern:
       - vit_block
@@ -224,7 +212,6 @@ encoder:
       role: embed_vision
       n: 5376
       k: 1152
-      tp: replicated
       rows: output_tokens
 embedding:
 - op: Gather
@@ -236,7 +223,6 @@ embedding:
   shard: rows
 - op: AllReduce
   role: embed_out
-  emit: tensor_parallel
 head:
 - op: Elementwise
   role: final_norm

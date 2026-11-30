@@ -493,6 +493,9 @@ type PlannedCollective struct {
 // for, which the plan refuses rather than price with the node quietly present or missing.
 type Emitter interface {
 	Runs(section string, n model.Node) (bool, error)
+	// Layout is the engine's tensor-parallel layout for the node at position in the section, from 0. "" is a node the engine states none for, which the plan
+	// divides as it infers from the node's shape.
+	Layout(section string, n model.Node, position int) plan.TPLayout
 }
 
 // ActivationBytes is the width an activation crosses a collective or a normalization at:
@@ -762,12 +765,17 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			routedExperts = n.Experts
 		}
 	}
-	// runs is the engine's decision for each node whose existence depends on the layout. A
-	// node with no condition runs; one with a condition runs where the emitter says so.
+	// layouts is how the engine divides each node across tensor-parallel ranks, where it states one.
+	layouts := make([]plan.TPLayout, len(nodes))
+	for i, n := range nodes {
+		layouts[i] = em.Layout(section, n, i)
+	}
+	// runs is the engine's decision for each node whose existence depends on the layout: the
+	// collectives. Any other node runs.
 	runs := make([]bool, len(nodes))
 	for i, n := range nodes {
 		runs[i] = true
-		if n.Emit == model.EmitAlways {
+		if !n.Op.Collective() {
 			continue
 		}
 		r, err := em.Runs(section, n)
@@ -785,6 +793,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 		if !runs[i] {
 			continue
 		}
+		layout := layouts[i]
 		// Every surviving node launches at least one kernel. Counted here, once, so a
 		// conditional node that was resolved away costs no launch either.
 		launches, ok := kernelsPerPrimitive[n.Op]
@@ -819,10 +828,10 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			// inference does not fire and the consumer shards K, which is the
 			// pre-existing behaviour.
 			shardN := hidden > 0 && n.K == hidden && n.N != hidden
-			switch n.TP {
-			case model.TPColumn:
+			switch layout {
+			case plan.TPColumn:
 				shardN = true
-			case model.TPRow, model.TPReplicated:
+			case plan.TPRow, plan.TPReplicated:
 				shardN = false
 			}
 			params := float64(n.N) * float64(n.K)
@@ -837,7 +846,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			}
 			g := PlannedGEMM{
 				N: n.N, K: n.K, FLOPsPerToken: f, ShardN: shardN,
-				Replicated: n.TP == model.TPReplicated, TokenSharded: tokenSharded,
+				Replicated: layout == plan.TPReplicated, TokenSharded: tokenSharded,
 				WeightBytes: resident, WeightReadBytes: read, Format: o.Format(n),
 				MHCFn:  mhcFn.MatchString(n.Role),
 				Router: routedExperts > 0 && n.N == routedExperts && n.K == hidden,
@@ -963,7 +972,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			pl.Attentions = append(pl.Attentions, PlannedAttention{
 				QHeads: n.NumQHeads, KVHeads: n.NumKVHeads, HeadDim: n.HeadDim,
 				Kind: n.AttentionKind, Window: n.Window, Role: n.Role, HoldsKV: n.ReadsEngineKV(),
-				CompressRatio: n.CompressRatio, Replicated: n.TP == model.TPReplicated,
+				CompressRatio: n.CompressRatio, Replicated: layout == plan.TPReplicated,
 				Caches: caches,
 			})
 			// The primary is the first attention that reads the engine's KV cache, not
@@ -977,7 +986,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 				pl.AttnKVLoRARank = n.KVLoRARank
 				pl.AttnPrefillQKDim, pl.AttnPrefillVDim = n.PrefillQKHeadDim, n.PrefillVHeadDim
 				pl.AttnQKRope = n.QKRopeHeadDim
-				pl.AttnReplicated = n.TP == model.TPReplicated
+				pl.AttnReplicated = layout == plan.TPReplicated
 				pl.AttnCaches = caches
 			}
 		case model.OpRecurrentUpdate:
@@ -1013,13 +1022,13 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			if strings.HasPrefix(n.Role, "mhc_") {
 				pl.MHC = append(pl.MHC, PlannedMHC{
 					Pre: strings.HasSuffix(n.Role, "_pre"), Post: strings.Contains(n.Role, "post"),
-					Bytes: b, Replicated: n.TP == model.TPReplicated, TokenSharded: tokenSharded,
+					Bytes: b, Replicated: layout == plan.TPReplicated, TokenSharded: tokenSharded,
 				})
 			}
 			switch {
-			case n.TP == model.TPReplicated && tokenSharded:
+			case layout == plan.TPReplicated && tokenSharded:
 				pl.ElementwiseTokenShardedBytesPerToken += b
-			case n.TP == model.TPReplicated:
+			case layout == plan.TPReplicated:
 				pl.ElementwiseReplicatedBytesPerToken += b
 			default:
 				pl.ElementwiseBytesPerToken += b
@@ -1029,7 +1038,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 					BytesPerEntry: float64(c.BytesPerEntry), TokensPerEntry: c.TokensPerEntry,
 					Per: c.Per, PrefillOnly: c.Phase == model.PhasePrefill,
 					MaxModelLenExtent: c.DecodeExtent == model.ExtentMaxModelLen,
-					Replicated:        n.TP == model.TPReplicated,
+					Replicated:        layout == plan.TPReplicated,
 				}
 				if c.ReadsCache != "" {
 					if rc, ok := findCache(nodes, c.ReadsCache); ok {

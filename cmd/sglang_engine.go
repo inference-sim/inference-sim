@@ -92,7 +92,7 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 		return sglangengine.Pool{}, err
 	}
 	in.DraftFirstPassRows, in.DraftPassRequests = low.Plan.Drafts.FirstPassRows, low.Plan.Drafts.PassRequests
-	k, err := latencykernel.New(in)
+	k, err := latencykernel.NewGrouped(in, latencykernel.GroupWith(in.Rules))
 	if err != nil {
 		return sglangengine.Pool{}, err
 	}

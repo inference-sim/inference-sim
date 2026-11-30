@@ -19,9 +19,9 @@ The translation is not a field rename. Three things make it a derivation:
   * A node exists when it launches GPU work, not when a config field exists. An
     architecture-specific scalar that replaces a softmax scale rather than adding an
     operation contributes no node.
-  * Collective nodes carry a layout condition rather than being emitted
-    unconditionally, because whether a collective runs depends on the parallelism a
-    deployment chooses, not on the model.
+  * A collective node states what it moves and no condition: whether it runs depends on the
+    parallelism a deployment chooses and on the engine, not on the model, so it is the engine's
+    lowering to say (SUB-15).
 
 With --check the script re-derives every graph and reports any that differs from what
 is committed, without writing. That is the CI gate: a graph edited by hand, or a
@@ -1953,7 +1953,7 @@ def moe_block(cfg: dict[str, Any], model: str, hidden: int, raw: dict[str, Any],
         rows += int(require_key(cfg, "zero_expert_num", model))
     # Stated even where it equals the global width: the router is a class of its own, never
     # quantized with the linears in these families, so its width does not follow a global one.
-    router = dict(gemm("router", rows, hidden), tp="replicated", weight_dtype=router_width)
+    router = dict(gemm("router", rows, hidden), weight_dtype=router_width)
     nodes = [router]
 
     latent = node.get("latent_size")
@@ -1982,42 +1982,25 @@ def moe_block(cfg: dict[str, Any], model: str, hidden: int, raw: dict[str, Any],
     for g in (up, down):
         if width:
             g["weight_dtype"] = width
-    up["tp"], down["tp"] = "column", "row"
     # The activation reads the up projection's output and writes the inner width, split with
     # the columns it reads (SiluAndMul, or relu2 for an ungated MLP).
-    activation = {"op": "Elementwise", "role": "shared_act", "tp": "sharded",
+    activation = {"op": "Elementwise", "role": "shared_act",
                   "bytes_per_token": ((2 if gated else 1) + 1) * inner * count * act}
     nodes += [up, activation, down]
     if family.get("shared_gate"):
         # sigmoid(shared_expert_gate(x)) * out: a [1 x hidden] GEMM whole on every rank, then
         # a multiply that reads and writes the rank's hidden-width partial.
-        gate = dict(gemm("shared_expert_gate", 1, hidden), tp="replicated", weight_dtype=base())
-        nodes += [gate, {"op": "Elementwise", "role": "shared_gate_mul", "tp": "replicated",
+        gate = dict(gemm("shared_expert_gate", 1, hidden), weight_dtype=base())
+        nodes += [gate, {"op": "Elementwise", "role": "shared_gate_mul",
                          "bytes_per_token": 2 * hidden * act}]
     return nodes
 
 
-# Emit conditions are a closed set naming WHEN a conditional node is part of the graph.
-# They are enum members rather than predicate strings: every condition the catalog's models
-# need is decided by the collective's role, so a resolver evaluates them with a switch and
-# needs no expression parser. A graph cannot express a condition no resolver knows.
-EMIT_TENSOR_PARALLEL = "tensor_parallel"
-EMIT_EXPERT_PARALLEL = "expert_parallel"
-EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE = "tensor_parallel_unless_sp_moe"
-# Decided by the model's own sequence parallelism, for the architecture
-# global.architecture names (https://github.com/inference-sim/blis-schemas/issues/55); DeepSeek-V4.1 is the family that needs it.
-EMIT_SEQUENCE_PARALLEL = "sequence_parallel"
-EMIT_TENSOR_PARALLEL_UNLESS_SEQUENCE_PARALLEL = "tensor_parallel_unless_sequence_parallel"
-# An MoE that reduces a different tensor in each mode states one collective per mode
-# (blis-schemas emit conditions): the TP-sharded experts' own reduction, and the combine
-# of expert-parallel partials when every rank holds every token. Muse Spark is the family
-# that needs them (handler_muse_spark).
-EMIT_TENSOR_PARALLEL_WITHOUT_EXPERT_PARALLEL = "tensor_parallel_without_expert_parallel"
-EMIT_EXPERT_PARALLEL_WITHOUT_DISPATCH = "expert_parallel_without_dispatch"
-
-
-def collective(op: str, role: str, emit: str) -> dict[str, Any]:
-    return {"op": op, "role": role, "emit": emit}
+# A collective's existence depends on the layout a deployment chooses and on the engine that runs
+# it, so the graph states the node (what it moves) and no condition: which collectives run, and
+# under which layouts, is the engine's lowering (SUB-15).
+def collective(op: str, role: str) -> dict[str, Any]:
+    return {"op": op, "role": role}
 
 
 # The layer-kind id a handler uses for a draft module it prices itself. Reserved rather
@@ -2604,7 +2587,7 @@ def attention_block(cfg: dict[str, Any], model: str, hidden: int, *,
         def a_stage(node: dict[str, Any]) -> dict[str, Any]:
             # An A-projection reads the full hidden state and writes the latents every rank
             # needs whole; where the family replicates it, each rank holds all of it.
-            return dict(node, tp="replicated") if layout["replicated_a"] else node
+            return dict(node) if layout["replicated_a"] else node
 
         stages = []
         if q_lora:
@@ -2707,7 +2690,7 @@ def attention_block(cfg: dict[str, Any], model: str, hidden: int, *,
             attn,
             *post_attn,
             staged(gemm("o_proj", hidden, nq * v)),
-            collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL),
+            collective("AllReduce", "attn_out"),
         ]
     else:
         dh = attn["d_h"]
@@ -2729,7 +2712,7 @@ def attention_block(cfg: dict[str, Any], model: str, hidden: int, *,
         attn,
         *gate,
         gemm("o_proj", hidden, o_in),
-        collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL),
+        collective("AllReduce", "attn_out"),
     ]
 
 
@@ -2938,14 +2921,12 @@ def lightning_indexer(cfg: dict[str, Any], model: str, hidden: int,
     # 4ba787ec; n_head = config.index_n_heads, undivided), so the scorer computes all
     # index_n_heads heads a rank. Left at the default split, a TP8 rank was charged an eighth of its scoring,
     # the one term in the layer that grows with context.
-    for node in [*projections, scorer]:
-        node["tp"] = "replicated"
     # The fused A-projection is replicated too: DeepSeekV2FusedQkvAProjLinear is a
     # MergedColumnParallelLinear with disable_tp=True (deepseek_v2.py:953-969; built at
     # deepseek_v32/attention.py:247, glm5next/common/attention.py:428 and, with disable_tp=True
     # spelled out, kimi_k3/nvidia/mla.py:241-251, v0.33.0 4ba787ec). Every rank reads and runs
     # all of it; left at the default it was charged an eighth of its weight and FLOPs at TP8.
-    nodes = [dict(n, tp="replicated") if n.get("role") == "qkv_a_proj" else n for n in nodes]
+    nodes = [dict(n) if n.get("role") == "qkv_a_proj" else n for n in nodes]
     return nodes[:at] + projections + [scorer] + nodes[at:]
 
 
@@ -2971,7 +2952,7 @@ def handler_dense(cfg, raw, model):
     nodes = attention_block(cfg, model, hidden, raw=raw, window=window)
     nodes += [norm("post_attn_norm")]
     nodes += dense_mlp(cfg, model, hidden)
-    nodes += [collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL)]
+    nodes += [collective("AllReduce", "mlp_out")]
     kind = {"id": "dense", "nodes": nodes, "edges": chain(nodes)}
     layers = int(require(cfg, "num_layers", model))
     return [kind], {"pattern": ["dense"], "repeat": layers}
@@ -3135,21 +3116,21 @@ def handler_moe(cfg, raw, model):
             # A DSA model's layers that skip the indexer still build the same fused A-projection,
             # whole on every rank (see lightning_indexer); a layer kind must not differ from its
             # indexed sibling in how that node is laid out.
-            n = [dict(x, tp="replicated") if x.get("role") == "qkv_a_proj" else x for x in n]
+            n = [dict(x) if x.get("role") == "qkv_a_proj" else x for x in n]
         return n
 
     def sparse_nodes(win=None, index=None, over=None, routed=None):
         n = attn_nodes(win, index, over)
         n += [norm("post_attn_norm"),
               *moe_block(cfg, model, hidden, raw, family=architecture_of(raw, model), routed_width=routed),
-              collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
-              collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+              collective("All2All", "moe_dispatch_combine"),
+              collective("AllReduce", "mlp_out")]
         return n
 
     def dense_nodes(win=None, index=None, over=None, ffn=None):
         n = attn_nodes(win, index, over)
         n += [norm("post_attn_norm")] + dense_mlp(dict(cfg, intermediate_size=ffn) if ffn else cfg, model, hidden)
-        n += [collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+        n += [collective("AllReduce", "mlp_out")]
         return n
 
     def suffix(index: bool) -> str:
@@ -3184,7 +3165,7 @@ def handler_moe(cfg, raw, model):
         if eh:
             base = base_dtype(cfg, raw, model)
             nodes = [norm("mtp_enorm"), norm("mtp_hnorm"),
-                     dict(gemm("mtp_eh_proj", hidden, 2 * hidden), weight_dtype=base, tp="replicated"),
+                     dict(gemm("mtp_eh_proj", hidden, 2 * hidden), weight_dtype=base),
                      *nodes]
             if architecture_of(raw, model) in MTP_FINAL_NORM_ARCHS:
                 nodes.append(norm("mtp_final_norm"))
@@ -3415,11 +3396,11 @@ def handler_longcat_flash_ngram(cfg, raw, model):
 
     def mlp(i: int) -> list[dict[str, Any]]:
         return tagged([*dense_mlp(layer_cfg, model, hidden),
-                       collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL)], i)
+                       collective("AllReduce", "mlp_out")], i)
 
     moe_nodes = [*moe_block(layer_cfg, model, hidden, raw, family="LongcatFlashNgramForCausalLM"),
-                 collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
-                 collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE),
+                 collective("All2All", "moe_dispatch_combine"),
+                 collective("AllReduce", "mlp_out"),
                  # The identity experts' output: read the hidden state, write one hidden-width
                  # tensor, then add it to the experts' result (read two, write one).
                  dict(norm("zero_expert_identity"), bytes_per_token=5 * hidden * act)]
@@ -3436,14 +3417,14 @@ def handler_longcat_flash_ngram(cfg, raw, model):
     embedding = [
         {"op": "Gather", "role": "embed_tokens", "rows": vocab, "row_bytes": hidden * act,
          "rows_per_token": 1, "out_bytes_per_token": hidden * act, "shard": "rows"},
-        collective("AllReduce", "embed_out", EMIT_TENSOR_PARALLEL),
+        collective("AllReduce", "embed_out"),
         {"op": "Gather", "role": "ngram_embedders", "rows": sum(rows), "row_bytes": width * act,
          "rows_per_token": tables, "out_bytes_per_token": tables * width * act, "shard": "rows"},
-        dict(collective("AllReduce", "ngram_embed_out", EMIT_TENSOR_PARALLEL),
+        dict(collective("AllReduce", "ngram_embed_out"),
              bytes_per_token=tables * width * act),
         # torch.bmm over the stacked projections: table i's [width, hidden] matrix on table i's
         # rows alone, which is a block-diagonal GEMM of tables x hidden outputs over one row.
-        dict(gemm("ngram_post_projs", tables * hidden, width), tp="replicated", weight_dtype=base),
+        dict(gemm("ngram_post_projs", tables * hidden, width), weight_dtype=base),
         dict(norm("ngram_mean"), bytes_per_token=(tables + 2) * hidden * act),
     ]
     extras = {
@@ -3504,9 +3485,9 @@ def handler_opt(cfg, raw, model):
         raise DeriveError(f"{model}: the attention block no longer opens with its input norm")
     add = dict(norm("residual_add"), bytes_per_token=3 * hidden * act)
     mlp = [gemm("fc1", ffn, hidden),
-           {"op": "Elementwise", "role": "mlp_act", "tp": "sharded", "bytes_per_token": 2 * ffn * act},
+           {"op": "Elementwise", "role": "mlp_act", "bytes_per_token": 2 * ffn * act},
            gemm("fc2", hidden, ffn),
-           collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL)]
+           collective("AllReduce", "mlp_out")]
     if pre_norm:
         nodes = [norm("self_attn_layer_norm"), *attn[1:], add,
                  norm("final_layer_norm"), *mlp, dict(add, role="mlp_residual_add")]
@@ -3518,19 +3499,19 @@ def handler_opt(cfg, raw, model):
     embedding = [
         {"op": "Gather", "role": "embed_tokens", "rows": vocab, "row_bytes": word * act,
          "rows_per_token": 1, "out_bytes_per_token": word * act, "shard": "rows"},
-        dict(collective("AllReduce", "embed_out", EMIT_TENSOR_PARALLEL), bytes_per_token=word * act),
+        dict(collective("AllReduce", "embed_out"), bytes_per_token=word * act),
         {"op": "Gather", "role": "embed_positions", "rows": positions + 2, "row_bytes": hidden * act,
          "rows_per_token": 1, "out_bytes_per_token": hidden * act, "shard": "replicated"},
     ]
     head = []
     if word != hidden:
-        embedding.append(dict(gemm("project_in", hidden, word), tp="replicated"))
-        head.append(dict(gemm("project_out", word, hidden), tp="replicated"))
+        embedding.append(dict(gemm("project_in", hidden, word)))
+        head.append(dict(gemm("project_out", word, hidden)))
     # The sum of the word and position embeddings: read two rows, write one.
     embedding.append(dict(norm("embed_add"), bytes_per_token=3 * hidden * act))
     if pre_norm and not cfg.get("_remove_final_layer_norm"):
         head.insert(0, norm("final_norm"))
-    lm_head = dict(gemm("lm_head", vocab, word), tp="column")
+    lm_head = dict(gemm("lm_head", vocab, word))
     if tied:
         lm_head["aliases"] = "embedding.embed_tokens"
     head.append(lm_head)
@@ -3638,7 +3619,7 @@ def handler_mimo_v2(cfg, raw, model):
                 gemm("qkv_proj", nq * d_k + kv * d_k + kv * d_v, hidden),
                 node,
                 dict(gemm("o_proj", hidden, nq * d_v), weight_dtype=base),
-                collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL)]
+                collective("AllReduce", "attn_out")]
 
     router_dtype = DTYPES.get(str(raw.get("moe_router_dtype", "float32")).lower())
     if router_dtype is None:
@@ -3653,12 +3634,12 @@ def handler_mimo_v2(cfg, raw, model):
         experts = moe_block(cfg, model, hidden, raw, family=architecture_of(raw, model), routed_width=routed)
         experts = [dict(n, weight_dtype=router_dtype) if n.get("role") == "router" else n for n in experts]
         return [*attn_nodes(full), norm("post_attn_norm"), *experts,
-                collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
-                collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+                collective("All2All", "moe_dispatch_combine"),
+                collective("AllReduce", "mlp_out")]
 
     def dense_nodes(full: bool) -> list[dict[str, Any]]:
         return [*attn_nodes(full), norm("post_attn_norm"), *dense_mlp(cfg, model, hidden),
-                collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+                collective("AllReduce", "mlp_out")]
 
     builders = {"full_dense": lambda: dense_nodes(True), "full_moe": lambda: moe_nodes(True),
                 "swa_dense": lambda: dense_nodes(False), "swa_moe": lambda: moe_nodes(False)}
@@ -3672,9 +3653,9 @@ def handler_mimo_v2(cfg, raw, model):
     extras: dict[str, Any] = {}
     if int(pick(cfg, "num_spec_tokens") or 0):
         draft = [norm("mtp_enorm"), norm("mtp_hnorm"),
-                 dict(gemm("mtp_eh_proj", hidden, 2 * hidden), weight_dtype=base, tp="replicated"),
+                 dict(gemm("mtp_eh_proj", hidden, 2 * hidden), weight_dtype=base),
                  *attn_nodes(False), norm("post_attn_norm"), *dense_mlp(cfg, model, hidden),
-                 collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE),
+                 collective("AllReduce", "mlp_out"),
                  norm("mtp_final_norm")]
         kinds.append({"id": DENSE_DRAFT_KIND_ID, "nodes": draft, "edges": chain(draft)})
         extras["speculator"] = {"method": speculative_method(architecture_of(raw, model), model),
@@ -3796,12 +3777,6 @@ def ct_place_dense_mlp(kinds: list[dict[str, Any]], stack: dict[str, Any], quant
 # dtype to fp8_ds_mla (attention.py:106-122), whose pages pad to FlashMLA's 576 B stride
 # (attention.py:873; v1/attention/backends/mla/sparse_swa.py:84).
 DSV4_KV_RECORD_BYTES = 584
-DSV4_PAGE_ALIGNMENT = 576
-# The compressed and indexer caches take 256-token pages: FlashMLA and the V4 indexer
-# accept exactly that (sparse_mla.py:60-61; v1/attention/backends/mla/indexer.py:
-# 260-262), and the engine sizes its block from the backends' common size
-# (platforms/interface.py:616-697), so a page holds 64 entries at ratio 4 and 2 at 128.
-DSV4_SPARSE_BLOCK_TOKENS = 256
 
 
 def v4_expert_width(raw: dict[str, Any], cfg: dict[str, Any], by_expert_dtype: str,
@@ -4087,9 +4062,6 @@ def handler_deepseek_v4(cfg, raw, model):
         node["weight_dtype"] = base
         return node
 
-    def with_tp(node, layout):
-        node["tp"] = layout
-        return node
 
     def residual_stream(*nodes):
         # Work on the residual stream. Under V4's own sequence parallelism that stream
@@ -4100,14 +4072,12 @@ def handler_deepseek_v4(cfg, raw, model):
         # graph states the nodes and nothing of the split.
         return list(nodes)
 
-    def traffic(role, bytes_per_token, *, tp=None):
+    def traffic(role, bytes_per_token):
         if bytes_per_token != int(bytes_per_token):
             raise DeriveError(f"{model}: {role} moves {bytes_per_token} B/token, which "
                               f"is not a whole number of bytes")
         node = norm(role)
         node["bytes_per_token"] = int(bytes_per_token)
-        if tp:
-            node["tp"] = tp
         return node
 
     def per_entry(role, bytes_per_run, ratio, cache=None):
@@ -4115,7 +4085,7 @@ def handler_deepseek_v4(cfg, raw, model):
         # closes a group of `ratio` (compressor.py:413-420; fused_compress_quant_cache.py:
         # 201-202). With `cache` it writes one entry of it, whose record the consumer
         # adds from the cache.
-        node = traffic(role, bytes_per_run, tp="replicated")
+        node = traffic(role, bytes_per_run)
         if cache:
             node["writes_cache"] = cache
         node["per_tokens"] = ratio
@@ -4123,7 +4093,7 @@ def handler_deepseek_v4(cfg, raw, model):
 
     def context_work(role, *, per, bytes_per_entry, reads_cache=None, tokens_per_entry=1,
                      phase=None):
-        node = with_tp(norm(role), "replicated")
+        node = norm(role)
         work: dict[str, Any] = {}
         if reads_cache:
             work["reads_cache"] = reads_cache
@@ -4151,8 +4121,8 @@ def handler_deepseek_v4(cfg, raw, model):
     def mhc_boundary(side):
         # A post fused with the next pre (tilelang.py:814-982).
         return residual_stream(
-            traffic(f"mhc_{side}_post_pre", fused_mhc, tp="replicated"),
-            with_tp(fp32_gemm(f"hc_{side}_fn", mix_hc, hc_mult * hidden), "replicated"))
+            traffic(f"mhc_{side}_post_pre", fused_mhc),
+            fp32_gemm(f"hc_{side}_fn", mix_hc, hc_mult * hidden))
 
     def broadcast_mhc():
         # Layer 0 on the first PP rank: the (T, hidden) embedding is read, and the
@@ -4160,9 +4130,8 @@ def handler_deepseek_v4(cfg, raw, model):
         # projection over hc_attn_fn summed across its copies, (mix_hc, hidden) FP32
         # (nvidia/model.py:1821-1834).
         return residual_stream(
-            traffic("mhc_attn_broadcast_pre", hidden * act + bundle + mixes + hidden * act,
-                    tp="replicated"),
-            with_tp(fp32_gemm("hc_attn_fn_broadcast", mix_hc, hidden), "replicated"))
+            traffic("mhc_attn_broadcast_pre", hidden * act + bundle + mixes + hidden * act),
+            fp32_gemm("hc_attn_fn_broadcast", mix_hc, hidden))
 
     def mhc_head(prefix):
         # hc_head_fused_kernel_tilelang (tilelang.py:1041-1071), the TileLang kernel
@@ -4170,26 +4139,25 @@ def handler_deepseek_v4(cfg, raw, model):
         # the bundle onto hc_head_fn (mixes kept in registers), pass 2 reads the bundle
         # again for the gated sum and writes one hidden row. The final RMSNorm is a
         # separate launch (nvidia/model.py:1641-1649).
-        return [with_tp(fp32_gemm(f"{prefix}hc_head_fn", hc_mult, hc_mult * hidden),
-                        "replicated"),
-                traffic(f"{prefix}hc_head_mix", bundle + hidden * act, tp="replicated")]
+        return [fp32_gemm(f"{prefix}hc_head_fn", hc_mult, hc_mult * hidden),
+                traffic(f"{prefix}hc_head_mix", bundle + hidden * act)]
 
     def projections_in():
         return [
             # Under V4's sequence parallelism the attention input is all-gathered from
             # the token shards (nvidia/model.py:1385-1386).
-            collective("AllGather", "attn_in", EMIT_SEQUENCE_PARALLEL),
+            collective("AllGather", "attn_in"),
             # wq_a and wkv merged into one replicated FP8 GEMM (attention.py:248-255;
             # checkpoint F8 [1536, 7168] and [512, 7168]), then one launch norms both
             # latents (attention.py:528-535).
-            with_tp(gemm("fused_wqa_wkv", q_lora + total_dim, hidden), "replicated"),
-            traffic("qkv_a_layernorm", 2 * (q_lora + total_dim) * act, tp="replicated"),
-            with_tp(gemm("wq_b", q_heads * total_dim, q_lora), "column"),
+            gemm("fused_wqa_wkv", q_lora + total_dim, hidden),
+            traffic("qkv_a_layernorm", 2 * (q_lora + total_dim) * act),
+            gemm("wq_b", q_heads * total_dim, q_lora),
             # One launch: per-head RMSNorm and GPT-J RoPE over Q into the padded head
             # set, and RoPE, UE8M0 FP8 quantization and insertion of the token's KV
             # into the layer's window cache (attention.py:793-810).
             {**traffic("q_rope_kv_insert",
-                       2 * q_heads * total_dim * act + total_dim * act, tp="sharded"),
+                       2 * q_heads * total_dim * act + total_dim * act),
              "writes_cache": "swa"},
         ]
 
@@ -4200,18 +4168,16 @@ def handler_deepseek_v4(cfg, raw, model):
             # fused_inv_rope_fp8_quant.py:352-470; nvidia/ops/o_proj.py:19-32, 61-76).
             traffic("o_inv_rope_quant",
                     q_heads * total_dim * act + q_heads * total_dim
-                    + q_heads * total_dim // 128 * fp32, tp="sharded"),
+                    + q_heads * total_dim // 128 * fp32),
             # wo_a stays FP8: a grouped DeepGEMM fp8_einsum over o_groups
             # (nvidia/ops/o_proj.py:61-95; attention.py:267-276, is_bmm), unlike
             # V4.1's MXFP8 wo_a, which SM90 dequantizes.
-            with_tp(gemm("wo_a", o_groups * o_lora, q_heads * total_dim // o_groups),
-                    "column"),
-            with_tp(gemm("wo_b", hidden, o_groups * o_lora), "row"),
+            gemm("wo_a", o_groups * o_lora, q_heads * total_dim // o_groups),
+            gemm("wo_b", hidden, o_groups * o_lora),
             # wo_b reduces unless V4's sequence parallelism is on, which turns the
             # reduction into a reduce-scatter (nvidia/model.py:1212-1213, 1389-1390).
-            collective("AllReduce", "attn_out",
-                       EMIT_TENSOR_PARALLEL_UNLESS_SEQUENCE_PARALLEL),
-            collective("ReduceScatter", "attn_out", EMIT_SEQUENCE_PARALLEL),
+            collective("AllReduce", "attn_out"),
+            collective("ReduceScatter", "attn_out"),
         ]
 
     def state_rows(state_window, block):
@@ -4244,11 +4210,10 @@ def handler_deepseek_v4(cfg, raw, model):
         nodes = [
             # fused wkv + wgate, BF16 and replicated (compressor.py:271-279; checkpoint
             # BF16 [coff x 512, 7168] each), with an FP32 output (attention.py:694-701)
-            with_tp(base_gemm("compressor_fused_wkv_wgate", 2 * width, hidden),
-                    "replicated"),
+            base_gemm("compressor_fused_wkv_wgate", 2 * width, hidden),
             # reads the FP32 kv and score and the ape row, writes one state row
             # (compressor.py:399-410)
-            {**traffic("compressor_save_state", row + width * fp32, tp="replicated"),
+            {**traffic("compressor_save_state", row + width * fp32),
              "writes_cache": "compressor_state"},
         ]
         if ratio == 4:
@@ -4270,12 +4235,10 @@ def handler_deepseek_v4(cfg, raw, model):
         state = {"name": "index_compressor_state", "kind": "state", "owned": True,
                  "bytes_per_entry": row, "entries": state_rows(2 * 4, 4)}
         nodes = [
-            with_tp(gemm("index_wq_b", index_heads * index_dim, q_lora), "replicated"),
-            with_tp(base_gemm("index_weights_proj", index_heads, hidden), "replicated"),
-            with_tp(base_gemm("index_compressor_fused_wkv_wgate", 2 * width, hidden),
-                    "replicated"),
-            {**traffic("index_compressor_save_state", row + width * fp32,
-                       tp="replicated"),
+            gemm("index_wq_b", index_heads * index_dim, q_lora),
+            base_gemm("index_weights_proj", index_heads, hidden),
+            base_gemm("index_compressor_fused_wkv_wgate", 2 * width, hidden),
+            {**traffic("index_compressor_save_state", row + width * fp32),
              "writes_cache": "index_compressor_state"},
             per_entry("index_compressor_compress_store",
                       2 * 4 * 2 * index_dim * fp32, 4, cache="index"),
@@ -4283,15 +4246,12 @@ def handler_deepseek_v4(cfg, raw, model):
             # the weights (common/ops/fused_indexer_q.py:547-680)
             traffic("index_q_rope_quant",
                     index_heads * index_dim * act + index_heads * act
-                    + index_heads * index_dim + index_heads * fp32, tp="replicated"),
+                    + index_heads * index_dim + index_heads * fp32),
             {"op": "Attention", "holds_engine_kv": False, "role": "block_index_scores",
              "kind": "sparse_mla",
              "n_q": index_heads, "n_kv": 1, "d_h": index_dim, "compress_ratio": 4,
-             "tp": "replicated",
              "caches": [{"name": "index", "kind": "index", "owned": True,
-                         "bytes_per_entry": index_record, "tokens_per_entry": 4,
-                         "block_size": DSV4_SPARSE_BLOCK_TOKENS,
-                         "page_alignment": DSV4_PAGE_ALIGNMENT}, state]},
+                         "bytes_per_entry": index_record, "tokens_per_entry": 4}, state]},
             # The logits land as an FP32 row per query token over the scanned entries,
             # read back by the top-k (sparse_attn_indexer.py:583-626, 726-785).
             context_work("index_logits_topk", per="query_token", bytes_per_entry=2 * fp32,
@@ -4315,13 +4275,10 @@ def handler_deepseek_v4(cfg, raw, model):
             index_topk=topk if ratio == 4 else None,
         )
         node["caches"] = [{"name": "swa", "kind": "window", "owned": True,
-                           "bytes_per_entry": record, "window": window,
-                           "block_size": 64, "page_alignment": DSV4_PAGE_ALIGNMENT}]
+                           "bytes_per_entry": record, "window": window}]
         if ratio > 1:
             node["caches"].append({"name": "compressed", "kind": "kv", "owned": True,
-                                   "bytes_per_entry": record, "tokens_per_entry": ratio,
-                                   "block_size": DSV4_SPARSE_BLOCK_TOKENS,
-                                   "page_alignment": DSV4_PAGE_ALIGNMENT})
+                                   "bytes_per_entry": record, "tokens_per_entry": ratio})
         node["caches"] += extra_caches
         return node
 
@@ -4345,7 +4302,7 @@ def handler_deepseek_v4(cfg, raw, model):
             # logits (fused_moe/runner/moe_runner.py:903-910; fused_topk_bias_router.py:
             # 87-100). GateLinear is unquantized with FP32 logits (nvidia/model.py:
             # 850-856; checkpoint BF16 [384, 7168]).
-            *residual_stream(with_tp(base_gemm("router", experts, hidden), "replicated")),
+            *residual_stream(base_gemm("router", experts, hidden)),
         ]
         if hashed:
             # tid2eid[input_ids]: top_k INT32 expert ids per token on the default path
@@ -4367,18 +4324,16 @@ def handler_deepseek_v4(cfg, raw, model):
                            # (nvidia/model.py:132-175, 900-914). Expert parallelism
                            # does not place it; its output joins the routed experts'
                            # all-reduce (reduce_results False, :911).
-                           with_tp(gemm("shared_gate_up",
+                           gemm("shared_gate_up",
                                         2 * positive("moe_ffn_size", concept=True) * shared,
-                                        hidden), "column"),
-                           with_tp(gemm("shared_down", hidden,
-                                        positive("moe_ffn_size", concept=True) * shared),
-                                   "row")),
-            collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
+                                        hidden),
+                           gemm("shared_down", hidden,
+                                        positive("moe_ffn_size", concept=True) * shared)),
+            collective("All2All", "moe_dispatch_combine"),
             # FusedMoE all-reduces shared + routed once unless sequence parallelism is
             # on (fused_moe/runner/moe_runner.py:506-512); V4 passes its own flag and
             # never reads the engine-wide use_sequence_parallel_moe.
-            collective("AllReduce", "mlp_out",
-                       EMIT_TENSOR_PARALLEL_UNLESS_SEQUENCE_PARALLEL),
+            collective("AllReduce", "mlp_out"),
         ]
         return nodes
 
@@ -4433,12 +4388,12 @@ def handler_deepseek_v4(cfg, raw, model):
     embed = {"op": "Gather", "role": "embed_tokens", "rows": vocab,
              "row_bytes": hidden * act, "rows_per_token": 1,
              "out_bytes_per_token": hidden * act, "shard": "rows"}
-    lm_head = with_tp(base_gemm("lm_head", vocab, hidden), "column")
+    lm_head = base_gemm("lm_head", vocab, hidden)
     head = [
-        *residual_stream(traffic("mhc_final_post", mhc_post_bytes, tp="replicated")),
+        *residual_stream(traffic("mhc_final_post", mhc_post_bytes)),
         # V4 gathers the whole hc stream before its learned hc_head, so the mixer and
         # the final norm run on every token on every rank (nvidia/model.py:1622-1649).
-        {**collective("AllGather", "head_in", EMIT_SEQUENCE_PARALLEL),
+        {**collective("AllGather", "head_in"),
          "bytes_per_token": bundle},
         *mhc_head(""),
         norm("final_norm"),
@@ -4458,7 +4413,7 @@ def handler_deepseek_v4(cfg, raw, model):
             # (_use_sequence_parallel, :1047-1058), so every boundary moves this much.
             "pipeline_boundary_bytes_per_token": bundle,
         },
-        "embedding": [embed, collective("AllReduce", "embed_out", EMIT_TENSOR_PARALLEL)],
+        "embedding": [embed, collective("AllReduce", "embed_out")],
         "head": head,
     }
 
@@ -4503,9 +4458,8 @@ def handler_deepseek_v4(cfg, raw, model):
                 # hc_attn_fn on that 3-D stream (nvidia/model.py:1202-1222), unlike target
                 # layer 0, which projects with the matrix summed over its copies.
                 nodes = residual_stream(
-                    traffic("mhc_attn_broadcast_pre", hidden * act + bundle + mhc_pre_bytes,
-                            tp="replicated"),
-                    with_tp(fp32_gemm("hc_attn_fn", mix_hc, hc_mult * hidden), "replicated"))
+                    traffic("mhc_attn_broadcast_pre", hidden * act + bundle + mhc_pre_bytes),
+                    fp32_gemm("hc_attn_fn", mix_hc, hc_mult * hidden))
             else:
                 nodes = mhc_boundary("attn")
             nodes += attention_block(1, read_window=window + draft_block)
@@ -4513,23 +4467,20 @@ def handler_deepseek_v4(cfg, raw, model):
             draft_kinds.append({"id": f"dspark_{d}", "nodes": nodes, "edges": chain(nodes)})
         kinds += draft_kinds
         context = [
-            with_tp(gemm("dspark_main_proj", hidden, hidden * len(targets)), "replicated"),
-            with_tp(norm("dspark_main_norm"), "replicated"),
-            with_tp(gemm("dspark_context_wkv", V4_DSPARK_LAYERS * total_dim, hidden),
-                    "replicated"),
+            gemm("dspark_main_proj", hidden, hidden * len(targets)),
+            norm("dspark_main_norm"),
+            gemm("dspark_context_wkv", V4_DSPARK_LAYERS * total_dim, hidden),
         ]
         for d in range(V4_DSPARK_LAYERS):
             context += [
-                traffic(f"dspark_context_kv_norm_{d}", 2 * total_dim * act, tp="replicated"),
+                traffic(f"dspark_context_kv_norm_{d}", 2 * total_dim * act),
                 # The zeroed query: written by torch.zeros, then read and written by the
                 # kernel as the main path's q_rope_kv_insert is (3 passes over the rank's
                 # heads).
-                traffic(f"dspark_context_dummy_q_{d}", 3 * q_heads * total_dim * act,
-                        tp="sharded"),
+                traffic(f"dspark_context_dummy_q_{d}", 3 * q_heads * total_dim * act),
                 # It writes draft layer d's window cache, which a node of this kind
                 # cannot name, so the record is stated in its traffic.
-                traffic(f"dspark_context_kv_rope_insert_{d}", total_dim * act + record,
-                        tp="replicated"),
+                traffic(f"dspark_context_kv_rope_insert_{d}", total_dim * act + record),
             ]
         kinds.append({"id": "dspark_context", "nodes": context, "edges": chain(context)})
         extras["speculator"] = {
@@ -4544,24 +4495,23 @@ def handler_deepseek_v4(cfg, raw, model):
             # (:113-118), all-reduces its block's tokens across TP.
             "embedding": [{**embed, "role": "dspark_embed_tokens",
                            "aliases": "embedding.embed_tokens"},
-                          collective("AllReduce", "dspark_embed_out", EMIT_TENSOR_PARALLEL)],
+                          collective("AllReduce", "dspark_embed_out")],
             "stack": {"pattern": [k["id"] for k in draft_kinds], "repeat": 1},
             "context_stack": {"pattern": ["dspark_context"], "repeat": 1},
             "head": [
-                *residual_stream(traffic("dspark_mhc_final_post", mhc_post_bytes,
-                                       tp="replicated")),
-                {**collective("AllGather", "dspark_head_in", EMIT_SEQUENCE_PARALLEL),
+                *residual_stream(traffic("dspark_mhc_final_post", mhc_post_bytes)),
+                {**collective("AllGather", "dspark_head_in"),
                  "bytes_per_token": bundle},
                 *mhc_head("dspark_"),
                 norm("dspark_final_norm"),
-                {**with_tp(gemm("dspark_lm_head", vocab, hidden), "column"),
+                {**gemm("dspark_lm_head", vocab, hidden),
                  "aliases": "head.lm_head"},
             ],
             "sequential_head": [
                 {"op": "Gather", "role": "markov_w1", "rows": vocab,
                  "row_bytes": markov * act, "rows_per_token": 1,
                  "out_bytes_per_token": markov * act},
-                with_tp(base_gemm("markov_w2", vocab, markov), "replicated"),
+                base_gemm("markov_w2", vocab, markov),
             ],
             # The target captures idx + 1 in the ids, each the mean of the hc_mult streams
             # after the layer's mHC post (nvidia/model.py:1482-1490), one hidden-width
@@ -4580,21 +4530,21 @@ def handler_deepseek_v4(cfg, raw, model):
         draft = [
             # mask, enorm over the embedding and hnorm over the hc streams, before the
             # shard (nvidia/mtp.py:168-184; common/ops/fused_mtp_input_rmsnorm.py)
-            traffic("mtp_input_norm", 2 * (hidden * act + bundle), tp="replicated"),
+            traffic("mtp_input_norm", 2 * (hidden * act + bundle)),
             *residual_stream(
-                with_tp(gemm("mtp_e_proj", hidden, hidden), "replicated"),
-                with_tp(gemm("mtp_h_proj", hidden, hidden), "replicated"),
+                gemm("mtp_e_proj", hidden, hidden),
+                gemm("mtp_h_proj", hidden, hidden),
                 # h_proj(previous) + e_proj(embeds).unsqueeze(-2) (nvidia/mtp.py:185-187)
-                traffic("mtp_input_add", 2 * bundle + hidden * act, tp="replicated"),
+                traffic("mtp_input_add", 2 * bundle + hidden * act),
                 # a plain pre on the 3-D stream (nvidia/model.py:1350-1364)
-                traffic("mhc_attn_pre", mhc_pre_bytes, tp="replicated"),
-                with_tp(fp32_gemm("hc_attn_fn", mix_hc, hc_mult * hidden), "replicated")),
+                traffic("mhc_attn_pre", mhc_pre_bytes),
+                fp32_gemm("hc_attn_fn", mix_hc, hc_mult * hidden)),
             *attention_block(1),
             *ffn(False, draft=True),
-            *residual_stream(traffic("mtp_mhc_post", mhc_post_bytes, tp="replicated")),
+            *residual_stream(traffic("mtp_mhc_post", mhc_post_bytes)),
             # gathered back before the head under sequence parallelism (nvidia/mtp.py:
             # 206-209)
-            {**collective("AllGather", "mtp_out", EMIT_SEQUENCE_PARALLEL),
+            {**collective("AllGather", "mtp_out"),
              "bytes_per_token": bundle},
         ]
         kinds.append({"id": "mtp", "nodes": draft, "edges": chain(draft)})
@@ -4606,12 +4556,12 @@ def handler_deepseek_v4(cfg, raw, model):
             "num_spec_tokens": spec_layers,
             "embedding": [{**embed, "role": "mtp_embed_tokens",
                            "aliases": "embedding.embed_tokens"},
-                          collective("AllReduce", "mtp_embed_out", EMIT_TENSOR_PARALLEL)],
+                          collective("AllReduce", "mtp_embed_out")],
             "stack": {"pattern": ["mtp"], "repeat": 1},
             # compute_logits over the sampled rows: hc_head, the shared head's norm, and
             # the target's lm_head (nvidia/mtp.py:276-302).
             "head": [*mhc_head("mtp_"), norm("mtp_final_norm"),
-                     {**with_tp(gemm("mtp_lm_head", vocab, hidden), "column"),
+                     {**gemm("mtp_lm_head", vocab, hidden),
                       "aliases": "head.lm_head"}],
         }
     return kinds, compress(sequence), extras
@@ -4629,14 +4579,6 @@ DSV41_SM90_KV_RECORD_BYTES = 584
 # of them: `index_head_dim + index_head_dim // 128 * 4` (attention.py:89-97). The
 # MXFP4 layout is opt-in and raises on anything but SM100
 # (v1/attention/backends/mla/indexer.py:58-73).
-# Every packed V4.1 page is padded to the SM90 decode kernel's 576 B TMA stride
-# (attention.py:512, 1174-1176); SM100's 512 is the architecture overlay's.
-DSV41_SM90_PAGE_ALIGNMENT = 576
-# The compressed and indexer caches take the engine's block, which V4.1's backends fix:
-# its sparse MLA and indexer backends accept only 64-token pages on SM90 and 128 on
-# SM100 (deepseek_v41/sparse_mla.py:89-90; v1/attention/backends/mla/indexer.py:277-278),
-# and the engine picks the size every backend accepts (platforms/interface.py:616-697).
-DSV41_SM90_SPARSE_BLOCK_TOKENS = 64
 # MXFP8 weights' resident scale: the checkpoint's 32 x 32 UE8M0 blocks repeated to one
 # byte per 32 elements of a row at load (model_executor/layers/quantization/modelopt.py:
 # 2200-2248).
@@ -4950,9 +4892,6 @@ def handler_deepseek_v41(cfg, raw, model):
         node["weight_dtype"] = base
         return node
 
-    def with_tp(node, layout):
-        node["tp"] = layout
-        return node
 
     def residual_stream(*nodes):
         # Work on the residual stream. Under V4.1's own sequence parallelism that stream
@@ -4962,7 +4901,7 @@ def handler_deepseek_v41(cfg, raw, model):
         # graph states the nodes and nothing of the split.
         return list(nodes)
 
-    def traffic(role, bytes_per_token, *, tp=None):
+    def traffic(role, bytes_per_token):
         # Amortized figures divide by the pool ratio; a remainder would be a fraction of
         # a byte the schema's integer field cannot hold, so it raises rather than rounds.
         if bytes_per_token != int(bytes_per_token):
@@ -4970,15 +4909,13 @@ def handler_deepseek_v41(cfg, raw, model):
                               f"is not a whole number of bytes")
         node = norm(role)
         node["bytes_per_token"] = int(bytes_per_token)
-        if tp:
-            node["tp"] = tp
         return node
 
     def store(role, bytes_per_run, cache, ratio=1):
         # A launch that writes one entry of its layer's `cache` each time it runs: the
         # record's own bytes are added by the consumer from the cache (and follow the
         # architecture overlay and the cache dtype), so bytes_per_token is the rest.
-        node = traffic(role, bytes_per_run, tp="replicated")
+        node = traffic(role, bytes_per_run)
         node["writes_cache"] = cache
         if ratio > 1:
             node["per_tokens"] = ratio
@@ -4986,7 +4923,7 @@ def handler_deepseek_v41(cfg, raw, model):
 
     def context_work(role, *, per, bytes_per_entry, reads_cache=None, tokens_per_entry=1,
                      phase=None, decode_extent=None):
-        node = with_tp(norm(role), "replicated")
+        node = norm(role)
         work: dict[str, Any] = {}
         if reads_cache:
             work["reads_cache"] = reads_cache
@@ -5005,22 +4942,17 @@ def handler_deepseek_v41(cfg, raw, model):
     # 1166-1195; compressor.py:146-163). A reader states its owner's record exactly and
     # finds the owner by name, as the nearest earlier layer that owns one -- vLLM's own
     # `max(s for s in kv_source_layers if s <= layer_id)` (attention.py:333-338).
-    # Pages: the window ring takes 32-token blocks (attention.py:554); every packed
-    # record pads its page to the decode kernel's 576 B TMA stride on SM90 (:512, and
-    # :1174-1176 for the index cache, which shares the block).
+    # How the engine pages these caches (the window ring's block, the records' padding) is the
+    # engine's lowering of the model, not a fact of the checkpoint (SUB-15).
     def window_cache():
         return {"name": "swa", "kind": "window", "owned": True,
-                "bytes_per_entry": record, "window": window, "block_size": 32,
-                "page_alignment": DSV41_SM90_PAGE_ALIGNMENT}
+                "bytes_per_entry": record, "window": window}
 
     def compressed_cache(ratio, owned):
         cache = {"name": "compressed", "kind": "kv", "owned": owned,
                  "bytes_per_entry": record}
         if ratio > 1:
             cache["tokens_per_entry"] = ratio
-        if owned:
-            cache["block_size"] = DSV41_SM90_SPARSE_BLOCK_TOKENS
-            cache["page_alignment"] = DSV41_SM90_PAGE_ALIGNMENT
         return cache
 
     def index_cache(ratio, owned):
@@ -5028,9 +4960,6 @@ def handler_deepseek_v41(cfg, raw, model):
                  "bytes_per_entry": index_record}
         if ratio > 1:
             cache["tokens_per_entry"] = ratio
-        if owned:
-            cache["block_size"] = DSV41_SM90_SPARSE_BLOCK_TOKENS
-            cache["page_alignment"] = DSV41_SM90_PAGE_ALIGNMENT
         return cache
 
     def ring_cache():
@@ -5067,16 +4996,15 @@ def handler_deepseek_v41(cfg, raw, model):
 
     def mhc_boundary(side):
         return residual_stream(
-            traffic(f"mhc_{side}_post_pre", fused_mhc, tp="replicated"),
-            with_tp(fp32_gemm(f"hc_{side}_fn", mix_hc, hc_mult * hidden), "replicated"))
+            traffic(f"mhc_{side}_post_pre", fused_mhc),
+            fp32_gemm(f"hc_{side}_fn", mix_hc, hc_mult * hidden))
 
     def final_mhc():
         # The final mHC post and the hc collapse run before the final norm
         # (nvidia/model.py:947-987); V4.1 has no learned hc_head (:982-986).
         return residual_stream(
-            traffic("mhc_final_post", mhc_post_bytes, tp="replicated"),
-            traffic("hc_collapse", bundle + hc_mult * fp32 + hidden * act,
-                    tp="replicated"))
+            traffic("mhc_final_post", mhc_post_bytes),
+            traffic("hc_collapse", bundle + hc_mult * fp32 + hidden * act))
 
     def broadcast_mhc(fn_width, fn_role):
         # The embedding is broadcast to hc_mult copies by a materializing expand (read
@@ -5086,9 +5014,8 @@ def handler_deepseek_v41(cfg, raw, model):
         # (dspark.py:226) and its first layer takes the full hc_attn_fn on the 3-D
         # stream (nvidia/model.py:506-521).
         return residual_stream(
-            traffic("mhc_attn_broadcast_pre", hidden * act + bundle + mhc_pre_bytes,
-                    tp="replicated"),
-            with_tp(fp32_gemm(fn_role, mix_hc, fn_width), "replicated"))
+            traffic("mhc_attn_broadcast_pre", hidden * act + bundle + mhc_pre_bytes),
+            fp32_gemm(fn_role, mix_hc, fn_width))
 
     engram_rows = dict(zip(engram_order, engram_tables))
 
@@ -5113,26 +5040,23 @@ def handler_deepseek_v41(cfg, raw, model):
         # no gather (common/engram.py:928-937, 977-1016), as is the gate.
         out = n_cols * row_dim * act
         return [
-            *residual_stream(traffic("mhc_attn_post", mhc_post_bytes, tp="replicated")),
+            *residual_stream(traffic("mhc_attn_post", mhc_post_bytes)),
             {"op": "Gather", "role": "engram_lookup", "rows": engram_rows[i],
              "row_bytes": row_dim + row_dim // 32, "rows_per_token": n_cols,
              "out_bytes_per_token": out, "residency": "host",
              "residency_control": "engram_cpu_offload", "shard": "heads"},
-            {**collective("AllGather", "engram_rows",
-                          EMIT_TENSOR_PARALLEL_UNLESS_SEQUENCE_PARALLEL),
+            {**collective("AllGather", "engram_rows"),
              "bytes_per_token": out},
-            {**collective("AllGather", "engram_rows_by_token", EMIT_SEQUENCE_PARALLEL),
+            {**collective("AllGather", "engram_rows_by_token"),
              "bytes_per_token": out},
-            *residual_stream(with_tp(gemm("engram_wkv", (hc_mult + 1) * hidden,
-                                        n_cols * row_dim), "column")),
-            {**collective("AllGather", "engram_wkv_out",
-                          EMIT_TENSOR_PARALLEL_UNLESS_SEQUENCE_PARALLEL),
+            *residual_stream(gemm("engram_wkv", (hc_mult + 1) * hidden,
+                                        n_cols * row_dim)),
+            {**collective("AllGather", "engram_wkv_out"),
              "bytes_per_token": (hc_mult + 1) * hidden * act},
             *residual_stream(
-                traffic("engram_gate", bundle + bundle + hidden * act + bundle,
-                        tp="replicated"),
-                traffic("mhc_attn_pre", mhc_pre_bytes, tp="replicated"),
-                with_tp(fp32_gemm("hc_attn_fn", mix_hc, hc_mult * hidden), "replicated")),
+                traffic("engram_gate", bundle + bundle + hidden * act + bundle),
+                traffic("mhc_attn_pre", mhc_pre_bytes),
+                fp32_gemm("hc_attn_fn", mix_hc, hc_mult * hidden)),
         ]
 
     def projections_in():
@@ -5143,10 +5067,10 @@ def handler_deepseek_v41(cfg, raw, model):
         return [
             # Under V4.1's own sequence parallelism the attention input is all-gathered
             # from the token shards (nvidia/model.py:579-580).
-            collective("AllGather", "attn_in", EMIT_SEQUENCE_PARALLEL),
-            with_tp(gemm("fused_wqa_wkv", q_lora + total_dim, hidden), "replicated"),
-            traffic("qkv_a_layernorm", 2 * (q_lora + total_dim) * act, tp="replicated"),
-            with_tp(gemm("wq_b", q_heads * total_dim, q_lora), "column"),
+            collective("AllGather", "attn_in"),
+            gemm("fused_wqa_wkv", q_lora + total_dim, hidden),
+            traffic("qkv_a_layernorm", 2 * (q_lora + total_dim) * act),
+            gemm("wq_b", q_heads * total_dim, q_lora),
             # One launch: GPT-J RoPE over Q and its pad to padded_heads, then RoPE, UE8M0
             # FP8 quantization and insertion of this token's KV into the layer's own
             # window cache (attention.py:1034-1048). Q is read and written at q_heads x
@@ -5165,20 +5089,19 @@ def handler_deepseek_v41(cfg, raw, model):
             # through to deep_gemm_fp8_o_proj (deepseek_v41/nvidia/ops/o_proj.py:30-45,
             # 63-95), which runs fused_inv_rope_fp8_quant with quantize=False once wo_a is
             # BF16 (deepseek_v4/nvidia/ops/o_proj.py:61-77), over each rank's own heads.
-            traffic("o_inv_rope", 2 * q_heads * total_dim * act, tp="sharded"),
+            traffic("o_inv_rope", 2 * q_heads * total_dim * act),
             # Grouped: o_groups batched matmuls of (o_lora, heads*head_dim/o_groups),
             # split by group across TP. BF16 resident on SM90 (see the docstring), with
             # its E8M0 scales kept "for the dtype/ndim asserts" (mxfp8/emulation.py:
             # 36-50); FP8 on SM100, by the architecture overlay.
-            {**with_tp(base_gemm("wo_a", o_groups * o_lora,
-                                 q_heads * total_dim // o_groups), "column"),
+            {**base_gemm("wo_a", o_groups * o_lora,
+                                 q_heads * total_dim // o_groups),
              "weight_scale": dict(DSV41_MXFP8_RESIDENT_SCALE)},
-            with_tp(gemm("wo_b", hidden, o_groups * o_lora), "row"),
+            gemm("wo_b", hidden, o_groups * o_lora),
             # wo_b reduces unless V4.1's own sequence parallelism is on, which turns its
             # reduction into a reduce-scatter (nvidia/model.py:318-319, 585-586).
-            collective("AllReduce", "attn_out",
-                       EMIT_TENSOR_PARALLEL_UNLESS_SEQUENCE_PARALLEL),
-            collective("ReduceScatter", "attn_out", EMIT_SEQUENCE_PARALLEL),
+            collective("AllReduce", "attn_out"),
+            collective("ReduceScatter", "attn_out"),
         ]
 
     def compressor(ratio):
@@ -5204,8 +5127,8 @@ def handler_deepseek_v41(cfg, raw, model):
         else:
             pool = raw_row + total_dim * act
         return [
-            with_tp(base_gemm("compressor_fused_wkv_wgate", width, hidden), "replicated"),
-            traffic("compressor_pool_norm", pool, tp="replicated"),
+            base_gemm("compressor_fused_wkv_wgate", width, hidden),
+            traffic("compressor_pool_norm", pool),
             store("compressor_rope_quant_insert", total_dim * act, "compressed", ratio),
         ]
 
@@ -5214,15 +5137,15 @@ def handler_deepseek_v41(cfg, raw, model):
             # Replicated FP8 query projection from the q-LoRA latent, and the BF16
             # per-head weight projection from hidden (attention.py:1258-1271; checkpoint
             # F8 [4096, 1280] and BF16 [32, 5120]).
-            with_tp(gemm("index_wq_b", index_heads * index_dim, q_lora), "replicated"),
-            with_tp(base_gemm("index_weights_proj", index_heads, hidden), "replicated"),
+            gemm("index_wq_b", index_heads * index_dim, q_lora),
+            base_gemm("index_weights_proj", index_heads, hidden),
             # RoPE and FP8 quantization of the index query. The FP8 path stores no q
             # scale: it is folded into the FP32 head weights it writes
             # (attention.py:1398-1407; deepseek_v4/common/ops/fused_indexer_q.py:
             # 669-727). Reads the BF16 query and weights, writes FP8 q and FP32 weights.
             traffic("index_q_rope_quant",
                     index_heads * index_dim * act + index_heads * act
-                    + index_heads * index_dim + index_heads * fp32, tp="replicated"),
+                    + index_heads * index_dim + index_heads * fp32),
         ]
         if owns_k:
             # The key comes from the compressor's latent, not from hidden: a BF16
@@ -5232,7 +5155,7 @@ def handler_deepseek_v41(cfg, raw, model):
             # row; only the store keeps the group-boundary rows (attention.py:
             # 1365-1372), so only the store runs once per entry.
             nodes += [
-                with_tp(base_gemm("index_wk", index_dim, total_dim), "replicated"),
+                base_gemm("index_wk", index_dim, total_dim),
                 store("index_k_norm_rope_store", index_dim * act, "index", ratio),
             ]
         nodes.append({
@@ -5241,8 +5164,7 @@ def handler_deepseek_v41(cfg, raw, model):
             # (sparse_attn_indexer.py:585-626). Its heads are replicated.
             "op": "Attention", "holds_engine_kv": False, "role": "block_index_scores",
             "kind": "sparse_mla",
-            "n_q": index_heads, "n_kv": 1, "d_h": index_dim, "compress_ratio": ratio,
-            "tp": "replicated", "caches": [index_cache(ratio, owns_k)],
+            "n_q": index_heads, "n_kv": 1, "d_h": index_dim, "compress_ratio": ratio, "caches": [index_cache(ratio, owns_k)],
         })
         # The scores land as an FP32 row per query token, written over the scanned
         # positions only (clean_logits=False) and read back by the top-k
@@ -5322,7 +5244,7 @@ def handler_deepseek_v41(cfg, raw, model):
             # under V4.1's sequence parallelism.
             # The router is an unquantized GateLinear with FP32 logits
             # (deepseek_v4/nvidia/model.py:850-856; checkpoint BF16 [384, 5120]).
-            *residual_stream(with_tp(base_gemm("router", experts, hidden), "replicated"),
+            *residual_stream(base_gemm("router", experts, hidden),
                            routed_node),
             # The shared expert is MXFP8, the routed ones MXFP4
             # (deepseek_v4/nvidia/model.py:900-914 under
@@ -5333,16 +5255,14 @@ def handler_deepseek_v41(cfg, raw, model):
             # parallelism (`disable_tp=is_sequence_parallel`, :164, :173); expert
             # parallelism does not place it.
             *residual_stream(
-                with_tp(gemm("shared_gate_up", 2 * routed_node["n"] * shared, hidden),
-                        "column"),
-                with_tp(gemm("shared_down", hidden, routed_node["n"] * shared), "row")),
-            collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
+                gemm("shared_gate_up", 2 * routed_node["n"] * shared, hidden),
+                gemm("shared_down", hidden, routed_node["n"] * shared)),
+            collective("All2All", "moe_dispatch_combine"),
             # V4.1 passes its own sequence-parallel flag to the MoE (nvidia/model.py:
             # 324-327), and FusedMoE then skips its final reduction
             # (fused_moe/runner/moe_runner.py:506-512); it never reads the engine-wide
             # use_sequence_parallel_moe.
-            collective("AllReduce", "mlp_out",
-                       EMIT_TENSOR_PARALLEL_UNLESS_SEQUENCE_PARALLEL),
+            collective("AllReduce", "mlp_out"),
         ]
 
     routed = positive("num_experts", concept=True)
@@ -5415,7 +5335,7 @@ def handler_deepseek_v41(cfg, raw, model):
     embed = {"op": "Gather", "role": "embed_tokens", "rows": vocab,
              "row_bytes": hidden * act, "rows_per_token": 1,
              "out_bytes_per_token": hidden * act, "shard": "rows"}
-    lm_head = with_tp(base_gemm("lm_head", vocab, hidden), "column")
+    lm_head = base_gemm("lm_head", vocab, hidden)
 
     # The DSpark draft module (nvidia/dspark.py): num_nextn_predict_layers decoder layers
     # at ids num_hidden_layers + i, each sliding-window only, with mHC and an MoE of
@@ -5479,20 +5399,17 @@ def handler_deepseek_v41(cfg, raw, model):
         draft_kinds.append({"id": f"dspark_{d}", "nodes": nodes, "edges": chain(nodes)})
     kinds += draft_kinds
     if spec_layers:
-        context = [with_tp(gemm("dspark_main_proj", hidden, hidden * len(targets)),
-                           "replicated"),
-                   with_tp(norm("dspark_main_norm"), "replicated")]
+        context = [gemm("dspark_main_proj", hidden, hidden * len(targets)),
+                   norm("dspark_main_norm")]
         for d in range(spec_layers):
             context += [
-                {**with_tp(gemm(f"dspark_context_fused_wqa_wkv_{d}", q_lora + total_dim,
-                                hidden), "replicated"),
+                {**gemm(f"dspark_context_fused_wqa_wkv_{d}", q_lora + total_dim,
+                                hidden),
                  "aliases": f"dspark_{d}.fused_wqa_wkv"},
-                traffic(f"dspark_context_kv_norm_{d}", 2 * total_dim * act,
-                        tp="replicated"),
+                traffic(f"dspark_context_kv_norm_{d}", 2 * total_dim * act),
                 # It writes draft layer d's window cache, which a node of this kind
                 # cannot name, so the record is stated in its traffic.
-                traffic(f"dspark_context_kv_rope_insert_{d}", total_dim * act + record,
-                        tp="replicated"),
+                traffic(f"dspark_context_kv_rope_insert_{d}", total_dim * act + record),
             ]
         kinds.append({"id": "dspark_context", "nodes": context, "edges": chain(context)})
 
@@ -5500,7 +5417,7 @@ def handler_deepseek_v41(cfg, raw, model):
             # Under V4.1's own sequence parallelism, and without a drafter's hidden
             # buffer, the collapsed and normalized state is all-gathered before the head
             # (nvidia/model.py:986-990).
-            collective("AllGather", "head_in", EMIT_SEQUENCE_PARALLEL),
+            collective("AllGather", "head_in"),
             # ParallelLMHead is built with no quant_config (nvidia/model.py:1338-1342;
             # checkpoint head.weight BF16), so it is not the global FP8.
             lm_head]
@@ -5531,7 +5448,7 @@ def handler_deepseek_v41(cfg, raw, model):
         # looks up its vocabulary shard and the partials are all-reduced
         # (vocab_parallel_embedding.py:518-563), before sp_shard (nvidia/model.py:828,
         # 904).
-        "embedding": [embed, collective("AllReduce", "embed_out", EMIT_TENSOR_PARALLEL)],
+        "embedding": [embed, collective("AllReduce", "embed_out")],
         "head": head,
         "base_capability_families": [9],
         "arch_overrides": [{
@@ -5544,10 +5461,9 @@ def handler_deepseek_v41(cfg, raw, model):
             "capability_family": 10,
             "nodes": [{"role": "wo_a", "weight_dtype": "fp8"}],
             "caches": [
-                {"name": "swa", "bytes_per_entry": 528, "page_alignment": 512},
-                {"name": "compressed", "bytes_per_entry": 528, "page_alignment": 512,
+                {"name": "swa", "bytes_per_entry": 528},
+                {"name": "compressed", "bytes_per_entry": 528,
                  "bytes_by_cache_dtype": {"nvfp4_ds_mla": 288}},
-                {"name": "index", "page_alignment": 512},
             ],
         }],
     }
@@ -5566,23 +5482,23 @@ def handler_deepseek_v41(cfg, raw, model):
             # vocab_parallel_embedding.py:560-563), so the reduction runs in both modes.
             "embedding": [{**embed, "role": "dspark_embed_tokens",
                            "aliases": "embedding.embed_tokens"},
-                          collective("AllReduce", "dspark_embed_out", EMIT_TENSOR_PARALLEL)],
+                          collective("AllReduce", "dspark_embed_out")],
             "stack": {"pattern": [k["id"] for k in draft_kinds], "repeat": 1},
             "context_stack": {"pattern": ["dspark_context"], "repeat": 1},
             "head": [
                 *final_mhc(),
                 # Under its sequence parallelism the drafter all-gathers its collapsed
                 # state (dspark.py:247-248).
-                collective("AllGather", "dspark_head_in", EMIT_SEQUENCE_PARALLEL),
+                collective("AllGather", "dspark_head_in"),
                 norm("dspark_final_norm"),
-                {**with_tp(gemm("dspark_lm_head", vocab, hidden), "column"),
+                {**gemm("dspark_lm_head", vocab, hidden),
                  "aliases": "head.lm_head"},
             ],
             "sequential_head": [
                 {"op": "Gather", "role": "markov_w1", "rows": vocab,
                  "row_bytes": markov * act, "rows_per_token": 1,
                  "out_bytes_per_token": markov * act},
-                with_tp(base_gemm("markov_w2", vocab, markov), "replicated"),
+                base_gemm("markov_w2", vocab, markov),
             ],
             "aux_hidden_state_layers": aux_layers,
         }
@@ -5867,7 +5783,7 @@ def handler_minimax_m3(cfg, raw, model):
         norm("post_attn_norm"),
         gemm("mlp_gate_up", 2 * dense_ffn, hidden),
         gemm("mlp_down", hidden, dense_ffn),
-        collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE),
+        collective("AllReduce", "mlp_out"),
     ]
     dense_nodes = dense_attn + dense_mlp
 
@@ -5914,8 +5830,8 @@ def handler_minimax_m3(cfg, raw, model):
         # The shared expert's linears are MXFP8 like every other linear, the global width.
         *moe_block(cfg, model, hidden, raw, family="MiniMaxM3SparseForCausalLM",
                    routed_width=routed_width),
-        collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
-        collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE),
+        collective("All2All", "moe_dispatch_combine"),
+        collective("AllReduce", "mlp_out"),
     ]
     sparse_dense_nodes = sparse_front + dense_mlp
 
@@ -5941,7 +5857,7 @@ def handler_minimax_m3(cfg, raw, model):
     extras = {"embedding": [
         {"op": "Gather", "role": "embed_tokens", "rows": vocab, "row_bytes": row,
          "rows_per_token": 1, "out_bytes_per_token": row, "shard": "rows"},
-        collective("AllReduce", "embed_out", EMIT_TENSOR_PARALLEL)]}
+        collective("AllReduce", "embed_out")]}
     if routed_width:
         # The ignored_layers list names lm_head, so it is stored at the base width and not
         # at the MXFP8 of the rest (checkpoint BF16 [200064, 6144]).
@@ -6117,15 +6033,10 @@ def handler_minimax_dspark(cfg, raw, model):
             raise DeriveError(f"{model}: ignored_layers names a module this handler does not "
                               f"place")
 
-    def traffic(role, nbytes, tp=None):
+    def traffic(role, nbytes):
         node = dict(norm(role), bytes_per_token=int(nbytes))
-        if tp:
-            node["tp"] = tp
         return node
 
-    def with_tp(node, tp):
-        node["tp"] = tp
-        return node
 
     def bf16_gemm(role, n, k):
         node = gemm(role, n, k)
@@ -6141,15 +6052,15 @@ def handler_minimax_dspark(cfg, raw, model):
         traffic("qk_norm_rope_insert", 2 * (nq + 2 * nkv) * dh * act),
         attention,
         gemm("o_proj", hidden, nq * dh),
-        collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL),
+        collective("AllReduce", "attn_out"),
         norm("post_attn_norm"),
         gemm("mlp_gate_up", 2 * ffn, hidden),
         gemm("mlp_down", hidden, ffn),
-        collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL),
+        collective("AllReduce", "mlp_out"),
     ]
     context = [
-        with_tp(bf16_gemm("dspark_fc", hidden, hidden * len(targets)), "replicated"),
-        traffic("dspark_hidden_norm", 2 * hidden * act, tp="replicated"),
+        bf16_gemm("dspark_fc", hidden, hidden * len(targets)),
+        traffic("dspark_hidden_norm", 2 * hidden * act),
         gemm("dspark_context_kv", layers * 2 * nkv * dh, hidden),
     ]
     for d in range(layers):
@@ -6157,8 +6068,8 @@ def handler_minimax_dspark(cfg, raw, model):
         context.append(traffic(f"dspark_context_kv_insert_{d}", 2 * 2 * nkv * dh * act))
     kinds = [{"id": "dspark_layer", "nodes": layer, "edges": chain(layer)},
              {"id": "dspark_context", "nodes": context, "edges": chain(context)}]
-    head = [traffic("final_norm", 2 * hidden * act, tp="replicated"),
-            with_tp(bf16_gemm("lm_head", vocab, hidden), "column")]
+    head = [traffic("final_norm", 2 * hidden * act),
+            bf16_gemm("lm_head", vocab, hidden)]
     extras = {
         "global": {"architecture": raw["architectures"][0]},
         "head": head,
@@ -6171,25 +6082,20 @@ def handler_minimax_dspark(cfg, raw, model):
             "shares_target_head": True,
             "stack": {"pattern": ["dspark_layer"], "repeat": layers},
             "context_stack": {"pattern": ["dspark_context"], "repeat": 1},
-            "head": [traffic("dspark_final_norm", 2 * hidden * act, tp="replicated"),
-                     {**with_tp(gemm("dspark_lm_head", vocab, hidden), "column"),
+            "head": [traffic("dspark_final_norm", 2 * hidden * act),
+                     {**gemm("dspark_lm_head", vocab, hidden),
                       "aliases": "head.lm_head"}],
             "sequential_head": [
                 {"op": "Gather", "role": "markov_w1", "rows": vocab,
                  "row_bytes": markov * act, "rows_per_token": 1,
                  "out_bytes_per_token": markov * act},
-                with_tp(bf16_gemm("markov_w2", vocab, markov), "replicated"),
+                bf16_gemm("markov_w2", vocab, markov),
             ],
             "aux_hidden_state_layers": aux_layers,
         },
     }
     return kinds, {"pattern": ["dspark_layer"], "repeat": layers}, extras
 
-
-# The quant_method spellings for which vLLM v0.33.0 builds AutoAWQConfig, AutoGPTQConfig or
-# INCConfig on CUDA, and so replicates a Qwen3.5 DeltaNet layer's in_proj_ba rather than
-# splitting it (maybe_disable_tp, layers/mamba/gdn/qwen_gdn_linear_attn.py:853-871).
-GDN_BA_REPLICATED_METHODS = frozenset({"awq", "gptq", "auto-round", "inc"})
 
 # The checkpoint tensors each DeltaNet input projection loads, packed or as Qwen3.5 stores them.
 GDN_IN_PROJ_SHARDS = {
@@ -6338,12 +6244,12 @@ def _handler_qwen3_5(cfg, raw, model, dense):
         n = list(mixer)
         if dense:
             n += [norm("post_attn_norm"), *dense_mlp(cfg, model, hidden),
-                  collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL)]
+                  collective("AllReduce", "mlp_out")]
             return n
         n += [norm("post_attn_norm"),
               *moe_block(cfg, model, hidden, raw, family="Qwen3_5MoeForConditionalGeneration"),
-              collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
-              collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+              collective("All2All", "moe_dispatch_combine"),
+              collective("AllReduce", "mlp_out")]
         return n
 
     # The input projections, as vLLM v0.33.0 builds them for this layout
@@ -6360,10 +6266,9 @@ def _handler_qwen3_5(cfg, raw, model, dense):
     key_dim, value_dim = k_heads * k_dim, v_heads * v_dim
     quant = raw.get("quantization_config") or {}
     method = str(quant.get("quant_method", "")).lower()
-    ba_tp = "replicated" if method in GDN_BA_REPLICATED_METHODS else "column"
     in_proj = [
-        dict(gemm("recurrent_in_proj_qkvz", 2 * key_dim + 2 * value_dim, hidden), tp="column"),
-        dict(gemm("recurrent_in_proj_ba", 2 * v_heads, hidden), tp=ba_tp),
+        dict(gemm("recurrent_in_proj_qkvz", 2 * key_dim + 2 * value_dim, hidden)),
+        gemm("recurrent_in_proj_ba", 2 * v_heads, hidden),
     ]
     gdn_layers = [i for i, t in enumerate(types) if t == "linear_attention"]
     for node in in_proj:
@@ -6386,7 +6291,7 @@ def _handler_qwen3_5(cfg, raw, model, dense):
                 str(cfg.get("mamba_ssm_dtype", "float32")).lower(), "fp32"),
         },
         gemm("mixer_out", hidden, v_heads * v_dim),
-        collective("AllReduce", "mixer_out", EMIT_TENSOR_PARALLEL),
+        collective("AllReduce", "mixer_out"),
     ]
     gdn = with_moe(gdn_mixer)
     full = with_moe(attention_block(cfg, model, hidden, raw=raw))
@@ -6411,9 +6316,8 @@ def _handler_qwen3_5(cfg, raw, model, dense):
     draft_id = DENSE_DRAFT_KIND_ID if dense else DRAFT_KIND_ID
     if mtp:
         lead = [norm("mtp_pre_fc_norm_embedding"), norm("mtp_pre_fc_norm_hidden"),
-                dict(gemm("mtp_fc", hidden, 2 * hidden), weight_dtype=base_dtype(cfg, raw, model),
-                     tp="column"),
-                collective("AllGather", "mtp_fc_out", EMIT_TENSOR_PARALLEL)]
+                dict(gemm("mtp_fc", hidden, 2 * hidden), weight_dtype=base_dtype(cfg, raw, model)),
+                collective("AllGather", "mtp_fc_out")]
         draft = lead + [dict(n) for n in full]
         # A compressed-tensors `ignore` list that names the whole MTP module leaves every
         # draft linear unquantized, not only fc: Qwen3.8-27B-INT4 names `re:^mtp.*`, so every
@@ -6492,7 +6396,7 @@ def handler_qwen4_exp(cfg, raw, model):
     def replicated(node):
         # The hyper-connection projections are ReplicatedLinear / disable_tp. Whether the
         # engine runs them on a token shard under its sequence parallelism is its lowering.
-        return dict(node, tp="replicated")
+        return dict(node)
 
     def traffic(role, nbytes):
         return replicated(dict(norm(role), bytes_per_token=int(nbytes)))
@@ -6512,16 +6416,15 @@ def handler_qwen4_exp(cfg, raw, model):
         # Under the engine's hyper-connection sequence parallelism the mixer's reduction is a
         # reduce-scatter and its input an all-gather (model.py:323, 336), not an all-reduce.
         return [gemm(role, n, k),
-                collective("AllReduce", role, EMIT_TENSOR_PARALLEL_UNLESS_SEQUENCE_PARALLEL),
-                collective("ReduceScatter", role, EMIT_SEQUENCE_PARALLEL)]
+                collective("AllReduce", role),
+                collective("ReduceScatter", role)]
 
     key_dim, value_dim = k_heads * k_dim, v_heads * v_dim
     # The input projections are the Qwen3.5 handler's (QwenGatedDeltaNetAttention, the same class):
     # in_proj_ba is replicated under the quantization methods that need 64 output columns a rank,
     # and an fp8 checkpoint that leaves a projection unconverted states its base width.
-    ba_tp = "replicated" if str(quant.get("quant_method", "")).lower() in GDN_BA_REPLICATED_METHODS else "column"
-    in_proj = [dict(gemm("recurrent_in_proj_qkvz", 2 * key_dim + 2 * value_dim, hidden), tp="column"),
-               dict(gemm("recurrent_in_proj_ba", 2 * v_heads, hidden), tp=ba_tp)]
+    in_proj = [dict(gemm("recurrent_in_proj_qkvz", 2 * key_dim + 2 * value_dim, hidden)),
+               gemm("recurrent_in_proj_ba", 2 * v_heads, hidden)]
     gdn_layers = [i for i, t in enumerate(types) if t == "linear_attention"]
     for node in in_proj:
         kept = gdn_in_proj_unconverted(cfg, raw, model, node["role"], gdn_layers)
@@ -6542,8 +6445,8 @@ def handler_qwen4_exp(cfg, raw, model):
     ring_rows = -(-(ratio + mtp) // ratio) * ratio
     ring_entry = (-(-i_dim // 4) * 4 + 3 * 4) * 2       # bf16 key + exact int64 mrope positions
     qsa = [
-        dict(gemm("qkv_proj", (2 * nq + 2 * nkv) * head, hidden), tp="column"),
-        dict(gemm("indexer_qk_proj", (i_heads + i_kv) * i_dim, hidden), tp="replicated"),
+        dict(gemm("qkv_proj", (2 * nq + 2 * nkv) * head, hidden)),
+        dict(gemm("indexer_qk_proj", (i_heads + i_kv) * i_dim, hidden)),
         dict(norm("qk_norm_rope"), bytes_per_token=2 * (nq + nkv) * head * act),
         {"op": "Attention", "role": "block_index_scores", "holds_engine_kv": False, "kind": "sparse_gqa",
          "n_q": i_heads, "n_kv": i_kv, "d_h": i_dim, "compress_ratio": ratio,
@@ -6593,14 +6496,14 @@ def handler_qwen4_exp(cfg, raw, model):
     def moe():
         return [*moe_block(cfg, model, hidden, raw, family="Qwen4ExpForConditionalGeneration",
                            shared_width=base if fp8 else None),
-                collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL)]
+                collective("All2All", "moe_dispatch_combine")]
 
     def layer(mixer, extra=()):
-        nodes = [*extra, *hc_mix("attn"), collective("AllGather", "attn_in", EMIT_SEQUENCE_PARALLEL),
+        nodes = [*extra, *hc_mix("attn"), collective("AllGather", "attn_in"),
                  *mixer, *hc_combine("attn"), *hc_mix("mlp"),
-                 collective("AllGather", "mlp_in", EMIT_SEQUENCE_PARALLEL), *moe(),
-                 collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SEQUENCE_PARALLEL),
-                 collective("ReduceScatter", "mlp_out", EMIT_SEQUENCE_PARALLEL), *hc_combine("mlp")]
+                 collective("AllGather", "mlp_in"), *moe(),
+                 collective("AllReduce", "mlp_out"),
+                 collective("ReduceScatter", "mlp_out"), *hc_combine("mlp")]
         return nodes
 
     kinds_nodes = {"gdn_moe": layer(gdn), "attn_moe": layer(qsa)}
@@ -6830,8 +6733,7 @@ def nemotron_h_kinds(cfg, raw, model):
     # has n_groups 8. The depthwise conv1d (conv_dim x conv_kernel, built with no quant
     # config, :347-357) is not a GEMM and stays with the RecurrentUpdate node, as A, D and
     # dt_bias do.
-    in_proj = dict(gemm("recurrent_in_proj", 2 * inner + 2 * groups * state + heads, hidden),
-                   tp="column")
+    in_proj = dict(gemm("recurrent_in_proj", 2 * inner + 2 * groups * state + heads, hidden))
     out_proj = gemm("mixer_out", hidden, inner)
     mamba = [
         norm("input_norm"),
@@ -6848,7 +6750,7 @@ def nemotron_h_kinds(cfg, raw, model):
                 str(cfg.get("mamba_ssm_cache_dtype", "float32")).lower(), "fp32"),
         },
         out_proj,
-        collective("AllReduce", "mixer_out", EMIT_TENSOR_PARALLEL),
+        collective("AllReduce", "mixer_out"),
     ]
     # The recurrent mixer's projections where the checkpoint states their width. The
     # nvfp4 variants store both at FP8 while their routed experts are NVFP4, so they
@@ -6874,12 +6776,12 @@ def nemotron_h_kinds(cfg, raw, model):
     moe_nodes = [
         norm("input_norm"),
         *moe_block(cfg, model, hidden, raw, family="NemotronHForCausalLM"),
-        collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
-        collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE),
+        collective("All2All", "moe_dispatch_combine"),
+        collective("AllReduce", "mlp_out"),
     ]
     attn = attention_block(cfg, model, hidden, raw=raw)
     mlp = [norm("input_norm")] + dense_mlp(cfg, model, hidden) + [
-        collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+        collective("AllReduce", "mlp_out")]
 
     catalogue = {
         "mamba": {"id": "mamba", "nodes": mamba, "edges": chain(mamba)},
@@ -7001,8 +6903,7 @@ def kimi_k31_dsa_attention(cfg: dict[str, Any], raw: dict[str, Any], model: str,
     wk = nodes.pop(one("index_wk_weights_proj"))
     wq = nodes.pop(one("index_wq_b"))
     a = nodes[one("qkv_a_proj")]
-    a.update(role="qkv_a_wk_weights_proj", n=a["n"] + wk["n"], tp="replicated")
-    wq["tp"] = "replicated"
+    a.update(role="qkv_a_wk_weights_proj", n=a["n"] + wk["n"])
     nodes.insert(one("q_b_proj") + 1, wq)
     return nodes
 
@@ -7030,14 +6931,14 @@ def handler_kimi_k3(cfg, raw, model):
         n = list(mixer_nodes)
         n += [norm("post_attn_norm"),
               *moe_block(cfg, model, hidden, raw, family="KimiK3ForConditionalGeneration"),
-              collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
-              collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+              collective("All2All", "moe_dispatch_combine"),
+              collective("AllReduce", "mlp_out")]
         return n
 
     def with_dense(mixer_nodes):
         n = list(mixer_nodes)
         n += [norm("post_attn_norm"), *dense_mlp(cfg, model, hidden),
-              collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+              collective("AllReduce", "mlp_out")]
         return n
 
     # The KDA mixer's dense projections. RecurrentUpdate carries no N or K, so it
@@ -7082,7 +6983,7 @@ def handler_kimi_k3(cfg, raw, model):
             "state_dtype": "fp32",
         },
         gemm("kda_o_proj", hidden, kda_inner),
-        collective("AllReduce", "mixer_out", EMIT_TENSOR_PARALLEL),
+        collective("AllReduce", "mixer_out"),
     ]
     # conv_kernel is omitted rather than zeroed where the config states none.
     kda_mixer = [n if n.get("conv_kernel") is not None or n.get("op") != "RecurrentUpdate"
@@ -7291,14 +7192,14 @@ def handler_glm5_next(cfg, raw, model):
         n = list(mixer_nodes)
         n += [norm("post_attn_norm"),
               *moe_block(cfg, model, hidden, raw, family="Glm5NextForConditionalGeneration"),
-              collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
-              collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+              collective("All2All", "moe_dispatch_combine"),
+              collective("AllReduce", "mlp_out")]
         return n
 
     def with_dense(mixer_nodes):
         n = list(mixer_nodes)
         n += [norm("post_attn_norm"), *dense_mlp(cfg, model, hidden),
-              collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+              collective("AllReduce", "mlp_out")]
         return n
 
     # The KDA mixer's dense projections, as for kimi-k3: RecurrentUpdate carries no N
@@ -7337,7 +7238,7 @@ def handler_glm5_next(cfg, raw, model):
         *kda_proj,
         recurrent,
         gemm("kda_o_proj", hidden, kda_inner),
-        collective("AllReduce", "mixer_out", EMIT_TENSOR_PARALLEL),
+        collective("AllReduce", "mixer_out"),
     ]
     # The sparse-attention layers are latent attention fronted by the indexer.
     mla_mixer = lightning_indexer(cfg, model, hidden,
@@ -7614,18 +7515,14 @@ def handler_muse_spark(cfg, raw, model):
             raise DeriveError(f"{model}: the ModelOpt list leaves lm_head quantized; this "
                               f"handler prices it at the base")
 
-    def gemm_at(role, n, k, tp=None, dtype=None):
+    def gemm_at(role, n, k, dtype=None):
         node = gemm(role, n, k)
-        if tp:
-            node["tp"] = tp
         if dtype:
             node["weight_dtype"] = dtype
         return node
 
-    def traffic(role, nbytes, tp=None):
+    def traffic(role, nbytes):
         node = dict(norm(role), bytes_per_token=int(nbytes))
-        if tp:
-            node["tp"] = tp
         return node
 
     def rope_table(rope):
@@ -7652,7 +7549,7 @@ def handler_muse_spark(cfg, raw, model):
         # Unquantized in both checkpoints: ModelOpt excludes self_attn, so the attention
         # GEMMs carry the base width explicitly where the global width is the base anyway.
         return [
-            traffic("input_norm", _muse_boundary_bytes(hidden, act), tp="replicated"),
+            traffic("input_norm", _muse_boundary_bytes(hidden, act)),
             gemm_at("qkv_gate_proj", 2 * (nq + nkv) * dh, hidden),
             # QK-norm and RoPE read and write Q and K once, fused with the cache insert,
             # whose record the attention's cache accounts for.
@@ -7663,7 +7560,7 @@ def handler_muse_spark(cfg, raw, model):
             # write the gated output.
             traffic("o_norm_gate", 3 * nq * dh * act),
             gemm_at("o_proj", hidden, nq * dh),
-            collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL),
+            collective("AllReduce", "attn_out"),
         ]
 
     def moe_nodes(expert_dtype):
@@ -7673,26 +7570,25 @@ def handler_muse_spark(cfg, raw, model):
             node["weight_dtype"] = expert_dtype
         rows = top_k * latent * act
         return [
-            traffic("post_attn_norm", _muse_boundary_bytes(hidden, act), tp="replicated"),
-            gemm_at("router", experts, hidden, tp="replicated", dtype="fp32"),
+            traffic("post_attn_norm", _muse_boundary_bytes(hidden, act)),
+            gemm_at("router", experts, hidden, dtype="fp32"),
             # The pooler: the catalog's name for the projection into a latent MoE.
-            gemm_at("routed_expert_down_proj", latent, hidden, tp="replicated"),
-            traffic("pre_expert_norm", 2 * latent * act, tp="replicated"),
+            gemm_at("routed_expert_down_proj", latent, hidden),
+            traffic("pre_expert_norm", 2 * latent * act),
             node,
-            collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
-            dict(collective("AllReduce", "moe_route_rows",
-                            EMIT_TENSOR_PARALLEL_WITHOUT_EXPERT_PARALLEL),
+            collective("All2All", "moe_dispatch_combine"),
+            dict(collective("AllReduce", "moe_route_rows"),
                  bytes_per_token=rows),
             # The finalize: read each route's row, norm and weight it, and write the sum.
             # It accumulates in fp32 but stores its output buffer's dtype
             # (fused_finalize.py:142-143@0f6b2619), and that buffer is allocated like the
             # GEMM2 rows, at the activation width (_run_post_gemm2_hook,
             # model_executor/layers/fused_moe/modular_kernel.py:543-548@0f6b2619).
-            traffic("post_expert_norm", rows + latent * act, tp="replicated"),
-            dict(collective("AllReduce", "moe_combine", EMIT_EXPERT_PARALLEL_WITHOUT_DISPATCH),
+            traffic("post_expert_norm", rows + latent * act),
+            dict(collective("AllReduce", "moe_combine"),
                  bytes_per_token=latent * act),
             # The unpooler, back out of it.
-            gemm_at("routed_expert_up_proj", hidden, latent, tp="replicated"),
+            gemm_at("routed_expert_up_proj", hidden, latent),
         ]
 
     kinds, sequence, seen, rope_of = [], [], set(), {}
@@ -7715,8 +7611,8 @@ def handler_muse_spark(cfg, raw, model):
     embed = {"op": "Gather", "role": "embed_tokens", "rows": vocab,
              "row_bytes": hidden * act, "rows_per_token": 1,
              "out_bytes_per_token": hidden * act, "shard": "rows"}
-    head = [traffic("final_norm", _muse_boundary_bytes(hidden, act), tp="replicated"),
-            gemm_at("lm_head", vocab, hidden, tp="column")]
+    head = [traffic("final_norm", _muse_boundary_bytes(hidden, act)),
+            gemm_at("lm_head", vocab, hidden)]
     extras = {
         "global": {
             "architecture": raw["architectures"][0],
@@ -7731,7 +7627,7 @@ def handler_muse_spark(cfg, raw, model):
             "pipeline_boundary_bytes_per_token": hidden * fp32,
         },
         # A vocabulary-parallel lookup whose partials are all-reduced.
-        "embedding": [embed, collective("AllReduce", "embed_out", EMIT_TENSOR_PARALLEL)],
+        "embedding": [embed, collective("AllReduce", "embed_out")],
         "head": head,
     }
     return kinds, compress(sequence), extras
@@ -7804,15 +7700,10 @@ def handler_muse_spark_dspark(cfg, raw, model):
     act = DTYPE_WIDTHS[base]
     fp32 = DTYPE_WIDTHS["fp32"]
 
-    def traffic(role, nbytes, tp=None):
+    def traffic(role, nbytes):
         node = dict(norm(role), bytes_per_token=int(nbytes))
-        if tp:
-            node["tp"] = tp
         return node
 
-    def with_tp(node, tp):
-        node["tp"] = tp
-        return node
 
     # A draft layer's attention projects through the fused [Q, K, V, O-gate] linear when its
     # configuration turns the output gate on (use_o_gate = config.use_attn_o_gate on the
@@ -7843,34 +7734,34 @@ def handler_muse_spark_dspark(cfg, raw, model):
                        "row_bytes": dh * rope_width, "resident_only": True}]
 
     layer = [
-        traffic("input_norm", _muse_boundary_bytes(hidden, act), tp="replicated"),
+        traffic("input_norm", _muse_boundary_bytes(hidden, act)),
         gemm("qkv_gate_proj", 2 * (nq + nkv) * dh, hidden),
         traffic("qk_norm_rope", 2 * (nq + nkv) * dh * act),
         *rope_table,
         attention,
         traffic("o_norm_gate", 3 * nq * dh * act),
         gemm("o_proj", hidden, nq * dh),
-        collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL),
-        traffic("post_attn_norm", _muse_boundary_bytes(hidden, act), tp="replicated"),
+        collective("AllReduce", "attn_out"),
+        traffic("post_attn_norm", _muse_boundary_bytes(hidden, act)),
         gemm("mlp_gate_up", 2 * ffn, hidden),
         gemm("mlp_down", hidden, ffn),
-        collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL),
+        collective("AllReduce", "mlp_out"),
     ]
     context = [
-        with_tp(gemm("dspark_fc", hidden, target_hidden * len(targets)), "replicated"),
-        traffic("dspark_hidden_norm", 2 * hidden * act, tp="replicated"),
+        gemm("dspark_fc", hidden, target_hidden * len(targets)),
+        traffic("dspark_hidden_norm", 2 * hidden * act),
     ]
     for d in range(layers):
         context += [
-            traffic(f"dspark_context_norm_{d}", 2 * hidden * act, tp="replicated"),
+            traffic(f"dspark_context_norm_{d}", 2 * hidden * act),
             gemm(f"dspark_context_kv_{d}", 2 * nkv * dh, hidden),
             # The K norm, RoPE and the cache insert over the projected K and V.
             traffic(f"dspark_context_kv_insert_{d}", 2 * 2 * nkv * dh * act),
         ]
     kinds = [{"id": "dspark_layer", "nodes": layer, "edges": chain(layer)},
              {"id": "dspark_context", "nodes": context, "edges": chain(context)}]
-    head = [traffic("final_norm", hidden * fp32 + hidden * act, tp="replicated"),
-            with_tp(gemm("lm_head", vocab, hidden), "column")]
+    head = [traffic("final_norm", hidden * fp32 + hidden * act),
+            gemm("lm_head", vocab, hidden)]
     extras = {
         "global": {"architecture": raw["architectures"][0]},
         "head": head,
@@ -7880,15 +7771,14 @@ def handler_muse_spark_dspark(cfg, raw, model):
             "drafting": "parallel_block",
             "stack": {"pattern": ["dspark_layer"], "repeat": layers},
             "context_stack": {"pattern": ["dspark_context"], "repeat": 1},
-            "head": [traffic("dspark_final_norm", hidden * fp32 + hidden * act,
-                             tp="replicated"),
-                     {**with_tp(gemm("dspark_lm_head", vocab, hidden), "column"),
+            "head": [traffic("dspark_final_norm", hidden * fp32 + hidden * act),
+                     {**gemm("dspark_lm_head", vocab, hidden),
                       "aliases": "head.lm_head"}],
             "sequential_head": [
                 {"op": "Gather", "role": "markov_w1", "rows": vocab,
                  "row_bytes": markov * act, "rows_per_token": 1,
                  "out_bytes_per_token": markov * act},
-                with_tp(gemm("markov_w2", vocab, markov), "replicated"),
+                gemm("markov_w2", vocab, markov),
             ],
             "aux_hidden_state_layers": aux_layers,
             # Each captured state is the target's fp32 residual stream, not one bf16
@@ -8002,32 +7892,27 @@ def handler_k3_dspark(cfg, raw, model):
     base = base_dtype(cfg, raw, model)
     act = DTYPE_WIDTHS[base]
 
-    def traffic(role, nbytes, tp=None):
+    def traffic(role, nbytes):
         node = dict(norm(role), bytes_per_token=int(nbytes))
-        if tp:
-            node["tp"] = tp
         return node
 
-    def with_tp(node, tp):
-        node["tp"] = tp
-        return node
 
     layer = attention_block(cfg, model, hidden, raw=raw)
     layer += [norm("post_attn_norm"), *dense_mlp(cfg, model, hidden),
-              collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL)]
+              collective("AllReduce", "mlp_out")]
     # One KV-only GEMM over the five layers' latents, then, per token and layer, the K norm
     # (read and write kv_lora_rank), RoPE on the rope dims (read and write), and the insert of
     # the normed latent and rope (read) into the cache (its own bytes are the cache's).
     latent_bytes = layers * (2 * kv_lora + 2 * rope + (kv_lora + rope)) * act
     context = [
-        with_tp(gemm("dspark_fc", hidden, target_hidden * len(targets)), "replicated"),
-        traffic("dspark_hidden_norm", 2 * hidden * act, tp="replicated"),
-        with_tp(gemm("dspark_context_kv", layers * (kv_lora + rope), hidden), "replicated"),
-        traffic("dspark_context_kv_insert", latent_bytes, tp="replicated"),
+        gemm("dspark_fc", hidden, target_hidden * len(targets)),
+        traffic("dspark_hidden_norm", 2 * hidden * act),
+        gemm("dspark_context_kv", layers * (kv_lora + rope), hidden),
+        traffic("dspark_context_kv_insert", latent_bytes),
     ]
     kinds = [{"id": "dspark_layer", "nodes": layer, "edges": chain(layer)},
              {"id": "dspark_context", "nodes": context, "edges": chain(context)}]
-    head = [norm("final_norm"), with_tp(gemm("lm_head", vocab, hidden), "column")]
+    head = [norm("final_norm"), gemm("lm_head", vocab, hidden)]
     extras = {
         "global": {"architecture": raw["architectures"][0]},
         "head": head,
@@ -8041,13 +7926,13 @@ def handler_k3_dspark(cfg, raw, model):
             "stack": {"pattern": ["dspark_layer"], "repeat": layers},
             "context_stack": {"pattern": ["dspark_context"], "repeat": 1},
             "head": [norm("dspark_final_norm"),
-                     {**with_tp(gemm("dspark_lm_head", vocab, hidden), "column"),
+                     {**gemm("dspark_lm_head", vocab, hidden),
                       "aliases": "head.lm_head"}],
             "sequential_head": [
                 {"op": "Gather", "role": "markov_w1", "rows": vocab,
                  "row_bytes": markov * act, "rows_per_token": 1,
                  "out_bytes_per_token": markov * act},
-                with_tp(gemm("markov_w2", vocab, markov), "replicated"),
+                gemm("markov_w2", vocab, markov),
             ],
             "aux_hidden_state_layers": aux_layers,
         },
@@ -8209,21 +8094,16 @@ def handler_dflash2(cfg, raw, model):
     act = DTYPE_WIDTHS[base]
     groups = hidden // group
 
-    def traffic(role, nbytes, tp=None):
+    def traffic(role, nbytes):
         node = dict(norm(role), bytes_per_token=int(nbytes))
-        if tp:
-            node["tp"] = tp
         return node
 
-    def with_tp(node, tp):
-        node["tp"] = tp
-        return node
 
     def conv(side):
         # One kernel projection a convolution, then its taps over the block, read and written
         # at hidden width (_grouped_conv, qwen3_dflash2.py:144-167).
-        return [with_tp(gemm(f"{side}_conv_kernel_projection", 2 * taps * groups, hidden), "replicated"),
-                traffic(f"{side}_conv_prepare", 2 * hidden * act, tp="replicated")]
+        return [gemm(f"{side}_conv_kernel_projection", 2 * taps * groups, hidden),
+                traffic(f"{side}_conv_prepare", 2 * hidden * act)]
 
     attention = {"op": "Attention", "holds_engine_kv": True, "kind": "swa", "n_q": nq,
                  "n_kv": nkv, "d_h": dh, "window": window + block}
@@ -8235,18 +8115,18 @@ def handler_dflash2(cfg, raw, model):
         traffic("qk_norm_rope", 2 * (nq + nkv) * dh * act),
         attention,
         gemm("o_proj", hidden, nq * dh),
-        collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL),
-        traffic("attention_conv_finish", 2 * hidden * act, tp="replicated"),
+        collective("AllReduce", "attn_out"),
+        traffic("attention_conv_finish", 2 * hidden * act),
         norm("post_attn_norm"),
         *conv("mlp"),
         gemm("mlp_gate_up", 2 * ffn, hidden),
         gemm("mlp_down", hidden, ffn),
-        collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL),
-        traffic("mlp_conv_finish", 2 * hidden * act, tp="replicated"),
+        collective("AllReduce", "mlp_out"),
+        traffic("mlp_conv_finish", 2 * hidden * act),
     ]
     context = [
-        with_tp(gemm("dflash_fc", hidden, target_hidden * len(targets)), "replicated"),
-        traffic("dflash_hidden_norm", 2 * hidden * act, tp="replicated"),
+        gemm("dflash_fc", hidden, target_hidden * len(targets)),
+        traffic("dflash_hidden_norm", 2 * hidden * act),
         gemm("dflash_context_kv", layers * 2 * nkv * dh, hidden),
     ]
     for d in range(layers):
@@ -8254,8 +8134,8 @@ def handler_dflash2(cfg, raw, model):
         context.append(traffic(f"dflash_context_kv_insert_{d}", 2 * 2 * nkv * dh * act))
     kinds = [{"id": "dflash_layer", "nodes": layer, "edges": chain(layer)},
              {"id": "dflash_context", "nodes": context, "edges": chain(context)}]
-    head = [traffic("final_norm", 2 * hidden * act, tp="replicated"),
-            with_tp(gemm("lm_head", vocab, hidden), "column")]
+    head = [traffic("final_norm", 2 * hidden * act),
+            gemm("lm_head", vocab, hidden)]
     speculator = {
         # dflash has no default draft length (config/speculative.py:1614-1618 refuses a
         # deployment that states none), so the graph states 1, the least a deployment can.
@@ -8265,10 +8145,10 @@ def handler_dflash2(cfg, raw, model):
         "shares_target_head": True,
         "stack": {"pattern": ["dflash_layer"], "repeat": layers},
         "context_stack": {"pattern": ["dflash_context"], "repeat": 1},
-        "head": [traffic("dflash_final_norm", 2 * hidden * act, tp="replicated"),
-                 {**with_tp(gemm("dflash_lm_head", vocab, hidden), "column"),
+        "head": [traffic("dflash_final_norm", 2 * hidden * act),
+                 {**gemm("dflash_lm_head", vocab, hidden),
                   "aliases": "head.lm_head"},
-                 with_tp(gemm("selector_hidden_projection", rank, hidden), "replicated"),
+                 gemm("selector_hidden_projection", rank, hidden),
                  {"op": "Gather", "role": "selector_codebooks", "rows": 2 * vocab,
                   "row_bytes": rank * act, "rows_per_token": 2 * top_k,
                   "out_bytes_per_token": 2 * top_k * rank * act}],
@@ -8364,43 +8244,38 @@ def handler_llama_eagle3(cfg, raw, model):
     act = DTYPE_WIDTHS[base]
     fc_in = target_hidden * states
 
-    def traffic(role, nbytes, tp=None):
+    def traffic(role, nbytes):
         node = dict(norm(role), bytes_per_token=int(nbytes))
-        if tp:
-            node["tp"] = tp
         return node
 
-    def with_tp(node, tp):
-        node["tp"] = tp
-        return node
 
     attn = {"op": "Attention", "holds_engine_kv": True, "kind": "gqa", "n_q": nq, "n_kv": nkv, "d_h": dh}
     layer = [
-        traffic("input_norm", 2 * hidden * act, tp="replicated"),
-        traffic("hidden_norm", 2 * hidden * act, tp="replicated"),
+        traffic("input_norm", 2 * hidden * act),
+        traffic("hidden_norm", 2 * hidden * act),
         gemm("qkv_proj", (nq + 2 * nkv) * dh, 2 * hidden),
         attn,
         gemm("o_proj", hidden, nq * dh),
-        collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL),
-        traffic("post_attn_norm", 2 * hidden * act, tp="replicated"),
+        collective("AllReduce", "attn_out"),
+        traffic("post_attn_norm", 2 * hidden * act),
         gemm("mlp_gate_up", 2 * ffn, hidden),
         gemm("mlp_down", hidden, ffn),
-        collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL),
+        collective("AllReduce", "mlp_out"),
     ]
     context = []
     if cfg.get("fc_norm"):
         # One RMSNorm per captured state, over target_hidden_size each.
-        context.append(traffic("eagle3_fc_norm", 2 * fc_in * act, tp="replicated"))
-    context.append(with_tp(gemm("eagle3_fc", hidden, fc_in), "replicated"))
+        context.append(traffic("eagle3_fc_norm", 2 * fc_in * act))
+    context.append(gemm("eagle3_fc", hidden, fc_in))
     kinds = [{"id": "eagle3_layer", "nodes": layer, "edges": chain(layer)},
              {"id": "eagle3_context", "nodes": context, "edges": chain(context)}]
     embed = [{"op": "Gather", "role": "embed_tokens", "rows": vocab, "row_bytes": hidden * act,
               "rows_per_token": 1, "out_bytes_per_token": hidden * act, "shard": "rows"},
-             collective("AllReduce", "embed_out", EMIT_TENSOR_PARALLEL)]
-    head = [traffic("final_norm", 2 * hidden * act, tp="replicated"),
-            with_tp(gemm("lm_head", vocab, hidden), "column")]
+             collective("AllReduce", "embed_out")]
+    head = [traffic("final_norm", 2 * hidden * act),
+            gemm("lm_head", vocab, hidden)]
     spec_embed = [dict(embed[0], role="eagle3_embed_tokens", aliases="embedding.embed_tokens"),
-                  collective("AllReduce", "eagle3_embed_out", EMIT_TENSOR_PARALLEL)]
+                  collective("AllReduce", "eagle3_embed_out")]
     extras = {
         "global": {"architecture": raw["architectures"][0]},
         "embedding": embed,
@@ -8413,8 +8288,8 @@ def handler_llama_eagle3(cfg, raw, model):
             "embedding": spec_embed,
             "stack": {"pattern": ["eagle3_layer"], "repeat": layers},
             "context_stack": {"pattern": ["eagle3_context"], "repeat": 1},
-            "head": [traffic("eagle3_final_norm", 2 * hidden * act, tp="replicated"),
-                     {**with_tp(gemm("eagle3_lm_head", vocab, hidden), "column"),
+            "head": [traffic("eagle3_final_norm", 2 * hidden * act),
+                     {**gemm("eagle3_lm_head", vocab, hidden),
                       "aliases": "head.lm_head"}],
             "aux_hidden_state_layers": aux,
         },
@@ -8670,12 +8545,12 @@ def handler_gemma4(cfg, raw, model):
             traffic("qkv_norm_rope", 2 * (nq + 2 * kv) * dh * act),
             attn,
             width_set(gemm("o_proj", hidden, nq * dh), w["o_proj"]),
-            collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL),
+            collective("AllReduce", "attn_out"),
             norm("post_attn_norm"),
             norm("pre_ffn_norm"),
             width_set(gemm("mlp_gate_up", 2 * ffn, hidden), w["mlp_gate_up"]),
             width_set(gemm("mlp_down", hidden, ffn), w["mlp_down"]),
-            collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL),
+            collective("AllReduce", "mlp_out"),
         ]
         if moe:
             n_exp, top_k, inner = moe
@@ -8685,11 +8560,11 @@ def handler_gemma4(cfg, raw, model):
                 norm("post_mlp_norm"),
                 # RMSNorm with no weight, then the root-size and per-dimension scales.
                 norm("router_norm"),
-                width_set({**gemm("router", n_exp, hidden), "tp": "replicated"}, base),
+                width_set({**gemm("router", n_exp, hidden),}, base),
                 norm("pre_experts_norm"),
                 width_set(experts_node, w["experts"]),
-                collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
-                collective("AllReduce", "moe_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE),
+                collective("All2All", "moe_dispatch_combine"),
+                collective("AllReduce", "moe_out"),
                 norm("post_experts_norm"),
             ]
         nodes.append(norm("post_ffn_norm"))
@@ -8708,7 +8583,7 @@ def handler_gemma4(cfg, raw, model):
     embedding = [
         {"op": "Gather", "role": "embed_tokens", "rows": vocab, "row_bytes": row,
          "rows_per_token": 1, "out_bytes_per_token": row, "shard": "rows"},
-        collective("AllReduce", "embed_out", EMIT_TENSOR_PARALLEL),
+        collective("AllReduce", "embed_out"),
     ]
     if cfg.get("tie_word_embeddings", raw.get("tie_word_embeddings")) is False:
         raise DeriveError(f"{model}: an untied Gemma 4 head, which no committed checkpoint "
@@ -8895,7 +8770,7 @@ def handler_laguna(cfg, raw, model):
             if n.get("role") == "qkv_proj":
                 out.append(wd(n, spec["qkv"]))
                 if spec["gate_rows"]:
-                    out.append(wd(dict(gemm("g_proj", spec["gate_rows"], hidden), tp="column"),
+                    out.append(wd(dict(gemm("g_proj", spec["gate_rows"], hidden)),
                                   spec["g"]))
             elif n.get("role") == "o_proj":
                 out.append(wd(n, spec["o"]))
@@ -8909,8 +8784,8 @@ def handler_laguna(cfg, raw, model):
             out += moe_block(cfg, model, hidden, raw, family=arch,
                              routed_width="nvfp4" if spec["experts"] else base,
                              shared_width="nvfp4" if spec["shared"] else base)
-            out.append(collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL))
-        out.append(collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE))
+            out.append(collective("All2All", "moe_dispatch_combine"))
+        out.append(collective("AllReduce", "mlp_out"))
         return out
 
     # Layers with equal specs share a kind. Everything but the expert width and the head count is
@@ -9061,12 +8936,9 @@ def handler_inkling2(cfg, raw, model):
             raise DeriveError(f"{model}: unembed is {un}, not BF16 {[vocab, hidden]}")
     widths = inkling2_expert_widths(cfg, model, layers, hidden)
 
-    def traffic(role, nbytes, tp="replicated"):
-        return dict(norm(role), bytes_per_token=int(nbytes), tp=tp)
+    def traffic(role, nbytes):
+        return dict(norm(role), bytes_per_token=int(nbytes))
 
-    def with_tp(node, tp):
-        node["tp"] = tp
-        return node
 
     # A mix reads the completed blocks and the running one: layer i has i // per_block
     # completed, so the stack mean over the layers is what the one node per kind states.
@@ -9085,8 +8957,8 @@ def handler_inkling2(cfg, raw, model):
                 if n.get("role") == "experts":
                     n["weight_scale"] = dict(scale)
         return [traffic("mlp_attn_res_mix", mix_bytes), *experts,
-                collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
-                collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE),
+                collective("All2All", "moe_dispatch_combine"),
+                collective("AllReduce", "mlp_out"),
                 sconv("mlp_sconv", hidden)]
 
     def attention_node(is_local):
@@ -9097,7 +8969,7 @@ def handler_inkling2(cfg, raw, model):
         return node
 
     def layer(is_local, width, scale):
-        prep = traffic("qk_rel_prep", 2 * (nq * dh + nq * d_rel + nkv * dh) * act, tp="sharded")
+        prep = traffic("qk_rel_prep", 2 * (nq * dh + nq * d_rel + nkv * dh) * act)
         if is_local:
             front = [traffic("attn_res_mix", mix_bytes),
                      gemm("qkvr_gate_sink_proj", (2 * nq * dh) + nq * d_rel + nq + 2 * nkv * dh, hidden),
@@ -9109,9 +8981,9 @@ def handler_inkling2(cfg, raw, model):
                      gemm("k_tap_proj", 4 * nkv, hidden), gemm("v_tap_proj", 4 * nkv, hidden),
                      sconv("k_sconv", nkv * dh), sconv("v_sconv", nkv * dh)]
         nodes = [*front, prep, attention_node(is_local),
-                 traffic("attn_gate_sink", 3 * nq * dh * act, tp="sharded"),
-                 with_tp(gemm("wo_ud", hidden, nq * dh), "row"),
-                 collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL),
+                 traffic("attn_gate_sink", 3 * nq * dh * act),
+                 gemm("wo_ud", hidden, nq * dh),
+                 collective("AllReduce", "attn_out"),
                  sconv("attn_sconv", hidden), *mlp(width, scale)]
         return nodes
 
@@ -9128,8 +9000,8 @@ def handler_inkling2(cfg, raw, model):
 
     head = [traffic("output_attn_res_mix", round((layers // per_block + 2) * hidden * act)),
             traffic("final_norm", 2 * hidden * act),
-            with_tp(gemm("lm_head", vocab, hidden), "column"),
-            traffic("logit_softcap", 2 * vocab * act, tp="sharded")]
+            gemm("lm_head", vocab, hidden),
+            traffic("logit_softcap", 2 * vocab * act)]
 
     draft = raw.get("mtp_config") or {}
     if not draft:
@@ -9160,14 +9032,14 @@ def handler_inkling2(cfg, raw, model):
             attn["window"] = d_window
         nodes = [traffic("input_norm", 2 * hidden * act),
                  gemm("qkv_proj", (nq + 2 * nkv) * dh, hidden),
-                 traffic("qk_norm_rope", 2 * (nq + nkv) * dh * act, tp="sharded"),
+                 traffic("qk_norm_rope", 2 * (nq + nkv) * dh * act),
                  attn,
-                 with_tp(gemm("o_proj", hidden, nq * dh), "row"),
-                 collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL),
+                 gemm("o_proj", hidden, nq * dh),
+                 collective("AllReduce", "attn_out"),
                  traffic("post_attn_norm", 3 * hidden * act),
                  gemm("mlp_gate_up", 2 * d_ffn, hidden),
-                 with_tp(gemm("mlp_down", hidden, d_ffn), "row"),
-                 collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL)]
+                 gemm("mlp_down", hidden, d_ffn),
+                 collective("AllReduce", "mlp_out")]
         return nodes
 
     d_sequence, d_kinds = [], []
@@ -9179,7 +9051,7 @@ def handler_inkling2(cfg, raw, model):
         d_sequence.append(kid)
     ctx_nodes = [traffic("dspark_context_norm", 2 * hidden * act),
                  gemm("dspark_context_kv", 2 * nkv * dh, hidden),
-                 traffic("dspark_context_kv_insert", 2 * 2 * nkv * dh * act, tp="sharded")]
+                 traffic("dspark_context_kv_insert", 2 * 2 * nkv * dh * act)]
     mix = [traffic("dspark_target_mix", (len(targets) + d_layers) * hidden * act)]
     d_kinds += [{"id": "dspark_context", "nodes": ctx_nodes, "edges": chain(ctx_nodes)},
                 {"id": "dspark_context_mix", "nodes": mix, "edges": []}]
@@ -9194,14 +9066,14 @@ def handler_inkling2(cfg, raw, model):
             "context_stack": {"prologue": ["dspark_context_mix"], "pattern": ["dspark_context"],
                               "repeat": d_layers},
             "head": [traffic("dspark_final_norm", 2 * hidden * act),
-                     {**with_tp(gemm("dspark_lm_head", vocab, hidden), "column"),
+                     {**gemm("dspark_lm_head", vocab, hidden),
                       "aliases": "head.lm_head"},
-                     with_tp(gemm("markov_hidden_proj", 3 * markov, 2 * hidden), "replicated")],
+                     gemm("markov_hidden_proj", 3 * markov, 2 * hidden)],
             "sequential_head": [
                 {"op": "Gather", "role": "markov_w1", "rows": vocab, "row_bytes": markov * act,
                  "rows_per_token": 1, "out_bytes_per_token": markov * act},
-                with_tp(gemm("markov_rnn_proj", 3 * markov, 2 * markov), "replicated"),
-                with_tp(gemm("markov_fold", vocab, markov), "column"),
+                gemm("markov_rnn_proj", 3 * markov, 2 * markov),
+                gemm("markov_fold", vocab, markov),
             ],
             "aux_hidden_state_layers": targets,
         },
@@ -9443,19 +9315,17 @@ def _handler_mistral_large4(cfg, raw, model):
     g = weight_dtype(cfg, raw, model)
     width = mistral_large4_quant_classes(raw, model, layers, first_dense, indexed)
 
-    def put(node, w, tp=None):
+    def put(node, w):
         """Say the node's stored width where it differs from the global one, with the block scale
         of an FP8 weight under a global width that is not itself FP8."""
-        if tp:
-            node["tp"] = tp
         if w != g:
             node["weight_dtype"] = w
             if w == "fp8":
                 node["weight_scale"] = dict(FP8_BLOCK_SCALE)
         return node
 
-    def traffic(role, nbytes, tp="replicated"):
-        return dict(norm(role), bytes_per_token=int(nbytes), tp=tp)
+    def traffic(role, nbytes):
+        return dict(norm(role), bytes_per_token=int(nbytes))
 
     # fp8_ds_mla: the latent in fp8, one float32 scale per 128 of it, the rope part in bf16;
     # "auto" (a bf16 cache) holds the whole 576-wide vector at two bytes.
@@ -9466,45 +9336,42 @@ def _handler_mistral_large4(cfg, raw, model):
     def attention_nodes(nope, owner, has_index):
         out = []
         if owner:
-            out += [put(gemm("kv_a_proj", lora + (0 if nope else rope), hidden), "bf16", "replicated"),
+            out += [put(gemm("kv_a_proj", lora + (0 if nope else rope), hidden), "bf16"),
                     traffic("kv_a_layernorm", 2 * lora * act)]
-        out += [put(gemm("q_proj", nq * dh, hidden), width["attn"], "column"),
+        out += [put(gemm("q_proj", nq * dh, hidden), width["attn"]),
                 put(gemm("kv_b_proj", nq * ((nope_w + rope if nope else nope_w) + v_dim), lora),
-                    "bf16", "column")]
+                    "bf16")]
         if has_index:
             out += [traffic("index_q_input_norm", 2 * hidden * act),
-                    put(gemm("index_wq_b", index_heads * index_dim, hidden), width["indexer"],
-                        "replicated"),
-                    put(gemm("index_wk_weights_proj", index_dim + index_heads, hidden), "bf16",
-                        "replicated"),
+                    put(gemm("index_wq_b", index_heads * index_dim, hidden), width["indexer"]),
+                    put(gemm("index_wk_weights_proj", index_dim + index_heads, hidden), "bf16"),
                     traffic("index_k_norm", 2 * index_dim * act),
                     {"op": "Attention", "holds_engine_kv": False, "role": "block_index_scores",
                      "kind": "gqa", "n_q": index_heads, "n_kv": 1, "d_h": index_dim,
-                     "tp": "replicated",
                      "caches": [{"name": "index", "kind": "index", "owned": True,
                                  "bytes_per_entry": index_record}]}]
         attn = attention(cfg, model, kind="sparse_mla")
         attn["caches"] = [{"name": "kv", "kind": "kv", "owned": owner, "bytes_per_entry": kv_record,
                            "bytes_by_cache_dtype": {"auto": kv_auto}}]
         out += [attn,
-                put(gemm("o_proj", hidden, nq * dh), width["attn"], "row"),
-                collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL),
+                put(gemm("o_proj", hidden, nq * dh), width["attn"]),
+                collective("AllReduce", "attn_out"),
                 traffic("post_attn_norm", 3 * hidden * act)]
         return out
 
     def mlp_nodes(dense):
         if dense:
             gate_up, down = dense_mlp(cfg, model, hidden)
-            return [put(gate_up, width["dense"], "column"), put(down, width["dense"], "row"),
-                    collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL)]
+            return [put(gate_up, width["dense"]), put(down, width["dense"]),
+                    collective("AllReduce", "mlp_out")]
         nodes = moe_block(cfg, model, hidden, raw, family="PixtralForConditionalGeneration",
                           routed_width=width["experts"] if width["experts"] != g else None,
                           shared_width=width["shared"] if width["shared"] != g else None)
         for n in nodes:
             if n.get("weight_dtype") == "fp8" and g != "fp8":
                 n["weight_scale"] = dict(FP8_BLOCK_SCALE)
-        return [*nodes, collective("All2All", "moe_dispatch_combine", EMIT_EXPERT_PARALLEL),
-                collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE)]
+        return [*nodes, collective("All2All", "moe_dispatch_combine"),
+                collective("AllReduce", "mlp_out")]
 
     kinds, sequence, made = [], [], {}
     for i in range(layers):
@@ -9522,10 +9389,10 @@ def _handler_mistral_large4(cfg, raw, model):
     embed = {"op": "Gather", "role": "embed_tokens", "rows": vocab, "row_bytes": hidden * act,
              "rows_per_token": 1, "out_bytes_per_token": hidden * act, "shard": "rows"}
     head = [traffic("final_norm", 2 * hidden * act),
-            put(gemm("lm_head", vocab, hidden), "bf16", "column")]
+            put(gemm("lm_head", vocab, hidden), "bf16")]
     extras: dict[str, Any] = {
         "global": {"architecture": raw["architectures"][0], "context_window": max_pos},
-        "embedding": [embed, collective("AllReduce", "embed_out", EMIT_TENSOR_PARALLEL)],
+        "embedding": [embed, collective("AllReduce", "embed_out")],
         "head": head,
     }
 
@@ -9554,25 +9421,25 @@ def _handler_mistral_large4(cfg, raw, model):
     d_attn = attention(cfg, model, kind="mla")
     d_attn["window"] = window
     d_nodes = [traffic("input_norm", 2 * hidden * act),
-               put(gemm("kv_a_proj", lora + rope, hidden), "bf16", "replicated"),
+               put(gemm("kv_a_proj", lora + rope, hidden), "bf16"),
                traffic("kv_a_layernorm", 2 * lora * act),
-               put(gemm("q_proj", nq * dh, hidden), "bf16", "column"),
-               put(gemm("kv_b_proj", nq * (nope_w + v_dim), lora), "bf16", "column"),
+               put(gemm("q_proj", nq * dh, hidden), "bf16"),
+               put(gemm("kv_b_proj", nq * (nope_w + v_dim), lora), "bf16"),
                d_attn,
-               put(gemm("o_proj", hidden, nq * dh), "bf16", "row"),
-               collective("AllReduce", "attn_out", EMIT_TENSOR_PARALLEL),
+               put(gemm("o_proj", hidden, nq * dh), "bf16"),
+               collective("AllReduce", "attn_out"),
                traffic("post_attn_norm", 3 * hidden * act)]
     gate_up, down = dense_mlp(cfg, model, hidden)
-    d_nodes += [put(gate_up, "bf16", "column"), put(down, "bf16", "row"),
-                collective("AllReduce", "mlp_out", EMIT_TENSOR_PARALLEL)]
-    mix = [put(gemm("dspark_target_projection", hidden, hidden * len(targets)), "bf16", "replicated"),
+    d_nodes += [put(gate_up, "bf16"), put(down, "bf16"),
+                collective("AllReduce", "mlp_out")]
+    mix = [put(gemm("dspark_target_projection", hidden, hidden * len(targets)), "bf16"),
            traffic("dspark_target_norm", 2 * hidden * act)]
     # The context pass derives each draft layer's latent KV from the target states with that
     # layer's own kv_a_proj, so its weights are the layer's (aliased) and the layers are kinds of
     # their own: an alias needs one weight to read, and a repeated kind holds several.
     ctx = []
     for d in range(d_layers):
-        ctx += [dict(gemm(f"dspark_context_kv_a_{d}", lora + rope, hidden), tp="replicated",
+        ctx += [dict(gemm(f"dspark_context_kv_a_{d}", lora + rope, hidden),
                      aliases=f"dspark_{d}.kv_a_proj"),
                 traffic(f"dspark_context_kv_norm_{d}", 2 * lora * act),
                 traffic(f"dspark_context_kv_rope_insert_{d}", (lora + rope) * act * 2)]
@@ -9585,17 +9452,17 @@ def _handler_mistral_large4(cfg, raw, model):
         "num_spec_tokens": depth,
         "drafting": "parallel_block",
         "embedding": [{**embed, "role": "dspark_embed_tokens", "aliases": "embedding.embed_tokens"},
-                      collective("AllReduce", "dspark_embed_out", EMIT_TENSOR_PARALLEL)],
+                      collective("AllReduce", "dspark_embed_out")],
         "stack": {"pattern": d_ids, "repeat": 1},
         "context_stack": {"prologue": ["dspark_context_mix"], "pattern": ["dspark_context"],
                           "repeat": 1},
         "head": [traffic("dspark_final_norm", 2 * hidden * act),
-                 dict(gemm("dspark_lm_head", vocab, hidden), tp="column", aliases="head.lm_head")],
+                 dict(gemm("dspark_lm_head", vocab, hidden), aliases="head.lm_head")],
         "sequential_head": [
             {"op": "Gather", "role": "markov_w1", "rows": vocab, "row_bytes": markov * act,
              "rows_per_token": 1, "out_bytes_per_token": markov * act},
-            put(gemm("joint_proj", 3 * markov, hidden + 2 * markov), "bf16", "replicated"),
-            put(gemm("markov_w2", vocab, markov), "bf16", "replicated"),
+            put(gemm("joint_proj", 3 * markov, hidden + 2 * markov), "bf16"),
+            put(gemm("markov_w2", vocab, markov), "bf16"),
         ],
         "aux_hidden_state_layers": aux,
     }
@@ -9713,41 +9580,38 @@ def _vnode(op: str, role: str, **kw: Any) -> dict[str, Any]:
     return n
 
 
-def _gemm(role: str, n: int, k: int, *, bias: bool, tp: str = "replicated", rows: str = "patches") -> dict[str, Any]:
-    return _vnode("gemm", role, n=n, k=k, bias=bias, tp=tp, rows=None if rows == "patches" else rows)
+def _gemm(role: str, n: int, k: int, *, bias: bool, rows: str = "patches") -> dict[str, Any]:
+    return _vnode("gemm", role, n=n, k=k, bias=bias, rows=None if rows == "patches" else rows)
 
 
-def _norm(role: str, hidden: int, params: int, *, count: int = 1, rows: str = "patches",
-          tp: str = "replicated") -> dict[str, Any]:
+def _norm(role: str, hidden: int, params: int, *, count: int = 1, rows: str = "patches") -> dict[str, Any]:
     # Read and write of a bf16 activation per norm, plus the residual add that follows it.
-    return _vnode("elementwise", role, bytes_per_row=count * 2 * hidden * 2, params=params, tp=tp,
+    return _vnode("elementwise", role, bytes_per_row=count * 2 * hidden * 2, params=params,
                   rows=None if rows == "patches" else rows)
 
 
 def _vit_block(hidden: int, heads: int, head_dim: int, inter: int, *, qkv_bias: bool, o_bias: bool,
                mlp_bias: bool, gated: bool, norm_params: int, extra: list[dict[str, Any]] | None = None,
-               window: int = 0, tp: bool = True, kv_heads: int = 0) -> list[dict[str, Any]]:
+               window: int = 0, kv_heads: int = 0) -> list[dict[str, Any]]:
     """One pre-norm ViT block: two norms, fused qkv, bidirectional attention, output
-    projection and a plain or gated MLP. tp False leaves every node replicated (a tower the
-    model code builds with ReplicatedLinear). kv_heads, where the tower states fewer key/value
+    projection and a plain or gated MLP. kv_heads, where the tower states fewer key/value
     heads than query heads, sizes the fused projection at (heads + 2 x kv_heads) x head_dim rows;
     the default is one key/value head per query head."""
-    col, row, shard = ("column", "row", "sharded") if tp else ("replicated",) * 3
     qkv = heads * head_dim
     qkv_rows = (heads + 2 * (kv_heads or heads)) * head_dim
     nodes = [_norm("norms", hidden, norm_params, count=2),
-             _gemm("qkv", qkv_rows, hidden, bias=qkv_bias, tp=col)]
+             _gemm("qkv", qkv_rows, hidden, bias=qkv_bias)]
     nodes += extra or []
-    nodes += [_vnode("attention", "attention", n_heads=heads, d_h=head_dim, window=window, tp=shard),
-              _gemm("o_proj", hidden, qkv, bias=o_bias, tp=row)]
+    nodes += [_vnode("attention", "attention", n_heads=heads, d_h=head_dim, window=window),
+              _gemm("o_proj", hidden, qkv, bias=o_bias)]
     if gated:
-        nodes += [_gemm("gate_up", 2 * inter, hidden, bias=mlp_bias, tp=col),
-                  _vnode("elementwise", "act", bytes_per_row=3 * inter * 2, tp=shard),
-                  _gemm("down", hidden, inter, bias=mlp_bias, tp=row)]
+        nodes += [_gemm("gate_up", 2 * inter, hidden, bias=mlp_bias),
+                  _vnode("elementwise", "act", bytes_per_row=3 * inter * 2),
+                  _gemm("down", hidden, inter, bias=mlp_bias)]
     else:
-        nodes += [_gemm("fc1", inter, hidden, bias=mlp_bias, tp=col),
-                  _vnode("elementwise", "act", bytes_per_row=2 * inter * 2, tp=shard),
-                  _gemm("fc2", hidden, inter, bias=mlp_bias, tp=row)]
+        nodes += [_gemm("fc1", inter, hidden, bias=mlp_bias),
+                  _vnode("elementwise", "act", bytes_per_row=2 * inter * 2),
+                  _gemm("fc2", hidden, inter, bias=mlp_bias)]
     return nodes
 
 
@@ -9836,9 +9700,9 @@ def tower_qwen3_vl(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dt
                   params=int(vc.get("num_position_embeddings", 0)) * H)]
     block = _vit_block(H, nh, H // nh, I, qkv_bias=True, o_bias=True, mlp_bias=True, gated=False, norm_params=4 * H)
     proj = [_norm("merge_norm", H, 2 * H),
-            _gemm("merge_fc1", M, M, bias=True, tp="column", rows="output_tokens"),
-            _vnode("elementwise", "merge_act", bytes_per_row=2 * M * 2, rows="output_tokens", tp="sharded"),
-            _gemm("merge_fc2", text_hidden, M, bias=True, tp="row", rows="output_tokens")]
+            _gemm("merge_fc1", M, M, bias=True, rows="output_tokens"),
+            _vnode("elementwise", "merge_act", bytes_per_row=2 * M * 2, rows="output_tokens"),
+            _gemm("merge_fc2", text_hidden, M, bias=True, rows="output_tokens")]
     return _tower(vc, text_hidden, dtype, patch=p, temporal=tp_, channels=ch, merge=sm * sm, parallel="tensor",
                   embedding=emb, block=block, layers=int(L), projector=proj)
 
@@ -9854,16 +9718,16 @@ def tower_glm5_next(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, d
     ch = int(vc.get("in_channels", 3))
     bias = bool(vc.get("attention_bias", False))
     emb = [_gemm("patch_embed", H, ch * tp_ * p * p, bias=True)]
-    qk_norm = _vnode("elementwise", "qk_norm", bytes_per_row=2 * 2 * nh * hd * 2, params=2 * hd, tp="sharded")
+    qk_norm = _vnode("elementwise", "qk_norm", bytes_per_row=2 * 2 * nh * hd * 2, params=2 * hd)
     block = _vit_block(H, nh, hd, I, qkv_bias=bias, o_bias=bias, mlp_bias=bias, gated=True, norm_params=2 * H,
                        extra=[qk_norm])
     proj = [_norm("post_norm", H, H),
             _gemm("downsample", out, sm * sm * H, bias=True, rows="output_tokens"),
             _gemm("merge_proj", out, out, bias=False, rows="output_tokens"),
             _norm("merge_norm", out, 2 * out, rows="output_tokens"),
-            _gemm("merge_gate_up", 2 * pi, out, bias=False, tp="column", rows="output_tokens"),
-            _vnode("elementwise", "merge_act", bytes_per_row=3 * pi * 2, rows="output_tokens", tp="sharded"),
-            _gemm("merge_down", out, pi, bias=False, tp="row", rows="output_tokens")]
+            _gemm("merge_gate_up", 2 * pi, out, bias=False, rows="output_tokens"),
+            _vnode("elementwise", "merge_act", bytes_per_row=3 * pi * 2, rows="output_tokens"),
+            _gemm("merge_down", out, pi, bias=False, rows="output_tokens")]
     return _tower(vc, text_hidden, dtype, patch=p, temporal=tp_, channels=ch, merge=sm * sm, parallel="tensor",
                   embedding=emb, block=block, layers=int(L), projector=proj)
 
@@ -9901,7 +9765,7 @@ def tower_gemma4(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtyp
         raise DeriveError(f"{model}: states neither vision_soft_tokens_per_image nor default_output_length")
     # Four sandwich norms with a scale, plus per-head q and k scales; v has none.
     block = _vit_block(H, nh, hd, I, qkv_bias=False, o_bias=False, mlp_bias=False, gated=True,
-                       norm_params=4 * H + 2 * hd, tp=False)
+                       norm_params=4 * H + 2 * hd)
     block[0] = _norm("norms", H, 4 * H + 2 * hd, count=4)
     emb = [_gemm("patch_embed", H, 3 * p * p, bias=False),
            _vnode("elementwise", "pos_embed", bytes_per_row=2 * H * 2, params=2 * int(pe) * H)]
@@ -9924,14 +9788,14 @@ def tower_llama4(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtyp
     merge = inv * inv
     grid = (img // p) ** 2
     pin, pout = int(vc["projector_input_dim"]), int(vc["projector_output_dim"])
-    emb = [_gemm("patch_embed", H, 3 * p * p, bias=False, tp="column"),
+    emb = [_gemm("patch_embed", H, 3 * p * p, bias=False),
            _vnode("elementwise", "class_and_pos", bytes_per_row=2 * H * 2, params=H + (grid + 1) * H),
            _norm("pre_norm", H, 2 * H)]
     block = _vit_block(H, nh, H // nh, I, qkv_bias=True, o_bias=True, mlp_bias=True, gated=False, norm_params=4 * H)
     proj = [_norm("post_norm", H, 2 * H),
-            _gemm("adapter_fc1", pin, H * merge, bias=False, tp="column", rows="output_tokens"),
-            _vnode("elementwise", "adapter_act", bytes_per_row=2 * pin * 2, rows="output_tokens", tp="sharded"),
-            _gemm("adapter_fc2", pout, pin, bias=False, tp="row", rows="output_tokens"),
+            _gemm("adapter_fc1", pin, H * merge, bias=False, rows="output_tokens"),
+            _vnode("elementwise", "adapter_act", bytes_per_row=2 * pin * 2, rows="output_tokens"),
+            _gemm("adapter_fc2", pout, pin, bias=False, rows="output_tokens"),
             _vnode("elementwise", "adapter_act2", bytes_per_row=2 * pout * 2, rows="output_tokens"),
             _gemm("projector", text_hidden, pout, bias=False, rows="output_tokens")]
     return _tower(vc, text_hidden, dtype, patch=p, temporal=1, channels=3, merge=merge, parallel="tensor",
@@ -9947,12 +9811,12 @@ def tower_minimax_m3(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, 
     bias = bool(raw.get("multimodal_projector_bias", True))
     block = _vit_block(H, nh, H // nh, I, qkv_bias=True, o_bias=True, mlp_bias=True, gated=False, norm_params=4 * H)
     emb = [_gemm("patch_embed", H, 3 * 2 * p * p, bias=False), _norm("pre_norm", H, 2 * H)]
-    proj = [_gemm("projector_fc1", mid, H, bias=bias, tp="column"),
-            _vnode("elementwise", "projector_act", bytes_per_row=2 * mid * 2, tp="sharded"),
-            _gemm("projector_fc2", text_hidden, mid, bias=bias, tp="row"),
-            _gemm("merger_fc1", mid, 4 * text_hidden, bias=bias, tp="column", rows="output_tokens"),
-            _vnode("elementwise", "merger_act", bytes_per_row=2 * mid * 2, rows="output_tokens", tp="sharded"),
-            _gemm("merger_fc2", text_hidden, mid, bias=bias, tp="row", rows="output_tokens")]
+    proj = [_gemm("projector_fc1", mid, H, bias=bias),
+            _vnode("elementwise", "projector_act", bytes_per_row=2 * mid * 2),
+            _gemm("projector_fc2", text_hidden, mid, bias=bias),
+            _gemm("merger_fc1", mid, 4 * text_hidden, bias=bias, rows="output_tokens"),
+            _vnode("elementwise", "merger_act", bytes_per_row=2 * mid * 2, rows="output_tokens"),
+            _gemm("merger_fc2", text_hidden, mid, bias=bias, rows="output_tokens")]
     return _tower(vc, text_hidden, dtype, patch=p, temporal=2, channels=3, merge=4, parallel="tensor",
                   embedding=emb, block=block, layers=int(L), projector=proj)
 
@@ -9978,7 +9842,7 @@ def tower_muse_spark(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, 
             ids.append(kid)
             kinds.append({"id": kid, "nodes": _vit_block(H, nh, hd, I, qkv_bias=True, o_bias=True,
                                                          mlp_bias=True, gated=False, norm_params=4 * H, window=win)})
-    emb = [_gemm("patch_embed", H, 3 * pt * p * p, bias=False, tp="column"),
+    emb = [_gemm("patch_embed", H, 3 * pt * p * p, bias=False),
            _vnode("elementwise", "pos_embed", bytes_per_row=4 * H * 2, params=int(ph) * int(pw) * H),
            _norm("ln_pre", H, 2 * H)]
     M = H * ms * ms
@@ -9987,7 +9851,7 @@ def tower_muse_spark(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, 
             _vnode("elementwise", "adapter_act", bytes_per_row=2 * P * 2, rows="output_tokens"),
             _gemm("adapter_proj", P, P, bias=False, rows="output_tokens"),
             _vnode("elementwise", "adapter_act2", bytes_per_row=2 * P * 2, rows="output_tokens"),
-            _gemm("vision_projection", text_hidden, P, bias=False, tp="row", rows="output_tokens")]
+            _gemm("vision_projection", text_hidden, P, bias=False, rows="output_tokens")]
     t = _tower(vc, text_hidden, dtype, patch=p, temporal=pt, channels=3, merge=int(ms) * int(ms),
                parallel="tensor", embedding=emb, block=[], layers=0, projector=proj)
     t["layer_kinds"] = kinds
@@ -10038,9 +9902,9 @@ def tower_mimo_v2(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dty
     emb = [_gemm("patch_embed", H, ch * tp_ * p * p, bias=False)]
     M = H * sm * sm
     proj = [_norm("ln_q", H, H),
-            _gemm("merge_fc1", M, M, bias=False, tp="column", rows="output_tokens"),
-            _vnode("elementwise", "merge_act", bytes_per_row=2 * M * 2, rows="output_tokens", tp="sharded"),
-            _gemm("merge_fc2", text_hidden, M, bias=False, tp="row", rows="output_tokens")]
+            _gemm("merge_fc1", M, M, bias=False, rows="output_tokens"),
+            _vnode("elementwise", "merge_act", bytes_per_row=2 * M * 2, rows="output_tokens"),
+            _gemm("merge_fc2", text_hidden, M, bias=False, rows="output_tokens")]
     t = _tower(vc, text_hidden, dtype, patch=p, temporal=tp_, channels=ch, merge=sm * sm, parallel="tensor",
                embedding=emb, block=[], layers=0, projector=proj)
     t["layer_kinds"] = kinds
@@ -10060,7 +9924,7 @@ def tower_inkling2(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dt
     I = int(H * ratio)
     bias = bool(vc.get("projector_bias", False))
     block = _vit_block(H, nh, H // nh, I, qkv_bias=True, o_bias=True, mlp_bias=True, gated=False,
-                       norm_params=6 * H, tp=False)
+                       norm_params=6 * H)
     emb = [_gemm("patch_embed", H, 3 * p * p, bias=False),
            _vnode("elementwise", "class_and_pos", bytes_per_row=2 * H * 2,
                   params=(int(vc["posemb_grid_size"]) ** 2 + 2) * H),
@@ -10239,6 +10103,20 @@ def architecture_of(raw: dict, model: str) -> str:
         raise DeriveError(f"{model}: config.json states no architectures[0], which the graph records "
                           f"as global.architecture")
     return archs[0]
+
+
+def declared_quant_method(cfg: dict[str, Any], raw: dict[str, Any]) -> str:
+    """The checkpoint's own quantization_config.quant_method, lower-cased, or "".
+
+    A fact of the checkpoint and nothing else (SUB-15): the graph records which method the
+    checkpoint declares, and each engine decides what that method means for its layers (vLLM
+    replicates a Qwen3.5 DeltaNet in_proj_ba under awq, gptq, auto-round and inc). No width, layout
+    or rule is derived from it here."""
+    quant = raw.get("quantization_config") or cfg.get("quantization_config") or {}
+    if not isinstance(quant, dict):
+        return ""
+    method = quant.get("quant_method")
+    return method.strip().lower() if isinstance(method, str) else ""
 
 
 EXTRA_GLOBAL_KEYS = frozenset({"architecture", "weight_scale", "context_window",
@@ -10600,6 +10478,9 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
         "stack": stack,
     }
     apply_node_biases(graph, cfg, raw, arch, model)
+    declared = declared_quant_method(cfg, raw)
+    if declared:
+        graph["global"]["quant_method"] = declared
 
     # A config that nests its text shapes beside another tower describes more than
     # this graph prices, and the graph says so rather than leaving a reader to find out

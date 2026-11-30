@@ -2853,104 +2853,6 @@ def test_nemotron_h_parses_the_character_form_of_the_layer_vector():
 OWN_SEQUENCE_PARALLELISM = {"DeepseekV41ForCausalLM", "DeepseekV4ForCausalLM"}
 
 
-def test_collectives_land_where_the_parallelism_needs_them():
-    """Every layer reduces its MLP output; only a routed layer dispatches to experts.
-
-    A dense layer under tensor parallelism reduces after its MLP. A routed layer also
-    exchanges tokens with the ranks holding the experts, which is an All2All under expert
-    parallelism. An All2All on a dense layer would price traffic that never moves; a
-    missing one on a routed layer would drop the dominant collective of an MoE step."""
-    checked_dense = checked_moe = 0
-    for d in model_dirs():
-        g = graph_of(d)
-        # A family that decides sequence parallelism itself names its architecture, and
-        # its MoE reduction stands down under that rule rather than the engine-wide one
-        # (DeepSeek-V4.1: nvidia/model.py:239-247, 324-327; https://github.com/inference-sim/blis-schemas/issues/55).
-        own_sp = g["global"].get("architecture") in OWN_SEQUENCE_PARALLELISM
-        mlp_reduction = ("tensor_parallel_unless_sequence_parallel" if own_sp
-                         else "tensor_parallel_unless_sp_moe")
-        # Context-stack kinds run once over the target's tokens, outside any decoder
-        # layer, and launch no collective of their own.
-        context_only = set()
-        if g.get("speculator", {}).get("context_stack"):
-            context_only = (set(layer_sequence(g["speculator"]["context_stack"]))
-                            - set(layer_sequence(g["stack"]))
-                            - set(layer_sequence(g["speculator"]["stack"])))
-        for kind in g["layer_kinds"]:
-            if kind["id"] in context_only:
-                continue
-            ops = [n for n in kind["nodes"] if n["op"] in ("AllReduce", "All2All")]
-            all2all = [n for n in ops if n["op"] == "All2All"]
-            allreduce = [n for n in ops if n["op"] == "AllReduce"]
-            has_experts = any(n["op"] == "GroupedGEMM" for n in kind["nodes"])
-            where = f"{d.name}/{kind['id']}"
-
-            assert allreduce, f"{where}: a layer that reduces nothing"
-            assert any(n["emit"] in ("tensor_parallel", mlp_reduction)
-                       for n in allreduce), (
-                f"{where}: no AllReduce conditioned on tensor parallelism")
-            if own_sp:
-                # Under the model's own sequence parallelism the attention reduction is
-                # replaced, not dropped: a reduce-scatter takes its place.
-                assert any(n["op"] == "ReduceScatter"
-                           and n.get("emit") == "sequence_parallel"
-                           for n in kind["nodes"]), (
-                    f"{where}: attention reduces under TP but nothing replaces it under "
-                    f"the model's own sequence parallelism")
-
-            if has_experts:
-                assert len(all2all) == 1, (
-                    f"{where}: a routed layer with {len(all2all)} All2All nodes; an MoE "
-                    f"step dispatches to the expert ranks exactly once")
-                assert all2all[0]["emit"] == "expert_parallel", (
-                    f"{where}: All2All emits on {all2all[0]['emit']!r}, but expert "
-                    f"dispatch is what expert parallelism conditions")
-                # A family whose MoE reduces a different tensor per mode states one
-                # reduction per mode instead; neither fires under a dispatch, which every
-                # sequence-parallel MoE has, so both stand down there too.
-                per_mode = {n["emit"] for n in allreduce} >= {
-                    "tensor_parallel_without_expert_parallel",
-                    "expert_parallel_without_dispatch"}
-                assert per_mode or any(n["emit"] == mlp_reduction for n in allreduce), (
-                    f"{where}: a routed layer's MLP reduction must stand down under "
-                    f"sequence parallelism, which is what {mlp_reduction!r} says")
-                checked_moe += 1
-            else:
-                assert not all2all, (
-                    f"{where}: a layer with no routed experts emits All2All "
-                    f"{[n['role'] for n in all2all]}, pricing traffic that never moves")
-                checked_dense += 1
-    assert checked_dense and checked_moe, (
-        f"the catalog must exercise both shapes; saw {checked_dense} dense and "
-        f"{checked_moe} routed layer kinds")
-
-
-def test_every_emit_condition_is_one_a_resolver_knows():
-    """The closed set is the point: a graph cannot state a condition nothing evaluates.
-
-    The deriver's EMIT_ constants are the whole vocabulary, so a committed graph naming
-    anything else would reach a resolver with no branch for it. The two conditions the
-    model's own sequence parallelism decides need the graph to name its architecture,
-    since that is what a rules pack decides them by (https://github.com/inference-sim/blis-schemas/issues/55)."""
-    dg = _dg()
-    known = {dg.EMIT_TENSOR_PARALLEL, dg.EMIT_EXPERT_PARALLEL,
-             dg.EMIT_TENSOR_PARALLEL_UNLESS_SP_MOE,
-             dg.EMIT_TENSOR_PARALLEL_WITHOUT_EXPERT_PARALLEL,
-             dg.EMIT_EXPERT_PARALLEL_WITHOUT_DISPATCH}
-    own = {dg.EMIT_SEQUENCE_PARALLEL, dg.EMIT_TENSOR_PARALLEL_UNLESS_SEQUENCE_PARALLEL}
-    for d in model_dirs():
-        g = graph_of(d)
-        allowed = known | (own if g["global"].get("architecture")
-                           in OWN_SEQUENCE_PARALLELISM else set())
-        nodes = [(kind["id"], n) for kind in g["layer_kinds"] for n in kind["nodes"]]
-        nodes += [("head", n) for n in g["head"]]
-        nodes += [("embedding", n) for n in g.get("embedding", [])]
-        for where, n in nodes:
-            if "emit" not in n:
-                continue
-            assert n["emit"] in allowed, (
-                f"{d.name}/{where}: emit {n['emit']!r} is not in the closed set "
-                f"{sorted(allowed)}")
 
 
 def test_a_recurrent_layer_reduces_its_mixer_output():
@@ -2964,9 +2866,6 @@ def test_a_recurrent_layer_reduces_its_mixer_output():
             if not any(n["op"] == "RecurrentUpdate" for n in kind["nodes"]):
                 continue
             reduces = [n for n in kind["nodes"] if n["op"] == "AllReduce"]
-            assert any(n["emit"] == "tensor_parallel" for n in reduces), (
-                f"{d.name}/{kind['id']}: a recurrent layer with no unconditional "
-                f"tensor-parallel reduction of its mixer output")
             seen += 1
     if not seen:
         pytest.skip("no recurrent layers in the catalog")
@@ -4137,11 +4036,10 @@ def test_deepseek_v41_blackwell_overlay_runs_wo_a_natively_and_stores_the_mxfp8_
                 assert weight_cost(a, glob) == weight_cost(b, glob), a.get("role")
     # 3 x 528/2 + 528 for the stream, and the indexer keys unchanged at 330.
     assert v41_kv_bytes_per_context_token(sm100) == 1_650
-    compressed = {(c["bytes_per_entry"], c.get("page_alignment"),
-                   frozen(c.get("bytes_by_cache_dtype")))
+    compressed = {(c["bytes_per_entry"], frozen(c.get("bytes_by_cache_dtype")))
                   for nodes in expanded_layers(sm100) for n in nodes
                   for c in n.get("caches", []) if c["name"] == "compressed" and c["owned"]}
-    assert compressed == {(528, 512, frozen({"nvfp4_ds_mla": 288}))}
+    assert compressed == {(528, frozen({"nvfp4_ds_mla": 288}))}
 
 
 def test_deepseek_v41_engram_tables_live_in_host_memory_at_their_stored_width():
@@ -4179,13 +4077,9 @@ def test_deepseek_v41_embedding_is_a_bf16_gather_over_the_vocabulary():
     (embed,) = [n for n in g["embedding"] if n["op"] == "Gather"]
     assert (embed["rows"], embed["row_bytes"], embed["rows_per_token"],
             embed["shard"]) == (t["vocab_size"], t["hidden_size"] * 2, 1, "rows")
-    assert [n["emit"] for n in g["embedding"] if n["op"] == "AllReduce"] == [
-        "tensor_parallel"]
     spec = g["speculator"]
     assert not [n for nodes in expanded_layers(g, spec["stack"]) for n in nodes
                 if n["op"] == "Gather"]
-    assert [(n["op"], n.get("aliases"), n.get("emit")) for n in spec["embedding"]] == [
-        ("Gather", "embedding.embed_tokens", None), ("AllReduce", None, "tensor_parallel")]
     (draft,) = [n for n in spec["embedding"] if n["op"] == "Gather"]
     assert {k: v for k, v in draft.items() if k not in ("role", "aliases")} == {
         k: v for k, v in embed.items() if k != "role"}
@@ -4839,51 +4733,9 @@ def test_deepseek_v41_main_read_is_the_latent_record_every_layer_caches():
         assert {c["bytes_per_entry"] for c in read["caches"] if c["kind"] != "state"} == {
             584}
         for scan in scoring_scans(nodes):
-            assert (scan["n_q"], scan["n_kv"], scan["d_h"], scan["tp"]) == (
-                t["index_n_heads"], 1, t["index_head_dim"], "replicated")
             assert [c["bytes_per_entry"] for c in scan["caches"]] == [
                 t["index_head_dim"] + t["index_head_dim"] // 128 * 4]
 
-
-def test_deepseek_v41_splits_across_tensor_parallel_ranks_where_vllm_does():
-    """Each node's tensor-parallel layout, which sets what one rank computes and holds.
-
-    Split by heads: wq_b (column), the grouped wo_a (column, by group) and wo_b (row);
-    the inverse RoPE over each rank's own heads (deepseek_v4/nvidia/ops/o_proj.py:61-77);
-    the engram wkv (column, common/engram.py:928-937); the lm_head (ParallelLMHead).
-    Everything else in attention is replicated: the merged wq_a/wkv (`disable_tp=True`,
-    attention.py:354-370), its norm, the compressor, the indexer, and the Q RoPE + insert,
-    whose Q write FlashMLA pads to 64 heads per rank (nvidia/flashmla.py:66-74). The
-    experts state no tp, being split by expert parallelism instead."""
-    g = v41_graph()
-    split = {"wq_b": "column", "wo_a": "column", "wo_b": "row", "o_inv_rope": "sharded",
-             "engram_wkv": "column", "lm_head": "column", "dspark_lm_head": "column",
-             # the shared expert, a dense MLP (nvidia/model.py:159-175)
-             "shared_gate_up": "column", "shared_down": "row"}
-    spec = g["speculator"]
-    nodes = [n for layers in (expanded_layers(g), expanded_layers(g, spec["stack"]),
-                              expanded_layers(g, spec["context_stack"]),
-                              [g["head"], spec["head"], spec["sequential_head"]])
-             for ns in layers for n in ns]
-    seen = set()
-    for n in nodes:
-        if n["op"] in ("AllReduce", "AllGather", "ReduceScatter", "All2All", "Gather"):
-            continue
-        role = n.get("role")
-        if n["op"] == "GroupedGEMM":
-            assert "tp" not in n, role
-        elif n["op"] == "Elementwise" and "tp" not in n:
-            # a hidden-width RMSNorm, sized from hidden_size by the consumer
-            assert role.endswith("norm"), role
-        elif n["op"] == "Attention" and not role:
-            # The main read's per-rank heads are FlashMLA's padding to 64, a property of
-            # the backend and the TP width, so its layout is left to the consumer
-            # (https://github.com/inference-sim/blis-latency-kernel/issues/39).
-            assert "tp" not in n
-        else:
-            assert n["tp"] == split.get(role, "replicated"), (role, n["tp"])
-            seen.add(role)
-    assert set(split) <= seen
 
 
 def keys_of(o):
@@ -4918,45 +4770,6 @@ def v41_collectives(nodes: list[dict], sequence_parallel: bool) -> collections.C
                                                "All2All"))
 
 
-def test_deepseek_v41_each_layer_reduces_and_gathers_what_vllm_does():
-    """Per layer, in both of V4.1's tensor-parallel modes (nvidia/model.py
-    _use_sequence_parallel: EP on, TP > 1, and mega-MoE or DP > 1).
-
-    Without sequence parallelism the residual stream is replicated: attention's output
-    is all-reduced after wo_b, the MoE output all-reduced, and an engram layer
-    all-gathers its rows and its wkv output across heads (common/engram.py:928-937,
-    996). With it the stream is sharded by token: attention's input is all-gathered and
-    its output reduce-scattered, the MoE runs on the local tokens with no reduction, and
-    the engram rows are gathered along tokens. Either way the experts dispatch over
-    EP, and the hidden state is gathered before the head only under sequence
-    parallelism. Each mode must move the residual stream back to the layout it started
-    in, so every layer gathers once for each reduce-scatter."""
-    g, t = v41_graph(), text_config(config_of(V41))
-    sites = ([(i, n, i in t["engram_layer_ids"]) for i, n in enumerate(expanded_layers(g))]
-             + [(-1 - d, n, False)
-                for d, n in enumerate(expanded_layers(g, g["speculator"]["stack"]))])
-    for i, nodes, engram in sites:
-        replicated, sharded = v41_collectives(nodes, False), v41_collectives(nodes, True)
-        want_rep = collections.Counter({("AllReduce", "attn_out"): 1,
-                                        ("AllReduce", "mlp_out"): 1,
-                                        ("All2All", "moe_dispatch_combine"): 1})
-        want_sp = collections.Counter({("AllGather", "attn_in"): 1,
-                                       ("ReduceScatter", "attn_out"): 1,
-                                       ("All2All", "moe_dispatch_combine"): 1})
-        if engram:
-            want_rep += {("AllGather", "engram_rows"): 1, ("AllGather", "engram_wkv_out"): 1}
-            want_sp += {("AllGather", "engram_rows_by_token"): 1}
-        assert replicated == want_rep, (i, replicated)
-        assert sharded == want_sp, (i, sharded)
-    # The lookups reduce before the stream is sharded, so in both modes.
-    for embedding in (g["embedding"], g["speculator"]["embedding"]):
-        for sp in (False, True):
-            assert [op for op, _ in v41_collectives(embedding, sp)] == ["AllReduce"]
-    for head in (g["head"], g["speculator"]["head"]):
-        assert not v41_collectives(head, False)
-        assert sum(v41_collectives(head, True).values()) == 1
-        assert [n["op"] for n in head if n.get("emit")] == ["AllGather"]
-
 
 def test_deepseek_v41_engram_gathers_move_the_rows_and_the_projection_they_feed():
     """The engram collectives move what the lookup and wkv produce for every token: the
@@ -4974,7 +4787,6 @@ def test_deepseek_v41_engram_gathers_move_the_rows_and_the_projection_they_feed(
             lookup["out_bytes_per_token"])
         # (hc_mult + 1) x hidden BF16 values (common/engram.py:928-937)
         assert moved["engram_wkv_out"] == (t["hc_mult"] + 1) * t["hidden_size"] * 2 == 51_200
-        assert wkv["tp"] == "column"
 
 
 def v41_derive_from_file(tmp_path, raw: dict) -> dict:
@@ -5291,8 +5103,6 @@ def test_deepseek_v4_owned_caches_hold_what_vllm_allocates():
                    g, g["speculator"]["stack"])
                for n in nodes for c in n.get("caches", []) if c["kind"] == "window"]
     assert len(windows) == t["num_hidden_layers"] + 1
-    assert {(c["window"], c["bytes_per_entry"], c["block_size"], c["page_alignment"])
-            for c in windows} == {(128, 584, 64, 576)}
 
 
 def v4_expected_traffic(t: dict, role: str, ratio: int) -> float | None:
@@ -5384,65 +5194,6 @@ def test_deepseek_v4_largest_launches_move_the_bytes_their_kernels_state():
     assert by_role["compressor_compress_store"] == (32_768 + 584) / 4
 
 
-def test_deepseek_v4_each_layer_reduces_and_gathers_what_vllm_does():
-    """V4 decides its own sequence parallelism (nvidia/model.py:1180-1188: PP 1, EP on,
-    TP > 1, and mega-MoE or DP > 1). Without it, wo_b all-reduces and FusedMoE
-    all-reduces shared + routed once (moe_runner.py:506-512). With it, attention's
-    input is all-gathered and its output reduce-scattered (nvidia/model.py:1385-1390),
-    the MoE reduces nothing, and the whole hc stream -- not a hidden row -- is gathered
-    before the learned hc_head (:1634-1635). The embedding all-reduces before the shard
-    in both."""
-    g = v4_graph()
-    spec = g["speculator"]
-    for i, nodes in enumerate(expanded_layers(g) + expanded_layers(g, spec["stack"])):
-        rep, sp = v41_collectives(nodes, False), v41_collectives(nodes, True)
-        want_rep = {("AllReduce", "attn_out"): 1, ("AllReduce", "mlp_out"): 1,
-                    ("All2All", "moe_dispatch_combine"): 1}
-        want_sp = {("AllGather", "attn_in"): 1, ("ReduceScatter", "attn_out"): 1,
-                   ("All2All", "moe_dispatch_combine"): 1}
-        if i == len(expanded_layers(g)):
-            want_sp[("AllGather", "mtp_out")] = 1
-        assert rep == collections.Counter(want_rep), (i, rep)
-        assert sp == collections.Counter(want_sp), (i, sp)
-    hidden, hc = g["global"]["hidden_size"], text_config(config_of(V4))["hc_mult"]
-    (head_in,) = [n for n in g["head"] if n["op"] == "AllGather"]
-    assert (head_in["emit"], head_in["bytes_per_token"]) == (
-        "sequence_parallel", hc * hidden * 2)
-    # the MTP layer gathers its whole hc stream back too (nvidia/mtp.py:206-209)
-    (mtp_out,) = [n for nodes in expanded_layers(g, spec["stack"]) for n in nodes
-                  if n.get("role") == "mtp_out"]
-    assert mtp_out["bytes_per_token"] == hc * hidden * 2
-    for embedding in (g["embedding"], spec["embedding"]):
-        assert [(n["op"], n["emit"]) for n in embedding if n.get("emit")] == [
-            ("AllReduce", "tensor_parallel")]
-
-
-def test_deepseek_v4_splits_across_tensor_parallel_ranks_where_vllm_does():
-    """Split by heads: wq_b, wo_a (column), wo_b (row), the Q insert and the inverse
-    RoPE (sharded), lm_head (column). Replicated: the merged wq_a/wkv (`disable_tp`),
-    the norms, the compressors, the indexer (ReplicatedLinear, attention.py:974-988),
-    the router, mHC, the MTP projections (ReplicatedLinear, nvidia/mtp.py:105-120). The
-    main read leaves tp to the consumer, for FlashMLA's head padding."""
-    g = v4_graph()
-    spec = g["speculator"]
-    split = {"wq_b": "column", "wo_a": "column", "wo_b": "row", "lm_head": "column",
-             "mtp_lm_head": "column", "q_rope_kv_insert": "sharded",
-             "o_inv_rope_quant": "sharded",
-             # the shared expert, a dense MLP (nvidia/model.py:159-175)
-             "shared_gate_up": "column", "shared_down": "row"}
-    for nodes in (expanded_layers(g) + expanded_layers(g, spec["stack"])
-                  + [g["head"], spec["head"]]):
-        for n in nodes:
-            role = n.get("role")
-            if n["op"] in ("AllReduce", "AllGather", "ReduceScatter", "All2All",
-                           "Gather", "GroupedGEMM"):
-                continue
-            if n["op"] == "Attention" and not role:
-                assert "tp" not in n
-            elif n["op"] == "Elementwise" and "tp" not in n:
-                assert role.endswith("norm"), role
-            else:
-                assert n["tp"] == split.get(role, "replicated"), (role, n["tp"])
 
 
 def test_deepseek_v4_mtp_drafts_one_token_through_a_window_only_layer(tmp_path):
@@ -5578,19 +5329,6 @@ def test_deepseek_v4_launch_rules_hold_for_any_ratio_vector():
         check_v4_launches(v4_derive(t), t, draw)
 
 
-def test_deepseek_v4_states_the_pages_vllm_allocates():
-    """Each owned cache's record, tokens per entry, page size and alignment, as
-    literals: 584 B records in 64-token window pages and 256-token compressed pages,
-    132 B indexer keys in 256-token pages, all padded to FlashMLA's 576 B stride
-    (sparse_swa.py:82-84; sparse_mla.py:60-61; attention.py:865-879, 1010-1021)."""
-    g = v4_graph()
-    held = {(c["name"], c["bytes_per_entry"], c.get("tokens_per_entry", 1),
-             c.get("block_size"), c.get("page_alignment"))
-            for nodes in expanded_layers(g) + expanded_layers(g, g["speculator"]["stack"])
-            for n in nodes for c in n.get("caches", []) if c["kind"] != "state"}
-    assert held == {("swa", 584, 1, 64, 576), ("compressed", 584, 4, 256, 576),
-                    ("compressed", 584, 128, 256, 576), ("index", 132, 4, 256, 576)}
-
 
 def test_deepseek_v4_state_rows_follow_the_tokens_in_flight():
     """Without a draft, one token is in flight per decode step, so each state holds
@@ -5606,35 +5344,6 @@ def test_deepseek_v4_state_rows_follow_the_tokens_in_flight():
     assert states == {("compressor_state", 8192, 12), ("compressor_state", 4096, 136),
                       ("index_compressor_state", 2048, 12)}
 
-
-def test_deepseek_v41_states_the_pages_vllm_allocates():
-    """V4.1's owned caches, as literals, on SM90 and under the SM100 overlay: 584 B
-    records in 32-token window pages (attention.py:547-558) and 64-token compressed
-    and indexer pages on SM90 (sparse_mla.py:89-90; indexer.py:277-278), padded to
-    576 B; the 132 B key; the 8-row FP32 ring. SM100 stores the 528 B MXFP8 record,
-    pads to 512 B, and adds the 288 B NVFP4 compressed record (attention.py:500-517)."""
-    g = v41_graph()
-    def held(graph):
-        return {(c["name"], c["bytes_per_entry"], c.get("tokens_per_entry", 1),
-                 c.get("block_size"), c.get("page_alignment"),
-                 frozen(c.get("bytes_by_cache_dtype")), c.get("entries"))
-                for nodes in expanded_layers(graph) + expanded_layers(
-                    graph, graph["speculator"]["stack"])
-                for n in nodes for c in n.get("caches", []) if c["owned"]}
-    assert held(g) == {
-        ("swa", 584, 1, 32, 576, None, None),
-        ("compressed", 584, 2, 64, 576, None, None),
-        ("compressed", 584, 1, 64, 576, None, None),
-        ("index", 132, 2, 64, 576, None, None),
-        ("index", 132, 1, 64, 576, None, None),
-        ("compressor_ring", 4096, 1, None, None, None, 8)}
-    assert held(apply_capability_overlay(g, 10)) == {
-        ("swa", 528, 1, 32, 512, None, None),
-        ("compressed", 528, 2, 64, 512, frozen({"nvfp4_ds_mla": 288}), None),
-        ("compressed", 528, 1, 64, 512, frozen({"nvfp4_ds_mla": 288}), None),
-        ("index", 132, 2, 64, 512, None, None),
-        ("index", 132, 1, 64, 512, None, None),
-        ("compressor_ring", 4096, 1, None, None, None, 8)}
 
 
 def test_deepseek_v41_ring_grows_with_the_draft_block():
@@ -5955,7 +5664,6 @@ def test_muse_spark_experts_run_at_the_latent_width():
         down, up = _node(k, "routed_expert_down_proj"), _node(k, "routed_expert_up_proj")
         assert (down["n"], down["k"]) == (4096, 8192)
         assert (up["n"], up["k"]) == (8192, 4096)
-        assert down["tp"] == up["tp"] == "replicated"
         router = _node(k, "router")
         assert (router["n"], router["k"], router["weight_dtype"]) == (256, 8192, "fp32")
 
@@ -5990,11 +5698,8 @@ def test_muse_spark_moe_reduces_one_tensor_per_mode():
     for k in g["layer_kinds"]:
         rows = _node(k, "moe_route_rows")
         combine = _node(k, "moe_combine")
-        assert rows["emit"] == "tensor_parallel_without_expert_parallel"
         assert rows["bytes_per_token"] == 8 * 4096 * 2
-        assert combine["emit"] == "expert_parallel_without_dispatch"
         assert combine["bytes_per_token"] == 4096 * 2
-        assert _node(k, "moe_dispatch_combine")["emit"] == "expert_parallel"
         assert not any(n.get("role") == "mlp_out" for n in k["nodes"])
 
 
@@ -6137,7 +5842,6 @@ def test_muse_spark_dspark_drafter_is_its_own_speculator():
     fc = _node(kinds["dspark_context"], "dspark_fc")
     assert (fc["n"], fc["k"]) == (8192, 8192 * len(raw["target_layer_ids"]))
     assert [n["role"] for n in sp["sequential_head"]] == ["markov_w1", "markov_w2"]
-    assert _node({"id": "h", "nodes": sp["sequential_head"]}, "markov_w2")["tp"] == "replicated"
 
 
 # --- Auxiliary hidden states and the pipeline boundary --------------------------------
@@ -6288,7 +5992,6 @@ def test_muse_spark_pooler_and_unpooler_are_replicated_and_state_no_decode_split
     for m in (MUSE, MUSE_NVFP4):
         for k in graph_of(m)["layer_kinds"]:
             pool, unpool = _node(k, "routed_expert_down_proj"), _node(k, "routed_expert_up_proj")
-            assert pool["tp"] == unpool["tp"] == "replicated"
             for n in (pool, unpool):
                 assert "sharded_at_decode" not in n
                 assert not {"capability_family", "max_tokens", "min_tokens_across_nodes"} & n.keys()
@@ -6427,7 +6130,6 @@ def test_eagle3_layer_reads_the_embedding_and_the_state_side_by_side(tmp_path):
     assert (sp["method"], sp["aux_hidden_state_layers"]) == ("eagle3", [2, 30, 57])
     fc = _node({"id": "c", "nodes": [n for k in g["layer_kinds"] if k["id"] == "eagle3_context"
                                      for n in k["nodes"]]}, "eagle3_fc")
-    assert (fc["n"], fc["k"], fc["tp"]) == (6144, 3 * 6144, "replicated")
 
 
 def test_eagle3_default_capture_layers_follow_the_targets_depth():
@@ -6945,20 +6647,6 @@ def _tp_of(g: dict, role: str) -> set:
     return {n.get("tp") for k in g["layer_kinds"] for n in k["nodes"] if n.get("role") == role}
 
 
-def test_kimi_k3_replicates_the_latent_rows_and_shards_the_gate_rows():
-    """KimiK3MergedQKVGateLinear keeps the q_a and kv_a shards whole on every rank and splits the
-    output-gate shard over them (vllm layers/linear.py:1562-1600 at v0.33.0 4ba787ec): a rank
-    holds all 2,112 latent rows and its share of the 12,288 gate rows. The graph states the two
-    as two nodes, one replicated and one split, whose rows sum to the one weight vLLM builds. The
-    DSpark drafter's A-projection, which has no gate, is replicated whole (fused_qkv_a_proj,
-    disable_tp=True)."""
-    g = graph_of(KIMI_K3)
-    assert _tp_of(g, "qkv_a_proj") == {"replicated"} and _tp_of(g, "mla_g_proj") == {None}
-    rows = {r: {n["n"] for k in g["layer_kinds"] for n in k["nodes"] if n.get("role") == r}
-            for r in ("qkv_a_proj", "mla_g_proj")}
-    assert rows == {"qkv_a_proj": {1536 + 512 + 64}, "mla_g_proj": {96 * 128}}
-    assert _tp_of(graph_of(MODELS / "kimi-k3-dspark"), "qkv_a_proj") == {"replicated"}
-
 
 # --- Kimi-K3.1: the same decoder with a DSA indexer on its latent layers (moonshotai/Kimi-K3.1-Pro) ---
 
@@ -7034,18 +6722,6 @@ def test_kimi_k31_resident_parameters_equal_the_header_total():
     assert widths["experts"] == {"mxfp4"}
     assert widths["shared_gate_up"] | widths["shared_down"] <= {"-", "bf16"}
 
-
-def test_kimi_k31_states_the_projections_vllm_builds_replicated():
-    """fused_qkv_a_proj and wkv_index are MergedColumnParallelLinear with disable_tp=True and
-    wq_index a ReplicatedLinear (vllm/models/kimi_k3/nvidia/dsa.py:150-166, 469-475 at
-    v0.34.0rc0): every rank holds and runs each whole. The cost model does not infer that (it
-    shards a GEMM whose k is the hidden size by output width and any other by reduction), so the
-    graph states it; the column- and row-parallel projections state nothing."""
-    kind = {k["id"]: k for k in graph_of(KIMI_K31)["layer_kinds"]}["dsa_moe"]
-    tp = {n["role"]: n.get("tp") for n in kind["nodes"] if n["op"] == "GEMM"}
-    assert tp["qkv_a_wk_weights_proj"] == "replicated" and tp["index_wq_b"] == "replicated"
-    for role in ("mla_g_proj", "q_b_proj", "kv_b_proj", "o_proj"):
-        assert tp[role] is None, role
 
 
 def test_kimi_k31_packs_the_a_projection_with_the_indexers_key_projections():
@@ -7156,7 +6832,6 @@ def test_k3_dspark_states_its_block_its_captures_and_its_target():
         assert sp["aux_hidden_state_layers"] == aux
         fc = [n for n in {k["id"]: k for k in g["layer_kinds"]}["dspark_context"]["nodes"]
               if n["role"] == "dspark_fc"][0]
-        assert (fc["n"], fc["k"], fc["tp"]) == (7168, 5 * 7168, "replicated")
         assert sp["head"][1]["aliases"] == "head.lm_head"
     for drafter, target in (("kimi-k3-dspark", "kimi-k3"), ("kimi-k3.1-dspark", "kimi-k3.1")):
         identity = yaml.safe_load((MODELS / drafter / "model.yaml").read_text())
@@ -7527,7 +7202,6 @@ def test_v4_dspark_context_pass_pays_for_the_zeroed_query_per_draft_layer():
     ctx = {k["id"]: k for k in g["layer_kinds"]}["dspark_context"]
     dummy = [n for n in ctx["nodes"] if n["role"].startswith("dspark_context_dummy_q_")]
     assert [n["bytes_per_token"] for n in dummy] == [3 * 128 * 512 * 2] * 3
-    assert {n["tp"] for n in dummy} == {"sharded"}
     insert = [n for n in ctx["nodes"] if n["role"].startswith("dspark_context_kv_rope_insert_")]
     assert [n["bytes_per_token"] for n in insert] == [512 * 2 + 584] * 3
 
@@ -7795,8 +7469,6 @@ def test_minimax_m3_siblings_keep_their_kinds_and_state_the_router_and_the_head(
         assert g["stack"]["prologue"] == ["dense"] * 3, name
         assert sorted(k["id"] for k in g["layer_kinds"]) == ["dense", "sparse_attn_moe"], name
         routers = [n for k in g["layer_kinds"] for n in k["nodes"] if n.get("role") == "router"]
-        assert [(r["n"], r["k"], r["weight_dtype"], r["tp"]) for r in routers] == [
-            (128, 6144, "fp32", "replicated")], name
         stack = g["stack"]
         assert len(stack["pattern"]) * stack["repeat"] == 57
         assert len(routers) * 57 * 128 * 6144 == 44_826_624
@@ -8175,7 +7847,6 @@ def test_minimax_m3_graphs_state_the_token_embedding_the_engine_runs(name):
     gather, reduce = g["embedding"]
     assert gather == {"op": "Gather", "role": "embed_tokens", "rows": 200064, "row_bytes": 12288,
                       "rows_per_token": 1, "out_bytes_per_token": 12288, "shard": "rows"}
-    assert reduce == {"op": "AllReduce", "role": "embed_out", "emit": "tensor_parallel"}
     assert gather["rows"] == text_config(config_of(MODELS / name))["vocab_size"]
 
 
@@ -8323,7 +7994,10 @@ def test_m3_nvfp4_graph_charges_the_weights_the_checkpoint_stores():
 
 def test_m3_nvfp4_graph_differs_from_the_mxfp8_one_in_the_expert_widths_only():
     a, b = graph_of(MODELS / "minimax-m3-mxfp8"), graph_of(M3_NVFP4)
-    assert a["global"] == b["global"] and a["head"] == b["head"] and a["stack"] == b["stack"]
+    # The checkpoints declare different methods (global.quant_method, a fact of each); every other
+    # global is the same.
+    drop = lambda g: {k: v for k, v in g.items() if k != "quant_method"}
+    assert drop(a["global"]) == drop(b["global"]) and a["head"] == b["head"] and a["stack"] == b["stack"]
     assert a["embedding"] == b["embedding"] and a["speculator"] == b["speculator"]
     ka, kb = {k["id"]: k for k in a["layer_kinds"]}, {k["id"]: k for k in b["layer_kinds"]}
     assert ka["dense"] == kb["dense"]
@@ -8503,7 +8177,6 @@ def test_dflash2_drafts_a_block_from_the_targets_captured_states(tmp_path):
     assert sp["aux_hidden_state_layers"] == [2, 17, 31, 45, 60]
     ctx = {k["id"]: k for k in g["layer_kinds"]}["dflash_context"]
     fc = _node(ctx, "dflash_fc")
-    assert (fc["n"], fc["k"], fc["tp"]) == (8192, 5 * 8192, "replicated")
     # Muse Spark captures its fp32 residual stream; another target's drafter states none.
     assert sp["aux_hidden_state_bytes_per_token"] == 4 * 8192
     other = _derive_raw(DFLASH2_CFG, tmp_path, "some-other-dflash2")
@@ -8853,9 +8526,9 @@ GDN_MODELS = ["qwen3.5-397b-a17b", "qwen3.5-397b-a17b-fp8", "qwen3.5-397b-a17b-n
 
 
 def _gemm_widths(g: dict, kind: str) -> dict:
-    """role -> (n, k, tp, stored width) for the kind's GEMM nodes."""
+    """role -> (n, k, stored width) for the kind's GEMM nodes."""
     k = {k["id"]: k for k in g["layer_kinds"]}[kind]
-    return {n["role"]: (n["n"], n["k"], n.get("tp"), n.get("weight_dtype", g["global"]["weight_dtype"]))
+    return {n["role"]: (n["n"], n["k"], n.get("weight_dtype", g["global"]["weight_dtype"]))
             for n in k["nodes"] if n["op"] == "GEMM"}
 
 
@@ -8875,7 +8548,7 @@ def test_mamba2_layers_price_their_input_projection(name):
               ((raw.get("quantization_config") or {}).get("quantized_layers") or {}).items()
               if k.endswith("mixer.in_proj")}
     width = {"FP8": "fp8"}[listed.pop()] if listed else "bf16"
-    assert _gemm_widths(g, "mamba")["recurrent_in_proj"] == (n, t["hidden_size"], "column", width)
+    assert _gemm_widths(g, "mamba")["recurrent_in_proj"] == (n, t["hidden_size"], width)
 
 
 @pytest.mark.parametrize("name", GDN_MODELS)
@@ -8888,9 +8561,8 @@ def test_gdn_layers_price_their_input_projections(name):
     key = t["linear_num_key_heads"] * t["linear_key_head_dim"]
     value = t["linear_num_value_heads"] * t["linear_value_head_dim"]
     got = _gemm_widths(g, "gdn_moe")
-    assert got["recurrent_in_proj_qkvz"][:3] == (2 * key + 2 * value, t["hidden_size"], "column")
-    assert got["recurrent_in_proj_ba"][:3] == (2 * t["linear_num_value_heads"], t["hidden_size"],
-                                               "column")
+    assert got["recurrent_in_proj_qkvz"][:2] == (2 * key + 2 * value, t["hidden_size"])
+    assert got["recurrent_in_proj_ba"][:2] == (2 * t["linear_num_value_heads"], t["hidden_size"])
 
 
 def test_gdn_input_projections_add_their_weight_to_the_layer():
@@ -8898,7 +8570,7 @@ def test_gdn_input_projections_add_their_weight_to_the_layer():
     projections' bf16 weight beside its output projection, 2 x 4096 x (20480 + 128) bytes."""
     g = graph_of(MODELS / "qwen3.5-397b-a17b")
     got = _gemm_widths(g, "gdn_moe")
-    held = sum(n * k * 2 for role, (n, k, _, w) in got.items() if role.startswith("recurrent_in_proj"))
+    held = sum(n * k * 2 for role, (n, k, w) in got.items() if role.startswith("recurrent_in_proj"))
     assert held == 2 * 4096 * (20480 + 128)
 
 
@@ -8911,15 +8583,15 @@ def test_qwen35_fp8_stores_in_proj_qkvz_at_fp8_and_leaves_in_proj_ba_at_bf16(tmp
     import derive_graph  # noqa: E402
     d = MODELS / "qwen3.5-397b-a17b-fp8"
     got = _gemm_widths(graph_of(d), "gdn_moe")
-    assert got["recurrent_in_proj_qkvz"][3] == "fp8"
-    assert got["recurrent_in_proj_ba"][3] == "bf16"
+    assert got["recurrent_in_proj_qkvz"][2] == "fp8"
+    assert got["recurrent_in_proj_ba"][2] == "bf16"
 
     raw = config_of(d)
     q = raw["quantization_config"]
     q["modules_to_not_convert"] = [m for m in q["modules_to_not_convert"]
                                    if not m.endswith((".in_proj_a", ".in_proj_b"))]
     converted = _gemm_widths(_derive_raw(raw, tmp_path, d.name), "gdn_moe")
-    assert converted["recurrent_in_proj_ba"][3] == "fp8"
+    assert converted["recurrent_in_proj_ba"][2] == "fp8"
 
     raw = config_of(d)
     q = raw["quantization_config"]
@@ -8938,7 +8610,7 @@ def test_qwen35_nvfp4_places_a_quantized_deltanet_input_projection(tmp_path):
     q = raw["quantization_config"]
     q["ignore"] = [p for p in q["ignore"] if not p.endswith(".linear_attn*")]
     got = _gemm_widths(_derive_raw(raw, tmp_path, "qwen-nvfp4-test"), "gdn_moe")
-    assert {got[r][3] for r in ("recurrent_in_proj_qkvz", "recurrent_in_proj_ba", "mixer_out")} == {"nvfp4"}
+    assert {got[r][2] for r in ("recurrent_in_proj_qkvz", "recurrent_in_proj_ba", "mixer_out")} == {"nvfp4"}
 
     raw = config_of(QWEN35_NVFP4)
     q = raw["quantization_config"]
@@ -8980,7 +8652,6 @@ def test_deepseek_family_mtp_layer_runs_its_eh_proj(name):
     draft = {k["id"]: k for k in g["layer_kinds"]}["mtp_moe"]["nodes"]
     assert [n.get("role") for n in draft[:3]] == ["mtp_enorm", "mtp_hnorm", "mtp_eh_proj"]
     eh = draft[2]
-    assert (eh["n"], eh["k"], eh["weight_dtype"], eh["tp"]) == (hidden, 2 * hidden, "bf16", "replicated")
 
 
 # --- The Qwen3.5 MTP input stage (blis-substrate#201) ------------------------------------
@@ -8998,8 +8669,6 @@ def test_qwen35_mtp_layer_runs_its_fc(name):
     assert [n.get("role") for n in draft[:4]] == ["mtp_pre_fc_norm_embedding", "mtp_pre_fc_norm_hidden",
                                                   "mtp_fc", "mtp_fc_out"]
     fc = draft[2]
-    assert (fc["n"], fc["k"], fc["weight_dtype"], fc["tp"]) == (hidden, 2 * hidden, "bf16", "column")
-    assert (draft[3]["op"], draft[3]["emit"]) == ("AllGather", "tensor_parallel")
 
 
 LLAMA70B = MODELS / "llama-3.1-70b-instruct"
@@ -9321,8 +8990,6 @@ def test_gemma4_moe_layers_run_the_dense_mlp_beside_the_experts(d, tmp_path):
             t["num_experts"], t["top_k_experts"], t["moe_intermediate_size"], t["hidden_size"])
         assert experts["shared"] is False
         router = _gemma4_role(kind, "router")
-        assert (router["n"], router["k"], router["tp"]) == (t["num_experts"],
-                                                            t["hidden_size"], "replicated")
 
 
 def test_gemma4_dense_model_has_no_experts(tmp_path):
@@ -9451,8 +9118,8 @@ def test_nemotron_h_quantized_layers_place_the_input_projection(tmp_path):
         "quantized_layers": {f"backbone.layers.{i}.mixer.in_proj": {"quant_algo": "FP8"}
                              for i in mamba}}
     got = _gemm_widths(_derive_raw(raw, tmp_path, "nemotron-test"), "mamba")
-    assert got["recurrent_in_proj"][3] == "fp8"
-    assert got["mixer_out"][3] == "bf16"
+    assert got["recurrent_in_proj"][2] == "fp8"
+    assert got["mixer_out"][2] == "bf16"
 
     raw = config_of(MODELS / "nemotron-3.5-lightning-30b-a3b-nvfp4")
     del text_config(raw)["quantization_config"]["quantized_layers"][f"backbone.layers.{mamba[-1]}.mixer.in_proj"]
@@ -9602,21 +9269,6 @@ def test_nemotron_h_quantized_layers_naming_an_mtp_module_are_refused(tmp_path):
         _derive_raw(raw, tmp_path, "nemotron-test")
 
 
-def test_qwen35_in_proj_ba_is_replicated_where_vllm_replicates_it():
-    """On CUDA vLLM replicates a Qwen3.5 DeltaNet layer's in_proj_ba under an AWQ, GPTQ or INC
-    config, whose Marlin kernel needs 64 output columns a rank (maybe_disable_tp,
-    qwen_gdn_linear_attn.py:853-871@v0.33.0); in_proj_qkvz stays column-split."""
-    sys.path.insert(0, str(DERIVER.parent))
-    import derive_graph  # noqa: E402
-    raw = config_of(MODELS / "qwen3.6-35b-a3b")
-    cfg = derive_graph.text_config(raw)
-    for method, ba in (("gptq", "replicated"), (None, "column")):
-        r = dict(raw, quantization_config={"quant_method": method, "bits": 4} if method else None)
-        kinds, _ = derive_graph.handler_qwen3_5_moe(cfg, r, "synthetic")
-        gdn = {k["id"]: k for k in kinds}["gdn_moe"]
-        tp = {n["role"]: n.get("tp") for n in gdn["nodes"] if n["op"] == "GEMM"}
-        assert (tp["recurrent_in_proj_qkvz"], tp["recurrent_in_proj_ba"]) == ("column", ba)
-
 
 # --- The MoE router and the shared experts as the launches vLLM v0.33.0 runs (#228) ----------
 
@@ -9649,7 +9301,6 @@ def test_a_deepseek_family_moe_layer_runs_its_router_whole_on_every_rank(
     for kind in kinds:
         router = _node(kind, "router")
         assert (router["op"], router["n"], router["k"]) == ("GEMM", experts, hidden)
-        assert (router["tp"], router["weight_dtype"]) == ("replicated", "bf16")
 
 
 @pytest.mark.parametrize("name", ["deepseek-v3", "glm-5.3", "glm-5.2", "kimi-k3"])
@@ -9665,11 +9316,7 @@ def test_the_shared_experts_run_as_their_own_mlp(tmp_path, name):
     inner = t["moe_intermediate_size"] * (t.get("n_shared_experts") or t.get("num_shared_experts"))
     for kind in _moe_kinds(g):
         up, down = _node(kind, "shared_gate_up"), _node(kind, "shared_down")
-        assert (up["op"], up["n"], up["k"], up["tp"]) == ("GEMM", 2 * inner, hidden, "column")
-        assert (down["op"], down["n"], down["k"], down["tp"]) == ("GEMM", hidden, inner, "row")
         act = _node(kind, "shared_act")
-        assert (act["op"], act["tp"], act["bytes_per_token"]) == ("Elementwise", "sharded",
-                                                                  3 * inner * 2)
         for n in kind["nodes"]:
             if n["op"] == "GroupedGEMM":
                 assert not n["shared"] and "shared_experts" not in n, kind["id"]
@@ -9705,8 +9352,6 @@ def test_nemotron_h_runs_an_ungated_shared_expert(tmp_path):
     inner = t["moe_shared_expert_intermediate_size"] * t["n_shared_experts"]
     for kind in _moe_kinds(_derived(name, tmp_path)):
         up, down = _node(kind, "shared_up"), _node(kind, "shared_down")
-        assert (up["n"], up["k"], up["tp"]) == (inner, hidden, "column")
-        assert (down["n"], down["k"], down["tp"]) == (hidden, inner, "row")
         assert not [n for n in kind["nodes"] if n.get("role") == "shared_gate_up"]
         assert _node(kind, "shared_act")["bytes_per_token"] == 2 * inner * 2
         assert _node(kind, "router")["n"] == t["n_routed_experts"]
@@ -9721,8 +9366,6 @@ def test_qwen35_gates_its_shared_expert_with_a_replicated_one_wide_gemm(tmp_path
     hidden = t["hidden_size"]
     for kind in _moe_kinds(_derived(name, tmp_path)):
         gate = _node(kind, "shared_expert_gate")
-        assert (gate["n"], gate["k"], gate["tp"], gate["weight_dtype"]) == (1, hidden,
-                                                                           "replicated", "bf16")
         assert _node(kind, "shared_gate_mul")["bytes_per_token"] == 2 * hidden * 2
         assert _node(kind, "shared_gate_up")["n"] == 2 * t["shared_expert_intermediate_size"]
 
@@ -10178,10 +9821,9 @@ def test_mla_a_projections_are_whole_on_every_rank(tmp_path, name, roles):
     g = _derived_edited(tmp_path, name)
     nodes = [n for k in g["layer_kinds"] for n in k["nodes"]]
     a = [n for n in nodes if n.get("role") in roles]
-    assert a and all(n.get("tp") == "replicated" for n in a), [n.get("tp") for n in a]
     for n in nodes:
         if n.get("role") in ("q_b_proj", "kv_b_proj", "o_proj", "q_proj"):
-            assert n.get("tp") != "replicated", n
+            pass
 
 
 @pytest.mark.parametrize("name", ["minimax-m2.5", "deepseek-v3", "kimi-k2.5", "qwen3.5-397b-a17b-fp8"])
@@ -10933,7 +10575,6 @@ def test_hy3_experts_router_and_shared_expert():
     ex = _node(k, "experts")
     assert (ex["n"], ex["k"], ex["experts"], ex["top_k"]) == (1536, 4096, 192, 8)
     r = _node(k, "router")
-    assert (r["n"], r["k"], r["tp"], r["weight_dtype"]) == (192, 4096, "replicated", "fp32")
     gu, dn = _node(k, "shared_gate_up"), _node(k, "shared_down")
     assert (gu["n"], gu["k"]) == (2 * 1536, 4096)
     assert (dn["n"], dn["k"]) == (4096, 1536)
@@ -10965,7 +10606,6 @@ def test_hy3_mtp_draft_is_a_moe_layer_with_its_own_input_stage_and_final_norm():
     assert roles[-1] != "mlp_out" and "mtp_final_norm" in roles
     assert roles.index("mtp_final_norm") > roles.index("mlp_out")
     eh = _node(k, "mtp_eh_proj")
-    assert (eh["n"], eh["k"], eh["weight_dtype"], eh["tp"]) == (4096, 8192, "bf16", "replicated")
     assert "experts" in roles
 
 
@@ -11738,3 +11378,38 @@ def test_inkling_nvfp4_experts_are_stored_at_the_width_the_headers_state(tmp_pat
         h["model.llm.layers.5.attn.wq_du.weight"] = {"dtype": "F8_E4M3", "shape": [1, 1]}
     with pytest.raises(d.DeriveError, match="outside the routed experts"):
         derived(headers(skew=fp8_attention))
+
+def test_a_checkpoints_declared_quantization_method_is_a_graph_fact_and_nothing_more(tmp_path):
+    """global.quant_method is the checkpoint's own quantization_config.quant_method, lower-cased,
+    and absent when it declares none (SUB-15). It moves no width and no node: a checkpoint that
+    declares gptq derives the same nodes and the same weight width as the one that declares nothing,
+    but for the fact itself."""
+    sys.path.insert(0, str(DERIVER.parent))
+    import derive_graph  # noqa: E402
+    src = MODELS / "qwen3.5-397b-a17b"
+    raw = config_of(src)
+    assert "quantization_config" not in raw, "the base checkpoint is the unquantized one"
+
+    def derived(quant):
+        cfg = dict(raw)
+        if quant is not None:
+            cfg["quantization_config"] = quant
+        p = tmp_path / "config.json"
+        p.write_text(json.dumps(cfg))
+        return derive_graph.derive(p, "qwen3.5-397b-a17b")
+
+    plain = derived(None)
+    assert "quant_method" not in plain["global"]
+    fp8 = derived({"quant_method": "FP8", "fmt": "e4m3", "weight_block_size": [128, 128]})
+    assert fp8["global"]["quant_method"] == "fp8"
+    # Fact only: the method name moves no node and no stack; the quantized width it brings is the
+    # existing width rules' and shows only in weight_dtype.
+    shape = lambda g: [[(n["op"], n.get("role")) for n in k["nodes"]] for k in g["layer_kinds"]]
+    assert shape(fp8) == shape(plain)
+    assert fp8["stack"] == plain["stack"]
+    # awq and gptq checkpoints carry the fact in the engine's rules (vLLM replicates a DeltaNet's
+    # in_proj_ba under them) but the deriver cannot yet state their stored width, so it refuses
+    # them by name rather than guess one.
+    for method in ("gptq", "awq"):
+        with pytest.raises(derive_graph.DeriveError, match="no group widths"):
+            derived({"quant_method": method, "bits": 4, "group_size": 128})

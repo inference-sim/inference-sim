@@ -786,7 +786,7 @@ func TestModelSequenceParallelRulesMatchSource(t *testing.T) {
 // pack gives a rule: the attention input is all-gathered and its output reduce-scattered,
 // the MoE and its shared expert take the model's flag, the shared expert's weights are
 // replicated under it, the embedding runs before the stream is sharded, and FusedMoE skips
-// its final all-reduce. The model-sequence-parallel-collectives rule rests on each.
+// its final all-reduce. The engine's collective rules (lowering's sharding tables) rest on each.
 func TestModelSequenceParallelCollectivesMatchSource(t *testing.T) {
 	root := vllmSource(t)
 	for _, dir := range []string{"deepseek_v4", "deepseek_v41"} {

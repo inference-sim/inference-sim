@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -79,12 +80,15 @@ type Kernel struct {
 	// scenario's --quantization is applied over the checkpoint's own format.
 	servedDType model.DType
 
-	// rules is the engine release's rules, kept for the per-request window sizing, the
-	// effective MoE dispatch backend and the Engram defaults.
 	// family is the chip's compute-capability major version (zero when the catalog states
 	// none), and architecture the model class the graph names.
-	rules  resolve.EngineRules
-	family int
+	// groupingAnswers are the engine's answers to the requests to group KV cache layers
+	// (Inputs.KVGrouping), groupingCalls how many requests have been made, and groupingSink where
+	// the unanswered ones go.
+	groupingAnswers []KVGrouping
+	groupingCalls   int
+	groupingSink    *[]enginefacts.KVCacheGroupsInput
+	family          int
 	// kvConnector is a deployment that runs a KV connector, for offload or a P/D handoff.
 	kvConnector bool
 	// familyAssumed is that an unstated compute capability's inference has been recorded.
@@ -451,46 +455,13 @@ func (k *Kernel) SequenceAdmissionBytes() int64 {
 	return k.sequenceBoundedBytes(k.cacheAdmissionBytes())
 }
 
-// SequenceBoundedBytes returns the per-sequence bytes of a request's bounded state with
-// inFlightTokens scheduled but not yet settled: each window ring at
-// cdiv(window - 1 + extra_retained + inFlightTokens, block) + 1 pages in whole pool blocks
-// (SlidingWindowSpec.max_admission_blocks_per_request, vllm/v1/kv_cache_interface.py:840-866
-// at v0.31.0), the state caches and the recurrent state as SequenceFixedBytes holds them.
-// At 1 + num_spec_tokens it is SequenceFixedBytes, the steady decode hold, wherever the
-// drafter retains no extra tokens (all but multi-module MTP); at the engine's
-// max_in_flight_tokens it is SequenceAdmissionBytes. A simulator that grows a sequence's
-// window reservation with the tokens it actually has in flight, as vLLM's scheduler does,
-// charges this per step instead of holding the admission cap for the sequence's life.
-func (k *Kernel) SequenceBoundedBytes(inFlightTokens int) int64 {
-	return k.sequenceBoundedBytes(k.cacheBoundedBytes(max(inFlightTokens, 0),
-		k.extraRetainedTokens()))
-}
+// RetainedTokens is the KV tokens a request keeps beyond its context for the drafter to read
+// ahead while the deployment speculates, as the engine states them (Plan.Drafts.RetainedTokens);
+// none otherwise. It is one input of the pages an engine lets a request hold in a window ring.
+func (k *Kernel) RetainedTokens() int { return k.extraRetainedTokens() }
 
-// SequenceBoundedBytesAt is SequenceBoundedBytes for a request that has computed only
-// computedTokens: a window ring holds no page for a token it has not seen, so each ring
-// pages min(computedTokens + inFlightTokens, window - 1 + extra_retained +
-// inFlightTokens) tokens, plus the rules pack's page for a window that does not start on a
-// page edge. That is the hold vLLM's allocate_slots reaches after remove_skipped_blocks:
-// blocks wholly before the window's trailing edge are freed (get_num_skipped_tokens,
-// SlidingWindowManager, vllm/v1/core/single_type_kv_cache_manager.py:1153-1175, applied by
-// remove_skipped_blocks, :687-725), and new ones are allocated only for the tokens
-// scheduled (get_num_blocks_to_allocate, :178-238). Past the window it equals
-// SequenceBoundedBytes.
-//
-// KNOWN over-charge: a ring that has not yet outgrown its window starts on a page edge,
-// so its trailing page is charged though vLLM holds none, at most one page a ring.
-func (k *Kernel) SequenceBoundedBytesAt(computedTokens, inFlightTokens int) int64 {
-	inFlight := max(inFlightTokens, 0)
-	seen := max(computedTokens, 0) + inFlight
-	if k.maxModelLen > 0 {
-		seen = min(seen, k.maxModelLen)
-	}
-	if seen == 0 {
-		seen = -1
-	}
-	return k.sequenceBoundedBytes(k.cacheBoundedBytesUpTo(inFlight, k.extraRetainedTokens(),
-		seen))
-}
+// MaxModelLen is the longest sequence the engine admits, as the plan states it.
+func (k *Kernel) MaxModelLen() int { return k.maxModelLen }
 
 // sequenceBoundedBytes adds the recurrent state a request holds whatever its length to the
 // stated bounded caches' bytes.
@@ -828,21 +799,11 @@ func (k *Kernel) agrsDispatchSeconds(bytes, funnel float64) float64 {
 // to point, rather than dense per-token bytes in two ring phases. The distinction changes
 // both the volume and the cross-node scaling, and it is a property of the backend rather
 // than of the primitive's name.
+//
+// The engine states it (Plan.Collectives.MoERoutedAll2All): whether expert parallelism is on,
+// whether any dispatch runs, and whether the kernel it runs moves routed bytes are its rules.
 func (k *Kernel) routedAll2All() bool {
-	if !k.pool.Parallel.EnableExpertParallel {
-		// With expert parallelism off, a data-parallel MoE always falls back to the
-		// all-gather/reduce-scatter dispatch, whatever backend is named
-		// (vllm/model_executor/layers/fused_moe/all2all_utils.py:202-214 at v0.31.0).
-		return false
-	}
-	if !k.layout.MoEDispatches() {
-		// use_all2all_kernels is false, so no backend's kernels run
-		// (vllm/model_executor/layers/fused_moe/config.py:1024-1027).
-		return false
-	}
-	// The dispatch kernel the engine runs, if any: none is the gather-and-scatter dispatch,
-	// which moves dense per-token bytes (Plan.MoE.Dispatch).
-	return k.low.MoE.Dispatch != (plan.KernelImpl{})
+	return k.layout.MoERoutedAll2All
 }
 
 // chunk is one prefill request's shape within a step: `sched` new tokens resuming on a
