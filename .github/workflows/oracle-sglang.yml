@@ -386,6 +386,10 @@ jobs:
           mkdir -p shard-out/oracle-traces-mamba-pools/sched
           # shellcheck disable=SC2016
           oracle/each.sh 'python -I oracle/run_sched_mamba.py sglang-source "$1" "shard-out/oracle-traces-mamba-pools/sched/$(basename "$1" .json).trace.json"' oracle/scenarios-sched-mamba/*.json
+          # The scheduler under speculation, the EAGLE worker's passes scripted (oracle/run_sched_spec.py).
+          mkdir -p shard-out/oracle-traces-mamba-pools/spec
+          # shellcheck disable=SC2016
+          oracle/each.sh 'python -I oracle/run_sched_spec.py sglang-source "$1" "shard-out/oracle-traces-mamba-pools/spec/$(basename "$1" .json).trace.json"' oracle/scenarios-sched-spec/*.json
       # S13: the normal scheduling loop, with the state each step leaves (oracle/run_sched.py).
       # The scenarios, sorted by name, go to the shards in turn: shard i runs scenarios i, i+N, ...
       - name: trace the scheduling loop
@@ -532,6 +536,9 @@ jobs:
       - name: every hybrid-model scheduler golden is SGLang's own output
         if: ${{ !cancelled() && steps.dl.outcome == 'success' }}
         run: python -I oracle/compare_goldens.py traces/oracle-traces-mamba-pools/sched "${{ steps.pin.outputs.commit }}" oracle/scenarios-sched-mamba core/sched/testdata/golden-sched-mamba
+      - name: every speculative scheduler golden is SGLang's own output
+        if: ${{ !cancelled() && steps.dl.outcome == 'success' }}
+        run: python -I oracle/compare_goldens.py traces/oracle-traces-mamba-pools/spec "${{ steps.pin.outputs.commit }}" oracle/scenarios-sched-spec core/sched/testdata/golden-sched-spec
       - name: every metrics golden is SGLang's own output
         if: ${{ !cancelled() && steps.dl.outcome == 'success' }}
         run: python -I oracle/compare_goldens.py traces/oracle-traces-metrics "${{ steps.pin.outputs.commit }}" oracle/scenarios-metrics core/metrics/testdata/golden-metrics

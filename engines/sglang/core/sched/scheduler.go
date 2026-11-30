@@ -195,6 +195,9 @@ type Scheduler struct {
 
 	// accepted is the drafts the verify of the result being processed accepted, by request.
 	accepted map[string]int
+	// AcceptedFor, when set, gives the drafts the verify of the result being processed accepted for a
+	// request that accepted gives none for: the replay test supplies the oracle scenario's counts.
+	AcceptedFor func(rid string) int
 
 	processedTokens  int
 	forwardCt        int
@@ -241,11 +244,6 @@ func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.R
 	}
 	if cfg.HiCache {
 		return nil, refusedAt("HiCache (the hierarchical cache or a host KV tier)", HiCacheRefusal)
-	}
-	if cfg.Mamba != nil && cfg.speculative() {
-		// A verify pass moves the state tracking by the tokens it accepts (mamba_lazy_spec_prepare, the
-		// spec update of the result): not modelled.
-		return nil, refusedAt("speculative decoding on a hybrid model's state cache", SpecRefusal)
 	}
 	if cfg.Mamba != nil && cfg.EnableMetrics {
 		// The reporter's state-pool gauges (mamba_usage, mamba_used_tokens, ...) are not modelled.
@@ -788,14 +786,22 @@ func (s *Scheduler) runBatch(b *Batch) Forward {
 	if (b.Mode == Extend || b.Mode == Mixed) && b.ExtendNumTokens > 0 {
 		s.processedTokens += b.ExtendNumTokens
 	}
-	f := Forward{Mode: b.Mode, BatchSize: b.Size(), SeqLens: slices.Clone(b.SeqLens),
+	mode := b.Mode
+	if mode == Decode && s.cfg.speculative() {
+		mode = TargetVerify
+	}
+	f := Forward{Mode: mode, BatchSize: b.Size(), SeqLens: slices.Clone(b.SeqLens),
 		ReqPoolIndices: slices.Clone(b.ReqPoolIndices), Chunked: ridOrNil(b.ChunkedReq),
 		AvailableTokens: s.alloc.AvailableSize()}
 	for _, r := range b.Reqs {
 		f.RIDs = append(f.RIDs, r.RID())
 	}
 	if s.hybrid != nil {
-		f.Mamba = b.Mamba.record()
+		if mode == TargetVerify {
+			f.Mamba = b.specVerifyRecord(s)
+		} else {
+			f.Mamba = b.Mamba.record()
+		}
 	}
 	if b.Mode == Extend || b.Mode == Mixed {
 		f.ExtendSeqLens = slices.Clone(b.ExtendLens)
@@ -884,19 +890,24 @@ func (s *Scheduler) processDecode(b *Batch) {
 func (s *Scheduler) processSpecDecode(b *Batch) {
 	s.alloc.FreeGroupBegin()
 	drafts := s.cfg.SpecNumDraftTokens - 1
-	for _, r := range b.Reqs {
+	for i, r := range b.Reqs {
 		if r.Finished() || r.IsRetracted {
 			continue
 		}
-		acceptLen := min(max(s.accepted[r.RID()], 0), drafts) + 1
-		for i := 0; i < acceptLen && !r.Finished(); i++ {
+		accepted := min(max(s.acceptedDrafts(r.RID()), 0), drafts)
+		acceptLen := accepted + 1
+		appended := 0
+		for appended < acceptLen && !r.Finished() {
 			r.C.OutputIDs = append(r.C.OutputIDs, s.tokenFor(r))
 			r.UpdateFinishState(s.cfg.EOSTokenIDs)
+			appended++
 		}
+		r.OverAccepted += acceptLen - appended
 		r.C.KV.KVCommittedLen += acceptLen
+		s.mambaSpecResult(b, i, r, accepted)
 		if r.Finished() {
 			s.noteFinished(r)
-			s.releaseKVCache(r, true)
+			s.releaseKVCache(r, !(s.hybrid != nil && s.cfg.Mamba.Lazy && r.NoLazyCheckpoint))
 		}
 	}
 	s.alloc.FreeGroupEnd()
@@ -961,11 +972,20 @@ func (s *Scheduler) State() State {
 		st.Waiting = append(st.Waiting, r.RID())
 	}
 	for _, r := range s.running.Reqs {
-		st.Running = append(st.Running, RunningReq{r.RID(), len(r.C.OutputIDs), r.C.KV.KVCommittedLen,
+		st.Running = append(st.Running, RunningReq{r.RID(), len(r.C.OutputIDs) + r.OverAccepted, r.C.KV.KVCommittedLen,
 			r.C.KV.KVAllocatedLen, r.C.PrefixLen})
 	}
 	if s.hybrid != nil {
 		st.Mamba = s.mambaState()
 	}
 	return st
+}
+
+// acceptedDrafts is the drafts the verify pass accepted for a request: the engine's statement, or the
+// replay's.
+func (s *Scheduler) acceptedDrafts(rid string) int {
+	if n, ok := s.accepted[rid]; ok || s.AcceptedFor == nil {
+		return n
+	}
+	return s.AcceptedFor(rid)
 }

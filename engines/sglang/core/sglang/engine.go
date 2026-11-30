@@ -96,7 +96,7 @@ func Build(cfg sched.Config, sampled int64) (*sched.Scheduler, error) {
 	if policy == "" {
 		policy = "lru"
 	}
-	rc := cache.RadixConfig{PageSize: cfg.PageSize, Disable: cfg.Disable, EvictionPolicy: policy,
+	rc := cache.RadixConfig{PageSize: cfg.PageSize, Disable: cfg.Disable, EvictionPolicy: policy, IsEagle: cfg.SpecNumDraftTokens > 0,
 		KVCacheEvents: cfg.EnableKVEvents, DynamoFormat: cfg.KVEventsDynamo}
 	treePool := pool
 	if m := cfg.Mamba; m != nil {
@@ -253,6 +253,9 @@ func (e *Engine) Schedule(now engine.Time) (engine.Batch, error) {
 			// A verify pass feeds the pending token and the drafts after it, over the committed
 			// context.
 			s.Tokens, s.Computed = max(e.cfg.SpecNumDraftTokens, 1), f.SeqLens[i]-1
+			if e.cfg.SpecNumDraftTokens > 0 {
+				s.Computed = f.SeqLens[i]
+			}
 			s.Drafts = max(e.cfg.SpecNumDraftTokens-1, 0)
 		}
 		s.PromptLen = e.scripts[rid].promptLen

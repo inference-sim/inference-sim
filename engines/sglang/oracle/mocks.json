@@ -1,5 +1,5 @@
 {
-  "version": "gpu-mock/12+321bd53ce346",
+  "version": "gpu-mock/13+157ab4c8fb9f",
   "description": "Every replacement the oracle harness makes in SGLang's code, by kind (gpu, clock, transport, environment, platform, external-service, transcription), with the sites oracle/check_mocks.py finds, and in `covers` the platform reads, clock reads and thread starts each accounts for (oracle/gen_platform_reads.py lists them, FID-1). No entry is a transcription: the event loops run as released.",
   "mocks": [
     {
@@ -679,6 +679,46 @@
       "how": "ScheduleBatch.prepare_for_decode pins the tracking mask of a hybrid model's decode batch for an asynchronous host-to-device copy (managers/schedule_batch.py:3373@c4af57ff). Page-locked memory needs an accelerator, which the oracle's CPU runner has not; a pinned tensor holds the values of the tensor it pins, so pin_memory returns the tensor, and the copy after it is the mocked device's.",
       "sites": [
         "run_sched_mamba.py:torch.Tensor.pin_memory"
+      ]
+    },
+    {
+      "symbol": "EAGLEWorkerV2.forward_batch_generation in a speculative scheduler run",
+      "kind": "gpu",
+      "how": "the EAGLE worker's draft and verify forward passes run the draft model and the target's verify kernel over the tree of draft tokens, which the oracle's empty model cannot. oracle/run_sched_spec.py returns the result a verify would: each request's accepted-draft count is the scenario's (accept_lens, accept_index and the flat predicted tokens, the sequence lengths after the pass, published to the overlap loop's future map as the worker publishes them), and the draft's carried input is a row a request. A prefill runs the target's forward pass (the model runner the mock list already names). The scheduler's own speculative path runs as released: the draft-aware pool sizing, the reserve of each decode step, the result processing, the release of the KV past what was accepted.",
+      "sites": [
+        "run_sched_spec.py:eagle_worker_v2.EAGLEWorkerV2.forward_batch_generation",
+        "run_sched_spec.py:out.new_seq_lens",
+        "run_sched_spec.py:out.next_draft_input"
+      ]
+    },
+    {
+      "symbol": "EAGLE draft worker attention backends, CUDA graphs and embedding sharing in a speculative scheduler run",
+      "kind": "gpu",
+      "how": "the draft and target workers build attention backends and capture CUDA graphs, and the draft shares the target's embedding and output head: GPU kernels and weights of the empty model, not built, as the target's are not (oracle/harness.py). The draft's token map, which decides the draft vocabulary, is read as released.",
+      "sites": [
+        "run_sched_spec.py:eagle_worker_v2.EagleDraftWorker.init_attention_backends",
+        "run_sched_spec.py:eagle_worker_v2.EagleDraftWorker.init_cuda_graphs",
+        "run_sched_spec.py:eagle_worker_v2.EAGLEWorkerV2.init_attention_backends",
+        "run_sched_spec.py:eagle_worker_v2.EAGLEWorkerV2.init_cuda_graphs",
+        "run_sched_spec.py:eagle_worker_v2.EagleDraftWorker._share_target_embed_and_head"
+      ]
+    },
+    {
+      "symbol": "Triton kernels of the speculative path in a scheduler run",
+      "kind": "gpu",
+      "how": "three Triton kernels have no CPU launch: the warm-up copy of the KV bytes of accepted tree nodes when a pool is built for speculation (not run: the pool's bytes are not modelled), the write of each request's new KV slots into its row of the request pool (mem_cache/allocation.py assign_req_to_token_pool, replaced by its definition in torch, since the scheduler reads the rows back) and the row gather of the relayed speculative inputs in the overlap loop (kernels/ops/speculative/gather_spec_extras.py, replaced by its definition in torch).",
+      "sites": [
+        "run_sched_spec.py:memory_pool.copy_all_layer_kv_cache_func",
+        "run_sched_spec.py:module.assign_req_to_token_pool_func",
+        "run_sched_spec.py:module.gather_spec_extras"
+      ]
+    },
+    {
+      "symbol": "arg_groups.speculative_hook._disable_overlap_schedule_for_cpu in a speculative scheduler run",
+      "kind": "platform",
+      "how": "on a CPU SGLang turns the overlap schedule off under speculation (arg_groups/speculative_hook.py:76-86@c4af57ff). The oracle is a CPU only because it has no GPU; the GPU the scenarios stand for runs the speculative overlap loop, which is what a scenario with overlap tests, so oracle/run_sched_spec.py leaves the setting as the scenario gives it.",
+      "sites": [
+        "run_sched_spec.py:speculative_hook._disable_overlap_schedule_for_cpu"
       ]
     }
   ]

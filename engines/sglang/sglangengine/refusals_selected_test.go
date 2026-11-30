@@ -306,11 +306,6 @@ func deferredBy(it surfaceItem) (deferral, bool) {
 			for k, v := range specAlgo("NEXTN", nil).args {
 				args[k] = v
 			}
-			if arch == "Qwen3_5MoeForConditionalGeneration" {
-				// A hybrid model's state cache under speculation is not modelled (#2355): the pool that
-				// runs the draft states disable_radix_cache.
-				args["disable_radix_cache"] = true
-			}
 			return deferral{"accepted", arch + " is an accepted architecture whose MTP draft ships in its own checkpoint (config/speculative.go eagleDraftInTarget): Resolve models its speculative decoding",
 				&selector{arch: arch, args: args}}, true
 		}

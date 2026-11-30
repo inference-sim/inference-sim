@@ -238,6 +238,7 @@ func TestEachUnmodelledSettingIsRefusedOnItsOwn(t *testing.T) {
 		{"pipeline parallelism", func(a *config.ServerArgs) { a.PpSize = 2 }, "#2358"},
 		{"P/D disaggregation", func(a *config.ServerArgs) { a.DisaggregationMode = "prefill" }, "#2351"},
 		{"HiCache", func(a *config.ServerArgs) { a.EnableHierarchicalCache = true }, "#2719"},
+		{"the replay-SSM ring on a hybrid model", func(a *config.ServerArgs) { a.UsesMambaRadixCache = true; a.EnableLinearReplayssmSpec = true }, "#2355"},
 	} {
 		a := config.Defaults()
 		tc.set(&a)
@@ -373,6 +374,42 @@ func TestTheFactoryBuildsAnEagleChain(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A hybrid model's state cache under speculation runs through the engine: the verify pass is scheduled
+// at the draft width, its accepted drafts are emitted, and the state tracking the scheduler keeps moves
+// with them; a request that crosses the track interval is not refused or stalled.
+func TestAHybridEngineRunsASpeculativeChainPastTheTrackInterval(t *testing.T) {
+	const steps = 3
+	h := hybridHost{fakeHost: fakeHost{k: fakeKernel{lastPad: new(int)}, arch: "Qwen3_5MoeForConditionalGeneration"}}
+	e, err := FactoryFor(h).New(specOf(t, fmt.Sprintf("model_path: m\nspeculative_algorithm: NEXTN\nspeculative_num_steps: %d\n"+
+		"speculative_eagle_topk: 1\nspeculative_num_draft_tokens: %d\nmax_mamba_cache_size: 40\nmax_running_requests: 8\n", steps, steps+1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]int32, 200)
+	for i := range out {
+		out[i] = int32(500 + i)
+	}
+	if err := e.Add(engine.Request{ID: "a", Prompt: make([]int32, 58), Output: out, Tags: map[string]string{"ignore_eos": "true"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	emitted, now := 0, engine.Time(0)
+	for i := 0; i < 100 && emitted < 100; i++ {
+		b, err := e.Schedule(now)
+		if err != nil || b.Empty() {
+			t.Fatalf("pass %d: %+v %v", i, b, err)
+		}
+		res, err := e.Complete(b.ID, engine.Outcome{Accepted: map[string]int{"a": steps}}, now+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		emitted += res.Emitted["a"]
+		now++
+	}
+	if emitted < 100 {
+		t.Fatalf("the request emitted %d tokens in 100 passes, want at least 100 past the 64-token interval", emitted)
 	}
 }
 

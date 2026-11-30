@@ -1,0 +1,15 @@
+{
+  "_comment": "An EAGLE draft head for the oracle: one Llama decoder layer over the width of Qwen2.5-0.5B-Instruct. Configuration only, no weights; the model runner is the one oracle/mocks.json lists.",
+  "architectures": ["LlamaForCausalLMEagle"],
+  "model_type": "llama",
+  "hidden_size": 896,
+  "intermediate_size": 4864,
+  "num_hidden_layers": 1,
+  "num_attention_heads": 14,
+  "num_key_value_heads": 2,
+  "vocab_size": 151936,
+  "max_position_embeddings": 32768,
+  "rms_norm_eps": 1e-06,
+  "rope_theta": 1000000.0,
+  "torch_dtype": "bfloat16"
+}

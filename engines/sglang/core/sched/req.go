@@ -56,6 +56,11 @@ type Req struct {
 	WaitQueueEntryStep int
 	AlreadyComputed    int
 	CachedTokens       int
+	// OverAccepted is the tokens a verify accepted past the one that finished the request: SGLang keeps
+	// them in output_ids (finished_len caps what is emitted), the port does not append them.
+	OverAccepted int
+	// NoLazyCheckpoint is mamba_lazy_checkpoint false: a finished request's keep slot is not donated.
+	NoLazyCheckpoint bool
 	// DecodeBatchIdx counts the decode batches the request has been in (decode_batch_idx).
 	DecodeBatchIdx  int
 	RetractionCount int

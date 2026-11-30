@@ -20,6 +20,10 @@ const (
 	Extend Mode = "EXTEND"
 	Decode Mode = "DECODE"
 	Mixed  Mode = "MIXED"
+	// TargetVerify is the forward mode of a decode step under speculation (ForwardMode.TARGET_VERIFY):
+	// the pass feeds the pending token and the drafts after it over the committed context. It names the
+	// pass in the record; the batch stays a decode batch.
+	TargetVerify Mode = "TARGET_VERIFY"
 )
 
 // Batch is ScheduleBatch (schedule_batch.py:2456-4130@297e54fd): the requests of one forward pass
@@ -280,9 +284,11 @@ func (b *Batch) PrepareForDecode(s *Scheduler) {
 // page_aligned_decode_alloc_lens and alloc_for_spec_decode (speculative/allocation_sizing.py:73-93,
 // mem_cache/allocation.py:780@297e54fd): each request's allocation grows to its committed length
 // plus the reserve, rounded up to a page, and never shrinks. Neither the committed length nor the
-// sequence moves: the verify pass's result commits the accepted tokens. The sequence length the
-// pass is priced at is the committed context and the one pending token.
+// sequence moves: the verify pass's result commits the accepted tokens. The pass's sequence length is
+// the committed context, as SGLang's batch.seq_lens holds it under the speculative scheduler (the
+// pending token is the first of the verify's tokens, not part of the context).
 func (b *Batch) prepareForSpecDecode(s *Scheduler) {
+	b.prepareMambaForSpecDecode(s)
 	ps, reserve := s.cfg.PageSize, s.cfg.specAllocReserve()
 	bs := len(b.Reqs)
 	cur, nxt, need := make([]int, bs), make([]int, bs), 0
@@ -316,7 +322,7 @@ func (b *Batch) prepareForSpecDecode(s *Scheduler) {
 	}
 	for i, r := range b.Reqs {
 		r.C.KV.KVAllocatedLen = nxt[i]
-		b.SeqLens[i] = r.C.KV.KVCommittedLen + 1
+		b.SeqLens[i] = r.C.KV.KVCommittedLen
 	}
 }
 
