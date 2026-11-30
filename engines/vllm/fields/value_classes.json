@@ -2768,6 +2768,163 @@
     "name": "compilation_config.max_cudagraph_capture_size"
    }
   },
+  "cpu_offload_gb": {
+   "value_classes": {
+    "type": "numeric",
+    "thresholds": [
+     {
+      "value": 0,
+      "closed": "below"
+     }
+    ],
+    "covered_classes": [
+     1
+    ]
+   },
+   "basis": {
+    "kind": "numeric",
+    "numeric_type": "float",
+    "domain": {
+     "lo": 0,
+     "lo_closed": true,
+     "hi": null,
+     "hi_closed": false
+    },
+    "classes": [
+     {
+      "lo": 0,
+      "hi": 0,
+      "lo_closed": true,
+      "hi_closed": true,
+      "compared_at": [
+       "vllm/config/offload.py:116",
+       "vllm/model_executor/model_loader/reload/direct.py:77",
+       "vllm/model_executor/offloader/base.py:159",
+       "vllm/models/kimi_k3/amd/specialized_decode/runtime/__init__.py:195",
+       "vllm/models/kimi_k3/nvidia/dsa.py:685",
+       "vllm/models/minimax_m3/amd/specialized_decode/runtime/spec.py:66",
+       "vllm/models/mistral/mistral_large4/amd/specialized_decode/runtime/spec.py:84",
+       "vllm/models/qwen3_5/xpu/specialized_decode/config.py:120",
+       "vllm/platforms/cuda.py:391",
+       "vllm/platforms/xpu.py:460"
+      ],
+      "covered_by": []
+     },
+     {
+      "lo": 0,
+      "hi": null,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [
+       "vllm/config/offload.py:116",
+       "vllm/model_executor/model_loader/reload/direct.py:77",
+       "vllm/model_executor/offloader/base.py:159",
+       "vllm/models/kimi_k3/amd/specialized_decode/runtime/__init__.py:195",
+       "vllm/models/kimi_k3/nvidia/dsa.py:685",
+       "vllm/models/minimax_m3/amd/specialized_decode/runtime/spec.py:66",
+       "vllm/models/mistral/mistral_large4/amd/specialized_decode/runtime/spec.py:84",
+       "vllm/models/qwen3_5/xpu/specialized_decode/config.py:120",
+       "vllm/platforms/cuda.py:391",
+       "vllm/platforms/xpu.py:460"
+      ],
+      "covered_by": [
+       "core/kernelmodel/weight_offload_test.go"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/config/offload.py:116",
+      "expr": "self.uva.cpu_offload_gb > 0",
+      "op": "Gt",
+      "values": [
+       0
+      ]
+     },
+     {
+      "at": "vllm/model_executor/model_loader/reload/direct.py:77",
+      "expr": "offload.uva.cpu_offload_gb > 0",
+      "op": "Gt",
+      "values": [
+       0
+      ]
+     },
+     {
+      "at": "vllm/model_executor/offloader/base.py:159",
+      "expr": "uva.cpu_offload_gb > 0",
+      "op": "Gt",
+      "values": [
+       0
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/amd/specialized_decode/runtime/__init__.py:195",
+      "expr": "oc.uva.cpu_offload_gb > 0",
+      "op": "Gt",
+      "values": [
+       0
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/dsa.py:685",
+      "expr": "offload.uva.cpu_offload_gb > 0",
+      "op": "Gt",
+      "values": [
+       0
+      ]
+     },
+     {
+      "at": "vllm/models/minimax_m3/amd/specialized_decode/runtime/spec.py:66",
+      "expr": "offload.uva.cpu_offload_gb > 0",
+      "op": "Gt",
+      "values": [
+       0
+      ]
+     },
+     {
+      "at": "vllm/models/mistral/mistral_large4/amd/specialized_decode/runtime/spec.py:84",
+      "expr": "offload.uva.cpu_offload_gb > 0",
+      "op": "Gt",
+      "values": [
+       0
+      ]
+     },
+     {
+      "at": "vllm/models/qwen3_5/xpu/specialized_decode/config.py:120",
+      "expr": "offload.uva.cpu_offload_gb > 0",
+      "op": "Gt",
+      "values": [
+       0
+      ]
+     },
+     {
+      "at": "vllm/platforms/cuda.py:391",
+      "expr": "vllm_config.offload_config.uva.cpu_offload_gb > 0",
+      "op": "Gt",
+      "values": [
+       0
+      ]
+     },
+     {
+      "at": "vllm/platforms/xpu.py:460",
+      "expr": "offload_config.uva.cpu_offload_gb > 0",
+      "op": "Gt",
+      "values": [
+       0
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": 26.0,
+      "trace": "core/kernelmodel/weight_offload_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "cpu_offload_gb"
+   }
+  },
   "cudagraph_capture_sizes": {
    "value_classes": {
     "type": "numeric",

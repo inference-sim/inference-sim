@@ -55,6 +55,9 @@ type PoolPlan struct {
 	// (SUB-14).
 	Weights []ResidentTensor
 	Buffers []Buffer
+	// WeightOffload is the weights each rank keeps in pinned host memory and the engine reads over
+	// the host link on every forward pass (UVA); the zero value offloads nothing.
+	WeightOffload WeightOffload
 	// InFlight is the most steps in flight at once; 0 means 1, the value without asynchronous
 	// or overlap scheduling.
 	InFlight int
@@ -950,4 +953,28 @@ var tpLayoutsByOp = map[string]map[TPLayout]bool{
 // for every op.
 func (l TPLayout) ValidFor(op string) bool {
 	return l == TPDefault || tpLayoutsByOp[op][l]
+}
+
+// WeightOffload is a rank's weights held in host memory (vLLM's cpu_offload_gb). The engine takes
+// the parameters of its modules in model order, whole parameters, until the budget is reached
+// (UVAOffloader._maybe_offload_to_cpu), and the forward pass reads each offloaded parameter
+// through a UVA view of the pinned host copy, so every step reads, over the host link, the part of
+// them the step needs. The HBM they would have held is KV.
+type WeightOffload struct {
+	// Bytes is the budget per rank, in bytes; zero offloads nothing.
+	Bytes units.Bytes
+	// Backend names the offloader: "uva", which reads the host copy in place. The prefetch
+	// offloader, which copies ahead of the layer and overlaps, is not described by this plan.
+	Backend string
+}
+
+// Valid refuses a negative budget and a backend the plan does not describe.
+func (w WeightOffload) Valid() error {
+	if w.Bytes < 0 {
+		return fmt.Errorf("plan: weight offload of %d bytes", int64(w.Bytes))
+	}
+	if w.Bytes > 0 && w.Backend != "uva" {
+		return fmt.Errorf("plan: weight offload backend %q; only uva is described", w.Backend)
+	}
+	return nil
 }

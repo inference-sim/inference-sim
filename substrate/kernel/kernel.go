@@ -156,6 +156,11 @@ type Kernel struct {
 	// padFlashMLA is a DeepSeek-V4-family model on SM90 under tensor parallelism, whose
 	// FlashMLA kernels pad each rank's query heads to 64 or 128 (attentionHeads).
 	padFlashMLA bool
+	// offloadFrac is, for each layer kind of the plan, the share of its layers whose weights the
+	// engine keeps in host memory (cpu_offload_gb), and offloadedBytes the bytes a rank keeps there.
+	// Empty and zero when nothing is offloaded.
+	offloadFrac    []float64
+	offloadedBytes float64
 	// hostGatherBytesPerSecond is the rate a host-resident table's rows are read at.
 	hostGatherBytesPerSecond float64
 	// engramOnHost is where an engram_cpu_offload table resolves to, and engramShards how

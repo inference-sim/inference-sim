@@ -523,6 +523,9 @@ func construct(in Inputs) (*Kernel, error) {
 	k.selected = coeffs.Selected()
 	k.running = coeffs.Implementations()
 	k.trust = buildTrust(k.selected)
+	if err := k.liftWeightOffload(); err != nil {
+		return nil, err
+	}
 	k.fixed = k.computeFixedBytes(in.Model)
 	if err := k.refuseUnallocatableDeepEP(); err != nil {
 		return nil, err
@@ -2195,6 +2198,7 @@ func (k *Kernel) computeFixedBytes(g *model.Graph) kernel.MemoryBreakdown {
 		weights += float64(l.Count) * k.residentBytes(l)
 	}
 	weights += k.residentBytes(k.plan.Head)
+	weights -= k.offloadedBytes // the weights the engine keeps in host memory are not in HBM
 	weights += k.embeddingResidentBytes(g)
 	// The drafter's weights, while the deployment speculates.
 	weights += k.draftResidentBytes()

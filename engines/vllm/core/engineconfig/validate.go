@@ -162,6 +162,10 @@ func validateSchedulerKnobs(p *validate.Problems, at string, e Engine) {
 	if w := e.Watermark; w != nil && p.FiniteField(at+".engine.watermark", *w) && (*w < 0 || *w >= 1) {
 		p.Field(at+".engine.watermark", "must lie in [0, 1), got %v", *w)
 	}
+	// Field(default=0, ge=0), vllm/config/offload.py:23@0fda86a3.
+	if p.FiniteField(at+".engine.cpu_offload_gb", e.CPUOffloadGB) && e.CPUOffloadGB < 0 {
+		p.Field(at+".engine.cpu_offload_gb", "must not be negative, got %v", e.CPUOffloadGB)
+	}
 	if b := e.KVCacheMemoryBytes; b != nil && *b < 1 {
 		p.Field(at+".engine.kv_cache_memory_bytes", "must be positive, got %d; omit it to size the cache from gpu_memory_utilization", *b)
 	}
