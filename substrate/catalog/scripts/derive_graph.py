@@ -1447,7 +1447,11 @@ def mxfp8_scale(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> dict[st
 # quantization config resolves the linear scales' dtype per checkpoint (is_scale_e8m0, UE8M0 for
 # an FP4-expert checkpoint, float32 for an FP8-expert one, vllm/models/deepseek_v4/quant_config.py:
 # 111-115@v0.33.0), and the V4 handlers state their own layout.
-BLOCK_FP8_OWN_SCALE_ARCHS = frozenset({"DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM"})
+# Inkling-2's MXFP8 checkpoint (quant_method fp8, weight_block_size [1, 32], scale_fmt ue8m0) is read by
+# its own loader (vllm/models/inkling2/nvidia/mxfp8.py@0fda86a35419), and the handler places each layer's
+# expert width from the pinned shard headers.
+BLOCK_FP8_OWN_SCALE_ARCHS = frozenset({"DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM",
+                                       "Inkling2ForConditionalGeneration"})
 
 
 def block_fp8_scale(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> dict[str, int] | None:
