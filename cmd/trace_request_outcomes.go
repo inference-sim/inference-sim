@@ -8,6 +8,8 @@ import (
 // traceRequestsWithOutcomes keeps the workload inputs on the parent request
 // and reads prefill/decode outcomes from the same ledger as the Result.
 // Only chunks the decoder delivers contribute client-visible chunk times.
+// A preempted decode can have an estimated first-token time in the Result.
+// The trace uses the decoder's first-token stamp when it exists (#2093).
 func traceRequestsWithOutcomes(cs *cluster.ClusterSimulator, requests []*sim.Request) []*sim.Request {
 	parents := cs.ParentRequests()
 	if len(parents) == 0 {
@@ -46,10 +48,10 @@ func traceRequestsWithOutcomes(cs *cluster.ClusterSimulator, requests []*sim.Req
 			if ended && outcome.Fate != sim.FateCompleted {
 				view.TTFTSet = first <= outcome.At
 				at := first
-				for i, gap := range view.ITL {
+				for chunkIndex, gap := range view.ITL {
 					at += gap
 					if at > outcome.At {
-						view.ITL = view.ITL[:i]
+						view.ITL = view.ITL[:chunkIndex]
 						break
 					}
 				}
