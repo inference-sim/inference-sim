@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/sirupsen/logrus"
 
@@ -31,6 +32,7 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 	// own, which the vLLM engine's OpenPools refuses already. A data-parallel deployment is one
 	// instance whose engine is the whole DP group, its ranks, waves and balancer the engine's.
 	poolOf := kernelPDOpened.poolOfInstance()
+	engineAssumed = map[int]map[string]bool{}
 	// Under external DP load balancing each rank is its own router-visible endpoint and the router
 	// picks the rank (vllm/entrypoints/cli/serve.py:107-116@5df63a72). The host builds the shared
 	// group once per replica and exposes its ranks as per-rank endpoint views (dpRankViews over the
@@ -110,6 +112,7 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 			return nil, sim.EngineDriverConfig{}, fmt.Errorf("scenario %q: %w", kernelScenario, err)
 		}
 		reportAssumptions(eng)
+		recordAssumptions(poolOf(ic), eng)
 		if iv := serverSeriesIntervalUs(); iv > 0 {
 			// --server-series-interval-s: the engine bins its own vllm:* series on the simulation
 			// clock (the driver's ServerSeriesSpan and ServerSeriesBlock queries read it). An
@@ -209,3 +212,33 @@ func reportAssumptions(eng engine.Engine) {
 }
 
 var assumptionsReported bool
+
+// engineAssumed is the assumptions the run's engines disclosed, by the pool index of the engine
+// that stated them (engine.Spec.Pool), without repeats: the engines of one pool state the same
+// ones, and a pod of a data-parallel group may add its own. engineDriverFactory starts it afresh.
+var engineAssumed map[int]map[string]bool
+
+// recordAssumptions adds eng's disclosed assumptions to its pool's set.
+func recordAssumptions(pool int, eng engine.Engine) {
+	a, ok := eng.(interface{ Assumptions() []string })
+	if !ok || engineAssumed == nil {
+		return
+	}
+	for _, s := range a.Assumptions() {
+		if engineAssumed[pool] == nil {
+			engineAssumed[pool] = map[string]bool{}
+		}
+		engineAssumed[pool][s] = true
+	}
+}
+
+// assumptionsOfPool is the sorted assumptions the engines of the pool at index disclosed; nil when
+// there are none.
+func assumptionsOfPool(index int) []string {
+	var out []string
+	for s := range engineAssumed[index] {
+		out = append(out, s)
+	}
+	slices.Sort(out)
+	return out
+}
