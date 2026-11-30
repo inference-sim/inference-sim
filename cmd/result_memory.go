@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"github.com/sirupsen/logrus"
+
 	"github.com/inference-sim/inference-sim/sim/cluster"
 )
 
@@ -83,19 +85,22 @@ func (b memoryBytes) scaled(n int64) memoryBytes {
 }
 
 // poolKVBlocks is the per-rank KV blocks each opened pool's instances were built with, by pool
-// role: the smallest per-rank count among the instances serving only that role (every instance
-// of a colocated run). A role with no such instance is absent.
+// role: the smallest per-rank count among the instances taking that pool's configuration (every
+// instance of a colocated run; shared prefill-decode instances take the decode pool's per
+// cluster.DeploymentConfig.resolveConfigForRole, "decode wins"). A role with no such instance
+// is absent.
 func poolKVBlocks(cs *cluster.ClusterSimulator) map[string]int64 {
 	out := map[string]int64{}
 	membership := cs.PoolMembership()
 	for _, inst := range cs.Instances() {
 		role := "colocated"
 		if len(membership) > 0 {
-			switch membership[string(inst.ID())] {
-			case cluster.PoolRolePrefill:
-				role = "prefill"
-			case cluster.PoolRoleDecode:
+			r := membership[string(inst.ID())]
+			switch {
+			case r.Has(cluster.PoolRoleDecode):
 				role = "decode"
+			case r.Has(cluster.PoolRolePrefill):
+				role = "prefill"
 			default:
 				continue
 			}
@@ -110,8 +115,8 @@ func poolKVBlocks(cs *cluster.ClusterSimulator) map[string]int64 {
 // memorySection is each opened pool's memory breakdown, keyed by pool role, for the Result's
 // reports.kernel. Empty when no kernel was opened or when the run uses SGLang (whose
 // kernelOpened is the host's vLLM twin, not SGLang's pool). A pool whose memory cannot be split
-// is left out: the run has already sized its KV pool from the same figures, so this does not
-// happen for a run that started.
+// is left out with a warning: the run has already sized its KV pool from the same figures, so
+// this does not happen for a run that started.
 func memorySection(models []*engineModel, cs *cluster.ClusterSimulator) map[string]poolMemory {
 	if scenarioEngine.Kind == engineKindSGLang {
 		return nil
@@ -122,6 +127,7 @@ func memorySection(models []*engineModel, cs *cluster.ClusterSimulator) map[stri
 		role := string(m.Role())
 		pm, err := poolMemoryOf(m, loraReservedBytesForKV, blocks[role])
 		if err != nil {
+			logrus.Warnf("reports.kernel.%s.memory omitted: %v", role, err)
 			continue
 		}
 		out[role] = pm

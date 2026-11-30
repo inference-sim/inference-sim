@@ -18,9 +18,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/inference-sim/inference-sim/sim"
+	"github.com/inference-sim/inference-sim/sim/cluster"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 )
 
 // memoryOf reads the breakdown of each pool a Result reports.
@@ -266,6 +271,60 @@ func TestResult_MemoryLoRAWithAndWithoutStatedKVCache(t *testing.T) {
 			// reservation either, so its kv_blocks matches num_gpu_blocks - 1.
 			if !c.wantLoRA && pm.KVBlocks != pm.NumGPUBlocks-1 {
 				t.Errorf("kv_blocks %d, want num_gpu_blocks %d - 1", pm.KVBlocks, pm.NumGPUBlocks)
+			}
+		})
+	}
+}
+
+// poolKVBlocks attributes shared (prefill-decode) instances to the decode pool ("decode wins",
+// matching cluster.DeploymentConfig.resolveConfigForRole), skips encode-only instances, and takes
+// the smallest per-rank count across every instance in each pool.
+func TestResult_MemoryPoolKVBlocksIncludesSharedInstances(t *testing.T) {
+	d := newKernelDeployment(t, 7, nil)
+	baseBlocks := d.Config.TotalKVBlocks
+	if baseBlocks <= 100 {
+		t.Fatalf("unexpectedly small fixture TotalKVBlocks = %d", baseBlocks)
+	}
+	baseFactory := compatEngineFactory(0)
+
+	for name, c := range map[string]struct {
+		prefill, decode, shared, encode int
+		blocksByIndex                   []int64
+		want                            map[string]int64
+	}{
+		"prefill and shared without pure decode": {
+			prefill: 1, decode: 0, shared: 1, encode: 1,
+			blocksByIndex: []int64{baseBlocks, baseBlocks - 10, baseBlocks - 20},
+			want:          map[string]int64{"prefill": baseBlocks - 1, "decode": baseBlocks - 11},
+		},
+		"mixed pure decode and shared takes shared minimum": {
+			prefill: 1, decode: 1, shared: 1, encode: 0,
+			blocksByIndex: []int64{baseBlocks, baseBlocks - 5, baseBlocks - 25},
+			want:          map[string]int64{"prefill": baseBlocks - 1, "decode": baseBlocks - 26},
+		},
+		"shared only": {
+			prefill: 0, decode: 0, shared: 2, encode: 0,
+			blocksByIndex: []int64{baseBlocks - 3, baseBlocks - 17},
+			want:          map[string]int64{"decode": baseBlocks - 18},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := deploymentOf(d.Config)
+			cfg.NumInstances = c.prefill + c.decode + c.shared + c.encode
+			cfg.PrefillInstances = c.prefill
+			cfg.DecodeInstances = c.decode
+			cfg.SharedInstances = c.shared
+			cfg.EncodeInstances = c.encode
+			cfg.InstanceEndpoint = func(cluster.InstanceID) plan.Endpoint { return plan.Endpoint{} }
+			cfg.NewEngine = func(index int, ic sim.InstanceConfig) (*sim.EngineDriver, error) {
+				ec := engineConfigIn(ic)
+				ec.TotalKVBlocks = c.blocksByIndex[index]
+				return baseFactory(index, instanceConfigOf(ec))
+			}
+			cs := cluster.NewClusterSimulator(cfg, cluster.NewSliceRequestSource(nil), nil)
+			got := poolKVBlocks(cs)
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("poolKVBlocks() = %v, want %v", got, c.want)
 			}
 		})
 	}
