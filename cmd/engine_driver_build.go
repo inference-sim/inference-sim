@@ -1,10 +1,14 @@
 package cmd
 
 import (
+	"bytes"
 	"fmt"
+	"io"
+	"os"
 	"slices"
 
 	"github.com/sirupsen/logrus"
+	"gopkg.in/yaml.v3"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 
@@ -42,21 +46,23 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 	// resolves the mode per pool for a P/D run (a disaggregated run's run-wide dpLoadBalancing is the
 	// flag default, not the pools' stated mode); externalDPWidth is the shared per-rank width.
 	externalDPWidth, externalDPBuild := externalDP()
-	// The host does not carry request priority across the engine contract yet: the driver sends
-	// every engine.Request at priority 0 (sim.EngineDriver, the SLO class only as a tag the engine
-	// does not read), so a priority policy would order by arrival alone and silently run as FCFS.
-	// Refuse the scenario's stated policy (vLLM's priority, BLIS's priority-fcfs: enginePolicyOf)
-	// and any SLO priority override, naming the setting, rather than run either as FCFS.
-	refusePriority := func(setting string) {
-		logrus.Fatalf("scenario %q: engine %s runs through the engine contract, and the host does not "+
-			"carry request priority across it yet (every request reaches the engine at priority 0), so %s",
-			kernelScenario, version, setting)
-	}
-	if scenarioScheduler == "priority-fcfs" {
-		refusePriority("engine.scheduling_policy priority would run as FCFS")
-	}
+	// Request priority crosses the contract as engine.Request.Priority (sim.EngineDriver): the SLO
+	// class's priority in the contract's convention (lower is more urgent), with the run's
+	// priority.slo_priorities overrides. Whether it orders anything is the engine's own policy:
+	// vLLM under engine.scheduling_policy priority, SGLang under enable_priority_scheduling; any
+	// other engine block ignores it. An override that no pool's engine would read is refused by
+	// name, rather than run as if it ranked the classes.
+	priorityOf := sloPriorityOf(sloPriorityOverrides)
 	if len(sloPriorityOverrides) > 0 {
-		refusePriority("the --policy-config priority.slo_priorities override would be ignored")
+		honours, err := anyPoolOrdersByPriority(ref.Kind, engineScenarioPath())
+		if err != nil {
+			logrus.Fatalf("%v", err)
+		}
+		if !honours {
+			logrus.Fatalf("scenario %q: engine %s: the --policy-config priority.slo_priorities override would be "+
+				"ignored, because no pool orders by priority (state engine.scheduling_policy priority for vllm, "+
+				"enable_priority_scheduling for sglang)", kernelScenario, version)
+		}
 	}
 	registerContractEngines()
 	scenarioPath := engineScenarioPath()
@@ -124,7 +130,7 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 			}
 			s.EnableServerSeries(iv)
 		}
-		cfg := sim.EngineDriverConfig{Horizon: horizon, Acceptance: accept, StreamInterval: streamInterval,
+		cfg := sim.EngineDriverConfig{PriorityOf: priorityOf, Horizon: horizon, Acceptance: accept, StreamInterval: streamInterval,
 			Environment: kernelPDOpened.environmentOf(ic, kernelOpened)}
 		hostOverheads(&cfg, m)
 		return eng, cfg, nil
@@ -241,4 +247,40 @@ func assumptionsOfPool(index int) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// anyPoolOrdersByPriority says whether some pool of the scenario states the setting under which
+// its engine orders by engine.Request.Priority: vLLM's engine.scheduling_policy priority, SGLang's
+// enable_priority_scheduling. Under any other setting the engine ignores the priority.
+func anyPoolOrdersByPriority(kind, path string) (bool, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc struct {
+			Kind  string `yaml:"kind"`
+			Pools []struct {
+				Engine map[string]any `yaml:"engine"`
+			} `yaml:"pools"`
+		}
+		if err := dec.Decode(&doc); err == io.EOF {
+			return false, nil
+		} else if err != nil {
+			return false, fmt.Errorf("scenario %s: %w", path, err)
+		}
+		for _, p := range doc.Pools {
+			switch kind {
+			case engineKindSGLang:
+				if v, _ := p.Engine["enable_priority_scheduling"].(bool); v {
+					return true, nil
+				}
+			default:
+				if v, _ := p.Engine["scheduling_policy"].(string); v == "priority" {
+					return true, nil
+				}
+			}
+		}
+	}
 }
