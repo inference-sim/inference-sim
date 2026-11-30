@@ -30,9 +30,9 @@ init container downloads at a pinned version and checksum. CI sets `REQUIRE_JQ`,
 fails the scripts package's jq tests instead of skipping them. Go and Node are in the runner's tool
 cache before the job starts, as on a hosted runner: the `go-toolchain` and `node-toolchain` init
 containers (on `blis-ci-small` and `blis-ci-large`) copy them from the `golang` and `node` images,
-which a node pulls once, so `setup-go` and `setup-node` download nothing. Bump the `golang` image with
-`substrate/contracts/toolchain`: a version the cache lacks is downloaded on every job. Python comes
-from `setup-python`. It has no `zstd`, so `actions/cache` compresses
+which a node pulls once, so `setup-go` and `setup-node` download nothing. Bump the `golang` image
+digest, and its pair in `scripts/ci_toolcache_test.go`, with `substrate/contracts/toolchain`: a
+version the cache lacks is downloaded on every job. Python comes from `setup-python`. It has no `zstd`, so `actions/cache` compresses
 with gzip there, and the compression method is part of an entry's version: a pod never restores an
 entry a hosted runner saved. So `cache-warm` saves the Go build cache on `blis-ci-small` when
 `CI_RUNS_ON_SMALL` is set, where the jobs that read it run.
