@@ -324,6 +324,7 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 		return nil, fmt.Errorf("offload.connector_options: %w", err)
 	}
 	bpc := 0
+	var promptOnly *bool
 	if opts != nil {
 		bpc = opts.BlocksPerChunk
 		// A p2p tier sits on no device, so it is stated in the connector's own options, as vLLM states it
@@ -340,9 +341,11 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 			}
 			secondary = append(secondary, t)
 		}
-		*opts = engineconfig.ConnectorOptions{BlocksPerChunk: opts.BlocksPerChunk, SecondaryTiers: opts.SecondaryTiers}
+		promptOnly = opts.OffloadPromptOnly
+		*opts = engineconfig.ConnectorOptions{BlocksPerChunk: opts.BlocksPerChunk, SecondaryTiers: opts.SecondaryTiers,
+			OffloadPromptOnly: opts.OffloadPromptOnly}
 		if again, _ := engineconfig.DecodeConnectorOptions(o.ConnectorOptions); again != nil && !reflect.DeepEqual(*again, *opts) {
-			return nil, fmt.Errorf("offload.connector_options: only blocks_per_chunk and secondary_tiers are OffloadingConnector "+
+			return nil, fmt.Errorf("offload.connector_options: only blocks_per_chunk, secondary_tiers and offload_prompt_only are OffloadingConnector "+
 				"options (%s)", offloadIssue)
 		}
 	}
@@ -373,6 +376,9 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 	}
 	if bpc > 0 {
 		c["block_size"] = bpc * e.BlockSize
+	}
+	if promptOnly != nil {
+		c["offload_prompt_only"] = *promptOnly
 	}
 	if len(secondary) > 0 {
 		c["secondary_tiers"] = secondary
