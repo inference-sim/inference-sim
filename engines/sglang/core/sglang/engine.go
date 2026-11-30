@@ -68,8 +68,8 @@ func New(cfg sched.Config, pricer Pricer, list fields.FieldList) (*Engine, error
 	if pricer == nil {
 		return nil, errors.New("sglang: an engine needs a pricer")
 	}
-	if cfg.DisableConsecutivePrefillOverlap {
-		return nil, errors.New("sglang: SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP is not modelled by the engine: SGLang processes the last result between forming a batch and launching it, which the contract's Schedule and Complete cannot express (inference-sim/inference-sim#2451)")
+	if cfg.DisableOverlapAfterPrefill {
+		return nil, errors.New("sglang: SGLANG_DISABLE_OVERLAP_AFTER_PREFILL is not modelled by the engine: SGLang processes the last result before forming the next batch, which the contract's Schedule and Complete cannot express (inference-sim/inference-sim#2451)")
 	}
 	if len(cfg.EOSTokenIDs) == 0 {
 		return nil, errors.New("sglang: the model has no end-of-sequence token, which the engine ends a request with")
@@ -91,13 +91,23 @@ func Build(cfg sched.Config, sampled int64) (*sched.Scheduler, error) {
 	} else {
 		alloc = cache.NewPagedAllocator(cfg.MaxTotalNumTokens, cfg.PageSize, nil, cfg.NeedSort)
 	}
-	pool := cache.NewRequestPool(cfg.ReqPoolSize, cfg.MaxContextLen)
+	var pool cache.ReqToTokenPool = cache.NewRequestPool(cfg.ReqPoolSize, cfg.MaxContextLen)
 	policy := cfg.RadixEvictionPolicy
 	if policy == "" {
 		policy = "lru"
 	}
-	tree, err := cache.NewRadixCache(cache.RadixConfig{PageSize: cfg.PageSize, Disable: cfg.Disable, EvictionPolicy: policy,
-		KVCacheEvents: cfg.EnableKVEvents, DynamoFormat: cfg.KVEventsDynamo}, alloc, pool)
+	rc := cache.RadixConfig{PageSize: cfg.PageSize, Disable: cfg.Disable, EvictionPolicy: policy,
+		KVCacheEvents: cfg.EnableKVEvents, DynamoFormat: cfg.KVEventsDynamo}
+	treePool := pool
+	if m := cfg.Mamba; m != nil {
+		// A hybrid model's request pool holds the state slots, and the radix cache keeps states in the
+		// same slots (HybridReqToTokenPool, memory_pool.py:1355-1880; the state component of the tree).
+		hp := cache.NewHybridRequestPool(cfg.ReqPoolSize, m.MambaSize, cfg.MaxContextLen, m.ExtraBuffer, m.Lazy, cfg.EnableOverlap)
+		pool, treePool = hp, hp.RequestPool
+		rc.Mamba = &cache.MambaTreeConfig{CheckpointInterval: m.TreeSlotInterval, PathStateCap: m.PathStateCap,
+			CheckpointsLevel: m.CheckpointsLevel, Pool: hp}
+	}
+	tree, err := cache.NewRadixCache(rc, alloc, treePool)
 	if err != nil {
 		return nil, err
 	}

@@ -7,9 +7,12 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
 	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
 	"github.com/inference-sim/inference-sim/engines/sglang/config"
+	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
+	"github.com/inference-sim/inference-sim/engines/sglang/core/sched"
 	"github.com/inference-sim/inference-sim/engines/sglang/core/sglang"
 	"github.com/inference-sim/inference-sim/engines/sglang/lower"
 )
@@ -24,8 +27,12 @@ type Pool struct {
 	// PreModelLoadGiB is the device's free memory before the weights load.
 	PreModelLoadGiB float64
 	ContextLen      int
-	EOSTokenIDs     []int64
-	VocabSize       int
+	// Graph is the pool's model graph: a hybrid model's state per request is read from its dimensions.
+	Graph *model.Graph
+	// HostKVTier is a host KV tier (offload tiers) in the pool's deployment: HiCache's host tier.
+	HostKVTier  bool
+	EOSTokenIDs []int64
+	VocabSize   int
 	// Args are the pool's ServerArgs fields by SGLang's names, as the host lowered the pool with
 	// them (the engine block with the pool's tensor- and data-parallel widths: lower.Args). Nil
 	// reads the spec's engine block alone.
@@ -103,9 +110,29 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	if pool.HostKVTier {
+		return nil, fmt.Errorf("sglangengine: a host KV tier (the deployment's offload tiers) is HiCache's host tier, which is not modelled at this release; refused until it is ported (%s)", sched.HiCacheRefusal)
+	}
 	in := sglang.PoolInput{PreModelLoadGiB: pool.PreModelLoadGiB, MemFractionStatic: *a.MemFractionStatic,
 		PageSize: sa.PageSize, MaxTotalTokens: a.MaxTotalTokens, MaxRunningRequests: a.MaxRunningRequests,
 		ContextLen: pool.ContextLen, AttnDPSize: max(a.AttnDpSize, 1)}
+	if a.UsesMambaRadixCache {
+		// A hybrid model that keeps the states of cached prefixes: its state pool shares the cache
+		// budget (mamba_full_memory_ratio, 0.9 unset: arg_groups/fields/schedule.py:261-268).
+		ratio := 0.9
+		if a.MambaFullMemoryRatio != nil {
+			ratio = *a.MambaFullMemoryRatio
+		}
+		var perReq int64
+		if pool.Graph != nil {
+			if perReq, err = lower.StatePerRequestBytes(pool.Graph, max(a.TpSize, 1), a.MambaSsmDtype); err != nil {
+				return nil, err
+			}
+		}
+		in.Mamba = &sglang.MambaPoolInput{StatePerReqBytes: perReq, Strategy: cache.MambaStrategy(a.MambaRadixCacheStrategy),
+			DisableOverlap: a.DisableOverlapSchedule, MaxMambaCacheSize: a.MaxMambaCacheSize, FullMemoryRatio: ratio}
+		sa.MambaStrategy = a.MambaRadixCacheStrategy
+	}
 	rt, err := sglang.PoolPlan(pool.Kernel, in)
 	if err != nil {
 		return nil, err
@@ -142,14 +169,18 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 	switch {
 	case a.SpeculativeEagleTopk != nil && *a.SpeculativeEagleTopk > 1:
 		return fmt.Errorf("sglangengine: tree drafting and tree verification (speculative_eagle_topk %d) are not modelled by the engine (inference-sim/inference-sim#2355)", *a.SpeculativeEagleTopk)
-	case a.EnableDpAttention || a.DpSize > 1:
+	case a.AttnDpSize > 1 || a.DpSize > 1:
 		return fmt.Errorf("sglangengine: DP attention is not modelled by the engine (inference-sim/inference-sim#2356)")
 	case a.PpSize > 1:
 		return fmt.Errorf("sglangengine: pipeline parallelism is not modelled by the engine (inference-sim/inference-sim#2358)")
 	case a.DisaggregationMode != "null":
 		return fmt.Errorf("sglangengine: P/D disaggregation is not modelled by the engine (inference-sim/inference-sim#2351)")
+	case a.UsesMambaRadixCache && a.SpeculativeAlgorithm != nil:
+		return fmt.Errorf("sglangengine: speculative decoding on a hybrid model's state cache is not modelled by the engine (inference-sim/inference-sim#2355)")
+	case a.UsesMambaRadixCache && a.EnableInt8MambaCheckpoint:
+		return fmt.Errorf("sglangengine: int8 mamba checkpoints are not modelled by the engine (inference-sim/inference-sim#2460)")
 	case a.EnableHierarchicalCache:
-		return fmt.Errorf("sglangengine: HiCache is not modelled by the engine (inference-sim/inference-sim#2341)")
+		return fmt.Errorf("sglangengine: HiCache (enable_hierarchical_cache) is not modelled at this release; refused until it is ported (%s)", sched.HiCacheRefusal)
 	}
 	return nil
 }
@@ -171,9 +202,12 @@ func schedArgs(a *config.ServerArgs, seed int64) (sglang.SchedArgs, error) {
 		EnablePriorityScheduling:   a.EnablePriorityScheduling, DisablePriorityPreemption: a.DisablePriorityPreemption,
 		PriorityPreemptionThreshold: a.PrioritySchedulingPreemptionThreshold, ScheduleLowPriorityValuesFirst: a.ScheduleLowPriorityValuesFirst,
 		AbortOnPriorityWhenDisabled: a.AbortOnPriorityWhenDisabled, MaxQueuedRequests: a.MaxQueuedRequests,
+		HiCache:            a.EnableHierarchicalCache,
 		PrefillMaxRequests: a.PrefillMaxRequests, RetractionPolicy: a.RetractionPolicy, AllowAutoTruncate: a.AllowAutoTruncate,
 		RandomSeed: rs, DisaggregationMode: a.DisaggregationMode, PPSize: a.PpSize, PPMaxMicroBatchSize: a.PpMaxMicroBatchSize,
 		RadixEvictionPolicy: a.RadixEvictionPolicy, EnableMetrics: a.EnableMetrics, DecodeLogInterval: a.DecodeLogInterval,
+		HybridCacheCheckpointsLevel: a.HybridCacheCheckpointsLevel, MambaTrackInterval: a.MambaTrackInterval,
+		MambaMaxStatesPerPath:     a.MambaMaxStatesPerPath,
 		SpeculativeNumSteps:       specValue(a.SpeculativeAlgorithm, a.SpeculativeNumSteps),
 		SpeculativeNumDraftTokens: specValue(a.SpeculativeAlgorithm, a.SpeculativeNumDraftTokens),
 	}, nil

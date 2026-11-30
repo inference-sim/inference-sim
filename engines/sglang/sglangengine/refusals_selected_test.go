@@ -228,14 +228,14 @@ func selectedBy(it surfaceItem) (selector, bool) {
 			return kvEvents(`{"publisher":"zmq"}`), true
 		case "SGLANG_MAX_NEW_TOKENS_LIMIT":
 			return envVar("the variable itself", it.Name, "100"), true
-		case "SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP":
-			return envVar("scheduler.py:2152: the condition's variable", it.Name, "1"), true
+		case "SGLANG_DISABLE_OVERLAP_AFTER_PREFILL":
+			return envVar("scheduler.py:2327: the condition's variable", it.Name, "1"), true
 		case "SGLANG_HICACHE_NIXL_BACKEND_PLUGIN":
 			return envVar("the variable itself", it.Name, "UCX"), true
 		}
 	case "overlap_disabler":
-		if it.Name == "disable_overlap_for_batch" {
-			return envVar("scheduler.py:2152: the condition's variable", "SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP", "1"), true
+		if it.Name == "process_after_prefill_early" {
+			return envVar("scheduler.py:2327: the condition's variable", "SGLANG_DISABLE_OVERLAP_AFTER_PREFILL", "1"), true
 		}
 	case "kv_pool":
 		switch it.Name {
@@ -302,8 +302,17 @@ func deferredBy(it surfaceItem) (deferral, bool) {
 	switch it.Category {
 	case "drafter_arch":
 		if arch, ok := runDrafters[it.Name]; ok {
+			args := map[string]any{}
+			for k, v := range specAlgo("NEXTN", nil).args {
+				args[k] = v
+			}
+			if arch == "Qwen3_5MoeForConditionalGeneration" {
+				// A hybrid model's state cache under speculation is not modelled (#2355): the pool that
+				// runs the draft states disable_radix_cache.
+				args["disable_radix_cache"] = true
+			}
 			return deferral{"accepted", arch + " is an accepted architecture whose MTP draft ships in its own checkpoint (config/speculative.go eagleDraftInTarget): Resolve models its speculative decoding",
-				&selector{arch: arch, args: specAlgo("NEXTN", nil).args}}, true
+				&selector{arch: arch, args: args}}, true
 		}
 		return deferral{"unselected", "selected by a list of architectures (MIMO_V2_MODEL_ARCHS), not one the allowlist names", nil}, true
 	case "scheduler_loop", "overlap_switch", "overlap_depth":

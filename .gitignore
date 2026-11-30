@@ -49,6 +49,8 @@ __pycache__/*
 !substrate/catalog/models/*/config.json
 !cmd/testdata/**/*.json
 !engines/vllm/oracle/*/replacements.json
+# The SGLang engine's oracle scenarios, goldens, field lists and test data are JSON the tests read.
+!engines/sglang/**/*.json
 !sim/workload/testdata/agentx/*.json
 !substrate/decision/artifact/*.json
 !substrate/decision/testdata/**/*.json

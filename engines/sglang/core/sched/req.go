@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/managers/schedule_batch.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
+// Derived from python/sglang/srt/managers/schedule_batch.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
 
 // Package sched is SGLang v0.5.23's scheduling loops, normal and overlap (managers/scheduler.py,
 // schedule_policy.py, schedule_batch.py, scheduler_components/batch_result_processor.py at
@@ -56,7 +56,9 @@ type Req struct {
 	WaitQueueEntryStep int
 	AlreadyComputed    int
 	CachedTokens       int
-	RetractionCount    int
+	// DecodeBatchIdx counts the decode batches the request has been in (decode_batch_idx).
+	DecodeBatchIdx  int
+	RetractionCount int
 }
 
 // Finished is Req.finished (schedule_batch.py:1657).
@@ -141,6 +143,9 @@ func (r *Req) ResetForRetract() {
 		panic("expect it is already released")
 	}
 	r.C.KV.KVCommittedLen = 0
+	r.DecodeBatchIdx = 0
+	r.C.MambaBranchingSeqlen = nil
+	r.C.KV.Mamba = nil
 }
 
 // Arrival is a request as the tokenizer hands it to the scheduler.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/mem_cache/kv_cache_configurator.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90):
-// _handle_max_mamba_cache (:3229-3411), _calculate_mamba_ratio (:3062-3088) and resolve_max_num_reqs (:3119-3175).
+// Derived from python/sglang/srt/mem_cache/kv_cache_configurator.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
+// It ports _handle_max_mamba_cache (:3229-3411), _calculate_mamba_ratio (:3062-3088) and resolve_max_num_reqs (:3119-3175).
 
 package cache
 
@@ -29,8 +29,11 @@ const (
 // MaxMambaCacheSize nil are unset; FullMemoryRatio is the resolved --mamba-full-memory-ratio
 // (0.9 when unset, schedule.py:221-226).
 type MambaBudget struct {
-	TotalRestGiB       float64
-	State              LinearStateParams
+	TotalRestGiB float64
+	State        LinearStateParams
+	// PerReqBytes, when positive, is the bytes of one request's state slot (mamba_cache_per_req) in
+	// place of State's: a host that prices the model by its graph states it without the layer shapes.
+	PerReqBytes        int64
 	MaxRunningRequests *int
 	MaxMambaCacheSize  *int
 	DisableRadixCache  bool
@@ -82,10 +85,13 @@ func pyFloorDiv(a, b float64) float64 {
 // GiB. A speculative pool also reserves the per-draft intermediate state, which the solve
 // charges against the same budget.
 func MambaCacheSize(b MambaBudget) (size int, restGiB float64, err error) {
-	if b.AttnDPSize < 1 || len(b.State.Layers) == 0 {
+	if b.AttnDPSize < 1 || (len(b.State.Layers) == 0 && b.PerReqBytes <= 0) {
 		return 0, 0, fmt.Errorf("mamba budget: attention dp %d, %d linear layers", b.AttnDPSize, len(b.State.Layers))
 	}
-	perReq := b.State.PerReqBytes()
+	perReq := b.PerReqBytes
+	if perReq <= 0 {
+		perReq = b.State.PerReqBytes()
+	}
 	hasSpec := b.SpecDraftTokens > 0
 	if hasSpec && b.MaxRunningRequests == nil {
 		return 0, 0, fmt.Errorf("speculative decoding needs max_running_requests (kv_cache_configurator.py:3299)")

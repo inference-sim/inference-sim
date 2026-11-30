@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/environ.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
+// Derived from python/sglang/srt/environ.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
 
 package sglang
 
@@ -50,8 +50,8 @@ func EnvFrom(base Env, raw map[string]any) (Env, error) {
 			out.RetractDecodeSteps, err = envInt(name, text)
 		case "SGLANG_CLIP_MAX_NEW_TOKENS_ESTIMATION":
 			out.ClipMaxNewTokens, err = envInt(name, text)
-		case "SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP":
-			out.DisableConsecutivePrefillOverlap, err = envBool(name, text)
+		case "SGLANG_DISABLE_OVERLAP_AFTER_PREFILL":
+			out.DisableOverlapAfterPrefill, err = envBool(name, text)
 		case "SGLANG_ENABLE_JIT_DEEPGEMM":
 			var on bool
 			if on, err = envBool(name, text); err == nil && !on {
