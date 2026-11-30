@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "0b0e8a8a5301d8b4657743b4fe2e60b3df09d9142e8ed6509be7639cf388b08f",
-      "combined_hash": "0b0e8a8a5301d8b4657743b4fe2e60b3df09d9142e8ed6509be7639cf388b08f"
+      "hash": "2d7a9c921a5df4a4c0f8eab2f9baa0ae01355afa4fc9c157dd53b91ffdb1c164",
+      "combined_hash": "2d7a9c921a5df4a4c0f8eab2f9baa0ae01355afa4fc9c157dd53b91ffdb1c164"
     },
     "registry": {
       "source": "path",
-      "hash": "5f18b5fa7fffab7a0d8e148b3b5cd817173ff5f0bdee17bbee8f1fc9d6d44791",
-      "combined_hash": "5f18b5fa7fffab7a0d8e148b3b5cd817173ff5f0bdee17bbee8f1fc9d6d44791"
+      "hash": "23668663dd9671b78547b3bb659c28353cb630e3d3a1f63f7bed3afaa40d7317",
+      "combined_hash": "23668663dd9671b78547b3bb659c28353cb630e3d3a1f63f7bed3afaa40d7317"
     },
     "released_data": false,
     "build": "unreleased"
@@ -309,7 +309,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -338,7 +338,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -367,7 +367,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -396,7 +396,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
-          "e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074"
+          "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
       },
@@ -423,7 +423,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
-          "e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074"
+          "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed",
         "ci95": [
@@ -456,7 +456,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -485,7 +485,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
-          "e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074"
+          "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
       },
@@ -1595,14 +1595,14 @@
             "steps": 500
           },
           "mixed": {
-            "seconds": 2.2401580000000005,
+            "seconds": 2.2402300000000004,
             "shares": {
-              "collectives": 0.12972429762748466,
-              "dense_gemm": 0.22455581722478865,
-              "elementwise": 0.04161497508569705,
-              "grouped_moe": 0.44562089184629133,
-              "other_attention": 0.02145429411730717,
-              "uncovered_host": 0.13702972409843098
+              "collectives": 0.12971994788325897,
+              "dense_gemm": 0.22454829368904547,
+              "elementwise": 0.04161357712835233,
+              "grouped_moe": 0.445605972976843,
+              "other_attention": 0.02148706764818472,
+              "uncovered_host": 0.13702514067431518
             },
             "steps": 29
           },
@@ -2196,13 +2196,11 @@
           "mamba-cache-mode-matches-model",
           "max-model-len-within-context-window",
           "mla-prefill-backend-known",
-          "model-sequence-parallel-collectives",
           "moe-ep-backend-binds-passthrough",
           "moonep-requirements",
           "offload-spec-known",
           "quantization-known",
           "qwen4-exp-qsa-backend",
-          "sequence-parallel-architecture-known",
           "sequence-parallel-moe-implied"
         ],
         "total": 174
