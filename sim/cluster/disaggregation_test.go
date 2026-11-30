@@ -1031,9 +1031,8 @@ func TestDisaggregation_TTFT_ProjectionBranches(t *testing.T) {
 			// non-empty ITL, so it takes the PRIMARY branch and reports a real TTFT. This is
 			// intentional and correct — the user did receive that first token, so its
 			// arrival→first-token span is a genuine measurement. Pinned here so the behavior
-			// (which the guard makes implicit) cannot silently regress. Modeled with a
-			// State=StateTimedOut decode sub-request; projectPDMetrics does not inspect State,
-			// exactly as intended.
+			// cannot silently regress. This fixture has gaps but no first-token
+			// stamp, so it exercises the legacy timing calculation.
 			name: "timed-out with partial ITL ⇒ primary branch (real TTFT)",
 			parent: &ParentRequest{
 				ID: "p6", PrefillSubReqID: "p6_prefill", DecodeSubReqID: "p6_decode",

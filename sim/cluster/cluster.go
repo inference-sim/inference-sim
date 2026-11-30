@@ -2012,15 +2012,17 @@ func (c *ClusterSimulator) projectPDMetrics() {
 		// A timeout or the run horizon can leave either kind of partial response.
 		decode := parent.DecodeSubReq
 		served := decode != nil && (len(decode.ITL) > 0 || decode.TTFTSet)
-		if served && decode.TTFTSet {
+		if served && decode.TTFTSet && (decode.State == sim.StateTimedOut || parent.CompletionTime == 0) {
 			// Host processing can put the first token after a deadline or run cutoff
 			// even when the engine step that produced it happened before that time.
 			first := decode.ArrivalTime + decode.FirstTokenTime
 			switch {
 			case decode.State == sim.StateTimedOut:
 				served = first <= parent.CompletionTime
-			case parent.CompletionTime == 0 && c.config.Horizon > 0:
+			case c.config.Horizon > 0:
 				served = first <= c.config.Horizon
+			default:
+				logrus.Warnf("[cluster] projectPDMetrics: unfinished parent %s has no positive horizon; keeping observed output", pid)
 			}
 		}
 
@@ -2152,8 +2154,7 @@ func (c *ClusterSimulator) projectPDMetrics() {
 		// terminal-but-no-token parent — a decode-side drop (nil DecodeSubReq, both the
 		// transfer-start and late-drop paths) or a decode-timeout-while-queued (non-nil
 		// DecodeSubReq with empty ITL) — contributes NO parent TTFT (issue #1511,
-		// INV-PD-6). Before this fix such a parent was `completed == true` and fell to the
-		// prefill-only fallback, polluting the TTFT distribution with a phantom entry.
+		// INV-PD-6). The prefill-only fallback would give it a phantom TTFT.
 		prefillTTFT, hasPrefillTTFT := m.RequestTTFTs[pfx]
 		delete(m.RequestTTFTs, pfx)
 		delete(m.RequestTTFTs, dec)
