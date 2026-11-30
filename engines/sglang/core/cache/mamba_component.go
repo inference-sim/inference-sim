@@ -34,7 +34,7 @@ type MambaEvictor interface {
 // MambaLifecycle is the request-side half of MambaComponent (components/mamba.py:527-727@297e54fd):
 // how a request's mamba state is chosen for the tree when its KV is cached, and what is freed
 // afterwards. It works on the hybrid request pool and a stand-in for the cache's eviction; the
-// tree-side half (nodes, locks, matching, eviction order) is a later stage (inference-sim/inference-sim#2442).
+// tree-side half (nodes, locks, matching, eviction order) is mambaTree (mamba_tree.go, inference-sim/inference-sim#2442).
 type MambaLifecycle struct {
 	Pool        *HybridRequestPool
 	ExtraBuffer bool
