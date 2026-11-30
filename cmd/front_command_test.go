@@ -317,6 +317,63 @@ func TestTheStageChangesNoSimulatedValue(t *testing.T) {
 	}
 }
 
+// DEC-1 as the rule states it: a run with the decision stage used on its Result is the same run. The run
+// is made, its Result is handed to the stage in each of its uses (blis front, with all pairs, and with
+// another artifact directory, the shipped one and a copy of the test fixture's), and the run is made
+// again: the two Result documents are byte-identical outside the runtime block (INV-6), and the document the stage read is still the
+// document the first run wrote. blis run takes no artifact and reads none (only blis front and the fit
+// tool read one), so there is no artifact whose replacement could reach it; the stage's uses with two
+// different artifacts show that the choice of artifact does not reach the next run either.
+func TestARunIsByteIdenticalWhetherOrNotTheStageWasUsedOnItsResult(t *testing.T) {
+	args := []string{"run", "--scenario", "llama-3.1-70b-instruct-h200-fp8-vllm-tp4.yaml",
+		"--seed", "7", "--num-requests", "40", "--concurrency", "4"}
+	first, errOut, err := runKernelCLI(t, args...)
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, errOut)
+	}
+	dir := t.TempDir()
+	files := []string{filepath.Join(dir, "run.json")}
+	if err := os.WriteFile(files[0], []byte(first), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Two more points beside it, so that the stage has pairs to answer.
+	for i, c := range []string{"1", "16"} {
+		out, e, err := runKernelCLI(t, "run", "--scenario", "llama-3.1-70b-instruct-h200-fp8-vllm-tp4.yaml",
+			"--seed", "7", "--num-requests", "40", "--concurrency", c)
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, e)
+		}
+		r := parseResult(t, out)
+		r.Name = r.Name + "-c" + c + "-" + strconv.Itoa(i)
+		files = append(files, writeFrontResult(t, dir, r))
+	}
+
+	shipped := filepath.Join("..", "substrate", "decision", "artifact")
+	for _, o := range []frontOptions{
+		{Epsilon: decision.DefaultEpsilon, Files: files},
+		{Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files},
+		{Artifact: frontArtifactFixture, Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files},
+		{Artifact: shipped, Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files},
+	} {
+		rep := frontOut(t, o)
+		if len(rep.Points) != len(files) {
+			t.Fatalf("the stage placed %d of %d points", len(rep.Points), len(files))
+		}
+	}
+
+	if got, _ := os.ReadFile(files[0]); string(got) != first {
+		t.Errorf("the stage changed the Result document it was given")
+	}
+	second, errOut, err := runKernelCLI(t, args...)
+	if err != nil {
+		t.Fatalf("run after the stage: %v\n%s", err, errOut)
+	}
+	// The runtime block (wall clock, start time, host) is the one block INV-6 exempts from byte equality.
+	if withoutRuntime(t, second) != withoutRuntime(t, first) {
+		t.Errorf("a run after the stage's use differs from the run before it")
+	}
+}
+
 // refusalWithConfiguration writes a refusal document that also states the candidate's configuration, as a
 // Result's engine, input and frame.
 func refusalWithConfiguration(t *testing.T, dir, name, reason string, base *result.Result) string {
