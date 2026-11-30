@@ -1300,15 +1300,6 @@ func sortedIntKeys(m map[string]int) []string {
 	return out
 }
 
-func ruleArchitectures(p *pack.Pack) []string {
-	out := make([]string, 0, len(p.ModelSequenceParallelRules))
-	for a := range p.ModelSequenceParallelRules {
-		out = append(out, a)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // modelHasEngram reports whether the graph carries an Engram lookup: a gather whose
 // residency the engine's Engram config controls. With the architecture, it is the
 // schema's statement of the engine's test for the DBO refusal (a DeepseekV41ForCausalLM
