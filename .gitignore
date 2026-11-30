@@ -48,6 +48,7 @@ __pycache__/*
 !specs/**/*.json
 !substrate/catalog/models/*/config.json
 !cmd/testdata/**/*.json
+!engines/vllm/oracle/*/replacements.json
 !sim/workload/testdata/agentx/*.json
 !substrate/decision/artifact/*.json
 !substrate/decision/testdata/**/*.json

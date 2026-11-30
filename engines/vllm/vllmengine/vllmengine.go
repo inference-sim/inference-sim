@@ -769,7 +769,7 @@ func vllmRuns(runs []kernelmodel.KVLayerRun) []vllm.KVLayerRun {
 			NumKVHeads: r.NumKVHeads, HeadSize: r.HeadSize, BlockSize: r.BlockSize, TokensPerState: r.TokensPerState,
 			StateBytes: r.StateBytes, ElemBytes: r.ElemBytes, Alignment: r.Alignment,
 			StrideAlignment: r.StrideAlignment, BoundedReplay: r.BoundedReplay, Draft: r.Draft,
-			PageSizePadded: r.PageSizePadded, MambaCacheMode: r.MambaCacheMode,
+			BlockOutermost: r.BlockOutermost, PageSizePadded: r.PageSizePadded, MambaCacheMode: r.MambaCacheMode,
 			NumSpeculativeBlocks: r.NumSpeculativeBlocks, NumPrefillCheckpointBlocks: r.NumPrefillCheckpointBlocks,
 			PrefillCheckpointAlignment: r.PrefillCheckpointAlignment}
 	}

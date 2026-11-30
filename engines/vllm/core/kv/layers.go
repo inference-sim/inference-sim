@@ -82,6 +82,12 @@ type Layer struct {
 	// physical blocks must be a multiple of (vllm/v1/kv_cache_interface.py:183-193@5df63a72),
 	// which sizes the KV pool (PoolBytesPerBlock); 0 is 1.
 	StrideAlignment int
+	// BlockOutermost marks a layer whose attention backend supports only block-outermost layouts
+	// (BLHNC), as Kimi-K3.1's indexer backend does (supported_kv_cache_layouts,
+	// vllm/models/kimi_k3/common/dsa_cache.py): the engine resolves one layout for every backend
+	// (get_resolved_kv_cache_layout), so the pool is block-outermost, and layers of unequal pages are
+	// packed (_get_packed_kv_cache_groups) unless the hybrid manager is disabled.
+	BlockOutermost bool
 	// The fields below are MambaSpec's, read only by LayerMamba. StateBytes is
 	// state_content_bytes and BlockSize is mamba_block_size, in tokens: the engine's block size
 	// in align mode, max_model_len in none mode (MambaModelConfig, vllm/model_executor/models/
@@ -157,7 +163,12 @@ func (o GroupOptions) at(blockSize int) GroupOptions {
 // layers, whose indexer backend declares it and which are then packed unless the hybrid manager
 // is disabled.
 func (o GroupOptions) blockOuter(layers []Layer) bool {
-	return o.BlockOutermost || deepseek(layers) && !o.DisableHybrid
+	return o.BlockOutermost || (deepseek(layers) || blockOutermostLayers(layers)) && !o.DisableHybrid
+}
+
+// blockOutermostLayers is whether a layer's backend supports block-outermost layouts only.
+func blockOutermostLayers(layers []Layer) bool {
+	return slices.ContainsFunc(layers, func(l Layer) bool { return l.BlockOutermost })
 }
 
 // GroupLayers is GroupsOfLayers with the drafter's position.

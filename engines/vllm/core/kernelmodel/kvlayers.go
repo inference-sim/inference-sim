@@ -43,6 +43,8 @@ type KVLayerRun struct {
 	Alignment       int
 	StrideAlignment int
 	BoundedReplay   bool
+	// BlockOutermost marks a run whose backend supports block-outermost layouts only (kv.Layer).
+	BlockOutermost bool
 	// Draft marks a run of the drafter's layers: vLLM marks every attention layer the drafter
 	// registers is_draft_layer (vllm/v1/worker/gpu/spec_decode/speculator.py:225-242@4ba787ec),
 	// and its spec is_draft (vllm/v1/worker/gpu/attn_utils.py:150-151), which tags the groups that
@@ -214,6 +216,7 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 	}
 	tp := max(pool.Parallel.TP, 1)
 	glm5 := isGlm5Next(g)
+	packedScorers := packedDSAKinds(g)
 	var runs []KVLayerRun
 	plain, shared := true, false
 	// Beside recurrent layers a model is a hybrid, whose groups are sized by page bytes, and an
@@ -251,6 +254,26 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 				continue
 			}
 			if n.Op != model.OpAttention {
+				continue
+			}
+			if hybridMLA && packedScorers[id] && !n.ReadsEngineKV() && n.AttentionKind == model.AttentionGQA && n.CompressRatio < 2 {
+				continue // a packed DSA layer's indexer scorer registers its caches with its main node
+			}
+			if scorer := packedDSAScorer(kinds[id], n); scorer != nil && hybridMLA {
+				// A sparse-MLA layer beside recurrent layers whose indexer keeps one key a token
+				// registers the indexer's key cache and the main latent, packed into a block row.
+				pr, err := packedDSALayerRuns(g, id, *scorer, n, engine, false)
+				if err != nil {
+					return nil, err
+				}
+				plain = false
+				for _, r := range pr {
+					if l := len(runs) - 1; l >= 0 && sameRun(runs[l], r) {
+						runs[l].Count++
+					} else {
+						runs = append(runs, r)
+					}
+				}
 				continue
 			}
 			if glm5 && n.AttentionKind == model.AttentionSparseMLA {
@@ -381,6 +404,15 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 					r.Spec, r.SlidingWindow = "sliding_window", n.Window
 				}
 				mlaLatent(&r, n, hybridMLA)
+				if r.Spec == "mla" && hasPackedDSA(g) {
+					// A dense MLA drafter's latent shares the packed row with the target's: its page
+					// is stated, not taken from the memory model's remainder (as the target's is).
+					elem, err := attentionElemBytes(engine.CacheDType, g)
+					if err != nil {
+						return nil, fmt.Errorf("drafter layer kind %s: %w", id, err)
+					}
+					r.ElemBytes, r.BlockSize, r.BlockOutermost = int(elem), engine.BlockSize, true
+				}
 				plain = plain && r.Spec == "full"
 				if l := len(runs) - 1; l >= 0 && sameRun(runs[l], r) {
 					runs[l].Count++
