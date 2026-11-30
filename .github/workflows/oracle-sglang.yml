@@ -382,7 +382,9 @@ jobs:
           mkdir -p shard-out/oracle-traces-mamba-pools/tree
           # shellcheck disable=SC2016
           oracle/each.sh 'python -I oracle/run_mamba_tree.py direct sglang-source "$1" "shard-out/oracle-traces-mamba-pools/tree/$(basename "$1" .json).trace.json"' oracle/scenarios-mamba-tree/*.json
-          # The scheduler over a hybrid model's configuration (oracle/run_sched_mamba.py).
+          # The scheduler over a hybrid model's configuration (oracle/run_sched_mamba.py). Its server
+          # arguments are run_sched.py's, which read the oracle model's directory.
+          export ORACLE_MODEL="$PWD/oracle-model"
           mkdir -p shard-out/oracle-traces-mamba-pools/sched
           # shellcheck disable=SC2016
           oracle/each.sh 'python -I oracle/run_sched_mamba.py sglang-source "$1" "shard-out/oracle-traces-mamba-pools/sched/$(basename "$1" .json).trace.json"' oracle/scenarios-sched-mamba/*.json
