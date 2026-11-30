@@ -9024,13 +9024,17 @@ def tower_qwen3_vl(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dt
     its own Qwen3_VisionPatchMerger with use_postshuffle_norm=True (:644-656, :893-904): its
     LayerNorm runs over the merged width, after the view (:524-526, :549-551), so the whole
     merger runs on the merged rows. The tap's position in the stack does not change its cost,
-    so the mergers follow the main one in the projector."""
+    so the mergers follow the main one in the projector. The decoder's addition of each merger's
+    output into its first layers, on image-token rows only (:1879-1885), is not priced
+    (inference-sim/inference-sim#2751)."""
     H, I, nh, L, p, tp_, sm, out = _need(vc, ("hidden_size", "intermediate_size", "num_heads", "depth",
                                                 "patch_size", "temporal_patch_size", "spatial_merge_size",
                                                 "out_hidden_size"), model)
-    deepstack = [int(i) for i in vc.get("deepstack_visual_indexes") or []]
-    if any(not 0 <= i < int(L) for i in deepstack):
-        raise DeriveError(f"{model}: deepstack_visual_indexes {deepstack} names a block outside the tower's {L}")
+    deepstack = vc.get("deepstack_visual_indexes") or []
+    if (not isinstance(deepstack, list) or any(type(i) is not int or not 0 <= i < int(L) for i in deepstack)
+            or len(set(deepstack)) != len(deepstack)):
+        raise DeriveError(f"{model}: deepstack_visual_indexes {deepstack!r} must name distinct blocks of the "
+                          f"tower's {L}, each an integer in [0, {L})")
     if int(out) != text_hidden:
         raise DeriveError(f"{model}: out_hidden_size {out} differs from the text hidden size {text_hidden}")
     ch = int(vc.get("in_channels", 3))

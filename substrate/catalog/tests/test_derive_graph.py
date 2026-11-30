@@ -10932,12 +10932,18 @@ def test_qwen3_vl_tower_builds_a_post_shuffle_merger_per_deepstack_index(tmp_pat
         assert tower[k] == plain[k]
 
 
-def test_qwen3_vl_tower_refuses_a_deepstack_index_outside_the_tower(tmp_path):
+@pytest.mark.parametrize("indexes", [[8, "depth"], [-1], [8, 8], ["8"], ["eight"], [8.0], [True]],
+                         ids=["at depth", "negative", "duplicate", "numeric string", "string", "float", "bool"])
+def test_qwen3_vl_tower_refuses_a_malformed_deepstack_index(tmp_path, indexes):
+    """Each deepstack index names one block of the tower: an integer in [0, depth), at most once.
+    Anything else is a DeriveError naming the list, not a ValueError from int() or a merger built
+    for a block that does not exist."""
     sys.path.insert(0, str(DERIVER.parent))
     import derive_graph  # noqa: E402
     raw = config_of(MODELS / "qwen3.5-397b-a17b")
-    raw["vision_config"]["deepstack_visual_indexes"] = [8, raw["vision_config"]["depth"]]
-    with pytest.raises(derive_graph.DeriveError, match="deepstack"):
+    depth = raw["vision_config"]["depth"]
+    raw["vision_config"]["deepstack_visual_indexes"] = [depth if i == "depth" else i for i in indexes]
+    with pytest.raises(derive_graph.DeriveError, match="deepstack_visual_indexes"):
         _derive_raw(raw, tmp_path, "qwen3.5-397b-a17b")
 
 
