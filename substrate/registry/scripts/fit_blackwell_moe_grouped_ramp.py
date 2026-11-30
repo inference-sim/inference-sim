@@ -49,14 +49,6 @@ linear in the model's three terms, by Levenberg-Marquardt from several starts, b
 eps_max in [1e-3, 1], M_half in [1, 1e4] tokens). Values are rounded to the digits the entry states and the
 errors reported are those of the rounded values.
 
-THE DECODE-REGIME FLOOR (NVFP4). A decode step reads the grouped experts at 64 tokens a rank or fewer, and one floor fitted over 1 to 16,384
-tokens is biased up by the large geometries: it prices the smallest geometry's one-token step (17 us measured) at about 30 us, and every
-geometry at one token 1.35 to 1.89 times over. For NVFP4 the floor written is therefore refitted on the rows with at most DECODE_MAX tokens,
-with the ramp (gemm_eps_max, gemm_m_half) held at its full-range fit, because those rows do not identify the ramp (their compute term is
-small; on gb200 the ramp alone goes to its bound of 1). One parameter, bounded least squares on the log residual, floor in [0, FLOOR_MAX].
-The same k-fold by geometry scores both floors on the held-out rows with at most DECODE_MAX tokens and on those above, and both figures are
-stated in the entry. BF16 keeps the full-range floor.
-
 INTERVALS (VAL-10). `ci95` is the 2.5 and 97.5 percentiles of 200 refits that resample GEOMETRIES with
 replacement (rows of one geometry are not independent), each warm-started at the fit.
 
@@ -98,7 +90,6 @@ PARTS = [("b200_sxm", "b200"), ("b300_sxm", "b300"), ("gb200", "gb200-nvl72"), (
 FORMATS = {
     "nvfp4": {"suffix": "nvfp4_grouped", "moe_dtype": "nvfp4", "kernel": "flashinfer_trtllm_trtllmnvfp4expertsmonolithic",
               "peak": "TFlopsNVFP4", "bpw": 0.5 + 1 / 16, "dense": "nvfp4",
-              "decode_floor": True,
               "words": "NVFP4 (one FP8 E4M3 scale per 16 values, 0.5625 B/weight)",
               "kernel_words": "vLLM's FlashInfer TRT-LLM monolithic NVFP4 fused MoE"},
     "bf16": {"suffix": "bf16_grouped", "moe_dtype": "bfloat16", "kernel": "flashinfer_trtllm_trtllmbf16experts",
@@ -109,7 +100,6 @@ FORMATS = {
 NAMES = tuple(f"gemm_{p}_{f['suffix']}" for f in FORMATS.values() for p in ("eps_max", "m_half", "floor"))
 
 FLOOR_MAX = 300e-6
-DECODE_MAX = 64          # tokens a rank: the decode regime of the NVFP4 floor
 A_MAX, B_MAX = 1e3, 1e7
 
 
@@ -220,18 +210,6 @@ def fit(T, F, H, S, peak, starts=STARTS) -> np.ndarray:
     return lm(T, F, H, S, peak, starts)
 
 
-def decode_floor(T, F, H, S, peak, p: np.ndarray) -> float:
-    """The floor (seconds) that minimises the squared log residual on the rows with at most DECODE_MAX tokens, with the ramp of p held."""
-    m = T <= DECODE_MAX
-    lo, hi = 0.0, FLOOR_MAX
-    for _ in range(80):                       # golden-section search: the objective is convex in the floor
-        a, b = lo + 0.382 * (hi - lo), lo + 0.618 * (hi - lo)
-        fa = float(np.sum((np.log(predict(np.array([a, p[1], p[2]]), T[m], F[m], H[m], peak)) - np.log(S[m])) ** 2))
-        fb = float(np.sum((np.log(predict(np.array([b, p[1], p[2]]), T[m], F[m], H[m], peak)) - np.log(S[m])) ** 2))
-        lo, hi = (lo, b) if fa < fb else (a, hi)
-    return 0.5 * (lo + hi)
-
-
 def to_entry(p: np.ndarray) -> tuple[float, int, float]:
     """The (eps_max, M_half, floor in seconds) the entries state, rounded to their digits."""
     eps = round(1.0 / p[1], 3)
@@ -257,21 +235,12 @@ def kfold(T, F, H, S, peak, geos, dense: np.ndarray) -> dict:
     """Held-out error of the grouped fit and of the dense ramp, pooled over the folds' held-out rows."""
     fold = fold_of(geos)
     pred_g = np.zeros_like(S)
-    pred_f = np.zeros_like(S)               # the same ramp with the decode-regime floor
     for k in range(FOLDS):
         tr, te = fold != k, fold == k
-        q = fit(T[tr], F[tr], H[tr], S[tr], peak)
-        p = from_entry(*to_entry(q))
+        p = from_entry(*to_entry(fit(T[tr], F[tr], H[tr], S[tr], peak)))
         pred_g[te] = predict(p, T[te], F[te], H[te], peak)
-        pf = np.array([decode_floor(T[tr], F[tr], H[tr], S[tr], peak, p), p[1], p[2]])
-        pred_f[te] = predict(pf, T[te], F[te], H[te], peak)
     pred_d = predict(dense, T, F, H, peak)
-    out = {"regime": {}}
-    for nm, pr in (("full", pred_g), ("decode", pred_f)):
-        r = np.log(pr) - np.log(S)
-        lo = T <= DECODE_MAX
-        out["regime"][nm] = {"low": (math.exp(float(np.mean(np.abs(r[lo])))), math.exp(float(np.mean(r[lo])))),
-                             "high": (math.exp(float(np.mean(np.abs(r[~lo])))), math.exp(float(np.mean(r[~lo]))))}
+    out = {}
     for nm, pr in (("grouped", pred_g), ("dense", pred_d)):
         r = np.log(pr) - np.log(S)
         out[nm] = (math.exp(float(np.mean(np.abs(r)))), math.exp(float(np.mean(r))),
@@ -279,7 +248,7 @@ def kfold(T, F, H, S, peak, geos, dense: np.ndarray) -> dict:
     return out
 
 
-def bootstrap(T, F, H, S, peak, geos, p, n=200, seed=150, decode=False) -> dict[str, tuple[float, float]]:
+def bootstrap(T, F, H, S, peak, geos, p, n=200, seed=150) -> dict[str, tuple[float, float]]:
     """2.5 and 97.5 percentiles of refits on geometries resampled with replacement, warm-started at the fit."""
     rng = np.random.default_rng(seed)
     uniq = sorted(set(geos))
@@ -290,8 +259,6 @@ def bootstrap(T, F, H, S, peak, geos, p, n=200, seed=150, decode=False) -> dict[
         i = np.concatenate([rows[uniq[j]] for j in pick])
         q = fit(T[i], F[i], H[i], S[i], peak, starts=[p, (p[0] * 0.5, p[1], p[2])])
         eps, mh, fl = to_entry(q)
-        if decode:
-            fl = decode_floor(T[i], F[i], H[i], S[i], peak, from_entry(eps, mh, fl))
         got["eps"].append(eps)
         got["mh"].append(mh)
         got["floor"].append(fl * 1e6)
@@ -313,12 +280,8 @@ def fit_part(data: Path, catalog: Path, sku: str, chip: str, word: str) -> dict:
     p_raw = fit(T, F, H, S, peak)
     eps, mh, floor = to_entry(p_raw)
     p = from_entry(eps, mh, floor)
-    full_floor = floor
-    if fmt.get("decode_floor"):
-        floor = round(decode_floor(T, F, H, S, peak, p) * 1e6, 1) * 1e-6
-        p = from_entry(eps, mh, floor)
     train = errors(p, T, F, H, S, peak)
-    ci = bootstrap(T, F, H, S, peak, geos, p_raw, decode=bool(fmt.get("decode_floor")))
+    ci = bootstrap(T, F, H, S, peak, geos, p_raw)
     other = {}
     for coll in OTHER_COLLECTIONS:
         try:
@@ -331,8 +294,7 @@ def fit_part(data: Path, catalog: Path, sku: str, chip: str, word: str) -> dict:
         t = terms(r, bw, fmt["bpw"])
         other[coll] = (len(t[3]), errors(p, *t, peak), errors(dense, *t, peak))
     interior = 0.0 < eps < 1.0 and floor < FLOOR_MAX and mh < B_MAX / A_MAX
-    return {"word": word, "sku": sku, "chip": chip, "eps": eps, "mh": mh, "floor_us": round(floor * 1e6, 1), "full_floor_us": round(full_floor * 1e6, 1),
-            "decode": bool(fmt.get("decode_floor")),
+    return {"word": word, "sku": sku, "chip": chip, "eps": eps, "mh": mh, "floor_us": round(floor * 1e6, 1),
             "train": train, "n": len(S), "geoms": len(set(geos)), "excluded": excluded, "ci": ci,
             "peak_tf": peak / 1e12, "cv": cv, "cv_n": len(S), "other": other,
             "ok": cv["grouped"][0] < cv["dense"][0] and interior}
@@ -374,15 +336,6 @@ def entry_lines(name: str, f: dict) -> list[str]:
         value, units = f"{f['floor_us']:g}", "us_per_transfer"
         rat = (f"The per-layer device time of the grouped experts however few tokens reach them, which the ramp's work "
                f"term alone cannot carry. {common}")
-        if f.get("decode"):
-            rg = cv["regime"]
-            rat = (f"The per-layer device time of the grouped experts however few tokens reach them, which the ramp's work "
-                   f"term alone cannot carry, fitted on the decode regime: the rows with at most {DECODE_MAX} tokens, with the ramp held at "
-                   f"its full-range fit (those rows do not identify it). The full-range floor was {f['full_floor_us']:g} us. Held-out "
-                   f"geometric error (signed) on the rows with at most {DECODE_MAX} tokens: {rg['decode']['low'][0]:.3f}x "
-                   f"({rg['decode']['low'][1]:.3f}) with this floor against {rg['full']['low'][0]:.3f}x ({rg['full']['low'][1]:.3f}) with "
-                   f"the full-range floor; above {DECODE_MAX} tokens {rg['decode']['high'][0]:.3f}x ({rg['decode']['high'][1]:.3f}) against "
-                   f"{rg['full']['high'][0]:.3f}x ({rg['full']['high'][1]:.3f}). {common}")
     lo, hi = f["ci"][key]
     fmtv = (lambda v: f"{v:.3f}") if key == "eps" else (lambda v: f"{v:g}")
     return [
