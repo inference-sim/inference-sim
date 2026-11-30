@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
@@ -231,11 +232,17 @@ func adoptSGLangTwin() error {
 				// speculative_num_steps at top-k 1 (the verify width, speculative_num_draft_tokens, is K+1).
 				// Without it the host sees a pool that drafts nothing and cannot resolve an acceptance.
 				if k := sglangDraftedTokens(blk); k > 0 {
-					method, err := sglangTwinSpeculativeMethod(modelName)
-					if err != nil {
-						return fmt.Errorf("scenario %s: %w", real, err)
+					sc := sglangTwinSpeculation(blk, k)
+					if sc["method"] == "mtp" {
+						// No drafter checkpoint named by the block: the method is the one the model's
+						// graph states for its own speculator.
+						method, err := sglangTwinSpeculativeMethod(modelName)
+						if err != nil {
+							return fmt.Errorf("scenario %s: %w", real, err)
+						}
+						sc["method"] = method
 					}
-					twin["speculative_config"] = map[string]any{"method": method, "num_speculative_tokens": k}
+					twin["speculative_config"] = sc
 				}
 				pm["engine"] = twin
 			}
@@ -449,4 +456,30 @@ func sglangTwinSpeculativeMethod(modelName string) (string, error) {
 		return g.Speculator.Method, nil
 	}
 	return "mtp", nil
+}
+
+// sglangTwinSpeculation is the vLLM-form speculative_config the twin states for an SGLang block
+// that drafts k tokens a step. EAGLE and the other algorithms the model's own speculator serves are
+// "mtp", as before. A DSpark or DFlash block names a drafter that is a separate checkpoint, and
+// the drafter's KV layers beside the target's come from that drafter's graph, so the twin states
+// the method and the drafter the block's speculative_draft_model_path names: without it the twin
+// asks the target's graph for a speculator it does not state, and the host refuses the scenario
+// with "a mtp drafter's KV layers ... are not mapped" (#2489).
+func sglangTwinSpeculation(blk map[string]any, k int) map[string]any {
+	sc := map[string]any{"method": "mtp", "num_speculative_tokens": k}
+	alg, _ := blk["speculative_algorithm"].(string)
+	switch strings.ToUpper(alg) {
+	case "DSPARK":
+		sc["method"] = "dspark"
+	case "DFLASH", "DFLASH2":
+		sc["method"] = "dflash"
+	default:
+		return sc
+	}
+	// The drafter is the catalog model whose repository's basename, lower-cased, is the path's
+	// (a catalog drafter is named after its repository; drafter_links.py).
+	if path, _ := blk["speculative_draft_model_path"].(string); path != "" {
+		sc["model"] = strings.ToLower(filepath.Base(path))
+	}
+	return sc
 }
