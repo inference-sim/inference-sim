@@ -1917,3 +1917,9 @@ func placePeerInstance(eng engine.Engine, colocated *kernelmodel.Model, index in
 	}
 	return nil
 }
+
+// kernelPoolIndices is each engine pool's index in the scenario, by role: the engine module's own
+// numbering, asked of it here because this file is the build site (X7).
+func kernelPoolIndices() (map[deployment.Role]int, error) {
+	return build.PoolIndices(kernelScenario, kernelmodel.Repos{Scenarios: kernelScenarioDir, Data: mustRunData()})
+}

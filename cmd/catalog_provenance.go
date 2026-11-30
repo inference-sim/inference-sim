@@ -5,8 +5,6 @@ import (
 
 	"github.com/sirupsen/logrus"
 
-	"github.com/inference-sim/inference-sim/engines/vllm/core/build"
-	"github.com/inference-sim/inference-sim/engines/vllm/core/kernelmodel"
 	sim "github.com/inference-sim/inference-sim/sim"
 )
 
@@ -29,7 +27,7 @@ func kernelProvenance(colocated *engineModel, pd *kernelPools) map[string]sim.Ke
 		return p
 	}
 	if pd != nil {
-		indices, err := build.PoolIndices(kernelScenario, kernelmodel.Repos{Scenarios: kernelScenarioDir, Data: mustRunData()})
+		indices, err := kernelPoolIndices()
 		if err != nil {
 			logrus.Fatalf("%v", err)
 		}
