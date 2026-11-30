@@ -325,7 +325,8 @@ def system_combined(models, fallbacks):
 
 
 def system_simulator_alone(eps):
-    """The simulator's own predicted fronts, with a point it did not answer counted off the front (design 15.6)."""
+    """The simulator's own predicted fronts, with a point it did not answer counted off the front (design 15.6). For a pair the
+    measurements order, it names the point whose oriented log objectives of the front have the larger sum."""
     def run(P, sub, front):
         ks = list(FRONTS[front])
         S = P.S[sub][:, ks]
@@ -334,8 +335,11 @@ def system_simulator_alone(eps):
         if ans.any():
             pred[np.where(ans)[0]] = true_front(S[ans], eps)
 
+        total = S.sum(1)     # sum of the oriented log objectives of this front (larger is better, so TTFT enters negatively)
+
         def named(a, b):
-            return bool(ans[a] and ans[b] and (S[a] > S[b]).all())
+            # the point whose oriented log objectives have the larger sum; a tie, or an unanswered point, names neither
+            return bool(ans[a] and ans[b] and total[a] > total[b])
         return pred, named
     return run
 

@@ -516,3 +516,102 @@ def test_bounds_can_be_added_to_an_artifact_without_touching_its_models(tmp_path
     assert (d / "model-XI.json").read_text() == "{}" and new["training_data_hash"] == art["training_data_hash"]
     with pytest.raises(F.Refusal, match="version 2"):
         F.add_certification(a)
+
+
+# ------------------------------------------------------------------ design 15.6: the simulator alone names the larger sum of oriented log objectives
+def hand_points(rows):
+    """Points of one case from (tp, lconc, measured, simulated): the objectives are log X, log I and -log T, larger is better."""
+    out = []
+    for i, (tp, conc, v, s) in enumerate(rows):
+        base = dict(id=f"p{i}", case="c", group="g", unit=f"u{i}", role="fit", pair_rule="all", config="{}", external=False, ok=s is not None,
+                    V=list(v), S=list(s) if s is not None else [None] * 3, origin="operator")
+        base.update({c: 0.0 for c in F.POINT_COLS})
+        base.update(tp=float(tp), lconc=math.log(conc), gpus=float(tp))
+        out.append(base)
+    return F.Points(out)
+
+
+def grade_simulator_alone(P):
+    g = F.grade_cases(P, {"c": np.arange(P.n)}, {"sim": F.system_simulator_alone(F.EPSILON)}, F.EPSILON)["sim"]
+    return {f: (g[f]["configuration_order"], g[f]["ordered_pairs"]) for f in F.FRONTS}
+
+
+def test_the_simulator_alone_names_the_larger_sum_for_a_pair_it_predicts_as_a_trade_off():
+    # Measured: point 0 beats point 1 on every objective. Simulated: point 0 is far better on I, slightly worse on X and T, a trade-off
+    # that neither point dominates on XI, but the sum of its log objectives is the larger.
+    P = hand_points([(1, 8, (1.0, 1.0, -1.0), (0.9, 2.0, -1.1)),
+                     (2, 8, (0.5, 0.5, -2.0), (1.0, 0.5, -1.0))])
+    got = grade_simulator_alone(P)
+    # XI, IT and XIT sums favour point 0; on XT the simulator's sums (-0.2 and 0.0) favour point 1, so the pair is not named there
+    assert {f: got[f] for f in F.FRONTS} == {"XI": (1.0, 1), "IT": (1.0, 1), "XIT": (1.0, 1), "XT": (0.0, 1)}
+
+
+def test_a_tie_and_a_point_the_simulator_did_not_answer_are_not_named():
+    tie = hand_points([(1, 8, (1.0, 1.0, -1.0), (1.0, 2.0, -1.0)),
+                       (2, 8, (0.5, 0.5, -2.0), (2.0, 1.0, -1.0))])      # XI sums: 3.0 and 3.0
+    assert grade_simulator_alone(tie)["XI"] == (0.0, 1)
+    unanswered = hand_points([(1, 8, (1.0, 1.0, -1.0), (1.0, 1.0, -1.0)),
+                              (2, 8, (0.5, 0.5, -2.0), None)])
+    assert grade_simulator_alone(unanswered)["XI"] == (0.0, 1)
+
+
+def random_case(rng, n=12):
+    rows = []
+    for i in range(n):
+        v = rng.normal(0, 1, 3)
+        rows.append((int(rng.integers(1, 5)), 8, tuple(v), tuple(v + rng.normal(0, 0.7, 3))))
+    return rows
+
+
+def named_of(P, front):
+    sub = np.arange(P.n)
+    _, named = F.system_simulator_alone(F.EPSILON)(P, sub, front)
+    return named
+
+
+def test_the_simulator_alone_names_exactly_the_point_with_the_larger_oriented_sum_and_swapping_a_pair_flips_the_call():
+    rng = np.random.default_rng(11)
+    for _ in range(20):
+        rows = random_case(rng)
+        P = hand_points(rows)
+        for f, ks in F.FRONTS.items():
+            named = named_of(P, f)
+            tot = P.S[:, list(ks)].sum(1)
+            for a in range(P.n):
+                for b in range(P.n):
+                    if a == b:
+                        continue
+                    assert named(a, b) == bool(tot[a] > tot[b])
+                    assert not (named(a, b) and named(b, a))
+                    if tot[a] != tot[b]:
+                        assert named(a, b) != named(b, a)
+
+
+def test_a_constant_added_to_every_points_log_objective_changes_no_grade():
+    rng = np.random.default_rng(5)
+    for _ in range(10):
+        rows = random_case(rng, 14)
+        shift = rng.normal(0, 2, 3)
+        moved = [(tp, c, v, None if s is None else tuple(np.array(s) + shift)) for tp, c, v, s in rows]
+        assert grade_simulator_alone(hand_points(rows)) == grade_simulator_alone(hand_points(moved))
+
+
+def test_scaling_one_objectives_predictions_by_the_same_factor_changes_no_grade():
+    rng = np.random.default_rng(6)
+    for k in range(3):
+        rows = random_case(rng, 14)
+        for factor in (0.1, 3.0, 40.0):
+            # a factor on the value is a constant on its log; the third objective is -log T, so a factor on T is minus the constant
+            shift = np.zeros(3)
+            shift[k] = math.log(factor) * (-1 if k == 2 else 1)
+            scaled = [(tp, c, v, tuple(np.array(s) + shift)) for tp, c, v, s in rows]
+            assert grade_simulator_alone(hand_points(rows)) == grade_simulator_alone(hand_points(scaled))
+
+
+def test_the_combined_stages_grade_is_the_side_with_the_higher_probability(monkeypatch):
+    P = hand_points([(1, 8, (1.0, 1.0, -1.0), (0.0, 0.0, 0.0)), (2, 8, (0.5, 0.5, -2.0), (0.0, 0.0, 0.0))])
+    for p01, p10, want in ((0.7, 0.2, (1.0, 1)), (0.2, 0.7, (0.0, 1)), (0.3, 0.3, (0.0, 1))):
+        pi = np.array([[0.0, p01], [p10, 0.0]])
+        monkeypatch.setattr(F, "combined", lambda models, fallbacks, P_, idx, front, pi=pi: (pi, None))
+        g = F.grade_cases(P, {"c": np.arange(P.n)}, {"fit": F.system_combined(None, None)}, F.EPSILON)["fit"]
+        assert (g["XI"]["configuration_order"], g["XI"]["ordered_pairs"]) == want
