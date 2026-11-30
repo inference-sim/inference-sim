@@ -33,7 +33,7 @@ func TestResultStatesClassSharesThatSumToOneAndMatchTheBusyTime(t *testing.T) {
 				}
 				sum += x.(float64)
 			}
-			if math.Abs(sum-1) > 1e-9 {
+			if math.Abs(sum-1) > 1e-5 {
 				t.Errorf("instance %s %s: the shares sum to %v, want 1", id, ph, sum)
 			}
 			if p["steps"].(float64) <= 0 || p["seconds"].(float64) <= 0 {

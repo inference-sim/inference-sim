@@ -1585,36 +1585,36 @@
           "decode": {
             "seconds": 14.669837000000005,
             "shares": {
-              "collectives": 0.06225995589791009,
-              "dense_gemm": 0.25192478787087463,
-              "elementwise": 0.012158649291107116,
-              "grouped_moe": 0.493649724668781,
-              "other_attention": 0.04047153979408884,
-              "uncovered_host": 0.13953534247723784
+              "collectives": 0.06226,
+              "dense_gemm": 0.251925,
+              "elementwise": 0.012159,
+              "grouped_moe": 0.49365,
+              "other_attention": 0.040472,
+              "uncovered_host": 0.139535
             },
             "steps": 500
           },
           "mixed": {
             "seconds": 2.2402300000000004,
             "shares": {
-              "collectives": 0.12971994788325897,
-              "dense_gemm": 0.22454829368904547,
-              "elementwise": 0.04161357712835233,
-              "grouped_moe": 0.445605972976843,
-              "other_attention": 0.02148706764818472,
-              "uncovered_host": 0.13702514067431518
+              "collectives": 0.12972,
+              "dense_gemm": 0.224548,
+              "elementwise": 0.041614,
+              "grouped_moe": 0.445606,
+              "other_attention": 0.021487,
+              "uncovered_host": 0.137025
             },
             "steps": 29
           },
           "prefill": {
             "seconds": 0.058589999999999996,
             "shares": {
-              "collectives": 0.11633827898948658,
-              "dense_gemm": 0.2395329574723408,
-              "elementwise": 0.038726636481045414,
-              "grouped_moe": 0.5038186193363772,
-              "other_attention": 0.022270745190244,
-              "uncovered_host": 0.07931276253050606
+              "collectives": 0.116338,
+              "dense_gemm": 0.239533,
+              "elementwise": 0.038727,
+              "grouped_moe": 0.503819,
+              "other_attention": 0.022271,
+              "uncovered_host": 0.079313
             },
             "steps": 1
           }

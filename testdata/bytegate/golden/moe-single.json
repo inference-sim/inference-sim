@@ -1725,36 +1725,36 @@
           "decode": {
             "seconds": 11.030248000000006,
             "shares": {
-              "collectives": 0.03549514702463965,
-              "dense_gemm": 0.10142201610155953,
-              "elementwise": 0.00027962241344479434,
-              "grouped_moe": 0.5903722547419868,
-              "other_attention": 0.06929523443121814,
-              "uncovered_host": 0.2031357252871508
+              "collectives": 0.035495,
+              "dense_gemm": 0.101422,
+              "elementwise": 0.00028,
+              "grouped_moe": 0.590372,
+              "other_attention": 0.069295,
+              "uncovered_host": 0.203136
             },
             "steps": 1271
           },
           "mixed": {
             "seconds": 1.084167,
             "shares": {
-              "collectives": 0.07194406764248763,
-              "dense_gemm": 0.049466245637522416,
-              "elementwise": 0.002853304463192709,
-              "grouped_moe": 0.7289468198113803,
-              "other_attention": 0.03025406902555291,
-              "uncovered_host": 0.11653549341986379
+              "collectives": 0.071944,
+              "dense_gemm": 0.049466,
+              "elementwise": 0.002853,
+              "grouped_moe": 0.728947,
+              "other_attention": 0.030254,
+              "uncovered_host": 0.116535
             },
             "steps": 39
           },
           "prefill": {
             "seconds": 0.032529999999999996,
             "shares": {
-              "collectives": 0.077694090514184,
-              "dense_gemm": 0.047032216863972104,
-              "elementwise": 0.0032299925490559423,
-              "grouped_moe": 0.699836637482829,
-              "other_attention": 0.024835885871383266,
-              "uncovered_host": 0.1473711767185757
+              "collectives": 0.077694,
+              "dense_gemm": 0.047032,
+              "elementwise": 0.00323,
+              "grouped_moe": 0.699837,
+              "other_attention": 0.024836,
+              "uncovered_host": 0.147371
             },
             "steps": 1
           }

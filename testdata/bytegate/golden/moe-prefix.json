@@ -2378,36 +2378,36 @@
           "decode": {
             "seconds": 22.48635299999993,
             "shares": {
-              "collectives": 0.03472229991178194,
-              "dense_gemm": 0.09827511479349488,
-              "elementwise": 0.00028094383141132105,
-              "grouped_moe": 0.5883486759779566,
-              "other_attention": 0.08175010177867409,
-              "uncovered_host": 0.1966228637066846
+              "collectives": 0.034722,
+              "dense_gemm": 0.098275,
+              "elementwise": 0.000281,
+              "grouped_moe": 0.588349,
+              "other_attention": 0.08175,
+              "uncovered_host": 0.196623
             },
             "steps": 2508
           },
           "mixed": {
             "seconds": 2.2128069999999997,
             "shares": {
-              "collectives": 0.07029761858662596,
-              "dense_gemm": 0.0484129790587943,
-              "elementwise": 0.002785469868462672,
-              "grouped_moe": 0.7180802552231424,
-              "other_attention": 0.047600176124726945,
-              "uncovered_host": 0.1128235011382478
+              "collectives": 0.070298,
+              "dense_gemm": 0.048413,
+              "elementwise": 0.002785,
+              "grouped_moe": 0.71808,
+              "other_attention": 0.0476,
+              "uncovered_host": 0.112824
             },
             "steps": 78
           },
           "prefill": {
             "seconds": 0.141086,
             "shares": {
-              "collectives": 0.13075594294075082,
-              "dense_gemm": 0.04946048328693633,
-              "elementwise": 0.00581969400624682,
-              "grouped_moe": 0.7192925808158358,
-              "other_attention": 0.02671322550887834,
-              "uncovered_host": 0.06795807344135191
+              "collectives": 0.130756,
+              "dense_gemm": 0.04946,
+              "elementwise": 0.00582,
+              "grouped_moe": 0.719293,
+              "other_attention": 0.026713,
+              "uncovered_host": 0.067958
             },
             "steps": 2
           }
@@ -2483,36 +2483,36 @@
               "decode": {
                 "seconds": 10.469618999999991,
                 "shares": {
-                  "collectives": 0.0342854131739174,
-                  "dense_gemm": 0.09552413320109124,
-                  "elementwise": 0.000289355513460002,
-                  "grouped_moe": 0.5986166102324535,
-                  "other_attention": 0.08050768407125575,
-                  "uncovered_host": 0.1907768038078235
+                  "collectives": 0.034285,
+                  "dense_gemm": 0.095524,
+                  "elementwise": 0.000289,
+                  "grouped_moe": 0.598617,
+                  "other_attention": 0.080508,
+                  "uncovered_host": 0.190777
                 },
                 "steps": 1133
               },
               "mixed": {
                 "seconds": 1.1930109999999996,
                 "shares": {
-                  "collectives": 0.07131662829347737,
-                  "dense_gemm": 0.048013434579986844,
-                  "elementwise": 0.0028408592327366453,
-                  "grouped_moe": 0.7115636847470254,
-                  "other_attention": 0.047244123864923444,
-                  "uncovered_host": 0.11902126928185074
+                  "collectives": 0.071317,
+                  "dense_gemm": 0.048013,
+                  "elementwise": 0.002841,
+                  "grouped_moe": 0.711564,
+                  "other_attention": 0.047244,
+                  "uncovered_host": 0.119021
                 },
                 "steps": 41
               },
               "prefill": {
                 "seconds": 0.07806199999999999,
                 "shares": {
-                  "collectives": 0.13489260659766153,
-                  "dense_gemm": 0.04959129083234189,
-                  "elementwise": 0.006022342847255538,
-                  "grouped_moe": 0.7199060695960237,
-                  "other_attention": 0.02817534216855558,
-                  "uncovered_host": 0.061412347958161764
+                  "collectives": 0.134893,
+                  "dense_gemm": 0.049591,
+                  "elementwise": 0.006022,
+                  "grouped_moe": 0.719906,
+                  "other_attention": 0.028175,
+                  "uncovered_host": 0.061412
                 },
                 "steps": 1
               }
@@ -2582,36 +2582,36 @@
               "decode": {
                 "seconds": 12.016733999999941,
                 "shares": {
-                  "collectives": 0.03510293891832021,
-                  "dense_gemm": 0.1006719165491532,
-                  "elementwise": 0.00027361512577476213,
-                  "grouped_moe": 0.5794027045050394,
-                  "other_attention": 0.0828325622904507,
-                  "uncovered_host": 0.20171626261126677
+                  "collectives": 0.035103,
+                  "dense_gemm": 0.100672,
+                  "elementwise": 0.000274,
+                  "grouped_moe": 0.579403,
+                  "other_attention": 0.082833,
+                  "uncovered_host": 0.201716
                 },
                 "steps": 1375
               },
               "mixed": {
                 "seconds": 1.019796,
                 "shares": {
-                  "collectives": 0.06910552743370862,
-                  "dense_gemm": 0.048880387205332006,
-                  "elementwise": 0.002720672476766826,
-                  "grouped_moe": 0.7257036821244865,
-                  "other_attention": 0.04801670478587136,
-                  "uncovered_host": 0.10557302597383465
+                  "collectives": 0.069106,
+                  "dense_gemm": 0.04888,
+                  "elementwise": 0.002721,
+                  "grouped_moe": 0.725704,
+                  "other_attention": 0.048017,
+                  "uncovered_host": 0.105573
                 },
                 "steps": 37
               },
               "prefill": {
                 "seconds": 0.063024,
                 "shares": {
-                  "collectives": 0.12563224024993835,
-                  "dense_gemm": 0.049298464078230915,
-                  "elementwise": 0.005568691628948926,
-                  "grouped_moe": 0.7185327090025738,
-                  "other_attention": 0.024902236826983743,
-                  "uncovered_host": 0.07606565821332431
+                  "collectives": 0.125632,
+                  "dense_gemm": 0.049298,
+                  "elementwise": 0.005569,
+                  "grouped_moe": 0.718533,
+                  "other_attention": 0.024902,
+                  "uncovered_host": 0.076066
                 },
                 "steps": 1
               }

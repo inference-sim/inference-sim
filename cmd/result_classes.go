@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"math"
 	"sort"
 
 	"github.com/inference-sim/inference-sim/sim"
@@ -44,7 +45,9 @@ func classFigures(ledgers []*sim.ClassLedger, startUs, endUs int64) map[string]a
 		a := got[ph]
 		shares := map[string]float64{}
 		for c, v := range a.by {
-			shares[c] = v / a.seconds
+			// Six decimals: the class times are whole nanoseconds that the kernel's floating-point prices round, and
+			// platforms differ in those prices' last bits, so a share is stated only as far as every platform agrees (X6).
+			shares[c] = math.Round(v/a.seconds*1e6) / 1e6
 		}
 		out[ph] = map[string]any{"steps": a.steps, "seconds": a.seconds, "shares": shares}
 	}
