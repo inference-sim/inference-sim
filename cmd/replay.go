@@ -677,7 +677,7 @@ Example:
 			if sessionMgr != nil || poolDriver != nil {
 				allReqs := append(append([]*sim.Request{}, requests...), followUpRequests...)
 				var rErr error
-				records, rErr = workload.ReExportClosedLoopRecords(allReqs, thinkUsByReqID, string(traceData.Header.SessionContextGrowth))
+				records, rErr = workload.ReExportClosedLoopRecords(traceRequestsWithOutcomes(cs, allReqs), thinkUsByReqID, string(traceData.Header.SessionContextGrowth))
 				if rErr != nil {
 					logrus.Fatalf("faithful closed-loop re-export: %v", rErr)
 				}
@@ -694,7 +694,7 @@ Example:
 					logrus.Infof("--trace-output in pool mode: re-exported %d captured records as a complete closed-loop session corpus; replay with --session-mode closed-loop (not re-cloned).", len(records))
 				}
 			} else {
-				records = workload.RequestsToTraceRecords(allRequests)
+				records = workload.RequestsToTraceRecords(traceRequestsWithOutcomes(cs, allRequests))
 			}
 			header := &workload.TraceHeader{
 				Version:              workload.TraceVersion,
