@@ -1917,3 +1917,12 @@ func placePeerInstance(eng engine.Engine, colocated *kernelmodel.Model, index in
 	}
 	return nil
 }
+
+// sloPriorityOf is the engine priority of an SLO class: the host's class map (critical 4,
+// standard 3, batch -1, sheddable -2, background -3; an unknown or empty class is standard) with
+// the run's --policy-config priority.slo_priorities overrides applied, inverted into the engine
+// contract's convention, where a lower value is more urgent (SLOPriorityMap.InvertForVLLM). The
+// overrides are range-checked where the policy bundle is read.
+func sloPriorityOf(overrides map[string]int) func(string) int {
+	return cengine.NewSLOPriorityMap(overrides).InvertForVLLM
+}
