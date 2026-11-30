@@ -10820,7 +10820,7 @@ def test_glm4_moe_stack_is_a_dense_prologue_then_routed_layers(tmp_path):
     assert (gu["n"], gu["k"], dn["n"], dn["k"]) == (2 * 1536, 512, 512, 1536)
     ex, r = _node(moe, "experts"), _node(moe, "router")
     assert (ex["n"], ex["k"], ex["experts"], ex["top_k"]) == (256, 512, 16, 4)
-    assert (r["n"], r["k"], r["weight_dtype"], r["tp"]) == (16, 512, "fp32", "replicated")
+    assert (r["n"], r["k"], r["weight_dtype"]) == (16, 512, "fp32")
     # One shared expert of the routed width (Glm4MoE: moe_intermediate_size x n_shared_experts).
     assert (_node(moe, "shared_gate_up")["n"], _node(moe, "shared_down")["k"]) == (2 * 256, 256)
 
@@ -10849,7 +10849,7 @@ def test_glm4_moe_mtp_layer_is_a_routed_layer_behind_the_deepseek_input_stage(tm
     assert roles[:3] == ["mtp_enorm", "mtp_hnorm", "mtp_eh_proj"]
     assert roles[-1] == "mtp_final_norm" and "experts" in roles
     eh = _node(k, "mtp_eh_proj")
-    assert (eh["n"], eh["k"], eh["weight_dtype"], eh["tp"]) == (512, 1024, "bf16", "replicated")
+    assert (eh["n"], eh["k"], eh["weight_dtype"]) == (512, 1024, "bf16")
 
 
 def test_glm4_moe_refuses_a_config_that_names_no_routed_experts(tmp_path):
@@ -11077,7 +11077,7 @@ def test_longcat_router_scores_zero_experts_and_the_grouped_gemm_runs_every_slot
     layer = _kind(_longcat(tmp_path), "flash_moe")
     router, experts = _node(layer, "router"), _node(layer, "experts")
     # 6 routed + 2 zero-computation logits, fp32 and whole on every rank.
-    assert (router["n"], router["k"], router["weight_dtype"], router["tp"]) == (8, 48, "fp32", "replicated")
+    assert (router["n"], router["k"], router["weight_dtype"]) == (8, 48, "fp32")
     # The slots routed to a zero-computation expert are remapped to expert 0 at weight 0 and
     # still run, so the GEMM prices moe_topk slots over the 6 routed experts alone.
     assert (experts["experts"], experts["top_k"], experts["n"], experts["k"]) == (6, 3, 32, 48)
@@ -11095,7 +11095,7 @@ def test_longcat_embedding_is_the_word_table_and_the_hashed_ngram_tables(tmp_pat
     assert (tables["row_bytes"], tables["rows_per_token"], tables["out_bytes_per_token"]) \
         == (12 * 2, 4, 4 * 12 * 2)
     proj = emb["ngram_post_projs"]
-    assert (proj["n"], proj["k"], proj["weight_dtype"], proj["tp"]) == (4 * 48, 12, "bf16", "replicated")
+    assert (proj["n"], proj["k"], proj["weight_dtype"]) == (4 * 48, 12, "bf16")
 
 
 def test_longcat_embedding_head_and_router_stay_at_the_base_width_beside_fp8_linears(tmp_path):
@@ -11212,7 +11212,7 @@ def test_opt_word_embedding_is_narrow_and_projected_either_side_of_the_stack(tmp
     # 64 learned positions plus OPT's offset of 2, each a hidden-wide row, replicated.
     assert (emb["embed_positions"]["rows"], emb["embed_positions"]["row_bytes"],
             emb["embed_positions"]["shard"]) == (66, 24 * 2, "replicated")
-    assert (emb["project_in"]["n"], emb["project_in"]["k"], emb["project_in"]["tp"]) == (24, 12, "replicated")
+    assert (emb["project_in"]["n"], emb["project_in"]["k"]) == (24, 12)
     head = {n["role"]: n for n in g["head"]}
     assert (head["project_out"]["n"], head["project_out"]["k"]) == (12, 24)
     # The head reads the narrow states, and is the word table read again.

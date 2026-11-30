@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: nvfp4
   architecture: MistralLarge3ForCausalLM
+  quant_method: compressed-tensors
   context_window: 294912
 layer_kinds:
 - id: attn_dense

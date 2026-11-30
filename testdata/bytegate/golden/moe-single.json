@@ -10,8 +10,8 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "2d7a9c921a5df4a4c0f8eab2f9baa0ae01355afa4fc9c157dd53b91ffdb1c164",
-      "combined_hash": "2d7a9c921a5df4a4c0f8eab2f9baa0ae01355afa4fc9c157dd53b91ffdb1c164"
+      "hash": "d54777900462efb85260eb844e6f1ed7ae35233355883c2767944f87db277b50",
+      "combined_hash": "d54777900462efb85260eb844e6f1ed7ae35233355883c2767944f87db277b50"
     },
     "registry": {
       "source": "path",
@@ -1723,14 +1723,14 @@
         "cache_hit_rate_whole_run": 0,
         "class_shares": {
           "decode": {
-            "seconds": 11.030248000000014,
+            "seconds": 11.030248000000006,
             "shares": {
-              "collectives": 0.03549514702463962,
-              "dense_gemm": 0.10142201610155945,
-              "elementwise": 0.0002796224134447941,
-              "grouped_moe": 0.5903722547419864,
-              "other_attention": 0.06929523443121809,
-              "uncovered_host": 0.20313572528715063
+              "collectives": 0.03549514702463965,
+              "dense_gemm": 0.10142201610155953,
+              "elementwise": 0.00027962241344479434,
+              "grouped_moe": 0.5903722547419868,
+              "other_attention": 0.06929523443121814,
+              "uncovered_host": 0.2031357252871508
             },
             "steps": 1271
           },

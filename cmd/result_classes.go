@@ -27,7 +27,7 @@ func classFigures(ledgers []*sim.ClassLedger, startUs, endUs int64) map[string]a
 			a.steps += sh.Steps
 			a.seconds += sh.Seconds
 			for c, s := range sh.Shares {
-				a.by[c] += s * sh.Seconds
+				a.by[c] += float64(s * sh.Seconds) // float64(): no fused multiply-add (X6)
 			}
 		}
 	}

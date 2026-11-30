@@ -92,7 +92,7 @@ func (l *ClassLedger) Over(startUs, endUs int64) map[string]ClassShares {
 			continue
 		}
 		frac := float64(z-a) / float64(s.EndUs-s.StartUs)
-		dur := float64(z-a) * 1e-6
+		dur := float64(float64(z-a) * 1e-6) // float64(): no fused multiply-add into p.seconds, so every platform sums the same bits (X6)
 		var total float64
 		for _, v := range s.Nanos {
 			total += float64(v)

@@ -10,8 +10,8 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "2d7a9c921a5df4a4c0f8eab2f9baa0ae01355afa4fc9c157dd53b91ffdb1c164",
-      "combined_hash": "2d7a9c921a5df4a4c0f8eab2f9baa0ae01355afa4fc9c157dd53b91ffdb1c164"
+      "hash": "d54777900462efb85260eb844e6f1ed7ae35233355883c2767944f87db277b50",
+      "combined_hash": "d54777900462efb85260eb844e6f1ed7ae35233355883c2767944f87db277b50"
     },
     "registry": {
       "source": "path",
@@ -2379,11 +2379,11 @@
             "seconds": 22.48635299999993,
             "shares": {
               "collectives": 0.03472229991178194,
-              "dense_gemm": 0.09827511479349485,
+              "dense_gemm": 0.09827511479349488,
               "elementwise": 0.00028094383141132105,
               "grouped_moe": 0.5883486759779566,
               "other_attention": 0.08175010177867409,
-              "uncovered_host": 0.19662286370668466
+              "uncovered_host": 0.1966228637066846
             },
             "steps": 2508
           },
@@ -2394,8 +2394,8 @@
               "dense_gemm": 0.0484129790587943,
               "elementwise": 0.002785469868462672,
               "grouped_moe": 0.7180802552231424,
-              "other_attention": 0.04760017612472694,
-              "uncovered_host": 0.11282350113824778
+              "other_attention": 0.047600176124726945,
+              "uncovered_host": 0.1128235011382478
             },
             "steps": 78
           },
@@ -2406,7 +2406,7 @@
               "dense_gemm": 0.04946048328693633,
               "elementwise": 0.00581969400624682,
               "grouped_moe": 0.7192925808158358,
-              "other_attention": 0.026713225508878335,
+              "other_attention": 0.02671322550887834,
               "uncovered_host": 0.06795807344135191
             },
             "steps": 2

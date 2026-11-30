@@ -907,7 +907,7 @@ func (s *Scheduler) processSpecDecode(b *Batch) {
 		s.mambaSpecResult(b, i, r, accepted)
 		if r.Finished() {
 			s.noteFinished(r)
-			s.releaseKVCache(r, !(s.hybrid != nil && s.cfg.Mamba.Lazy && r.NoLazyCheckpoint))
+			s.releaseKVCache(r, (s.hybrid == nil || !s.cfg.Mamba.Lazy || !r.NoLazyCheckpoint))
 		}
 	}
 	s.alloc.FreeGroupEnd()

@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: fp8
   architecture: MistralLarge3ForCausalLM
+  quant_method: compressed-tensors
   context_window: 294912
   weight_scale:
     elements: 16384

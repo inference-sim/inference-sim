@@ -149,7 +149,7 @@ func TestWeightOffloadPricesTheHostReadEveryStep(t *testing.T) {
 		return m.StepTime(identicalDecodeBatch(8, 4096))
 	}
 	none, small, large := step(""), step("4.0"), step("26.0")
-	if !(none < small && small < large) {
+	if none >= small || small >= large {
 		t.Fatalf("decode steps of %d, %d and %d ticks with 0, 4 and 26 GiB offloaded: the host read is not priced, or not growing", none, small, large)
 	}
 	// 26 GiB of weights at the host link's rate (H100: 46 GB/s) is about 0.6 s; a step reads a

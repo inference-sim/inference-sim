@@ -80,7 +80,6 @@ var (
 	kernelOpened              *engineModel           // the kernel adoptKernelDeployment opened; nil until it runs
 	scenarioEngine            engineRef              // the engine the scenario selects (selectEngine); set by adoptKernelDeployment
 	kernelPDOpened            *kernelPools           // the per-role kernels openKernelPools opened; nil for a colocated run
-	scenarioScheduler         string                 // the scheduler the scenario's engine states ("" = none)
 	scenarioOffload           *deployment.Offload    // the offload block of the run's first-served pool (prefill under P/D, else the colocated pool), the deployment's applied; nil when it states none (#1910)
 	scenarioDecodeOffload     *deployment.Offload    // the decode pool's, under P/D (pool offload, else the deployment's)
 	scenarioOverrides         []sim.ScenarioOverride // what the run took from other than its scenario (results file)
@@ -245,7 +244,6 @@ func refuseDPAutoscaler(isMoE bool, dp int, autoscalerActive bool) error {
 // first, then by arrival -- BLIS's priority-fcfs). The scenario is the only source (#2037).
 func adoptSchedulingPolicy(m *engineModel) {
 	stated := enginePolicyOf(m)
-	scenarioScheduler = stated.scheduler
 	scheduler, preemptionPolicy = stated.scheduler, stated.preemption
 }
 
@@ -275,7 +273,7 @@ type enginePolicy struct{ scheduler, preemption string }
 // who chose it. The gates still execute, on these values.
 func adoptKernelDeployment(cmd *cobra.Command) {
 	// A fresh adoption starts with no scenario facts recorded (tests adopt more than once).
-	scenarioScheduler, scenarioOverrides = "", nil
+	scenarioOverrides = nil
 	scenarioRouter, scenarioStatesRouter = routerInputs{}, false
 	// The engine is selected, and a release this build does not run refused (LIF-6), before the
 	// deployment is read: no other check runs on a scenario this build cannot run.
