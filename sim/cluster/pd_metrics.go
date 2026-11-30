@@ -11,8 +11,8 @@ import (
 // PDMetrics captures disaggregation-specific metrics collected after simulation ends.
 // All fields are computed from post-simulation state; nil when disaggregation is inactive.
 type PDMetrics struct {
-	// DisaggregatedCount is the number of requests that completed KV transfer
-	// (i.e., TransferCompleteTime > 0).
+	// DisaggregatedCount is the number of requests that completed the P/D
+	// handoff stage, including peer handoffs that moved no data.
 	DisaggregatedCount int
 
 	// ParentTTFT is the distribution of parent-level TTFT (microseconds).
@@ -25,10 +25,9 @@ type PDMetrics struct {
 	// Values of 0.0 (missing key) are excluded (BC-11).
 	ParentTTFT Distribution
 
-	// TransferDuration is the distribution of KV transfer latencies (microseconds),
-	// computed as TransferCompleteTime - TransferStartTime per parent request.
-	// Only requests with TransferStartTime > 0 AND TransferCompleteTime >= TransferStartTime
-	// are included.
+	// TransferDuration is one sample per parent whose KV transfer completed (microseconds).
+	// For peer handoffs, it spans the first landed WRITE's start to the last landing.
+	// Handoffs without a landed peer WRITE supply no transfer sample.
 	TransferDuration Distribution
 
 	// PrefillThroughput is the completed sub-request rate for the prefill pool
@@ -50,13 +49,13 @@ type PDMetrics struct {
 	// Detection predicate: TransferCompleteTime > 0 && DecodeInstanceID == "".
 	DroppedAtDecodeKV int
 
-	// Transfers is the number of handoffs whose pull completed. TransferP90 is the 90th
+	// Transfers is the number of transfer duration samples. TransferP90 is the 90th
 	// percentile of their durations (microseconds, numpy-linear like the rest).
 	Transfers   int
 	TransferP90 float64
-	// TransferQueueDelay is each completed handoff's duration beyond its uncontended price
-	// (TransferAloneTicks): the time contended links added (INV-P2-2). All zero with
-	// contention off. TransferQueueDelayP90 is its 90th percentile.
+	// TransferQueueDelay is the time contended links added per handoff (INV-P2-2).
+	// For a peer handoff it sums the excess over the uncontended price of each
+	// landed WRITE. TransferQueueDelayP90 is its 90th percentile.
 	TransferQueueDelay    Distribution
 	TransferQueueDelayP90 float64
 	// LinkPeakConcurrent is, per fabric link, the most handoffs in flight on it together; nil
@@ -65,9 +64,9 @@ type PDMetrics struct {
 	// PrefillKVHoldPeakTokens is the most KV any one prefill instance held at once for pulls
 	// not yet complete (INV-PD-7); zero when the deployment does not hold.
 	PrefillKVHoldPeakTokens int64
-	// P2PHandoffs are the handoffs that went through vLLM's p2p KV tier and completed, and
-	// P2PHandoffsWithoutWrite those of them whose KV no WRITE moved: the decode engine held the
-	// prompt already, or its peer connect was rejected and it recomputed the prompt (with pools of
+	// P2PHandoffs counts requests that finished the gateway handoff through vLLM's p2p KV tier.
+	// P2PHandoffsWithoutWrite counts those that emitted a token without a landed WRITE:
+	// the decode engine held the prompt already, or it recomputed the prompt (with pools of
 	// unequal tensor parallelism and a layout that is not parallelism-agnostic, vLLM's handshake
 	// compares the parallel sizes: inference-sim#2214). P2PWrites are the WRITEs that landed, and
 	// P2PWriteTotal their summed duration (microseconds). For a p2p handoff with a WRITE, the
@@ -130,7 +129,7 @@ func CollectPDMetrics(
 	var p2pTotal float64
 
 	for _, p := range sorted {
-		// BC-6: count requests that completed KV transfer.
+		// BC-6: count requests that completed the P/D handoff stage.
 		if p.TransferCompleteTime > 0 {
 			disaggCount++
 		}
@@ -157,19 +156,24 @@ func CollectPDMetrics(
 		//
 		// A p2p handoff is not a pull of the cluster's: the decode engine loads the prompt from
 		// the prefill engine's WRITE, so its transfer is the WRITE (first start to last landing).
-		if p.P2P && p.TransferCompleteTime > 0 {
-			p2pHandoffs++
-			if p.P2PWrites == 0 {
-				p2pNoWrite++
+		if p.P2P {
+			if p.TransferCompleteTime > 0 {
+				p2pHandoffs++
+				// Before the decoder emits a token, the peer load could still be
+				// waiting or in flight when the run ends.
+				if p.P2PWrites == 0 && p.DecodeSubReq != nil && p.DecodeSubReq.TTFTSet {
+					p2pNoWrite++
+				}
 			}
+			if p.P2PWrites > 0 && p.P2PWriteLand >= p.P2PWriteStart {
+				transferValues = append(transferValues, float64(p.P2PWriteLand-p.P2PWriteStart))
+				delayValues = append(delayValues, float64(p.P2PWriteQueueDelayTicks))
+				p2pWrites += p.P2PWrites
+				p2pTotal += float64(p.P2PWriteDurationTicks)
+			}
+			continue
 		}
-		if p.P2PWrites > 0 && p.P2PWriteLand >= p.P2PWriteStart {
-			d := p.P2PWriteLand - p.P2PWriteStart
-			transferValues = append(transferValues, float64(d))
-			delayValues = append(delayValues, float64(max(0, d-p.P2PWriteAloneTicks)))
-			p2pWrites += p.P2PWrites
-			p2pTotal += float64(d)
-		} else if p.TransferStartTime > 0 && p.TransferCompleteTime >= p.TransferStartTime {
+		if p.TransferStartTime > 0 && p.TransferCompleteTime >= p.TransferStartTime {
 			d := p.TransferCompleteTime - p.TransferStartTime
 			transferValues = append(transferValues, float64(d))
 			delayValues = append(delayValues, float64(max(0, d-p.TransferAloneTicks)))

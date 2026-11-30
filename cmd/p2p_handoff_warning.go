@@ -9,10 +9,8 @@ import (
 	"github.com/inference-sim/inference-sim/sim/cluster"
 )
 
-// warnP2PHandoffsWithoutWrite says, on stderr, that a disaggregated run's p2p handoffs moved no KV
-// (inference-sim#2214, #2220): the run completed, but for those requests the decode engine held the
-// prompt already or recomputed it, and the Result's kv_transfer figures describe only the WRITEs
-// that happened (breakdowns.pd.p2p_handoffs_without_write counts the rest).
+// warnP2PHandoffsWithoutWrite says, on stderr, that p2p handoffs produced output without a landed
+// WRITE (inference-sim#2214, #2220): the decode engine held those prompts already or recomputed them.
 //
 // With pools of unequal tensor parallelism the cause is vLLM's, which the engine reproduces and BLIS
 // does not override: the p2p tier's connect handshake compares the run config, and the run config

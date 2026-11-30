@@ -640,7 +640,7 @@ func (cs *ClusterSimulator) wireInstance(inst *InstanceSimulator) {
 	})
 	// A WRITE to a peer is a transfer like a tier copy: it shares the links it crosses.
 	inst.setPeerWritePriced(func(id engine.TransferID, request string, demand kernel.TransferDemand, at int64) {
-		alone := sim.TierTicks(demand)
+		alone := AloneTicks(FlowOf(demand))
 		cs.admitTierFlow(demand, at, func(land int64) {
 			cs.recordP2PWrite(request, at, land, alone)
 			inst.drv.PeerWriteLanded(id, land)
