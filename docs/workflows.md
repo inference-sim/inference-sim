@@ -1,4 +1,4 @@
-# Workflows: using Decisim, and keeping BLIS and Decisim correct
+# Workflows: choosing a configuration with the decision stage, and keeping BLIS correct
 
 This page has two parts. Part 1 is for an operator who wants a serving configuration for a model, a
 GPU count and a workload, chosen with the simulator and the decision stage (`blis front`). Part 2 is
@@ -11,86 +11,69 @@ v4.2.0; the DEC rules are those of v5.0.0). This page does not restate them.
 
 ## Part 1. The operator's workflow
 
-The workflow is a loop: describe the scenario, search, read, measure a few candidates, refit, and
-search again. Three of the steps can be driven by the config-search skill, which writes the sweep
-spec and runs the search; the same steps work by hand with `blis`.
+The workflow is a loop: describe the scenario, simulate the candidate configurations, read the
+predicted front, measure a few candidates, refit, and read the front again. Every step is a `blis`
+command. A search tool that runs `blis run` for you can do steps 2 and 3; `blis front` reads its
+Results the same way.
 
 | # | Step | Command | You provide | You get | You decide |
 |---|---|---|---|---|---|
-| 1 | Describe the scenario | `blis catalog resolve --model <name> --chip <chip>` | model, hardware, GPU count, workload, SLOs | catalog names, or a refusal naming where the entry belongs | the SLO, the load ladder, the run budget |
-| 2 | Write the sweep spec | the skill; then `validate` and `run --dry-run` | the scenario | `<name>.yaml` and `<name>.evidence.md` | whether the space and its controls are right |
-| 3 | Search | `run ... --front-blis <blis>` | the spec | a run directory | when to stop |
-| 4 | Read the report | `report --blis-only` | the run directory | `report.html`, `report.json` | which candidates to measure |
+| 1 | Describe the scenario | `blis catalog resolve --model <name> --chip <chip>` | model, hardware, GPU count, workload, SLOs | catalog names, or a refusal naming where the entry belongs | the SLO and the load ladder |
+| 2 | Write the candidates | one scenario file per configuration | the layouts and engine settings to compare | scenario files | which configurations are worth simulating |
+| 3 | Simulate | `blis run ... --output <file>` | the scenario files, the ladder | one Result per configuration and concurrency | |
+| 4 | Read the front | `blis front <files> --all-pairs` | the Results, and a refusal document for each refused configuration | front and pair probabilities, certified pairs | which candidates to measure |
 | 5 | Measure a few | your own benchmark | the chosen candidates | measured throughput, interactivity, TTFT | whether the simulator's order held |
 | 6 | Refit | `blis front fit` | your measured runs, the simulator's results for them | a decision artifact with its held-out grades | whether to use it |
-| 7 | Repeat | step 3 with `--front-artifact` | the new artifact | a new report | whether the front has settled |
+| 7 | Repeat | step 4 with `--artifact` | the new artifact | a new front | whether the front has settled |
 
 ### 1. Describe the scenario
 
 Give the model, the hardware, the GPU count, the workload and the SLOs, for example
 `itl_p99: 20ms, ttft_p99: 30s`. Choose a load ladder whose first rung meets the latency caps and
-whose last rung is one past the expected knee, and a budget in BLIS runs (the skill's own guidance
-is about 250 for a real scenario and 6 for a smoke test).
+whose last rung is one past the expected knee.
 
 A model or chip that is not in the catalog cannot be searched. `blis catalog resolve` says so and
 names where the entry belongs; adding one is a maintainer task (Part 2, item 1).
 
-### 2. The skill writes the sweep spec
+### 2. Write the candidates
 
-The skill turns the scenario into a spec and an evidence file: each knob it sweeps has a source (a
-published recipe, a past measurement, a benchmark's configuration), and a layout that real vLLM
-refuses is left out. The spec has a `search:` block:
+Write one scenario file per configuration you want to compare: the same model, chip, GPU count and
+workload, with different layouts (tensor-, expert- and data-parallel widths, prefill and decode
+pools) or engine settings. `examplescenarios/` shows the format; the two `gpt-oss-120b-h100-*`
+files there are two candidates of one case. A configuration BLIS does not support is refused by
+name when you run it; keep it in the case (step 4).
 
-```yaml
-search: {method: decisim, budget: 250, batch: 8}
-```
+**Decide** here: which configurations are worth simulating. Each one costs a run per rung of the
+ladder, a few seconds for a fixed-length workload and up to hours for an agentic trace.
 
-| Method | Use it when |
-|---|---|
-| `decisim` (recommended) | you want the Pareto front of throughput per GPU, interactivity and TTFT. After each batch the decision stage scores the evaluated configurations and proposes the ones whose place on the front is most uncertain. |
-| `tpe` | you want one best configuration under the SLO, and the stage is not available. |
-| `front` | you want the front without the decision stage: a model-based selector inside the skill. |
+### 3. Simulate
 
-Check the spec before spending runs:
+Run each candidate at each concurrency of the ladder and keep each Result:
 
 ```sh
-.venv/bin/python -m blis_sweep.search validate runs/<name>/<name>.yaml
-.venv/bin/python -m blis_sweep.search run runs/<name>/<name>.yaml --out runs/<name>/blis --dry-run
+mkdir -p results
+for f in gpt-oss-120b-h100-fp4-vllm-tp2 gpt-oss-120b-h100-fp4-vllm-tp2-2node; do
+  for c in 8 64; do
+    blis run --scenarios examplescenarios --scenario $f.yaml --concurrency $c \
+      --num-requests 400 --seed 1 --log error --output results/$f-c$c.json
+  done
+done
 ```
 
-`validate` refuses unknown knobs, catalog names and SLO keys. The dry run prints the size of the
-space and the budget. **Decide** here: the space and the controls. The evidence file records what
-each choice rests on; a choice marked exploratory has no source.
+For a configuration BLIS refuses, write a refusal document instead, so that the decision stage can
+still place it: `kind: Refusal`, `name`, `reason` (BLIS's message), and the `engine`, `input` and
+`frame` blocks as a Result states them, with the refused configuration's deployment. A refused point
+is placed by a fallback model from its configuration and labelled `estimated` (DEC-3).
 
-### 3. Search
+### 4. Read the front
 
-```sh
-.venv/bin/python -m blis_sweep.search run runs/<name>/<name>.yaml --out runs/<name>/blis \
-  --front-blis /path/to/blis
-```
-
-`--front-blis` names a BLIS build that has `blis front` (this stage). The skill's own pinned BLIS
-may predate it; a binary without the command is refused before any run. `--front-artifact DIR` and
-`--front-context FILE` pass `blis front --artifact` and `--context`.
-
-BLIS simulates in batches. After each batch the search does two things, both through `blis front`:
-
-- **Scores.** Each evaluated configuration gets the probability that it is on the front: the largest,
-  over its runs, of the mean over the four fronts of the run's probability among the evaluated runs.
-  A run that missed the SLO is not a feasible point and is not sent.
-- **Proposes.** Each unevaluated configuration is put to the stage as a refusal document that states
-  its deployment at the middle rung of the ladder; the stage estimates it. The next batch is the
-  configurations whose membership is most uncertain: those for which the largest probability that
-  another point dominates them is nearest one half.
-
-A run the simulator refuses is not dropped. The stage places it from its configuration with a
-fallback model, and the point is labelled `estimated` (DEC-3). Nothing in the search is random: the
-same spec proposes and scores the same.
-
-`blis front` can also be used on its own, on the Result documents of the candidates of one case:
+`blis front` reads the Results and refusal documents of the candidates of one case. It reports four
+fronts, one for each choice of objectives: XI is throughput per GPU (X) against interactivity (I), XT
+throughput against time to first token (T), IT interactivity against time to first token, and XIT all
+three.
 
 ```sh
-blis front result-a.json result-b.json refusal-c.json --all-pairs
+blis front results/*.json refusal-c.json --all-pairs
 blis front a.json b.json --pair <name-a>:<name-b> --front XI
 ```
 
@@ -100,26 +83,16 @@ dominates it with probability above one half) and `probability`. `--pair` and `-
 `p_a_dominates_b` and `p_b_dominates_a`. The stage's artifact, its training data hash and its writer
 commit are in the report's `artifact` member.
 
-**Decide** here: when to stop. `search.stop_when_settled` stops after two batches in a row that grow
-the front's hypervolume by less than one percent; otherwise the budget ends the search.
-
-### 4. Read the report
-
-```sh
-.venv/bin/python -m blis_sweep.report --blis-only runs/<name>/blis/<spec name> --out runs/<name>/report
-```
-
 What to read, and how far to trust it:
 
-- **Front probabilities.** The `P(front)` column is the probability that a configuration's best run is
-  on the front of the evaluated runs, averaged over the four fronts. It is a model's estimate of a
-  ranking, not a latency. A configuration with a high value and a run that meets the SLO is a
+- **Front probabilities.** Each point's `probability` on a front is the stage's probability that the
+  point is on that front. It is a model's estimate of a ranking, not a latency. A configuration with a high value and a run that meets the SLO is a
   candidate; one near one half is undecided.
 - **Estimated labels.** `estimated` means the simulator gave no figure and the stage placed the point
   from its configuration. Treat it as a lead to measure, not as an answer. On points the simulator
   does answer, the estimate adds little to the ranking (the table below).
 - **Simulated latencies.** Check the SLO against the level rows (the TTFT, ITL and end-to-end
-  percentiles of each run). They are the simulator's predictions. The SLO check says what the
+  percentiles of each run, in its Result). They are the simulator's predictions. The SLO check says what the
   simulator predicts, not what the hardware will do.
 - **Certified pairs.** With `--pair` or `--all-pairs`, each pair carries `certified`, and the report
   has a `certification` member: `alpha`, and for each front its `bound`, the training pairs behind it,
@@ -144,8 +117,8 @@ What to read, and how far to trust it:
 
 ### 5. Measure a few
 
-Measure two kinds: the top candidates (high `P(front)`, SLO met in simulation) and the most
-uncertain ones (`P(front)` near one half, or `estimated`, or a pair with `p_a_dominates_b` and
+Measure two kinds: the top candidates (a high front probability, SLO met in simulation) and the most
+uncertain ones (a front probability near one half, or `estimated`, or a pair with `p_a_dominates_b` and
 `p_b_dominates_a` both small). The first confirms the answer; the second is where a measurement
 changes the ranking most. Measure at the same concurrencies as the ladder. Record the throughput per
 GPU, the interactivity and the p90 TTFT of each, at cluster scope, as `blis front` reads them.
@@ -214,21 +187,24 @@ draws differently there. Its predictions differed by up to 0.095 on the fixture'
 
 ### 7. Repeat
 
-Run step 3 again, now with `--front-artifact <the refitted directory>`, and with the measured
-configurations in the evidence file. Stop when the front stops moving and the measured candidates
-agree with the simulated order.
+Run step 4 again with `blis front --artifact <the refitted directory>`, on the same Results and any new
+candidates. Stop when the front stops moving and the measured candidates agree with the predicted
+order.
 
 ### When to trust what
 
-The numbers come from a held-out evaluation on the ported BLIS v0.19.0 base. "Decisim" is the
-method: the simulator, a posterior over measured outcomes and the pairwise stage. The artifact shipped here is the pairwise stage; its own
-held-out grades are in the pull request that added it (inference-sim#2706). An interval is a 95%
-interval.
+The numbers come from a held-out evaluation, outside this repository, on the BLIS v0.19.0 base.
+That evaluation graded the whole decision method: the simulator, a calibration model of measured
+outcomes (design section 15.2, not in this release) and the pairwise stage. The artifact shipped here
+is the pairwise stage alone; its own held-out grades are in the pull request that added it
+(inference-sim#2706). So read the table for where the simulator helps and where it does not, not as
+the shipped artifact's own scores. "The method" below is the whole decision method. An interval is a
+95% interval.
 
 | You are asking about | What the results say |
 |---|---|
-| Familiar configurations: cases like those in the training data (83 held-out decision cases) | A learner with no simulator input is level with Decisim. Decisim's front F1 is 0.672 and order 0.716; the learner's are 0.688 and 0.678. Decisim minus the learner is -0.016 in F1 (-0.037 to +0.004) and +0.039 in order (-0.010 to +0.092); neither is distinguishable from zero. Most of Decisim's lead over BLIS alone (F1 0.413, order 0.293) is that it answers every candidate: BLIS answers 0.502 of the points, and on the points both answer the F1 lead is +0.046.  |
-| Where nothing was measured: speculative decoding | With speculation removed from training, Decisim orders the affected pairs better than the learner by +0.218 (+0.144 to +0.297; adjusted p = 0.00327; 17 groups). The simulator's differences carry information the measurements do not.  |
+| Familiar configurations: cases like those in the training data (83 held-out decision cases) | A learner with no simulator input is level with the method. Its front F1 is 0.672 and order 0.716; the learner's are 0.688 and 0.678. the method minus the learner is -0.016 in F1 (-0.037 to +0.004) and +0.039 in order (-0.010 to +0.092); neither is distinguishable from zero. Most of the method's lead over BLIS alone (F1 0.413, order 0.293) is that it answers every candidate: BLIS answers 0.502 of the points, and on the points both answer the F1 lead is +0.046.  |
+| Where nothing was measured: speculative decoding | With speculation removed from training, the method orders the affected pairs better than the learner by +0.218 (+0.144 to +0.297; adjusted p = 0.00327; 17 groups). The simulator's differences carry information the measurements do not.  |
 | Where nothing was measured: data-parallel attention | With it removed from training, +0.127 (+0.038 to +0.240; adjusted p = 0.0367; 18 groups). Weaker evidence than speculation.  |
 | An unmeasured cluster size | The simulator does not help. Differences from the learner are -0.018 (2 GPUs), -0.025 (4), +0.021 (8) and +0.048 (more than 8; 6 groups, too few to detect a modest gain); every adjusted p is 1. Measure at the size you will run.  |
 | Certified pairs | `blis front` marks them (step 4). On the ten folds, 223 of 7,504 eligible pairs (0.030) clear the bound, and 0.924 of them are right (0.881 to 0.955), against 0.691 of all answered pairs and 0.680 of the uncertified. On the 75 non-tuning cases, 83 of 2,062 (0.040) are certified at 0.916. Of 3,510 predicted on-front points, 0 are certified. So a certified pair can be relied on; most pairs are not certified, and front membership almost never is.  |
@@ -239,7 +215,7 @@ measure an unmeasured kind, not an unmeasured model.
 
 ## Part 2. The maintainer's workflow
 
-BLIS and Decisim stay correct as models, engines, hardware and data change by one practice: every
+BLIS and the decision stage stay correct as models, engines, hardware and data change by one practice: every
 change names the rule it follows, runs the checks that rule has, and shows a test that fails without
 it. The checks below are the ones the tree already has. Run them from the repository root unless a
 block says otherwise; the substrate checks run from `substrate/`. `substrate/AGENTS.md` lists the
