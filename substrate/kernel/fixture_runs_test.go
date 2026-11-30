@@ -65,7 +65,7 @@ func fixtureMarking(modelName, section, op, role string, k int) (fixtureMark, bo
 		if err != nil {
 			panic(err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		sc := bufio.NewScanner(f)
 		for sc.Scan() {
 			p := strings.Split(sc.Text(), "\t")
@@ -367,13 +367,13 @@ func fixturePaging(in Inputs, family int) []plan.CachePaging {
 		if err != nil {
 			panic(err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		sc := bufio.NewScanner(f)
 		for sc.Scan() {
 			p := strings.Split(sc.Text(), "\t")
 			var b, a int
-			fmt.Sscanf(p[3], "%d", &b)
-			fmt.Sscanf(p[4], "%d", &a)
+			_, _ = fmt.Sscanf(p[3], "%d", &b)
+			_, _ = fmt.Sscanf(p[4], "%d", &a)
 			pagingOracle[strings.Join(p[:3], "\t")] = plan.CachePaging{Cache: p[2], BlockSize: b, PageAlignment: a}
 		}
 	})

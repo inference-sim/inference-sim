@@ -770,7 +770,7 @@ func (r recordedLayouts) Layout(section string, n model.Node, position int) plan
 		if err != nil {
 			panic(err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		sc := bufio.NewScanner(f)
 		for sc.Scan() {
 			p := strings.Split(sc.Text(), "\t")
@@ -780,10 +780,10 @@ func (r recordedLayouts) Layout(section string, n model.Node, position int) plan
 		}
 	})
 	var nodes []model.Node
-	switch {
-	case section == plan.SectionHead:
+	switch section {
+	case plan.SectionHead:
 		nodes = r.g.Head
-	case section == plan.SectionEmbedding:
+	case plan.SectionEmbedding:
 		nodes = r.g.Embedding
 	default:
 		for _, lk := range r.g.LayerKinds {

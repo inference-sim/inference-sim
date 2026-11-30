@@ -429,13 +429,13 @@ func TestAnArtifactWithAFallbackIsRefusedWhenItsFallbackIsWrong(t *testing.T) {
 		edit func(dir string, m map[string]any)
 		want string
 	}{
-		{"a missing fallback model", func(dir string, m map[string]any) { os.Remove(filepath.Join(dir, FallbackFile(FrontXT))) }, "fallback-XT.json"},
+		{"a missing fallback model", func(dir string, m map[string]any) { _ = os.Remove(filepath.Join(dir, FallbackFile(FrontXT))) }, "fallback-XT.json"},
 		{"no masked features", func(dir string, m map[string]any) { delete(m, "fallback_masked_features") }, "fallback_masked_features is empty"},
 		{"a masked name that is no feature", func(dir string, m map[string]any) { m["fallback_masked_features"] = []any{"dX", "model_id"} }, `"model_id"`},
 		{"version 1 with a masked list", func(dir string, m map[string]any) { m["schema_version"] = 1 }, "schema version 1 has no fallback"},
 		{"a fallback that takes other inputs", func(dir string, m map[string]any) {
 			b, _ := os.ReadFile(filepath.Join("testdata", "artifact", ModelFile(FrontIT)))
-			os.WriteFile(filepath.Join(dir, FallbackFile(FrontIT)), b, 0o644)
+			_ = os.WriteFile(filepath.Join(dir, FallbackFile(FrontIT)), b, 0o644)
 		}, "takes 54 inputs"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
