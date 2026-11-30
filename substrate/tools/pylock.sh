@@ -18,6 +18,7 @@ locks=(
   "catalog/scripts/requirements-dev.in catalog/scripts/requirements-dev.txt 3.12"
   "registry/scripts/requirements.in registry/scripts/requirements.txt 3.11"
   "registry/scripts/requirements-fit.in registry/scripts/requirements-fit.txt 3.11"
+  "tools/frontfit/requirements.in tools/frontfit/requirements.txt 3.12"
 )
 check=false
 [ "${1:-}" = "--check" ] && check=true

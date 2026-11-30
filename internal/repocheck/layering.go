@@ -66,6 +66,8 @@ var Table1 = []Component{
 	// The calibration pre-registrations read the ledger and the contracts' check vocabulary and
 	// nothing else; no other component may import them (their row is the only one naming them).
 	{"pre-registrations", []string{"substrate/prereg/..."}, []string{"substrate/contracts/...", "substrate/ledger/..."}},
+	// The decision stage reads a Result's contracts and nothing else; the simulator's command reads it.
+	{"decision stage", []string{"substrate/decision/..."}, []string{"substrate/contracts/..."}},
 	{"substrate tools", []string{"substrate/tools/..."}, []string{"substrate/..."}},
 }
 
