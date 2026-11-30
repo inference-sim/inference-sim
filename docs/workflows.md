@@ -132,8 +132,7 @@ What to read, and how far to trust it:
   points' errors in a difference of predictions, over training pairs of which one point measurably
   dominates. It uses training rows only (DEC-2) and nothing of your case.
 
-  What it gives, from the held-out folds of the paper's analysis (its protocol, section 62; keys
-  `cert-folds-blis-a10-share` and `-acc`, and `-fon-share` for front points): about nine in ten certified
+  What it gives, from the held-out folds of the evaluation (certified pairs and front points): about nine in ten certified
   pairs are right (0.92), and 3 percent of the pairs with a measured winner are certified. So a certified
   pair can be relied on, most pairs are not certified, and front membership is almost never certifiable:
   the report certifies pairs, not front points. The share is of pairs with a measured winner; the
@@ -221,19 +220,18 @@ agree with the simulated order.
 
 ### When to trust what
 
-The numbers come from the Decisim paper's generated results (the key in the last column), on the
-ported BLIS v0.19.0 base. "Decisim" is the paper's method: the simulator, a posterior over measured
-outcomes and the pairwise stage. The artifact shipped here is the pairwise stage; its own
-held-out grades are in the pull request that added it (inference-sim#2714). An interval is a 95%
+The numbers come from a held-out evaluation on the ported BLIS v0.19.0 base. "Decisim" is the
+method: the simulator, a posterior over measured outcomes and the pairwise stage. The artifact shipped here is the pairwise stage; its own
+held-out grades are in the pull request that added it (inference-sim#2706). An interval is a 95%
 interval.
 
-| You are asking about | What the results say | Key |
-|---|---|---|
-| Familiar configurations: cases like those in the training data (83 held-out decision cases) | A learner with no simulator input is level with Decisim. Decisim's front F1 is 0.672 and order 0.716; the learner's are 0.688 and 0.678. Decisim minus the learner is -0.016 in F1 (-0.037 to +0.004) and +0.039 in order (-0.010 to +0.092); neither is distinguishable from zero. Most of Decisim's lead over BLIS alone (F1 0.413, order 0.293) is that it answers every candidate: BLIS answers 0.502 of the points, and on the points both answer the F1 lead is +0.046. | `x19-f1-dec`, `x19-ord-dec`, `x19-f1-nosimall`, `x19-ord-nosimall`, `x19-d-f1-nosimall`, `x19-d-order-nosimall`, `x19-f1-v19`, `x19-ord-v19`, `x19-cov-v19`, `x19-d-f1common-v19` |
-| Where nothing was measured: speculative decoding | With speculation removed from training, Decisim orders the affected pairs better than the learner by +0.218 (+0.144 to +0.297; adjusted p = 0.00327; 17 groups). The simulator's differences carry information the measurements do not. | `f19-order-nosimall-specon` and its `-lo`, `-hi`, `-p`, `-groups` |
-| Where nothing was measured: data-parallel attention | With it removed from training, +0.127 (+0.038 to +0.240; adjusted p = 0.0367; 18 groups). Weaker evidence than speculation. | `f19-order-nosimall-dpa` and its `-lo`, `-hi`, `-p`, `-groups` |
-| An unmeasured cluster size | The simulator does not help. Differences from the learner are -0.018 (2 GPUs), -0.025 (4), +0.021 (8) and +0.048 (more than 8; 6 groups, too few to detect a modest gain); every adjusted p is 1. Measure at the size you will run. | `f19-order-nosimall-sz2`, `-sz4`, `-sz8`, `-szgt8`, `-sz4-p`, `f19-order-nosimall-szgt8-groups` |
-| Certified pairs | `blis front` marks them (step 4). On the ten folds, 223 of 7,504 eligible pairs (0.030) clear the bound, and 0.924 of them are right (0.881 to 0.955), against 0.691 of all answered pairs and 0.680 of the uncertified. On the 75 non-tuning cases, 83 of 2,062 (0.040) are certified at 0.916. Of 3,510 predicted on-front points, 0 are certified. So a certified pair can be relied on; most pairs are not certified, and front membership almost never is. | `cert-folds-blis-a10-cert`, `-elig`, `-share`, `-acc`, `-acc-lo`, `-acc-hi`, `-accans`, `-unc`, `-fon-cert`, `-fon`; `cert-s40-blis-a10-cert`, `-elig`, `-share`, `-acc` |
+| You are asking about | What the results say |
+|---|---|
+| Familiar configurations: cases like those in the training data (83 held-out decision cases) | A learner with no simulator input is level with Decisim. Decisim's front F1 is 0.672 and order 0.716; the learner's are 0.688 and 0.678. Decisim minus the learner is -0.016 in F1 (-0.037 to +0.004) and +0.039 in order (-0.010 to +0.092); neither is distinguishable from zero. Most of Decisim's lead over BLIS alone (F1 0.413, order 0.293) is that it answers every candidate: BLIS answers 0.502 of the points, and on the points both answer the F1 lead is +0.046.  |
+| Where nothing was measured: speculative decoding | With speculation removed from training, Decisim orders the affected pairs better than the learner by +0.218 (+0.144 to +0.297; adjusted p = 0.00327; 17 groups). The simulator's differences carry information the measurements do not.  |
+| Where nothing was measured: data-parallel attention | With it removed from training, +0.127 (+0.038 to +0.240; adjusted p = 0.0367; 18 groups). Weaker evidence than speculation.  |
+| An unmeasured cluster size | The simulator does not help. Differences from the learner are -0.018 (2 GPUs), -0.025 (4), +0.021 (8) and +0.048 (more than 8; 6 groups, too few to detect a modest gain); every adjusted p is 1. Measure at the size you will run.  |
+| Certified pairs | `blis front` marks them (step 4). On the ten folds, 223 of 7,504 eligible pairs (0.030) clear the bound, and 0.924 of them are right (0.881 to 0.955), against 0.691 of all answered pairs and 0.680 of the uncertified. On the 75 non-tuning cases, 83 of 2,062 (0.040) are certified at 0.916. Of 3,510 predicted on-front points, 0 are certified. So a certified pair can be relied on; most pairs are not certified, and front membership almost never is.  |
 
 Two cautions. The cases are InferenceX decision cases on NVIDIA hardware; the numbers say nothing
 about other families. And the folds remove one kind of setting at a time from training, so they
