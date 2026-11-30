@@ -20,7 +20,7 @@ func TestTheEnginesShardingRulesAreWhatTheGraphsStated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	want := map[string][2]string{}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {

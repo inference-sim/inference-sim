@@ -43,7 +43,7 @@ func readShardingOracle(t *testing.T) []shardingRow {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var out []shardingRow
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
@@ -52,7 +52,9 @@ func readShardingOracle(t *testing.T) []shardingRow {
 			t.Fatalf("a malformed oracle line %q", sc.Text())
 		}
 		var k int
-		fmt.Sscanf(p[4], "%d", &k)
+		if _, err := fmt.Sscanf(p[4], "%d", &k); err != nil {
+			t.Fatalf("a malformed oracle field %q: %v", p[4], err)
+		}
 		out = append(out, shardingRow{p[0], p[1], p[2], p[3], k, p[5], p[6]})
 	}
 	return out
@@ -217,7 +219,7 @@ func TestTheEnginesCachePagingIsWhatTheGraphsStated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	rules := vllmrules.Lookup(rulesVersion)
 	recorded := map[string]bool{}
 	rows := 0
@@ -225,9 +227,15 @@ func TestTheEnginesCachePagingIsWhatTheGraphsStated(t *testing.T) {
 	for sc.Scan() {
 		p := strings.Split(sc.Text(), "\t")
 		var family, block, align int
-		fmt.Sscanf(p[1], "%d", &family)
-		fmt.Sscanf(p[3], "%d", &block)
-		fmt.Sscanf(p[4], "%d", &align)
+		if _, err := fmt.Sscanf(p[1], "%d", &family); err != nil {
+			t.Fatalf("a malformed oracle field %q: %v", p[1], err)
+		}
+		if _, err := fmt.Sscanf(p[3], "%d", &block); err != nil {
+			t.Fatalf("a malformed oracle field %q: %v", p[3], err)
+		}
+		if _, err := fmt.Sscanf(p[4], "%d", &align); err != nil {
+			t.Fatalf("a malformed oracle field %q: %v", p[4], err)
+		}
 		g, err := data.Model(p[0])
 		if err != nil {
 			t.Fatal(err)
