@@ -313,6 +313,22 @@ var decoderTP = map[string]plan.TPLayout{
 
 // decoderTPByArch lists, for each architecture, the nodes whose layout differs from decoderTP's.
 var decoderTPByArch = map[string]map[string]plan.TPLayout{
+	// Architectures catalogued after the engine took the sharding over from the graphs; each entry is held to
+	// the graph's former annotation by testdata/graph-sharding/pre-strip.tsv.
+	"LagunaForCausalLM": {
+		"GEMM/g_proj": "column",
+	},
+	"LongcatFlashNgramForCausalLM": {
+		"GEMM/ngram_post_projs": "replicated",
+		"GEMM/qkv_a_proj_0":     "replicated",
+		"GEMM/qkv_a_proj_1":     "replicated",
+	},
+	"OPTForCausalLM": {
+		"Elementwise/mlp_act": "sharded",
+		"GEMM/lm_head":        "column",
+		"GEMM/project_in":     "replicated",
+		"GEMM/project_out":    "replicated",
+	},
 	"DFlash2DraftModel": {
 		"Elementwise/final_norm": "replicated",
 		"GEMM/lm_head":           "column",
@@ -466,6 +482,13 @@ var collectiveEmit = map[string]emitCondition{
 }
 
 var collectiveEmitByArch = map[string]map[string]emitCondition{
+	"LongcatFlashNgramForCausalLM": {
+		"embedding|false|true|AllReduce|ngram_embed_out|false": "tensor_parallel",
+		"layer|true|true|AllReduce|attn_out_0|false":           "tensor_parallel",
+		"layer|true|true|AllReduce|attn_out_1|false":           "tensor_parallel",
+		"layer|true|true|AllReduce|mlp_out_0|false":            "tensor_parallel",
+		"layer|true|true|AllReduce|mlp_out_1|false":            "tensor_parallel",
+	},
 	"Gemma4ForConditionalGeneration": {
 		"layer|true|true|AllReduce|mlp_out|false": "tensor_parallel",
 	},
