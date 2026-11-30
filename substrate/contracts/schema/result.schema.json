@@ -2080,6 +2080,9 @@
         "hardware": {
           "type": "string"
         },
+        "host_memory_gib": {
+          "type": "number"
+        },
         "nodes": {
           "type": "integer"
         },

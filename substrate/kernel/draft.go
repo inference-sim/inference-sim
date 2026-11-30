@@ -535,6 +535,23 @@ func (k *Kernel) resolveEngram() {
 	k.engramShards = max(k.low.Engram.Shards, 1)
 }
 
+// HostResidentTables is one whole copy of the model's host-resident Engram tables, in bytes, and
+// the shards the engine cuts a copy into (every layer's tables, an aliased one counted by the table
+// it reads). Zero bytes is a model with no table in host memory. A node holds the shards its ranks
+// read, so a caller sizing a node's host memory takes bytes x min(shards, ranks on the node) /
+// shards: a shared copy and an unshared one, each cut over the shards, both reduce to that.
+func (k *Kernel) HostResidentTables() (copyBytes float64, shards int) {
+	for _, l := range k.plan.Layers {
+		for _, gt := range l.Gathers {
+			if gt.Aliased || gt.Control != model.ResidencyEngramCPUOffload || !k.gatherOnHost(gt) {
+				continue
+			}
+			copyBytes += float64(l.Count) * float64(gt.Rows) * float64(gt.RowBytes)
+		}
+	}
+	return copyBytes, max(k.engramShards, 1)
+}
+
 // gatherResidency is where a table resolves to.
 func (k *Kernel) gatherResidency(g price.PlannedGather) model.Residency {
 	if k.gatherOnHost(g) {

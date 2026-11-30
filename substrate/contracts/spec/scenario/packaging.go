@@ -174,3 +174,27 @@ func (pk Packaging) String() string {
 	}
 	return s
 }
+
+// HostMemory is a node's host (CPU) memory and whose figure it is.
+type HostMemory struct {
+	// GiB is the memory of one node. Zero means no source states it, and nothing is checked
+	// against it.
+	GiB float64
+	// Source is SourceStated for the cluster's host_memory_gib, SourceCatalog for the chip's
+	// HostMemoryGiBPerNode, and empty when GiB is zero.
+	Source PackagingSource
+}
+
+// HostMemory resolves the node's host memory (SUB-14): the cluster's host_memory_gib when it
+// states one, since the operator knows the node it provisioned; otherwise the chip entry's
+// HostMemoryGiBPerNode where the product fixes it; otherwise none. A chip that ships in several
+// node types states none, so a scenario on it that wants the host budget checked states it.
+func (c Cluster) HostMemory(chip *hardware.Chip) HostMemory {
+	switch {
+	case c.HostMemoryGiB > 0:
+		return HostMemory{GiB: c.HostMemoryGiB, Source: SourceStated}
+	case chip != nil && chip.HostMemoryGiBPerNode > 0:
+		return HostMemory{GiB: chip.HostMemoryGiBPerNode, Source: SourceCatalog}
+	}
+	return HostMemory{}
+}
