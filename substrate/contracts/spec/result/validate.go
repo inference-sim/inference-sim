@@ -428,6 +428,9 @@ func (f Frame) validate(p *validate.Problems) {
 		p.Field("frame.initial_state.caches", "%q is not %q or %q", f.InitialState.Caches, CachesEmpty, CachesWarmed)
 	}
 	f.Phases.validate(p)
+	if pr := f.Protocol; pr != nil {
+		pr.validate(p)
+	}
 	s := f.Stop
 	if s.Requests < 0 {
 		p.Field("frame.stop.requests", "must not be negative")
@@ -477,6 +480,22 @@ func (f Frame) Accepted() bool {
 		}
 	}
 	return true
+}
+
+func (pr Protocol) validate(p *validate.Problems) {
+	if pr.Name == "" || pr.Source == "" || pr.Statistics == "" {
+		p.Field("frame.protocol", "states a name, the source of its rules and its statistics")
+	}
+	switch pr.InFlightAtEnd {
+	case InFlightCancelled, InFlightAwaited:
+	default:
+		p.Field("frame.protocol.in_flight_at_end", "%q is not %s or %s", pr.InFlightAtEnd, InFlightCancelled, InFlightAwaited)
+	}
+	for name, v := range map[string]*float64{"ramp_up_s": pr.RampUpS, "duration_s": pr.DurationS} {
+		if v != nil && p.FiniteField("frame.protocol."+name, *v) && *v <= 0 {
+			p.Field("frame.protocol."+name, "must be positive when stated")
+		}
+	}
 }
 
 func (ph Phases) validate(p *validate.Problems) {

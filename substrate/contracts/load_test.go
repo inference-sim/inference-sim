@@ -1294,3 +1294,36 @@ func TestLoadWorkloadSpecRefusesRemovedFeatures(t *testing.T) {
 		t.Errorf("a v1 specification was not refused with the removal named:\n%s", msgs)
 	}
 }
+
+// A catalog file whose top-level key is protocol: is a benchmark client's protocol, read strictly:
+// it carries the catalog's comment keys, and a misspelled key anywhere in it is refused.
+func TestParseCatalogWorkloadProtocol(t *testing.T) {
+	const good = `_comment: "provenance"
+protocol:
+  client: c 1.0
+  source: a.py
+  takes: [ramp_up_us, duration_us]
+  by: duration
+  in_flight_at_end: cancelled
+  statistics: x
+  defaults: {ramp_up_us: 5}
+`
+	w, err := ParseCatalogWorkload("workloads/timed.yaml", []byte(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Protocol == nil || w.Name() != "timed" || w.Protocol.Defaults.RampUpUs != 5 || !w.Protocol.TakesValue("duration_us") {
+		t.Fatalf("decoded %+v", w.Protocol)
+	}
+	if p := w.Validate(); !p.OK() {
+		t.Errorf("the protocol must validate:\n%s", p.Error())
+	}
+	for name, bad := range map[string]string{
+		"typo at the top": strings.Replace(good, "protocol:", "protocols:", 1) + "protocol: {}\n",
+		"typo nested":     strings.Replace(good, "defaults: {ramp_up_us: 5}", "defaults: {rampup_us: 5}", 1),
+	} {
+		if _, err := ParseCatalogWorkload("workloads/timed.yaml", []byte(bad)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
