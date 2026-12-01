@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "3a6f9eca2cb7b4c1c93277deb2ac6d81732403fc88e0031e2a33e81c2f74239f",
-      "combined_hash": "3a6f9eca2cb7b4c1c93277deb2ac6d81732403fc88e0031e2a33e81c2f74239f"
+      "hash": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271",
+      "combined_hash": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271"
     },
     "released_data": false,
     "build": "unreleased"
@@ -292,6 +292,7 @@
           "hardware": [
             "a100-80",
             "a100-sxm",
+            "b200",
             "b300",
             "gb200-nvl72",
             "gb300",
@@ -307,8 +308,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521"
         ],
         "kernel_match": "unkeyed"
       },
