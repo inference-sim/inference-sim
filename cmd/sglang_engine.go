@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/env"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -482,4 +483,30 @@ func sglangTwinSpeculation(blk map[string]any, k int) map[string]any {
 		sc["model"] = strings.ToLower(filepath.Base(path))
 	}
 	return sc
+}
+
+// sglangHostDemand is an Environment that answers what a request asks of the admission queue from the
+// SGLang kernel of the pool, and every other question as the Environment it wraps does. The host
+// still adopts the other host overheads (the per-token output cost and the completion cost) through the
+// vLLM twin (adoptSGLangTwin); the registry states the same value for both engines' code, so they agree.
+type sglangHostDemand struct {
+	env.Environment
+	k *latencykernel.Kernel
+}
+
+// HostDemand implements env.Environment.
+func (e sglangHostDemand) HostDemand(_ plan.PoolPlan, promptTokens int) (kernel.HostDemand, error) {
+	return e.k.AdmissionDemand(promptTokens), nil
+}
+
+// sglangHostEnvironment wraps the Environment the host built for an SGLang pool so that the admission
+// demand is priced by the pool's SGLang kernel, whose host coefficients are keyed by SGLang's host
+// code (engines/sglang/code_paths.json), not by the twin's vLLM code. A pool whose kernel the run did
+// not open keeps the Environment it has.
+func sglangHostEnvironment(e env.Environment, pool int) env.Environment {
+	k := sglangKernels.get(pool)
+	if k == nil {
+		return e
+	}
+	return sglangHostDemand{Environment: e, k: k}
 }

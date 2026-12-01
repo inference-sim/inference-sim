@@ -156,7 +156,12 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return sglang.New(cfg, &pricer{k: pool.Kernel, buckets: buckets, width: width}, list)
+	eng, err := sglang.New(cfg, &pricer{k: pool.Kernel, buckets: buckets, width: width}, list)
+	if err != nil {
+		return nil, err
+	}
+	eng.SetHost(lower.HostPlan(&a))
+	return eng, nil
 }
 
 type factory struct{ host Host }
