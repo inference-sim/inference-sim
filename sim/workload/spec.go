@@ -74,30 +74,31 @@ type PhaseSpec struct {
 // ExpandCohorts) and Lifecycle (synthesized from Diurnal/Spike/Drain — exposing
 // Lifecycle directly would create two conflicting paths to the same effect).
 type CohortSpec struct {
-	ID            string          `yaml:"id"`
-	Population    int             `yaml:"population"`
-	TenantID      string          `yaml:"tenant_id,omitempty"`
-	SLOClass      string          `yaml:"slo_class,omitempty"`
-	Model         string          `yaml:"model,omitempty"`
-	Adapter       string          `yaml:"adapter,omitempty"` // LoRA adapter id (registry key; #1464). omitempty => base-model-only (no-op).
-	Arrival       ArrivalSpec     `yaml:"arrival"`
-	InputDist     DistSpec        `yaml:"input_distribution"`
-	OutputDist    DistSpec        `yaml:"output_distribution"`
-	PrefixGroup   string          `yaml:"prefix_group,omitempty"`
-	PrefixSharing string          `yaml:"prefix_sharing,omitempty"` // "shared" (default) or "per_member"
-	Streaming     bool            `yaml:"streaming,omitempty"`
-	RateFraction  float64         `yaml:"rate_fraction"`
-	Diurnal       *DiurnalSpec    `yaml:"diurnal,omitempty"`
-	Spike         *SpikeSpec      `yaml:"spike,omitempty"`
-	Drain         *DrainSpec      `yaml:"drain,omitempty"`
-	PrefixLength  int             `yaml:"prefix_length,omitempty"`
-	Reasoning     *ReasoningSpec  `yaml:"reasoning,omitempty"`
-	ClosedLoop    *bool           `yaml:"closed_loop,omitempty"`
-	Timeout       *int64          `yaml:"timeout,omitempty"`
-	SLOTargetUs   *int64          `yaml:"slo_target_us,omitempty"` // Per-request SLO TTFT target in µs. nil/0 = no target. (R9: pointer)
-	Network       *NetworkSpec    `yaml:"network,omitempty"`
-	Multimodal    *MultimodalSpec `yaml:"multimodal,omitempty"`
-	Phase         string          `yaml:"phase,omitempty"` // the workload phase the members send in (WorkloadSpec.Phases)
+	ID            string            `yaml:"id"`
+	Population    int               `yaml:"population"`
+	TenantID      string            `yaml:"tenant_id,omitempty"`
+	SLOClass      string            `yaml:"slo_class,omitempty"`
+	Model         string            `yaml:"model,omitempty"`
+	Adapter       string            `yaml:"adapter,omitempty"` // LoRA adapter id (registry key; #1464). omitempty => base-model-only (no-op).
+	Arrival       ArrivalSpec       `yaml:"arrival"`
+	InputDist     DistSpec          `yaml:"input_distribution"`
+	OutputDist    DistSpec          `yaml:"output_distribution"`
+	PrefixGroup   string            `yaml:"prefix_group,omitempty"`
+	PrefixSharing string            `yaml:"prefix_sharing,omitempty"` // "shared" (default) or "per_member"
+	Streaming     bool              `yaml:"streaming,omitempty"`
+	RateFraction  float64           `yaml:"rate_fraction"`
+	Diurnal       *DiurnalSpec      `yaml:"diurnal,omitempty"`
+	Spike         *SpikeSpec        `yaml:"spike,omitempty"`
+	Drain         *DrainSpec        `yaml:"drain,omitempty"`
+	PrefixLength  int               `yaml:"prefix_length,omitempty"`
+	Reasoning     *ReasoningSpec    `yaml:"reasoning,omitempty"`
+	ReissueDelay  *ReissueDelaySpec `yaml:"reissue_delay,omitempty"` // as ClientSpec.ReissueDelay
+	ClosedLoop    *bool             `yaml:"closed_loop,omitempty"`
+	Timeout       *int64            `yaml:"timeout,omitempty"`
+	SLOTargetUs   *int64            `yaml:"slo_target_us,omitempty"` // Per-request SLO TTFT target in µs. nil/0 = no target. (R9: pointer)
+	Network       *NetworkSpec      `yaml:"network,omitempty"`
+	Multimodal    *MultimodalSpec   `yaml:"multimodal,omitempty"`
+	Phase         string            `yaml:"phase,omitempty"` // the workload phase the members send in (WorkloadSpec.Phases)
 }
 
 // DiurnalSpec configures sinusoidal rate modulation over a 24-hour cycle.

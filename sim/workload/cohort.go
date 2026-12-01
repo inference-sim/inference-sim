@@ -48,12 +48,13 @@ func ExpandCohorts(cohorts []CohortSpec) []ClientSpec {
 				PrefixLength: cohort.PrefixLength,
 				// Pointer fields shared across all expanded clients.
 				// Safe: workload generation reads but never mutates these fields.
-				Reasoning:   cohort.Reasoning,
-				ClosedLoop:  cohort.ClosedLoop,
-				Timeout:     cohort.Timeout,
-				SLOTargetUs: cohort.SLOTargetUs,
-				Network:     cohort.Network,
-				Multimodal:  cohort.Multimodal,
+				Reasoning:    cohort.Reasoning,
+				ReissueDelay: cohort.ReissueDelay,
+				ClosedLoop:   cohort.ClosedLoop,
+				Timeout:      cohort.Timeout,
+				SLOTargetUs:  cohort.SLOTargetUs,
+				Network:      cohort.Network,
+				Multimodal:   cohort.Multimodal,
 			}
 
 			// Build lifecycle windows from cohort patterns
