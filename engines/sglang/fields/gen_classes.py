@@ -386,11 +386,27 @@ def in_class(c, x):
     return True
 
 
+def proof_is_unread(repo, evidence):
+    """Whether the field's proof file is of kind "unread" (oracle/inertness.py): no code of the serving process reads the
+    variable, so no comparison of it cuts its values and its probes' type is the type of its one class."""
+    proof = evidence.get("proof", "")
+    if not proof.endswith(".json"):
+        return False
+    try:
+        return goldengz.load(os.path.join(repo, proof)).get("kind") == "unread"
+    except (OSError, ValueError):
+        return False
+
+
 def classes_for(src, repo, field, evidence):
     """(value_classes, basis) of one field."""
     sites = comparisons(src, field)
     stated = stated_values(repo, field, evidence)
     kind = field.kind()
+    if kind == "open" and field.source == "env" and proof_is_unread(repo, evidence):
+        # A proven-inert enumeration lists every value (the substrate's rule), which a variable no code reads cannot;
+        # its probes are numbers, and a number class with no threshold is one class that holds them all.
+        kind = "numeric"
     basis = {"name": field.name, "kind": kind, "sites": [{"at": s, "op": op, "values": v if isinstance(v, list) else [v], "expr": e}
                                                         for s, op, v, e in sites], "stated": [{"value": v, "trace": t} for v, t in stated]}
     truth = sorted({s for s, op, _, _ in sites if op == "Truth"}, key=gf.site_order)

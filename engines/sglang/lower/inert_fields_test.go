@@ -51,6 +51,11 @@ func TestEveryInertFieldIsProbedByTheProofItNames(t *testing.T) {
 			}
 			continue
 		}
+		if f.Status == fields.StatusProvenInert && unreadProof(t, f.Evidence.Proof) {
+			// An environment variable no code of the serving process reads has no run to probe it by: its proof
+			// is a scan of the source for its name (oracle/inertness.py, kind unread), held by inertness_test.go.
+			continue
+		}
 		probes := inertProbes[name]
 		if len(probes) < 2 {
 			t.Errorf("%s: classed %s but TestInertFieldsChangeNoDecision states it at %d value(s)", name, f.Status, len(probes))
@@ -94,6 +99,22 @@ func TestEveryInertFieldIsProbedByTheProofItNames(t *testing.T) {
 			t.Errorf("%s: probed as inert but the list does not class it inert", name)
 		}
 	}
+}
+
+// unreadProof reports whether the proof file is of kind unread.
+func unreadProof(t *testing.T, proof string) bool {
+	t.Helper()
+	b, err := os.ReadFile("../" + proof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p struct {
+		Kind string `json:"kind"`
+	}
+	if err := json.Unmarshal(b, &p); err != nil {
+		t.Fatalf("%s: %v", proof, err)
+	}
+	return p.Kind == "unread"
 }
 
 func sortedNames(m map[string]fields.Field) []string {

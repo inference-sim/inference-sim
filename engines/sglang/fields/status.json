@@ -1,6 +1,9 @@
 {
  "engine_version": "1.0.0+c4af57ff93f3",
  "extra_env": [],
+ "extra_config": [
+  "enable_flashinfer_allreduce_fusion"
+ ],
  "dynamic_reads": {
   "python/sglang/kernels/aot/include/utils.h: std::getenv(name)": {
    "reason": "getBoolEnv(name), a helper; its one caller passes a literal",
@@ -1640,6 +1643,33 @@
    },
    "estimation": {
     "rule": "none"
+   }
+  },
+  "config:enable_flashinfer_allreduce_fusion": {
+   "status": "not_modelled",
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2344"
+   },
+   "estimation": {
+    "rule": "none",
+    "approximates": {
+     "mode": {
+      "flashinfer_allreduce_fusion_backend": "auto"
+     },
+     "evidence": "the engine lowers backend auto as the fused all-reduce: two of each layer's norm launches run inside the all-reduce kernel for steps of at most 2048 tokens (lower/pool.go, from layer_boundary/residual/add_norm.py:141-157 and fusions/allreduce.py), and prices that by launch count; the registry's coefficients carry no per-backend all-reduce figure, so the backend that runs does not change the price. SGLang's own migration is the same mapping: server_args.py:227-241 at c4af57ff (REMOVED_FLAGS) says to pass --flashinfer-allreduce-fusion-backend auto in place of --enable-flashinfer-allreduce-fusion, and SGLang v0.5.23 did it itself while the flag was deprecated (arg_groups/serving_hook.py:284-297 at 297e54fd declares flashinfer_allreduce_fusion_backend=auto when the flag is set and the backend is not)",
+     "differs": "the flag was removed in SGLang 1.0 (server_args.py:227-241 at c4af57ff), so a run that set it ran an earlier release, whose fusion used the TRT-LLM all-reduce workspace (flashinfer_comm_fusion.py backend=\"trtllm\" at v0.5.10, line 149). In this release the backend auto is trtllm on SM90 single-node, which is that backend, and mnnvl on Blackwell (SM100 and SM103; layers/flashinfer_comm_fusion.py:77-87), a different kernel from the one the run used: the fusion's launch count is the same, its latency is not priced per backend. SGLang refuses auto across nodes on SM90 (flashinfer_comm_fusion.py:78-84), and the engine resolves every pool with nnodes 1 (the field is not an accepted input), so a Hopper run whose tensor-parallel group spans nodes is priced with a fusion that SGLang 1.0 would refuse for it; the scorer cannot test the node count of an SGLang point (it reads the tensor-parallel size under vLLM's name), so the field list does not state the condition. A run that did not set the flag runs this release's own resolution, which enables the same fusion on the architectures of overrides.py:_FLASHINFER_ALLREDUCE_FUSION_ARCHS at tp > 1 on SM90 and SM100 (arg_groups/overrides.py:1136-1175)",
+     "when": [
+      {
+       "value_in": [
+        "true"
+       ],
+       "compute_capability": {
+        "gte": "9.0",
+        "lt": "11.0"
+       }
+      }
+     ]
+    }
    }
   },
   "config:enable_flexkv": {
@@ -15556,9 +15586,9 @@
    }
   },
   "env:PYTHONNOUSERSITE": {
-   "status": "not_modelled",
+   "status": "proven_inert",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2460"
+    "proof": "oracle/inertness/PYTHONNOUSERSITE.json"
    },
    "estimation": {
     "rule": "none"

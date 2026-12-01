@@ -1,0 +1,33 @@
+{
+ "field": "PYTHONNOUSERSITE",
+ "kind": "unread",
+ "release": "v1.0.0+c4af57ff93f3 c4af57ff93f301846fa1da4c31f8523c08c7510d",
+ "claim": "Reviewed static fact, not a run of SGLang's code: no code file of SGLang's serving process (python/sglang, rust, sgl-router) names PYTHONNOUSERSITE; the result lists every file that does. CPython reads the variable when the interpreter starts, to leave the user's site-packages directory off sys.path. That it changes which installed packages the process can import, and no scheduling, KV-cache or pricing decision of the engine, is a reading of the interpreter's documented behaviour, not something the harness shows. Recorded InferenceX runs state it as an environment variable of the container.",
+ "argument": "reviewed_static_fact",
+ "names": [
+  "PYTHONNOUSERSITE"
+ ],
+ "data_files": [
+  {
+   "file": "python/sglang/cli/_commands/nvidia--Qwen3.8-Flash-Next-NVFP4.json",
+   "why": "a launch recipe's \"env\" object, data for `sglang serve <model>`: cli/interactive.py:run_guide hands the recipe's variables to the child process it execs (os.execvpe, line 110) and compares each with the caller's (os.environ.get(key, env[key]), line 100) to say which of the caller's it kept; it never uses the value. The generator lists the same recipes' keys as a dynamic read (fields/status.json dynamic_reads)."
+  }
+ ],
+ "probes": [
+  {
+   "label": "set (1: the recorded runs)",
+   "value": 1
+  }
+ ],
+ "result": {
+  "sglang_commit": "v1.0.0+c4af57ff93f3 c4af57ff93f301846fa1da4c31f8523c08c7510d",
+  "files_scanned": 7662,
+  "occurrences": {
+   "PYTHONNOUSERSITE": [
+    "python/sglang/cli/_commands/nvidia--Qwen3.8-Flash-Next-NVFP4.json"
+   ]
+  },
+  "problems": [],
+  "verdict": "inert"
+ }
+}
