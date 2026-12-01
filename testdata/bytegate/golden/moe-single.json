@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "675387f74d1f96e71c53e8f5fdad52444c08396da7eb5d00d24631107f89368e",
-      "combined_hash": "675387f74d1f96e71c53e8f5fdad52444c08396da7eb5d00d24631107f89368e"
+      "hash": "3a6f9eca2cb7b4c1c93277deb2ac6d81732403fc88e0031e2a33e81c2f74239f",
+      "combined_hash": "3a6f9eca2cb7b4c1c93277deb2ac6d81732403fc88e0031e2a33e81c2f74239f"
     },
     "released_data": false,
     "build": "unreleased"
@@ -292,7 +292,6 @@
           "hardware": [
             "a100-80",
             "a100-sxm",
-            "b200",
             "b300",
             "gb200-nvl72",
             "gb300",

@@ -35,6 +35,7 @@ PART_WIDE = ("host_admission_per_request", "host_admission_per_token", "host_out
              "host_launch_eager_per_layer", "host_replay_graph_per_step", "host_launch_per_kernel")
 ENTRY = re.compile(r"^  - (\w+):\n(?:(?!  - ).*\n)*", re.M)
 SCOPE = re.compile(r"^(      scope: \{hardware: \[)([^\]]*)(\])((?:, model: \[[^\]]*\])?)((?:, host_cpu: \[[^\]]*\])?)(\})$", re.M)
+ENGINE = re.compile(r"^      # engine: (\w+)$", re.M)
 CODE_IDS = re.compile(r"^      code_ids: .*\n", re.M)
 
 
@@ -65,7 +66,8 @@ def render(text: str, catalog_parts: list[str], cpus: dict[str, str] | None = No
             chips = ", ".join(p for p in catalog_parts if p not in own.get(name, set()))
         cpu = ", ".join(code_keys.host_cpu_of([c.strip() for c in chips.split(",")], cpus))
         scope = s.group(1) + chips + s.group(3) + s.group(4) + ", host_cpu: [" + cpu + "]" + s.group(6)
-        keys = code_keys.code_ids_line(name, ids) + "\n"
+        eng = ENGINE.search(block)
+        keys = code_keys.code_ids_line(name, ids, [eng.group(1)] if eng else None) + "\n"
         rest = CODE_IDS.sub("", block[s.end() + 1:], count=1) if block[s.end() + 1:].startswith("      code_ids:") else block[s.end() + 1:]
         block = block[:s.start()] + scope + "\n" + keys + rest
         out.append(block)
