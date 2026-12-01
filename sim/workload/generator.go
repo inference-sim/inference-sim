@@ -85,6 +85,8 @@ func generateConcurrencySeedsAndBlueprints(
 			if client.ThinkTimeUs > 0 && client.Concurrency > 1 {
 				arrivalTime = int64(u) * client.ThinkTimeUs / int64(client.Concurrency)
 			}
+			// The client's own delay before its first send, from the same stream as every later round's.
+			arrivalTime += reissueDelayFor(session, client.ReissueDelay, 0)
 
 			// Sample token lengths
 			inputLen := inputSampler.Sample(r0.Stream(purposeInputLength))
@@ -127,6 +129,7 @@ func generateConcurrencySeedsAndBlueprints(
 				UnlimitedRounds: true,
 				ContextGrowth:   "", // no accumulation for concurrency clients
 				ThinkTimeUs:     client.ThinkTimeUs,
+				Reissue:         client.ReissueDelay,
 				Timeout:         client.Timeout,
 				Horizon:         horizon,
 				InputSampler:    inputSampler,

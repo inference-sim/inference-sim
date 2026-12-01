@@ -123,28 +123,32 @@ type DrainSpec struct {
 
 // ClientSpec defines a single client's workload behavior.
 type ClientSpec struct {
-	ID           string          `yaml:"id"`
-	TenantID     string          `yaml:"tenant_id"`
-	SLOClass     string          `yaml:"slo_class"`
-	Model        string          `yaml:"model,omitempty"`
-	Adapter      string          `yaml:"adapter,omitempty"` // LoRA adapter id (registry key; #1464). omitempty => base-model-only (no-op).
-	RateFraction float64         `yaml:"rate_fraction"`
-	Concurrency  int             `yaml:"concurrency,omitempty"`
-	ThinkTimeUs  int64           `yaml:"think_time_us,omitempty"`
-	Arrival      ArrivalSpec     `yaml:"arrival"`
-	InputDist    DistSpec        `yaml:"input_distribution"`
-	OutputDist   DistSpec        `yaml:"output_distribution"`
-	PrefixGroup  string          `yaml:"prefix_group,omitempty"`
-	PrefixLength int             `yaml:"prefix_length,omitempty"` // shared prefix token count (default 50)
-	Streaming    bool            `yaml:"streaming"`
-	Network      *NetworkSpec    `yaml:"network,omitempty"`
-	Lifecycle    *LifecycleSpec  `yaml:"lifecycle,omitempty"`
-	Multimodal   *MultimodalSpec `yaml:"multimodal,omitempty"`
-	Reasoning    *ReasoningSpec  `yaml:"reasoning,omitempty"`
-	Timeout      *int64          `yaml:"timeout,omitempty"`       // Per-request timeout in µs. nil = default (300s). 0 = no timeout. (R9: pointer for zero-value)
-	SLOTargetUs  *int64          `yaml:"slo_target_us,omitempty"` // Per-request SLO TTFT target in µs. nil/0 = no target. (R9: pointer)
-	Phase        string          `yaml:"phase,omitempty"`         // the workload phase the client sends in (WorkloadSpec.Phases); required when the workload has phases
-	ClosedLoop   *bool           `yaml:"closed_loop,omitempty"`   // nil = default (true for reasoning/multi-turn). false = open-loop (all rounds pre-generated).
+	ID           string  `yaml:"id"`
+	TenantID     string  `yaml:"tenant_id"`
+	SLOClass     string  `yaml:"slo_class"`
+	Model        string  `yaml:"model,omitempty"`
+	Adapter      string  `yaml:"adapter,omitempty"` // LoRA adapter id (registry key; #1464). omitempty => base-model-only (no-op).
+	RateFraction float64 `yaml:"rate_fraction"`
+	Concurrency  int     `yaml:"concurrency,omitempty"`
+	ThinkTimeUs  int64   `yaml:"think_time_us,omitempty"`
+	// ReissueDelay is the client's own delay between a response's end and its next request
+	// (ReissueDelaySpec), added to think_time_us. nil = none. For a concurrency client, or a
+	// client whose sessions are closed-loop.
+	ReissueDelay *ReissueDelaySpec `yaml:"reissue_delay,omitempty"`
+	Arrival      ArrivalSpec       `yaml:"arrival"`
+	InputDist    DistSpec          `yaml:"input_distribution"`
+	OutputDist   DistSpec          `yaml:"output_distribution"`
+	PrefixGroup  string            `yaml:"prefix_group,omitempty"`
+	PrefixLength int               `yaml:"prefix_length,omitempty"` // shared prefix token count (default 50)
+	Streaming    bool              `yaml:"streaming"`
+	Network      *NetworkSpec      `yaml:"network,omitempty"`
+	Lifecycle    *LifecycleSpec    `yaml:"lifecycle,omitempty"`
+	Multimodal   *MultimodalSpec   `yaml:"multimodal,omitempty"`
+	Reasoning    *ReasoningSpec    `yaml:"reasoning,omitempty"`
+	Timeout      *int64            `yaml:"timeout,omitempty"`       // Per-request timeout in µs. nil = default (300s). 0 = no timeout. (R9: pointer for zero-value)
+	SLOTargetUs  *int64            `yaml:"slo_target_us,omitempty"` // Per-request SLO TTFT target in µs. nil/0 = no target. (R9: pointer)
+	Phase        string            `yaml:"phase,omitempty"`         // the workload phase the client sends in (WorkloadSpec.Phases); required when the workload has phases
+	ClosedLoop   *bool             `yaml:"closed_loop,omitempty"`   // nil = default (true for reasoning/multi-turn). false = open-loop (all rounds pre-generated).
 	// CustomSamplerFactory allows programmatic injection of arrival sampler factories,
 	// bypassing the factory-based construction from Arrival.Process.
 	//
@@ -442,6 +446,9 @@ func validateClient(c *ClientSpec, idx int) error {
 		return fmt.Errorf("%s: concurrency must be non-negative, got %d", prefix, c.Concurrency)
 	}
 	if err := check.DurationUs(prefix+".think_time_us", c.ThinkTimeUs); err != nil {
+		return err
+	}
+	if err := c.ReissueDelay.Validate(prefix + ".reissue_delay"); err != nil {
 		return err
 	}
 	// Mutual exclusion: concurrency and rate_fraction cannot both be set

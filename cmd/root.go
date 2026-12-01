@@ -703,6 +703,15 @@ var runCmd = &cobra.Command{
 				OutputTokensMin: outputTokensMin, OutputTokensMax: outputTokensMax,
 			})
 			spec.Seed = seed
+			// The closed loop's client: its fitted reissue delay, where a profile exists for the
+			// named client (--client or BLIS_CLIENT). No name or no entry, no change.
+			reissue, rErr := workload.ReissueFor(resolveClientName())
+			if rErr != nil {
+				logrus.Fatalf("--client: %v", rErr)
+			}
+			for i := range spec.Clients {
+				spec.Clients[i].ReissueDelay = reissue
+			}
 		} else if workloadType == "distribution" {
 			// Distribution mode → synthesize v2 spec from CLI flags
 			if err := check.PositiveFinite("--rate", rate); err != nil {
@@ -1516,6 +1525,7 @@ func init() {
 	runCmd.Flags().Float64Var(&rate, "rate", 1.0, "Requests arrival per second")
 	runCmd.Flags().IntVar(&numRequests, "num-requests", 100, "Number of requests to generate")
 	runCmd.Flags().IntVar(&concurrency, "concurrency", 0, "Number of concurrent virtual users (closed-loop, mutually exclusive with --rate)")
+	runCmd.Flags().StringVar(&clientName, "client", "", "With --concurrency: the load generator whose fitted timing (a client reissue delay) the closed loop takes, by the identity a client profile is keyed by (BLIS_CLIENT). Empty or a client with no profile is unchanged; 'none' takes none.")
 	runCmd.Flags().IntVar(&thinkTimeMs, "think-time-ms", 0, "Think time in ms between response and next request (concurrency mode)")
 	runCmd.Flags().IntVar(&prefixTokens, "prefix-tokens", 0, "Prefix Token Count")
 	runCmd.Flags().IntVar(&promptTokensMean, "prompt-tokens", defaultPromptMean, "Average Prompt Token Count")

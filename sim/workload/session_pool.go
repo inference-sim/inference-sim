@@ -17,9 +17,17 @@ import (
 // (corpus order, then round-robin clones); admission is strictly in that order.
 type SessionPoolDriver struct {
 	mgr        *SessionManager
-	queued     []*sim.Request // all total round-0 requests (originals + clones), in admission order
-	nextQueued int            // index into queued of the next session to admit
-	totalCount int            // total sessions in the pool (== len of all round-0 requests)
+	queued     []*sim.Request   // all total round-0 requests (originals + clones), in admission order
+	reissue    []sessionReissue // per queued session: its client's reissue delay and the streams it draws from
+	nextQueued int              // index into queued of the next session to admit
+	totalCount int              // total sessions in the pool (== len of all round-0 requests)
+}
+
+// sessionReissue is what the pool driver needs to delay a session's round 0: the client's
+// reissue delay and the session's streams.
+type sessionReissue struct {
+	spec    *ReissueDelaySpec
+	streams sim.Streams
 }
 
 // cloneSampler returns a sampler independent of s for stateful sampler types.
@@ -148,6 +156,14 @@ func BuildSessionPool(blueprints []SessionBlueprint, r0Requests []*sim.Request, 
 		queued:     allR0,
 		totalCount: total,
 	}
+	for i := range allBPs {
+		if allBPs[i].Reissue.Active() {
+			if d.reissue == nil {
+				d.reissue = make([]sessionReissue, total)
+			}
+			d.reissue[i] = sessionReissue{spec: allBPs[i].Reissue, streams: allBPs[i].Streams}
+		}
+	}
 	// Inject the first concurrent sessions immediately.
 	initial := make([]*sim.Request, 0, concurrent)
 	// The client starts its first sessions together, at the first one's recorded start, in corpus
@@ -156,10 +172,11 @@ func BuildSessionPool(blueprints []SessionBlueprint, r0Requests []*sim.Request, 
 	start := d.queued[0].ArrivalTime
 	for i := 0; i < concurrent; i++ {
 		first := d.queued[d.nextQueued]
+		arrival := start + d.reissueDelay(d.nextQueued)
 		if first.Deadline > 0 {
-			first.Deadline += start - first.ArrivalTime
+			first.Deadline += arrival - first.ArrivalTime
 		}
-		first.ArrivalTime = start
+		first.ArrivalTime = arrival
 		initial = append(initial, first)
 		d.nextQueued++
 	}
@@ -197,14 +214,24 @@ func (d *SessionPoolDriver) OnComplete(req *sim.Request, tick int64) []*sim.Requ
 		// (simulator.go deadline guard), mass-cancelling the pool. Preserve the
 		// recorded deadline-relative-to-arrival gap by shifting the deadline by the
 		// same offset. (OTel corpora set no deadline; run corpora do.)
+		arrival := tick + d.reissueDelay(d.nextQueued)
 		if next.Deadline > 0 {
-			next.Deadline += tick - next.ArrivalTime
+			next.Deadline += arrival - next.ArrivalTime
 		}
-		next.ArrivalTime = tick
+		next.ArrivalTime = arrival
 		d.nextQueued++
 		return []*sim.Request{next}
 	}
 	return nil
+}
+
+// reissueDelay is the client's delay before it sends queued session i's round 0: zero when the
+// client states none.
+func (d *SessionPoolDriver) reissueDelay(i int) int64 {
+	if d.reissue == nil {
+		return 0
+	}
+	return reissueDelayFor(d.reissue[i].streams, d.reissue[i].spec, 0)
 }
 
 // OnUnserved handles a pooled request the cluster ended without serving (#2064 review):

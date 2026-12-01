@@ -25,6 +25,7 @@ const (
 	purposeMultimodal       = "multimodal"       // a request's per-modality counts and lengths
 	purposeReasonRatio      = "reason-ratio"     // a round's reasoning share of its output
 	purposeThinkTime        = "think-time"       // a follow-up round's think time
+	purposeReissueDelay     = "reissue-delay"    // a round's client reissue delay (ReissueDelaySpec)
 	purposeDeadlineOffset   = "deadline-offset"  // a follow-up round's recorded deadline offset
 	purposeInputReset       = "input-reset"      // a follow-up round's context-compaction target
 	purposeResetTokens      = "reset-tokens"     // a compaction round's re-seeded context tokens

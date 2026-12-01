@@ -60,12 +60,15 @@ type SessionBlueprint struct {
 	// r), so a round's random inputs do not depend on when earlier rounds completed (DEV-6).
 	Streams          sim.Streams
 	ThinkTimeSampler LengthSampler // optional: per-round think time in µs; nil = use constant ThinkTimeUs
-	Prefix           []sim.TokenID // shared system prompt tokens
-	TenantID         string
-	SLOClass         string
-	Model            string
-	Adapter          string // LoRA adapter id (registry key; #1464). "" = base-model-only.
-	SLOTargetUs      int64  // per-request SLO TTFT target in µs; 0 = no target
+	// Reissue is the client's own delay between a response's end and the next request (a
+	// log-normal draw per round, from the round's stream), added to the think time. nil = none.
+	Reissue     *ReissueDelaySpec
+	Prefix      []sim.TokenID // shared system prompt tokens
+	TenantID    string
+	SLOClass    string
+	Model       string
+	Adapter     string // LoRA adapter id (registry key; #1464). "" = base-model-only.
+	SLOTargetUs int64  // per-request SLO TTFT target in µs; 0 = no target
 }
 
 // activeSession tracks mutable per-session lifecycle state.
@@ -229,7 +232,7 @@ func (sm *SessionManager) OnComplete(req *sim.Request, tick int64) []*sim.Reques
 	rs := roundStreams(bp.Streams, sess.currentRound+1)
 
 	// Horizon guard (BC-19): don't generate follow-ups past horizon
-	thinkTime := bp.plannedThinkUs(sess.currentRound + 1)
+	thinkTime := bp.plannedThinkUs(sess.currentRound+1) + bp.reissueDelayUs(sess.currentRound+1)
 	arrivalTime := tick + thinkTime
 	if arrivalTime > bp.Horizon {
 		sess.state = sessionHorizonInterrupted

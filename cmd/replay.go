@@ -24,6 +24,7 @@ var (
 	replayTraceOutput   string // File prefix for TraceV2 re-export (<prefix>.yaml + <prefix>.csv)
 	replaySessionMode   string
 	replayThinkTimeMs   int
+	clientName          string // --client / BLIS_CLIENT: the load generator whose timing profile the closed loop takes
 	replayThinkTimeDist string // distribution spec for think time (e.g. "lognormal:mu=2.0,sigma=0.6,min=3s,max=30s")
 	// saturationReport is declared in root.go and shared by run and replay
 
@@ -264,6 +265,11 @@ Example:
 			// default, whose requests slice is the complete pre-baked set.
 			if cmd.Flags().Changed("timeout") {
 				applyReplayTimeout(r0Requests, blueprints, requestTimeoutSecs)
+			}
+			// The closed loop's client: its fitted reissue delay, where a profile exists for
+			// the trace's client_id (or the client --client names). No entry, no change.
+			if cErr := workload.ApplyClientProfiles(blueprints, resolveClientName()); cErr != nil {
+				logrus.Fatalf("--client: %v", cErr)
 			}
 			if len(blueprints) == 0 {
 				logrus.Warnf("--session-mode closed-loop: no session records found in trace; all requests injected with fixed timing")
@@ -729,6 +735,7 @@ func init() {
 	registerResultFlags(replayCmd)
 
 	replayCmd.Flags().StringVar(&replaySessionMode, "session-mode", "fixed", `Session replay mode: "fixed" (pre-baked arrivals from trace), "closed-loop" (load-adaptive follow-ups via SessionManager), or "fixed-accumulate" (recorded arrivals + reconstructed accumulate-delta inputs; faithful replay of high-concurrency agentic corpora, #1692)`)
+	replayCmd.Flags().StringVar(&clientName, "client", "", "The load generator whose fitted timing (a client reissue delay) the closed loop takes, by the identity a client profile is keyed by (BLIS_CLIENT). Empty takes the profile of each session's own client_id where one exists; 'none' takes none. A client with no profile is unchanged.")
 	replayCmd.Flags().IntVar(&replayThinkTimeMs, "think-time-ms", 0, "Override think time between session rounds in milliseconds (0 = derive from trace inter-round arrival gaps; mutually exclusive with --think-time-dist; requires --session-mode closed-loop)")
 	replayCmd.Flags().StringVar(&replayThinkTimeDist, "think-time-dist", "", `Think-time distribution spec for closed-loop replay (e.g. "lognormal:mu=2.0,sigma=0.6,min=3s,max=30s" or "constant:value=500ms"). Mutually exclusive with --think-time-ms. Requires --session-mode closed-loop.`)
 	replayCmd.Flags().IntVar(&replayConcurrentSessions, "concurrent-sessions", 0, "Replay a fixed pool of N concurrent closed-loop sessions drawn from the trace corpus (0 = disabled). Implies closed-loop session semantics.")
@@ -836,4 +843,16 @@ func replayRunControls(agx *agentXRun, trace *workload.TraceV2, requests []*sim.
 	// its last arrival), or the end an agentic replay moved it to, so a rerun from the document
 	// stops where this one did (#1871 B2).
 	return runControls{Seed: seed, NumRequests: numRequests, Load: load, Binding: binding}
+}
+
+// clientEnvVar names the client without a flag, as BLIS_CATALOG names the catalog; the flag wins.
+const clientEnvVar = "BLIS_CLIENT"
+
+// resolveClientName is the client the closed loop takes its timing profile from: --client, else
+// BLIS_CLIENT, else "" (each session's own client).
+func resolveClientName() string {
+	if clientName != "" {
+		return clientName
+	}
+	return os.Getenv(clientEnvVar)
 }
