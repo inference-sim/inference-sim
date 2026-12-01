@@ -1,6 +1,8 @@
 package latencykernel
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts"
@@ -23,18 +25,43 @@ func keyedByCode(in Inputs) Inputs {
 	for i, s := range in.Coefficients {
 		c := *s
 		c.Coefficients = append([]coefficient.Entry(nil), s.Coefficients...)
-		for j := range c.Coefficients {
-			switch coefficient.CodePathOf(c.Coefficients[j].Name) {
+		kept := c.Coefficients[:0:0]
+		for _, e := range c.Coefficients {
+			switch coefficient.CodePathOf(e.Name) {
 			case coefficient.CodePathHost:
-				c.Coefficients[j].CodeIDs = []string{testHostCode}
+				e.CodeIDs = []string{testHostCode}
 			case coefficient.CodePathGraphs:
-				c.Coefficients[j].CodeIDs = []string{testGraphsCode}
+				e.CodeIDs = []string{testGraphsCode}
 			}
+			// The registry states some entries once for each engine's code (one engine's entry for a
+			// part, the other's for an overlapping set of parts). With every code made one code they
+			// would be two entries for one deployment, so only the first is kept: the file lists vLLM's
+			// first, and the deployment under test is vLLM's.
+			if len(e.CodeIDs) > 0 && overlapsKept(kept, e) {
+				continue
+			}
+			kept = append(kept, e)
 		}
+		c.Coefficients = kept
 		out[i] = &c
 	}
 	in.Coefficients = out
 	return in
+}
+
+// overlapsKept reports whether an entry of the same name, method and model already kept lists a part e does.
+func overlapsKept(kept []coefficient.Entry, e coefficient.Entry) bool {
+	for _, k := range kept {
+		if k.Name != e.Name || k.Method != e.Method || strings.Join(k.Scope.Model, ",") != strings.Join(e.Scope.Model, ",") {
+			continue
+		}
+		for _, h := range e.Scope.Hardware {
+			if slices.Contains(k.Scope.Hardware, h) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // The CodeID the engine states for the code that does the work decides which engine-path
