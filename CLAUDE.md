@@ -59,6 +59,10 @@ go build -o blis main.go
 
 # Convert a workload/agentic trace to a TraceV2 (preset | servegen | inference-perf | otel | weka)
 ./blis convert preset --name chatbot --rate 10 --num-requests 100
+
+# Rank candidates: Pareto fronts, pair probabilities, certified pairs (docs/workflows.md, Part 1)
+./blis front results/*.json --all-pairs
+./blis front fit --measured <dir> --simulated <dir> --roles roles.json --out <dir>   # refit on measured runs
 ```
 
 ## Testing

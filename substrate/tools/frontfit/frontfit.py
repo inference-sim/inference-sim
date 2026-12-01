@@ -20,7 +20,7 @@ The writer of substrate/decision/artifact/ (design 15.4), for anyone's runs. It 
                records the pointer and digest, never the rows. Its rows with the role held, anchor or undetermined
                are dropped, as the shipped writer drops them.
 
-It writes DIR/artifact.json (schema version 2) and DIR/model-<front>.json and DIR/fallback-<front>.json for
+It writes DIR/artifact.json (schema version 3, with the certification bounds) and DIR/model-<front>.json and DIR/fallback-<front>.json for
 the fronts XI, XT, IT and XIT, in the format `blis front --artifact DIR` loads. Before it writes anything it grades the
 fit on held-out units (DEC-5): the operator's points are held out by model and chip (or by case), each fold is
 fitted without them, and the front F1 and configuration order of the combined rule are reported beside those of the

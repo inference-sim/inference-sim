@@ -173,8 +173,8 @@ func TestAnArtifactWithoutABoundCertifiesNothing(t *testing.T) {
 	}
 }
 
-// The shipped artifact is version 2: it has no certification and certifies nothing. A version 3 artifact is the
-// same files with the bounds; a bound stated in a version 2 artifact, or missing in a version 3, is refused.
+// The shipped artifact is version 3: version 2's files plus the certification bounds. A version 2 artifact still loads
+// and certifies nothing; a bound stated in a version 2 artifact, or missing in a version 3, is refused.
 func TestSchemaVersion3CarriesTheBoundsAndEarlierVersionsLoadWithout(t *testing.T) {
 	s, a, err := LoadShipped(DefaultEpsilon)
 	if err != nil || a.SchemaVersion != ArtifactVersionCertified || s.Cert == nil || s.Cert.Alpha != 0.1 {
