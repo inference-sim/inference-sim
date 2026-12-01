@@ -276,7 +276,7 @@ go test ./cmd -run ClusterMatrix
 
 Rules: one upstream per release (LIF-5; X11 for the pin), SIM-4 (the byte gate), SUB-6 (the cost
 model resolves nothing, so the lowering states every launch), VLM-1 and FID-3 (decisions match the
-upstream, and a golden changes only with a reviewed line).
+upstream, and a golden changes only with a reviewed line). A move that changes prices or scheduling follows step 8 before it lands.
 
 1. State the target: one upstream commit, named in the engine's `Upstream` record
    (`engines/vllm/provenance.go`). Code for another commit does not remain, except a model
@@ -374,7 +374,7 @@ scripts/rederive.sh
    `defaults.yaml` (bias-corrected and accelerated, Holm across lanes, margin 0). Judge the kernel-level gain
    and the end-to-end change together, by model group: a kernel gain that worsens end-to-end is
    investigated for an error it was offsetting before it ships. The held-out verdict is read once,
-   after selection (VAL-6).
+   after selection (VAL-6). A refit that can move the published scores follows step 8.
 
 ### 4. Refresh the shipped decision artifact
 
@@ -462,3 +462,23 @@ may not cut a release (`substrate/AGENTS.md`). Read before tagging:
 - **Commits.** One `Assisted-by: Claude Code (<model id>)` line last, a `Signed-off-by` line, and no
   `Co-Authored-By` line naming a tool (X20). No private names, in any file, commit or description
   (X12).
+
+### 8. Changes that move published accuracy
+
+Two public scoreboards grade BLIS releases:
+- the accuracy dashboard (`inference-sim/accuracy-dashboard`) scores every release on the InferenceX points of the ledger;
+- configiq's simulator scorecard (`redhat-performance/configiq`, published daily) scores a pinned BLIS build on Red Hat's vLLM runs and an InferenceX snapshot. It sends only the model, chip, input and output lengths, tensor-parallel size and concurrency.
+
+A change that can move either one is any change to pricing, scheduling, defaults or coverage. Develop it in stages, using each project's own scoring code as the instrument, with the current release as the baseline:
+
+1. **Validate the instruments.** Run each project's scoring code locally against the current release's binary on about 20 points, and check that it gives that project's published numbers for those points. Don't trust a local score until it does.
+2. **Canary.** About 20 points through both instruments, stratified by engine, model, chip and concurrency, to catch a broken build, new refusals or unit errors in minutes.
+3. **Fixed samples.** About 300 dashboard points and about 200 configiq points, stratified by engine, model group, chip family, concurrency band, workload kind and ledger role, and mostly fit and select units. Keep whole configurations together for configiq, which averages per configuration first. Record the ids and the seed, so every candidate is judged on the same points. A candidate is:
+   - adopted when both headline metrics improve and no model group is worse by a paired sign test (p < 0.05);
+   - set aside when the aggregate is worse or any group is significantly worse.
+   
+   Adopted moves are stacked and the stack is judged again, because fixes interact.
+4. **Full run.** Only the adopted stack runs on the full point sets, through the end-to-end gate of section 3 (item 4) on held-out points, and through both scoreboards' full scoring. A pull request states only these numbers, against the current release.
+
+Anchor data, configiq's included (D9), is measured and never fitted or tuned on. Fits read fit units and choices read select units, as in section 3.
+
