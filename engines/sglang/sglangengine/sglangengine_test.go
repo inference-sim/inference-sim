@@ -265,7 +265,7 @@ func TestTheEngineReadsItsEnvironmentFromTheEnvMap(t *testing.T) {
 		_, err := FactoryFor(h).New(specOf(t, "model_path: m\nmax_running_requests: 8\nenv: {"+env+"}\n"))
 		return err
 	}
-	for _, ok := range []string{"SGLANG_ENABLE_JIT_DEEPGEMM: '1'", "SGLANG_ENABLE_JIT_DEEPGEMM: true",
+	for _, ok := range []string{"PYTHONNOUSERSITE: '1'", "SGLANG_ENABLE_JIT_DEEPGEMM: '1'", "SGLANG_ENABLE_JIT_DEEPGEMM: true",
 		"SGLANG_RADIX_FORCE_MISS: '0'", "SGLANG_RETRACT_DECODE_STEPS: '10', SGLANG_CLIP_MAX_NEW_TOKENS_ESTIMATION: '2048'"} {
 		if err := build(ok); err != nil {
 			t.Errorf("env {%s}: %v", ok, err)

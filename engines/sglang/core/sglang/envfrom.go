@@ -24,7 +24,8 @@ const envIssue = "inference-sim/inference-sim#2460"
 // replace is not the run it describes; the refusals are tested). Python's float() takes decimal text, inf and
 // nan but not C99 hexadecimal floats, which Go's ParseFloat reads, so text with x or X is refused as invalid.
 //
-// A variable the engine reads no value of is refused by name: it is accepted only at the value that is
+// PYTHONNOUSERSITE is accepted at any value: the field list proves it inert (oracle/inertness/PYTHONNOUSERSITE.json).
+// Any other variable the engine reads no value of is refused by name: it is accepted only at the value that is
 // its default (SGLANG_ENABLE_JIT_DEEPGEMM true, environ.py:1348, which only chooses DeepGEMM's kernels;
 // SGLANG_RADIX_FORCE_MISS false, environ.py:722) or not at all.
 func EnvFrom(base Env, raw map[string]any) (Env, error) {
@@ -57,6 +58,9 @@ func EnvFrom(base Env, raw map[string]any) (Env, error) {
 			if on, err = envBool(name, text); err == nil && !on {
 				err = fmt.Errorf("environment variable %s=%s is not modelled: it turns DeepGEMM's kernels off, which the cost model does not price (%s)", name, text, envIssue)
 			}
+		case "PYTHONNOUSERSITE":
+			// CPython reads it at start-up to leave the user's site-packages off sys.path; no code of SGLang's
+			// serving process names it, so it changes no decision (fields.json: proven inert, kind unread).
 		case "SGLANG_RADIX_FORCE_MISS":
 			var on bool
 			if on, err = envBool(name, text); err == nil && on {
