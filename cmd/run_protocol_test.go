@@ -48,7 +48,7 @@ func TestResolveProtocol_DefaultsFillAndStatedValuesOverride(t *testing.T) {
 	spec = closedLoopSpec("timed")
 	spec.DurationUs, spec.WarmupRequests = 450_000_000, 100
 	spec.Clients[0].RampUpUs = 10_000_000
-	p, horizon, err = resolveProtocol(spec, testProtocols(), 1<<62, false, false)
+	p, _, err = resolveProtocol(spec, testProtocols(), 1<<62, false, false)
 	if err == nil {
 		t.Fatalf("a warm-up by request count was accepted by a protocol that takes only a warm-up duration: %+v", p)
 	}
