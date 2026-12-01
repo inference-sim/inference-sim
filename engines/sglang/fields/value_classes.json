@@ -6,6 +6,39 @@
  },
  "limits": "Comparisons are found where the field, or a name the same function assigned from it, is compared with a literal: ==, !=, <, <=, >, >=, in, not in, is None, is not None, and a bare truth test. A value passed to another function, stored in a container or computed before the comparison is not followed, and a ServerArgs field is recognised only through the base names listed in CONFIG_BASES. The classes under-approximate what SGLang does with the field: a field with one class is one no scanned comparison singles out, not one SGLang treats alike at every value.",
  "fields": {
+  "PYTHONNOUSERSITE": {
+   "value_classes": {
+    "type": "numeric",
+    "covered_classes": [
+     0
+    ]
+   },
+   "basis": {
+    "name": "PYTHONNOUSERSITE",
+    "kind": "numeric",
+    "sites": [],
+    "stated": [
+     {
+      "value": 1,
+      "trace": "oracle/inertness/PYTHONNOUSERSITE.json"
+     }
+    ],
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": null,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [],
+      "uncut": true,
+      "covered_by": [
+       "oracle/inertness/PYTHONNOUSERSITE.json"
+      ]
+     }
+    ]
+   }
+  },
   "abort_on_priority_when_disabled": {
    "value_classes": {
     "type": "boolean",

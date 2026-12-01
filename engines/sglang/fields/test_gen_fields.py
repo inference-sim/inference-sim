@@ -63,6 +63,11 @@ FILES = {
             Sched,
             Mem,
         ]
+
+        REMOVED_FLAGS = {
+            "--enable-old-fusion": "use --kv-mode auto",
+            "--show-time-cost": "it had no effect, drop it",
+        }
     ''',
     SRT + "/environ.py": '''
         import os
@@ -160,6 +165,38 @@ class GenFieldsTest(unittest.TestCase):
                                  "plain_field", "schedule_policy", "tp_size"])
         self.assertNotIn("dp_rank", names, "a Derived attribute is computed by SGLang, not set")
         self.assertNotIn("attn_tp_size", names, "nor is an annotated one")
+
+    def test_removed_flags_are_read_from_the_literal_dict_and_named_by_the_field_they_stored_into(self):
+        removed = gen_fields.removed_flags(self.src)
+        self.assertEqual(sorted(removed), ["enable_old_fusion", "show_time_cost"])
+        self.assertEqual(removed["enable_old_fusion"]["flag"], "--enable-old-fusion")
+        self.assertEqual(removed["enable_old_fusion"]["use"], "use --kv-mode auto")
+        self.assertEqual(gen_fields.declarations(self.src)["removed"], removed)
+        self.assertNotIn("enable_old_fusion", gen_fields.config_names(self.src), "a removed flag is no field of the release")
+
+    def test_extra_config_lists_a_removed_flag_a_reviewer_gave_a_rule_and_nothing_else(self):
+        st = status_for(self.src)
+        st["extra_config"] = ["enable_old_fusion"]
+        st["fields"]["config:enable_old_fusion"] = {"status": "not_modelled", "evidence": {"issue": "inference-sim/inference-sim#2344"},
+                                                    "estimation": {"rule": "none"}}
+        doc = gen_fields.build(self.src, st)
+        self.assertIn(("config", "enable_old_fusion"), [(f["source"], f["name"]) for f in doc["fields"]])
+        self.assertNotIn(("config", "show_time_cost"), [(f["source"], f["name"]) for f in doc["fields"]],
+                         "a removed flag no reviewer named is not listed")
+        for bad in ("not_a_removed_flag", "tp_size"):
+            st2 = status_for(self.src)
+            st2["extra_config"] = [bad]
+            with self.assertRaises(SystemExit) as e:
+                gen_fields.build(self.src, st2)
+            self.assertIn(bad, str(e.exception), "a name that is not a removed flag, or is a field, is refused")
+
+    def test_a_status_entry_for_a_removed_flag_with_no_extra_config_is_stale(self):
+        st = status_for(self.src)
+        st["fields"]["config:enable_old_fusion"] = {"status": "not_modelled", "evidence": {"issue": "inference-sim/inference-sim#2344"},
+                                                    "estimation": {"rule": "none"}}
+        with self.assertRaises(SystemExit) as e:
+            gen_fields.build(self.src, st)
+        self.assertIn("config:enable_old_fusion", str(e.exception))
 
     def test_the_no_cli_rule(self):
         decls, cli_only = gen_fields.server_args_declarations(self.src)

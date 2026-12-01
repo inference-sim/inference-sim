@@ -48,12 +48,13 @@ func TestSGLangScenarioRunsEndToEnd(t *testing.T) {
 		status[f.Name] = f.Status
 	}
 	// SGLang main removed enable_flashinfer_allreduce_fusion for flashinfer_allreduce_fusion_backend,
-	// which a recipe leaves at its default; the list carries the new name and not the removed one.
+	// which a recipe leaves at its default. The list names the removed flag only so that a run recorded on an
+	// older release is read with a named substitution; it is never a modelled field of this release.
 	if status["mem_fraction_static"] != fields.StatusModelled {
 		t.Errorf("the recipe's field mem_fraction_static is not classified modelled: %v", status["mem_fraction_static"])
 	}
-	if _, ok := status["enable_flashinfer_allreduce_fusion"]; ok {
-		t.Error("the field list still names enable_flashinfer_allreduce_fusion, which SGLang main removed")
+	if st, ok := status["enable_flashinfer_allreduce_fusion"]; ok && st == fields.StatusModelled {
+		t.Error("the field list models enable_flashinfer_allreduce_fusion, which SGLang main removed")
 	}
 	if status["flashinfer_allreduce_fusion_backend"] == "" {
 		t.Error("the field list does not name flashinfer_allreduce_fusion_backend")

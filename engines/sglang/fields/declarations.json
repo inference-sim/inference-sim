@@ -6155,6 +6155,48 @@
    }
   ]
  },
+ "removed": {
+  "disable_cuda_graph": {
+   "flag": "--disable-cuda-graph",
+   "use": "use --disable-decode-cuda-graph --disable-prefill-cuda-graph",
+   "site": "python/sglang/srt/server_args.py:227"
+  },
+  "disable_fast_image_processor": {
+   "flag": "--disable-fast-image-processor",
+   "use": "use --image-processor-backend pil",
+   "site": "python/sglang/srt/server_args.py:227"
+  },
+  "disable_outlines_disk_cache": {
+   "flag": "--disable-outlines-disk-cache",
+   "use": "it had no effect, drop it",
+   "site": "python/sglang/srt/server_args.py:227"
+  },
+  "enable_dp_attention": {
+   "flag": "--enable-dp-attention",
+   "use": "use --attn-dp-size <N> instead of --dp-size <N> --enable-dp-attention",
+   "site": "python/sglang/srt/server_args.py:227"
+  },
+  "enable_flashinfer_allreduce_fusion": {
+   "flag": "--enable-flashinfer-allreduce-fusion",
+   "use": "use --flashinfer-allreduce-fusion-backend auto",
+   "site": "python/sglang/srt/server_args.py:227"
+  },
+  "monokernel_backend": {
+   "flag": "--monokernel-backend",
+   "use": "use --enable-amd-monokernel instead of --monokernel-backend amd, and --enable-nvidia-megakernel instead of --monokernel-backend msa",
+   "site": "python/sglang/srt/server_args.py:227"
+  },
+  "show_time_cost": {
+   "flag": "--show-time-cost",
+   "use": "it had no effect, drop it",
+   "site": "python/sglang/srt/server_args.py:227"
+  },
+  "triton_attention_reduce_in_fp32": {
+   "flag": "--triton-attention-reduce-in-fp32",
+   "use": "it had no effect, drop it",
+   "site": "python/sglang/srt/server_args.py:227"
+  }
+ },
  "env": {
   "AIP_PREDICT_ROUTE": {
    "read_at": [
