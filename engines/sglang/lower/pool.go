@@ -124,6 +124,12 @@ func asInt(v any) (int, bool) {
 	return 0, false
 }
 
+// HostPlan is the host work SGLang runs around a request, in the plan's neutral words: the identity of
+// the code that does it (Table DC), which keys the engine-path coefficients.
+func HostPlan(*config.ServerArgs) plan.HostPlan {
+	return plan.HostPlan{CodeID: blissglang.CodeIDOf(coefficient.CodePathHost)}
+}
+
 // Pool lowers one pool: it resolves the engine block (Resolve) and states, in the plan's neutral
 // words, every setting SGLang resolved that the cost model prices. Each is read from the SGLang
 // code its comment cites; the cost model applies no default of its own (SUB-6).
@@ -144,7 +150,7 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	p := &out.Plan
 	// The identity of the code that does the host and the launch work (Table DC): the engine-path
 	// coefficients are keyed by it, so a release that changes that code is priced by its own.
-	p.Host.CodeID = blissglang.CodeIDOf(coefficient.CodePathHost)
+	p.Host = HostPlan(a)
 	p.Graphs.CodeID = blissglang.CodeIDOf(coefficient.CodePathGraphs)
 	note := func(name, value, reason string) {
 		out.Notes = append(out.Notes, plan.Note{Name: name, Value: value, Reason: reason})

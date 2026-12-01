@@ -20,6 +20,7 @@ import (
 	"strconv"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
@@ -43,6 +44,10 @@ type Engine struct {
 	pricer Pricer
 	list   fields.FieldList
 	col    *metrics.Collector
+
+	// host is the host work the engine states in its plan (SetHost): the queue requests wait in
+	// before the scheduler sees them, and the identity of the code that does that work.
+	host plan.HostPlan
 
 	nextBatch engine.BatchID
 	inFlight  []*flight
@@ -350,6 +355,17 @@ func kvEvents(reports []sched.Report) []engine.KVEvent {
 	}
 	return out
 }
+
+// SetHost states the host work the engine's plan reports: the code identity that keys the host
+// coefficients, and the queue requests wait in before the scheduler sees them. The host that builds the engine states it from the pool's lowering
+// (lower.HostPlan).
+func (e *Engine) SetHost(h plan.HostPlan) { e.host = h }
+
+// Plan implements engine.Planned. The engine starts no transfer, so the plan states only its host
+// work (plan.HostPlan).
+func (e *Engine) Plan() plan.PoolPlan { return plan.PoolPlan{Host: e.host} }
+
+var _ engine.Planned = (*Engine)(nil)
 
 // TransferDone: the engine starts no transfer yet.
 func (e *Engine) TransferDone(id engine.TransferID, _ bool, now engine.Time) error {
