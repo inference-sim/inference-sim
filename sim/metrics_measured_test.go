@@ -109,6 +109,32 @@ func TestBuildMeasured_PinsTheAiperfDefinitions(t *testing.T) {
 	}
 }
 
+// A window that makes its start a membership bound (a closed-loop run's warm-up) leaves out the
+// requests that completed before it. They are not measured, and they are not cancelled either:
+// they finished. A request that started before the start and completed after it stays.
+func TestBuildMeasured_ACompletedFromStartWindowLeavesOutTheWarmUp(t *testing.T) {
+	m := measuredFixture() // completions: r1 1.1 s, r3 1.3 s, r2 1.7 s, r4 4.4 s; c1 never completes
+	m.MeasuredWindow = &MeasuredWindow{StartUs: 1_500_000, EndUs: 5_000_000, CompletedFromStart: true}
+	out, lat := m.buildMeasured()
+
+	if out.MeasuredCompletedRequests != 2 || out.CancelledRequests != 1 {
+		t.Errorf("completed %d cancelled %d, want r2 r4 completed and only c1 cancelled",
+			out.MeasuredCompletedRequests, out.CancelledRequests)
+	}
+	near(t, "measured_window_s", out.MeasuredWindowS, 3.5)
+	near(t, "output_throughput_tok_s", out.OutputThroughputTokS, (21+5)/3.5)
+	near(t, "e2e mean", lat.e2eMean, (1200+2400)/2.0)
+	near(t, "ttft mean", lat.ttftMean, (200+400)/2.0)
+	near(t, "request_itl_p50", out.RequestITLP50Ms, 275)      // [50 500]
+	near(t, "step_interval_mean", out.StepIntervalMeanMs, 25) // r1's step completed in the warm-up
+	// The same window without the flag bounds the throughput's denominator only: the warm-up
+	// requests are measured, as a replay's window has always treated its start.
+	m.MeasuredWindow = &MeasuredWindow{StartUs: 1_500_000, EndUs: 5_000_000}
+	if got, _ := m.buildMeasured(); got.MeasuredCompletedRequests != 4 {
+		t.Errorf("without CompletedFromStart: completed %d, want 4", got.MeasuredCompletedRequests)
+	}
+}
+
 // An explicit window (a replay's profiling phase) fixes the throughput denominator, and a
 // completion after its end was cancelled in the measured run: it leaves every latency
 // aggregate and joins cancelled_requests.

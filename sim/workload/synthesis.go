@@ -6,6 +6,7 @@ type DistributionParams struct {
 	Rate               float64 // req/s (rate mode; mutually exclusive with Concurrency)
 	Concurrency        int     // number of concurrent sessions (concurrency mode; mutually exclusive with Rate)
 	ThinkTimeMs        int     // inter-round think time in milliseconds (concurrency mode only)
+	RampUpUs           int64   // time over which the users start, in microseconds (concurrency mode only; 0 starts them together)
 	NumRequests        int
 	PrefixTokens       int
 	PromptTokensMean   int
@@ -56,6 +57,7 @@ func SynthesizeFromDistribution(params DistributionParams) *WorkloadSpec {
 		// Concurrency mode: closed-loop sessions drive arrival.
 		client.Concurrency = params.Concurrency
 		client.ThinkTimeUs = int64(params.ThinkTimeMs) * 1000
+		client.RampUpUs = params.RampUpUs
 		// RateFraction and AggregateRate remain zero.
 	} else {
 		// Rate mode: open-loop Poisson/constant arrival.
