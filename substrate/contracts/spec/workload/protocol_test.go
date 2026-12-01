@@ -72,3 +72,42 @@ func TestSpecProtocolFieldsRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestLengthDrawRanges(t *testing.T) {
+	for _, c := range []struct {
+		draw   LengthDraw
+		n      int
+		r      float64
+		lo, hi int
+	}{
+		{DrawLowerFraction, 512, 0.8, 409, 512}, {DrawLowerFraction, 64, 0.8, 51, 64}, {DrawLowerFraction, 100, 1, 100, 100},
+		{DrawSymmetric, 512, 0, 512, 512}, {DrawSymmetric, 512, 0.5, 256, 768}, {DrawSymmetric, 10, 0.95, 1, 20},
+	} {
+		if lo, hi := c.draw.Range(c.n, c.r); lo != c.lo || hi != c.hi {
+			t.Errorf("%s n=%d r=%v: [%d, %d], want [%d, %d]", c.draw, c.n, c.r, lo, hi, c.lo, c.hi)
+		}
+	}
+}
+
+func TestProtocolLengthDrawRefusals(t *testing.T) {
+	d := protocolDef()
+	d.Takes = append(d.Takes, ValueRangeRatio)
+	if p := d.Validate(); p.OK() || !strings.Contains(p.Error(), "length_draw") {
+		t.Errorf("a protocol that takes a range ratio and states no draw: %v", p.Error())
+	}
+	d.LengthDraw = DrawLowerFraction
+	d.Defaults.RandomRangeRatio = 0.8
+	if p := d.Validate(); !p.OK() {
+		t.Errorf("lower-fraction protocol with a default ratio:\n%s", p.Error())
+	}
+	d.LengthDraw = DrawSymmetric
+	d.Defaults.RandomRangeRatio = 1
+	if p := d.Validate(); p.OK() || !strings.Contains(p.Error(), "below 1") {
+		t.Errorf("a symmetric draw at ratio 1: %v", p.Error())
+	}
+	e := protocolDef()
+	e.LengthDraw = DrawSymmetric
+	if p := e.Validate(); p.OK() || !strings.Contains(p.Error(), "no random_range_ratio") {
+		t.Errorf("a draw without the value: %v", p.Error())
+	}
+}

@@ -47,10 +47,14 @@ type Spec struct {
 	// WarmupUs leaves the first WarmupUs of the run out of the measured window, or WarmupRequests
 	// leaves out the window until the request after that many starts. A request counts when it
 	// completes inside the window. At most one is set.
-	WarmupUs       int64              `yaml:"warmup_us,omitempty"`
-	WarmupRequests int                `yaml:"warmup_requests,omitempty"`
-	ServeGenData   *ServeGenDataSpec  `yaml:"servegen_data,omitempty"`
-	InferencePerf  *InferencePerfSpec `yaml:"inference_perf,omitempty"`
+	WarmupUs       int64 `yaml:"warmup_us,omitempty"`
+	WarmupRequests int   `yaml:"warmup_requests,omitempty"`
+	// RandomRangeRatio is the benchmark client's length range in [0, 1]: how it draws each
+	// request's lengths around the clients' constant nominal lengths. The protocol states the
+	// rule (ProtocolDefinition.LengthDraw); zero takes its default.
+	RandomRangeRatio float64            `yaml:"random_range_ratio,omitempty"`
+	ServeGenData     *ServeGenDataSpec  `yaml:"servegen_data,omitempty"`
+	InferencePerf    *InferencePerfSpec `yaml:"inference_perf,omitempty"`
 	// GoodputSLOTargets are per-class latency targets for goodput.
 	GoodputSLOTargets map[string]SLODimTargets `yaml:"goodput_slo_targets,omitempty"`
 }
@@ -228,6 +232,8 @@ const (
 	DistLognormal       DistType = "lognormal"
 	DistEmpirical       DistType = "empirical"
 	DistConstant        DistType = "constant"
+	// DistUniform draws an integer uniformly over [min, max], both included.
+	DistUniform DistType = "uniform"
 )
 
 // distParams are each family's required parameters, as inference-sim's NewLengthSampler
@@ -238,6 +244,7 @@ var distParams = map[DistType][]string{
 	DistParetoLognormal: {"alpha", "xm", "mu", "sigma", "mix_weight"},
 	DistLognormal:       {"mu", "sigma"},
 	DistConstant:        {"value"},
+	DistUniform:         {"min", "max"},
 	DistEmpirical:       nil,
 }
 
@@ -352,6 +359,12 @@ func (s *Spec) Validate() *validate.Problems {
 	p.Merge("", ProtocolValues{DurationUs: s.DurationUs, WarmupUs: s.WarmupUs, WarmupRequests: s.WarmupRequests}.validate())
 	if (s.Protocol != "" || s.DurationUs > 0 || s.WarmupUs > 0 || s.WarmupRequests > 0) && !closedLoop {
 		p.Field("protocol", "protocol, duration_us and the warm-up apply to a closed-loop run; no client states a concurrency")
+	}
+	if math.IsNaN(s.RandomRangeRatio) || s.RandomRangeRatio < 0 || s.RandomRangeRatio > 1 {
+		p.Field("random_range_ratio", "must lie in [0, 1], got %v", s.RandomRangeRatio)
+	}
+	if s.RandomRangeRatio > 0 && s.Protocol == "" {
+		p.Field("random_range_ratio", "is a protocol's value: name the protocol, or state each client's distribution")
 	}
 	if s.Horizon > 0 && s.DurationUs > 0 {
 		p.Field("duration_us", "and horizon both end the run; state one")
@@ -605,7 +618,7 @@ func (a ArrivalSpec) validate(p *validate.Problems, at string) {
 func (d DistSpec) validate(p *validate.Problems, at string) {
 	req, ok := distParams[d.Type]
 	if !ok {
-		p.Field(at+".type", "%q is not gaussian, exponential, pareto_lognormal, lognormal, empirical or constant", d.Type)
+		p.Field(at+".type", "%q is not gaussian, exponential, pareto_lognormal, lognormal, empirical, constant or uniform", d.Type)
 		return
 	}
 	for _, k := range sortedKeys(d.Params) {
@@ -625,6 +638,11 @@ func (d DistSpec) validate(p *validate.Problems, at string) {
 			if _, err := strconv.Atoi(k); err != nil {
 				p.Field(at+".params."+k, "an empirical key is a token count, an integer")
 			}
+		}
+	case DistUniform:
+		lo, hi := d.Params["min"], d.Params["max"]
+		if lo < 1 || lo > hi {
+			p.Field(at+".params", "uniform needs 1 <= min <= max, got min %v, max %v", lo, hi)
 		}
 	case DistExponential, DistLognormal:
 		lo, hasLo := d.Params["min"]

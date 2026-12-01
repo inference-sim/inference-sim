@@ -2,6 +2,7 @@ package workload
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
@@ -31,6 +32,9 @@ type ProtocolDefinition struct {
 	Statistics string `yaml:"statistics"`
 	// Unmodelled lists rules of the client that a run of the simulator does not carry out.
 	Unmodelled []string `yaml:"unmodelled,omitempty"`
+	// LengthDraw is how the client draws each request's lengths around the nominal length n, given
+	// the range ratio r; required when the protocol takes random_range_ratio.
+	LengthDraw LengthDraw `yaml:"length_draw,omitempty"`
 	// Defaults are the values a specification that names the protocol takes when it states none.
 	Defaults ProtocolValues `yaml:"defaults,omitempty"`
 }
@@ -41,6 +45,8 @@ type ProtocolValues struct {
 	DurationUs     int64 `yaml:"duration_us,omitempty"`
 	WarmupUs       int64 `yaml:"warmup_us,omitempty"`
 	WarmupRequests int   `yaml:"warmup_requests,omitempty"`
+	// RandomRangeRatio is the client's range ratio for its random lengths (see LengthDraw).
+	RandomRangeRatio float64 `yaml:"random_range_ratio,omitempty"`
 }
 
 // ProtocolValue names one value a protocol can take.
@@ -51,9 +57,10 @@ const (
 	ValueDuration       ProtocolValue = "duration_us"
 	ValueWarmupDuration ProtocolValue = "warmup_us"
 	ValueWarmupRequests ProtocolValue = "warmup_requests"
+	ValueRangeRatio     ProtocolValue = "random_range_ratio"
 )
 
-var allProtocolValues = []ProtocolValue{ValueRampUp, ValueDuration, ValueWarmupDuration, ValueWarmupRequests}
+var allProtocolValues = []ProtocolValue{ValueRampUp, ValueDuration, ValueWarmupDuration, ValueWarmupRequests, ValueRangeRatio}
 
 // ProtocolEnd is how a client ends a run.
 type ProtocolEnd string
@@ -75,6 +82,30 @@ const (
 	// InFlightAwaited: the client waits for every request.
 	InFlightAwaited InFlightRule = "awaited"
 )
+
+// LengthDraw is a client's rule for drawing request lengths from a range ratio r around a
+// nominal length n; the draw is an integer uniform over the range, both ends included.
+type LengthDraw string
+
+const (
+	// DrawLowerFraction: [floor(r*n), n] (InferenceX's benchmark_serving.py).
+	DrawLowerFraction LengthDraw = "lower_fraction"
+	// DrawSymmetric: [floor(n*(1-r)), ceil(n*(1+r))] (vLLM's random dataset).
+	DrawSymmetric LengthDraw = "symmetric"
+)
+
+// Range is the inclusive range the draw covers for nominal length n at ratio r, at least 1.
+func (d LengthDraw) Range(n int, r float64) (lo, hi int) {
+	switch d {
+	case DrawLowerFraction:
+		lo, hi = int(math.Floor(float64(n)*r)), n
+	case DrawSymmetric:
+		lo, hi = int(math.Floor(float64(n)*(1-r))), int(math.Ceil(float64(n)*(1+r)))
+	default:
+		lo, hi = n, n
+	}
+	return max(lo, 1), max(hi, 1)
+}
 
 // Takes reports whether the protocol has the value.
 func (d *ProtocolDefinition) TakesValue(v ProtocolValue) bool {
@@ -129,6 +160,15 @@ func (d *ProtocolDefinition) Validate() *validate.Problems {
 	default:
 		p.Field("by", "%q is not duration, requests or either", d.By)
 	}
+	if seen[ValueRangeRatio] {
+		switch d.LengthDraw {
+		case DrawLowerFraction, DrawSymmetric:
+		default:
+			p.Field("length_draw", "%q is not %s or %s; a protocol that takes %s states how it draws lengths", d.LengthDraw, DrawLowerFraction, DrawSymmetric, ValueRangeRatio)
+		}
+	} else if d.LengthDraw != "" {
+		p.Field("length_draw", "a protocol that takes no %s states no length draw", ValueRangeRatio)
+	}
 	switch d.InFlightAtEnd {
 	case InFlightCancelled, InFlightAwaited:
 	default:
@@ -136,12 +176,15 @@ func (d *ProtocolDefinition) Validate() *validate.Problems {
 	}
 	v := d.Defaults
 	for name, set := range map[ProtocolValue]bool{ValueRampUp: v.RampUpUs != 0, ValueDuration: v.DurationUs != 0,
-		ValueWarmupDuration: v.WarmupUs != 0, ValueWarmupRequests: v.WarmupRequests != 0} {
+		ValueWarmupDuration: v.WarmupUs != 0, ValueWarmupRequests: v.WarmupRequests != 0, ValueRangeRatio: v.RandomRangeRatio != 0} {
 		if set && !seen[name] {
 			p.Field("defaults."+string(name), "the protocol does not take this value")
 		}
 	}
 	p.Merge("defaults", v.validate())
+	if v.RandomRangeRatio != 0 && d.LengthDraw == DrawSymmetric && v.RandomRangeRatio >= 1 {
+		p.Field("defaults.random_range_ratio", "a symmetric draw needs a ratio below 1")
+	}
 	return p
 }
 
@@ -158,6 +201,9 @@ func (v ProtocolValues) validate() *validate.Problems {
 	}
 	if v.WarmupRequests < 0 {
 		p.Field("warmup_requests", "must not be negative")
+	}
+	if math.IsNaN(v.RandomRangeRatio) || v.RandomRangeRatio < 0 || v.RandomRangeRatio > 1 {
+		p.Field("random_range_ratio", "must lie in [0, 1]")
 	}
 	if v.WarmupUs > 0 && v.WarmupRequests > 0 {
 		p.Field("warmup_us", "a warm-up is a time or a request count, not both")
@@ -198,7 +244,7 @@ func ProtocolNames(m map[string]*CatalogWorkload) []string {
 
 // ValuesFrom reads the values a specification states.
 func (s *Spec) ProtocolValues() ProtocolValues {
-	v := ProtocolValues{DurationUs: s.DurationUs, WarmupUs: s.WarmupUs, WarmupRequests: s.WarmupRequests}
+	v := ProtocolValues{DurationUs: s.DurationUs, WarmupUs: s.WarmupUs, WarmupRequests: s.WarmupRequests, RandomRangeRatio: s.RandomRangeRatio}
 	for _, c := range s.Clients {
 		if c.RampUpUs > v.RampUpUs {
 			v.RampUpUs = c.RampUpUs

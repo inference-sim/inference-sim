@@ -1268,10 +1268,16 @@
         "in_flight_at_end": {
           "type": "string"
         },
+        "length_draw": {
+          "type": "string"
+        },
         "name": {
           "type": "string"
         },
         "ramp_up_s": {
+          "type": "number"
+        },
+        "random_range_ratio": {
           "type": "number"
         },
         "source": {

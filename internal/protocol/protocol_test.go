@@ -34,6 +34,7 @@ type row struct {
 	TTFTUs      *int64 `json:"ttft_us"`
 	E2EUs       *int64 `json:"e2e_us"`
 	OutputToks  int    `json:"output_tokens"`
+	PromptToks  int    `json:"prompt_tokens"`
 	SessionID   string `json:"session_id"`
 	RoundIndex  int    `json:"round_index"`
 	CompletedAt int64  // arrival + e2e, for a completed row
@@ -62,6 +63,8 @@ type result struct {
 			Name          string   `json:"name"`
 			Source        string   `json:"source"`
 			RampUpS       *float64 `json:"ramp_up_s"`
+			RangeRatio    *float64 `json:"random_range_ratio"`
+			LengthDraw    string   `json:"length_draw"`
 			DurationS     *float64 `json:"duration_s"`
 			InFlightAtEnd string   `json:"in_flight_at_end"`
 			Unmodelled    []string `json:"unmodelled"`
@@ -131,6 +134,7 @@ type load struct {
 	protocol       string
 	extra          string // further top-level keys of the specification
 	rampZero       bool   // state ramp_up_us: 0 explicitly
+	gaussianInput  bool   // the input lengths are gaussian, not constant
 }
 
 func (l load) yaml() string {
@@ -160,13 +164,20 @@ func (l load) yaml() string {
     slo_class: batch
     concurrency: %d
     arrival: {process: constant}
-    input_distribution: {type: constant, params: {value: 512}}
+    input_distribution: %s
     output_distribution: {type: constant, params: {value: 64}}
-`, l.users)
+`, l.users, l.inputDist())
 	if l.rampUpUs != 0 || l.rampZero {
 		fmt.Fprintf(&b, "    ramp_up_us: %d\n", l.rampUpUs)
 	}
 	return b.String()
+}
+
+func (l load) inputDist() string {
+	if l.gaussianInput {
+		return "{type: gaussian, params: {mean: 512, std_dev: 10, min: 400, max: 600}}"
+	}
+	return "{type: constant, params: {value: 512}}"
 }
 
 func blisArgs(t *testing.T, specPath string, flags ...string) []string {
@@ -539,5 +550,86 @@ func TestRateWorkloadsRefuseTheProtocol(t *testing.T) {
 	cmd.Stderr = &se
 	if err := cmd.Run(); err == nil || !strings.Contains(se.String(), "closed-loop") {
 		t.Errorf("a rate workload with duration_us: err %v, stderr %q; want a closed-loop refusal", err, se.String())
+	}
+}
+
+// lengths are the distinct prompt and output lengths of the completed requests, and their ranges.
+func lengths(r result) (in, out map[int]bool, inLo, inHi, outLo, outHi int) {
+	in, out = map[int]bool{}, map[int]bool{}
+	inLo, outLo = math.MaxInt, math.MaxInt
+	for _, rw := range r.Rows {
+		if rw.Fate != "completed" {
+			continue
+		}
+		in[rw.PromptToks], out[rw.OutputToks] = true, true
+		inLo, inHi = min(inLo, rw.PromptToks), max(inHi, rw.PromptToks)
+		outLo, outHi = min(outLo, rw.OutputToks), max(outHi, rw.OutputToks)
+	}
+	return
+}
+
+// TestInferenceXDrawsItsLengths: the InferenceX client draws each request's input and output
+// length uniformly over [floor(0.8 n), n], so the users do not stay in lock-step; a ratio of 1
+// is the nominal length; a stated ratio overrides the default.
+func TestInferenceXDrawsItsLengths(t *testing.T) {
+	r := run(t, load{users: 8, protocol: "inferencex-serving", numRequests: 160})
+	in, out, inLo, inHi, outLo, outHi := lengths(r)
+	if inLo < 409 || inHi > 512 || outLo < 51 || outHi > 64 {
+		t.Errorf("prompt lengths [%d, %d] and output lengths [%d, %d] leave [0.8n, n] = [409, 512] and [51, 64]", inLo, inHi, outLo, outHi)
+	}
+	if len(in) < 20 || len(out) < 5 {
+		t.Errorf("%d distinct prompt lengths and %d distinct output lengths: the lengths are not drawn", len(in), len(out))
+	}
+	if p := r.Frame.Protocol; p == nil || p.RangeRatio == nil || *p.RangeRatio != 0.8 || p.LengthDraw != "lower_fraction" {
+		t.Errorf("frame.protocol = %+v, want the range ratio 0.8 and its draw", p)
+	}
+	one := run(t, load{users: 8, protocol: "inferencex-serving", numRequests: 160, extra: "random_range_ratio: 1\n"})
+	in, out, inLo, _, outLo, _ = lengths(one)
+	if len(in) != 1 || len(out) != 1 || inLo != 512 || outLo != 64 {
+		t.Errorf("with random_range_ratio 1 the lengths are %v and %v, want the constant 512 and 64", in, out)
+	}
+	half := run(t, load{users: 8, protocol: "inferencex-serving", numRequests: 160, extra: "random_range_ratio: 0.5\n"})
+	_, _, inLo, inHi, outLo, outHi = lengths(half)
+	if inLo < 256 || inHi > 512 || inLo > 340 || outLo < 32 || outHi > 64 {
+		t.Errorf("with random_range_ratio 0.5 the prompt lengths [%d, %d] and output lengths [%d, %d] are not drawn over [256, 512] and [32, 64]", inLo, inHi, outLo, outHi)
+	}
+}
+
+// TestVLLMBenchServeDrawsNoRangeByDefault: vllm bench serve's random range ratio defaults to 0.0,
+// every length the nominal one; a stated ratio r draws over [floor(n(1-r)), ceil(n(1+r))].
+func TestVLLMBenchServeDrawsNoRangeByDefault(t *testing.T) {
+	r := run(t, load{users: 8, protocol: "vllm-bench-serve", numRequests: 80})
+	if in, out, _, _, _, _ := lengths(r); len(in) != 1 || len(out) != 1 {
+		t.Errorf("default lengths %v and %v, want the constant nominal ones", in, out)
+	}
+	if p := r.Frame.Protocol; p == nil || p.RangeRatio != nil {
+		t.Errorf("frame.protocol = %+v, want no range ratio", p)
+	}
+	h := run(t, load{users: 8, protocol: "vllm-bench-serve", numRequests: 160, extra: "random_range_ratio: 0.5\n"})
+	in, _, inLo, inHi, outLo, outHi := lengths(h)
+	if inLo < 256 || inHi > 768 || outLo < 32 || outHi > 96 || len(in) < 20 || inHi <= 512 {
+		t.Errorf("with random_range_ratio 0.5 the prompt lengths [%d, %d] (%d distinct) and output lengths [%d, %d] are not drawn over [256, 768] and [32, 96]", inLo, inHi, len(in), outLo, outHi)
+	}
+}
+
+// TestLengthRangeRefusals: a protocol without a length draw refuses the ratio by name, and a
+// client without nominal lengths is refused.
+func TestLengthRangeRefusals(t *testing.T) {
+	for name, c := range map[string]struct {
+		l    load
+		want string
+	}{
+		"client that draws none": {load{users: 2, protocol: "guidellm-concurrent", numRequests: 6, extra: "random_range_ratio: 0.8\n"}, "random_range_ratio, which protocol guidellm-concurrent"},
+		"no protocol":            {load{users: 2, numRequests: 6, extra: "random_range_ratio: 0.8\n"}, "protocol's value"},
+		"gaussian lengths":       {load{users: 2, protocol: "inferencex-serving", numRequests: 6, gaussianInput: true}, "not a constant one"},
+		"ratio above 1":          {load{users: 2, protocol: "inferencex-serving", numRequests: 6, extra: "random_range_ratio: 1.5\n"}, "random_range_ratio"},
+		"symmetric at 1":         {load{users: 2, protocol: "vllm-bench-serve", numRequests: 6, extra: "random_range_ratio: 1\n"}, "below 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, stderr, err := try(t, c.l)
+			if err == nil || !strings.Contains(string(stderr), c.want) {
+				t.Errorf("err %v, stderr %q; want a refusal saying %q", err, stderr, c.want)
+			}
+		})
 	}
 }

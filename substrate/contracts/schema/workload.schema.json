@@ -269,7 +269,8 @@
             "pareto_lognormal",
             "lognormal",
             "empirical",
-            "constant"
+            "constant",
+            "uniform"
           ],
           "type": "string"
         }
@@ -525,6 +526,9 @@
         },
         "protocol": {
           "type": "string"
+        },
+        "random_range_ratio": {
+          "type": "number"
         },
         "seed": {
           "type": "integer"

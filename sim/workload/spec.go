@@ -60,6 +60,10 @@ type WorkloadSpec struct {
 	// the window. At most one is set.
 	WarmupUs       int64 `yaml:"warmup_us,omitempty"`
 	WarmupRequests int   `yaml:"warmup_requests,omitempty"`
+	// RandomRangeRatio is the benchmark client's length range, in [0, 1]: its draw of each request's
+	// lengths around the clients' constant nominal lengths (a protocol states the rule, see
+	// ProtocolDefinition.LengthDraw). Zero takes the protocol's default.
+	RandomRangeRatio float64 `yaml:"random_range_ratio,omitempty"`
 }
 
 // PhaseSpec is one stage of a phased workload. The trace header's phase fields (name, start,
@@ -262,7 +266,7 @@ var (
 		"poisson": true, "gamma": true, "weibull": true, "constant": true,
 	}
 	validDistTypes = map[string]bool{
-		"gaussian": true, "exponential": true, "pareto_lognormal": true, "lognormal": true, "empirical": true, "constant": true,
+		"gaussian": true, "exponential": true, "pareto_lognormal": true, "lognormal": true, "empirical": true, "constant": true, "uniform": true,
 	}
 	validCategories = map[string]bool{
 		"": true, "language": true, "multimodal": true, "reasoning": true,
@@ -587,7 +591,7 @@ func validateClient(c *ClientSpec, idx int) error {
 
 func validateDistSpec(prefix string, d *DistSpec) error {
 	if !validDistTypes[d.Type] {
-		return fmt.Errorf("%s: unknown distribution type %q; valid: gaussian, exponential, pareto_lognormal, empirical, constant, lognormal", prefix, d.Type)
+		return fmt.Errorf("%s: unknown distribution type %q; valid: gaussian, exponential, pareto_lognormal, empirical, constant, lognormal, uniform", prefix, d.Type)
 	}
 	for name, val := range d.Params {
 		if math.IsNaN(val) || math.IsInf(val, 0) {
@@ -724,6 +728,9 @@ func (s *WorkloadSpec) validateProtocolValues() error {
 	if s.WarmupRequests < 0 {
 		return fmt.Errorf("warmup_requests must be non-negative, got %d", s.WarmupRequests)
 	}
+	if math.IsNaN(s.RandomRangeRatio) || s.RandomRangeRatio < 0 || s.RandomRangeRatio > 1 {
+		return fmt.Errorf("random_range_ratio must be in [0, 1], got %v", s.RandomRangeRatio)
+	}
 	if s.WarmupUs > 0 && s.WarmupRequests > 0 {
 		return fmt.Errorf("warmup_us and warmup_requests are exclusive: a warm-up is a time or a request count")
 	}
@@ -732,6 +739,9 @@ func (s *WorkloadSpec) validateProtocolValues() error {
 	}
 	if s.DurationUs > 0 && s.Horizon > 0 {
 		return fmt.Errorf("duration_us and horizon both end the run; state one")
+	}
+	if s.RandomRangeRatio > 0 && s.Protocol == "" {
+		return fmt.Errorf("random_range_ratio is a protocol's value: name the protocol, or state each client's distribution")
 	}
 	if s.Protocol != "" || s.DurationUs > 0 || s.WarmupUs > 0 || s.WarmupRequests > 0 {
 		if !s.ClosedLoop() {

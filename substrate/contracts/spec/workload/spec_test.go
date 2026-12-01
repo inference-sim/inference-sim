@@ -73,7 +73,7 @@ func TestSpecRefusals(t *testing.T) {
 			s.Clients[0].Arrival = ArrivalSpec{Process: ArrivalWeibull, CV: f64(20)}
 		}, "clients[0].arrival.cv", "[0.01, 10.4]"},
 		{"non-positive shape", func(s *Spec) { s.Clients[0].Arrival.Shape = f64(0) }, "clients[0].arrival.shape", "positive"},
-		{"unknown distribution", func(s *Spec) { s.Clients[0].InputDist.Type = "uniform" }, "clients[0].input_distribution.type", "is not gaussian"},
+		{"unknown distribution", func(s *Spec) { s.Clients[0].InputDist.Type = "triangular" }, "clients[0].input_distribution.type", "is not gaussian"},
 		{"missing parameter", func(s *Spec) { delete(s.Clients[0].InputDist.Params, "std_dev") }, "clients[0].input_distribution.params", `"std_dev"`},
 		{"non-finite parameter", func(s *Spec) { s.Clients[0].InputDist.Params["mean"] = math.NaN() }, "clients[0].input_distribution.params.mean", "finite"},
 		{"empirical key not a count", func(s *Spec) { s.Cohorts[0].InputDist.Params["x"] = 0.1 }, "cohorts[0].input_distribution.params.x", "token count"},

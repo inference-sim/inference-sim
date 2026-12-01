@@ -501,6 +501,11 @@ type Protocol struct {
 	RampUpS *float64 `yaml:"ramp_up_s,omitempty"`
 	// DurationS is the time at which the run ended, in seconds; absent for a run by request count.
 	DurationS *float64 `yaml:"duration_s,omitempty"`
+	// RandomRangeRatio is the range ratio the run drew its request lengths with, and LengthDraw
+	// the client's rule for the draw (lower_fraction or symmetric); absent when the lengths were
+	// the nominal ones.
+	RandomRangeRatio *float64 `yaml:"random_range_ratio,omitempty"`
+	LengthDraw       string   `yaml:"length_draw,omitempty"`
 	// InFlightAtEnd is what the client does with requests in flight when the run ends:
 	// cancelled (they are not successful) or awaited (the client waits for every request).
 	InFlightAtEnd string `yaml:"in_flight_at_end"`

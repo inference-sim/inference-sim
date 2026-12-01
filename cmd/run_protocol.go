@@ -48,6 +48,8 @@ type runProtocol struct {
 	// warmupUs and warmupRequests leave out the start of the window: at most one is positive.
 	warmupUs       int64
 	warmupRequests int
+	// rangeRatio is the range ratio the request lengths were drawn with; 0 for the nominal lengths.
+	rangeRatio float64
 	// name and def are the catalog protocol the specification named, "" and nil for none.
 	name string
 	def  *schemaworkload.ProtocolDefinition
@@ -72,6 +74,10 @@ func (p runProtocol) frameRecord() *result.Protocol {
 	if p.durationUs > 0 {
 		v := float64(p.durationUs) / 1e6
 		r.DurationS = &v
+	}
+	if p.rangeRatio > 0 {
+		v := p.rangeRatio
+		r.RandomRangeRatio, r.LengthDraw = &v, string(p.def.LengthDraw)
 	}
 	return r
 }
@@ -123,7 +129,8 @@ func resolveProtocol(spec *workload.WorkloadSpec, lookup protocolLookup, horizon
 			field schemaworkload.ProtocolValue
 			set   bool
 		}{{schemaworkload.ValueRampUp, p.rampUpUs > 0}, {schemaworkload.ValueDuration, p.durationUs > 0},
-			{schemaworkload.ValueWarmupDuration, p.warmupUs > 0}, {schemaworkload.ValueWarmupRequests, p.warmupRequests > 0}} {
+			{schemaworkload.ValueWarmupDuration, p.warmupUs > 0}, {schemaworkload.ValueWarmupRequests, p.warmupRequests > 0},
+			{schemaworkload.ValueRangeRatio, spec.RandomRangeRatio > 0}} {
 			if v.set && !p.def.TakesValue(v.field) {
 				return p, horizon, fmt.Errorf("workload spec states %s, which protocol %s (%s) does not take; it takes %v", v.field, p.name, p.def.Client, p.def.Takes)
 			}
@@ -142,6 +149,18 @@ func resolveProtocol(spec *workload.WorkloadSpec, lookup protocolLookup, horizon
 		}
 		if p.warmupUs == 0 && p.warmupRequests == 0 {
 			p.warmupUs, p.warmupRequests = d.WarmupUs, d.WarmupRequests
+		}
+		p.rangeRatio = spec.RandomRangeRatio
+		if p.rangeRatio == 0 {
+			p.rangeRatio = d.RandomRangeRatio
+		}
+		if p.rangeRatio > 0 {
+			if p.def.LengthDraw == schemaworkload.DrawSymmetric && p.rangeRatio >= 1 {
+				return p, horizon, fmt.Errorf("protocol %s draws lengths symmetrically and needs a random_range_ratio below 1, got %v", p.name, p.rangeRatio)
+			}
+			if err := drawLengths(spec, p.def.LengthDraw, p.rangeRatio, p.name); err != nil {
+				return p, horizon, err
+			}
 		}
 		switch p.def.By {
 		case schemaworkload.EndByRequests:
@@ -170,6 +189,39 @@ func resolveProtocol(spec *workload.WorkloadSpec, lookup protocolLookup, horizon
 		return p, horizon, fmt.Errorf("warmup_us (%d) is not shorter than duration_us (%d): nothing would be measured", p.warmupUs, p.durationUs)
 	}
 	return p, horizon, nil
+}
+
+// drawLengths gives each concurrency client the length draw of the benchmark client: a client whose
+// input and output lengths are constant (its nominal lengths n) draws each request's lengths
+// uniformly over the range the protocol's rule states for n and the ratio r. A ratio that leaves
+// the range at n (a lower-fraction draw at 1) changes nothing. A client whose lengths are not
+// constant has no nominal length to draw around, and is refused.
+func drawLengths(spec *workload.WorkloadSpec, draw schemaworkload.LengthDraw, r float64, name string) error {
+	if draw == schemaworkload.DrawLowerFraction && r >= 1 {
+		return nil
+	}
+	for i := range spec.Clients {
+		c := &spec.Clients[i]
+		if c.Concurrency <= 0 {
+			continue
+		}
+		for _, d := range []struct {
+			what string
+			dist *workload.DistSpec
+		}{{"input_distribution", &c.InputDist}, {"output_distribution", &c.OutputDist}} {
+			if d.dist.Type != "constant" {
+				return fmt.Errorf("protocol %s draws each request's lengths around a nominal length with random_range_ratio %v; client %s states a %s %s, not a constant one (state the nominal length, or random_range_ratio: 1)",
+					name, r, c.ID, d.dist.Type, d.what)
+			}
+			n := int(d.dist.Params["value"])
+			lo, hi := draw.Range(n, r)
+			if lo == hi {
+				continue
+			}
+			*d.dist = workload.DistSpec{Type: "uniform", Params: map[string]float64{"min": float64(lo), "max": float64(hi)}}
+		}
+	}
+	return nil
 }
 
 // applyMeasurementWindow sets the measured window the protocol states on the run's aggregate
