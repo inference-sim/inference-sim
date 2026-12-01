@@ -778,8 +778,7 @@ func (r *Result) validateRows(p *validate.Problems) {
 		}
 		if row.Preemptions < 0 {
 			p.Field(at+".preemptions", "must not be negative")
-		}
-		if len(row.PreemptedAtUs) != 0 && len(row.PreemptedAtUs) != row.Preemptions {
+		} else if len(row.PreemptedAtUs) != row.Preemptions {
 			p.Field(at+".preempted_at_us", "has %d times but preemptions is %d", len(row.PreemptedAtUs), row.Preemptions)
 		}
 		for j, t := range row.PreemptedAtUs {

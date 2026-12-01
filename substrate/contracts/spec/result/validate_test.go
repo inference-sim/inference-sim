@@ -406,6 +406,7 @@ func TestEachFailureModeIsRefused(t *testing.T) {
 		{"completion index out of range", row(0, func(x *RequestRow) { x.CompletionIndex = 3 }), "request_rows[0].completion_index", "lies in [1, 2]"},
 		{"completion index given twice", row(1, func(x *RequestRow) { x.CompletionIndex = 1 }), "request_rows[1].completion_index", "two requests"},
 		{"negative preemptions", row(0, func(x *RequestRow) { x.Preemptions = -1 }), "request_rows[0].preemptions", "negative"},
+		{"preemptions without times", row(0, func(x *RequestRow) { x.Preemptions = 1 }), "request_rows[0].preempted_at_us", "has 0 times but preemptions is 1"},
 		{"preemption times that do not match the count", row(0, func(x *RequestRow) { x.Preemptions = 2; x.PreemptedAtUs = []int64{50} }), "request_rows[0].preempted_at_us", "has 1 times but preemptions is 2"},
 		{"preemption before arrival", row(1, func(x *RequestRow) { x.Preemptions = 1; x.PreemptedAtUs = []int64{4} }), "request_rows[1].preempted_at_us", "before the request's arrival"},
 		{"preemption times out of order", row(0, func(x *RequestRow) { x.Preemptions = 2; x.PreemptedAtUs = []int64{60, 50} }), "request_rows[0].preempted_at_us", "previous preemption"},

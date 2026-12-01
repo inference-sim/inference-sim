@@ -821,8 +821,9 @@ type RequestRow struct {
 	// Preemptions is how many times the engine preempted the request: freed its KV blocks
 	// and returned it to the waiting queue, to recompute its tokens when it runs again.
 	// PreemptedAtUs holds the simulated time of each, in order; its length equals
-	// Preemptions. The instance is the row's Instance. Both are absent for a request never
-	// preempted.
+	// Preemptions. For a disaggregated request, both fold its prefill and decode
+	// preemptions together (while Instance names only the decode instance). Both are absent
+	// for a request never preempted.
 	Preemptions   int     `yaml:"preemptions,omitempty"`
 	PreemptedAtUs []int64 `yaml:"preempted_at_us,omitempty"`
 

@@ -2012,7 +2012,8 @@ func (c *ClusterSimulator) projectPDMetrics() {
 		dec := parent.DecodeSubReqID  // "req_N_decode"
 		pid := parent.ID              // "req_N"
 		// Preemptions of either sub-request belong to the parent's row, in time order, so the
-		// rows' counts still sum to PreemptionCount.
+		// rows' counts still sum to PreemptionCount. A parent ID is never independently
+		// populated in RequestPreemptions before this fold (matching the rekeys below).
 		if times := append(slices.Clone(m.RequestPreemptions[pfx]), m.RequestPreemptions[dec]...); len(times) > 0 {
 			slices.Sort(times)
 			delete(m.RequestPreemptions, pfx)
