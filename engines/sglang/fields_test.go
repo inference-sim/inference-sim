@@ -167,7 +167,12 @@ type declarations struct {
 		NoArg bool     `json:"no_arg"`
 	} `json:"server_args"`
 	CLIOnly map[string]json.RawMessage `json:"cli_only"`
-	Env     map[string]json.RawMessage `json:"env"`
+	// Removed are the flags the release removed and still registers to refuse (server_args.py REMOVED_FLAGS).
+	Removed map[string]struct {
+		Flag string `json:"flag"`
+		Use  string `json:"use"`
+	} `json:"removed"`
+	Env map[string]json.RawMessage `json:"env"`
 }
 
 // fields/declarations.json and fields.json are written from the same source by the same
@@ -195,8 +200,12 @@ func TestTheDeclarationsCoverExactlyTheConfigurationFields(t *testing.T) {
 		listed[f.Name] = true
 		_, sa := d.ServerArgs[f.Name]
 		_, cli := d.CLIOnly[f.Name]
-		if !sa && !cli {
+		_, removed := d.Removed[f.Name]
+		if !sa && !cli && !removed {
 			t.Errorf("config:%s is in fields.json and has no declaration", f.Name)
+		}
+		if !sa && !cli && config.IsField(f.Name) {
+			t.Errorf("config:%s is only a removed flag, and config/ builds it as a ServerArgs field", f.Name)
 		}
 	}
 	for n, decl := range d.ServerArgs {

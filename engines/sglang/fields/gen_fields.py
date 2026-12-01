@@ -37,7 +37,10 @@ An environment variable is named as it is read. The list holds every field of th
 (python/sglang/srt/environ.py: each NAME = Env*(...)), the deprecated_name of an Env*WithAlias
 field, every key of _DEPRECATED_ENVS, and every variable SGLang reads by a literal name (READ
 RULE below). status.json's "extra_env" adds a variable a reviewer decides belongs in the list
-although no literal read names it. environ.py also rewrites every SGL_<X> variable to SGLANG_<X>
+although no literal read names it. status.json's "extra_config" adds the name of a flag the
+release removed (server_args.py's REMOVED_FLAGS) that a reviewer decides the list states, because a run of an
+earlier release set it and its estimation rule says what that means here; fields/declarations.json records
+every removed flag under "removed". environ.py also rewrites every SGL_<X> variable to SGLANG_<X>
 at import (_handle_deprecated_envs); that names no variable of its own, so each SGLANG_ entry
 stands for both spellings.
 
@@ -388,6 +391,35 @@ def server_args_declarations(src):
 def config_names(src):
     decls, cli_only = server_args_declarations(src)
     return sorted(set(decls) | set(cli_only))
+
+
+def removed_flags(src):
+    """{dest: {"flag", "use", "site"}} for each flag of server_args.py's REMOVED_FLAGS dict literal: a flag the
+    release removed but still registers, only to stop a launch that passes it and say what to use instead.
+    The dest is the field the flag stored into before the release removed it. A release with no such dict
+    removed none."""
+    path = os.path.join(src, SERVER_ARGS)
+    for n in parse(path).body:
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
+                and n.targets[0].id == "REMOVED_FLAGS":
+            ok, val = literal(n.value)
+            if not ok or not all(isinstance(k, str) and isinstance(v, str) for k, v in val.items()):
+                raise SystemExit("gen_fields: %s:%d: REMOVED_FLAGS is not a literal dict of strings" % (SERVER_ARGS, n.lineno))
+            return {k.lstrip("-").replace("-", "_"): {"flag": k, "use": v, "site": "%s:%d" % (SERVER_ARGS, n.lineno)}
+                    for k, v in sorted(val.items())}
+    return {}
+
+
+def extra_config_names(src, status):
+    """The configuration names status.json's "extra_config" adds: each must be a flag the release removed (REMOVED_FLAGS)
+    and no field of the release, so the list states what an earlier release's run that set it means here."""
+    removed = removed_flags(src)
+    decls, cli_only = server_args_declarations(src)
+    bad = [n for n in status.get("extra_config", []) if n not in removed or n in decls or n in cli_only]
+    if bad:
+        raise SystemExit("gen_fields: extra_config names %s, which are not flags in the release's REMOVED_FLAGS (or are fields of it)"
+                         % ", ".join(bad))
+    return sorted(set(status.get("extra_config", [])))
 
 
 # ---------------------------------------------------------------- environment variables
@@ -790,7 +822,7 @@ def key(source, name):
 
 
 def build(src, status, value_classes=None):
-    derived = [("config", n) for n in config_names(src)] + \
+    derived = [("config", n) for n in sorted(set(config_names(src)) | set(extra_config_names(src, status)))] + \
         [("env", n) for n in env_names(src, status.get("extra_env", []), status.get("dynamic_reads", {}))]
     entries = status["fields"]
     missing = [key(s, n) for s, n in derived if key(s, n) not in entries]
@@ -831,6 +863,7 @@ def declarations(src):
         "generator": "fields/gen_fields.py --declarations",
         "server_args": {k: decls[k] for k in sorted(decls)},
         "cli_only": {k: cli_only[k] for k in sorted(cli_only)},
+        "removed": removed_flags(src),
         "env": env_out,
     }
 
