@@ -370,24 +370,23 @@ func pdBreakdown(pd *cluster.PDMetrics, tierLinks map[string]int, peer cluster.P
 	if pd.TransferDuration.Count > 0 {
 		out["kv_transfer_p90_ms"] = pd.TransferP90 / 1e3
 	}
-	if pd.LinkPeakConcurrent != nil && pd.TransferQueueDelay.Count > 0 {
+	// Peer WRITEs share links even when the P/D pull contention flag is off.
+	if (pd.LinkPeakConcurrent != nil || pd.P2PWrites > 0) && pd.TransferQueueDelay.Count > 0 {
 		dist("kv_transfer_queue_delay", pd.TransferQueueDelay)
 		out["kv_transfer_queue_delay_p90_ms"] = pd.TransferQueueDelayP90 / 1e3
-		for _, link := range sortedMapKeys(pd.LinkPeakConcurrent) {
-			putUnique(out, "link_peak_concurrent_transfers_"+slugPart(link), float64(pd.LinkPeakConcurrent[link]))
-		}
 	}
-	if pd.LinkPeakConcurrent == nil {
+	links := pd.LinkPeakConcurrent
+	if links == nil {
 		// Handoffs priced alone: the links tier copies shared still state it.
-		for _, link := range sortedMapKeys(tierLinks) {
-			putUnique(out, "link_peak_concurrent_transfers_"+slugPart(link), float64(tierLinks[link]))
-		}
+		links = tierLinks
+	}
+	for _, link := range sortedMapKeys(links) {
+		putUnique(out, "link_peak_concurrent_transfers_"+slugPart(link), float64(links[link]))
 	}
 	putPeer(out, peer)
 	if pd.P2PHandoffs > 0 {
-		// The handoffs that went through the p2p tier: how many, how many moved no KV (the prompt was
-		// recomputed or already held), and the WRITEs that served the rest. kv_transfer_*_ms above is
-		// the time of those WRITEs.
+		// Count peer handoffs, those that produced output without a landed WRITE, and
+		// the WRITEs that landed. kv_transfer_*_ms states the transfer times.
 		putUnique(out, "p2p_handoffs", float64(pd.P2PHandoffs))
 		putUnique(out, "p2p_handoffs_without_write", float64(pd.P2PHandoffsWithoutWrite))
 		putUnique(out, "p2p_writes", float64(pd.P2PWrites))

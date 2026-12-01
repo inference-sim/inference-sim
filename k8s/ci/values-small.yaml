@@ -68,6 +68,37 @@ template:
           capabilities: {drop: [ALL]}
         volumeMounts:
           - {name: home, mountPath: /runner-home}
+      # The toolchains setup-go and setup-node would otherwise download on every job, copied into the
+      # runner's tool cache in setup-go's and setup-node's own layout (<tool>/<version>/x64 and an
+      # x64.complete marker), so both find them and skip the download. The node pulls each image once
+      # and keeps it, so a pod on that node starts with them. A version these do not hold (a changed
+      # substrate/contracts/toolchain, or a node-version past 22.23.4) is downloaded as before, so
+      # bump the golang digest with the toolchain file; scripts/ci_toolcache_test.go pairs the digest
+      # with its Go version. Public images pinned by digest.
+      - name: go-toolchain
+        image: docker.io/library/golang@sha256:5cf287a799e6b94384bad13d16b14904c531f51ba65792237e122ce42b392f61
+        command: ["bash", "-c", "set -euo pipefail; v=$(head -n1 /usr/local/go/VERSION); d=/runner-work/_tool/go/${v#go}; mkdir -p $d/x64; tar -C /usr/local/go -cf - . | tar -C $d/x64 -xf -; touch $d/x64.complete"]
+        resources:
+          requests: {cpu: "1", memory: 1Gi}
+          limits: {cpu: "1", memory: 1Gi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          privileged: false
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+          - {name: work, mountPath: /runner-work}
+      - name: node-toolchain
+        image: docker.io/library/node:22.23.4-bookworm-slim@sha256:5ec23b7c622b00547753bc6ffd78085dd868a68aeb41c8e0a1418f033e13d96d
+        command: ["bash", "-c", "set -euo pipefail; d=/runner-work/_tool/node/$(node -p process.versions.node); mkdir -p $d/x64; tar -C /usr/local -cf - bin/node bin/npm bin/npx bin/corepack include/node lib/node_modules | tar -C $d/x64 -xf -; touch $d/x64.complete"]
+        resources:
+          requests: {cpu: "1", memory: 1Gi}
+          limits: {cpu: "1", memory: 1Gi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          privileged: false
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+          - {name: work, mountPath: /runner-work}
     containers:
       - name: runner
         image: docker.io/library/buildpack-deps:noble@sha256:924bf5a2e44d8ad64669df739cc3a7d331dfb0a5b41815f0ca71a4819a503e8a
@@ -75,6 +106,8 @@ template:
         workingDir: /home/runner
         env:
           - {name: HOME, value: /home/runner}
+          # The tool cache the toolchain init containers fill, named so the runner cannot pick another.
+          - {name: RUNNER_TOOL_CACHE, value: /home/runner/_work/_tool}
           # The tools init container's jq first; the rest is the image's own PATH.
           - {name: PATH, value: "/home/runner/tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
         resources:
@@ -93,9 +126,9 @@ template:
           - {name: home, mountPath: /home/runner}
           - {name: work, mountPath: /home/runner/_work}
     volumes:
-      # The runner, its tools and the home directory (the Go build cache, the tool cache).
+      # The runner, its tools and the home directory (the Go build cache).
       - name: home
         emptyDir: {sizeLimit: 20Gi}
-      # The checkout. Both volumes go with the pod.
+      # The checkout and the tool cache. Both volumes go with the pod.
       - name: work
         emptyDir: {sizeLimit: 40Gi}

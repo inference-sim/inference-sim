@@ -575,6 +575,52 @@ func TestPDParentE2E_ProjectionBranches(t *testing.T) {
 	}
 }
 
+func TestPDParentMetrics_TimeoutFirstTokenBoundary(t *testing.T) {
+	const arrival, deadline int64 = 100, 500
+	for _, tc := range []struct {
+		name       string
+		first      int64
+		wantOutput bool
+	}{
+		{name: "before deadline", first: deadline - 1, wantOutput: true},
+		{name: "at deadline", first: deadline, wantOutput: true},
+		{name: "after deadline", first: deadline + 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := sim.NewMetrics()
+			parent := &ParentRequest{
+				ID: "parent", PrefillSubReqID: "prefill", DecodeSubReqID: "decode",
+				OriginalRequest: &sim.Request{ID: "parent", ArrivalTime: arrival},
+				ArrivalTime:     arrival, CompletionTime: deadline, DecodeInstanceID: "decoder",
+				DecodeSubReq: &sim.Request{
+					ID: "decode", State: sim.StateTimedOut, ArrivalTime: arrival,
+					TTFTSet: true, FirstTokenTime: tc.first - arrival,
+				},
+			}
+			m.RequestTTFTs[parent.PrefillSubReqID] = 150
+			m.RequestTTFTs[parent.DecodeSubReqID] = float64(tc.first - arrival)
+			m.Requests[parent.DecodeSubReqID] = sim.NewRequestMetrics(parent.DecodeSubReq, float64(arrival)/1e6)
+			cs := &ClusterSimulator{
+				aggregatedMetrics: m,
+				parentRequests:    map[string]*ParentRequest{parent.ID: parent},
+			}
+			cs.projectPDMetrics()
+
+			got, hasTTFT := m.RequestTTFTs[parent.ID]
+			_, hasRow := m.Requests[parent.ID]
+			if hasTTFT != tc.wantOutput || hasRow != tc.wantOutput {
+				t.Errorf("TTFT present = %v, metric row present = %v, want both %v", hasTTFT, hasRow, tc.wantOutput)
+			}
+			if hasTTFT && got != float64(tc.first-arrival) {
+				t.Errorf("TTFT = %v, want %d", got, tc.first-arrival)
+			}
+			if _, ok := m.RequestE2Es[parent.ID]; ok {
+				t.Error("a timed-out request has no completed latency")
+			}
+		})
+	}
+}
+
 // TestPDParentMetrics_NoTokenExcludedFromLatency is the companion invariant test
 // for issue #1511. A PD-disaggregated parent that reaches a terminal CompletionTime
 // but emitted NO token — the three no-token outcomes of the drop/timeout taxonomy —
@@ -584,7 +630,8 @@ func TestPDParentE2E_ProjectionBranches(t *testing.T) {
 // completed has an E2E and a completion time -- a timeout AFTER the first token is still
 // a timeout, as on the non-P/D path.
 //
-// Discriminator: parent.DecodeSubReq != nil && len(parent.DecodeSubReq.ITL) > 0.
+// These fixtures use inter-token gaps to identify served output.
+// TestPDParentMetrics_TimeoutFirstTokenBoundary covers explicit first-token stamps.
 //
 //	| outcome                       | DecodeSubReq | ITL | served token | parent entries       |
 //	| successful decode             | non-nil      | ≥1  | yes          | present              |

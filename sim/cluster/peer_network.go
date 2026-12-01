@@ -191,7 +191,8 @@ func (cs *ClusterSimulator) recordP2PWrite(request string, start, land, alone in
 		p.P2PWriteStart = start
 	}
 	p.P2PWriteLand = max(p.P2PWriteLand, land)
-	p.P2PWriteAloneTicks += alone
+	p.P2PWriteDurationTicks += land - start
+	p.P2PWriteQueueDelayTicks += max(0, land-start-alone)
 	p.P2PWrites++
 }
 

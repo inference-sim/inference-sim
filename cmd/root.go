@@ -1188,14 +1188,15 @@ var runCmd = &cobra.Command{
 			if traceArrivals == nil {
 				logrus.Fatalf("Trace export: arrival hook was not installed but --trace-output=%q is set — install/export branches diverged", traceOutput)
 			}
-			records := workload.RequestsToTraceRecords(traceArrivals)
+			exportedRequests := traceRequestsWithOutcomes(cs, traceArrivals)
+			records := workload.RequestsToTraceRecords(exportedRequests)
 			// #1914 (INV-13): accumulate sessions export as per-round deltas under a header that
 			// says so; absolute rounds would replay without the reuse of the previous round's
 			// context. The re-export is also what fixed-accumulate replay reads.
 			var growth tracespec.ContextGrowth
 			if allSessionsAccumulate(wl) {
 				var rErr error
-				records, rErr = workload.ReExportClosedLoopRecords(traceArrivals, thinkUsByReqID, "accumulate")
+				records, rErr = workload.ReExportClosedLoopRecords(exportedRequests, thinkUsByReqID, "accumulate")
 				if rErr != nil {
 					logrus.Fatalf("Trace export of accumulate sessions: %v", rErr)
 				}
@@ -1205,7 +1206,7 @@ var runCmd = &cobra.Command{
 				// Open-loop accumulate sessions export as deltas too: absolute rounds would
 				// replay without the previous round's context (#1914).
 				var rErr error
-				records, rErr = workload.ReExportOpenLoopAccumulateRecords(traceArrivals)
+				records, rErr = workload.ReExportOpenLoopAccumulateRecords(exportedRequests)
 				if rErr != nil {
 					logrus.Fatalf("Trace export of open-loop accumulate sessions: %v", rErr)
 				}
