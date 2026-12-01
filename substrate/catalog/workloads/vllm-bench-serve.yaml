@@ -1,0 +1,9 @@
+_comment: "Provenance: vLLM 4ba787ec (v0.33.0), vllm/benchmarks/serve.py benchmark(), `vllm bench serve` with --max-concurrency. All --num-prompts requests are created at once and a semaphore of --max-concurrency releases them in order (asyncio.Semaphore(max_concurrency) around each request), a closed loop at that concurrency with no ramp-up: every slot starts together. The run is timed from before the first request to after the last returns (benchmark_start_time to benchmark_duration), and the client awaits every request (asyncio.gather), so nothing is in flight at the end and no request is cancelled; there is no duration. --num-warmups sends that many copies of request 0 under a semaphore of --max-concurrency and awaits them before the timed run, and with none the client still sends request 0 once as an initial test; neither is in a metric. They leave request 0's prompt in the prefix cache, which this protocol does not simulate."
+protocol:
+  client: vLLM 4ba787ec (v0.33.0)
+  source: "vllm/benchmarks/serve.py benchmark(): the initial test and --num-warmups requests; asyncio.Semaphore(max_concurrency) over the --num-prompts requests; benchmark_duration measured from before the first request to after asyncio.gather returns"
+  by: requests
+  in_flight_at_end: awaited
+  statistics: "mean, median and percentiles of TTFT, TPOT, ITL and E2E over every prompt; total token throughput over the run"
+  unmodelled:
+    - "warm-up primer: copies of request 0 sent and drained before the run, leaving its prompt in the prefix cache"

@@ -1,0 +1,9 @@
+_comment: "Provenance: InferenceX e3e3f071, the benchmark_serving.py that benchmark_lib.sh run_benchmark_serving launches for a fixed-length point. The client sends 10 x concurrency prompts (num_prompts, from the launch scripts) in order under a semaphore of the concurrency at --request-rate inf, so every slot starts together and a request is released when one completes. Before the timed run it sends --num-warmups (2 x concurrency) copies of its first request under the same semaphore and awaits them; none is in a metric, and they leave that prompt in the prefix cache, which this protocol does not simulate. The timed run is from the first request's start to the last response, and the client awaits every request, so nothing is cancelled; there is no duration. Throughput is (sum of prompt tokens + sum of output tokens) / that time."
+protocol:
+  client: InferenceX e3e3f071 benchmark_serving.py
+  source: "benchmark_serving.py as launched by benchmark_lib.sh run_benchmark_serving: sample_random_requests, the --num-warmups copies of the first request, the semaphore of the concurrency over num_prompts, and the timed run to the last response"
+  by: requests
+  in_flight_at_end: awaited
+  statistics: "mean TTFT; interactivity from the 90th percentile of per-request TPOT; total tokens per second over the run"
+  unmodelled:
+    - "warm-up primer: 2 x concurrency copies of the first request sent and drained before the run, leaving its prompt in the prefix cache"
