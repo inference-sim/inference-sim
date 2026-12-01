@@ -69,10 +69,11 @@ coefficients:
   - host_admission_per_request:
       value: 40000.0
       units: us_per_request
+      # engine: vllm
       method: assumed
       fitted: false
-      scope: {hardware: [a100-80, a100-sxm, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
       sources:
         - kind: discussion
           cite: "SemiAnalysis InferenceX concurrency-1 absolutes, used for the MAGNITUDE only; see the provenance caveat below"
@@ -126,19 +127,22 @@ coefficients:
   - host_admission_per_request:
       value: 40000.0
       units: us_per_request
-      # engine: vllm
+      # engine: sglang
       method: assumed
       fitted: false
-      scope: {hardware: [b200], host_cpu: [x86]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
+      scope: {hardware: [a100-80, a100-sxm, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
       sources:
         - kind: discussion
-          cite: "SemiAnalysis InferenceX concurrency-1 absolutes, used for the MAGNITUDE only; see the part-wide entry above"
+          cite: "SemiAnalysis InferenceX concurrency-1 absolutes (vLLM), carried to SGLang's host code where SGLang has no measurement of its own; the B300 measurement below agrees"
           role: supporting
       rationale: >
-        The part-wide value above (40 ms, from vLLM InferenceX concurrency-1 TTFT), for vLLM's host code on B200.
-        It is stated apart only because the SGLang entry below is scoped to the same part, and an entry is
-        scoped to a part once (VAL-4). Nothing about vLLM changed.
+        The part-wide value above, stated for SGLang's host code on every part but B200, which has its own
+        measured entry below. Until SGLang's request path was measured the two engines shared one entry; they
+        are separate entries now because SGLang's B200 value differs and each engine's lookup finds exactly one
+        entry for each part (VAL-4). On B300 the same measurement as the B200 entry gives 33.7 and 42.4 ms at
+        concurrency 1 (fit-role points 415362 and 415392), which this 40 ms matches. No other part has an SGLang
+        fit-role point at concurrency 1 that BLIS answers, so this value is carried, not measured, there.
   - host_admission_per_request:
       value: 106500.0
       units: us_per_request

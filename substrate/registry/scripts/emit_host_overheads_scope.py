@@ -43,18 +43,27 @@ def parts(catalog: Path = CATALOG) -> list[str]:
     return sorted(p.stem for p in catalog.glob("*.yaml"))
 
 
+def _engines_of(block: str, ids: dict[str, dict[str, str]]) -> list[str]:
+    """The engines an entry is for: the one a `# engine:` line names, else every engine."""
+    m = ENGINE.search(block)
+    return [m.group(1)] if m else sorted(next(iter(ids.values())))
+
+
 def render(text: str, catalog_parts: list[str], cpus: dict[str, str] | None = None,
            ids: dict[str, dict[str, str]] | None = None) -> str:
     cpus = code_keys.chip_host_cpus() if cpus is None else cpus
     ids = code_keys.engine_code_ids() if ids is None else ids
     blocks = [(m.group(1), m.start(), m.end(), m.group(0)) for m in ENTRY.finditer(text)]
-    own: dict[str, set[str]] = {}
+    # A part with its own entry for an engine's code leaves that engine's part-wide entry; an entry
+    # for another engine's code does not take it from this one.
+    own: dict[tuple[str, str], set[str]] = {}
     for name, _, _, block in blocks:
         s = SCOPE.search(block)
         if name in PART_WIDE and s and not s.group(4):
             chips = [c.strip() for c in s.group(2).split(",")]
             if len(chips) == 1:
-                own.setdefault(name, set()).add(chips[0])
+                for eng in _engines_of(block, ids):
+                    own.setdefault((name, eng), set()).add(chips[0])
     out, last = [], 0
     for name, start, end, block in blocks:
         out.append(text[last:start])
@@ -63,7 +72,8 @@ def render(text: str, catalog_parts: list[str], cpus: dict[str, str] | None = No
             raise SystemExit(f"{name}: no scope line this writer can read")
         chips = s.group(2)
         if name in PART_WIDE and not s.group(4) and len(s.group(2).split(",")) > 1:
-            chips = ", ".join(p for p in catalog_parts if p not in own.get(name, set()))
+            taken = set().union(*(own.get((name, eng), set()) for eng in _engines_of(block, ids)))
+            chips = ", ".join(p for p in catalog_parts if p not in taken)
         cpu = ", ".join(code_keys.host_cpu_of([c.strip() for c in chips.split(",")], cpus))
         scope = s.group(1) + chips + s.group(3) + s.group(4) + ", host_cpu: [" + cpu + "]" + s.group(6)
         eng = ENGINE.search(block)

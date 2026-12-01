@@ -305,12 +305,15 @@ def test_every_name_resolves_to_one_entry_per_part_model_and_method():
     for setname, name, body in ENTRIES:
         scope = body.get("scope") or {}
         models = scope.get("model") or [None]
-        for hw in scope.get("hardware", []):
-            for m in (models if isinstance(models, list) else [models]):
-                key = (setname, name, hw, m, body["method"])
-                if key in seen:
-                    clashes.append(key)
-                seen[key] = True
+        # An engine's lookup finds the entries that list its CodeID, so an entry for one engine's code
+        # does not clash with one for the other's (code_ids; M3.2 Table W row 6).
+        for eng in _engines_of(body):
+            for hw in scope.get("hardware", []):
+                for m in (models if isinstance(models, list) else [models]):
+                    key = (setname, name, hw, m, body["method"]) + ((eng,) if eng else ())
+                    if key in seen:
+                        clashes.append(key)
+                    seen[key] = True
     assert not clashes, f"names admitted twice for one part, model and method: {clashes}"
 
 
@@ -618,6 +621,16 @@ def test_recurrent_floors_are_positive_and_bounded():
 PER_CHIP_LAUNCH_TERMS = ("host_launch_per_kernel",)
 
 
+def _engines_of(body: dict) -> list:
+    """The engines whose CodeID an entry lists; [None] for an entry that states no CodeID."""
+    ids = body.get("code_ids") or []
+    if not ids:
+        return [None]
+    inp = json.loads((REPO / "inputs" / "engine_code_ids.json").read_text())["engines"]
+    out = sorted(e for e, v in inp.items() if v["host"] in ids or v["graphs"] in ids)
+    return out or [None]
+
+
 def test_hardware_independent_sets_cover_every_catalog_part():
     """A set that claims to apply everywhere must name every part the catalog holds.
 
@@ -640,6 +653,7 @@ def test_hardware_independent_sets_cover_every_catalog_part():
     # sibling's scope. A split may not smuggle in a per-part value.
     split: dict = {}
     per_chip: dict = {}
+    part_wide: dict = {}
     for setname, name, body in ENTRIES:
         if setname not in ("cost-model-host-overheads.yaml", "cost-model-memory.yaml"):
             continue
@@ -659,14 +673,27 @@ def test_hardware_independent_sets_cover_every_catalog_part():
             per_chip.setdefault((setname, name), []).append(body)
             continue
         if not models:
-            missing = sorted(cat - set(scope.get("hardware", [])))
-            assert not missing, (
-                f"{setname}: {name} does not scope {missing}, so it resolves to NOTHING "
-                f"there and the term is priced at zero. Every part-wide term in this set has "
-                f"no per-part value in its source, so the scope must list every catalog part."
-            )
+            # An engine's lookup finds the entries that list its CodeID, so coverage is read for each
+            # engine: an entry for both engines (the usual one) covers both, and an entry measured on
+            # one engine's code covers that engine only. Each engine must find every part once.
+            engines = _engines_of(body)
+            for eng in engines:
+                part_wide.setdefault((setname, name, eng), []).append(body)
             continue
         split.setdefault((setname, name, models), []).append(body)
+    for (setname, name, eng), bodies in part_wide.items():
+        counted = [h for b in bodies for h in b["scope"].get("hardware", [])]
+        who = f" for {eng}'s code" if eng else ""
+        missing = sorted(cat - set(counted))
+        assert not missing, (
+            f"{setname}: {name}{who} does not scope {missing}, so it resolves to NOTHING "
+            f"there and the term is priced at zero. Every part-wide term in this set has "
+            f"no per-part value in its source, so the scope must list every catalog part."
+        )
+        assert sorted(counted) == sorted(set(counted)), f"{name}{who}: a part is scoped by two entries: {counted}"
+        for b in bodies:
+            if len(b["scope"].get("hardware", [])) == 1 and len(bodies) > 1:
+                assert b.get("ci95"), f"{name} for {b['scope']}: a part's own value must carry its interval"
     for (setname, name), bodies in per_chip.items():
         # A per-chip value must be a chip's own: one default entry for the parts with none, and each
         # chip-specific entry carries the interval its fit units gave. Together they scope every part
@@ -1072,6 +1099,8 @@ FITTED = [(s, n, b) for s, n, b in ENTRIES if b.get("method") in ("measured", "c
 # of measured NCCL sweep statistics, like the ~895 collective entries beside them. A collective has
 # no fit_range to state (the dimensions are tokens, requests and context_tokens; a collective's are
 # message bytes and ranks), and the collective writers do not write measures or ci95 yet.
+# Raised by one (1026 to 1027 fitted entries): SGLang's admission delay on B200, a calibrated entry that states
+# measures, fit_range and ci95, so the three counts below do not move.
 MAX_FITTED_WITHOUT = {"measures": 976, "fit_range": 976, "ci95": 976}
 
 
@@ -1081,7 +1110,7 @@ def test_fitted_entries_without_an_evidence_record_only_go_down(field):
     assert len(missing) <= MAX_FITTED_WITHOUT[field], (
         f"{len(missing)} measured or calibrated entries state no {field}, above the "
         f"{MAX_FITTED_WITHOUT[field]} committed. A new fitted entry records {field}.")
-    assert len(FITTED) == 1026, f"{len(FITTED)} fitted entries; update the ratchets with it"
+    assert len(FITTED) == 1027, f"{len(FITTED)} fitted entries; update the ratchets with it"
 
 
 def fitted_without(field, entries):

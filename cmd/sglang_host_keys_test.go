@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,26 +20,13 @@ const (
 )
 
 // registrySplitAdmission copies the test registry with host_admission_per_request stated apart for
-// the two engines' host code: vllmUS for vLLM's and sglangUS for SGLang's. It returns the copy.
+// the two engines' host code: vllmUS for vLLM's entry and sglangUS for SGLang's entry on the parts
+// without a measurement of their own. It returns the copy.
 func registrySplitAdmission(t *testing.T, vllmUS, sglangUS float64) string {
 	t.Helper()
 	src := testRegistryDir()
 	dst := t.TempDir()
-	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(src, p)
-		if d.IsDir() {
-			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(dst, rel), b, 0o644)
-	})
-	if err != nil {
+	if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
 		t.Fatal(err)
 	}
 	f := filepath.Join(dst, "coefficients", "cost-model-host-overheads.yaml")
@@ -48,23 +34,26 @@ func registrySplitAdmission(t *testing.T, vllmUS, sglangUS float64) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	both := fmt.Sprintf("code_ids: [%s, %s]", vllmHostCodeID, sglangHostCodeID)
-	head := "  - host_admission_per_request:\n      value: 40000.0\n"
-	i := strings.Index(string(b), head)
-	if i < 0 {
-		t.Fatal("the registry no longer states host_admission_per_request first with 40000 us")
+	text := string(b)
+	for _, e := range []struct {
+		id string
+		us float64
+	}{{vllmHostCodeID, vllmUS}, {sglangHostCodeID, sglangUS}} {
+		i := strings.Index(text, "host_admission_per_request:\n      value: 40000.0\n")
+		for i >= 0 && !strings.Contains(text[i:i+strings.Index(text[i:], "\n  - ")], "code_ids: ["+e.id+"]") {
+			j := strings.Index(text[i+1:], "host_admission_per_request:\n      value: 40000.0\n")
+			if j < 0 {
+				i = -1
+				break
+			}
+			i += 1 + j
+		}
+		if i < 0 {
+			t.Fatalf("the registry states no host_admission_per_request of 40000 us for code %s", e.id[:8])
+		}
+		text = text[:i] + strings.Replace(text[i:], "value: 40000.0", fmt.Sprintf("value: %f", e.us), 1)
 	}
-	j := strings.Index(string(b)[i+len(head):], "\n  - ") + i + len(head)
-	block := string(b)[i:j]
-	if !strings.Contains(block, both) {
-		t.Fatal("host_admission_per_request is not keyed by both engines' host code")
-	}
-	mk := func(us float64, id string) string {
-		x := strings.Replace(block, "value: 40000.0", fmt.Sprintf("value: %f", us), 1)
-		return strings.Replace(x, both, "code_ids: ["+id+"]", 1)
-	}
-	out := string(b)[:i] + mk(vllmUS, vllmHostCodeID) + "\n" + mk(sglangUS, sglangHostCodeID) + string(b)[j:]
-	if err := os.WriteFile(f, []byte(out), 0o644); err != nil {
+	if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dst
