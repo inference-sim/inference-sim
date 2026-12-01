@@ -766,6 +766,12 @@ func (r *Result) validateRows(p *validate.Problems) {
 		if row.QueueEntryUs != nil && *row.QueueEntryUs < row.ArrivalUs {
 			p.Field(at+".queue_entry_us", "is %d, before the request's arrival_us %d", *row.QueueEntryUs, row.ArrivalUs)
 		}
+		if row.EndedUs != nil && row.Fate == FateNotStarted {
+			p.Field(at+".ended_us", "a request that never started has no ended_us")
+		}
+		if row.EndedUs != nil && row.Fate != FateNotStarted && *row.EndedUs < row.ArrivalUs {
+			p.Field(at+".ended_us", "is %d, before the request's arrival_us %d", *row.EndedUs, row.ArrivalUs)
+		}
 		if row.FirstTokenUs != nil && row.OutputTokens < 1 {
 			p.Field(at+".first_token_us", "a request that emitted no token has no first-token time")
 		}
