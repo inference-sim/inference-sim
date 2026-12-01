@@ -30,7 +30,7 @@ func (c *classedFIFO) StepClassNanos(b engine.Batch) map[string]int64 { return c
 func (c *classedFIFO) Schedule(now engine.Time) (engine.Batch, error) {
 	if c.probe {
 		hyp := engine.Batch{Reqs: []engine.Scheduled{{ID: "probe", Tokens: 64, PromptLen: 64}}}
-		c.Engine.StepTime(hyp)
+		c.StepTime(hyp)
 		c.StepClassNanos(hyp)
 		c.probed++
 	}
