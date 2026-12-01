@@ -65,6 +65,8 @@ func TestSpecRefusals(t *testing.T) {
 		}, "cohorts[0].spike", "required in absolute mode"},
 		{"concurrency and rate", func(s *Spec) { s.Clients[0].Concurrency = 4 }, "clients[0]", "mutually exclusive"},
 		{"negative concurrency", func(s *Spec) { s.Clients[0].Concurrency = -1 }, "clients[0].concurrency", "negative"},
+		{"negative ramp-up", func(s *Spec) { s.Clients[0].RampUpUs = -1 }, "clients[0].ramp_up_us", "negative"},
+		{"ramp-up on a rate client", func(s *Spec) { s.Clients[0].RampUpUs = 1_000_000 }, "clients[0].ramp_up_us", "concurrency client"},
 		{"no rate fraction", func(s *Spec) { s.Clients[0].RateFraction = 0 }, "clients[0].rate_fraction", "positive"},
 		{"unknown arrival", func(s *Spec) { s.Clients[0].Arrival.Process = "burst" }, "clients[0].arrival.process", "is not poisson"},
 		{"weibull CV out of range", func(s *Spec) {

@@ -145,6 +145,7 @@ var requiredKeys = map[string][]string{
 	"result.SelectedCoefficient":  {"file", "method", "name", "scope", "set"},
 	"result.SelectedEntries":      {},
 	"result.SelectedProfile":      {"file", "key", "set"},
+	"result.Protocol":             {"in_flight_at_end", "name", "source", "statistics"},
 	"result.StopRule":             {},
 	"result.WarmupPhase":          {"rule"},
 	"result.Window":               {"duration_s", "end_us", "requests", "start_us"},

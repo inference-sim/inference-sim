@@ -309,7 +309,8 @@ func breakdownsOf(m *sim.Metrics, sum sim.MeasuredSummary, defs map[string]resul
 		}
 		out := map[string]map[string]float64{}
 		for k := range keys {
-			s := m.SummaryOver(func(rm sim.RequestMetrics) bool { return key(rm) == k }, sum.WindowStartUs, sum.WindowEndUs)
+			s := m.SummaryOverWindow(func(rm sim.RequestMetrics) bool { return key(rm) == k },
+				sim.MeasuredWindow{StartUs: sum.WindowStartUs, EndUs: sum.WindowEndUs, CompletedFromStart: sum.WindowCompletedFromStart})
 			if v := splitMetrics(s, defs); len(v) > 0 {
 				out[k] = v
 			}

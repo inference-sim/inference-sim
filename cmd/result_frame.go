@@ -44,6 +44,12 @@ type frameGenerator struct {
 	SessionMode string
 	// Warmup names an agentic replay's warm-up mode, "" for none.
 	Warmup string
+	// WarmupDurationUs and WarmupRequests are a run's --warmup: the leading time or number of
+	// requests its measured window leaves out. At most one is positive.
+	WarmupDurationUs int64
+	WarmupRequests   int
+	// Protocol is the benchmark client's protocol a run followed (--protocol); nil for none.
+	Protocol *result.Protocol
 }
 
 // frameUnfinishedThreshold is the acceptance condition every run states: the fraction of
@@ -69,7 +75,12 @@ func buildFrame(g frameGenerator, r *result.Result, rules windowRules, numReques
 		f.Stop.HorizonS = horizonSeconds(horizonUs)
 	}
 	f.Phases.Warmup = result.WarmupPhase{Rule: result.WarmupNone}
-	if g.Warmup != "" {
+	switch {
+	case g.WarmupRequests > 0:
+		f.Phases.Warmup = result.WarmupPhase{Rule: result.WarmupRequests, Requests: g.WarmupRequests}
+	case g.WarmupDurationUs > 0:
+		f.Phases.Warmup = result.WarmupPhase{Rule: result.WarmupDuration, DurationS: float64(g.WarmupDurationUs) / 1e6}
+	case g.Warmup != "":
 		f.Phases.Warmup.Rule = result.WarmupMarked
 	}
 	f.Phases.Measured = result.MeasuredPhase{Start: rules.start, Stop: rules.stop}
@@ -86,6 +97,7 @@ func buildFrame(g frameGenerator, r *result.Result, rules windowRules, numReques
 	f.Acceptance = []result.AcceptanceCondition{{Condition: result.ConditionUnfinishedAtMost,
 		Threshold: frameUnfinishedThreshold, Observed: observed, Met: observed <= frameUnfinishedThreshold}}
 
+	f.Protocol = g.Protocol
 	f.Metrics = make([]string, 0, len(r.Metrics))
 	for k := range r.Metrics {
 		f.Metrics = append(f.Metrics, k)

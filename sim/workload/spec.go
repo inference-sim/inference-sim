@@ -47,6 +47,19 @@ type WorkloadSpec struct {
 	// warm-up, then the measured phase, with the engine, KV and prefix-cache state carried across.
 	// Each client names its phase; see PhaseSpec. Empty runs the workload as one stage.
 	Phases []PhaseSpec `yaml:"phases,omitempty"`
+
+	// Protocol names a catalog protocol (workloads/<name>.yaml with a protocol: body), a benchmark
+	// client's rules; cmd resolves it. DurationUs, WarmupUs, WarmupRequests and each concurrency
+	// client's RampUpUs are the run's values for it; the protocol refuses one it does not take.
+	Protocol string `yaml:"protocol,omitempty"`
+	// DurationUs ends a closed-loop run at this simulated time: no request starts after it, and a
+	// request in flight at it is not completed. Zero leaves the end to num_requests or horizon.
+	DurationUs int64 `yaml:"duration_us,omitempty"`
+	// WarmupUs leaves the first WarmupUs of the run out of the measured window; WarmupRequests leaves
+	// it out until the request after that many starts. A request counts when it completes inside
+	// the window. At most one is set.
+	WarmupUs       int64 `yaml:"warmup_us,omitempty"`
+	WarmupRequests int   `yaml:"warmup_requests,omitempty"`
 }
 
 // PhaseSpec is one stage of a phased workload. The trace header's phase fields (name, start,
@@ -131,6 +144,7 @@ type ClientSpec struct {
 	RateFraction float64         `yaml:"rate_fraction"`
 	Concurrency  int             `yaml:"concurrency,omitempty"`
 	ThinkTimeUs  int64           `yaml:"think_time_us,omitempty"`
+	RampUpUs     int64           `yaml:"ramp_up_us,omitempty"` // concurrency clients: user k of C starts at k*RampUpUs/C (GuideLLM concurrent ramp-up); 0 = as before
 	Arrival      ArrivalSpec     `yaml:"arrival"`
 	InputDist    DistSpec        `yaml:"input_distribution"`
 	OutputDist   DistSpec        `yaml:"output_distribution"`
@@ -277,6 +291,9 @@ func LoadWorkloadSpec(path string) (*WorkloadSpec, error) {
 
 // Validate checks that all fields in the spec are valid.
 func (s *WorkloadSpec) Validate() error {
+	if err := s.validateProtocolValues(); err != nil {
+		return err
+	}
 	if !validCategories[s.Category] {
 		return fmt.Errorf("unknown category %q; valid: language, multimodal, reasoning", s.Category)
 	}
@@ -443,6 +460,12 @@ func validateClient(c *ClientSpec, idx int) error {
 	}
 	if err := check.DurationUs(prefix+".think_time_us", c.ThinkTimeUs); err != nil {
 		return err
+	}
+	if err := check.DurationUs(prefix+".ramp_up_us", c.RampUpUs); err != nil {
+		return err
+	}
+	if c.RampUpUs > 0 && c.Concurrency == 0 {
+		return fmt.Errorf("%s: ramp_up_us applies to a concurrency client; this client states no concurrency", prefix)
 	}
 	// Mutual exclusion: concurrency and rate_fraction cannot both be set
 	if c.Concurrency > 0 && c.RateFraction > 0 {
@@ -687,4 +710,44 @@ func IsValidSLOClass(name string) bool {
 // which --rate meets too (SIM-11).
 func validateFinitePositive(name string, val float64) error {
 	return check.PositiveFinite(name, val)
+}
+
+// validateProtocolValues checks the run's protocol values the way DrainSpec's are checked: stated
+// in units, not negative, consistent with each other, and for a closed-loop run.
+func (s *WorkloadSpec) validateProtocolValues() error {
+	if err := check.DurationUs("duration_us", s.DurationUs); err != nil {
+		return err
+	}
+	if err := check.DurationUs("warmup_us", s.WarmupUs); err != nil {
+		return err
+	}
+	if s.WarmupRequests < 0 {
+		return fmt.Errorf("warmup_requests must be non-negative, got %d", s.WarmupRequests)
+	}
+	if s.WarmupUs > 0 && s.WarmupRequests > 0 {
+		return fmt.Errorf("warmup_us and warmup_requests are exclusive: a warm-up is a time or a request count")
+	}
+	if s.DurationUs > 0 && s.WarmupUs >= s.DurationUs {
+		return fmt.Errorf("warmup_us (%d) is not shorter than duration_us (%d): nothing would be measured", s.WarmupUs, s.DurationUs)
+	}
+	if s.DurationUs > 0 && s.Horizon > 0 {
+		return fmt.Errorf("duration_us and horizon both end the run; state one")
+	}
+	if s.Protocol != "" || s.DurationUs > 0 || s.WarmupUs > 0 || s.WarmupRequests > 0 {
+		if !s.ClosedLoop() {
+			return fmt.Errorf("protocol, duration_us and the warm-up apply to a closed-loop run; no client states a concurrency")
+		}
+	}
+	return nil
+}
+
+// ClosedLoop reports whether the specification has a concurrency client, the closed-loop users
+// a protocol's ramp-up, duration and warm-up apply to.
+func (s *WorkloadSpec) ClosedLoop() bool {
+	for i := range s.Clients {
+		if s.Clients[i].Concurrency > 0 {
+			return true
+		}
+	}
+	return false
 }

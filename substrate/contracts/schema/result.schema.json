@@ -983,6 +983,9 @@
         "phases": {
           "$ref": "#/$defs/result.Phases"
         },
+        "protocol": {
+          "$ref": "#/$defs/result.Protocol"
+        },
         "stop": {
           "$ref": "#/$defs/result.StopRule"
         }
@@ -1253,6 +1256,42 @@
         "drain",
         "measured",
         "warmup"
+      ],
+      "type": "object"
+    },
+    "result.Protocol": {
+      "additionalProperties": false,
+      "properties": {
+        "duration_s": {
+          "type": "number"
+        },
+        "in_flight_at_end": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ramp_up_s": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string"
+        },
+        "statistics": {
+          "type": "string"
+        },
+        "unmodelled": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "in_flight_at_end",
+        "name",
+        "source",
+        "statistics"
       ],
       "type": "object"
     },

@@ -64,6 +64,7 @@ var (
 	numRequests               int                    // Number of requests
 	concurrency               int                    // Number of concurrent virtual users (closed-loop)
 	thinkTimeMs               int                    // Think time between response and next request (ms)
+	runProto                  runProtocol            // the closed-loop measurement protocol the run resolved (run_protocol.go)
 	prefixTokens              int                    // Prefix Token Count
 	promptTokensMean          int                    // Average Prompt Token Count
 	promptTokensStdev         int                    // Stdev Prompt Token Count
@@ -758,6 +759,14 @@ var runCmd = &cobra.Command{
 		if err := workload.ExpandClientsAndCohorts(spec); err != nil {
 			logrus.Fatalf("Failed to expand workload spec: %v", err)
 		}
+		// The closed-loop measurement protocol: the specification's ramp_up_us, duration_us, warm-up
+		// and the catalog protocol it names (run_protocol.go).
+		var protoErr error
+		runProto, simulationHorizon, protoErr = resolveProtocol(spec, catalogProtocol, simulationHorizon,
+			cmd.Flags().Changed("horizon"), cmd.Flags().Changed("num-requests"))
+		if protoErr != nil {
+			logrus.Fatalf("%v", protoErr)
+		}
 		if workloadSpecPath == "" || cmd.Flags().Changed("timeout") {
 			applyTimeoutToSpec(spec, requestTimeoutSecs)
 		}
@@ -1143,6 +1152,7 @@ var runCmd = &cobra.Command{
 		if err := cs.Run(); err != nil {
 			logrus.Fatalf("Simulation failed: %v", err)
 		}
+		applyMeasurementWindow(cs, runProto)
 
 		// Surface any terminal sampler / generator error the source recorded on a per-client
 		// state during the run; without this check the run would exit 0 with reduced traffic
@@ -1280,7 +1290,7 @@ var runCmd = &cobra.Command{
 // runFrameGenerator is what a run tells the experimental frame about its requests: the
 // generator that made them, the workload's identity, and the seed its draws used.
 func runFrameGenerator(spec *workload.WorkloadSpec) frameGenerator {
-	g := frameGenerator{Seed: seed}
+	g := frameGenerator{Seed: seed, WarmupDurationUs: runProto.warmupUs, WarmupRequests: runProto.warmupRequests, Protocol: runProto.frameRecord()}
 	if spec != nil {
 		g.Seed = spec.Seed
 	}
