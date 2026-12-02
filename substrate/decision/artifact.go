@@ -47,6 +47,10 @@ type Artifact struct {
 	FallbackMasked []string `json:"fallback_masked_features,omitempty"`
 	// Certification holds the bound of each front (version 3). A version 1 or 2 artifact has none and certifies nothing.
 	Certification *Certification `json:"certification,omitempty"`
+	// CaseContext holds, for the models and chips of the training data, the case figures the models were fitted on (m_tot, m_act, c_hbm,
+	// c_bw, c_fp8), so that `blis front` gives a candidate exactly the figures its model and chip had in training. Nil in an artifact that
+	// does not state them: the figures must then come from --context.
+	CaseContext *CaseContext `json:"case_context,omitempty"`
 	// Chosen records the forms and settings the select units chose; free-form.
 	Chosen map[string]any `json:"chosen,omitempty"`
 }
@@ -68,6 +72,86 @@ type Certification struct {
 type FrontBound struct {
 	Bound *float64 `json:"bound"`
 	Pairs int      `json:"pairs"`
+}
+
+// CaseContext is the case figures of the training data, by model and by chip, as the training table states them.
+type CaseContext struct {
+	Models map[string]ModelFigures `json:"models"`
+	Chips  map[string]ChipFigures  `json:"chips"`
+}
+
+// ModelFigures are a model's log total and log active parameters (billions). A null figure is one the training data did not have for the
+// model: the trees were fitted with it missing, so a candidate of this model takes it as missing too. Names are the catalog names of the
+// model that this entry stands for (the entry's key is the training data's own name for it).
+type ModelFigures struct {
+	LogTotalB  *float64 `json:"m_tot"`
+	LogActiveB *float64 `json:"m_act"`
+	Names      []string `json:"names,omitempty"`
+}
+
+// ChipFigures are a chip's HBM (GB), HBM bandwidth (TB/s) and dense FP8 rate (PFLOP/s), as the training data states them (not logs).
+type ChipFigures struct {
+	HBMGB     float64  `json:"c_hbm"`
+	BWTBs     float64  `json:"c_bw"`
+	FP8PFlops float64  `json:"c_fp8"`
+	Names     []string `json:"names,omitempty"`
+}
+
+// Model finds the figures of a model by the training data's name for it or by a catalog name.
+func (c *CaseContext) Model(name string) (ModelFigures, bool) {
+	if c == nil {
+		return ModelFigures{}, false
+	}
+	if m, ok := c.Models[name]; ok {
+		return m, true
+	}
+	for _, m := range c.Models {
+		for _, n := range m.Names {
+			if n == name {
+				return m, true
+			}
+		}
+	}
+	return ModelFigures{}, false
+}
+
+// Chip finds the figures of a chip by the training data's name for it or by a catalog name.
+func (c *CaseContext) Chip(name string) (ChipFigures, bool) {
+	if c == nil {
+		return ChipFigures{}, false
+	}
+	if m, ok := c.Chips[name]; ok {
+		return m, true
+	}
+	for _, m := range c.Chips {
+		for _, n := range m.Names {
+			if n == name {
+				return m, true
+			}
+		}
+	}
+	return ChipFigures{}, false
+}
+
+func (c *CaseContext) validate() []string {
+	if c == nil {
+		return nil
+	}
+	var bad []string
+	finite := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+	for k, m := range c.Models {
+		for _, v := range []*float64{m.LogTotalB, m.LogActiveB} {
+			if v != nil && !finite(*v) {
+				bad = append(bad, fmt.Sprintf("case_context model %q has a figure that is not finite", k))
+			}
+		}
+	}
+	for k, ch := range c.Chips {
+		if !(finite(ch.HBMGB) && finite(ch.BWTBs) && finite(ch.FP8PFlops)) || ch.HBMGB <= 0 || ch.BWTBs <= 0 || ch.FP8PFlops <= 0 {
+			bad = append(bad, fmt.Sprintf("case_context chip %q needs positive c_hbm, c_bw and c_fp8", k))
+		}
+	}
+	return bad
 }
 
 // RoleCounts counts the training units by role.
@@ -139,6 +223,7 @@ func (a *Artifact) Validate() error {
 		bad = append(bad, "fallback_masked_features is empty: a version 2 artifact names the simulator differences its fallback models never read")
 	}
 	bad = append(bad, a.validateCertification()...)
+	bad = append(bad, a.CaseContext.validate()...)
 	for _, n := range a.FallbackMasked {
 		if !seen[n] {
 			bad = append(bad, fmt.Sprintf("fallback_masked_features names %q, which is not a feature", n))

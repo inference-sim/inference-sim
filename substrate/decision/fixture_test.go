@@ -59,7 +59,6 @@ type featuresFixture struct {
 		Engine nullable `json:"engine"`
 		LISL   nullable `json:"lisl"`
 		LOSL   nullable `json:"losl"`
-		Src    nullable `json:"src"`
 		SimX   nullable `json:"sim_log_x"`
 		SimI   nullable `json:"sim_log_i"`
 		SimT   nullable `json:"sim_log_t"`
@@ -78,7 +77,7 @@ func loadFeatureFixture(t testing.TB) (fixture featuresFixture, pts []Point) {
 			Kind: int(p.Kind), TP: f(p.TP), EP: f(p.EP), DP: f(p.DP), GPUs: f(p.GPUs), PD: f(p.PD), Spec: f(p.Spec),
 			Seqs: f(p.Seqs), Btok: f(p.Btok), PDFrac: f(p.PDFrac), LConc: f(p.LConc),
 			MTot: f(p.MTot), MAct: f(p.MAct), CHBM: f(p.CHBM), CBW: f(p.CBW), CFP8: f(p.CFP8),
-			Engine: f(p.Engine), LISL: f(p.LISL), LOSL: f(p.LOSL), Src: f(p.Src)})
+			Engine: f(p.Engine), LISL: f(p.LISL), LOSL: f(p.LOSL)})
 	}
 	return fixture, pts
 }

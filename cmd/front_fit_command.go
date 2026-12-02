@@ -25,7 +25,7 @@ var frontFitCmd = &cobra.Command{
 	Use:   "fit --measured DIR --simulated DIR --roles FILE --out DIR [flags]",
 	Short: "Refit the decision stage's artifact on measured runs, graded on held-out units",
 	Long: "Fit a DecisionArtifact (schema version 3: a simulator model and a fallback model for each of the four fronts, the certification bounds, " +
-		"the 29 pair features and the monotone constraints) on the Result documents of measured runs, and write it to --out " +
+		"the 28 pair features and the monotone constraints) on the Result documents of measured runs, and write it to --out " +
 		"for `blis front --artifact`. The fit reads only rows the operator marks fit, select or validate (DEC-2); it is graded on held-out " +
 		"model-chip groups before anything is written, and the grades are in artifact.json (DEC-5). " +
 		"--base POINTER adds the shipped training data by pointer and digest. Every flag is the tool's; run `blis front fit --help` for them. " +

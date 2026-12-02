@@ -35,22 +35,25 @@ type Point struct {
 	PD, Spec, Seqs, Btok, PDFrac float64
 	LConc                        float64
 
-	// The case: log total and active parameters in billions, chip HBM, bandwidth and FP8 rate
-	// (log), the engine (0 vLLM, 1 SGLang), the log input and output lengths and the source of
-	// the point in the training data (0 for the simulator's points).
+	// The case: log total and active parameters in billions, chip HBM (GB), HBM bandwidth (TB/s)
+	// and dense FP8 rate (PFLOP/s) as the training data states them (not logs), the engine (0 vLLM,
+	// 1 SGLang) and the log input and output lengths. No identifier of the model, the chip or the
+	// data source is a field of the point (DEC-4, design 15.3).
 	MTot, MAct, CHBM, CBW, CFP8 float64
 	Engine                      float64
-	LISL, LOSL, Src             float64
+	LISL, LOSL                  float64
 }
 
-// PairFeatureNames are the 29 pair features of the stage's training data, in order.
+// PairFeatureNames are the 28 pair features of the stage's training data, in order. Every one is a
+// number the simulator predicts, a setting of the configuration, or a measured property of the model
+// or chip (its size, bandwidth, peak rate); none identifies a model, a chip or a data source (DEC-4).
 var PairFeatureNames = []string{
 	"dX", "dI", "dT", "kind_a", "kind_b", "same_kind", "d_tp", "d_ep", "d_dp", "d_gpus", "d_pd", "d_spec",
 	"d_seqs", "d_btok", "d_pdfrac", "lcr", "lcm", "m_tot", "m_act", "c_hbm", "c_bw", "c_fp8", "d_hbm",
-	"d_bw", "d_fp8", "engine", "lisl", "losl", "src",
+	"d_bw", "d_fp8", "engine", "lisl", "losl",
 }
 
-// StageFeatureNames are the 54 inputs of the fitted stage: the pair features,
+// StageFeatureNames are the 53 inputs of the fitted stage: the pair features,
 // the same three simulator differences from three other simulator groups, the adjusted-TTFT
 // difference, 13 columns of the calibration stage and the engine-version pair. This stage uses the
 // first group's simulator differences (dX, dI, dT); the other columns it does not have are NaN.
@@ -161,8 +164,6 @@ func pairFeature(name string, a, b Point) (float64, bool) {
 		return a.LISL, true
 	case "losl":
 		return a.LOSL, true
-	case "src":
-		return a.Src, true
 	}
 	return 0, false
 }

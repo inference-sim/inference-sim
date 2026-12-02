@@ -79,15 +79,29 @@ blis front a.json b.json --pair <name-a>:<name-b> --front XI
 
 It prints a `FrontReport` as JSON. Each point has `basis` (`simulated`, `estimated` or
 `not_simulated`) and, for each of the four fronts XI, XT, IT and XIT, `on_front` (no other point
-dominates it with probability above one half) and `probability`. `--pair` and `--all-pairs` add
-`p_a_dominates_b` and `p_b_dominates_a`. The stage's artifact, its training data hash and its writer
-commit are in the report's `artifact` member.
+dominates it with probability above one half, or it is in a cycle of such judgements that nothing outside
+dominates) and `front_score`. `--pair` and `--all-pairs` add `p_a_dominates_b` and `p_b_dominates_a`.
+The stage's artifact, its training data hash and its writer commit are in the report's `artifact`
+member. The report's `schema_version` is 2; version 1 called the score `probability`.
+
+`blis front` gives each candidate the case figures its model's and chip's training rows had: the
+model's size and the chip's HBM, bandwidth and FP8 rate from the artifact, and the workload's input
+and output lengths from the Result (`--prompt-tokens` and `--output-tokens`, or the run's defaults).
+A model or chip the artifact does not hold is refused with the figures named; give them with
+`--context` (below). Nothing is filled in silently.
 
 What to read, and how far to trust it:
 
-- **Front probabilities.** Each point's `probability` on a front is the stage's probability that the
-  point is on that front. It is a model's estimate of a ranking, not a latency. A configuration with a high value and a run that meets the SLO is a
-  candidate; one near one half is undecided.
+- **On the front, and the front score.** `on_front` is the stage's answer: the point is in a source
+  component of the graph that has an edge from q to p when the stage gives q a probability above one half
+  of dominating p. With no cycle among the judgements, that is the points nothing dominates with
+  probability above one half. Three points that each beat the next, with none beaten from outside, all
+  stay on the front instead of leaving it empty; the front is never empty. `front_score` is not a
+  probability. It is the product, over the other points q, of one minus the probability that q dominates
+  the point, so it is 1 for a point nothing challenges and falls as candidates are added: the events are
+  not independent, it was never fitted or checked against measured fronts, and it means nothing beside
+  a score from another case or another number of candidates. Use it to order the points of one report
+  (a higher score is challenged less), and use `on_front` and the pair probabilities to decide.
 - **Estimated labels.** `estimated` means the simulator gave no figure and the stage placed the point
   from its configuration. Treat it as a lead to measure, not as an answer. On points the simulator
   does answer, the estimate adds little to the ranking (the table below).
@@ -105,10 +119,13 @@ What to read, and how far to trust it:
   points' errors in a difference of predictions, over training pairs of which one point measurably
   dominates. It uses training rows only (DEC-2) and nothing of your case.
 
-  What it gives, from the held-out folds of the evaluation (certified pairs and front points): about nine in ten certified
-  pairs are right (0.92), and 3 percent of the pairs with a measured winner are certified. So a certified
-  pair can be relied on, most pairs are not certified, and front membership is almost never certifiable:
-  the report certifies pairs, not front points. The share is of pairs with a measured winner; the
+  What it gives, from the shipped artifact's own out-of-fold grades (`chosen.grades.certification`, the
+  four fronts together): of 6,752 pairs with a measured winner, 24 (0.4 percent) are certified and 17 of
+  those are right (0.71, with 24 pairs behind it, so a wide interval). Certification is rare, and with so
+  few pairs its accuracy is not established: do not rely on a certified pair beyond what you measure
+  yourself. The wider evaluation of the whole method in "When to trust what" reports more pairs
+  certified and more of them right; it is a different procedure on different folds. Front membership is
+  almost never certifiable: the report certifies pairs, not front points. The share is of pairs with a measured winner; the
   `coverage` in your report is over every pair of your points, which includes the pairs that neither
   point dominates, so the two are not the same number. A pair with an estimated point is never certified,
   and an artifact without bounds (schema version 1 or 2) certifies nothing and says
@@ -117,9 +134,9 @@ What to read, and how far to trust it:
 
 ### 5. Measure a few
 
-Measure two kinds: the top candidates (a high front probability, SLO met in simulation) and the most
-uncertain ones (a front probability near one half, or `estimated`, or a pair with `p_a_dominates_b` and
-`p_b_dominates_a` both small). The first confirms the answer; the second is where a measurement
+Measure two kinds: the top candidates (on the predicted front with a high `front_score`, SLO met in
+simulation) and the most uncertain ones (a low `front_score` with `on_front` true, `estimated`, or a pair
+with `p_a_dominates_b` and `p_b_dominates_a` both small). The first confirms the answer; the second is where a measurement
 changes the ranking most. Measure at the same concurrencies as the ladder. Record the throughput per
 GPU, the interactivity and the p90 TTFT of each, at cluster scope, as `blis front` reads them.
 
@@ -148,8 +165,11 @@ blis front fit --measured measured --simulated simulated --roles roles.json \
 blis front --artifact artifact simulated/*.json --front XIT
 ```
 
-`--context` is the file `blis front --context` takes (the model and chip properties the Results do not
-hold). Before it writes anything, the fit is graded on held-out units (DEC-5): each model-chip group of
+`--context` is the file `blis front --context` takes: `{"<name or *>": {"m_tot", "m_act", "c_hbm", "c_bw",
+"c_fp8", "lisl", "losl"}}`, an override of the case figures (the log total and active parameters in billions
+of the model, the chip's HBM in GB, bandwidth in TB/s and FP8 rate in PFLOP/s, and the logs of the input and
+output lengths) that a Result does not state and the artifact does not hold for your model or chip. There is
+no data-source or model-identifier input. Before it writes anything, the fit is graded on held-out units (DEC-5): each model-chip group of
 your points is held out in turn (`--cv-by case` holds out cases, for one group), the models are fitted
 on the rest, and the front F1 and configuration order of the combined rule are printed beside those of
 the simulator alone, and stored in `artifact.json` with the same for the artifact being replaced
@@ -178,9 +198,14 @@ To start from the shipped artifact's training data and add yours, give `--base P
 `{"kind": "TrainingDataPointer", "path": "<table>", "sha256": "<digest>"}` that names the points table
 of the training data (one JSON line per point, as the shipped writer exports it). The table stays where
 it is: its digest is checked, its rows are read and not copied, and `artifact.json` records the pointer
-and the digest. The rows whose ledger unit is `held`, `anchor` or cannot be told are left out of the
-fit, as in the shipped writer. Given the shipped table alone, the tool writes the shipped artifact's
-models byte for byte on macOS, on arm64 and x86-64 (the two agree to 1.2e-7 on the parity fixture). On
+and the digest. Every row is checked against the ledger (`--ledger`, by default
+this checkout's `substrate/catalog/ledger`), whatever role the table states: a row trains only when its
+unit is in the ledger with role `fit` or `select`, or it is a row of a source the ledger classifies as
+training-only (the vLLM CI performance runs and the SGLang nightly metrics). Rows in no ledger unit, of
+a held, anchor or undetermined unit, or of any other source are left out and counted by reason in
+`artifact.json` (`chosen.ledger`); a table whose role for a unit differs from the ledger's is refused. Given the shipped table alone
+(`blis front fit --base POINTER.json --out DIR --replaces none`, with no `--measured`), the tool writes the shipped artifact, grading each
+model-chip group out of fold as above; its models come out byte for byte the same on macOS, on arm64 and x86-64 (the two agree to 1.2e-7 on the parity fixture). On
 Linux the same rows, settings and versions give the same training-data hash and a different forest: in the
 fixture check, fits that sample columns differ and fits that only sample rows do not, so the column sampler
 draws differently there. Its predictions differed by up to 0.095 on the fixture's 160 probe rows.
@@ -196,9 +221,11 @@ order.
 The numbers come from a held-out evaluation, outside this repository, on the BLIS v0.19.0 base.
 That evaluation graded the whole decision method: the simulator, a calibration model of measured
 outcomes (design section 15.2, not in this release) and the pairwise stage. The artifact shipped here
-is the pairwise stage alone; its own held-out grades are in the pull request that added it
-(inference-sim#2706). So read the table for where the simulator helps and where it does not, not as
-the shipped artifact's own scores. "The method" below is the whole decision method. An interval is a
+is the pairwise stage alone. Its own grades are in its `artifact.json`, under `chosen.grades`, and are
+out of fold: the writer (`blis front fit --base`) held each of the 43 model-chip groups out of every
+row of its fit and graded the group's cases (83 in all) with the models fitted without it, never with the
+shipped models on the cases they were fitted on. So read the table below for where the simulator helps and
+where it does not, not as the shipped artifact's own scores; for those, read `chosen.grades`. "The method" below is the whole decision method. An interval is a
 95% interval.
 
 | You are asking about | What the results say |
@@ -207,7 +234,7 @@ the shipped artifact's own scores. "The method" below is the whole decision meth
 | Where nothing was measured: speculative decoding | With speculation removed from training, the method orders the affected pairs better than the learner by +0.218 (+0.144 to +0.297; adjusted p = 0.00327; 17 groups). The simulator's differences carry information the measurements do not.  |
 | Where nothing was measured: data-parallel attention | With it removed from training, +0.127 (+0.038 to +0.240; adjusted p = 0.0367; 18 groups). Weaker evidence than speculation.  |
 | An unmeasured cluster size | The simulator does not help. Differences from the learner are -0.018 (2 GPUs), -0.025 (4), +0.021 (8) and +0.048 (more than 8; 6 groups, too few to detect a modest gain); every adjusted p is 1. Measure at the size you will run.  |
-| Certified pairs | `blis front` marks them (step 4). On the ten folds, 223 of 7,504 eligible pairs (0.030) clear the bound, and 0.924 of them are right (0.881 to 0.955), against 0.691 of all answered pairs and 0.680 of the uncertified. On the 75 non-tuning cases, 83 of 2,062 (0.040) are certified at 0.916. Of 3,510 predicted on-front points, 0 are certified. So a certified pair can be relied on; most pairs are not certified, and front membership almost never is.  |
+| Certified pairs | `blis front` marks them (step 4). On the ten folds, 223 of 7,504 eligible pairs (0.030) clear the bound, and 0.924 of them are right (0.881 to 0.955), against 0.691 of all answered pairs and 0.680 of the uncertified. On the 75 non-tuning cases, 83 of 2,062 (0.040) are certified at 0.916. Of 3,510 predicted on-front points, 0 are certified. Most pairs are not certified, and front membership almost never is. The shipped stage's own out-of-fold certification is far smaller (step 4).  |
 
 Two cautions. The cases are InferenceX decision cases on NVIDIA hardware; the numbers say nothing
 about other families. And the folds remove one kind of setting at a time from training, so they
@@ -267,8 +294,9 @@ go test ./cmd -run ClusterMatrix
    assumed entry, and each Result lists the method of every entry it used (`selected_entries`). New
    entries follow §3.
 7. The decision stage answers the new model without a refit: it reads the simulator's results and the
-   configuration's features, and the model's size and the chip's figures come from `--context` (a
-   value left out is missing, which the trees route). The artifact's grades are those of the models it
+   configuration's features; the model's size and the chip's figures come from the artifact's
+   `case_context` for a model and chip in its training data, and otherwise from `--context` (`blis front`
+   refuses a point whose figures it cannot fill, and names them). The artifact's grades are those of the models it
    was graded on, not of this one, until measured runs of it exist. Once they do, refresh the artifact
    (§4).
 

@@ -16,9 +16,9 @@ func TestTheStageMatchesTheTrainingPipelinesFrontOnRealPoints(t *testing.T) {
 	var par struct {
 		Points []int `json:"points"`
 		Fronts map[Front]struct {
-			Pi          [][]float64 `json:"pi"`
-			OnFront     []bool      `json:"on_front"`
-			Probability []float64   `json:"probability"`
+			Pi         [][]float64 `json:"pi"`
+			OnFront    []bool      `json:"on_front"`
+			FrontScore []float64   `json:"front_score"`
 		} `json:"fronts"`
 	}
 	readJSON(t, filepath.Join("testdata", "artifact", "parity.json"), &par)
@@ -36,8 +36,8 @@ func TestTheStageMatchesTheTrainingPipelinesFrontOnRealPoints(t *testing.T) {
 			if m[i].OnFront != want.OnFront[i] {
 				t.Errorf("front %s point %d: on front %v, Python %v", f, i, m[i].OnFront, want.OnFront[i])
 			}
-			if math.Abs(m[i].Probability-want.Probability[i]) > 1e-6 {
-				t.Errorf("front %s point %d: probability %v, Python %v", f, i, m[i].Probability, want.Probability[i])
+			if math.Abs(m[i].FrontScore-want.FrontScore[i]) > 1e-6 {
+				t.Errorf("front %s point %d: probability %v, Python %v", f, i, m[i].FrontScore, want.FrontScore[i])
 			}
 			for j := range pts {
 				if i != j && math.Abs(pi[i][j]-want.Pi[i][j]) > 1e-6 {
@@ -83,7 +83,7 @@ func TestAddingAConstantToEveryPointsPredictionsChangesNothing(t *testing.T) {
 			}
 			m1, p1, _ := s.Front(f, moved)
 			for i := range pts {
-				if m0[i].OnFront != m1[i].OnFront || math.Abs(m0[i].Probability-m1[i].Probability) > 1e-6 {
+				if m0[i].OnFront != m1[i].OnFront || math.Abs(m0[i].FrontScore-m1[i].FrontScore) > 1e-6 {
 					t.Fatalf("trial %d front %s point %d: %+v became %+v", trial, f, i, m0[i], m1[i])
 				}
 				for j := range pts {
@@ -203,7 +203,7 @@ func TestAPointIsOnTheFrontUnlessAnotherDominatesItAboveOneHalf(t *testing.T) {
 			t.Errorf("%s: on front %v, want %v (pi %v)", pts[i].ID, mem[i].OnFront, w, pi[0][i])
 		}
 	}
-	if mem[0].Probability < 0.9 || mem[2].Probability > 0.1 {
+	if mem[0].FrontScore < 0.9 || mem[2].FrontScore > 0.1 {
 		t.Errorf("probabilities %+v", mem)
 	}
 	if mem[3].Answered || !math.IsNaN(pi[0][3]) {

@@ -75,8 +75,8 @@ func TestAnArtifactWithADifferentEpsilonOrABadFieldIsRefused(t *testing.T) {
 		{"wrong kind", func(m map[string]any) { m["kind"] = "Other" }, DefaultEpsilon, "kind"},
 		{"an unknown field", func(m map[string]any) { m["extra"] = 1 }, DefaultEpsilon, "unknown field"},
 		{"feature count differs from the models'", func(m map[string]any) {
-			m["features"] = m["features"].([]any)[:53]
-		}, DefaultEpsilon, "takes 54 inputs"},
+			m["features"] = m["features"].([]any)[:52]
+		}, DefaultEpsilon, "takes 53 inputs"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir, doc := copyArtifact(t)

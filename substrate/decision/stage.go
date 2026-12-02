@@ -161,17 +161,87 @@ func (s *Stage) PairBasis(f Front, p, q Point) Basis {
 // Membership is the stage's answer for one point on one front.
 type Membership struct {
 	// Answered is false when the simulator gave no prediction for an objective of the front. Without a
-	// fallback the point then has no membership: OnFront and Probability are zero and meaningless.
+	// fallback the point then has no membership: OnFront and FrontScore are zero and meaningless.
 	Answered bool
 	// Estimated is true when the stage placed a point the simulator did not answer, by its
 	// fallback (DEC-3). Every value of such a point is an estimate. Exactly one of Answered and
 	// Estimated is true when the point is placed.
 	Estimated bool
-	// OnFront: no answered point dominates this one with probability above one half.
+	// OnFront: the point is in a source component of the dominance graph of the case (see
+	// OnFrontSet). With no cycle among the pairwise judgements that is: no other placed point
+	// dominates it with probability above one half.
 	OnFront bool
-	// Probability that the point is on the front: the product over the other answered points q
-	// of 1 - pi_qp.
-	Probability float64
+	// FrontScore ranks the points of one case: the product over the other placed points q of
+	// 1 - pi_qp, so it is 1 for a point nothing challenges and falls as challengers are added. It is
+	// an uncalibrated score and not a probability. The pairwise events "q dominates p" are not
+	// independent, the product shrinks mechanically with the number of candidates, and it was never
+	// fitted or checked against measured fronts. Compare it between points of one case and nowhere else.
+	FrontScore float64
+}
+
+// OnFrontSet says which points are on the predicted front, given pi[q][p], the probability that q
+// dominates p (NaN where a pair is not judged), and placed, the points that take part. Draw an edge
+// q -> p when pi[q][p] is above one half: q dominates p. The predicted front is the points of the
+// source components of that graph, the strongly connected components that no edge from another
+// component enters. Without a cycle every component is one point, a source is a point nothing
+// dominates, and this is the rule "no point dominates it with probability above one half". With a
+// cycle (a beats b, b beats c, c beats a, each above one half) the points of the cycle stand or fall
+// together, where the one-point rule would drop every one of them. A graph with at least one placed
+// point has a source component, so the predicted front is never empty.
+func OnFrontSet(pi [][]float64, placed []bool) []bool {
+	n := len(pi)
+	edge := func(q, p int) bool { return q != p && placed[q] && placed[p] && pi[q][p] > 0.5 }
+	// Kosaraju: order the points by finishing time on the graph, then label components on its reverse.
+	seen := make([]bool, n)
+	var order []int
+	var visit func(v int)
+	visit = func(v int) {
+		seen[v] = true
+		for w := 0; w < n; w++ {
+			if !seen[w] && edge(v, w) {
+				visit(w)
+			}
+		}
+		order = append(order, v)
+	}
+	for v := 0; v < n; v++ {
+		if placed[v] && !seen[v] {
+			visit(v)
+		}
+	}
+	comp := make([]int, n)
+	for i := range comp {
+		comp[i] = -1
+	}
+	var label func(v, c int)
+	label = func(v, c int) {
+		comp[v] = c
+		for w := 0; w < n; w++ {
+			if comp[w] < 0 && edge(w, v) {
+				label(w, c)
+			}
+		}
+	}
+	ncomp := 0
+	for i := len(order) - 1; i >= 0; i-- {
+		if v := order[i]; comp[v] < 0 {
+			label(v, ncomp)
+			ncomp++
+		}
+	}
+	entered := make([]bool, ncomp)
+	for q := 0; q < n; q++ {
+		for p := 0; p < n; p++ {
+			if edge(q, p) && comp[q] != comp[p] {
+				entered[comp[p]] = true
+			}
+		}
+	}
+	on := make([]bool, n)
+	for v := 0; v < n; v++ {
+		on[v] = placed[v] && !entered[comp[v]]
+	}
+	return on
 }
 
 // Front places each point of one case on front f. pi[p][q] is the probability that p dominates
@@ -192,7 +262,7 @@ func (s *Stage) Front(f Front, pts []Point) (m []Membership, pi [][]float64, err
 		}
 		a := pts[i].Answered(f)
 		placed[i] = a || fb
-		m[i] = Membership{Answered: a, Estimated: !a && fb, OnFront: true, Probability: 1}
+		m[i] = Membership{Answered: a, Estimated: !a && fb, OnFront: true, FrontScore: 1}
 	}
 	for i := 0; i < n; i++ {
 		for j := i + 1; j < n; j++ {
@@ -206,18 +276,16 @@ func (s *Stage) Front(f Front, pts []Point) (m []Membership, pi [][]float64, err
 			pi[i][j], pi[j][i] = a, b
 		}
 	}
+	on := OnFrontSet(pi, placed)
 	for j := 0; j < n; j++ {
 		if !placed[j] {
 			m[j] = Membership{}
 			continue
 		}
+		m[j].OnFront = on[j]
 		for i := 0; i < n; i++ {
-			if i == j || !placed[i] {
-				continue
-			}
-			m[j].Probability *= 1 - pi[i][j]
-			if pi[i][j] > 0.5 {
-				m[j].OnFront = false
+			if i != j && placed[i] {
+				m[j].FrontScore *= 1 - pi[i][j]
 			}
 		}
 	}

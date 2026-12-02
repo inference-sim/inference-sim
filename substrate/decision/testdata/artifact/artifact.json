@@ -38,7 +38,6 @@
   "engine",
   "lisl",
   "losl",
-  "src",
   "dX_L1K",
   "dI_L1K",
   "dT_L1K",
@@ -69,5 +68,30 @@
   "max_depth": 3,
   "n_estimators": 25,
   "source": "test fixture"
+ },
+ "case_context": {
+  "models": {
+   "llama-3.1-70b": {
+    "m_tot": 4.257030144499196,
+    "m_act": 4.257030144499196,
+    "names": [
+     "llama-3.1-70b-instruct"
+    ]
+   },
+   "unsized": {
+    "m_tot": null,
+    "m_act": null,
+    "names": [
+     "unsized-model"
+    ]
+   }
+  },
+  "chips": {
+   "h200": {
+    "c_hbm": 141.0,
+    "c_bw": 4.8,
+    "c_fp8": 1.98
+   }
+  }
  }
 }

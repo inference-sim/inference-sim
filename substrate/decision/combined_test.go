@@ -37,16 +37,15 @@ type combinedFixture struct {
 			Engine nullable `json:"engine"`
 			LISL   nullable `json:"lisl"`
 			LOSL   nullable `json:"losl"`
-			Src    nullable `json:"src"`
 			SimX   nullable `json:"sim_log_x"`
 			SimI   nullable `json:"sim_log_i"`
 			SimT   nullable `json:"sim_log_t"`
 		} `json:"points"`
 		Fronts map[Front]struct {
-			Pi          [][]float64 `json:"pi"`
-			Answered    []bool      `json:"answered"`
-			OnFront     []bool      `json:"on_front"`
-			Probability []float64   `json:"probability"`
+			Pi         [][]float64 `json:"pi"`
+			Answered   []bool      `json:"answered"`
+			OnFront    []bool      `json:"on_front"`
+			FrontScore []float64   `json:"front_score"`
 		} `json:"fronts"`
 	} `json:"cases"`
 }
@@ -59,7 +58,7 @@ func (c combinedFixture) points(k int) []Point {
 			Kind: int(p.Kind), TP: f(p.TP), EP: f(p.EP), DP: f(p.DP), GPUs: f(p.GPUs), PD: f(p.PD), Spec: f(p.Spec),
 			Seqs: f(p.Seqs), Btok: f(p.Btok), PDFrac: f(p.PDFrac), LConc: f(p.LConc),
 			MTot: f(p.MTot), MAct: f(p.MAct), CHBM: f(p.CHBM), CBW: f(p.CBW), CFP8: f(p.CFP8),
-			Engine: f(p.Engine), LISL: f(p.LISL), LOSL: f(p.LOSL), Src: f(p.Src)})
+			Engine: f(p.Engine), LISL: f(p.LISL), LOSL: f(p.LOSL)})
 	}
 	return pts
 }
@@ -133,8 +132,8 @@ func TestTheCombinedStageMatchesTheTrainingPipelineOnRealPoints(t *testing.T) {
 				if m[i].OnFront != want.OnFront[i] {
 					t.Errorf("%s front %s point %d: on front %v, Python %v", c.Case, f, i, m[i].OnFront, want.OnFront[i])
 				}
-				if math.Abs(m[i].Probability-want.Probability[i]) > 1e-6 {
-					t.Errorf("%s front %s point %d: probability %v, Python %v", c.Case, f, i, m[i].Probability, want.Probability[i])
+				if math.Abs(m[i].FrontScore-want.FrontScore[i]) > 1e-6 {
+					t.Errorf("%s front %s point %d: probability %v, Python %v", c.Case, f, i, m[i].FrontScore, want.FrontScore[i])
 				}
 				for j := range pts {
 					if i == j {
@@ -199,7 +198,7 @@ func TestAPointTheSimulatorRefusedIsPlacedByTheFallbackAndLabelledEstimated(t *t
 		for i, p := range cut {
 			switch {
 			case i == 0 || i == 3:
-				if m[i].Answered || !m[i].Estimated || m[i].Probability <= 0 || m[i].Probability > 1 {
+				if m[i].Answered || !m[i].Estimated || m[i].FrontScore <= 0 || m[i].FrontScore > 1 {
 					t.Errorf("front %s refused point %d: %+v", f, i, m[i])
 				}
 			case p.Answered(f):
@@ -332,7 +331,7 @@ func TestCombinedAddingAConstantToEveryPointsPredictionsChangesNothing(t *testin
 			}
 			m1, p1, _ := s.Front(f, moved)
 			for i := range pts {
-				if m0[i].OnFront != m1[i].OnFront || m0[i].Estimated != m1[i].Estimated || math.Abs(m0[i].Probability-m1[i].Probability) > 1e-6 {
+				if m0[i].OnFront != m1[i].OnFront || m0[i].Estimated != m1[i].Estimated || math.Abs(m0[i].FrontScore-m1[i].FrontScore) > 1e-6 {
 					t.Fatalf("trial %d front %s point %d: %+v became %+v", trial, f, i, m0[i], m1[i])
 				}
 				for j := range pts {
@@ -436,7 +435,7 @@ func TestAnArtifactWithAFallbackIsRefusedWhenItsFallbackIsWrong(t *testing.T) {
 		{"a fallback that takes other inputs", func(dir string, m map[string]any) {
 			b, _ := os.ReadFile(filepath.Join("testdata", "artifact", ModelFile(FrontIT)))
 			_ = os.WriteFile(filepath.Join(dir, FallbackFile(FrontIT)), b, 0o644)
-		}, "takes 54 inputs"},
+		}, "takes 53 inputs"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir, doc := copyShipped(t)

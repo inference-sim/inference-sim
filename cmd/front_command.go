@@ -23,8 +23,9 @@ import (
 
 // `blis front` (design §15.5) takes the Result documents of the candidates of one decision case
 // and the decision stage's artifact directory, and prints, for each point and each of the four
-// fronts (XI, XT, IT, XIT), whether the point is predicted to be on the front and with what
-// probability, and, for the pairs asked for, the probability that one point dominates the other.
+// fronts (XI, XT, IT, XIT), whether the point is predicted to be on the front and its front score (an
+// uncalibrated ranking score, not a probability), and, for the pairs asked for, the probability that one
+// point dominates the other.
 // It reads; it writes no file and changes no Result (DEC-1).
 
 var (
@@ -44,7 +45,8 @@ var frontCmd = &cobra.Command{
 		"(--artifact: artifact.json, model-<front>.json and fallback-<front>.json for XI, XT, IT, XIT; the artifact " +
 		"shipped with this build when omitted). " +
 		"For each point and front, print whether the point is on the predicted front (no other point dominates " +
-		"it with probability above one half) and the probability that it is. --pair a:b and --all-pairs add the " +
+		"it with probability above one half, or it is in a cycle of such judgements that nothing outside dominates) " +
+		"and its front_score, a ranking score within the report that is not a probability. --pair a:b and --all-pairs add the " +
 		"probability that each point of a pair dominates the other. A point's objectives are read from its " +
 		"Result: total_tokens_per_second_per_gpu, 1000 over tpot_p90_ms (InferenceX's interactivity: the P90 over requests of each " +
 		"request's time per output token), and ttft_p90_ms, at cluster scope. " +
@@ -172,9 +174,12 @@ type frontMembership struct {
 	Answered bool `json:"answered"`
 	// Estimated is true when the fallback placed the point on this front, because the simulator gave
 	// no value for an objective of it (DEC-3).
-	Estimated   bool    `json:"estimated,omitempty"`
-	OnFront     bool    `json:"on_front"`
-	Probability float64 `json:"probability"`
+	Estimated bool `json:"estimated,omitempty"`
+	OnFront   bool `json:"on_front"`
+	// FrontScore ranks the points of one case on this front: the product over the other points of one minus the probability
+	// that the other point dominates this one. It is an uncalibrated score, not a probability: the events are not independent,
+	// and it falls as candidates are added. Compare it between the points of one report only.
+	FrontScore float64 `json:"front_score"`
 }
 
 type frontPairProb struct {
@@ -207,7 +212,6 @@ type caseContext struct {
 	CFP8 *float64 `json:"c_fp8"`
 	LISL *float64 `json:"lisl"`
 	LOSL *float64 `json:"losl"`
-	Src  *float64 `json:"src"`
 }
 
 func readContext(path string) (map[string]caseContext, error) {
@@ -240,7 +244,6 @@ func (c caseContext) apply(p *decision.Point) {
 	set(&p.CFP8, c.CFP8)
 	set(&p.LISL, c.LISL)
 	set(&p.LOSL, c.LOSL)
-	set(&p.Src, c.Src)
 }
 
 func runFront(w io.Writer, o frontOptions) error {
@@ -281,7 +284,7 @@ func runFront(w io.Writer, o frontOptions) error {
 	var placed []int // index into report of each point the stage places, parallel to points
 	byName := map[string]int{}
 	for _, file := range o.Files {
-		c, err := readFrontPoint(file, ctx)
+		c, err := readFrontPoint(file, ctx, art.CaseContext)
 		if err != nil {
 			return fmt.Errorf("front: %s: %w", file, err)
 		}
@@ -320,7 +323,7 @@ func runFront(w io.Writer, o frontOptions) error {
 	if err != nil {
 		return fmt.Errorf("front: %w", err)
 	}
-	out := frontReport{Kind: "FrontReport", SchemaVersion: 1, Epsilon: stage.Epsilon, Points: report,
+	out := frontReport{Kind: "FrontReport", SchemaVersion: 2, Epsilon: stage.Epsilon, Points: report,
 		Artifact: frontArtifactInfo{Dir: artifactName, TrainingDataHash: art.TrainingDataHash,
 			RoleCounts: art.RoleCounts, WriterCommit: art.WriterCommit, Features: len(art.Features)}}
 	local := map[string]int{} // point name -> index in points
@@ -337,7 +340,7 @@ func runFront(w io.Writer, o frontOptions) error {
 				report[ri].Fronts[string(f)] = frontMembership{} // placed on no front: the stage has no fallback for it
 				continue
 			}
-			report[ri].Fronts[string(f)] = frontMembership{Answered: mem[k].Answered, Estimated: mem[k].Estimated, OnFront: mem[k].OnFront, Probability: mem[k].Probability}
+			report[ri].Fronts[string(f)] = frontMembership{Answered: mem[k].Answered, Estimated: mem[k].Estimated, OnFront: mem[k].OnFront, FrontScore: mem[k].FrontScore}
 		}
 		for _, pr := range pairs {
 			a, b := local[pr[0]], local[pr[1]]
@@ -458,7 +461,7 @@ type refusalConfiguration struct {
 }
 
 // readFrontPoint reads one candidate: a Result, or a refusal document.
-func readFrontPoint(path string, ctx map[string]caseContext) (frontCandidate, error) {
+func readFrontPoint(path string, ctx map[string]caseContext, cc *decision.CaseContext) (frontCandidate, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return frontCandidate{}, err
@@ -468,6 +471,8 @@ func readFrontPoint(path string, ctx map[string]caseContext) (frontCandidate, er
 		return frontCandidate{}, fmt.Errorf("not a Result or a refusal document: %w", err)
 	}
 	var c frontCandidate
+	var in *result.Input
+	var fr *result.Frame
 	if head.Kind == "Refusal" {
 		if head.Name == "" || head.Reason == "" {
 			return c, fmt.Errorf("a refusal document states the point's name and the reason")
@@ -480,6 +485,7 @@ func readFrontPoint(path string, ctx map[string]caseContext) (frontCandidate, er
 		r := result.Result{Engine: cfg.Engine, Input: cfg.Input, Frame: cfg.Frame}
 		c.Point, _ = frontPointOf(&r)
 		c.Configured = len(cfg.Input.Deployment.Pools) > 0
+		in, fr = &cfg.Input, &cfg.Frame
 	} else {
 		var r result.Result
 		if err := result.Unmarshal(raw, &r); err != nil {
@@ -492,12 +498,11 @@ func readFrontPoint(path string, ctx map[string]caseContext) (frontCandidate, er
 		c.Point, c.Reason = frontPointOf(&r)
 		c.Simulated = c.Reason == ""
 		c.Configured = len(r.Input.Deployment.Pools) > 0
+		in, fr = &r.Input, &r.Frame
 	}
 	if c.Configured {
-		for _, key := range []string{"*", c.Name} {
-			if x, ok := ctx[key]; ok {
-				x.apply(&c.Point)
-			}
+		if err := fillCaseFigures(&c.Point, c.Name, in, fr, cc, ctx); err != nil {
+			return c, err
 		}
 	}
 	return c, nil
@@ -538,7 +543,6 @@ func frontPointOf(r *result.Result) (decision.Point, string) {
 	x, tpot, ttft := get(frontMetricX), get(frontMetricI), get(frontMetricT)
 	p := decision.Point{LogX: math.Log(x), LogI: math.Log(1000 / tpot), LogT: math.Log(ttft)}
 	nan := math.NaN()
-	p.MTot, p.MAct, p.CHBM, p.CBW, p.CFP8, p.LISL, p.LOSL, p.Src = nan, nan, nan, nan, nan, nan, nan, 0
 	p.Engine = 0
 	if r.Engine.Kind == "sglang" {
 		p.Engine = 1
