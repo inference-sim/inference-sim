@@ -39,7 +39,7 @@ class Poster:
     def _body_file(self, text: str) -> str:
         fd, path = tempfile.mkstemp(suffix=".md")
         with os.fdopen(fd, "w") as f:
-            f.write(text)
+            f.write(tagged(text))
         return path
 
     def comment(self, text: str) -> None:
@@ -119,7 +119,8 @@ class Poster:
             with open(os.path.join(self.a.ar, "result.json")) as f:
                 raw = json.load(f)
             ids = [str(c["id"]) for c in self.plan["new_comments"]]
-            clean = state.validate_result(self.st, raw, ids)
+            refs = [str(c["id"]) for c in self.plan.get("others", [])]
+            clean = state.validate_result(self.st, raw, ids, refs)
         except FileNotFoundError:
             return self.fail("the review wrote no result")
         except (ValueError, json.JSONDecodeError) as e:
@@ -140,7 +141,8 @@ class Poster:
 
     def publish(self, clean: dict[str, Any]) -> None:
         old = {f["id"]: f for f in self.st.get("findings", [])}
-        new = [f for f in clean["findings"] if f["new"]]
+        confirms = [f for f in clean["findings"] if f["new"] and f.get("ref")]
+        new = [f for f in clean["findings"] if f["new"] and not f.get("ref")]
         inline = [f for f in new if f["path"] and f["line"]]
         body = clean["summary"].strip()
         body_only = [f for f in new if f not in inline]
@@ -154,7 +156,17 @@ class Poster:
             if prev and prev.get("status") != f["status"] and f.get("thread"):
                 self.reply_inline(f["thread"], change_text(f, self.a.reviewed_head))
         shown = {str(c["id"]): c for c in self.plan["new_comments"]}
+        others = {str(c["id"]): c for c in self.plan.get("others", [])}
         elsewhere = []
+        # A point another reviewer already made is confirmed where they made it, not posted again.
+        for f in confirms:
+            c = others[f["ref"]]
+            if c.get("source") == "inline":
+                self.reply_inline(f["ref"], confirmation(f))
+                threads[f["id"]] = int(f["ref"])
+            else:
+                who = (c.get("author") or {}).get("login") or "another reviewer"
+                elsewhere.append(f"**Confirming `{who}`'s point** ({c.get('url') or ''})\n\n{confirmation(f)}")
         for r in clean["replies"]:
             c = shown[r["to"]]
             if c.get("source") == "inline":
@@ -165,14 +177,14 @@ class Poster:
         if elsewhere:
             self.comment("\n\n---\n\n".join(elsewhere))
         self.st["findings"] = [
-            {k: f.get(k) for k in ("id", "status", "severity", "title", "path", "line", "source", "note")}
+            {k: f.get(k) for k in ("id", "status", "severity", "title", "path", "line", "source", "note", "ref")}
             | {"thread": threads.get(f["id"], f.get("thread"))}
             for f in clean["findings"]]
 
     def post_review(self, body: str, inline: list[dict[str, Any]]) -> dict[int, int]:
         """One COMMENT review; inline findings on their lines. Returns finding id -> thread id."""
-        payload = {"commit_id": self.a.reviewed_head, "event": "COMMENT", "body": body or "(see inline)",
-                   "comments": [{"path": f["path"], "line": f["line"], "side": "RIGHT", "body": heading(f)}
+        payload = {"commit_id": self.a.reviewed_head, "event": "COMMENT", "body": tagged(body or "(see inline)"),
+                   "comments": [{"path": f["path"], "line": f["line"], "side": "RIGHT", "body": tagged(heading(f))}
                                 for f in inline]}
         try:
             out = ghio.run(["gh", "api", "-X", "POST", f"repos/{self.repo}/pulls/{self.pr}/reviews",
@@ -182,7 +194,7 @@ class Poster:
                 raise
             # A line outside the diff: post every finding in the body instead.
             print(f"::warning::inline comments refused ({str(e)[:200]}); posting the findings in the body")
-            payload["body"] = (body + "\n\n" + "\n\n".join(heading(f) for f in inline)).strip()
+            payload["body"] = tagged((body + "\n\n" + "\n\n".join(heading(f) for f in inline)).strip())
             payload["comments"] = []
             ghio.run(["gh", "api", "-X", "POST", f"repos/{self.repo}/pulls/{self.pr}/reviews", "--input", "-"],
                      stdin=json.dumps(payload))
@@ -244,6 +256,17 @@ def heading(f: dict[str, Any]) -> str:
         first, _, rest = body.partition("\n")
         body = f"{first} ({f['severity']}, non-blocking)\n{rest}"
     return body
+
+
+def tagged(text: str) -> str:
+    """Every body this loop posts carries state.POST_TAG, so later runs skip it as their own."""
+    return text if state.POST_TAG in text else f"{text.rstrip()}\n\n{state.POST_TAG}"
+
+
+def confirmation(f: dict[str, Any]) -> str:
+    """The reply that confirms another reviewer's point, with this review's own evidence."""
+    label = "" if (f.get("severity") or "high") in state.BLOCKING else f" ({f['severity']}, non-blocking)"
+    return f"**{f['id']}. Confirmed: {f['title']}**{label}\n\n{(f.get('body') or '').strip()}"
 
 
 def change_text(f: dict[str, Any], head: str) -> str:

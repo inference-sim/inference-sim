@@ -4,7 +4,7 @@
     python3 scripts/auto_review/triage.py --repo <owner/name> --pr <N> --out <dir>
 
 Writes <dir>/plan.json (state.decide), and for the agent modes (start, step) <dir>/context.json,
-<dir>/pr-body.md and <dir>/issues/<N>.md. Prints `mode=<mode>` and `head=<sha>` for $GITHUB_OUTPUT.
+<dir>/others.json (what other reviewers said), <dir>/pr-body.md and <dir>/issues/<N>.md. Prints `mode=<mode>` and `head=<sha>` for $GITHUB_OUTPUT.
 
 The mode is decided from the PR as it is now, never from the event that woke the run, so a run
 that GitHub dropped from the concurrency queue loses nothing: the next run sees the same state.
@@ -65,6 +65,12 @@ def main() -> int:
         }
         with open(os.path.join(a.out, "context.json"), "w") as f:
             json.dump(context, f, indent=1)
+        # Everything other reviewers (people and other bots) already said, so the agent confirms a
+        # point instead of repeating it.
+        with open(os.path.join(a.out, "others.json"), "w") as f:
+            json.dump([{k: c.get(k) for k in ("id", "source", "author", "label", "body", "createdAt",
+                                               "location", "inReplyTo", "state")}
+                       for c in plan["others"]], f, indent=1)
         with open(os.path.join(a.out, "pr-body.md"), "w") as f:
             f.write(view.get("body") or "")
         for ref in view.get("closingIssuesReferences") or []:

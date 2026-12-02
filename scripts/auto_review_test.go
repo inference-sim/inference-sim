@@ -545,3 +545,102 @@ func TestAutoReview_StatusSaysSupersededAndPaused(t *testing.T) {
 		t.Errorf("status does not report the superseded review or the pause:\n%s", out)
 	}
 }
+
+func by(id, source, login, label, at, body string) map[string]any {
+	return map[string]any{"id": id, "source": source, "author": map[string]any{"login": login},
+		"body": body, "createdAt": at, "label": label}
+}
+
+// Another review wakes the agent, so it can confirm a problem it missed (and withdraw an
+// approval); conversation chatter and the loop's own posts do not.
+func TestAutoReview_OtherReviewsWakeTheAgent(t *testing.T) {
+	at := "2026-01-03T00:00:00Z"
+	cases := []struct {
+		name    string
+		comment map[string]any
+		want    string
+	}{
+		{"a colleague's inline comment", by("7", "inline", "dave", "write access", at, "this drops the last request"), "step"},
+		{"a colleague's review with a body", by("7", "review", "dave", "write access", at, "INV-1 breaks on preemption"), "step"},
+		{"a colleague's bare approval", by("7", "review", "dave", "write access", at, ""), "none"},
+		{"another bot's review report", by("7", "conversation", "claude[bot]", "automation", at, "## Review\n1. nil deref"), "step"},
+		{"another workflow's notice", by("7", "conversation", "github-actions[bot]", "automation", at, "golden files changed"), "none"},
+		{"the loop's own inline finding", by("7", "inline", "github-actions[bot]", "automation", at, "**2. x**\n\n<!-- auto-review:post -->"), "none"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "state": activeState("h"), "ci": "pending",
+				"comments": []any{c.comment}}
+			got, _, out := arState(t, "decide", snap)
+			if got["mode"] != c.want {
+				t.Errorf("mode %v (%v), want %s\n%s", got["mode"], got["reason"], c.want, out)
+			}
+		})
+	}
+}
+
+// The agent is shown what others said, never the loop's own posts or status comment.
+func TestAutoReview_OthersExcludeOwnPosts(t *testing.T) {
+	at := "2026-01-02T00:00:00Z"
+	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "author_gate": "allowed",
+		"comments": []any{
+			writer("1", "alice", at, "/auto-review"),
+			by("2", "inline", "dave", "write access", at, "off by one here"),
+			by("3", "conversation", "claude[bot]", "automation", at, "report"),
+			by("4", "review", "github-actions[bot]", "automation", at, "Reviewed at `h`.\n\n<!-- auto-review:post -->"),
+			by("5", "conversation", "github-actions[bot]", "automation", at, "## Auto-review\n<!-- auto-review-state:v1 e30= -->"),
+		}}
+	got, _, out := arState(t, "decide", snap)
+	var ids []string
+	for _, o := range got["others"].([]any) {
+		ids = append(ids, o.(map[string]any)["id"].(string))
+	}
+	if strings.Join(ids, ",") != "1,2,3" {
+		t.Errorf("others = %v, want the request, the colleague and the other bot only\n%s", ids, out)
+	}
+}
+
+// A finding that confirms another reviewer's point must name a comment the agent was shown, and
+// only a new finding can.
+func TestAutoReview_ConfirmationsNameAShownComment(t *testing.T) {
+	st := activeState("h", finding(1, "open"))
+	confirm := func(ref any) map[string]any {
+		return map[string]any{"findings": []any{
+			map[string]any{"id": 1, "status": "open"},
+			map[string]any{"id": 2, "status": "open", "severity": "critical", "title": "drops a request", "source": "dave",
+				"ref": ref, "body": "Confirmed: `go test ./sim/cluster -run TestConservation` fails at `h`."},
+		}}
+	}
+	got, code, out := arState(t, "validate", map[string]any{"state": st, "result": confirm("7"), "ref_ids": []string{"7"}})
+	if code != 0 || got["findings"].([]any)[1].(map[string]any)["ref"] != "7" {
+		t.Errorf("a confirmation of a shown comment was refused or lost its ref: %s", out)
+	}
+	if _, code, out := arState(t, "validate", map[string]any{"state": st, "result": confirm("8"), "ref_ids": []string{"7"}}); code == 0 {
+		t.Errorf("a confirmation of a comment the agent was not shown was accepted: %s", out)
+	}
+	old := map[string]any{"findings": []any{map[string]any{"id": 1, "status": "open", "ref": "7"}}}
+	if _, code, out := arState(t, "validate", map[string]any{"state": st, "result": old, "ref_ids": []string{"7"}}); code == 0 {
+		t.Errorf("an earlier finding was re-pointed at another comment: %s", out)
+	}
+	// A confirmed critical finding withdraws a standing approval.
+	crit := finding(2, "open")
+	crit["severity"], crit["ref"], crit["source"] = "critical", "7", "dave"
+	live := map[string]any{"head": "h", "ci": "pass", "mergeable": "MERGEABLE",
+		"my_reviews": []any{map[string]any{"state": "APPROVED", "submitted_at": "2026-01-02T00:00:00Z"}}}
+	if got, _, out := arState(t, "approval", map[string]any{"state": activeState("h", crit), "live": live}); got["action"] != "withdraw" {
+		t.Errorf("a confirmed critical finding did not withdraw the approval: %s", out)
+	}
+}
+
+// Every body the loop posts carries the tag that later runs use to skip their own posts.
+func TestAutoReview_PostsAreTagged(t *testing.T) {
+	out, code := runPy(t, "", "-c", `import sys; sys.path.insert(0, "auto_review"); import post, state
+once = post.tagged("hello")
+assert once.count(state.POST_TAG) == 1 and post.tagged(once) == once, once
+c = post.confirmation({"id": 3, "title": "drops a request", "severity": "low", "body": "Confirmed: x"})
+assert c.startswith("**3. Confirmed: drops a request** (low, non-blocking)"), c
+print("ok")`)
+	if code != 0 || !strings.Contains(out, "ok") {
+		t.Errorf("tagging or the confirmation text is wrong:\n%s", out)
+	}
+}

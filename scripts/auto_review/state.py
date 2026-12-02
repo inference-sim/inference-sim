@@ -17,7 +17,8 @@ The loop keeps all of its state in one status comment on the PR, written by the 
 as github-actions[bot]: a visible summary plus a hidden marker holding this JSON:
 
     {"v": 1, "active": bool, "head": sha|null, "tree": str, "requesters": [login],
-     "findings": [{"id", "status", "severity", "title", "path", "line", "source", "thread", "note"}],
+     "findings": [{"id", "status", "severity", "title", "path", "line", "source", "thread", "note",
+                   "ref" (the other reviewer's comment it confirms, or null)}],
      "handled_up_to": iso-time, "approve_blocked": {"head", "reason"}|null,
      "refused": str, "last_error": str, "run": url, "rounds": int, "paused": bool,
      "superseded": {"reviewed", "by"}|null}
@@ -39,6 +40,8 @@ BOT = "github-actions[bot]"
 WORKFLOW_NAME = "Auto Review"
 LABEL = "auto-review"
 MARKER_PREFIX = "<!-- auto-review-state:v1 "
+# Appended to every body post.py writes, so a later run can tell its own posts from other reviews.
+POST_TAG = "<!-- auto-review:post -->"
 MARKER_RE = re.compile(r"<!-- auto-review-state:v1 ([A-Za-z0-9+/=]+) -->")
 # A precise token, as pr-review.yml matches /pr-review: not /auto-review-x, not a URL path.
 COMMAND_RE = re.compile(r"(^|\s)/auto-review(\s|$)")
@@ -55,7 +58,7 @@ SEVERITIES = ("critical", "high", "medium", "low")
 BLOCKING = ("critical", "high")
 # Posted text is for the author: lines that name the loop's own inputs are dropped, and paths in
 # the agent's checkout are made relative to the repository.
-INTERNAL_RE = re.compile(r"\b(result|context)\.json\b|\b(full|delta)\.diff\b|\brange-diff\.txt\b"
+INTERNAL_RE = re.compile(r"\b(result|context|others)\.json\b|\b(full|delta)\.diff\b|\brange-diff\.txt\b"
                          r"|auto-review skill|\bthis skill\b", re.IGNORECASE)
 CHECKOUT_RE = re.compile(r"[^\s`'\"(]*/pr-head/")
 MAX_TITLE = 120
@@ -105,6 +108,19 @@ def _human(comment: dict[str, Any]) -> bool:
     return comment.get("label") == "write access" and (comment.get("author") or {}).get("login") != BOT
 
 
+def own(comment: dict[str, Any]) -> bool:
+    """A comment this loop posted: post.py tags every body, and the status comment has the marker."""
+    body = comment.get("body") or ""
+    return POST_TAG in body or MARKER_PREFIX in body
+
+
+def other_reviews(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What other reviewers said: every trusted comment, review and inline comment, by people or by
+    other automation (another bot's report), that this loop did not post. The agent reads these so
+    that it confirms a point instead of repeating it."""
+    return [c for c in comments if c.get("label") in ("write access", "automation") and not own(c)]
+
+
 def decide(snap: dict[str, Any]) -> dict[str, Any]:
     """Decide this run's mode from the PR's current state (never from the event that woke it).
 
@@ -124,11 +140,12 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     """
     pr = snap["pr"]
     st = snap.get("state")
-    humans = [c for c in snap.get("comments", []) if _human(c)]
-    newest = max((c.get("createdAt") or "" for c in humans), default="")
+    humans = [c for c in snap.get("comments", []) if _human(c) and not own(c)]
+    others = other_reviews(snap.get("comments", []))
+    newest = max((c.get("createdAt") or "" for c in others), default="")
     since = (st or {}).get("handled_up_to") or ""
-    newer = [c for c in humans if (c.get("createdAt") or "") > since]
-    commands = [c for c in (newer if st else humans) if is_command(c)]
+    newer = [c for c in others if (c.get("createdAt") or "") > since]
+    commands = [c for c in (newer if st else humans) if _human(c) and is_command(c)]
     asked_by = sorted({c["author"]["login"] for c in commands})
     known = list((st or {}).get("requesters") or [])
     requesters = known + [x for x in asked_by if x not in known]
@@ -138,7 +155,7 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
                 for c in humans if is_command(c)]
     plan = {"mode": "none", "reason": "", "requesters": requesters,
             "new_requesters": [x for x in asked_by if x not in known],
-            "new_comments": [], "requests": requests, "handled_up_to": max(newest, since)}
+            "new_comments": [], "requests": requests, "others": others, "handled_up_to": max(newest, since)}
 
     def out(mode: str, reason: str) -> dict[str, Any]:
         plan["mode"], plan["reason"] = mode, reason
@@ -188,12 +205,19 @@ MENTION_RE = re.compile(r"(^|\W)@claude\b", re.IGNORECASE)
 
 
 def wakes_agent(c: dict[str, Any], st: dict[str, Any], author: str) -> bool:
-    """Whether a new comment is addressed to the review: a request with more than the command (a
-    depth change), a reply in a finding's thread, a mention of @claude, or a comment by the PR's
-    author once there are findings. "Thanks" or a question to someone else is not."""
+    """Whether a new comment needs the agent: a request with more than the command (a depth
+    change), a reply in a finding's thread, a mention of @claude, the PR author's comment once
+    there are findings, or another review: a review with a body, an inline comment, or a report by
+    claude[bot]. "Thanks" or a question to someone else in the conversation is not."""
     body = c.get("body") or ""
     if is_command(c):
-        return not PURE_COMMAND_RE.match(body)
+        return _human(c) and not PURE_COMMAND_RE.match(body)
+    if (c.get("source") == "review" and body.strip()) or c.get("source") == "inline":
+        return True
+    if (c.get("author") or {}).get("login") == "claude[bot]":
+        return True
+    if c.get("label") != "write access":
+        return False
     threads = {str(f["thread"]) for f in st.get("findings", []) if f.get("thread")}
     if c.get("source") == "inline" and str(c.get("inReplyTo") or "") in threads:
         return True
@@ -287,13 +311,17 @@ def clean_text(text: Any, limit: int) -> str:
     return s
 
 
-def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str]) -> dict[str, Any]:
+def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
+                    ref_ids: list[str] | None = None) -> dict[str, Any]:
     """The agent's result.json, checked against the state it was given. Raises ValueError.
 
     Every earlier finding must still be there with its id; new findings take ids above the
     highest earlier one and need a body; a status change needs a note; replies go only to
-    comments the agent was shown.
+    comments the agent was shown. A new finding that confirms another reviewer's point names
+    that comment in `ref` (one of ref_ids); its body is the confirmation, posted as a reply there
+    instead of as a new finding.
     """
+    refs = {str(i) for i in (ref_ids or [])}
     if not isinstance(result, dict):
         raise ValueError("result is not a JSON object")
     old = {f["id"]: f for f in st.get("findings", [])}
@@ -328,6 +356,9 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str]) -> di
         body = clean_text(f.get("body"), MAX_BODY)
         if prev is None and not body.strip():
             raise ValueError(f"new finding #{fid} has no body")
+        ref = f.get("ref")
+        if ref is not None and (prev is not None or str(ref) not in refs):
+            raise ValueError(f"finding #{fid} confirms a comment the agent was not shown: {ref!r}"[:200])
         title = clean_text(f.get("title") or (prev or {}).get("title"), MAX_TITLE).replace("\n", " ")
         if not title.strip():
             raise ValueError(f"finding #{fid} has no title")
@@ -336,6 +367,7 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str]) -> di
                     "line": line if line is not None else (None if prev is None else prev.get("line")),
                     "source": clean_text(f.get("source") or (prev or {}).get("source") or "review", 80),
                     "thread": (prev or {}).get("thread"), "note": note,
+                    "ref": (prev or {}).get("ref") if prev else (str(ref) if ref is not None else None),
                     "body": body if prev is None else "", "new": prev is None})
     missing = sorted(set(old) - seen)
     if missing:
@@ -417,7 +449,7 @@ def main(argv: list[str]) -> int:
         elif cmd == "approval":
             out = {"action": approval_action(data["state"], data["live"])}
         elif cmd == "validate":
-            out = validate_result(data["state"], data["result"], data.get("reply_ids", []))
+            out = validate_result(data["state"], data["result"], data.get("reply_ids", []), data.get("ref_ids", []))
         elif cmd == "ci":
             out = {"ci": ci_status(data)}
         elif cmd == "rangediff":

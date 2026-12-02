@@ -13,7 +13,8 @@ The prompt names a directory, `$AR`. It holds:
 
 | File | What it is |
 |---|---|
-| `context.json` | The round: `mode` (`start` or `step`), the PR (number, title, author, base, head), `state` (the findings so far, the last reviewed head), `new_comments` (comments since the last round that are addressed to the review: a reply in a finding's thread, a mention of `@claude`, the author's comment once there are findings, or a request that sets the depth; from people with write access only), `requesters`, and `requests` (the text of every `/auto-review` request, oldest first) |
+| `context.json` | The round: `mode` (`start` or `step`), the PR (number, title, author, base, head), `state` (the findings so far, the last reviewed head), `new_comments` (what arrived since the last round that needs you: a reply in a finding's thread, a mention of `@claude`, the author's comment once there are findings, a request that sets the depth, or another review; from people with write access and other bots only), `requesters`, and `requests` (the text of every `/auto-review` request, oldest first) |
+| `others.json` | Everything other reviewers already said: reviews, inline comments and comments by people with write access, and reports by other bots. Each has an `id` |
 | `pr-body.md` | The PR description |
 | `issues/<N>.md` | Each issue the PR closes, with the design refinements from its thread |
 | `full.diff` | The whole PR: merge-base to head |
@@ -51,6 +52,7 @@ Write `$AR/result.json`, and nothing else in `$AR`:
 - **`source`** is `review` for your own findings, or the login of the person who raised it.
 - **`path`/`line`** anchor a new finding inline. The line must be in `full.diff` (an added or context line on the new side); otherwise leave `line` null and the finding goes in the body.
 - **`body`**: new findings only, in the finding format below.
+- **`ref`**: for a new finding that confirms a point another reviewer already made, the `id` of their comment in `others.json` (see "Other reviewers"). Leave it out otherwise.
 - **`replies`**: answers to entries in `new_comments`, by their `id`. Don't write replies for status changes: the workflow posts those in the finding's thread from `note`.
 - **`summary`**: empty when nothing changed that the author needs to read (for example, a round where only an acknowledged comment arrived).
 
@@ -99,6 +101,16 @@ Nothing is reported unless it is proven. This applies to your own ideas, to suba
 3. **Check claims about other programs in their source** (vLLM, SGLang, the llm-d router fork), at the version `stack.json` pins. This repo's comments and the PR's own fixtures are not evidence.
 4. **Sweep for siblings.** Once a finding holds, name its pattern in a few words. Grep the diff for other instances, and check the neighbouring cases in the same function.
 
+## Other reviewers
+
+Read `others.json` before writing any finding. Never post a point someone already made, by a person or by another bot, even in other words.
+
+- **You verified their point:** add it as a finding with `ref` set to their comment's `id`, `source` set to their login, and a `body` of one to three lines with your own evidence, for example "Confirmed: `go test ./sim/ -run TestX` fails at `abc1234` with …". The workflow posts it as a reply where they made the point, not as a new comment, and tracks it like your own. If you found more (another instance, a wider effect), say so in that body.
+- **Their point doesn't hold:** say nothing about it.
+- **Their point is already fixed:** say nothing about it.
+
+A confirmed critical or high finding blocks approval like your own. If the bot had approved, the workflow withdraws the approval.
+
 ## A first review (`mode: start`)
 
 1. Read `pr-body.md`, the `issues/` files and `full.diff`. Note every claim the PR makes: numbers, "no figure moves", "byte-identical", "absent when …".
@@ -123,7 +135,7 @@ Nothing is reported unless it is proven. This applies to your own ideas, to suba
    - **The depth changed** (a new entry in `requests` asks for a different depth): review the whole PR again at the new depth. Keep the existing findings and their numbers; a narrower depth leaves earlier medium and low findings as they are.
 2. **New comments** (`new_comments`). Skip anything that isn't a claim about the code (thanks, questions to others). A comment that is only a request in `requests` needs no reply.
    - **The author pushes back on a finding:** check their argument against the code. If it holds, mark the finding `dropped` with the reason. If not, reply with the evidence.
-   - **Someone claims a problem:** prove it like your own. If it holds, add it as a finding with their login as `source`. If it doesn't, reply with the evidence.
+   - **Another review or comment claims a problem:** prove it like your own. If it holds, confirm it as in "Other reviewers". If it doesn't and it was addressed to you, reply with the evidence; otherwise say nothing.
 3. Write the result. If nothing changed for the author, leave `summary` empty.
 
 ## BLIS checks
@@ -162,7 +174,7 @@ Apply the ones the diff touches. The linked documents are the source; read them,
 
 Short sentences, active voice, one idea per sentence, with the evidence next to each claim. No praise, no summary of the PR, and no names of tools or models. Refer to people by login without `@`.
 
-Everything you write is for the author. Say what you ran and read, and what it showed. Never mention this skill, its steps, modes or rounds, the review depth you applied, the input files (`context.json`, the diffs), `result.json`, or the checkout directory: give paths relative to the repository. The workflow drops lines that name its inputs and strips the checkout directory from paths, but write so it has nothing to drop.
+Everything you write is for the author. Say what you ran and read, and what it showed. Never mention this skill, its steps, modes or rounds, the review depth you applied, the input files (`context.json`, `others.json`, the diffs), `result.json`, or the checkout directory: give paths relative to the repository. The workflow drops lines that name its inputs and strips the checkout directory from paths, but write so it has nothing to drop.
 
 **A finding** (`body`) has four parts:
 
