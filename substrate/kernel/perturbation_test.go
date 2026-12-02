@@ -265,6 +265,17 @@ func perturbationScenariosFor(t *testing.T, d *load.Data, m, c, offload, sets st
 					}
 				}
 			}
+			// And gpt-oss's MXFP4 experts on SM90 with the OpenAI Triton kernel stated, which has its own
+			// ramp and floor in the registry (gemm_*_w4a16_mxfp4_grouped_oai_triton).
+			if (c == "h100" || c == "h200") && in.Model.Global.Architecture == "GptOssForCausalLM" {
+				ex := *in.Lowered
+				ex.Plan.MoE.Experts = plan.ExpertsOAITritonMxfp4
+				exIn := in
+				exIn.Lowered = &ex
+				if _, err := New(exIn); err == nil {
+					out = append(out, perturbationCase{label + "/oai_triton", exIn})
+				}
+			}
 			built = true
 			break
 		}

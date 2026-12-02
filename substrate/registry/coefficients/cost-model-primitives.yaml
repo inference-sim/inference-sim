@@ -1066,6 +1066,57 @@ coefficients:
         - {kind: model, cite: "inference-sim/blis-vllm kernel_impls.json for vLLM 0.33.0 (4ba787ec9959): the cutlass_fused_moe builds 0.6.18.post1 and 0.7.2.post1 under fp8 moe backend FLASHINFER_CUTLASS, and the run record that names the image", role: supporting}
       rationale: >
         The per-layer device time of the grouped experts however few tokens reach them, which the ramp's work term alone cannot carry. vLLM's FlashInferExperts (flashinfer_cutlass) grouped GEMM on block-FP8 experts; vLLM v0.33.0 runs it by default on SM90 above expert-parallel width 1 (fused_moe/oracle/fp8.py:122-130@4ba787ec), and wherever moe_backend is flashinfer_cutlass. Fitted jointly (gemm_eps_max_fp8_grouped_flashinfer_cutlass, gemm_m_half_fp8_grouped_flashinfer_cutlass, gemm_floor_fp8_grouped_flashinfer_cutlass) under the kernel's routed-expert composition: the floor plus the rank's OWN routed FLOPs (tokens x top_k / ep x 6 x hidden x inter / tp) at the dense FP8 peak (1979 TFLOPS) times the ramp, summed with the distinct experts' stored bytes (1 + 4/16384 B/weight) at BwPeak x hbm_derate. Geometric error 1.172x (signed 0.966); the dense FP8 ramp the kernel priced these rows on before scores 1.449x (signed 0.708). The interval is a bootstrap of row resamples (see the writer's INTERVALS). Held out on the vllm/0.31.0 collection (108 rows, GLM-5.3-Flash's geometry) at 1.098x, signed 1.033. A change to the composition -- the floor's place, sum versus max, the ramp's argument, the tensor-parallel division -- needs a refit. Reproduce with scripts/fit_hopper_fp8_grouped_ramp.py. Moved to the pinned build from the flashinfer 0.6.18.post1 build it was measured on (measured_on); a pool that reports the pinned build reads it at the transferred grade (VAL-8).
+  - gemm_eps_max_w4a16_mxfp4_grouped_oai_triton:
+      value: 0.51
+      units: dimensionless
+      method: measured
+      fitted: true
+      scope: {hardware: [h100]}
+      measures:
+        time: device
+        execution: captured
+        harness: "AISimulate collector/vllm/collect_moe.py at ai-dynamo/aisim 6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18: the MoE module's forward, timed by CUDA events over CUDA-graph replays on the autotuned tactic (collector/helper.py benchmark_with_power)"
+      ci95: [0.475, 0.555]
+      fit_range:
+        - {dim: tokens, low: 1.0, high: 16384.0}
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h100_sxm/moe/vllm/0.25.0/moe_perf.parquet, vllm_gptossmxfp4moe_triton_oaitritonmxfp4expertsmonolithic, moe_dtype w4a16_mxfp4, balanced, moe_tp 1-32 at moe_ep 1, 324 rows over gpt-oss-120b's geometry at 32 and 128 experts", role: primary}
+      rationale: >
+        Asymptotic fraction of the part's dense BF16 peak that vLLM's monolithic OpenAI Triton MXFP4 experts (OAITritonMxfp4ExpertsMonolithic), which gpt-oss runs on SM90 (fused_moe/oracle/mxfp4.py:402-436@4ba787ec). Fitted jointly (gemm_eps_max_w4a16_mxfp4_grouped_oai_triton, gemm_m_half_w4a16_mxfp4_grouped_oai_triton, gemm_floor_w4a16_mxfp4_grouped_oai_triton) under the kernel's routed-expert composition: the floor plus the rank's OWN routed FLOPs (tokens x top_k / ep x 6 x hidden x inter / tp) at the dense BF16 peak (989.5 TFLOPS) times the ramp, summed with the distinct experts' stored bytes (0.5 + 1/32 B/weight) at BwPeak x hbm_derate. Geometric error 1.193x (signed 0.933); the Marlin ramp the kernel priced these rows on before scores 2.032x (signed 0.636), and 0.232 signed at 16 tokens or fewer. Held out on the vllm/0.30.0 collection (324 rows) at 1.187x, signed 0.908. UNKEYED: the engine's kernel table does not list this build, so the lookup selects the entry by the kernel the plan states, not by a code hash. A change to the composition -- the floor's place, sum versus max, the ramp's argument, the tensor-parallel division -- needs a refit. Reproduce with scripts/fit_oai_triton_mxfp4_grouped_ramp.py.
+  - gemm_m_half_w4a16_mxfp4_grouped_oai_triton:
+      value: 1
+      units: tokens
+      method: measured
+      fitted: true
+      scope: {hardware: [h100]}
+      measures:
+        time: device
+        execution: captured
+        harness: "AISimulate collector/vllm/collect_moe.py at ai-dynamo/aisim 6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18: the MoE module's forward, timed by CUDA events over CUDA-graph replays on the autotuned tactic (collector/helper.py benchmark_with_power)"
+      ci95: [1, 4]
+      fit_range:
+        - {dim: tokens, low: 1.0, high: 16384.0}
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h100_sxm/moe/vllm/0.25.0/moe_perf.parquet, vllm_gptossmxfp4moe_triton_oaitritonmxfp4expertsmonolithic, moe_dtype w4a16_mxfp4, balanced, moe_tp 1-32 at moe_ep 1, 324 rows over gpt-oss-120b's geometry at 32 and 128 experts", role: primary}
+      rationale: >
+        The step token count at which the ramp reaches half its asymptote. vLLM's monolithic OpenAI Triton MXFP4 experts (OAITritonMxfp4ExpertsMonolithic), which gpt-oss runs on SM90 (fused_moe/oracle/mxfp4.py:402-436@4ba787ec). Fitted jointly (gemm_eps_max_w4a16_mxfp4_grouped_oai_triton, gemm_m_half_w4a16_mxfp4_grouped_oai_triton, gemm_floor_w4a16_mxfp4_grouped_oai_triton) under the kernel's routed-expert composition: the floor plus the rank's OWN routed FLOPs (tokens x top_k / ep x 6 x hidden x inter / tp) at the dense BF16 peak (989.5 TFLOPS) times the ramp, summed with the distinct experts' stored bytes (0.5 + 1/32 B/weight) at BwPeak x hbm_derate. Geometric error 1.193x (signed 0.933); the Marlin ramp the kernel priced these rows on before scores 2.032x (signed 0.636), and 0.232 signed at 16 tokens or fewer. Held out on the vllm/0.30.0 collection (324 rows) at 1.187x, signed 0.908. UNKEYED: the engine's kernel table does not list this build, so the lookup selects the entry by the kernel the plan states, not by a code hash. A change to the composition -- the floor's place, sum versus max, the ramp's argument, the tensor-parallel division -- needs a refit. Reproduce with scripts/fit_oai_triton_mxfp4_grouped_ramp.py.
+  - gemm_floor_w4a16_mxfp4_grouped_oai_triton:
+      value: 40
+      units: us_per_transfer
+      method: measured
+      fitted: true
+      scope: {hardware: [h100]}
+      measures:
+        time: device
+        execution: captured
+        harness: "AISimulate collector/vllm/collect_moe.py at ai-dynamo/aisim 6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18: the MoE module's forward, timed by CUDA events over CUDA-graph replays on the autotuned tactic (collector/helper.py benchmark_with_power)"
+      ci95: [38.5, 42.5]
+      fit_range:
+        - {dim: tokens, low: 1.0, high: 16384.0}
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h100_sxm/moe/vllm/0.25.0/moe_perf.parquet, vllm_gptossmxfp4moe_triton_oaitritonmxfp4expertsmonolithic, moe_dtype w4a16_mxfp4, balanced, moe_tp 1-32 at moe_ep 1, 324 rows over gpt-oss-120b's geometry at 32 and 128 experts", role: primary}
+      rationale: >
+        The per-layer device time of the grouped experts however few tokens reach them, which the ramp's work term alone cannot carry. vLLM's monolithic OpenAI Triton MXFP4 experts (OAITritonMxfp4ExpertsMonolithic), which gpt-oss runs on SM90 (fused_moe/oracle/mxfp4.py:402-436@4ba787ec). Fitted jointly (gemm_eps_max_w4a16_mxfp4_grouped_oai_triton, gemm_m_half_w4a16_mxfp4_grouped_oai_triton, gemm_floor_w4a16_mxfp4_grouped_oai_triton) under the kernel's routed-expert composition: the floor plus the rank's OWN routed FLOPs (tokens x top_k / ep x 6 x hidden x inter / tp) at the dense BF16 peak (989.5 TFLOPS) times the ramp, summed with the distinct experts' stored bytes (0.5 + 1/32 B/weight) at BwPeak x hbm_derate. Geometric error 1.193x (signed 0.933); the Marlin ramp the kernel priced these rows on before scores 2.032x (signed 0.636), and 0.232 signed at 16 tokens or fewer. Held out on the vllm/0.30.0 collection (324 rows) at 1.187x, signed 0.908. UNKEYED: the engine's kernel table does not list this build, so the lookup selects the entry by the kernel the plan states, not by a code hash. A change to the composition -- the floor's place, sum versus max, the ramp's argument, the tensor-parallel division -- needs a refit. Reproduce with scripts/fit_oai_triton_mxfp4_grouped_ramp.py.
   - moe_routing_imbalance_median:
       value: 0.97
       units: dimensionless
@@ -1518,6 +1569,57 @@ coefficients:
         - {kind: model, cite: "inference-sim/blis-vllm kernel_impls.json for vLLM 0.33.0 (4ba787ec9959): the cutlass_fused_moe builds 0.6.18.post1 and 0.7.2.post1 under fp8 moe backend FLASHINFER_CUTLASS, and the run record that names the image", role: supporting}
       rationale: >
         The per-layer device time of the grouped experts however few tokens reach them, which the ramp's work term alone cannot carry. vLLM's FlashInferExperts (flashinfer_cutlass) grouped GEMM on block-FP8 experts; vLLM v0.33.0 runs it by default on SM90 above expert-parallel width 1 (fused_moe/oracle/fp8.py:122-130@4ba787ec), and wherever moe_backend is flashinfer_cutlass. Fitted jointly (gemm_eps_max_fp8_grouped_flashinfer_cutlass, gemm_m_half_fp8_grouped_flashinfer_cutlass, gemm_floor_fp8_grouped_flashinfer_cutlass) under the kernel's routed-expert composition: the floor plus the rank's OWN routed FLOPs (tokens x top_k / ep x 6 x hidden x inter / tp) at the dense FP8 peak (1979 TFLOPS) times the ramp, summed with the distinct experts' stored bytes (1 + 4/16384 B/weight) at BwPeak x hbm_derate. Geometric error 1.179x (signed 0.962); the dense FP8 ramp the kernel priced these rows on before scores 1.621x (signed 0.622). The interval is a bootstrap of row resamples (see the writer's INTERVALS). Held out on the vllm/0.31.0 collection (108 rows, GLM-5.3-Flash's geometry) at 1.076x, signed 1.014. A change to the composition -- the floor's place, sum versus max, the ramp's argument, the tensor-parallel division -- needs a refit. Reproduce with scripts/fit_hopper_fp8_grouped_ramp.py. Moved to the pinned build from the flashinfer 0.6.18.post1 build it was measured on (measured_on); a pool that reports the pinned build reads it at the transferred grade (VAL-8).
+  - gemm_eps_max_w4a16_mxfp4_grouped_oai_triton:
+      value: 0.48
+      units: dimensionless
+      method: measured
+      fitted: true
+      scope: {hardware: [h200]}
+      measures:
+        time: device
+        execution: captured
+        harness: "AISimulate collector/vllm/collect_moe.py at ai-dynamo/aisim 6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18: the MoE module's forward, timed by CUDA events over CUDA-graph replays on the autotuned tactic (collector/helper.py benchmark_with_power)"
+      ci95: [0.425, 0.515]
+      fit_range:
+        - {dim: tokens, low: 1.0, high: 16384.0}
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h200_sxm/moe/vllm/0.25.0/moe_perf.parquet, vllm_gptossmxfp4moe_triton_oaitritonmxfp4expertsmonolithic, moe_dtype w4a16_mxfp4, balanced, moe_tp 1-32 at moe_ep 1, 324 rows over gpt-oss-120b's geometry at 32 and 128 experts", role: primary}
+      rationale: >
+        Asymptotic fraction of the part's dense BF16 peak that vLLM's monolithic OpenAI Triton MXFP4 experts (OAITritonMxfp4ExpertsMonolithic), which gpt-oss runs on SM90 (fused_moe/oracle/mxfp4.py:402-436@4ba787ec). Fitted jointly (gemm_eps_max_w4a16_mxfp4_grouped_oai_triton, gemm_m_half_w4a16_mxfp4_grouped_oai_triton, gemm_floor_w4a16_mxfp4_grouped_oai_triton) under the kernel's routed-expert composition: the floor plus the rank's OWN routed FLOPs (tokens x top_k / ep x 6 x hidden x inter / tp) at the dense BF16 peak (989.5 TFLOPS) times the ramp, summed with the distinct experts' stored bytes (0.5 + 1/32 B/weight) at BwPeak x hbm_derate. Geometric error 1.205x (signed 0.916); the Marlin ramp the kernel priced these rows on before scores 2.142x (signed 0.627), and 0.222 signed at 16 tokens or fewer. Held out on the vllm/0.30.0 collection (324 rows) at 1.213x, signed 0.870. UNKEYED: the engine's kernel table does not list this build, so the lookup selects the entry by the kernel the plan states, not by a code hash. A change to the composition -- the floor's place, sum versus max, the ramp's argument, the tensor-parallel division -- needs a refit. Reproduce with scripts/fit_oai_triton_mxfp4_grouped_ramp.py.
+  - gemm_m_half_w4a16_mxfp4_grouped_oai_triton:
+      value: 15
+      units: tokens
+      method: measured
+      fitted: true
+      scope: {hardware: [h200]}
+      measures:
+        time: device
+        execution: captured
+        harness: "AISimulate collector/vllm/collect_moe.py at ai-dynamo/aisim 6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18: the MoE module's forward, timed by CUDA events over CUDA-graph replays on the autotuned tactic (collector/helper.py benchmark_with_power)"
+      ci95: [4, 30]
+      fit_range:
+        - {dim: tokens, low: 1.0, high: 16384.0}
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h200_sxm/moe/vllm/0.25.0/moe_perf.parquet, vllm_gptossmxfp4moe_triton_oaitritonmxfp4expertsmonolithic, moe_dtype w4a16_mxfp4, balanced, moe_tp 1-32 at moe_ep 1, 324 rows over gpt-oss-120b's geometry at 32 and 128 experts", role: primary}
+      rationale: >
+        The step token count at which the ramp reaches half its asymptote. vLLM's monolithic OpenAI Triton MXFP4 experts (OAITritonMxfp4ExpertsMonolithic), which gpt-oss runs on SM90 (fused_moe/oracle/mxfp4.py:402-436@4ba787ec). Fitted jointly (gemm_eps_max_w4a16_mxfp4_grouped_oai_triton, gemm_m_half_w4a16_mxfp4_grouped_oai_triton, gemm_floor_w4a16_mxfp4_grouped_oai_triton) under the kernel's routed-expert composition: the floor plus the rank's OWN routed FLOPs (tokens x top_k / ep x 6 x hidden x inter / tp) at the dense BF16 peak (989.5 TFLOPS) times the ramp, summed with the distinct experts' stored bytes (0.5 + 1/32 B/weight) at BwPeak x hbm_derate. Geometric error 1.205x (signed 0.916); the Marlin ramp the kernel priced these rows on before scores 2.142x (signed 0.627), and 0.222 signed at 16 tokens or fewer. Held out on the vllm/0.30.0 collection (324 rows) at 1.213x, signed 0.870. UNKEYED: the engine's kernel table does not list this build, so the lookup selects the entry by the kernel the plan states, not by a code hash. A change to the composition -- the floor's place, sum versus max, the ramp's argument, the tensor-parallel division -- needs a refit. Reproduce with scripts/fit_oai_triton_mxfp4_grouped_ramp.py.
+  - gemm_floor_w4a16_mxfp4_grouped_oai_triton:
+      value: 42
+      units: us_per_transfer
+      method: measured
+      fitted: true
+      scope: {hardware: [h200]}
+      measures:
+        time: device
+        execution: captured
+        harness: "AISimulate collector/vllm/collect_moe.py at ai-dynamo/aisim 6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18: the MoE module's forward, timed by CUDA events over CUDA-graph replays on the autotuned tactic (collector/helper.py benchmark_with_power)"
+      ci95: [38.5, 48.5]
+      fit_range:
+        - {dim: tokens, low: 1.0, high: 16384.0}
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h200_sxm/moe/vllm/0.25.0/moe_perf.parquet, vllm_gptossmxfp4moe_triton_oaitritonmxfp4expertsmonolithic, moe_dtype w4a16_mxfp4, balanced, moe_tp 1-32 at moe_ep 1, 324 rows over gpt-oss-120b's geometry at 32 and 128 experts", role: primary}
+      rationale: >
+        The per-layer device time of the grouped experts however few tokens reach them, which the ramp's work term alone cannot carry. vLLM's monolithic OpenAI Triton MXFP4 experts (OAITritonMxfp4ExpertsMonolithic), which gpt-oss runs on SM90 (fused_moe/oracle/mxfp4.py:402-436@4ba787ec). Fitted jointly (gemm_eps_max_w4a16_mxfp4_grouped_oai_triton, gemm_m_half_w4a16_mxfp4_grouped_oai_triton, gemm_floor_w4a16_mxfp4_grouped_oai_triton) under the kernel's routed-expert composition: the floor plus the rank's OWN routed FLOPs (tokens x top_k / ep x 6 x hidden x inter / tp) at the dense BF16 peak (989.5 TFLOPS) times the ramp, summed with the distinct experts' stored bytes (0.5 + 1/32 B/weight) at BwPeak x hbm_derate. Geometric error 1.205x (signed 0.916); the Marlin ramp the kernel priced these rows on before scores 2.142x (signed 0.627), and 0.222 signed at 16 tokens or fewer. Held out on the vllm/0.30.0 collection (324 rows) at 1.213x, signed 0.870. UNKEYED: the engine's kernel table does not list this build, so the lookup selects the entry by the kernel the plan states, not by a code hash. A change to the composition -- the floor's place, sum versus max, the ramp's argument, the tensor-parallel division -- needs a refit. Reproduce with scripts/fit_oai_triton_mxfp4_grouped_ramp.py.
   - moe_routing_imbalance_median:
       value: 0.974
       units: dimensionless

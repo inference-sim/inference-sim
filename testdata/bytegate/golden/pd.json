@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271",
-      "combined_hash": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271"
+      "hash": "b1e89605788268d301e041cca97d6a22eaef6cf3401862b56ef6c81efe97c779",
+      "combined_hash": "b1e89605788268d301e041cca97d6a22eaef6cf3401862b56ef6c81efe97c779"
     },
     "released_data": false,
     "build": "unreleased"
@@ -2336,7 +2336,7 @@
           "nontorch_in_budget_bytes_8rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it"
         ],
         "evidence_source": "kernel",
-        "evidenced": 124,
+        "evidenced": 127,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -2767,7 +2767,7 @@
         },
         "method_counts": {
           "assumed": 46,
-          "measured": 110,
+          "measured": 113,
           "not_charged": 1,
           "transferred": 5,
           "vendor_spec": 14
@@ -2810,7 +2810,7 @@
           "qwen4-exp-qsa-backend",
           "sequence-parallel-moe-implied"
         ],
-        "total": 176
+        "total": 179
       },
       "prefill": {
         "assumptions": [
@@ -2909,7 +2909,7 @@
           "nontorch_in_budget_bytes_8rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it"
         ],
         "evidence_source": "kernel",
-        "evidenced": 124,
+        "evidenced": 127,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -3340,7 +3340,7 @@
         },
         "method_counts": {
           "assumed": 46,
-          "measured": 110,
+          "measured": 113,
           "not_charged": 1,
           "transferred": 5,
           "vendor_spec": 14
@@ -3383,7 +3383,7 @@
           "qwen4-exp-qsa-backend",
           "sequence-parallel-moe-implied"
         ],
-        "total": 176
+        "total": 179
       }
     }
   },
