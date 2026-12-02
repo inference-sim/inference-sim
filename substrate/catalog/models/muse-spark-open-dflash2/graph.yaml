@@ -20,11 +20,9 @@ layer_kinds:
     role: attention_conv_kernel_projection
     n: 2048
     k: 8192
-    tp: replicated
   - op: Elementwise
     role: attention_conv_prepare
     bytes_per_token: 32768
-    tp: replicated
   - op: GEMM
     role: qkv_proj
     n: 10240
@@ -45,22 +43,18 @@ layer_kinds:
     k: 8192
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: attention_conv_finish
     bytes_per_token: 32768
-    tp: replicated
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
     role: mlp_conv_kernel_projection
     n: 2048
     k: 8192
-    tp: replicated
   - op: Elementwise
     role: mlp_conv_prepare
     bytes_per_token: 32768
-    tp: replicated
   - op: GEMM
     role: mlp_gate_up
     n: 57344
@@ -71,11 +65,9 @@ layer_kinds:
     k: 28672
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel
   - op: Elementwise
     role: mlp_conv_finish
     bytes_per_token: 32768
-    tp: replicated
   edges:
   - - 0
     - 1
@@ -113,11 +105,9 @@ layer_kinds:
     role: dflash_fc
     n: 8192
     k: 40960
-    tp: replicated
   - op: Elementwise
     role: dflash_hidden_norm
     bytes_per_token: 32768
-    tp: replicated
   - op: GEMM
     role: dflash_context_kv
     n: 10240
@@ -160,12 +150,10 @@ head:
 - op: Elementwise
   role: final_norm
   bytes_per_token: 32768
-  tp: replicated
 - op: GEMM
   role: lm_head
   n: 202048
   k: 8192
-  tp: column
 speculator:
   method: dflash
   num_spec_tokens: 1
@@ -183,18 +171,15 @@ speculator:
   - op: Elementwise
     role: dflash_final_norm
     bytes_per_token: 32768
-    tp: replicated
   - op: GEMM
     role: dflash_lm_head
     n: 202048
     k: 8192
-    tp: column
     aliases: head.lm_head
   - op: GEMM
     role: selector_hidden_projection
     n: 256
     k: 8192
-    tp: replicated
   - op: Gather
     role: selector_codebooks
     rows: 404096

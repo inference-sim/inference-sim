@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/env"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -41,11 +43,16 @@ const engineKindSGLang = "sglang"
 // before it loads the weights (get_available_gpu_memory, tp_worker.py@297e54fd), but no SGLang log
 // states it, so it is vLLM's measurement carried over. A chip with no entry is refused until its
 // figure is measured.
+//
+// The b200 figure is SGLang's own: its start-up line `Load weight begin. avail mem=176.17 GB` (TP1) and
+// 176.23 (TP0) against the catalog's 178.35 GiB gives 2.12 to 2.18 GiB, taken as the midpoint 2.15
+// (vLLM's line gives 2.42). The b300 figure is the b200 SGLang figure plus vLLM's b300 minus b200
+// difference (2.45 - 2.42): no SGLang log states it.
 var sglangContextOverheadGiB = map[string]float64{
 	"h100":        79.19 - 76.0,
 	"h200":        2.16,
-	"b200":        178.35 - 175.93,
-	"b300":        267.69 - 265.24,
+	"b200":        2.15,
+	"b300":        2.18,
 	"gb200-nvl72": 184.0 - 180.15,
 	"gb300":       276.62 - 273.04,
 }
@@ -78,12 +85,20 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	if err != nil {
 		return sglangengine.Pool{}, err
 	}
-	k, err := latencykernel.New(in)
+	pin := sglanglower.PoolInput{Deployment: in.Deployment, PoolIndex: in.PoolIndex, Model: in.Model, Chip: in.Chip}
+	// How a drafter's passes run is the engine's statement, not the catalog's: the pool's lowering
+	// states it in its plan (Drafts.FirstPassRows, PassRequests) and the kernel is told it here, as
+	// the vLLM host does from its settings. A pool that does not speculate states none.
+	low, err := sglanglower.Pool(pin)
+	if err != nil {
+		return sglangengine.Pool{}, err
+	}
+	in.DraftFirstPassRows, in.DraftPassRequests = low.Plan.Drafts.FirstPassRows, low.Plan.Drafts.PassRequests
+	k, err := latencykernel.NewGrouped(in, latencykernel.GroupWith(in.Rules))
 	if err != nil {
 		return sglangengine.Pool{}, err
 	}
 	sglangKernels.put(s.Pool, k)
-	pin := sglanglower.PoolInput{Deployment: in.Deployment, PoolIndex: in.PoolIndex, Model: in.Model, Chip: in.Chip}
 	args, err := sglanglower.Args(pin)
 	if err != nil {
 		return sglangengine.Pool{}, err
@@ -112,7 +127,8 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	return sglangengine.Pool{
 		Kernel: k, Chip: chip, Model: facts, Args: args,
 		PreModelLoadGiB: in.Chip.MemoryGiB - overhead,
-		ContextLen:      ctx, VocabSize: in.Model.Global.VocabSize,
+		ContextLen:      ctx, VocabSize: in.Model.Global.VocabSize, Graph: in.Model,
+		HostKVTier: hostKVTier(in.Deployment.PoolOffload(in.PoolIndex)),
 		// The catalog carries no tokenizer. The simulator assigns each request its output and ends
 		// it at the script's end (engine.Request.Output), so the end-of-sequence id is one no script
 		// holds: the first id past the vocabulary.
@@ -161,18 +177,6 @@ var sglangSpeculation struct {
 	Drafts    int
 }
 
-// sglangSpeculationRefusal is the refusal for an acceptance flag on an SGLang scenario that
-// speculates: the host resolves acceptance from the vLLM-form speculative block the twin
-// carries, which states no drafts, so it cannot resolve this scenario's (inference-sim/inference-sim#2355).
-func sglangSpeculationRefusal(flag string) error {
-	drafts := ""
-	if sglangSpeculation.Drafts > 0 {
-		drafts = fmt.Sprintf(", %d drafts", sglangSpeculation.Drafts)
-	}
-	return fmt.Errorf("--%s: scenario %q speculates through the SGLang engine (speculative_algorithm %s%s), and the host cannot yet resolve an SGLang scenario's acceptance (inference-sim/inference-sim#2355)",
-		flag, kernelScenario, sglangSpeculation.Algorithm, drafts)
-}
-
 // engineScenarioPath is the scenario file the engine factory reads: the SGLang scenario when the
 // run adopted one, else the run's scenario.
 func engineScenarioPath() string {
@@ -201,6 +205,7 @@ func adoptSGLangTwin() error {
 	if err != nil {
 		return err
 	}
+	var modelName string
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
@@ -216,6 +221,7 @@ func adoptSGLangTwin() error {
 		switch doc["kind"] {
 		case "Scenario":
 			doc["engine"] = map[string]any{"kind": "vllm"}
+			modelName, _ = doc["model"].(string)
 		case "Deployment":
 			pools, _ := doc["pools"].([]any)
 			for i, p := range pools {
@@ -240,6 +246,23 @@ func adoptSGLangTwin() error {
 				// same, so the twin carries the pool's value.
 				if v, ok := blk["stream_interval"]; ok {
 					twin["stream_interval"] = v
+				}
+				// The vLLM-form twin carries the pool's speculation so the host resolves the run's
+				// acceptance as it does for a deployment that drafts: K is the drafted tokens a step,
+				// speculative_num_steps at top-k 1 (the verify width, speculative_num_draft_tokens, is K+1).
+				// Without it the host sees a pool that drafts nothing and cannot resolve an acceptance.
+				if k := sglangDraftedTokens(blk); k > 0 {
+					sc := sglangTwinSpeculation(blk, k)
+					if sc["method"] == "mtp" {
+						// No drafter checkpoint named by the block: the method is the one the model's
+						// graph states for its own speculator.
+						method, err := sglangTwinSpeculativeMethod(modelName)
+						if err != nil {
+							return fmt.Errorf("scenario %s: %w", real, err)
+						}
+						sc["method"] = method
+					}
+					twin["speculative_config"] = sc
 				}
 				pm["engine"] = twin
 			}
@@ -408,4 +431,101 @@ func sglangResolutions(dep deployment.Deployment) []result.Resolution {
 	}
 	result.SortResolutions(out)
 	return out
+}
+
+// sglangDraftedTokens is the tokens an SGLang pool drafts a step: speculative_num_draft_tokens - 1
+// (the verify width holds the sampled token and the drafts), else speculative_num_steps, and 0 when
+// the block states no speculation.
+func sglangDraftedTokens(blk map[string]any) int {
+	if _, ok := blk["speculative_algorithm"]; !ok {
+		return 0
+	}
+	asInt := func(v any) int {
+		switch n := v.(type) {
+		case int:
+			return n
+		case int64:
+			return int(n)
+		case float64:
+			return int(n)
+		}
+		return 0
+	}
+	if n := asInt(blk["speculative_num_draft_tokens"]); n > 1 {
+		return n - 1
+	}
+	return asInt(blk["speculative_num_steps"])
+}
+
+// hostKVTier reports whether a pool's offload block names a tier below HBM: HiCache's host tier, which
+// the SGLang engine does not model at this release and refuses by name.
+func hostKVTier(o *deployment.Offload) bool { return o != nil && len(o.Tiers) > 0 }
+
+// sglangTwinSpeculativeMethod is the method the vLLM-form twin names for an SGLang pool that drafts. The
+// twin exists to give the host an acceptance to resolve and the host facts of a drafting deployment, so
+// the method is the one the model's graph states for its drafter ("mtp" when the graph states none).
+// Naming "mtp" for a model whose drafter is DSpark made the vLLM lowering of the twin refuse a V4.1
+// pool by vLLM v0.31.0's rule that V4.1 refuses MTP: a rule of another engine judging an SGLang
+// scenario, which SGLang's own lowering and the kernel are the ones to decide.
+func sglangTwinSpeculativeMethod(modelName string) (string, error) {
+	g, err := mustRunData().Model(modelName)
+	if err != nil {
+		return "", err
+	}
+	if g.Speculator != nil && g.Speculator.Method != "" {
+		return g.Speculator.Method, nil
+	}
+	return "mtp", nil
+}
+
+// sglangTwinSpeculation is the vLLM-form speculative_config the twin states for an SGLang block
+// that drafts k tokens a step. EAGLE and the other algorithms the model's own speculator serves are
+// "mtp", as before. A DSpark or DFlash block names a drafter that is a separate checkpoint, and
+// the drafter's KV layers beside the target's come from that drafter's graph, so the twin states
+// the method and the drafter the block's speculative_draft_model_path names: without it the twin
+// asks the target's graph for a speculator it does not state, and the host refuses the scenario
+// with "a mtp drafter's KV layers ... are not mapped" (#2489).
+func sglangTwinSpeculation(blk map[string]any, k int) map[string]any {
+	sc := map[string]any{"method": "mtp", "num_speculative_tokens": k}
+	alg, _ := blk["speculative_algorithm"].(string)
+	switch strings.ToUpper(alg) {
+	case "DSPARK":
+		sc["method"] = "dspark"
+	case "DFLASH", "DFLASH2":
+		sc["method"] = "dflash"
+	default:
+		return sc
+	}
+	// The drafter is the catalog model whose repository's basename, lower-cased, is the path's
+	// (a catalog drafter is named after its repository; drafter_links.py).
+	if path, _ := blk["speculative_draft_model_path"].(string); path != "" {
+		sc["model"] = strings.ToLower(filepath.Base(path))
+	}
+	return sc
+}
+
+// sglangHostDemand is an Environment that answers what a request asks of the admission queue from the
+// SGLang kernel of the pool, and every other question as the Environment it wraps does. The host
+// still adopts the other host overheads (the per-token output cost and the completion cost) through the
+// vLLM twin (adoptSGLangTwin); the registry states the same value for both engines' code, so they agree.
+type sglangHostDemand struct {
+	env.Environment
+	k *latencykernel.Kernel
+}
+
+// HostDemand implements env.Environment.
+func (e sglangHostDemand) HostDemand(_ plan.PoolPlan, promptTokens int) (kernel.HostDemand, error) {
+	return e.k.AdmissionDemand(promptTokens), nil
+}
+
+// sglangHostEnvironment wraps the Environment the host built for an SGLang pool so that the admission
+// demand is priced by the pool's SGLang kernel, whose host coefficients are keyed by SGLang's host
+// code (engines/sglang/code_paths.json), not by the twin's vLLM code. A pool whose kernel the run did
+// not open keeps the Environment it has.
+func sglangHostEnvironment(e env.Environment, pool int) env.Environment {
+	k := sglangKernels.get(pool)
+	if k == nil {
+		return e
+	}
+	return sglangHostDemand{Environment: e, k: k}
 }

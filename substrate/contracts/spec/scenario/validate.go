@@ -106,6 +106,9 @@ func (c Cluster) Validate() *validate.Problems {
 	if c.GPUsPerRack < 0 {
 		p.Field("gpus_per_rack", "must be at least 1 when stated, got %d", c.GPUsPerRack)
 	}
+	if finite := p.FiniteField("host_memory_gib", c.HostMemoryGiB); finite && c.HostMemoryGiB < 0 {
+		p.Field("host_memory_gib", "must be positive when stated, got %g", c.HostMemoryGiB)
+	}
 	if c.GPUsPerRack > 0 && c.GPUsPerNode > 0 && c.GPUsPerRack%c.GPUsPerNode != 0 {
 		p.Field("gpus_per_rack", "%d is not a multiple of gpus_per_node %d",
 			c.GPUsPerRack, c.GPUsPerNode)

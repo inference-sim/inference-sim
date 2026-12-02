@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "8aaecf7d8c20d8f3eb1a4d815bcc36f628226b46f0ec6ae9b1399452a17f81dc",
-      "combined_hash": "8aaecf7d8c20d8f3eb1a4d815bcc36f628226b46f0ec6ae9b1399452a17f81dc"
+      "hash": "8507d1c587e009dc14a91e85cb844a5e6b009403244c2c759532149f00805aef",
+      "combined_hash": "8507d1c587e009dc14a91e85cb844a5e6b009403244c2c759532149f00805aef"
     },
     "registry": {
       "source": "path",
-      "hash": "316e7969a3e6fef0b68b5b6fb617b951977f7044e8844a06deb1db4dec9c39d7",
-      "combined_hash": "316e7969a3e6fef0b68b5b6fb617b951977f7044e8844a06deb1db4dec9c39d7"
+      "hash": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271",
+      "combined_hash": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271"
     },
     "released_data": false,
     "build": "unreleased"
@@ -308,8 +308,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096"
+          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521"
         ],
         "kernel_match": "unkeyed"
       },
@@ -338,7 +337,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -367,7 +366,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -396,7 +395,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
-          "e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074"
+          "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
       },
@@ -423,7 +422,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
-          "e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074"
+          "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed",
         "ci95": [
@@ -456,7 +455,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -485,7 +484,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
-          "e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074"
+          "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
       },
@@ -1833,6 +1832,44 @@
         "busy_share": 0.265480695941263,
         "cache_hit_rate": 0,
         "cache_hit_rate_whole_run": 0,
+        "class_shares": {
+          "decode": {
+            "seconds": 27.068664000000105,
+            "shares": {
+              "collectives": 0.033669,
+              "dense_gemm": 0.09416,
+              "elementwise": 8.6e-05,
+              "grouped_moe": 0.400124,
+              "mla_attention": 0.116498,
+              "uncovered_host": 0.355463
+            },
+            "steps": 1369
+          },
+          "mixed": {
+            "seconds": 0.654733,
+            "shares": {
+              "collectives": 0.033565,
+              "dense_gemm": 0.083705,
+              "elementwise": 0.000115,
+              "grouped_moe": 0.467367,
+              "mla_attention": 0.103939,
+              "uncovered_host": 0.31131
+            },
+            "steps": 29
+          },
+          "prefill": {
+            "seconds": 1.8907580000000002,
+            "shares": {
+              "collectives": 0.157223,
+              "dense_gemm": 0.078431,
+              "elementwise": 0.001595,
+              "grouped_moe": 0.476348,
+              "mla_attention": 0.058145,
+              "uncovered_host": 0.228257
+            },
+            "steps": 31
+          }
+        },
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.24795938128154246,
         "engine_admissions": 30,
@@ -1900,6 +1937,20 @@
           "length_capped_requests": 0,
           "measured_window": {
             "busy_share": 0.012722674869589364,
+            "class_shares": {
+              "prefill": {
+                "seconds": 0.35480100000000003,
+                "shares": {
+                  "collectives": 0.138392,
+                  "dense_gemm": 0.077765,
+                  "elementwise": 0.001376,
+                  "grouped_moe": 0.51328,
+                  "mla_attention": 0.063598,
+                  "uncovered_host": 0.20559
+                },
+                "steps": 7
+              }
+            },
             "decode_busy_share": 0,
             "e2e_mean_ms": 11652.745428571428,
             "e2e_p50_ms": 12950.167,
@@ -1957,6 +2008,20 @@
           "length_capped_requests": 0,
           "measured_window": {
             "busy_share": 0.02460772819279431,
+            "class_shares": {
+              "prefill": {
+                "seconds": 0.686243,
+                "shares": {
+                  "collectives": 0.156357,
+                  "dense_gemm": 0.077544,
+                  "elementwise": 0.001587,
+                  "grouped_moe": 0.490364,
+                  "mla_attention": 0.057686,
+                  "uncovered_host": 0.216462
+                },
+                "steps": 11
+              }
+            },
             "decode_busy_share": 0,
             "e2e_mean_ms": 7799.355454545454,
             "e2e_p50_ms": 5944.581,
@@ -2014,6 +2079,20 @@
           "length_capped_requests": 0,
           "measured_window": {
             "busy_share": 0.029950734556695637,
+            "class_shares": {
+              "prefill": {
+                "seconds": 0.835245,
+                "shares": {
+                  "collectives": 0.168054,
+                  "dense_gemm": 0.07863,
+                  "elementwise": 0.001721,
+                  "grouped_moe": 0.453799,
+                  "mla_attention": 0.054679,
+                  "uncovered_host": 0.243117
+                },
+                "steps": 12
+              }
+            },
             "decode_busy_share": 0,
             "e2e_mean_ms": 12527.466416666666,
             "e2e_p50_ms": 11962.795,
@@ -2071,6 +2150,44 @@
           "length_capped_requests": 0,
           "measured_window": {
             "busy_share": 0.9946416461459727,
+            "class_shares": {
+              "decode": {
+                "seconds": 27.068664000000105,
+                "shares": {
+                  "collectives": 0.033669,
+                  "dense_gemm": 0.09416,
+                  "elementwise": 8.6e-05,
+                  "grouped_moe": 0.400124,
+                  "mla_attention": 0.116498,
+                  "uncovered_host": 0.355463
+                },
+                "steps": 1369
+              },
+              "mixed": {
+                "seconds": 0.654733,
+                "shares": {
+                  "collectives": 0.033565,
+                  "dense_gemm": 0.083705,
+                  "elementwise": 0.000115,
+                  "grouped_moe": 0.467367,
+                  "mla_attention": 0.103939,
+                  "uncovered_host": 0.31131
+                },
+                "steps": 29
+              },
+              "prefill": {
+                "seconds": 0.014469,
+                "shares": {
+                  "collectives": 0.034918,
+                  "dense_gemm": 0.125303,
+                  "elementwise": 1.3e-05,
+                  "grouped_moe": 0.207676,
+                  "mla_attention": 0.146325,
+                  "uncovered_host": 0.485766
+                },
+                "steps": 1
+              }
+            },
             "decode_busy_share": 0.9918375251261698,
             "e2e_mean_ms": 10589.724166666667,
             "e2e_p50_ms": 10189.234,
@@ -2236,6 +2353,18 @@
             "Set": "blis-latency-kernel"
           }
         ],
+        "engine_assumptions": [
+          "all_reduce_message_limit = the custom lane for every message size: the engine runs a message above the custom kernel's size limit on NCCL; the pool's tensor-parallel all-reduce is priced from the custom lane at every size (inference-sim/inference-sim#2478)",
+          "attention_decode_rate_block_index_scores = absent: not in the scenario's coefficient sets: no measured decode form for the block_index_scores kernel, so it is priced with its attention kind's pair",
+          "attention_decode_rate_sparse_mla = absent: not in the scenario's coefficient sets: no per-kind decode rate for sparse_mla attention, so it is priced with the part-wide attention pair and any per-kind floor is not used",
+          "attention_prefill_rate_block_index_scores = absent: not in the scenario's coefficient sets: no measured prefill form for the block_index_scores kernel, so its prefill is priced with the part-wide prefill pair on its scoring FLOPs",
+          "attention_prefill_rate_sparse_mla = absent: not in the scenario's coefficient sets: no measured prefill form for sparse_mla attention, so its prefill is priced with the part-wide prefill pair on the attention FLOPs",
+          "compilation_config.cudagraph_mode = PIECEWISE: priced under the kernel's vLLM 0.31.0 policy (inference-sim/inference-sim#2626); vLLM 0.32.0 resolves the mode against the attention backend's cudagraph support and may run a lower mode or refuse this one, which the kernel does not see; the default mode and the capture sizes agree with 0.32.0",
+          "engine_version = 0.31.0: the scenario declares vLLM 0.34.0+0fda86a35419 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
+          "fabric_bandwidth_efficiency = 1: the scenario's coefficient sets carry no fabric_bandwidth_efficiency scoped to fabric ib-400g, so every byte that crosses it is priced at the catalog's nominal line rate",
+          "max_cudagraph_capture_size = 512: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the interface default: one shared token ladder up to 512 (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
+          "nontorch_in_budget_bytes_8rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it"
+        ],
         "evidence_source": "kernel",
         "evidenced": 124,
         "fallback_or_assumed": [
@@ -2704,13 +2833,11 @@
           "mamba-cache-mode-matches-model",
           "max-model-len-within-context-window",
           "mla-prefill-backend-known",
-          "model-sequence-parallel-collectives",
           "moe-ep-backend-binds-passthrough",
           "moonep-requirements",
           "offload-spec-known",
           "quantization-known",
           "qwen4-exp-qsa-backend",
-          "sequence-parallel-architecture-known",
           "sequence-parallel-moe-implied"
         ],
         "total": 176
@@ -2799,6 +2926,18 @@
             "Set": "blis-latency-kernel"
           }
         ],
+        "engine_assumptions": [
+          "all_reduce_message_limit = the custom lane for every message size: the engine runs a message above the custom kernel's size limit on NCCL; the pool's tensor-parallel all-reduce is priced from the custom lane at every size (inference-sim/inference-sim#2478)",
+          "attention_decode_rate_block_index_scores = absent: not in the scenario's coefficient sets: no measured decode form for the block_index_scores kernel, so it is priced with its attention kind's pair",
+          "attention_decode_rate_sparse_mla = absent: not in the scenario's coefficient sets: no per-kind decode rate for sparse_mla attention, so it is priced with the part-wide attention pair and any per-kind floor is not used",
+          "attention_prefill_rate_block_index_scores = absent: not in the scenario's coefficient sets: no measured prefill form for the block_index_scores kernel, so its prefill is priced with the part-wide prefill pair on its scoring FLOPs",
+          "attention_prefill_rate_sparse_mla = absent: not in the scenario's coefficient sets: no measured prefill form for sparse_mla attention, so its prefill is priced with the part-wide prefill pair on the attention FLOPs",
+          "compilation_config.cudagraph_mode = PIECEWISE: priced under the kernel's vLLM 0.31.0 policy (inference-sim/inference-sim#2626); vLLM 0.32.0 resolves the mode against the attention backend's cudagraph support and may run a lower mode or refuse this one, which the kernel does not see; the default mode and the capture sizes agree with 0.32.0",
+          "engine_version = 0.31.0: the scenario declares vLLM 0.34.0+0fda86a35419 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
+          "fabric_bandwidth_efficiency = 1: the scenario's coefficient sets carry no fabric_bandwidth_efficiency scoped to fabric ib-400g, so every byte that crosses it is priced at the catalog's nominal line rate",
+          "max_cudagraph_capture_size = 512: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the interface default: one shared token ladder up to 512 (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
+          "nontorch_in_budget_bytes_8rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it"
+        ],
         "evidence_source": "kernel",
         "evidenced": 124,
         "fallback_or_assumed": [
@@ -3267,13 +3406,11 @@
           "mamba-cache-mode-matches-model",
           "max-model-len-within-context-window",
           "mla-prefill-backend-known",
-          "model-sequence-parallel-collectives",
           "moe-ep-backend-binds-passthrough",
           "moonep-requirements",
           "offload-spec-known",
           "quantization-known",
           "qwen4-exp-qsa-backend",
-          "sequence-parallel-architecture-known",
           "sequence-parallel-moe-implied"
         ],
         "total": 176

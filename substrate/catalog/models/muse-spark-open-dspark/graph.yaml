@@ -17,7 +17,6 @@ layer_kinds:
   - op: Elementwise
     role: input_norm
     bytes_per_token: 98304
-    tp: replicated
   - op: GEMM
     role: qkv_gate_proj
     n: 18432
@@ -47,11 +46,9 @@ layer_kinds:
     k: 8192
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
     bytes_per_token: 98304
-    tp: replicated
   - op: GEMM
     role: mlp_gate_up
     n: 32768
@@ -62,7 +59,6 @@ layer_kinds:
     k: 16384
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel
   edges:
   - - 0
     - 1
@@ -92,15 +88,12 @@ layer_kinds:
     role: dspark_fc
     n: 8192
     k: 40960
-    tp: replicated
   - op: Elementwise
     role: dspark_hidden_norm
     bytes_per_token: 32768
-    tp: replicated
   - op: Elementwise
     role: dspark_context_norm_0
     bytes_per_token: 32768
-    tp: replicated
   - op: GEMM
     role: dspark_context_kv_0
     n: 2048
@@ -111,7 +104,6 @@ layer_kinds:
   - op: Elementwise
     role: dspark_context_norm_1
     bytes_per_token: 32768
-    tp: replicated
   - op: GEMM
     role: dspark_context_kv_1
     n: 2048
@@ -122,7 +114,6 @@ layer_kinds:
   - op: Elementwise
     role: dspark_context_norm_2
     bytes_per_token: 32768
-    tp: replicated
   - op: GEMM
     role: dspark_context_kv_2
     n: 2048
@@ -133,7 +124,6 @@ layer_kinds:
   - op: Elementwise
     role: dspark_context_norm_3
     bytes_per_token: 32768
-    tp: replicated
   - op: GEMM
     role: dspark_context_kv_3
     n: 2048
@@ -144,7 +134,6 @@ layer_kinds:
   - op: Elementwise
     role: dspark_context_norm_4
     bytes_per_token: 32768
-    tp: replicated
   - op: GEMM
     role: dspark_context_kv_4
     n: 2048
@@ -193,12 +182,10 @@ head:
 - op: Elementwise
   role: final_norm
   bytes_per_token: 49152
-  tp: replicated
 - op: GEMM
   role: lm_head
   n: 202048
   k: 8192
-  tp: column
 speculator:
   method: dspark
   num_spec_tokens: 7
@@ -215,12 +202,10 @@ speculator:
   - op: Elementwise
     role: dspark_final_norm
     bytes_per_token: 49152
-    tp: replicated
   - op: GEMM
     role: dspark_lm_head
     n: 202048
     k: 8192
-    tp: column
     aliases: head.lm_head
   sequential_head:
   - op: Gather
@@ -233,7 +218,6 @@ speculator:
     role: markov_w2
     n: 202048
     k: 512
-    tp: replicated
   aux_hidden_state_layers:
   - 14
   - 30

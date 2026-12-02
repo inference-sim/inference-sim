@@ -60,6 +60,7 @@ func TestNewValidatesWithTheCallersRules(t *testing.T) {
 	in := fixtureInputs(t, "minimax-m25-h200-ep8.yaml")
 	n := 0
 	in.Rules = countingRules{in.Rules, &n}
+	in.Check = in.Rules
 	if _, err := newKernel(in); err != nil {
 		t.Fatal(err)
 	}

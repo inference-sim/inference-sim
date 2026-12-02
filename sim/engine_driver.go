@@ -23,6 +23,12 @@ import (
 
 // EngineDriverConfig is the host side of an engine-driven instance.
 type EngineDriverConfig struct {
+	// PriorityOf is the engine priority of an SLO class, in the engine contract's convention
+	// (engine.Request.Priority: lower is more urgent). The driver sends it as the request's
+	// Priority; an engine under a priority policy orders its queue and picks its preemption
+	// victim by it, and an engine under fcfs ignores it. Nil sends every request at priority 0.
+	// The class map lives at the build site (cmd), which knows the run's overrides.
+	PriorityOf func(sloClass string) int
 	// Environment is the cost model the driver asks what each transfer the engine starts
 	// demands of the fabric (design 6.2, 6.3): for every engine.Transfer in a batch's
 	// TransfersStarted the driver calls env.DemandFor(Environment, engine.Plan(), t), so an
@@ -549,6 +555,9 @@ func (d *EngineDriver) engineRequest(req *Request) engine.Request {
 		ArrivalTime:     req.ArrivalTime,
 		Adapter:         req.Adapter,
 	}
+	if d.cfg.PriorityOf != nil {
+		er.Priority = d.cfg.PriorityOf(req.SLOClass)
+	}
 	if req.SLOClass != "" {
 		// The request's SLO class, an opaque fact for an engine whose priority policy reads it.
 		er.Tags = map[string]string{"slo_class": req.SLOClass}
@@ -738,8 +747,9 @@ func (d *EngineDriver) kick(now int64) {
 			d.startTransfers(b.TransfersStarted, now)
 			break
 		}
-		start, end := d.timeBatch(b, now)
+		start, end, classes := d.timeBatchClasses(b, now, true)
 		d.Metrics.Busy.Record(d.eng, b, start, end)
+		d.Metrics.Classes.RecordNanos(b, classes, start, end)
 		// The worker submits a step's offload copies after its forward pass, and each copy's
 		// stream waits on the compute stream (startTierTransfer): they start when the step ends.
 		d.startTransfersAfter(b.TransfersStarted, now, end)
@@ -769,17 +779,36 @@ func (d *EngineDriver) kick(now int64) {
 // keeps max_concurrent_batches batches in flight for (vllm/v1/engine/core.py:698-810@5df63a72).
 // The contract is blis-schemas engine.Pipelined; its stages sum to StepTime.
 func (d *EngineDriver) timeBatch(b engine.Batch, now int64) (start, end int64) {
+	start, end, _ = d.timeBatchClasses(b, now, false)
+	return start, end
+}
+
+// timeBatchClasses is timeBatch that, when withClasses is set, also returns the step's class times from the estimate that priced it (engine.ClassPriced), so the cost model prices the step
+// once; nil for an engine that states none.
+func (d *EngineDriver) timeBatchClasses(b engine.Batch, now int64, withClasses bool) (start, end int64, classes map[string]int64) {
 	start = max(now, d.gpuFreeAt)
-	total := max(d.eng.StepTime(b), 1)
+	var total int64
+	switch cp, priced := d.eng.(engine.ClassPriced); {
+	case withClasses && priced:
+		total, classes = cp.StepTimeClasses(b)
+		total = max(total, 1)
+	case withClasses:
+		total = max(d.eng.StepTime(b), 1)
+		if ct, ok := d.eng.(engine.ClassTimed); ok {
+			classes = ct.StepClassNanos(b)
+		}
+	default:
+		total = max(d.eng.StepTime(b), 1)
+	}
 	p, ok := d.eng.(engine.Pipelined)
 	if !ok {
 		d.gpuFreeAt = start + total
-		return start, d.gpuFreeAt
+		return start, d.gpuFreeAt, classes
 	}
 	stages := p.StageTimes(b)
 	if len(stages) <= 1 && d.stageFreeAt == nil {
 		d.gpuFreeAt = start + total
-		return start, d.gpuFreeAt
+		return start, d.gpuFreeAt, classes
 	}
 	if len(stages) <= 1 {
 		// A batch the engine did not split, behind pipelined ones, holds every stage: it starts
@@ -792,7 +821,7 @@ func (d *EngineDriver) timeBatch(b engine.Batch, now int64) (start, end int64) {
 		}
 		d.gpuFreeAt, d.pipelineDrainsAt = end, end
 		d.noteStaged(b, end, len(d.stageFreeAt))
-		return start, end
+		return start, end, classes
 	}
 	if len(d.stageFreeAt) != len(stages) {
 		d.stageFreeAt = make([]int64, len(stages))
@@ -821,7 +850,7 @@ func (d *EngineDriver) timeBatch(b engine.Batch, now int64) (start, end int64) {
 	d.gpuFreeAt = d.stageFreeAt[0]
 	d.pipelineDrainsAt = at
 	d.noteStaged(b, at, pp)
-	return start, at
+	return start, at, classes
 }
 
 // ppWait is when the runner step pp back leaves the last stage, if the step about to run waits on

@@ -160,10 +160,6 @@ type EncoderNode struct {
 	Role string    `yaml:"role,omitempty"`
 	// Rows is the row count the node runs over. Absent means patches.
 	Rows EncoderRows `yaml:"rows,omitempty"`
-	// TP is how the node divides when the tower is EncoderTensor. Absent means
-	// replicated. A gemm is column or row, an attention is sharded by heads, an
-	// elementwise is sharded or replicated.
-	TP TPLayout `yaml:"tp,omitempty"`
 	// WeightDType overrides Tower.WeightDType for this node.
 	WeightDType DType `yaml:"weight_dtype,omitempty"`
 
@@ -498,9 +494,6 @@ func (n EncoderNode) validate(p *validate.Problems, at string) {
 		requirePositive(p, at, "k", n.K)
 		refuse("n_heads/d_h/window", attn)
 		refuse("bytes_per_row/params", elem)
-		if !n.TP.ValidFor(OpGEMM) {
-			p.Field(at+".tp", "%q is not a layout for a gemm", n.TP)
-		}
 	case EncoderAttention:
 		requirePositive(p, at, "n_heads", n.NumHeads)
 		requirePositive(p, at, "d_h", n.HeadDim)
@@ -509,9 +502,6 @@ func (n EncoderNode) validate(p *validate.Problems, at string) {
 		}
 		refuse("n/k/bias", gemm)
 		refuse("bytes_per_row/params", elem)
-		if !n.TP.ValidFor(OpAttention) {
-			p.Field(at+".tp", "%q is not a layout for an attention", n.TP)
-		}
 	case EncoderElementwise:
 		requirePositive(p, at, "bytes_per_row", n.BytesPerRow)
 		if n.Params < 0 {
@@ -519,8 +509,5 @@ func (n EncoderNode) validate(p *validate.Problems, at string) {
 		}
 		refuse("n/k/bias", gemm)
 		refuse("n_heads/d_h/window", attn)
-		if !n.TP.ValidFor(OpElementwise) {
-			p.Field(at+".tp", "%q is not a layout for an elementwise node", n.TP)
-		}
 	}
 }

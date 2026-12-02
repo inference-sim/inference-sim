@@ -161,13 +161,14 @@ func TestDecodeNeverShrinksWhatARequestHolds(t *testing.T) {
 }
 
 // The pass the engine prices computes the committed context and verifies the whole draft width:
-// the forward record names the position the verify starts at.
+// the forward record's sequence is the committed length, as SGLang's batch.seq_lens holds it, and the
+// verify starts there (the pending token is the first of the verify's tokens).
 func TestVerifyPassStartsAtTheCommittedContext(t *testing.T) {
 	s, r := started(t, specConfig(t, 1), 50, 1000, specScript(200))
 	for i, acc := range []int{2, 0, 3} {
 		committed := r.C.KV.KVCommittedLen
 		l := mustLaunch(t, s)
-		if got := l.Forward.SeqLens[0] - 1; got != committed {
+		if got := l.Forward.SeqLens[0]; got != committed {
 			t.Fatalf("pass %d: computed context %d, want the committed %d", i, got, committed)
 		}
 		mustComplete(t, s, l, map[string]int{"a": acc})

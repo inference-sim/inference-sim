@@ -675,6 +675,32 @@ func TestValidate_NegativeThinkTimeUs_Rejects(t *testing.T) {
 	}
 }
 
+func TestValidate_RampUpUs_NegativeOrOnARateClient_Rejects(t *testing.T) {
+	client := func(concurrency int, rampUp int64) ClientSpec {
+		c := ClientSpec{ID: "c", Concurrency: concurrency, RampUpUs: rampUp, RateFraction: 1,
+			Arrival:    ArrivalSpec{Process: "constant"},
+			InputDist:  DistSpec{Type: "gaussian", Params: map[string]float64{"mean": 100, "std_dev": 10, "min": 1, "max": 200}},
+			OutputDist: DistSpec{Type: "gaussian", Params: map[string]float64{"mean": 50, "std_dev": 5, "min": 1, "max": 100}}}
+		if concurrency > 0 {
+			c.RateFraction = 0
+		}
+		return c
+	}
+	for name, c := range map[string]ClientSpec{"negative": client(4, -1), "rate client": client(0, 1_000_000)} {
+		spec := &WorkloadSpec{Version: "2", Category: "language", AggregateRate: 1, Clients: []ClientSpec{c}}
+		if c.Concurrency > 0 {
+			spec.AggregateRate = 0
+		}
+		if err := spec.Validate(); err == nil || !strings.Contains(err.Error(), "ramp_up_us") {
+			t.Errorf("%s: Validate() = %v, want a ramp_up_us error", name, err)
+		}
+	}
+	good := &WorkloadSpec{Version: "2", Category: "language", Clients: []ClientSpec{client(4, 1_000_000)}}
+	if err := good.Validate(); err != nil {
+		t.Errorf("a concurrency client with a ramp-up: %v", err)
+	}
+}
+
 func TestValidate_AggregateRateNotRequired_WhenAllConcurrency(t *testing.T) {
 	spec := &WorkloadSpec{
 		Version:       "2",

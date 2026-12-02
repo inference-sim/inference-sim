@@ -66,7 +66,7 @@ func TestNodesSpannedFollowsTheWidestGroup(t *testing.T) {
 		t.Run(c.what, func(t *testing.T) {
 			s, d := scenarioWith(1, c.gpusPerNode, pool(c.pl))
 			s.Cluster.GPUsPerRack = c.rack
-			l, err := ResolveGeometry(packagingOf(s), d.Pools[0], Fabric{RackIsOneDomain: c.rackDomain})
+			l, err := ResolveGeometry(packagingOf(s), d.Pools[0], Fabric{RackIsOneDomain: c.rackDomain}, 0)
 			if err != nil {
 				t.Fatalf("ResolveGeometry: %v", err)
 			}
@@ -74,6 +74,29 @@ func TestNodesSpannedFollowsTheWidestGroup(t *testing.T) {
 				t.Errorf("NodesSpanned = %d, want %d", l.NodesSpanned, c.want)
 			}
 		})
+	}
+}
+
+// The MoE group a non-expert-parallel data-parallel deployment spans is the engine's to state
+// (plan.CollectivePlan.MoEGroupWidth); the geometry reads it and applies no rule of its own, so
+// it changes the nodes the widest group covers only through the stated width.
+func TestTheMoEGroupTheEngineStatesDecidesTheNodesSpanned(t *testing.T) {
+	s, d := scenarioWith(1, 8, pool(deployment.Parallelism{TP: 1, PP: 1, DP: 16}))
+	pk := packagingOf(s)
+	unstated, err := ResolveGeometry(pk, d.Pools[0], Fabric{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stated, err := ResolveGeometry(pk, d.Pools[0], Fabric{}, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unstated.NodesSpanned != 1 || stated.NodesSpanned != 2 {
+		t.Errorf("NodesSpanned = %d unstated and %d with a stated 16-rank group, want 1 and 2",
+			unstated.NodesSpanned, stated.NodesSpanned)
+	}
+	if unstated.MoEDispatches() || stated.MoEDispatches() {
+		t.Error("the geometry decided that the MoE dispatches; only the engine's plan says so")
 	}
 }
 

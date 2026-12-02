@@ -21,16 +21,16 @@ import (
 // neither holds. The MoE then dispatches across the data-parallel ranks whenever there are
 // several, as the cost model has always priced it, and a tensor-parallel MoE with one rank
 // dispatches nothing.
-func emits(tp, dp int, c model.EmitCondition) (bool, error) {
+func emits(tp, dp int, c emitCondition) (bool, error) {
 	switch c {
-	case model.EmitAlways:
+	case "":
 		return true, nil
-	case model.EmitTensorParallel, model.EmitTensorParallelUnlessSequenceParallelMoE,
-		model.EmitTensorParallelUnlessSequenceParallel, model.EmitTensorParallelWithoutExpertParallel:
+	case emitTensorParallel, emitTensorParallelUnlessSequenceParallelMoE,
+		emitTensorParallelUnlessSequenceParallel, emitTensorParallelWithoutExpertParallel:
 		return tp > 1, nil
-	case model.EmitExpertParallel:
+	case emitExpertParallel:
 		return dp > 1, nil
-	case model.EmitSequenceParallel, model.EmitExpertParallelWithoutDispatch:
+	case emitSequenceParallel, emitExpertParallelWithoutDispatch:
 		return false, nil
 	}
 	return false, fmt.Errorf("the graph states the condition %q, which this engine's lowering "+
@@ -38,16 +38,23 @@ func emits(tp, dp int, c model.EmitCondition) (bool, error) {
 }
 
 // collectiveRuns states, for every collective node of the model (its layer kinds, head,
-// embedding and the speculator's embedding and head), whether SGLang runs it.
+// embedding and the speculator's embedding and head), whether SGLang runs it. The condition of each
+// is the engine's own rule (sharding.emitCondition).
 func collectiveRuns(a *config.ServerArgs, g *model.Graph) ([]plan.CollectiveRun, error) {
 	tp, dp := max(a.TpSize, 1), max(a.DpSize, 1)
+	s := shardingOf(g)
 	var runs []plan.CollectiveRun
-	section := func(name string, nodes []model.Node) error {
+	section := func(name, class string, nodes []model.Node) error {
+		layerMoE := layerRunsRoutedExperts(nodes)
 		for _, n := range nodes {
 			if !n.Op.Collective() {
 				continue
 			}
-			r, err := emits(tp, dp, n.Emit)
+			c, err := s.emitCondition(class, layerMoE, n)
+			if err != nil {
+				return fmt.Errorf("%s %s %q: %w", name, n.Op, n.Role, err)
+			}
+			r, err := emits(tp, dp, c)
 			if err != nil {
 				return fmt.Errorf("%s %s %q: %w", name, n.Op, n.Role, err)
 			}
@@ -56,30 +63,88 @@ func collectiveRuns(a *config.ServerArgs, g *model.Graph) ([]plan.CollectiveRun,
 		return nil
 	}
 	for _, lk := range g.LayerKinds {
-		if err := section(plan.LayerSection(lk.ID), lk.Nodes); err != nil {
+		if err := section(plan.LayerSection(lk.ID), "layer", lk.Nodes); err != nil {
 			return nil, err
 		}
 	}
 	parts := []struct {
-		name  string
-		nodes []model.Node
-	}{{plan.SectionHead, g.Head}, {plan.SectionEmbedding, g.Embedding}}
+		name, class string
+		nodes       []model.Node
+	}{{plan.SectionHead, "head", g.Head}, {plan.SectionEmbedding, "embedding", g.Embedding}}
 	if sp := g.Speculator; sp != nil {
 		parts = append(parts, struct {
-			name  string
-			nodes []model.Node
-		}{plan.SectionDraftEmbedding, sp.Embedding}, struct {
-			name  string
-			nodes []model.Node
-		}{plan.SectionDraftHead, sp.Head}, struct {
-			name  string
-			nodes []model.Node
-		}{plan.SectionDraftSeqHead, sp.SequentialHead})
+			name, class string
+			nodes       []model.Node
+		}{plan.SectionDraftEmbedding, "speculator.embedding", sp.Embedding}, struct {
+			name, class string
+			nodes       []model.Node
+		}{plan.SectionDraftHead, "speculator.head", sp.Head}, struct {
+			name, class string
+			nodes       []model.Node
+		}{plan.SectionDraftSeqHead, "speculator.sequential_head", sp.SequentialHead})
 	}
-	for _, s := range parts {
-		if err := section(s.name, s.nodes); err != nil {
+	for _, p := range parts {
+		if err := section(p.name, p.class, p.nodes); err != nil {
 			return nil, err
 		}
 	}
 	return runs, nil
+}
+
+// moeGroup states the group an MoE layer's dispatch and combine span, and whether they run. With
+// expert parallelism on (which this lowering allows only without data parallelism) the experts
+// are whole on each rank of the tensor-parallel group, whose tokens every rank already holds, so
+// nothing is dispatched. With it off, the MoE shares its experts across the data-parallel ranks
+// when there are several, and dispatches across tp x dp ranks; with one it dispatches nothing.
+// This lowering models no sequence-parallel MoE input, and states no dispatch kernel, so the
+// dispatch is never the routed point-to-point form.
+func moeGroup(a *config.ServerArgs) (width int, dispatches bool) {
+	tp, dp := max(a.TpSize, 1), max(a.DpSize, 1)
+	switch {
+	case a.EpSize > 1:
+		return tp, false
+	case dp > 1:
+		return tp * dp, true
+	}
+	return 1, false
+}
+
+// windowHolds states the pages a request holds in each window ring of the model: none. SGLang's
+// sliding-window caches are SWA pools, which this lowering does not model
+// (inference-sim/inference-sim#2359), so no page is stated for them, and the cost model refuses a
+// graph that states a window cache and prices an inferred ring at nothing.
+func windowHolds(g *model.Graph) []plan.WindowHold {
+	var out []plan.WindowHold
+	for _, r := range model.WindowRings(g) {
+		out = append(out, plan.WindowHold{Window: r.Window, Block: r.Block})
+	}
+	return out
+}
+
+// nodeLayouts states how the engine divides each node of the model across the tensor-parallel
+// ranks (sharding.tpLayout), for the nodes it states a layout for.
+func nodeLayouts(g *model.Graph) []plan.NodeLayout {
+	s := shardingOf(g)
+	var out []plan.NodeLayout
+	section := func(name string, nodes []model.Node) {
+		for i, n := range nodes {
+			if n.Op.Collective() {
+				continue
+			}
+			if l := s.tpLayout(n); l != "" {
+				out = append(out, plan.NodeLayout{Section: name, Position: i, Op: string(n.Op), TP: l})
+			}
+		}
+	}
+	for _, lk := range g.LayerKinds {
+		section(plan.LayerSection(lk.ID), lk.Nodes)
+	}
+	section(plan.SectionHead, g.Head)
+	section(plan.SectionEmbedding, g.Embedding)
+	if sp := g.Speculator; sp != nil {
+		section(plan.SectionDraftEmbedding, sp.Embedding)
+		section(plan.SectionDraftHead, sp.Head)
+		section(plan.SectionDraftSeqHead, sp.SequentialHead)
+	}
+	return out
 }

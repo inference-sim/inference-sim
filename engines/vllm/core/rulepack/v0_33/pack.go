@@ -41,6 +41,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/inference-sim/inference-sim/substrate/contracts/check"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -190,6 +191,23 @@ func Pack() *pack.Pack {
 		// DeepSeek-V4's (vllm/models/deepseek_v4/nvidia/model.py) keeps pipeline parallelism one
 		// for the data-parallel route only: (use_mega_moe or (data_parallel_size > 1 and
 		// pipeline_parallel_size == 1)).
+		// The pages the attention backends of DeepSeek-V4 and V4.1 give the caches they own. V4.1's
+		// sparse MLA, mega-attention and indexer backends accept only 64-token pages on SM90 and 128 on
+		// SM100 (deepseek_v41/sparse_mla.py:117 and :312, v1/attention/backends/mla/indexer.py:281-325
+		// at 0fda86a3), and the engine gives every group the one page all of them accept, so the
+		// compressed and indexer caches take 64 tokens on SM90 and 128 on SM100; the window ring takes
+		// 32-token blocks on both (attention.py:554). Every packed record pads its page to the decode
+		// kernel's 576 B TMA stride on SM90 (attention.py:512, 1174-1176) and to 512 B on SM100
+		// (attention.py:125-126). V4's compressed and indexer caches take 256-token pages, FlashMLA's and
+		// the V4 indexer's, and its window ring 64-token ones (attention.py:345-352; sparse_swa.py:82-84),
+		// padded to 576 B on both.
+		CachePagingRules: map[string]pack.ArchPaging{
+			enginefacts.ArchDeepseekV41: {Blocks: map[string]int{"compressed": 64, "index": 64, "swa": 32},
+				BlocksByFamily: map[int]map[string]int{10: {"compressed": 128, "index": 128}},
+				Alignment:      map[int]int{9: 576, 10: 512}},
+			enginefacts.ArchDeepseekV4: {Blocks: map[string]int{"compressed": 256, "index": 256, "swa": 64},
+				Alignment: map[int]int{9: 576, 10: 576}},
+		},
 		ModelSequenceParallelRules: map[string]pack.SequenceParallelCondition{
 			enginefacts.ArchDeepseekV41: pack.SequenceParallelCondition{ExpertParallel: true,
 				TensorParallelAboveOne: true, MegaMoEOrDataParallelAboveOne: true},
@@ -534,7 +552,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 					// which a cache with its own page size lowers. One test covers both
 					// halves of the assert: a size above the block leaves the block itself
 					// as the remainder.
-					blocks := effectiveBlocks(in.Model, stated, pool.Parallel.PCP)
+					blocks := effectiveBlocks(p, in.Model, stated, pool.Parallel.PCP)
 					failing := 0
 					for _, b := range blocks {
 						if b%size != 0 {
@@ -991,59 +1009,6 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			},
 		},
 		{
-			Name:    "sequence-parallel-architecture-known",
-			Because: "a graph's sequence_parallel emit conditions are decided by its architecture's own code, so on an architecture this release has no such rule for they never apply and the graph prices tensor parallelism alone",
-			Check: func(in pack.Input, out *validate.Problems) {
-				if in.Model == nil {
-					return
-				}
-				if _, ok := p.ModelSequenceParallelRules[in.Model.Global.Architecture]; ok {
-					return
-				}
-				reported := false
-				in.Model.EachNode(func(at string, n model.Node) {
-					field := n.SequenceParallelField()
-					if reported || field == "" {
-						return
-					}
-					reported = true
-					out.RuleWarnf("sequence-parallel-architecture-known",
-						"model %s.%s: %q, but engine %s has no sequence-parallelism rule for architecture %q; architectures with one are %v (their CUDA path; on ROCm it is always off)",
-						at, field, n.Emit, p.Version, in.Model.Global.Architecture, ruleArchitectures(p))
-				})
-			},
-		},
-		{
-			Name:    "model-sequence-parallel-collectives",
-			Because: "an architecture that decides its own sequence parallelism never consults the engine-wide sequence-parallel-MoE rule -- DeepSeek-V4.1 passes its own _use_sequence_parallel to its MoE and shared expert, and FusedMoE then skips the final tensor-parallel all-reduce (vllm/model_executor/layers/fused_moe/runner/moe_runner.py, \"Skipped when sequence-parallel is active\") -- so a decoder-layer reduction conditioned on that rule fires or not on the wrong layouts; and a plain tensor-parallel all-reduce inside a decoder layer is replaced under the model's sequence parallelism, which shards the residual stream by token",
-			Check: func(in pack.Input, out *validate.Problems) {
-				if in.Model == nil {
-					return
-				}
-				arch := in.Model.Global.Architecture
-				if _, ok := p.ModelSequenceParallelRules[arch]; !ok {
-					return
-				}
-				// Only decoder layers run on the sharded stream: the embedding reduces before
-				// the stream is sharded and the head after it is gathered back.
-				for i, lk := range in.Model.LayerKinds {
-					for j, n := range lk.Nodes {
-						at := fmt.Sprintf("model layer_kinds[%d].nodes[%d]", i, j)
-						switch {
-						case n.Emit == model.EmitTensorParallelUnlessSequenceParallelMoE:
-							out.RuleErrorf("model-sequence-parallel-collectives",
-								"%s.emit: %q, but %s decides sequence parallelism itself and never consults that rule in engine %s; use %q (on ROCm its sequence parallelism is always off)",
-								at, n.Emit, arch, p.Version, model.EmitTensorParallelUnlessSequenceParallel)
-						case n.Op == model.OpAllReduce && n.Emit == model.EmitTensorParallel:
-							out.RuleWarnf("model-sequence-parallel-collectives",
-								"%s: a tensor-parallel all-reduce in a decoder layer of %s, which engine %s replaces under the model's sequence parallelism; emit it %q, with its replacement under %q",
-								at, arch, p.Version, model.EmitTensorParallelUnlessSequenceParallel, model.EmitSequenceParallel)
-						}
-					}
-				}
-			},
-		},
-		{
 			Name:    "moe-ep-backend-binds-passthrough",
 			Because: "this release binds all2all_backend passthrough (no framework all-to-all) to the MoE backends that dispatch and combine themselves, the FlashInfer MoE-EP megakernels, and refuses at startup any other explicit all2all_backend beside one and passthrough beside any other MoE backend (vllm/config/kernel.py:194-227@5df63a72), so such a pool does not run; left at the default, the backend is rebound to passthrough, which prices no all-to-all",
 			Check: func(in pack.Input, out *validate.Problems) {
@@ -1335,15 +1300,6 @@ func sortedIntKeys(m map[string]int) []string {
 	return out
 }
 
-func ruleArchitectures(p *pack.Pack) []string {
-	out := make([]string, 0, len(p.ModelSequenceParallelRules))
-	for a := range p.ModelSequenceParallelRules {
-		out = append(out, a)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // modelHasEngram reports whether the graph carries an Engram lookup: a gather whose
 // residency the engine's Engram config controls. With the architecture, it is the
 // schema's statement of the engine's test for the DBO refusal (a DeepseekV41ForCausalLM
@@ -1408,10 +1364,35 @@ func modelHasRecurrent(in pack.Input) bool {
 // answer is possible. When no group participates the engine takes the minimum over all groups,
 // which a model with only non-participating caches does not reach here (its KV and index
 // caches participate).
-func effectiveBlocks(g *model.Graph, stated, pcp int) []int {
+func effectiveBlocks(p *pack.Pack, g *model.Graph, stated, pcp int) []int {
+	// The rules see no chip, so the block is taken on every capability family the architecture's
+	// paging states a page for (the base family 9 when it states none); a check that must hold fails
+	// only if it fails on each of them.
+	families := []int{9}
+	if r, ok := p.CachePagingRules[g.Global.Architecture]; ok {
+		if fs := r.Families(); len(fs) > 0 {
+			families = fs
+		}
+	}
+	var out []int
+	for _, family := range families {
+		for _, b := range effectiveBlocksOn(p, g, family, stated, pcp) {
+			if !slices.Contains(out, b) {
+				out = append(out, b)
+			}
+		}
+	}
+	return out
+}
+
+func effectiveBlocksOn(p *pack.Pack, g *model.Graph, family, stated, pcp int) []int {
 	sure, window := stated, stated
 	g.EachNode(func(_ string, n model.Node) {
 		for _, c := range n.Caches {
+			// The page a cache has is the backends' (CachePagingRules), which a graph does not state.
+			if b, _, ok := p.Paging(g.Global.Architecture, family, c.Name); ok && c.Owned {
+				c.BlockSize = b
+			}
 			if c.BlockSize < 1 {
 				continue
 			}

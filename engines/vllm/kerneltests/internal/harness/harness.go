@@ -50,7 +50,7 @@ func Open(scenario string, r Repos) (*latencykernel.Kernel, error) {
 	if e, err := vllmsettings.Decode(in.Deployment.Pools[in.PoolIndex]); err == nil {
 		in.DraftFirstPassRows, in.DraftPassRequests = vllmsettings.DraftPasses(e)
 	}
-	k, err := latencykernel.New(in)
+	k, err := latencykernel.NewGrouped(in, latencykernel.GroupWith(in.Rules))
 	if err != nil {
 		return nil, err
 	}

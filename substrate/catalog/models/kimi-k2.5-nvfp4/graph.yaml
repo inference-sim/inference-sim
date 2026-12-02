@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: KimiK25ForConditionalGeneration
+  quant_method: modelopt
 layer_kinds:
 - id: attn_dense
   nodes:
@@ -20,7 +21,6 @@ layer_kinds:
     role: qkv_a_proj
     n: 2112
     k: 7168
-    tp: replicated
     weight_dtype: bf16
   - op: Elementwise
     role: q_a_layernorm
@@ -55,7 +55,6 @@ layer_kinds:
     weight_dtype: bf16
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
@@ -70,7 +69,6 @@ layer_kinds:
     weight_dtype: nvfp4
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
@@ -104,7 +102,6 @@ layer_kinds:
     role: qkv_a_proj
     n: 2112
     k: 7168
-    tp: replicated
     weight_dtype: bf16
   - op: Elementwise
     role: q_a_layernorm
@@ -139,14 +136,12 @@ layer_kinds:
     weight_dtype: bf16
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
     role: router
     n: 384
     k: 7168
-    tp: replicated
     weight_dtype: bf16
   - op: GroupedGEMM
     shared: false
@@ -160,24 +155,19 @@ layer_kinds:
     role: shared_gate_up
     n: 4096
     k: 7168
-    tp: column
     weight_dtype: nvfp4
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 12288
   - op: GEMM
     role: shared_down
     n: 7168
     k: 2048
-    tp: row
     weight_dtype: nvfp4
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
@@ -234,7 +224,6 @@ encoder:
       n: 1152
       k: 588
       bias: true
-      tp: replicated
     - op: elementwise
       role: pos_embed
       bytes_per_row: 9216
@@ -246,40 +235,33 @@ encoder:
         role: norms
         bytes_per_row: 9216
         params: 4608
-        tp: replicated
       - op: gemm
         role: qkv
         n: 3456
         k: 1152
         bias: true
-        tp: column
       - op: attention
         role: attention
         n_heads: 16
         d_h: 72
-        tp: sharded
       - op: gemm
         role: o_proj
         n: 1152
         k: 1152
         bias: true
-        tp: row
       - op: gemm
         role: fc1
         n: 4304
         k: 1152
         bias: true
-        tp: column
       - op: elementwise
         role: act
         bytes_per_row: 17216
-        tp: sharded
       - op: gemm
         role: fc2
         n: 1152
         k: 4304
         bias: true
-        tp: row
     stack:
       pattern:
       - vit_block
@@ -289,18 +271,15 @@ encoder:
       role: final_norm
       bytes_per_row: 4608
       params: 2304
-      tp: replicated
     - op: elementwise
       role: merge_pre_norm
       bytes_per_row: 4608
       params: 2304
-      tp: replicated
     - op: gemm
       role: merge_fc1
       n: 4608
       k: 4608
       bias: true
-      tp: replicated
       rows: output_tokens
     - op: elementwise
       role: merge_act
@@ -311,7 +290,6 @@ encoder:
       n: 7168
       k: 4608
       bias: true
-      tp: replicated
       rows: output_tokens
 head:
 - op: Elementwise

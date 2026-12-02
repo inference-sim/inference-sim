@@ -114,6 +114,13 @@ type Cluster struct {
 	// entry's value unchanged; on a chip with no rack tier it is refused. Read the value
 	// through Packaging.
 	GPUsPerRack int `yaml:"gpus_per_rack,omitempty"`
+	// HostMemoryGiB is the host (CPU) memory of one node, in GiB: the budget the CPU KV tier
+	// and the model's host-resident tables share (SUB-14). The chip's catalog entry states it
+	// where the product fixes it (a GB200 or GB300 compute tray); a chip that ships in several
+	// node types states none, and the scenario states it here. A value stated here overrides
+	// the entry's, for a node that differs. Omitted with no entry value, nothing is checked.
+	// Read the value through HostMemory.
+	HostMemoryGiB float64 `yaml:"host_memory_gib,omitempty"`
 
 	// SwitchGroups partitions the nodes 0..Nodes-1 into the groups that hang under one
 	// leaf switch: each entry lists the nodes of one group. Omitted, the fabric has no

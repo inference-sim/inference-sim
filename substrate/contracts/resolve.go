@@ -95,7 +95,10 @@ func ValidateAgainstCatalog(b Bundle, catalogRoot, registryRoot string) Report {
 	if s.Workload != nil && s.Workload.Shape != "" {
 		if resolveFile(field, "references.workload.shape", catalogRoot, "workloads", s.Workload.Shape) {
 			w, err := LoadCatalogWorkload(filepath.Join(catalogRoot, "workloads", s.Workload.Shape+".yaml"))
-			if err == nil && w.Shape == nil {
+			if err == nil && w.Protocol != nil {
+				field.Field("references.workload.shape",
+					"%q is a benchmark protocol, not a shape; name it in a workload specification's protocol: field", s.Workload.Shape)
+			} else if err == nil && w.Shape == nil {
 				field.Field("references.workload.shape",
 					"%q is a replay workload, not a shape; bind it as replay: {workload: %s, concurrency: ...}",
 					s.Workload.Shape, s.Workload.Shape)

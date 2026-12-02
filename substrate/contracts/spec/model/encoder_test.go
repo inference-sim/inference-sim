@@ -16,16 +16,16 @@ func kimiTower() Tower {
 		Parallel:         EncoderTensor,
 		WeightDType:      DTypeBF16,
 		Embedding: []EncoderNode{
-			{Op: EncoderGEMM, Role: "patch_embed", N: 1152, K: 588, Bias: true, TP: TPReplicated},
+			{Op: EncoderGEMM, Role: "patch_embed", N: 1152, K: 588, Bias: true},
 			{Op: EncoderElementwise, Role: "pos_embed", BytesPerRow: 4 * 1152 * 2, Params: 64 * 64 * 1152},
 		},
 		LayerKinds: []EncoderLayerKind{{ID: "block", Nodes: []EncoderNode{
 			{Op: EncoderElementwise, Role: "norms", BytesPerRow: 4 * 1152 * 2, Params: 2 * 2 * 1152},
-			{Op: EncoderGEMM, Role: "qkv", N: 3456, K: 1152, Bias: true, TP: TPColumn},
-			{Op: EncoderAttention, NumHeads: 16, HeadDim: 72, TP: TPSharded},
-			{Op: EncoderGEMM, Role: "o", N: 1152, K: 1152, Bias: true, TP: TPRow},
-			{Op: EncoderGEMM, Role: "fc1", N: 4304, K: 1152, Bias: true, TP: TPColumn},
-			{Op: EncoderGEMM, Role: "fc2", N: 1152, K: 4304, Bias: true, TP: TPRow},
+			{Op: EncoderGEMM, Role: "qkv", N: 3456, K: 1152, Bias: true},
+			{Op: EncoderAttention, NumHeads: 16, HeadDim: 72},
+			{Op: EncoderGEMM, Role: "o", N: 1152, K: 1152, Bias: true},
+			{Op: EncoderGEMM, Role: "fc1", N: 4304, K: 1152, Bias: true},
+			{Op: EncoderGEMM, Role: "fc2", N: 1152, K: 4304, Bias: true},
 		}}},
 		Stack: Stack{Pattern: []string{"block"}, Repeat: 27},
 		Projector: []EncoderNode{

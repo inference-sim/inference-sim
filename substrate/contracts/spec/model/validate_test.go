@@ -3,6 +3,8 @@ package model
 import (
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // validGraph is a Granite-shaped uniform MoE stack: 224 experts, GQA attention,
@@ -26,9 +28,9 @@ func validGraph() *Graph {
 				{Op: OpGEMM, Role: "qkv_proj", N: 4096, K: 3072},
 				{Op: OpAttention, HoldsEngineKV: Bool(true), AttentionKind: AttentionGQA, NumQHeads: 48, NumKVHeads: 8, HeadDim: 64},
 				{Op: OpGEMM, Role: "o_proj", N: 3072, K: 3072},
-				{Op: OpAllReduce, Role: "attn_out", Emit: EmitTensorParallel},
+				{Op: OpAllReduce, Role: "attn_out"},
 				{Op: OpGroupedGEMM, Shared: Bool(false), Role: "experts", N: 1536, K: 3072, Experts: 224, TopK: 8},
-				{Op: OpAll2All, Role: "moe", Emit: EmitExpertParallel},
+				{Op: OpAll2All, Role: "moe"},
 			},
 			Edges: [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}},
 		}},
@@ -84,9 +86,6 @@ func TestRejects(t *testing.T) {
 		}},
 		{"cyclic graph", func(g *Graph) {
 			g.LayerKinds[0].Edges = append(g.LayerKinds[0].Edges, [2]int{6, 0})
-		}},
-		{"collective without condition", func(g *Graph) {
-			g.LayerKinds[0].Nodes[4].Emit = EmitAlways
 		}},
 		{"gemm without n", func(g *Graph) { g.LayerKinds[0].Nodes[1].N = 0 }},
 		{"gemm carrying head count", func(g *Graph) {
@@ -378,29 +377,6 @@ func TestPerNodeWeightDType(t *testing.T) {
 	}
 }
 
-// A Muse-shaped MoE states one reduction per mode: the per-route rows under tensor
-// parallelism, the combined output when expert parallelism keeps every token on every rank.
-// Both conditions are recognized, and the boundary bytes of an fp32 residual stream pass.
-func TestModeConditionedMoEReductionsValidate(t *testing.T) {
-	g := validGraph()
-	g.Global.PipelineBoundaryBytesPerToken = 4 * g.Global.HiddenSize
-	kind := &g.LayerKinds[0]
-	kind.Nodes = append(kind.Nodes,
-		Node{Op: OpAllReduce, Role: "moe_route_rows", Emit: EmitTensorParallelWithoutExpertParallel,
-			BytesPerToken: 8 * 4096 * 2},
-		Node{Op: OpAllReduce, Role: "moe_combine", Emit: EmitExpertParallelWithoutDispatch,
-			BytesPerToken: 4096 * 2})
-	kind.Edges = append(kind.Edges, [2]int{6, 7}, [2]int{7, 8})
-	if p := g.Validate(); !p.OK() {
-		t.Fatalf("expected a valid graph, got: %v", p.All())
-	}
-	for _, c := range []EmitCondition{EmitTensorParallelWithoutExpertParallel, EmitExpertParallelWithoutDispatch} {
-		if !c.Valid() {
-			t.Errorf("%q is not recognized", c)
-		}
-	}
-}
-
 // A speculator's auxiliary hidden-state layers are capture points in the target's stack: not
 // negative, and stated as the engine holds them, sorted without repeats.
 func TestSpeculatorAuxHiddenStateLayers(t *testing.T) {
@@ -571,6 +547,24 @@ func TestPrefillWidthsPlacementAndShape(t *testing.T) {
 		mutate(g)
 		if p := g.Validate(); p.OK() || !strings.Contains(p.Error(), "prefill_") {
 			t.Errorf("%s: want a prefill_* problem, got %v", name, p)
+		}
+	}
+}
+
+// SUB-15: a graph holds what the checkpoint states. How an engine shards a node and the condition
+// under which a collective exists are its lowering, so a graph that states either is refused by the
+// strict decoder rather than read.
+func TestAGraphThatStatesShardingIsRefused(t *testing.T) {
+	for name, node := range map[string]string{
+		"a layout":    "{op: GEMM, role: x, n: 4, k: 4, tp: column}",
+		"a condition": "{op: AllReduce, role: x, emit: tensor_parallel}",
+	} {
+		doc := "layer_kinds:\n  - id: a\n    nodes:\n      - " + node + "\n"
+		var g Graph
+		dec := yaml.NewDecoder(strings.NewReader(doc))
+		dec.KnownFields(true)
+		if err := dec.Decode(&g); err == nil {
+			t.Errorf("%s: a node stating it was read", name)
 		}
 	}
 }

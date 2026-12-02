@@ -10,6 +10,7 @@ package pack
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -46,6 +47,9 @@ type Pack struct {
 	// parallelism in this release, each with its condition, which ModelSequenceParallel
 	// evaluates.
 	ModelSequenceParallelRules map[string]SequenceParallelCondition
+	// CachePagingRules are the architectures whose attention backends fix the page of each cache they
+	// own, which the graph does not state (SUB-15): see ArchPaging and Paging.
+	CachePagingRules map[string]ArchPaging
 
 	// DefaultAll2AllBackend is the backend an unstated all2all_backend selects, and
 	// All2AllBackendRenames the accepted names the engine replaces with another before
@@ -440,4 +444,63 @@ func (p *Pack) DBOEngages(enabled bool, totalTokens int, uniformDecode bool) boo
 		threshold = p.DefaultDBODecodeThreshold
 	}
 	return totalTokens >= threshold
+}
+
+// OwnsSequenceParallel reports whether this release has a rule for the sequence parallelism an
+// architecture's own code decides (ModelSequenceParallelRules). An architecture without one never
+// shards its residual stream by token in this release, whatever its graph names.
+func (p *Pack) OwnsSequenceParallel(architecture string) bool {
+	_, ok := p.ModelSequenceParallelRules[architecture]
+	return ok
+}
+
+// ArchPaging is how an architecture's attention backends page the caches they own: the tokens a page
+// holds for each cache by name, and the byte alignment a packed record's page is padded to by the
+// capability family of the chip (the CUDA compute-capability major version).
+//
+// Blocks holds the tokens every chip gets; BlocksByFamily restates the tokens of the caches whose
+// backends take another page on a chip of that family (DeepSeek-V4.1's sparse caches take 64 on SM90 and
+// 128 on SM100).
+type ArchPaging struct {
+	Blocks         map[string]int
+	BlocksByFamily map[int]map[string]int
+	Alignment      map[int]int
+}
+
+// Families are the capability families the rule states a page or an alignment for.
+func (a ArchPaging) Families() []int {
+	seen := map[int]bool{}
+	var out []int
+	add := func(f int) {
+		if !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	for f := range a.Alignment {
+		add(f)
+	}
+	for f := range a.BlocksByFamily {
+		add(f)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Paging is the page this release's backends give the owned cache called cache of the architecture on
+// a chip of the capability family: its tokens and the alignment of its page in bytes, and whether the
+// architecture fixes one. A family the release states no alignment for gets none.
+func (p *Pack) Paging(architecture string, family int, cache string) (blockSize, pageAlignment int, ok bool) {
+	a, ok := p.CachePagingRules[architecture]
+	if !ok {
+		return 0, 0, false
+	}
+	b, ok := a.Blocks[cache]
+	if fb, restated := a.BlocksByFamily[family][cache]; restated {
+		b, ok = fb, true
+	}
+	if !ok {
+		return 0, 0, false
+	}
+	return b, a.Alignment[family], true
 }

@@ -107,6 +107,10 @@ func readCatalogPresetWorkload(name string, data *load.Data) (*presetWorkload, e
 	if err != nil {
 		return nil, fmt.Errorf("workload preset %q: %w", name, err)
 	}
+	if preset.Protocol {
+		return nil, fmt.Errorf("workload %q in the catalog is a benchmark protocol, not a preset; "+
+			"name it in a workload specification's protocol: field (blis run --workload-spec)", name)
+	}
 	if preset.Shape == nil {
 		return nil, fmt.Errorf("workload %q in the catalog is a replay workload, not a preset; "+
 			"replay it with blis replay --agentic-scenario", name)
@@ -120,7 +124,11 @@ func readCatalogPresetWorkload(name string, data *load.Data) (*presetWorkload, e
 
 // presetSource is the part of a catalog workload entry a preset run reads: its shape, nil for a
 // replay workload.
-type presetSource struct{ Shape *schemaworkload.Shape }
+type presetSource struct {
+	Shape *schemaworkload.Shape
+	// Protocol: the entry is a benchmark client's protocol, not a token distribution.
+	Protocol bool
+}
 
 // catalogPreset reads the catalog's workload entry called name through the substrate's reader.
 func catalogPreset(data *load.Data, name string) (*presetSource, error) {
@@ -128,7 +136,7 @@ func catalogPreset(data *load.Data, name string) (*presetSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &presetSource{Shape: entry.Shape}, nil
+	return &presetSource{Shape: entry.Shape, Protocol: entry.Protocol != nil}, nil
 }
 
 // presetBoundsError refuses a preset whose token distributions a run cannot sample from: no

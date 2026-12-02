@@ -1791,9 +1791,16 @@ func agxMix(a, b uint64) uint64 {
 	return z ^ (z >> 31)
 }
 
-// agxToken is a content token: above the reserved template ids.
+// agxContentSpan is the number of distinct content token ids: they run from agxContentBase up
+// to sim.MaxTokenID, the range every generated request draws from. A prompt token is an index
+// into the model's embedding table, so an engine that checks it (SGLang's scheduler refuses an
+// id at or past the model's vocabulary) must see ids a real tokenizer could have produced.
+var agxContentSpan uint64 = sim.MaxTokenID - agxContentBase
+
+// agxToken is a content token: above the reserved template ids, below sim.MaxTokenID. Equal
+// blocks still map to equal tokens; two distinct 64-token blocks do not collide.
 func agxToken(base, i uint64) sim.TokenID {
-	return sim.TokenID(agxContentBase + agxMix(base, i)>>34)
+	return sim.TokenID(agxContentBase + agxMix(base, i)%agxContentSpan)
 }
 
 // AgentXRequestTimeoutUs is aiperf's --request-timeout-seconds default, 6 h

@@ -27,7 +27,7 @@ func sglangTestSpec(t *testing.T, scenario string) (engine.Spec, *load.Data) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "0.5.23", Roots: contractRoots(path), Seed: 1}, data
+	return engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "1.0.0+c4af57ff93f3", Roots: contractRoots(path), Seed: 1}, data
 }
 
 // A SGLang scenario selects the sglang engine, which builds over the run's data, reports its own
@@ -36,7 +36,7 @@ func sglangTestSpec(t *testing.T, scenario string) (engine.Spec, *load.Data) {
 func TestSGLangScenarioRunsEndToEnd(t *testing.T) {
 	spec, data := sglangTestSpec(t, "glm-5-h200-fp8-sglang-tp8.yaml")
 	ref, err := selectEngine(spec.Roots["scenario"])
-	if err != nil || ref.Kind != "sglang" || ref.Version != "0.5.23" {
+	if err != nil || ref.Kind != "sglang" || ref.Version != "1.0.0+c4af57ff93f3" {
 		t.Fatalf("selectEngine = %v, %v", ref, err)
 	}
 	e, err := newContractEngine(spec, data)
@@ -47,8 +47,17 @@ func TestSGLangScenarioRunsEndToEnd(t *testing.T) {
 	for _, f := range e.Fields().Fields {
 		status[f.Name] = f.Status
 	}
-	if status["mem_fraction_static"] != fields.StatusModelled || status["enable_flashinfer_allreduce_fusion"] != fields.StatusModelled {
-		t.Errorf("the recipe's fields are not classified modelled: %v %v", status["mem_fraction_static"], status["enable_flashinfer_allreduce_fusion"])
+	// SGLang main removed enable_flashinfer_allreduce_fusion for flashinfer_allreduce_fusion_backend,
+	// which a recipe leaves at its default. The list names the removed flag only so that a run recorded on an
+	// older release is read with a named substitution; it is never a modelled field of this release.
+	if status["mem_fraction_static"] != fields.StatusModelled {
+		t.Errorf("the recipe's field mem_fraction_static is not classified modelled: %v", status["mem_fraction_static"])
+	}
+	if st, ok := status["enable_flashinfer_allreduce_fusion"]; ok && st == fields.StatusModelled {
+		t.Error("the field list models enable_flashinfer_allreduce_fusion, which SGLang main removed")
+	}
+	if status["flashinfer_allreduce_fusion_backend"] == "" {
+		t.Error("the field list does not name flashinfer_allreduce_fusion_backend")
 	}
 	if err := e.Add(engine.Request{ID: "a", Prompt: make([]int32, 1000), Output: []int32{5, 6, 7, 8}}, 0); err != nil {
 		t.Fatal(err)
@@ -142,8 +151,8 @@ func TestSGLangRunAndReplayAreOneResult(t *testing.T) {
 	for leg, out := range map[string]string{"run": runOut, "replay": repOut} {
 		doc := sglangResult(t, out)
 		eng, _ := doc["engine"].(map[string]any)
-		if eng["kind"] != "sglang" || eng["version"] != "0.5.23" {
-			t.Errorf("%s: Result engine = %v, want sglang 0.5.23", leg, eng)
+		if eng["kind"] != "sglang" || eng["version"] != "1.0.0+c4af57ff93f3" {
+			t.Errorf("%s: Result engine = %v, want sglang 1.0.0+c4af57ff93f3", leg, eng)
 		}
 		reports, _ := doc["reports"].(map[string]any)
 		kern, _ := reports["kernel"].(map[string]any)
@@ -396,8 +405,8 @@ func TestSGLangPreModelLoadMemoryIsTheChipsOwn(t *testing.T) {
 	}{
 		{chip: "h100", logTotal: 79.19, logFree: 76.0},
 		{chip: "h200", logTotal: 139.8, logFree: 137.64},
-		{chip: "b200", logTotal: 178.35, logFree: 175.93},
-		{chip: "b300", logTotal: 267.69, logFree: 265.24},
+		{chip: "b200", logTotal: 178.35, logFree: 176.20},
+		{chip: "b300", logTotal: 267.69, logFree: 265.51},
 		{chip: "gb200-nvl72", logTotal: 184.0, logFree: 180.15, perNode: 4, fabric: "400g"},
 		{chip: "gb300", logTotal: 276.62, logFree: 273.04, perNode: 4, fabric: "800g"},
 	}
@@ -412,7 +421,7 @@ func TestSGLangPreModelLoadMemoryIsTheChipsOwn(t *testing.T) {
 				return s
 			})
 			_, data := sglangTestSpec(t, name)
-			spec := engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "0.5.23", Roots: contractRoots(filepath.Join(dir, name)), Seed: 1}
+			spec := engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "1.0.0+c4af57ff93f3", Roots: contractRoots(filepath.Join(dir, name)), Seed: 1}
 			pool, err := sglangHost{data: data}.Open(spec)
 			if err != nil {
 				t.Fatalf("opening the pool on %s: %v", tc.chip, err)
@@ -437,9 +446,58 @@ func TestSGLangChipWithoutPreModelLoadFigureIsRefused(t *testing.T) {
 		return strings.Replace(s, "hardware: h200", "hardware: a100-80", 1)
 	})
 	_, data := sglangTestSpec(t, name)
-	spec := engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "0.5.23", Roots: contractRoots(filepath.Join(dir, name)), Seed: 1}
+	spec := engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "1.0.0+c4af57ff93f3", Roots: contractRoots(filepath.Join(dir, name)), Seed: 1}
 	_, err := sglangHost{data: data}.Open(spec)
 	if err == nil || !strings.Contains(err.Error(), "not lowered") || !strings.Contains(err.Error(), "a100") {
 		t.Fatalf("an unlisted chip must be refused by name; got %v", err)
+	}
+}
+
+// A host KV tier in the deployment's offload block is HiCache's host tier, which the SGLang engine
+// does not model at this release: the scenario is refused by name, citing the issue that ports it,
+// instead of being answered with the tier left out. The same scenario without the tier starts.
+func TestSGLangScenarioWithAHostKVTierIsRefusedByName(t *testing.T) {
+	const name = "glm-5-h200-fp8-sglang-tp8.yaml"
+	build := func(withTier bool) error {
+		dir := sglangScenarioCopy(t, name, func(s string) string {
+			if withTier {
+				s = strings.Replace(s, "cost-model-memory]", "cost-model-memory, cost-model-fabric, cost-model-offload-tiers]", 1)
+				s = strings.TrimRight(s, "\n") + "\noffload:\n  tiers:\n    - {tier: cpu_dram, bytes: 884763262976}\n"
+			}
+			return s
+		})
+		_, data := sglangTestSpec(t, name)
+		spec := engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "1.0.0+c4af57ff93f3", Roots: contractRoots(filepath.Join(dir, name)), Seed: 1}
+		_, err := newContractEngine(spec, data)
+		return err
+	}
+	if err := build(false); err != nil {
+		t.Fatalf("the scenario without a tier does not start: %v", err)
+	}
+	err := build(true)
+	if err == nil || !strings.Contains(err.Error(), "host KV tier") || !strings.Contains(err.Error(), "inference-sim/inference-sim#2719") {
+		t.Fatalf("got %v, want a refusal naming the host KV tier and inference-sim/inference-sim#2719", err)
+	}
+}
+
+// A SGLang pool that drafts, for a model whose drafter the graph states as DSpark (DeepSeek V4.1 Flash),
+// is not judged by vLLM v0.31.0's rule that V4.1 refuses MTP. The host adopts a vLLM-form twin of the
+// scenario, which named "mtp" for every drafting pool, so the vLLM lowering of the twin refused the
+// scenario with a rule of another engine. The twin now names the method the graph states; what SGLang
+// cannot run of this scenario is refused by SGLang's own lowering, by name.
+func TestSGLangDraftingPoolIsNotJudgedByVLLMsMTPRule(t *testing.T) {
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "deepseek-v4.1-flash-b200-sglang-eagle.yaml",
+		"--rate", "4", "--num-requests", "4", "--seed", "1", "--speculative-acceptance-length", "2")
+	out := ""
+	if err != nil {
+		out = err.Error()
+	}
+	out += stderr
+	if strings.Contains(out, "refuses MTP") || strings.Contains(out, "its drafter is DSpark") {
+		t.Fatalf("a SGLang scenario is refused by vLLM's rule on MTP for V4.1:\n%s", lastLines(stderr, 3))
 	}
 }

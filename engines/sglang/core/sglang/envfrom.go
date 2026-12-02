@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/environ.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
+// Derived from python/sglang/srt/environ.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
 
 package sglang
 
@@ -24,7 +24,8 @@ const envIssue = "inference-sim/inference-sim#2460"
 // replace is not the run it describes; the refusals are tested). Python's float() takes decimal text, inf and
 // nan but not C99 hexadecimal floats, which Go's ParseFloat reads, so text with x or X is refused as invalid.
 //
-// A variable the engine reads no value of is refused by name: it is accepted only at the value that is
+// PYTHONNOUSERSITE is accepted at any value: the field list proves it inert (oracle/inertness/PYTHONNOUSERSITE.json).
+// Any other variable the engine reads no value of is refused by name: it is accepted only at the value that is
 // its default (SGLANG_ENABLE_JIT_DEEPGEMM true, environ.py:1348, which only chooses DeepGEMM's kernels;
 // SGLANG_RADIX_FORCE_MISS false, environ.py:722) or not at all.
 func EnvFrom(base Env, raw map[string]any) (Env, error) {
@@ -50,13 +51,16 @@ func EnvFrom(base Env, raw map[string]any) (Env, error) {
 			out.RetractDecodeSteps, err = envInt(name, text)
 		case "SGLANG_CLIP_MAX_NEW_TOKENS_ESTIMATION":
 			out.ClipMaxNewTokens, err = envInt(name, text)
-		case "SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP":
-			out.DisableConsecutivePrefillOverlap, err = envBool(name, text)
+		case "SGLANG_DISABLE_OVERLAP_AFTER_PREFILL":
+			out.DisableOverlapAfterPrefill, err = envBool(name, text)
 		case "SGLANG_ENABLE_JIT_DEEPGEMM":
 			var on bool
 			if on, err = envBool(name, text); err == nil && !on {
 				err = fmt.Errorf("environment variable %s=%s is not modelled: it turns DeepGEMM's kernels off, which the cost model does not price (%s)", name, text, envIssue)
 			}
+		case "PYTHONNOUSERSITE":
+			// CPython reads it at start-up to leave the user's site-packages off sys.path; no code of SGLang's
+			// serving process names it, so it changes no decision (fields.json: proven inert, kind unread).
 		case "SGLANG_RADIX_FORCE_MISS":
 			var on bool
 			if on, err = envBool(name, text); err == nil && on {

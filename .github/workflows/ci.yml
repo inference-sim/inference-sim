@@ -255,7 +255,7 @@ jobs:
           # renamed one, since the entries' names are required checks; this one is not.
           # scripts' TestEveryPackageWithTestsRunsInCI fails if a package with tests is in none.
           - name: "other packages"
-            packages: "./internal/substratedata ./internal/kernelfixtures ./internal/stack/... ./sim/saturation ./sim/check ./internal/invariantscan ./internal/val8"
+            packages: "./internal/substratedata ./internal/kernelfixtures ./internal/stack/... ./sim/saturation ./sim/check ./internal/invariantscan ./internal/val8 ./internal/protocol"
             timeout: "5m"
             flag: other
           # The checks that read the whole tree (design v4.2.0 section 3.4): the import graph
@@ -938,6 +938,32 @@ jobs:
         working-directory: substrate/catalog
         run: python3 -m pytest tests -q
 
+  # The refit tool of the decision artifact (design 15.4): its tests hold it to the shipped writer's
+  # models, to blis front's reading of a Result and to the analysis that defined certification.
+  substrate-frontfit:
+    needs: changes
+    if: ${{ needs.changes.outputs.substrate == 'true' }}
+    runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: substrate/tools/frontfit/requirements.txt
+
+      - run: pip install --require-hashes -r substrate/tools/frontfit/requirements.txt
+
+      - name: The fit tool's tests
+        working-directory: substrate/tools/frontfit
+        run: python -m pytest -q
+
   substrate-registry:
     needs: changes
     if: ${{ needs.changes.outputs.substrate == 'true' }}
@@ -1322,7 +1348,7 @@ jobs:
       matrix:
         include:
           - name: core
-            pkgs: "./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched ./engines/vllm/core/engine ./engines/vllm/core/kvtransfer ./engines/vllm/core/connector/..."
+            pkgs: "./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched ./engines/vllm/core/engine ./engines/vllm/core/kvtransfer ./engines/vllm/core/connector/... ./engines/vllm/core/kv"
           # The package's tests, split by name (scripts/ci-shard.sh): the tests with a recorded
           # -race duration (.github/ci-durations/vllmengine-race.tsv) are dealt longest first onto
           # the least-loaded shard, any other test is hashed, and vllm-race-vllmengine proves the
@@ -1347,7 +1373,7 @@ jobs:
       RACE_PKGS: >-
         ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched
         ./engines/vllm/core/engine ./engines/vllm/vllmengine ./engines/vllm/core/kvtransfer
-        ./engines/vllm/core/connector/... ./engines/vllm/core/kernelmodel
+        ./engines/vllm/core/connector/... ./engines/vllm/core/kernelmodel ./engines/vllm/core/kv
       # Import paths of packages with concurrency primitives that run without -race, space
       # separated, each with its reason stated here. None today.
       EXCLUDED: ""
@@ -1458,7 +1484,7 @@ jobs:
   # succeeds when none failed or was cancelled and the change filter itself ran, so a skipped job
   # (its group off) is a success and a job skipped because the filter broke is not.
   required:
-    needs: [changes, build, test, test-shards, test-workload-cmd, test-kernelmodel, test-llmd-shards, test-llmd, lint, stack, substrate-checks, substrate-mutants, substrate-catalog, substrate-registry, selected-deps-shards, selected-deps, actionlint, claude-md-size, vllm-checks, vllm-race, vllm-race-vllmengine, oracle-vllm, oracle-sglang]
+    needs: [changes, build, test, test-shards, test-workload-cmd, test-kernelmodel, test-llmd-shards, test-llmd, lint, stack, substrate-checks, substrate-mutants, substrate-catalog, substrate-frontfit, substrate-registry, selected-deps-shards, selected-deps, actionlint, claude-md-size, vllm-checks, vllm-race, vllm-race-vllmengine, oracle-vllm, oracle-sglang]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

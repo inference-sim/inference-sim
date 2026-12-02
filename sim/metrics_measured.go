@@ -20,9 +20,22 @@ const PercentileMethodNumpyLinear = "numpy_linear"
 // (measured_window_source "explicit"); a completion after EndUs is outside the window. Unset,
 // the window is derived from the measured requests (first arrival to last completion) and
 // labelled "derived". Zero EndUs derives only the end.
+//
+// CompletedFromStart makes the start a membership bound too: a request that completed before
+// StartUs is outside the window, a warm-up, and is neither measured nor counted as cancelled.
+// A request that began before StartUs and completed at or after it is inside, as GuideLLM counts
+// the requests that overlap its window (benchmark/schemas/accumulator.py get_within_range).
+// Unset, StartUs only bounds the throughput's denominator and the phase marks decide membership.
 type MeasuredWindow struct {
-	StartUs int64
-	EndUs   int64
+	StartUs            int64
+	EndUs              int64
+	CompletedFromStart bool
+}
+
+// beforeStart reports whether a completion at completionUs is in the warm-up the window excludes.
+// A nil window, or one that does not make its start a membership bound, excludes nothing.
+func (w *MeasuredWindow) beforeStart(completionUs int64) bool {
+	return w != nil && w.CompletedFromStart && completionUs < w.StartUs
 }
 
 // InFlightSample is one step of the cluster's engine-side in-flight request count: Count
@@ -145,6 +158,7 @@ type measuredLatencies struct {
 	// startUs and endUs bound the window the aggregates were computed over (0, 0 when it
 	// is empty).
 	startUs, endUs int64
+	fromStart      bool
 }
 
 // Measured returns the measured-window aggregates, keyed as the file once was.
@@ -186,6 +200,9 @@ type MeasuredSummary struct {
 	ClientICLCount                                                                  int
 	// WindowStartUs and WindowEndUs bound the window; both 0 when it is empty.
 	WindowStartUs, WindowEndUs int64
+	// WindowCompletedFromStart: the window's start excludes the requests that completed before it
+	// (MeasuredWindow.CompletedFromStart).
+	WindowCompletedFromStart bool
 }
 
 // Summary returns the measured-window aggregates and latencies of m.
@@ -200,12 +217,18 @@ func (m *Metrics) Summary() MeasuredSummary {
 // per-request families are meaningful in a split; the step, cache and in-flight figures
 // are the whole's and are left zero.
 func (m *Metrics) SummaryOver(include func(RequestMetrics) bool, startUs, endUs int64) MeasuredSummary {
+	return m.SummaryOverWindow(include, MeasuredWindow{StartUs: startUs, EndUs: endUs})
+}
+
+// SummaryOverWindow is SummaryOver over a window that also says whether its start excludes a
+// warm-up (MeasuredWindow.CompletedFromStart).
+func (m *Metrics) SummaryOverWindow(include func(RequestMetrics) bool, w MeasuredWindow) MeasuredSummary {
 	sub := &Metrics{
 		Requests:               make(map[string]RequestMetrics),
 		RequestTTFTs:           m.RequestTTFTs,
 		RequestE2Es:            m.RequestE2Es,
 		RequestCompletionTimes: m.RequestCompletionTimes,
-		MeasuredWindow:         &MeasuredWindow{StartUs: startUs, EndUs: endUs},
+		MeasuredWindow:         &w,
 	}
 	for id, rm := range m.Requests {
 		if include(rm) {
@@ -228,7 +251,15 @@ type ClientITL struct {
 // whole: the gaps m's own engine streamed, so for an engine instance of a disaggregated pool the
 // gaps of the requests it decoded. A request of one token has no gap and contributes none.
 func (m *Metrics) ClientITLOver(endUs int64) ClientITL {
-	inWindow := func(completionUs int64) bool { return endUs <= 0 || completionUs <= endUs }
+	return m.ClientITLOverWindow(MeasuredWindow{EndUs: endUs})
+}
+
+// ClientITLOverWindow is ClientITLOver over a window that may also exclude a warm-up
+// (MeasuredWindow.CompletedFromStart).
+func (m *Metrics) ClientITLOverWindow(w MeasuredWindow) ClientITL {
+	inWindow := func(completionUs int64) bool {
+		return (w.EndUs <= 0 || completionUs <= w.EndUs) && !w.beforeStart(completionUs)
+	}
 	gaps := measuredOwned(m.ClientGaps, m.StepOwners, func(o StepOwner) int { return o.ClientGaps }, inWindow)
 	return ClientITL{
 		MeanMs: CalculateMean(gaps), P50Ms: CalculatePercentile(gaps, 50), P90Ms: CalculatePercentile(gaps, 90),
@@ -249,7 +280,7 @@ func summaryOf(out MeasuredMetrics, lat measuredLatencies) MeasuredSummary {
 		ClientITLP95Ms: lat.clientITLP95, ClientITLP99Ms: lat.clientITLP99, ClientITLCount: lat.clientITLCount,
 		ClientICLMeanMs: lat.clientICLMean, ClientICLP50Ms: lat.clientICLP50, ClientICLP90Ms: lat.clientICLP90,
 		ClientICLP95Ms: lat.clientICLP95, ClientICLP99Ms: lat.clientICLP99, ClientICLCount: lat.clientICLCount,
-		WindowStartUs: lat.startUs, WindowEndUs: lat.endUs,
+		WindowStartUs: lat.startUs, WindowEndUs: lat.endUs, WindowCompletedFromStart: lat.fromStart,
 	}
 }
 
@@ -288,7 +319,8 @@ func (m *Metrics) buildMeasured() (MeasuredMetrics, measuredLatencies) {
 		out.MeasuredWindowSource = WindowSourceExplicit
 	}
 	inWindow := func(completionUs int64) bool {
-		return m.MeasuredWindow == nil || m.MeasuredWindow.EndUs <= 0 || completionUs <= m.MeasuredWindow.EndUs
+		return m.MeasuredWindow == nil || (m.MeasuredWindow.EndUs <= 0 || completionUs <= m.MeasuredWindow.EndUs) &&
+			!m.MeasuredWindow.beforeStart(completionUs)
 	}
 
 	// perUser is summed in sorted order below, as every other mean is, so the aggregate is a
@@ -306,6 +338,9 @@ func (m *Metrics) buildMeasured() (MeasuredMetrics, measuredLatencies) {
 		completionUs := int64(m.RequestCompletionTimes[id]) - rm.completionOverheadTicks
 		if rm.timedOut && e2e <= 0 {
 			continue // failed_requests (RecordTimeout)
+		}
+		if e2e > 0 && m.MeasuredWindow.beforeStart(completionUs) {
+			continue // completed in the warm-up: outside the window, and not cancelled
 		}
 		if e2e <= 0 || !inWindow(completionUs) {
 			out.CancelledRequests++ // in flight when the window closed, or completed after it
@@ -406,6 +441,7 @@ func (m *Metrics) buildMeasured() (MeasuredMetrics, measuredLatencies) {
 
 	if endUs > startUs {
 		lat.startUs, lat.endUs = startUs, endUs
+		lat.fromStart = m.MeasuredWindow != nil && m.MeasuredWindow.CompletedFromStart
 		out.MeasuredWindowS = float64(endUs-startUs) / 1e6
 		out.OutputThroughputTokS = float64(outputTokens) / out.MeasuredWindowS
 		out.InputThroughputTokS = float64(inputTokens) / out.MeasuredWindowS

@@ -20,6 +20,7 @@ import (
 	"strconv"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
@@ -43,6 +44,10 @@ type Engine struct {
 	pricer Pricer
 	list   fields.FieldList
 	col    *metrics.Collector
+
+	// host is the host work the engine states in its plan (SetHost): the queue requests wait in
+	// before the scheduler sees them, and the identity of the code that does that work.
+	host plan.HostPlan
 
 	nextBatch engine.BatchID
 	inFlight  []*flight
@@ -68,8 +73,8 @@ func New(cfg sched.Config, pricer Pricer, list fields.FieldList) (*Engine, error
 	if pricer == nil {
 		return nil, errors.New("sglang: an engine needs a pricer")
 	}
-	if cfg.DisableConsecutivePrefillOverlap {
-		return nil, errors.New("sglang: SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP is not modelled by the engine: SGLang processes the last result between forming a batch and launching it, which the contract's Schedule and Complete cannot express (inference-sim/inference-sim#2451)")
+	if cfg.DisableOverlapAfterPrefill {
+		return nil, errors.New("sglang: SGLANG_DISABLE_OVERLAP_AFTER_PREFILL is not modelled by the engine: SGLang processes the last result before forming the next batch, which the contract's Schedule and Complete cannot express (inference-sim/inference-sim#2451)")
 	}
 	if len(cfg.EOSTokenIDs) == 0 {
 		return nil, errors.New("sglang: the model has no end-of-sequence token, which the engine ends a request with")
@@ -91,13 +96,23 @@ func Build(cfg sched.Config, sampled int64) (*sched.Scheduler, error) {
 	} else {
 		alloc = cache.NewPagedAllocator(cfg.MaxTotalNumTokens, cfg.PageSize, nil, cfg.NeedSort)
 	}
-	pool := cache.NewRequestPool(cfg.ReqPoolSize, cfg.MaxContextLen)
+	var pool cache.ReqToTokenPool = cache.NewRequestPool(cfg.ReqPoolSize, cfg.MaxContextLen)
 	policy := cfg.RadixEvictionPolicy
 	if policy == "" {
 		policy = "lru"
 	}
-	tree, err := cache.NewRadixCache(cache.RadixConfig{PageSize: cfg.PageSize, Disable: cfg.Disable, EvictionPolicy: policy,
-		KVCacheEvents: cfg.EnableKVEvents, DynamoFormat: cfg.KVEventsDynamo}, alloc, pool)
+	rc := cache.RadixConfig{PageSize: cfg.PageSize, Disable: cfg.Disable, EvictionPolicy: policy, IsEagle: cfg.SpecNumDraftTokens > 0,
+		KVCacheEvents: cfg.EnableKVEvents, DynamoFormat: cfg.KVEventsDynamo}
+	treePool := pool
+	if m := cfg.Mamba; m != nil {
+		// A hybrid model's request pool holds the state slots, and the radix cache keeps states in the
+		// same slots (HybridReqToTokenPool, memory_pool.py:1355-1880; the state component of the tree).
+		hp := cache.NewHybridRequestPool(cfg.ReqPoolSize, m.MambaSize, cfg.MaxContextLen, m.ExtraBuffer, m.Lazy, cfg.EnableOverlap)
+		pool, treePool = hp, hp.RequestPool
+		rc.Mamba = &cache.MambaTreeConfig{CheckpointInterval: m.TreeSlotInterval, PathStateCap: m.PathStateCap,
+			CheckpointsLevel: m.CheckpointsLevel, Pool: hp}
+	}
+	tree, err := cache.NewRadixCache(rc, alloc, treePool)
 	if err != nil {
 		return nil, err
 	}
@@ -243,6 +258,9 @@ func (e *Engine) Schedule(now engine.Time) (engine.Batch, error) {
 			// A verify pass feeds the pending token and the drafts after it, over the committed
 			// context.
 			s.Tokens, s.Computed = max(e.cfg.SpecNumDraftTokens, 1), f.SeqLens[i]-1
+			if e.cfg.SpecNumDraftTokens > 0 {
+				s.Computed = f.SeqLens[i]
+			}
 			s.Drafts = max(e.cfg.SpecNumDraftTokens-1, 0)
 		}
 		s.PromptLen = e.scripts[rid].promptLen
@@ -337,6 +355,17 @@ func kvEvents(reports []sched.Report) []engine.KVEvent {
 	}
 	return out
 }
+
+// SetHost states the host work the engine's plan reports: the code identity that keys the host
+// coefficients, and the queue requests wait in before the scheduler sees them. The host that builds the engine states it from the pool's lowering
+// (lower.HostPlan).
+func (e *Engine) SetHost(h plan.HostPlan) { e.host = h }
+
+// Plan implements engine.Planned. The engine starts no transfer, so the plan states only its host
+// work (plan.HostPlan).
+func (e *Engine) Plan() plan.PoolPlan { return plan.PoolPlan{Host: e.host} }
+
+var _ engine.Planned = (*Engine)(nil)
 
 // TransferDone: the engine starts no transfer yet.
 func (e *Engine) TransferDone(id engine.TransferID, _ bool, now engine.Time) error {

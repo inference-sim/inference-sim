@@ -93,7 +93,7 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 					stores = slices.Delete(stores, i, i+1)
 				case op == 5: // a load of ready chunks
 					var keys []Key
-					for k, c := range m.lru.chunks {
+					for k, c := range m.lru.chunks.m {
 						if c.ready() && len(keys) < 1+rng.Intn(3) && !r.a.finished {
 							keys = append(keys, k)
 						}
@@ -116,7 +116,7 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 					}
 				case op == 8: // a recency touch of cached keys
 					var keys []Key
-					for k := range m.lru.chunks {
+					for k := range m.lru.chunks.m {
 						if rng.Intn(4) == 0 {
 							keys = append(keys, k)
 						}
@@ -130,7 +130,7 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 				default: // an eviction probe
 					n := rng.Intn(6)
 					protected := map[Key]bool{}
-					for k := range m.lru.chunks {
+					for k := range m.lru.chunks.m {
 						if rng.Intn(5) == 0 {
 							protected[k] = true
 						}
@@ -161,7 +161,7 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 					}
 				}
 				for k := range m.lru.evictable {
-					if c := m.lru.chunks[k]; c == nil || c.refCnt != 0 {
+					if c := m.lru.chunks.get(k); c == nil || c.refCnt != 0 {
 						t.Fatalf("step %d: %x is evictable but not an unpinned cached chunk", step, []byte(k))
 					}
 				}

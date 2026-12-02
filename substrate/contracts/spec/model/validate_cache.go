@@ -30,7 +30,6 @@ func (n Node) validateNodeCaches(p *validate.Problems, at string) {
 		requirePositive(p, ca, "bytes_per_entry", c.BytesPerEntry)
 		for field, v := range map[string]int{
 			"tokens_per_entry": c.TokensPerEntry, "window": c.Window, "entries": c.Entries,
-			"block_size": c.BlockSize, "page_alignment": c.PageAlignment,
 		} {
 			if v < 0 {
 				p.Field(ca+"."+field, "must not be negative")
@@ -70,20 +69,6 @@ func (n Node) validateNodeCaches(p *validate.Problems, at string) {
 				p.Field(ca+".bytes_by_cache_dtype", "a cache dtype name is empty")
 			} else if v := c.BytesByCacheDType[dt]; v < 1 {
 				p.Field(ca+".bytes_by_cache_dtype."+dt, "must be positive, got %d", v)
-			}
-		}
-		// A cache another layer owns is paged by that layer, so its page size and
-		// alignment are the owner's to state; a reader restating them could disagree with
-		// nothing to say which one holds. What a reader reads -- the entry, under each
-		// cache dtype, and how many tokens and entries it spans -- it states, and
-		// validateCacheSharing requires it to equal the owner's.
-		if !c.Owned {
-			for field, set := range map[string]bool{
-				"block_size": c.BlockSize != 0, "page_alignment": c.PageAlignment != 0,
-			} {
-				if set {
-					p.Field(ca+"."+field, "describes how the owning layer pages the cache; remove it from a cache this layer does not own")
-				}
 			}
 		}
 	}

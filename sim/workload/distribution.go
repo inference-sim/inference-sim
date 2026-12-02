@@ -191,6 +191,23 @@ func (s *EmpiricalPDFSampler) Sample(rng *rand.Rand) int {
 	return s.values[idx]
 }
 
+// UniformSampler draws an integer uniformly over [min, max], both ends included, as numpy's
+// randint(min, max+1) does: the draw of InferenceX's and vLLM's random dataset lengths.
+type UniformSampler struct {
+	min, max int
+}
+
+func (s *UniformSampler) Sample(rng *rand.Rand) int {
+	v := s.min
+	if s.max > s.min {
+		v += rng.Intn(s.max - s.min + 1)
+	}
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
 // ConstantSampler always returns the same fixed value.
 // Used for inference-perf fixed-length token specifications (zero variance).
 type ConstantSampler struct {
@@ -299,6 +316,16 @@ func NewLengthSampler(spec DistSpec) (LengthSampler, error) {
 		}
 		val := int(spec.Params["value"])
 		return &ConstantSampler{value: val}, nil
+
+	case "uniform":
+		if err := requireParam(spec.Params, "min", "max"); err != nil {
+			return nil, err
+		}
+		s := &UniformSampler{min: int(spec.Params["min"]), max: int(spec.Params["max"])}
+		if s.min < 1 || s.min > s.max {
+			return nil, fmt.Errorf("uniform: need 1 <= min <= max, got min %d, max %d", s.min, s.max)
+		}
+		return s, nil
 
 	case "empirical":
 		if spec.File == "" && len(spec.Params) == 0 {

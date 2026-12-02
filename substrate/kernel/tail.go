@@ -101,7 +101,7 @@ func (k *Kernel) tailBatchOf(b kernel.Batch) (kernel.Batch, bool) {
 
 // priceTarget prices the target's layer stack for one step: every layer on the step's shape s,
 // or, where the batch states a tail, the layers before it on s and the rest on the tail's own.
-func (k *Kernel) priceTarget(b kernel.Batch, s *stepShape, per *[numResources]float64) float64 {
+func (k *Kernel) priceTarget(b kernel.Batch, s *stepShape, per *acct) float64 {
 	tb, ok := k.tailBatchOf(b)
 	if !ok {
 		return k.priceLayers(k.plan.Layers, k.layerFits, k.layerKV, s, per)
@@ -113,7 +113,7 @@ func (k *Kernel) priceTarget(b kernel.Batch, s *stepShape, per *[numResources]fl
 // priceSplit prices the target's layers at positions [lo, hi) with those before from on head and
 // the rest on tail.
 func (k *Kernel) priceSplit(lo, hi, from int, head, tail *stepShape,
-	per *[numResources]float64) float64 {
+	per *acct) float64 {
 	seq := k.graph.Stack.Expand()
 	var seconds float64
 	if first := k.spanOf(seq, lo, min(hi, from)); len(first.layers) > 0 {

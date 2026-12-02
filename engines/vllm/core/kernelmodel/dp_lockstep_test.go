@@ -242,3 +242,33 @@ func TestStepTimesAcrossDP_ExpertsSeeTheGroupsSummedTokens(t *testing.T) {
 			mixed[0], mixed[1])
 	}
 }
+
+// Where each rank's time goes in a lockstep step (design section 9.5): the classes of every rank, an idle rank's dummy batch included, sum to the rank's price under the group's padding.
+func TestStepClassNanosAcrossDP_SumToEachRanksLockstepPrice(t *testing.T) {
+	m := open(t, dpLockstepScenario)
+	toShapes := func(b []*sim.Request) []ReqShape {
+		s := make([]ReqShape, len(b))
+		for j, r := range b {
+			s[j] = shapeOf(r)
+		}
+		return s
+	}
+	ranks := [][]ReqShape{toShapes(decodes(3, 4096)), toShapes(decodes(m.pad.ceiling/2, 2048)), nil}
+	times := m.StepTimesAcrossDPOfStep(ranks, false)
+	classes := m.StepClassNanosAcrossDPOfStep(ranks, false)
+	if len(classes) != len(ranks) {
+		t.Fatalf("want a class map a rank, got %d", len(classes))
+	}
+	for i, c := range classes {
+		var sum int64
+		for _, v := range c {
+			sum += v
+		}
+		if want := times[i] * 1000; sum < want-30 || sum > want+1030 { // the price is rounded to a tick (a microsecond); the classes are nanoseconds
+			t.Errorf("rank %d: the classes sum to %d ns, the lockstep price is %d ticks", i, sum, times[i])
+		}
+		if c["uncovered_host"] <= 0 {
+			t.Errorf("rank %d: no uncovered host class: %v", i, c)
+		}
+	}
+}

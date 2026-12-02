@@ -483,7 +483,43 @@ type Frame struct {
 	// Metrics are the registry identifiers the frame measures, sorted. Every key of
 	// Result.Metrics is one of them.
 	Metrics []string `yaml:"metrics"`
+	// Protocol names the benchmark client's protocol the run followed, with the values the
+	// run gave it. Absent for a run that follows none.
+	Protocol *Protocol `yaml:"protocol,omitempty"`
 }
+
+// Protocol is a benchmark client's protocol: the rules that make a closed-loop run follow the
+// client, and the values the run supplied for them. The warm-up is in Phases.Warmup, the horizon
+// in Stop.
+type Protocol struct {
+	// Name is the preset's name, such as guidellm-concurrent.
+	Name string `yaml:"name"`
+	// Source is the client release and file its rules are read from.
+	Source string `yaml:"source"`
+	// RampUpS is the time over which the users started, in seconds; absent when they started
+	// together.
+	RampUpS *float64 `yaml:"ramp_up_s,omitempty"`
+	// DurationS is the time at which the run ended, in seconds; absent for a run by request count.
+	DurationS *float64 `yaml:"duration_s,omitempty"`
+	// RandomRangeRatio is the range ratio the run drew its request lengths with, and LengthDraw
+	// the client's rule for the draw (lower_fraction or symmetric); absent when the lengths were
+	// the nominal ones.
+	RandomRangeRatio *float64 `yaml:"random_range_ratio,omitempty"`
+	LengthDraw       string   `yaml:"length_draw,omitempty"`
+	// InFlightAtEnd is what the client does with requests in flight when the run ends:
+	// cancelled (they are not successful) or awaited (the client waits for every request).
+	InFlightAtEnd string `yaml:"in_flight_at_end"`
+	// Statistics names the statistic family the client reports.
+	Statistics string `yaml:"statistics"`
+	// Unmodelled lists rules of the client the run did not simulate.
+	Unmodelled []string `yaml:"unmodelled,omitempty"`
+}
+
+// Values of Protocol.InFlightAtEnd.
+const (
+	InFlightCancelled = "cancelled"
+	InFlightAwaited   = "awaited"
+)
 
 // FrameKind is terminating or steady-state.
 type FrameKind string
