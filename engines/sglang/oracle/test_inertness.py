@@ -173,5 +173,28 @@ class Projection(unittest.TestCase):
         self.assertEqual(inertness.digest({"a": 1, "b": [1, 2]}), inertness.digest({"b": [1, 2], "a": 1}))
 
 
+
+class FailureOutput(unittest.TestCase):
+    DUMP = ("Timeout (0:09:30)!\nThread 0x1 (most recent call first):\n"
+            "  File \"torch/distributed/rendezvous.py\", line 215 in _create_c10d_store\n"
+            + "".join("  File \"frame%d.py\", line 1 in f\n" % i for i in range(60)))
+
+    def test_a_hang_dump_is_kept_whole_with_the_call_it_was_blocked_in(self):
+        stderr = "noise\n" * 1000 + self.DUMP + "the scheduler process did not finish in 600 s; terminated\n"
+        out = inertness.failure_output(stderr)
+        self.assertTrue(out.startswith("Timeout (0:09:30)!"))
+        self.assertIn("_create_c10d_store", out)
+        self.assertIn("did not finish in 600 s", out)
+        self.assertNotIn("noise", out)
+
+    def test_a_later_line_naming_a_timeout_does_not_cut_the_dump(self):
+        out = inertness.failure_output("noise\n" + self.DUMP + "Timeout (again)\n")
+        self.assertTrue(out.startswith("Timeout (0:09:30)!"))
+        self.assertIn("_create_c10d_store", out)
+
+    def test_without_a_hang_dump_the_tail_is_shown(self):
+        stderr = "x" * 5000 + "Traceback: the real error\n"
+        self.assertEqual(inertness.failure_output(stderr), stderr[-2000:])
+
 if __name__ == "__main__":
     unittest.main()

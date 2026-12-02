@@ -107,8 +107,9 @@ attention backends and CUDA graphs (GPU); the device memory queries (platform); 
 socket (an outside service) and the scheduler's other sockets (transport); and the clock of every
 loaded decision module and observability module. The runner fails if one of those still reads the
 real clock after the run, if a receive ends with arrivals undelivered, or if the tree core is not
-the Python one. It removes the caller's `SGLANG_*` variables, sets only those it lists, and writes
-no trace when a check fails.
+the Python one. It removes the caller's `SGLANG_*` variables, sets only those it lists
+(`KEPT_SGLANG_ENV`) plus the rendezvous override, a file in the run's own directory instead of a TCP
+port, and writes no trace when a check fails.
 
 The event loops run unmodified. The socket the scheduler reads from the tokenizer starts a step
 on its first receive in each loop iteration and yields that step's arrivals. Once every request
@@ -124,7 +125,8 @@ A trace records, for each loop iteration:
 - each output the scheduler sent;
 
 and, once, the pool size SGLang reported at start-up, the tree-cache, tree-core and allocator
-classes, the receive settings and the `SGLANG_*` variables the scheduler ran with.
+classes, the receive settings and the `SGLANG_*` variables the scheduler ran with, except the
+rendezvous override, which decides nothing the trace records.
 
 ## Traces and goldens
 
