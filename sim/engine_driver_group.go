@@ -245,7 +245,7 @@ func (d *EngineDriver) kickGroup(now int64) {
 		shares := d.splitGroupBatch(b)
 		for _, o := range drivers {
 			if ob, ran := shares[o]; ran {
-				o.notePreempted(ob)
+				o.notePreempted(ob, now)
 			}
 		}
 		for _, f := range b.Finished {

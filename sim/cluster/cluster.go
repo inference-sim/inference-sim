@@ -1904,6 +1904,9 @@ func (c *ClusterSimulator) aggregateMetrics() *sim.Metrics {
 		mergeFloat64Map(merged.RequestITLs, m.RequestITLs, "RequestITLs")
 		mergeInt64Map(merged.RequestSchedulingDelays, m.RequestSchedulingDelays, "RequestSchedulingDelays")
 		mergeFloat64Map(merged.RequestCompletionTimes, m.RequestCompletionTimes, "RequestCompletionTimes")
+		for k, v := range m.RequestPreemptions {
+			merged.RequestPreemptions[k] = append(merged.RequestPreemptions[k], v...)
+		}
 
 		for k, v := range m.Requests {
 			if _, exists := merged.Requests[k]; exists {
@@ -2008,6 +2011,16 @@ func (c *ClusterSimulator) projectPDMetrics() {
 		pfx := parent.PrefillSubReqID // "req_N_prefill"
 		dec := parent.DecodeSubReqID  // "req_N_decode"
 		pid := parent.ID              // "req_N"
+		// Preemptions of either sub-request belong to the parent's row, in time order, so the
+		// rows' counts still sum to PreemptionCount. A parent ID is never independently
+		// populated in RequestPreemptions before this fold (matching the rekeys below).
+		if times := append(slices.Clone(m.RequestPreemptions[pfx]), m.RequestPreemptions[dec]...); len(times) > 0 {
+			slices.Sort(times)
+			delete(m.RequestPreemptions, pfx)
+			delete(m.RequestPreemptions, dec)
+			m.RequestPreemptions[pid] = times
+		}
+
 		// A one-token response has a first-token stamp but no inter-token gap.
 		// A timeout or the run horizon can leave either kind of partial response.
 		decode := parent.DecodeSubReq
