@@ -96,11 +96,11 @@ of the simulator alone (DEC-5, VAL-6).
 ## Tests
 
 - `combined_test.go`: parity of the combined probabilities, memberships and front against an independent
-  Python computation on real points (`testdata/combined/parity.json`, written by `testdata/gen_parity.py` with `testdata/pairlib.py`, whose
-  pair features equal those the training pipeline wrote in `testdata/features.json`; tolerance 1e-6); DEC-3 for
+  Python computation on real points (`substrate/decision/testdata/combined/parity.json`, written by `substrate/decision/testdata/gen_parity.py` with `substrate/decision/testdata/pairlib.py`, whose
+  pair features equal those the training pipeline wrote in `substrate/decision/testdata/features.json`; tolerance 1e-6); DEC-3 for
   points the simulator refused; DEC-4 for the combined rule; the loader's refusals.
 - `frontset_test.go`: the front rule on acyclic cases (equal to the one-half rule), a three-cycle with no outside dominator (all on the front),
   a cycle dominated from outside (off), and that no case has an empty front, over random pairwise probabilities.
 - `contract_test.go`: no model, chip or data-source identifier is an input (above).
 - `stage_test.go`, `artifact_test.go`, `xgboost_test.go`: the simulator model alone, the evaluator and
-  schema version 1, on `substrate/decision/testdata/` (the fixture artifact is written by `testdata/gen_artifact.py`).
+  schema version 1, on `substrate/decision/testdata/` (the fixture artifact is written by `substrate/decision/testdata/gen_artifact.py`).
