@@ -77,7 +77,12 @@ running every cell; never edit either by hand.
 
 A scenario names its engine kind: `engine: {kind: vllm}` or `engine: {kind: sglang}`, and states no
 release (a `version` field is refused as unknown). `stack.json` names the engine commits this build runs,
-`blis version` prints them, and every Result records them under `engine`. An SGLang
+`blis version` prints them (`--json` for a caller that parses), and every Result records them under
+`engine`. Per engine kind, `blis version` reports the engine's own `version`/`commit` — the pair
+`stack.json` records and every Result's `engine` record repeats, and the tree its rules were ported
+from — beside the release whose engine behaviour the cost model runs
+(`kernel_behaviour_version`/`kernel_behaviour_commit`) and the deployment roles the build can run it
+in. An engine whose rules encode its own release reports the same pair twice. An SGLang
 pool's `engine:` block states SGLang's own `ServerArgs` field names (`mem_fraction_static`,
 `chunked_prefill_size`, ...) and a name that is not one is refused naming it; `blis fields` prints each
 engine's field list. Two SGLang scenarios run in CI, `testdata/kernel/sglang/glm-5-h200-fp8-sglang-tp8.yaml`
