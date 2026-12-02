@@ -110,8 +110,9 @@ def problems(reads: list, scanned: list, consumers: list, probes: list, observed
 def failure_output(stderr: str, tail: int = 2000) -> str:
     """What a failed run's stderr shows: all of it from its hang dump on (oracle/run_scheduler.py
     arm_hang_dump), when it printed one, else its last tail characters. A dump names the innermost
-    call first, so its tail alone can leave out the call the run was blocked in (issue #2765)."""
-    at = stderr.rfind("Timeout (")
+    call first, so its tail alone can leave out the call the run was blocked in (issue #2765). The
+    first "Timeout (" is taken, so a later line that repeats it cannot cut the dump short."""
+    at = stderr.find("Timeout (")
     return stderr[at:] if at >= 0 else stderr[-tail:]
 
 

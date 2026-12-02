@@ -18,7 +18,8 @@ Environment, each required: ORACLE_MODEL, a local directory with the scenario mo
 files (no weights); ORACLE_MODEL_REVISION, its revision; ORACLE_LOCKFILE, the `pip freeze` of the
 environment. BLIS_SGLANG_ALLOW_GOLDEN_UPDATE=1 lets it write into a testdata/golden* directory.
 Every SGLANG_* variable of the caller's environment is removed from the scheduler process, which
-sets only those this runner lists (KEPT_SGLANG_ENV).
+sets only those this runner lists (KEPT_SGLANG_ENV), plus the rendezvous override (rendezvous_env),
+which decides nothing the trace records and so is not in it.
 """
 import faulthandler
 import json

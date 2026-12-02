@@ -1084,6 +1084,29 @@ class Runner(unittest.TestCase):
         self.assertNotIn("SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE", rs.KEPT_SGLANG_ENV,
                          "it decides nothing the trace records, so the trace's sglang_env leaves it out")
 
+    def test_both_scheduler_children_install_the_rendezvous_before_sglang_loads(self):
+        rs = import_oracle("run_scheduler")
+        sched = import_oracle("run_sched")
+
+        class Loaded(Exception):
+            pass
+
+        def install():
+            raise Loaded(dict(os.environ))
+
+        stubs = type(sys)("stubs")
+        stubs.install = install
+        for name, child in [("run_scheduler", rs.child), ("run_sched", sched.child)]:
+            with self.subTest(name), tempfile.TemporaryDirectory() as d, \
+                    mock.patch.dict(os.environ, {"SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE": "tcp://stale"}), \
+                    mock.patch.dict(sys.modules, {"stubs": stubs}), mock.patch.object(rs, "arm_hang_dump"):
+                out = os.path.join(d, "result.json")
+                with self.assertRaises(Loaded) as got:
+                    child({}, d, out)
+                env = got.exception.args[0]
+                self.assertEqual(env.get("SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE"),
+                                 rs.rendezvous_env(out)["SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE"])
+
 
 class Harness(unittest.TestCase):
     """oracle/harness.py's guards that need no SGLang import."""

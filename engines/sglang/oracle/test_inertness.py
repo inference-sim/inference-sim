@@ -142,6 +142,11 @@ class FailureOutput(unittest.TestCase):
         self.assertIn("did not finish in 600 s", out)
         self.assertNotIn("noise", out)
 
+    def test_a_later_line_naming_a_timeout_does_not_cut_the_dump(self):
+        out = inertness.failure_output("noise\n" + self.DUMP + "Timeout (again)\n")
+        self.assertTrue(out.startswith("Timeout (0:09:30)!"))
+        self.assertIn("_create_c10d_store", out)
+
     def test_without_a_hang_dump_the_tail_is_shown(self):
         stderr = "x" * 5000 + "Traceback: the real error\n"
         self.assertEqual(inertness.failure_output(stderr), stderr[-2000:])
