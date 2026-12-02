@@ -7,8 +7,10 @@
 package offloading
 
 import (
+	"cmp"
 	"container/heap"
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -247,7 +249,7 @@ func (a *reqAccess) record(keys []Key) []Key {
 
 // lookup is lookup (manager.py:188-195).
 func (m *cpuManager) lookup(k Key) lookup {
-	c := m.lru.chunks[k]
+	c := m.lru.chunks.get(k)
 	switch {
 	case c == nil:
 		return miss
@@ -262,7 +264,7 @@ func (m *cpuManager) prepareLoad(keys []Key, a *reqAccess) []int {
 	a = m.current(a)
 	ids := make([]int, len(keys))
 	for i, k := range keys {
-		c := m.lru.chunks[k]
+		c := m.lru.chunks.get(k)
 		if c == nil || !c.ready() {
 			panic(fmt.Sprintf("offloading: chunk %x is not ready for reading", []byte(k)))
 		}
@@ -280,7 +282,7 @@ func (m *cpuManager) prepareLoad(keys []Key, a *reqAccess) []int {
 // completeLoad is complete_load (manager.py:237-248).
 func (m *cpuManager) completeLoad(keys []Key) {
 	for _, k := range keys {
-		c := m.lru.chunks[k]
+		c := m.lru.chunks.get(k)
 		c.refCnt--
 		if c.refCnt == 0 {
 			m.numEvictable++
@@ -295,13 +297,15 @@ func (m *cpuManager) completeLoad(keys []Key) {
 // destinations; evicted are the keys evicted for room.
 func (m *cpuManager) prepareStore(keys []Key, a *reqAccess) (stored []Key, chunkIDs []int, evicted []Key, ok bool) {
 	a = m.current(a)
-	var ready []Key
-	for _, k := range keys {
-		c := m.lru.chunks[k]
+	// recorded marks the keys stored or already ready: the keys whose access is recorded.
+	recorded := make([]bool, len(keys))
+	for i, k := range keys {
+		c := m.lru.chunks.get(k)
 		if c == nil {
 			stored = append(stored, k)
+			recorded[i] = true
 		} else if c.ready() {
-			ready = append(ready, k)
+			recorded[i] = true
 		}
 	}
 	// on_store_miss (manager.py:283-291), once per request and key.
@@ -317,16 +321,9 @@ func (m *cpuManager) prepareStore(keys []Key, a *reqAccess) (stored []Key, chunk
 			a.storeMisses[k] = true
 		}
 	}
-	recorded := map[Key]bool{}
-	for _, k := range stored {
-		recorded[k] = true
-	}
-	for _, k := range ready {
-		recorded[k] = true
-	}
 	var rec []Key
-	for _, k := range keys {
-		if recorded[k] {
+	for i, k := range keys {
+		if recorded[i] {
 			rec = append(rec, k)
 		}
 	}
@@ -339,7 +336,7 @@ func (m *cpuManager) prepareStore(keys []Key, a *reqAccess) (stored []Key, chunk
 		if need > m.numEvictable {
 			return nil, nil, nil, false
 		}
-		protected := map[Key]bool{}
+		protected := make(map[Key]bool, len(keys))
 		for _, k := range keys {
 			protected[k] = true
 		}
@@ -373,7 +370,7 @@ func (m *cpuManager) completeStore(keys []Key, success bool) {
 		}
 		m.writePending--
 		if success {
-			c.refCnt = 0
+			m.lru.chunks.stored(c)
 			m.numEvictable++
 			m.lru.markEvictable(k)
 		} else {
@@ -400,21 +397,37 @@ func (m *cpuManager) requestFinished(a *reqAccess) {
 	groups := make([][]Key, 0, len(gs))
 	for _, g := range gs {
 		ks := append([]Key(nil), a.groups[g]...)
-		if allPositioned(ks, a.positions) {
-			sort.SliceStable(ks, func(i, j int) bool { return a.positions[ks[i]] < a.positions[ks[j]] })
-		}
+		sortByPosition(ks, a.positions)
 		groups = append(groups, ks)
 	}
 	m.lru.onRequestFinished(groups, a.positions)
 }
 
-func allPositioned(keys []Key, positions map[Key]int) bool {
-	for _, k := range keys {
-		if _, ok := positions[k]; !ok {
-			return false
-		}
+// sortByPosition orders the keys by position when every key has one, keeping the order of equal
+// positions, and leaves them as they are otherwise. It is sort.SliceStable on positions[key] (a
+// stable sort's result is determined by the comparison alone), reading each position once.
+func sortByPosition(keys []Key, positions map[Key]int) {
+	type positioned struct {
+		key Key
+		pos int
 	}
-	return true
+	ps := make([]positioned, len(keys))
+	sorted := true
+	for i, k := range keys {
+		p, ok := positions[k]
+		if !ok {
+			return
+		}
+		ps[i] = positioned{k, p}
+		sorted = sorted && (i == 0 || ps[i-1].pos <= p)
+	}
+	if sorted {
+		return
+	}
+	slices.SortStableFunc(ps, func(a, b positioned) int { return cmp.Compare(a.pos, b.pos) })
+	for i := range ps {
+		keys[i] = ps[i].key
+	}
 }
 
 // rank is an LRU recency rank (lru.py:16, _HeapEntry@4ba787ec): a request's keys share its
@@ -435,7 +448,7 @@ func (r rank) less(o rank) bool {
 // and an entry that no longer matches its key's rank or evictability is dropped when popped, so
 // an eviction of k chunks costs O(k log n) rather than a sort of every evictable chunk.
 type lruPolicy struct {
-	chunks    map[Key]*chunk
+	chunks    chunkSet
 	ranks     map[Key]rank
 	evictable map[Key]bool
 	heap      entryHeap
@@ -447,6 +460,42 @@ type lruPolicy struct {
 	// generation is _cache_generation, which clear advances so no request keeps a rank taken
 	// before the reset.
 	generation int
+}
+
+// chunkSet is the policy's chunks (LRUCachePolicy.chunks). Every change to which keys it holds,
+// or to whether a chunk's store has completed, is made by its methods, and each advances epoch:
+// a lookup answer computed at one epoch holds while the epoch is unchanged (lookupMemo).
+type chunkSet struct {
+	m     map[Key]*chunk
+	epoch uint64
+}
+
+func (s *chunkSet) get(k Key) *chunk { return s.m[k] }
+
+func (s *chunkSet) has(k Key) bool {
+	_, ok := s.m[k]
+	return ok
+}
+
+func (s *chunkSet) put(k Key, c *chunk) {
+	s.m[k] = c
+	s.epoch++
+}
+
+func (s *chunkSet) del(k Key) {
+	delete(s.m, k)
+	s.epoch++
+}
+
+func (s *chunkSet) reset() {
+	s.m = map[Key]*chunk{}
+	s.epoch++
+}
+
+// stored marks the chunk's store complete: it becomes readable.
+func (s *chunkSet) stored(c *chunk) {
+	c.refCnt = 0
+	s.epoch++
 }
 
 // heapEntry is _HeapEntry: a rank and the key it was taken for.
@@ -481,15 +530,15 @@ func (h *entryHeap) Pop() any {
 }
 
 func newLRU() *lruPolicy {
-	return &lruPolicy{chunks: map[Key]*chunk{}, ranks: map[Key]rank{}, evictable: map[Key]bool{}, born: map[Key]int{}}
+	return &lruPolicy{chunks: chunkSet{m: map[Key]*chunk{}}, ranks: map[Key]rank{}, evictable: map[Key]bool{}, born: map[Key]int{}}
 }
 
 // get is get (lru.py:104-105).
-func (p *lruPolicy) get(k Key) *chunk { return p.chunks[k] }
+func (p *lruPolicy) get(k Key) *chunk { return p.chunks.get(k) }
 
 // remove is remove, after a failed store.
 func (p *lruPolicy) remove(k Key) {
-	delete(p.chunks, k)
+	p.chunks.del(k)
 	delete(p.ranks, k)
 	delete(p.evictable, k)
 	delete(p.born, k)
@@ -497,7 +546,8 @@ func (p *lruPolicy) remove(k Key) {
 
 // clear is clear (lru.py:165-172): it also advances the cache generation.
 func (p *lruPolicy) clear() {
-	p.chunks, p.ranks, p.evictable, p.born, p.next = map[Key]*chunk{}, map[Key]rank{}, map[Key]bool{}, map[Key]int{}, 0
+	p.chunks.reset()
+	p.ranks, p.evictable, p.born, p.next = map[Key]rank{}, map[Key]bool{}, map[Key]int{}, 0
 	p.heap.items = p.heap.items[:0]
 	p.generation++
 }
@@ -540,7 +590,7 @@ func (p *lruPolicy) onRequestAccess(keys []Key, a *reqAccess) {
 	var updated []Key
 	for _, k := range keys {
 		pos, ok := a.positions[k]
-		if _, cached := p.chunks[k]; !ok || !cached {
+		if !ok || !p.chunks.has(k) {
 			continue
 		}
 		nr := rank{rr, -pos}
@@ -562,16 +612,14 @@ func (p *lruPolicy) onRequestFinished(groups [][]Key, positions map[Key]int) {
 	for _, g := range groups {
 		keys = append(keys, g...)
 	}
-	if allPositioned(keys, positions) {
-		sort.SliceStable(keys, func(i, j int) bool { return positions[keys[i]] < positions[keys[j]] })
-	}
+	sortByPosition(keys, positions)
 	p.touchReq(keys)
 }
 
 // insert is insert (lru.py:107-121): a key the request positions takes the request's shared
 // rank at minus its position; any other the next rank.
 func (p *lruPolicy) insert(k Key, c *chunk, a *reqAccess) {
-	p.chunks[k] = c
+	p.chunks.put(k, c)
 	p.nextBorn++
 	p.born[k] = p.nextBorn
 	if pos, ok := a.positionOf(k); ok {
@@ -591,7 +639,7 @@ func (p *lruPolicy) insert(k Key, c *chunk, a *reqAccess) {
 func (p *lruPolicy) touch(keys []Key) {
 	var updated []Key
 	for _, k := range keys {
-		if _, ok := p.chunks[k]; ok {
+		if p.chunks.has(k) {
 			p.next++
 			p.ranks[k] = rank{p.next, 0}
 			if p.evictable[k] {
@@ -692,9 +740,9 @@ func (p *lruPolicy) evict(n int, protected map[Key]bool) []eviction {
 	out := make([]eviction, n)
 	for i, e := range selected {
 		k := e.key
-		out[i] = eviction{k, p.chunks[k]}
+		out[i] = eviction{k, p.chunks.get(k)}
 		delete(p.evictable, k)
-		delete(p.chunks, k)
+		p.chunks.del(k)
 		delete(p.ranks, k)
 		delete(p.born, k)
 	}
@@ -714,8 +762,8 @@ func (p *lruPolicy) markNonEvictable(k Key) { delete(p.evictable, k) }
 
 // inRankOrder lists the cached chunks, least recent first: a trace's view of the CPU tier.
 func (p *lruPolicy) inRankOrder() []Key {
-	out := make([]Key, 0, len(p.chunks))
-	for k := range p.chunks {
+	out := make([]Key, 0, len(p.chunks.m))
+	for k := range p.chunks.m {
 		out = append(out, k)
 	}
 	// run_offloading.py lists chunks sorted by rank alone, so equal ranks follow the order the

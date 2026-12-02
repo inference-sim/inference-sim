@@ -192,6 +192,23 @@ type reqState struct {
 	maxLoad, maxOffload int
 	// loadRanges are load_key_ranges: each loaded key with the token range it covers.
 	loadRanges []loadRange
+	// memo is the last answer of lookupComplete and the inputs it was computed from.
+	memo lookupMemo
+}
+
+// lookupMemo is a request's last lookupComplete answer with everything the answer depends on:
+// the request's tokens and local hit, the length of each group's keys (which only grow), the CPU
+// tier's chunks and their readiness (chunkSet.epoch), and the chunks being loaded (keySet.epoch).
+// While all of these are unchanged the scan would give the same answer, so it is reused. A
+// request waiting on a store is asked again every step, and with many KV cache groups each scan
+// reads tens of thousands of keys.
+type lookupMemo struct {
+	valid            bool
+	numTokens, local int
+	keyLens          []int
+	epoch, loadEpoch uint64
+	hit, faBoundary  int
+	deferred         bool
 }
 
 // loadRange is one entry of load_key_ranges (scheduler.py:1440-1458@4ba787ec).
@@ -302,7 +319,8 @@ type Scheduler struct {
 	loadJobs   []Job
 	flush      map[int]bool
 	allocated  map[int]bool // _current_batch_allocated_block_ids
-	loading    map[Key]bool // _chunks_being_loaded; nil without prefix caching
+	loading    *keySet      // _chunks_being_loaded; nil without prefix caching
+	memoReused int          // lookups answered from a request's lookupMemo
 	jobCounter int
 	jobs       map[int]*jobStatus
 	pendingOf  map[int]map[int]bool // _block_id_to_pending_jobs
@@ -330,7 +348,7 @@ func New(cfg Config) (*Scheduler, error) {
 	s := &Scheduler{cfg: cfg, manager: mgr, cpu: cpu, reqs: map[string]*reqState{},
 		flush: map[int]bool{}, allocated: map[int]bool{}, jobs: map[int]*jobStatus{}, pendingOf: map[int]map[int]bool{}}
 	if cfg.PrefixCaching {
-		s.loading = map[Key]bool{}
+		s.loading = &keySet{m: map[Key]bool{}}
 	}
 	if cfg.RetentionInterval != nil {
 		for _, g := range cfg.Groups {
@@ -655,8 +673,81 @@ func (s *Scheduler) windowLookup(keys []Key, window, initial int, a *Access) (in
 }
 
 // lookupComplete is _lookup_complete_chunks (scheduler.py:752-952) without an external bound
-// (max_num_new_tokens); max_load_tokens bounds the hit (:866-871, 915-920).
+// (max_num_new_tokens); max_load_tokens bounds the hit (:866-871, 915-920). With the CPU tier as
+// the manager, whose lookups read only its chunks, an answer is reused while its inputs are
+// unchanged (lookupMemo). Any other manager is asked every time, since its lookups can start work.
 func (s *Scheduler) lookupComplete(st *reqState) (hit int, deferred bool, faBoundary int) {
+	if _, pure := s.manager.(cpuTier); !pure || !reuseLookups {
+		return s.scanComplete(st)
+	}
+	m := &st.memo
+	if m.valid && m.numTokens == st.req.NumTokens() && m.local == st.localHit && m.epoch == s.cpu.lru.chunks.epoch &&
+		m.loadEpoch == s.loading.version() && sameKeyLens(m.keyLens, st.groups) {
+		s.memoReused++
+		return m.hit, m.deferred, m.faBoundary
+	}
+	hit, deferred, faBoundary = s.scanComplete(st)
+	m.valid, m.numTokens, m.local, m.epoch, m.loadEpoch = true, st.req.NumTokens(), st.localHit, s.cpu.lru.chunks.epoch, s.loading.version()
+	m.keyLens = m.keyLens[:0]
+	for _, gs := range st.groups {
+		m.keyLens = append(m.keyLens, len(gs.keys))
+	}
+	m.hit, m.deferred, m.faBoundary = hit, deferred, faBoundary
+	return hit, deferred, faBoundary
+}
+
+// keySet is _chunks_being_loaded: the keys of loads in flight. Every change is made by add and
+// del, and each advances epoch, which lookupMemo compares. A nil keySet (no prefix caching) holds
+// nothing and ignores both.
+type keySet struct {
+	m     map[Key]bool
+	epoch uint64
+}
+
+func (s *keySet) add(keys []Key) {
+	if s == nil {
+		return
+	}
+	for _, k := range keys {
+		s.m[k] = true
+	}
+	s.epoch++
+}
+
+func (s *keySet) del(keys []Key) {
+	if s == nil {
+		return
+	}
+	for _, k := range keys {
+		delete(s.m, k)
+	}
+	s.epoch++
+}
+
+func (s *keySet) version() uint64 {
+	if s == nil {
+		return 0
+	}
+	return s.epoch
+}
+
+// reuseLookups is whether lookupComplete reuses answers; a test turns it off to compare.
+var reuseLookups = true
+
+func sameKeyLens(lens []int, groups []*groupState) bool {
+	if len(lens) != len(groups) {
+		return false
+	}
+	for i, gs := range groups {
+		if lens[i] != len(gs.keys) {
+			return false
+		}
+	}
+	return true
+}
+
+// scanComplete is lookupComplete's scan.
+func (s *Scheduler) scanComplete(st *reqState) (hit int, deferred bool, faBoundary int) {
 	local := st.localHit
 	maxHit := st.req.NumTokens()
 	if st.maxLoad >= 0 {
@@ -754,7 +845,7 @@ func (s *Scheduler) lookupComplete(st *reqState) (hit int, deferred bool, faBoun
 	if deferred {
 		return 0, true, faBoundary
 	}
-	if len(s.loading) > 0 {
+	if s.loading != nil && len(s.loading.m) > 0 {
 		for gi, g := range s.groups {
 			keys := st.groups[gi].keys
 			end := cdiv(local+hitTokens, g.tokensPerChunk)
@@ -763,7 +854,7 @@ func (s *Scheduler) lookupComplete(st *reqState) (hit int, deferred bool, faBoun
 				ks = ks[len(ks)-w:]
 			}
 			for _, k := range ks {
-				if s.loading[k] {
+				if s.loading.m[k] {
 					return 0, true, faBoundary
 				}
 			}
@@ -857,11 +948,7 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 	s.loadJobs = append(s.loadJobs, job)
 	st.jobs[job.ID] = true
 	s.jobs[job.ID] = &jobStatus{req: r.ID, pending: s.cfg.Workers, keys: keys}
-	if s.loading != nil {
-		for _, k := range keys {
-			s.loading[k] = true
-		}
-	}
+	s.loading.add(keys)
 }
 
 // Finished is request_finished for one group (sched.Connector).
@@ -1289,9 +1376,7 @@ func (s *Scheduler) Completed(done []Completion) {
 			s.manager.CompleteStore(js.keys, st.access, true)
 		} else {
 			s.manager.CompleteLoad(js.keys, st.access)
-			for _, k := range js.keys {
-				delete(s.loading, k)
-			}
+			s.loading.del(js.keys)
 		}
 		if len(s.pendingOf) > 0 {
 			s.unwatch(j, js.fenced)
@@ -1429,7 +1514,7 @@ func sourceRank(src string) int {
 // CPU is the CPU tier, least recent first, with its free and evictable chunk counts.
 func (s *Scheduler) CPU() (chunks []CPUChunk, free, evictable int) {
 	for _, k := range s.cpu.lru.inRankOrder() {
-		c := s.cpu.lru.chunks[k]
+		c := s.cpu.lru.chunks.get(k)
 		chunks = append(chunks, CPUChunk{Key: k, ID: c.id, RefCnt: c.refCnt})
 	}
 	return chunks, s.cpu.numFree(), s.cpu.numEvictable
