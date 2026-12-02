@@ -1,0 +1,1 @@
+scenario "sglang-dsv41-flash-b200.yaml": block_size 64 on a DeepSeek-V4-family model: its sparse attention and indexer run 128-token kernel blocks on this part, so a stated size must be a multiple of it, and the engine refuses this layout at startup
