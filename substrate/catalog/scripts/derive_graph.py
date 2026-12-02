@@ -1512,6 +1512,7 @@ def base_dtype(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> str:
     # platform's preferred dtype, bf16 on CUDA (_resolve_auto_dtype,
     # vllm/config/model.py:2642-2644@0fda86a35419), SGLang to fp16, the same width
     # (_get_and_verify_dtype, python/sglang/srt/configs/model_config.py:2566-2582@c4af57ff).
+    # The bf16 label is vLLM's; an SGLang lowering of an fp32 checkpoint would need fp16.
     if name == "fp32":
         return "bf16"
     return name
