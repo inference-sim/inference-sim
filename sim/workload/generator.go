@@ -607,7 +607,7 @@ func generateRequestsForWindow(
 			Adapter:      client.Adapter,
 			ClientID:     client.ID,
 			Streaming:    client.Streaming,
-			Deadline:     0, // Set by caller if needed.
+			Deadline:     computeDeadline(currentTime, client.Timeout, isClosedLoop(&client)), // #2291: same rule as the always-on single-shot path (stream.go)
 			SLOTargetUs:  derefInt64(client.SLOTargetUs),
 		}
 		requests = append(requests, req)
