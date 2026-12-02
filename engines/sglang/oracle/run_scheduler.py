@@ -40,6 +40,18 @@ JOIN_TIMEOUT_S = 600
 HANG_DUMP_LEAD_S = 30
 
 
+def rendezvous_env(out_path: str) -> dict:
+    """The SGLANG_* variable that puts the scheduler's single-rank torch.distributed rendezvous in a
+    file of this run's own directory instead of on a TCP port (issue #2765). SGLang's default,
+    tcp://127.0.0.1:<nccl_port>, picks the port by binding and closing it and binds it again in a
+    TCPStore, whose constructor twice never returned on the CI runners. A file store has no port to
+    race for; the vLLM oracle's rendezvous is one (engines/vllm/oracle/run_lora_cache.py). It
+    decides nothing the trace records, so the trace's sglang_env, the variables that do, leaves it
+    out."""
+    store = os.path.join(os.path.dirname(os.path.abspath(out_path)), "dist-store")
+    return {"SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE": "file://" + store}
+
+
 def arm_hang_dump() -> None:
     """Print every thread's stack to stderr if this scheduler process is still running shortly
     before the parent gives up on it, so a hang names the call it is blocked in. Nothing else
@@ -103,6 +115,7 @@ def child(scenario: dict, sglang_root: str, out_path: str, on_step=None, setup=N
     for name in [n for n in os.environ if n.startswith("SGLANG_")]:
         del os.environ[name]
     os.environ.update(KEPT_SGLANG_ENV)
+    os.environ.update(rendezvous_env(out_path))
     import stubs
 
     stubs.install()

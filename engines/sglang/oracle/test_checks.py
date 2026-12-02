@@ -1072,6 +1072,18 @@ class Runner(unittest.TestCase):
                 got = rs.trace_problems(self.result(**over), self.SCENARIO)
                 self.assertTrue(any(text in p for p in got), got)
 
+    def test_the_rendezvous_is_a_file_of_the_run_s_own_directory_not_a_port(self):
+        rs = import_oracle("run_scheduler")
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            env_a = rs.rendezvous_env(os.path.join(a, "result.json"))
+            env_b = rs.rendezvous_env(os.path.join(b, "result.json"))
+        self.assertEqual(list(env_a), ["SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE"])
+        init = env_a["SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE"]
+        self.assertTrue(init.startswith("file://" + os.path.realpath(a) + os.sep) or init.startswith("file://" + a + os.sep), init)
+        self.assertNotEqual(init, env_b["SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE"])
+        self.assertNotIn("SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE", rs.KEPT_SGLANG_ENV,
+                         "it decides nothing the trace records, so the trace's sglang_env leaves it out")
+
 
 class Harness(unittest.TestCase):
     """oracle/harness.py's guards that need no SGLang import."""

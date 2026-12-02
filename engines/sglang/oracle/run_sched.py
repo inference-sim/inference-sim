@@ -234,6 +234,7 @@ def child(scenario: dict, sglang_root: str, out_path: str) -> None:
     for name in [n for n in os.environ if n.startswith("SGLANG_")]:
         del os.environ[name]
     os.environ.update(run_scheduler.KEPT_SGLANG_ENV)
+    os.environ.update(run_scheduler.rendezvous_env(out_path))
     extra_env = scenario.get("sglang_env", {})
     bad = sorted(set(extra_env) - set(SCHED_SGLANG_ENV))
     if bad:

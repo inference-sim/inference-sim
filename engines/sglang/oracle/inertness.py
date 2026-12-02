@@ -107,6 +107,14 @@ def problems(reads: list, scanned: list, consumers: list, probes: list, observed
     return out
 
 
+def failure_output(stderr: str, tail: int = 2000) -> str:
+    """What a failed run's stderr shows: all of it from its hang dump on (oracle/run_scheduler.py
+    arm_hang_dump), when it printed one, else its last tail characters. A dump names the innermost
+    call first, so its tail alone can leave out the call the run was blocked in (issue #2765)."""
+    at = stderr.rfind("Timeout (")
+    return stderr[at:] if at >= 0 else stderr[-tail:]
+
+
 def run_scheduler(root: str, scenario: dict, tmp: str, name: str) -> dict:
     spath, opath = os.path.join(tmp, name + ".scenario.json"), os.path.join(tmp, name + ".trace.json")
     with open(spath, "w") as f:
@@ -114,7 +122,7 @@ def run_scheduler(root: str, scenario: dict, tmp: str, name: str) -> dict:
     p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "run_inertness.py"), root, spath, opath],
                        cwd=os.path.dirname(HERE), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if p.returncode != 0:
-        raise SystemExit("inertness: %s failed (exit %d)\n%s" % (name, p.returncode, p.stderr[-2000:]))
+        raise SystemExit("inertness: %s failed (exit %d)\n%s" % (name, p.returncode, failure_output(p.stderr)))
     with open(opath) as f:
         return json.load(f)
 
