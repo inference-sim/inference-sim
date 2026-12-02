@@ -1,0 +1,36 @@
+# Diagnostic for issue #2765, on a branch only: not for merge. Repeats SGLang's start-up rendezvous
+# (port pick, then the single-rank gloo TCPStore) on the oracle scale set and on a hosted runner.
+name: diag-2765
+
+on:
+  push:
+    branches: [diag/2765-oracle-rendezvous]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: engines/sglang
+
+jobs:
+  rendezvous:
+    name: rendezvous (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ["${{ vars.CI_RUNS_ON_ORACLE || 'ubuntu-latest' }}", ubuntu-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/oracle-env-sglang
+        with:
+          check-resolution: "false"
+      - name: repeat SGLang's start-up rendezvous
+        env:
+          OMP_NUM_THREADS: "4"
+        run: python -I oracle/diag_rendezvous.py sglang-source
