@@ -3,8 +3,6 @@
 package sim
 
 import (
-	"sort"
-
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
@@ -15,20 +13,34 @@ const (
 	PhaseMixed   = "mixed"
 )
 
-// ClassStep is one executed step: when it ran, its phase, and the time each class added to it.
-type ClassStep struct {
-	StartUs, EndUs int64
-	Phase          string
-	Nanos          map[string]int64
+// classStep is one executed step: when it ran, its phase, and where its class times start in the ledger's arrays; they end where the next step's start (or at the arrays' end).
+type classStep struct {
+	startUs, endUs int64
+	off            uint32
+	phase          uint8
 }
 
-// ClassLedger is an instance's executed steps' class times, in the order the engine started them.
+// ClassLedger is an instance's executed steps' class times, in the order the engine started them. The times are kept as one run of (class, nanoseconds) pairs per step in two shared arrays, not
+// a map per step, so a step costs a few words however long the run is.
 type ClassLedger struct {
-	steps []ClassStep
+	steps []classStep
+	ids   []uint16
+	nanos []int64
 	end   int64
-	// names is the class names seen, in first-seen order, so the report lists them stably.
+	// names is the class names seen, in first-seen order, so the report lists them stably; index maps a name to its place.
 	names []string
-	seen  map[string]bool
+	index map[string]uint16
+}
+
+var phaseNames = [...]string{PhaseDecode, PhasePrefill, PhaseMixed}
+
+func phaseIndex(ph string) uint8 {
+	for i, n := range phaseNames {
+		if n == ph {
+			return uint8(i)
+		}
+	}
+	panic("sim: unknown step phase " + ph)
 }
 
 // PhaseOf is a batch's phase from its scheduled tokens (BusyOf).
@@ -54,20 +66,36 @@ func (l *ClassLedger) Record(eng engine.Engine, b engine.Batch, start, end int64
 	if end <= start {
 		return
 	}
-	nanos := c.StepClassNanos(b)
+	l.add(b, c.StepClassNanos(b), start, end)
+}
+
+// RecordNanos is Record for class times the caller already has, from the estimate that priced the step (engine.ClassPriced); nil or empty times record nothing.
+func (l *ClassLedger) RecordNanos(b engine.Batch, nanos map[string]int64, start, end int64) {
+	start = max(start, l.end)
+	if end <= start {
+		return
+	}
+	l.add(b, nanos, start, end)
+}
+
+func (l *ClassLedger) add(b engine.Batch, nanos map[string]int64, start, end int64) {
 	if len(nanos) == 0 {
 		return
 	}
-	if l.seen == nil {
-		l.seen = map[string]bool{}
+	if l.index == nil {
+		l.index = map[string]uint16{}
 	}
-	for k := range nanos {
-		if !l.seen[k] {
-			l.seen[k] = true
+	l.steps = append(l.steps, classStep{startUs: start, endUs: end, off: uint32(len(l.ids)), phase: phaseIndex(PhaseOf(b))})
+	for k, v := range nanos {
+		id, seen := l.index[k]
+		if !seen {
+			id = uint16(len(l.names))
+			l.index[k] = id
 			l.names = append(l.names, k)
 		}
+		l.ids = append(l.ids, id)
+		l.nanos = append(l.nanos, v)
 	}
-	l.steps = append(l.steps, ClassStep{StartUs: start, EndUs: end, Phase: PhaseOf(b), Nanos: nanos})
 	l.end = end
 }
 
@@ -83,46 +111,53 @@ type ClassShares struct {
 func (l *ClassLedger) Over(startUs, endUs int64) map[string]ClassShares {
 	type acc struct {
 		steps, seconds float64
-		by             map[string]float64
+		by             []float64 // by class id
+		has            []bool
 	}
-	got := map[string]*acc{}
-	for _, s := range l.steps {
-		a, z := max(s.StartUs, startUs), min(s.EndUs, endUs)
+	var got [len(phaseNames)]*acc
+	for i, s := range l.steps {
+		a, z := max(s.startUs, startUs), min(s.endUs, endUs)
 		if z <= a {
 			continue
 		}
-		frac := float64(z-a) / float64(s.EndUs-s.StartUs)
+		frac := float64(z-a) / float64(s.endUs-s.startUs)
 		dur := float64(float64(z-a) * 1e-6) // float64(): no fused multiply-add into p.seconds, so every platform sums the same bits (X6)
+		hi := len(l.ids)
+		if i+1 < len(l.steps) {
+			hi = int(l.steps[i+1].off)
+		}
+		ids, vals := l.ids[s.off:hi], l.nanos[s.off:hi]
 		var total float64
-		for _, v := range s.Nanos {
+		for _, v := range vals {
 			total += float64(v)
 		}
 		if total <= 0 {
 			continue
 		}
-		p := got[s.Phase]
+		p := got[s.phase]
 		if p == nil {
-			p = &acc{by: map[string]float64{}}
-			got[s.Phase] = p
+			p = &acc{by: make([]float64, len(l.names)), has: make([]bool, len(l.names))}
+			got[s.phase] = p
 		}
 		p.steps += frac
 		p.seconds += dur
-		for k, v := range s.Nanos {
-			p.by[k] += dur * float64(v) / total
+		for j, id := range ids {
+			p.has[id] = true
+			p.by[id] += dur * float64(vals[j]) / total
 		}
 	}
 	out := map[string]ClassShares{}
 	for ph, p := range got {
+		if p == nil {
+			continue
+		}
 		sh := ClassShares{Steps: p.steps, Seconds: p.seconds, Shares: map[string]float64{}}
-		keys := make([]string, 0, len(p.by))
-		for k := range p.by {
-			keys = append(keys, k)
+		for id, name := range l.names {
+			if p.has[id] {
+				sh.Shares[name] = p.by[id] / p.seconds
+			}
 		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			sh.Shares[k] = p.by[k] / p.seconds
-		}
-		out[ph] = sh
+		out[phaseNames[ph]] = sh
 	}
 	return out
 }

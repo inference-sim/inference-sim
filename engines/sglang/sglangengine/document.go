@@ -245,7 +245,17 @@ func (p *pricer) StepTime(b engine.Batch) engine.Duration {
 
 // StepClassNanos is where the pass's time goes by kernel class (core/sglang.ClassPricer), from the same shape StepTime priced.
 func (p *pricer) StepClassNanos(b engine.Batch) map[string]int64 {
+	return classNanos(p.k.StepTime(p.shape(b)))
+}
+
+// StepTimeClasses is StepTime and StepClassNanos from one estimate (core/sglang.ClassStepPricer).
+func (p *pricer) StepTimeClasses(b engine.Batch) (engine.Duration, map[string]int64) {
 	e := p.k.StepTime(p.shape(b))
+	return max(engine.Duration(e.NoOverlap.Microseconds()), 1), classNanos(e)
+}
+
+// classNanos is an estimate's time by kernel class, in nanoseconds; nil when it states none.
+func classNanos(e kernel.StepEstimate) map[string]int64 {
 	if len(e.PerClass) == 0 {
 		return nil
 	}

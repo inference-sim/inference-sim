@@ -8,3 +8,10 @@ package engine
 type ClassTimed interface {
 	StepClassNanos(b Batch) map[string]int64
 }
+
+// ClassPriced is implemented by an engine that prices a step and states its class times from the one estimate: StepTimeClasses(b) is the step's price (what StepTime(b) returns) and the
+// time each class adds to it (what StepClassNanos(b) returns), so a simulator that needs both asks the cost model once. It is a pure function of b. The class times are nil when the engine
+// states none.
+type ClassPriced interface {
+	StepTimeClasses(b Batch) (Duration, map[string]int64)
+}

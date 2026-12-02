@@ -105,6 +105,19 @@ func (m *Model) StepClassNanosAcrossDPOfStep(ranks [][]ReqShape, skipDrafts bool
 	return out
 }
 
+// StepTimesClassesAcrossDPOfStep is StepTimesAcrossDPOfStep and StepClassNanosAcrossDPOfStep from one estimate of each rank's batch.
+func (m *Model) StepTimesClassesAcrossDPOfStep(ranks [][]ReqShape, skipDrafts bool) ([]int64, []map[string]int64) {
+	kbs := m.lockstepBatches(ranks, skipDrafts)
+	times := make([]int64, len(ranks))
+	classes := make([]map[string]int64, len(ranks))
+	for i := range kbs {
+		e := m.k.StepTime(kbs[i])
+		times[i] = max(1, ticks(e.NoOverlap))
+		classes[i] = ClassNanos(e)
+	}
+	return times, classes
+}
+
 // lockstepBatches is each rank's batch of one lockstep step, with the group's padding and token total (StepTimesAcrossDPOfStep).
 func (m *Model) lockstepBatches(ranks [][]ReqShape, skipDrafts bool) []kernel.Batch {
 	kbs := make([]kernel.Batch, len(ranks))
