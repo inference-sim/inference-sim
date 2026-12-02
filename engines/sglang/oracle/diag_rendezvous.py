@@ -32,6 +32,7 @@ def load_network(src: str):
     path = os.path.join(src, "python", "sglang", "srt", "utils", "network.py")
     spec = importlib.util.spec_from_file_location("sglang_network", path)
     mod = importlib.util.module_from_spec(spec)
+    sys.modules["sglang_network"] = mod  # its dataclasses look their module up
     spec.loader.exec_module(mod)
     return mod
 
