@@ -223,24 +223,29 @@ commit URL), itemized new engine-side artifacts each cited to an upstream `path:
 native and nothing new needed, or fallback-only and already tracked — say exactly that. **Don't
 invent oracle/surface/code-path work that isn't needed.**
 
-**The small-vs-big, build-vs-ask decision only ever applies *within* BLIS's current pin.** A
-feature that genuinely isn't at the pin (Steps D/F) is never built piecemeal regardless of
-size, and this skill never performs the upgrade itself or invokes the upgrade skill unprompted —
-tell the user a pin upgrade is needed, state exactly which version/commit, and stop; only on
-their explicit go-ahead does it invoke `blis-vllm-upgrade` (#2775) or SGLang's equivalent, per
-SIM-1/VLM-2/LIF-5 above. Within the pin, though — a feature vLLM already has at the commit BLIS
-targets, that BLIS just hasn't modeled in Go yet — size is what decides whether to build it
-directly or ask
-first: a small change (a one-off oracle addition, a single
-`code_paths.json`/`code_paths/spec.json` entry, one new surface status) is fine to just build;
-most users are fine with "catalog entry + a small engine-side change," with no version change
-involved. Only **substantial** new engine-side work — several new oracles, non-trivial kernel
-modeling, anything that starts to look like a module-boundary change rather than a one-off
-addition — is the trigger to stop and say so plainly to whoever you're doing this onboarding
-for, before proceeding further. Stopping isn't a refusal — it's a gate. If the user explicitly
-says to go ahead after being told what it involves, build it, oracle-backed and
-provenance-cited like everything else in `engines/vllm/`/`engines/sglang/` (Step E's rules still
-apply at any size); the skill just doesn't start it unprompted.
+**Everything below turns on one question: is the feature already at BLIS's current pin?**
+
+- **No — it only exists in a newer vLLM (Steps D/F found it missing).** Never build any part of
+  it, at any size. Tell the user plainly that a pin upgrade is needed and name the exact
+  version/commit; then stop. This skill does not perform that upgrade itself, and does not
+  invoke the upgrade skill on its own — only on the user's explicit go-ahead does it invoke
+  `blis-vllm-upgrade` (#2775) or SGLang's equivalent. This is a hard rule, not a judgment call:
+  BLIS models exactly one vLLM release at a time, and every ported file must name that release
+  and commit (SIM-1, VLM-2, LIF-5), so a feature from a newer release cannot be pulled in
+  piecemeal no matter how small it looks.
+
+- **Yes — vLLM already has it at the pin, BLIS just hasn't modeled it in Go yet.** No version
+  change is involved, so there's nothing to ask permission for on that front — but *size* still
+  decides whether to build it directly or ask first:
+  - **Small** (build it): a one-off oracle addition, a single
+    `code_paths.json`/`code_paths/spec.json` entry, one new surface status. Most users are fine
+    with "catalog entry + a small engine-side change."
+  - **Substantial** (stop and ask): several new oracles, non-trivial kernel modeling, anything
+    that starts to look like a module-boundary change rather than a one-off addition. Tell
+    whoever you're doing this onboarding for what it involves, before proceeding further.
+    Stopping here isn't a refusal — it's a gate: if they say go ahead, build it, oracle-backed
+    and provenance-cited like everything else in `engines/vllm/`/`engines/sglang/` (Step E's
+    rules still apply at any size); the skill just doesn't start it unprompted.
 
 ## Phase 2 — catalog entry
 
