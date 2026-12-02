@@ -176,6 +176,12 @@ var (
 var (
 	ExpertsTriton            = KernelImpl{Variant: "fused_moe_kernel"}
 	ExpertsFlashInferCutlass = KernelImpl{Library: "flashinfer", Variant: "cutlass_fused_moe"}
+	// ExpertsOAITritonMxfp4 is gpt-oss's MXFP4 experts on a Hopper part: vLLM's
+	// OAITritonMxfp4ExpertsMonolithic, which takes the router logits, selects the experts and runs both
+	// grouped GEMMs (the OpenAI triton_kernels matmul_ogs) in one experts class
+	// (fused_moe/experts/gpt_oss_triton_kernels_moe.py:1505@4ba787ec). The engine's kernel table does not
+	// list this build, so the lowering states it without a code hash.
+	ExpertsOAITritonMxfp4 = KernelImpl{Library: "triton_kernels", Variant: "matmul_ogs"}
 )
 
 // CollectivePlan says which collectives a layer runs, where the engine decides it.

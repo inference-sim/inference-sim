@@ -1963,6 +1963,16 @@ func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router 
 // (gemm_*_fp8_grouped_<backend>, scripts/fit_hopper_fp8_grouped_ramp.py), read where the
 // registry carries one; the fp8 ramp otherwise, which is recorded.
 func expertsFit(f price.Format, chip hardware.Chip, hopper bool, experts string) (fitSpec, bool) {
+	if experts == oaiTritonMxfp4 {
+		// gpt-oss's MXFP4 experts on SM90 run the OpenAI Triton kernel, not Marlin: weights dequantized to BF16,
+		// so the ramp is a fraction of the BF16 peak. Its own ramp and floor
+		// (gemm_*_w4a16_mxfp4_grouped_oai_triton, scripts/fit_oai_triton_mxfp4_grouped_ramp.py) are read where the
+		// registry carries them; the Marlin ramp the format selected before otherwise, which is recorded.
+		if !hopper || f.DType != model.DTypeMXFP4 || chip.NVFP4Peak > 0 {
+			return fitSpec{}, false
+		}
+		return fitSpec{suffix: "w4a16_mxfp4_grouped_oai_triton", fallback: "w4a16_mxfp4_grouped", peak: chip.BF16Peak * 1e12}, true
+	}
 	if experts == "" || f.DType != model.DTypeFP8 || f.MX() || !hopper || chip.FP8Peak <= 0 {
 		return fitSpec{}, false
 	}
@@ -1976,7 +1986,8 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 		return nil
 	}
 	hopper := false
-	if f.DType == model.DTypeFP8 && (f.MX() || k.groupedExperts(grouped) != "") {
+	if f.DType == model.DTypeFP8 && (f.MX() || k.groupedExperts(grouped) != "") ||
+		f.DType == model.DTypeMXFP4 && k.groupedExperts(grouped) == oaiTritonMxfp4 {
 		hopper = k.hopper()
 	}
 	experts := k.groupedExperts(grouped)
@@ -2015,7 +2026,7 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 	}
 	fit.weightOnly = strings.HasPrefix(spec.suffix, "w8a16_") ||
 		strings.HasPrefix(spec.suffix, "w4a16_")
-	if strings.HasPrefix(spec.suffix, "fp8_grouped_") {
+	if strings.HasPrefix(spec.suffix, "fp8_grouped_") || spec.suffix == "w4a16_mxfp4_grouped_oai_triton" {
 		fit.rankOwn = true
 		if c.Has("gemm_floor_" + spec.suffix) {
 			us, err := c.Value("gemm_floor_" + spec.suffix)
@@ -2046,6 +2057,9 @@ func blackwellBlockFP8Experts(f price.Format, grouped bool, family int, stated p
 		f.ScaleElements == fp8BlockScaleElements && stated == (plan.KernelImpl{})
 }
 
+// oaiTritonMxfp4 is the registry's word for gpt-oss's MXFP4 experts kernel on SM90 (plan.ExpertsOAITritonMxfp4).
+const oaiTritonMxfp4 = "oai_triton_mxfp4"
+
 // groupedExperts is the registry's word for the grouped-expert kernel the plan states the engine
 // runs (plan.MoEPlan.Experts), for a grouped GEMM; "" for a dense one, or where the plan states
 // none or a kernel the registry has no word for. The kernel is matched by its name (the build is
@@ -2061,6 +2075,8 @@ func (k *Kernel) groupedExperts(grouped bool) string {
 		return "triton"
 	case e.Library == plan.ExpertsFlashInferCutlass.Library && e.Variant == plan.ExpertsFlashInferCutlass.Variant:
 		return "flashinfer_cutlass"
+	case e.Library == plan.ExpertsOAITritonMxfp4.Library && e.Variant == plan.ExpertsOAITritonMxfp4.Variant:
+		return oaiTritonMxfp4
 	}
 	return ""
 }

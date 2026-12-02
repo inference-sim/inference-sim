@@ -844,6 +844,9 @@ func lowerEngram(in Input, pool deployment.Pool, eng vllmsettings.Settings, lay 
 // the cost model prices it by weight format and records that. Any other format or part states
 // none.
 func expertsKernel(g *model.Graph, c *lowerContext, stated string) (plan.KernelImpl, error) {
+	if gptOssOAITriton(g, c, stated) {
+		return plan.ExpertsOAITritonMxfp4, nil
+	}
 	if !c.hopper() || stackRoutedExperts(g) == 0 || !blockFP8Experts(g) {
 		return plan.KernelImpl{}, nil
 	}
@@ -870,6 +873,23 @@ func expertsKernel(g *model.Graph, c *lowerContext, stated string) (plan.KernelI
 	}
 	major, minor := capability(c.chip)
 	return blisvllm.Implementation(plan.PrimMoEGroupedGEMM, blisvllm.MoESelection("fp8", member), library, variant, major, minor)
+}
+
+// gptOssOAITriton reports whether gpt-oss's MXFP4 routed experts run vLLM's monolithic OpenAI Triton experts
+// (OAITritonMxfp4ExpertsMonolithic) on this part. A gpt-oss checkpoint takes GptOssMxfp4Config, whose MoE method
+// orders the MXFP4 backends for it (_get_priority_backends_for_gpt_oss, fused_moe/oracle/mxfp4.py:402-436@4ba787ec):
+// the TRT-LLM experts need SM100, the AITER ones a ROCm part, so on SM90 the Triton backend comes ahead of Marlin
+// and runs unless moe_backend names another. Every other MXFP4 model orders its backends by _get_priority_backends,
+// which has no Triton entry and so runs Marlin on SM90. The stated words "triton" and "auto" (or none) select it.
+func gptOssOAITriton(g *model.Graph, c *lowerContext, stated string) bool {
+	if !c.hopper() || g.Global.Architecture != "GptOssForCausalLM" || routedExpertFormat(g) != string(model.DTypeMXFP4) {
+		return false
+	}
+	switch strings.ReplaceAll(strings.ToLower(stated), "-", "_") {
+	case "", "auto", "triton":
+		return true
+	}
+	return false
 }
 
 // sparseMLAKernels states, for each layer whose primary attention is a sparse MLA run by

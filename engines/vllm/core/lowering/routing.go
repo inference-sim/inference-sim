@@ -75,6 +75,11 @@ func routingMode(g *model.Graph, c *lowerContext, stated string) (plan.MoERoutin
 	if format == "" {
 		return plan.RoutingNotStated, ""
 	}
+	if gptOssOAITriton(g, c, stated) {
+		// The monolithic experts class takes the router logits and selects inside its kernel
+		// (fused_moe/runner/moe_runner.py:620-643@4ba787ec): no launch of its own.
+		return plan.RoutingFused, ""
+	}
 	backend := strings.ReplaceAll(strings.ToLower(stated), "-", "_")
 	if backend == "auto" {
 		backend = ""
