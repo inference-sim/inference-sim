@@ -157,6 +157,34 @@ class GenFieldsTest(unittest.TestCase):
     def test_config_names_are_engine_args_expanded_into_their_config_classes(self):
         self.assertEqual(gen_fields.config_names(self.src), CONFIG)
 
+    def test_a_config_class_has_the_fields_of_its_config_base_classes(self):
+        # #2779: vLLM v0.35.0rc0 declares KVEventsConfig(PublisherConfig, _KVEventsToggle) with no
+        # field of its own; its fields are the bases'. A base that is not a config class adds none.
+        self.write({"vllm/config/kv_events.py": textwrap.dedent("""
+            from vllm.config.utils import config
+            class Plain:
+                not_a_field: int = 0
+            @config
+            class PublisherConfig:
+                endpoint: str = "tcp://*:5557"
+                buffer_steps: int = 10_000
+            @config
+            class _KVEventsToggle:
+                enable_kv_cache_events: bool = False
+            @config
+            class KVEventsConfig(PublisherConfig, _KVEventsToggle, Plain):
+                buffer_steps: int = 5
+        """)})
+        with open(os.path.join(self.src, "vllm/engine/arg_utils.py"), encoding="utf-8") as f:
+            au = f.read()
+        self.write({"vllm/engine/arg_utils.py": au.replace(
+            "    _hidden: int = 0\n", "    _hidden: int = 0\n    kv_events_config: KVEventsConfig | None = None\n").replace(
+            '    parser.add_argument("--block-size")\n',
+            '    parser.add_argument("--block-size")\n        parser.add_argument("--kv-events-config")\n')})
+        got = [n for n in gen_fields.config_names(self.src) if n.startswith("kv_events_config.")]
+        self.assertEqual(got, ["kv_events_config.buffer_steps", "kv_events_config.enable_kv_cache_events",
+                               "kv_events_config.endpoint"])
+
     def test_env_names_are_envs_keys_literal_reads_and_communication_library_writes(self):
         self.assertEqual(gen_fields.env_names(self.src, []), ENV)
 

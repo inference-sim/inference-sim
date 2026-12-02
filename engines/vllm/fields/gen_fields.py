@@ -140,11 +140,24 @@ def named_class(ann, classes):
     return hits[0] if len(hits) == 1 else None
 
 
+def all_fields(cls, classes):
+    """The fields of a config class and of its config base classes: a dataclass collects its bases'
+    fields in reverse MRO, and a field the class declares again keeps its place with the new
+    annotation (KVEventsConfig(PublisherConfig, _KVEventsToggle) declares none of its own)."""
+    out = {}
+    for b in reversed(classes[cls].bases):
+        base = ast.unparse(b).split(".")[-1]
+        if base in classes and base != cls:
+            out.update(all_fields(base, classes))
+    out.update(class_fields(classes[cls]))
+    return list(out.items())
+
+
 def expand(prefix, cls, classes, seen):
     if cls in seen:
         raise SystemExit("gen_fields: config class %s contains itself" % cls)
     out = []
-    for name, ann in class_fields(classes[cls]):
+    for name, ann in all_fields(cls, classes):
         sub = named_class(ann, classes)
         if sub is not None:
             out += expand(prefix + name + ".", sub, classes, seen | {cls})
