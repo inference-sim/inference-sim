@@ -185,3 +185,28 @@ func ruleOf(from, to string) string {
 	}
 	return "X7, Table 1"
 }
+
+// HostPricerPackage is the package that holds the simulator's HostPricer (design §6.3). It is
+// the simulator's alone: an engine states the identity of its host code in its plan and the
+// simulator prices it, so no engine module may hold or import the interface.
+const HostPricerPackage = "substrate/contracts/engine/host"
+
+// CheckNoEngineImportsHostPricer returns the packages under engines/ that import HostPricerPackage,
+// tests included, sorted.
+func CheckNoEngineImportsHostPricer(module string, pkgs []Package) []Violation {
+	var out []Violation
+	for _, p := range pkgs {
+		dir, ok := strings.CutPrefix(p.ImportPath, module+"/")
+		if !ok || !(dir == "engines" || strings.HasPrefix(dir, "engines/")) {
+			continue
+		}
+		for _, imp := range append(append(append([]string{}, p.Imports...), p.TestImports...), p.XTestImports...) {
+			if to, ok := strings.CutPrefix(imp, module+"/"); ok && (to == HostPricerPackage || strings.HasPrefix(to, HostPricerPackage+"/")) {
+				out = append(out, Violation{dir, "imports " + to + ", the simulator's HostPricer", "X30, SIM-21"})
+				break
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Where < out[j].Where })
+	return out
+}
