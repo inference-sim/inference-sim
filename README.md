@@ -130,8 +130,8 @@ request workflow; [CLAUDE.md](./CLAUDE.md) is the operating context for agents.
 
 ## Citation
 
-If you use BLIS in your research, please cite our paper (accepted at ACM SIGMETRICS,
-to appear). Preprint: [arXiv:2610.14255](https://arxiv.org/abs/2610.14255).
+If you use BLIS in your research, please cite our paper, published in Proc. ACM Meas.
+Anal. Comput. Syst. (to appear at ACM SIGMETRICS): [doi.org/10.1145/3857382](https://doi.org/10.1145/3857382).
 
 ```bibtex
 @article{guhathakurta2026blis,
@@ -140,10 +140,8 @@ to appear). Preprint: [arXiv:2610.14255](https://arxiv.org/abs/2610.14255).
   journal   = {Proc. ACM Meas. Anal. Comput. Syst.},
   publisher = {Association for Computing Machinery},
   year      = {2026},
-  note      = {To appear},
-  eprint    = {2610.14255},
-  archivePrefix = {arXiv},
-  primaryClass  = {cs.PF}
+  doi       = {10.1145/3857382},
+  url       = {https://doi.org/10.1145/3857382}
 }
 ```
 
