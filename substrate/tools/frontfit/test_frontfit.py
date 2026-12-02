@@ -741,3 +741,58 @@ def test_the_combined_stages_grade_is_the_side_with_the_higher_probability(monke
         monkeypatch.setattr(F, "combined", lambda models, fallbacks, P_, idx, front, pi=pi: (pi, None))
         g = F.grade_cases(P, {"c": np.arange(P.n)}, {"fit": F.system_combined(None, None)}, F.EPSILON)["fit"]
         assert (g["XI"]["configuration_order"], g["XI"]["ordered_pairs"]) == want
+
+
+def test_an_operator_fold_leaves_out_the_base_rows_of_its_group():
+    # An operator's held-out group that the base table also has: training leaves out every row of the group, the
+    # base rows included (#2767), and grading reads only the operator's points of the fold.
+    class P:
+        n = 5
+        origin = np.array(["operator", "operator", "base", "base", "operator"])
+        ext = np.array([False, False, False, True, False])
+    key_col = np.array(["g1", "g1", "g1", "g2", "g2"])
+    out, graded = F.fold_masks(P, key_col, {"g1"}, base_only=False)
+    assert out.tolist() == [True, True, True, False, False]
+    assert graded.tolist() == [True, True, False, False, False]
+    out, graded = F.fold_masks(P, key_col, {"g2"}, base_only=True)
+    assert out.tolist() == [False, False, False, True, True]
+    assert graded.tolist() == [False, False, False, False, True]
+
+
+def test_the_python_front_is_the_source_components_as_blis_front_computes_it():
+    nan = float("nan")
+    # acyclic: the one-point rule
+    acyclic = np.array([[nan, 0.9, 0.8], [0.1, nan, 0.7], [0.2, 0.3, nan]])
+    assert F.on_front(acyclic).tolist() == [True, False, False]
+    # an undominated three-cycle stands together
+    cycle = np.array([[nan, 0.9, 0.1], [0.1, nan, 0.9], [0.9, 0.1, nan]])
+    assert F.on_front(cycle).tolist() == [True, True, True]
+    # a cycle dominated from outside falls together
+    dom = np.full((4, 4), 0.1)
+    np.fill_diagonal(dom, nan)
+    dom[0, 1] = dom[1, 2] = dom[2, 0] = 0.9
+    dom[3, :3] = 0.9
+    assert F.on_front(dom).tolist() == [False, False, False, True]
+    # never empty, and the one-point rule whenever the graph has no cycle
+    rng = np.random.default_rng(3)
+    for _ in range(300):
+        n = int(rng.integers(1, 9))
+        pi = rng.random((n, n))
+        np.fill_diagonal(pi, nan)
+        on = F.on_front(pi)
+        assert on.any()
+        e = pi > 0.5
+        reach = e.copy()
+        for k in range(n):
+            reach |= reach[:, [k]] & reach[[k], :]
+        if not np.diag(reach).any():
+            assert on.tolist() == (~e.any(0)).tolist()
+
+
+def test_a_context_file_that_states_a_data_source_is_refused(tmp_path):
+    p = tmp_path / "ctx.json"
+    json.dump({"*": {"m_tot": 3.4, "src": 1}}, open(p, "w"))
+    with pytest.raises(F.Refusal, match="src"):
+        F.read_context(str(p))
+    json.dump({"*": {"m_tot": 3.4, "lisl": 7.0}}, open(p, "w"))
+    assert F.read_context(str(p)) == {"*": {"m_tot": 3.4, "lisl": 7.0}}

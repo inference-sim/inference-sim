@@ -266,10 +266,19 @@ def combined(models, fallbacks, P, idx, front):
 
 
 def on_front(pi):
-    """A point is on the predicted front unless some other point dominates it with probability above one half."""
-    q = pi.copy()
-    np.fill_diagonal(q, 0.0)
-    return ~(q > 0.5).any(0)
+    """The predicted front, as blis front computes it (decision.OnFrontSet): draw an edge q -> p when pi[q][p] > 1/2, and
+    take the points of the source components, the strongly connected components no edge from another component enters.
+    With no cycle that is "no other point dominates it with probability above one half"; it is never empty."""
+    n = len(pi)
+    e = np.nan_to_num(np.asarray(pi, float), nan=0.0) > 0.5
+    np.fill_diagonal(e, False)
+    reach = e | np.eye(n, dtype=bool)
+    for k in range(n):
+        reach |= reach[:, [k]] & reach[[k], :]
+    same = reach & reach.T
+    entered = (e & ~same).any(0)
+    comp_entered = np.array([entered[same[v]].any() for v in range(n)])
+    return ~comp_entered
 
 
 def true_front(W, eps):
@@ -523,10 +532,23 @@ def read_roles(path, names):
     return out
 
 
+# The case properties --context may state, as blis front --context reads them; any other key is refused (no data-source input, DEC-4).
+CONTEXT_KEYS = ("m_tot", "m_act", "c_hbm", "c_bw", "c_fp8", "lisl", "losl")
+
+
+def read_context(path):
+    ctx = json.load(open(path))
+    for name, entry in ctx.items():
+        bad = sorted(set(entry or {}) - set(CONTEXT_KEYS))
+        if bad:
+            raise Refusal(f"--context {path}: entry {name!r} states {', '.join(bad)}; the keys are {', '.join(CONTEXT_KEYS)}")
+    return ctx
+
+
 def read_operator(a):
     measured, mdigest = read_dir(a.measured, "measured")
     simulated, sdigest = read_dir(a.simulated, "simulated") if a.simulated else ({}, None)
-    ctx = json.load(open(a.context)) if a.context else {}
+    ctx = read_context(a.context) if a.context else {}
     marks = read_roles(a.roles, sorted(measured))
     stray = sorted(set(simulated) - set(measured))
     if stray:
@@ -821,6 +843,15 @@ def folds_of(keys, n_folds):
     return [set(ks[j::n_folds]) for j in range(n_folds)]
 
 
+def fold_masks(P, key_col, fold, base_only):
+    """(left out, graded) for one fold. Training leaves out every row of the fold's units, whatever its origin: an operator's
+    held-out group is also left out where the base table has rows of it (#2767). Grading reads the fold's operator points in
+    an operator's refit, and the fold's decision points when the fit is on the base table alone."""
+    in_fold = np.array([key_col[k] in fold for k in range(P.n)])
+    graded = in_fold & (~P.ext if base_only else (P.origin == "operator"))
+    return in_fold, graded
+
+
 def select_hp(P, pairs, include, graded_keys, key_col, n_folds, eps):
     """Per front, the hyper-parameters with the best mean held-out front F1 of the combined rule over inner folds of the operator's units."""
     folds = folds_of([key_col[k] for k in np.where(include & (P.origin == "operator"))[0]], n_folds)
@@ -828,9 +859,9 @@ def select_hp(P, pairs, include, graded_keys, key_col, n_folds, eps):
         return {f: DEFAULT_HP for f in FRONTS}, None
     score = {(h, f): [] for h in range(len(HPS)) for f in FRONTS}
     for fold in folds:
-        held = np.array([key_col[k] in fold for k in range(P.n)]) & (P.origin == "operator")
-        inc = include & ~held
-        cases = case_index(P, np.where(include & held)[0])
+        left_out, graded = fold_masks(P, key_col, fold, False)
+        inc = include & ~left_out
+        cases = case_index(P, np.where(include & graded)[0])
         for h in range(len(HPS)):
             models, fallbacks, _, _ = fit_all(pairs, inc, {f: h for f in FRONTS})
             g = grade_cases(P, cases, {"decision_stage": system_combined(models, fallbacks)}, eps)["decision_stage"]
@@ -870,11 +901,11 @@ def load_replaced(path):
 def cross_validate(P, pairs, include, a, hp, eps):
     """Fit without each held-out unit and grade the combined rule there. -> the grades and the record of folds.
 
-    The units held out are the operator's (an operator's refit: the base rows stay in every fit), or, when the fit has no operator points (the
-    shipped stage, fitted on the base table alone), the model-chip groups (or cases) of the table's own decision points. A fold removes every
-    row of its units, the decision points and the external rows alike, fits the models on what is left, and grades them on all the decision
-    points of the held-out units, whatever their ledger role: grading reads no training row of the fold's fit, and no fold's model sees the
-    cases it is graded on."""
+    The units held out are the operator's (an operator's refit), or, when the fit has no operator points (the shipped stage, fitted on the
+    base table alone), the model-chip groups (or cases) of the table's own decision points. A fold removes every row of its units from the
+    fit, whatever its origin: the decision points, the external rows and, in an operator's refit, the base table's rows of the same units
+    (fold_masks). It grades the fit on the held-out units' points (the operator's, or the base table's decision points whatever their ledger
+    role): grading reads no training row of the fold's fit, and no fold's model sees the cases it is graded on."""
     base_only = not (P.origin == "operator").any()
     key_col = P.group if a.cv_by == "group" else P.case
     domain = ~P.ext if base_only else (P.origin == "operator")
@@ -888,14 +919,13 @@ def cross_validate(P, pairs, include, a, hp, eps):
     held_cases, record = {}, []
     sim_only = system_simulator_alone(eps)
     for fold in folds:
-        in_fold = np.array([key_col[k] in fold for k in range(P.n)])
-        held = in_fold if base_only else in_fold & (P.origin == "operator")
-        inc = include & ~held
+        left_out, graded = fold_masks(P, key_col, fold, base_only)
+        inc = include & ~left_out
         fold_hp = hp
         if a.select_hyper_parameters:
             fold_hp, _ = select_hp(P, pairs, inc, None, key_col, a.folds, eps)
         models, fallbacks, _, _ = fit_all(pairs, inc, fold_hp)
-        cases = case_index(P, np.where(held & domain)[0] if base_only else np.where(include & held)[0])
+        cases = case_index(P, np.where(graded)[0] if base_only else np.where(include & graded)[0])
         fold_cert = certification_bounds(P, inc, a.alpha, a.min_pairs, math.log(1 + eps))
         for f in FRONTS:
             for idx in cases.values():

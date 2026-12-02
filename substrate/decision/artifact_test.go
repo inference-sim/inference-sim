@@ -77,6 +77,11 @@ func TestAnArtifactWithADifferentEpsilonOrABadFieldIsRefused(t *testing.T) {
 		{"feature count differs from the models'", func(m map[string]any) {
 			m["features"] = m["features"].([]any)[:52]
 		}, DefaultEpsilon, "takes 53 inputs"},
+		{"two case-context models answer to one name", func(m map[string]any) {
+			m["case_context"] = map[string]any{"models": map[string]any{
+				"a": map[string]any{"m_tot": 1.0, "m_act": 1.0, "names": []any{"shared"}},
+				"b": map[string]any{"m_tot": 2.0, "m_act": 2.0, "names": []any{"shared"}}}}
+		}, DefaultEpsilon, `model name "shared" belongs to 2 entries (a, b)`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir, doc := copyArtifact(t)

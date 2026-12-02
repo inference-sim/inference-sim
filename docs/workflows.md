@@ -21,7 +21,7 @@ Results the same way.
 | 1 | Describe the scenario | `blis catalog resolve --model <name> --chip <chip>` | model, hardware, GPU count, workload, SLOs | catalog names, or a refusal naming where the entry belongs | the SLO and the load ladder |
 | 2 | Write the candidates | one scenario file per configuration | the layouts and engine settings to compare | scenario files | which configurations are worth simulating |
 | 3 | Simulate | `blis run ... --output <file>` | the scenario files, the ladder | one Result per configuration and concurrency | |
-| 4 | Read the front | `blis front <files> --all-pairs` | the Results, and a refusal document for each refused configuration | front and pair probabilities, certified pairs | which candidates to measure |
+| 4 | Read the front | `blis front <files> --all-pairs` | the Results, and a refusal document for each refused configuration | the predicted front with each point's front score (a ranking, not a probability), and each pair's probabilities | which candidates to measure |
 | 5 | Measure a few | your own benchmark | the chosen candidates | measured throughput, interactivity, TTFT | whether the simulator's order held |
 | 6 | Refit | `blis front fit` | your measured runs, the simulator's results for them | a decision artifact with its held-out grades | whether to use it |
 | 7 | Repeat | step 4 with `--artifact` | the new artifact | a new front | whether the front has settled |
