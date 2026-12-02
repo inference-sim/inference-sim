@@ -416,7 +416,7 @@ def test_a_fold_never_trains_on_a_row_of_the_group_it_grades(tmp_path, monkeypat
         seen.append(include.copy())
         return real(pairs, include, hp)
     monkeypatch.setattr(F, "fit_all", spy)
-    F.run(F.parser().parse_args(["--out", str(tmp_path / "o"), "--writer-commit", COMMIT, "--replaces", "none", "--cv-by", "case", *base_args(tmp_path, rows)]))
+    F.run(F.parser().parse_args(["--out", str(tmp_path / "o"), "--writer-commit", COMMIT, "--replaces", "none", *base_args(tmp_path, rows)]))
     P = F.Points([dict(F.row_of_table(r), keep=True) for r in rows])
     final = seen[-1]
     assert len(seen) > 2
@@ -425,9 +425,9 @@ def test_a_fold_never_trains_on_a_row_of_the_group_it_grades(tmp_path, monkeypat
         left = final & ~inc
         removed |= left
         assert not (inc & ~final).any()
-        # the cases a fold removes share no case with the points it keeps
-        gone = {P.case[k] for k in np.where(left & ~P.ext)[0]}
-        assert not gone & {P.case[k] for k in np.where(inc & ~P.ext)[0]}
+        # the groups a fold removes share no group with the rows it keeps, the external rows of the group included
+        gone = {P.group[k] for k in np.where(left & ~P.ext)[0]}
+        assert not gone & {P.group[k] for k in np.where(inc)[0]}
     assert (removed == (final & ~P.ext)).sum() >= 1 and removed[final & ~P.ext].all()      # every kept decision point is held out in some fold
 
 
