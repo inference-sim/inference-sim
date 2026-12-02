@@ -2,8 +2,9 @@
 """blis front fit: refit the decision stage's artifact on an operator's measured runs.
 
     python3 -I frontfit.py --measured DIR --simulated DIR --roles roles.json --out DIR
-        [--context ctx.json] [--base POINTER.json] [--replaces DIR|none] [--cv-by group|case]
+        [--context ctx.json] [--base POINTER.json] [--ledger DIR] [--replaces DIR|none] [--cv-by group|case]
         [--folds N] [--select-hyper-parameters] [--epsilon 0.05] [--writer-commit HEX]
+    python3 -I frontfit.py --base POINTER.json --out DIR [--ledger DIR] --replaces none [--writer-commit HEX]     (the shipped stage)
 
 The writer of substrate/decision/artifact/ (design 15.4), for anyone's runs. It reads
 
@@ -19,8 +20,14 @@ The writer of substrate/decision/artifact/ (design 15.4), for anyone's runs. It 
                point must be marked a training role; a point marked held or anchor, or not marked, is refused (DEC-2).
   --base       a pointer to the shipped training data's points table, {"kind": "TrainingDataPointer", "path",
                "sha256", ...}. The table stays where it is: it is read, its digest is checked, and the artifact
-               records the pointer and digest, never the rows. Its rows with the role held, anchor or undetermined
-               are dropped, as the shipped writer drops them.
+               records the pointer and digest, never the rows. Every row is checked against the ledger (--ledger, default this
+               checkout's catalog/ledger), whatever role the table states: a row trains only when its unit is in the ledger with role
+               fit or select, or it is a row of a source the ledger classifies as training-only (`source` names it). A row in no ledger
+               unit, of a held, anchor or undetermined unit, or of any other source is left out and counted by reason; a table that states
+               another role for a unit than the ledger gives it is refused (DEC-2). With no --measured the base table alone is fitted and
+               graded out of fold: each model-chip group (or case) of its decision points is held out of every row, the models are fitted
+               on the rest, and the group is graded by the models that did not see it. This is how the shipped stage is written. The
+               pointer's `case_names` ({"models": {name: [catalog names]}, "chips": {...}}) say which catalog names stand for the table's.
 
 It writes DIR/artifact.json (schema version 3, with the certification bounds) and DIR/model-<front>.json and DIR/fallback-<front>.json for
 the fronts XI, XT, IT and XIT, in the format `blis front --artifact DIR` loads. Before it writes anything it grades the
@@ -28,7 +35,7 @@ fit on held-out units (DEC-5): the operator's points are held out by model and c
 fitted without them, and the front F1 and configuration order of the combined rule are reported beside those of the
 simulator alone and of the artifact being replaced. The grades are in the artifact.
 
-The learner, the 29 pair features, the labels, the monotone constraints, the combined rule and the hash of the
+The learner, the 28 pair features (no identifier of a model, chip or data source is one: DEC-4), the labels, the monotone constraints, the combined rule and the hash of the
 training data are those of the shipped writer, so the same rows give the same models.
 """
 from __future__ import annotations
@@ -51,7 +58,7 @@ EPSILON = 0.05
 FRONTS = {"XI": (0, 1), "XT": (0, 2), "IT": (1, 2), "XIT": (0, 1, 2)}
 FEATS = ["dX", "dI", "dT", "kind_a", "kind_b", "same_kind", "d_tp", "d_ep", "d_dp", "d_gpus", "d_pd", "d_spec",
          "d_seqs", "d_btok", "d_pdfrac", "lcr", "lcm", "m_tot", "m_act", "c_hbm", "c_bw", "c_fp8", "d_hbm",
-         "d_bw", "d_fp8", "engine", "lisl", "losl", "src"]
+         "d_bw", "d_fp8", "engine", "lisl", "losl"]
 MASKED = FEATS[:3]
 HPS = [dict(max_depth=2, n_estimators=120), dict(max_depth=3, n_estimators=120), dict(max_depth=4, n_estimators=200)]
 DEFAULT_HP = 2          # the shipped artifact's choice for every front and model
@@ -72,7 +79,7 @@ class Refusal(SystemExit):
 
 # ------------------------------------------------------------------ points
 POINT_COLS = ["kind", "lconc", "tp", "ep", "dp", "gpus", "pd", "spec", "seqs", "btok", "pdfrac", "m_tot", "m_act",
-              "c_hbm", "c_bw", "c_fp8", "engine", "lisl", "losl", "src"]
+              "c_hbm", "c_bw", "c_fp8", "engine", "lisl", "losl"]
 
 
 def num(v):
@@ -86,8 +93,8 @@ class Points:
     def __init__(self, rows):
         self.n = len(rows)
         self.id = np.array([r["id"] for r in rows], dtype=object)
-        for c in ("case", "group", "unit", "role", "pair_rule", "config"):
-            setattr(self, c, np.array([r[c] for r in rows], dtype=object))
+        for c in ("case", "group", "unit", "role", "pair_rule", "config", "source"):
+            setattr(self, c, np.array([r.get(c) for r in rows], dtype=object))
         self.ext = np.array([bool(r["external"]) for r in rows], bool)
         self.ok = np.array([bool(r["ok"]) for r in rows], bool)
         self.V = np.array([[num(v) for v in r["V"]] for r in rows], float).reshape(self.n, 3)
@@ -95,6 +102,8 @@ class Points:
         for c in POINT_COLS:
             setattr(self, c, np.array([num(r[c]) for r in rows], float))
         self.origin = np.array([r["origin"] for r in rows], dtype=object)    # "operator" or "base"
+        self.keep = np.array([r.get("keep", True) for r in rows], bool)      # may the row train a model (DEC-2)? set by the ledger check for base rows
+        self.why = np.array([r.get("why", "") for r in rows], dtype=object)  # the reason a base row is left out
 
     def key(self, i):
         """The configuration of a point, without its concurrency."""
@@ -103,9 +112,10 @@ class Points:
 
 
 def row_of_table(d, origin="base"):
-    """A points-table row (one JSON object) as a point row."""
+    """A points-table row (one JSON object) as a point row. `source` names the ledger source of a row that is in no InferenceX unit; the
+    table's own role string is carried in `table_role` and is never what decides a row's role (see Ledger.classify)."""
     m, s = d.get("measured"), d.get("simulated")
-    return dict(id=str(d["id"]), case=d["case"], group=d["group"], unit=d.get("unit"), role=d.get("role") or "not_in_ledger",
+    return dict(id=str(d["id"]), case=d["case"], group=d["group"], unit=d.get("unit"), role=d.get("role") or "not_in_ledger", source=d.get("source"),
                 pair_rule=d.get("pair_rule", "all"), config=json.dumps(d.get("config")), external=bool(d.get("external", False)),
                 ok=bool(d.get("ok", s is not None)),
                 V=[m[0], m[1], None if m[2] is None else -m[2]] if m else [None] * 3,
@@ -143,7 +153,7 @@ def pair_features(P, ia, ib):
         "lcr": d("lconc"), "lcm": (P.lconc[ia] + P.lconc[ib]) / 2,
         "m_tot": P.m_tot[ia], "m_act": P.m_act[ia], "c_hbm": P.c_hbm[ia], "c_bw": P.c_bw[ia], "c_fp8": P.c_fp8[ia],
         "d_hbm": d("c_hbm"), "d_bw": d("c_bw"), "d_fp8": d("c_fp8"), "engine": P.engine[ia], "lisl": P.lisl[ia],
-        "losl": P.losl[ia], "src": P.src[ia]}
+        "losl": P.losl[ia]}
     return np.column_stack([cols[f] for f in FEATS]).astype(np.float32)
 
 
@@ -479,7 +489,7 @@ def operator_row(name, measured, simulated, mark, ctx):
     group, case = case_of(measured)
     c = configuration(measured)
     pts = dict(c, lconc=concurrency_of(measured), engine=1.0 if (measured.get("engine") or {}).get("kind") == "sglang" else 0.0,
-               m_tot=None, m_act=None, c_hbm=None, c_bw=None, c_fp8=None, lisl=None, losl=None, src=0.0)
+               m_tot=None, m_act=None, c_hbm=None, c_bw=None, c_fp8=None, lisl=None, losl=None)
     for key in ("*", name):
         pts.update({k: v for k, v in (ctx.get(key) or {}).items() if v is not None})
     if math.isnan(pts["lconc"]) and simulated is not None:
@@ -535,8 +545,111 @@ def sha_file(path):
     return h.hexdigest()
 
 
-def read_base(pointer_path):
-    """Read the table a pointer names, after checking its digest. -> (rows, record). The rows are used and dropped; the artifact keeps the pointer and digest."""
+DEFAULT_LEDGER = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "catalog", "ledger"))
+KEEP_ROLES = ("fit", "select")      # the roles a base row may carry into a fit (DEC-2): the fit and select jobs read them
+
+
+class Ledger:
+    """The ledger of a catalog (design 10.2), read to decide every base row's role, so that the table's own role string is never trusted.
+
+    A unit's role is: anchor if it is on the published anchor list, fit if on the published fit list, otherwise select when its legacy side
+    is FIT, held when its legacy side is HELD, and undetermined (it may be select, validate or held: the seed is not here) on no side.
+    A unit that is in no unit list has no role. A source whose rules give only training roles and no legacy side is training-only."""
+
+    def __init__(self, path):
+        self.path = path
+        try:
+            self.fit, self.anchor = self._published("fit"), self._published("anchor")
+            self.side, self.units = self._legacy(), self._units("inferencex")
+            self.training_only, self.sources = self._rules()
+        except OSError as e:
+            raise Refusal(f"the ledger {path} cannot be read ({e}); --ledger names a catalog/ledger directory") from e
+        if not (self.fit and self.anchor and self.units):
+            raise Refusal(f"the ledger {path} holds no published fit or anchor list, or no InferenceX units")
+
+    def _published(self, role):
+        ids, on = set(), False
+        for ln in open(os.path.join(self.path, "published", role + ".yaml")):
+            s = ln.strip()
+            if s.startswith("units:"):
+                on = True
+            elif on and s.startswith("- "):
+                ids.add(s[2:].strip())
+        return ids
+
+    def _legacy(self):
+        side = {}
+        for ln in open(os.path.join(self.path, "legacy-map.yaml")):
+            p = ln.split()
+            if len(p) == 3 and p[0] == "-" and p[2] in ("FIT", "HELD"):
+                side[p[1]] = p[2]
+        return side
+
+    def _units(self, source):
+        out = set()
+        with gzip.open(os.path.join(self.path, "units", source + ".jsonl.gz"), "rt") as f:
+            for ln in f:
+                if ln.strip():
+                    out.add(json.loads(ln)["unit_id"])
+        return out
+
+    def _rules(self):
+        """-> (the sources whose rules give training roles only and no legacy side, every source with a rule)."""
+        roles, legacy, cur, inside = {}, set(), None, False
+        for ln in open(os.path.join(self.path, "ledger.yaml")):
+            if ln.startswith("rules:"):
+                inside = True
+                continue
+            if not inside or not ln.strip() or ln.lstrip().startswith("#"):
+                continue
+            if not ln.startswith(" "):
+                break
+            head = ln.rstrip().split(":")
+            if ln.startswith("  ") and not ln.startswith("   ") and ln.rstrip().endswith(":"):
+                cur = head[0].strip()
+                roles[cur] = []
+            elif cur and ln.strip().startswith("legacy:"):
+                legacy.add(cur)
+            elif cur and "{role:" in ln:
+                roles[cur].append(ln.split("{role:", 1)[1].split(",", 1)[0].strip())
+        return {k for k, v in roles.items() if v and k not in legacy and set(v) <= set(TRAINING_ROLES)}, set(roles)
+
+    def role(self, unit):
+        """The role of an InferenceX unit, or None when the unit is in no unit list."""
+        if unit not in self.units:
+            return None
+        if unit in self.anchor:
+            return "anchor"
+        if unit in self.fit:
+            return "fit"
+        return {"FIT": "select", "HELD": "held"}.get(self.side.get(unit), "undetermined")
+
+    def classify(self, row):
+        """-> (keep, role, why) of a base row. A row trains only when its unit is in the ledger with role fit or select (the role is the ledger's,
+        and a table that states another is refused), or when it is a row of a source the ledger classifies as training-only. Any other row is left
+        out, with the reason."""
+        unit, source = row.get("unit"), row.get("source")
+        if source:
+            if source not in self.sources:
+                return False, "unknown_source", "unknown_source"
+            if source not in self.training_only:
+                return False, "source_not_training_only", "source_not_training_only"
+            if unit:
+                return False, "unit_on_a_source_row", "a_training_only_source_row_names_a_unit"
+            return True, "training_only_source", ""
+        if not unit:
+            return False, "not_in_ledger", "no_ledger_unit"
+        role = self.role(unit)
+        if role is None:
+            return False, "not_in_ledger", "unit_not_in_the_ledger"
+        if row.get("role") not in (role, None):
+            raise Refusal(f"DEC-2: the table says row {row.get('id')!r} has role {row.get('role')!r}, and the ledger says its unit has role {role}")
+        return role in KEEP_ROLES, role, "" if role in KEEP_ROLES else role
+
+
+def read_base(pointer_path, ledger=None):
+    """Read the table a pointer names, after checking its digest. -> (rows, record). The rows are used and dropped; the artifact keeps the pointer and digest.
+    Every row is checked against the ledger (DEC-2): its `keep`, `role` and `why` are the ledger's."""
     ptr = json.load(open(pointer_path))
     if ptr.get("kind") != "TrainingDataPointer" or not ptr.get("sha256"):
         raise Refusal(f"{pointer_path}: not a TrainingDataPointer with a sha256")
@@ -549,19 +662,49 @@ def read_base(pointer_path):
     got = sha_file(path)
     if got != ptr["sha256"]:
         raise Refusal(f"the training table {path} has sha256 {got}, and its pointer says {ptr['sha256']}")
+    ledger = ledger or Ledger(DEFAULT_LEDGER)
     opener = gzip.open if path.endswith(".gz") else open
-    rows = []
+    rows, left_out = [], collections.Counter()
     with opener(path, "rt") as f:
         for ln in f:
             if ln.strip():
-                rows.append(row_of_table(json.loads(ln), "base"))
-    return rows, dict(pointer=ptr, table_sha256=got, rows=len(rows))
+                d = json.loads(ln)
+                keep, role, why = ledger.classify(d)
+                r = row_of_table(d, "base")
+                r.update(keep=keep, role=role, why=why)
+                left_out[why] += 0 if keep else 1
+                rows.append(r)
+    return rows, dict(pointer=ptr, table_sha256=got, rows=len(rows), left_out_by_reason={k: v for k, v in sorted(left_out.items()) if v})
+
+
+def case_context(P, names=None):
+    """The case figures the base table's rows carry, by model and by chip (the stage's `case_context`): what each model and chip had in the
+    training rows, so that `blis front` gives a candidate the same figures. A model with no size in the table is listed with null sizes (the
+    trees were fitted with it missing). `names` is the pointer's `case_names`: {"models": {key: [catalog names]}, "chips": {...}}."""
+    names = names or {}
+    models, chips = {}, {}
+    fin = lambda v: None if v != v else float(v)
+    for k in np.where(P.origin == "base")[0]:
+        if "|" not in P.group[k]:
+            continue
+        model, chip = P.group[k].split("|", 1)
+        if model.startswith("other:"):
+            continue
+        m = (fin(P.m_tot[k]), fin(P.m_act[k]))
+        c = (fin(P.c_hbm[k]), fin(P.c_bw[k]), fin(P.c_fp8[k]))
+        for table, key, val, what in ((models, model, m, "model"), (chips, chip, c, "chip")):
+            if table.setdefault(key, val) != val:
+                raise Refusal(f"the table gives the {what} {key!r} two sets of case figures, {table[key]} and {val}")
+    out_models = {k: dict(m_tot=v[0], m_act=v[1], **({"names": sorted(names["models"][k])} if k in names.get("models", {}) else {})) for k, v in sorted(models.items())}
+    out_chips = {k: dict(c_hbm=v[0], c_bw=v[1], c_fp8=v[2], **({"names": sorted(names["chips"][k])} if k in names.get("chips", {}) else {}))
+                 for k, v in sorted(chips.items()) if None not in v}
+    return dict(models=out_models, chips=out_chips)
 
 
 def excluded_points(P):
-    """The shipped writer's ledger rule: a point whose unit is held, an anchor, or cannot be told is left out of every fit. The pairs
-    are still formed over every point, so the rows keep the order they have in the shipped writer. -> mask of points left out."""
-    return np.isin(P.role, EXCLUDED_ROLES)
+    """DEC-2: the points left out of every fit, those whose row the ledger does not place in a training role. The pairs are still formed over
+    every point, so the rows keep the order they have in the shipped writer. -> mask of points left out."""
+    return ~P.keep
 
 
 def role_check(P, used):
@@ -714,7 +857,7 @@ def load_replaced(path):
     import xgboost as xgb
     art = json.load(open(os.path.join(path, "artifact.json")))
     if art.get("features") != FEATS:
-        raise Refusal(f"--replaces {path}: its features are not the 29 this writer fits")
+        raise Refusal(f"--replaces {path}: its features are not the {len(FEATS)} this writer fits")
     models, fallbacks = {}, {}
     for f in FRONTS:
         for d, fn in ((models, "model-"), (fallbacks, "fallback-")):
@@ -725,12 +868,19 @@ def load_replaced(path):
 
 
 def cross_validate(P, pairs, include, a, hp, eps):
-    """Fit without each held-out unit of the operator's points and grade the combined rule there. -> the grades and the record of folds."""
+    """Fit without each held-out unit and grade the combined rule there. -> the grades and the record of folds.
+
+    The units held out are the operator's (an operator's refit: the base rows stay in every fit), or, when the fit has no operator points (the
+    shipped stage, fitted on the base table alone), the model-chip groups (or cases) of the table's own decision points. A fold removes every
+    row of its units, the decision points and the external rows alike, fits the models on what is left, and grades them on all the decision
+    points of the held-out units, whatever their ledger role: grading reads no training row of the fold's fit, and no fold's model sees the
+    cases it is graded on."""
+    base_only = not (P.origin == "operator").any()
     key_col = P.group if a.cv_by == "group" else P.case
-    op = np.where(include & (P.origin == "operator"))[0]
-    keys = sorted(set(key_col[op]))
+    domain = ~P.ext if base_only else (P.origin == "operator")
+    keys = sorted(set(key_col[np.where(domain & (include | base_only))[0]]))
     if len(keys) < 2:
-        raise Refusal(f"DEC-5: the fit must be graded on held-out units, and the operator's points hold {len(keys)} {a.cv_by}(s); "
+        raise Refusal(f"DEC-5: the fit must be graded on held-out units, and the points hold {len(keys)} {a.cv_by}(s); "
                       f"give runs of at least two {'model-chip groups' if a.cv_by == 'group' else 'cases'}, or grade by case with --cv-by case")
     folds = folds_of(keys, a.folds)
     out = {"fit": Tally(), "simulator_alone": Tally(), "all_points_rule": Tally()}
@@ -738,13 +888,14 @@ def cross_validate(P, pairs, include, a, hp, eps):
     held_cases, record = {}, []
     sim_only = system_simulator_alone(eps)
     for fold in folds:
-        held = np.array([key_col[k] in fold for k in range(P.n)]) & (P.origin == "operator")
+        in_fold = np.array([key_col[k] in fold for k in range(P.n)])
+        held = in_fold if base_only else in_fold & (P.origin == "operator")
         inc = include & ~held
         fold_hp = hp
         if a.select_hyper_parameters:
             fold_hp, _ = select_hp(P, pairs, inc, None, key_col, a.folds, eps)
         models, fallbacks, _, _ = fit_all(pairs, inc, fold_hp)
-        cases = case_index(P, np.where(include & held)[0])
+        cases = case_index(P, np.where(held & domain)[0] if base_only else np.where(include & held)[0])
         fold_cert = certification_bounds(P, inc, a.alpha, a.min_pairs, math.log(1 + eps))
         for f in FRONTS:
             for idx in cases.values():
@@ -769,7 +920,8 @@ def cross_validate(P, pairs, include, a, hp, eps):
         replaced = grade_cases(P, held_cases, {"replaced_artifact": system}, eps)["replaced_artifact"]
         grades["replaced_artifact"] = replaced
     return grades, dict(by=a.cv_by, folds=record, held_out_cases=len(held_cases),
-                        held_out_points=int(sum(len(v) for v in held_cases.values())), replaced=a.replaces)
+                        held_out_points=int(sum(len(v) for v in held_cases.values())), replaced=a.replaces,
+                        graded_on="the decision points of the held-out units, each graded by the model fitted without its unit" if base_only else "the operator's held-out points")
 
 
 # ------------------------------------------------------------------ the artifact
@@ -791,7 +943,7 @@ def writer_commit(override):
     return sha
 
 
-def write_artifact(out, models, fallbacks, digest, role_counts, eps, commit, chosen, grades, certification):
+def write_artifact(out, models, fallbacks, digest, role_counts, eps, commit, chosen, grades, certification, context=None):
     """Write the models and artifact.json. DEC-5: an artifact is written only with the held-out grades of every front."""
     if not grades or "fit" not in grades or any(grades["fit"].get(f, {}).get("front_f1") is None for f in FRONTS):
         raise Refusal("DEC-5: no held-out grade for every front, so no artifact is written")
@@ -800,7 +952,8 @@ def write_artifact(out, models, fallbacks, digest, role_counts, eps, commit, cho
         models[f].save_model(os.path.join(out, f"model-{f}.json"))
         fallbacks[f].save_model(os.path.join(out, f"fallback-{f}.json"))
     art = dict(kind="DecisionArtifact", schema_version=3, epsilon=eps, training_data_hash=digest, role_counts=role_counts,
-               writer_commit=commit, features=list(FEATS), fallback_masked_features=list(MASKED), certification=certification, chosen=dict(chosen, grades=grades))
+               writer_commit=commit, features=list(FEATS), fallback_masked_features=list(MASKED), certification=certification,
+               **({"case_context": context} if context else {}), chosen=dict(chosen, grades=grades))
     with open(os.path.join(out, "artifact.json"), "w") as f:
         json.dump(art, f, indent=1)
         f.write("\n")
@@ -816,11 +969,13 @@ def default_replaces():
 def run(a):
     eps = a.epsilon
     commit = writer_commit(a.writer_commit)
-    rows, op_rec = read_operator(a)
+    rows, op_rec = read_operator(a) if a.measured else ([], None)
     base_rec = None
     if a.base:
-        brows, base_rec = read_base(a.base)
+        brows, base_rec = read_base(a.base, Ledger(a.ledger))
         rows = brows + rows
+    if not rows:
+        raise Refusal("there is nothing to fit: give --measured, or --base alone to write the shipped stage")
     P = Points(rows)
     pairs = Pairs(P, eps)
     left_out = excluded_points(P)
@@ -833,7 +988,7 @@ def run(a):
     for k in used:
         units[P.unit[k] or "rec:" + P.id[k]] = P.role[k]
     counts = collections.Counter(units.values())
-    if not any(P.origin[k] == "operator" for k in used):
+    if a.measured and not any(P.origin[k] == "operator" for k in used):
         raise Refusal("none of the operator's points forms a pair with another: a case needs at least two points")
     hp, votes = {f: DEFAULT_HP for f in FRONTS}, None
     if a.select_hyper_parameters:
@@ -844,14 +999,17 @@ def run(a):
     import xgboost
     chosen = dict(learner=LEARNER, hyper_parameters_simulator_model={f: HPS[hp[f]] for f in FRONTS},
                   hyper_parameters_fallback={f: HPS[hp[f]] for f in FRONTS}, training=training,
-                  ledger=dict(units_by_role=dict(counts), rows_dropped_held_or_anchor_or_undetermined=dropped),
+                  ledger=dict(units_by_role=dict(counts), rows_left_out=dropped,
+                              rows_left_out_by_reason=(base_rec or {}).get("left_out_by_reason", {}),
+                              rule="a base row trains only when its unit is in the ledger with role fit or select, or it is a row of a source the ledger classifies as training-only"),
                   sources=dict(operator=op_rec, base=base_rec and dict(pointer=base_rec["pointer"], table_sha256=base_rec["table_sha256"], rows=base_rec["rows"])),
                   cross_validation=cv,
                   writer=dict(tool="frontfit", version=WRITER_VERSION, xgboost=xgboost.__version__, numpy=np.__version__))
     if votes:
         chosen["inner_fold_mean_f1_by_hyper_parameters"] = {f: [float(v) for v in votes[f]] for f in FRONTS}
     art = write_artifact(a.out, models, fallbacks, digest, dict(fit=counts.get("fit", 0), select=counts.get("select", 0),
-                         validate=counts.get("validate", 0)), eps, commit, chosen, grades, certification)
+                         validate=counts.get("validate", 0)), eps, commit, chosen, grades, certification,
+                         case_context(P, (base_rec["pointer"].get("case_names") if base_rec else None)))
     return art
 
 
@@ -861,7 +1019,8 @@ def parser():
     ap.add_argument("--simulated", help="directory of the simulator's Result or refusal documents, matched by name")
     ap.add_argument("--roles", help="JSON file marking each point's role: fit, select or validate")
     ap.add_argument("--context", help="JSON file of case properties, as `blis front --context`")
-    ap.add_argument("--base", help="pointer to the shipped training data's points table")
+    ap.add_argument("--base", help="pointer to the shipped training data's points table (with no --measured: fit the shipped stage from it alone)")
+    ap.add_argument("--ledger", default=DEFAULT_LEDGER, help="the catalog/ledger directory every base row is checked against (default: this checkout's)")
     ap.add_argument("--out", help="directory to write the artifact into")
     ap.add_argument("--add-certification", metavar="DIR", help="add the certification bounds to the artifact in DIR from the training data named by --base, and change nothing else (version 2 becomes 3)")
     ap.add_argument("--replaces", default=None, help="the artifact this one would replace, graded beside it (default: the shipped one; none)")
@@ -883,7 +1042,7 @@ def add_certification(a):
     art = json.load(open(path))
     if art.get("certification") is not None or art.get("schema_version") != 2:
         raise Refusal(f"{path}: only a version 2 artifact without certification can be given bounds")
-    rows, rec = read_base(a.base)
+    rows, rec = read_base(a.base, Ledger(a.ledger))
     P = Points(rows)
     left_out = excluded_points(P)
     art["certification"] = certification_bounds(P, ~left_out, a.alpha, a.min_pairs, math.log(1 + art["epsilon"]))
@@ -902,11 +1061,15 @@ def main(argv=None):
         art = add_certification(a)
         print(f"wrote {a.add_certification}/artifact.json: certification {json.dumps(art['certification'])}")
         return
-    for flag in ("measured", "roles", "out"):
+    for flag in ("out",) + (("measured", "roles") if not a.base else ()):
         if not getattr(a, flag):
             raise Refusal(f"--{flag.replace('_', '-')} is required")
+    if a.measured and not a.roles:
+        raise Refusal("--roles is required with --measured")
     if a.replaces is None:
         a.replaces = default_replaces() or "none"
+    if not a.measured:
+        a.replaces = "none"     # a stage fitted on the base table alone is graded out of fold only: the stage it replaces was fitted on those cases
     if not (0 < a.alpha < 1) or a.min_pairs < 1:
         raise Refusal("--alpha is in (0, 1) and --min-pairs at least 1")
     if not (0 < a.epsilon < 1):

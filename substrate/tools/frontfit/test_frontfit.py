@@ -7,6 +7,7 @@ features.json), and `blis front`'s own reading of the Results in testdata/result
 cmd/front_fit_command_test.go). FRONTFIT_DIR names another copy of frontfit.py to test (the mutation checks use it).
 """
 import copy
+import gzip
 import json
 import math
 import os
@@ -32,8 +33,42 @@ def subset_table():
     return [dict(json.loads(ln), **roles[json.loads(ln)["id"]]) for ln in open(os.path.join(TESTDATA, "subset", "table.jsonl"))]
 
 
-def subset_points():
-    return F.Points([F.row_of_table(r) for r in subset_table()])
+def synthetic_ledger(tmp, rows):
+    """A ledger directory, written for the test, in which every unit of `rows` has the role the row states: fit and anchor from the published lists,
+    select and held from the legacy sides, and a unit of role `undetermined` on no list. Two sources are training-only (fit, select and validate)."""
+    d = tmp / "ledger"
+    (d / "published").mkdir(parents=True, exist_ok=True)
+    (d / "units").mkdir(exist_ok=True)
+    unit_role = {r["unit"]: r["role"] for r in rows if r.get("unit")}
+    lst = lambda role: "".join(f"  - {u}\n" for u, ro in sorted(unit_role.items()) if ro == role)
+    (d / "published" / "fit.yaml").write_text("kind: PublishedUnits\nrole: fit\nunits:\n" + lst("fit"))
+    (d / "published" / "anchor.yaml").write_text("kind: PublishedUnits\nrole: anchor\nunits:\n" + lst("anchor"))
+    side = {"select": "FIT", "fit": "FIT", "held": "HELD", "anchor": "HELD"}
+    (d / "legacy-map.yaml").write_text("kind: LegacyMap\nunits:\n" + "".join(f"  - {u} {side[ro]}\n" for u, ro in sorted(unit_role.items()) if ro in side))
+    with gzip.open(d / "units" / "inferencex.jsonl.gz", "wt") as f:
+        for u in sorted(unit_role):
+            f.write(json.dumps({"unit_id": u}) + "\n")
+    train = "      - {role: fit, from: 0, to: 69}\n      - {role: select, from: 70, to: 84}\n      - {role: validate, from: 85, to: 99}\n"
+    (d / "ledger.yaml").write_text(
+        "kind: Ledger\nrules:\n  inferencex:\n    cut_points:\n      - {role: fit, from: 0, to: 29}\n      - {role: held, from: 50, to: 79}\n"
+        "    legacy:\n      FIT:\n        - {role: fit, from: 0, to: 74}\n  # a comment\n"
+        "  configiq:\n    cut_points:\n      - {role: fit, from: 0, to: 29}\n      - {role: anchor, from: 80, to: 99}\n"
+        "  vllm-ci-perf:\n    cut_points:\n" + train + "  sglang-nightly:\n    cut_points:\n" + train)
+    return d
+
+
+def subset_points(tmp_path=None):
+    """The fixture's points with the keep and role the ledger gives them (a ledger written to match the fixture's synthetic units)."""
+    import tempfile
+    from pathlib import Path
+    tmp = Path(tmp_path or tempfile.mkdtemp())
+    rows = subset_table()
+    ledger = F.Ledger(str(synthetic_ledger(tmp, rows)))
+    out = []
+    for r in rows:
+        keep, role, why = ledger.classify(r)
+        out.append(dict(F.row_of_table(r), keep=keep, role=role, why=why))
+    return F.Points(out)
 
 
 MONOTONE = {"XI": (1, 1, 0), "XT": (1, 0, -1), "IT": (0, 1, -1), "XIT": (1, 1, -1)}      # the signs of dX, dI, dT in each front's model
@@ -45,6 +80,7 @@ def test_the_shipped_writers_models_are_reproduced_from_the_same_rows():
     P = subset_points()
     left_out = F.excluded_points(P)
     assert 0 < left_out.sum() < P.n, "the fixture must hold points the ledger leaves out"
+    assert set(P.role[~left_out]) == {"fit", "select", "training_only_source"}, "only ledger roles fit and select, and training-only sources, train"
     pairs = F.Pairs(P, F.EPSILON)
     models, fallbacks, digest, record = F.fit_all(pairs, ~left_out, {f: 2 for f in F.FRONTS})
     assert digest == exp["training_data_hash"]
@@ -79,7 +115,7 @@ def test_the_shipped_writers_models_are_reproduced_from_the_same_rows():
 
 def test_pair_features_equal_the_ones_the_stage_is_held_to():
     fx = json.load(open(os.path.join(DECISION, "testdata", "features.json")))
-    assert fx["feats"] == F.FEATS
+    assert fx["feats"] == F.FEATS and "src" not in F.FEATS
     rows = []
     for k, p in enumerate(fx["points"]):
         d = dict(p, case="c", group="g", unit=str(k), role="fit", measured=[0, 0, 0], simulated=[p["sim_log_x"], p["sim_log_i"], p["sim_log_t"]], ok=True)
@@ -194,7 +230,7 @@ def test_the_artifact_is_a_schema_2_decision_artifact_with_every_model(fitted):
     on_disk = json.load(open(out / "artifact.json"))
     assert on_disk == json.loads(json.dumps(art))
     assert on_disk["kind"] == "DecisionArtifact" and on_disk["schema_version"] == 3
-    assert on_disk["features"] == F.FEATS and len(F.FEATS) == 29
+    assert on_disk["features"] == F.FEATS and len(F.FEATS) == 28
     assert on_disk["fallback_masked_features"] == ["dX", "dI", "dT"]
     for f in F.FRONTS:
         for pre in ("model-", "fallback-"):
@@ -202,7 +238,7 @@ def test_the_artifact_is_a_schema_2_decision_artifact_with_every_model(fitted):
     import xgboost as xgb
     c = xgb.XGBClassifier()
     c.load_model(str(out / "model-XIT.json"))
-    assert c.n_features_in_ == 29
+    assert c.n_features_in_ == 28
 
 
 def test_the_models_are_monotone_in_the_simulators_differences(fitted):
@@ -212,7 +248,7 @@ def test_the_models_are_monotone_in_the_simulators_differences(fitted):
     for f, signs in (("XI", (1, 1, 0)), ("XT", (1, 0, -1)), ("IT", (0, 1, -1)), ("XIT", (1, 1, -1))):
         c = xgb.XGBClassifier()
         c.load_model(str(out / f"model-{f}.json"))
-        X = rng.normal(0, 1, (300, 29)).astype(np.float32)
+        X = rng.normal(0, 1, (300, 28)).astype(np.float32)
         X[:, 3:5] = rng.integers(0, 4, (300, 2))
         for col, s in enumerate(signs):
             if s == 0:
@@ -266,12 +302,17 @@ def test_a_row_not_marked_for_training_is_refused_and_nothing_is_written(tmp_pat
     assert not (tmp_path / "out").exists()
 
 
-def base_pointer(tmp, rows):
+def base_pointer(tmp, rows, extra=None):
     table = tmp / "base.jsonl"
     table.write_text("".join(json.dumps(r) + "\n" for r in rows))
     ptr = tmp / "pointer.json"
-    json.dump({"kind": "TrainingDataPointer", "path": "base.jsonl", "sha256": F.sha_file(str(table))}, open(ptr, "w"))
+    json.dump(dict({"kind": "TrainingDataPointer", "path": "base.jsonl", "sha256": F.sha_file(str(table))}, **(extra or {})), open(ptr, "w"))
     return ptr
+
+
+def base_args(tmp, rows, extra=None):
+    """The arguments that name a base table and the ledger its rows are checked against."""
+    return ["--base", str(base_pointer(tmp, rows, extra)), "--ledger", str(synthetic_ledger(tmp, subset_table()))]
 
 
 def test_held_and_anchor_rows_of_the_base_data_never_reach_a_fit(tmp_path):
@@ -280,22 +321,65 @@ def test_held_and_anchor_rows_of_the_base_data_never_reach_a_fit(tmp_path):
     assert {"held", "anchor"} & roles, "the fixture must hold held or anchor rows"
     make_operator(tmp_path)
     kept = [r for r in rows if r["role"] not in ("held", "anchor", "undetermined")]
-    with_all = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "a", "--base", str(base_pointer(tmp_path, rows)))))
-    ptr2 = base_pointer(tmp_path, kept)
-    only_kept = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "b", "--base", str(ptr2))))
+    with_all = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "a", *base_args(tmp_path, rows))))
+    only_kept = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "b", *base_args(tmp_path, kept))))
     assert with_all["training_data_hash"] == only_kept["training_data_hash"]
     assert with_all["role_counts"] == only_kept["role_counts"]
     assert with_all["certification"] == only_kept["certification"]       # the bounds read training rows only (DEC-2)
-    assert with_all["chosen"]["ledger"]["rows_dropped_held_or_anchor_or_undetermined"] > 0
+    left = with_all["chosen"]["ledger"]["rows_left_out_by_reason"]
+    assert left["held"] > 0 and left["anchor"] > 0
     for f in F.FRONTS:
         assert (tmp_path / "a" / f"model-{f}.json").read_bytes() == (tmp_path / "b" / f"model-{f}.json").read_bytes()
+
+
+def test_rows_in_no_ledger_unit_are_counted_and_never_trained_on(tmp_path):
+    # DEC-2: a row with no unit, or a unit the ledger does not list, has no role, and a row with no role is not a training row.
+    rows = subset_table()
+    make_operator(tmp_path)
+    lost = [dict(r, id="nounit-" + r["id"], unit=None, role="not_in_ledger") for r in rows if r["role"] == "fit" and not r.get("source")][:40]
+    stray = [dict(r, id="stray-" + r["id"], unit="no-such-unit", role="fit") for r in rows if r["role"] == "fit" and not r.get("source")][:40]
+    assert lost and stray
+    base = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "a", *base_args(tmp_path, rows))))
+    more = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "b", *base_args(tmp_path, rows + lost + stray))))
+    assert more["training_data_hash"] == base["training_data_hash"] and more["role_counts"] == base["role_counts"]
+    for f in F.FRONTS:
+        assert (tmp_path / "a" / f"model-{f}.json").read_bytes() == (tmp_path / "b" / f"model-{f}.json").read_bytes()
+    a, b = base["chosen"]["ledger"]["rows_left_out_by_reason"], more["chosen"]["ledger"]["rows_left_out_by_reason"]
+    assert b["no_ledger_unit"] - a.get("no_ledger_unit", 0) == len(lost) and b["unit_not_in_the_ledger"] - a.get("unit_not_in_the_ledger", 0) == len(stray)
+
+
+def test_the_role_the_ledger_gives_a_unit_decides_and_a_table_that_states_another_is_refused(tmp_path):
+    # The table's role string is not trusted: a held unit marked fit in the table is refused, not trained on.
+    rows = subset_table()
+    liar = [dict(r, role="fit") if r["role"] == "held" else r for r in rows]
+    with pytest.raises(F.Refusal, match="the ledger says its unit has role held"):
+        F.read_base(str(base_pointer(tmp_path, liar)), F.Ledger(str(synthetic_ledger(tmp_path, rows))))
+    # a row of a source the ledger classifies as training-only is kept; one of a source it gives held or anchor roles, or does not know, is not
+    led = F.Ledger(str(synthetic_ledger(tmp_path, rows)))
+    assert led.classify({"id": "1", "source": "vllm-ci-perf"})[0] and led.classify({"id": "1", "source": "sglang-nightly"})[0]
+    assert led.classify({"id": "1", "source": "configiq"}) == (False, "source_not_training_only", "source_not_training_only")
+    assert led.classify({"id": "1", "source": "nobody"}) == (False, "unknown_source", "unknown_source")
+    assert led.classify({"id": "1", "source": "vllm-ci-perf", "unit": "u0"})[0] is False
+    assert led.training_only == {"vllm-ci-perf", "sglang-nightly"}
+
+
+def test_no_source_model_or_chip_identifier_is_a_feature_and_the_source_code_is_never_read():
+    assert "src" not in F.FEATS and len(F.FEATS) == 28
+    for n in F.FEATS:
+        assert not any(w in n.lower() for w in ("src", "source", "model_id", "chip_id", "name", "dataset")), n
+    rows = subset_table()
+    P0 = F.Points([F.row_of_table(r) for r in rows])
+    P1 = F.Points([F.row_of_table(dict(r, src=3.0)) for r in rows])
+    ia, ib = np.array([0, 1, 2]), np.array([1, 2, 0])
+    assert np.array_equal(F.pair_features(P0, ia, ib), F.pair_features(P1, ia, ib), equal_nan=True)
+    assert F.pair_features(P0, ia, ib).shape == (3, 28)
 
 
 def test_the_base_data_is_read_by_pointer_and_digest_and_never_copied(tmp_path):
     rows = subset_table()
     make_operator(tmp_path)
-    ptr = base_pointer(tmp_path, rows)
-    art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out", "--base", str(ptr))))
+    args = base_args(tmp_path, rows)
+    art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out", *args)))
     base = art["chosen"]["sources"]["base"]
     assert base["table_sha256"] == F.sha_file(str(tmp_path / "base.jsonl")) and base["rows"] == len(rows)
     text = (tmp_path / "out" / "artifact.json").read_text()
@@ -303,7 +387,48 @@ def test_the_base_data_is_read_by_pointer_and_digest_and_never_copied(tmp_path):
     # a table whose digest differs from its pointer is refused
     (tmp_path / "base.jsonl").write_text((tmp_path / "base.jsonl").read_text() + "\n")
     with pytest.raises(F.Refusal, match="sha256"):
-        F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out2", "--base", str(ptr))))
+        F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out2", *args)))
+
+
+def test_the_shipped_stage_is_fitted_from_the_base_table_alone_and_graded_out_of_fold(tmp_path):
+    rows = subset_table()
+    names = {"models": {"dsr1": ["deepseek-r1-0528"]}, "chips": {"b200": ["b200"]}}
+    ptr_args = base_args(tmp_path, rows, {"case_names": names})
+    out = tmp_path / "shipped"
+    art = F.run(F.parser().parse_args(["--out", str(out), "--writer-commit", COMMIT, "--replaces", "none", "--cv-by", "case", *ptr_args]))
+    cv = art["chosen"]["cross_validation"]
+    assert "operator" not in {k for k, v in art["chosen"]["sources"].items() if v}
+    assert cv["held_out_cases"] > 1 and all(set(f["held_out"]) for f in cv["folds"])
+    # every grade is out of fold: a fold's cases are held out of the fit that grades them
+    assert sum(f["cases"] for f in cv["folds"]) == cv["held_out_cases"]
+    assert art["features"] == F.FEATS and art["certification"]["fronts"]
+    ctx = art["case_context"]
+    assert ctx["models"]["dsr1"]["names"] == ["deepseek-r1-0528"] and ctx["chips"]["b200"]["c_hbm"] == 180.0
+    assert set(ctx["chips"]["b200"]) == {"c_hbm", "c_bw", "c_fp8", "names"}
+
+
+def test_a_fold_never_trains_on_a_row_of_the_group_it_grades(tmp_path, monkeypatch):
+    rows = subset_table()
+    seen = []
+    real = F.fit_all
+
+    def spy(pairs, include, hp):
+        seen.append(include.copy())
+        return real(pairs, include, hp)
+    monkeypatch.setattr(F, "fit_all", spy)
+    F.run(F.parser().parse_args(["--out", str(tmp_path / "o"), "--writer-commit", COMMIT, "--replaces", "none", "--cv-by", "case", *base_args(tmp_path, rows)]))
+    P = F.Points([dict(F.row_of_table(r), keep=True) for r in rows])
+    final = seen[-1]
+    assert len(seen) > 2
+    removed = np.zeros(P.n, bool)
+    for inc in seen[:-1]:
+        left = final & ~inc
+        removed |= left
+        assert not (inc & ~final).any()
+        # the cases a fold removes share no case with the points it keeps
+        gone = {P.case[k] for k in np.where(left & ~P.ext)[0]}
+        assert not gone & {P.case[k] for k in np.where(inc & ~P.ext)[0]}
+    assert (removed == (final & ~P.ext)).sum() >= 1 and removed[final & ~P.ext].all()      # every kept decision point is held out in some fold
 
 
 # ------------------------------------------------------------------ DEC-5: held-out grades before the artifact
@@ -367,7 +492,7 @@ def test_the_replaced_artifact_is_graded_on_the_same_held_out_cases(tmp_path):
     make_operator(tmp_path)
     art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out")))
     args = argv(tmp_path, tmp_path / "out2")
-    args[args.index("--replaces") + 1] = os.path.join(DECISION, "artifact")
+    args[args.index("--replaces") + 1] = str(tmp_path / "out")      # an artifact with this writer's features
     again = F.run(F.parser().parse_args(args))
     r = again["chosen"]["grades"]["replaced_artifact"]
     assert all(r[f]["cases"] == 3 and r[f]["front_f1"] is not None for f in F.FRONTS)
@@ -503,14 +628,15 @@ def test_bounds_can_be_added_to_an_artifact_without_touching_its_models(tmp_path
     ptr = base_pointer(tmp_path, rows)
     art = json.load(open(os.path.join(DECISION, "artifact", "artifact.json")))
     art.pop("certification", None)
+    art.pop("case_context", None)
     art["schema_version"] = 2
     d = tmp_path / "old"
     d.mkdir()
     (d / "model-XI.json").write_text("{}")
     json.dump(art, open(d / "artifact.json", "w"))
-    a = F.parser().parse_args(["--add-certification", str(d), "--base", str(ptr)])
+    a = F.parser().parse_args(["--add-certification", str(d), "--base", str(ptr), "--ledger", str(synthetic_ledger(tmp_path, rows))])
     new = F.add_certification(a)
-    P = F.Points([F.row_of_table(r) for r in rows])
+    P = subset_points(tmp_path)
     want = F.certification_bounds(P, ~F.excluded_points(P), 0.10, 30, math.log(1.05))
     assert new["schema_version"] == 3 and new["certification"] == want
     assert (d / "model-XI.json").read_text() == "{}" and new["training_data_hash"] == art["training_data_hash"]
