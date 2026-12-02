@@ -144,6 +144,15 @@ state that exact version/commit in the gap report, even if it's unreleased/night
 here.
 
 **Step E — If native: diff against what's already generically priced.**
+- Any `(op, role)` string Phase 2's deriver newly emits (not already in `engines/vllm/core/lowering/sharding_tables.go`'s
+  `decoderTP`, or `engines/sglang/lower/sharding_tables.go`'s equivalent) needs an entry stating
+  how that node shards across TP ranks — `replicated`, `sharded`, or `""` or an architecture
+  override in `decoderTPByArch` if it diverges from the default. This is genuinely engine-side
+  (design SUB-15: "how an engine shards a model is the engine's," not the model's) even though
+  it's triggered by a new architecture; sibling precedent (Step C) usually covers it for free
+  when the new model reuses an existing architecture's node/role vocabulary — it only becomes
+  real work when the deriver introduces a role nothing has emitted before (e.g. a new tower or
+  node kind).
 - Fused/custom kernels the model's vLLM code uses that no existing oracle in `engines/vllm/oracle/`
   covers (look for `@ignore_torch_compile`, a model package with its own `ops/` or
   hardware-vendor subdirectory, "Fused*" class names) → a new `oracle/<name>/oracle.py`, CPU-only,
