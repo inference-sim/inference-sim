@@ -73,6 +73,7 @@ func TestExamplesConformToTheSchemas(t *testing.T) {
 		{"deployment", ex("deployment.yaml")},
 		{"deployment", ex("deployment-disaggregated.yaml")},
 		{"version", ex("version.json")},
+		{"catalog", ex("catalog.json")},
 	}
 	for _, c := range cases {
 		t.Run(filepath.Base(c.path), func(t *testing.T) {
@@ -123,6 +124,31 @@ func TestSchemaStatesTheCommitFormat(t *testing.T) {
 		c.holder[c.field] = original
 		if errs := conform(s, s, doc, ""); len(errs) > 0 {
 			t.Errorf("the example's %s is refused after restore:\n%s", c.field, strings.Join(errs, "\n"))
+		}
+	}
+}
+
+// TestSchemaStatesAnUnstatedPackagingCount: a null count is a stated fact (the entry leaves it
+// to the scenario), and a count is an integer, so a copy stating a string is refused. Both
+// packaging fields carry the override; each is checked.
+func TestSchemaStatesAnUnstatedPackagingCount(t *testing.T) {
+	s := loadSchema(t, "catalog")
+	for _, field := range []string{"gpus_per_node", "gpus_per_rack"} {
+		doc := loadDoc(t, filepath.Join(root, "contracts", "testdata", "examples", "catalog.json"))
+		packaging := doc.(map[string]any)["chips"].([]any)[0].(map[string]any)["packaging"].(map[string]any)
+		if _, ok := packaging[field]; !ok {
+			t.Fatalf("the example's packaging states no %s", field)
+		}
+		if errs := conform(s, s, doc, ""); len(errs) > 0 {
+			t.Fatalf("the example's null %s is refused:\n%s", field, strings.Join(errs, "\n"))
+		}
+		packaging[field] = "8"
+		if errs := conform(s, s, doc, ""); len(errs) == 0 {
+			t.Errorf("the catalog schema accepted a string %s", field)
+		}
+		packaging[field] = float64(8)
+		if errs := conform(s, s, doc, ""); len(errs) > 0 {
+			t.Errorf("a stated %s is refused:\n%s", field, strings.Join(errs, "\n"))
 		}
 	}
 }
@@ -208,6 +234,18 @@ func conform(rootSchema, s map[string]any, v any, at string) []string {
 			fail("matches %d alternatives of oneOf", n)
 		}
 	}
+	if alts, ok := s["anyOf"].([]any); ok {
+		n := 0
+		for _, alt := range alts {
+			if len(conform(rootSchema, alt.(map[string]any), v, at)) == 0 {
+				n++
+			}
+		}
+		if n == 0 {
+			fail("matches none of %d alternatives of anyOf", len(alts))
+		}
+		return errs
+	}
 	switch s["type"] {
 	case "object":
 		m, ok := v.(map[string]any)
@@ -279,6 +317,10 @@ func conform(rootSchema, s map[string]any, v any, at string) []string {
 	case "boolean":
 		if _, ok := v.(bool); !ok {
 			fail("is not a boolean")
+		}
+	case "null":
+		if v != nil {
+			fail("is not null")
 		}
 	}
 	return errs

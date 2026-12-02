@@ -40,7 +40,9 @@ release pins, and the build selects exactly those versions.
 
 The reference is printed from the data and the code, not written: `blis schema`, `blis fields`,
 `blis metrics`, `blis catalog` and `blis router-configs`, with `--help` on
-every command, the JSON Schemas and the Go doc comments.
+every command, the JSON Schemas and the Go doc comments. `blis schema catalog` prints the
+schema of the listing `blis catalog list --json` writes, the document ConfigIQ reads through
+AISimulators.
 
 ## Layout
 
