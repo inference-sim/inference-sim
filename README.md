@@ -129,7 +129,9 @@ is the part of the budget neither an occupancy term nor the KV pool claims. vLLM
 admitted term to the budget, so it leaves no slack; SGLang subtracts the weights and a flat
 memory-fraction slack instead, and states what that leaves. The block size and byte figures are
 the ones the run admits against, and `per_replica` holds the same figures summed over the GPUs of
-one replica.
+one replica. The block is a component report, not a typed part of the Result schema: `blis schema
+result` does not describe its fields yet, and its shape is unstable until SUB-19 types it in
+`substrate/contracts/spec/result` (inference-sim/inference-sim#2761).
 
 To read a catalog of your own:
 

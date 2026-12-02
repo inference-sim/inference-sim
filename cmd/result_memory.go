@@ -8,9 +8,13 @@ import (
 
 // poolMemory is the memory breakdown of one pool's GPU, as the engine sized its KV pool at
 // start-up: the device's memory as the driver reports it, the share the engine budgets for the
-// pool, and what that share is spent on. It is the Result's reports.kernel.<role>.memory. Every
-// figure is in bytes; the figures in PerGPU are one GPU's (the kernel's rank, one tensor-parallel
-// shard), and PerReplica holds the same figures summed over the GPUs of one replica.
+// pool, and what that share is spent on. It is the Result's reports.kernel.<role>.memory, carried
+// as an untyped component report: blis schema result does not describe its fields yet, so its
+// shape is unstable until SUB-19 types it in substrate/contracts/spec/result
+// (inference-sim/inference-sim#2761). A client that reads it, including ConfigIQ, must treat it as
+// provisional. Every figure is in bytes; the figures in PerGPU are one GPU's (the kernel's rank,
+// one tensor-parallel shard), and PerReplica holds the same figures summed over the GPUs of one
+// replica.
 //
 // The parts add up to the budget:
 //
