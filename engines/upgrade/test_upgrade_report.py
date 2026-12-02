@@ -100,6 +100,36 @@ class TestFieldDemand(unittest.TestCase):
         self.assertEqual([r["points"] for r in d["demand"]], [11, 7, 5])
 
 
+class FakeFieldGenerator:
+    """The two calls new_field_list makes of an engine's gen_fields: field_keys, and SystemExit when
+    the tree cannot be read."""
+    def __init__(self, keys=None, refusal=None):
+        self.keys, self.refusal = keys, refusal
+
+    def field_keys(self, src, status):
+        if self.refusal:
+            raise SystemExit(self.refusal)
+        return self.keys
+
+
+class TestNewFieldList(unittest.TestCase):
+    # #2779 item 3: without --new-fields the field diff was the old list against itself, {} with no word.
+    def test_the_new_fields_come_from_the_source_with_the_status_at_the_pin(self):
+        old = [field("a", type="boolean", covered=["true"]), field("gone", "not_modelled")]
+        new = ur.new_field_list(FakeFieldGenerator([("config", "a"), ("config", "added"), ("env", "VLLM_X")]), "src", {}, old)
+        self.assertEqual(new, [field("a", type="boolean", covered=["true"]), field("added", "unstatused"),
+                               field("VLLM_X", "unstatused", "env")])
+        d = ur.field_demand(old, new, {})
+        self.assertEqual([f["name"] for f in d["added"]], ["added", "VLLM_X"])
+        self.assertEqual(d["removed"], [{"name": "gone", "source": "config"}])
+
+    def test_a_tree_the_generator_cannot_read_fails_with_a_message(self):
+        with self.assertRaises(SystemExit) as e:
+            ur.new_field_list(FakeFieldGenerator(refusal="gen_fields: dynamic_reads entries missing"), "src", {}, [])
+        self.assertIn("--new-fields", str(e.exception))
+        self.assertIn("gen_fields: dynamic_reads entries missing", str(e.exception))
+
+
 def table(**paths):
     return {"paths": [{"path": p, "code_id": cid, "functions": [{"id": k, "hash": h} for k, h in fns.items()]}
                       for p, (cid, fns) in paths.items()]}

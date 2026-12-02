@@ -12,7 +12,8 @@ The report has five parts.
                 items present at both whose "value" (the fact an item records from source, such as a
                 default or a priority list) differs, each with its status; the transformers_fallback
                 items are the Transformers-backed fallback paths
-  fields        the fields added, removed or changed in status, and for a demand (field -> value ->
+  fields        the fields added, removed or changed in status (the new list is derived from --source
+                unless --new-fields gives it; a new field is "unstatused"), and for a demand (field -> value ->
                 points the dashboard could not run) which of it the engine models
   source        the ported files (every Go file's "Derived from" header, file level) whose upstream
                 file changed, the host and graph code paths whose function hashes changed, and the
@@ -124,6 +125,20 @@ def field_demand(old_fields, new_fields, demand):
         "demand": rows,
         "blocked_points": sum(r["points"] for r in rows if r["blocked"]),
     }
+
+
+def new_field_list(gen, src, status, old_fields):
+    """The fields of the new commit, derived from its source by the engine's gen_fields (gen): each
+    field the pin lists keeps its row (status, value classes), a new one is "unstatused". status is
+    the engine's fields/status.json, for the env reads it lists by hand. A tree the generator cannot
+    read (an env read by a name it cannot list) stops the report rather than diffing nothing."""
+    try:
+        keys = gen.field_keys(src, status)
+    except SystemExit as e:
+        raise SystemExit("upgrade_report: cannot derive the new commit's fields from --source; update the engine's "
+                         "fields/status.json, or pass --new-fields (a fields.json for the new commit):\n%s" % e)
+    old = {(f["source"], f["name"]): f for f in old_fields}
+    return [old.get((s, n)) or {"name": n, "source": s, "status": "unstatused"} for s, n in keys]
 
 
 def code_path_diff(old_table, new_table):
@@ -285,7 +300,11 @@ def build_report(a):
                                      derive_items(gen, a.source, base, a.manifest), statuses)
 
     old_fields = load_json(os.path.join(base, "fields.json"))["fields"]
-    new_fields = load_json(a.new_fields)["fields"] if a.new_fields else old_fields
+    if a.new_fields:
+        new_fields = load_json(a.new_fields)["fields"]
+    else:
+        gf = load_module(os.path.join(base, "fields", "gen_fields.py"), "gen_fields_" + a.engine)
+        new_fields = new_field_list(gf, a.source, load_json(os.path.join(base, "fields", "status.json")), old_fields)
     report["fields"] = field_demand(old_fields, new_fields, load_json(a.demand) if a.demand else {})
 
     spec = load_json(os.path.join(base, "code_paths", "spec.json"))
@@ -320,7 +339,7 @@ def main(argv):
     ap.add_argument("--source", required=True, help="a git checkout of the engine at the new commit; it must hold the pin too")
     ap.add_argument("--old-source", help="a checkout at the pin, for the models' old support (omitted: not reported)")
     ap.add_argument("--demand", help='JSON {"field": {"value": points}}')
-    ap.add_argument("--new-fields", help="the fields.json gen_fields wrote for the new commit")
+    ap.add_argument("--new-fields", help="the fields.json gen_fields wrote for the new commit (default: derived from --source)")
     ap.add_argument("--new-kernel-impls", help="the kernel_impls.json gen_kernel_impls wrote for the new commit")
     ap.add_argument("--manifest", help="vLLM only: the metric manifest for the new commit")
     ap.add_argument("--catalog", help="default: <repo>/substrate/catalog")
