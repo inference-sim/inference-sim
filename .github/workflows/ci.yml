@@ -1334,6 +1334,11 @@ jobs:
           python3 -I tools/migrateengineblock/test_migrate.py
           python3 -I oracle/blocksize/test_modelconfig.py
 
+      # The upgrade report (design 12.4) over synthetic trees. engines/upgrade is a path no class of
+      # scripts/ci-changes.sh names, so a change there runs every group, this one included.
+      - name: The upgrade report's tests
+        run: python3 -I engines/upgrade/test_upgrade_report.py
+
   # The race detector over the packages of the vLLM engine that start goroutines. The guard fails
   # when a package with a concurrency primitive is in neither the raced list nor EXCLUDED, so a
   # package added later cannot escape the race run. The legs run side by side.
