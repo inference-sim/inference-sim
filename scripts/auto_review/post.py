@@ -148,7 +148,7 @@ class Poster:
         if elsewhere:
             self.comment("\n\n---\n\n".join(elsewhere))
         self.st["findings"] = [
-            {k: f.get(k) for k in ("id", "status", "title", "path", "line", "source", "note")}
+            {k: f.get(k) for k in ("id", "status", "severity", "title", "path", "line", "source", "note")}
             | {"thread": threads.get(f["id"], f.get("thread"))}
             for f in clean["findings"]]
 
@@ -185,7 +185,7 @@ class Poster:
         if self.st.get("approve_blocked") and self.st["approve_blocked"].get("head") != lv["head"]:
             self.st["approve_blocked"] = None
         if action == "approve":
-            text = f"Checked `{lv['head'][:7]}`; approving. No finding is open, CI is green and the branch merges cleanly."
+            text = f"Checked `{lv['head'][:7]}`; approving. No blocking finding is open, CI is green and the branch merges cleanly."
             try:
                 ghio.run(["gh", "pr", "review", str(self.pr), "--repo", self.repo, "--approve",
                           "--body-file", self._body_file(text)])
@@ -193,7 +193,7 @@ class Poster:
                 print(f"::warning::could not approve: {e}")
                 self.st["approve_blocked"] = {"head": lv["head"], "reason": short_reason(str(e))}
         elif action == "withdraw":
-            open_ = [f for f in self.st["findings"] if f["status"] == "open"]
+            open_ = [f for f in self.st["findings"] if state.blocking_open(f)]
             text = "Withdrawing my approval: " + "; ".join(
                 f"#{f['id']} {f['title']}" + (f" (`{f['path']}:{f['line']}`)" if f.get("line") else "")
                 for f in open_) + " is open. I'll re-check on the next push."
@@ -218,11 +218,15 @@ class Poster:
 
 
 def heading(f: dict[str, Any]) -> str:
-    """A new finding's text, starting with its number so the thread reads on its own."""
-    body = f.get("body") or ""
-    if body.lstrip().startswith(f"**{f['id']}. "):
-        return body.strip()
-    return f"**{f['id']}. {f['title']}**\n\n{body.strip()}"
+    """A new finding's text, starting with its number so the thread reads on its own. A finding
+    that does not block approval says so on its first line."""
+    body = (f.get("body") or "").strip()
+    if not body.startswith(f"**{f['id']}. "):
+        body = f"**{f['id']}. {f['title']}**\n\n{body}"
+    if (f.get("severity") or "high") not in state.BLOCKING:
+        first, _, rest = body.partition("\n")
+        body = f"{first} ({f['severity']}, non-blocking)\n{rest}"
+    return body
 
 
 def change_text(f: dict[str, Any], head: str) -> str:

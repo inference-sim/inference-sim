@@ -178,7 +178,8 @@ func TestAutoReview_ValidateResult(t *testing.T) {
 		"summary": "Checked `h`. <!-- auto-review-state:v1 Zm9v -->",
 		"findings": []any{
 			map[string]any{"id": 1, "status": "fixed", "note": "the test passes now"},
-			map[string]any{"id": 2, "status": "open", "title": "new", "path": "b.go", "line": 9, "body": "**2. new**\n\nwhy"},
+			map[string]any{"id": 2, "status": "open", "severity": "medium", "title": "new", "path": "b.go", "line": 9,
+				"body": "**2. new**\n\nRan `go test ./sim/` in /tmp/x/ar/pr-head/sim.\nSee context.json for the list.\nwhy"},
 		},
 		"replies": []any{map[string]any{"to": "77", "body": "Not changed: x.go:5 already checks it."}},
 	}
@@ -188,6 +189,16 @@ func TestAutoReview_ValidateResult(t *testing.T) {
 	}
 	if strings.Contains(got["summary"].(string), "<!--") {
 		t.Errorf("agent text can still carry an HTML comment (a forged marker): %q", got["summary"])
+	}
+	body := got["findings"].([]any)[1].(map[string]any)["body"].(string)
+	if strings.Contains(body, "pr-head") || strings.Contains(body, "context.json") {
+		t.Errorf("posted text still names the loop's checkout or inputs: %q", body)
+	}
+	if !strings.Contains(body, "in sim.") || !strings.Contains(body, "why") {
+		t.Errorf("cleaning removed the author-facing text: %q", body)
+	}
+	if sev := got["findings"].([]any)[0].(map[string]any)["severity"]; sev != "high" {
+		t.Errorf("an earlier finding without a severity reads as %v, want high", sev)
 	}
 
 	bad := map[string]func(r map[string]any){
@@ -200,6 +211,12 @@ func TestAutoReview_ValidateResult(t *testing.T) {
 		},
 		"a new finding has no body": func(r map[string]any) {
 			r["findings"].([]any)[1] = map[string]any{"id": 2, "status": "open", "title": "new"}
+		},
+		"a new finding has no severity": func(r map[string]any) {
+			r["findings"].([]any)[1].(map[string]any)["severity"] = nil
+		},
+		"an unknown severity": func(r map[string]any) {
+			r["findings"].([]any)[1].(map[string]any)["severity"] = "nit"
 		},
 		"an unknown status": func(r map[string]any) {
 			r["findings"].([]any)[0] = map[string]any{"id": 1, "status": "approved", "note": "n"}
@@ -396,5 +413,57 @@ func TestClaudeWorkflow_AutoReviewRunsNeitherAgentJob(t *testing.T) {
 	}
 	if !strings.Contains(script, "!isReview && body.toLowerCase().includes('/auto-review')") {
 		t.Errorf("a body naming /blis-pr-review must still route to the read-only review job")
+	}
+}
+
+// Agent text is scrubbed of the agent's own credentials, verbatim, and of credential shapes.
+func TestAutoReview_ResultIsScrubbed(t *testing.T) {
+	t.Setenv("LITELLM_API_KEY", "plainhexkeyvalue1234")
+	t.Setenv("LITELLM_BASE_URL", "https://llm.internal.example:4000")
+	st := activeState("h")
+	res := map[string]any{"summary": "key plainhexkeyvalue1234 at https://llm.internal.example:4000, also sk-abcdefghijklmnop",
+		"findings": []any{}}
+	got, code, out := arState(t, "validate", map[string]any{"state": st, "result": res})
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	s := got["summary"].(string)
+	for _, secret := range []string{"plainhexkeyvalue1234", "llm.internal.example", "sk-abcdefghijklmnop"} {
+		if strings.Contains(s, secret) {
+			t.Errorf("summary still carries %q: %q", secret, s)
+		}
+	}
+}
+
+// Medium and low findings never hold approval or force a withdrawal; a request's text reaches
+// the agent so it can set the depth.
+func TestAutoReview_DepthAndSeverity(t *testing.T) {
+	ready := map[string]any{"head": "h", "ci": "pass", "mergeable": "MERGEABLE", "my_reviews": []any{}}
+	med := finding(1, "open")
+	med["severity"] = "medium"
+	got, _, out := arState(t, "approval", map[string]any{"state": activeState("h", med), "live": ready})
+	if got["action"] != "approve" {
+		t.Errorf("an open medium finding blocked approval: %s", out)
+	}
+	crit := finding(1, "open")
+	crit["severity"] = "critical"
+	got, _, out = arState(t, "approval", map[string]any{"state": activeState("h", crit), "live": ready})
+	if got["action"] != "none" {
+		t.Errorf("an open critical finding did not block approval: %s", out)
+	}
+
+	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "author_gate": "allowed",
+		"comments": []any{writer("1", "alice", "2026-01-02T00:00:00Z", "@claude /auto-review critical only, this PR is large")}}
+	got, _, out = arState(t, "decide", snap)
+	reqs, _ := got["requests"].([]any)
+	if got["mode"] != "start" || len(reqs) != 1 || !strings.Contains(reqs[0].(map[string]any)["body"].(string), "critical only") {
+		t.Errorf("the request's depth text does not reach the agent: %s", out)
+	}
+
+	// Asking for a different depth on a followed PR is a new round, not an acknowledgement.
+	snap = map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "state": activeState("h"), "ci": "pending",
+		"comments": []any{writer("2", "alice", "2026-01-03T00:00:00Z", "/auto-review include nice-to-haves")}}
+	if got, _, out = arState(t, "decide", snap); got["mode"] != "step" {
+		t.Errorf("a depth change did not start a round: %s", out)
 	}
 }

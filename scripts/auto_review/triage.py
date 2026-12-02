@@ -57,6 +57,7 @@ def main() -> int:
             "new_comments": [{k: c.get(k) for k in ("id", "source", "author", "body", "createdAt", "location", "state")}
                              for c in plan["new_comments"]],
             "requesters": plan["requesters"],
+            "requests": plan["requests"],
         }
         with open(os.path.join(a.out, "context.json"), "w") as f:
             json.dump(context, f, indent=1)

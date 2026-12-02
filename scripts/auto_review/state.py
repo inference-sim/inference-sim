@@ -17,7 +17,7 @@ The loop keeps all of its state in one status comment on the PR, written by the 
 as github-actions[bot]: a visible summary plus a hidden marker holding this JSON:
 
     {"v": 1, "active": bool, "head": sha|null, "tree": str, "requesters": [login],
-     "findings": [{"id", "status", "title", "path", "line", "source", "thread", "note"}],
+     "findings": [{"id", "status", "severity", "title", "path", "line", "source", "thread", "note"}],
      "handled_up_to": iso-time, "approve_blocked": {"head", "reason"}|null,
      "refused": str, "last_error": str, "run": url}
 """
@@ -26,9 +26,13 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import sys
 from typing import Any
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pr_review"))
+from scrub_secrets import scrub  # noqa: E402  (the same scrubber pr-review.yml uses)
 
 BOT = "github-actions[bot]"
 WORKFLOW_NAME = "Auto Review"
@@ -41,6 +45,15 @@ COMMAND_RE = re.compile(r"(^|\s)/auto-review(\s|$)")
 PURE_COMMAND_RE = re.compile(r"^\s*(@claude\s+)?/auto-review\s*$", re.IGNORECASE)
 
 STATUSES = ("open", "fixed", "dropped")
+# critical and high block approval; medium and low are reported only when the request asks for a
+# deeper review, and never hold the merge.
+SEVERITIES = ("critical", "high", "medium", "low")
+BLOCKING = ("critical", "high")
+# Posted text is for the author: lines that name the loop's own inputs are dropped, and paths in
+# the agent's checkout are made relative to the repository.
+INTERNAL_RE = re.compile(r"\b(result|context)\.json\b|\b(full|delta)\.diff\b|\brange-diff\.txt\b"
+                         r"|auto-review skill|\bthis skill\b", re.IGNORECASE)
+CHECKOUT_RE = re.compile(r"[^\s`'\"(]*/pr-head/")
 MAX_TITLE = 120
 MAX_BODY = 6000
 MAX_SUMMARY = 20000
@@ -108,9 +121,13 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     asked_by = sorted({c["author"]["login"] for c in commands})
     known = list((st or {}).get("requesters") or [])
     requesters = known + [x for x in asked_by if x not in known]
+    # Every request's text, oldest first: a request may say how deep to review ("critical only",
+    # "include nice-to-haves"), and the latest one that says so applies.
+    requests = [{"login": c["author"]["login"], "body": c.get("body") or "", "createdAt": c.get("createdAt")}
+                for c in humans if is_command(c)]
     plan = {"mode": "none", "reason": "", "requesters": requesters,
             "new_requesters": [x for x in asked_by if x not in known],
-            "new_comments": [], "handled_up_to": max(newest, since)}
+            "new_comments": [], "requests": requests, "handled_up_to": max(newest, since)}
 
     def out(mode: str, reason: str) -> dict[str, Any]:
         plan["mode"], plan["reason"] = mode, reason
@@ -156,9 +173,10 @@ def approved_now(my_reviews: list[dict[str, Any]]) -> bool:
 
 
 def approval_action(st: dict[str, Any], live: dict[str, Any]) -> str:
-    """approve, withdraw or none. Approve only when the reviewed head is the live head, no finding
-    is open, CI passes and the branch merges cleanly; withdraw only for an open finding."""
-    open_ = any(f.get("status") == "open" for f in st.get("findings", []))
+    """approve, withdraw or none. Approve only when the reviewed head is the live head, no blocking
+    finding is open, CI passes and the branch merges cleanly; withdraw only for an open blocking
+    finding. Medium and low findings never hold the merge."""
+    open_ = any(blocking_open(f) for f in st.get("findings", []))
     approved = approved_now(live.get("my_reviews", []))
     ready = (not open_ and live.get("ci") == "pass" and live.get("mergeable") == "MERGEABLE"
              and st.get("head") == live.get("head"))
@@ -168,6 +186,11 @@ def approval_action(st: dict[str, Any], live: dict[str, Any]) -> str:
     if open_ and approved:
         return "withdraw"
     return "none"
+
+
+def blocking_open(f: dict[str, Any]) -> bool:
+    """An open finding that holds approval. A finding from before severities counts as high."""
+    return f.get("status") == "open" and (f.get("severity") or "high") in BLOCKING
 
 
 def ci_status(rollup: list[dict[str, Any]]) -> str:
@@ -210,9 +233,12 @@ def range_diff_identical(text: str) -> bool:
 
 
 def clean_text(text: Any, limit: int) -> str:
-    """Agent text made safe to post: no HTML comments (so it cannot forge a marker), capped."""
-    s = str(text or "")
+    """Agent text made safe to post: secrets redacted, no HTML comments (so it cannot forge a
+    marker), no lines about the loop's own inputs, checkout paths made relative, capped."""
+    s = scrub(str(text or ""))
     s = s.replace("<!--", "&lt;!--").replace("-->", "--&gt;")
+    s = CHECKOUT_RE.sub("", s)
+    s = "\n".join(ln for ln in s.split("\n") if not INTERNAL_RE.search(ln))
     if len(s) > limit:
         s = s[: limit - 20] + "\n\n…(truncated)"
     return s
@@ -244,10 +270,13 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str]) -> di
         status = f.get("status")
         if status not in STATUSES:
             raise ValueError(f"finding #{fid} has status {status!r}")
+        prev = old.get(fid)
+        severity = f.get("severity") or (prev or {}).get("severity") or ("high" if prev else None)
+        if severity not in SEVERITIES:
+            raise ValueError(f"finding #{fid} has severity {severity!r}")
         line = f.get("line")
         if line is not None and (not isinstance(line, int) or isinstance(line, bool) or line < 1):
             raise ValueError(f"finding #{fid} has line {line!r}")
-        prev = old.get(fid)
         if prev is None and fid <= top:
             raise ValueError(f"finding #{fid} is new but not numbered above #{top}")
         note = clean_text(f.get("note"), MAX_NOTE)
@@ -259,7 +288,7 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str]) -> di
         title = clean_text(f.get("title") or (prev or {}).get("title"), MAX_TITLE).replace("\n", " ")
         if not title.strip():
             raise ValueError(f"finding #{fid} has no title")
-        out.append({"id": fid, "status": status, "title": title,
+        out.append({"id": fid, "status": status, "severity": severity, "title": title,
                     "path": clean_text(f.get("path") or (prev or {}).get("path") or "", 300),
                     "line": line if line is not None else (None if prev is None else prev.get("line")),
                     "source": clean_text(f.get("source") or (prev or {}).get("source") or "review", 80),
@@ -309,15 +338,15 @@ def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
                           "A maintainer can approve."]
     findings = st.get("findings", [])
     if findings:
-        lines += ["", "| # | Status | Where | Finding |", "|---|---|---|---|"]
+        lines += ["", "| # | Status | Severity | Where | Finding |", "|---|---|---|---|---|"]
         for f in findings:
             where = f"`{f['path']}:{f['line']}`" if f.get("path") and f.get("line") else (
                 f"`{f['path']}`" if f.get("path") else "")
             title = f["title"].replace("|", "\\|")
             src = "" if f.get("source") in (None, "", "review") else f" (from `{f['source']}`)"
-            lines.append(f"| {f['id']} | {f['status']} | {where} | {title}{src} |")
+            lines.append(f"| {f['id']} | {f['status']} | {f.get('severity') or 'high'} | {where} | {title}{src} |")
     if st.get("last_error"):
-        lines += ["", f"The last round did not complete: {st['last_error']}. It runs again on the next change."]
+        lines += ["", f"The last review did not complete: {st['last_error']}. It runs again on the next change."]
     if st.get("run"):
         lines += ["", f"[Last run]({st['run']})"]
     lines += ["", encode_marker(st)]

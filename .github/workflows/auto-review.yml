@@ -194,9 +194,16 @@ jobs:
       - name: Record whether a result was written
         id: result
         if: always()
+        # Redacts the agent's own credentials verbatim, here where they are known, before the
+        # result leaves this job. post.py scrubs again by pattern (state.clean_text).
+        env:
+          LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
+          LITELLM_BASE_URL: ${{ secrets.LITELLM_BASE_URL }}
         run: |
           set -euo pipefail
           if [[ -s "$RUNNER_TEMP/ar/result.json" ]]; then
+            python3 scripts/pr_review/scrub_secrets.py < "$RUNNER_TEMP/ar/result.json" > "$RUNNER_TEMP/scrubbed.json"
+            mv "$RUNNER_TEMP/scrubbed.json" "$RUNNER_TEMP/ar/result.json"
             echo "has_result=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_result=false" >> "$GITHUB_OUTPUT"
