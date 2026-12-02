@@ -38,6 +38,10 @@ func requestRows(cs *cluster.ClusterSimulator, m *sim.Metrics) []result.RequestR
 			Model: f.Model, Adapter: f.Adapter, SLOClass: f.SLOClass, TenantID: f.TenantID,
 			SessionID: f.SessionID, RoundIndex: f.RoundIndex, Phase: result.Phase(f.Phase),
 		}
+		if rec.Fate != sim.FateNotStarted {
+			endedUs := rec.At
+			row.EndedUs = &endedUs
+		}
 		if rec.Fate == sim.FateDropped {
 			row.DropReason = result.DropReason(rec.Reason)
 		}
@@ -45,6 +49,10 @@ func requestRows(cs *cluster.ClusterSimulator, m *sim.Metrics) []result.RequestR
 			row.Agentic = &result.AgenticTag{Lane: a.Lane, Tree: a.Tree, TraceID: a.TraceID, Stream: a.Stream,
 				Kind: result.AgenticKind(a.Kind), StreamInstance: a.StreamInstance, Turn: a.Turn, Outcome: a.Outcome}
 		}
+		// The times of the preemptions the engine made of this request, whether or not it
+		// went on to complete: the run keeps them apart from the per-request metrics.
+		row.Preemptions = len(m.RequestPreemptions[rec.ID])
+		row.PreemptedAtUs = m.RequestPreemptions[rec.ID]
 		if rm, ok := byID[rec.ID]; ok {
 			row.Instance = rm.HandledBy
 			row.CachedLocalTokens, row.CachedExternalTokens = rm.CachedLocalTokens, rm.CachedExternalTokens
