@@ -1498,7 +1498,7 @@ def block_fp8_scale(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> dic
 
 
 def base_dtype(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> str:
-    """The declared parameter dtype, ignoring any quantization block."""
+    """The parameter dtype the engines serve under dtype=auto, ignoring any quantization block."""
     declared = pick(cfg, "dtype") or pick(raw, "dtype")
     if declared is None:
         known = UNQUANTIZED_BASE.get(model)
