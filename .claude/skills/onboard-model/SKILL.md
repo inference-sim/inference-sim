@@ -149,7 +149,7 @@ here.
   hardware-vendor subdirectory, "Fused*" class names) → a new `oracle/<name>/oracle.py`, CPU-only,
   decided against vLLM's own decision functions, not hand-guessed.
 - Any new vLLM function the cost now depends on → add to `engines/vllm/code_paths/spec.json`,
-  regenerate (`gen_code_paths.py`).
+  regenerate (`substrate/tools/codepaths/gen_code_paths.py`).
 - A new KV connector / offload spec / tier / cache policy the model's recipe calls for → match
   the exact name the recipe uses (e.g. a `pd_connector`/`pd_router` value from Step B) against
   `engines/vllm/tools/surface/status.json`'s other categories (connector, offload_spec,
