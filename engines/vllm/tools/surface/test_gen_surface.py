@@ -674,6 +674,16 @@ class GenSurfaceTest(unittest.TestCase):
         self.assertEqual(got["engine_default:KVEventsConfig.buffer_steps"]["value"], 10000)
         self.assertEqual(got["engine_default:KVEventsConfig.buffer_steps"]["site"], "vllm/config/kv_events.py:5")
 
+    def test_same_file_bases_reads_every_level_and_refuses_a_cycle(self):
+        # Review of #2780: a grandparent comes first (furthest first), and a textual cycle is a GenError.
+        tree = ast.parse("class G:\n    pass\nclass P(G):\n    pass\nclass C(P):\n    pass\n")
+        c = [k for k in tree.body if isinstance(k, ast.ClassDef) and k.name == "C"][0]
+        self.assertEqual([k.name for k in gen_surface.same_file_bases(tree, c)], ["G", "P"])
+        cyc = ast.parse("class A(B):\n    pass\nclass B(A):\n    pass\n")
+        a = [k for k in cyc.body if isinstance(k, ast.ClassDef) and k.name == "A"][0]
+        with self.assertRaises(gen_surface.GenError):
+            gen_surface.same_file_bases(cyc, a)
+
     def test_a_new_path_loaded_component_must_be_accounted_for(self):
         self.tree.append("vllm/v1/kv_offload/base.py", """
             def load_plugin(path):

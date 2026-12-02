@@ -935,15 +935,18 @@ def field_default(n, consts):
     return value_of(v)
 
 
-def same_file_bases(tree, c):
+def same_file_bases(tree, c, seen=frozenset()):
     """The base classes of c that its file defines, furthest first (the order a dataclass collects
-    their fields in): KVEventsConfig(PublisherConfig, _KVEventsToggle) declares no field itself."""
+    their fields in): KVEventsConfig(PublisherConfig, _KVEventsToggle) declares no field itself. A
+    textual base-class cycle, which parses but cannot run, is a GenError."""
+    if c.name in seen:
+        raise GenError("class %s is its own base class" % c.name)
     defined = {k.name: k for k in classes(tree)}
     out = []
     for b in reversed(c.bases):
         base = defined.get(ast.unparse(b))
-        if base is not None and base is not c and base not in out:
-            out += [k for k in same_file_bases(tree, base) if k not in out] + [base]
+        if base is not None and base not in out:
+            out += [k for k in same_file_bases(tree, base, seen | {c.name}) if k not in out] + [base]
     return out
 
 

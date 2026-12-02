@@ -102,8 +102,8 @@ class TestFieldDemand(unittest.TestCase):
 
 
 class FakeFieldGenerator:
-    """The two calls new_field_list makes of an engine's gen_fields: field_keys, and SystemExit when
-    the tree cannot be read."""
+    """What new_field_list uses of an engine's gen_fields: one call, field_keys, which raises
+    SystemExit when it cannot read the tree."""
     def __init__(self, keys=None, refusal=None):
         self.keys, self.refusal = keys, refusal
 
@@ -221,6 +221,19 @@ class TestCitedFiles(unittest.TestCase):
         self.assertEqual(d["cited_files_changed"], [
             {"upstream": "vllm/v1/core/kv_cache_planning.py", "files": ["core/kv/capacity.go", "core/kv/pool.go"]},
             {"upstream": "vllm/v1/simple_kv_offload/manager.py", "files": ["core/x.go"]}])
+
+    def test_a_block_comment_citation_is_read(self):
+        # Review of #2780: a /* ... */ comment is a comment too.
+        texts = {"core/y.go": "package y\n/* follows vllm/v1/worker/gpu_input_batch.py */\nvar s = \"vllm/in_a_string.py\"\n"}
+        self.assertEqual(ur.cited_files(texts), {"vllm/v1/worker/gpu_input_batch.py": ["core/y.go"]})
+
+    def test_a_file_cited_by_its_new_name_after_a_rename_is_reported(self):
+        # Review of #2780: changed_files holds the path at the pin; a comment may already name the new path.
+        texts = {"core/z.go": "package z\n// see vllm/v1/kv_offload/async_lookup.py\n"}
+        d = ur.source_diff({}, ["vllm/v1/kv_offload/tiering/async_lookup.py"], [], None,
+                           {"vllm/v1/kv_offload/tiering/async_lookup.py": "vllm/v1/kv_offload/async_lookup.py"},
+                           ur.cited_files(texts))
+        self.assertEqual(d["cited_files_changed"], [{"upstream": "vllm/v1/kv_offload/async_lookup.py", "files": ["core/z.go"]}])
 
 
 class TestModels(unittest.TestCase):

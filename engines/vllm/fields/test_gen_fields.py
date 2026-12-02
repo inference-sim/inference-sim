@@ -1,6 +1,7 @@
 # Original to blis-vllm.
 """Tests for gen_fields.py over a small synthetic vLLM tree. Run: python3 -I test_gen_fields.py"""
 
+import ast
 import io
 import json
 import os
@@ -184,6 +185,31 @@ class GenFieldsTest(unittest.TestCase):
         got = [n for n in gen_fields.config_names(self.src) if n.startswith("kv_events_config.")]
         self.assertEqual(got, ["kv_events_config.buffer_steps", "kv_events_config.enable_kv_cache_events",
                                "kv_events_config.endpoint"])
+
+    def test_base_class_fields_are_read_through_every_level_and_a_redeclared_field_keeps_its_new_annotation(self):
+        # Review of #2780: a grandparent's fields reach the class, and a field the class declares
+        # again keeps its place among the bases' fields with the class's own annotation.
+        tree = ast.parse(textwrap.dedent("""
+            class Grand:
+                g: int = 0
+                buffer_steps: int = 1
+            class Parent(Grand):
+                p: str = ""
+            class Child(Parent):
+                buffer_steps: float = 2.0
+        """))
+        classes = {c.name: c for c in tree.body if isinstance(c, ast.ClassDef)}
+        got = [(n, ast.unparse(a) if isinstance(a, ast.AST) else a) for n, a in gen_fields.all_fields("Child", classes)]
+        self.assertEqual([n for n, _ in got], ["g", "buffer_steps", "p"])
+        self.assertEqual(dict(got)["buffer_steps"], "float")
+
+    def test_a_base_class_cycle_is_refused_with_a_message(self):
+        # Review of #2780: a textual cycle parses but cannot run; refuse it instead of a RecursionError.
+        tree = ast.parse("class A(B):\n    a: int = 0\nclass B(A):\n    b: int = 0\n")
+        classes = {c.name: c for c in tree.body if isinstance(c, ast.ClassDef)}
+        with self.assertRaises(SystemExit) as e:
+            gen_fields.all_fields("A", classes)
+        self.assertIn("its own base class", str(e.exception))
 
     def test_env_names_are_envs_keys_literal_reads_and_communication_library_writes(self):
         self.assertEqual(gen_fields.env_names(self.src, []), ENV)

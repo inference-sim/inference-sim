@@ -43,7 +43,7 @@ import sys
 
 FALLBACK = "transformers_fallback"
 DERIVED = re.compile(r"^// Derived from (\S+) at ", re.M)
-COMMENT = re.compile(r"//[^\n]*")
+COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 PY_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*/[A-Za-z0-9_.-]+\.py\b")
 CODE_IDS = re.compile(r"\bcode_ids:\s*\[([^\]]*)\]")
 IMPLS = re.compile(r"\bkernel_impls:\s*\[(.*)\]\s*$", re.M)
@@ -199,7 +199,9 @@ def source_diff(derived, changed_files, code_paths, kernel_impls, renames=None, 
     renamed upstream file has now (renames is {old: new}); the changed upstream files that comments
     cite (cited, the cited_files) and no header names; code_paths (the code_path_diff) and
     kernel_impls (the kernel_impls_diff, or None when the engine has none)."""
-    changed, renames = set(changed_files), renames or {}
+    renames = renames or {}
+    # a comment may cite a renamed file by its new path: that path changed too
+    changed = set(changed_files) | set(renames.values())
 
     def row(u, f):
         return dict({"upstream": u, "files": f}, **({"renamed_to": renames[u]} if u in renames else {}))
