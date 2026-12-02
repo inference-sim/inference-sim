@@ -97,11 +97,18 @@ class Poster:
             return self.finish()
         if mode == "check":
             return self.finish()
+        if mode == "pause":
+            self.st["paused"] = True
+            self.comment(f"Paused after {self.st.get('rounds')} review rounds. "
+                         "Comment `/auto-review` to continue.")
+            return self.finish()
         if mode not in ("start", "step"):
             return 0
         if mode == "start":
-            self.st.update({"active": True, "refused": ""})
+            self.st.update({"active": True, "refused": "", "rounds": 0, "paused": False, "superseded": None})
             self.label(True)
+        if self.plan.get("resume"):
+            self.st.update({"paused": False, "rounds": 0})
         if self.a.rebase_only == "true":
             self.st.update({"head": self.a.reviewed_head, "tree": self.a.reviewed_tree, "last_error": ""})
             print("rebase only: the PR's own changes are unchanged; no re-review")
@@ -117,8 +124,18 @@ class Poster:
             return self.fail("the review wrote no result")
         except (ValueError, json.JSONDecodeError) as e:
             return self.fail(f"the review result was invalid ({str(e)[:200]})")
+        self.st["rounds"] = int(self.st.get("rounds") or 0) + 1
+        now = ghio.pr_view(self.repo, self.pr)["headRefOid"]
+        if now != self.a.reviewed_head:
+            # The PR moved while the agent worked: findings at old lines would mislead. Post
+            # nothing, keep the old head and comment mark, and let the next run review `now`.
+            print(f"superseded: reviewed {self.a.reviewed_head[:7]}, head is now {now[:7]}; not posting")
+            self.st["superseded"] = {"reviewed": self.a.reviewed_head, "by": now}
+            self.st["handled_up_to"] = self.plan["state"].get("handled_up_to", "")
+            return self.finish()
         self.publish(clean)
-        self.st.update({"active": True, "head": self.a.reviewed_head, "tree": self.a.reviewed_tree, "last_error": ""})
+        self.st.update({"active": True, "head": self.a.reviewed_head, "tree": self.a.reviewed_tree,
+                        "last_error": "", "superseded": None})
         return self.finish()
 
     def publish(self, clean: dict[str, Any]) -> None:

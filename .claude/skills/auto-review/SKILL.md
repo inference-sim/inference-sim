@@ -13,7 +13,7 @@ The prompt names a directory, `$AR`. It holds:
 
 | File | What it is |
 |---|---|
-| `context.json` | The round: `mode` (`start` or `step`), the PR (number, title, author, base, head), `state` (the findings so far, the last reviewed head), `new_comments` (comments since the last round, from people with write access only), `requesters`, and `requests` (the text of every `/auto-review` request, oldest first) |
+| `context.json` | The round: `mode` (`start` or `step`), the PR (number, title, author, base, head), `state` (the findings so far, the last reviewed head), `new_comments` (comments since the last round that are addressed to the review: a reply in a finding's thread, a mention of `@claude`, the author's comment once there are findings, or a request that sets the depth; from people with write access only), `requesters`, and `requests` (the text of every `/auto-review` request, oldest first) |
 | `pr-body.md` | The PR description |
 | `issues/<N>.md` | Each issue the PR closes, with the design refinements from its thread |
 | `full.diff` | The whole PR: merge-base to head |

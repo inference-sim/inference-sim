@@ -162,6 +162,7 @@ def as_json:
     createdAt: .createdAt,
     url: .url,
     location: .location,
+    inReplyTo: (.inReplyTo // ""),
     state: .state,
     label: (. | trust_label)
   }))};

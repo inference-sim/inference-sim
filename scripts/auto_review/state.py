@@ -19,7 +19,8 @@ as github-actions[bot]: a visible summary plus a hidden marker holding this JSON
     {"v": 1, "active": bool, "head": sha|null, "tree": str, "requesters": [login],
      "findings": [{"id", "status", "severity", "title", "path", "line", "source", "thread", "note"}],
      "handled_up_to": iso-time, "approve_blocked": {"head", "reason"}|null,
-     "refused": str, "last_error": str, "run": url}
+     "refused": str, "last_error": str, "run": url, "rounds": int, "paused": bool,
+     "superseded": {"reviewed", "by"}|null}
 """
 
 from __future__ import annotations
@@ -45,6 +46,9 @@ COMMAND_RE = re.compile(r"(^|\s)/auto-review(\s|$)")
 PURE_COMMAND_RE = re.compile(r"^\s*(@claude\s+)?/auto-review\s*$", re.IGNORECASE)
 
 STATUSES = ("open", "fixed", "dropped")
+# Agent rounds on one PR before the loop pauses and waits for a new /auto-review. The repository
+# variable AUTO_REVIEW_MAX_ROUNDS overrides it.
+MAX_ROUNDS = 10
 # critical and high block approval; medium and low are reported only when the request asks for a
 # deeper review, and never hold the merge.
 SEVERITIES = ("critical", "high", "medium", "low")
@@ -65,7 +69,8 @@ MAX_NOTE = 400
 
 def empty_state() -> dict[str, Any]:
     return {"v": 1, "active": False, "head": None, "tree": "", "requesters": [], "findings": [],
-            "handled_up_to": "", "approve_blocked": None, "refused": "", "last_error": "", "run": ""}
+            "handled_up_to": "", "approve_blocked": None, "refused": "", "last_error": "", "run": "",
+            "rounds": 0, "paused": False, "superseded": None}
 
 
 def encode_marker(state: dict[str, Any]) -> str:
@@ -103,13 +108,19 @@ def _human(comment: dict[str, Any]) -> bool:
 def decide(snap: dict[str, Any]) -> dict[str, Any]:
     """Decide this run's mode from the PR's current state (never from the event that woke it).
 
-    snap: {"pr": {"state", "head", "mergeable"}, "author_gate": "allowed|blocked|failed",
-           "ci": "pass|fail|pending|none", "state": marker state or null,
+    snap: {"pr": {"state", "head", "mergeable", "author"}, "author_gate": "allowed|blocked|failed",
+           "ci": "pass|fail|pending|none" (on the current head), "state": marker state or null,
            "comments": trusted comments (deliver-trusted-comments.sh --json),
-           "my_reviews": [{"state", "commit_id", "submitted_at"}]}
+           "my_reviews": [{"state", "commit_id", "submitted_at"}],
+           "force": bool (a manual run: skip the wait for CI), "max_rounds": int}
 
     Modes: none, start, step (the agent runs), ack (a new requester), check (approval only),
-    stop (closed or merged), refuse (the PR's author lacks write access, or the probe failed).
+    pause (the round limit is reached), stop (closed or merged), refuse (the PR's author lacks
+    write access, or the probe failed).
+
+    A new head waits for CI on it to finish (pass or fail), so a burst of pushes, whose earlier
+    CI runs are cancelled, costs one review. Only comments addressed to the review start the
+    agent (wakes_agent); others just move handled_up_to.
     """
     pr = snap["pr"]
     st = snap.get("state")
@@ -144,19 +155,51 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
 
     if pr["state"] != "OPEN":
         return out("stop", f"PR is {pr['state'].lower()}")
-    claims = [c for c in newer if not PURE_COMMAND_RE.match(c.get("body") or "")]
+    claims = [c for c in newer if wakes_agent(c, st, pr.get("author") or "")]
     plan["new_comments"] = claims
-    if pr["head"] != st.get("head"):
-        return out("step", f"new head {pr['head'][:7]}")
-    if claims:
-        return out("step", f"{len(claims)} new comment(s)")
-    if commands:
-        return out("ack", "request from " + ", ".join(asked_by))
     action = approval_action(st, {"head": pr["head"], "ci": snap.get("ci"), "mergeable": pr.get("mergeable"),
                                   "my_reviews": snap.get("my_reviews", [])})
+    if st.get("paused"):
+        if commands:
+            plan["resume"] = True
+            return out("step", "resumed by " + ", ".join(asked_by))
+        return out("check", action) if action != "none" else out("none", "paused")
+    moved = pr["head"] != st.get("head")
+    settled = snap.get("ci") in ("pass", "fail") or bool(snap.get("force"))
+    if (moved and settled) or claims:
+        if int(st.get("rounds") or 0) >= int(snap.get("max_rounds") or MAX_ROUNDS):
+            return out("pause", f"{st.get('rounds')} rounds reached")
+        why = []
+        if moved and settled:
+            why.append(f"new head {pr['head'][:7]}, CI {snap.get('ci')}")
+        if claims:
+            why.append(f"{len(claims)} comment(s) for the review")
+        return out("step", "; ".join(why))
+    if moved:
+        return out("none", f"waiting for CI on {pr['head'][:7]}")
+    if commands:
+        return out("ack", "request from " + ", ".join(asked_by))
     if action != "none":
         return out("check", action)
     return out("none", "nothing changed")
+
+
+MENTION_RE = re.compile(r"(^|\W)@claude\b", re.IGNORECASE)
+
+
+def wakes_agent(c: dict[str, Any], st: dict[str, Any], author: str) -> bool:
+    """Whether a new comment is addressed to the review: a request with more than the command (a
+    depth change), a reply in a finding's thread, a mention of @claude, or a comment by the PR's
+    author once there are findings. "Thanks" or a question to someone else is not."""
+    body = c.get("body") or ""
+    if is_command(c):
+        return not PURE_COMMAND_RE.match(body)
+    threads = {str(f["thread"]) for f in st.get("findings", []) if f.get("thread")}
+    if c.get("source") == "inline" and str(c.get("inReplyTo") or "") in threads:
+        return True
+    if MENTION_RE.search(body):
+        return True
+    return bool(author) and (c.get("author") or {}).get("login") == author and bool(st.get("findings"))
 
 
 # ── Approval ─────────────────────────────────────────────────────────────────────────────────
@@ -345,6 +388,12 @@ def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
             title = f["title"].replace("|", "\\|")
             src = "" if f.get("source") in (None, "", "review") else f" (from `{f['source']}`)"
             lines.append(f"| {f['id']} | {f['status']} | {f.get('severity') or 'high'} | {where} | {title}{src} |")
+    if st.get("paused"):
+        lines += ["", f"Paused after {st.get('rounds')} review rounds. Comment `/auto-review` to continue."]
+    sup = st.get("superseded") or {}
+    if sup.get("by"):
+        lines += ["", f"A review of `{sup['reviewed'][:7]}` was not posted: the PR moved to `{sup['by'][:7]}`, "
+                      "which is reviewed once CI on it finishes."]
     if st.get("last_error"):
         lines += ["", f"The last review did not complete: {st['last_error']}. It runs again on the next change."]
     if st.get("run"):

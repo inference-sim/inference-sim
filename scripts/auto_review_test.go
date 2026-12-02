@@ -74,11 +74,45 @@ func TestAutoReview_Decide(t *testing.T) {
 		{"an outside author is refused",
 			map[string]any{"pr": open, "author_gate": "blocked", "comments": []any{writer("1", "alice", "2026-01-02T00:00:00Z", "/auto-review")}},
 			"refuse"},
-		{"a new head is re-checked",
-			map[string]any{"pr": open, "state": activeState("h1")},
+		{"a new head is re-checked once CI on it finishes",
+			map[string]any{"pr": open, "state": activeState("h1"), "ci": "pass"},
 			"step"},
-		{"a new comment is answered",
-			map[string]any{"pr": open, "state": activeState("h2"), "comments": []any{writer("2", "bob", "2026-01-03T00:00:00Z", "#1 is wrong: see x.go:5")}},
+		{"a failed CI run still gets a review",
+			map[string]any{"pr": open, "state": activeState("h1"), "ci": "fail"},
+			"step"},
+		{"a new head waits while CI on it runs",
+			map[string]any{"pr": open, "state": activeState("h1"), "ci": "pending"},
+			"none"},
+		{"a new head waits until CI on it has started",
+			map[string]any{"pr": open, "state": activeState("h1"), "ci": "none"},
+			"none"},
+		{"a manual run does not wait for CI",
+			map[string]any{"pr": open, "state": activeState("h1"), "ci": "pending", "force": true},
+			"step"},
+		{"a comment that mentions the bot is answered",
+			map[string]any{"pr": open, "state": activeState("h2"), "comments": []any{writer("2", "bob", "2026-01-03T00:00:00Z", "@claude #1 is wrong: see x.go:5")}},
+			"step"},
+		{"a comment addressed to no one does not wake the agent",
+			map[string]any{"pr": open, "state": activeState("h2"), "ci": "pending", "comments": []any{writer("2", "bob", "2026-01-03T00:00:00Z", "thanks, @dave ok?")}},
+			"none"},
+		{"a reply in a finding's thread is answered",
+			map[string]any{"pr": open, "state": activeState("h2", map[string]any{"id": 1, "status": "open", "title": "t", "thread": 555}),
+				"comments": []any{map[string]any{"id": "9", "source": "inline", "author": map[string]any{"login": "bob"}, "inReplyTo": "555",
+					"body": "not a bug: the caller checks it", "createdAt": "2026-01-03T00:00:00Z", "label": "write access"}}},
+			"step"},
+		{"the author's comment after a finding is answered",
+			map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h2", "author": "erin"}, "state": activeState("h2", finding(1, "open")),
+				"comments": []any{writer("2", "erin", "2026-01-03T00:00:00Z", "fixed in the next push")}},
+			"step"},
+		{"the round limit pauses the loop",
+			map[string]any{"pr": open, "state": func() map[string]any { s := activeState("h1"); s["rounds"] = 10; return s }(), "ci": "pass"},
+			"pause"},
+		{"a paused loop waits",
+			map[string]any{"pr": open, "state": func() map[string]any { s := activeState("h1"); s["rounds"] = 10; s["paused"] = true; return s }(), "ci": "pass"},
+			"none"},
+		{"a new request resumes a paused loop",
+			map[string]any{"pr": open, "state": func() map[string]any { s := activeState("h1"); s["rounds"] = 10; s["paused"] = true; return s }(), "ci": "pass",
+				"comments": []any{writer("5", "alice", "2026-01-06T00:00:00Z", "/auto-review")}},
 			"step"},
 		{"a comment already handled is not",
 			map[string]any{"pr": open, "state": activeState("h2"), "ci": "pending", "comments": []any{writer("2", "bob", "2025-12-31T00:00:00Z", "#1 is wrong")}},
@@ -465,5 +499,49 @@ func TestAutoReview_DepthAndSeverity(t *testing.T) {
 		"comments": []any{writer("2", "alice", "2026-01-03T00:00:00Z", "/auto-review include nice-to-haves")}}
 	if got, _, out = arState(t, "decide", snap); got["mode"] != "step" {
 		t.Errorf("a depth change did not start a round: %s", out)
+	}
+}
+
+// The trusted-comment JSON carries each comment's id and the thread an inline reply belongs to:
+// post.py replies by id, and triage wakes the agent for a reply in a finding's thread.
+func TestAutoReview_TrustedCommentsCarryIdAndThread(t *testing.T) {
+	payload := `{"comments":[{"source":"inline","id":"9","login":"bob","isBot":false,"body":"not a bug",
+		"createdAt":"2026-01-03T00:00:00Z","url":"u","location":"a.go:3","inReplyTo":"555","state":"",
+		"isMinimized":false,"writeAccess":true}]}`
+	var got struct {
+		Comments []map[string]any `json:"comments"`
+	}
+	if err := json.Unmarshal([]byte(renderTrusted(t, payload, true)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Comments) != 1 || got.Comments[0]["id"] != "9" || got.Comments[0]["inReplyTo"] != "555" {
+		t.Errorf("--json lost the id or the reply thread: %v", got.Comments)
+	}
+}
+
+// A repository can set its own round limit.
+func TestAutoReview_RoundLimitIsConfigurable(t *testing.T) {
+	st := activeState("h1")
+	st["rounds"] = 3
+	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h2"}, "state": st, "ci": "pass", "max_rounds": 3}
+	if got, _, out := arState(t, "decide", snap); got["mode"] != "pause" {
+		t.Errorf("3 rounds with a limit of 3 did not pause: %s", out)
+	}
+	snap["max_rounds"] = 4
+	if got, _, out := arState(t, "decide", snap); got["mode"] != "step" {
+		t.Errorf("3 rounds with a limit of 4 paused: %s", out)
+	}
+}
+
+// The status comment says when a review was not posted because the PR moved, and when the loop
+// is paused.
+func TestAutoReview_StatusSaysSupersededAndPaused(t *testing.T) {
+	st := activeState("aaaaaaa1111")
+	st["superseded"] = map[string]any{"reviewed": "aaaaaaa1111", "by": "bbbbbbb2222"}
+	st["paused"], st["rounds"] = true, 10
+	got, _, out := arState(t, "render", map[string]any{"state": st, "live": map[string]any{}})
+	body, _ := got["body"].(string)
+	if !strings.Contains(body, "moved to `bbbbbbb`") || !strings.Contains(body, "Paused after 10 review rounds") {
+		t.Errorf("status does not report the superseded review or the pause:\n%s", out)
 	}
 }

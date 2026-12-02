@@ -28,6 +28,7 @@ def main() -> int:
     ap.add_argument("--repo", required=True)
     ap.add_argument("--pr", type=int, required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--force", action="store_true", help="a manual run: do not wait for CI on a new head")
     a = ap.parse_args()
     os.makedirs(os.path.join(a.out, "issues"), exist_ok=True)
 
@@ -35,7 +36,10 @@ def main() -> int:
     comment_id, st = ghio.status_comment(a.repo, a.pr)
     author = (view.get("author") or {}).get("login") or ""
     snap = {
-        "pr": {"state": view["state"], "head": view["headRefOid"], "mergeable": view.get("mergeable")},
+        "pr": {"state": view["state"], "head": view["headRefOid"], "mergeable": view.get("mergeable"),
+               "author": author},
+        "force": a.force,
+        "max_rounds": int(os.environ.get("AUTO_REVIEW_MAX_ROUNDS") or state.MAX_ROUNDS),
         "author_gate": ghio.author_gate(author) if author else "failed",
         "ci": state.ci_status(view.get("statusCheckRollup") or []),
         "state": st,
@@ -54,7 +58,7 @@ def main() -> int:
             "pr": {"number": a.pr, "title": view.get("title"), "author": author,
                    "base": view.get("baseRefName"), "head": view["headRefOid"]},
             "state": {"head": (st or {}).get("head"), "findings": (st or {}).get("findings", [])},
-            "new_comments": [{k: c.get(k) for k in ("id", "source", "author", "body", "createdAt", "location", "state")}
+            "new_comments": [{k: c.get(k) for k in ("id", "source", "author", "body", "createdAt", "location", "inReplyTo", "state")}
                              for c in plan["new_comments"]],
             "requesters": plan["requesters"],
             "requests": plan["requests"],
