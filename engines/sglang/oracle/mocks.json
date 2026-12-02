@@ -1,5 +1,5 @@
 {
-  "version": "gpu-mock/9+f7e50518d4b2",
+  "version": "gpu-mock/10+351d44eb0dd9",
   "description": "Every replacement the oracle harness makes in SGLang's code, by kind (gpu, clock, transport, environment, platform, external-service, transcription), with the sites oracle/check_mocks.py finds, and in `covers` the platform reads, clock reads and thread starts each accounts for (oracle/gen_platform_reads.py lists them, FID-1). No entry is a transcription: the event loops run as released.",
   "mocks": [
     {
@@ -137,7 +137,7 @@
     {
       "symbol": "SGLANG_* in the scheduler process",
       "kind": "environment",
-      "how": "every SGLANG_* variable of the caller's environment is removed; SGLANG_UNIFIED_RADIX_TREE_CORE_BACKEND=python is set, so the unified radix cache runs its Python tree core (SGL-1; SGLang's default is Rust, python/sglang/srt/environ.py:741@297e54fd). The trace records the variables and the tree-core class, and the runner fails on any other core",
+      "how": "every SGLANG_* variable of the caller's environment is removed; SGLANG_UNIFIED_RADIX_TREE_CORE_BACKEND=python is set, so the unified radix cache runs its Python tree core (SGL-1; SGLang's default is Rust, python/sglang/srt/environ.py:741@297e54fd). The trace records the variables and the tree-core class, and the runner fails on any other core. SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE=file://<the run's temporary directory>/dist-store is set too (run_scheduler.rendezvous_env), so the single-rank torch.distributed rendezvous is a file store, not a TCPStore on a port SGLang probes, closes and binds again, which twice never returned in CI (#2765); it decides nothing the trace records, so the trace's sglang_env leaves it out",
       "sites": [
         "run_scheduler.py:os.environ[]",
         "run_sched.py:os.environ[]"
