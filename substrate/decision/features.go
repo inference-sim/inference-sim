@@ -21,7 +21,7 @@ type Point struct {
 	ID string
 
 	// The simulator's predictions: log throughput per GPU, log interactivity (1000 over the P90
-	// inter-token latency in ms) and log P90 time to first token in ms (lower is better).
+	// over requests of each request's time per output token, in ms) and log P90 time to first token in ms (lower is better).
 	// A NaN is a value the simulator does not give.
 	LogX, LogI, LogT float64
 

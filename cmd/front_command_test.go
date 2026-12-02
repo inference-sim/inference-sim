@@ -219,6 +219,29 @@ func TestAPointTheSimulatorDidNotSimulateIsExcludedWithItsReason(t *testing.T) {
 	}
 }
 
+// Under speculative decoding the tokens of one step reach the client together, so most
+// inter-token gaps are zero and the P90 inter-token latency can be zero. Such a run is simulated
+// all the same: its interactivity is 1000 over the P90 time per output token, the statistic the
+// stage is trained on, whatever its inter-token latency.
+func TestARunWhoseP90InterTokenLatencyIsZeroIsSimulatedWithItsTimePerOutputToken(t *testing.T) {
+	base, _ := aRealResult(t, "4")
+	dir := t.TempDir()
+	files := aCase(t, base, dir, 1, 1, 1)
+	spec := variant(t, base, "spec", 200, 12, 150)
+	itl := spec.Metrics["itl_p90_ms"]
+	itl.Value = 0
+	spec.Metrics["itl_p90_ms"] = itl
+	rep := frontOut(t, frontOptions{Artifact: frontArtifactFixture, Epsilon: decision.DefaultEpsilon,
+		Files: append(files, writeFrontResult(t, dir, spec))})
+	p := rep.Points[len(rep.Points)-1]
+	if p.Name != "spec" || p.Basis == basisNotSimulated || p.Excluded != "" || len(p.Fronts) == 0 {
+		t.Fatalf("a run with a zero P90 inter-token latency: %+v", p)
+	}
+	if p.LogI == nil || math.Abs(*p.LogI-math.Log(1000.0/12)) > 1e-12 {
+		t.Errorf("log interactivity %v, want log(1000 / 12 ms)", p.LogI)
+	}
+}
+
 // DEC-5 at the command: the artifact's epsilon and the command's must be one.
 func TestFrontRefusesAnArtifactWhoseEpsilonDiffersFromTheCommands(t *testing.T) {
 	base, _ := aRealResult(t, "4")

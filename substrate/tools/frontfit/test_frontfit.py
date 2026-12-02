@@ -128,7 +128,7 @@ def test_results_are_read_as_blis_front_reads_them():
 BASE = json.load(open(os.path.join(TESTDATA, "base_result.json")))
 
 
-def result(name, model, chip, tp, conc, spec, x, itl, ttft, seqs=128):
+def result(name, model, chip, tp, conc, spec, x, tpot, ttft, seqs=128):
     r = copy.deepcopy(BASE)
     r["name"] = name
     r["input"]["scenario"]["model"], r["input"]["scenario"]["cluster"]["hardware"] = model, chip
@@ -138,7 +138,7 @@ def result(name, model, chip, tp, conc, spec, x, itl, ttft, seqs=128):
     if spec:
         pool["engine"]["speculative_config"] = {"method": "ngram"}
     r["frame"]["generator"]["load"] = {"concurrency": conc}
-    for mid, v in (("total_tokens_per_second_per_gpu", x), ("itl_p90_ms", itl), ("ttft_p90_ms", ttft)):
+    for mid, v in (("total_tokens_per_second_per_gpu", x), ("tpot_p90_ms", tpot), ("ttft_p90_ms", ttft)):
         r["metrics"][mid]["value"] = v
     return r
 
@@ -238,12 +238,12 @@ def test_provenance_is_recorded_and_follows_the_data(fitted, tmp_path):
     assert again["training_data_hash"] == art["training_data_hash"]
     p = tmp / "measured" / "g1-tp1-c4-s0-q128.json"
     doc = json.load(open(p))
-    doc["metrics"]["itl_p90_ms"]["value"] *= 3
+    doc["metrics"]["tpot_p90_ms"]["value"] *= 3
     json.dump(doc, open(p, "w"))
     try:
         changed = F.run(F.parser().parse_args(argv(tmp, tmp_path / "changed")))
     finally:
-        doc["metrics"]["itl_p90_ms"]["value"] /= 3
+        doc["metrics"]["tpot_p90_ms"]["value"] /= 3
         json.dump(doc, open(p, "w"))
     assert changed["training_data_hash"] != art["training_data_hash"]
     assert changed["chosen"]["sources"]["operator"]["measured_sha256"] != src["measured_sha256"]

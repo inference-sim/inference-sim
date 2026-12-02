@@ -46,7 +46,8 @@ var frontCmd = &cobra.Command{
 		"For each point and front, print whether the point is on the predicted front (no other point dominates " +
 		"it with probability above one half) and the probability that it is. --pair a:b and --all-pairs add the " +
 		"probability that each point of a pair dominates the other. A point's objectives are read from its " +
-		"Result: total_tokens_per_second_per_gpu, 1000 over itl_p90_ms, and ttft_p90_ms, at cluster scope. " +
+		"Result: total_tokens_per_second_per_gpu, 1000 over tpot_p90_ms (InferenceX's interactivity: the P90 over requests of each " +
+		"request's time per output token), and ttft_p90_ms, at cluster scope. " +
 		"A point the simulator did not simulate (a Result with no such figure, or a refusal document " +
 		"{kind: Refusal, name, reason}) is estimated by the artifact's fallback model and listed with basis estimated, " +
 		"the reason, and estimated: true on each front it was placed on without the simulator. A Result states its " +
@@ -89,7 +90,11 @@ type frontOptions struct {
 // The metrics a point's objectives are read from.
 const (
 	frontMetricX = "total_tokens_per_second_per_gpu"
-	frontMetricI = "itl_p90_ms" // interactivity is 1000 over this
+	// frontMetricI is the figure interactivity is 1000 over: the P90 over requests of each request's
+	// time per output token, InferenceX's interactivity and the statistic the stage is trained on. The
+	// P90 inter-token latency is not it: tokens of one step reach the client together, so under
+	// speculative decoding most gaps are zero and its P90 can be zero.
+	frontMetricI = "tpot_p90_ms"
 	frontMetricT = "ttft_p90_ms"
 )
 
@@ -530,8 +535,8 @@ func frontPointOf(r *result.Result) (decision.Point, string) {
 		}
 		return v
 	}
-	x, itl, ttft := get(frontMetricX), get(frontMetricI), get(frontMetricT)
-	p := decision.Point{LogX: math.Log(x), LogI: math.Log(1000 / itl), LogT: math.Log(ttft)}
+	x, tpot, ttft := get(frontMetricX), get(frontMetricI), get(frontMetricT)
+	p := decision.Point{LogX: math.Log(x), LogI: math.Log(1000 / tpot), LogT: math.Log(ttft)}
 	nan := math.NaN()
 	p.MTot, p.MAct, p.CHBM, p.CBW, p.CFP8, p.LISL, p.LOSL, p.Src = nan, nan, nan, nan, nan, nan, nan, 0
 	p.Engine = 0

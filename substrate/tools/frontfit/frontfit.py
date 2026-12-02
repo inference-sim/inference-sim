@@ -9,7 +9,9 @@ The writer of substrate/decision/artifact/ (design 15.4), for anyone's runs. It 
 
   --measured   a directory of Result documents (JSON, or YAML when PyYAML is installed) of measured runs,
                one per point: the deployment is the Result's input, the objectives are its figures
-               total_tokens_per_second_per_gpu, itl_p90_ms and ttft_p90_ms at cluster scope.
+               total_tokens_per_second_per_gpu, tpot_p90_ms (interactivity is 1000 over it: InferenceX's
+               statistic, the P90 over requests of each request's time per output token) and ttft_p90_ms at
+               cluster scope.
   --simulated  the simulator's Result (or a refusal document) for each point, matched by name. A point with no
                document, or with a refusal, is a point the simulator did not answer: only the fallback model
                learns from it.
@@ -57,7 +59,7 @@ LEARNER = ("gradient-boosted trees, binary logistic, monotone in the simulator d
 TRAINING_ROLES = ("fit", "select", "validate")
 EXCLUDED_ROLES = ("anchor", "held", "undetermined")
 KIND = {"tp": 0, "ep": 1, "dpa": 2, "pd": 3}
-METRIC_X, METRIC_I, METRIC_T = "total_tokens_per_second_per_gpu", "itl_p90_ms", "ttft_p90_ms"
+METRIC_X, METRIC_I, METRIC_T = "total_tokens_per_second_per_gpu", "tpot_p90_ms", "ttft_p90_ms"
 NAN = float("nan")
 
 
@@ -466,8 +468,8 @@ def case_of(doc):
 
 def operator_row(name, measured, simulated, mark, ctx):
     """One point of the operator's runs."""
-    x, itl, ttft = (figure(measured, m) for m in (METRIC_X, METRIC_I, METRIC_T))
-    V = [math.log(x) if x else None, math.log(1000 / itl) if itl else None, -math.log(ttft) if ttft else None]
+    x, tpot, ttft = (figure(measured, m) for m in (METRIC_X, METRIC_I, METRIC_T))
+    V = [math.log(x) if x else None, math.log(1000 / tpot) if tpot else None, -math.log(ttft) if ttft else None]
     S = [None, None, None]
     ok = False
     if simulated is not None and simulated.get("kind") != "Refusal":

@@ -2,13 +2,13 @@
  "data": {
   "build": "unreleased",
   "catalog": {
-   "combined_hash": "eb23c1484632bfa63da14c67cddccdba1ad4f8ca46299a31c0e34caf038585e5",
-   "hash": "eb23c1484632bfa63da14c67cddccdba1ad4f8ca46299a31c0e34caf038585e5",
+   "combined_hash": "15382f4ca045336a9d5a1e87e6b060f8730fa6bdb4bf39898be0a138110081ba",
+   "hash": "15382f4ca045336a9d5a1e87e6b060f8730fa6bdb4bf39898be0a138110081ba",
    "source": "path"
   },
   "registry": {
-   "combined_hash": "316e7969a3e6fef0b68b5b6fb617b951977f7044e8844a06deb1db4dec9c39d7",
-   "hash": "316e7969a3e6fef0b68b5b6fb617b951977f7044e8844a06deb1db4dec9c39d7",
+   "combined_hash": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271",
+   "hash": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271",
    "source": "path"
   },
   "released_data": false
@@ -201,8 +201,8 @@
   "closeness_version": 2
  },
  "window": {
-  "duration_s": 66.03451,
-  "end_us": 66034510,
+  "duration_s": 66.034513,
+  "end_us": 66034513,
   "requests": 40,
   "start_us": 0
  }

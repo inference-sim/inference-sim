@@ -133,7 +133,7 @@ xgboost 2.1.4), and it finds the tool in a checkout, or at `$BLIS_FRONTFIT`.
 You give it three things, one file per point named by the point:
 
 - `measured/`: the Result document of each measured run. Its `input` states the deployment, its figures
-  `total_tokens_per_second_per_gpu`, `itl_p90_ms` and `ttft_p90_ms` (cluster scope) are what you measured.
+  `total_tokens_per_second_per_gpu`, `tpot_p90_ms` (the P90 over requests of each request's time per output token, so interactivity is 1000 over it) and `ttft_p90_ms` (cluster scope) are what you measured.
 - `simulated/`: the simulator's Result for the same point (`blis run` on the same scenario), or a refusal
   document. A point with no document, or a refusal, is one the simulator did not answer; only the
   fallback model learns from it.
