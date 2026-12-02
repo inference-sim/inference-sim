@@ -1,0 +1,386 @@
+---
+name: onboard-model
+description: Use when adding a new LLM model to BLIS that is not yet in substrate/catalog/models — checking whether the pinned vLLM or SGLang release supports its architecture, what engine-side pricing changes it needs, deriving its catalog graph, and setting up scenarios for new hardware/network targets.
+---
+
+# Onboarding a model into BLIS
+
+## Overview
+
+Onboarding a model BLIS doesn't yet simulate runs from "does our engine support it" through
+"can I run a scenario against it on the hardware I care about." Phase 1 (engine support + engine
+gap, for both vLLM and SGLang by default) is the highest-risk step — get it wrong and every
+later phase prices the model against the wrong code path. The rest is comparatively mechanical.
+
+## When to use
+
+Model is absent from `substrate/catalog/models/`. Not for re-pricing an existing catalog entry,
+and not a substitute for hardware/scenario-only tuning that doesn't touch a new model.
+
+## Step 0 — Decide engine scope and the target hardware/network set
+
+**Engine scope:** by default, do this onboarding for **both** vLLM and SGLang — run Phase 1
+against each, and Phase 4 builds scenarios for each. Only narrow to one engine if the user
+explicitly says so (e.g. "just vLLM," "we only care about SGLang"); don't infer a single-engine
+scope from a recipe source that happens to only cover one engine — that's a gap in the source,
+not a scope decision (bring in the other engine's own recipe source too, per Step B).
+
+**Hardware/network set:** settle this *before* Phase 1, not after: if the user names specific hardware/network targets,
+use exactly those — **as long as BLIS already catalogs them** (`substrate/catalog/hardware/`,
+`substrate/catalog/networks/`). If a user-named target isn't already there, don't try to onboard
+it (that's a separate, out-of-scope piece of work — see Phase 4); tell the user it isn't
+supported yet and proceed with whatever part of their ask is catalogued — this applies equally
+to any target BLIS doesn't already catalog, not just unfamiliar-looking ones. When checking
+whether a target is already there, grep carefully — a naive substring match returns false
+positives (e.g. a short name matching inside an unrelated word); confirm any hit is a real
+reference, not a word fragment. Always also include any
+additional recipe source(s) the user explicitly hands you — those are always in scope, on top of
+whatever else applies. If the user names no targets at all, default to: every hardware tier the
+model's own vLLM/SGLang recipe(s) publish a config for, intersected with what's already in
+`substrate/catalog/hardware/` (h100, h200, gb200-nvl72, b200, b300, gb300, a100-80, a100-sxm,
+l40s, rtx6000pro-server) — i.e. pull the recipe for each hardware tier BLIS already supports and
+try it, rather than guessing a single target or attempting every tier the recipe publishes
+regardless of whether BLIS catalogs that silicon yet. **If that intersection is empty** — the
+model's own recipes don't cover any hardware BLIS already catalogs — stop and tell the user
+exactly that, rather than substituting a target they didn't ask for. Don't fall back to a
+"reasonable" GPU of your own choosing.
+
+This set isn't just for Phase 4. vLLM's own kernel and feature support is itself
+generation-conditioned — e.g. `musefusion`'s fused-kernel oracle branches explicitly on GPU
+compute capability and NVLink multicast support, so a fused kernel available on one GPU
+generation in scope may not be on another. So Phase 1's Steps D-G can have a *different* answer
+per hardware target in this set, not one global answer — run them once per distinct generation in
+scope, not once for the model as a whole, whenever the recipe or the engine's own decisions
+branch on hardware.
+
+## Phase map
+
+| Phase | Goal | Key files/tools |
+|---|---|---|
+| 1. Engine support & engine gap | is it supported, what's new for the cost model — per hardware target and per engine from Step 0 (both vLLM and SGLang by default) | `stack.json`; vLLM: `engines/vllm/internal/upstream/upstream.go`, `engines/vllm/surface.json`, `engines/vllm/tools/surface/status.json`, `engines/vllm/oracle/`, `engines/vllm/code_paths/spec.json`; SGLang: `engines/sglang/provenance.go`, `engines/sglang/surface.json`, `engines/sglang/tools/surface/status.json`, `engines/sglang/oracle/`, `engines/sglang/code_paths.json` |
+| 2. Catalog entry | config.json → graph.yaml/model.yaml (engine-neutral) | `substrate/catalog/scripts/derive_graph.py` |
+| 3. Registry/pricing | confirm existing coefficients cover it; never refit without the user's explicit go-ahead | `substrate/registry/coefficients/` (shared physics); `substrate/registry/gates/preregistrations/refit-engine-path-{vllm,sglang}.yaml` (engine-specific host/launch overhead) |
+| 4. Hardware/scenario | build the Step 0 targets into scenarios | `substrate/catalog/hardware/`, `substrate/catalog/networks/`, `blis schema` |
+| 5. Oracle validation | prove engine-side decisions match the real engine's own decisions | vLLM: `.github/workflows/oracle-vllm.yml`, `engines/vllm/oracle/README.md`; SGLang: `.github/workflows/oracle-sglang.yml`, `engines/sglang/oracle/README.md` |
+
+## Phase 1 — engine support & engine-side gap (do this first, in order)
+
+Run against each hardware target decided in Step 0, for each engine in scope from Step 0 (both
+vLLM and SGLang by default). Most architectures have one global
+native-vs-fallback answer (Step D doesn't vary by GPU), but don't assume that — a fused kernel
+(Step E) or a recipe-stated feature (Step F) can be available on one GPU generation and not
+another, so check per target whenever the recipe or the engine's own code branches on hardware.
+
+Steps C-H below are written with vLLM's concrete file paths since that's the common case; for a
+scenario targeting SGLang, use these equivalents instead (verified real, not assumed symmetric):
+
+| vLLM reference used below | SGLang equivalent |
+|---|---|
+| `stack.json`'s `engines[].kind=="vllm"` / `upstream.go`'s `Commit` | `stack.json`'s `engines[].kind=="sglang"` / `engines/sglang/provenance.go`'s `Upstream.Commit` — no `OracleCommit` drift concept here: SGLang pins strictly to a release tag, vLLM's pin runs ahead of its last tag |
+| `engines/vllm/surface.json` / `tools/surface/status.json` | `engines/sglang/surface.json` / `engines/sglang/tools/surface/status.json` — same `transformers_fallback` category, and the *same* tracking issue (#2286) for that gap across both engines |
+| raw fetch of `vllm/model_executor/models/registry.py` | same technique, SGLang's own model-registry source at its pinned commit (exact path has moved across versions too) |
+| `engines/vllm/oracle/`, `code_paths/spec.json` | `engines/sglang/oracle/`, `engines/sglang/code_paths.json` |
+| connector/offload/cache-policy surface categories | SGLang's own categories: `transfer_backend`, `nixl_plugin`, `kv_event_*`, `hicache_*` (KV/offload), `moe_a2a_backend` (MoE dispatch), `spec_algo`/`spec_worker`/`drafter_arch` (speculative decoding) |
+| `engines/vllm/AGENTS.md` provenance/oracle rules | `engines/sglang/AGENTS.md` — same discipline, read it for SGLang's exact wording |
+
+**Step A — Read the model's own architecture.** Pull its HF `config.json` (if the canonical repo
+is gated, try an open mirror — e.g. `unsloth/<model>` or `NousResearch/<model>` are commonly
+open; the fields that matter rarely differ from the gated original). Note `architectures`/
+`model_type`, MoE fields (`num_experts`, `num_experts_per_tok`), attention type (MHA/GQA/MLA),
+`tie_word_embeddings`, and any custom-op hints in the model card.
+
+**Step B — Read the recipe as a matrix, not a single recommendation.** The user can bring in any
+recipe source they want onboarded — an internal deployment report, a third-party guide, a custom
+config someone hands you — not just an engine's own official one. Treat every source the same
+way: extract the same fields below from whatever format it's actually in. The two official
+sources differ in shape:
+
+- `recipes.vllm.ai` pages are typically query-string parameterized —
+  `?hardware=<tier>&nodes=<n>&strategy=<s>&variant=<v>&features=<f>` (plus a JSON-mirror
+  endpoint) — so re-fetching with different param values surfaces a different command, not a
+  different page.
+- SGLang's own recipes live in its cookbook (`docs.sglang.ai`/`lmsysorg.mintlify.app/cookbook/autoregressive/<family>/<model>`):
+  one page per model with a vLLM-recipes-style configurator (pick hardware + a named strategy
+  tier, e.g. "Low-Latency"/"Balanced"/"High-Throughput", to generate a command) *plus* a lot of
+  static per-hardware-tier documentation (quantization variants, speculative-decoding tuning,
+  disaggregation setup) sitting alongside it on the same page, rather than split across query
+  params — read both the generated-command part and the static accordions/tabs, not just one.
+
+Before extracting "the" config, check what the full selectable matrix is (which `hardware`
+values, `strategy` values like `single_node_tp`/`multi_node_tep`/`pd_cluster`,
+`variant`/quantization values) — this is what Step 0 needs when the user hasn't named a
+hardware/network target themselves, and what Phase 1/Phase 4 need per target either way. Per
+selection, extract: the `strategy` (maps to BLIS's TP/PP/DP/EP/PD scenario knobs), the `variant`
+(quantization — often a *separate* catalog entry, not a flag on one entry: check Step C for each
+variant/draft-model you care about, not just the base model), any named connector/router for
+`pd_cluster`-style strategies (`pd_connector`/`pd_router` values, or SGLang's
+`transfer_backend`/`nixl_plugin` — these map directly to `tools/surface/status.json`'s
+connector-like categories, see Step E), and any speculative-decoding config (draft model,
+method — the draft model is typically its own catalog entry too). Note the stated minimum
+version/commit for the base config and separately for any individual feature that calls one out
+— a recipe can gate one specific feature behind a version or commit newer than the one its base
+config needs (see Step F).
+
+**Step C — Check for sibling precedent first.** `grep -r '"architectures"' substrate/catalog/models/*/config.json` for the same architecture string. If an existing cataloged model already shares it, the catalog/graph-shape analysis is already settled by precedent — don't redo it; go straight to confirming the new model doesn't diverge (different MoE shape, different attention, etc.). This shortcuts Step A and this step only — it does not shortcut Step B (reading the recipe matrix is still needed regardless of architecture precedent). **Still run Step D's current-pin support check** even with strong sibling precedent — the vLLM pin can move between onboardings, so a sibling's support status isn't guaranteed current.
+
+**Step D — Check native-vs-fallback status.** Grep `engines/vllm/surface.json` and
+`engines/vllm/tools/surface/status.json` for the architecture string. BLIS already classifies
+every architecture it's seen, at its pinned commit (`stack.json` / `upstream.go`'s `Commit`), as
+`native` or `transformers_fallback` (the latter: vLLM runs it through the generic
+`TransformersForCausalLM` wrapper, which BLIS's cost model doesn't price). That's the whole
+check when the architecture is already in either file — but confirm `surface.json`'s own
+embedded `commit` field still matches the pin you just read; it won't always, since the pin can
+move between onboardings (same drift Step C already warns about).
+
+If it's in **neither** (new to BLIS): fetch `vllm/model_executor/models/registry.py` from
+`raw.githubusercontent.com/vllm-project/vllm/<BLIS's pinned commit>/...` and check which table it's
+in — `_TEXT_GENERATION_MODELS` (native), `_TRANSFORMERS_SUPPORTED_MODELS` (fallback),
+`_PREVIOUSLY_SUPPORTED_MODELS` (removed), `_OOT_SUPPORTED_MODELS` (plugin-only), or none of the
+four. If it's in none of the four, find the earliest upstream tag or commit that does add it —
+state that exact version/commit in the gap report, even if it's unreleased/nightly, not just
+"unsupported" — and move on; what (if anything) happens about it is decided at PR review, not
+here.
+
+**Step E — If native: diff against what's already generically priced.**
+- Fused/custom kernels the model's vLLM code uses that no existing oracle in `engines/vllm/oracle/`
+  covers (look for `@ignore_torch_compile`, a model package with its own `ops/` or
+  hardware-vendor subdirectory, "Fused*" class names) → a new `oracle/<name>/oracle.py`, CPU-only,
+  decided against vLLM's own decision functions, not hand-guessed.
+- Any new vLLM function the cost now depends on → add to `engines/vllm/code_paths/spec.json`,
+  regenerate (`gen_code_paths.py`).
+- A new KV connector / offload spec / tier / cache policy the model's recipe calls for → match
+  the exact name the recipe uses (e.g. a `pd_connector`/`pd_router` value from Step B) against
+  `engines/vllm/tools/surface/status.json`'s other categories (connector, offload_spec,
+  secondary_tier, cache_policy, backpressure_class, offload_medium, offload_backend), add an
+  entry if missing.
+- Any new/touched ported Go file needs a provenance header citing `vllm/<path>:<lines>@<commit8>`;
+  no new decision ships without an oracle-backed test (`TestEveryFileStatesItsProvenance`, "the
+  oracle decides").
+
+**Step F — Check the recipe's specific feature requirements against the pin, separately from
+architecture support.** A recipe states a minimum vLLM *version* for a flag, kernel, or
+optimization (e.g. "requires vLLM >= 0.9.0 for `--enable-eplb`") — not a commit, and that version
+string doesn't reliably map to one resolvable commit. Don't try to resolve the recipe's version
+to a commit and compare commit-to-commit. Instead, go straight to BLIS's own pinned commit (same
+one read in Step D, `upstream.go`'s `Commit`) and grep its source directly for the specific
+flag/class the recipe names — the only question that matters is whether *that exact feature* is
+present in the source at BLIS's pin, regardless of what version number either side uses. A
+feature can land in a vLLM point release behind what the recipe's README states, or BLIS's pin
+can already be past it under a different flag name — the recipe's cited version is only a rough
+hint of roughly when the feature appeared, never the thing you fetch.
+
+Some recipes cite an actual **commit**, not a version, for a bleeding-edge/nightly-only feature
+(e.g. "requires a nightly build at or after `<commit8>`, not in the tagged image, available on
+vLLM main since `<date>`"). When one does, that's directly checkable — confirm whether BLIS's
+pinned commit is a descendant of (came after) the cited one in vLLM's own history, rather than
+grepping for the feature by name; it's a strictly stronger signal than a version-string
+comparison. If BLIS's pin predates it, the feature is unavailable at the pin, full stop — handle
+exactly as the "genuinely absent" case below.
+
+If that specific feature is genuinely absent at the pin: note it in the gap report, same as
+Step D's unsupported case — not yours to resolve here. Always state the exact version or commit
+that *does* have it, even if that's an unreleased/nightly commit, not just "needs a newer
+version" — whoever reads the gap report needs to know precisely what's being asked for. Onboard
+the model against the subset of the recipe realizable at the current pin, note which recipe
+feature(s) are deferred, and file/cite an issue — report and move on, don't block.
+
+**Step G — If fallback-only (status `transformers_fallback`): this is not new work scoped to
+this model.** BLIS prices native-kernel architectures; a Transformers-fallback architecture's
+real kernel/op structure is unmodelled regardless of which specific model uses it. Before
+proposing anything: `gh issue list --repo inference-sim/inference-sim --search "<architecture
+name> transformers"` (or search by keyword) to check whether the gap is already tracked — cite
+the existing issue rather than re-deriving the analysis or opening a duplicate. Report the
+approximation and move on to Phase 2; don't block catalog onboarding on a cross-cutting gap that
+already applies to every sibling model sharing the architecture. Carry this caveat forward
+explicitly into the Phase 2 catalog PR description, not just the gap report — don't let it get
+lost between phases.
+
+**Step H — Produce a gap report** (this phase's output): support status + evidence (file:line or
+commit URL), itemized new engine-side artifacts each cited to an upstream `path:lines`, or — if
+native and nothing new needed, or fallback-only and already tracked — say exactly that. **Don't
+invent oracle/surface/code-path work that isn't needed.**
+
+**The decision to stop and let the user step in is about the size of the engine-side work, not
+about whether a newer or non-stable engine version is involved.** A small change — a one-off
+oracle addition, a single `code_paths.json`/`code_paths/spec.json` entry, one new surface
+status — is fine to just build, even if it requires moving to a newer or unreleased/nightly
+version: most users are fine with "catalog entry + a small engine-side change," as long as the
+gap report says plainly which exact version/commit this now needs (Steps D and F already require
+this). Only **substantial** new engine-side work — several new oracles, non-trivial kernel
+modeling, anything that starts to look like a module-boundary change rather than a one-off
+addition — is the trigger to stop and say so plainly to whoever you're doing this onboarding for,
+before proceeding further. That combination (large engine work *and* a non-stable version) is
+the worst case and deserves the clearest heads-up, but size alone is what decides whether you
+stop at all. Stopping isn't a refusal — it's a gate. If the user explicitly says to go ahead
+with the large engine-side work after being told what it involves, build it, oracle-backed and
+provenance-cited like everything else in `engines/vllm/`/`engines/sglang/` (Step E's rules still
+apply at any size); the skill just doesn't start it unprompted.
+
+## Phase 2 — catalog entry
+
+**Don't assume this is just the three new files.** Before deriving anything, check a couple of
+recent real model-onboarding commits on `main` (`git log --oneline -- 'substrate/catalog/models/*/graph.yaml'`)
+and see everything they actually touched — then expect the same breadth here, not less. Derive
+`substrate/catalog/models/<short-name>/{config.json,graph.yaml,model.yaml}` via
+`substrate/catalog/scripts/derive_graph.py` (its own tests:
+`substrate/catalog/tests/test_derive_graph.py`). Never hand-write `graph.yaml`; never fetch HF
+live at run time (NS-6). If the deriver refuses or mis-derives something, that's real deriver
+work, not a sign you're doing something wrong — figure out what's actually needed from how it
+fails and from the precedent commits, rather than assuming the scope in advance. Each
+quantization **variant** and each speculative-decoding **draft model** the recipe names (Step B)
+is usually its own catalog entry, not a flag on one entry — run Phase 1 Step C's sibling-precedent
+check and this derivation separately per variant/draft model actually in scope. A deferred/unpriced
+piece is fine to leave as a cited, open issue — same "report, don't block" posture as Phase 1.
+Adding any catalog entry shifts the repo's catalog-hash byte-gate goldens
+(`testdata/bytegate/golden/*.json`) — regenerate them and state the change explicitly, same
+discipline as the oracle goldens in Phase 5. **Done when:** `derive_graph.py` succeeds, whatever
+else the precedent commits revealed is also done, and `docs/support-matrix.md` (regenerated via
+`go test ./cmd -run ClusterMatrix -update-matrix`) reflects it.
+
+## Phase 3 — registry/pricing
+
+**This skill does not refit on its own initiative.** `substrate/registry/coefficients/cost-model-*.yaml`
+(attention, memory, collectives, fabric, host-overheads, primitives, recurrent, offload-tiers)
+are calibrated per **hardware/primitive family**, not per model. A new model usually needs
+**zero new fitting**: if its Phase-2 graph uses primitives (attention pattern, MoE routing
+shape, collective pattern) already covered by existing coefficients, it inherits that
+calibration transitively — check this first, same "precedent first" instinct as Phase 1. That's
+the default path this skill takes without being asked.
+
+If the model introduces a primitive nothing covers — really a Phase 1 engine-gap finding
+(Step E), surfacing here — **stop and tell the user plainly before starting a fit or touching
+`substrate/registry/gates/`.** A refit is a formal, gated process (`substrate/registry/gates/defaults.yaml`
+— the VAL-6 acceptance gate: baseline = previous-release registry, paired-bootstrap
+significance test, held-out evaluation after selection), and the same is true of a large
+engine-side change: both are big enough that the default is to flag them, not do them
+unprompted. But neither is permanently off-limits — **if the user explicitly asks for it** (a
+real refit, a large engine-side change), go do it, through the formal gated process named above,
+not a shortcut. Moving the engine pin itself is different and stays out of scope regardless of
+what's asked for here — that's always the maintainer's call at PR review (Steps D and F), not
+something this skill does even with permission. Absent an explicit ask for a refit, the default stays: price it
+via the closest-analog existing coefficient, state plainly in the catalog entry/PR that this is
+an approximation (name which coefficient is reused and why), and file an issue for a real
+calibration round. A flagged approximation beats an invented number, and it beats an
+unauthorized fit too. **Done when:** either no new coefficients were needed, or — with the
+user's explicit go-ahead — new coefficients passed the calibration gate; never when a number was
+asserted without
+going through it, and never when a fit was started without being asked for.
+
+## Phase 4 — hardware/scenario
+
+Build scenarios for the hardware/network set and engine scope decided in Step 0 — don't re-decide
+either here. That means one scenario per {hardware tier} × {engine in scope}, by default both
+vLLM and SGLang for every tier, not just one. Pair each tier with the network fabric the recipe
+actually states, once the precedent check just below confirms that fabric class exists.
+
+Check precedent: `substrate/catalog/hardware/` already has H100, H200, GB200-NVL72, B200, B300,
+GB300, A100, L40S; `substrate/catalog/networks/` already has reusable fabric classes
+(`roce-400g`, `roce-800g`, `ib-400g`, `ib-800g`, `ethernet-100gbe`, `roce-200g`) that pair with a
+chip at scenario time. **This skill does not onboard new silicon or new fabric classes.** If a
+target names a GPU or network BLIS doesn't already catalog, that's out of scope here — tell the
+user directly that it isn't supported yet, rather than adding a new hardware/network file
+yourself or silently substituting/dropping the target. Onboarding new hardware is a separate
+piece of work with its own validation (real vendor-spec sourcing, cost-model implications across
+every existing cataloged model); it's not something to improvise as a side effect of onboarding
+one model.
+
+Write/adapt a scenario YAML for each target combo, naming the right `engine: {kind: vllm}` or
+`{kind: sglang}` (TP/PP/DP/EP degree per that engine's own recipe, not one borrowed from the
+other); `blis schema`/`blis fields` enumerate every knob the scenario schema currently supports
+per engine. **Recipe scope:** don't try to support every published recipe variant for the
+model — scope to the recipe(s) that match the hardware/parallelism/engine targets actually in
+scope from Step 0. A recipe requiring a knob the scenario schema doesn't yet express (an unsupported
+speculative-decoding variant, quantization format, offload mode) is a Phase 1-style engine gap:
+report it, don't silently drop it or fake support. **These scenario YAMLs are a local
+verification tool, not a deliverable** — neither real onboarding commit on `main` added a new
+scenario/testdata fixture (checked directly); don't commit or push them. What goes in the PR is
+BLIS's own changes: the catalog entry, any deriver/engine-side work, registry, goldens,
+support-matrix. **Done when:** `blis schema`/`blis fields` validate the scenario and a trial
+`blis run` executes cleanly for each target hardware+network combo. A refusal citing an open
+issue is likely another cross-cutting gap, same pattern as Step G — not necessarily a sign
+Phase 1 missed something.
+
+## Phase 5 — oracle validation
+
+Run the target engine's own oracle CI locally before opening the PR — the two engines' tiers are
+genuinely different, not mirror images: vLLM's `.github/workflows/oracle-vllm.yml` runs
+`oracle-scenarios`/`oracle-inertness`/`oracle-fuzz` (`engines/vllm/oracle/README.md`); SGLang's
+`.github/workflows/oracle-sglang.yml` runs a different job set —
+`oracle-checks`/`oracle-env`/`oracle-run`/`oracle`/`treecore-diff`/`fields`
+(`engines/sglang/oracle/README.md`). **Done when** every job in the target engine's workflow is
+green locally.
+
+## Completion criteria (overall)
+
+**The actual goal: every recipe in scope (Step 0's target set — the default hardware/network
+matrix, plus any additional recipe source the user supplied) runs in BLIS as-is, without errors.**
+Concretely: for each one, a scenario YAML derived from that recipe passes `blis schema`/
+`blis fields` validation and `blis run` executes it cleanly end to end. That's the bar — not "a
+gap report was written" or "a catalog entry exists." The per-phase "done when" criteria earlier
+in this skill are checkpoints toward that bar, not substitutes for it; the repo's standard PR
+gates (`go test ./...`, `golangci-lint run ./...`) must also be green. This is **not** gated on
+having a measured accuracy benchmark for the new model — one may not exist yet — but it is gated
+on honesty about what's approximated (Phase 3) or deferred (Phase 1, e.g. a cited-but-not-yet-
+fixed Transformers-fallback gap): an approximated or deferred piece can still run clean, it just
+has to say so.
+
+There's already an automated, scriptable version of this check: `go test ./cmd -run ClusterMatrix
+-update-matrix` regenerates `docs/support-matrix.md`/`.tsv` — one row per model × chip × fabric ×
+serving mode × engine, each scored `simulate` or `refused` (and if refused, a *limit*, e.g. the
+model doesn't fit the device or the engine's own backend doesn't support the mode, or a *defect*,
+BLIS refuses for lack of a modelled feature, citing the issue). Run it after Phases 1-4 and read
+the new entry's rows for every target in Step 0's set — a `refused, a defect` cell where you
+expected `simulate` means something upstream didn't actually land clean, whatever the per-phase
+"done when" checks claimed.
+
+**Close by self-reviewing, then opening exactly one PR.** Once everything above is done, review
+the whole diff yourself before anyone else does (this repo's own PR-workflow discipline:
+self-audit before commit — the `blis-pr-review` skill, if available, is built for exactly this).
+Then open **one** PR for the whole onboarding — not one per phase, not a draft-first pile — per
+the standing instruction that this lands as a single combined change at the end.
+
+## Common mistakes
+
+- Assuming a catalog entry (`config.json`/`graph.yaml`/`model.yaml`) is the whole job without
+  checking real precedent commits first, or declaring done without checking
+  `docs/support-matrix.md` afterward.
+- Going straight to a raw upstream `registry.py` fetch (or worse, a full repo clone) before
+  checking `engines/vllm/surface.json`/`tools/surface/status.json` — BLIS has usually already
+  answered native-vs-fallback for any architecture already touched by the catalog.
+- Treating a cross-cutting, pre-existing gap (e.g. Transformers-fallback pricing shared by every
+  sibling model with that architecture) as new work scoped to *this* model, instead of citing the
+  existing tracking issue.
+- Assuming a plain dense decoder needs a new fused-kernel oracle when none of its ops are new.
+- Deliberating over whether to actually bump the pin, or estimating what it would cost — that
+  decision belongs to the maintainer at PR review; just note the gap and move on.
+- Forgetting provenance headers on new/touched ported Go files.
+- Deriving `graph.yaml` by hand instead of via `derive_graph.py`, or fetching HF config live.
+- Burying a large amount of new engine-side work (several new oracles, non-trivial kernel
+  modeling) inside the gap report instead of flagging it to the user directly before proceeding.
+- Assuming a requested GPU+network combo needs new catalog work before checking
+  `substrate/catalog/hardware/`/`substrate/catalog/networks/` for an existing match.
+- Adding a new hardware or network catalog file to cover a target BLIS doesn't already support,
+  instead of telling the user directly that it isn't supported — onboarding new silicon/fabric is
+  out of scope for this skill.
+- Picking a hardware target of your own choosing when Step 0's default intersection comes up
+  empty, instead of stopping and telling the user — this is a refusal, not a judgment call.
+- Starting a pricing coefficient fit — with or without measured ground truth — without the
+  user's explicit permission first; the default when a new primitive turns up is to flag the
+  closest-analog reuse as an approximation and file an issue, not to refit.
+- Trying to cover every published recipe variant instead of scoping to the hardware/parallelism
+  targets actually requested, and silently dropping (instead of reporting) a recipe knob the
+  scenario schema doesn't yet support.
+- Committing or pushing the Phase 4 validation scenarios themselves — they're a local check that
+  `blis run` works, not a deliverable; the PR is BLIS's own changes only.
+- Opening more than one PR for a single onboarding, or skipping the self-review pass before
+  opening it.
+- Inferring a specific feature/flag is available purely from the recipe's stated version number,
+  instead of checking for it directly in the engine's source at the actual pinned commit.
+- Treating a non-stable/unreleased engine-version requirement as itself a reason to stop and ask
+  — the stop/ask trigger is the *size* of the engine-side work, not the stability of the version;
+  a small change needed to reach a newer version is fine to just build, clearly labeled.
+- Writing Phase 1 guidance as if only vLLM scenarios exist — SGLang is an equally valid target
+  (`engine: {kind: sglang}`); use the engine-equivalence table at the top of Phase 1 rather than
+  assuming vLLM's file paths apply.
+- Silently narrowing to one engine because a recipe source only covers one, or because vLLM came
+  to mind first — the default is both engines; narrowing takes an explicit user request.
