@@ -4,10 +4,12 @@ package sglangengine
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
+	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 
 	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
 	"github.com/inference-sim/inference-sim/engines/sglang/config"
@@ -161,7 +163,63 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 		return nil, err
 	}
 	eng.SetHost(lower.HostPlan(&a))
+	eng.SetHostFacts(hostFactsOf(&a, cfg))
 	return eng, nil
+}
+
+// hostFactsOf states what the host adopts of the pool beside its plan, from the settings SGLang
+// resolved: the request bound and where it is enforced (validate_input_length runs in the
+// tokenizer manager and again in the scheduler), the stream interval (SGLang has no per-request
+// value), the series the pool publishes, the roles, and the values recorded and not interpreted.
+func hostFactsOf(a *config.ServerArgs, cfg sched.Config) engine.HostFacts {
+	over := engine.OverBoundRefuse
+	if cfg.AllowAutoTruncate {
+		over = engine.OverBoundTruncate
+	}
+	// With priority scheduling every series carries the priority label, "" for the total.
+	var labels []engine.Label
+	if cfg.EnablePriorityScheduling {
+		labels = []engine.Label{{Name: "priority", Value: ""}}
+	}
+	sel := func(name string) engine.Selector { return engine.Selector{Series: name, Labels: labels} }
+	kvEvents := engine.None[engine.SeriesFormat]()
+	if cfg.EnableKVEvents {
+		kvEvents = engine.Some(engine.SeriesFormat("sglang"))
+		if cfg.KVEventsDynamo {
+			kvEvents = engine.Some(engine.SeriesFormat("dynamo"))
+		}
+	}
+	spec := "none"
+	if a.SpeculativeAlgorithm != nil && *a.SpeculativeAlgorithm != "" {
+		spec = *a.SpeculativeAlgorithm
+	}
+	chunk := "off"
+	if cfg.ChunkedPrefillSize != nil {
+		chunk = strconv.Itoa(*cfg.ChunkedPrefillSize)
+	}
+	return engine.HostFacts{
+		Admission: engine.Admission{
+			MaxInput:           engine.Some(units.Tokens(cfg.MaxReqInputLen - 1)),
+			MaxTotal:           engine.Some(units.Tokens(cfg.MaxReqLen)),
+			SpeculationReserve: engine.None[units.Tokens](),
+			OverBound:          over,
+			Layers:             []engine.Layer{engine.LayerTokenizerManager, engine.LayerScheduler},
+		},
+		Stream: engine.Some(engine.Stream{Interval: max(a.StreamInterval, 1), Layer: engine.LayerScheduler, PerRequest: engine.PerRequestIgnore}),
+		Series: engine.SeriesSet{
+			Queued: sel("sglang:num_queue_reqs"), Running: sel("sglang:num_running_reqs"), KVUsage: sel("sglang:token_usage"),
+			PageSize: engine.Some(sel("sglang:page_size")), BlockCount: engine.Some(sel("sglang:num_pages")),
+			KVEvents: kvEvents,
+		},
+		Roles: Roles(),
+		Recorded: []engine.Labelled{
+			{Name: "draft_method", Value: spec},
+			{Name: "long_prefill_chunk", Value: chunk},
+			{Name: "preemption", Value: "retract"},
+			{Name: "prefix_cache", Value: strconv.FormatBool(!cfg.Disable)},
+			{Name: "queue_order", Value: cfg.Policy},
+		},
+	}
 }
 
 type factory struct{ host Host }

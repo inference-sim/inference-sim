@@ -22,6 +22,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
+	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
 	"github.com/inference-sim/inference-sim/engines/sglang/core/metrics"
@@ -48,6 +49,8 @@ type Engine struct {
 	// host is the host work the engine states in its plan (SetHost): the queue requests wait in
 	// before the scheduler sees them, and the identity of the code that does that work.
 	host plan.HostPlan
+	// facts are the host facts the engine states (SetHostFacts); the host reads them once, at Adopt.
+	facts engine.HostFacts
 
 	nextBatch engine.BatchID
 	inFlight  []*flight
@@ -361,9 +364,38 @@ func kvEvents(reports []sched.Report) []engine.KVEvent {
 // (lower.HostPlan).
 func (e *Engine) SetHost(h plan.HostPlan) { e.host = h }
 
-// Plan implements engine.Planned. The engine starts no transfer, so the plan states only its host
-// work (plan.HostPlan).
-func (e *Engine) Plan() plan.PoolPlan { return plan.PoolPlan{Host: e.host} }
+// SetHostFacts states the facts the plan has no field for: the request bound, the stream interval,
+// the series the engine publishes, the roles it serves and the values it records. The host that
+// builds the engine resolves them from the pool's ServerArgs (sglangengine).
+func (e *Engine) SetHostFacts(h engine.HostFacts) { e.facts = h }
+
+// HostFacts implements engine.Hosted.
+func (e *Engine) HostFacts() engine.HostFacts { return e.facts }
+
+var _ engine.Hosted = (*Engine)(nil)
+
+// Plan implements engine.Planned. It states what the engine resolved of the pool that the host
+// adopts: the most requests and tokens a step schedules, the longest sequence it admits and the KV
+// page, all as the scheduler runs them, beside its host work (plan.HostPlan). The engine starts no
+// transfer, so it states no layers or transfer links.
+func (e *Engine) Plan() plan.PoolPlan {
+	c := e.cfg
+	// The tokens one step schedules: a prefill chunk (chunked_prefill_size) or, with chunking off,
+	// the prefill budget (max_prefill_tokens); a decode step schedules one token per request.
+	budget := c.MaxPrefillTokens
+	if c.ChunkedPrefillSize != nil && *c.ChunkedPrefillSize > 0 {
+		budget = min(budget, *c.ChunkedPrefillSize)
+		if budget <= 0 {
+			budget = *c.ChunkedPrefillSize
+		}
+	}
+	return plan.PoolPlan{
+		Host:       e.host,
+		Batch:      plan.BatchLimits{Requests: c.MaxRunningRequests, Tokens: units.Tokens(max(budget, c.MaxRunningRequests))},
+		MaxContext: units.Tokens(c.ContextLen),
+		PageTokens: units.Tokens(c.PageSize),
+	}
+}
 
 var _ engine.Planned = (*Engine)(nil)
 
