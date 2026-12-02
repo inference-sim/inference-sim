@@ -77,7 +77,7 @@ scenario targeting SGLang, use these equivalents instead (verified real, not ass
 | vLLM reference used below | SGLang equivalent |
 |---|---|
 | `stack.json`'s `engines[].kind=="vllm"` / `upstream.go`'s `Commit` | `stack.json`'s `engines[].kind=="sglang"` / `engines/sglang/provenance.go`'s `Upstream.Commit` — no `OracleCommit` drift concept here: SGLang pins strictly to a release tag, vLLM's pin runs ahead of its last tag |
-| `engines/vllm/surface.json` / `tools/surface/status.json` | `engines/sglang/surface.json` / `engines/sglang/tools/surface/status.json` — same `transformers_fallback` category, and the *same* tracking issue (#2286) for that gap across both engines |
+| `engines/vllm/surface.json` / `engines/vllm/tools/surface/status.json` | `engines/sglang/surface.json` / `engines/sglang/tools/surface/status.json` — same `transformers_fallback` category, and the *same* tracking issue (#2286) for that gap across both engines |
 | raw fetch of `vllm/model_executor/models/registry.py` | same technique, SGLang's own model-registry source at its pinned commit (exact path has moved across versions too) |
 | `engines/vllm/oracle/`, `code_paths/spec.json` | `engines/sglang/oracle/`, `engines/sglang/code_paths.json` |
 | connector/offload/cache-policy surface categories | SGLang's own categories: `transfer_backend`, `nixl_plugin`, `kv_event_*`, `hicache_*` (KV/offload), `moe_a2a_backend` (MoE dispatch), `spec_algo`/`spec_worker`/`drafter_arch` (speculative decoding) |
@@ -114,8 +114,10 @@ selection, extract: the `strategy` (maps to BLIS's TP/PP/DP/EP/PD scenario knobs
 (quantization — often a *separate* catalog entry, not a flag on one entry: check Step C for each
 variant/draft-model you care about, not just the base model), any named connector/router for
 `pd_cluster`-style strategies (`pd_connector`/`pd_router` values, or SGLang's
-`transfer_backend`/`nixl_plugin` — these map directly to `tools/surface/status.json`'s
-connector-like categories, see Step E), and any speculative-decoding config (draft model,
+`transfer_backend`/`nixl_plugin` — these map directly to the target engine's own
+connector-like categories in `engines/vllm/tools/surface/status.json` or
+`engines/sglang/tools/surface/status.json`, see Step E), and any
+speculative-decoding config (draft model,
 method — the draft model is typically its own catalog entry too). Note the stated minimum
 version/commit for the base config and separately for any individual feature that calls one out
 — a recipe can gate one specific feature behind a version or commit newer than the one its base
@@ -345,7 +347,7 @@ the standing instruction that this lands as a single combined change at the end.
   checking real precedent commits first, or declaring done without checking
   `docs/support-matrix.md` afterward.
 - Going straight to a raw upstream `registry.py` fetch (or worse, a full repo clone) before
-  checking `engines/vllm/surface.json`/`tools/surface/status.json` — BLIS has usually already
+  checking `engines/vllm/surface.json`/`engines/vllm/tools/surface/status.json` — BLIS has usually already
   answered native-vs-fallback for any architecture already touched by the catalog.
 - Treating a cross-cutting, pre-existing gap (e.g. Transformers-fallback pricing shared by every
   sibling model with that architecture) as new work scoped to *this* model, instead of citing the
