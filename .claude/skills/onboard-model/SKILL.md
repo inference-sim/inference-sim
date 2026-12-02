@@ -140,8 +140,12 @@ in — `_TEXT_GENERATION_MODELS` (native), `_TRANSFORMERS_SUPPORTED_MODELS` (fal
 `_PREVIOUSLY_SUPPORTED_MODELS` (removed), `_OOT_SUPPORTED_MODELS` (plugin-only), or none of the
 four. If it's in none of the four, find the earliest upstream tag or commit that does add it —
 state that exact version/commit in the gap report, even if it's unreleased/nightly, not just
-"unsupported" — and move on; what (if anything) happens about it is decided at PR review, not
-here.
+"unsupported." **Don't try to port just that model's feature in on its own** — BLIS models
+exactly one vLLM release at a time, and every ported file must name that exact release and
+commit (design SIM-1, VLM-2, LIF-5), so a feature outside the pin needs a full upgrade first,
+never a selective one. The way forward is a full vLLM upgrade (the `blis-vllm-upgrade` skill,
+proposed in #2775) — after that lands, this skill onboards the model at the new pin. Whether to
+actually run that upgrade is decided at PR review/by the maintainer, not here.
 
 **Step E — If native: diff against what's already generically priced.**
 - Any `(op, role)` string Phase 2's deriver newly emits (not already in `engines/vllm/core/lowering/sharding_tables.go`'s
@@ -189,11 +193,14 @@ comparison. If BLIS's pin predates it, the feature is unavailable at the pin, fu
 exactly as the "genuinely absent" case below.
 
 If that specific feature is genuinely absent at the pin: note it in the gap report, same as
-Step D's unsupported case — not yours to resolve here. Always state the exact version or commit
-that *does* have it, even if that's an unreleased/nightly commit, not just "needs a newer
-version" — whoever reads the gap report needs to know precisely what's being asked for. Onboard
-the model against the subset of the recipe realizable at the current pin, note which recipe
-feature(s) are deferred, and file/cite an issue — report and move on, don't block.
+Step D's unsupported case — not yours to resolve here, and not something to bring in on its own
+(same SIM-1/VLM-2/LIF-5 reasoning as Step D: BLIS models one release at a time, so a feature
+outside it needs the full `blis-vllm-upgrade` skill, #2775, not a selective port). Always state
+the exact version or commit that *does* have it, even if that's an unreleased/nightly commit,
+not just "needs a newer version" — whoever reads the gap report needs to know precisely what's
+being asked for. Onboard the model against the subset of the recipe realizable at the current
+pin, note which recipe feature(s) are deferred pending that upgrade, and file/cite an issue —
+report and move on, don't block.
 
 **Step G — If fallback-only (status `transformers_fallback`): this is not new work scoped to
 this model.** BLIS prices native-kernel architectures; a Transformers-fallback architecture's
@@ -211,19 +218,19 @@ commit URL), itemized new engine-side artifacts each cited to an upstream `path:
 native and nothing new needed, or fallback-only and already tracked — say exactly that. **Don't
 invent oracle/surface/code-path work that isn't needed.**
 
-**The decision to stop and let the user step in is about the size of the engine-side work, not
-about whether a newer or non-stable engine version is involved.** A small change — a one-off
-oracle addition, a single `code_paths.json`/`code_paths/spec.json` entry, one new surface
-status — is fine to just build, even if it requires moving to a newer or unreleased/nightly
-version: most users are fine with "catalog entry + a small engine-side change," as long as the
-gap report says plainly which exact version/commit this now needs (Steps D and F already require
-this). Only **substantial** new engine-side work — several new oracles, non-trivial kernel
+**The small-vs-big, build-vs-ask decision only ever applies *within* BLIS's current pin.** A
+feature that genuinely isn't at the pin (Steps D/F) is never built piecemeal regardless of
+size — that always routes to a full upgrade (`blis-vllm-upgrade`, #2775), per SIM-1/VLM-2/LIF-5
+above. Within the pin, though — a feature vLLM already has at the commit BLIS targets, that
+BLIS just hasn't modeled in Go yet — size is what decides whether to build it directly or ask
+first: a small change (a one-off oracle addition, a single
+`code_paths.json`/`code_paths/spec.json` entry, one new surface status) is fine to just build;
+most users are fine with "catalog entry + a small engine-side change," with no version change
+involved. Only **substantial** new engine-side work — several new oracles, non-trivial kernel
 modeling, anything that starts to look like a module-boundary change rather than a one-off
-addition — is the trigger to stop and say so plainly to whoever you're doing this onboarding for,
-before proceeding further. That combination (large engine work *and* a non-stable version) is
-the worst case and deserves the clearest heads-up, but size alone is what decides whether you
-stop at all. Stopping isn't a refusal — it's a gate. If the user explicitly says to go ahead
-with the large engine-side work after being told what it involves, build it, oracle-backed and
+addition — is the trigger to stop and say so plainly to whoever you're doing this onboarding
+for, before proceeding further. Stopping isn't a refusal — it's a gate. If the user explicitly
+says to go ahead after being told what it involves, build it, oracle-backed and
 provenance-cited like everything else in `engines/vllm/`/`engines/sglang/` (Step E's rules still
 apply at any size); the skill just doesn't start it unprompted.
 
@@ -399,9 +406,10 @@ the end.
   opening it.
 - Inferring a specific feature/flag is available purely from the recipe's stated version number,
   instead of checking for it directly in the engine's source at the actual pinned commit.
-- Treating a non-stable/unreleased engine-version requirement as itself a reason to stop and ask
-  — the stop/ask trigger is the *size* of the engine-side work, not the stability of the version;
-  a small change needed to reach a newer version is fine to just build, clearly labeled.
+- Porting in a model's feature that needs a newer vLLM than the pin on its own, however small —
+  BLIS models exactly one release at a time (SIM-1, VLM-2, LIF-5), so this always routes to a
+  full upgrade (`blis-vllm-upgrade`, #2775), never a selective port. The size-based build-vs-ask
+  rule (Step H) only applies to work within the current pin.
 - Writing Phase 1 guidance as if only vLLM scenarios exist — SGLang is an equally valid target
   (`engine: {kind: sglang}`); use the engine-equivalence table at the top of Phase 1 rather than
   assuming vLLM's file paths apply.
