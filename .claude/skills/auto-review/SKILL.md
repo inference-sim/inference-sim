@@ -46,8 +46,8 @@ Write `$AR/result.json`, and nothing else in `$AR`:
 }
 ```
 
-- **`findings`** is the full list after this round. Keep every finding from `state.findings`, with its `id`; change only `status`, `line` (if the code moved) and `note`. Add new findings with the next numbers.
-- **`severity`** is `critical`, `high`, `medium` or `low` (see "The bar"). New findings need one; you may re-rank an earlier one.
+- **`findings`** is the full list after this round. Keep every finding from `state.findings`, with its `id`; change only `status`, `severity`, `line` (if the code moved) and `note`. Add new findings with the next numbers.
+- **`severity`** is `critical`, `high`, `medium` or `low` (see "The bar"). New findings need one; you may re-rank an earlier one, with a `note` giving the evidence, as for a status change.
 - **`status`** is `open`, `fixed` or `dropped`. A status change needs a `note`: one line with the evidence ("the 404 test now returns in 0.1 s", "the caller removes it at `main.go:50`").
 - **`source`** is `review` for your own findings, or the login of the person who raised it.
 - **`path`/`line`** anchor a new finding inline. The line must be in `full.diff` (an added or context line on the new side); otherwise leave `line` null and the finding goes in the body.

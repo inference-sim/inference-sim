@@ -37,7 +37,7 @@ def main() -> int:
     author = (view.get("author") or {}).get("login") or ""
     snap = {
         "pr": {"state": view["state"], "head": view["headRefOid"], "mergeable": view.get("mergeable"),
-               "author": author},
+               "author": author, "base": view.get("baseRefName") or ""},
         "force": a.force,
         "max_rounds": int(os.environ.get("AUTO_REVIEW_MAX_ROUNDS") or state.MAX_ROUNDS),
         "author_gate": ghio.author_gate(author) if author else "failed",
@@ -48,7 +48,8 @@ def main() -> int:
     }
     plan = state.decide(snap)
     plan.update({"status_comment_id": comment_id, "state": st or state.empty_state(),
-                 "head": view["headRefOid"], "author_gate": snap["author_gate"]})
+                 "head": view["headRefOid"], "author_gate": snap["author_gate"],
+                 "base": view.get("baseRefName") or ""})
     with open(os.path.join(a.out, "plan.json"), "w") as f:
         json.dump(plan, f, indent=1)
 

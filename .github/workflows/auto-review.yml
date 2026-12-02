@@ -44,12 +44,17 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-  # A manual run does not wait for CI: it covers a CI run that never finishes.
+  # A manual run does not wait for CI: it covers a CI run that never finishes. The `find-pr` job
+  # also dispatches a run, with wait_ci, for a PR whose CI run names no PR (see that job).
   workflow_dispatch:
     inputs:
       pr:
         description: PR number to reconcile now
         required: true
+      wait_ci:
+        description: Wait for CI on a new head, as an event-driven run does
+        type: boolean
+        default: false
 
 # One run at a time per PR, never cancelled midway. A newer run replaces a waiting one, which is
 # safe because each run rebuilds its state from the PR. An event that cannot concern a followed PR
@@ -67,6 +72,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # GitHub leaves workflow_run.pull_requests empty when the PR's branch is in a fork, so such a CI
+  # run cannot be tied to its PR in the concurrency key. This job finds the open PR whose head is
+  # the commit CI ran on and dispatches a run for it, which is keyed by its PR like any other. A
+  # dispatch with GITHUB_TOKEN starts a workflow; other events posted with it do not. No agent.
+  find-pr:
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.pull_requests[0] == null
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Dispatch a run for the PR whose head CI ran on
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --label auto-review --limit 200 \
+            --json number,headRefOid --jq ".[] | select(.headRefOid == \"$SHA\") | .number")
+          if [[ -z "$prs" ]]; then
+            echo "no followed open PR has head ${SHA:0:7}"
+            exit 0
+          fi
+          for n in $prs; do
+            gh workflow run auto-review.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" -f pr="$n" -f wait_ci=true
+            echo "dispatched a run for #$n"
+          done
+
   triage:
     if: >-
       (github.event_name == 'workflow_dispatch')
@@ -111,10 +148,11 @@ jobs:
           PR: ${{ steps.pr.outputs.number }}
           # Agent rounds before the loop pauses (default in scripts/auto_review/state.py).
           AUTO_REVIEW_MAX_ROUNDS: ${{ vars.AUTO_REVIEW_MAX_ROUNDS }}
+          WAIT_CI: ${{ inputs.wait_ci }}
         run: |
           set -euo pipefail
           force=()
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then force=(--force); fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$WAIT_CI" != true ]]; then force=(--force); fi
           python3 scripts/auto_review/triage.py --repo "$GITHUB_REPOSITORY" --pr "$PR" \
             --out "$RUNNER_TEMP/ar" "${force[@]}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

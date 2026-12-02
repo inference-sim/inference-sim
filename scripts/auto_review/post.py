@@ -67,8 +67,8 @@ class Poster:
             ghio.run(["gh", "pr", "edit", str(self.pr), "--repo", self.repo,
                       "--add-label" if add else "--remove-label", state.LABEL])
         except ghio.GhError as e:
-            # The label only spares runners; triage decides from the status comment, and a CI run
-            # still wakes the loop. So a failure is reported, not fatal.
+            # Triage decides from the status comment, so a missing label loses no state; it is how
+            # the find-pr job finds a PR from a fork after CI, so every later run adds it again.
             print(f"::warning::could not {'add' if add else 'remove'} the {state.LABEL} label: {e}")
 
     # ── The modes ──
@@ -77,6 +77,7 @@ class Poster:
         mode = self.plan["mode"]
         self.st["requesters"] = self.plan["requesters"]
         self.st["handled_up_to"] = self.plan["handled_up_to"]
+        self.st["base"] = self.plan.get("base") or ""
         if mode == "refuse":
             gate = self.plan.get("author_gate")
             self.st["active"] = False
@@ -106,7 +107,7 @@ class Poster:
             return 0
         if mode == "start":
             self.st.update({"active": True, "refused": "", "rounds": 0, "paused": False, "superseded": None})
-            self.label(True)
+        self.label(True)
         if self.plan.get("resume"):
             self.st.update({"paused": False, "rounds": 0})
         if self.a.rebase_only == "true":
@@ -151,13 +152,18 @@ class Poster:
         threads: dict[int, int] = {}
         if body.strip() or inline:
             threads = self.post_review(body, inline)
-        for f in clean["findings"]:
-            prev = old.get(f["id"])
-            if prev and prev.get("status") != f["status"] and f.get("thread"):
-                self.reply_inline(f["thread"], change_text(f, self.a.reviewed_head))
         shown = {str(c["id"]): c for c in self.plan["new_comments"]}
         others = {str(c["id"]): c for c in self.plan.get("others", [])}
         elsewhere = []
+        # A changed status or severity is said where the finding is: in its thread, or in the
+        # conversation when it has none.
+        for f in clean["findings"]:
+            prev = old.get(f["id"])
+            if prev and (prev.get("status") != f["status"] or f.get("was")):
+                if f.get("thread"):
+                    self.reply_inline(f["thread"], change_text(f, self.a.reviewed_head))
+                else:
+                    elsewhere.append(f"**#{f['id']} {f['title']}**: {change_text(f, self.a.reviewed_head)}")
         # A point another reviewer already made is confirmed where they made it, not posted again.
         for f in confirms:
             c = others[f["ref"]]
@@ -210,7 +216,8 @@ class Poster:
     def finish(self) -> int:
         """Approve, withdraw or leave as is; then save the status comment."""
         lv = ghio.live(self.repo, self.pr)
-        action = state.approval_action(self.st, lv) if lv["head"] == self.st.get("head") else "none"
+        # approval_action approves only when the reviewed head is the live head.
+        action = state.approval_action(self.st, lv)
         if self.st.get("approve_blocked") and self.st["approve_blocked"].get("head") != lv["head"]:
             self.st["approve_blocked"] = None
         if action == "approve":
@@ -272,10 +279,15 @@ def confirmation(f: dict[str, Any]) -> str:
 def change_text(f: dict[str, Any], head: str) -> str:
     note = f.get("note") or ""
     if f["status"] == "fixed":
-        return f"Fixed in `{head[:7]}`: {note}"
-    if f["status"] == "dropped":
-        return f"Dropping #{f['id']}: {note}"
-    return f"Still open at `{head[:7]}`: {note}"
+        text = f"Fixed in `{head[:7]}`"
+    elif f["status"] == "dropped":
+        text = f"Dropping #{f['id']}"
+    else:
+        text = f"Still open at `{head[:7]}`"
+    if f.get("was"):
+        blocks = "blocking" if f["severity"] in state.BLOCKING else "non-blocking"
+        text += f", re-rated from {f['was']} to {f['severity']} ({blocks})"
+    return f"{text}: {note}"
 
 
 def short_reason(err: str) -> str:

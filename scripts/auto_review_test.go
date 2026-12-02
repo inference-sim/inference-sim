@@ -7,9 +7,12 @@ package scripts_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -364,7 +367,7 @@ func TestAutoReview_OnlyThePostJobWrites(t *testing.T) {
 	}
 	for name, j := range jobs {
 		for scope, level := range j.Permissions {
-			if level == "write" && name != "post" {
+			if level == "write" && name != "post" && (name != "find-pr" || scope != "actions") {
 				t.Errorf("job %s has %s: write; only post may write", name, scope)
 			}
 		}
@@ -642,5 +645,184 @@ assert c.startswith("**3. Confirmed: drops a request** (low, non-blocking)"), c
 print("ok")`)
 	if code != 0 || !strings.Contains(out, "ok") {
 		t.Errorf("tagging or the confirmation text is wrong:\n%s", out)
+	}
+}
+
+// A re-rating can clear a blocker as surely as a status change, so it needs a note, and the
+// change is recorded for posting where the finding is.
+func TestAutoReview_ReRatingNeedsANote(t *testing.T) {
+	f := finding(1, "open")
+	f["severity"] = "critical"
+	st := activeState("h", f)
+	quiet := map[string]any{"summary": "s", "findings": []any{map[string]any{"id": 1, "status": "open", "severity": "low"}}}
+	if _, code, out := arState(t, "validate", map[string]any{"state": st, "result": quiet}); code == 0 {
+		t.Errorf("a blocking finding was re-rated non-blocking without a note: %s", out)
+	}
+	noted := map[string]any{"summary": "s", "findings": []any{map[string]any{"id": 1, "status": "open", "severity": "low",
+		"note": "only reachable from a test helper (`x_test.go:4`)"}}}
+	got, code, out := arState(t, "validate", map[string]any{"state": st, "result": noted})
+	if code != 0 {
+		t.Fatalf("a re-rating with a note was refused: %s", out)
+	}
+	if was := got["findings"].([]any)[0].(map[string]any)["was"]; was != "critical" {
+		t.Errorf("the re-rating is not recorded for posting: was=%v", was)
+	}
+	same := map[string]any{"summary": "s", "findings": []any{map[string]any{"id": 1, "status": "open", "severity": "critical"}}}
+	if _, code, out := arState(t, "validate", map[string]any{"state": st, "result": same}); code != 0 {
+		t.Errorf("an unchanged severity now needs a note: %s", out)
+	}
+}
+
+// CI runs only for some bases. On another base no CI run will come, so a new head is reviewed at
+// the next event instead of waiting, and the status says so.
+func TestAutoReview_BaseWithoutCI(t *testing.T) {
+	for _, c := range []struct {
+		base, want string
+	}{{"main", "none"}, {"feature/x", "none"}, {"llm-d-r", "none"}, {"topic/x", "step"}, {"featurex", "step"}} {
+		snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h2", "base": c.base},
+			"state": activeState("h1"), "ci": "none"}
+		if got, _, out := arState(t, "decide", snap); got["mode"] != c.want {
+			t.Errorf("base %s with no CI: mode %v, want %s: %s", c.base, got["mode"], c.want, out)
+		}
+	}
+	st := activeState("h1")
+	st["base"] = "topic/x"
+	got, _, _ := arState(t, "render", map[string]any{"state": st, "live": map[string]any{}})
+	if !strings.Contains(got["body"].(string), "CI does not run for PRs into `topic/x`") {
+		t.Errorf("the status does not say a new commit waits for a comment:\n%s", got["body"])
+	}
+}
+
+// state.CI_BASES is the branch list ci.yml runs on.
+func TestAutoReview_CIBasesMatchCI(t *testing.T) {
+	var ci struct {
+		On struct {
+			PullRequest struct {
+				Branches []string `yaml:"branches"`
+			} `yaml:"pull_request"`
+		} `yaml:"on"`
+	}
+	if err := yaml.Unmarshal([]byte(readFileOrFail(t, filepath.Join("..", ".github", "workflows", "ci.yml"))), &ci); err != nil {
+		t.Fatal(err)
+	}
+	out, code := runPy(t, "", "-c", "import sys, json; sys.path.insert(0, 'auto_review'); import state; print(json.dumps(list(state.CI_BASES)))")
+	if code != 0 {
+		t.Fatal(out)
+	}
+	var bases []string
+	if err := json.Unmarshal([]byte(out), &bases); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(bases, ",") != strings.Join(ci.On.PullRequest.Branches, ",") {
+		t.Errorf("state.CI_BASES %v != ci.yml pull_request branches %v", bases, ci.On.PullRequest.Branches)
+	}
+}
+
+// A CI run on a PR from a fork names no PR, so find-pr looks the PR up by its head and dispatches
+// a run that waits for CI like an event-driven one. It holds no agent and writes only dispatches.
+func TestAutoReview_ForkPRsAreFollowed(t *testing.T) {
+	_, jobs, raw := loadAutoReview(t)
+	j, ok := jobs["find-pr"]
+	if !ok {
+		t.Fatal("no find-pr job: a CI run on a fork's PR would wake nothing")
+	}
+	if !strings.Contains(j.If, "pull_requests[0] == null") || !strings.Contains(jobs["triage"].If, "pull_requests[0] != null") {
+		t.Errorf("find-pr and triage must split workflow_run on whether it names a PR:\nfind-pr: %s\ntriage: %s", j.If, jobs["triage"].If)
+	}
+	for scope, level := range j.Permissions {
+		if level == "write" && scope != "actions" {
+			t.Errorf("find-pr has %s: write; it needs only actions: write to dispatch", scope)
+		}
+	}
+	b, _ := yaml.Marshal(j.Steps)
+	if !strings.Contains(string(b), "headRefOid") || !strings.Contains(string(b), "wait_ci=true") {
+		t.Errorf("find-pr does not match the PR by head or does not ask the run to wait for CI:\n%s", b)
+	}
+	if !strings.Contains(raw, `"$WAIT_CI" != true`) {
+		t.Errorf("a dispatched run with wait_ci still skips the CI wait")
+	}
+}
+
+// fakeGh puts a `gh` on PATH that logs its arguments and answers `pr view` with the given head;
+// the first `unknown` views report mergeable UNKNOWN.
+func fakeGh(t *testing.T, head string, unknown int) (dir string, env []string) {
+	t.Helper()
+	dir = t.TempDir()
+	script := `#!/bin/bash
+echo "$*" >> "$FAKE_DIR/calls"
+case "$*" in
+  "pr view"*)
+    n=$(cat "$FAKE_DIR/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_DIR/n"
+    m=MERGEABLE; if [ "$n" -le "$FAKE_UNKNOWN" ]; then m=UNKNOWN; fi
+    echo "{\"state\":\"OPEN\",\"headRefOid\":\"$FAKE_HEAD\",\"mergeable\":\"$m\",\"statusCheckRollup\":[]}";;
+  *"-X POST"*"/reviews"*) echo '{"id": 9}';;
+  *--paginate*) echo '[[]]';;
+  *"/comments"*) echo '{"id": 5}';;
+  *) echo '{}';;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"FAKE_DIR="+dir, "FAKE_HEAD="+head, "FAKE_UNKNOWN="+strconv.Itoa(unknown))
+	return dir, env
+}
+
+func runWith(t *testing.T, env []string, args ...string) (string, int) {
+	t.Helper()
+	cmd := exec.Command("python3", args...)
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	if err != nil && !errors.As(err, &exitErr) {
+		t.Fatal(err)
+	}
+	return string(out), cmd.ProcessState.ExitCode()
+}
+
+// A review of a head the PR has since left is not posted: findings at old lines would mislead.
+func TestAutoReview_StaleReviewIsNotPosted(t *testing.T) {
+	for _, c := range []struct {
+		live  string
+		posts bool
+	}{{"h1", true}, {"h2", false}} {
+		dir, env := fakeGh(t, c.live, 0)
+		ar := t.TempDir()
+		plan := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
+			"state": activeState("h0"), "new_comments": []any{}, "others": []any{}, "status_comment_id": nil, "base": "main"}
+		result := map[string]any{"summary": "Checked `h1`.", "findings": []any{map[string]any{"id": 1, "status": "open",
+			"severity": "high", "title": "t", "path": "a.go", "line": 3, "body": "why"}}}
+		for name, v := range map[string]any{"plan.json": plan, "result.json": result} {
+			b, _ := json.Marshal(v)
+			if err := os.WriteFile(filepath.Join(ar, name), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u",
+			"--reviewed-head", "h1", "--reviewed-tree", "t", "--review-outcome", "success")
+		if code != 0 {
+			t.Fatalf("post.py exit %d: %s", code, out)
+		}
+		calls := readFileOrFail(t, filepath.Join(dir, "calls"))
+		if posted := strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews"); posted != c.posts {
+			t.Errorf("live head %s: review posted=%v, want %v\n%s", c.live, posted, c.posts, calls)
+		}
+	}
+}
+
+// GitHub can answer UNKNOWN before it has checked the merge; the read asks again rather than
+// losing the approval, and the status says when it is still unknown.
+func TestAutoReview_MergeUnknownIsRetried(t *testing.T) {
+	_, env := fakeGh(t, "h", 2)
+	out, code := runWith(t, env, "-c", "import sys; sys.path.insert(0, 'auto_review'); import ghio; ghio.MERGE_WAIT_S = 0; "+
+		"print(ghio.pr_view('o/r', 1)['mergeable'])")
+	if code != 0 || strings.TrimSpace(out) != "MERGEABLE" {
+		t.Errorf("pr_view gave %q (exit %d), want MERGEABLE after two UNKNOWN reads", out, code)
+	}
+	live := map[string]any{"head": "h", "ci": "pass", "mergeable": "UNKNOWN", "my_reviews": []any{}}
+	got, _, _ := arState(t, "render", map[string]any{"state": activeState("h"), "live": live})
+	if !strings.Contains(got["body"].(string), "Ready to approve once GitHub reports") {
+		t.Errorf("the status does not say approval waits on the merge check:\n%s", got["body"])
 	}
 }

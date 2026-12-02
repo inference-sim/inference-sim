@@ -21,7 +21,7 @@ as github-actions[bot]: a visible summary plus a hidden marker holding this JSON
                    "ref" (the other reviewer's comment it confirms, or null)}],
      "handled_up_to": iso-time, "approve_blocked": {"head", "reason"}|null,
      "refused": str, "last_error": str, "run": url, "rounds": int, "paused": bool,
-     "superseded": {"reviewed", "by"}|null}
+     "superseded": {"reviewed", "by"}|null, "base": the PR's base branch}
 """
 
 from __future__ import annotations
@@ -56,6 +56,10 @@ MAX_ROUNDS = 10
 # deeper review, and never hold the merge.
 SEVERITIES = ("critical", "high", "medium", "low")
 BLOCKING = ("critical", "high")
+# The bases CI runs on (.github/workflows/ci.yml, on.pull_request.branches; pinned by
+# scripts/auto_review_test.go). A new head is reviewed once CI on it finishes; on any other base
+# no CI run will come, so a new head is reviewed at the next event on the PR.
+CI_BASES = ("main", "feature/**", "llm-d-r")
 # Posted text is for the author: lines that name the loop's own inputs are dropped, and paths in
 # the agent's checkout are made relative to the repository.
 INTERNAL_RE = re.compile(r"\b(result|context|others)\.json\b|\b(full|delta)\.diff\b|\brange-diff\.txt\b"
@@ -73,7 +77,7 @@ MAX_NOTE = 400
 def empty_state() -> dict[str, Any]:
     return {"v": 1, "active": False, "head": None, "tree": "", "requesters": [], "findings": [],
             "handled_up_to": "", "approve_blocked": None, "refused": "", "last_error": "", "run": "",
-            "rounds": 0, "paused": False, "superseded": None}
+            "rounds": 0, "paused": False, "superseded": None, "base": ""}
 
 
 def encode_marker(state: dict[str, Any]) -> str:
@@ -182,7 +186,9 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
             return out("step", "resumed by " + ", ".join(asked_by))
         return out("check", action) if action != "none" else out("none", "paused")
     moved = pr["head"] != st.get("head")
-    settled = snap.get("ci") in ("pass", "fail") or bool(snap.get("force"))
+    # No CI run will come for a base CI does not cover, so there is nothing to wait for.
+    settled = (snap.get("ci") in ("pass", "fail") or bool(snap.get("force"))
+               or not ci_covers(pr.get("base") or "main"))
     if (moved and settled) or claims:
         if int(st.get("rounds") or 0) >= int(snap.get("max_rounds") or MAX_ROUNDS):
             return out("pause", f"{st.get('rounds')} rounds reached")
@@ -253,6 +259,11 @@ def approval_action(st: dict[str, Any], live: dict[str, Any]) -> str:
     if open_ and approved:
         return "withdraw"
     return "none"
+
+
+def ci_covers(base: str) -> bool:
+    """Whether CI runs for a PR into this base (CI_BASES, `**` as in Actions' branch filters)."""
+    return any(base == b or (b.endswith("/**") and base.startswith(b[:-2])) for b in CI_BASES)
 
 
 def blocking_open(f: dict[str, Any]) -> bool:
@@ -353,6 +364,11 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
         note = clean_text(f.get("note"), MAX_NOTE)
         if prev is not None and prev.get("status") != status and not note.strip():
             raise ValueError(f"finding #{fid} changed status without a note")
+        # A re-rating can clear a blocker as surely as a status change, so it carries the same
+        # obligation: a note with the evidence, which post.py posts where the finding is.
+        rerated = prev is not None and severity != (prev.get("severity") or "high")
+        if rerated and not note.strip():
+            raise ValueError(f"finding #{fid} changed severity without a note")
         body = clean_text(f.get("body"), MAX_BODY)
         if prev is None and not body.strip():
             raise ValueError(f"new finding #{fid} has no body")
@@ -367,6 +383,7 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
                     "line": line if line is not None else (None if prev is None else prev.get("line")),
                     "source": clean_text(f.get("source") or (prev or {}).get("source") or "review", 80),
                     "thread": (prev or {}).get("thread"), "note": note,
+                    "was": (prev.get("severity") or "high") if rerated else None,
                     "ref": (prev or {}).get("ref") if prev else (str(ref) if ref is not None else None),
                     "body": body if prev is None else "", "new": prev is None})
     missing = sorted(set(old) - seen)
@@ -407,6 +424,13 @@ def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
         lines.append("")
         lines.append(f"Reviewed `{head}`" + (f" (tree `{tree}`)" if tree else "")
                      + f" · approved: {approved} · CI: {live.get('ci') or 'unknown'} · merge: {merge}")
+        if live.get("mergeable") not in ("MERGEABLE", "CONFLICTING") and approval_action(
+                st, live | {"mergeable": "MERGEABLE"}) == "approve":
+            lines += ["", "Ready to approve once GitHub reports whether the branch merges cleanly; "
+                          "the next run checks again."]
+        if st.get("base") and not ci_covers(st["base"]):
+            lines += ["", f"CI does not run for PRs into `{st['base']}`, so a new commit is reviewed "
+                          "at the next comment on this PR."]
         blocked = st.get("approve_blocked") or {}
         if blocked.get("head") and blocked["head"] == st.get("head"):
             lines += ["", f"Ready to approve, but this workflow could not approve: {blocked.get('reason')}. "

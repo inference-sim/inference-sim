@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 from typing import Any
 
 import state
@@ -34,9 +35,20 @@ def paginate(path: str) -> list[Any]:
     return [item for page in pages for item in page]
 
 
+# GitHub works out whether a PR merges cleanly only when asked, so a read can say UNKNOWN; it
+# usually knows within seconds. Approval needs MERGEABLE, so pr_view asks again before giving up.
+MERGE_RETRIES = 4
+MERGE_WAIT_S = 5
+
+
 def pr_view(repo: str, pr: int) -> dict[str, Any]:
     fields = "number,title,state,author,headRefOid,baseRefName,mergeable,body,closingIssuesReferences,statusCheckRollup"
-    return gh_json(["pr", "view", str(pr), "--repo", repo, "--json", fields])
+    for attempt in range(MERGE_RETRIES + 1):
+        v = gh_json(["pr", "view", str(pr), "--repo", repo, "--json", fields])
+        if v.get("mergeable") != "UNKNOWN" or v.get("state") != "OPEN" or attempt == MERGE_RETRIES:
+            return v
+        time.sleep(MERGE_WAIT_S)
+    return v
 
 
 def status_comment(repo: str, pr: int) -> tuple[int | None, dict[str, Any] | None]:
