@@ -1,0 +1,1 @@
+scenario <scenarios>/sglang-llama-no-context.yaml: the SGLang engine block must state context_length: the catalog graph carries no context window (inference-sim/inference-sim#2344)
