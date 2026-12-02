@@ -8,33 +8,33 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 
 | | cells |
 |---|---|
-| cells | 4800 |
-| simulate | 2580 |
+| cells | 4848 |
+| simulate | 2604 |
 | refused, a limit (capacity or upstream) | 104 |
-| refused, a defect | 2116 |
+| refused, a defect | 2140 |
 
 ## By engine and chip
 
 | engine | chip | simulate | limit | defect |
 |---|---|---|---|---|
-| sglang | b200 | 46 | 16 | 338 |
-| sglang | b300 | 46 | 16 | 338 |
-| sglang | gb200-nvl72 | 46 | 16 | 338 |
-| sglang | gb300 | 46 | 16 | 338 |
-| sglang | h100 | 26 | 20 | 354 |
-| sglang | h200 | 26 | 12 | 362 |
-| vllm | b200 | 392 | 0 | 8 |
-| vllm | b300 | 392 | 0 | 8 |
-| vllm | gb200-nvl72 | 392 | 0 | 8 |
-| vllm | gb300 | 392 | 0 | 8 |
-| vllm | h100 | 384 | 8 | 8 |
-| vllm | h200 | 392 | 0 | 8 |
+| sglang | b200 | 46 | 16 | 342 |
+| sglang | b300 | 46 | 16 | 342 |
+| sglang | gb200-nvl72 | 46 | 16 | 342 |
+| sglang | gb300 | 46 | 16 | 342 |
+| sglang | h100 | 26 | 20 | 358 |
+| sglang | h200 | 26 | 12 | 366 |
+| vllm | b200 | 396 | 0 | 8 |
+| vllm | b300 | 396 | 0 | 8 |
+| vllm | gb200-nvl72 | 396 | 0 | 8 |
+| vllm | gb300 | 396 | 0 | 8 |
+| vllm | h100 | 388 | 8 | 8 |
+| vllm | h200 | 396 | 0 | 8 |
 
 ## Defects, by issue
 
 | issue | cause | cells | models |
 |---|---|---|---|
-| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1736 | 82 |
+| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1760 | 83 |
 | inference-sim/inference-sim#2346 | the SGLang engine does not lower this architecture, chip or setting | 24 | 2 |
 | inference-sim/inference-sim#2351 | the SGLang engine does not model prefill/decode disaggregation | 260 | 25 |
 | inference-sim/inference-sim#2650 | the SGLang engine does not lower this architecture, chip or setting | 96 | 8 |
@@ -47,9 +47,9 @@ The share of the prices a cell's pools hold that each method supplies, summed ov
 
 | chip | measured | calibrated | transferred | literature | vendor_spec | roofline | assumed | not_charged |
 |---|---|---|---|---|---|---|---|---|
-| h100 | 65.0% | 0.0% | 0.3% | 0.3% | 8.0% | 0.0% | 25.9% | 0.6% |
+| h100 | 65.0% | 0.0% | 0.3% | 0.3% | 8.0% | 0.0% | 25.8% | 0.6% |
 | h200 | 64.1% | 0.0% | 1.5% | 0.3% | 8.1% | 0.0% | 25.3% | 0.6% |
 | b200 | 62.3% | 0.0% | 2.3% | 0.3% | 7.9% | 0.0% | 26.6% | 0.6% |
 | b300 | 63.8% | 0.0% | 0.0% | 0.0% | 8.1% | 0.0% | 27.5% | 0.6% |
-| gb200-nvl72 | 73.9% | 0.0% | 3.5% | 0.3% | 8.1% | 0.0% | 13.6% | 0.6% |
-| gb300 | 55.4% | 0.0% | 0.0% | 0.0% | 8.3% | 0.0% | 35.6% | 0.6% |
+| gb200-nvl72 | 73.9% | 0.0% | 3.5% | 0.3% | 8.1% | 0.0% | 13.5% | 0.6% |
+| gb300 | 55.5% | 0.0% | 0.0% | 0.0% | 8.3% | 0.0% | 35.6% | 0.6% |
