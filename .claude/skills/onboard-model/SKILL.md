@@ -243,10 +243,17 @@ is usually its own catalog entry, not a flag on one entry — run Phase 1 Step C
 check and this derivation separately per variant/draft model actually in scope. A deferred/unpriced
 piece is fine to leave as a cited, open issue — same "report, don't block" posture as Phase 1.
 Adding any catalog entry shifts the repo's catalog-hash byte-gate goldens
-(`testdata/bytegate/golden/*.json`) — regenerate them and state the change explicitly, same
-discipline as the oracle goldens in Phase 5. **Done when:** `derive_graph.py` succeeds, whatever
-else the precedent commits revealed is also done, and `docs/support-matrix.md` (regenerated via
-`go test ./cmd -run ClusterMatrix -update-matrix`) reflects it.
+(`testdata/bytegate/golden/*.json`) — regenerate them, and state the change in the exact form
+`scripts/golden-change-check.sh` requires, not just prose describing it: a line starting
+literally `Golden change:`, followed by at least 8 words (same line or the lines below it, up to
+the next blank line), in the commit that moves the goldens. For example: `Golden change: the six
+byte-gate goldens move only in data.catalog.hash and data.catalog.combined_hash, because the
+catalog gains the <model> entry; no metric, request or breakdown field changes.` A prose
+explanation elsewhere in the message doesn't satisfy the check — it only recognizes that literal
+prefix. Same discipline as the oracle goldens in Phase 5. **Done when:** `derive_graph.py`
+succeeds, whatever else the precedent commits revealed is also done, and
+`docs/support-matrix.md` (regenerated via `go test ./cmd -run ClusterMatrix -update-matrix`)
+reflects it.
 
 ## Phase 3 — registry/pricing
 
@@ -347,8 +354,13 @@ expected `simulate` means something upstream didn't actually land clean, whateve
 **Close by self-reviewing, then opening exactly one PR.** Once everything above is done, review
 the whole diff yourself before anyone else does (this repo's own PR-workflow discipline:
 self-audit before commit — the `blis-pr-review` skill, if available, is built for exactly this).
-Then open **one** PR for the whole onboarding — not one per phase, not a draft-first pile — per
-the standing instruction that this lands as a single combined change at the end.
+If any byte-gate golden moved (Phase 2), check the `Golden change:` statement actually satisfies
+the CI gate before pushing, not after:
+`git log --format=%B origin/main..HEAD | bash scripts/golden-change-check.sh origin/main HEAD` —
+a prose description that doesn't use that exact line prefix will pass your own read-through and
+still fail CI. Then open **one** PR for the whole onboarding — not one per phase, not a
+draft-first pile — per the standing instruction that this lands as a single combined change at
+the end.
 
 ## Common mistakes
 
