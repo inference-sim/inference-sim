@@ -435,10 +435,10 @@ def test_a_fold_never_trains_on_a_row_of_the_group_it_grades(tmp_path, monkeypat
 def test_the_artifact_carries_held_out_grades_for_every_front(fitted):
     tmp, out, roles, art = fitted
     g = art["chosen"]["grades"]
-    assert {"fit", "simulator_alone", "all_points_rule"} <= set(g)
+    assert {"decision_stage", "simulator_alone", "all_points_rule"} <= set(g)
     for f in F.FRONTS:
-        assert 0 <= g["fit"][f]["front_f1"] <= 1 and g["fit"][f]["cases"] == 3
-        assert g["fit"][f]["configuration_order"] is not None and g["fit"][f]["ordered_pairs"] > 0
+        assert 0 <= g["decision_stage"][f]["front_f1"] <= 1 and g["decision_stage"][f]["cases"] == 3
+        assert g["decision_stage"][f]["configuration_order"] is not None and g["decision_stage"][f]["ordered_pairs"] > 0
         assert g["simulator_alone"][f]["front_f1"] is not None
     cv = art["chosen"]["cross_validation"]
     assert cv["by"] == "group" and sorted(h for fold in cv["folds"] for h in fold["held_out"]) == ["model-0|h100", "model-1|h200", "model-2|b200"]
@@ -474,14 +474,14 @@ def test_a_fit_that_cannot_be_graded_is_refused(tmp_path):
         F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out")))
     assert not (tmp_path / "out").exists()
     art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out", "--cv-by", "case")))      # graded by case instead
-    assert art["chosen"]["cross_validation"]["by"] == "case" and art["chosen"]["grades"]["fit"]["XI"]["cases"] == 3
+    assert art["chosen"]["cross_validation"]["by"] == "case" and art["chosen"]["grades"]["decision_stage"]["XI"]["cases"] == 3
 
 
 def test_no_artifact_is_written_without_grades(tmp_path):
     class Dummy:
         def save_model(self, p):
             open(p, "w").write("{}")
-    for grades in (None, {}, {"fit": {f: {"front_f1": None} for f in F.FRONTS}}):
+    for grades in (None, {}, {"decision_stage": {f: {"front_f1": None} for f in F.FRONTS}}):
         with pytest.raises(F.Refusal, match="DEC-5"):
             F.write_artifact(str(tmp_path / "o"), {f: Dummy() for f in F.FRONTS}, {f: Dummy() for f in F.FRONTS}, "sha256:" + "0" * 64,
                              dict(fit=1, select=0, validate=0), 0.05, COMMIT, {}, grades, {})

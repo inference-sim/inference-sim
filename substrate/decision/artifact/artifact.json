@@ -771,7 +771,7 @@
    "numpy": "2.5.5"
   },
   "grades": {
-   "fit": {
+   "decision_stage": {
     "XI": {
      "front_f1": 0.7050767381225924,
      "cases": 83,

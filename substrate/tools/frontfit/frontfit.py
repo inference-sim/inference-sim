@@ -833,7 +833,7 @@ def select_hp(P, pairs, include, graded_keys, key_col, n_folds, eps):
         cases = case_index(P, np.where(include & held)[0])
         for h in range(len(HPS)):
             models, fallbacks, _, _ = fit_all(pairs, inc, {f: h for f in FRONTS})
-            g = grade_cases(P, cases, {"fit": system_combined(models, fallbacks)}, eps)["fit"]
+            g = grade_cases(P, cases, {"decision_stage": system_combined(models, fallbacks)}, eps)["decision_stage"]
             for f in FRONTS:
                 if g[f]["front_f1"] is not None:
                     score[(h, f)].append(g[f]["front_f1"])
@@ -883,7 +883,7 @@ def cross_validate(P, pairs, include, a, hp, eps):
         raise Refusal(f"DEC-5: the fit must be graded on held-out units, and the points hold {len(keys)} {a.cv_by}(s); "
                       f"give runs of at least two {'model-chip groups' if a.cv_by == 'group' else 'cases'}, or grade by case with --cv-by case")
     folds = folds_of(keys, a.folds)
-    out = {"fit": Tally(), "simulator_alone": Tally(), "all_points_rule": Tally()}
+    out = {"decision_stage": Tally(), "simulator_alone": Tally(), "all_points_rule": Tally()}
     cert = CertTally()
     held_cases, record = {}, []
     sim_only = system_simulator_alone(eps)
@@ -901,10 +901,10 @@ def cross_validate(P, pairs, include, a, hp, eps):
             for idx in cases.values():
                 sim, meas, cfg, conc = front_arrays(P, idx, f)
                 cert.add(f, certify_outcomes(sim, meas, cfg, conc, fold_cert["fronts"][f]["bound"], math.log(1 + eps)))
-        g = grade_cases(P, cases, {"fit": system_combined(models, fallbacks), "simulator_alone": sim_only}, eps)
+        g = grade_cases(P, cases, {"decision_stage": system_combined(models, fallbacks), "simulator_alone": sim_only}, eps)
         held_cases.update(cases)
         record.append(dict(held_out=sorted(fold), points=int(sum(len(v) for v in cases.values())), cases=len(cases)))
-        for name in ("fit", "simulator_alone", "all_points_rule"):
+        for name in ("decision_stage", "simulator_alone", "all_points_rule"):
             for f in FRONTS:
                 r = g[name][f]
                 t = out[name]
@@ -945,7 +945,7 @@ def writer_commit(override):
 
 def write_artifact(out, models, fallbacks, digest, role_counts, eps, commit, chosen, grades, certification, context=None):
     """Write the models and artifact.json. DEC-5: an artifact is written only with the held-out grades of every front."""
-    if not grades or "fit" not in grades or any(grades["fit"].get(f, {}).get("front_f1") is None for f in FRONTS):
+    if not grades or "decision_stage" not in grades or any(grades["decision_stage"].get(f, {}).get("front_f1") is None for f in FRONTS):
         raise Refusal("DEC-5: no held-out grade for every front, so no artifact is written")
     os.makedirs(out, exist_ok=True)
     for f in FRONTS:
@@ -1078,7 +1078,7 @@ def main(argv=None):
     g = art["chosen"]["grades"]
     print(f"wrote {a.out}: training data {art['training_data_hash']}, role counts {art['role_counts']}")
     for f in FRONTS:
-        r = g["fit"][f]
+        r = g["decision_stage"][f]
         s = g["simulator_alone"][f]
         print(f"  {f}: held-out front F1 {r['front_f1']:.3f} (simulator alone {s['front_f1'] if s['front_f1'] is None else round(s['front_f1'], 3)}), "
               f"configuration order {r['configuration_order']}")
