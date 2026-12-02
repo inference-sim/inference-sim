@@ -7708,9 +7708,23 @@
     {
       "name": "cpu_offload_gb",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2622"
+        "traces": [
+          "core/kernelmodel/weight_offload_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "thresholds": [
+          {
+            "value": 0,
+            "closed": "below"
+          }
+        ],
+        "covered_classes": [
+          1
+        ]
       },
       "estimation": {
         "rule": "none"

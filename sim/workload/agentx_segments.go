@@ -197,7 +197,7 @@ const (
 	agxTokEOS       = sim.TokenID(4)
 	agxTokSystem    = sim.TokenID(5)
 	agxMarkerTokens = 10
-	agxContentBase  = 1 << 20
+	agxContentBase  = 1 << 10
 )
 
 // agxTemplateOverhead is the template and marker tokens a message list adds to its content.

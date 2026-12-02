@@ -43,6 +43,8 @@ type KVLayerRun struct {
 	Alignment       int
 	StrideAlignment int
 	BoundedReplay   bool
+	// BlockOutermost marks a run whose backend supports block-outermost layouts only (kv.Layer).
+	BlockOutermost bool
 	// Draft marks a run of the drafter's layers: vLLM marks every attention layer the drafter
 	// registers is_draft_layer (vllm/v1/worker/gpu/spec_decode/speculator.py:225-242@4ba787ec),
 	// and its spec is_draft (vllm/v1/worker/gpu/attn_utils.py:150-151), which tags the groups that
@@ -85,7 +87,7 @@ func (m *Model) KVLayers() ([]KVLayerRun, error) {
 // serving is what the layers' caches turn on beside the graph and the pool.
 func (m *Model) serving(runner string) deepseekServing {
 	return deepseekServing{runner: runner, family: m.id.capabilityMajor, cacheDType: m.cacheDType,
-		indexer: m.indexerRules, mamba: m.resolved.mamba, mambaErr: m.resolved.mambaErr}
+		indexer: m.indexerRules, paging: m.pagingRules, mamba: m.resolved.mamba, mambaErr: m.resolved.mambaErr}
 }
 
 // PipelineStages is the pool's pipeline_parallel_size, at least one.
@@ -214,6 +216,7 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 	}
 	tp := max(pool.Parallel.TP, 1)
 	glm5 := isGlm5Next(g)
+	packedScorers := packedDSAKinds(g)
 	var runs []KVLayerRun
 	plain, shared := true, false
 	// Beside recurrent layers a model is a hybrid, whose groups are sized by page bytes, and an
@@ -251,6 +254,26 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 				continue
 			}
 			if n.Op != model.OpAttention {
+				continue
+			}
+			if hybridMLA && packedScorers[id] && !n.ReadsEngineKV() && n.AttentionKind == model.AttentionGQA && n.CompressRatio < 2 {
+				continue // a packed DSA layer's indexer scorer registers its caches with its main node
+			}
+			if scorer := packedDSAScorer(kinds[id], n); scorer != nil && hybridMLA {
+				// A sparse-MLA layer beside recurrent layers whose indexer keeps one key a token
+				// registers the indexer's key cache and the main latent, packed into a block row.
+				pr, err := packedDSALayerRuns(g, id, *scorer, n, engine, false)
+				if err != nil {
+					return nil, err
+				}
+				plain = false
+				for _, r := range pr {
+					if l := len(runs) - 1; l >= 0 && sameRun(runs[l], r) {
+						runs[l].Count++
+					} else {
+						runs = append(runs, r)
+					}
+				}
 				continue
 			}
 			if glm5 && n.AttentionKind == model.AttentionSparseMLA {
@@ -373,6 +396,15 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 					case c.Owned && c.Kind == model.CacheKV,
 						c.Owned && c.Kind == model.CacheWindow && n.AttentionKind == model.AttentionSWA && c.Window == n.Window:
 						r.StateBytes = statedHeadBytes(n, c, ds.cacheDType, g)
+					case c.Owned && c.Kind == model.CacheIndex && n.AttentionKind == model.AttentionGQA:
+						// The MTP module is a decoder layer built with a sparse attention (MiniMaxM3DecoderLayer
+						// force_sparse_attn, vllm/models/minimax_m3/nvidia/mtp.py), so it registers the indexer's
+						// key cache as a target sparse layer does, marked the drafter's.
+						b, err := m3IndexerElemBytes(engine.IndexerKVDType, c, n.HeadDim)
+						if err != nil {
+							return nil, fmt.Errorf("drafter layer kind %s: %w", id, err)
+						}
+						r.Spec, r.NumKVHeads, r.ElemBytes = "indexer", 1, b
 					default:
 						return nil, fmt.Errorf("drafter layer kind %s states a %s cache, which is not mapped to a KV cache spec", id, c.Kind)
 					}
@@ -381,6 +413,15 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 					r.Spec, r.SlidingWindow = "sliding_window", n.Window
 				}
 				mlaLatent(&r, n, hybridMLA)
+				if r.Spec == "mla" && hasPackedDSA(g) {
+					// A dense MLA drafter's latent shares the packed row with the target's: its page
+					// is stated, not taken from the memory model's remainder (as the target's is).
+					elem, err := attentionElemBytes(engine.CacheDType, g)
+					if err != nil {
+						return nil, fmt.Errorf("drafter layer kind %s: %w", id, err)
+					}
+					r.ElemBytes, r.BlockSize, r.BlockOutermost = int(elem), engine.BlockSize, true
+				}
 				plain = plain && r.Spec == "full"
 				if l := len(runs) - 1; l >= 0 && sameRun(runs[l], r) {
 					runs[l].Count++
@@ -477,6 +518,9 @@ type deepseekServing struct {
 	// indexer resolves attention_config.indexer_kv_dtype for the DeepSeek indexer; nil when the
 	// release's rules carry no such rule.
 	indexer indexerKVDTypeRules
+	// paging is the release's rule for the page the attention backends give an owned cache, nil where
+	// the rules carry none (SUB-15).
+	paging pagingRules
 	// mamba is the spec the model's recurrent layers build (planMamba), nil for a model with none,
 	// and mambaErr why they are not mapped.
 	mamba    *mambaPlan
@@ -557,6 +601,13 @@ func deepseekKVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 			scorer := n.Role == "block_index_scores"
 			for i := range n.Caches {
 				c := &n.Caches[i]
+				if c.Owned && ds.paging != nil {
+					if b, a, ok := ds.paging.Paging(g.Global.Architecture, ds.family, c.Name); ok {
+						paged := *c
+						paged.BlockSize, paged.PageAlignment = b, a
+						c = &paged
+					}
+				}
 				if !c.Owned {
 					continue
 				}
@@ -680,4 +731,16 @@ func v4CompressorState(c *model.Cache, ratio, alignment int) KVLayerRun {
 	}
 	return KVLayerRun{Spec: "sliding_window_mla", SlidingWindow: coff * ratio, NumKVHeads: 1,
 		HeadSize: c.BytesPerEntry / 4, BlockSize: block, ElemBytes: 4, Alignment: alignment}
+}
+
+// pagingRules is the release's rule for the page the attention backends give an owned cache of an
+// architecture on a chip of a capability family.
+type pagingRules interface {
+	Paging(architecture string, family int, cache string) (blockSize, pageAlignment int, ok bool)
+}
+
+// pagingOf is the rules' paging question, nil where they carry none.
+func pagingOf(r enginefacts.EngineRules) pagingRules {
+	p, _ := r.(pagingRules)
+	return p
 }

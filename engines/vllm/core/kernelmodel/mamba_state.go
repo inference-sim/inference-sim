@@ -277,10 +277,24 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 		return refuse("block_size %d beside MLA attention: above 128 and not a multiple of it, the result depends on the least "+
 			"common multiple of the MLA backends' smallest kernel blocks, which the install selects", block)
 	}
+	// A model that packs every layer's page into one block row sizes the row itself, from the
+	// alignment lcm(backend_block_alignment, checkpoint_alignment) (interface.py:1170-1189@0fda86a3):
+	// the checkpoint alignment is the prefill checkpoint's with prefix caching on, else 1.
+	var packed int64
+	if attn.packed {
+		checkpoint := int64(1)
+		if mode == "align" && run.PrefillCheckpointAlignment > 0 {
+			checkpoint = int64(run.PrefillCheckpointAlignment)
+		}
+		packed, err = packedBlockOf(g, e, env.tp, attn.page1Token, page, lcm64(int64(attn.kernelMin), checkpoint))
+		if err != nil {
+			return refuse("%v", err)
+		}
+	}
 	hb, err := vllm.AlignHybridBlockSize(vllm.HybridBlockInput{
 		Block: block, AttnPage1Token: attn.page1Token, MambaPage: page,
 		KernelBlockMin: attn.kernelMin, BackendBlockLCM: attn.kernelMin, MLA: attn.mla,
-		MambaCacheMode: mode, MambaBlockSize: mambaBlock,
+		MambaCacheMode: mode, MambaBlockSize: mambaBlock, Packed: packed,
 	})
 	if err != nil {
 		return refuse("%v", err)
@@ -503,6 +517,8 @@ func kdaPrefillBackend(capability int, modelBF16 bool, headDim, ssmBytes int) st
 type attentionFacts struct {
 	present bool
 	mla     bool
+	// packed is a packed DSA model: its layers' pages share one block row, which the model sizes.
+	packed bool
 	// kernelErr is why the attention backend's smallest kernel block is not known.
 	kernelErr error
 	// page1Token is the page of one token on a rank in bytes; kernelMin the smallest kernel block
@@ -521,8 +537,14 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 	var out attentionFacts
 	var shape [3]int
 	var err error
+	packedKinds := packedDSAKinds(g)
 	visit := func(id string, n model.Node) {
 		if n.Op != model.OpAttention || err != nil {
+			return
+		}
+		// A packed DSA layer's indexer scorer keeps caches of its own that size no page of the
+		// model's attention (packedDSALayerRuns).
+		if packedKinds[id] && !n.ReadsEngineKV() && n.AttentionKind == model.AttentionGQA && n.CompressRatio < 2 {
 			return
 		}
 		// A sparse-GQA layer's indexer scorer keeps caches of its own that size no page of the
@@ -535,7 +557,7 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 		// GLM-5.3-Flash's sparse-MLA layer is an MLAAttentionSpec of its main latent
 		// (glm5NextLayerRuns); its indexer's scorer keeps caches of its own that size no page of the
 		// model's attention.
-		sparseMLA := n.AttentionKind == model.AttentionSparseMLA && isGlm5Next(g)
+		sparseMLA := n.AttentionKind == model.AttentionSparseMLA && (isGlm5Next(g) || packedKinds[id])
 		if sparseMLA && !n.ReadsEngineKV() {
 			return
 		}
@@ -568,6 +590,7 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 				"block size from one model-level page (model_config.get_head_size)", id)
 		}
 		out.present, out.mla, shape = true, mla, geo
+		out.packed = out.packed || packedKinds[id] && sparseMLA
 	}
 	stackNodes(g, g.Stack, visit)
 	if sp := g.Speculator; sp != nil && e.Speculative != nil && e.Speculative.NumSpecTokens > 0 {

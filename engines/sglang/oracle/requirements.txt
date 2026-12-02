@@ -13,7 +13,7 @@
 torch==2.14.1+cpu
 triton==3.8.0
 #
-# Every other entry of SGLang's dependency list (python/pyproject.toml:24-101@297e54fd), with its
+# Every other entry of SGLang's dependency list (python/pyproject.toml, the dependency list at c4af57ff), with its
 # own pin where SGLang gives one, except these, which are not installed:
 #   CUDA-only kernels and runtimes: cuda-python, flash-attn-4, flashinfer_python[cu13],
 #     humming-kernels[cu13], nvidia-cutlass-dsl[cu13], nvidia-mathdx, nvshmem4py-cu13,
@@ -26,6 +26,7 @@ triton==3.8.0
 aiohttp
 anthropic>=0.20.0
 apache-tvm-ffi==0.1.11
+blake3>=1.0.0
 blobfile==3.0.0
 build
 compressed-tensors==0.18.0
@@ -36,6 +37,9 @@ easydict
 einops
 fastapi
 gguf
+grpcio>=1.81.1
+grpcio-health-checking>=1.81.1
+grpcio-reflection>=1.81.1
 interegular
 IPython
 kernels>=0.14.1,<0.15
@@ -53,8 +57,9 @@ orjson
 outlines==0.1.11
 packaging
 partial_json_parser
-pillow
+pillow<13
 prometheus-client>=0.20.0
+protobuf>=6.33.5
 psutil
 pybase64
 pydantic
@@ -66,11 +71,10 @@ requests
 scipy
 sentencepiece==0.2.1
 setproctitle
-smg-grpc-servicer>=0.9.0
 soundfile==0.13.1
 tiktoken
 timm==1.0.25
-tml-renderers==0.1.0 ; (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64')
+tml-renderers==0.4.2 ; (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64')
 tokenizers==0.23.2
 tqdm
 transformers==5.19.0

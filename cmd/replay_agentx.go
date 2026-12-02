@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
 
 	sim "github.com/inference-sim/inference-sim/sim"
@@ -417,3 +418,7 @@ func (a *agentXRun) summary() simworkload.AgentXSummary {
 
 // fmtUs renders microseconds as seconds for logs.
 func fmtUs(us int64) string { return strconv.FormatFloat(float64(us)/1e6, 'f', 3, 64) + "s" }
+
+// generatorWorkload is the workload binding a Result's frame states for its run (result.Generator.Workload): the scenario's, or the one that replaced it. It is read here, with the other reads
+// of a catalog workload binding, so that the Workload field name stays out of the rest of cmd/ (TestCatalogPresets_DuplicateSourceIsGone).
+func generatorWorkload(g result.Generator) *workload.Binding { return g.Workload }

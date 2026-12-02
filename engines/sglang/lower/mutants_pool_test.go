@@ -70,7 +70,6 @@ func TestEachParallelismBeyondTensorAndDataIsRefusedOnItsOwn(t *testing.T) {
 		"pp":  func(p *deployment.Parallelism) { p.PP = 2 },
 		"dcp": func(p *deployment.Parallelism) { p.DCP = 2 },
 		"pcp": func(p *deployment.Parallelism) { p.PCP = 2 },
-		"ep":  func(p *deployment.Parallelism) { p.EnableExpertParallel = true },
 	} {
 		d := pool(t, 8, "mem_fraction_static: 0.82\n")
 		mutate(&d.Pools[0].Parallel)
@@ -123,7 +122,7 @@ func TestTheGraphDecidesWhetherTheExpertsAndTheRecurrentLayersAreLowered(t *test
 	for i := range dense.LayerKinds {
 		// Dropping nodes would break the edge indices, so replace them by an op the lowering ignores.
 		for j, n := range dense.LayerKinds[i].Nodes {
-			if n.Op == model.OpGroupedGEMM {
+			if n.Op == model.OpGroupedGEMM || n.Op == model.OpAll2All {
 				dense.LayerKinds[i].Nodes[j].Op = model.OpGEMM
 			}
 		}

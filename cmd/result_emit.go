@@ -149,6 +149,7 @@ func emitRunResult(p postRun) {
 	}
 	eng := engineSection(aggregated, sum, raw, series, prefixCacheRecords, acceptanceRecord, poolAcceptanceRecords(), instanceSections(cs, sum), p.agentic)
 	addBusy(eng, cs, docs.Deployment, sum)
+	addClassShares(eng, cs, docs.Deployment, sum)
 	out := resultMetrics{
 		Aggregated:      aggregated,
 		Ledger:          resultLedger(cs),

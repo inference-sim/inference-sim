@@ -67,6 +67,7 @@ func TestEngineFieldNames(t *testing.T) {
 		"stream_interval":                        "--stream-interval",
 		"disable_hybrid_kv_cache_manager":        "--disable-hybrid-kv-cache-manager / --no-disable-hybrid-kv-cache-manager",
 		"language_model_only":                    "--language-model-only / --no-language-model-only",
+		"cpu_offload_gb":                         "--cpu-offload-gb",
 		"kv_cache_memory_bytes":                  "--kv-cache-memory-bytes",
 		"prefix_match_unit":                      "--prefix-match-unit",
 		"prefix_cache_retention_interval":        "--prefix-cache-retention-interval",

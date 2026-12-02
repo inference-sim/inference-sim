@@ -193,6 +193,21 @@ const (
 	ResourceHost       Resource = "host"
 )
 
+// Class is a kernel class, the unit a step's time is reported in (design section 9.5): a group of kernels priced by one coefficient family, and the host time that no device work
+// covers as a class of its own.
+type Class string
+
+const (
+	ClassUncoveredHost  Class = "uncovered_host"
+	ClassGroupedMoE     Class = "grouped_moe"
+	ClassMLAAttention   Class = "mla_attention"
+	ClassOtherAttention Class = "other_attention"
+	ClassDenseGEMM      Class = "dense_gemm"
+	ClassElementwise    Class = "elementwise"
+	ClassCollectives    Class = "collectives"
+	ClassKVTransfer     Class = "kv_transfer"
+)
+
 // StepEstimate brackets a step and names its bottleneck.
 type StepEstimate struct {
 	// Overlap assumes perfect overlap WITHIN a stage; NoOverlap assumes none anywhere.
@@ -222,6 +237,10 @@ type StepEstimate struct {
 
 	// PerResource is the per-resource sum, for a caller that needs to see why.
 	PerResource map[Resource]time.Duration
+
+	// PerClass is the step's NoOverlap time by kernel class, with the uncovered host time as a class of its own: the entries sum to NoOverlap (to the nanosecond each is
+	// rounded to). A class with no time is absent. It is the answer to where the step's time goes; it changes no price.
+	PerClass map[Class]time.Duration
 
 	// Stages splits the step by pipeline stage, in pipeline order, where the deployment
 	// runs more than one (pp > 1); nil for a single stage.

@@ -76,9 +76,16 @@ def engine_code_ids(path: Path = INPUT) -> dict[str, dict[str, str]]:
     return out
 
 
-def code_ids_of(name: str, ids: dict[str, dict[str, str]]) -> list[str]:
-    """The CodeIDs an entry of this name lists: both engines', sorted, equal ids once."""
-    return sorted(set(ids[code_path_of(name)].values()))
+def code_ids_of(name: str, ids: dict[str, dict[str, str]], engines: list[str] | None = None) -> list[str]:
+    """The CodeIDs an entry of this name lists: both engines', sorted, equal ids once; or, for an entry
+    whose value was measured on one engine's code (a `# engine: <name>` line in its block), that engine's."""
+    path = ids[code_path_of(name)]
+    if engines:
+        missing = [e for e in engines if e not in path]
+        if missing:
+            raise SystemExit(f"{name}: no CodeID for engine {missing}")
+        return sorted({path[e] for e in engines})
+    return sorted(set(path.values()))
 
 
 SCOPE_LINE = re.compile(r"^(      scope: \{hardware: \[)([^\]]*)(\])(, model: \[[^\]]*\])?(, host_cpu: \[[^\]]*\])?(\})$")
@@ -94,5 +101,5 @@ def keyed_scope(line: str, cpus: dict[str, str]) -> str:
             + ", host_cpu: [" + ", ".join(host_cpu_of(chips, cpus)) + "]" + m.group(6))
 
 
-def code_ids_line(name: str, ids: dict[str, dict[str, str]]) -> str:
-    return "      code_ids: [" + ", ".join(code_ids_of(name, ids)) + "]"
+def code_ids_line(name: str, ids: dict[str, dict[str, str]], engines: list[str] | None = None) -> str:
+    return "      code_ids: [" + ", ".join(code_ids_of(name, ids, engines)) + "]"

@@ -915,12 +915,17 @@ func (c *Corpus) Validate() *validate.Problems {
 type CatalogWorkload struct {
 	Shape  *Shape
 	Replay *CatalogReplay
+	// Protocol is a benchmark client's protocol (protocol.go).
+	Protocol *CatalogProtocol
 }
 
 // Name is the entry's name, its file stem.
 func (w *CatalogWorkload) Name() string {
 	if w.Replay != nil {
 		return w.Replay.Name
+	}
+	if w.Protocol != nil {
+		return w.Protocol.Name
 	}
 	if w.Shape != nil {
 		return w.Shape.Name
@@ -930,18 +935,26 @@ func (w *CatalogWorkload) Name() string {
 
 // Validate validates whichever form the entry takes.
 func (w *CatalogWorkload) Validate() *validate.Problems {
+	forms := 0
+	for _, set := range []bool{w.Shape != nil, w.Replay != nil, w.Protocol != nil} {
+		if set {
+			forms++
+		}
+	}
 	switch {
-	case w.Shape != nil && w.Replay != nil:
+	case forms > 1:
 		p := &validate.Problems{}
-		p.Errorf("a catalog workload is a shape or a replay, not both")
+		p.Errorf("a catalog workload is a shape, a replay or a protocol, not more than one")
 		return p
+	case w.Protocol != nil:
+		return w.Protocol.Validate()
 	case w.Replay != nil:
 		return w.Replay.Validate()
 	case w.Shape != nil:
 		return w.Shape.Validate()
 	}
 	p := &validate.Problems{}
-	p.Errorf("a catalog workload states neither a shape nor a replay")
+	p.Errorf("a catalog workload states neither a shape, a replay nor a protocol")
 	return p
 }
 

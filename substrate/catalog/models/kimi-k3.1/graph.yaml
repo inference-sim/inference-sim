@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: KimiK31ForConditionalGeneration
+  quant_method: compressed-tensors
   context_window: 1048576
 layer_kinds:
 - id: kda_moe
@@ -76,14 +77,12 @@ layer_kinds:
   - &id011
     op: AllReduce
     role: mixer_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
     role: router
     n: 896
     k: 7168
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: routed_expert_down_proj
@@ -109,23 +108,18 @@ layer_kinds:
     n: 12288
     k: 7168
     weight_dtype: bf16
-    tp: column
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 36864
   - op: GEMM
     role: shared_down
     n: 7168
     k: 6144
     weight_dtype: bf16
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
@@ -176,7 +170,6 @@ layer_kinds:
     n: 2272
     k: 7168
     weight_dtype: bf16
-    tp: replicated
   - op: GEMM
     role: mla_g_proj
     n: 12288
@@ -194,7 +187,6 @@ layer_kinds:
     role: index_wq_b
     n: 4096
     k: 1536
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: kv_b_proj
@@ -208,7 +200,6 @@ layer_kinds:
     n_q: 32
     n_kv: 1
     d_h: 128
-    tp: replicated
   - op: Attention
     holds_engine_kv: true
     kind: sparse_mla
@@ -228,14 +219,12 @@ layer_kinds:
     weight_dtype: bf16
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
     role: router
     n: 896
     k: 7168
-    tp: replicated
     weight_dtype: bf16
   - op: GEMM
     role: routed_expert_down_proj
@@ -261,23 +250,18 @@ layer_kinds:
     n: 12288
     k: 7168
     weight_dtype: bf16
-    tp: column
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 36864
   - op: GEMM
     role: shared_down
     n: 7168
     k: 6144
     weight_dtype: bf16
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
@@ -348,7 +332,6 @@ layer_kinds:
     weight_dtype: bf16
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
@@ -408,7 +391,6 @@ encoder:
       role: patch_embed
       n: 1024
       k: 588
-      tp: replicated
     - op: elementwise
       role: pos_embed
       bytes_per_row: 8192
@@ -420,36 +402,29 @@ encoder:
         role: norms
         bytes_per_row: 8192
         params: 2048
-        tp: replicated
       - op: gemm
         role: qkv
         n: 4608
         k: 1024
-        tp: column
       - op: attention
         role: attention
         n_heads: 12
         d_h: 128
-        tp: sharded
       - op: gemm
         role: o_proj
         n: 1024
         k: 1536
-        tp: row
       - op: gemm
         role: fc1
         n: 4096
         k: 1024
-        tp: column
       - op: elementwise
         role: act
         bytes_per_row: 16384
-        tp: sharded
       - op: gemm
         role: fc2
         n: 1024
         k: 4096
-        tp: row
     stack:
       pattern:
       - vit_block
@@ -459,12 +434,10 @@ encoder:
       role: final_norm
       bytes_per_row: 4096
       params: 1024
-      tp: replicated
     - op: gemm
       role: merge_fc1
       n: 4096
       k: 4096
-      tp: replicated
       rows: output_tokens
     - op: elementwise
       role: merge_act
@@ -474,13 +447,11 @@ encoder:
       role: merge_fc2
       n: 7168
       k: 4096
-      tp: replicated
       rows: output_tokens
     - op: elementwise
       role: post_norm
       bytes_per_row: 28672
       params: 7168
-      tp: replicated
       rows: output_tokens
 head:
 - op: Elementwise

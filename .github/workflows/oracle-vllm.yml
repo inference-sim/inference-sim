@@ -87,6 +87,15 @@ jobs:
           catalog="$GITHUB_WORKSPACE/substrate/catalog/models"
           python3 -I oracle/goldengz.py cat core/lower/testdata/muse_fusions.json > "$RUNNER_TEMP/muse_fusions.json"
           BLIS_ORACLE_CATALOG="$catalog" python -I oracle/musefusion/oracle.py vllm-source check "$RUNNER_TEMP/muse_fusions.json"
+      # Kimi-K3.1's packed block size (core/vllm PackedDSABlockSize): a model that packs every layer's
+      # page into one block row sizes the row itself (Platform._align_hybrid_block_size), from vLLM's
+      # own packed_dsa_block_size and indexer_cache_entry_bytes, taken out of their module by ast, from the
+      # source the engine models (vllm-engine-source), as the block-size table is.
+      - name: the Kimi-K3.1 packed block size is vLLM's own
+        run: |
+          python3 -I oracle/goldengz.py cat core/vllm/testdata/vllm_kimik3_packed.json > "$RUNNER_TEMP/vllm_kimik3_packed.json"
+          python -I oracle/kimik3/oracle.py vllm-engine-source check "$RUNNER_TEMP/vllm_kimik3_packed.json"
+          python3 -I oracle/lower/check_replacements.py oracle/kimik3/oracle.py oracle/kimik3/replacements.json
       - name: every replacement the lowering oracle makes is listed
         run: |
           python3 -I oracle/lower/check_replacements.py oracle/lower/extract.py oracle/lower/replacements.json

@@ -63,7 +63,12 @@ func startUpArch(t *testing.T, arch string, args map[string]any, env map[string]
 	}
 	h := newHost()
 	h.arch = arch
-	_, err = FactoryFor(h).New(specOf(t, string(b)))
+	var host Host = h
+	if arch == "Qwen3_5MoeForConditionalGeneration" {
+		// A hybrid model's cost model states its recurrent state.
+		host = hybridHost{fakeHost: h}
+	}
+	_, err = FactoryFor(host).New(specOf(t, string(b)))
 	return err
 }
 

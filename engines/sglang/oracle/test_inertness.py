@@ -88,6 +88,51 @@ class Verdict(unittest.TestCase):
         self.assertTrue(problems(o))
 
 
+def tree(files):
+    """A synthetic SGLang tree of `files` ({path: text}), padded past the scan's floor of 1000 files."""
+    import tempfile
+
+    d = tempfile.mkdtemp()
+    for rel, text in dict(files, **{"python/sglang/pad/f%d.py" % i: "x = 1\n" for i in range(1000)}).items():
+        p = os.path.join(d, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(text)
+    return d
+
+
+RECIPE = "python/sglang/cli/_commands/m.json"
+SPEC = {"names": ["PYTHONNOUSERSITE"], "release": "x", "data_files": [{"file": RECIPE, "why": "recipe data"}]}
+
+
+class Unread(unittest.TestCase):
+    def test_a_variable_only_a_recipe_names_is_unread_by_the_process(self):
+        r = inertness.evaluate_unread(tree({RECIPE: '{"env": {"PYTHONNOUSERSITE": "1"}}'}), SPEC)
+        self.assertEqual(r["verdict"], "inert", r["problems"])
+        self.assertEqual(r["occurrences"], {"PYTHONNOUSERSITE": [RECIPE]})
+
+    def test_a_variable_a_code_file_names_is_not_unread(self):
+        r = inertness.evaluate_unread(tree({RECIPE: "PYTHONNOUSERSITE", "python/sglang/srt/x.py": 'os.environ.get("PYTHONNOUSERSITE")'}), SPEC)
+        self.assertEqual(r["verdict"], "not_inert")
+        self.assertTrue(any("srt/x.py" in p for p in r["problems"]), r["problems"])
+
+    def test_a_substring_of_another_name_is_not_the_name(self):
+        r = inertness.evaluate_unread(tree({RECIPE: "PYTHONNOUSERSITE", "rust/a/b.rs": 'env::var("PYTHONNOUSERSITE_EXTRA")'}), SPEC)
+        self.assertEqual(r["verdict"], "inert", r["problems"])
+
+    def test_a_listed_data_file_that_no_longer_names_it_is_stale(self):
+        r = inertness.evaluate_unread(tree({RECIPE: "nothing"}), SPEC)
+        self.assertEqual(r["verdict"], "not_inert")
+
+    def test_a_tree_that_is_not_sglang_is_refused(self):
+        import tempfile
+
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "python/sglang"))
+        r = inertness.evaluate_unread(d, dict(SPEC, data_files=[]))
+        self.assertEqual(r["verdict"], "not_inert")
+
+
 class Projection(unittest.TestCase):
     def trace(self, outputs):
         return {"provenance": {"scenario_sha256": "x"}, "config": {"a": 1, "inertness": {"executed": []}},

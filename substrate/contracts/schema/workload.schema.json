@@ -112,6 +112,9 @@
         "prefix_length": {
           "type": "integer"
         },
+        "ramp_up_us": {
+          "type": "integer"
+        },
         "rate_fraction": {
           "type": "number"
         },
@@ -266,7 +269,8 @@
             "pareto_lognormal",
             "lognormal",
             "empirical",
-            "constant"
+            "constant",
+            "uniform"
           ],
           "type": "string"
         }
@@ -502,6 +506,9 @@
           },
           "type": "array"
         },
+        "duration_us": {
+          "type": "integer"
+        },
         "goodput_slo_targets": {
           "additionalProperties": {
             "$ref": "#/$defs/trace.SLODimTargets"
@@ -517,6 +524,12 @@
         "num_requests": {
           "type": "integer"
         },
+        "protocol": {
+          "type": "string"
+        },
+        "random_range_ratio": {
+          "type": "number"
+        },
         "seed": {
           "type": "integer"
         },
@@ -525,6 +538,12 @@
         },
         "version": {
           "const": "2"
+        },
+        "warmup_requests": {
+          "type": "integer"
+        },
+        "warmup_us": {
+          "type": "integer"
         }
       },
       "required": [

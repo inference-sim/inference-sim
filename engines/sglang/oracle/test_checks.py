@@ -40,7 +40,7 @@ def digest(mocks):
 
 # A provenance block of the trace format (oracle/traces.py), for scratch traces.
 PROVENANCE = {
-    "tier": 2, "sglang_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90", "requirements_lock_sha256": "1" * 64,
+    "tier": 2, "sglang_commit": "c4af57ff93f301846fa1da4c31f8523c08c7510d", "requirements_lock_sha256": "1" * 64,
     "lockfile_sha256": "2" * 64, "scenario_sha256": "3" * 64, "seed": 0, "mock_version": "gpu-mock/1+x",
     "model": "m", "model_revision": "r", "python": "3.12.0", "platform": "linux-x86_64",
     "blis_sglang_commit": "4" * 40, "oracle_inputs": {"oracle/scenarios/a.json": "3" * 64},
@@ -427,7 +427,7 @@ class CheckProvenance(unittest.TestCase):
         with open(os.path.join(root, "oracle", "requirements.lock"), "w") as f:
             f.write("torch==2.14.1\n")
         self.put(root, "oracle/scenarios/a.json", self.SCENARIO)
-        prov = {**PROVENANCE, "sglang_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        prov = {**PROVENANCE, "sglang_commit": "c4af57ff93f301846fa1da4c31f8523c08c7510d",
                 "requirements_lock_sha256": self.sha(root, "oracle/requirements.lock"),
                 "scenario_sha256": self.sha(root, "oracle/scenarios/a.json"), "seed": 5,
                 "mock_version": "gpu-mock/9+abc",

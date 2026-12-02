@@ -28,6 +28,7 @@ func TestMuseSparkHoldsTheEnginesRoPETablesAsMemoryOnly(t *testing.T) {
 		in := planCase(t, d, "muse-spark-open-816b-a42b-nvfp4", "gb200-nvl72", 2, parallel, nil)
 		if strip {
 			in.Model = withoutRoleInAllKinds(t, in.Model, role)
+			in = restated(in)
 		}
 		return mustKernel(t, in)
 	}

@@ -1,4 +1,15 @@
 {
+ "cpu_offload_gb": {
+  "stated": [
+   {
+    "trace": "core/kernelmodel/weight_offload_test.go",
+    "values": [
+     26.0
+    ],
+    "why": "the tests set 26.0 on MiniMax-M3 MXFP8 at TP8 on H100, the value the InferenceX server logs state, and find the KV pool within 2% of the engine's logged pool and a decode step that reads the offloaded weights over the host link"
+   }
+  ]
+ },
  "data_parallel_hybrid_lb": {
   "stated": [
    {

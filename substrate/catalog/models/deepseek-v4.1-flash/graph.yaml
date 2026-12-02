@@ -11,6 +11,7 @@ global:
   tie_word_embeddings: false
   weight_dtype: fp8
   architecture: DeepseekV41ForCausalLM
+  quant_method: fp8
   weight_scale:
     elements: 32
     bytes: 1
@@ -22,34 +23,27 @@ layer_kinds:
   - op: Elementwise
     role: mhc_attn_broadcast_pre
     bytes_per_token: 102480
-    tp: replicated
   - op: GEMM
     role: hc_attn_fn_broadcast
     n: 24
     k: 5120
     weight_dtype: fp32
-    tp: replicated
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - op: GEMM
     role: fused_wqa_wkv
     n: 1792
     k: 5120
-    tp: replicated
   - op: Elementwise
     role: qkv_a_layernorm
     bytes_per_token: 7168
-    tp: replicated
   - op: GEMM
     role: wq_b
     n: 32768
     k: 1280
-    tp: column
   - op: Elementwise
     role: q_rope_kv_insert
     bytes_per_token: 132096
-    tp: replicated
     writes_cache: swa
   - op: Attention
     holds_engine_kv: true
@@ -65,18 +59,14 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
-    tp: sharded
   - op: GEMM
     role: wo_a
     n: 8192
     k: 4096
     weight_dtype: bf16
-    tp: column
     weight_scale:
       elements: 32
       bytes: 1
@@ -84,29 +74,23 @@ layer_kinds:
     role: wo_b
     n: 5120
     k: 8192
-    tp: row
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: attn_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mhc_ffn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_ffn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: GEMM
     role: router
     n: 384
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -119,18 +103,14 @@ layer_kinds:
     role: shared_gate_up
     n: 4608
     k: 5120
-    tp: column
   - op: GEMM
     role: shared_down
     n: 5120
     k: 2304
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   edges:
   - - 0
     - 1
@@ -177,7 +157,6 @@ layer_kinds:
   - op: Elementwise
     role: mhc_attn_post
     bytes_per_token: 92240
-    tp: replicated
   - op: Gather
     role: engram_lookup
     rows: 384006168
@@ -189,56 +168,44 @@ layer_kinds:
     shard: heads
   - op: AllGather
     role: engram_rows
-    emit: tensor_parallel_unless_sequence_parallel
     bytes_per_token: 12288
   - op: AllGather
     role: engram_rows_by_token
-    emit: sequence_parallel
     bytes_per_token: 12288
   - op: GEMM
     role: engram_wkv
     n: 25600
     k: 6144
-    tp: column
   - op: AllGather
     role: engram_wkv_out
-    emit: tensor_parallel_unless_sequence_parallel
     bytes_per_token: 51200
   - op: Elementwise
     role: engram_gate
     bytes_per_token: 133120
-    tp: replicated
   - op: Elementwise
     role: mhc_attn_pre
     bytes_per_token: 51280
-    tp: replicated
   - op: GEMM
     role: hc_attn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - op: GEMM
     role: fused_wqa_wkv
     n: 1792
     k: 5120
-    tp: replicated
   - op: Elementwise
     role: qkv_a_layernorm
     bytes_per_token: 7168
-    tp: replicated
   - op: GEMM
     role: wq_b
     n: 32768
     k: 1280
-    tp: column
   - op: Elementwise
     role: q_rope_kv_insert
     bytes_per_token: 132096
-    tp: replicated
     writes_cache: swa
   - op: Attention
     holds_engine_kv: true
@@ -254,18 +221,14 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
-    tp: sharded
   - op: GEMM
     role: wo_a
     n: 8192
     k: 4096
     weight_dtype: bf16
-    tp: column
     weight_scale:
       elements: 32
       bytes: 1
@@ -273,29 +236,23 @@ layer_kinds:
     role: wo_b
     n: 5120
     k: 8192
-    tp: row
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: attn_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mhc_ffn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_ffn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: GEMM
     role: router
     n: 384
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -308,18 +265,14 @@ layer_kinds:
     role: shared_gate_up
     n: 4608
     k: 5120
-    tp: column
   - op: GEMM
     role: shared_down
     n: 5120
     k: 2304
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   edges:
   - - 0
     - 1
@@ -380,76 +333,61 @@ layer_kinds:
   - op: Elementwise
     role: mhc_attn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_attn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - op: GEMM
     role: fused_wqa_wkv
     n: 1792
     k: 5120
-    tp: replicated
   - op: Elementwise
     role: qkv_a_layernorm
     bytes_per_token: 7168
-    tp: replicated
   - op: GEMM
     role: wq_b
     n: 32768
     k: 1280
-    tp: column
   - op: Elementwise
     role: q_rope_kv_insert
     bytes_per_token: 132096
-    tp: replicated
     writes_cache: swa
   - op: GEMM
     role: compressor_fused_wkv_wgate
     n: 1024
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: Elementwise
     role: compressor_pool_norm
     bytes_per_token: 12800
-    tp: replicated
   - op: Elementwise
     role: compressor_rope_quant_insert
     bytes_per_token: 1024
-    tp: replicated
     writes_cache: compressed
     per_tokens: 2
   - op: GEMM
     role: index_wq_b
     n: 4096
     k: 1280
-    tp: replicated
   - op: GEMM
     role: index_weights_proj
     n: 32
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: Elementwise
     role: index_q_rope_quant
     bytes_per_token: 12480
-    tp: replicated
   - op: GEMM
     role: index_wk
     n: 128
     k: 512
     weight_dtype: bf16
-    tp: replicated
   - op: Elementwise
     role: index_k_norm_rope_store
     bytes_per_token: 256
-    tp: replicated
     writes_cache: index
     per_tokens: 2
   - op: Attention
@@ -460,25 +398,20 @@ layer_kinds:
     n_kv: 1
     d_h: 128
     compress_ratio: 2
-    tp: replicated
     caches:
     - name: index
       kind: index
       owned: true
       bytes_per_entry: 132
       tokens_per_entry: 2
-      block_size: 64
-      page_alignment: 576
   - op: Elementwise
     role: index_logits_topk
-    tp: replicated
     context:
       bytes_per_entry: 8
       tokens_per_entry: 2
       per: query_token
   - op: Elementwise
     role: index_prefill_k_gather
-    tp: replicated
     context:
       reads_cache: index
       bytes_per_entry: 132
@@ -500,15 +433,11 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: true
       bytes_per_entry: 584
       tokens_per_entry: 2
-      block_size: 64
-      page_alignment: 576
     - name: compressor_ring
       kind: state
       owned: true
@@ -516,7 +445,6 @@ layer_kinds:
       entries: 8
   - op: Elementwise
     role: prefill_dequant_gather
-    tp: replicated
     context:
       reads_cache: compressed
       bytes_per_entry: 1024
@@ -525,13 +453,11 @@ layer_kinds:
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
-    tp: sharded
   - op: GEMM
     role: wo_a
     n: 8192
     k: 4096
     weight_dtype: bf16
-    tp: column
     weight_scale:
       elements: 32
       bytes: 1
@@ -539,29 +465,23 @@ layer_kinds:
     role: wo_b
     n: 5120
     k: 8192
-    tp: row
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: attn_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mhc_ffn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_ffn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: GEMM
     role: router
     n: 384
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -574,18 +494,14 @@ layer_kinds:
     role: shared_gate_up
     n: 4608
     k: 5120
-    tp: column
   - op: GEMM
     role: shared_down
     n: 5120
     k: 2304
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   edges:
   - - 0
     - 1
@@ -656,34 +572,27 @@ layer_kinds:
   - op: Elementwise
     role: mhc_attn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_attn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - op: GEMM
     role: fused_wqa_wkv
     n: 1792
     k: 5120
-    tp: replicated
   - op: Elementwise
     role: qkv_a_layernorm
     bytes_per_token: 7168
-    tp: replicated
   - op: GEMM
     role: wq_b
     n: 32768
     k: 1280
-    tp: column
   - op: Elementwise
     role: q_rope_kv_insert
     bytes_per_token: 132096
-    tp: replicated
     writes_cache: swa
   - op: Attention
     holds_engine_kv: true
@@ -701,8 +610,6 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: false
@@ -710,7 +617,6 @@ layer_kinds:
       tokens_per_entry: 2
   - op: Elementwise
     role: prefill_dequant_gather
-    tp: replicated
     context:
       reads_cache: compressed
       bytes_per_entry: 1024
@@ -719,13 +625,11 @@ layer_kinds:
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
-    tp: sharded
   - op: GEMM
     role: wo_a
     n: 8192
     k: 4096
     weight_dtype: bf16
-    tp: column
     weight_scale:
       elements: 32
       bytes: 1
@@ -733,29 +637,23 @@ layer_kinds:
     role: wo_b
     n: 5120
     k: 8192
-    tp: row
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: attn_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mhc_ffn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_ffn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: GEMM
     role: router
     n: 384
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -768,18 +666,14 @@ layer_kinds:
     role: shared_gate_up
     n: 4608
     k: 5120
-    tp: column
   - op: GEMM
     role: shared_down
     n: 5120
     k: 2304
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   edges:
   - - 0
     - 1
@@ -828,7 +722,6 @@ layer_kinds:
   - op: Elementwise
     role: mhc_attn_post
     bytes_per_token: 92240
-    tp: replicated
   - op: Gather
     role: engram_lookup
     rows: 384016682
@@ -840,98 +733,78 @@ layer_kinds:
     shard: heads
   - op: AllGather
     role: engram_rows
-    emit: tensor_parallel_unless_sequence_parallel
     bytes_per_token: 12288
   - op: AllGather
     role: engram_rows_by_token
-    emit: sequence_parallel
     bytes_per_token: 12288
   - op: GEMM
     role: engram_wkv
     n: 25600
     k: 6144
-    tp: column
   - op: AllGather
     role: engram_wkv_out
-    emit: tensor_parallel_unless_sequence_parallel
     bytes_per_token: 51200
   - op: Elementwise
     role: engram_gate
     bytes_per_token: 133120
-    tp: replicated
   - op: Elementwise
     role: mhc_attn_pre
     bytes_per_token: 51280
-    tp: replicated
   - op: GEMM
     role: hc_attn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - op: GEMM
     role: fused_wqa_wkv
     n: 1792
     k: 5120
-    tp: replicated
   - op: Elementwise
     role: qkv_a_layernorm
     bytes_per_token: 7168
-    tp: replicated
   - op: GEMM
     role: wq_b
     n: 32768
     k: 1280
-    tp: column
   - op: Elementwise
     role: q_rope_kv_insert
     bytes_per_token: 132096
-    tp: replicated
     writes_cache: swa
   - op: GEMM
     role: compressor_fused_wkv_wgate
     n: 1024
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: Elementwise
     role: compressor_pool_norm
     bytes_per_token: 12800
-    tp: replicated
   - op: Elementwise
     role: compressor_rope_quant_insert
     bytes_per_token: 1024
-    tp: replicated
     writes_cache: compressed
     per_tokens: 2
   - op: GEMM
     role: index_wq_b
     n: 4096
     k: 1280
-    tp: replicated
   - op: GEMM
     role: index_weights_proj
     n: 32
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: Elementwise
     role: index_q_rope_quant
     bytes_per_token: 12480
-    tp: replicated
   - op: GEMM
     role: index_wk
     n: 128
     k: 512
     weight_dtype: bf16
-    tp: replicated
   - op: Elementwise
     role: index_k_norm_rope_store
     bytes_per_token: 256
-    tp: replicated
     writes_cache: index
     per_tokens: 2
   - op: Attention
@@ -942,25 +815,20 @@ layer_kinds:
     n_kv: 1
     d_h: 128
     compress_ratio: 2
-    tp: replicated
     caches:
     - name: index
       kind: index
       owned: true
       bytes_per_entry: 132
       tokens_per_entry: 2
-      block_size: 64
-      page_alignment: 576
   - op: Elementwise
     role: index_logits_topk
-    tp: replicated
     context:
       bytes_per_entry: 8
       tokens_per_entry: 2
       per: query_token
   - op: Elementwise
     role: index_prefill_k_gather
-    tp: replicated
     context:
       reads_cache: index
       bytes_per_entry: 132
@@ -982,15 +850,11 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: true
       bytes_per_entry: 584
       tokens_per_entry: 2
-      block_size: 64
-      page_alignment: 576
     - name: compressor_ring
       kind: state
       owned: true
@@ -998,7 +862,6 @@ layer_kinds:
       entries: 8
   - op: Elementwise
     role: prefill_dequant_gather
-    tp: replicated
     context:
       reads_cache: compressed
       bytes_per_entry: 1024
@@ -1007,13 +870,11 @@ layer_kinds:
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
-    tp: sharded
   - op: GEMM
     role: wo_a
     n: 8192
     k: 4096
     weight_dtype: bf16
-    tp: column
     weight_scale:
       elements: 32
       bytes: 1
@@ -1021,29 +882,23 @@ layer_kinds:
     role: wo_b
     n: 5120
     k: 8192
-    tp: row
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: attn_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mhc_ffn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_ffn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: GEMM
     role: router
     n: 384
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -1056,18 +911,14 @@ layer_kinds:
     role: shared_gate_up
     n: 4608
     k: 5120
-    tp: column
   - op: GEMM
     role: shared_down
     n: 5120
     k: 2304
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   edges:
   - - 0
     - 1
@@ -1152,75 +1003,60 @@ layer_kinds:
   - op: Elementwise
     role: mhc_attn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_attn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - op: GEMM
     role: fused_wqa_wkv
     n: 1792
     k: 5120
-    tp: replicated
   - op: Elementwise
     role: qkv_a_layernorm
     bytes_per_token: 7168
-    tp: replicated
   - op: GEMM
     role: wq_b
     n: 32768
     k: 1280
-    tp: column
   - op: Elementwise
     role: q_rope_kv_insert
     bytes_per_token: 132096
-    tp: replicated
     writes_cache: swa
   - op: GEMM
     role: compressor_fused_wkv_wgate
     n: 512
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: Elementwise
     role: compressor_pool_norm
     bytes_per_token: 3072
-    tp: replicated
   - op: Elementwise
     role: compressor_rope_quant_insert
     bytes_per_token: 1024
-    tp: replicated
     writes_cache: compressed
   - op: GEMM
     role: index_wq_b
     n: 4096
     k: 1280
-    tp: replicated
   - op: GEMM
     role: index_weights_proj
     n: 32
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: Elementwise
     role: index_q_rope_quant
     bytes_per_token: 12480
-    tp: replicated
   - op: GEMM
     role: index_wk
     n: 128
     k: 512
     weight_dtype: bf16
-    tp: replicated
   - op: Elementwise
     role: index_k_norm_rope_store
     bytes_per_token: 256
-    tp: replicated
     writes_cache: index
   - op: Attention
     holds_engine_kv: false
@@ -1230,23 +1066,18 @@ layer_kinds:
     n_kv: 1
     d_h: 128
     compress_ratio: 1
-    tp: replicated
     caches:
     - name: index
       kind: index
       owned: true
       bytes_per_entry: 132
-      block_size: 64
-      page_alignment: 576
   - op: Elementwise
     role: index_logits_topk
-    tp: replicated
     context:
       bytes_per_entry: 8
       per: query_token
   - op: Elementwise
     role: index_prefill_k_gather
-    tp: replicated
     context:
       reads_cache: index
       bytes_per_entry: 132
@@ -1254,13 +1085,11 @@ layer_kinds:
       phase: prefill
   - op: Elementwise
     role: candidate_select
-    tp: replicated
     context:
       bytes_per_entry: 4
       per: query_token
   - op: Elementwise
     role: candidate_block_scores
-    tp: replicated
     context:
       bytes_per_entry: 8
       tokens_per_entry: 8
@@ -1282,17 +1111,12 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: true
       bytes_per_entry: 584
-      block_size: 64
-      page_alignment: 576
   - op: Elementwise
     role: prefill_dequant_gather
-    tp: replicated
     context:
       reads_cache: compressed
       bytes_per_entry: 1024
@@ -1301,13 +1125,11 @@ layer_kinds:
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
-    tp: sharded
   - op: GEMM
     role: wo_a
     n: 8192
     k: 4096
     weight_dtype: bf16
-    tp: column
     weight_scale:
       elements: 32
       bytes: 1
@@ -1315,29 +1137,23 @@ layer_kinds:
     role: wo_b
     n: 5120
     k: 8192
-    tp: row
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: attn_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mhc_ffn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_ffn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: GEMM
     role: router
     n: 384
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -1350,18 +1166,14 @@ layer_kinds:
     role: shared_gate_up
     n: 4608
     k: 5120
-    tp: column
   - op: GEMM
     role: shared_down
     n: 5120
     k: 2304
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   edges:
   - - 0
     - 1
@@ -1436,34 +1248,27 @@ layer_kinds:
   - op: Elementwise
     role: mhc_attn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_attn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - op: GEMM
     role: fused_wqa_wkv
     n: 1792
     k: 5120
-    tp: replicated
   - op: Elementwise
     role: qkv_a_layernorm
     bytes_per_token: 7168
-    tp: replicated
   - op: GEMM
     role: wq_b
     n: 32768
     k: 1280
-    tp: column
   - op: Elementwise
     role: q_rope_kv_insert
     bytes_per_token: 132096
-    tp: replicated
     writes_cache: swa
   - op: Attention
     holds_engine_kv: true
@@ -1481,15 +1286,12 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: false
       bytes_per_entry: 584
   - op: Elementwise
     role: prefill_dequant_gather
-    tp: replicated
     context:
       reads_cache: compressed
       bytes_per_entry: 1024
@@ -1498,13 +1300,11 @@ layer_kinds:
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
-    tp: sharded
   - op: GEMM
     role: wo_a
     n: 8192
     k: 4096
     weight_dtype: bf16
-    tp: column
     weight_scale:
       elements: 32
       bytes: 1
@@ -1512,29 +1312,23 @@ layer_kinds:
     role: wo_b
     n: 5120
     k: 8192
-    tp: row
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: attn_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mhc_ffn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_ffn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: GEMM
     role: router
     n: 384
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -1547,18 +1341,14 @@ layer_kinds:
     role: shared_gate_up
     n: 4608
     k: 5120
-    tp: column
   - op: GEMM
     role: shared_down
     n: 5120
     k: 2304
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   edges:
   - - 0
     - 1
@@ -1607,50 +1397,40 @@ layer_kinds:
   - op: Elementwise
     role: mhc_attn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_attn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - op: GEMM
     role: fused_wqa_wkv
     n: 1792
     k: 5120
-    tp: replicated
   - op: Elementwise
     role: qkv_a_layernorm
     bytes_per_token: 7168
-    tp: replicated
   - op: GEMM
     role: wq_b
     n: 32768
     k: 1280
-    tp: column
   - op: Elementwise
     role: q_rope_kv_insert
     bytes_per_token: 132096
-    tp: replicated
     writes_cache: swa
   - op: GEMM
     role: index_wq_b
     n: 4096
     k: 1280
-    tp: replicated
   - op: GEMM
     role: index_weights_proj
     n: 32
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: Elementwise
     role: index_q_rope_quant
     bytes_per_token: 12480
-    tp: replicated
   - op: Attention
     holds_engine_kv: false
     role: block_index_scores
@@ -1659,7 +1439,6 @@ layer_kinds:
     n_kv: 1
     d_h: 128
     compress_ratio: 1
-    tp: replicated
     caches:
     - name: index
       kind: index
@@ -1667,13 +1446,11 @@ layer_kinds:
       bytes_per_entry: 132
   - op: Elementwise
     role: index_logits_topk
-    tp: replicated
     context:
       bytes_per_entry: 8
       per: query_token
   - op: Elementwise
     role: index_prefill_k_gather
-    tp: replicated
     context:
       reads_cache: index
       bytes_per_entry: 132
@@ -1681,7 +1458,6 @@ layer_kinds:
       phase: prefill
   - op: Elementwise
     role: candidate_mask
-    tp: replicated
     context:
       bytes_per_entry: 4
       per: query_token
@@ -1702,15 +1478,12 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
     - name: compressed
       kind: kv
       owned: false
       bytes_per_entry: 584
   - op: Elementwise
     role: prefill_dequant_gather
-    tp: replicated
     context:
       reads_cache: compressed
       bytes_per_entry: 1024
@@ -1719,13 +1492,11 @@ layer_kinds:
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
-    tp: sharded
   - op: GEMM
     role: wo_a
     n: 8192
     k: 4096
     weight_dtype: bf16
-    tp: column
     weight_scale:
       elements: 32
       bytes: 1
@@ -1733,29 +1504,23 @@ layer_kinds:
     role: wo_b
     n: 5120
     k: 8192
-    tp: row
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: attn_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mhc_ffn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_ffn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: GEMM
     role: router
     n: 384
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -1768,18 +1533,14 @@ layer_kinds:
     role: shared_gate_up
     n: 4608
     k: 5120
-    tp: column
   - op: GEMM
     role: shared_down
     n: 5120
     k: 2304
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   edges:
   - - 0
     - 1
@@ -1842,34 +1603,27 @@ layer_kinds:
   - op: Elementwise
     role: mhc_attn_broadcast_pre
     bytes_per_token: 102480
-    tp: replicated
   - op: GEMM
     role: hc_attn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - op: GEMM
     role: fused_wqa_wkv
     n: 1792
     k: 5120
-    tp: replicated
   - op: Elementwise
     role: qkv_a_layernorm
     bytes_per_token: 7168
-    tp: replicated
   - op: GEMM
     role: wq_b
     n: 32768
     k: 1280
-    tp: column
   - op: Elementwise
     role: q_rope_kv_insert
     bytes_per_token: 132096
-    tp: replicated
     writes_cache: swa
   - op: Attention
     holds_engine_kv: true
@@ -1885,18 +1639,14 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
-    tp: sharded
   - op: GEMM
     role: wo_a
     n: 8192
     k: 4096
     weight_dtype: bf16
-    tp: column
     weight_scale:
       elements: 32
       bytes: 1
@@ -1904,29 +1654,23 @@ layer_kinds:
     role: wo_b
     n: 5120
     k: 8192
-    tp: row
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: attn_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mhc_ffn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_ffn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: GEMM
     role: router
     n: 128
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -1939,18 +1683,14 @@ layer_kinds:
     role: shared_gate_up
     n: 4608
     k: 5120
-    tp: column
   - op: GEMM
     role: shared_down
     n: 5120
     k: 2304
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   edges:
   - - 0
     - 1
@@ -1997,34 +1737,27 @@ layer_kinds:
   - op: Elementwise
     role: mhc_attn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_attn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - op: GEMM
     role: fused_wqa_wkv
     n: 1792
     k: 5120
-    tp: replicated
   - op: Elementwise
     role: qkv_a_layernorm
     bytes_per_token: 7168
-    tp: replicated
   - op: GEMM
     role: wq_b
     n: 32768
     k: 1280
-    tp: column
   - op: Elementwise
     role: q_rope_kv_insert
     bytes_per_token: 132096
-    tp: replicated
     writes_cache: swa
   - op: Attention
     holds_engine_kv: true
@@ -2040,18 +1773,14 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
-    tp: sharded
   - op: GEMM
     role: wo_a
     n: 8192
     k: 4096
     weight_dtype: bf16
-    tp: column
     weight_scale:
       elements: 32
       bytes: 1
@@ -2059,29 +1788,23 @@ layer_kinds:
     role: wo_b
     n: 5120
     k: 8192
-    tp: row
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: attn_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mhc_ffn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_ffn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: GEMM
     role: router
     n: 128
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -2094,18 +1817,14 @@ layer_kinds:
     role: shared_gate_up
     n: 4608
     k: 5120
-    tp: column
   - op: GEMM
     role: shared_down
     n: 5120
     k: 2304
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   edges:
   - - 0
     - 1
@@ -2152,34 +1871,27 @@ layer_kinds:
   - op: Elementwise
     role: mhc_attn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_attn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: AllGather
     role: attn_in
-    emit: sequence_parallel
   - op: GEMM
     role: fused_wqa_wkv
     n: 1792
     k: 5120
-    tp: replicated
   - op: Elementwise
     role: qkv_a_layernorm
     bytes_per_token: 7168
-    tp: replicated
   - op: GEMM
     role: wq_b
     n: 32768
     k: 1280
-    tp: column
   - op: Elementwise
     role: q_rope_kv_insert
     bytes_per_token: 132096
-    tp: replicated
     writes_cache: swa
   - op: Attention
     holds_engine_kv: true
@@ -2195,18 +1907,14 @@ layer_kinds:
       owned: true
       bytes_per_entry: 584
       window: 128
-      block_size: 32
-      page_alignment: 576
   - op: Elementwise
     role: o_inv_rope
     bytes_per_token: 131072
-    tp: sharded
   - op: GEMM
     role: wo_a
     n: 8192
     k: 4096
     weight_dtype: bf16
-    tp: column
     weight_scale:
       elements: 32
       bytes: 1
@@ -2214,29 +1922,23 @@ layer_kinds:
     role: wo_b
     n: 5120
     k: 8192
-    tp: row
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel_unless_sequence_parallel
   - op: ReduceScatter
     role: attn_out
-    emit: sequence_parallel
   - op: Elementwise
     role: mhc_ffn_post_pre
     bytes_per_token: 143520
-    tp: replicated
   - op: GEMM
     role: hc_ffn_fn
     n: 24
     k: 20480
     weight_dtype: fp32
-    tp: replicated
   - op: GEMM
     role: router
     n: 128
     k: 5120
     weight_dtype: bf16
-    tp: replicated
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -2249,18 +1951,14 @@ layer_kinds:
     role: shared_gate_up
     n: 4608
     k: 5120
-    tp: column
   - op: GEMM
     role: shared_down
     n: 5120
     k: 2304
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sequence_parallel
   edges:
   - - 0
     - 1
@@ -2308,52 +2006,41 @@ layer_kinds:
     role: dspark_main_proj
     n: 5120
     k: 15360
-    tp: replicated
   - op: Elementwise
     role: dspark_main_norm
-    tp: replicated
   - op: GEMM
     role: dspark_context_fused_wqa_wkv_0
     n: 1792
     k: 5120
-    tp: replicated
     aliases: dspark_0.fused_wqa_wkv
   - op: Elementwise
     role: dspark_context_kv_norm_0
     bytes_per_token: 2048
-    tp: replicated
   - op: Elementwise
     role: dspark_context_kv_rope_insert_0
     bytes_per_token: 1608
-    tp: replicated
   - op: GEMM
     role: dspark_context_fused_wqa_wkv_1
     n: 1792
     k: 5120
-    tp: replicated
     aliases: dspark_1.fused_wqa_wkv
   - op: Elementwise
     role: dspark_context_kv_norm_1
     bytes_per_token: 2048
-    tp: replicated
   - op: Elementwise
     role: dspark_context_kv_rope_insert_1
     bytes_per_token: 1608
-    tp: replicated
   - op: GEMM
     role: dspark_context_fused_wqa_wkv_2
     n: 1792
     k: 5120
-    tp: replicated
     aliases: dspark_2.fused_wqa_wkv
   - op: Elementwise
     role: dspark_context_kv_norm_2
     bytes_per_token: 2048
-    tp: replicated
   - op: Elementwise
     role: dspark_context_kv_rope_insert_2
     bytes_per_token: 1608
-    tp: replicated
   edges:
   - - 0
     - 1
@@ -2425,27 +2112,22 @@ embedding:
   shard: rows
 - op: AllReduce
   role: embed_out
-  emit: tensor_parallel
 head:
 - op: Elementwise
   role: mhc_final_post
   bytes_per_token: 92240
-  tp: replicated
 - op: Elementwise
   role: hc_collapse
   bytes_per_token: 51216
-  tp: replicated
 - op: Elementwise
   role: final_norm
 - op: AllGather
   role: head_in
-  emit: sequence_parallel
 - op: GEMM
   role: lm_head
   n: 129280
   k: 5120
   weight_dtype: bf16
-  tp: column
 base_capability_families:
 - 9
 arch_overrides:
@@ -2456,14 +2138,10 @@ arch_overrides:
   caches:
   - name: swa
     bytes_per_entry: 528
-    page_alignment: 512
   - name: compressed
     bytes_per_entry: 528
-    page_alignment: 512
     bytes_by_cache_dtype:
       nvfp4_ds_mla: 288
-  - name: index
-    page_alignment: 512
 speculator:
   method: dspark
   num_spec_tokens: 5
@@ -2479,7 +2157,6 @@ speculator:
     aliases: embedding.embed_tokens
   - op: AllReduce
     role: dspark_embed_out
-    emit: tensor_parallel
   stack:
     pattern:
     - dspark_0
@@ -2494,21 +2171,17 @@ speculator:
   - op: Elementwise
     role: mhc_final_post
     bytes_per_token: 92240
-    tp: replicated
   - op: Elementwise
     role: hc_collapse
     bytes_per_token: 51216
-    tp: replicated
   - op: AllGather
     role: dspark_head_in
-    emit: sequence_parallel
   - op: Elementwise
     role: dspark_final_norm
   - op: GEMM
     role: dspark_lm_head
     n: 129280
     k: 5120
-    tp: column
     aliases: head.lm_head
   sequential_head:
   - op: Gather
@@ -2522,7 +2195,6 @@ speculator:
     n: 129280
     k: 256
     weight_dtype: bf16
-    tp: replicated
   aux_hidden_state_layers:
   - 37
   - 38

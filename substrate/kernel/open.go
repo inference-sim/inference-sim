@@ -96,7 +96,7 @@ func RulesFrom[R interface {
 // reports a value that cannot: a forwarding struct around a nil rules value is not nil, so
 // isNil passes it, but its first call dereferences nil. Asking once here turns that panic,
 // which would come from deep inside pricing, into a refusal at construction.
-func rulesAnswer(r enginefacts.EngineRules) (err error) {
+func rulesAnswer(r contracts.EngineChecker) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("EngineVersion panicked: %v", p)
@@ -357,7 +357,8 @@ func OpenInputsIn(scenario string, r Repos, poolIndex int, nodePool string) (Inp
 	in := Inputs{
 		Scenario: sc, Deployment: dep, PoolIndex: poolIndex,
 		Model: graph, Draft: draft, Chip: chip, Fabric: fabric,
-		Devices: devices, Coefficients: sets, Rules: er,
+		Devices: devices, Coefficients: sets, Rules: er, Check: er,
+		group: GroupWith(er),
 	}
 	if r.Lower != nil {
 		if in.Lowered, err = r.Lower(in); err != nil {

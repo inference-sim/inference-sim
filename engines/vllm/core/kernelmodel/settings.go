@@ -216,15 +216,15 @@ func (m *Model) sequenceState(b KVBudget) sim.KVSequenceState {
 	if b.SequenceAdmissionBytes == 0 {
 		return sim.KVSequenceState{}
 	}
-	k := m.k.(admissionReserver) // KVBudget refused a kernel without it
+	state, _ := m.boundedState() // KVBudget refused a kernel that lists no rings
 	per := b.PerBlockBytes
 	blocks := func(bytes int64) int64 { return (bytes + per - 1) / per }
 	return sim.KVSequenceState{
 		Hold: func(computed, inFlight int64) int64 {
-			return blocks(k.SequenceBoundedBytesAt(int(computed), int(inFlight)))
+			return blocks(state.BytesAt(int(computed), int(inFlight)))
 		},
 		Gate: func(tokens int64) int64 {
-			return blocks(min(k.SequenceBoundedBytesAt(0, int(tokens)), b.SequenceAdmissionBytes))
+			return blocks(min(state.BytesAt(0, int(tokens)), b.SequenceAdmissionBytes))
 		},
 	}
 }

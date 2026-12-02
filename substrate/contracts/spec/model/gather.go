@@ -29,8 +29,8 @@ func (r Residency) Effective() Residency {
 }
 
 // ResidencyControl names the engine setting that decides a table's residency, so a
-// consumer knows which deployment field to read. It is a closed list for the reason
-// EmitCondition is: the graph states which question to ask, never how to answer it.
+// consumer knows which deployment field to read. It is a closed list: the graph states which
+// question to ask, never how to answer it.
 type ResidencyControl string
 
 const (

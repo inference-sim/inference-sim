@@ -30,6 +30,14 @@ A non-streaming run's whole trace is compared with the scenario's golden; a stre
 by the projection `frames`: every step and every state equal, the stream of output frames replaced by what
 each request was handed in total and the step it finished (the frame boundaries are what the field sets).
 The verdict is "inert" when no problem is found (problems()).
+
+A proof file may instead be of kind "unread": {"kind": "unread", "names": [...], "data_files": [...]}, for an
+environment variable no file of SGLang's serving process reads, because only the interpreter (or a library the
+process loads) does. The scan reads every text file under python/sglang, rust and sgl-router for each name, as a
+whole word. A name found in a file that is not in "data_files" is a read the generator's rule would list, so the
+verdict is not_inert and the field is classified again. "data_files" names files that state the variable as data
+(a launch recipe's environment), each with the reviewed reason the process only passes it on. The harness runs no
+scenario for such a proof: the claim is a static fact about the source, and the proof file says so.
 """
 import hashlib
 import json
@@ -116,6 +124,63 @@ def failure_output(stderr: str, tail: int = 2000) -> str:
     return stderr[at:] if at >= 0 else stderr[-tail:]
 
 
+UNREAD_ROOTS = ("python/sglang", "rust", "sgl-router")
+
+
+def evaluate_unread(root: str, spec: dict) -> dict:
+    """A proof of kind "unread" (see the module docstring): where each name is spelled in the serving process's tree."""
+    import re
+
+    root = os.path.realpath(root)
+    pats = {n: re.compile(r"\b%s\b" % re.escape(n)) for n in spec["names"]}
+    found = {n: [] for n in spec["names"]}
+    scanned = 0
+    for top in UNREAD_ROOTS:
+        for dirpath, dirs, files in os.walk(os.path.join(root, top)):
+            dirs.sort()
+            for fn in sorted(files):
+                path = os.path.join(dirpath, fn)
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        text = f.read()
+                except (UnicodeDecodeError, OSError):
+                    continue
+                scanned += 1
+                for n, pat in pats.items():
+                    if pat.search(text):
+                        found[n].append(os.path.relpath(path, root).replace(os.sep, "/"))
+    allowed = {d["file"] for d in spec.get("data_files", [])}
+    problems = []
+    for n, files in sorted(found.items()):
+        files.sort()
+        problems += ["%s is named in %s, which the proof does not list as data" % (n, f) for f in files if f not in allowed]
+    for d in spec.get("data_files", []):
+        if not any(d["file"] in files for files in found.values()):
+            problems.append("%s is listed as data and names none of the variables" % d["file"])
+    if scanned < 1000:
+        problems.append("only %d files were scanned: the checkout is not an SGLang tree" % scanned)
+    result = {"sglang_commit": spec["release"], "files_scanned": scanned, "occurrences": {n: found[n] for n in sorted(found)},
+              "problems": problems}
+    result["verdict"] = "inert" if not problems else "not_inert"
+    return result
+
+
+def main_unread(path: str, root: str, spec: dict, flags: list) -> int:
+    result = evaluate_unread(root, spec)
+    if "--check" in flags:
+        if spec.get("result") != result:
+            print("inertness: %s differs from what the scan finds now\n%s" % (path, json.dumps(result, indent=1)), file=sys.stderr)
+            return 1
+    elif "--write" in flags:
+        spec["result"] = result
+        with open(path, "w") as f:
+            f.write(json.dumps(spec, indent=1) + "\n")
+        print("%s: %s" % (path, result["verdict"]))
+    else:
+        print(json.dumps(result, indent=1))
+    return 0 if result["verdict"] == "inert" else 1
+
+
 def run_scheduler(root: str, scenario: dict, tmp: str, name: str) -> dict:
     spath, opath = os.path.join(tmp, name + ".scenario.json"), os.path.join(tmp, name + ".trace.json")
     with open(spath, "w") as f:
@@ -165,6 +230,8 @@ def main(argv: list) -> int:
     root, path = args
     with open(path) as f:
         proof = json.load(f)
+    if proof.get("kind") == "unread":
+        return main_unread(path, root, proof, flags)
     if proof.get("kind") != "observed_reads":
         print("inertness: %s is of kind %r, not observed_reads" % (path, proof.get("kind")), file=sys.stderr)
         return 2

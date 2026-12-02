@@ -3,6 +3,7 @@ package latencykernel
 import (
 	"testing"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"gopkg.in/yaml.v3"
@@ -62,8 +63,17 @@ func withoutRole(t *testing.T, g *model.Graph, kind, role string) (*model.Graph,
 func TestMambaInputProjectionAddsItsWeightAndStepTime(t *testing.T) {
 	c := typedRoleCase(t, "nemotron-3.5-lightning-30b-a3b-bf16")
 	old, node, layers := withoutRole(t, c.in.Model, "mamba", "recurrent_in_proj")
-	if node.Op != model.OpGEMM || node.TP != model.TPColumn {
-		t.Fatalf("recurrent_in_proj is %s with tp %q; want a column-split GEMM", node.Op, node.TP)
+	column := false
+	for _, k := range c.in.Model.LayerKinds {
+		if k.ID != "mamba" {
+			continue
+		}
+		for j, n := range k.Nodes {
+			column = column || (n.Role == "recurrent_in_proj" && statedLayout(c.in, k.ID, k.Nodes, j) == plan.TPColumn)
+		}
+	}
+	if node.Op != model.OpGEMM || !column {
+		t.Fatalf("recurrent_in_proj is %s, column-split in the plan %t; want a column-split GEMM", node.Op, column)
 	}
 	pool := c.in.Deployment.Pools[c.in.PoolIndex].Parallel
 	if pool.PP > 1 {
@@ -75,6 +85,12 @@ func TestMambaInputProjectionAddsItsWeightAndStepTime(t *testing.T) {
 	}
 	in := c.in
 	in.Model = old
+	// The plan states each node by its place in its part, and the node's removal moves the places:
+	// the engine states the layouts of the graph it is given.
+	moved := cloneLowered(*in.Lowered)
+	moved.Plan.Sharding = nil
+	in.Lowered = &moved
+	in = completeRuns(in)
 	without, err := New(in)
 	if err != nil {
 		t.Fatal(err)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/mem_cache/memory_pool.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
+// Derived from python/sglang/srt/mem_cache/memory_pool.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
 // Also derived from, at the same release: python/sglang/srt/configs/mamba_utils.py,
 // python/sglang/srt/configs/qwen3_next.py, python/sglang/srt/mem_cache/allocator/mamba.py,
 // python/sglang/srt/mem_cache/allocation_sizing.py and
@@ -360,39 +360,61 @@ func (p *HybridRequestPool) PingPongMap() [][]int64 {
 	return out
 }
 
-// ErrMambaExhausted is the assertion HybridReqToTokenPool.alloc raises when the mamba pool has no
-// slot for a request (memory_pool.py:1608-1611).
-var ErrMambaExhausted = fmt.Errorf("not enough space for mamba cache, try to increase --mamba-full-memory-ratio or --max-mamba-cache-size")
+// ErrMambaExhausted is StateSlotsExhausted, which StateStorage.acquire raises when the one
+// allocation of every slot the batch needs finds too few (kv/state_storage.py:155-161@c4af57ff).
+var ErrMambaExhausted = fmt.Errorf("not enough space for mamba cache or its ping pong idx, try to increase --mamba-full-memory-ratio or --max-mamba-cache-size")
 
-// Alloc is HybridReqToTokenPool.alloc (memory_pool.py:1572-1633): rows as the request pool gives
-// them, then each request without a mamba slot takes one (and, with the extra buffer and no
-// ping-pong buffer yet, its tracking slots). Rows are taken before the mamba slots, so a failure
-// leaves the rows allocated, as SGLang does.
-func (p *HybridRequestPool) Alloc(reqs []*Req) ([]int, error) {
+// AcquireRows is acquire_rows (static_kv_storage.py:98-127@c4af57ff) over HybridReqToTokenPool: rows as
+// the request pool gives them, then every slot the batch needs from one allocation (state.acquire,
+// kv/state_storage.py:121-185). The first slots are the working slots of the requests that hold
+// none, in request order; the rest are the tracking slots of the requests with no ping-pong
+// buffer, each its initial count in turn. If the slots run out, the rows taken go back before
+// the exhaustion surfaces, so a failure leaves no request bound.
+func (p *HybridRequestPool) AcquireRows(reqs []*Req) ([]int, error) {
+	fresh := make([]bool, len(reqs))
+	for i, r := range reqs {
+		fresh[i] = r.KV.ReqPoolIdx == nil
+	}
 	rows, ok := p.RequestPool.Alloc(reqs)
 	if !ok {
 		return nil, nil
 	}
+	var needing, untracked []*Req
 	for _, r := range reqs {
 		if r.KV.Mamba == nil {
 			r.KV.Mamba = &MambaKV{}
 		}
-		m := r.KV.Mamba
-		if !m.HoldsMamba() {
-			got, ok := p.Mamba.Alloc(1)
-			if !ok {
-				return nil, ErrMambaExhausted
-			}
-			m.PoolIdx = &got[0]
-			m.NeedsClear = true
+		if !r.KV.Mamba.HoldsMamba() {
+			needing = append(needing, r)
 		}
-		if p.extraBuffer && m.PingPongBuffer == nil {
-			if err := p.allocPingPong(m); err != nil {
-				return nil, err
-			}
+		if p.extraBuffer && r.KV.Mamba.PingPongBuffer == nil {
+			untracked = append(untracked, r)
 		}
 	}
-	// The maps are written once every request holds its slots (memory_pool.py:1622-1632).
+	per := 0
+	if len(untracked) > 0 {
+		per = p.initialTracking
+	}
+	if count := len(needing) + per*len(untracked); count > 0 {
+		slots, ok := p.Mamba.Alloc(count)
+		if !ok {
+			for i, r := range reqs {
+				if fresh[i] {
+					p.Free(r)
+				}
+			}
+			return nil, ErrMambaExhausted
+		}
+		for i, r := range needing {
+			idx := slots[i]
+			r.KV.Mamba.PoolIdx = &idx
+			r.KV.Mamba.NeedsClear = true
+		}
+		rest := slots[len(needing):]
+		for i, r := range untracked {
+			p.handOutTracking(r.KV.Mamba, rest[i*per:(i+1)*per])
+		}
+	}
 	for _, r := range reqs {
 		row := *r.KV.ReqPoolIdx
 		p.reqToMamba[row] = *r.KV.Mamba.PoolIdx
@@ -403,14 +425,98 @@ func (p *HybridRequestPool) Alloc(reqs []*Req) ([]int, error) {
 	return rows, nil
 }
 
-// allocPingPong is _alloc_ping_pong_buffer (memory_pool.py:1753-1782): the initial tracking
-// slots, the rest -1; the last tracked index is the other one unless lazy.
-func (p *HybridRequestPool) allocPingPong(m *MambaKV) error {
-	n := p.initialTracking
-	slots, ok := p.Mamba.Alloc(n)
-	if !ok {
-		return fmt.Errorf("not enough space for mamba ping pong idx, try to increase --mamba-full-memory-ratio")
+// Alloc is ReqToTokenPool.Alloc over the hybrid pool: AcquireRows, with the rows' shortage and the state
+// slots' exhaustion both reported as false (the scheduler's caller raises what SGLang raises, that
+// alloc_req_slots ran out of memory).
+func (p *HybridRequestPool) Alloc(reqs []*Req) ([]int, bool) {
+	rows, err := p.AcquireRows(reqs)
+	return rows, err == nil && rows != nil
+}
+
+// TrackSlot is the ping-pong slot a row holds at position (the request_index_to_mamba_ping_pong
+// mapping the batch gathers its track indices from); position -1 has no slot and reads the reserved
+// slot 0 (_gather_mamba_track_indices, schedule_batch.py:1780).
+func (p *HybridRequestPool) TrackSlot(row, position int) int64 {
+	if position < 0 {
+		return 0
 	}
+	return p.pingPongMap[row][position]
+}
+
+// ExtraBuffer reports whether requests carry tracking slots; Lazy whether a second slot is taken
+// only at a boundary.
+func (p *HybridRequestPool) ExtraBuffer() bool { return p.extraBuffer }
+
+// Lazy is enable_mamba_extra_buffer_lazy.
+func (p *HybridRequestPool) Lazy() bool { return p.lazy }
+
+// TrackingAdvance is TrackingAdvance (kv/advance.py:20-29@c4af57ff): the completed forward's
+// checkpoint and the next forward's destination. A boundary is set only when HasBoundary.
+type TrackingAdvance struct {
+	HasBoundary      bool
+	Boundary         int
+	LastPosition     *int
+	NextPosition     *int
+	PreservePrevious bool
+	ReleasePositions []int
+}
+
+// AdvanceTracking is advance_tracking (kv/advance.py:32-44@c4af57ff) for a request that holds a row:
+// the positions to release give their slot back, then the previous checkpoint length, the
+// checkpoint length and the two positions move as the update says.
+func (p *HybridRequestPool) AdvanceTracking(r *Req, u TrackingAdvance) {
+	m := r.KV.Mamba
+	for _, pos := range u.ReleasePositions {
+		if !m.PingPongEmpty[pos] {
+			p.ReleaseTrackingSlot(*r.KV.ReqPoolIdx, m, pos)
+		}
+	}
+	if u.PreservePrevious {
+		m.PrevTrackSeqlen = m.LastTrackSeqlen
+	}
+	if u.HasBoundary {
+		b := u.Boundary
+		m.LastTrackSeqlen = &b
+	}
+	if u.LastPosition != nil {
+		v := *u.LastPosition
+		m.LastTrackIdx = &v
+	}
+	if u.NextPosition != nil {
+		v := *u.NextPosition
+		m.NextTrackIdx = &v
+	}
+}
+
+// ReleaseTrackingSlot is release_tracking_slot (static_kv_storage.py:604-609@c4af57ff): the slot at
+// position goes back to the state allocator and the position is emptied.
+func (p *HybridRequestPool) ReleaseTrackingSlot(row int, m *MambaKV, position int) {
+	p.Mamba.Free([]int64{m.PingPongBuffer[position]})
+	p.SetPingPongSlot(row, m, position, -1)
+}
+
+// TakeTrackingSlot is take_tracking_slot (static_kv_storage.py:595-602@c4af57ff): a free state slot
+// fills the position, or false when none is free.
+func (p *HybridRequestPool) TakeTrackingSlot(r *Req, position int) bool {
+	slot, ok := p.Mamba.Alloc(1)
+	if !ok {
+		return false
+	}
+	p.SetPingPongSlot(*r.KV.ReqPoolIdx, r.KV.Mamba, position, slot[0])
+	return true
+}
+
+// ReleaseStateSlot is release_state_slot (static_kv_storage.py:611-615@c4af57ff): the working slot a
+// request took before its KV goes back.
+func (p *HybridRequestPool) ReleaseStateSlot(r *Req) {
+	p.Mamba.Free([]int64{*r.KV.Mamba.PoolIdx})
+	r.KV.Mamba.PoolIdx = nil
+}
+
+// handOutTracking is _hand_out_tracking (kv/state_storage.py:235-258@c4af57ff): the request's
+// buffer is its slots, the rest of the buffer -1; the last tracked index is the other one unless
+// lazy.
+func (p *HybridRequestPool) handOutTracking(m *MambaKV, slots []int64) {
 	buf := make([]int64, p.pingPongSize)
 	for i := range buf {
 		buf[i] = -1
@@ -418,7 +524,7 @@ func (p *HybridRequestPool) allocPingPong(m *MambaKV) error {
 	copy(buf, slots)
 	m.PingPongBuffer = buf
 	m.PingPongEmpty = make([]bool, p.pingPongSize)
-	for i := n; i < p.pingPongSize; i++ {
+	for i := len(slots); i < p.pingPongSize; i++ {
 		m.PingPongEmpty[i] = true
 	}
 	m.PrevTrackSeqlen = nil
@@ -429,7 +535,6 @@ func (p *HybridRequestPool) allocPingPong(m *MambaKV) error {
 		last = 0
 	}
 	m.LastTrackIdx = &last
-	return nil
 }
 
 // PingPongOtherIdx is get_mamba_ping_pong_other_idx (memory_pool.py:1743-1747).

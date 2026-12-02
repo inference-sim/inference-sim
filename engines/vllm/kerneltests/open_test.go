@@ -117,7 +117,7 @@ func TestNewStillRejectsTheCheapThingsFirst(t *testing.T) {
 
 	t.Run("missing engine rules", func(t *testing.T) {
 		in := base
-		in.Rules = nil
+		in.Rules, in.Check = nil, nil
 		_, err := newKernel(in)
 		if err == nil {
 			t.Fatal("a nil rules pack built a kernel")

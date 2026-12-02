@@ -82,6 +82,9 @@ type Metrics struct {
 	// aggregate holds none.
 	Busy BusyLedger
 
+	// Classes is the same steps by kernel class (design section 9.5); see classes.go. Empty for an engine that states no class times.
+	Classes ClassLedger
+
 	// Measured-window inputs of the --metrics-path aggregates (#1938); see
 	// metrics_measured.go. MeasuredWindow, when set, fixes the window's bounds (aiperf's
 	// profiling phase start and completion); nil derives them from the measured requests.

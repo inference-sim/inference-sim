@@ -30,6 +30,9 @@ func (c *Chip) Validate() *validate.Problems {
 	if c.HostCPU != "" && c.HostCPU != HostCPUx86 && c.HostCPU != HostCPUGrace {
 		p.Field("HostCPU", "%q is not a host CPU architecture; use %s", c.HostCPU, strings.Join(HostCPUs(), " or "))
 	}
+	if hostFinite := p.FiniteField("HostMemoryGiBPerNode", c.HostMemoryGiBPerNode); hostFinite && c.HostMemoryGiBPerNode < 0 {
+		p.Field("HostMemoryGiBPerNode", "must not be negative, got %g", c.HostMemoryGiBPerNode)
+	}
 	if c.ComputeCapability != "" {
 		if _, ok := c.CapabilityMajor(); !ok {
 			p.Field("ComputeCapability", "%q must be major.minor, such as 9.0 or 10.3", c.ComputeCapability)

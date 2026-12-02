@@ -20,7 +20,7 @@ var acceptedFields = map[string][]any{
 	"random_seed":                     nil,
 	"tp_size":                         nil,
 	"dp_size":                         nil,
-	"enable_dp_attention":             nil,
+	"attn_dp_size":                    nil,
 	"ep_size":                         nil,
 	"moe_a2a_backend":                 {"none", "deepep"},
 	"chunked_prefill_size":            nil,
@@ -47,32 +47,38 @@ var acceptedFields = map[string][]any{
 	// glm5-h200-tp8-recipe, dsv3-h200-tp8-fa3-explicit, dsv3-h200-tp1-fusion-flag). Each is either
 	// read by the scheduler or the lowering (fields/status.json cites the traces and tests) or proven
 	// inert to every decision there.
-	"max_prefill_tokens":                 nil,
-	"tokenizer_worker_num":               nil,
-	"kv_cache_dtype":                     {"auto", "bf16", "bfloat16", "fp8_e4m3", "fp8_e5m2"},
-	"quantization":                       {nil, "fp8", "modelopt_fp4"},
-	"tokenizer_path":                     nil,
-	"model_loader_extra_config":          nil,
-	"dsa_prefill_backend":                {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
-	"dsa_decode_backend":                 {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
-	"cuda_graph_max_bs_decode":           nil,
-	"attention_backend":                  {nil, "flashinfer", "fa3", "dsa", "nsa"},
-	"stream_interval":                    nil,
-	"decode_log_interval":                nil,
-	"enable_flashinfer_allreduce_fusion": nil,
-	"host":                               nil,
-	"port":                               nil,
-	"trust_remote_code":                  nil,
-	"served_model_name":                  nil,
-	"tool_call_parser":                   nil,
-	"reasoning_parser":                   nil,
-	"context_length":                     nil,
-	"pp_size":                            {1},
+	"max_prefill_tokens":                  nil,
+	"tokenizer_worker_num":                nil,
+	"kv_cache_dtype":                      {"auto", "bf16", "bfloat16", "fp8_e4m3", "fp8_e5m2"},
+	"quantization":                        {nil, "fp8", "modelopt_fp4"},
+	"tokenizer_path":                      nil,
+	"model_loader_extra_config":           nil,
+	"dsa_prefill_backend":                 {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
+	"dsa_decode_backend":                  {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
+	"cuda_graph_max_bs_decode":            nil,
+	"attention_backend":                   {nil, "flashinfer", "fa3", "dsa"},
+	"stream_interval":                     nil,
+	"decode_log_interval":                 nil,
+	"flashinfer_allreduce_fusion_backend": {nil, "auto"},
+	"host":                                nil,
+	"port":                                nil,
+	"trust_remote_code":                   nil,
+	"served_model_name":                   nil,
+	"tool_call_parser":                    nil,
+	"reasoning_parser":                    nil,
+	"context_length":                      nil,
+	"pp_size":                             {1},
 	// The hybrid (Mamba) pool settings of the Qwen3.5 family (qwen35.go): the strategy of the Mamba
 	// radix cache, the dtype of its SSM states, and the vision tower's attention backend.
 	"mamba_radix_cache_strategy": {"auto", "no_buffer", "extra_buffer", "extra_buffer_lazy"},
 	"mamba_ssm_dtype":            {nil, "float32", "bfloat16", "float16"},
-	"mm_attention_backend":       {nil, "sdpa", "fa3", "fa4", "triton_attn", "flashinfer_cudnn"},
+	// The sizes and cadence of the hybrid model's state pool and checkpoints, which the scheduler
+	// reads (core/sglang plan.go mambaConfig, PoolPlan) and its oracle covers (oracle/scenarios-sched-mamba).
+	"max_mamba_cache_size":           nil,
+	"mamba_full_memory_ratio":        nil,
+	"mamba_track_interval":           nil,
+	"hybrid_cache_checkpoints_level": {2, 3},
+	"mm_attention_backend":           {nil, "sdpa", "fa3", "fa4", "triton_attn", "flashinfer_cudnn"},
 	// The scheduler's queue, priority, truncation and retraction settings: each is read by the
 	// scheduler port (core/sched) and covered by its oracle goldens (fields/status.json cites them);
 	// no resolution step reads any of them (CheckServerArgs carries the two start-up rules).
@@ -109,7 +115,7 @@ var refusedFieldIssue = func() map[string]string {
 	put("2342", "hicache_storage_backend", "hicache_storage_prefetch_policy", "hicache_storage_prefetch_retry_max_attempts",
 		"hicache_storage_prefetch_retry_poll_interval", "file_storage_path")
 	put("2459", "hicache_storage_backend_extra_config")
-	put("2356", "enable_dp_attention", "load_balance_method", "attn_dp_size", "moe_dp_size", "enable_dp_lm_head", "enable_dp_attention_local_control_broadcast")
+	put("2356", "load_balance_method", "moe_dp_size", "enable_dp_lm_head", "enable_dp_attention_local_control_broadcast")
 	put("2357", "deepep_config", "deepep_dispatcher_output_dtype", "deepep_mode", "deepep_v2_mode", "fuseep_mode",
 		"enable_eplb", "eplb_algorithm", "eplb_min_rebalancing_utilization_threshold", "eplb_rebalance_layers_per_chunk",
 		"eplb_rebalance_num_iterations", "ep_dispatch_algorithm", "ep_num_redundant_experts", "init_expert_location",
@@ -122,6 +128,8 @@ var refusedFieldIssue = func() map[string]string {
 		switch {
 		case strings.HasPrefix(n, "speculative_dspark_"):
 			put("2454", n)
+		case n == "speculative_dflash_draft_kv_ring":
+			put("2456", n)
 		case strings.HasPrefix(n, "speculative_"):
 			put("2355", n)
 		}
@@ -222,7 +230,7 @@ func checkAccepted(args *ServerArgs, in Input) error {
 		return &NotModelled{Name: "disaggregation_transfer_backend", Value: args.DisaggregationTransferBackend,
 			Reason: "Resolve models P/D disaggregation over nixl", Issue: refusalIssue("disaggregation_transfer_backend", args.DisaggregationTransferBackend)}
 	}
-	if args.SpeculativeAlgorithm != nil && !eagleDraftInTarget[in.Model.Architecture] {
+	if args.SpeculativeAlgorithm != nil && !eagleDraftInTarget[in.Model.Architecture] && !eagleDraftPathless[in.Model.Architecture] {
 		return &NotModelled{Name: "speculative_algorithm", Value: *args.SpeculativeAlgorithm,
 			Reason: "Resolve models speculative decoding only for a model whose MTP draft ships in its own checkpoint (a separate draft checkpoint, which EAGLE3 normally names, resolves speculative_draft_model_revision and is not modelled)",
 			Issue:  refusalIssue("speculative_algorithm", *args.SpeculativeAlgorithm)}

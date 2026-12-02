@@ -65,7 +65,7 @@ func (p *CPUPrimary) PrepareRead(keys []Key) []int {
 	m := p.m
 	ids := make([]int, len(keys))
 	for i, k := range keys {
-		c := m.lru.chunks[k]
+		c := m.lru.chunks.get(k)
 		if c == nil || !c.ready() {
 			panic(fmt.Sprintf("offloading: chunk %x is not ready for reading", []byte(k)))
 		}

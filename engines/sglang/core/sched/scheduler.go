@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/managers/scheduler.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
+// Derived from python/sglang/srt/managers/scheduler.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
 
 package sched
 
@@ -57,9 +57,10 @@ type Config struct {
 	TreeCache                          string `json:"tree_cache"`
 	DisaggregationMode                 string `json:"disaggregation_mode"`
 	EnableOverlap                      bool   `json:"enable_overlap"`
-	// DisableConsecutivePrefillOverlap is SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP
-	// (environ.py:693@297e54fd, default off): two extend batches in a row do not overlap.
-	DisableConsecutivePrefillOverlap bool `json:"disable_consecutive_prefill_overlap"`
+	// DisableOverlapAfterPrefill is SGLANG_DISABLE_OVERLAP_AFTER_PREFILL
+	// (environ.py:770@c4af57ff, default off; it replaces SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP):
+	// the result of an extend batch is processed before the next batch is formed.
+	DisableOverlapAfterPrefill bool `json:"disable_overlap_after_prefill"`
 	// EnableMetrics and DecodeLogInterval are --enable-metrics and --decode-log-interval: the
 	// scheduler makes its Reports only when metrics are on (SchedulerMetricsReporter.
 	// current_scheduler_metrics_enabled), and a decode batch logs every interval-th time.
@@ -96,9 +97,21 @@ type Config struct {
 	// of the EAGLE family at top-k 1 (a chain: num_draft_tokens is steps+1). Zero draft tokens is
 	// no speculation. A verify pass feeds the request's pending token and SpecNumDraftTokens-1
 	// drafts.
-	SpecNumSteps       int `json:"speculative_num_steps,omitempty"`
+	SpecNumSteps int `json:"speculative_num_steps,omitempty"`
+	// HiCache is the hierarchical cache (--enable-hierarchical-cache) or a host KV tier of the pool's
+	// deployment being on. Neither is modelled at this pin: the scheduler refuses it.
+	HiCache bool `json:"hicache,omitempty"`
+	// Mamba is the recurrent-state settings of a hybrid model; nil is a model with none.
+	Mamba *MambaConfig `json:"mamba,omitempty"`
+	// MambaChunkGrid is mamba_prefill_chunk_grid (schedule_policy.py:1031): the grid a truncated prefill cut
+	// lands on, 1 to leave the cut alone. Only 1 is modelled.
+	MambaChunkGrid     int `json:"mamba_chunk_grid,omitempty"`
 	SpecNumDraftTokens int `json:"speculative_num_draft_tokens,omitempty"`
 }
+
+// HiCacheRefusal is the open issue that ports HiCache (the hierarchical cache and a host KV tier) to the
+// pinned SGLang: until it lands, a configuration that enables either is refused by name.
+const HiCacheRefusal = "inference-sim/inference-sim#2719"
 
 // SpecRefusal is the open issue the speculation the port does not model cites (X28).
 const SpecRefusal = "inference-sim/inference-sim#2355"
@@ -143,6 +156,8 @@ type Scheduler struct {
 	tree   cache.PrefixCache
 	alloc  cache.Allocator
 	pool   cache.ReqToTokenPool
+	// hybrid is pool when it is the hybrid model's request pool, which holds the state slots.
+	hybrid *cache.HybridRequestPool
 
 	waiting       []*Req
 	running       *Batch
@@ -157,6 +172,8 @@ type Scheduler struct {
 	stream  *Stream
 
 	waitingPrefixRefreshCalls int
+	// bounded is the bounded longest-prefix-match batch (bounded_lpm.go).
+	bounded boundedLPM
 
 	// prefillDecodeIntervalRemaining is _prefill_decode_interval_remaining (scheduler.py:1354@297e54fd):
 	// the rounds in which prefill is still held back.
@@ -178,6 +195,9 @@ type Scheduler struct {
 
 	// accepted is the drafts the verify of the result being processed accepted, by request.
 	accepted map[string]int
+	// AcceptedFor, when set, gives the drafts the verify of the result being processed accepted for a
+	// request that accepted gives none for: the replay test supplies the oracle scenario's counts.
+	AcceptedFor func(rid string) int
 
 	processedTokens  int
 	forwardCt        int
@@ -214,6 +234,24 @@ func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.R
 	s := &Scheduler{cfg: cfg, policy: p, tree: tree, alloc: alloc, pool: pool, sampledToken: sampledToken,
 		running: &Batch{}}
 	s.newTokenRatio.current = cfg.NewTokenRatio.Init
+	if hp, ok := pool.(*cache.HybridRequestPool); ok {
+		if cfg.Mamba == nil {
+			return nil, fmt.Errorf("sched: a hybrid request pool needs the mamba settings")
+		}
+		s.hybrid = hp
+	} else if cfg.Mamba != nil {
+		return nil, fmt.Errorf("sched: the mamba settings need the hybrid request pool")
+	}
+	if cfg.HiCache {
+		return nil, refusedAt("HiCache (the hierarchical cache or a host KV tier)", HiCacheRefusal)
+	}
+	if cfg.Mamba != nil && cfg.EnableMetrics {
+		// The reporter's state-pool gauges (mamba_usage, mamba_used_tokens, ...) are not modelled.
+		return nil, refusedAt("the metrics of a hybrid model's state pool", "inference-sim/inference-sim#2451")
+	}
+	if cfg.MambaChunkGrid > 1 {
+		return nil, refused("a mamba prefill chunk grid above 1")
+	}
 	s.stream = NewStream(int64(cfg.RandomSeed), "sched/random-policy/waiting-queue")
 	return s, nil
 }
@@ -237,13 +275,13 @@ func validateSpec(cfg Config) error {
 
 // matchKVCache is match_kv_cache (mem_cache/common.py:221-268): match tokenIDs, up to maxPrefix,
 // and adopt the hit as the request's prefix.
-func (s *Scheduler) matchKVCache(r *Req, tokenIDs []int64, maxPrefix *int) cache.MatchResult {
+func (s *Scheduler) matchKVCache(r *Req, tokenIDs []int64, maxPrefix *int, cowMamba bool) cache.MatchResult {
 	toks := tokenIDs
 	if maxPrefix != nil && *maxPrefix < len(toks) {
 		toks = toks[:*maxPrefix]
 	}
 	res := s.tree.MatchPrefix(cache.MatchPrefixParams{
-		Key: cache.Key{Tokens: slices.Clone(toks), ExtraKey: r.C.ExtraKey, CacheSalt: r.C.CacheSalt}, Req: &r.C})
+		Key: cache.Key{Tokens: slices.Clone(toks), ExtraKey: r.C.ExtraKey, CacheSalt: r.C.CacheSalt}, CowMamba: cowMamba, Req: &r.C})
 	r.C.PrefixLen = res.DevicePrefixLen
 	last := res.LastDeviceNode
 	r.C.LastNode = &last
@@ -251,6 +289,10 @@ func (s *Scheduler) matchKVCache(r *Req, tokenIDs []int64, maxPrefix *int) cache
 		panic(refused("a host-tier hit"))
 	}
 	r.NumMatchedPrefixTokens = min(r.C.PrefixLen, r.ComputeMaxPrefixLen(len(tokenIDs)))
+	// A probe match keeps what it did not report; a new round resets it (common.py:214-217).
+	if res.MambaBranchingSeqlen != nil {
+		r.C.MambaBranchingSeqlen = res.MambaBranchingSeqlen
+	}
 	if res.CacheProtectedLen != nil {
 		r.C.KV.CacheProtectedLen = *res.CacheProtectedLen
 	}
@@ -263,7 +305,10 @@ func (s *Scheduler) initNextRoundInput(r *Req, withTree bool) {
 	r.RefreshFillIDs()
 	if withTree {
 		limit := r.ComputeMaxPrefixLen(r.InputLen())
-		res := s.matchKVCache(r, r.C.FillIDs, &limit)
+		// A hybrid model's request takes its own copy of the matched state (cow_mamba defaults to
+		// supports_mamba, schedule_batch.py:1215).
+		res := s.matchKVCache(r, r.C.FillIDs, &limit, s.tree.SupportsMamba())
+		r.C.MambaBranchingSeqlen = res.MambaBranchingSeqlen
 		if res.CacheProtectedLen == nil {
 			r.C.KV.CacheProtectedLen = r.C.PrefixLen
 		}
@@ -312,10 +357,12 @@ func (r *Req) setFinishWithAbort() {
 	r.ToFinish = "abort"
 }
 
-// initReqMaxNewTokens is init_req_max_new_tokens (:2693-2730).
+// initReqMaxNewTokens is init_req_max_new_tokens (:3074-3150@c4af57ff). max_req_len is the most
+// tokens one request can forward; the last token generated is sampled and never forwarded, so a
+// request may generate max_req_len - input_len + 1 of them.
 func (s *Scheduler) initReqMaxNewTokens(r *Req) {
 	inputLen := len(r.C.OriginInputIDs)
-	maxNew := max(0, min(r.MaxNewTokens, s.cfg.MaxReqLen-inputLen-1))
+	maxNew := max(0, min(r.MaxNewTokens, s.cfg.MaxReqLen-inputLen+1))
 	capacity := s.cfg.MaxTotalNumTokens
 	m, ok := s.alloc.MaxNewTokensForMemory(inputLen, maxNew, capacity, nil, s.cfg.ChunkedPrefillSize)
 	if !ok {
@@ -444,13 +491,15 @@ func (s *Scheduler) getNextBatchToRun() *Batch {
 	return ret
 }
 
-// shouldDeferPrefill is _should_defer_prefill (scheduler.py:1400-1411@297e54fd). A running batch
-// below the minimum size admits prefill every round so that it can grow.
+// shouldDeferPrefill is _should_defer_prefill (scheduler.py:1506-1524@c4af57ff). A running batch
+// below the minimum size admits prefill every round so that it can grow. With nothing decoding
+// there is no decode to protect, and waiting would only idle the GPU between chunks (data
+// parallel attention, which keeps the synchronized cadence, is refused by cfg).
 func (s *Scheduler) shouldDeferPrefill(running *Batch) bool {
 	if s.prefillDecodeIntervalRemaining == 0 {
 		return false
 	}
-	if running.Size() < s.cfg.PrefillDecodeIntervalMinBs {
+	if running.Size() < s.cfg.PrefillDecodeIntervalMinBs || running.IsEmpty() {
 		s.prefillDecodeIntervalRemaining = 0
 		return false
 	}
@@ -522,10 +571,24 @@ func (s *Scheduler) getNewBatchPrefill(running *Batch) (*Batch, *Batch) {
 		a.chunkedReqLimit = s.shortestPrefillChunkLimit(s.chunkedReq, s.waiting, rem)
 		s.chunkedReq = a.addChunkedReq(s.chunkedReq)
 	}
+	// A parked chunk found no KV in this pass: admit no one ahead of it, so that no batch carries a
+	// chunked request it does not run.
+	chunkParked := s.chunkedReq != nil && !slices.Contains(a.canRunList, s.chunkedReq)
 	// Get requests from the waiting queue to a new prefill batch.
-	for _, r := range s.waiting {
-		// A spent pass budget admits no one, even before the first candidate.
-		if a.budgetState() == Other {
+	candidates := s.waiting
+	if s.bounded.active {
+		// Only the members of the bounded batch are visited (admission_candidates); no request here
+		// is skipped for a temporary prerequisite, so the fallback batch is never exposed.
+		candidates = slices.Clone(s.bounded.members)
+	}
+	if s.hybrid != nil {
+		// Take the state slots the matches will need ahead, one pass over the queue (scheduler.py:4784-4786).
+		s.hybrid.Mamba.AllocGroupBegin(len(s.waiting))
+	}
+	for _, r := range candidates {
+		// A spent pass budget admits no one, even before the first candidate: the resumed chunk or
+		// the mixed decode rows can spend it.
+		if chunkParked || a.budgetState() == Other {
 			break
 		}
 		runningBS = len(running.Reqs)
@@ -548,8 +611,15 @@ func (s *Scheduler) getNewBatchPrefill(running *Batch) (*Batch, *Batch) {
 				// Set batch_is_full after making sure there are requests that can be served.
 				running.BatchIsFull = len(a.canRunList) > 0 || !running.IsEmpty()
 			}
+			// Revert the matched state slot to avoid a leak, if the request is not added.
+			if n := len(a.canRunList); n == 0 || a.canRunList[n-1] != r {
+				s.dropUnadmittedMatch(r)
+			}
 			break
 		}
+	}
+	if s.hybrid != nil {
+		s.hybrid.Mamba.AllocGroupEnd()
 	}
 	// Update waiting queue.
 	if len(a.canRunList) == 0 {
@@ -599,7 +669,7 @@ func (s *Scheduler) getNewBatchPrefill(running *Batch) (*Batch, *Batch) {
 		// this step and decode on the next decode step, which fits them.
 		if !running.IsEmpty() && running.CheckDecodeMem(s, nil) {
 			running.PrepareForDecode(s)
-			nb.MixWithRunning(running)
+			nb.MixWithRunning(s, running)
 			nb.DecodingReqs = slices.Clone(running.Reqs)
 			running = &Batch{BatchIsFull: running.BatchIsFull}
 		}
@@ -659,6 +729,8 @@ type Forward struct {
 	Chunked         *string  `json:"chunked"`
 	Decoding        []string `json:"decoding"`
 	AvailableTokens int      `json:"available_tokens"`
+	// Mamba is the tracking arrays of the pass, under a hybrid model.
+	Mamba *MambaBatch `json:"mamba_batch,omitempty"`
 }
 
 // RunningReq is a running request as the state records it.
@@ -683,6 +755,8 @@ type State struct {
 	NewTokenRatio   float64      `json:"new_token_ratio"`
 	ForwardCt       int          `json:"forward_ct"`
 	ProcessedTokens int          `json:"processed_tokens"`
+	// Mamba is the recurrent state held, under a hybrid model.
+	Mamba *MambaState `json:"mamba,omitempty"`
 }
 
 // StepRecord is one loop iteration.
@@ -706,14 +780,28 @@ func ridOrNil(r *Req) *string {
 // request's next token is the scenario's.
 func (s *Scheduler) runBatch(b *Batch) Forward {
 	s.forwardCt++
-	if b.ExtendNumTokens > 0 {
+	// The counter that HRRN and shortest-prefill-first age by counts the tokens extend batches
+	// compute. A batch reused for decode keeps its stale ExtendNumTokens, so only extend batches count
+	// (_on_step_launch, scheduler.py:5167-5181@c4af57ff).
+	if (b.Mode == Extend || b.Mode == Mixed) && b.ExtendNumTokens > 0 {
 		s.processedTokens += b.ExtendNumTokens
 	}
-	f := Forward{Mode: b.Mode, BatchSize: b.Size(), SeqLens: slices.Clone(b.SeqLens),
+	mode := b.Mode
+	if mode == Decode && s.cfg.speculative() {
+		mode = TargetVerify
+	}
+	f := Forward{Mode: mode, BatchSize: b.Size(), SeqLens: slices.Clone(b.SeqLens),
 		ReqPoolIndices: slices.Clone(b.ReqPoolIndices), Chunked: ridOrNil(b.ChunkedReq),
 		AvailableTokens: s.alloc.AvailableSize()}
 	for _, r := range b.Reqs {
 		f.RIDs = append(f.RIDs, r.RID())
+	}
+	if s.hybrid != nil {
+		if mode == TargetVerify {
+			f.Mamba = b.specVerifyRecord(s)
+		} else {
+			f.Mamba = b.Mamba.record()
+		}
 	}
 	if b.Mode == Extend || b.Mode == Mixed {
 		f.ExtendSeqLens = slices.Clone(b.ExtendLens)
@@ -772,7 +860,7 @@ func (s *Scheduler) processDecode(b *Batch) {
 		return
 	}
 	s.alloc.FreeGroupBegin()
-	for _, r := range b.Reqs {
+	for i, r := range b.Reqs {
 		if r.Finished() || r.IsRetracted {
 			// A row that finished (or was retracted) while this pass ran reappears for one tick;
 			// release_kv_cache already freed its over-allocated tokens (:1022-1027). Without
@@ -781,6 +869,7 @@ func (s *Scheduler) processDecode(b *Batch) {
 		}
 		r.C.OutputIDs = append(r.C.OutputIDs, s.tokenFor(r))
 		r.UpdateFinishState(s.cfg.EOSTokenIDs)
+		s.mambaDecodeResult(b, i, r)
 		if r.Finished() {
 			s.noteFinished(r)
 			s.releaseKVCache(r, true)
@@ -801,19 +890,24 @@ func (s *Scheduler) processDecode(b *Batch) {
 func (s *Scheduler) processSpecDecode(b *Batch) {
 	s.alloc.FreeGroupBegin()
 	drafts := s.cfg.SpecNumDraftTokens - 1
-	for _, r := range b.Reqs {
+	for i, r := range b.Reqs {
 		if r.Finished() || r.IsRetracted {
 			continue
 		}
-		acceptLen := min(max(s.accepted[r.RID()], 0), drafts) + 1
-		for i := 0; i < acceptLen && !r.Finished(); i++ {
+		accepted := min(max(s.acceptedDrafts(r.RID()), 0), drafts)
+		acceptLen := accepted + 1
+		appended := 0
+		for appended < acceptLen && !r.Finished() {
 			r.C.OutputIDs = append(r.C.OutputIDs, s.tokenFor(r))
 			r.UpdateFinishState(s.cfg.EOSTokenIDs)
+			appended++
 		}
+		r.OverAccepted += acceptLen - appended
 		r.C.KV.KVCommittedLen += acceptLen
+		s.mambaSpecResult(b, i, r, accepted)
 		if r.Finished() {
 			s.noteFinished(r)
-			s.releaseKVCache(r, true)
+			s.releaseKVCache(r, (s.hybrid == nil || !s.cfg.Mamba.Lazy || !r.NoLazyCheckpoint))
 		}
 	}
 	s.alloc.FreeGroupEnd()
@@ -878,8 +972,20 @@ func (s *Scheduler) State() State {
 		st.Waiting = append(st.Waiting, r.RID())
 	}
 	for _, r := range s.running.Reqs {
-		st.Running = append(st.Running, RunningReq{r.RID(), len(r.C.OutputIDs), r.C.KV.KVCommittedLen,
+		st.Running = append(st.Running, RunningReq{r.RID(), len(r.C.OutputIDs) + r.OverAccepted, r.C.KV.KVCommittedLen,
 			r.C.KV.KVAllocatedLen, r.C.PrefixLen})
 	}
+	if s.hybrid != nil {
+		st.Mamba = s.mambaState()
+	}
 	return st
+}
+
+// acceptedDrafts is the drafts the verify pass accepted for a request: the engine's statement, or the
+// replay's.
+func (s *Scheduler) acceptedDrafts(rid string) int {
+	if n, ok := s.accepted[rid]; ok || s.AcceptedFor == nil {
+		return n
+	}
+	return s.AcceptedFor(rid)
 }

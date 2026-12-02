@@ -8,37 +8,35 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 
 | | cells |
 |---|---|
-| cells | 4176 |
-| simulate | 2192 |
-| refused, a limit (capacity or upstream) | 96 |
-| refused, a defect | 1888 |
+| cells | 4800 |
+| simulate | 2580 |
+| refused, a limit (capacity or upstream) | 104 |
+| refused, a defect | 2116 |
 
 ## By engine and chip
 
 | engine | chip | simulate | limit | defect |
 |---|---|---|---|---|
-| sglang | b200 | 34 | 16 | 298 |
-| sglang | b300 | 34 | 16 | 298 |
-| sglang | gb200-nvl72 | 34 | 16 | 298 |
-| sglang | gb300 | 34 | 16 | 298 |
-| sglang | h100 | 22 | 16 | 310 |
-| sglang | h200 | 22 | 12 | 314 |
-| vllm | b200 | 336 | 0 | 12 |
-| vllm | b300 | 336 | 0 | 12 |
-| vllm | gb200-nvl72 | 336 | 0 | 12 |
-| vllm | gb300 | 336 | 0 | 12 |
-| vllm | h100 | 332 | 4 | 12 |
-| vllm | h200 | 336 | 0 | 12 |
+| sglang | b200 | 46 | 16 | 338 |
+| sglang | b300 | 46 | 16 | 338 |
+| sglang | gb200-nvl72 | 46 | 16 | 338 |
+| sglang | gb300 | 46 | 16 | 338 |
+| sglang | h100 | 26 | 20 | 354 |
+| sglang | h200 | 26 | 12 | 362 |
+| vllm | b200 | 392 | 0 | 8 |
+| vllm | b300 | 392 | 0 | 8 |
+| vllm | gb200-nvl72 | 392 | 0 | 8 |
+| vllm | gb300 | 392 | 0 | 8 |
+| vllm | h100 | 384 | 8 | 8 |
+| vllm | h200 | 392 | 0 | 8 |
 
 ## Defects, by issue
 
 | issue | cause | cells | models |
 |---|---|---|---|
-| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1396 | 65 |
+| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1736 | 82 |
 | inference-sim/inference-sim#2346 | the SGLang engine does not lower this architecture, chip or setting | 24 | 2 |
-| inference-sim/inference-sim#2351 | the SGLang engine does not model prefill/decode disaggregation | 204 | 19 |
-| inference-sim/inference-sim#2366 | the SGLang engine does not lower this architecture, chip or setting | 120 | 5 |
-| inference-sim/inference-sim#2489 | sparse MLA attention beside recurrent layers is not mapped | 48 | 2 |
+| inference-sim/inference-sim#2351 | the SGLang engine does not model prefill/decode disaggregation | 260 | 25 |
 | inference-sim/inference-sim#2650 | the SGLang engine does not lower this architecture, chip or setting | 96 | 8 |
 
 The models of each issue are the `model` and `engine` columns of `support-matrix.tsv` for its `issue`.
@@ -51,7 +49,7 @@ The share of the prices a cell's pools hold that each method supplies, summed ov
 |---|---|---|---|---|---|---|---|---|
 | h100 | 65.0% | 0.0% | 0.3% | 0.3% | 8.0% | 0.0% | 25.9% | 0.6% |
 | h200 | 64.1% | 0.0% | 1.5% | 0.3% | 8.1% | 0.0% | 25.3% | 0.6% |
-| b200 | 62.3% | 0.0% | 2.3% | 0.3% | 7.9% | 0.0% | 26.7% | 0.6% |
+| b200 | 62.3% | 0.0% | 2.3% | 0.3% | 7.9% | 0.0% | 26.6% | 0.6% |
 | b300 | 63.8% | 0.0% | 0.0% | 0.0% | 8.1% | 0.0% | 27.5% | 0.6% |
 | gb200-nvl72 | 73.9% | 0.0% | 3.5% | 0.3% | 8.1% | 0.0% | 13.6% | 0.6% |
 | gb300 | 55.4% | 0.0% | 0.0% | 0.0% | 8.3% | 0.0% | 35.6% | 0.6% |
