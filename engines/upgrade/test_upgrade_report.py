@@ -5,6 +5,7 @@ Run: python3 -I engines/upgrade/test_upgrade_report.py
 """
 
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -164,6 +165,62 @@ class TestSourceDiff(unittest.TestCase):
         d = ur.source_diff(derived, ["vllm/v1/a.py", "vllm/other.py"], [], None)
         self.assertEqual(d["ported_files_changed"], [{"upstream": "vllm/v1/a.py", "files": ["a.go", "b.go"]}])
         self.assertEqual(ur.source_diff(derived, [], [], None)["ported_files_changed"], [])
+
+
+def git(d, *args):
+    subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"] + list(args),
+                   check=True, capture_output=True)
+
+
+class TestUpstreamChanges(unittest.TestCase):
+    # #2779 item 4: tiering/async_lookup.py moved to kv_offload/async_lookup.py (R100); the ported
+    # file's header names the old path, which --name-only does not list.
+    def test_a_renamed_upstream_file_is_reported_with_its_new_path(self):
+        old, new = "vllm/v1/kv_offload/tiering/async_lookup.py", "vllm/v1/kv_offload/async_lookup.py"
+        with tempfile.TemporaryDirectory() as d:
+            git(d, "init", "-q")
+            for rel, text in ((old, "def lookup():\n    return 1\n" * 20), ("vllm/a.py", "x = 1\n"), ("vllm/b.py", "y = 1\n")):
+                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                with open(os.path.join(d, rel), "w") as f:
+                    f.write(text)
+            git(d, "add", "-A")
+            git(d, "commit", "-qm", "pin")
+            pin = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+            git(d, "mv", old, new)
+            with open(os.path.join(d, "vllm/a.py"), "w") as f:
+                f.write("x = 2\n")
+            git(d, "commit", "-qam", "move")
+            changed, renames = ur.upstream_changes(d, pin, "HEAD")
+        self.assertEqual(sorted(changed), ["vllm/a.py", old])
+        self.assertEqual(renames, {old: new})
+        derived = {old: ["core/connector/tiering/asynclookup.go"], "vllm/b.py": ["b.go"]}
+        self.assertEqual(ur.source_diff(derived, changed, [], None, renames)["ported_files_changed"],
+                         [{"upstream": old, "renamed_to": new, "files": ["core/connector/tiering/asynclookup.go"]}])
+
+
+class TestCitedFiles(unittest.TestCase):
+    # #2779 item 5: BLIS cites upstream files in comments, not only in "Derived from" headers.
+    TEXTS = {"core/kv/capacity.go": "// Original to blis-vllm.\n// per group (vllm/v1/core/kv_cache_planning.py:896-1017)\n"
+                                    "var x = \"vllm/not_a_comment.py\"\n",
+             "core/kv/pool.go": "// Derived from vllm/v1/core/block_pool.py at vLLM v0.33.0 (abc).\n"
+                                "// see vllm/v1/core/block_pool.py:10 and vllm/v1/core/kv_cache_planning.py\n",
+             "core/x.go": "\t// vllm/v1/simple_kv_offload/manager.py:40, vllm/v1/unchanged.py\n"}
+
+    def test_cited_files_are_read_from_comments_only(self):
+        self.assertEqual(ur.cited_files(self.TEXTS), {
+            "vllm/v1/core/block_pool.py": ["core/kv/pool.go"],
+            "vllm/v1/core/kv_cache_planning.py": ["core/kv/capacity.go", "core/kv/pool.go"],
+            "vllm/v1/simple_kv_offload/manager.py": ["core/x.go"],
+            "vllm/v1/unchanged.py": ["core/x.go"]})
+
+    def test_changed_cited_files_are_their_own_section_without_the_ported_ones(self):
+        changed = ["vllm/v1/core/block_pool.py", "vllm/v1/core/kv_cache_planning.py", "vllm/v1/simple_kv_offload/manager.py",
+                   "vllm/not_a_comment.py"]
+        d = ur.source_diff(ur.derived_files(self.TEXTS), changed, [], None, {}, ur.cited_files(self.TEXTS))
+        self.assertEqual(d["ported_files_changed"], [{"upstream": "vllm/v1/core/block_pool.py", "files": ["core/kv/pool.go"]}])
+        self.assertEqual(d["cited_files_changed"], [
+            {"upstream": "vllm/v1/core/kv_cache_planning.py", "files": ["core/kv/capacity.go", "core/kv/pool.go"]},
+            {"upstream": "vllm/v1/simple_kv_offload/manager.py", "files": ["core/x.go"]}])
 
 
 class TestModels(unittest.TestCase):
