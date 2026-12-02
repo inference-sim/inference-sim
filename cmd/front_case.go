@@ -96,7 +96,7 @@ func workloadLengths(in *result.Input, fr *result.Frame) (isl, osl float64, fixe
 		}
 		return 0, false
 	}
-	if b := fr.Generator.Workload; b != nil {
+	if b := generatorWorkload(fr.Generator); b != nil {
 		switch {
 		case b.Trace != nil || b.Replay != nil:
 			return 0, 0, false, ""
