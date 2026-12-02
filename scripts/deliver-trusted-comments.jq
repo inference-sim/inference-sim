@@ -156,6 +156,7 @@ def note($any):
 def as_json:
   {comments: (kept | map({
     source: .source,
+    id: .id,
     author: {login: .login},
     body: .body,
     createdAt: .createdAt,

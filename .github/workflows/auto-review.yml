@@ -1,0 +1,251 @@
+name: Auto Review
+
+# The /auto-review loop. A maintainer comments `@claude /auto-review` on a pull request once; from
+# then on this workflow reviews it, re-checks it after each push and comment, and approves when no
+# finding is open, CI is green and the branch merges cleanly. It stops when the PR is merged or
+# closed. The review method is .claude/skills/auto-review/SKILL.md.
+#
+# THREE JOBS, each with only the access it needs:
+#   triage  — reads the PR and decides this run's mode (scripts/auto_review/triage.py). Hosted
+#             runner, read-only token, no agent. Most runs end here.
+#   review  — the agent, on the agent runners (it needs LiteLLM). Its tokens are read-only: it
+#             writes one JSON file and cannot post, push, label or approve.
+#   post    — the trusted half (scripts/auto_review/post.py): checks the agent's result against the
+#             state, posts it, keeps the status comment, and approves or withdraws from the
+#             findings, CI and merge state alone.
+#
+# STATE LIVES ON THE PR, in one status comment by github-actions[bot] (scripts/auto_review/state.py).
+# Each run decides from the PR as it is now, never from the event that woke it, so a run that
+# GitHub drops from the concurrency queue loses nothing.
+#
+# TRUST. Only maintainers start it: a request counts only from a commenter with write access, and
+# only on a PR whose author has write access (scripts/deliver-author-gate.sh, #1813). The agent
+# reads only text by people with write access (scripts/deliver-trusted-comments.sh, #1806). The
+# scripts and the skill always come from the default branch, never from the PR. Comments posted with
+# GITHUB_TOKEN start no workflow, so the loop cannot trigger itself.
+
+permissions: {}
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+  pull_request_review_comment:
+    types: [created]
+  # pull_request_target, not pull_request: the workflow file and scripts come from the default
+  # branch, so a PR cannot change how it is reviewed. No job here runs PR code except the review
+  # job's agent, on a PR whose author holds write access.
+  pull_request_target:
+    types: [synchronize, reopened, closed]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number to reconcile now
+        required: true
+
+# One run at a time per PR, never cancelled midway. A newer run replaces a waiting one, which is
+# safe because each run rebuilds its state from the PR. An event that cannot concern a followed PR
+# (the triage `if:` below, repeated here) gets a key of its own, so it cannot evict a waiting run.
+concurrency:
+  group: >-
+    auto-review-${{
+      ((github.event_name == 'workflow_dispatch')
+        || (github.event_name == 'issue_comment' && github.event.issue.pull_request
+            && (contains(github.event.comment.body, '/auto-review') || contains(github.event.issue.labels.*.name, 'auto-review')))
+        || (startsWith(github.event_name, 'pull_request') && contains(github.event.pull_request.labels.*.name, 'auto-review'))
+        || (github.event_name == 'workflow_run' && github.event.workflow_run.pull_requests[0] != null))
+      && (inputs.pr || github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number)
+      || format('unrelated-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    if: >-
+      (github.event_name == 'workflow_dispatch')
+      || (github.event_name == 'issue_comment' && github.event.issue.pull_request
+          && (contains(github.event.comment.body, '/auto-review') || contains(github.event.issue.labels.*.name, 'auto-review')))
+      || (startsWith(github.event_name, 'pull_request') && contains(github.event.pull_request.labels.*.name, 'auto-review'))
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.pull_requests[0] != null)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      checks: read
+      statuses: read
+    outputs:
+      mode: ${{ steps.triage.outputs.mode }}
+      head: ${{ steps.triage.outputs.head }}
+      pr: ${{ steps.pr.outputs.number }}
+      base: ${{ steps.pr.outputs.base }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Resolve the PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr || github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::not a PR number: '$PR'"; exit 1; }
+          base=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json baseRefName --jq .baseRefName)
+          echo "number=$PR" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+      - name: Decide this run's mode
+        id: triage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          python3 scripts/auto_review/triage.py --repo "$GITHUB_REPOSITORY" --pr "$PR" \
+            --out "$RUNNER_TEMP/ar" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.triage.outputs.mode != 'none'
+        with:
+          name: auto-review-triage
+          path: ${{ runner.temp }}/ar
+          if-no-files-found: error
+
+  review:
+    needs: triage
+    if: needs.triage.outputs.mode == 'start' || needs.triage.outputs.mode == 'step'
+    # The agent runners, which alone may reach LiteLLM (k8s/agents).
+    runs-on: blis-ci-agents
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    env:
+      GOTOOLCHAIN: local
+      PR: ${{ needs.triage.outputs.pr }}
+      HEAD_SHA: ${{ needs.triage.outputs.head }}
+    outputs:
+      # The commit and tree judged, recorded before the agent runs (X22): post binds the review
+      # and any approval to these, never to a head looked up later.
+      reviewed_sha: ${{ steps.reviewed.outputs.sha }}
+      reviewed_tree: ${{ steps.reviewed.outputs.tree }}
+      rebase_only: ${{ steps.prepare.outputs.rebase_only }}
+      has_result: ${{ steps.result.outputs.has_result }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/go-toolchain
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: auto-review-triage
+          path: ${{ runner.temp }}/ar
+      - name: Check out the PR head
+        id: reviewed
+        run: |
+          set -euo pipefail
+          AR="$RUNNER_TEMP/ar"
+          git fetch --no-tags -q origin "pull/${PR}/head"
+          if ! git cat-file -e "${HEAD_SHA}^{commit}"; then
+            git fetch --no-tags -q origin "$HEAD_SHA"
+          fi
+          git -c core.hooksPath=/dev/null worktree add --detach "$AR/pr-head" "$HEAD_SHA"
+          echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse "${HEAD_SHA}^{tree}")" >> "$GITHUB_OUTPUT"
+      - name: Prepare the diffs
+        id: prepare
+        env:
+          BASE: ${{ needs.triage.outputs.base }}
+        run: |
+          set -euo pipefail
+          python3 scripts/auto_review/prepare.py --ar "$RUNNER_TEMP/ar" --base "$BASE" >> "$GITHUB_OUTPUT"
+      - name: Review
+        if: steps.prepare.outputs.rebase_only != 'true'
+        uses: anthropics/claude-code-action@ed670b4cf9de2a5a570d130d2f6197b9e543cd64 # v1
+        env:
+          ANTHROPIC_BASE_URL: ${{ secrets.LITELLM_BASE_URL }}
+        with:
+          anthropic_api_key: ${{ secrets.LITELLM_API_KEY }}
+          # A read-only token, passed explicitly so the action does not exchange OIDC for an App
+          # token with write access.
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          # A run woken by CI finishing on the delivery loop's own push has github-actions as its
+          # actor; named rather than "*", which would let external Apps invoke this action.
+          allowed_bots: "github-actions"
+          claude_args: "--model ${{ vars.CLAUDE_MODEL || 'aws/claude-opus-5-5' }} --allowed-tools Skill Agent Bash Read Write Edit Grep Glob"
+          show_full_output: true
+          plugin_marketplaces: |
+            https://github.com/anthropics/claude-plugins-official.git
+          plugins: |
+            pr-review-toolkit@claude-plugins-official
+          prompt: |
+            Use the auto-review skill (.claude/skills/auto-review/SKILL.md) for one round on pull
+            request #${{ env.PR }}. Its inputs are in ${{ runner.temp }}/ar (start with context.json), the
+            PR head is checked out at ${{ runner.temp }}/ar/pr-head, and the result goes to
+            ${{ runner.temp }}/ar/result.json. Do not post, push, label or approve anything.
+      - name: Record whether a result was written
+        id: result
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ -s "$RUNNER_TEMP/ar/result.json" ]]; then
+            echo "has_result=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_result=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.result.outputs.has_result == 'true'
+        with:
+          name: auto-review-result
+          path: ${{ runner.temp }}/ar/result.json
+          if-no-files-found: error
+
+  post:
+    needs: [triage, review]
+    if: always() && needs.triage.result == 'success' && needs.triage.outputs.mode != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: auto-review-triage
+          path: ${{ runner.temp }}/ar
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: needs.review.outputs.has_result == 'true'
+        with:
+          name: auto-review-result
+          path: ${{ runner.temp }}/ar
+      - name: Post, keep the status comment, decide on approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.triage.outputs.pr }}
+          REVIEWED_HEAD: ${{ needs.review.outputs.reviewed_sha }}
+          REVIEWED_TREE: ${{ needs.review.outputs.reviewed_tree }}
+          REVIEW_OUTCOME: ${{ needs.review.result }}
+          REBASE_ONLY: ${{ needs.review.outputs.rebase_only }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/auto_review/post.py --repo "$GITHUB_REPOSITORY" --pr "$PR" \
+            --ar "$RUNNER_TEMP/ar" --run-url "$RUN_URL" \
+            --reviewed-head "$REVIEWED_HEAD" --reviewed-tree "$REVIEWED_TREE" \
+            --review-outcome "$REVIEW_OUTCOME" --rebase-only "${REBASE_ONLY:-false}"

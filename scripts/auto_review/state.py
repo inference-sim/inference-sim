@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""The decisions of the /auto-review loop (.github/workflows/auto-review.yml), as pure functions.
+
+Nothing here touches the network: triage.py and post.py gather the PR's state with gh and call
+these. Each function is also a CLI subcommand that reads JSON on stdin and writes JSON on stdout,
+which is how scripts/auto_review_test.go exercises them:
+
+    python3 scripts/auto_review/state.py decide    < snapshot.json   -> plan
+    python3 scripts/auto_review/state.py approval  < {state, live}   -> {"action": ...}
+    python3 scripts/auto_review/state.py validate  < {state, result, reply_ids} -> clean result
+    python3 scripts/auto_review/state.py ci        < statusCheckRollup list -> {"ci": ...}
+    python3 scripts/auto_review/state.py rangediff < {"text": ...}   -> {"identical": bool}
+    python3 scripts/auto_review/state.py render    < {state, live}   -> {"body": ...}
+    python3 scripts/auto_review/state.py marker    < {"body": ...}   -> state or null
+
+The loop keeps all of its state in one status comment on the PR, written by the trusted post job
+as github-actions[bot]: a visible summary plus a hidden marker holding this JSON:
+
+    {"v": 1, "active": bool, "head": sha|null, "tree": str, "requesters": [login],
+     "findings": [{"id", "status", "title", "path", "line", "source", "thread", "note"}],
+     "handled_up_to": iso-time, "approve_blocked": {"head", "reason"}|null,
+     "refused": str, "last_error": str, "run": url}
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import sys
+from typing import Any
+
+BOT = "github-actions[bot]"
+WORKFLOW_NAME = "Auto Review"
+LABEL = "auto-review"
+MARKER_PREFIX = "<!-- auto-review-state:v1 "
+MARKER_RE = re.compile(r"<!-- auto-review-state:v1 ([A-Za-z0-9+/=]+) -->")
+# A precise token, as pr-review.yml matches /pr-review: not /auto-review-x, not a URL path.
+COMMAND_RE = re.compile(r"(^|\s)/auto-review(\s|$)")
+# A comment that is only the request (optionally addressed to @claude) asks for nothing to review.
+PURE_COMMAND_RE = re.compile(r"^\s*(@claude\s+)?/auto-review\s*$", re.IGNORECASE)
+
+STATUSES = ("open", "fixed", "dropped")
+MAX_TITLE = 120
+MAX_BODY = 6000
+MAX_SUMMARY = 20000
+MAX_NOTE = 400
+
+
+# ── The marker ───────────────────────────────────────────────────────────────────────────────
+
+
+def empty_state() -> dict[str, Any]:
+    return {"v": 1, "active": False, "head": None, "tree": "", "requesters": [], "findings": [],
+            "handled_up_to": "", "approve_blocked": None, "refused": "", "last_error": "", "run": ""}
+
+
+def encode_marker(state: dict[str, Any]) -> str:
+    raw = json.dumps(state, sort_keys=True, separators=(",", ":")).encode()
+    return MARKER_PREFIX + base64.b64encode(raw).decode() + " -->"
+
+
+def decode_marker(body: str) -> dict[str, Any] | None:
+    """The state in a status comment's body, or None when it carries no valid marker."""
+    m = MARKER_RE.search(body or "")
+    if not m:
+        return None
+    try:
+        state = json.loads(base64.b64decode(m.group(1), validate=True))
+    except (ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(state, dict) or state.get("v") != 1:
+        return None
+    merged = empty_state()
+    merged.update(state)
+    return merged
+
+
+# ── Triage: what this run must do ────────────────────────────────────────────────────────────
+
+
+def is_command(comment: dict[str, Any]) -> bool:
+    return comment.get("source") == "conversation" and bool(COMMAND_RE.search(comment.get("body") or ""))
+
+
+def _human(comment: dict[str, Any]) -> bool:
+    return comment.get("label") == "write access" and (comment.get("author") or {}).get("login") != BOT
+
+
+def decide(snap: dict[str, Any]) -> dict[str, Any]:
+    """Decide this run's mode from the PR's current state (never from the event that woke it).
+
+    snap: {"pr": {"state", "head", "mergeable"}, "author_gate": "allowed|blocked|failed",
+           "ci": "pass|fail|pending|none", "state": marker state or null,
+           "comments": trusted comments (deliver-trusted-comments.sh --json),
+           "my_reviews": [{"state", "commit_id", "submitted_at"}]}
+
+    Modes: none, start, step (the agent runs), ack (a new requester), check (approval only),
+    stop (closed or merged), refuse (the PR's author lacks write access, or the probe failed).
+    """
+    pr = snap["pr"]
+    st = snap.get("state")
+    humans = [c for c in snap.get("comments", []) if _human(c)]
+    newest = max((c.get("createdAt") or "" for c in humans), default="")
+    since = (st or {}).get("handled_up_to") or ""
+    newer = [c for c in humans if (c.get("createdAt") or "") > since]
+    commands = [c for c in (newer if st else humans) if is_command(c)]
+    asked_by = sorted({c["author"]["login"] for c in commands})
+    known = list((st or {}).get("requesters") or [])
+    requesters = known + [x for x in asked_by if x not in known]
+    plan = {"mode": "none", "reason": "", "requesters": requesters,
+            "new_requesters": [x for x in asked_by if x not in known],
+            "new_comments": [], "handled_up_to": max(newest, since)}
+
+    def out(mode: str, reason: str) -> dict[str, Any]:
+        plan["mode"], plan["reason"] = mode, reason
+        return plan
+
+    if not st or not st.get("active"):
+        if not commands:
+            return out("none", "not requested" if not st else "not active, no new request")
+        if pr["state"] != "OPEN":
+            return out("none", "requested on a closed PR")
+        if snap.get("author_gate") != "allowed":
+            return out("refuse", f"author gate: {snap.get('author_gate')}")
+        return out("start", "requested by " + ", ".join(asked_by))
+
+    if pr["state"] != "OPEN":
+        return out("stop", f"PR is {pr['state'].lower()}")
+    claims = [c for c in newer if not PURE_COMMAND_RE.match(c.get("body") or "")]
+    plan["new_comments"] = claims
+    if pr["head"] != st.get("head"):
+        return out("step", f"new head {pr['head'][:7]}")
+    if claims:
+        return out("step", f"{len(claims)} new comment(s)")
+    if commands:
+        return out("ack", "request from " + ", ".join(asked_by))
+    action = approval_action(st, {"head": pr["head"], "ci": snap.get("ci"), "mergeable": pr.get("mergeable"),
+                                  "my_reviews": snap.get("my_reviews", [])})
+    if action != "none":
+        return out("check", action)
+    return out("none", "nothing changed")
+
+
+# ── Approval ─────────────────────────────────────────────────────────────────────────────────
+
+
+def approved_now(my_reviews: list[dict[str, Any]]) -> bool:
+    """Whether the bot's approval stands: its latest non-comment review is APPROVED.
+
+    A push dismisses it (state DISMISSED), and a withdrawal is CHANGES_REQUESTED.
+    """
+    decisive = [r for r in my_reviews if r.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")]
+    decisive.sort(key=lambda r: r.get("submitted_at") or "")
+    return bool(decisive) and decisive[-1]["state"] == "APPROVED"
+
+
+def approval_action(st: dict[str, Any], live: dict[str, Any]) -> str:
+    """approve, withdraw or none. Approve only when the reviewed head is the live head, no finding
+    is open, CI passes and the branch merges cleanly; withdraw only for an open finding."""
+    open_ = any(f.get("status") == "open" for f in st.get("findings", []))
+    approved = approved_now(live.get("my_reviews", []))
+    ready = (not open_ and live.get("ci") == "pass" and live.get("mergeable") == "MERGEABLE"
+             and st.get("head") == live.get("head"))
+    blocked = (st.get("approve_blocked") or {}).get("head") == live.get("head")
+    if ready and not approved and not blocked:
+        return "approve"
+    if open_ and approved:
+        return "withdraw"
+    return "none"
+
+
+def ci_status(rollup: list[dict[str, Any]]) -> str:
+    """pass, fail, pending or none, over every check on the head except this workflow's own."""
+    bad = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
+    good = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+    seen = False
+    pending = False
+    for c in rollup or []:
+        if c.get("workflowName") == WORKFLOW_NAME:
+            continue
+        seen = True
+        if c.get("__typename") == "StatusContext":
+            s = c.get("state") or ""
+            if s in ("FAILURE", "ERROR"):
+                return "fail"
+            if s != "SUCCESS":
+                pending = True
+            continue
+        if c.get("status") != "COMPLETED":
+            pending = True
+            continue
+        concl = c.get("conclusion") or ""
+        if concl in bad:
+            return "fail"
+        if concl not in good:
+            pending = True
+    if not seen:
+        return "none"
+    return "pending" if pending else "pass"
+
+
+def range_diff_identical(text: str) -> bool:
+    """True when `git range-diff` pairs every commit as unchanged (`=`): a pure rebase."""
+    pairs = [ln for ln in (text or "").splitlines() if re.match(r"^\s*(\d+|-):\s+\S+\s+[=!<>]\s", ln)]
+    return bool(pairs) and all(re.match(r"^\s*\d+:\s+\S+\s+=\s", ln) for ln in pairs)
+
+
+# ── The agent's result ───────────────────────────────────────────────────────────────────────
+
+
+def clean_text(text: Any, limit: int) -> str:
+    """Agent text made safe to post: no HTML comments (so it cannot forge a marker), capped."""
+    s = str(text or "")
+    s = s.replace("<!--", "&lt;!--").replace("-->", "--&gt;")
+    if len(s) > limit:
+        s = s[: limit - 20] + "\n\n…(truncated)"
+    return s
+
+
+def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str]) -> dict[str, Any]:
+    """The agent's result.json, checked against the state it was given. Raises ValueError.
+
+    Every earlier finding must still be there with its id; new findings take ids above the
+    highest earlier one and need a body; a status change needs a note; replies go only to
+    comments the agent was shown.
+    """
+    if not isinstance(result, dict):
+        raise ValueError("result is not a JSON object")
+    old = {f["id"]: f for f in st.get("findings", [])}
+    top = max(old, default=0)
+    findings = result.get("findings")
+    if not isinstance(findings, list):
+        raise ValueError("findings is not a list")
+    seen: set[int] = set()
+    out = []
+    for f in findings:
+        if not isinstance(f, dict) or not isinstance(f.get("id"), int) or isinstance(f.get("id"), bool):
+            raise ValueError(f"finding without an integer id: {f!r}"[:200])
+        fid = f["id"]
+        if fid in seen:
+            raise ValueError(f"finding #{fid} appears twice")
+        seen.add(fid)
+        status = f.get("status")
+        if status not in STATUSES:
+            raise ValueError(f"finding #{fid} has status {status!r}")
+        line = f.get("line")
+        if line is not None and (not isinstance(line, int) or isinstance(line, bool) or line < 1):
+            raise ValueError(f"finding #{fid} has line {line!r}")
+        prev = old.get(fid)
+        if prev is None and fid <= top:
+            raise ValueError(f"finding #{fid} is new but not numbered above #{top}")
+        note = clean_text(f.get("note"), MAX_NOTE)
+        if prev is not None and prev.get("status") != status and not note.strip():
+            raise ValueError(f"finding #{fid} changed status without a note")
+        body = clean_text(f.get("body"), MAX_BODY)
+        if prev is None and not body.strip():
+            raise ValueError(f"new finding #{fid} has no body")
+        title = clean_text(f.get("title") or (prev or {}).get("title"), MAX_TITLE).replace("\n", " ")
+        if not title.strip():
+            raise ValueError(f"finding #{fid} has no title")
+        out.append({"id": fid, "status": status, "title": title,
+                    "path": clean_text(f.get("path") or (prev or {}).get("path") or "", 300),
+                    "line": line if line is not None else (None if prev is None else prev.get("line")),
+                    "source": clean_text(f.get("source") or (prev or {}).get("source") or "review", 80),
+                    "thread": (prev or {}).get("thread"), "note": note,
+                    "body": body if prev is None else "", "new": prev is None})
+    missing = sorted(set(old) - seen)
+    if missing:
+        raise ValueError(f"earlier findings missing from the result: {missing}")
+    replies = result.get("replies") or []
+    if not isinstance(replies, list):
+        raise ValueError("replies is not a list")
+    allowed = {str(i) for i in reply_ids}
+    clean_replies = []
+    for r in replies:
+        if not isinstance(r, dict) or str(r.get("to")) not in allowed:
+            raise ValueError(f"reply to a comment the agent was not shown: {r!r}"[:200])
+        body = clean_text(r.get("body"), MAX_BODY)
+        if body.strip():
+            clean_replies.append({"to": str(r["to"]), "body": body})
+    out.sort(key=lambda f: f["id"])
+    return {"summary": clean_text(result.get("summary"), MAX_SUMMARY), "findings": out, "replies": clean_replies}
+
+
+# ── The status comment ───────────────────────────────────────────────────────────────────────
+
+
+def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
+    """The status comment: what is followed, where it stands, the findings, and the marker."""
+    lines = ["## Auto-review", ""]
+    if st.get("refused"):
+        lines.append(f"Not running: {st['refused']}")
+    elif not st.get("active"):
+        lines.append("No longer following this PR.")
+    else:
+        head = (st.get("head") or "")[:7] or "none"
+        tree = (st.get("tree") or "")[:12]
+        approved = "yes" if approved_now(live.get("my_reviews", [])) else "no"
+        merge = {"MERGEABLE": "ok", "CONFLICTING": "conflict"}.get(live.get("mergeable") or "", "unknown")
+        req = ", ".join(f"`{r}`" for r in st.get("requesters", [])) or "none"
+        lines.append(f"Following this PR until it is merged or closed. Requested by {req}.")
+        lines.append("")
+        lines.append(f"Reviewed `{head}`" + (f" (tree `{tree}`)" if tree else "")
+                     + f" · approved: {approved} · CI: {live.get('ci') or 'unknown'} · merge: {merge}")
+        blocked = st.get("approve_blocked") or {}
+        if blocked.get("head") and blocked["head"] == st.get("head"):
+            lines += ["", f"Ready to approve, but this workflow could not approve: {blocked.get('reason')}. "
+                          "A maintainer can approve."]
+    findings = st.get("findings", [])
+    if findings:
+        lines += ["", "| # | Status | Where | Finding |", "|---|---|---|---|"]
+        for f in findings:
+            where = f"`{f['path']}:{f['line']}`" if f.get("path") and f.get("line") else (
+                f"`{f['path']}`" if f.get("path") else "")
+            title = f["title"].replace("|", "\\|")
+            src = "" if f.get("source") in (None, "", "review") else f" (from `{f['source']}`)"
+            lines.append(f"| {f['id']} | {f['status']} | {where} | {title}{src} |")
+    if st.get("last_error"):
+        lines += ["", f"The last round did not complete: {st['last_error']}. It runs again on the next change."]
+    if st.get("run"):
+        lines += ["", f"[Last run]({st['run']})"]
+    lines += ["", encode_marker(st)]
+    return "\n".join(lines)
+
+
+# ── CLI (for tests) ──────────────────────────────────────────────────────────────────────────
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    cmd = argv[1]
+    data = json.load(sys.stdin)
+    try:
+        if cmd == "decide":
+            out: Any = decide(data)
+        elif cmd == "approval":
+            out = {"action": approval_action(data["state"], data["live"])}
+        elif cmd == "validate":
+            out = validate_result(data["state"], data["result"], data.get("reply_ids", []))
+        elif cmd == "ci":
+            out = {"ci": ci_status(data)}
+        elif cmd == "rangediff":
+            out = {"identical": range_diff_identical(data["text"])}
+        elif cmd == "render":
+            out = {"body": render_status(data["state"], data["live"])}
+        elif cmd == "marker":
+            out = decode_marker(data["body"])
+        else:
+            print(f"unknown command {cmd!r}", file=sys.stderr)
+            return 2
+    except ValueError as e:
+        print(f"invalid: {e}", file=sys.stderr)
+        return 1
+    json.dump(out, sys.stdout, indent=1, sort_keys=True)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

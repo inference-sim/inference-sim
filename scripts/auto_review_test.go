@@ -1,0 +1,400 @@
+package scripts_test
+
+// Tests for the /auto-review loop (.github/workflows/auto-review.yml). The decisions are pure
+// functions in scripts/auto_review/state.py, exercised here through its CLI; the workflow's
+// security-relevant shape (who holds which token, where the scripts come from) is checked by
+// parsing it, since Actions cannot run here.
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+func arState(t *testing.T, cmd string, in any) (map[string]any, int, string) {
+	t.Helper()
+	raw, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, code := runPy(t, string(raw), "auto_review/state.py", cmd)
+	if code != 0 {
+		return nil, code, out
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("%s: output is not JSON: %v\n%s", cmd, err, out)
+	}
+	return got, 0, out
+}
+
+func writer(id, login, at, body string) map[string]any {
+	return map[string]any{"id": id, "source": "conversation", "author": map[string]any{"login": login},
+		"body": body, "createdAt": at, "label": "write access"}
+}
+
+func activeState(head string, findings ...map[string]any) map[string]any {
+	if findings == nil {
+		findings = []map[string]any{}
+	}
+	return map[string]any{"v": 1, "active": true, "head": head, "requesters": []string{"alice"},
+		"findings": findings, "handled_up_to": "2026-01-01T00:00:00Z"}
+}
+
+func finding(id int, status string) map[string]any {
+	return map[string]any{"id": id, "status": status, "title": "t", "path": "a.go", "line": 3, "source": "review"}
+}
+
+func TestAutoReview_Decide(t *testing.T) {
+	open := map[string]any{"state": "OPEN", "head": "h2", "mergeable": "MERGEABLE"}
+	cases := []struct {
+		name string
+		snap map[string]any
+		want string
+	}{
+		{"a writer's request starts it",
+			map[string]any{"pr": open, "author_gate": "allowed", "comments": []any{writer("1", "alice", "2026-01-02T00:00:00Z", "@claude /auto-review")}},
+			"start"},
+		{"no request, nothing to do",
+			map[string]any{"pr": open, "author_gate": "allowed", "comments": []any{writer("1", "alice", "2026-01-02T00:00:00Z", "looks good")}},
+			"none"},
+		{"a request from the automation does not count",
+			map[string]any{"pr": open, "author_gate": "allowed", "comments": []any{
+				map[string]any{"id": "1", "source": "conversation", "author": map[string]any{"login": "claude[bot]"},
+					"body": "/auto-review", "createdAt": "2026-01-02T00:00:00Z", "label": "automation"}}},
+			"none"},
+		{"the command must be a whole token",
+			map[string]any{"pr": open, "author_gate": "allowed", "comments": []any{writer("1", "alice", "2026-01-02T00:00:00Z", "see /auto-reviewer")}},
+			"none"},
+		{"an outside author is refused",
+			map[string]any{"pr": open, "author_gate": "blocked", "comments": []any{writer("1", "alice", "2026-01-02T00:00:00Z", "/auto-review")}},
+			"refuse"},
+		{"a new head is re-checked",
+			map[string]any{"pr": open, "state": activeState("h1")},
+			"step"},
+		{"a new comment is answered",
+			map[string]any{"pr": open, "state": activeState("h2"), "comments": []any{writer("2", "bob", "2026-01-03T00:00:00Z", "#1 is wrong: see x.go:5")}},
+			"step"},
+		{"a comment already handled is not",
+			map[string]any{"pr": open, "state": activeState("h2"), "ci": "pending", "comments": []any{writer("2", "bob", "2025-12-31T00:00:00Z", "#1 is wrong")}},
+			"none"},
+		{"a second requester is acknowledged, not re-reviewed",
+			map[string]any{"pr": open, "state": activeState("h2"), "ci": "pending", "comments": []any{writer("3", "carol", "2026-01-03T00:00:00Z", "@claude /auto-review")}},
+			"ack"},
+		{"green CI with nothing open triggers the approval check",
+			map[string]any{"pr": open, "state": activeState("h2", finding(1, "fixed")), "ci": "pass"},
+			"check"},
+		{"a merged PR stops the loop",
+			map[string]any{"pr": map[string]any{"state": "MERGED", "head": "h2"}, "state": activeState("h2")},
+			"stop"},
+		{"a stopped loop restarts on a new request",
+			map[string]any{"pr": open, "author_gate": "allowed",
+				"state":    map[string]any{"v": 1, "active": false, "handled_up_to": "2026-01-01T00:00:00Z"},
+				"comments": []any{writer("4", "alice", "2026-01-05T00:00:00Z", "/auto-review")}},
+			"start"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, code, out := arState(t, "decide", c.snap)
+			if code != 0 {
+				t.Fatalf("exit %d: %s", code, out)
+			}
+			if got["mode"] != c.want {
+				t.Errorf("mode %v (%v), want %s", got["mode"], got["reason"], c.want)
+			}
+		})
+	}
+}
+
+// Requesters accumulate, and every request is recorded once.
+func TestAutoReview_DecideConsolidatesRequesters(t *testing.T) {
+	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h2"}, "state": activeState("h2"), "ci": "pending",
+		"comments": []any{writer("3", "carol", "2026-01-03T00:00:00Z", "/auto-review"), writer("4", "alice", "2026-01-04T00:00:00Z", "/auto-review")}}
+	got, _, out := arState(t, "decide", snap)
+	b, _ := json.Marshal(got["requesters"])
+	if string(b) != `["alice","carol"]` {
+		t.Errorf("requesters %s, want alice then carol\n%s", b, out)
+	}
+	if got["handled_up_to"] != "2026-01-04T00:00:00Z" {
+		t.Errorf("handled_up_to %v, want the newest comment's time", got["handled_up_to"])
+	}
+}
+
+func TestAutoReview_Approval(t *testing.T) {
+	approved := []any{map[string]any{"state": "APPROVED", "submitted_at": "2026-01-02T00:00:00Z"}}
+	dismissed := []any{map[string]any{"state": "APPROVED", "submitted_at": "2026-01-02T00:00:00Z"},
+		map[string]any{"state": "DISMISSED", "submitted_at": "2026-01-03T00:00:00Z"}}
+	ready := map[string]any{"head": "h", "ci": "pass", "mergeable": "MERGEABLE", "my_reviews": []any{}}
+	with := func(k string, v any) map[string]any {
+		m := map[string]any{}
+		for a, b := range ready {
+			m[a] = b
+		}
+		m[k] = v
+		return m
+	}
+	cases := []struct {
+		name  string
+		state map[string]any
+		live  map[string]any
+		want  string
+	}{
+		{"ready and not approved", activeState("h", finding(1, "fixed")), ready, "approve"},
+		{"an open finding blocks", activeState("h", finding(1, "open")), ready, "none"},
+		{"pending CI blocks", activeState("h"), with("ci", "pending"), "none"},
+		{"a conflict blocks", activeState("h"), with("mergeable", "CONFLICTING"), "none"},
+		{"an unreviewed head blocks", activeState("old"), ready, "none"},
+		{"an approval that stands is not repeated", activeState("h"), with("my_reviews", approved), "none"},
+		{"a dismissed approval is given again", activeState("h"), with("my_reviews", dismissed), "approve"},
+		{"an open finding withdraws an approval", activeState("h", finding(2, "open")), with("my_reviews", approved), "withdraw"},
+		{"a refused approval is not retried on the same head",
+			func() map[string]any {
+				s := activeState("h")
+				s["approve_blocked"] = map[string]any{"head": "h", "reason": "x"}
+				return s
+			}(), ready, "none"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, code, out := arState(t, "approval", map[string]any{"state": c.state, "live": c.live})
+			if code != 0 {
+				t.Fatalf("exit %d: %s", code, out)
+			}
+			if got["action"] != c.want {
+				t.Errorf("action %v, want %s", got["action"], c.want)
+			}
+		})
+	}
+}
+
+func TestAutoReview_ValidateResult(t *testing.T) {
+	st := activeState("h", finding(1, "open"))
+	good := map[string]any{
+		"summary": "Checked `h`. <!-- auto-review-state:v1 Zm9v -->",
+		"findings": []any{
+			map[string]any{"id": 1, "status": "fixed", "note": "the test passes now"},
+			map[string]any{"id": 2, "status": "open", "title": "new", "path": "b.go", "line": 9, "body": "**2. new**\n\nwhy"},
+		},
+		"replies": []any{map[string]any{"to": "77", "body": "Not changed: x.go:5 already checks it."}},
+	}
+	got, code, out := arState(t, "validate", map[string]any{"state": st, "result": good, "reply_ids": []string{"77"}})
+	if code != 0 {
+		t.Fatalf("a valid result was refused: %s", out)
+	}
+	if strings.Contains(got["summary"].(string), "<!--") {
+		t.Errorf("agent text can still carry an HTML comment (a forged marker): %q", got["summary"])
+	}
+
+	bad := map[string]func(r map[string]any){
+		"an earlier finding vanished": func(r map[string]any) { r["findings"] = r["findings"].([]any)[1:] },
+		"a new finding reuses an old number": func(r map[string]any) {
+			r["findings"] = append(r["findings"].([]any), map[string]any{"id": 1, "status": "open", "title": "x", "body": "y"})
+		},
+		"a status change has no evidence": func(r map[string]any) {
+			r["findings"].([]any)[0] = map[string]any{"id": 1, "status": "fixed"}
+		},
+		"a new finding has no body": func(r map[string]any) {
+			r["findings"].([]any)[1] = map[string]any{"id": 2, "status": "open", "title": "new"}
+		},
+		"an unknown status": func(r map[string]any) {
+			r["findings"].([]any)[0] = map[string]any{"id": 1, "status": "approved", "note": "n"}
+		},
+		"a reply to a comment it was not shown": func(r map[string]any) {
+			r["replies"] = []any{map[string]any{"to": "99", "body": "x"}}
+		},
+	}
+	for name, mutate := range bad {
+		t.Run(name, func(t *testing.T) {
+			var r map[string]any
+			b, _ := json.Marshal(good)
+			_ = json.Unmarshal(b, &r)
+			mutate(r)
+			if _, code, out := arState(t, "validate", map[string]any{"state": st, "result": r, "reply_ids": []string{"77"}}); code == 0 {
+				t.Errorf("accepted: %s", out)
+			}
+		})
+	}
+}
+
+func TestAutoReview_CIStatus(t *testing.T) {
+	done := func(name, wf, concl string) map[string]any {
+		return map[string]any{"__typename": "CheckRun", "name": name, "workflowName": wf, "status": "COMPLETED", "conclusion": concl}
+	}
+	cases := []struct {
+		name   string
+		rollup []any
+		want   string
+	}{
+		{"all green", []any{done("build", "CI", "SUCCESS"), done("lint", "CI", "SKIPPED")}, "pass"},
+		{"one red", []any{done("build", "CI", "SUCCESS"), done("test", "CI", "FAILURE")}, "fail"},
+		{"one running", []any{done("build", "CI", "SUCCESS"), map[string]any{"__typename": "CheckRun", "workflowName": "CI", "status": "IN_PROGRESS"}}, "pending"},
+		{"its own checks do not count", []any{done("build", "CI", "SUCCESS"), done("post", "Auto Review", "FAILURE")}, "pass"},
+		{"a failed commit status", []any{map[string]any{"__typename": "StatusContext", "context": "x", "state": "FAILURE"}}, "fail"},
+		{"no checks", []any{}, "none"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, _, out := arState(t, "ci", c.rollup)
+			if got["ci"] != c.want {
+				t.Errorf("ci %v, want %s\n%s", got["ci"], c.want, out)
+			}
+		})
+	}
+}
+
+func TestAutoReview_RangeDiff(t *testing.T) {
+	same := "1:  aaaaaaa = 1:  bbbbbbb feat: x\n2:  ccccccc = 2:  ddddddd test: y\n"
+	changed := "1:  aaaaaaa = 1:  bbbbbbb feat: x\n2:  ccccccc ! 2:  ddddddd test: y\n    @@ ...\n"
+	added := "1:  aaaaaaa = 1:  bbbbbbb feat: x\n-:  ------- > 2:  ddddddd new\n"
+	for text, want := range map[string]bool{same: true, changed: false, added: false, "": false} {
+		got, _, out := arState(t, "rangediff", map[string]any{"text": text})
+		if got["identical"] != want {
+			t.Errorf("range-diff %q: identical %v, want %v\n%s", text, got["identical"], want, out)
+		}
+	}
+}
+
+// The status comment carries the state, and reading it back gives the same state.
+func TestAutoReview_StatusCommentRoundTrip(t *testing.T) {
+	st := activeState("abcdef1234567", finding(1, "open"))
+	st["tree"] = "0123456789abcdef"
+	got, _, out := arState(t, "render", map[string]any{"state": st, "live": map[string]any{"ci": "pass", "mergeable": "MERGEABLE"}})
+	body, _ := got["body"].(string)
+	if !strings.Contains(body, "Reviewed `abcdef1` (tree `0123456789ab`)") {
+		t.Errorf("the status names neither the commit nor the tree judged (X22):\n%s", out)
+	}
+	back, code, out := arState(t, "marker", map[string]any{"body": body})
+	if code != 0 || back["head"] != "abcdef1234567" || len(back["findings"].([]any)) != 1 {
+		t.Errorf("the marker did not round-trip: %s", out)
+	}
+}
+
+// ── The workflow ─────────────────────────────────────────────────────────────────────────────
+
+type arJob struct {
+	If          string            `yaml:"if"`
+	RunsOn      string            `yaml:"runs-on"`
+	Permissions map[string]string `yaml:"permissions"`
+	Steps       []yaml.Node       `yaml:"steps"`
+}
+
+func loadAutoReview(t *testing.T) (map[string]any, map[string]arJob, string) {
+	t.Helper()
+	raw := readFileOrFail(t, filepath.Join("..", ".github", "workflows", "auto-review.yml"))
+	var wf map[string]any
+	if err := yaml.Unmarshal([]byte(raw), &wf); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Jobs map[string]arJob `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range []string{"triage", "review", "post"} {
+		if _, ok := doc.Jobs[j]; !ok {
+			t.Fatalf("job %q missing from auto-review.yml", j)
+		}
+	}
+	return wf, doc.Jobs, raw
+}
+
+// The agent cannot post, push, label or approve: its job's tokens are read-only and it does not
+// exchange OIDC for an App token. Only the post job, which runs no agent, can write.
+func TestAutoReview_OnlyThePostJobWrites(t *testing.T) {
+	wf, jobs, raw := loadAutoReview(t)
+	if p, ok := wf["permissions"].(map[string]any); !ok || len(p) != 0 {
+		t.Errorf("workflow-level permissions must be empty, so a job without its own block gets nothing")
+	}
+	for name, j := range jobs {
+		for scope, level := range j.Permissions {
+			if level == "write" && name != "post" {
+				t.Errorf("job %s has %s: write; only post may write", name, scope)
+			}
+		}
+	}
+	if _, ok := jobs["review"].Permissions["id-token"]; ok {
+		t.Errorf("the review job may not request id-token: the action would trade it for a writing App token")
+	}
+	if jobs["review"].RunsOn != agentRunsOn {
+		t.Errorf("the review job runs on %q, want %q", jobs["review"].RunsOn, agentRunsOn)
+	}
+	if !strings.Contains(raw, "github_token: ${{ secrets.GITHUB_TOKEN }}") {
+		t.Errorf("the agent step does not pass the read-only GITHUB_TOKEN explicitly")
+	}
+	for _, name := range []string{"triage", "post"} {
+		b, _ := yaml.Marshal(jobs[name].Steps)
+		if strings.Contains(string(b), "LITELLM") || strings.Contains(string(b), "claude-code-action") {
+			t.Errorf("job %s holds an agent or its credentials", name)
+		}
+	}
+}
+
+// Every checkout is the default branch: the scripts, the skill and the approval logic never come
+// from the PR. The PR head is only ever a separate worktree.
+func TestAutoReview_ScriptsComeFromTheDefaultBranch(t *testing.T) {
+	_, jobs, raw := loadAutoReview(t)
+	for name, j := range jobs {
+		for _, n := range j.Steps {
+			var s struct {
+				Uses string            `yaml:"uses"`
+				With map[string]string `yaml:"with"`
+			}
+			if err := n.Decode(&s); err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasPrefix(s.Uses, "actions/checkout@") && s.With["ref"] != "${{ github.event.repository.default_branch }}" {
+				t.Errorf("job %s checks out %q, want the default branch", name, s.With["ref"])
+			}
+		}
+	}
+	on := regexp.MustCompile(`(?m)^  pull_request:`)
+	if on.MatchString(raw) {
+		t.Errorf("auto-review.yml triggers on pull_request, which runs the PR's own copy of the workflow; use pull_request_target")
+	}
+}
+
+// The concurrency key and the triage gate must agree: an event that joins a PR's group but is
+// then skipped could evict that PR's waiting run and leave nothing to run in its place.
+func TestAutoReview_ConcurrencyKeyMatchesTheTriageGate(t *testing.T) {
+	wf, jobs, _ := loadAutoReview(t)
+	group := wf["concurrency"].(map[string]any)["group"].(string)
+	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	if !strings.Contains(norm(group), "("+norm(jobs["triage"].If)+")") {
+		t.Errorf("the concurrency group does not repeat the triage gate verbatim:\ngroup: %s\ngate:  %s", norm(group), norm(jobs["triage"].If))
+	}
+	if wf["concurrency"].(map[string]any)["cancel-in-progress"] != false {
+		t.Errorf("a run cancelled midway posts half a round; cancel-in-progress must be false")
+	}
+}
+
+// The skill the workflow names exists, and the result contract it defines is the one
+// state.validate_result checks.
+func TestAutoReview_SkillExists(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", ".claude", "skills", "auto-review", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"result.json", `"findings"`, `"replies"`, `"summary"`, "context.json"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("SKILL.md does not describe %s", want)
+		}
+	}
+}
+
+// `@claude /auto-review` must start neither claude.yml agent job: auto-review.yml runs its own.
+// claude.yml maps it to is_review 'auto', which matches neither job's explicit-literal gate.
+func TestClaudeWorkflow_AutoReviewRunsNeitherAgentJob(t *testing.T) {
+	script := classifierScript(t, loadClaudeWorkflow(t))
+	if !strings.Contains(script, "includes('/auto-review')") || !strings.Contains(script, "isAuto ? 'auto'") {
+		t.Errorf("claude.yml does not route /auto-review away from its agent jobs:\n%s", script)
+	}
+	if !strings.Contains(script, "!isReview && body.toLowerCase().includes('/auto-review')") {
+		t.Errorf("a body naming /blis-pr-review must still route to the read-only review job")
+	}
+}

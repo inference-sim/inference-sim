@@ -1,0 +1,76 @@
+"""The gh calls the /auto-review jobs share. Every failure raises: no read is silently empty (R1)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from typing import Any
+
+import state
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+class GhError(RuntimeError):
+    pass
+
+
+def run(args: list[str], stdin: str | None = None, ok_codes: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess:
+    p = subprocess.run(args, input=stdin, capture_output=True, text=True, cwd=ROOT)
+    if p.returncode not in ok_codes:
+        raise GhError(f"{' '.join(args[:4])}… exited {p.returncode}: {p.stderr.strip()[:500]}")
+    return p
+
+
+def gh_json(args: list[str]) -> Any:
+    return json.loads(run(["gh", *args]).stdout or "null")
+
+
+def paginate(path: str) -> list[Any]:
+    """A paginated REST list, flattened (gh prints one array per page)."""
+    out = run(["gh", "api", f"{path}{'&' if '?' in path else '?'}per_page=100", "--paginate", "--slurp"]).stdout
+    pages = json.loads(out or "[]")
+    return [item for page in pages for item in page]
+
+
+def pr_view(repo: str, pr: int) -> dict[str, Any]:
+    fields = "number,title,state,author,headRefOid,baseRefName,mergeable,body,closingIssuesReferences,statusCheckRollup"
+    return gh_json(["pr", "view", str(pr), "--repo", repo, "--json", fields])
+
+
+def status_comment(repo: str, pr: int) -> tuple[int | None, dict[str, Any] | None]:
+    """The loop's status comment (id, state): the newest comment by the bot that carries a marker."""
+    found: tuple[int | None, dict[str, Any] | None] = (None, None)
+    for c in paginate(f"repos/{repo}/issues/{pr}/comments"):
+        if (c.get("user") or {}).get("login") != state.BOT:
+            continue
+        st = state.decode_marker(c.get("body") or "")
+        if st is not None:
+            found = (c["id"], st)
+    return found
+
+
+def my_reviews(repo: str, pr: int) -> list[dict[str, Any]]:
+    return [{"state": r.get("state"), "commit_id": r.get("commit_id"), "submitted_at": r.get("submitted_at")}
+            for r in paginate(f"repos/{repo}/pulls/{pr}/reviews")
+            if (r.get("user") or {}).get("login") == state.BOT]
+
+
+def trusted_comments(pr: int) -> list[dict[str, Any]]:
+    """Comments by people with write access, plus the automation's (scripts/deliver-trusted-comments.sh)."""
+    p = run(["bash", "scripts/deliver-trusted-comments.sh", "--json", "--pr", str(pr)])
+    return json.loads(p.stdout)["comments"]
+
+
+def author_gate(login: str) -> str:
+    """allowed, blocked or failed (scripts/deliver-author-gate.sh)."""
+    p = run(["bash", "scripts/deliver-author-gate.sh", login], ok_codes=(0, 1, 3))
+    return {0: "allowed", 1: "blocked"}.get(p.returncode, "failed")
+
+
+def live(repo: str, pr: int) -> dict[str, Any]:
+    """What approval depends on, read now."""
+    v = pr_view(repo, pr)
+    return {"state": v["state"], "head": v["headRefOid"], "mergeable": v.get("mergeable"),
+            "ci": state.ci_status(v.get("statusCheckRollup") or []), "my_reviews": my_reviews(repo, pr)}

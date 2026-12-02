@@ -551,7 +551,7 @@ func TestScaleSetLabelsAndTokens(t *testing.T) {
 // the untrusted reviewer has its own pool (pr_review_test.go), and no other job names it.
 func TestAgentJobsRunOnTheAgentRunners(t *testing.T) {
 	agent := map[string]int{
-		"claude.yml": 2, "archon.yml": 1, "deliver-implement.yml": 1, "deliver-verify.yml": 1, "deliver-correct.yml": 1,
+		"claude.yml": 2, "archon.yml": 1, "auto-review.yml": 1, "deliver-implement.yml": 1, "deliver-verify.yml": 1, "deliver-correct.yml": 1,
 	}
 	files, err := filepath.Glob(filepath.Join("..", ".github", "workflows", "*.yml"))
 	if err != nil {
