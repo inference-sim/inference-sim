@@ -661,6 +661,19 @@ class GenSurfaceTest(unittest.TestCase):
         last = max(i for i, l in enumerate(lines, 1) if "import_module(module_path)" in l)
         self.assertEqual(got["site"], "vllm/v1/kv_offload/fs/factory.py:%d" % last)
 
+    def test_an_engine_default_declared_in_a_base_class_of_the_same_file_is_read(self):
+        # #2779: vLLM v0.35.0rc0 declares KVEventsConfig(PublisherConfig, _KVEventsToggle) with no
+        # field of its own (vllm/config/kv_events.py:72).
+        toggle, publisher = KVEV_FIELDS[:1], KVEV_FIELDS[1:]
+        self.tree.write(self.tree.src, "vllm/config/kv_events.py", config_class("PublisherConfig", publisher)
+                        + config_class("_KVEventsToggle", toggle)
+                        + "class KVEventsConfig(PublisherConfig, _KVEventsToggle):\n    pass\n")
+        got = self.items()
+        self.assertEqual(got["engine_default:KVEventsConfig.enable_kv_cache_events"]["site"],
+                         "vllm/config/kv_events.py:%d" % (len(publisher) + 3))
+        self.assertEqual(got["engine_default:KVEventsConfig.buffer_steps"]["value"], 10000)
+        self.assertEqual(got["engine_default:KVEventsConfig.buffer_steps"]["site"], "vllm/config/kv_events.py:5")
+
     def test_a_new_path_loaded_component_must_be_accounted_for(self):
         self.tree.append("vllm/v1/kv_offload/base.py", """
             def load_plugin(path):
