@@ -73,6 +73,22 @@ FILES = {
                 module = importlib.import_module(module_path)
         SecondaryTierFactory.register_tier("fs", "vllm.conn.store", "StoreConnector")
     """,
+    # The FS offloading spec's worker factory (vllm/v1/kv_offload/fs/factory.py, absent at the pin):
+    # a registered backend, or the class fs_backend names in the module fs_backend_module_path names.
+    "vllm/v1/kv_offload/fs/factory.py": LOADER.format(owner="FSWorkerFactory", method="register_backend") + """
+            @classmethod
+            def get_worker_cls(cls, extra_config):
+                name = extra_config.get("fs_backend", "gds")
+                if name in cls._registry:
+                    worker_cls = cls._registry[name]()
+                else:
+                    module_path = extra_config.get("fs_backend_module_path")
+                    if module_path is None:
+                        raise ValueError(name)
+                    module = importlib.import_module(module_path)
+                    worker_cls = getattr(module, name)
+                return worker_cls
+    """,
     "vllm/v1/kv_offload/cpu/policies/factory.py": LOADER.format(owner="CachePolicyFactory", method="register_cache_policy") + """
             @classmethod
             def get_cache_policy_cls(cls, name, module_path=None):
@@ -637,6 +653,13 @@ class GenSurfaceTest(unittest.TestCase):
         s = good_status()
         del s["items"]["path_loader:speculative_config.speculator_config.speculator_class (qualified name)"]
         self.assertFalse([k for k in self.items(s) if "speculator_class" in k])
+
+    def test_the_fs_offloading_backend_module_path_is_a_path_loader(self):
+        # #2779: vLLM v0.35.0rc0 loads an out-of-tree FS backend from fs_backend_module_path.
+        got = self.items()["path_loader:kv_connector_extra_config.fs_backend_module_path (fs_backend names the class)"]
+        lines = textwrap.dedent(FILES["vllm/v1/kv_offload/fs/factory.py"]).splitlines()
+        last = max(i for i, l in enumerate(lines, 1) if "import_module(module_path)" in l)
+        self.assertEqual(got["site"], "vllm/v1/kv_offload/fs/factory.py:%d" % last)
 
     def test_a_new_path_loaded_component_must_be_accounted_for(self):
         self.tree.append("vllm/v1/kv_offload/base.py", """

@@ -245,6 +245,8 @@ PATH_LOADERS = [
      r"resolve_obj_by_qualname\(name\)", r"def _resolve_policy"),
     ("scheduler_config.scheduler_cls", "vllm/config/scheduler.py",
      r"return resolve_obj_by_qualname\(self\.scheduler_cls\)", r"def get_scheduler_cls"),
+    ("kv_connector_extra_config.fs_backend_module_path (fs_backend names the class)", "vllm/v1/kv_offload/fs/factory.py",
+     r"module = importlib\.import_module\(module_path\)", r'module_path = extra_config\.get\("fs_backend_module_path"\)', True),
     ("speculative_config.method custom_class (speculative_config.model as a module path)",
      "vllm/v1/spec_decode/custom_class_proposer.py",
      r"importlib\.import_module\(module_path\)", r"module = importlib\.import_module\(module_path\)", True),
