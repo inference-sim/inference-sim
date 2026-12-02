@@ -22,6 +22,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/trace"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/version"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
 )
 
@@ -60,6 +61,8 @@ var documents = []document{
 	{name: "trace", file: "trace.schema.json", root: reflect.TypeOf(trace.Header{}),
 		extra:       []reflect.Type{reflect.TypeOf(trace.Record{})},
 		description: "A BLIS trace header. The data CSV's row is defined as $defs.Record; its columns are the record's keys."},
+	{name: "version", file: "version.schema.json", root: reflect.TypeOf(version.Document{}),
+		description: "The document blis version --json writes: a build's identity, the engines it runs with each one's pins and roles, and the router fork it hosts."},
 }
 
 // special are types whose wire form is not their Go structure: each has its own
@@ -92,9 +95,25 @@ var fieldOverrides = map[string]func(any) any{
 	"result.Breakdowns.per_model":       nested(metrics.IDs()),
 	"result.Breakdowns.per_tenant":      nested(metrics.IDs()),
 	"result.Breakdowns.per_adapter":     nested(metrics.IDs()),
+	// A commit is a full upstream commit: 40 lowercase hex digits, the form stack.json
+	// records and a Result's engine record states. The Go validator enforces the same rule;
+	// the pattern states it in the published schema so a non-Go client can check it too.
+	"version.Engine.commit":                  pattern(`^[0-9a-f]{40}$`),
+	"version.Engine.kernel_behaviour_commit": pattern(`^[0-9a-f]{40}$`),
+	"version.LLMD.commit":                    pattern(`^[0-9a-f]{40}$`),
 }
 
 func constant(v any) func(any) any { return func(any) any { return map[string]any{"const": v} } }
+
+// pattern constrains a string field to a regular expression: a rule the Go validator states,
+// published so a client that reads only the schema can apply it.
+func pattern(p string) func(any) any {
+	return func(s any) any {
+		m := s.(map[string]any)
+		m["pattern"] = p
+		return m
+	}
+}
 
 // withKeys limits an object schema's keys to ids.
 func withKeys(s any, ids []string) any {
