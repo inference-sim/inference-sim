@@ -99,3 +99,40 @@ func TestAnArtifactMissingAModelIsRefused(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// A name in the case context must name one entry. Model and Chip look an alias up by scanning a map,
+// so a name two entries share would make blis front's answer depend on Go's random map order.
+func TestACaseContextNameSharedByTwoEntriesIsRefused(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	chip := func(names ...string) ChipFigures {
+		return ChipFigures{HBMGB: 141, BWTBs: 4.8, FP8PFlops: 2, Names: names}
+	}
+	for _, tc := range []struct {
+		name string
+		ctx  CaseContext
+		bad  string
+	}{
+		{"two models share an alias", CaseContext{Models: map[string]ModelFigures{
+			"a": {LogTotalB: f(1), LogActiveB: f(1), Names: []string{"shared"}},
+			"b": {LogTotalB: f(2), LogActiveB: f(2), Names: []string{"shared"}}}}, `model name "shared" belongs to 2 entries (a, b)`},
+		{"a model alias is another model's key", CaseContext{Models: map[string]ModelFigures{
+			"a": {LogTotalB: f(1), LogActiveB: f(1)},
+			"b": {LogTotalB: f(2), LogActiveB: f(2), Names: []string{"a"}}}}, `model name "a" belongs to 2 entries (a, b)`},
+		{"two chips share an alias", CaseContext{Chips: map[string]ChipFigures{
+			"h200": chip("hopper"), "h100": chip("hopper")}}, `chip name "hopper" belongs to 2 entries (h100, h200)`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := strings.Join(tc.ctx.validate(), "; ")
+			if !strings.Contains(got, tc.bad) {
+				t.Errorf("validate = %q, want it to name %q", got, tc.bad)
+			}
+		})
+	}
+	ok := CaseContext{Models: map[string]ModelFigures{
+		"a": {LogTotalB: f(1), LogActiveB: f(1), Names: []string{"a", "a-catalog"}},
+		"b": {LogTotalB: f(2), LogActiveB: f(2), Names: []string{"b-catalog"}}},
+		Chips: map[string]ChipFigures{"h200": chip("nvidia-h200"), "h100": chip("nvidia-h100")}}
+	if bad := ok.validate(); len(bad) != 0 {
+		t.Errorf("distinct names, an entry listing its own key: validate = %v, want none", bad)
+	}
+}

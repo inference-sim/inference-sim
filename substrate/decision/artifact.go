@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strings"
 )
 
 // ArtifactKind and the schema versions identify the artifact.json document. Version 1 holds one
@@ -151,6 +152,44 @@ func (c *CaseContext) validate() []string {
 			bad = append(bad, fmt.Sprintf("case_context chip %q needs positive c_hbm, c_bw and c_fp8", k))
 		}
 	}
+	modelNames := make(map[string][]string, len(c.Models))
+	for k, m := range c.Models {
+		modelNames[k] = m.Names
+	}
+	chipNames := make(map[string][]string, len(c.Chips))
+	for k, ch := range c.Chips {
+		chipNames[k] = ch.Names
+	}
+	bad = append(bad, ambiguousNames("model", modelNames)...)
+	bad = append(bad, ambiguousNames("chip", chipNames)...)
+	return bad
+}
+
+// ambiguousNames lists every name that more than one entry answers to, counting each entry's key and its
+// aliases. Model and Chip look an alias up by scanning a map, so a name two entries share would make the
+// answer depend on Go's random map order; such an artifact is refused.
+func ambiguousNames(kind string, names map[string][]string) []string {
+	owners := map[string]map[string]bool{}
+	for key, aliases := range names {
+		for _, n := range append([]string{key}, aliases...) {
+			if owners[n] == nil {
+				owners[n] = map[string]bool{}
+			}
+			owners[n][key] = true
+		}
+	}
+	var bad []string
+	for n, keys := range owners {
+		if len(keys) > 1 {
+			ks := make([]string, 0, len(keys))
+			for k := range keys {
+				ks = append(ks, k)
+			}
+			sort.Strings(ks)
+			bad = append(bad, fmt.Sprintf("case_context %s name %q belongs to %d entries (%s); every name must name one entry", kind, n, len(ks), strings.Join(ks, ", ")))
+		}
+	}
+	sort.Strings(bad)
 	return bad
 }
 

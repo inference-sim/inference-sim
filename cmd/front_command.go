@@ -57,9 +57,10 @@ var frontCmd = &cobra.Command{
 		"A point that states no configuration cannot be estimated: it is listed with basis not_simulated and the " +
 		"reason, and is on no front. " +
 		"--epsilon is the dominance tolerance of this command; an artifact fitted with another is refused (DEC-5). " +
-		"--context names a JSON file that supplies what a Result does not hold: " +
-		"{\"<result name or *>\": {\"m_tot\", \"m_act\", \"c_hbm\", \"c_bw\", \"c_fp8\", \"lisl\", \"losl\", \"src\"}}, " +
-		"the case's model and chip properties as the stage's training data states them; an absent value is missing.",
+		"A point's model and chip figures (m_tot, m_act, c_hbm, c_bw, c_fp8) come from the artifact's case_context, the " +
+		"training data's own figures, and its request lengths (lisl, losl) from the Result's workload; a figure that " +
+		"cannot be filled is an error naming it. --context names a JSON file that overrides them: " +
+		"{\"<result name or *>\": {\"m_tot\", \"m_act\", \"c_hbm\", \"c_bw\", \"c_fp8\", \"lisl\", \"losl\"}}.",
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runFront(cmd.OutOrStdout(), frontOptions{
