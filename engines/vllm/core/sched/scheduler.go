@@ -346,13 +346,6 @@ func New(cfg Config) (*Scheduler, error) {
 		}
 	}
 	wm := int(cfg.Watermark * float64(cfg.NumBlocks))
-	groups := cfg.KVGroups
-	if len(groups) == 0 {
-		groups = []kv.Group{{Kind: kv.FullAttention}}
-	}
-	if err := kv.CheckDCP(groups, cfg.DCP); err != nil {
-		return nil, err
-	}
 	// num_hash_lookahead_tokens (vllm/config/vllm.py:678-692@4ba787ec): with the EAGLE block drop
 	// called for, prefix caching on and no KV connector, each block's hash covers the
 	// num_prefill_lookahead_tokens tokens after it, and the scheduler then turns the drop off

@@ -31,7 +31,7 @@ type RequestLimits struct {
 	// request is max_model_len / DCP tokens a rank: FullAttentionSpec.max_memory_usage_bytes
 	// divides the length by it before counting blocks (vllm/v1/kv_cache_interface.py:
 	// 643-648@4ba787ec), cdiv(cdiv(max_model_len, dcp), block_size) = cdiv(max_model_len,
-	// block_size x dcp). Only full-attention groups are modelled under DCP (CheckDCP).
+	// block_size x dcp). Only full-attention groups are sharded (dcpSharded).
 	DCP int
 }
 
@@ -54,9 +54,6 @@ type RequestLimits struct {
 func MaxRequestBlocks(layers []Layer, o GroupOptions, blockSize int, limits RequestLimits) (int64, error) {
 	groups, err := GroupLayers(layers, o.at(blockSize))
 	if err != nil {
-		return 0, err
-	}
-	if err := CheckDCP(groups, limits.DCP); err != nil {
 		return 0, err
 	}
 	var total int64

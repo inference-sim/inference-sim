@@ -173,38 +173,21 @@ type Options struct {
 	// sharded group's block spans block_size x DCP tokens (resolve_dcp_kv_block_size,
 	// vllm/v1/core/kv_cache_utils.py:740-742@4ba787ec; SingleTypeKVCacheManager.__init__,
 	// single_type_kv_cache_manager.py:107-109), and the scheduler and hash block sizes follow
-	// (resolve_kv_cache_block_sizes, :816-916). See CheckDCP for the groups it models.
+	// (resolve_kv_cache_block_sizes, :816-916). Only full-attention groups are sharded (dcpSharded).
 	DCP int
 }
 
 // dcpSharded is the group spec's dcp_sharded: whether decode context parallelism shards the
-// group's token positions across the DCP ranks (AttentionSpec.dcp_sharded, default True;
-// vllm/v1/kv_cache_interface.py:553@4ba787ec). Of the groups this port models, only full attention
-// is one a DCP model supports: a sliding window asserts "DCP not support sliding window attn now"
-// (single_type_kv_cache_manager.py:984), and a Mamba group keeps its full per-rank state
-// (kv_cache_utils.py:826-829 comment) behind a copy-on-write path this port lacks
-// (mamba_manager_align.go).
+// group's token positions across the DCP ranks, so its block spans block_size x dcp. This port
+// shards full attention, the group kind the oracle checks (oracle/scenarios/dcp). Any other kind is
+// replicated: blocks of block_size, as vLLM runs a group whose spec is not dcp_sharded
+// (resolve_dcp_kv_block_size, kv_cache_utils.py:730-732@0fda86a35419). That is vLLM's own treatment of
+// a Mamba group (it keeps its full per-rank state) and of the windows a model states replicated, but
+// the oracle's vLLM v0.33.0 asserts "DCP not support sliding window attn now"
+// (single_type_kv_cache_manager.py:984@4ba787ec), so a window or ring beside DCP is not checked
+// against it, and Mamba beside DCP needs the copy-on-write path mamba_manager_align.go lists as
+// unported (#2290).
 func (g Group) dcpSharded() bool { return g.Kind == FullAttention }
-
-// CheckDCP refuses a DCP width above one over groups this port does not model beside it: every
-// group must be full attention (one group, or several, as the scenario states them). It is the
-// single full-attention path of #2599; sliding windows, rings and Mamba groups under DCP are
-// refused by name until they are ported and checked against the oracle.
-func CheckDCP(groups []Group, dcp int) error {
-	if dcp <= 1 {
-		return nil
-	}
-	for i, g := range groups {
-		if g.Kind != FullAttention {
-			return fmt.Errorf("kv: KV cache group %d is not full attention and decode_context_parallel_size is %d: "+
-				"vLLM refuses a sliding window under DCP (\"DCP not support sliding window attn now\", "+
-				"single_type_kv_cache_manager.py:984@4ba787ec) and this port models DCP only over full-attention groups "+
-				"(a Mamba group needs the copy-on-write path mamba_manager_align.go lists as unported): "+
-				"https://github.com/inference-sim/inference-sim/issues/2599", i, dcp)
-		}
-	}
-	return nil
-}
 
 // NewManager builds a manager over a fresh pool of numBlocks blocks. watermarkBlocks is the
 // free blocks admission must leave: int(watermark * numBlocks) in vLLM.
@@ -222,9 +205,6 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 		panic(err)
 	}
 	dcp := max(o.DCP, 1)
-	if err := CheckDCP(specs, dcp); err != nil {
-		panic(err)
-	}
 	m := &Manager{
 		Pool: NewPool(numBlocks, enableCaching), blockSize: blockSize, maxModelLen: maxModelLen,
 		caching: enableCaching, watermark: watermarkBlocks, eagle: o.EagleBlockDrop,

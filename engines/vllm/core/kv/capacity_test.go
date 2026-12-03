@@ -118,3 +118,16 @@ func TestKVCapacityUnderDecodeContextParallelismIsBlocksTimesSpan(t *testing.T) 
 		t.Errorf("without DCP the figure is %d tokens, want %d", one.Tokens, 4695*64)
 	}
 }
+
+// A window beside full attention under DCP is not refused: it stays at the block size, replicated as
+// a group that is not dcp_sharded is, while the full-attention group's block spans block_size x dcp,
+// so a model of both (the recipe presets of a hybrid model at dcp 4 and 8) runs and its scheduler
+// block size is the LCM of the two.
+func TestAWindowBesideFullAttentionUnderDCPIsReplicatedNotRefused(t *testing.T) {
+	m := NewManagerWith(100, 16, 4096, true, 0, Options{DCP: 4,
+		Groups: []Group{{Kind: FullAttention}, {Kind: SlidingWindow, Window: 128}}})
+	if m.GroupBlockSize(0) != 64 || m.GroupBlockSize(1) != 16 || m.BlockSize() != 64 || m.HashBlockSize() != 16 {
+		t.Errorf("group blocks %d and %d, scheduler %d, hash %d; want 64 and 16, 64, 16",
+			m.GroupBlockSize(0), m.GroupBlockSize(1), m.BlockSize(), m.HashBlockSize())
+	}
+}
