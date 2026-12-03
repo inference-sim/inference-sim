@@ -302,6 +302,40 @@
    ],
    "kv_source_layer_ids": []
   },
+  "ratio1-only": {
+   "qk_nope_head_dim": 448,
+   "qk_rope_head_dim": 64,
+   "index_head_dim": 128,
+   "context_len": 1048576,
+   "window_size": 128,
+   "compress_ratios": [
+    1,
+    1,
+    1
+   ],
+   "kv_source_layer_ids": [
+    0,
+    1,
+    2
+   ]
+  },
+  "ratio2-only": {
+   "qk_nope_head_dim": 448,
+   "qk_rope_head_dim": 64,
+   "index_head_dim": 128,
+   "context_len": 1048576,
+   "window_size": 128,
+   "compress_ratios": [
+    2,
+    2,
+    2
+   ],
+   "kv_source_layer_ids": [
+    0,
+    1,
+    2
+   ]
+  },
   "empty": {
    "qk_nope_head_dim": 448,
    "qk_rope_head_dim": 64,
@@ -1154,6 +1188,48 @@
     "swa_full_tokens_ratio": 0.0005
    },
    "available_bytes": 128849018880
+  },
+  {
+   "name": "flash-mrr-unset-a4",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 4294967296
+  },
+  {
+   "name": "flash-mrr-unset-a10",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 10737418240
+  },
+  {
+   "name": "flash-mrr-unset-a20",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 21474836480
   },
   {
    "name": "flash-mrr-unset-a60",
@@ -3369,6 +3445,48 @@
     "swa_full_tokens_ratio": 0.0005
    },
    "available_bytes": 128849018880
+  },
+  {
+   "name": "mixed-mrr-unset-a4",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 4294967296
+  },
+  {
+   "name": "mixed-mrr-unset-a10",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 10737418240
+  },
+  {
+   "name": "mixed-mrr-unset-a20",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 21474836480
   },
   {
    "name": "mixed-mrr-unset-a60",

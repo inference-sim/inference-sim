@@ -280,6 +280,10 @@
   "dsv4_sizing": {
    "kind": "fixed",
    "reason": "run_pools.py writes the key only for a dsv4_sizing scenario, which always lists entries."
+  },
+  "dsv4_index_page_size": {
+   "kind": "fixed",
+   "reason": "DSV41_INDEX_PAGE_SIZE is 128 only where DeepGEMM's paged sparse MQA logits are available (Blackwell with deep_gemm, deepseek_v4_memory_pool.py:539-549@c4af57ff); the CPU oracle computes 64."
   }
  }
 }
