@@ -1385,6 +1385,11 @@ func dpRankViews(eng engine.Engine) ([]engine.Engine, bool) {
 // the data is opened once, not once for each build. A variable so a test can count the builds
 // and the Data each was handed.
 var newContractEngine = func(spec engine.Spec, data *load.Data) (engine.Engine, error) {
+	// An engine the host built to adopt a pool and has not handed out is the first built for that
+	// spec: the same engine, so the pool is built, and its kernel held, once.
+	if e, ok := takeAdoptedEngine(spec); ok {
+		return e, nil
+	}
 	var f engine.Factory = vllmFactory{data: data}
 	if spec.Kind == engineKindSGLang {
 		f = sglangFactory(data)

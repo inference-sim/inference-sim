@@ -76,8 +76,8 @@ func openSGLangPool(name, dir string, ref engineRef) (openedSGLangPool, error) {
 		return openedSGLangPool{}, err
 	}
 	registerContractEngines()
-	eng, err := newContractEngine(engine.Spec{Kind: ref.Kind, UpstreamVersion: ref.Version,
-		Roots: contractRoots(path), Pool: 0, Seed: seed}, data)
+	spec := engine.Spec{Kind: ref.Kind, UpstreamVersion: ref.Version, Roots: contractRoots(path), Pool: 0, Seed: seed}
+	eng, err := newContractEngine(spec, data)
 	if err != nil {
 		return openedSGLangPool{}, fmt.Errorf("engine %s: %w", ref, err)
 	}
@@ -100,7 +100,31 @@ func openSGLangPool(name, dir string, ref engineRef) (openedSGLangPool, error) {
 			return openedSGLangPool{}, fmt.Errorf("engine %s: %w", ref, err)
 		}
 	}
+	adoptedEngines[keyOf(spec)] = eng
 	return openedSGLangPool{run: s, sc: sc, dep: dep, shape: shape, eng: eng}, nil
+}
+
+// adoptedEngines are the engines built to adopt a pool and not yet handed to the cluster, by the
+// spec that would build them. The first engine the host asks for with that spec is the one built
+// to adopt it: an adopted engine is only read (its plan and facts are pure), so nothing it holds
+// differs from a fresh build's, and the pool's kernel is held once.
+var adoptedEngines = map[adoptedKey]engine.Engine{}
+
+type adoptedKey struct {
+	kind, version, scenario string
+	pool                    int
+	seed                    int64
+}
+
+func keyOf(s engine.Spec) adoptedKey {
+	return adoptedKey{s.Kind, s.UpstreamVersion, s.Roots["scenario"], s.Pool, s.Seed}
+}
+
+func takeAdoptedEngine(s engine.Spec) (engine.Engine, bool) {
+	k := keyOf(s)
+	e, ok := adoptedEngines[k]
+	delete(adoptedEngines, k)
+	return e, ok
 }
 
 // adoptSGLangRun adopts the scenario's first pool for an SGLang run and sets the run's host-side
@@ -108,6 +132,7 @@ func openSGLangPool(name, dir string, ref engineRef) (openedSGLangPool, error) {
 func adoptSGLangRun(cmd *cobra.Command, ref engineRef) {
 	sglangKernels.reset()
 	adoptedSGLang = nil
+	adoptedEngines = map[adoptedKey]engine.Engine{}
 	kernelOpened, kernelPDOpened = nil, nil
 	o, err := openSGLangPool(kernelScenario, kernelScenarioDir, ref)
 	if err != nil {
