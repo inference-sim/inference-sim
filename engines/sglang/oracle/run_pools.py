@@ -32,6 +32,8 @@ calculate_pool_sizes, calculate_pool_sizes_from_max_tokens and finalize_with_max
     {"models": {name: {"qk_nope_head_dim", "qk_rope_head_dim", "index_head_dim", "context_len", "window_size",
                        "compress_ratios": [...], "kv_source_layer_ids": [...]}},
      "env": {"SGLANG_...": "..."},
+     "dsv4_helpers": {"ring_size": [[ratio, draft tokens, experimental]], "write_pad": [[ratio, ring]],
+                      "page_bytes": [page size], "indexer_bytes": [[index head dim, fp4]]},
      "dsv4_sizing": [{"name": ..., "model": name, "env": {...}, "available_bytes": n, "max_total_num_tokens": n,
                       "runtime": {"page_size", "attn_dp_size", "max_running_requests", "chunked_prefill_size",
                                   "disable_overlap_schedule", "swa_full_tokens_ratio", "swa_prefix_tails",
@@ -124,6 +126,36 @@ def cell_size(entry: dict) -> int:
 
 def refusal(exc: BaseException) -> dict:
     return {"type": type(exc).__name__, "message": str(exc)}
+
+
+def dsv4_helpers(spec: dict) -> dict:
+    """The pure helpers the configurator calls, over the grids the scenario lists, so that each
+    constant and bound in them is observed: the ring a request keeps for a ratio and a draft count,
+    the draft count a ring serves, a V4 page's bytes and the indexer bytes of a token."""
+    from sglang.kernels.ops.attention.dsv4.kv_layout import KVLayout
+    from sglang.srt.mem_cache import deepseek_v4_memory_pool as pool
+
+    out = {"ring_size": [], "write_pad": [], "page_bytes": [], "indexer_bytes": []}
+    for ratio, drafts, experimental in spec.get("ring_size", []):
+        saved = os.environ.get("SGLANG_EXPERIMENTAL_ONLINE_C128_MTP")
+        os.environ.update({"SGLANG_EXPERIMENTAL_ONLINE_C128_MTP": "1" if experimental else "0"})
+        try:
+            got = {"ring": pool.get_compress_state_ring_size(ratio, drafts)}
+        except Exception as exc:
+            got = {"refused": refusal(exc)}
+        finally:
+            os.environ.pop("SGLANG_EXPERIMENTAL_ONLINE_C128_MTP", None)
+            if saved is not None:
+                os.environ.update({"SGLANG_EXPERIMENTAL_ONLINE_C128_MTP": saved})
+        out["ring_size"].append({"ratio": ratio, "num_draft_tokens": drafts, "experimental": experimental, **got})
+    for ratio, ring in spec.get("write_pad", []):
+        out["write_pad"].append({"ratio": ratio, "ring": ring, "pad": pool.get_compress_state_write_pad(ratio, ring)})
+    for n in spec.get("page_bytes", []):
+        out["page_bytes"].append({"page_size": n, "bytes": KVLayout.V4.page_bytes(n)})
+    for head_dim, fp4 in spec.get("indexer_bytes", []):
+        out["indexer_bytes"].append({"index_head_dim": head_dim, "fp4": fp4,
+                                     "bytes": pool.get_dsv4_indexer_bytes_per_token(head_dim, fp4)})
+    return out
 
 
 def dsv4_case(entry: dict, models: dict, file_env: dict) -> dict:
@@ -259,6 +291,7 @@ def drive(sglang_root: str, path: str) -> dict:
         # load the cache framework the Monitor observes.
         return {"provenance": traces.provenance(TIER, sglang_root, path, sq, INPUTS), "kind": "direct",
                 "calls": [], "sizing": [], "cells": [], "dsv4_models": sq["models"], "dsv4_env": sq.get("env", {}),
+                "dsv4_helpers": dsv4_helpers(sq.get("dsv4_helpers", {})),
                 "dsv4_sizing": [dsv4_case(e, sq["models"], sq.get("env", {})) for e in sq["dsv4_sizing"]]}
     from cache_interfaces import Monitor
     set_global_server_args_for_scheduler(ServerArgs(model_path="dummy", page_size=sq.get("page_size", 1)))

@@ -1,4 +1,602 @@
 {
+ "dsv4_helpers": {
+  "ring_size": [
+   [
+    2,
+    0,
+    false
+   ],
+   [
+    2,
+    0,
+    true
+   ],
+   [
+    2,
+    1,
+    false
+   ],
+   [
+    2,
+    1,
+    true
+   ],
+   [
+    2,
+    2,
+    false
+   ],
+   [
+    2,
+    2,
+    true
+   ],
+   [
+    2,
+    3,
+    false
+   ],
+   [
+    2,
+    3,
+    true
+   ],
+   [
+    2,
+    4,
+    false
+   ],
+   [
+    2,
+    4,
+    true
+   ],
+   [
+    2,
+    5,
+    false
+   ],
+   [
+    2,
+    5,
+    true
+   ],
+   [
+    2,
+    6,
+    false
+   ],
+   [
+    2,
+    6,
+    true
+   ],
+   [
+    2,
+    7,
+    false
+   ],
+   [
+    2,
+    7,
+    true
+   ],
+   [
+    2,
+    8,
+    false
+   ],
+   [
+    2,
+    8,
+    true
+   ],
+   [
+    2,
+    15,
+    false
+   ],
+   [
+    2,
+    15,
+    true
+   ],
+   [
+    2,
+    16,
+    false
+   ],
+   [
+    2,
+    16,
+    true
+   ],
+   [
+    2,
+    17,
+    false
+   ],
+   [
+    2,
+    17,
+    true
+   ],
+   [
+    4,
+    0,
+    false
+   ],
+   [
+    4,
+    0,
+    true
+   ],
+   [
+    4,
+    1,
+    false
+   ],
+   [
+    4,
+    1,
+    true
+   ],
+   [
+    4,
+    2,
+    false
+   ],
+   [
+    4,
+    2,
+    true
+   ],
+   [
+    4,
+    3,
+    false
+   ],
+   [
+    4,
+    3,
+    true
+   ],
+   [
+    4,
+    4,
+    false
+   ],
+   [
+    4,
+    4,
+    true
+   ],
+   [
+    4,
+    5,
+    false
+   ],
+   [
+    4,
+    5,
+    true
+   ],
+   [
+    4,
+    6,
+    false
+   ],
+   [
+    4,
+    6,
+    true
+   ],
+   [
+    4,
+    7,
+    false
+   ],
+   [
+    4,
+    7,
+    true
+   ],
+   [
+    4,
+    8,
+    false
+   ],
+   [
+    4,
+    8,
+    true
+   ],
+   [
+    4,
+    15,
+    false
+   ],
+   [
+    4,
+    15,
+    true
+   ],
+   [
+    4,
+    16,
+    false
+   ],
+   [
+    4,
+    16,
+    true
+   ],
+   [
+    4,
+    17,
+    false
+   ],
+   [
+    4,
+    17,
+    true
+   ],
+   [
+    128,
+    0,
+    false
+   ],
+   [
+    128,
+    0,
+    true
+   ],
+   [
+    128,
+    1,
+    false
+   ],
+   [
+    128,
+    1,
+    true
+   ],
+   [
+    128,
+    2,
+    false
+   ],
+   [
+    128,
+    2,
+    true
+   ],
+   [
+    128,
+    3,
+    false
+   ],
+   [
+    128,
+    3,
+    true
+   ],
+   [
+    128,
+    4,
+    false
+   ],
+   [
+    128,
+    4,
+    true
+   ],
+   [
+    128,
+    5,
+    false
+   ],
+   [
+    128,
+    5,
+    true
+   ],
+   [
+    128,
+    6,
+    false
+   ],
+   [
+    128,
+    6,
+    true
+   ],
+   [
+    128,
+    7,
+    false
+   ],
+   [
+    128,
+    7,
+    true
+   ],
+   [
+    128,
+    8,
+    false
+   ],
+   [
+    128,
+    8,
+    true
+   ],
+   [
+    128,
+    15,
+    false
+   ],
+   [
+    128,
+    15,
+    true
+   ],
+   [
+    128,
+    16,
+    false
+   ],
+   [
+    128,
+    16,
+    true
+   ],
+   [
+    128,
+    17,
+    false
+   ],
+   [
+    128,
+    17,
+    true
+   ],
+   [
+    8,
+    0,
+    false
+   ]
+  ],
+  "write_pad": [
+   [
+    2,
+    1
+   ],
+   [
+    2,
+    2
+   ],
+   [
+    2,
+    4
+   ],
+   [
+    2,
+    7
+   ],
+   [
+    2,
+    8
+   ],
+   [
+    2,
+    9
+   ],
+   [
+    2,
+    10
+   ],
+   [
+    2,
+    15
+   ],
+   [
+    2,
+    16
+   ],
+   [
+    2,
+    128
+   ],
+   [
+    2,
+    129
+   ],
+   [
+    2,
+    130
+   ],
+   [
+    2,
+    255
+   ],
+   [
+    2,
+    256
+   ],
+   [
+    4,
+    1
+   ],
+   [
+    4,
+    2
+   ],
+   [
+    4,
+    4
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    4,
+    8
+   ],
+   [
+    4,
+    9
+   ],
+   [
+    4,
+    10
+   ],
+   [
+    4,
+    15
+   ],
+   [
+    4,
+    16
+   ],
+   [
+    4,
+    128
+   ],
+   [
+    4,
+    129
+   ],
+   [
+    4,
+    130
+   ],
+   [
+    4,
+    255
+   ],
+   [
+    4,
+    256
+   ],
+   [
+    128,
+    1
+   ],
+   [
+    128,
+    2
+   ],
+   [
+    128,
+    4
+   ],
+   [
+    128,
+    7
+   ],
+   [
+    128,
+    8
+   ],
+   [
+    128,
+    9
+   ],
+   [
+    128,
+    10
+   ],
+   [
+    128,
+    15
+   ],
+   [
+    128,
+    16
+   ],
+   [
+    128,
+    128
+   ],
+   [
+    128,
+    129
+   ],
+   [
+    128,
+    130
+   ],
+   [
+    128,
+    255
+   ],
+   [
+    128,
+    256
+   ]
+  ],
+  "page_bytes": [
+   1,
+   2,
+   3,
+   4,
+   8,
+   16,
+   32,
+   64,
+   128,
+   192,
+   256,
+   512,
+   576,
+   577,
+   1024
+  ],
+  "indexer_bytes": [
+   [
+    32,
+    false
+   ],
+   [
+    32,
+    true
+   ],
+   [
+    64,
+    false
+   ],
+   [
+    64,
+    true
+   ],
+   [
+    128,
+    false
+   ],
+   [
+    128,
+    true
+   ],
+   [
+    256,
+    false
+   ],
+   [
+    256,
+    true
+   ],
+   [
+    127,
+    false
+   ],
+   [
+    129,
+    true
+   ]
+  ]
+ },
  "description": "The same three shapes with SGLANG_OPT_USE_ONLINE_COMPRESS=1: the c128 ring is one row, the state has three attn_head_dim columns and, under the experimental EAGLE topk=1 path, a bank per draft token; speculation without that path is refused.",
  "model": "none: the driver builds SGLang's DSV4PoolConfigurator from the entries' model shapes",
  "seed": 0,
@@ -1519,6 +2117,57 @@
    }
   },
   {
+   "name": "pro-online-mtp-draft0",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 0
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_EXPERIMENTAL_ONLINE_C128_MTP": "1"
+   }
+  },
+  {
+   "name": "pro-online-mtp-draft11",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 11
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_EXPERIMENTAL_ONLINE_C128_MTP": "1"
+   }
+  },
+  {
+   "name": "pro-online-mtp-draft16",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 16
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_EXPERIMENTAL_ONLINE_C128_MTP": "1"
+   }
+  },
+  {
    "name": "pro-online-mtp-standalone",
    "model": "deepseek-v4-pro",
    "runtime": {
@@ -2851,6 +3500,57 @@
    }
   },
   {
+   "name": "flash-online-mtp-draft0",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 0
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_EXPERIMENTAL_ONLINE_C128_MTP": "1"
+   }
+  },
+  {
+   "name": "flash-online-mtp-draft11",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 11
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_EXPERIMENTAL_ONLINE_C128_MTP": "1"
+   }
+  },
+  {
+   "name": "flash-online-mtp-draft16",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 16
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_EXPERIMENTAL_ONLINE_C128_MTP": "1"
+   }
+  },
+  {
    "name": "flash-online-mtp-standalone",
    "model": "deepseek-v4.1-flash",
    "runtime": {
@@ -4176,6 +4876,57 @@
     "speculative_num_steps": 3,
     "speculative_eagle_topk": 1,
     "speculative_num_draft_tokens": 8
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_EXPERIMENTAL_ONLINE_C128_MTP": "1"
+   }
+  },
+  {
+   "name": "mixed-online-mtp-draft0",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 0
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_EXPERIMENTAL_ONLINE_C128_MTP": "1"
+   }
+  },
+  {
+   "name": "mixed-online-mtp-draft11",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 11
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_EXPERIMENTAL_ONLINE_C128_MTP": "1"
+   }
+  },
+  {
+   "name": "mixed-online-mtp-draft16",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 16
    },
    "available_bytes": 128849018880,
    "env": {

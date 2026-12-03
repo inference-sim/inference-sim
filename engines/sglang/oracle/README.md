@@ -227,3 +227,20 @@ interface names that call in `in`. `run_cache_iface.py` writes two kinds of trac
 
 The goldens are `core/cache/testdata/golden-fid5/{recorded,direct}/<name>.trace.json`, compared in
 the `oracle` job. `core/cache` reads them.
+
+## DeepSeek-V4 pool sizing (SGL-6, SUB-14)
+
+`run_pools.py` also drives SGLang's own `DSV4PoolConfigurator` (`pool_configurator.py:1197-1889@c4af57ff`) from a
+scenario with a `dsv4_sizing` list (`scenarios-pools/dsv4-sizing-*.json`): each entry names a model shape and the
+settings the configurator reads from the process-wide runtime context (`get_schedule()`, `get_spec()`, `get_memory()`,
+`get_disagg()`, `get_exec()`). The runner puts them in a `ServerArgs` and installs it with
+`RuntimeContext.set_server_args`, which projects SGLang's own config bags; nothing in SGLang is replaced. It calls the
+constructor, `calculate_pool_sizes`, `calculate_pool_sizes_from_max_tokens` and `finalize_with_max_running_requests`,
+and records each answer, or the exception's type and message. A scenario's top-level `env` is set before SGLang is
+imported, because `ONLINE_C128` reads `SGLANG_OPT_USE_ONLINE_COMPRESS` at import: one file per value. The golden is
+`core/cache/testdata/golden-pools/direct/dsv4-sizing-*.trace.json`; `core/cache/dsv4_sizing_test.go` compares every
+integer and float exactly. Run it on CPU, as for the other direct traces:
+
+```sh
+python -I oracle/run_pools.py direct <sglang checkout> oracle/scenarios-pools/dsv4-sizing-pro.json <out.json>
+```
