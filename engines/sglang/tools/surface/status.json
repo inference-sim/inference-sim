@@ -389,19 +389,19 @@
   },
   "framework:BaseKVBootstrapServer": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "framework:BaseKVManager": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "framework:BaseKVReceiver": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "framework:BaseKVSender": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "framework:BasePrefixCache": {
    "status": "refused",
@@ -1706,12 +1706,15 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2451"
   },
   "pd_allocation_policy:early": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/whole-path.trace.json",
+    "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+   ]
   },
   "pd_allocation_policy:prefill_complete": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "req_pool:DSV4NPUReqToTokenPool": {
    "status": "out_of_scope",
@@ -2052,7 +2055,7 @@
   },
   "transfer_backend:fake": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "transfer_backend:mooncake": {
    "status": "refused",

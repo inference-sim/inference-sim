@@ -94,7 +94,7 @@ leaves out on purpose.
 The host adopts an SGLang run from the SGLang engine itself: the scenario's model, hardware, parallel widths
 and nodes come from the substrate's documents, and the KV page, the batch bounds, the context length and the
 stream interval are what the built engine states (`engine.Adopt`, `cmd/host_sglang.go`). No rule of another
-engine runs on an SGLang scenario, and a prefill/decode pool is refused when the run starts (inference-sim#2351).
+engine runs on an SGLang scenario. A prefill/decode pair runs on the default path (inference-sim#2351, delivered in v0.22.0); the prefill-side options it refuses are named in inference-sim#2805.
 
 ## Build, test and run
 

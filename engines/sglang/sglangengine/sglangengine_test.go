@@ -526,7 +526,7 @@ func TestTheFactoryBuildsPrefillAndDecodeNodesAndRefusesWhatTheSchedulersRefuse(
 	for block, want := range map[string]string{
 		"disaggregation_mode: prefill\ndisaggregation_transfer_backend: mooncake\n" + off:                                                       "#2446",
 		"disaggregation_mode: prefill\ndisaggregation_transfer_backend: mooncake_tcp\n" + off:                                                   "#2446",
-		"disaggregation_mode: decode\ndisaggregation_transfer_backend: nixl\ndisaggregation_decode_allocation_policy: prefill_complete\n" + off: "#2351",
+		"disaggregation_mode: decode\ndisaggregation_transfer_backend: nixl\ndisaggregation_decode_allocation_policy: prefill_complete\n" + off: "#2805",
 		"disaggregation_mode: decode\ndisaggregation_transfer_backend: nixl\ndisaggregation_decode_enable_radix_cache: true\n" + off:            "#2352",
 		"disaggregation_mode: prefill\ndisaggregation_transfer_backend: nixl\noptimistic_prefill_attempts: 2\n" + off:                           "#2344",
 	} {

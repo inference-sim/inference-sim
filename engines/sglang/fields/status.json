@@ -1095,7 +1095,7 @@
   "config:disaggregation_bootstrap_port": {
    "status": "not_modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2351"
+    "issue": "inference-sim/inference-sim#2805"
    },
    "estimation": {
     "rule": "none"
@@ -1104,7 +1104,7 @@
   "config:disaggregation_decode_allocation_policy": {
    "status": "not_modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2351"
+    "issue": "inference-sim/inference-sim#2805"
    },
    "estimation": {
     "rule": "none"
@@ -1131,7 +1131,7 @@
   "config:disaggregation_decode_extra_slots": {
    "status": "not_modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2351"
+    "issue": "inference-sim/inference-sim#2805"
    },
    "estimation": {
     "rule": "none"
@@ -1170,7 +1170,7 @@
   "config:disaggregation_enable_kv_checksum": {
    "status": "not_modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2351"
+    "issue": "inference-sim/inference-sim#2805"
    },
    "estimation": {
     "rule": "none"

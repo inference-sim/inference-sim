@@ -2084,7 +2084,7 @@
             "Name": "routing_imbalance",
             "Primitive": "",
             "Running": "",
-            "Scope": "balls-in-bins expectation: no default-role routing profile for muse-spark-open-816b-a42b-nvfp4//decode/linear/ep8: the busiest expert-parallel rank is priced by the balls-in-bins expectation, the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks (inference-sim#2309): assumed, not measured",
+            "Scope": "balls-in-bins expectation: no default-role routing profile for muse-spark-open-816b-a42b-nvfp4//decode/linear/ep8: the busiest expert-parallel rank is priced by the balls-in-bins expectation, the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks (inference-sim#2801): assumed, not measured",
             "Set": "blis-latency-kernel"
           },
           {
@@ -2107,7 +2107,7 @@
           "modality = text_decoder_of_multimodal: the graph prices the text decoder of a multimodal model: its vision or audio tower, and the encoder work a multimodal request adds, are not priced",
           "moe_routing = : the experts class vLLM resolves for mixed routed experts (moe_backend \"marlin\") is not resolved here, so no selection launch is counted",
           "nontorch_in_budget_bytes_8rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
-          "routing_imbalance = balls-in-bins expectation: no default-role routing profile for muse-spark-open-816b-a42b-nvfp4//decode/linear/ep8: the busiest expert-parallel rank is priced by the balls-in-bins expectation, the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks (inference-sim#2309): assumed, not measured"
+          "routing_imbalance = balls-in-bins expectation: no default-role routing profile for muse-spark-open-816b-a42b-nvfp4//decode/linear/ep8: the busiest expert-parallel rank is priced by the balls-in-bins expectation, the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks (inference-sim#2801): assumed, not measured"
         ],
         "evidence_source": "kernel",
         "evidenced": 124,

@@ -279,27 +279,27 @@
   },
   "config.decode.abort_on_priority_when_disabled": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.allow_auto_truncate": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.chunked_prefill_size": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.clip_max_new_tokens": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.context_len": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.disable_overlap_after_prefill": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.disaggregation_mode": {
    "kind": "fixed",
@@ -307,55 +307,55 @@
   },
   "config.decode.enable_priority_preemption": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.enable_priority_scheduling": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.eos_token_ids": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.in_batch_prefix_check_threshold": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.in_batch_prefix_deprioritize_threshold": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.is_mixed_chunk": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.max_context_len": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.max_prefill_tokens": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.max_queued_requests": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.need_sort": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.new_token_ratio.decay": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.new_token_ratio.init": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.new_token_ratio.min": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.pd.allocation_policy": {
    "kind": "fixed",
@@ -363,7 +363,7 @@
   },
   "config.decode.pd.disaggregation_decode_polling_interval": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.pd.disaggregation_mode": {
    "kind": "fixed",
@@ -379,47 +379,47 @@
   },
   "config.decode.policy": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.pp_size": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.prefill_decode_interval": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.prefill_max_requests": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.priority_scheduling_preemption_threshold": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.radix_cache_disabled": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.radix_eviction_policy": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.random_seed": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.retract_decode_steps": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.retraction_policy": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.schedule_low_priority_values_first": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.decode.tree_cache": {
    "kind": "fixed",
@@ -427,27 +427,27 @@
   },
   "config.decode.vocab_size": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.abort_on_priority_when_disabled": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.allow_auto_truncate": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.clip_max_new_tokens": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.context_len": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.disable_overlap_after_prefill": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.disaggregation_mode": {
    "kind": "fixed",
@@ -455,55 +455,55 @@
   },
   "config.prefill.enable_priority_preemption": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.enable_priority_scheduling": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.eos_token_ids": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.in_batch_prefix_check_threshold": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.in_batch_prefix_deprioritize_threshold": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.is_mixed_chunk": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.max_context_len": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.max_prefill_tokens": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.max_queued_requests": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.need_sort": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.new_token_ratio.decay": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.new_token_ratio.init": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.new_token_ratio.min": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.pd.allocation_policy": {
    "kind": "fixed",
@@ -511,7 +511,7 @@
   },
   "config.prefill.pd.disaggregation_decode_polling_interval": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.pd.disaggregation_mode": {
    "kind": "fixed",
@@ -519,7 +519,7 @@
   },
   "config.prefill.pd.num_reserved_decode_tokens": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.pd.optimistic_prefill_attempts": {
    "kind": "fixed",
@@ -531,47 +531,47 @@
   },
   "config.prefill.policy": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.pp_size": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.prefill_decode_interval": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.prefill_max_requests": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.priority_scheduling_preemption_threshold": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.radix_cache_disabled": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.radix_eviction_policy": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.random_seed": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.retract_decode_steps": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.retraction_policy": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.schedule_low_priority_values_first": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "config.prefill.tree_cache": {
    "kind": "fixed",
@@ -579,11 +579,11 @@
   },
   "config.prefill.vocab_size": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.decode.a.reason.ignored_stop": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.decode.a.reason.type": {
    "kind": "fixed",
@@ -591,7 +591,7 @@
   },
   "finished_by_side.decode.b.reason.ignored_stop": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.decode.b.reason.type": {
    "kind": "fixed",
@@ -599,7 +599,7 @@
   },
   "finished_by_side.decode.c.reason.ignored_stop": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.decode.c.reason.type": {
    "kind": "fixed",
@@ -607,7 +607,7 @@
   },
   "finished_by_side.decode.d.reason.ignored_stop": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.decode.d.reason.type": {
    "kind": "fixed",
@@ -615,11 +615,11 @@
   },
   "finished_by_side.decode.e.reason.ignored_stop": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.decode.e.reason.length": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.decode.e.reason.type": {
    "kind": "fixed",
@@ -627,11 +627,11 @@
   },
   "finished_by_side.decode.f.reason.ignored_stop": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.decode.f.reason.length": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.decode.f.reason.type": {
    "kind": "fixed",
@@ -639,15 +639,15 @@
   },
   "finished_by_side.decode.z.reason.err_type": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.decode.z.reason.message": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.decode.z.reason.status_code": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.decode.z.reason.type": {
    "kind": "fixed",
@@ -655,15 +655,15 @@
   },
   "finished_by_side.decode.z.step": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.a.reason.ignored_stop": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.a.reason.length": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.a.reason.type": {
    "kind": "fixed",
@@ -671,11 +671,11 @@
   },
   "finished_by_side.prefill.b.reason.ignored_stop": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.b.reason.length": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.b.reason.type": {
    "kind": "fixed",
@@ -683,11 +683,11 @@
   },
   "finished_by_side.prefill.c.reason.ignored_stop": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.c.reason.length": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.c.reason.type": {
    "kind": "fixed",
@@ -695,11 +695,11 @@
   },
   "finished_by_side.prefill.d.reason.ignored_stop": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.d.reason.length": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.d.reason.type": {
    "kind": "fixed",
@@ -707,11 +707,11 @@
   },
   "finished_by_side.prefill.e.reason.ignored_stop": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.e.reason.length": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.e.reason.type": {
    "kind": "fixed",
@@ -719,11 +719,11 @@
   },
   "finished_by_side.prefill.f.reason.ignored_stop": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.f.reason.length": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.f.reason.type": {
    "kind": "fixed",
@@ -731,15 +731,15 @@
   },
   "finished_by_side.prefill.g.reason.err_type": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.g.reason.message": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.g.reason.status_code": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.g.reason.type": {
    "kind": "fixed",
@@ -747,19 +747,19 @@
   },
   "finished_by_side.prefill.g.step": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.z.reason.err_type": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.z.reason.message": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.z.reason.status_code": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "finished_by_side.prefill.z.reason.type": {
    "kind": "fixed",
@@ -767,7 +767,7 @@
   },
   "finished_by_side.prefill.z.step": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "shutdown_sent.decode": {
    "kind": "fixed",
@@ -779,31 +779,31 @@
   },
   "steps[].decode.after.batch_is_full": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "steps[].decode.after.chunked": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "steps[].decode.after.evictable": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "steps[].decode.after.processed_tokens": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "steps[].decode.after.protected": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "steps[].decode.after.retracted_queue[]": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "steps[].decode.after.waiting": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "steps[].decode.forwards[].chunked": {
    "kind": "no_neutral",
@@ -839,7 +839,7 @@
   },
   "steps[].decode.metadata[].prefix_len": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "steps[].decode.metadata[].side": {
    "kind": "fixed",
@@ -867,7 +867,7 @@
   },
   "steps[].decode.sends": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "steps[].decode.shutdown": {
    "kind": "fixed",
@@ -875,11 +875,11 @@
   },
   "steps[].prefill.after.new_token_ratio": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "steps[].prefill.after.running": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "steps[].prefill.forwards[].decoding": {
    "kind": "no_neutral",
@@ -919,7 +919,7 @@
   },
   "steps[].prefill.metadata": {
    "kind": "gap",
-   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2351)"
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
   },
   "steps[].prefill.outputs[].finished": {
    "kind": "no_neutral",

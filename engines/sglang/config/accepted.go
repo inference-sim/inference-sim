@@ -119,7 +119,7 @@ var refusedFieldIssue = func() map[string]string {
 		}
 	}
 	put("2448", "attn_cp_size", "dcp_size", "enable_prefill_cp", "cp_strategy", "dcp_comm_backend")
-	put("2351", "disaggregation_mode", "disaggregation_bootstrap_port", "disaggregation_decode_allocation_policy",
+	put("2805", "disaggregation_mode", "disaggregation_bootstrap_port", "disaggregation_decode_allocation_policy",
 		"disaggregation_decode_extra_slots", "disaggregation_decode_polling_interval", "disaggregation_enable_kv_checksum")
 	put("2352", "disaggregation_decode_enable_offload_kvcache", "disaggregation_decode_enable_radix_cache",
 		"disaggregation_decode_host_receive_threshold", "disaggregation_decode_retraction_backup")
@@ -169,8 +169,8 @@ var refusedValueIssue = map[string]map[string]string{
 	},
 	"disaggregation_transfer_backend": {
 		"mooncake": "inference-sim/inference-sim#2446", "mooncake_tcp": "inference-sim/inference-sim#2446",
-		// The fake backend completes a transfer at the step a scenario names; the P/D queues that use it are S25.
-		"fake": "inference-sim/inference-sim#2351",
+		// The fake backend completes a transfer at the step a scenario names; the default P/D path runs on the oracle's scenario backend (v0.22.0), and the fake one as a user setting remains.
+		"fake": "inference-sim/inference-sim#2805",
 	},
 }
 

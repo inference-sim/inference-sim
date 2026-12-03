@@ -15462,7 +15462,7 @@
       "source": "config",
       "status": "not_modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2351"
+        "issue": "inference-sim/inference-sim#2805"
       },
       "estimation": {
         "rule": "none"
@@ -15473,7 +15473,7 @@
       "source": "config",
       "status": "not_modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2351"
+        "issue": "inference-sim/inference-sim#2805"
       },
       "estimation": {
         "rule": "none"
@@ -15506,7 +15506,7 @@
       "source": "config",
       "status": "not_modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2351"
+        "issue": "inference-sim/inference-sim#2805"
       },
       "estimation": {
         "rule": "none"
@@ -15559,7 +15559,7 @@
       "source": "config",
       "status": "not_modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2351"
+        "issue": "inference-sim/inference-sim#2805"
       },
       "estimation": {
         "rule": "none"

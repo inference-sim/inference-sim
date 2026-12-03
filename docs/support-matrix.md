@@ -36,8 +36,8 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 |---|---|---|---|
 | inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1880 | 85 |
 | inference-sim/inference-sim#2346 | the SGLang engine does not lower this architecture, chip or setting | 48 | 2 |
-| inference-sim/inference-sim#2351 | the SGLang engine does not lower this architecture, chip or setting | 44 | 5 |
 | inference-sim/inference-sim#2650 | the SGLang engine does not lower this architecture, chip or setting | 48 | 4 |
+| inference-sim/inference-sim#2805 | the SGLang engine does not lower this architecture, chip or setting | 44 | 5 |
 
 The models of each issue are the `model` and `engine` columns of `support-matrix.tsv` for its `issue`.
 
@@ -49,7 +49,7 @@ The share of the prices a cell's pools hold that each method supplies, summed ov
 |---|---|---|---|---|---|---|---|---|
 | h100 | 65.0% | 0.0% | 0.3% | 0.3% | 8.0% | 0.0% | 25.9% | 0.6% |
 | h200 | 64.1% | 0.0% | 1.5% | 0.3% | 8.1% | 0.0% | 25.3% | 0.6% |
-| b200 | 62.3% | 0.1% | 2.3% | 0.3% | 7.9% | 0.0% | 26.6% | 0.6% |
-| b300 | 63.8% | 0.0% | 0.0% | 0.0% | 8.1% | 0.0% | 27.5% | 0.6% |
-| gb200-nvl72 | 73.9% | 0.0% | 3.5% | 0.3% | 8.1% | 0.0% | 13.6% | 0.6% |
-| gb300 | 55.4% | 0.0% | 0.0% | 0.0% | 8.3% | 0.0% | 35.6% | 0.6% |
+| b200 | 61.3% | 0.1% | 2.2% | 0.3% | 7.8% | 0.0% | 27.8% | 0.6% |
+| b300 | 62.7% | 0.0% | 0.0% | 0.0% | 8.0% | 0.0% | 28.7% | 0.6% |
+| gb200-nvl72 | 72.6% | 0.0% | 3.4% | 0.3% | 8.0% | 0.0% | 15.0% | 0.6% |
+| gb300 | 54.5% | 0.0% | 0.0% | 0.0% | 8.2% | 0.0% | 36.7% | 0.6% |

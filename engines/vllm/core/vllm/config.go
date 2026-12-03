@@ -591,7 +591,8 @@ func resolve(c Config) (settings, error) {
 		// pipeline stage (oracle/run_dp.py, core/engine/testdata/golden-dp-async); pipeline
 		// parallelism inside a DP rank is not.
 		return settings{}, fmt.Errorf("vllm: data parallelism with pipeline parallelism (dp %d, pp %d) is not built "+
-			"yet: the DP group is diff-tested on one pipeline stage per rank (oracle/run_dp.py)", s.dp.ranks, pp)
+			"yet: the DP group is diff-tested on one pipeline stage per rank (oracle/run_dp.py; "+
+			"https://github.com/inference-sim/inference-sim/issues/2605)", s.dp.ranks, pp)
 	}
 	if pp > 1 && !async {
 		// Synchronous pipeline parallelism runs vLLM's batch queue at max_concurrent_batches = pp
@@ -764,7 +765,7 @@ func refuseUnmodelled(e engineconfig.Engine) error {
 		// The CUDA runtime reads the variable as 0 (asynchronous launches) or 1 (each launch
 		// waits for its work); another value is not a mode this engine prices.
 		return fmt.Errorf("vllm: env CUDA_LAUNCH_BLOCKING=%q is not 0 or 1, the two launch modes the CUDA runtime documents "+
-			"(https://github.com/inference-sim/inference-sim/issues/2620)", v)
+			"(CUDA_LAUNCH_BLOCKING is modelled for those two, e3be6cda)", v)
 	}
 	switch {
 	case e.PrefixMatchUnit != 0:

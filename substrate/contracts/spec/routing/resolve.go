@@ -149,7 +149,7 @@ func Resolve(req Request) (Resolution, error) {
 		}
 		if pin.Estimate != "" {
 			return Resolution{Layer: LayerScenario, Estimate: pin.Estimate,
-				Source: "balls-in-bins expectation of uniform independent routing (inference-sim#2309): assumed, not measured"}, nil
+				Source: "balls-in-bins expectation of uniform independent routing (inference-sim#2801): assumed, not measured"}, nil
 		}
 		if req.ScenarioSet == nil || req.ScenarioSet.Name != pin.Profiles {
 			return Resolution{}, fmt.Errorf("the scenario names routing profile set %q, which was not supplied", pin.Profiles)

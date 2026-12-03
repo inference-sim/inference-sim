@@ -7,9 +7,9 @@
  },
  "sites_under": "python/sglang/srt/",
  "counts": {
-  "modelled": 30,
+  "modelled": 31,
   "out_of_scope": 23,
-  "refused": 530
+  "refused": 529
  },
  "items": [
   {
@@ -62,7 +62,7 @@
    "manager": "FakeKVManager",
    "selected": "disaggregation/utils.py:1117",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   {
    "id": "transfer_backend:mooncake_tcp",
@@ -3839,7 +3839,7 @@
    "name": "BaseKVManager",
    "site": "disaggregation/base/conn.py:150",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   {
    "id": "framework:BaseKVSender",
@@ -3847,7 +3847,7 @@
    "name": "BaseKVSender",
    "site": "disaggregation/base/conn.py:191",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   {
    "id": "framework:BaseKVReceiver",
@@ -3855,7 +3855,7 @@
    "name": "BaseKVReceiver",
    "site": "disaggregation/base/conn.py:266",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   {
    "id": "framework:BaseKVBootstrapServer",
@@ -3863,7 +3863,7 @@
    "name": "BaseKVBootstrapServer",
    "site": "disaggregation/base/conn.py:339",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   {
    "id": "extension_point:add_load_format_choices",
@@ -4559,8 +4559,11 @@
     "disaggregation/decode.py:2457",
     "disaggregation/decode.py:3642"
    ],
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/whole-path.trace.json",
+    "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+   ]
   },
   {
    "id": "pd_allocation_policy:prefill_complete",
@@ -4583,7 +4586,7 @@
     "disaggregation/common/conn.py:539"
    ],
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   {
    "id": "retraction_policy:length",

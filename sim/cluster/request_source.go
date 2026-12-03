@@ -16,9 +16,10 @@ import "github.com/inference-sim/inference-sim/sim"
 // Implementations are not expected to be safe for concurrent use. The cluster's
 // Run() loop consumes a source from a single goroutine.
 //
-// The streaming generator (issue #1438 Change A3) will add a second
-// implementation that yields requests on demand without ever materializing the
-// full slice. This PR introduces only the eager SliceRequestSource adapter.
+// The streaming generator (sim/workload, #1438 Change A3) is the other implementation: it
+// yields requests on demand without ever materializing the full slice, and since v0.18.0
+// (ae551d14) it is the only generation path. SliceRequestSource is the slice adapter that
+// replay and tests use.
 type RequestSource interface {
 	Next() (*sim.Request, bool)
 }

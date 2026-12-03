@@ -559,19 +559,19 @@ func TestPDRefusalsAreNamed(t *testing.T) {
 		edit func(*Config)
 		want string
 	}{
-		{"prefill_complete", "prefill", func(c *Config) { c.PD.AllocationPolicy = "prefill_complete" }, "#2351"},
-		{"optimistic", "prefill", func(c *Config) { c.PD.OptimisticPrefillAttempts = 1 }, "#2351"},
-		{"checksum", "prefill", func(c *Config) { c.PD.KVChecksum = yes }, "#2351"},
-		{"staging", "prefill", func(c *Config) { c.PD.StagingBuffer = yes }, "#2351"},
+		{"prefill_complete", "prefill", func(c *Config) { c.PD.AllocationPolicy = "prefill_complete" }, "#2805"},
+		{"optimistic", "prefill", func(c *Config) { c.PD.OptimisticPrefillAttempts = 1 }, "#2805"},
+		{"checksum", "prefill", func(c *Config) { c.PD.KVChecksum = yes }, "#2805"},
+		{"staging", "prefill", func(c *Config) { c.PD.StagingBuffer = yes }, "#2805"},
 		{"decode radix", "decode", func(c *Config) { c.PD.DecodeRadixCache = yes }, "#2352"},
 		{"decode radix tree", "decode", func(c *Config) { c.Disable = false }, "#2352"},
 		{"offload", "decode", func(c *Config) { c.PD.DecodeOffload = yes }, "#2352"},
 		{"hisparse", "decode", func(c *Config) { c.PD.HiSparse = yes }, "#2352"},
 		{"host receive", "decode", func(c *Config) { c.PD.HostReceiveThreshold = &thr }, "#2352"},
 		{"speculative", "decode", func(c *Config) { c.SpecNumSteps, c.SpecNumDraftTokens = 2, 3 }, "#2352"},
-		{"hicache", "prefill", func(c *Config) { c.HiCache = yes }, "#2351"},
-		{"priority", "prefill", func(c *Config) { c.EnablePriorityScheduling = yes }, "#2351"},
-		{"mamba", "prefill", func(c *Config) { c.Mamba = &MambaConfig{} }, "#2351"},
+		{"hicache", "prefill", func(c *Config) { c.HiCache = yes }, "#2805"},
+		{"priority", "prefill", func(c *Config) { c.EnablePriorityScheduling = yes }, "#2805"},
+		{"mamba", "prefill", func(c *Config) { c.Mamba = &MambaConfig{} }, "#2805"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

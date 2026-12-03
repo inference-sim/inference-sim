@@ -8,7 +8,7 @@ import (
 )
 
 // With no routing profile an expert-parallel group is priced at the expectation of uniform routing
-// (inference-sim#2309), the default, so the expert-parallel run is slower than the same scenario
+// (inference-sim#2801), the default, so the expert-parallel run is slower than the same scenario
 // pinned to even loading (routing.value token_imbalance 1); on a tensor-parallel scenario (no expert
 // ranks) the pin changes nothing.
 func TestBallsInBinsIsTheExpertParallelDefault(t *testing.T) {

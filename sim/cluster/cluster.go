@@ -2201,7 +2201,7 @@ func (c *ClusterSimulator) projectPDMetrics() {
 		// Read prefill TTFT before deleting sub-request keys (R1: no silent data loss).
 		// Every TTFT sample is the fate-derived RequestTTFTs entry (DEV-9): there is no
 		// separate aggregate to keep in step, so a decode sub-request that was preempted and
-		// prefilled again (re-stamping its FirstTokenTime) leaves no residual here (P/D preemption as a machine state is #2093).
+		// prefilled again (re-stamping its FirstTokenTime) leaves no residual here (a preempted decode sub-request is a state of the request machine, sim/fate.go, ae551d14).
 		// decodeDelay/hasDecodeDelay were read
 		// above (shared with the E2E block); RequestSchedulingDelays[dec] is not
 		// deleted until the scheduling-delay block below.
