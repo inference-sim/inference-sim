@@ -37,7 +37,8 @@ def main() -> int:
     author = (view.get("author") or {}).get("login") or ""
     snap = {
         "pr": {"state": view["state"], "head": view["headRefOid"], "mergeable": view.get("mergeable"),
-               "author": author, "base": view.get("baseRefName") or ""},
+               "author": author, "base": view.get("baseRefName") or "",
+               "text": state.text_key(view.get("title"), view.get("body"))},
         "force": a.force,
         "max_rounds": int(os.environ.get("AUTO_REVIEW_MAX_ROUNDS") or state.MAX_ROUNDS),
         "author_gate": ghio.author_gate(author) if author else "failed",
@@ -66,6 +67,10 @@ def main() -> int:
                              for c in plan["new_comments"]],
             "requesters": plan["requesters"],
             "waits_met": plan.get("waits_met") or [],
+            # "base" or "text" (title or body) when either changed since the last posted round.
+            "edited": plan.get("edited") or [],
+            # The agent runs nothing, so CI's results on this head are its evidence of what runs.
+            "ci": {"status": snap["ci"], "failing": state.ci_failing(view.get("statusCheckRollup") or [])},
             "requests": plan["requests"],
         }
         with open(os.path.join(a.out, "context.json"), "w") as f:

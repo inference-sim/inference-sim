@@ -114,7 +114,8 @@ class Poster:
         if self.plan.get("resume"):
             self.st.update({"paused": False, "rounds": 0})
         if self.a.rebase_only == "true":
-            self.st.update({"head": self.a.reviewed_head, "tree": self.a.reviewed_tree, "last_error": ""})
+            self.st.update({"head": self.a.reviewed_head, "tree": self.a.reviewed_tree, "last_error": "",
+                            "seen": self.plan.get("seen")})
             print("rebase only: the PR's own changes are unchanged; no re-review")
             return self.finish()
         if self.a.review_outcome != "success":
@@ -144,7 +145,7 @@ class Poster:
         self.st["waits_seen"] = list(self.plan.get("waits_keys") or [])
         self.publish(clean)
         self.st.update({"active": True, "head": self.a.reviewed_head, "tree": self.a.reviewed_tree,
-                        "last_error": "", "superseded": None})
+                        "last_error": "", "superseded": None, "seen": self.plan.get("seen")})
         return self.finish()
 
     def publish(self, clean: dict[str, Any]) -> None:

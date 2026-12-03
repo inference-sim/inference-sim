@@ -551,7 +551,7 @@ func TestScaleSetLabelsAndTokens(t *testing.T) {
 // the untrusted reviewer has its own pool (pr_review_test.go), and no other job names it.
 func TestAgentJobsRunOnTheAgentRunners(t *testing.T) {
 	agent := map[string]int{
-		"claude.yml": 2, "archon.yml": 1, "auto-review.yml": 1, "deliver-implement.yml": 1, "deliver-verify.yml": 1, "deliver-correct.yml": 1,
+		"claude.yml": 2, "archon.yml": 1, "deliver-implement.yml": 1, "deliver-verify.yml": 1, "deliver-correct.yml": 1,
 	}
 	files, err := filepath.Glob(filepath.Join("..", ".github", "workflows", "*.yml"))
 	if err != nil {
@@ -606,8 +606,8 @@ func TestAgentJobsRunOnTheAgentRunners(t *testing.T) {
 			if (fileHolds || holds(n)) && raw != agentRunsOn {
 				t.Errorf("%s job %q references secrets.LITELLM_* but runs on %q, want %q", name, job, raw, agentRunsOn)
 			}
-			if strings.Contains(raw, "blis-ci-pr-review") && (name != "pr-review.yml" || job != "review") {
-				t.Errorf("%s job %q runs on blis-ci-pr-review, which is pr-review.yml's review job's alone", name, job)
+			if strings.Contains(raw, "blis-ci-pr-review") && !untrustedReviewer(name, job) {
+				t.Errorf("%s job %q runs on blis-ci-pr-review, which only the untrusted reviewers use", name, job)
 			}
 		}
 		if got != agent[name] {
@@ -616,7 +616,13 @@ func TestAgentJobsRunOnTheAgentRunners(t *testing.T) {
 	}
 }
 
-// The proxy's caller token goes to pr-review.yml's review job alone: any other job holding it
+// The jobs that read an untrusted pull request and run none of it: they alone use the pr-review
+// pool and the proxy's caller token.
+func untrustedReviewer(workflow, job string) bool {
+	return job == "review" && (workflow == "pr-review.yml" || workflow == "auto-review.yml")
+}
+
+// The proxy's caller token goes to the untrusted reviewers alone: any other job holding it
 // could use the proxy from a pr-review pod, and a workflow-level reference reaches every job.
 func TestBlisProxyTokenOnlyInTheReviewJob(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join("..", ".github", "workflows", "*.yml"))
@@ -650,14 +656,14 @@ func TestBlisProxyTokenOnlyInTheReviewJob(t *testing.T) {
 			if !strings.Contains(strings.Join(flattenScalars(n), "\n"), token) {
 				continue
 			}
-			if name != "pr-review.yml" || job != "review" {
-				t.Errorf("%s job %q references %s, which is pr-review.yml's review job's alone", name, job, token)
+			if !untrustedReviewer(name, job) {
+				t.Errorf("%s job %q references %s, which only the untrusted reviewers hold", name, job, token)
 				continue
 			}
 			refs++
 		}
 	}
-	if refs == 0 {
-		t.Errorf("pr-review.yml's review job does not send %s, so the proxy refuses it", token)
+	if refs != 2 {
+		t.Errorf("%d untrusted reviewer jobs send %s, want 2 (pr-review.yml, auto-review.yml)", refs, token)
 	}
 }

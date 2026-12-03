@@ -179,9 +179,11 @@ be read* matches *trusted to trigger* exactly. Bots are trusted by an explicit a
 - `auto-review.yml` (the `/auto-review` loop): its triage job runs `scripts/deliver-trusted-comments.sh
   --json --pr` and `scripts/deliver-author-gate.sh` from the default-branch checkout and writes the
   agent's inputs to files; a request counts only from a write-access commenter, and an issue body
-  reaches the agent only when its author has write access. The agent's tokens are read-only; a
-  separate job posts its result and decides approval (`scripts/auto_review/`, pinned by
-  `scripts/auto_review_test.go`).
+  reaches the agent only when its author has write access. The agent runs as `pr-review.yml`'s
+  reviewer does: on the `blis-ci-pr-review` pool, with the litellm-proxy's caller token and no
+  LiteLLM key, read-only tokens, Read/Grep/Glob and a Write confined to its result file, and no
+  shell, so it reads the PR and runs none of it. A separate job posts its result and decides
+  approval (`scripts/auto_review/`, pinned by `scripts/auto_review_test.go`).
 
 All comment sources are read via REST (`issues/{n}/comments`, `pulls/{n}/reviews`,
 `pulls/{n}/comments`, all `--paginate`d): REST reports the **canonical** App login

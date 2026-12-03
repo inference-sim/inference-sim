@@ -9,8 +9,10 @@ name: Auto Review
 # THREE JOBS, each with only the access it needs:
 #   triage  — reads the PR and decides this run's mode (scripts/auto_review/triage.py). Hosted
 #             runner, read-only token, no agent. Most runs end here.
-#   review  — the agent, on the agent runners (it needs LiteLLM). Its tokens are read-only: it
-#             writes one JSON file and cannot post, push, label or approve.
+#   review  — the agent, on the untrusted pr-review pool (k8s/agents), as pr-review.yml runs its
+#             reviewer: it reads the PR and runs none of it (no shell), holds no LiteLLM key
+#             (only the litellm-proxy's caller token), and writes one JSON file. It cannot post,
+#             push, label or approve.
 #   post    — the trusted half (scripts/auto_review/post.py): checks the agent's result against the
 #             state, posts it, keeps the status comment, and approves or withdraws from the
 #             findings, CI and merge state alone.
@@ -21,8 +23,9 @@ name: Auto Review
 #
 # TRUST. Only maintainers start it: a request counts only from a commenter with write access, and
 # only on a PR whose author has write access (scripts/deliver-author-gate.sh, #1813). The agent
-# reads only text by people with write access (scripts/deliver-trusted-comments.sh, #1806). The
-# scripts and the skill always come from the default branch, never from the PR. Comments posted with
+# reads only text by people with write access (scripts/deliver-trusted-comments.sh, #1806). No job
+# runs PR code: the agent's evidence is the code and CI's results. The scripts and the skill always
+# come from the default branch, never from the PR. Comments posted with
 # GITHUB_TOKEN start no workflow, so the loop cannot trigger itself.
 
 permissions: {}
@@ -38,8 +41,10 @@ on:
   # job's agent, on a PR whose author holds write access. No `synchronize`: a new commit is
   # re-checked when CI on it finishes (workflow_run), so a burst of pushes, whose earlier CI runs
   # are cancelled, costs one review and the review has the CI result in hand.
+  # `edited`: a new base changes the reviewed diff, and a new title or body can change what the PR
+  # claims or closes, so either is re-checked (state.decide).
   pull_request_target:
-    types: [reopened, closed]
+    types: [reopened, closed, edited]
   workflow_run:
     workflows: [CI, Auto Review Relay]
     types: [completed]
@@ -176,7 +181,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.pr.outputs.number }}
-          # Agent rounds before the loop pauses (default in scripts/auto_review/state.py).
+          # Review rounds that post before the loop pauses (default in scripts/auto_review/state.py).
           AUTO_REVIEW_MAX_ROUNDS: ${{ vars.AUTO_REVIEW_MAX_ROUNDS }}
           WAIT_CI: ${{ inputs.wait_ci }}
         run: |
@@ -195,15 +200,16 @@ jobs:
   review:
     needs: triage
     if: needs.triage.outputs.mode == 'start' || needs.triage.outputs.mode == 'step'
-    # The agent runners, which alone may reach LiteLLM (k8s/agents).
-    runs-on: blis-ci-agents
+    # The untrusted pool behind the litellm-proxy, never the agent runners (k8s/agents/README.md).
+    runs-on: blis-ci-pr-review
     timeout-minutes: 60
     permissions:
       contents: read
       pull-requests: read
       issues: read
     env:
-      GOTOOLCHAIN: local
+      # The reviewers talk to the litellm-proxy, which adds the real key (k8s/agents/litellm-proxy.yaml).
+      LLM_PROXY_URL: "http://litellm-proxy.blis.svc.cluster.local:4000"
       PR: ${{ needs.triage.outputs.pr }}
       HEAD_SHA: ${{ needs.triage.outputs.head }}
     outputs:
@@ -219,11 +225,19 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/go-toolchain
+      - name: Assert no LiteLLM key in the session
+        run: |
+          set -uo pipefail
+          if env | grep -iqE 'litellm_(api_)?key|LITELLM_API_KEY'; then
+            echo "::error::a LiteLLM key is present in the review job environment; it must live only in the litellm-proxy"
+            exit 1
+          fi
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: auto-review-triage
           path: ${{ runner.temp }}/ar
+      # A read-only worktree: hooks disabled, no credentials, escaping symlinks scrubbed before the
+      # agent reads it. Nothing here runs PR code.
       - name: Check out the PR head
         id: reviewed
         run: |
@@ -233,7 +247,10 @@ jobs:
           if ! git cat-file -e "${HEAD_SHA}^{commit}"; then
             git fetch --no-tags -q origin "$HEAD_SHA"
           fi
+          rm -rf "$AR/pr-head"
+          git worktree prune
           git -c core.hooksPath=/dev/null worktree add --detach "$AR/pr-head" "$HEAD_SHA"
+          scripts/pr_review/scrub_symlinks.sh "$AR/pr-head"
           echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
           echo "tree=$(git rev-parse "${HEAD_SHA}^{tree}")" >> "$GITHUB_OUTPUT"
       - name: Prepare the diffs
@@ -246,12 +263,20 @@ jobs:
       # Cross-vendor questions (the qa-review scripts, as deliver-verify.yml runs them) over the
       # whole PR, from the trusted checkout. The answerer runs --no-exec: it reads the PR head and
       # never runs it. The answers are one more input for the agent, which proves each claim before
-      # it is posted; nothing here posts. A failure only leaves qa-note.txt saying so.
+      # it is posted; nothing here posts. A failure, or a provider that hangs past QA_CALL_TIMEOUT,
+      # only leaves qa-note.txt saying so; the step's own limit backs that up.
       - name: Cross-vendor questions
         if: steps.prepare.outputs.rebase_only != 'true' && steps.prepare.outputs.qa == 'true'
+        continue-on-error: true # lint-ok: X22 an optional input: the agent is told in qa-note.txt when it is absent
+        timeout-minutes: 25
         env:
-          OPENAI_BASE_URL: ${{ secrets.LITELLM_BASE_URL }}
-          OPENAI_API_KEY: ${{ secrets.LITELLM_API_KEY }}
+          OPENAI_BASE_URL: ${{ env.LLM_PROXY_URL }}
+          OPENAI_API_KEY: ${{ secrets.LITELLM_PROXY_TOKEN }}
+          # One call may take this long, retries included (scripts/qa-review/_http.py).
+          QA_CALL_TIMEOUT: "600"
+          QA_HTTP_TIMEOUT: "180"
+          QA_HTTP_MAX_ATTEMPTS: "3"
+          QA_HTTP_MAX_TOTAL_WAIT: "60"
           QA_QUESTIONER_MODEL: ${{ vars.QA_QUESTIONER_MODEL || 'gcp/gemini-3.6-flash' }}
           QA_ANSWERER_MODEL: ${{ vars.QA_ANSWERER_MODEL || 'azure/gpt-5.6-sol' }}
           QA_REPO: ${{ github.repository }}
@@ -261,51 +286,71 @@ jobs:
           set -uo pipefail
           AR="$RUNNER_TEMP/ar"
           skip() { echo "The cross-vendor questions did not run: $1." > "$AR/qa-note.txt"; echo "::warning::$1"; exit 0; }
+          # The step limit would end the job's step without a note: note it first.
+          echo "The cross-vendor questions did not finish in time." > "$AR/qa-note.txt"
           echo "qa: $QA_REASON"
           [[ -s "$AR/qa.diff" ]] || skip "there is no reviewable diff"
           title=$(jq -r '.pr.title // ""' "$AR/context.json")
           issue=$(find "$AR/issues" -name '*.md' 2>/dev/null | sed 's#.*/##; s#\.md$##' | sort -n | head -1)
-          python3 scripts/qa-review/questioner.py --title "$title" --body-file "$AR/pr-body.md" \
-            --diff-file "$AR/qa.diff" > "$RUNNER_TEMP/qa-questions.json" || skip "the questioner failed"
-          python3 scripts/qa-review/answerer.py --worktree "$AR/pr-head" --no-exec \
+          timeout "$QA_CALL_TIMEOUT" python3 scripts/qa-review/questioner.py --title "$title" --body-file "$AR/pr-body.md" \
+            --diff-file "$AR/qa.diff" > "$RUNNER_TEMP/qa-questions.json" || skip "the questioner failed or timed out"
+          timeout "$QA_CALL_TIMEOUT" python3 scripts/qa-review/answerer.py --worktree "$AR/pr-head" --no-exec \
             --questions-file "$RUNNER_TEMP/qa-questions.json" --pr "$PR" --issue "${issue:-}" \
-            > "$RUNNER_TEMP/qa-answers.json" || skip "the answerer failed"
+            > "$RUNNER_TEMP/qa-answers.json" || skip "the answerer failed or timed out"
           jq -e 'type == "array" and length > 0' "$RUNNER_TEMP/qa-answers.json" > /dev/null 2>&1 \
             || skip "the answerer gave no answers"
           jq -s '{questions: .[0], answers: .[1]}' "$RUNNER_TEMP/qa-questions.json" "$RUNNER_TEMP/qa-answers.json" \
             > "$AR/qa.json" || skip "could not combine the questions and answers"
+          rm -f "$AR/qa-note.txt"
+      # Read-only, as pr-review.yml's reviewer: Read/Grep/Glob on the PR head, the inputs and the
+      # trusted standards, no shell, no subagents, and Write confined to result.json by a hook.
       - name: Review
         if: steps.prepare.outputs.rebase_only != 'true'
         uses: anthropics/claude-code-action@ed670b4cf9de2a5a570d130d2f6197b9e543cd64 # v1
         env:
-          ANTHROPIC_BASE_URL: ${{ secrets.LITELLM_BASE_URL }}
+          ANTHROPIC_BASE_URL: ${{ env.LLM_PROXY_URL }}
+          PR_REVIEW_VERDICT_FILE: ${{ runner.temp }}/ar/result.json
         with:
-          anthropic_api_key: ${{ secrets.LITELLM_API_KEY }}
+          anthropic_api_key: ${{ secrets.LITELLM_PROXY_TOKEN }}
           # A read-only token, passed explicitly so the action does not exchange OIDC for an App
           # token with write access.
           github_token: ${{ secrets.GITHUB_TOKEN }}
           # A run woken by CI finishing on the delivery loop's own push has github-actions as its
           # actor; named rather than "*", which would let external Apps invoke this action.
           allowed_bots: "github-actions"
-          claude_args: "--model ${{ vars.CLAUDE_MODEL || 'aws/claude-opus-5-5' }} --allowed-tools Skill Agent Bash Read Write Edit Grep Glob"
+          settings: |
+            {
+              "hooks": {
+                "PreToolUse": [
+                  {
+                    "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+                    "hooks": [
+                      { "type": "command", "command": "${{ github.workspace }}/scripts/pr_review/restrict-write.sh" }
+                    ]
+                  }
+                ]
+              }
+            }
+          claude_args: |
+            --model ${{ vars.CLAUDE_MODEL || 'aws/claude-opus-5-5' }}
+            --allowedTools "Read(${{ runner.temp }}/ar/**),Grep(${{ runner.temp }}/ar/**),Glob(${{ runner.temp }}/ar/**),Read(${{ github.workspace }}/.claude/skills/auto-review/**),Read(${{ github.workspace }}/.github/agent-prompts/**),Read(${{ github.workspace }}/CLAUDE.md),Write"
+            --disallowedTools "Bash,Edit,NotebookEdit,WebFetch,WebSearch,Agent,Read(/proc/**),Read(~/.aws/**)"
+            --setting-sources user
+            --add-dir ${{ runner.temp }}
           show_full_output: true
-          plugin_marketplaces: |
-            https://github.com/anthropics/claude-plugins-official.git
-          plugins: |
-            pr-review-toolkit@claude-plugins-official
           prompt: |
-            Use the auto-review skill (.claude/skills/auto-review/SKILL.md) for one round on pull
-            request #${{ env.PR }}. Its inputs are in ${{ runner.temp }}/ar (start with context.json), the
-            PR head is checked out at ${{ runner.temp }}/ar/pr-head, and the result goes to
-            ${{ runner.temp }}/ar/result.json. Do not post, push, label or approve anything.
+            Read ${{ github.workspace }}/.claude/skills/auto-review/SKILL.md and follow it for one
+            round on pull request #${{ env.PR }}. Its inputs are in ${{ runner.temp }}/ar (start with
+            context.json), the PR head is checked out at ${{ runner.temp }}/ar/pr-head, and the result
+            goes to ${{ runner.temp }}/ar/result.json. You have Read, Grep, Glob and Write, no shell:
+            the PR's code is read, never run. Do not post, push, label or approve anything.
       - name: Record whether a result was written
         id: result
         if: always()
         # Redacts the agent's own credentials verbatim, here where they are known, before the
         # result leaves this job. post.py scrubs again by pattern (state.clean_text).
         env:
-          LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
-          LITELLM_BASE_URL: ${{ secrets.LITELLM_BASE_URL }}
+          LLM_PROXY_TOKEN: ${{ secrets.LITELLM_PROXY_TOKEN }}
         run: |
           set -euo pipefail
           if [[ -s "$RUNNER_TEMP/ar/result.json" ]]; then

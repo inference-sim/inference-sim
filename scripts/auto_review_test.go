@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -376,8 +377,8 @@ func TestAutoReview_OnlyThePostJobWrites(t *testing.T) {
 	if _, ok := jobs["review"].Permissions["id-token"]; ok {
 		t.Errorf("the review job may not request id-token: the action would trade it for a writing App token")
 	}
-	if jobs["review"].RunsOn != agentRunsOn {
-		t.Errorf("the review job runs on %q, want %q", jobs["review"].RunsOn, agentRunsOn)
+	if jobs["review"].RunsOn != "blis-ci-pr-review" {
+		t.Errorf("the review job runs on %q, want the untrusted pool blis-ci-pr-review", jobs["review"].RunsOn)
 	}
 	if !strings.Contains(raw, "github_token: ${{ secrets.GITHUB_TOKEN }}") {
 		t.Errorf("the agent step does not pass the read-only GITHUB_TOKEN explicitly")
@@ -387,6 +388,44 @@ func TestAutoReview_OnlyThePostJobWrites(t *testing.T) {
 		if strings.Contains(string(b), "LITELLM") || strings.Contains(string(b), "claude-code-action") {
 			t.Errorf("job %s holds an agent or its credentials", name)
 		}
+	}
+}
+
+// The agent reads the PR and runs none of it, as pr-review.yml's reviewer: no shell or subagents,
+// writes only to result.json, no real LiteLLM key (only the proxy's caller token, checked at run
+// time), and a worktree with hooks off and escaping symlinks scrubbed.
+func TestAutoReview_ReviewerRunsNoPRCode(t *testing.T) {
+	_, jobs, _ := loadAutoReview(t)
+	b, _ := yaml.Marshal(jobs["review"])
+	job := string(b)
+	for _, secret := range []string{"secrets.LITELLM_API_KEY", "secrets.LITELLM_BASE_URL"} {
+		if strings.Contains(job, secret) {
+			t.Errorf("the review job references %s; the key lives only in the litellm-proxy", secret)
+		}
+	}
+	for _, want := range []string{"Assert no LiteLLM key in the session", "LLM_PROXY_URL", "core.hooksPath=/dev/null",
+		"scripts/pr_review/scrub_symlinks.sh", "scripts/pr_review/restrict-write.sh", "PR_REVIEW_VERDICT_FILE"} {
+		if !strings.Contains(job, want) {
+			t.Errorf("the review job lacks %q", want)
+		}
+	}
+	deny := regexp.MustCompile(`--disallowedTools\s+"([^"]*)"`).FindStringSubmatch(job)
+	allow := regexp.MustCompile(`--allowedTools\s+"([^"]*)"`).FindStringSubmatch(job)
+	if deny == nil || allow == nil {
+		t.Fatalf("the agent's tools are not set with --allowedTools and --disallowedTools")
+	}
+	for _, tool := range []string{"Bash", "Agent", "Edit", "WebFetch", "WebSearch"} {
+		if !strings.Contains(","+deny[1]+",", ","+tool+",") {
+			t.Errorf("--disallowedTools does not name %s", tool)
+		}
+	}
+	for _, tool := range strings.Split(allow[1], ",") {
+		if name := strings.SplitN(strings.TrimSpace(tool), "(", 2)[0]; name != "Read" && name != "Grep" && name != "Glob" && name != "Write" {
+			t.Errorf("--allowedTools grants %q", tool)
+		}
+	}
+	if strings.Contains(job, "go-toolchain") || strings.Contains(job, "plugins:") {
+		t.Errorf("the review job sets up a toolchain or plugins, which only running code would need")
 	}
 }
 
@@ -1166,6 +1205,88 @@ func TestAutoReview_CrossVendorStepIsReadOnly(t *testing.T) {
 	}
 }
 
+// A provider that hangs cannot sink the round: each call ends at QA_CALL_TIMEOUT and leaves
+// qa-note.txt saying so, and the step's own limit, with continue-on-error, backs that up.
+func TestAutoReview_CrossVendorStepSurvivesAHang(t *testing.T) {
+	raw := readFileOrFail(t, filepath.Join("..", ".github", "workflows", "auto-review.yml"))
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name            string            `yaml:"name"`
+				Run             string            `yaml:"run"`
+				Env             map[string]string `yaml:"env"`
+				TimeoutMinutes  int               `yaml:"timeout-minutes"`
+				ContinueOnError bool              `yaml:"continue-on-error"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(raw), &wf); err != nil {
+		t.Fatal(err)
+	}
+	var run string
+	for _, st := range wf.Jobs["review"].Steps {
+		if st.Name != "Cross-vendor questions" {
+			continue
+		}
+		run = st.Run
+		if st.TimeoutMinutes <= 0 || st.TimeoutMinutes >= 60 || !st.ContinueOnError {
+			t.Errorf("the step needs a limit under the job's 60 minutes and continue-on-error (got %d, %v)",
+				st.TimeoutMinutes, st.ContinueOnError)
+		}
+		if st.Env["QA_CALL_TIMEOUT"] == "" || st.Env["QA_HTTP_TIMEOUT"] == "" {
+			t.Errorf("the step does not bound each call: env %v", st.Env)
+		}
+	}
+	if run == "" {
+		t.Fatal("no Cross-vendor questions step")
+	}
+	for _, hung := range []string{"questioner", "answerer"} {
+		cwd, ar := t.TempDir(), t.TempDir()
+		qa := filepath.Join(cwd, "scripts", "qa-review")
+		if err := os.MkdirAll(qa, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"questioner", "answerer"} {
+			body := `print('[{"q": 1}]')` + "\n"
+			if name == hung {
+				body = "import time; time.sleep(30)\n"
+			}
+			if err := os.WriteFile(filepath.Join(qa, name+".py"), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, body := range map[string]string{"context.json": `{"pr": {"title": "t"}}`, "pr-body.md": "b", "qa.diff": "+x\n"} {
+			if err := os.WriteFile(filepath.Join(ar, name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command("bash", "-c", run)
+		cmd.Dir = cwd
+		cmd.Env = append(os.Environ(), "RUNNER_TEMP="+filepath.Dir(ar), "QA_CALL_TIMEOUT=1", "QA_REASON=test", "PR=1")
+		// The step's own paths: $RUNNER_TEMP/ar.
+		if err := os.Rename(ar, filepath.Join(filepath.Dir(ar), "ar")); err != nil {
+			t.Fatal(err)
+		}
+		ar = filepath.Join(filepath.Dir(ar), "ar")
+		start := time.Now()
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Errorf("%s hung: the step failed: %v\n%s", hung, err, out)
+		}
+		if d := time.Since(start); d > 15*time.Second {
+			t.Errorf("%s hung: the step took %s, want about QA_CALL_TIMEOUT", hung, d)
+		}
+		note, _ := os.ReadFile(filepath.Join(ar, "qa-note.txt"))
+		if !strings.Contains(string(note), "timed out") {
+			t.Errorf("%s hung: qa-note.txt = %q, want it to say the call timed out", hung, note)
+		}
+		if _, err := os.Stat(filepath.Join(ar, "qa.json")); err == nil {
+			t.Errorf("%s hung, but qa.json was written", hung)
+		}
+		_ = os.RemoveAll(ar)
+	}
+}
+
 // prepare.py reports whether this round asks the cross-vendor questions: on a first review of a
 // large PR, and not on a re-check whose head did not move.
 func TestAutoReview_PrepareReportsTheQuestions(t *testing.T) {
@@ -1228,20 +1349,32 @@ func TestAutoReview_PrepareReportsTheQuestions(t *testing.T) {
 	git(work, "push", "-q", "origin", "HEAD:main")
 	git(work, "cherry-pick", head)
 	rebased := git(work, "rev-parse", "HEAD")
-	ar := t.TempDir()
-	ctx, _ := json.Marshal(map[string]any{"mode": "step", "pr": map[string]any{"head": rebased},
-		"state": map[string]any{"head": head}, "requests": []any{}, "new_comments": []any{map[string]any{"id": "1"}}})
-	if err := os.WriteFile(filepath.Join(ar, "context.json"), ctx, 0o644); err != nil {
-		t.Fatal(err)
+	rebase := func(comments []any, edited []any) string {
+		ar := t.TempDir()
+		ctx, _ := json.Marshal(map[string]any{"mode": "step", "pr": map[string]any{"head": rebased},
+			"state": map[string]any{"head": head}, "requests": []any{}, "new_comments": comments, "edited": edited})
+		if err := os.WriteFile(filepath.Join(ar, "context.json"), ctx, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("python3", scripts, "--ar", ar, "--base", "main")
+		cmd.Dir = work
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("prepare.py: %v\n%s", err, out)
+		}
+		if files := readFileOrFail(t, filepath.Join(ar, "base-files.txt")); !strings.Contains(files, "b.go") {
+			t.Errorf("base-files.txt does not list the base's files:\n%s", files)
+		}
+		return string(out)
 	}
-	cmd := exec.Command("python3", scripts, "--ar", ar, "--base", "main")
-	cmd.Dir = work
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("prepare.py: %v\n%s", err, out)
-	}
-	if !strings.Contains(string(out), "qa=false") || !strings.Contains(string(out), "rebase_only=false") {
+	if out := rebase([]any{map[string]any{"id": "1"}}, nil); !strings.Contains(out, "qa=false") || !strings.Contains(out, "rebase_only=false") {
 		t.Errorf("an unchanged rebase with a new comment must reach the agent without the questions:\n%s", out)
+	}
+	if out := rebase([]any{}, nil); !strings.Contains(out, "rebase_only=true") {
+		t.Errorf("an unchanged rebase with nothing new must skip the agent:\n%s", out)
+	}
+	if out := rebase([]any{}, []any{"base"}); !strings.Contains(out, "rebase_only=false") {
+		t.Errorf("the same commits on a new base change the diff, so they must reach the agent:\n%s", out)
 	}
 }
 
@@ -1269,6 +1402,41 @@ func TestAutoReview_ArrivalOnTheBaseWakesOnce(t *testing.T) {
 	st["waits_seen"] = []int{}
 	if got, _, out := arState(t, "decide", snap); got["mode"] == "step" {
 		t.Errorf("nothing arrived, but the agent was woken:\n%s", out)
+	}
+}
+
+// A new base or a new title or body is re-checked without a new commit; with a new commit, the
+// review after CI covers it. A state that never recorded what it saw is not woken by that alone.
+func TestAutoReview_EditIsRechecked(t *testing.T) {
+	seen := map[string]any{"base": "main", "text": "t1"}
+	snap := func(head, base, text string, withSeen bool) map[string]any {
+		st := activeState("h")
+		if withSeen {
+			st["seen"] = seen
+		}
+		return map[string]any{"pr": map[string]any{"state": "OPEN", "head": head, "mergeable": "MERGEABLE", "base": base, "text": text},
+			"state": st, "ci": "pass", "comments": []any{}, "my_reviews": []any{}}
+	}
+	for _, tc := range []struct {
+		name             string
+		head, base, text string
+		withSeen         bool
+		mode             string
+	}{
+		{"unchanged", "h", "main", "t1", true, "check"},
+		{"new base", "h", "feature/new", "t1", true, "step"},
+		{"new title or body", "h", "main", "t2", true, "step"},
+		{"no record yet", "h", "feature/new", "t2", false, "check"},
+	} {
+		got, _, out := arState(t, "decide", snap(tc.head, tc.base, tc.text, tc.withSeen))
+		if got["mode"] != tc.mode {
+			t.Errorf("%s: mode %v, want %s\n%s", tc.name, got["mode"], tc.mode, out)
+		}
+	}
+	s := snap("h2", "feature/new", "t1", true)
+	s["ci"] = "pending"
+	if got, _, out := arState(t, "decide", s); got["mode"] != "none" || got["edited"].([]any)[0] != "base" {
+		t.Errorf("a new head with a new base must wait for CI and name the edit:\n%s", out)
 	}
 }
 
@@ -1418,10 +1586,9 @@ esac
 	}
 }
 
-// A review round records the arrivals it saw, so each wakes the agent once, and keeps each
-// finding's waits_on in the state.
-// A round that posts counts toward the limit and records the arrivals it saw; a round whose PR
-// moved while the agent worked posts nothing and records neither.
+// A round that posts counts toward the limit, records the arrivals it saw (so each wakes the agent
+// once) and what it reviewed (`seen`), and keeps each finding's waits_on; a round whose PR moved
+// while the agent worked posts nothing and records none of these.
 func TestAutoReview_PostRecordsWhatArrived(t *testing.T) {
 	for _, tc := range []struct {
 		head   string
@@ -1434,6 +1601,9 @@ func TestAutoReview_PostRecordsWhatArrived(t *testing.T) {
 		st := postAfterArrival(t, tc.head)
 		if st["rounds"] != tc.rounds {
 			t.Errorf("head %s: rounds = %v, want %v", tc.head, st["rounds"], tc.rounds)
+		}
+		if posted := tc.head == "h1"; (st["seen"] != nil) != posted {
+			t.Errorf("head %s: seen = %v; only a round that posts records what it reviewed", tc.head, st["seen"])
 		}
 		if seen, _ := st["waits_seen"].([]any); fmt.Sprint(seen) != fmt.Sprint(tc.seen) {
 			t.Errorf("head %s: waits_seen = %v, want %v", tc.head, st["waits_seen"], tc.seen)
@@ -1456,7 +1626,8 @@ func postAfterArrival(t *testing.T, head string) map[string]any {
 	st0["rounds"] = 3
 	plan := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
 		"state": st0, "new_comments": []any{}, "others": []any{}, "waits_met": []int{1},
-		"waits_keys": []string{`1:{"paths": [], "prs": [9]}`}, "status_comment_id": nil, "base": "main"}
+		"waits_keys": []string{`1:{"paths": [], "prs": [9]}`}, "status_comment_id": nil, "base": "main",
+		"seen": map[string]any{"base": "main", "text": "t1"}}
 	result := map[string]any{"summary": "", "findings": []any{map[string]any{"id": 1, "status": "open", "severity": "high"}}}
 	for name, v := range map[string]any{"plan.json": plan, "result.json": result} {
 		b, _ := json.Marshal(v)

@@ -47,6 +47,9 @@ def main() -> int:
     mb = git("merge-base", base, head).stdout.strip()
     with open(os.path.join(a.ar, "full.diff"), "w") as f:
         f.write(git("diff", mb, head).stdout)
+    # The agent has no shell: this is how it tells whether a path the PR names is on the base.
+    with open(os.path.join(a.ar, "base-files.txt"), "w") as f:
+        f.write(git("ls-tree", "-r", "--name-only", base).stdout)
 
     rebase_only = False
     same_code = False  # the new commits are the old ones replayed unchanged
@@ -63,7 +66,8 @@ def main() -> int:
             with open(os.path.join(a.ar, "range-diff.txt"), "w") as f:
                 f.write(rd)
             same_code = state.range_diff_identical(rd)
-            rebase_only = same_code and not ctx.get("new_comments")
+            # A new base changes the diff even when the commits are the same.
+            rebase_only = same_code and not ctx.get("new_comments") and not ctx.get("edited")
         with open(os.path.join(a.ar, "context.json"), "w") as f:
             json.dump(ctx, f, indent=1)
 

@@ -22,12 +22,15 @@ as github-actions[bot]: a visible summary plus a hidden marker holding this JSON
      "handled_up_to": iso-time, "approve_blocked": {"head", "reason"}|null,
      "refused": str, "last_error": str, "run": url, "rounds": int, "paused": bool,
      "superseded": {"reviewed", "by"}|null, "base": the PR's base branch,
-     "stopped_by": login of the `/auto-review stop` that stopped it, or ""}
+     "stopped_by": login of the `/auto-review stop` that stopped it, or "",
+     "waits_seen": [wait_key], "seen": {"base", "text"} the base and text_key the last posted
+     round reviewed}
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -52,8 +55,8 @@ PURE_COMMAND_RE = re.compile(r"^\s*(@claude\s+)?/auto-review\s*$", re.IGNORECASE
 STOP_RE = re.compile(r"(^|\s)/auto-review\s+stop\b", re.IGNORECASE)
 
 STATUSES = ("open", "fixed", "dropped")
-# Agent rounds on one PR before the loop pauses and waits for a new /auto-review. The repository
-# variable AUTO_REVIEW_MAX_ROUNDS overrides it.
+# Review rounds that post (a superseded or failed run does not count) before the loop pauses and
+# waits for a new /auto-review. The repository variable AUTO_REVIEW_MAX_ROUNDS overrides it.
 MAX_ROUNDS = 10
 # critical and high block approval; medium and low are reported only when the request asks for a
 # deeper review, and never hold the merge.
@@ -65,7 +68,7 @@ BLOCKING = ("critical", "high")
 CI_BASES = ("main", "feature/**", "llm-d-r")
 # Posted text is for the author: lines that name the loop's own inputs are dropped, and paths in
 # the agent's checkout are made relative to the repository.
-INTERNAL_RE = re.compile(r"\b(result|context|others|qa)\.json\b|\bqa-note\.txt\b|\b(full|delta|qa)\.diff\b|\brange-diff\.txt\b"
+INTERNAL_RE = re.compile(r"\b(result|context|others|qa)\.json\b|\bqa-note\.txt\b|\b(full|delta|qa)\.diff\b|\b(range-diff|base-files)\.txt\b"
                          r"|auto-review skill|\bthis skill\b", re.IGNORECASE)
 CHECKOUT_RE = re.compile(r"[^\s`'\"(]*/pr-head/")
 MAX_TITLE = 120
@@ -152,6 +155,8 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     """
     pr = snap["pr"]
     st = snap.get("state")
+    # What the PR says and where it merges: a change to either is re-checked (`edited`).
+    seen_now = {"base": pr.get("base") or "", "text": pr.get("text") or ""}
     humans = [c for c in snap.get("comments", []) if _human(c) and not own(c)]
     others = other_reviews(snap.get("comments", []))
     newest = max((c.get("createdAt") or "" for c in others), default="")
@@ -167,7 +172,8 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
                 for c in humans if is_command(c)]
     plan = {"mode": "none", "reason": "", "requesters": requesters,
             "new_requesters": [x for x in asked_by if x not in known],
-            "new_comments": [], "requests": requests, "others": others, "handled_up_to": max(newest, since)}
+            "new_comments": [], "requests": requests, "others": others, "handled_up_to": max(newest, since),
+            "seen": seen_now, "edited": []}
 
     def out(mode: str, reason: str) -> dict[str, Any]:
         plan["mode"], plan["reason"] = mode, reason
@@ -213,10 +219,15 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
             return out("none", f"paused; {len(claims)} unread review(s) hold the approval")
         return out("check", action) if action != "none" else out("none", "paused")
     moved = pr["head"] != st.get("head")
+    # A state from before `seen` was kept has nothing to compare; its next posted round records it.
+    seen = st.get("seen") or seen_now
+    plan["edited"] = [k for k in ("base", "text") if seen.get(k) != seen_now[k]]
+    # On a new head the review after CI covers the edit too.
+    edited = bool(plan["edited"]) and not moved
     # No CI run will come for a base CI does not cover, so there is nothing to wait for.
     settled = (snap.get("ci") in ("pass", "fail") or bool(snap.get("force"))
                or not ci_covers(pr.get("base") or "main"))
-    if (moved and settled) or claims or arrived:
+    if (moved and settled) or claims or arrived or edited:
         if int(st.get("rounds") or 0) >= int(snap.get("max_rounds") or MAX_ROUNDS):
             if claims:
                 # Leave them unread: a paused loop must not approve past them.
@@ -227,6 +238,9 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
             why.append(f"new head {pr['head'][:7]}, CI {snap.get('ci')}")
         if claims:
             why.append(f"{len(claims)} comment(s) for the review")
+        if edited:
+            why.append("the PR's " + " and ".join("title or body" if k == "text" else k for k in plan["edited"])
+                       + " changed")
         if arrived:
             why.append("what " + ", ".join(f"#{i}" for i in arrived) + " waits for is on the base")
         return out("step", "; ".join(why))
@@ -304,6 +318,13 @@ def ci_covers(base: str) -> bool:
 def blocking_open(f: dict[str, Any]) -> bool:
     """An open finding that holds approval. A finding from before severities counts as high."""
     return f.get("status") == "open" and (f.get("severity") or "high") in BLOCKING
+
+
+def ci_failing(rollup: list[dict[str, Any]]) -> list[str]:
+    """The names of the checks on the head that failed, except this workflow's own."""
+    bad = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
+    return sorted({c.get("name") or c.get("context") or "?" for c in rollup or []
+                   if c.get("workflowName") != WORKFLOW_NAME and (c.get("conclusion") or c.get("state")) in bad})
 
 
 def ci_status(rollup: list[dict[str, Any]]) -> str:
@@ -466,6 +487,11 @@ def check_waits(fid: int, w: Any) -> dict[str, list] | None:
 def waiting(st: dict[str, Any]) -> list[dict[str, Any]]:
     """The open blocking findings that wait for a change on the base."""
     return [f for f in st.get("findings", []) if blocking_open(f) and f.get("waits_on")]
+
+
+def text_key(title: str | None, body: str | None) -> str:
+    """A short digest of the PR's title and body, so the state can tell when they change."""
+    return hashlib.sha256(f"{title or ''}\0{body or ''}".encode()).hexdigest()[:16]
 
 
 def wait_key(f: dict[str, Any]) -> str:
