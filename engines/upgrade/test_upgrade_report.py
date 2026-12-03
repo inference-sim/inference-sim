@@ -283,5 +283,27 @@ class TestReadingTheRepository(unittest.TestCase):
         self.assertEqual(hashes, {h1})
 
 
+class TestDeriveItems(unittest.TestCase):
+    # #2795 item 3: SGLang's derive(src, repo=".") was called without repo, so it read
+    # ./oracle/treecore-divergences.json from the working directory and stopped.
+    def test_each_generator_gets_the_engine_directory_its_signature_names(self):
+        calls = []
+
+        class VLLM:
+            def derive(self, src, repo, manifest):
+                calls.append(("vllm", src, repo, manifest))
+
+        class SGLang:
+            def derive(self, src, repo="."):
+                calls.append(("sglang", src, repo))
+
+        class Bare:
+            def derive(self, src):
+                calls.append(("bare", src))
+        for gen in (VLLM(), SGLang(), Bare()):
+            ur.derive_items(gen, "src", "engines/x", "m.json")
+        self.assertEqual(calls, [("vllm", "src", "engines/x", "m.json"), ("sglang", "src", "engines/x"), ("bare", "src")])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -316,8 +316,13 @@ def upstream_changes(src, pin, commit):
 
 
 def derive_items(gen, src, repo, manifest):
-    """The generators differ in signature: vLLM's reads the metric manifest from the engine directory (repo)."""
-    return gen.derive(src, repo, manifest) if len(inspect.signature(gen.derive).parameters) == 3 else gen.derive(src)
+    """The generators differ in signature: vLLM's derive(src, repo, manifest) reads the metric
+    manifest, SGLang's derive(src, repo) the oracle's tree-core divergences, from the engine
+    directory (repo)."""
+    params = inspect.signature(gen.derive).parameters
+    if len(params) == 3:
+        return gen.derive(src, repo, manifest)
+    return gen.derive(src, repo) if "repo" in params else gen.derive(src)
 
 
 def build_report(a):
