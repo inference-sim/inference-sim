@@ -266,8 +266,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             else:
                 sampled.append([])
         outputs = scheduler.update_from_output(out, ModelRunnerOutput(
-            req_ids=req_ids, req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
-            sampled_token_ids=sampled, logprobs=None, prompt_logprobs_dict={}, pooler_output=[]))
+            req_ids=req_ids, sampled_token_ids=sampled, logprobs=None, prompt_logprobs_dict={}, pooler_output=[]))
         if spec and out.total_num_scheduled_tokens > 0:
             # The drafter proposes for every request the step ran, as in run_scheduler.py.
             from vllm.v1.outputs import DraftTokenIds  # noqa: E402

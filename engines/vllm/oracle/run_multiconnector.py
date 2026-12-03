@@ -393,8 +393,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             scheduler.finish_requests(aborts, RequestStatus.FINISHED_ABORTED)
         record["aborted"] = aborts
         mro = ModelRunnerOutput(
-            req_ids=req_ids, req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
-            sampled_token_ids=sampled, logprobs=None, prompt_logprobs_dict={}, pooler_output=[],
+            req_ids=req_ids, sampled_token_ids=sampled, logprobs=None, prompt_logprobs_dict={}, pooler_output=[],
             kv_connector_output=kv_out)
         engine_outputs = scheduler.update_from_output(out, mro)
         if spec and out.total_num_scheduled_tokens > 0:

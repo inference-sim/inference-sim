@@ -424,7 +424,6 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             del record["spec_scheduled"]
         mro = ModelRunnerOutput(
             req_ids=req_ids,
-            req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
             sampled_token_ids=sampled,
             logprobs=None,
             prompt_logprobs_dict={},
@@ -688,7 +687,7 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
             # The helper's own switch: a configuration-only checkpoint has no tokenizer files, and
             # the Scheduler reads none (it takes token ids).
             **({"skip_tokenizer_init": True} if cfg.get("model_checkpoint") else {}),
-            **{"use_v2_model_runner": v2 or None, **(extra or {})},
+            **{k: v for k, v in (extra or {}).items() if k != "use_v2_model_runner"},
         )
     finally:
         helpers.VllmConfig, helpers.SchedulerConfig = real_vllm_config, real_scheduler_config
@@ -699,27 +698,12 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
 
 
 def v2_runner_env(v2: bool):
-    """The environment of a GPU host that selects vLLM's V2 model runner, which DSpark needs
-    (vllm/config/vllm.py:2976-2979@5df63a72) and which needs Triton on the host (:724, 3189): with
-    v2, HAS_TRITON is set True and VLLM_USE_V2_MODEL_RUNNER=1 (oracle/mocks.json). The scheduler
-    is the same class either way; selecting the V2 runner is the environment, not a decision
-    (docs/testing.md). Returns the function that restores both. oracle/run_connector.py's
-    drafter scenarios use it too."""
-    import vllm.config.vllm as vllm_config_module  # noqa: E402
-
-    saved_triton, saved_env = vllm_config_module.HAS_TRITON, os.environ.get("VLLM_USE_V2_MODEL_RUNNER")
-    if v2:
-        vllm_config_module.HAS_TRITON = True
-        os.environ["VLLM_USE_V2_MODEL_RUNNER"] = "1"
-
-    def restore():
-        vllm_config_module.HAS_TRITON = saved_triton
-        if saved_env is None:
-            os.environ.pop("VLLM_USE_V2_MODEL_RUNNER", None)
-        else:
-            os.environ["VLLM_USE_V2_MODEL_RUNNER"] = saved_env
-
-    return restore
+    """Returns the function that restores the environment a V2-runner scenario set up. At the
+    pin vLLM has one model runner (the V2 runner; vllm/config/vllm.py has neither
+    use_v2_model_runner nor the Triton gate that selected it), so a scenario's v2 flag changes
+    nothing in the environment and there is nothing to set or restore. The name is kept for
+    oracle/run_connector.py, run_multiconnector.py and run_offloading.py, which call it."""
+    return lambda: None
 
 
 class KVEventTap:

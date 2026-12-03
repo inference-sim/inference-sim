@@ -406,8 +406,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         if aborts:
             s.finish_requests(aborts, RequestStatus.FINISHED_ABORTED)
         outs = s.update_from_output(out, ModelRunnerOutput(
-            req_ids=req_ids, req_id_to_index={rid: j for j, rid in enumerate(req_ids)},
-            sampled_token_ids=toks, logprobs=None, prompt_logprobs_dict={}, pooler_output=[],
+            req_ids=req_ids, sampled_token_ids=toks, logprobs=None, prompt_logprobs_dict={}, pooler_output=[],
             kv_connector_output=kv_out))
         for eco in outs.values():
             for o in eco.outputs:
@@ -491,8 +490,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
                     else:
                         toks.append([])
                 outs = s.update_from_output(out, ModelRunnerOutput(
-                    req_ids=req_ids, req_id_to_index={rid: j for j, rid in enumerate(req_ids)},
-                    sampled_token_ids=toks, logprobs=None, prompt_logprobs_dict={}, pooler_output=[]))
+                    req_ids=req_ids, sampled_token_ids=toks, logprobs=None, prompt_logprobs_dict={}, pooler_output=[]))
                 executed = out.total_num_scheduled_tokens > 0
                 r_rec["scheduled"] = dict(sorted(out.num_scheduled_tokens.items()))
                 for eco in outs.values():

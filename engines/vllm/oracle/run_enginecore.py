@@ -296,7 +296,6 @@ class MockGPU:
             tokens.append(toks)
         return self.output_cls(
             req_ids=req_ids,
-            req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
             sampled_token_ids=tokens,
             logprobs=None,
             prompt_logprobs_dict={},
