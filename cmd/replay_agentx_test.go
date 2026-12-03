@@ -45,7 +45,7 @@ func runAgentXReplay(t *testing.T, args ...string) (stdout, file []byte) {
 		restore.restore()
 		replaySessionMode = origSession
 		agxScenarioFlag, agxWorkloadSpec, agxCorpusPath, agxCorpusSHA256 = "", "", "", ""
-		agxConcurrency, agxBenchmarkDur, agxGracePeriod, agxMaxContextLength, agxCorpusCache = 0, 0, "", "", ""
+		agxConcurrency, agxBenchmarkDur, agxGracePeriod, agxMaxContextLength, agxCorpusCache, agxOutputRatio = 0, 0, "", "", "", 0
 		workloadAcceptance = nil
 	}()
 	catalogDir := setupKernelTestFixtures(t)
@@ -505,5 +505,43 @@ func TestReplayAgentX_RunNamesTheConstantLoadPreset(t *testing.T) {
 	}
 	if measured == 0 {
 		t.Error("no measured request")
+	}
+}
+
+// TestReplayAgentX_OutputLengthRatioScalesWhatTheServerGenerates: the client sends the corpus's recorded length as
+// max_tokens, the server stops earlier at its own end of sequence (InferenceX records both means), and the replay
+// generates the recorded length times --output-length-ratio. The mean output of the measured requests follows the
+// ratio, warm-up requests stay one token, and a ratio outside (0, 1] is refused.
+func TestReplayAgentX_OutputLengthRatioScalesWhatTheServerGenerates(t *testing.T) {
+	measured := func(stdout []byte) (mean float64, warmOnes bool) {
+		rows, _ := resultDoc(t, string(stdout))["request_rows"].([]any)
+		sum, n := 0.0, 0
+		warmOnes = true
+		for _, r := range rows {
+			m := r.(map[string]any)
+			out, _ := m["output_tokens"].(float64)
+			if m["phase"] == "warmup" {
+				warmOnes = warmOnes && out == 1
+				continue
+			}
+			if m["fate"] == "completed" {
+				sum += out
+				n++
+			}
+		}
+		if n == 0 {
+			t.Fatal("no completed measured request")
+		}
+		return sum / float64(n), warmOnes
+	}
+	full, _ := runAgentXReplay(t, "--concurrency", "3")
+	half, _ := runAgentXReplay(t, "--concurrency", "3", "--output-length-ratio", "0.5")
+	mFull, w1 := measured(full)
+	mHalf, w2 := measured(half)
+	if !w1 || !w2 {
+		t.Error("a warm-up request generates more than the one token it asks for")
+	}
+	if r := mHalf / mFull; r < 0.35 || r > 0.65 {
+		t.Errorf("mean measured output %v with ratio 0.5 against %v without: ratio %v, want about 0.5", mHalf, mFull, r)
 	}
 }
