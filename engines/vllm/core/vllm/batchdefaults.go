@@ -17,14 +17,14 @@ type BatchInput struct {
 
 	// DeviceMemoryBytes and DeviceName are the GPU's total memory and name, which vLLM reads
 	// from the platform (current_platform.get_device_total_memory and get_device_name,
-	// :2958-2960).
+	// :2988-2990).
 	DeviceMemoryBytes int64
 	DeviceName        string
 	// BatchedDPMoE is ParallelConfig.use_batched_dp_moe: all2all_backend deepep_low_latency,
 	// nixl_ep or alltoall_batched, with expert parallelism, at data_parallel_size above 1
 	// (vllm/config/parallel.py use_batched_dp_moe).
 	BatchedDPMoE bool
-	// ThroughputMode is performance_mode "throughput" (vllm/config/vllm.py:441@4ba787ec,
+	// ThroughputMode is performance_mode "throughput" (vllm/config/vllm.py:535@0fda86a3,
 	// default "balanced"). The deployment schema has no field for it, so a deployment always
 	// resolves as balanced.
 	ThroughputMode bool
@@ -54,7 +54,7 @@ const (
 		"vllm/config/scheduler.py:42@5df63a72; vllm/engine/arg_utils.py:3112-3116)"
 )
 
-const gib = int64(1) << 30 // GiB_bytes (vllm/utils/mem_constants.py:18@4ba787ec)
+const gib = int64(1) << 30 // GiB_bytes (vllm/utils/mem_constants.py:18@0fda86a3)
 
 // ResolveBatch resolves max_num_seqs and max_num_batched_tokens as vLLM v0.32.0's vllm serve
 // does, in the OpenAI-API-server usage context (vllm/entrypoints/cli/serve.py:191@5df63a72).

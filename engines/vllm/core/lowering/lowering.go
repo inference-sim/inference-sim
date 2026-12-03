@@ -875,8 +875,8 @@ func expertsKernel(g *model.Graph, c *lowerContext, stated string) (plan.KernelI
 // sparseMLAKernels states, for each layer whose primary attention is a sparse MLA run by
 // FLASHINFER_MLA_SPARSE_SM90, the kernel that backend runs for the prefill and for the decode: its
 // FlashInferMLASparseSM90Impl builds a BatchMLAPagedAttentionWrapper with backend="fa3"
-// (v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:257-288@4ba787ec) and is supported on
-// compute capability 9.x (:189-190). The registry keys the GLM-5.3 sparse-MLA family to that build
+// (v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:259-290@0fda86a3) and is supported on
+// compute capability 9.x (:191-192). The registry keys the GLM-5.3 sparse-MLA family to that build
 // (VAL-8), so without the statement the cost model reads no entry of it. The stage of a layer is
 // the pipeline partition's, which the lowering does not compute: at pipeline width above 1 nothing is
 // stated (the family is then not read, as before), and the lowering says so. No other sparse-MLA
@@ -997,7 +997,7 @@ func dispatchKernel(backend string) plan.KernelImpl {
 	switch backend {
 	case "", "naive", "allgather_reducescatter", "passthrough":
 		// passthrough runs no framework all-to-all: the MoE backend dispatches and combines
-		// itself (vllm/config/parallel.py:232-234@4ba787ec).
+		// itself (vllm/config/parallel.py:357-359@0fda86a3).
 		return plan.KernelImpl{}
 	case "deepep_high_throughput":
 		return plan.DispatchDeepEPHighThroughput

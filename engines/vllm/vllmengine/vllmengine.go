@@ -560,7 +560,7 @@ func stagePoolsOf(m *kernelmodel.Model, runs []kernelmodel.KVLayerRun) (stagePoo
 
 // poolBlocks is the KV pool's block count. vLLM sizes the pool over its KV cache groups: the
 // memory left for KV over the widest group's bytes per block (get_kv_cache_config_from_groups,
-// vllm/v1/core/kv_cache_planning.py:676-682@4ba787ec), because every group draws its blocks from
+// vllm/v1/core/kv_cache_planning.py:669-675@0fda86a3), because every group draws its blocks from
 // one shared pool. A model of one full-attention group is the compatibility engine's count, the
 // kernel's allocatable bytes over its bytes for one block of every layer; a hybrid model's
 // groups each hold a share of the layers, so its pool holds more blocks than that
@@ -985,7 +985,7 @@ const (
 // states pd_transfer.connector: MultiConnector and an offload block: a NIXL child in the pool's
 // kv_role, then the OffloadingConnector as kv_both. The schema does not state the children or their
 // order (the startup warning says so), so llm-d's composition is assumed, NIXL first, the first
-// connector that reports tokens loading them (multi_connector.py:451-473@4ba787ec). A pool that
+// connector that reports tokens loading them (multi_connector.py:505-527@0fda86a3). A pool that
 // states its own kv_transfer in its engine block states the order itself.
 func multiChildren(role string) *yaml.Node {
 	var n yaml.Node

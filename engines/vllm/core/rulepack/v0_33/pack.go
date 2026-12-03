@@ -57,7 +57,7 @@ import (
 
 // ArchGlmMoeDsa is the architecture name of GLM-5, 5.2, 5.2-fp8 and 5.3, the architectures[0] of
 // their configuration: the key the cache-dtype hook is registered under
-// (vllm/model_executor/models/config.py:1078@5df63a72).
+// (vllm/model_executor/models/config.py:1896@0fda86a3).
 const ArchGlmMoeDsa = "GlmMoeDsaForCausalLM"
 
 // ArchPixtral is the architecture string Mistral-Large-4's checkpoints declare
@@ -105,7 +105,7 @@ var mlaPrefillBackends = []string{"FLASH_ATTN", "FLASHINFER", "TRTLLM_RAGGED", "
 
 // pythonIdentifier reports whether name could be a Python identifier, which
 // MLAPrefillBackendEnum.register requires of a backend a plugin adds
-// (vllm/v1/attention/backends/mla/prefill/registry.py:85-86@5df63a72). It is str.isidentifier for
+// (vllm/v1/attention/backends/mla/prefill/registry.py:89-90@0fda86a3). It is str.isidentifier for
 // ASCII: a letter or an underscore, then letters, digits or underscores. A name with any non-ASCII
 // character is taken to be one, since Python admits Unicode letters this check does not classify;
 // that errs toward the warning, never refusing a name vLLM could serve.
@@ -156,10 +156,10 @@ func Pack() *pack.Pack {
 		CUDAGraphModes: set("NONE", "PIECEWISE", "FULL", "FULL_DECODE_ONLY",
 			"FULL_AND_PIECEWISE"),
 
-		// Transcribed from the CacheDType literal (vllm/config/cache.py:44-66@4ba787ec):
+		// Transcribed from the CacheDType literal (vllm/config/cache.py:44-66@0fda86a3):
 		// twenty-two members, v0.32.0's nineteen and the ROCm octave dtypes octave_k3v4,
 		// octave_k3v3 and octave_k3v3_compact. cache_dtype is now CacheDType | str, a
-		// name a plugin registers with register_kv_cache_dtype (:129); this pack accepts
+		// name a plugin registers with register_kv_cache_dtype (:130); this pack accepts
 		// the in-tree names only, so a registered one is refused by name.
 		CacheDTypes: set("auto", "float16", "bfloat16", "fp8", "fp8_e4m3",
 			"fp8_e5m2", "fp8_inc", "fp8_ds_mla", "nvfp4_ds_mla", "turboquant_k8v4",
@@ -351,7 +351,7 @@ func Pack() *pack.Pack {
 		All2AllBackendRenames: map[string]string{
 			"pplx": "allgather_reducescatter", "naive": "allgather_reducescatter",
 			// A deprecated alias: the CUDA communicator runs it as flashinfer_nvlink_two_sided
-			// (vllm/distributed/device_communicators/cuda_communicator.py:253-262@4ba787ec).
+			// (vllm/distributed/device_communicators/cuda_communicator.py:275-284@0fda86a3).
 			"flashinfer_all2allv": "flashinfer_nvlink_two_sided"},
 		SelfCommunicatingMoEBackends: set("flashinfer_moe_ep_cutedsl", "flashinfer_moe_ep_mega_deep_gemm"),
 

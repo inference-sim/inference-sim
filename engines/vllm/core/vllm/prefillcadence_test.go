@@ -13,7 +13,7 @@ import (
 // scheduler's local prefill cadence (vllm/v1/core/sched/scheduler.py:395-425, 770-790@4ba787ec), so
 // the engine builds with it and the Scheduler holds the interval; in a data-parallel group the
 // DP engine core throttles, so the ranks' Schedulers keep the interval at 1; a value below 1 is
-// refused as vLLM refuses it (vllm/config/scheduler.py:203@4ba787ec). The cadence's decisions
+// refused as vLLM refuses it (vllm/config/scheduler.py:239@0fda86a3). The cadence's decisions
 // are compared with vLLM's own Scheduler in core/sched (TestDifferentialAgainstVLLM,
 // oracle/scenarios/prefill-interval-*).
 func TestPrefillScheduleIntervalIsTheLocalCadenceWithoutDataParallelism(t *testing.T) {
@@ -44,7 +44,7 @@ func TestPrefillScheduleIntervalIsTheLocalCadenceWithoutDataParallelism(t *testi
 	if err == nil {
 		t.Fatal("built with prefill_schedule_interval -1, want refused")
 	}
-	for _, w := range []string{"below 1", "vllm/config/scheduler.py:203"} {
+	for _, w := range []string{"below 1", "vllm/config/scheduler.py"} {
 		if !strings.Contains(err.Error(), w) {
 			t.Errorf("refusal %q does not say %q", err, w)
 		}

@@ -162,7 +162,7 @@ type ConnectorConfig struct {
 }
 
 // KVDelivery is a connector that states requires_kv_delivery
-// (vllm/distributed/kv_transfer/kv_connector/v1/base.py:197-207@4ba787ec); one that does not has
+// (vllm/distributed/kv_transfer/kv_connector/v1/base.py:216-226@0fda86a3); one that does not has
 // the base class's default, the producer role (ConnectorConfig.Producer).
 type KVDelivery interface {
 	RequiresKVDelivery() bool

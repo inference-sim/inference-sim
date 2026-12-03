@@ -380,7 +380,7 @@ type KVEvents struct {
 	Topic string `yaml:"topic,omitempty"`
 }
 
-// kvEventPublishers are the publishers vLLM v0.32.0 accepts (vllm/config/kv_events.py:18@4ba787ec).
+// kvEventPublishers are the publishers vLLM v0.32.0 accepts (vllm/config/kv_events.py:18@0fda86a3).
 var kvEventPublishers = map[string]bool{"null": true, "zmq": true}
 
 // Speculative is the draft configuration. The method name is engine-version data,

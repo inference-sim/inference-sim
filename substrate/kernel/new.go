@@ -1959,7 +1959,7 @@ func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router 
 // Block-FP8 routed experts on SM90 run the grouped kernel the engine's MoE backend selects, not
 // the dense FP8 linear the fp8 ramp measures: vLLM v0.33.0 runs Triton's fused experts at
 // expert-parallel width 1 and FlashInfer's CUTLASS experts above it unless moe_backend says
-// otherwise (fused_moe/oracle/fp8.py:79-130@4ba787ec). Each has its own measured ramp and floor
+// otherwise (fused_moe/oracle/fp8.py:90-141@0fda86a3). Each has its own measured ramp and floor
 // (gemm_*_fp8_grouped_<backend>, scripts/fit_hopper_fp8_grouped_ramp.py), read where the
 // registry carries one; the fp8 ramp otherwise, which is recorded.
 func expertsFit(f price.Format, chip hardware.Chip, hopper bool, experts string) (fitSpec, bool) {

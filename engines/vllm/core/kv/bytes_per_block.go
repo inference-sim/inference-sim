@@ -62,7 +62,7 @@ func BytesPerBlock(groups []PageGroup, blockOutermost bool) (int64, error) {
 	return roundUp(widest, lcm), nil
 }
 
-// NumBlocks is get_kv_cache_config_from_groups' block count (kv_cache_planning.py:676-682@4ba787ec):
+// NumBlocks is get_kv_cache_config_from_groups' block count (kv_cache_planning.py:669-675@0fda86a3):
 // the memory available for the KV cache over BytesPerBlock, floored.
 func NumBlocks(availableBytes int64, groups []PageGroup, blockOutermost bool) (int64, error) {
 	per, err := BytesPerBlock(groups, blockOutermost)
@@ -205,7 +205,7 @@ func StageGroupCopyBytes(layers []Layer, on []bool, o GroupOptions, blockSize in
 }
 
 // copyPageBytes is the bytes the offload worker copies for one layer's page: the unpadded page
-// (canonical_mapping.py:396-399@4ba787ec), which for a Mamba layer is its states' bytes, not
+// (canonical_mapping.py:395-398@0fda86a3), which for a Mamba layer is its states' bytes, not
 // the page_size_padded the hybrid alignment sets.
 func copyPageBytes(l Layer) int64 {
 	if l.Spec == LayerMamba {

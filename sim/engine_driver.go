@@ -75,11 +75,11 @@ type EngineDriverConfig struct {
 	// steps in a row emit no token and finish no request while the engine holds work. Zero
 	// means DefaultStallSteps.
 	StallSteps int
-	// StreamInterval is the API server's stream_interval (vllm/config/scheduler.py:213@5df63a72):
+	// StreamInterval is the API server's stream_interval (vllm/config/scheduler.py:284@0fda86a3):
 	// the client is sent a request's tokens in groups, not at every step. Zero and one deliver
 	// at every step. Above one, the client sees the first output at once, then a group each time
 	// StreamInterval tokens have accumulated since the last, and what is left when the request
-	// finishes (RequestState.make_request_output, vllm/v1/engine/output_processor.py:324-343@5df63a72,
+	// finishes (RequestState.make_request_output, vllm/v1/engine/output_processor.py:382-401@0fda86a3,
 	// streaming in delta mode). What the client is sent is Request.ClientFirstTokens,
 	// ClientITL and ClientChunk at every value, and the Result's itl_* series is read from them. The
 	// engine's steps, sampling, TTFT, end-to-end latency and per-step ITL entries (Request.ITL)
@@ -225,7 +225,7 @@ type driverReq struct {
 	// timeout is the request's pending client-deadline event, nil without one (dropReq).
 	timeout *driverTimeoutEvent
 	// prefillLen is the runner's prefill_len for the request, its prompt plus the outputs before
-	// its last admission (states.py:104-110@5df63a72); 0 until the driver times a batch for it.
+	// its last admission (states.py:104-110@0fda86a3); 0 until the driver times a batch for it.
 	prefillLen   int
 	scheduledIdx int
 	lastEnd      int64 // the end of the last step that emitted a token for the request
@@ -995,7 +995,7 @@ func (d *EngineDriver) admit(b engine.Batch, now, start int64) {
 				// offload tier says how much it supplied: OffloadCachedTokens). The report's
 				// hit rate is vLLM's prefix-cache stat over first admissions: a preempted
 				// request's lookup again is not counted (PrefixCacheStats.record,
-				// vllm/v1/metrics/stats.py:138-155@5df63a72).
+				// vllm/v1/metrics/stats.py:138-155@0fda86a3).
 				r.lookedUp = true
 				var offload int
 				if o, ok := d.eng.(interface{ OffloadCachedTokens(id string) int }); ok {
@@ -1152,7 +1152,7 @@ func (d *EngineDriver) apply(b engine.Batch, res engine.Result, end int64) {
 }
 
 // deliver is the client's view of a request's tokens under StreamInterval (vLLM's output
-// processor, output_processor.py:324-343@5df63a72): the first output is sent at once, then a
+// processor, output_processor.py:382-401@0fda86a3): the first output is sent at once, then a
 // group each time StreamInterval tokens have accumulated since the last send, and the finish
 // sends what is left (flushUndelivered). Each send after the first is one entry of the request's
 // ClientITL, the gap since the previous send plus the group's output processing, with its
@@ -1187,7 +1187,7 @@ func (d *EngineDriver) deliver(r *driverReq, emittedNow int, end int64, firstSte
 
 // flushUndelivered sends the client the tokens a finishing request still holds under
 // StreamInterval: those emitted and not yet delivered, including the finishing step's own
-// (output_processor.py:331-336@5df63a72).
+// (output_processor.py:389-394@0fda86a3).
 func (d *EngineDriver) flushUndelivered(r *driverReq, f engine.Finished, end int64) {
 	if d.cfg.StreamInterval <= 1 || f.Reason == engine.FinishError || r.sent >= r.emitted || !r.req.TTFTSet {
 		return
