@@ -239,8 +239,9 @@ func openPoolChip(path, pool, chip string) *poolChip {
 		// The variant is opened through the engine the scenario names, once for the chip; its pool's
 		// kernel must not replace the run's own in the evidence the Result records.
 		base := sglangKernels.get(0)
+		basePool, _ := sglangKernels.pool(0)
 		o, err := openSGLangPool(name, dir, scenarioEngine)
-		sglangKernels.put(0, base)
+		sglangKernels.put(0, base, basePool)
 		if err != nil {
 			logrus.Fatalf("node pool %q: its chip %q cannot be priced: %v", pool, chip, err)
 		}
