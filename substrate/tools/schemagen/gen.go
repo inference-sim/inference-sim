@@ -16,6 +16,7 @@ import (
 
 	validate "github.com/inference-sim/inference-sim/substrate/contracts/check"
 	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/cataloglist"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
@@ -66,6 +67,8 @@ var documents = []document{
 		description: "A BLIS trace header. The data CSV's row is defined as $defs.Record; its columns are the record's keys."},
 	{name: "version", file: "version.schema.json", root: reflect.TypeOf(version.Document{}),
 		description: "The document blis version --json writes: a build's identity, the engines it runs with each one's pins and roles, and the router fork it hosts."},
+	{name: "catalog", file: "catalog.schema.json", root: reflect.TypeOf(cataloglist.Listing{}),
+		description: "The document blis catalog list --json writes: the models this build can price, and the chips and inter-node fabrics of the catalog it reads."},
 }
 
 // special are types whose wire form is not their Go structure: each has its own
@@ -106,6 +109,17 @@ var fieldOverrides = map[string]func(any) any{
 	"version.Engine.commit":                  pattern(`^[0-9a-f]{40}$`),
 	"version.Engine.kernel_behaviour_commit": pattern(`^[0-9a-f]{40}$`),
 	"version.LLMD.commit":                    pattern(`^[0-9a-f]{40}$`),
+	// A chip's packaging always writes both counts: a null states that the catalog entry leaves
+	// the count to the scenario, which is a different fact from zero. The generator drops a
+	// pointer's nullability, so the two fields state it here.
+	"cataloglist.Packaging.gpus_per_node": nullOr,
+	"cataloglist.Packaging.gpus_per_rack": nullOr,
+}
+
+// nullOr widens a field's schema to also accept JSON null: a pointer field a document writes even
+// when it is unset, where null and an absent key state different facts.
+func nullOr(s any) any {
+	return map[string]any{"anyOf": []any{s, map[string]any{"type": "null"}}}
 }
 
 func constant(v any) func(any) any { return func(any) any { return map[string]any{"const": v} } }

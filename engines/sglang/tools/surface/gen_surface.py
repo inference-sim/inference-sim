@@ -241,11 +241,16 @@ POOL_ROOTS = {
     "HostKVCache": "host_pool",
 }
 # Pool and allocator classes that derive from none of POOL_ROOTS (they are duck-typed), each with
-# its category. The configurator naming any other such class fails the generator.
+# its category. The configurator naming any other such class fails the generator. A name the tree
+# does not define is skipped: a release before or after the class lacks it (the configurator naming
+# it then still fails, as an unclassified pool).
 STANDALONE = {
     "DecodeReqToTokenPool": "req_pool",
     "MambaSlotAllocator": "allocator",
     "UnifiedMambaSlotAllocator": "allocator",
+    # One row of sampling parameters per request slot, indexed by req_pool_idx
+    # (sampling/sampling_params_pool.py@01bf6252; not at c4af57ff or v1.0.0).
+    "SamplingParamsPool": "req_pool",
 }
 LEVEL = {"kv_pool": "L1", "host_pool": "L2", "hicache_storage": "L3"}
 # The pool configurator: the class and module functions that choose and build pools and allocators.
@@ -847,7 +852,9 @@ def pools(src):
     found = derived(src, POOL_ROOTS)
     idx = classes_index(src)
     for name, cat in sorted(STANDALONE.items()):
-        if name not in idx or len(idx[name]) != 1:
+        if name not in idx:
+            continue
+        if len(idx[name]) != 1:
             raise GenError("STANDALONE names %s, which is not one class under srt/" % name)
         rel, line, _ = idx[name][0]
         found.append((cat, name, rel, line))
@@ -1115,16 +1122,29 @@ def env_decl(src, name):
     raise GenError("%s: no environment variable %s" % (ENVIRON, name))
 
 
-def getenv_default(src, rel, name):
-    """(default, line) of the single os.getenv(name, default) call in rel."""
+def getenv_calls(src, rel, name):
+    """(default, line) of each os.getenv(name, default) call in rel."""
     found = []
     for n in ast.walk(parse(src, rel)):
         if isinstance(n, ast.Call) and ast.unparse(n.func) in ("os.getenv", "os.environ.get") and n.args \
                 and const_str(n.args[0]) == name:
             found.append((literal(n.args[1]) if len(n.args) > 1 else None, n.lineno))
+    return found
+
+
+def getenv_default(src, rel, name):
+    """(default, line) of the single os.getenv(name, default) call in rel."""
+    found = getenv_calls(src, rel, name)
     if len(found) != 1:
         raise GenError("%s: %d os.getenv calls of %s, want one" % (rel, len(found), name))
     return found[0]
+
+
+def reads_env(src, rel, name):
+    """The lines in rel that read envs.<name>. It matches the name `envs` only: it does not check
+    that `envs` is bound to environ.py's Envs."""
+    return sorted({n.lineno for n in ast.walk(parse(src, rel)) if isinstance(n, ast.Attribute) and n.attr == name
+                   and isinstance(n.value, ast.Name) and n.value.id == "envs"})
 
 
 def field_default(src, fname, field):
@@ -1138,6 +1158,12 @@ def engine_settings(src):
     out = []
     for group, kind, *rest in SETTINGS:
         if kind == "getenv":
+            if not getenv_calls(src, rest[0], rest[1]) and reads_env(src, rest[0], rest[1]):
+                # A later release reads it through environ.py's Envs (nixl_utils.py@01bf6252 reads
+                # envs.SGLANG_HICACHE_NIXL_BACKEND_PLUGIN): then the declaration holds the default.
+                ctor, default, line = env_decl(src, rest[1])
+                out.append(item("engine_setting", rest[1], ENVIRON, line, group=group, kind="env", default=default))
+                continue
             default, line = getenv_default(src, rest[0], rest[1])
             out.append(item("engine_setting", rest[1], rest[0], line, group=group, kind="getenv", default=default))
         elif kind == "env":
@@ -1269,11 +1295,48 @@ def assigned_in(scope, name):
     return out
 
 
+# The Derived facts of the schedule namespace that replaced Scheduler.enable_overlap (#54508,
+# arg_groups/fields/schedule.py@01bf6252).
+OVERLAP_FACTS = ("launches_before_result", "runs_ahead_of_forwards")
+SCHEDULE_FIELDS = "arg_groups/fields/schedule.py"
+
+
+def schedule_overlap_facts(src):
+    """The overlap switch of a release whose Scheduler assigns no enable_overlap: each fact of
+    OVERLAP_FACTS, a Derived(fn="sglang.srt.<module>.<function>") of Schedule, with the condition
+    that function returns."""
+    cls = top_class(src, SCHEDULE_FIELDS, "Schedule")
+    out = []
+    for fact in OVERLAP_FACTS:
+        found = [s for s in cls.body if isinstance(s, ast.Assign) and len(s.targets) == 1
+                 and isinstance(s.targets[0], ast.Name) and s.targets[0].id == fact]
+        if len(found) != 1:
+            raise GenError("%s: Scheduler assigns no enable_overlap, and Schedule declares %s %d times, want once"
+                           % (SCHEDULER, fact, len(found)))
+        v = found[0].value
+        fn = next((const_str(k.value) for k in v.keywords if k.arg == "fn"), None) \
+            if isinstance(v, ast.Call) and ast.unparse(v.func) == "Derived" else None
+        if not fn or not fn.startswith("sglang.srt.") or fn.count(".") < 3:
+            raise GenError("%s:%d: %s is not Derived(fn=\"sglang.srt.<module>.<function>\")"
+                           % (SCHEDULE_FIELDS, found[0].lineno, fact))
+        module, func = fn[len("sglang.srt."):].rsplit(".", 1)
+        body = top_function(src, module.replace(".", "/") + ".py", func)
+        ret = [n for n in body.body if isinstance(n, ast.Return)]
+        if len(ret) != 1:
+            raise GenError("%s: %s does not end in one return" % (fn, func))
+        out.append(item("overlap_switch", fact, SCHEDULE_FIELDS, found[0].lineno, condition=ast.unparse(ret[0].value),
+                        derived_by=fn))
+    return out
+
+
 def overlap_scheduler(src):
     cls = top_class(src, SCHEDULER, "Scheduler")
     out = []
     for name in ("enable_overlap", "enable_overlap_mlx"):
         found = assigned_in(cls, name)
+        if name == "enable_overlap" and not found:
+            out += schedule_overlap_facts(src)
+            continue
         if len(found) != 1:
             raise GenError("%s: Scheduler assigns %s %d times, want once" % (SCHEDULER, name, len(found)))
         out.append(item("overlap_switch", name, SCHEDULER, found[0][0], condition=found[0][1]))
@@ -1288,7 +1351,12 @@ def overlap_scheduler(src):
     fn = method(cls, "should_process_last_batch_early", SCHEDULER)
     envs_if = [n for n in fn.body if isinstance(n, ast.If) and "envs." in ast.unparse(n.test)]
     ret = [n for n in fn.body if isinstance(n, ast.Return)]
-    if len(envs_if) != 1 or not ret or not isinstance(ret[-1].value, ast.Call):
+    # The grammar test is one call, or (01bf6252) calls joined by and/or: grammar_needs_sync() or
+    # custom_logit_processor_needs_sync(...).
+    final = ret[-1].value if ret else None
+    if isinstance(final, ast.BoolOp) and all(isinstance(v, ast.Call) for v in final.values):
+        final = final.values[0]
+    if len(envs_if) != 1 or not isinstance(final, ast.Call):
         raise GenError("%s: should_process_last_batch_early is not an environment condition and a final grammar test" % SCHEDULER)
     out.append(item("overlap_disabler", "process_after_prefill_early", SCHEDULER, envs_if[0].lineno,
                     condition=ast.unparse(envs_if[0].test)))

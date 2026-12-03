@@ -57,5 +57,38 @@ class HeaderTest(unittest.TestCase):
         self.assertEqual(self.rw(text), (text, 0))
 
 
+class SGLangTest(unittest.TestCase):
+    # #2795: the SGLang release is stated in the same Go shapes, its own test shapes, and headers
+    # under python/sglang/ "at SGLang v<version>".
+    OLD, NEW = "1.0.0+c4af57ff93f3", "1.1.0+01bf62522650"
+    OC, NC = "c4af57ff93f301846fa1da4c31f8523c08c7510d", "01bf6252265dd37b0e15ab2efef555b0d3461000"
+
+    def rw(self, text):
+        return reversion.rewrite(text, self.OLD, self.NEW, "sglang")
+
+    def test_each_shape_that_states_the_sglang_release_moves(self):
+        for before in ['engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "%s", Roots: r}',
+                       'ref.Kind != "sglang" || ref.Version != "%s" {', 'eng["version"] != "%s" {',
+                       't.Errorf("%%s: Result engine = %%v, want sglang %s", leg, eng)',
+                       'engine: {kind: sglang, version: "%s"}']:
+            with self.subTest(before=before):
+                self.assertEqual(self.rw(before % self.OLD), (before % self.NEW, 1))
+
+    def test_the_sglang_shapes_stay_for_vllm_and_another_release_stays(self):
+        for text in ['ref.Version != "%s"' % self.OLD, 'want sglang %s' % self.OLD]:
+            self.assertEqual(reversion.rewrite(text, self.OLD, self.NEW), (text, 0))
+        for text in ['ref.Version != "1.0.0+c4af57ff93f30"', "want sglang %s0" % self.OLD, 'engine: {kind: vllm, version: "%s"}' % self.OLD]:
+            self.assertEqual(self.rw(text), (text, 0))
+
+    def test_the_headers_of_a_file_ported_from_several_sglang_files_move(self):
+        h = "// Derived from python/sglang/srt/arg_groups/fields/%s.py at SGLang v%s (%s).\n"
+        text = "// SPDX-License-Identifier: Apache-2.0\n" + h % ("device", self.OLD, self.OC) + h % ("disagg", self.OLD, self.OC) \
+            + "//\n\npackage config\n"
+        want = "// SPDX-License-Identifier: Apache-2.0\n" + h % ("device", self.NEW, self.NC) + h % ("disagg", self.NEW, self.NC) \
+            + "//\n\npackage config\n"
+        self.assertEqual(reversion.rewrite_header(text, self.OLD, self.NEW, self.OC, self.NC, "sglang"), (want, 2))
+        self.assertEqual(reversion.rewrite_header(text, self.OLD, self.NEW, self.OC, self.NC), (text, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

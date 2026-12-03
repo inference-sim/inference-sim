@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/cataloglist"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/trace"
@@ -162,6 +163,11 @@ func TestDocExamplesValidate(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	t.Run("catalog listing", func(t *testing.T) {
+		if _, err := cataloglist.Load(ex("catalog.json")); err != nil {
+			t.Error(err)
+		}
+	})
 	t.Run("trace file", func(t *testing.T) {
 		h, err := os.Open(ex("trace-header.yaml"))
 		if err != nil {
@@ -202,6 +208,7 @@ func TestDocExamplesValidate(t *testing.T) {
 		"trace-header.yaml":       true, "trace-data.csv": true, "workload-spec.yaml": true, "point-record.json": true,
 		"version.json": true,
 		"frame.yaml":   true,
+		"catalog.json": true,
 	}
 	all, err := filepath.Glob(ex("*"))
 	if err != nil {

@@ -4,6 +4,7 @@
 Run: python3 -I engines/upgrade/test_upgrade_report.py
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -29,9 +30,29 @@ class TestSurfaceDiff(unittest.TestCase):
                          {"connector:C": "refused", "connector:D": "unstatused", "transformers_fallback:auto": "refused"})
         self.assertEqual(d["added"][0]["issue"], "https://github.com/inference-sim/inference-sim/issues/2286")
         self.assertEqual(d["removed"], [{"id": "connector:B", "category": "connector", "status": "refused"}])
-        self.assertEqual(d["distance"], {"added": 3, "removed": 1, "changed": 0, "unstatused": 1,
+        self.assertEqual(d["distance"], {"added": 3, "removed": 1, "changed": 0, "relined": 0, "unstatused": 1,
                                          "added_by_status": {"refused": 2, "unstatused": 1}})
         self.assertEqual(d["transformers_fallback"], ["transformers_fallback:auto"])
+
+    # Review of #2796: a key one side lacks is not the same as a key whose value is null.
+    def test_a_key_gained_with_a_null_value_is_a_change(self):
+        old = [item("engine_default:X.a", "engine_default")]
+        new = [dict(item("engine_default:X.a", "engine_default"), default=None)]
+        d = ur.surface_diff(old, new, {})
+        self.assertEqual([c["id"] for c in d["changed"]], ["engine_default:X.a"])
+        self.assertEqual(d["changed"][0]["keys"], {"default": {"from": None, "to": None, "added": True}})
+
+    # Review of #2796 (jgchn): an item whose site moves to another file is changed; one whose site or
+    # lines differ only in line numbers is relined, not dropped; a nested site in a value is compared by file.
+    def test_a_site_in_another_file_is_a_change_and_line_moves_are_relined(self):
+        old = [dict(item("a:moved"), site="x.py:1"), dict(item("a:lines"), site="x.py:1", lines=[3]),
+               dict(item("a:nested"), when={"site": "m.py:4", "op": "eq"})]
+        new = [dict(item("a:moved"), site="y.py:1"), dict(item("a:lines"), site="x.py:9", lines=[7]),
+               dict(item("a:nested"), when={"site": "n.py:4", "op": "eq"})]
+        d = ur.surface_diff(old, new, {})
+        self.assertEqual(sorted(c["id"] for c in d["changed"]), ["a:moved", "a:nested"])
+        self.assertEqual(d["changed"][0]["keys"], {"site": {"from": "x.py:1", "to": "y.py:1"}})
+        self.assertEqual(d["relined"], ["a:lines"])
 
     def test_an_item_whose_value_differs_is_changed_and_keeps_no_old_verdict(self):
         old = [dict(item("engine_default:CacheConfig.DEFAULT_BLOCK_SIZE", "engine_default"), value=16),
@@ -42,7 +63,8 @@ class TestSurfaceDiff(unittest.TestCase):
                item("connector:A")]
         d = ur.surface_diff(old, new, {"engine_default:CacheConfig.DEFAULT_BLOCK_SIZE": {"status": "modelled"}})
         self.assertEqual(d["changed"], [{"id": "engine_default:CacheConfig.DEFAULT_BLOCK_SIZE", "category": "engine_default",
-                                         "status": "modelled", "from": 16, "to": 64}])
+                                         "status": "modelled", "from": 16, "to": 64,
+                                         "keys": {"value": {"from": 16, "to": 64}}}])
         self.assertEqual((d["distance"]["changed"], d["added"], d["removed"]), (1, [], []))
 
     def test_a_value_compares_by_content_not_by_key_order(self):
@@ -281,6 +303,214 @@ class TestReadingTheRepository(unittest.TestCase):
             ids, hashes = ur.coverage(d)
         self.assertEqual(ids, {h1, h2})
         self.assertEqual(hashes, {h1})
+
+
+class TestDeriveItems(unittest.TestCase):
+    # #2795 item 3: SGLang's derive(src, repo=".") was called without repo, so it read
+    # ./oracle/treecore-divergences.json from the working directory and stopped.
+    def test_each_generator_gets_the_engine_directory_its_signature_names(self):
+        calls = []
+
+        class VLLM:
+            def derive(self, src, repo, manifest):
+                calls.append(("vllm", src, repo, manifest))
+
+        class SGLang:
+            def derive(self, src, repo="."):
+                calls.append(("sglang", src, repo))
+
+        class Bare:
+            def derive(self, src):
+                calls.append(("bare", src))
+        for gen in (VLLM(), SGLang(), Bare()):
+            ur.derive_items(gen, "src", "engines/x", "m.json")
+        self.assertEqual(calls, [("vllm", "src", "engines/x", "m.json"), ("sglang", "src", "engines/x"), ("bare", "src")])
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CP = ur.load_module(os.path.join(HERE, "..", "..", "substrate", "tools", "codepaths", "gen_code_paths.py"), "gen_code_paths")
+
+
+def write(root, rel, text):
+    os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+    with open(os.path.join(root, rel), "w") as f:
+        f.write(text)
+
+
+class TestSGLang(unittest.TestCase):
+    """#2795: the report on SGLang, from the pin c4af57ff to main 01bf6252."""
+
+    # item 8: only 5 of 583 SGLang items carry a "value"; the rest record conditions, defaults, kinds.
+    def test_an_item_whose_facts_differ_is_changed_with_the_keys_that_differ(self):
+        old = [dict(item("kv_event_merge:BlockStored", "kv_event_merge"), when="tail.medium == event.medium", issue="i"),
+               dict(item("engine_setting:P", "engine_setting"), kind="getenv", default="auto"),
+               dict(item("tree_cache:RadixCache", "tree_cache"), selected="managers/schedule_policy.py:261")]
+        new = [dict(item("kv_event_merge:BlockStored", "kv_event_merge"), when="tail.medium == event.medium and salt"),
+               dict(item("engine_setting:P", "engine_setting"), kind="env", default="auto", site="environ.py:1000"),
+               dict(item("tree_cache:RadixCache", "tree_cache"), selected="managers/schedule_policy.py:267")]
+        d = ur.surface_diff(old, new, {})
+        self.assertEqual({r["id"]: r["keys"] for r in d["changed"]}, {
+            "kv_event_merge:BlockStored": {"when": {"from": "tail.medium == event.medium",
+                                                    "to": "tail.medium == event.medium and salt"}},
+            "engine_setting:P": {"kind": {"from": "getenv", "to": "env"}, "site": {"from": "x.py:1", "to": "environ.py:1000"}}})
+        self.assertEqual((d["relined"], d["distance"]["changed"], d["distance"]["relined"]), (["tree_cache:RadixCache"], 2, 1))
+
+    def test_a_site_that_moves_to_another_file_is_a_change(self):
+        old = [dict(item("req_pool:P", "req_pool"), built="mem_cache/a.py:10")]
+        new = [dict(item("req_pool:P", "req_pool"), built="mem_cache/b.py:10")]
+        self.assertEqual(ur.surface_diff(old, new, {})["changed"][0]["keys"],
+                         {"built": {"from": "mem_cache/a.py:10", "to": "mem_cache/b.py:10"}})
+
+    # item 9: a field whose status is unchanged can have a new default.
+    def test_declarations_that_changed_are_listed_with_their_keys(self):
+        old = {"kind": "SGLangDeclarations", "server_args": {
+            "max_prefill_tokens": {"site": "python/sglang/srt/arg_groups/fields/schedule.py:80", "type": "int", "default": 16384},
+            "hicache_host_memory_mode": {"site": "m.py:1", "type": "str", "default": "cache"},
+            "same": {"site": "m.py:2", "type": "bool", "default": False}, "gone": {"type": "int"}},
+            "env": {"SGLANG_X": {"type": "EnvInt", "default": 4, "read_at": ["a.py:1"]}}}
+        new = {"kind": "SGLangDeclarations", "server_args": {
+            "max_prefill_tokens": {"site": "python/sglang/srt/arg_groups/fields/schedule.py:90", "type": "int", "default": 16384,
+                                   "resolvable": True},
+            "hicache_host_memory_mode": {"site": "m.py:1", "type": "Optional[str]", "default": None},
+            "same": {"site": "m.py:9", "type": "bool", "default": False}, "new": {"type": "int"}},
+            "env": {"SGLANG_X": {"type": "EnvInt", "default": 4, "read_at": ["a.py:7", "b.py:1"]}}}
+        d = ur.declaration_diff(old, new)
+        self.assertEqual(d["server_args"], {"added": ["new"], "removed": ["gone"], "changed": [
+            {"name": "hicache_host_memory_mode", "keys": {"default": {"from": "cache", "to": None},
+                                                          "type": {"from": "str", "to": "Optional[str]"}}},
+            {"name": "max_prefill_tokens", "keys": {"resolvable": {"from": None, "to": True, "added": True}}}]})
+        self.assertEqual(d["env"], {"added": [], "removed": [], "changed": []})
+        self.assertNotIn("kind", d)
+
+    # Review of #2796: no default and an explicit None default are different declarations.
+    def test_a_declaration_that_gains_an_explicit_null_default_is_changed(self):
+        old = {"server_args": {"x": {"type": "str"}, "y": {"type": "str", "default": None}}}
+        new = {"server_args": {"x": {"type": "str", "default": None}, "y": {"type": "str"}}}
+        d = ur.declaration_diff(old, new)
+        self.assertEqual(d["server_args"]["changed"], [
+            {"name": "x", "keys": {"default": {"from": None, "to": None, "added": True}}},
+            {"name": "y", "keys": {"default": {"from": None, "to": None, "removed": True}}}])
+
+    # Review of #2796: a short citation of a file the range deletes or renames resolves against the pin's
+    # tree, which the citation was written against, so the change is still reported.
+    def test_a_short_citation_of_a_file_removed_upstream_resolves_against_the_pin(self):
+        texts = {"core/cache/iface.go": "package cache\n// KVDemand (kv/alloc/demand.py@c4af57ff)\n"}
+        pin_tree = ["python/sglang/srt/mem_cache/kv/alloc/demand.py"]
+        new_tree = ["python/sglang/srt/mem_cache/kv/demand_v2.py"]
+        cited = ur.resolve_cited(ur.cited_files(texts), ur.CITE_ROOTS["sglang"], lambda p: False, pin_tree, new_tree)
+        self.assertEqual(cited, {"python/sglang/srt/mem_cache/kv/alloc/demand.py": ["core/cache/iface.go"]})
+        d = ur.source_diff({}, ["python/sglang/srt/mem_cache/kv/alloc/demand.py"], [], None, {}, cited)
+        self.assertEqual([r["upstream"] for r in d["cited_files_changed"]], ["python/sglang/srt/mem_cache/kv/alloc/demand.py"])
+
+    # item 10: SGLang's comments cite most files relative to python/sglang/srt/.
+    def test_a_short_form_citation_resolves_under_the_engine_roots(self):
+        texts = {"core/sched/overlap.go": "package sched\n// managers/overlap_utils.py:40 and python/sglang/srt/managers/io.py\n",
+                 "core/x.go": "package x\n// sglang/srt/mem_cache/registry.py:151, tools/surface/gen_surface.py\n"}
+        tree = {"python/sglang/srt/managers/overlap_utils.py", "python/sglang/srt/managers/io.py",
+                "python/sglang/srt/mem_cache/registry.py"}
+        cited = ur.resolve_cited(ur.cited_files(texts), ur.CITE_ROOTS["sglang"], tree.__contains__)
+        self.assertEqual(cited, {"python/sglang/srt/managers/io.py": ["core/sched/overlap.go"],
+                                 "python/sglang/srt/managers/overlap_utils.py": ["core/sched/overlap.go"],
+                                 "python/sglang/srt/mem_cache/registry.py": ["core/x.go"],
+                                 "tools/surface/gen_surface.py": ["core/x.go"]})
+        d = ur.source_diff({}, ["python/sglang/srt/managers/overlap_utils.py"], [], None, {}, cited)
+        self.assertEqual(d["cited_files_changed"],
+                         [{"upstream": "python/sglang/srt/managers/overlap_utils.py", "files": ["core/sched/overlap.go"]}])
+
+    # Smoke of the SGLang upgrade skill: comments also cite a file by a path relative to a subdirectory
+    # (kv/alloc/demand.py) or by its bare name (static_kv_storage.py). Each resolves to the one upstream
+    # file it can name; a name two files share stays as written.
+    def test_a_subdirectory_or_bare_citation_resolves_when_one_upstream_file_matches(self):
+        texts = {"core/cache/iface.go": "package cache\n// KVDemand (kv/alloc/demand.py@c4af57ff)\n",
+                 "core/cache/store.go": "package cache\n// see static_kv_storage.py and helpers.py\n"}
+        tree = ["python/sglang/srt/mem_cache/kv/alloc/demand.py", "python/sglang/srt/mem_cache/static_kv_storage.py",
+                "python/sglang/srt/managers/helpers.py", "python/sglang/srt/mem_cache/helpers.py"]
+        cited = ur.resolve_cited(ur.cited_files(texts), ur.CITE_ROOTS["sglang"], set(tree).__contains__, tree)
+        self.assertEqual(cited["python/sglang/srt/mem_cache/kv/alloc/demand.py"], ["core/cache/iface.go"])
+        self.assertEqual(cited["python/sglang/srt/mem_cache/static_kv_storage.py"], ["core/cache/store.go"])
+        self.assertEqual(cited["helpers.py"], ["core/cache/store.go"])
+
+    # item 11: config/serverargs_gen.go carries 13 headers.
+    def test_every_derived_from_line_of_the_header_counts(self):
+        h = "// Derived from python/sglang/srt/arg_groups/fields/%s.py at SGLang v1.0.0+c4af57ff93f3 (c4af).\n"
+        texts = {"config/serverargs_gen.go": "// SPDX-License-Identifier: Apache-2.0\n" + h % "device" + h % "disagg"
+                 + "//\n// Code generated; DO NOT EDIT.\n\npackage config\n\n" + h % "body_is_not_a_header"}
+        self.assertEqual(ur.derived_files(texts), {
+            "python/sglang/srt/arg_groups/fields/device.py": ["config/serverargs_gen.go"],
+            "python/sglang/srt/arg_groups/fields/disagg.py": ["config/serverargs_gen.go"]})
+
+    # items 6, 7, 12: Req moved from managers/schedule_batch.py to managers/req.py, which git's
+    # rename detection does not see; the code paths then stopped and the CodeIDs read as {}.
+    SPEC = {"engine": {"kind": "sglang", "version": "v1", "commit": None}, "paths": {
+        "host": [{"id": "python/sglang/srt/managers/schedule_batch.py::Req._check_token_based_finish", "why": "w"},
+                 {"id": "python/sglang/srt/managers/scheduler.py::Scheduler.run", "why": "w"}],
+        "graphs": [{"id": "python/sglang/srt/managers/scheduler.py::Scheduler.run", "why": "w"}]}}
+
+    def tree(self, d, req_file):
+        write(d, "python/sglang/srt/managers/scheduler.py", "class Scheduler:\n    def run(self):\n        return 1\n")
+        write(d, "python/sglang/srt/managers/schedule_batch.py", "class ScheduleBatch:\n    pass\n")
+        if req_file:
+            write(d, req_file, "class Req:\n    def _check_token_based_finish(self):\n        return 2\n")
+        git(d, "init", "-q")
+        git(d, "add", "-A")
+        git(d, "commit", "-qm", "c")
+        spec = json.loads(json.dumps(self.SPEC))
+        spec["engine"]["commit"] = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        return spec
+
+    def test_a_code_path_entry_that_moved_is_hashed_where_it_is_and_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            spec = self.tree(d, "python/sglang/srt/managers/req.py")
+            paths, ids, moves, unknown = ur.code_paths_at(CP, d, spec, {"paths": []})
+        self.assertIsNone(unknown)
+        self.assertEqual(moves, [{"path": "host", "id": "python/sglang/srt/managers/schedule_batch.py::Req._check_token_based_finish",
+                                  "to": "python/sglang/srt/managers/req.py::Req._check_token_based_finish",
+                                  "candidates": ["python/sglang/srt/managers/req.py::Req._check_token_based_finish"]}])
+        host = next(p for p in paths if p["path"] == "host")
+        self.assertIn("python/sglang/srt/managers/req.py::Req._check_token_based_finish", host["added"])
+        self.assertEqual(sorted(ids), ["graphs", "host"])
+        self.assertEqual(spec["paths"]["host"][0]["id"], self.SPEC["paths"]["host"][0]["id"])  # the caller's spec stays
+
+    def test_a_code_path_entry_found_nowhere_leaves_the_code_ids_unknown(self):
+        with tempfile.TemporaryDirectory() as d:
+            spec = self.tree(d, None)
+            paths, ids, moves, unknown = ur.code_paths_at(CP, d, spec, {"paths": []})
+        self.assertIsNone(ids)
+        self.assertEqual((moves[0]["to"], moves[0]["candidates"]), (None, []))
+        self.assertRegex(unknown, r"host: python/sglang/srt/managers/schedule_batch.py::Req._check_token_based_finish is in 0 files")
+        self.assertEqual(paths, {"error": unknown})
+        u = ur.uncovered(ids, [], set(), set(), unknown)
+        self.assertEqual((u["code_ids"], u["code_ids_unknown"]), (None, unknown))
+
+    def test_a_code_path_entry_defined_in_two_files_is_ambiguous(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "python/sglang/srt/managers/req_copy.py", "class Req:\n    def _check_token_based_finish(self):\n        return 3\n")
+            spec = self.tree(d, "python/sglang/srt/managers/req.py")
+            _, ids, moves, unknown = ur.code_paths_at(CP, d, spec, {"paths": []})
+        self.assertIsNone(ids)
+        self.assertEqual((moves[0]["to"], len(moves[0]["candidates"])), (None, 2))
+        self.assertRegex(unknown, r"is in 2 files")
+
+    def test_a_refused_code_path_table_leaves_the_code_ids_unknown(self):
+        with tempfile.TemporaryDirectory() as d:
+            spec = self.tree(d, "python/sglang/srt/managers/req.py")
+            spec["engine"]["commit"] = "0" * 40
+            paths, ids, _, unknown = ur.code_paths_at(CP, d, spec, {"paths": []})
+        self.assertIsNone(ids)
+        self.assertRegex(paths["error"], r"not the spec's release")
+
+    def test_loading_a_generator_writes_no_bytecode(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "gen.py", "import helper\nX = helper.Y\n")
+            write(d, "helper.py", "Y = 1\n")
+            saved = sys.dont_write_bytecode
+            sys.dont_write_bytecode = False
+            try:
+                self.assertEqual(ur.load_module(os.path.join(d, "gen.py"), "gen_bytecode_test").X, 1)
+            finally:
+                sys.dont_write_bytecode = saved
+                sys.modules.pop("helper", None)
+            self.assertEqual(sorted(os.listdir(d)), ["gen.py", "helper.py"])
 
 
 if __name__ == "__main__":
