@@ -148,7 +148,7 @@ var requiredKeys = map[string][]string{
 	"result.Reports":               {},
 	"result.RequestRow":            {"arrival_us", "fate", "id", "output_tokens", "prompt_tokens"},
 	"result.Requests":              {"completed", "generated", "in_flight_at_horizon", "length_capped", "not_started", "queued_at_horizon", "timed_out"},
-	"result.EngineRefusal":         {"at_us", "cause", "dropped_requests", "member"},
+	"result.EngineRefusal":         {"at_us", "cause", "dropped_requests", "held_requests", "member"},
 	"result.Resolution":            {"engine", "setting"},
 	"result.Result":                {"data", "engine", "estimate", "frame", "input", "kind", "name", "requests", "revisions", "schema_version", "selected_entries", "window"},
 	"result.RevisionChange":        {"component", "from", "to"},

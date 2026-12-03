@@ -196,7 +196,7 @@ func emitRunResult(p postRun) {
 	r.Resolutions = res
 	for _, ir := range cs.EngineRefusals() {
 		r.EngineRefusals = append(r.EngineRefusals, result.EngineRefusal{Member: ir.Member, Pool: ir.Pool,
-			AtUs: ir.Refusal.AtUs, Cause: ir.Refusal.Cause, Dropped: ir.Refusal.Dropped})
+			AtUs: ir.Refusal.AtUs, Cause: ir.Refusal.Cause, Held: ir.Refusal.Held, Dropped: ir.Refusal.Dropped})
 	}
 	r.Input.Resolved = withRecordedSources(append(r.Input.Resolved, resolutionInputs(res)...))
 	sort.Slice(r.Input.Resolved, func(i, j int) bool { return r.Input.Resolved[i].Field < r.Input.Resolved[j].Field })

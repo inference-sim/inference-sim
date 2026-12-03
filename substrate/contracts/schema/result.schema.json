@@ -1000,6 +1000,9 @@
         "dropped_requests": {
           "type": "integer"
         },
+        "held_requests": {
+          "type": "integer"
+        },
         "member": {
           "type": "string"
         },
@@ -1011,6 +1014,7 @@
         "at_us",
         "cause",
         "dropped_requests",
+        "held_requests",
         "member"
       ],
       "type": "object"

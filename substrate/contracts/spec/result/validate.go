@@ -72,8 +72,8 @@ func (r *Result) Validate() *validate.Problems {
 		if e.Cause == "" {
 			p.Field(at+".cause", "required: the engine's own statement of what it refuses")
 		}
-		if e.AtUs < 0 || e.Dropped < 0 {
-			p.Field(at, "a refusal at %d µs that dropped %d requests", e.AtUs, e.Dropped)
+		if e.AtUs < 0 || e.Held < 0 || e.Dropped < e.Held {
+			p.Field(at, "a refusal at %d µs that held %d requests and dropped %d: it drops every request it held", e.AtUs, e.Held, e.Dropped)
 		}
 	}
 	for _, name := range sortedKeys(r.Artifacts) {
