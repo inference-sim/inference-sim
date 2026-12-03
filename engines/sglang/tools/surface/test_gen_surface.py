@@ -672,6 +672,19 @@ class TestKnownBad(Base):
         self.files["mem_cache/new_pool.py"] = "class NewShapeKVPool:\n    pass\n"
         self.fails(r"the pool configurator uses NewShapeKVPool \(mem_cache/kv_cache_configurator.py:\d+\), which derive from none")
 
+    # #2795 item 1: SGLang 01bf6252 builds a duck-typed SamplingParamsPool; v1.0.0 has no such class.
+    def test_the_sampling_params_pool_the_configurator_builds_is_a_request_pool(self):
+        self.files["mem_cache/kv_cache_configurator.py"] = self.files["mem_cache/kv_cache_configurator.py"].replace(
+            "                return PagedTokenToKVPoolAllocator()",
+            "                self.pool = SamplingParamsPool()\n                return PagedTokenToKVPoolAllocator()")
+        self.files["sampling/sampling_params_pool.py"] = "class SamplingParamsPool:\n    pass\n"
+        by_id = {i["id"]: i for i in self.derive()}
+        self.assertEqual(by_id["req_pool:SamplingParamsPool"]["site"], "sampling/sampling_params_pool.py:1")
+        self.assertEqual(by_id["req_pool:SamplingParamsPool"]["built"], "mem_cache/kv_cache_configurator.py:11")
+
+    def test_a_standalone_pool_the_tree_does_not_define_is_no_item(self):
+        self.assertNotIn("req_pool:SamplingParamsPool", self.ids())
+
     def test_a_metric_whose_name_is_not_a_literal(self):
         self.files["observability/other.py"] = "def f(n):\n    return Gauge(name=n)\n"
         self.fails(r"observability/other.py:2: Gauge's metric name is not a literal")
@@ -761,6 +774,20 @@ class TestParticulars(Base):
         self.files["mem_cache/storage/nixl/nixl_utils.py"] += "        other = os.getenv(\"SGLANG_HICACHE_NIXL_BACKEND_PLUGIN\")\n"
         self.fails(r"2 os.getenv calls of SGLANG_HICACHE_NIXL_BACKEND_PLUGIN, want one")
 
+    # #2795 item 2: nixl_utils.py@01bf6252 reads envs.SGLANG_HICACHE_NIXL_BACKEND_PLUGIN, not os.getenv.
+    def test_a_getenv_setting_read_through_envs_takes_its_declaration(self):
+        self.files["mem_cache/storage/nixl/nixl_utils.py"] = self.files["mem_cache/storage/nixl/nixl_utils.py"].replace(
+            'os.getenv("SGLANG_HICACHE_NIXL_BACKEND_PLUGIN", "auto")', "envs.SGLANG_HICACHE_NIXL_BACKEND_PLUGIN.get()")
+        self.files["environ.py"] = self.files["environ.py"].replace(
+            "EnvInt(4096)", 'EnvInt(4096)\n            SGLANG_HICACHE_NIXL_BACKEND_PLUGIN = EnvStr("posix")')
+        got = self.by_id()["engine_setting:SGLANG_HICACHE_NIXL_BACKEND_PLUGIN"]
+        self.assertEqual((got["kind"], got["default"], got["site"]), ("env", "posix", "environ.py:10"))
+
+    def test_a_getenv_setting_read_neither_way_fails(self):
+        self.files["mem_cache/storage/nixl/nixl_utils.py"] = self.files["mem_cache/storage/nixl/nixl_utils.py"].replace(
+            'os.getenv("SGLANG_HICACHE_NIXL_BACKEND_PLUGIN", "auto")', '"auto"')
+        self.fails(r"0 os.getenv calls of SGLANG_HICACHE_NIXL_BACKEND_PLUGIN, want one")
+
     def test_the_allocation_policy_marks_its_default_and_where_each_choice_is_read(self):
         self.files["disaggregation/decode.py"] += """
         def alloc(self):
@@ -834,6 +861,52 @@ class TestParticulars(Base):
         self.files["managers/scheduler.py"] = self.files["managers/scheduler.py"].replace(
             "return last_batch.grammar_needs_sync()", "return 7")
         self.fails(r"should_process_last_batch_early is not an environment condition and a final grammar test")
+
+    # #2795 item 5: should_process_last_batch_early@01bf6252 returns two sync tests joined by or.
+    def test_a_grammar_test_of_calls_joined_by_or_is_the_disabler(self):
+        self.files["managers/scheduler.py"] = self.files["managers/scheduler.py"].replace(
+            "return last_batch.grammar_needs_sync()",
+            "return last_batch.grammar_needs_sync() or last_batch.custom_logit_processor_needs_sync(mixed_chunk=m)")
+        self.assertEqual(self.by_id()["overlap_disabler:need_grammar_sync"]["condition"],
+                         "last_batch.grammar_needs_sync() or last_batch.custom_logit_processor_needs_sync(mixed_chunk=m)")
+
+    def test_a_grammar_test_joined_with_a_non_call_fails(self):
+        self.files["managers/scheduler.py"] = self.files["managers/scheduler.py"].replace(
+            "return last_batch.grammar_needs_sync()", "return last_batch.grammar_needs_sync() or flag")
+        self.fails(r"should_process_last_batch_early is not an environment condition and a final grammar test")
+
+    # #2795 item 4: #54508 replaced Scheduler.enable_overlap with Schedule's Derived facts.
+    OVERLAP_FACTS = """
+        def launches_before_result_of(cfg):
+            return cfg.pp_size == 1 and not cfg.disable_overlap_schedule
+        def runs_ahead_of_forwards_of(cfg):
+            return cfg.pp_size > 1 or launches_before_result_of(cfg)
+    """
+
+    def derived_overlap(self):
+        self.files["managers/scheduler.py"] = self.files["managers/scheduler.py"].replace(
+            "                self.enable_overlap = not get_schedule().disable_overlap_schedule and not use_mlx()\n", "")
+        self.files["arg_groups/fields/schedule.py"] = self.files["arg_groups/fields/schedule.py"].replace(
+            '            _NS_PATH = "schedule"\n',
+            '            _NS_PATH = "schedule"\n'
+            '            launches_before_result = Derived(fn="sglang.srt.arg_groups.model_override_base.launches_before_result_of")\n'
+            '            runs_ahead_of_forwards = Derived(fn="sglang.srt.arg_groups.model_override_base.runs_ahead_of_forwards_of")\n')
+        self.files["arg_groups/model_override_base.py"] = self.OVERLAP_FACTS
+
+    def test_the_overlap_switch_of_a_release_without_enable_overlap_is_the_derived_facts(self):
+        self.derived_overlap()
+        got = {i["name"]: (i["site"], i["condition"]) for i in self.derive() if i["category"] == "overlap_switch"}
+        self.assertEqual(got, {
+            "launches_before_result": ("arg_groups/fields/schedule.py:3",
+                                       "cfg.pp_size == 1 and (not cfg.disable_overlap_schedule)"),
+            "runs_ahead_of_forwards": ("arg_groups/fields/schedule.py:4", "cfg.pp_size > 1 or launches_before_result_of(cfg)"),
+            "enable_overlap_mlx": ("managers/scheduler.py:3", "not get_schedule().disable_overlap_schedule and use_mlx()")})
+
+    def test_a_release_with_neither_enable_overlap_nor_the_derived_facts_fails(self):
+        self.derived_overlap()
+        self.files["arg_groups/fields/schedule.py"] = self.files["arg_groups/fields/schedule.py"].replace(
+            "runs_ahead_of_forwards = ", "renamed_fact = ")
+        self.fails(r"Scheduler assigns no enable_overlap, and Schedule declares runs_ahead_of_forwards 0 times")
 
     def test_the_memory_budget_records_each_formula_and_the_returned_bytes(self):
         by_id = self.by_id()
