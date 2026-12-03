@@ -783,6 +783,14 @@ class TestParticulars(Base):
         got = self.by_id()["engine_setting:SGLANG_HICACHE_NIXL_BACKEND_PLUGIN"]
         self.assertEqual((got["kind"], got["default"], got["site"]), ("env", "posix", "environ.py:10"))
 
+    def test_two_getenv_reads_fail_even_beside_an_envs_read(self):
+        self.files["mem_cache/storage/nixl/nixl_utils.py"] += (
+            "        other = os.getenv(\"SGLANG_HICACHE_NIXL_BACKEND_PLUGIN\")\n"
+            "        third = envs.SGLANG_HICACHE_NIXL_BACKEND_PLUGIN.get()\n")
+        self.files["environ.py"] = self.files["environ.py"].replace(
+            "EnvInt(4096)", 'EnvInt(4096)\n            SGLANG_HICACHE_NIXL_BACKEND_PLUGIN = EnvStr("posix")')
+        self.fails(r"2 os.getenv calls of SGLANG_HICACHE_NIXL_BACKEND_PLUGIN, want one")
+
     def test_a_getenv_setting_read_neither_way_fails(self):
         self.files["mem_cache/storage/nixl/nixl_utils.py"] = self.files["mem_cache/storage/nixl/nixl_utils.py"].replace(
             'os.getenv("SGLANG_HICACHE_NIXL_BACKEND_PLUGIN", "auto")', '"auto"')

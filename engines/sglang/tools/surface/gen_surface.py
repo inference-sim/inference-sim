@@ -1122,13 +1122,19 @@ def env_decl(src, name):
     raise GenError("%s: no environment variable %s" % (ENVIRON, name))
 
 
-def getenv_default(src, rel, name):
-    """(default, line) of the single os.getenv(name, default) call in rel."""
+def getenv_calls(src, rel, name):
+    """(default, line) of each os.getenv(name, default) call in rel."""
     found = []
     for n in ast.walk(parse(src, rel)):
         if isinstance(n, ast.Call) and ast.unparse(n.func) in ("os.getenv", "os.environ.get") and n.args \
                 and const_str(n.args[0]) == name:
             found.append((literal(n.args[1]) if len(n.args) > 1 else None, n.lineno))
+    return found
+
+
+def getenv_default(src, rel, name):
+    """(default, line) of the single os.getenv(name, default) call in rel."""
+    found = getenv_calls(src, rel, name)
     if len(found) != 1:
         raise GenError("%s: %d os.getenv calls of %s, want one" % (rel, len(found), name))
     return found[0]
@@ -1151,16 +1157,13 @@ def engine_settings(src):
     out = []
     for group, kind, *rest in SETTINGS:
         if kind == "getenv":
-            try:
-                default, line = getenv_default(src, rest[0], rest[1])
-            except GenError:
+            if not getenv_calls(src, rest[0], rest[1]) and reads_env(src, rest[0], rest[1]):
                 # A later release reads it through environ.py's Envs (nixl_utils.py@01bf6252 reads
                 # envs.SGLANG_HICACHE_NIXL_BACKEND_PLUGIN): then the declaration holds the default.
-                if not reads_env(src, rest[0], rest[1]):
-                    raise
                 ctor, default, line = env_decl(src, rest[1])
                 out.append(item("engine_setting", rest[1], ENVIRON, line, group=group, kind="env", default=default))
                 continue
+            default, line = getenv_default(src, rest[0], rest[1])
             out.append(item("engine_setting", rest[1], rest[0], line, group=group, kind="getenv", default=default))
         elif kind == "env":
             ctor, default, line = env_decl(src, rest[0])
