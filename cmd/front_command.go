@@ -254,7 +254,7 @@ func runFront(w io.Writer, o frontOptions) error {
 	if err != nil {
 		return fmt.Errorf("front: %w", err)
 	}
-	data, err := frontCatalog()
+	data, err := frontCatalog(modelsOf(o.Files)...)
 	if err != nil {
 		return fmt.Errorf("front: %w", err)
 	}

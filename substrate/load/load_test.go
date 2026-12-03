@@ -361,3 +361,36 @@ func TestTheEmbeddedCatalogCarriesTheRouterTable(t *testing.T) {
 		t.Error("no entries")
 	}
 }
+
+// OpenCatalog with named models parses those models' graphs, and the drafters and targets they name, and no others: the other graphs are not
+// in the data (Model refuses them by name), yet the data is a checked catalog (blis front reads only the models its Results name).
+func TestOpenCatalogForNamedModelsHoldsThemAndTheirDrafterFamilyOnly(t *testing.T) {
+	all, err := OpenCatalog(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := OpenCatalog(Options{}, "minimax-m3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Model("minimax-m3"); err != nil {
+		t.Errorf("the named model is missing: %v", err)
+	}
+	if _, err := part.Model("minimax-m3-eagle3"); err != nil {
+		t.Errorf("its drafter is missing: %v", err)
+	}
+	if _, err := part.Model("llama-3.1-70b-instruct"); err == nil {
+		t.Error("an unnamed model is in the partial catalog")
+	}
+	if len(part.Models()) >= len(all.Models()) {
+		t.Errorf("the partial catalog holds %d models, the whole %d", len(part.Models()), len(all.Models()))
+	}
+	a, _ := all.Model("minimax-m3")
+	b, _ := part.Model("minimax-m3")
+	if a.Global != b.Global {
+		t.Error("the graph differs between the whole and the partial catalog")
+	}
+	if _, err := part.Chip("b200"); err != nil {
+		t.Errorf("chips are not partial: %v", err)
+	}
+}

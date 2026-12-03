@@ -16,6 +16,7 @@ package load
 
 import (
 	"fmt"
+	"gopkg.in/yaml.v3"
 	"io/fs"
 	"path"
 	"sort"
@@ -183,10 +184,39 @@ func Open(o Options) (*Data, error) {
 // chip's entry (Model, Chip, Workload and the lists) needs no coefficient. A Data from it must not be asked for a coefficient set, a routing or
 // acceptance profile or a router, which live in the registry; those methods are for Open's Data. `blis front` uses it, so its start-up does not
 // pay for checking the registry it never reads (design §3.3: the catalog's checks are the same).
-func OpenCatalog(o Options) (*Data, error) {
+func OpenCatalog(o Options, only ...string) (*Data, error) {
 	cat, catProv, err := readBase("catalog", o.Catalog, substrate.Catalog, catalogRules())
 	if err != nil {
 		return nil, err
+	}
+	if len(only) > 0 {
+		// A reader of named models parses those models' graphs only: every other model's files are dropped before the checks, so the
+		// catalog's other graphs are neither parsed nor held. The data's hash is of the whole tree as read.
+		keep := map[string]bool{}
+		queue := append([]string(nil), only...)
+		for len(queue) > 0 { // a model's drafters and the targets of a drafter are catalog models its entry must resolve, so they stay with it
+			m := queue[0]
+			queue = queue[1:]
+			if keep["models/"+m+"/"] {
+				continue
+			}
+			keep["models/"+m+"/"] = true
+			var id struct {
+				Drafters []string `yaml:"drafters"`
+				Targets  []string `yaml:"targets"`
+			}
+			if err := yaml.Unmarshal(cat.files["models/"+m+"/model.yaml"], &id); err == nil {
+				queue = append(append(queue, id.Drafters...), id.Targets...)
+			}
+		}
+		for p := range cat.files {
+			if strings.HasPrefix(p, "models/") {
+				i := strings.Index(p[len("models/"):], "/")
+				if i < 0 || !keep[p[:len("models/")+i+1]] {
+					delete(cat.files, p)
+				}
+			}
+		}
 	}
 	c, problems := dataset.CheckCatalog(cat.files)
 	if err := refuse(cat.label, problems); err != nil {

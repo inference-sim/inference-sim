@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
+	"gopkg.in/yaml.v3"
 	"math"
 	"os"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -175,15 +178,15 @@ const contextRemoved = "The model's m_tot and m_act are counted from the catalog
 	"--prompt-tokens and --output-tokens, or the request records of a replayed trace). A model or chip the catalog does not hold is " +
 	"refused by name, as `blis run` does; add it to the catalog, or point --catalog at yours. `blis front figures RESULT...` prints the figures."
 
-// frontCatalog opens the catalog alone, with the flags' path and overlays, once: `blis front` and `blis front figures` read a model's graph
+// frontCatalog opens the catalog alone, with the flags' path and overlays, once, and parses the graphs of the named models only: `blis front` and `blis front figures` read a model's graph
 // and a chip's entry and nothing of the registry.
-func frontCatalog() (*load.Data, error) {
+func frontCatalog(models ...string) (*load.Data, error) {
 	o := dataOptions()
-	key := fmt.Sprintf("%q", []any{o.Catalog, o.CatalogOverlays})
+	key := fmt.Sprintf("%q", []any{o.Catalog, o.CatalogOverlays, models})
 	if frontCatalogData != nil && frontCatalogFor == key {
 		return frontCatalogData, nil
 	}
-	d, err := load.OpenCatalog(o)
+	d, err := load.OpenCatalog(o, models...)
 	if err != nil {
 		return nil, fmt.Errorf("the catalog: %w", err)
 	}
@@ -195,3 +198,36 @@ var (
 	frontCatalogData *load.Data
 	frontCatalogFor  string
 )
+
+// modelsOf reads the scenario model each Result or refusal document names, without parsing the rest of it, so the catalog is opened for
+// those models' graphs alone. A document it cannot read is left to readFrontPoint, which says why.
+func modelsOf(files []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		var doc struct {
+			Input struct {
+				Scenario struct {
+					Model string `yaml:"model" json:"model"`
+				} `yaml:"scenario" json:"scenario"`
+			} `yaml:"input" json:"input"`
+		}
+		// JSON first: it skips what it does not read, where YAML parses the whole document, and a Result is JSON unless the run asked for YAML.
+		if json.Unmarshal(raw, &doc) != nil {
+			doc.Input.Scenario.Model = ""
+			if yaml.Unmarshal(raw, &doc) != nil {
+				continue
+			}
+		}
+		if doc.Input.Scenario.Model != "" && !seen[doc.Input.Scenario.Model] {
+			seen[doc.Input.Scenario.Model] = true
+			out = append(out, doc.Input.Scenario.Model)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
