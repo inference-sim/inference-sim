@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "5912e8725efdb10f0ba560731033f493e8498e16bf94fe14963bf8e8739319dd",
-      "combined_hash": "5912e8725efdb10f0ba560731033f493e8498e16bf94fe14963bf8e8739319dd"
+      "hash": "e01777ed1d2a8b50c23049f305cee8163709ff63e58dd41eed62850fdd56e30b",
+      "combined_hash": "e01777ed1d2a8b50c23049f305cee8163709ff63e58dd41eed62850fdd56e30b"
     },
     "released_data": false,
     "build": "unreleased"
@@ -1871,6 +1871,42 @@
             "Set": "cost-model-primitives"
           },
           {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "gemm_tile_break_1_mxfp4_grouped_trtllm",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: b300",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "gemm_tile_break_2_mxfp4_grouped_trtllm",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: b300",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "gemm_tile_factor_1_mxfp4_grouped_trtllm",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: b300",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "gemm_tile_factor_2_mxfp4_grouped_trtllm",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: b300",
+            "Set": "cost-model-primitives"
+          },
+          {
             "CodeID": "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
@@ -1949,7 +1985,7 @@
           }
         ],
         "method_counts": {
-          "assumed": 55,
+          "assumed": 59,
           "literature": 1,
           "measured": 110,
           "not_charged": 1,
@@ -1971,7 +2007,7 @@
             "stated": "trtllm"
           }
         ],
-        "total": 181
+        "total": 185
       }
     }
   },
