@@ -32,7 +32,7 @@ func withRouting(t *testing.T, scenario string, r *routing.Resolution) *Kernel {
 // multiplies the routed weight read and nothing else.
 func TestRoutingImbalanceScalesTheBusiestRanksRoutedWork(t *testing.T) {
 	const sc = "minimax-m25-h200-ep8.yaml"
-	even := fixture(t, sc)
+	even := withRouting(t, sc, routingValue(1, 1)) // the default is now the balls-in-bins expectation; even loading is stated
 	tokOnly := withRouting(t, sc, routingValue(1.5, 1))
 	expOnly := withRouting(t, sc, routingValue(1, 0.5))
 	b := decodeBatch(256, 1, 8192)
