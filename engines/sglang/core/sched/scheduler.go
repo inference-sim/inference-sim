@@ -209,6 +209,10 @@ type Scheduler struct {
 	step             int
 	sampledToken     int64
 	finishedThisStep []string
+	// pdFinished are the requests a P/D node finished since the engine last took them, with the
+	// reason and the output each had (disagg_engine.go); pdByRID are its live requests by id.
+	pdFinished []FinishedReq
+	pdByRID    map[string]*Req
 }
 
 // New builds the scheduler over a tree cache, an allocator and a request pool (Scheduler.__init__,
@@ -876,7 +880,14 @@ func (s *Scheduler) processBatchResult(b *Batch) {
 	}
 }
 
-func (s *Scheduler) noteFinished(r *Req) { s.finishedThisStep = append(s.finishedThisStep, r.RID()) }
+func (s *Scheduler) noteFinished(r *Req) {
+	s.finishedThisStep = append(s.finishedThisStep, r.RID())
+	if s.pd != nil {
+		s.pdFinished = append(s.pdFinished, FinishedReq{ID: r.RID(), Reason: r.FinishedReason, Output: len(r.C.OutputIDs),
+			ScriptEnded: len(r.Script) > 0 && len(r.C.OutputIDs) >= len(r.Script)})
+		delete(s.pdByRID, r.RID())
+	}
+}
 
 // processPrefill is process_batch_result_prefill (batch_result_processor.py:258-515).
 func (s *Scheduler) processPrefill(b *Batch) {

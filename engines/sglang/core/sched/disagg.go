@@ -145,6 +145,8 @@ type pdSlot struct {
 	seq    int
 	sender disagg.Sender
 	poll   disagg.KVPoll
+	// dec is the decode node's record of the request, so that an abort finds its receiver.
+	dec *decodeReq
 }
 
 // SendRecord, MetadataRecord and PollRecord are the calls the backend saw in one iteration, in call
@@ -401,7 +403,7 @@ func (s *Scheduler) runPD(mode string, arrivals []Arrival, now int, record bool,
 	s.pd.be.SetNow(now)
 	s.pd.record = record
 	s.pd.sends, s.pd.metadata, s.pd.polls, s.pd.forwards = nil, nil, nil, nil
-	s.finishedThisStep = nil
+	s.finishedThisStep, s.pdFinished = nil, nil
 	s.reports = nil
 	iterate(arrivals)
 	s.step++

@@ -108,6 +108,7 @@ func (s *Scheduler) pdPrefillAdd(r *Req) {
 	// create_sender (:512-527)
 	r.pd.sender = s.pd.be.NewSender(*r.BootstrapRoom)
 	r.pd.sender.Wake(func() { s.pdWake(r) })
+	s.trackPD(r)
 	r.PendingBootstrap = true
 	p.enter(s, r, whereBootstrap)
 }

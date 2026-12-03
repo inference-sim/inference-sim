@@ -46,6 +46,8 @@ type SchedArgs struct {
 	// speculative_num_draft_tokens of an EAGLE-family algorithm at top-k 1; zero is no speculation.
 	SpeculativeNumSteps       int
 	SpeculativeNumDraftTokens int
+	// PD is the resolved disaggregation settings of a prefill or decode node; nil on a colocated one.
+	PD *PDArgs
 	// MambaStrategy is the resolved mamba radix cache strategy (no_buffer, extra_buffer or
 	// extra_buffer_lazy) of a hybrid model that keeps its states in the radix cache; empty for any
 	// other model, whose state (if any) is the one latest state a request holds.
@@ -58,6 +60,21 @@ type SchedArgs struct {
 	MambaTrackInterval          int
 	MambaMaxStatesPerPath       *int
 	MambaStateChunkSize         int
+}
+
+// PDArgs are the resolved ServerArgs of a P/D node by SGLang's names (arg_groups/fields/disagg.py@c4af57ff):
+// what sched.PDConfig reads. The pool sizes (the decode node's rows, the metadata buffer, the
+// bootstrap length) follow from the pools and are derived by the scheduler as SGLang derives them.
+type PDArgs struct {
+	NumReservedDecodeTokens   int
+	DecodePollingInterval     int
+	DecodeExtraSlots          int
+	TransferBackend           string
+	AllocationPolicy          string
+	OptimisticPrefillAttempts int
+	KVChecksum                bool
+	DecodeRadixCache          bool
+	DecodeOffload             bool
 }
 
 // Env is the environment variables the scheduler's settings read (environ.py@297e54fd).
@@ -157,7 +174,16 @@ func SchedConfig(a SchedArgs, rt Runtime, env Env) (sched.Config, error) {
 	if err != nil {
 		return sched.Config{}, err
 	}
+	var pd *sched.PDConfig
+	if (mode == "prefill" || mode == "decode") && a.PD != nil {
+		pd = &sched.PDConfig{DisaggregationMode: mode, NumReservedDecodeTokens: a.PD.NumReservedDecodeTokens,
+			DecodePollingInterval: a.PD.DecodePollingInterval, ReqPoolSize: rt.ReqPoolSize,
+			TransferBackend: a.PD.TransferBackend, AllocationPolicy: a.PD.AllocationPolicy,
+			OptimisticPrefillAttempts: a.PD.OptimisticPrefillAttempts, ExtraSlots: a.PD.DecodeExtraSlots,
+			KVChecksum: a.PD.KVChecksum, DecodeRadixCache: a.PD.DecodeRadixCache, DecodeOffload: a.PD.DecodeOffload}
+	}
 	return sched.Config{
+		PD:                  pd,
 		Mamba:               mamba,
 		HiCache:             a.HiCache,
 		PageSize:            a.PageSize,

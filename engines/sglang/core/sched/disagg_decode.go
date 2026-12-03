@@ -50,6 +50,10 @@ type pdDecode struct {
 	// gated are the transfer requests whose receiver polled Success before their metadata landed.
 	gated map[int]struct{}
 
+	// prebuilt are the requests whose KV landed and whose first token the node sent since the
+	// engine last took them (disagg_engine.go).
+	prebuilt []string
+
 	pollingCount                       int
 	preallocTokens, preAllocatedTokens int
 	maxTotalTokens                     int
@@ -80,6 +84,8 @@ func (s *Scheduler) pdDecodeAdd(r *Req) {
 	dr := &decodeReq{req: r, metadataBufferIndex: -1, seq: s.pd.nextSeq(), where: wherePrealloc}
 	dr.receiver = s.pd.be.NewReceiver(*r.BootstrapRoom)
 	dr.receiver.Wake(func() { s.decodeWake(dr) })
+	r.pd.dec = dr
+	s.trackPD(r)
 	d.prealloc.Push(dr)
 	d.preBySeq[dr.seq] = dr
 	dr.preFill = preAllocFillLen(r)
@@ -456,6 +462,7 @@ func (s *Scheduler) getNewPrebuiltBatch(running *Batch) *Batch {
 	canRun := slices.Clone(s.waiting[:n])
 	s.waiting = slices.Clone(s.waiting[n:])
 	for _, r := range canRun {
+		s.pd.dc.prebuilt = append(s.pd.dc.prebuilt, r.RID())
 		s.initNextRoundInput(r, true)
 		// Truncate fill_len to kv_committed_len so checkpoint only sees committed KV.
 		r.ExtendEnd = r.C.KV.KVCommittedLen
