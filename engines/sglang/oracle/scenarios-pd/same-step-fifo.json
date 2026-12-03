@@ -1,0 +1,12 @@
+{
+  "description": "Four requests reach both servers in the same step. The prefill bootstrap queue is FIFO but the handshake delays differ, so requests leave it (move_bootstrapped) in the order their handshakes finish, not the order they arrived; the decode side preallocates in arrival order.",
+  "model": "Qwen/Qwen2.5-0.5B-Instruct", "seed": 0, "vocab_size": 151936, "sampled_token": 13, "device_memory_gib": 80, "step_seconds": 0.01, "overlap": false, "max_steps": 200,
+  "prefill": {"page_size": 1, "max_total_tokens": 256, "max_running_requests": 8, "chunked_prefill_size": 64, "schedule_policy": "fcfs", "disable_radix_cache": false},
+  "decode": {"page_size": 1, "max_total_tokens": 256, "max_running_requests": 8, "schedule_policy": "fcfs", "server_args": {"num_reserved_decode_tokens": 8}},
+  "requests": [
+    {"rid": "a", "arrival_step": 0, "prompt": [101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112], "max_new_tokens": 4, "bootstrap_room": 21, "backend": {"connect_delay": 3, "dest_delay": 1, "transfer_delay": 2}},
+    {"rid": "b", "arrival_step": 0, "prompt": [201, 202, 203, 204, 205, 206, 207, 208, 209, 210], "max_new_tokens": 4, "bootstrap_room": 22, "backend": {"connect_delay": 1, "dest_delay": 2, "transfer_delay": 1}},
+    {"rid": "c", "arrival_step": 0, "prompt": [301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314], "max_new_tokens": 4, "bootstrap_room": 23, "backend": {"connect_delay": 2, "dest_delay": 1, "transfer_delay": 3}},
+    {"rid": "d", "arrival_step": 0, "prompt": [401, 402, 403, 404, 405, 406, 407, 408], "max_new_tokens": 4, "bootstrap_room": 24, "backend": {"connect_delay": 1, "dest_delay": 1, "transfer_delay": 1}}
+  ]
+}

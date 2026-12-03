@@ -404,26 +404,34 @@ def tolist(t):
     return t.tolist() if hasattr(t, "tolist") else list(t)
 
 
-LOOPS = ("event_loop_normal", "event_loop_overlap")
+# The loops of the disaggregation mixins (which Scheduler inherits) are defined outside scheduler.py:
+# name -> (file under python/sglang/srt, class that defines it). The others are Scheduler's own.
+DISAGG_LOOPS = {
+    "event_loop_normal_disagg_prefill": ("disaggregation/prefill.py", "SchedulerDisaggregationPrefillMixin"),
+    "event_loop_overlap_disagg_prefill": ("disaggregation/prefill.py", "SchedulerDisaggregationPrefillMixin"),
+    "event_loop_normal_disagg_decode": ("disaggregation/decode.py", "SchedulerDisaggregationDecodeMixin"),
+    "event_loop_overlap_disagg_decode": ("disaggregation/decode.py", "SchedulerDisaggregationDecodeMixin"),
+}
+LOOPS = ("event_loop_normal", "event_loop_overlap") + tuple(DISAGG_LOOPS)
 
 
 _LOOP_LINES: dict = {}
 
 
-def loop_lines(path: str) -> dict:
-    """{name: first line} of each Scheduler event loop in the file, as the code object reports it:
-    the line of its first decorator, or of its def."""
-    if path not in _LOOP_LINES:
+def loop_lines(path: str, cls: str = "Scheduler") -> dict:
+    """{name: first line} of each event loop that class `cls` defines in the file, as the code object
+    reports it: the line of its first decorator, or of its def."""
+    if (path, cls) not in _LOOP_LINES:
         with open(path) as f:
             tree = ast.parse(f.read(), path)
         lines = {}
         for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef) and node.name == "Scheduler":
+            if isinstance(node, ast.ClassDef) and node.name == cls:
                 for fn in node.body:
                     if isinstance(fn, ast.FunctionDef) and fn.name in LOOPS:
                         lines[fn.name] = min([d.lineno for d in fn.decorator_list] + [fn.lineno])
-        _LOOP_LINES[path] = lines
-    return _LOOP_LINES[path]
+        _LOOP_LINES[(path, cls)] = lines
+    return _LOOP_LINES[(path, cls)]
 
 
 def running_loop(run: Run) -> dict:
@@ -436,10 +444,11 @@ def running_loop(run: Run) -> dict:
         code = frame.f_code
         if code.co_name in LOOPS:
             path = os.path.realpath(code.co_filename)
-            want = os.path.join(run.sglang_root, "python", "sglang", "srt", "managers", "scheduler.py")
+            home, cls = DISAGG_LOOPS.get(code.co_name, ("managers/scheduler.py", "Scheduler"))
+            want = os.path.join(run.sglang_root, "python", "sglang", "srt", *home.split("/"))
             rec = {"function": code.co_name, "file": os.path.relpath(path, run.sglang_root).replace(os.sep, "/"),
                    "line": code.co_firstlineno,
-                   "upstream_code": path == want and loop_lines(want).get(code.co_name) == code.co_firstlineno}
+                   "upstream_code": path == want and loop_lines(want, cls).get(code.co_name) == code.co_firstlineno}
             sched = frame.f_locals.get("self")
             if sched is not None:
                 cache = getattr(sched, "tree_cache", None)
