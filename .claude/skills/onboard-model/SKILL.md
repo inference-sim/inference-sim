@@ -361,9 +361,11 @@ genuinely different, not mirror images: vLLM's `.github/workflows/oracle-vllm.ym
 (`engines/sglang/oracle/README.md`). If onboarding this model changes which decision an existing
 oracle-recorded golden trace makes (not the catalog-hash byte-gate goldens from Phase 2 — a
 recorded trace's own decisions), that commit needs a `golden-reviewed: <trace>: <reason>`
-trailer and a "Golden changes" section in the PR body (`engines/vllm/AGENTS.md`), same
-discipline as Phase 2's `Golden change:` statement but a different mechanism and a different
-set of files. **Done when** every job in the target engine's workflow is green locally.
+trailer on either engine (FID-3: `engines/vllm/AGENTS.md`, `engines/sglang/AGENTS.md`; SGLang's
+`oracle/check_goldens.py` enforces it), plus a "Golden changes" section in the PR body for vLLM.
+Same discipline as Phase 2's `Golden change:` statement but a different mechanism and a
+different set of files. **Done when** every job in the target engine's workflow is green
+locally.
 
 ## Completion criteria (overall)
 
