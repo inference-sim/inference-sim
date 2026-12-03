@@ -77,7 +77,7 @@ var flagHomes = map[string]flagHome{
 	"think-time-dist":  {"workload", "trace.think_time_dist", flagPending},
 	"agentic-scenario": {"workload", "agentic.scenario", flagPending}, "corpus": {"workload", "agentic.corpus", flagPending},
 	"corpus-sha256": {"workload", "agentic.corpus_sha256", flagPending}, "benchmark-duration": {"workload", "agentic.benchmark_duration", flagPending},
-	"grace-period": {"workload", "agentic.grace_period", flagPending}, "max-context-length": {"workload", "agentic.max_context_length", flagPending},
+	"grace-period": {"workload", "agentic.grace_period", flagPending}, "output-length-ratio": {"workload", "agentic.output_length_ratio", flagPending}, "max-context-length": {"workload", "agentic.max_context_length", flagPending},
 
 	// The workload document: what the content is (design D8: speculative acceptance's one home).
 	"speculative-acceptance-length":      {"workload", "acceptance.value.acceptance_length", flagPending},
