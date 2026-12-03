@@ -89,11 +89,14 @@ def _unlined(v):
 
 def changed_keys(old, new, ignored):
     """{key: {"from", "to"}} for each key of two records, but the ignored ones, whose content differs
-    (sites inside a value compared by file, not by line); a key on one side only is null on the other."""
+    (sites inside a value compared by file, not by line). A key on one side only is a change even when
+    the other side's value is null: it carries "added" or "removed", and null on the side that lacks it."""
     out = {}
     for k in sorted((set(old) | set(new)) - ignored):
         a, b = old.get(k), new.get(k)
-        if not _same(_unlined(a), _unlined(b)):
+        if (k in old) != (k in new):
+            out[k] = {"from": a, "to": b, ("added" if k in new else "removed"): True}
+        elif not _same(_unlined(a), _unlined(b)):
             out[k] = {"from": a, "to": b}
     return out
 
@@ -270,18 +273,23 @@ def cited_files(texts):
     return {k: sorted(v) for k, v in sorted(out.items())}
 
 
-def resolve_cited(cited, roots, exists, tree=()):
+def resolve_cited(cited, roots, exists, tree=(), new_tree=()):
     """cited (the cited_files) keyed by the upstream path each citation names: a path that does not
     exist as written (exists(path) is false) is tried under each of roots in order, and the first
     that exists names it. Failing that, a citation relative to a subdirectory (kv/alloc/demand.py) or
-    a bare file name names the one file of tree (the upstream files under roots) that ends with it; a
-    name that several files share, or none, stays as written."""
+    a bare file name names the one file that ends with it: first in tree, the pin's upstream files under
+    roots (the citation was written against the pin, and a file the range deletes or renames is only
+    there), then in new_tree, the target's. A name that several files share, or none, stays as written."""
     out = {}
     for u, files in cited.items():
         full = u if exists(u) else next((r + u for r in roots if exists(r + u)), None)
         if full is None:
-            hits = [t for t in tree if t.endswith("/" + u)]
-            full = hits[0] if len(hits) == 1 else u
+            full = u
+            for t in (tree, new_tree):
+                hits = [p for p in t if p.endswith("/" + u)]
+                if hits:
+                    full = hits[0] if len(hits) == 1 else u
+                    break
         out.setdefault(full, set()).update(files)
     return {k: sorted(v) for k, v in sorted(out.items())}
 
@@ -532,10 +540,12 @@ def build_report(a):
     texts = go_sources(base)
     changed_set = set(changed) | set(renames.values())
     roots = CITE_ROOTS[a.engine]
-    tree = [p for p in git(a.source, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
-            if p.endswith(".py") and any(p.startswith(r) for r in roots)] if roots else []
+    def py_tree(rev):
+        return [p for p in git(a.source, "ls-tree", "-r", "--name-only", rev).splitlines()
+                if p.endswith(".py") and any(p.startswith(r) for r in roots)] if roots else []
     cited = resolve_cited(cited_files(texts), roots,
-                          lambda p: p in changed_set or os.path.isfile(os.path.join(a.source, p)), tree)
+                          lambda p: p in changed_set or os.path.isfile(os.path.join(a.source, p)),
+                          py_tree(pin), py_tree("HEAD"))
     report["source"] = source_diff(derived_files(texts), changed, paths, impls, renames, cited)
     report["source"]["code_path_moves"] = moves
 

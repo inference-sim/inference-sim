@@ -34,6 +34,14 @@ class TestSurfaceDiff(unittest.TestCase):
                                          "added_by_status": {"refused": 2, "unstatused": 1}})
         self.assertEqual(d["transformers_fallback"], ["transformers_fallback:auto"])
 
+    # Review of #2796: a key one side lacks is not the same as a key whose value is null.
+    def test_a_key_gained_with_a_null_value_is_a_change(self):
+        old = [item("engine_default:X.a", "engine_default")]
+        new = [dict(item("engine_default:X.a", "engine_default"), default=None)]
+        d = ur.surface_diff(old, new, {})
+        self.assertEqual([c["id"] for c in d["changed"]], ["engine_default:X.a"])
+        self.assertEqual(d["changed"][0]["keys"], {"default": {"from": None, "to": None, "added": True}})
+
     def test_an_item_whose_value_differs_is_changed_and_keeps_no_old_verdict(self):
         old = [dict(item("engine_default:CacheConfig.DEFAULT_BLOCK_SIZE", "engine_default"), value=16),
                dict(item("engine_default:CacheConfig.cache_dtype", "engine_default"), value="auto"),
@@ -358,9 +366,29 @@ class TestSGLang(unittest.TestCase):
         self.assertEqual(d["server_args"], {"added": ["new"], "removed": ["gone"], "changed": [
             {"name": "hicache_host_memory_mode", "keys": {"default": {"from": "cache", "to": None},
                                                           "type": {"from": "str", "to": "Optional[str]"}}},
-            {"name": "max_prefill_tokens", "keys": {"resolvable": {"from": None, "to": True}}}]})
+            {"name": "max_prefill_tokens", "keys": {"resolvable": {"from": None, "to": True, "added": True}}}]})
         self.assertEqual(d["env"], {"added": [], "removed": [], "changed": []})
         self.assertNotIn("kind", d)
+
+    # Review of #2796: no default and an explicit None default are different declarations.
+    def test_a_declaration_that_gains_an_explicit_null_default_is_changed(self):
+        old = {"server_args": {"x": {"type": "str"}, "y": {"type": "str", "default": None}}}
+        new = {"server_args": {"x": {"type": "str", "default": None}, "y": {"type": "str"}}}
+        d = ur.declaration_diff(old, new)
+        self.assertEqual(d["server_args"]["changed"], [
+            {"name": "x", "keys": {"default": {"from": None, "to": None, "added": True}}},
+            {"name": "y", "keys": {"default": {"from": None, "to": None, "removed": True}}}])
+
+    # Review of #2796: a short citation of a file the range deletes or renames resolves against the pin's
+    # tree, which the citation was written against, so the change is still reported.
+    def test_a_short_citation_of_a_file_removed_upstream_resolves_against_the_pin(self):
+        texts = {"core/cache/iface.go": "package cache\n// KVDemand (kv/alloc/demand.py@c4af57ff)\n"}
+        pin_tree = ["python/sglang/srt/mem_cache/kv/alloc/demand.py"]
+        new_tree = ["python/sglang/srt/mem_cache/kv/demand_v2.py"]
+        cited = ur.resolve_cited(ur.cited_files(texts), ur.CITE_ROOTS["sglang"], lambda p: False, pin_tree, new_tree)
+        self.assertEqual(cited, {"python/sglang/srt/mem_cache/kv/alloc/demand.py": ["core/cache/iface.go"]})
+        d = ur.source_diff({}, ["python/sglang/srt/mem_cache/kv/alloc/demand.py"], [], None, {}, cited)
+        self.assertEqual([r["upstream"] for r in d["cited_files_changed"]], ["python/sglang/srt/mem_cache/kv/alloc/demand.py"])
 
     # item 10: SGLang's comments cite most files relative to python/sglang/srt/.
     def test_a_short_form_citation_resolves_under_the_engine_roots(self):
