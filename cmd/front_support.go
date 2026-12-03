@@ -224,6 +224,9 @@ func differingDims(a, b map[string]string) []string {
 type frontSupportReport struct {
 	Dimensions   []frontDimension
 	Extrapolated bool
+	// SimulatorOwn is rule R (design 15.1): every dimension along which the points differ, other than load, is class (b), and at least one
+	// does. The case's front and order are then the simulator's own, with the stage's verdicts reported beside them.
+	SimulatorOwn bool
 	// ClassOf is the class of each dimension that differs between some pair.
 	ClassOf map[string]string
 	dims    map[string]map[string]string
@@ -255,10 +258,15 @@ func classifyCase(sup *decision.TrainingSupport, names []string, dims map[string
 			rep.Extrapolated = true
 		}
 	}
-	flagged := false
-	for _, c := range rep.ClassOf {
+	flagged, onlyB, anyB := false, true, false
+	for n, c := range rep.ClassOf {
 		flagged = flagged || c != classTrained
+		if n != "concurrency" {
+			onlyB = onlyB && c == classUpstream
+			anyB = anyB || c == classUpstream
+		}
 	}
+	rep.SimulatorOwn = onlyB && anyB
 	if !flagged {
 		// A case whose every difference was trained carries no flag, and its report is what it was.
 		return nil

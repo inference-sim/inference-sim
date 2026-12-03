@@ -8,7 +8,9 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -137,7 +139,10 @@ func TestFrontReportsARouterOnlyCaseInClassBWithBothVerdictsPerPair(t *testing.T
 			t.Errorf("%s %s:%s simulator verdict %q, from the predicted values %q", v.Front, v.A, v.B, v.Simulator, want)
 		}
 		p := probs[v.Front+v.A+v.B]
-		if want := stageVerdict(p.ADominatesB, p.BDominatesA); v.Stage != want {
+		if p.StageADominatesB == nil || p.StageBDominatesA == nil {
+			t.Fatalf("%+v: the stage's probabilities are reported beside the simulator's", p)
+		}
+		if want := stageVerdict(*p.StageADominatesB, *p.StageBDominatesA); v.Stage != want {
 			t.Errorf("%s %s:%s stage verdict %q, from its probabilities %q", v.Front, v.A, v.B, v.Stage, want)
 		}
 		if v.Disagree != (v.Stage != v.Simulator) {
@@ -344,5 +349,126 @@ func TestFrontIgnoresTheConfigFileFlagsPath(t *testing.T) {
 	b.Input.Deployment.Router.EPPFlags[1] = "--pool-name=q"
 	if routerValue(&a.Input) == routerValue(&b.Input) {
 		t.Errorf("a different effective flag is not a difference")
+	}
+}
+
+// ruleROptions are the options of one case under an artifact that records tp as trained; base holds the stage's own report of the same files,
+// from an artifact that records no support and so classifies nothing.
+func ruleRReports(t *testing.T, files []string) (withSupport, stageOnly frontReport) {
+	t.Helper()
+	o := frontOptions{Artifact: supportArtifact(t, map[string][2]float64{"tp": {1, 8}, "concurrency": {1, 64}}), Epsilon: decision.DefaultEpsilon, Files: files, Context: llamaSizes(t), AllPairs: true}
+	withSupport = frontOut(t, o)
+	o.Artifact = supportArtifact(t, nil)
+	return withSupport, frontOut(t, o)
+}
+
+// Rule R (design 15.1): a case whose points differ only in class (b) dimensions takes the simulator's own front and order, and carries the
+// stage's beside them.
+func TestFrontTakesTheSimulatorsFrontForARouterOnlyCase(t *testing.T) {
+	base, _ := aRealResult(t, "4")
+	dir := t.TempDir()
+	names := []string{"r0", "r1", "r2", "r3"}
+	figs := map[string][3]float64{"r0": {100, 10, 100}, "r1": {112, 10.5, 95}, "r2": {90, 12, 110}, "r3": {300, 30, 40}}
+	var files []string
+	for _, n := range names {
+		f := figs[n]
+		files = append(files, writeFrontResult(t, dir, routed(t, base, n, "router-"+n, f[0], f[1], f[2])))
+	}
+	rep, stageOnly := ruleRReports(t, files)
+	if rep.FrontBasis != "simulator" || stageOnly.FrontBasis != "" {
+		t.Fatalf("front basis %q (artifact without support %q)", rep.FrontBasis, stageOnly.FrontBasis)
+	}
+	for _, p := range rep.Pairs {
+		want := map[string][2]float64{verdictADominates: {1, 0}, verdictBDominates: {0, 1}, verdictNeither: {0.5, 0.5}}[simVerdict(p.Front, figs[p.A], figs[p.B])]
+		if p.ADominatesB != want[0] || p.BDominatesA != want[1] {
+			t.Errorf("%s %s:%s probabilities %v %v, the simulator's own verdict gives %v", p.Front, p.A, p.B, p.ADominatesB, p.BDominatesA, want)
+		}
+	}
+	stagePairs := map[string]frontPairProb{}
+	for _, p := range stageOnly.Pairs {
+		stagePairs[p.Front+p.A+p.B] = p
+	}
+	for _, p := range rep.Pairs {
+		q := stagePairs[p.Front+p.A+p.B]
+		if p.StageADominatesB == nil || *p.StageADominatesB != q.ADominatesB || *p.StageBDominatesA != q.BDominatesA {
+			t.Errorf("%s %s:%s: the stage's probabilities beside the simulator's are not the stage's own", p.Front, p.A, p.B)
+		}
+	}
+	// the simulator's front: the points that no other point dominates on the front, computed here from the figures
+	differs := false
+	for i, pt := range rep.Points {
+		for f, m := range pt.Fronts {
+			on := true
+			for _, other := range names {
+				if other != pt.Name && simVerdict(f, figs[other], figs[pt.Name]) == verdictADominates {
+					on = false
+				}
+			}
+			if m.OnFront != on {
+				t.Errorf("%s on %s: on_front %v, the simulator's own front says %v", pt.Name, f, m.OnFront, on)
+			}
+			if sm := pt.StageFronts[f]; sm != stageOnly.Points[i].Fronts[f] {
+				t.Errorf("%s on %s: stage membership %+v is not the stage's own %+v", pt.Name, f, sm, stageOnly.Points[i].Fronts[f])
+			}
+			differs = differs || m.OnFront != stageOnly.Points[i].Fronts[f].OnFront
+		}
+	}
+	if !differs {
+		t.Errorf("the case does not separate the simulator's front from the stage's, so it shows nothing")
+	}
+	// load may differ too: the rule still applies
+	var loaded []string
+	for i, n := range names {
+		r := routed(t, base, n, "router-"+n, figs[n][0], figs[n][1], figs[n][2])
+		r.Frame.Generator.Load.Concurrency = 4 << (i % 2)
+		loaded = append(loaded, writeFrontResult(t, t.TempDir(), r))
+	}
+	if r, _ := ruleRReports(t, loaded); r.FrontBasis != "simulator" {
+		t.Errorf("points that differ in load and in the router are not a case the rule applies to: %q", r.FrontBasis)
+	}
+}
+
+// Any other case keeps the stage: a router setting with a trained dimension (tp), or an instance count training did not vary.
+func TestFrontKeepsTheStageWhenAnotherDimensionDiffers(t *testing.T) {
+	base, _ := aRealResult(t, "4")
+	figs := [][3]float64{{100, 10, 100}, {112, 10.5, 95}, {90, 12, 110}, {300, 30, 40}}
+	cases := map[string]func(i int, r *result.Result){
+		"router and tp": func(i int, r *result.Result) {
+			r.Input.Deployment.Router = &deployment.Router{EPPFlags: []string{"--r" + strconv.Itoa(i)}}
+			r.Input.Deployment.Pools[0].Parallel.TP = 1 << (i % 3)
+		},
+		"router and instances": func(i int, r *result.Result) {
+			r.Input.Deployment.Router = &deployment.Router{EPPFlags: []string{"--r" + strconv.Itoa(i)}}
+			r.Input.Options = append(r.Input.Options, result.Option{Name: "num-instances", Value: strconv.Itoa(1 + i%2), Source: "command_line"})
+		},
+		"instances": func(i int, r *result.Result) {
+			r.Input.Options = append(r.Input.Options, result.Option{Name: "num-instances", Value: strconv.Itoa(1 + i), Source: "command_line"})
+		},
+	}
+	for name, mutate := range cases {
+		dir := t.TempDir()
+		var files []string
+		for i, f := range figs {
+			r := variant(t, base, "p"+strconv.Itoa(i), f[0], f[1], f[2])
+			mutate(i, r)
+			files = append(files, writeFrontResult(t, dir, r))
+		}
+		rep, stageOnly := ruleRReports(t, files)
+		if rep.FrontBasis != "" {
+			t.Errorf("%s: the case takes the simulator's front", name)
+		}
+		for i := range rep.Points {
+			if !reflect.DeepEqual(rep.Points[i].Fronts, stageOnly.Points[i].Fronts) || rep.Points[i].StageFronts != nil {
+				t.Errorf("%s: point %s's fronts are not the stage's", name, rep.Points[i].Name)
+			}
+		}
+		for i, p := range rep.Pairs {
+			if p.ADominatesB != stageOnly.Pairs[i].ADominatesB || p.StageADominatesB != nil {
+				t.Errorf("%s: pair %s:%s is not the stage's", name, p.A, p.B)
+			}
+		}
+		if strings.Contains(name, "instances") && !rep.Extrapolated {
+			t.Errorf("%s: an untrained instance count is marked extrapolated", name)
+		}
 	}
 }
