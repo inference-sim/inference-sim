@@ -292,8 +292,7 @@ func PoolPlan(k kernel.Kernel, in PoolInput) (Runtime, error) {
 	}
 	// The per-token cell: the kernel's variable bytes over a page-aligned span, so a model whose
 	// bytes come in pages is not rounded to zero.
-	const span = 4096
-	cell := (k.SequenceVariableBytes(span) + span - 1) / span
+	cell := KVCellBytes(k)
 	if m := in.Mamba; m != nil {
 		return hybridPoolPlan(k, in, *m, budget, cell)
 	}
@@ -375,4 +374,12 @@ func hybridPoolPlan(k kernel.Kernel, in PoolInput, m MambaPoolInput, budget int6
 		return Runtime{}, err
 	}
 	return Runtime{MaxTotalNumTokens: tokens, ReqPoolSize: reqs, MaxRunningRequests: reqs, ContextLen: in.ContextLen, MambaSize: size}, nil
+}
+
+// KVCellBytes is the KV bytes of one token on a rank: the kernel's variable bytes over a page-aligned
+// span, so a model whose bytes come in pages is not rounded to zero. The pool is sized from it, and a
+// P/D node's WRITE is priced from it.
+func KVCellBytes(k kernel.Kernel) int64 {
+	const span = 4096
+	return (k.SequenceVariableBytes(span) + span - 1) / span
 }

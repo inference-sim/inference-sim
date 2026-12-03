@@ -236,7 +236,6 @@ func TestEachUnmodelledSettingIsRefusedOnItsOwn(t *testing.T) {
 		{"DP attention", func(a *config.ServerArgs) { a.AttnDpSize = 2 }, "#2356"},
 		{"a data-parallel size above one", func(a *config.ServerArgs) { a.DpSize = 2 }, "#2356"},
 		{"pipeline parallelism", func(a *config.ServerArgs) { a.PpSize = 2 }, "#2358"},
-		{"P/D disaggregation", func(a *config.ServerArgs) { a.DisaggregationMode = "prefill" }, "#2351"},
 		{"HiCache", func(a *config.ServerArgs) { a.EnableHierarchicalCache = true }, "#2719"},
 		{"the replay-SSM ring on a hybrid model", func(a *config.ServerArgs) { a.UsesMambaRadixCache = true; a.EnableLinearReplayssmSpec = true }, "#2355"},
 	} {
@@ -477,4 +476,37 @@ func (h tierHost) Open(s engine.Spec) (Pool, error) {
 	p, err := h.fakeHost.Open(s)
 	p.HostKVTier = h.tier
 	return p, err
+}
+
+// A document block that names disaggregation_mode builds a prefill or decode node whose pools and
+// P/D settings are SGLang's resolution of the block: the decode node's request rows beyond the running
+// set are disaggregation_decode_extra_slots (default twice the running requests up to 32), its radix
+// cache is off, and its address is the host and port of the server it stands for.
+func TestTheFactoryBuildsPrefillAndDecodeNodesAndRefusesWhatTheSchedulersRefuse(t *testing.T) {
+	h := newHost()
+	const off = "disable_overlap_schedule: true\n"
+	for mode, addr := range map[string]string{"prefill": "127.0.0.1:8998", "decode": "127.0.0.1:30000"} {
+		e, err := FactoryFor(h).New(specOf(t, "model_path: m\nmax_running_requests: 8\ndisaggregation_mode: "+mode+"\ndisaggregation_transfer_backend: nixl\n"+off+
+			"num_reserved_decode_tokens: 64\ndisaggregation_decode_polling_interval: 2\n"))
+		if err != nil {
+			t.Fatalf("%s: %v", mode, err)
+		}
+		p, ok := e.(engine.Peered)
+		if !ok || p.PeerAddr() != addr {
+			t.Errorf("%s node: peer address %q, want %q", mode, p.PeerAddr(), addr)
+		}
+	}
+	for block, want := range map[string]string{
+		"disaggregation_mode: prefill\ndisaggregation_transfer_backend: mooncake\n" + off:                                                       "#2446",
+		"disaggregation_mode: prefill\ndisaggregation_transfer_backend: mooncake_tcp\n" + off:                                                   "#2446",
+		"disaggregation_mode: prefill\ndisaggregation_transfer_backend: nixl\n":                                                                 "overlap",
+		"disaggregation_mode: decode\ndisaggregation_transfer_backend: nixl\ndisaggregation_decode_allocation_policy: prefill_complete\n" + off: "#2351",
+		"disaggregation_mode: decode\ndisaggregation_transfer_backend: nixl\ndisaggregation_decode_enable_radix_cache: true\n" + off:            "#2352",
+		"disaggregation_mode: prefill\ndisaggregation_transfer_backend: nixl\noptimistic_prefill_attempts: 2\n" + off:                           "#2344",
+	} {
+		_, err := FactoryFor(h).New(specOf(t, "model_path: m\n"+block))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want a refusal naming %s", block, err, want)
+		}
+	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/enginetest"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 
@@ -433,3 +434,43 @@ func TestEngineRefusesWrongLegsAndUnplacedPeers(t *testing.T) {
 }
 
 var _ = sched.Config{}
+
+// The substrate's peer conformance suite accepts the node: its messages are valid, numbered from 1, drained
+// once, and the same for the same script; a stray address is refused.
+func TestPeerNodeMeetsThePeerContract(t *testing.T) {
+	msg := func(seq uint64, kind string, room int64) engine.PeerMessage {
+		p, _ := json.Marshal(map[string]any{"k": kind, "r": room, "p": 2, "a": 1})
+		return engine.PeerMessage{From: "d:1", To: "p:1", Seq: seq, Bytes: int64(len(p)), Payload: p}
+	}
+	script := []enginetest.PeerStep{{At: 1, Msg: msg(1, "route", 9)}, {At: 2, Msg: msg(2, "metadata", 9)}, {At: 3, Msg: msg(3, "route", 10)}}
+	err := enginetest.CheckPeered(func() (engine.Engine, error) {
+		e := pdEngine(t, "prefill", 16, 1024, 8, 0)
+		return e, e.SetPeerAddr("p:1")
+	}, script)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An idle request costs the engine layer nothing per step: with many requests waiting for a peer that
+// has not answered, a Schedule call does the work of the few it can change.
+func BenchmarkScheduleWithIdleRequestsWaitingForTheirPeer(b *testing.B) {
+	e := pdEngine(&testing.T{}, "decode", 16, 1<<20, 4096, 4096)
+	if err := e.SetPeerAddr("d:1"); err != nil {
+		b.Fatal(err)
+	}
+	for i := 0; i < 4000; i++ {
+		r := engine.Request{ID: fmt.Sprint("r", i), Prompt: make([]int32, 32), Output: []int32{5, 6}, MaxOutputTokens: 2, RemotePrefill: true, Peer: &plan.Endpoint{},
+			Tags: map[string]string{TagBootstrapRoom: fmt.Sprint(i + 1), TagBootstrapHost: "p:1"}}
+		if err := e.Add(r, 0); err != nil {
+			b.Fatal(err)
+		}
+	}
+	e.Outbox()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := e.Schedule(int64(i)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
