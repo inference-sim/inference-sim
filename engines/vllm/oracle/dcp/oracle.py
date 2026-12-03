@@ -23,6 +23,10 @@ them in a namespace that holds only what they read. Nothing is rewritten (FID-8)
 for something is listed in oracle/dcp/replacements.json (FID-1). It never imports vLLM, so it runs
 anywhere Python does.
 
+  3. the refusals a DCP width meets before any scheduling: the NVFP4 latent cache
+     (validate_nvfp4_kv_cache_with_mla, vllm/config/vllm.py) and, for a model that is not MLA,
+     the head-count rules of ModelConfig.verify_with_parallel_config (vllm/config/model.py:1669-1698).
+
 Two completeness checks keep the table honest as the source moves: every class in
 vllm/model_executor/models/config.py that names set_dcp_defaults must be one this script runs, and
 the engine-args conversion of the interleave (vllm/engine/arg_utils.py) must still read as the
@@ -47,6 +51,7 @@ import typing
 COMMIT = "0fda86a35419c9c70dbfada224c838c10fbb62ad"
 PARALLEL = "vllm/config/parallel.py"
 VLLM = "vllm/config/vllm.py"
+MODEL = "vllm/config/model.py"
 KV_TRANSFER = "vllm/config/kv_transfer.py"
 MODELS_CONFIG = "vllm/model_executor/models/config.py"
 ARG_UTILS = "vllm/engine/arg_utils.py"
@@ -144,6 +149,8 @@ def load(root):
     ns = {"__builtins__": __builtins__, "math": math, "Literal": typing.Literal, "get_args": typing.get_args,
           "Any": typing.Any}
     ns["logger"] = Logger()
+    # pydantic's model_validator marks a method to run when a config is constructed; the method is called by hand.
+    ns["model_validator"] = lambda *a, **k: (lambda f: f)
     cfg = parse(root, MODELS_CONFIG)
     found = dcp_hook_classes(cfg)
     if found != sorted(DCP_HOOKS):
@@ -168,7 +175,9 @@ def load(root):
         ns, KV_TRANSFER)
     vc = parse(root, VLLM)
     run([holder("VllmConfigDcp", methods(vc, "VllmConfig", "adjust_dcp_kv_cache_interleave_size",
-                                         "validate_block_size"))], ns, VLLM)
+                                         "validate_block_size", "validate_nvfp4_kv_cache_with_mla"))], ns, VLLM)
+    mc = parse(root, MODEL)
+    run([holder("ModelConfigDcp", methods(mc, "ModelConfig", "verify_with_parallel_config"))], ns, MODEL)
     # The conversion of a stated interleave the cases assume (vllm/engine/arg_utils.py).
     text = source(root, ARG_UTILS)
     for needle in ("_allow_auto_resolve_cp_interleave_size=(\n                self.cp_kv_cache_interleave_size is None",
@@ -263,12 +272,44 @@ def interleave_answer(ns, c):
     return dict(c, interleave=pc.cp_kv_cache_interleave_size, refused=refused)
 
 
+def refusal_cases():
+    for dcp, dtype in itertools.product((1, 2), ("auto", "fp8", "nvfp4_ds_mla")):
+        yield dict(kind="nvfp4", dcp=dcp, cache_dtype=dtype)
+    # The head-count rules for a model that is not MLA: tensor width over the KV heads.
+    for heads, kv, tp, dcp in itertools.product((16, 64), (1, 4, 8), (1, 2, 4, 8, 16, 32), (1, 2, 4, 8)):
+        if heads % tp == 0 and tp % dcp == 0:
+            yield dict(kind="heads", heads=heads, kv_heads=kv, tp=tp, dcp=dcp)
+
+
+def refusal_answer(ns, c):
+    if c["kind"] == "nvfp4":
+        vc = with_methods(ns["VllmConfigDcp"], parallel_config=Obj(decode_context_parallel_size=c["dcp"]),
+                          cache_config=Obj(cache_dtype=c["cache_dtype"]), model_config=None)
+        try:
+            vc.validate_nvfp4_kv_cache_with_mla()
+            return dict(c, refused=None)
+        except ValueError as e:
+            return dict(c, refused=str(e))
+    mc = with_methods(ns["ModelConfigDcp"], use_mla=False,
+                      model_arch_config=Obj(total_num_attention_heads=c["heads"]),
+                      get_total_num_kv_heads=lambda: c["kv_heads"], registry=None, architectures=[],
+                      multimodal_config=None, verify_eplb_config=lambda parallel_config: None)
+    pc = Obj(enable_hc_sp=False, tensor_parallel_size=c["tp"], pipeline_parallel_size=1,
+             enable_expert_parallel=False, decode_context_parallel_size=c["dcp"], world_size_across_dp=c["tp"])
+    try:
+        mc.verify_with_parallel_config(pc)
+        return dict(c, refused=None)
+    except ValueError as e:
+        return dict(c, refused=str(e))
+
+
 def answers(root):
     ns = load(root)
     return {
         "commit": COMMIT,
         "defaults": [defaults_answer(ns, c) for c in defaults_cases()],
         "interleave": [interleave_answer(ns, c) for c in interleave_cases()],
+        "refusals": [refusal_answer(ns, c) for c in refusal_cases()],
     }
 
 
@@ -283,7 +324,7 @@ def main(argv):
         if f.read() != text:
             raise SystemExit(f"{argv[3]} is not what vLLM's own DCP resolution answers")
     n = json.loads(text)
-    print(f"ok: {len(n['defaults'])} default and {len(n['interleave'])} interleave cases equal")
+    print(f"ok: {len(n['defaults'])} default, {len(n['interleave'])} interleave and {len(n['refusals'])} refusal cases equal")
 
 
 if __name__ == "__main__":

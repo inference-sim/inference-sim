@@ -527,6 +527,56 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			},
 		},
 		{
+			Name: "dcp-nvfp4-latent-cache",
+			Because: "an NVFP4 latent KV cache (nvfp4_ds_mla) is refused under decode-context parallelism: the chunked-context " +
+				"prefill gather is not validated under DCP (VllmConfig.validate_nvfp4_kv_cache_with_mla, " +
+				"vllm/config/vllm.py:3737-3750@0fda86a35419)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					if pool.Parallel.DCP > 1 && pool.Engine.CacheDType == "nvfp4_ds_mla" {
+						out.RuleErrorf("dcp-nvfp4-latent-cache",
+							"%s.engine.cache_dtype nvfp4_ds_mla is not supported with decode context parallelism "+
+								"(dcp %d): the chunked-context prefill gather is not validated under DCP; engine %s refuses it at startup",
+							at, pool.Parallel.DCP, Version)
+					}
+				})
+			},
+		},
+		{
+			Name: "dcp-gqa-heads",
+			Because: "for a model whose attention is not latent, decode-context parallelism needs the tensor width to exceed the " +
+				"model's KV heads, the decode-context width not to exceed the tensor width over the KV heads, and the query heads " +
+				"per KV head to divide by it; the engine refuses a layout that breaks any at startup " +
+				"(ModelConfig.verify_with_parallel_config, vllm/config/model.py:1669-1698@0fda86a35419)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				q, kv, ok := nonLatentHeads(in)
+				if !ok {
+					return
+				}
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					tp, dcp := pool.Parallel.TP, pool.Parallel.DCP
+					if dcp <= 1 || tp < 1 {
+						return
+					}
+					switch {
+					case tp <= kv:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: decode context parallelism for GQA/MQA requires tp (%d) to be greater than the model's "+
+								"total number of KV heads (%d); engine %s refuses it at startup: increase tp or set dcp to 1",
+							at, tp, kv, Version)
+					case dcp > tp/kv:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: dcp (%d) exceeds the maximum supported value (%d) for tp (%d) and %d model KV heads; "+
+								"engine %s refuses it at startup", at, dcp, tp/kv, tp, kv, Version)
+					case (q/kv)%dcp != 0:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: the model's number of query heads per KV head (%d) must be divisible by dcp (%d) for GQA/MQA; "+
+								"engine %s refuses it at startup", at, q/kv, dcp, Version)
+					}
+				})
+			},
+		},
+		{
 			Name:    "cp-kv-cache-interleave-fits-block",
 			Because: "with decode-context parallelism on and a stated cp_kv_cache_interleave_size, this release asserts at startup that block_size is at least, and divisible by, the size (vllm/config/vllm.py validate_block_size), so a layout breaking it does not start. A NIXL pull connector resolves the size to the block size itself only where the size is left unstated (adjust_dcp_kv_cache_interleave_size, _allow_auto_resolve_cp_interleave_size), so a stated size meets the assert under every connector; v0.29.0 skipped it under NIXL. The block size it checks is the smallest prefix-cacheable KV cache group's, which can be a model's own window-cache page size rather than the stated one",
 			Check: func(in pack.Input, out *validate.Problems) {
@@ -1335,6 +1385,28 @@ func modelQuantizedDType(in pack.Input) (model.DType, bool) {
 		}
 	})
 	return found, found != ""
+}
+
+// nonLatentHeads is the model's total query and KV head counts when every attention layer that reads
+// the engine's KV cache is not latent (ModelConfig.use_mla false), the case the engine's
+// grouped-query head rules under decode-context parallelism govern. ok is false for a model with a
+// latent layer or none, or one that states no head counts.
+func nonLatentHeads(in pack.Input) (q, kv int, ok bool) {
+	if in.Model == nil {
+		return 0, 0, false
+	}
+	for _, lk := range in.Model.LayerKinds {
+		for _, n := range lk.Nodes {
+			if !n.ReadsEngineKV() {
+				continue
+			}
+			if n.AttentionKind == model.AttentionMLA || n.AttentionKind == model.AttentionSparseMLA {
+				return 0, 0, false
+			}
+			q, kv = max(q, n.NumQHeads), max(kv, n.NumKVHeads)
+		}
+	}
+	return q, kv, q > 0 && kv > 0
 }
 
 func modelHasRecurrent(in pack.Input) bool {
