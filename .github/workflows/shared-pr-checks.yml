@@ -69,6 +69,11 @@ jobs:
         # The form an agent can get wrong: one Assisted-by line, no tool as Co-authored-by or
         # Signed-off-by. Reads the commits only. Signing and sign-off are set in branch protection.
         run: prcheck commits -base "$BASE" -head "$HEAD"
+      - name: Decision artifact grades (DEC-5)
+        if: ${{ !cancelled() && (env.PR != '') && (inputs.repo == 'inference-sim') }}
+        working-directory: repo
+        # A change under substrate/decision/artifact/ carries the artifact's held-out grades, none lower than the artifact it replaces.
+        run: prcheck artifact -base "$BASE" -head "$HEAD"
       - name: Workflow lint (X21, X22, X16)
         if: ${{ !cancelled() }}
         working-directory: repo

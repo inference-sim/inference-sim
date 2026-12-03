@@ -54,6 +54,10 @@
 //	    Print the Go vocabularies as JSON, for the Python rule lint (X15).
 //	prcheck quarantine [-list .github/quarantine.yaml] [-skip-pattern <pkg>]
 //	    X25: every entry has an issue and an unexpired date.
+//	prcheck artifact -base <rev> -head <rev>
+//	    DEC-5: a change under substrate/decision/artifact/ carries the artifact's held-out decision grades (front F1 and configuration
+//	    order on each front, for the stage, the simulator alone and the all-points rule), none lower than the artifact it replaces
+//	    by more than the margin, the front named.
 //
 // Exit status: 0 clean, 1 findings, 2 the check could not run.
 package main
@@ -161,6 +165,23 @@ func run(args []string, w io.Writer) error {
 		}
 		_, _ = fmt.Fprintf(w, "commits: %d checked\n", len(cs))
 		return report(w, "commit-policy", bad)
+	case "artifact":
+		if *base == "" {
+			return fmt.Errorf("artifact needs -base")
+		}
+		out, err := git("diff", "--name-only", *base, *head)
+		if err != nil {
+			return err
+		}
+		if !ArtifactChanged(strings.Fields(out)) {
+			_, _ = fmt.Fprintln(w, "artifact: no change under "+ArtifactPath)
+			return nil
+		}
+		raw, err := git("show", *head+":"+ArtifactPath+"artifact.json")
+		if err != nil {
+			return fmt.Errorf("the head has no %sartifact.json: %w", ArtifactPath, err)
+		}
+		return report(w, "decision-artifact", ArtifactPolicy([]byte(raw), ArtifactMargin))
 	case "workflows":
 		var files []string
 		for _, pat := range []string{"workflows/*.yml", "workflows/*.yaml", "actions/*/action.yml", "actions/*/action.yaml"} {
