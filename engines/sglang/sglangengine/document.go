@@ -376,6 +376,7 @@ func schedArgs(a *config.ServerArgs, seed int64) (sglang.SchedArgs, error) {
 		MambaMaxStatesPerPath:     a.MambaMaxStatesPerPath,
 		SpeculativeNumSteps:       specValue(a.SpeculativeAlgorithm, a.SpeculativeNumSteps),
 		SpeculativeNumDraftTokens: specValue(a.SpeculativeAlgorithm, a.SpeculativeNumDraftTokens),
+		SchedulerRecvInterval:     a.SchedulerRecvInterval,
 	}, nil
 }
 

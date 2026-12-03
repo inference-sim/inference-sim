@@ -2470,9 +2470,12 @@
    }
   },
   "config:ep_size": {
-   "status": "not_modelled",
+   "status": "modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2456"
+    "traces": [
+     "config/testdata/serverargs.json",
+     "lower/testdata/sglang_lower.json"
+    ]
    },
    "estimation": {
     "rule": "none"
@@ -4477,9 +4480,11 @@
    }
   },
   "config:scheduler_recv_interval": {
-   "status": "not_modelled",
+   "status": "modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2451"
+    "traces": [
+     "core/sched/testdata/golden-recv/recv-interval.trace.json"
+    ]
    },
    "estimation": {
     "rule": "none"
@@ -15609,9 +15614,9 @@
    }
   },
   "env:PYTHONUNBUFFERED": {
-   "status": "not_modelled",
+   "status": "proven_inert",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2460"
+    "proof": "oracle/inertness/PYTHONUNBUFFERED.json"
    },
    "estimation": {
     "rule": "none"

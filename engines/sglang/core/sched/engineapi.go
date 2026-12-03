@@ -61,7 +61,7 @@ func (s *Scheduler) recoverRefusal(err *error) {
 // aborts of an iteration that runs nothing are returned by TakeAborted.
 func (s *Scheduler) Launch() (l *Launched, err error) {
 	defer s.recoverRefusal(&err)
-	batch := s.getNextBatchToRun()
+	batch := s.nextBatch()
 	if batch != nil {
 		l = &Launched{Forward: s.runBatch(batch), batch: batch, reqs: slices.Clone(batch.Reqs)}
 		if s.cfg.EnableOverlap {
@@ -161,6 +161,12 @@ func (s *Scheduler) Config() Config { return s.cfg }
 // first token or a finish (processPrefill and processDecode skip a finished row). Finishing an
 // unknown or finished request is a no-op.
 func (s *Scheduler) Finish(id string) {
+	for i, r := range s.recvPending {
+		if r.RID() == id {
+			s.recvPending = slices.Delete(s.recvPending, i, i+1)
+			return
+		}
+	}
 	for i, r := range s.waiting {
 		if r.RID() == id {
 			s.waiting = slices.Delete(s.waiting, i, i+1)
