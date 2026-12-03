@@ -2280,7 +2280,7 @@
       }
     },
     "kernel": {
-      "colocated": {
+      "decode": {
         "assumptions": [
           {
             "KernelMatch": "",
@@ -2289,6 +2289,450 @@
             "Primitive": "",
             "Running": "",
             "Scope": "256: stated by no field: SGLang sizes it from the KV pool; the largest decode CUDA-graph batch bounds a step",
+            "Set": "blis-latency-kernel"
+          },
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
+            "Name": "nontorch_in_budget_bytes_1rank",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
+            "Set": "blis-latency-kernel"
+          },
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
+            "Name": "engine_version",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "0.31.0: the scenario declares vLLM 1.0.0+c4af57ff93f3 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
+            "Set": "blis-latency-kernel"
+          }
+        ],
+        "evidence_source": "kernel",
+        "evidenced": 129,
+        "fallback_or_assumed": [
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "attention_decode_floor_mla",
+            "Primitive": "attention.decode",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-attention"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_all_gather_fp16_16rank_h100",
+            "Primitive": "all_gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_all_gather_int8_16rank_h100",
+            "Primitive": "all_gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_all_reduce_fp16_16rank_h100",
+            "Primitive": "all_reduce",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_all_reduce_int8_16rank_h100",
+            "Primitive": "all_reduce",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_alltoall_fp16_16rank_h100",
+            "Primitive": "all2all",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_alltoall_int8_16rank_h100",
+            "Primitive": "all2all",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_reduce_scatter_fp16_16rank_h100",
+            "Primitive": "reduce_scatter",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_reduce_scatter_int8_16rank_h100",
+            "Primitive": "reduce_scatter",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_all_gather_fp16_16rank_h100",
+            "Primitive": "all_gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_all_gather_int8_16rank_h100",
+            "Primitive": "all_gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_all_reduce_fp16_16rank_h100",
+            "Primitive": "all_reduce",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_all_reduce_int8_16rank_h100",
+            "Primitive": "all_reduce",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_alltoall_fp16_16rank_h100",
+            "Primitive": "all2all",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_alltoall_int8_16rank_h100",
+            "Primitive": "all2all",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_reduce_scatter_fp16_16rank_h100",
+            "Primitive": "reduce_scatter",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_reduce_scatter_int8_16rank_h100",
+            "Primitive": "reduce_scatter",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_all_gather_fp16_16rank_h100",
+            "Primitive": "all_gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_all_gather_int8_16rank_h100",
+            "Primitive": "all_gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_all_reduce_fp16_16rank_h100",
+            "Primitive": "all_reduce",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_all_reduce_int8_16rank_h100",
+            "Primitive": "all_reduce",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_alltoall_fp16_16rank_h100",
+            "Primitive": "all2all",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_alltoall_int8_16rank_h100",
+            "Primitive": "all2all",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_reduce_scatter_fp16_16rank_h100",
+            "Primitive": "reduce_scatter",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_reduce_scatter_int8_16rank_h100",
+            "Primitive": "reduce_scatter",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "cudagraph_capture_bytes_full",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-memory"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "cudagraph_capture_bytes_full_and_piecewise",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-memory"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "cudagraph_capture_bytes_full_decode_only",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-memory"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "cudagraph_capture_bytes_piecewise",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-memory"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "gemm_eps_max_w8a16_mxfp8",
+            "Primitive": "gemm",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "gemm_m_half_w8a16_mxfp8",
+            "Primitive": "gemm",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "CodeID": "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_admission_per_request",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_admission_per_token",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_completion",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_gather_rate_uva",
+            "Primitive": "gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "CodeID": "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_launch_eager_per_layer",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_launch_per_kernel",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_output_token",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_replay_graph_per_step",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          }
+        ],
+        "memory": {
+          "aggregate_blocks": 25417,
+          "block_size_tokens": 16,
+          "cuda_graph_in_budget": true,
+          "data_parallel": 1,
+          "engine": "sglang",
+          "gpus_per_replica": 1,
+          "kv_blocks": 25417,
+          "kv_bytes_per_block": 2097152,
+          "num_gpu_blocks": 25417,
+          "per_gpu": {
+            "activation_peak_bytes": 738197504,
+            "budget_bytes": 81603922498,
+            "comm_buffers_bytes": 0,
+            "cuda_graph_bytes": 1159725056,
+            "device_total_bytes": 85520809984,
+            "engine_buffers_bytes": 0,
+            "eplb_redundant_bytes": 0,
+            "kv_pool_bytes": 53303344107,
+            "lora_reserved_bytes": 0,
+            "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 10342665815,
+            "weights_bytes": 16059990016
+          }
+        },
+        "method_counts": {
+          "assumed": 42,
+          "literature": 1,
+          "measured": 114,
+          "not_charged": 1,
+          "vendor_spec": 14
+        },
+        "skipped_rule_findings": [],
+        "skipped_rules": [],
+        "total": 172
+      },
+      "prefill": {
+        "assumptions": [
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
+            "Name": "max_running_requests",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "256: stated by no field: SGLang sizes it from the KV pool; the largest decode CUDA-graph batch bounds a step",
+            "Set": "blis-latency-kernel"
+          },
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
+            "Name": "cudagraph_capture_bytes_set",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "piecewise: a prefill server with its decode graphs disabled captures piecewise prefill graphs only; no figure is measured for that set, so the piecewise set's assumed capture memory stands in for it",
             "Set": "blis-latency-kernel"
           },
           {
@@ -2705,7 +3149,7 @@
           }
         },
         "method_counts": {
-          "assumed": 42,
+          "assumed": 43,
           "literature": 1,
           "measured": 114,
           "not_charged": 1,
@@ -2713,7 +3157,7 @@
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 172
+        "total": 173
       }
     }
   },

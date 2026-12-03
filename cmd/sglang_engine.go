@@ -277,28 +277,39 @@ func poolMemoryOfSGLang(m sglangengine.PoolMemory) poolMemory {
 	return out
 }
 
-// sglangMemorySection is the open SGLang pool's memory, keyed by the role the Result states it
-// under. The engine refuses P/D disaggregation, so the only pool is the colocated one, and a run
-// reports the first pool it opened. A pool whose memory cannot be split is left out with a
-// warning: the run already sized its engines from the same figures, so this does not happen for a
-// run that started.
+// sglangRoleOf is the role the Result states the scenario's pool at index i under: the pool's own
+// role, so a prefill pool and a decode pool report apart, and "colocated" for an aggregated pool.
+func sglangRoleOf(i int) string {
+	if i >= 0 && i < len(scenarioShape.Roles) {
+		return string(scenarioShape.Roles[i])
+	}
+	return string(deployment.RoleColocated)
+}
+
+// sglangMemorySection is the memory of each SGLang pool the run opened, keyed by the pool's role
+// as the vLLM path keys its pools (prefill and decode for a disaggregated deployment, colocated for
+// an aggregated one). A pool whose memory cannot be split is left out with a warning: the run
+// already sized its engines from the same figures, so this does not happen for a run that started.
 func sglangMemorySection() map[string]poolMemory {
-	indices := sglangKernels.pools()
-	if len(indices) == 0 {
+	out := map[string]poolMemory{}
+	for _, i := range sglangKernels.pools() {
+		role := sglangRoleOf(i)
+		opened, ok := sglangKernels.pool(i)
+		if !ok {
+			logrus.Warnf("reports.kernel.%s.memory omitted: sglang pool %d has a kernel but no opened pool", role, i)
+			continue
+		}
+		m, err := sglangengine.MemoryOfPool(opened, sglangMemorySpec(i))
+		if err != nil {
+			logrus.Warnf("reports.kernel.%s.memory omitted: %v", role, err)
+			continue
+		}
+		out[role] = poolMemoryOfSGLang(m)
+	}
+	if len(out) == 0 {
 		return nil
 	}
-	i := indices[0]
-	opened, ok := sglangKernels.pool(i)
-	if !ok {
-		logrus.Warnf("reports.kernel.colocated.memory omitted: sglang pool %d has a kernel but no opened pool", i)
-		return nil
-	}
-	m, err := sglangengine.MemoryOfPool(opened, sglangMemorySpec(i))
-	if err != nil {
-		logrus.Warnf("reports.kernel.colocated.memory omitted: %v", err)
-		return nil
-	}
-	return map[string]poolMemory{string(deployment.RoleColocated): poolMemoryOfSGLang(m)}
+	return out
 }
 
 // planSubstitutions are the overrides the engine's lowering stated, as machine-readable substitutions on the
@@ -340,12 +351,14 @@ func sglangProvenance(k *latencykernel.Kernel) sim.KernelPoolProvenance {
 	return p
 }
 
-// sglangProvenanceByRole is the Result's kernel section for an SGLang run: the colocated pool's
-// SGLang kernel. An SGLang run has one colocated pool (a disaggregated deployment is refused).
+// sglangProvenanceByRole is the Result's kernel section for an SGLang run: each opened pool's own
+// SGLang kernel, under the role of the pool it priced.
 func sglangProvenanceByRole() map[string]sim.KernelPoolProvenance {
 	out := map[string]sim.KernelPoolProvenance{}
 	for _, i := range sglangKernels.pools() {
-		out[string(deployment.RoleColocated)] = sglangProvenance(sglangKernels.get(i))
+		p := sglangProvenance(sglangKernels.get(i))
+		p.EngineAssumptions = assumptionsOfPool(i)
+		out[sglangRoleOf(i)] = p
 	}
 	return out
 }

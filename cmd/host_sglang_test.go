@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
 	"os"
 	"path/filepath"
@@ -305,5 +306,47 @@ func TestSGLangRunWithNodePoolsOfTwoChipsIsAnswered(t *testing.T) {
 		"--num-instances", "2", "--rate", "4", "--num-requests", "8", "--seed", "1")
 	if err != nil || !completedIs(out, 8) {
 		t.Fatalf("a run with node pools of two chips is answered: %v\n%s", err, lastLines(stderr, 3))
+	}
+}
+
+// A prefill/decode pair of different widths reports each pool under its own role: the memory of
+// the prefill pool (one GPU a replica) and of the decode pool (two), and the kernel evidence of
+// each, not one block under "colocated" that holds the last pool's evidence.
+func TestSGLangPDPairReportsEachPoolsMemoryAndEvidenceUnderItsRole(t *testing.T) {
+	dir := sglangGateScenarios(t, func(_, s string) string {
+		i := strings.Index(s, "  - role: decode")
+		return s[:i] + strings.Replace(s[i:], "tp: 1", "tp: 2", 1)
+	}, "sglang-llama-pd")
+	copyRouterFragment(t, dir)
+	out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-llama-pd.yaml", "--num-instances", "2",
+		"--prefill-instances", "1", "--decode-instances", "1", "--rate", "4", "--num-requests", "6", "--seed", "2")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, lastLines(stderr, 3))
+	}
+	var doc struct {
+		Reports struct {
+			Kernel map[string]struct {
+				Total  int `json:"total"`
+				Memory struct {
+					GPUsPerReplica int `json:"gpus_per_replica"`
+				} `json:"memory"`
+			} `json:"kernel"`
+		} `json:"reports"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	k := doc.Reports.Kernel
+	if _, held := k["colocated"]; held || len(k) != 2 {
+		t.Fatalf("the kernel section holds %d roles (colocated held: %v); want prefill and decode", len(k), held)
+	}
+	if got := k["prefill"].Memory.GPUsPerReplica; got != 1 {
+		t.Errorf("prefill memory: %d GPUs a replica, want 1", got)
+	}
+	if got := k["decode"].Memory.GPUsPerReplica; got != 2 {
+		t.Errorf("decode memory: %d GPUs a replica, want 2", got)
+	}
+	if k["prefill"].Total == 0 || k["decode"].Total == 0 {
+		t.Errorf("a role carries no kernel evidence: prefill %d, decode %d", k["prefill"].Total, k["decode"].Total)
 	}
 }
