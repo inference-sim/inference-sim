@@ -127,7 +127,7 @@ version/commit for the base config and separately for any individual feature tha
 — a recipe can gate one specific feature behind a version or commit newer than the one its base
 config needs (see Step F).
 
-**Step C — Check for sibling precedent first.** `grep -r '"architectures"' substrate/catalog/models/*/config.json` for the same architecture string. If an existing cataloged model already shares it, the catalog/graph-shape analysis is already settled by precedent — don't redo it; go straight to confirming the new model doesn't diverge (different MoE shape, different attention, etc.). This shortcuts Step A and this step only — it does not shortcut Step B (reading the recipe matrix is still needed regardless of architecture precedent). **Still run Step D's current-pin support check** even with strong sibling precedent — the vLLM pin can move between onboardings, so a sibling's support status isn't guaranteed current.
+**Step C — Check for sibling precedent first.** `grep -rh 'architecture:' substrate/catalog/models/*/graph.yaml` for the same architecture string — grep `graph.yaml`, not `config.json`: every entry has a `graph.yaml` with the architecture recorded under `global.architecture`, but `config.json` is absent for hash-pinned entries (`glm-4.6` and any other licence-SHA256-only model), so grepping `config.json` alone silently misses every sibling that isn't allow-listed. If an existing cataloged model already shares it, the catalog/graph-shape analysis is already settled by precedent — don't redo it; go straight to confirming the new model doesn't diverge (different MoE shape, different attention, etc.). This shortcuts Step A and this step only — it does not shortcut Step B (reading the recipe matrix is still needed regardless of architecture precedent). **Still run Step D's current-pin support check** even with strong sibling precedent — the vLLM pin can move between onboardings, so a sibling's support status isn't guaranteed current.
 
 **Step D — Check native-vs-fallback status.** Grep `engines/vllm/surface.json` and
 `engines/vllm/tools/surface/status.json` for the architecture string. BLIS already classifies
@@ -276,21 +276,30 @@ actually touched — then expect the same breadth here, not less.
 afterthought:**
 1. Pin the *canonical* HF repository (never a mirror used in Step A) at an exact revision, with
    the retrieval date, in `model.yaml`.
-2. Check the licence. If it's on BLIS's allow-list, commit `config.json` as-is. If it isn't,
-   commit only its SHA-256 (X12) — open access on HF is not evidence that redistributing the
-   file itself is licensed.
-3. **Check whether `config.json` actually states the checkpoint's stored weight widths.** Some
-   checkpoints (ModelOpt, compressed-tensors, and others) quantize without `config.json` saying
-   so at all — the real widths live in a separate quant-config file (e.g. `hf_quant_config.json`)
-   and each shard's safetensors header. `substrate/catalog/models/deepseek-r1-0528-fp4-v2/model.yaml`
-   is the real precedent: it pins the shard index and every shard header by SHA-256 precisely
-   because `config.json` states no quantization there. Skipping this for a quantized checkpoint
-   silently prices it as BF16 — check for this explicitly, don't assume a successfully-parsed
-   `config.json` is sufficient just because it parses.
+2. Check the licence. If it's on BLIS's allow-list, commit `config.json` as-is. **If it isn't,
+   do not commit `config.json` at all** — commit only its SHA-256 (in `model.yaml`'s `config:`
+   block, X12). `substrate/catalog/models/glm-4.6/` is the real precedent for this case: its
+   directory holds only `graph.yaml` and `model.yaml` (`config: {sha256: ...}`), no `config.json`
+   file at all — and no shard pins either, because nothing about this model's stored widths is
+   ambiguous without one. Open access on HF is not evidence that redistributing the file itself
+   is licensed.
+3. **Separately, check whether `config.json` (or its absence) actually determines the
+   checkpoint's stored weight widths.** Some checkpoints (ModelOpt, compressed-tensors, and
+   others) quantize without `config.json` saying so at all — the real widths live in a separate
+   quant-config file (e.g. `hf_quant_config.json`) and each shard's safetensors header, which
+   then need pinning by hash regardless of whether `config.json` itself is committed.
+   `substrate/catalog/models/deepseek-r1-0528-fp4-v2/model.yaml` is
+   that precedent. Skipping this for a quantized checkpoint silently prices it as BF16 — check
+   for this explicitly, don't assume a successfully-parsed `config.json` is sufficient just
+   because it parses.
 
-Only then derive `substrate/catalog/models/<short-name>/{config.json,graph.yaml,model.yaml}` via
-`substrate/catalog/scripts/derive_graph.py` (its own tests:
-`substrate/catalog/tests/test_derive_graph.py`). Never hand-write `graph.yaml`; never fetch HF
+Only then derive `graph.yaml` (next to `model.yaml`, plus `config.json` only when step 2 allows
+committing it) via `substrate/catalog/scripts/derive_graph.py --model <short-name>`, then its
+`--check`; for a hash-pinned config (step 2's "otherwise" branch), re-deriving also needs
+`scripts/fetch_pinned_configs.py <outdir>` and `derive_graph.py --check --fetched <outdir>
+--allow-unfetched` (`docs/workflows.md` §1 — a plain `--model` run can't re-derive an entry
+whose `config.json` isn't actually committed in the repo). Its own tests:
+`substrate/catalog/tests/test_derive_graph.py`. Never hand-write `graph.yaml`; never fetch HF
 live at run time (NS-6). If the deriver refuses or mis-derives something, that's real deriver
 work, not a sign you're doing something wrong — figure out what's actually needed from how it
 fails and from the precedent commits, rather than assuming the scope in advance. Each
