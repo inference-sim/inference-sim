@@ -42,6 +42,18 @@ class TestSurfaceDiff(unittest.TestCase):
         self.assertEqual([c["id"] for c in d["changed"]], ["engine_default:X.a"])
         self.assertEqual(d["changed"][0]["keys"], {"default": {"from": None, "to": None, "added": True}})
 
+    # Review of #2796 (jgchn): an item whose site moves to another file is changed; one whose site or
+    # lines differ only in line numbers is relined, not dropped; a nested site in a value is compared by file.
+    def test_a_site_in_another_file_is_a_change_and_line_moves_are_relined(self):
+        old = [dict(item("a:moved"), site="x.py:1"), dict(item("a:lines"), site="x.py:1", lines=[3]),
+               dict(item("a:nested"), when={"site": "m.py:4", "op": "eq"})]
+        new = [dict(item("a:moved"), site="y.py:1"), dict(item("a:lines"), site="x.py:9", lines=[7]),
+               dict(item("a:nested"), when={"site": "n.py:4", "op": "eq"})]
+        d = ur.surface_diff(old, new, {})
+        self.assertEqual(sorted(c["id"] for c in d["changed"]), ["a:moved", "a:nested"])
+        self.assertEqual(d["changed"][0]["keys"], {"site": {"from": "x.py:1", "to": "y.py:1"}})
+        self.assertEqual(d["relined"], ["a:lines"])
+
     def test_an_item_whose_value_differs_is_changed_and_keeps_no_old_verdict(self):
         old = [dict(item("engine_default:CacheConfig.DEFAULT_BLOCK_SIZE", "engine_default"), value=16),
                dict(item("engine_default:CacheConfig.cache_dtype", "engine_default"), value="auto"),
@@ -340,7 +352,7 @@ class TestSGLang(unittest.TestCase):
         self.assertEqual({r["id"]: r["keys"] for r in d["changed"]}, {
             "kv_event_merge:BlockStored": {"when": {"from": "tail.medium == event.medium",
                                                     "to": "tail.medium == event.medium and salt"}},
-            "engine_setting:P": {"kind": {"from": "getenv", "to": "env"}}})
+            "engine_setting:P": {"kind": {"from": "getenv", "to": "env"}, "site": {"from": "x.py:1", "to": "environ.py:1000"}}})
         self.assertEqual((d["relined"], d["distance"]["changed"], d["distance"]["relined"]), (["tree_cache:RadixCache"], 2, 1))
 
     def test_a_site_that_moves_to_another_file_is_a_change(self):

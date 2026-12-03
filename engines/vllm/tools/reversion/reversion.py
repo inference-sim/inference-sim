@@ -37,32 +37,34 @@ ENGINES = {"vllm": ("vllm/", "vLLM"), "sglang": ("python/sglang/", "SGLang")}
 
 
 def patterns(old, engine="vllm"):
+    """(pattern, form) pairs: form says how the new version is written back. "bare" writes it as is,
+    "quoted" in double quotes, "wrapped" between the pattern's own two groups."""
     o = re.escape(old)
     # A version ends where a version character does not follow ("0.32.0" is not in "0.32.01").
     end = r"(?![\w.+-])"
     ps = [
-        re.compile(r'(\bengine_version:\s*)"' + o + r'"'),
-        re.compile(r'(\bengine_version:\s*)' + o + r'\b'),
-        re.compile(r'(\bengine:\s*\{\s*kind:\s*' + engine + r',\s*version:\s*\\?")' + o + r'(\\?")'),
-        re.compile(r'(\bUpstreamVersion:\s*)"' + o + r'"'),
-        re.compile(r'(\bEngineVersion:\s*)"' + o + r'"'),
-        re.compile(r'(\(t,\s*)"' + o + r'"'),
+        (re.compile(r'(\bengine_version:\s*)"' + o + r'"'), "quoted"),
+        (re.compile(r'(\bengine_version:\s*)' + o + r'\b'), "bare"),
+        (re.compile(r'(\bengine:\s*\{\s*kind:\s*' + engine + r',\s*version:\s*\\?")' + o + r'(\\?")'), "wrapped"),
+        (re.compile(r'(\bUpstreamVersion:\s*)"' + o + r'"'), "quoted"),
+        (re.compile(r'(\bEngineVersion:\s*)"' + o + r'"'), "quoted"),
+        (re.compile(r'(\(t,\s*)"' + o + r'"'), "quoted"),
     ]
     if engine == "sglang":
         ps += [
-            re.compile(r'(\.Version\s*[!=]=\s*)"' + o + r'"'),
-            re.compile(r'(\["version"\]\s*[!=]=\s*)"' + o + r'"'),
-            re.compile(r'(\bwant sglang )' + o + end),
+            (re.compile(r'(\.Version\s*[!=]=\s*)"' + o + r'"'), "quoted"),
+            (re.compile(r'(\["version"\]\s*[!=]=\s*)"' + o + r'"'), "quoted"),
+            (re.compile(r'(\bwant sglang )' + o + end), "bare"),
         ]
     return ps
 
 
 def rewrite(text, old, new, engine="vllm"):
     n = 0
-    for i, p in enumerate(patterns(old, engine)):
-        if i in (1, 8):
+    for p, form in patterns(old, engine):
+        if form == "bare":
             text, k = p.subn(lambda m: m.group(1) + new, text)
-        elif i == 2:
+        elif form == "wrapped":
             text, k = p.subn(lambda m: m.group(1) + new + m.group(2), text)
         else:
             text, k = p.subn(lambda m: m.group(1) + '"' + new + '"', text)

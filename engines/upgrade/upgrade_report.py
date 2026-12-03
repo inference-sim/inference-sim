@@ -59,10 +59,14 @@ ARCH = re.compile(r"^\s+architecture:\s*(\S+)\s*$", re.M)
 
 
 # The keys of a surface item that are not a fact of the source: what status.json adds (the
-# committed items carry it, the derived ones do not), where the oracle records a divergence, and
-# the line lists. Every other key is compared.
-SURFACE_IGNORED = frozenset(("site", "status", "issue", "reason", "evidence", "why", "citation", "refusal", "recorded",
+# committed items carry it, the derived ones do not) and where the oracle records a divergence.
+# Every other key is compared; a site is compared by file (LINE), so a move to another file is a
+# change and a move within a file is not.
+SURFACE_IGNORED = frozenset(("status", "issue", "reason", "evidence", "why", "citation", "refusal", "recorded",
                              "direct", "divergence_issue", "recorded_in", "lines"))
+# The keys of a surface item that hold only line numbers: a difference in them alone makes the item
+# relined, never changed.
+SURFACE_LINE_KEYS = frozenset(("site", "lines"))
 # The keys of a field declaration that say where it is, not what it is.
 DECLARATION_IGNORED = frozenset(("site", "read_at"))
 # A site in a value ("mem_cache/x.py:430", "a.py:12-14"): compared by file, not by line, so an edit
@@ -77,17 +81,18 @@ def _same(a, b):
     return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
-def _unlined(v):
+def _unlined(v, drop=frozenset()):
+    """v with every site's line numbers removed, and the keys in drop removed from nested records."""
     if isinstance(v, str):
         return LINE.sub(r"\1", v)
     if isinstance(v, list):
-        return [_unlined(x) for x in v]
+        return [_unlined(x, drop) for x in v]
     if isinstance(v, dict):
-        return {k: _unlined(x) for k, x in v.items() if k not in DECLARATION_IGNORED}
+        return {k: _unlined(x, drop) for k, x in v.items() if k not in drop}
     return v
 
 
-def changed_keys(old, new, ignored):
+def changed_keys(old, new, ignored, drop=frozenset()):
     """{key: {"from", "to"}} for each key of two records, but the ignored ones, whose content differs
     (sites inside a value compared by file, not by line). A key on one side only is a change even when
     the other side's value is null: it carries "added" or "removed", and null on the side that lacks it."""
@@ -96,7 +101,7 @@ def changed_keys(old, new, ignored):
         a, b = old.get(k), new.get(k)
         if (k in old) != (k in new):
             out[k] = {"from": a, "to": b, ("added" if k in new else "removed"): True}
-        elif not _same(_unlined(a), _unlined(b)):
+        elif not _same(_unlined(a, drop), _unlined(b, drop)):
             out[k] = {"from": a, "to": b}
     return out
 
@@ -122,7 +127,8 @@ def surface_diff(old_items, new_items, statuses):
     changed, relined = [], []
     for k in sorted(set(old) & set(new)):
         keys = changed_keys(old[k], new[k], SURFACE_IGNORED)
-        if not keys and any(not _same(old[k].get(f), new[k].get(f)) for f in (set(old[k]) | set(new[k])) - SURFACE_IGNORED):
+        if not keys and any(not _same(old[k].get(f), new[k].get(f))
+                            for f in (set(old[k]) | set(new[k])) - (SURFACE_IGNORED - SURFACE_LINE_KEYS)):
             relined.append(k)
         if keys:
             changed.append({"id": k, "category": new[k]["category"], "status": (statuses.get(k) or {}).get("status", "unstatused"),
@@ -195,8 +201,8 @@ def declaration_diff(old, new):
         o, n = old.get(sec) or {}, new.get(sec) or {}
         changed = []
         for k in sorted(set(o) & set(n)):
-            keys = changed_keys(o[k], n[k], DECLARATION_IGNORED) if isinstance(o[k], dict) and isinstance(n[k], dict) \
-                else ({} if _same(_unlined(o[k]), _unlined(n[k])) else {"": {"from": o[k], "to": n[k]}})
+            keys = changed_keys(o[k], n[k], DECLARATION_IGNORED, DECLARATION_IGNORED) if isinstance(o[k], dict) and isinstance(n[k], dict) \
+                else ({} if _same(_unlined(o[k], DECLARATION_IGNORED), _unlined(n[k], DECLARATION_IGNORED)) else {"": {"from": o[k], "to": n[k]}})
             if keys:
                 changed.append({"name": k, "keys": keys})
         out[sec] = {"added": sorted(set(n) - set(o)), "removed": sorted(set(o) - set(n)), "changed": changed}
