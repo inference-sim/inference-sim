@@ -12,7 +12,8 @@ for a non-gpt-oss MXFP4 checkpoint (select_deepseek_v4_mxfp4_moe_backend, oracle
 priority list on SM100 starts with FLASHINFER_TRTLLM_MXFP4_MXFP8 = TrtLlmMxfp4ExpertsModular,
 experts/trtllm_mxfp4_moe.py:287-488). The registry had no ramp for it, so the kernel priced the routed
 experts on the dense NVFP4 linear ramp (gemm_*_nvfp4, fitted on FlashInferCuteDslNvFp4LinearKernel) at the
-NVFP4 peak and with no floor: 1.42x optimistic on SGLang DeepSeek-V4 (lane L10). This family is the
+NVFP4 peak and with no floor, which prices its kernel rows 1.3 to 1.8x fast and SGLang's DeepSeek-V4 on B300
+1.4x optimistic in interactivity (inference-sim#2344). This family is the
 kernel's own ramp and floor, in the form fit_blackwell_fp8_grouped_ramp.py fits for block-FP8:
 
     t = F + T*top_k*6*h*(i/tp) / (FP8_peak * eps_max * T / (T + M_half))
