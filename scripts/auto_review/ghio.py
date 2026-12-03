@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import time
+import urllib.parse
 from typing import Any
 
 import state
@@ -49,6 +51,34 @@ def pr_view(repo: str, pr: int) -> dict[str, Any]:
             return v
         time.sleep(MERGE_WAIT_S)
     return v
+
+
+def waits_met(repo: str, base: str, st: dict[str, Any] | None) -> list[int]:
+    """The ids of the open blocking findings whose waits_on is now on the base: every PR named is
+    merged and every path exists on `base`. A PR or path that is not found is not there yet; any
+    other failure raises."""
+    def found(args: list[str], what: str) -> subprocess.CompletedProcess | None:
+        p = run(args, ok_codes=(0, 1))
+        if p.returncode == 0:
+            return p
+        if "404" in p.stderr or "Not Found" in p.stderr or "Could not resolve" in p.stderr:
+            print(f"::notice::{what} is not there yet", file=sys.stderr)
+            return None
+        raise GhError(f"{' '.join(args[:4])}… exited 1: {p.stderr.strip()[:500]}")
+
+    met = []
+    for f in state.waiting(st or {}):
+        w = f["waits_on"]
+        ok = True
+        for n in w.get("prs") or []:
+            p = found(["gh", "pr", "view", str(n), "--repo", repo, "--json", "state", "-q", ".state"], f"PR #{n}")
+            ok = ok and p is not None and p.stdout.strip() == "MERGED"
+        for path in w.get("paths") or []:
+            ok = ok and found(["gh", "api", "--silent", f"repos/{repo}/contents/{urllib.parse.quote(path)}"
+                               f"?ref={urllib.parse.quote(base)}"], f"{path} on {base}") is not None
+        if ok:
+            met.append(int(f["id"]))
+    return met
 
 
 def status_comment(repo: str, pr: int) -> tuple[int | None, dict[str, Any] | None]:

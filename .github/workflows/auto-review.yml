@@ -43,6 +43,11 @@ on:
   workflow_run:
     workflows: [CI, Auto Review Relay]
     types: [completed]
+  # A push to a base branch may land what a finding waits for (a PR it depends on, a file it
+  # needs). The base-moved job dispatches a run for each PR with such a finding. These are the
+  # bases CI runs for (state.CI_BASES).
+  push:
+    branches: [main, "feature/**", llm-d-r]
   # A manual run does not wait for CI: it covers a CI run that never finishes. The `find-pr` job
   # also dispatches a run, with wait_ci, for a PR whose CI run names no PR (see that job).
   workflow_dispatch:
@@ -104,6 +109,29 @@ jobs:
             gh workflow run auto-review.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" -f pr="$n" -f wait_ci=true
             echo "dispatched a run for #$n"
           done
+
+  # A base branch moved: wake each followed PR into it that has a finding waiting for the base.
+  # Its triage checks whether what it waits for has arrived. No agent.
+  base-moved:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Dispatch a run for each PR waiting on this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: python3 scripts/auto_review/base_moved.py --repo "$GITHUB_REPOSITORY" --branch "$BRANCH" --ref "$REF"
 
   triage:
     if: >-

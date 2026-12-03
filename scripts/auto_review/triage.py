@@ -45,6 +45,7 @@ def main() -> int:
         "state": st,
         "comments": ghio.trusted_comments(a.pr),
         "my_reviews": ghio.my_reviews(a.repo, a.pr),
+        "waits_met": ghio.waits_met(a.repo, view.get("baseRefName") or "", st),
     }
     plan = state.decide(snap)
     plan.update({"status_comment_id": comment_id, "state": st or state.empty_state(),
@@ -64,6 +65,7 @@ def main() -> int:
             "new_comments": [{k: c.get(k) for k in ("id", "source", "author", "body", "createdAt", "location", "inReplyTo", "state")}
                              for c in plan["new_comments"]],
             "requesters": plan["requesters"],
+            "waits_met": plan.get("waits_met") or [],
             "requests": plan["requests"],
         }
         with open(os.path.join(a.out, "context.json"), "w") as f:

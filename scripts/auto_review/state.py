@@ -84,7 +84,7 @@ CHECK_FIRST = ("Each finding is a claim with its evidence, not an instruction. B
 def empty_state() -> dict[str, Any]:
     return {"v": 1, "active": False, "head": None, "tree": "", "requesters": [], "findings": [],
             "handled_up_to": "", "approve_blocked": None, "refused": "", "last_error": "", "run": "",
-            "rounds": 0, "paused": False, "superseded": None, "base": "", "stopped_by": ""}
+            "rounds": 0, "paused": False, "superseded": None, "base": "", "stopped_by": "", "waits_seen": []}
 
 
 def encode_marker(state: dict[str, Any]) -> str:
@@ -197,6 +197,10 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     approving = action == "approve" or approved_now(snap.get("my_reviews", []))
     claims = [c for c in newer if wakes_agent(c, st, pr.get("author") or "", approving)]
     plan["new_comments"] = claims
+    # A finding that waits for a change on the base (a PR to merge, a file to land) is re-checked
+    # once when it arrives; triage reports which have (waits_met), post records them (waits_seen).
+    plan["waits_met"] = sorted(int(i) for i in snap.get("waits_met") or [])
+    arrived = sorted(set(plan["waits_met"]) - {int(i) for i in st.get("waits_seen") or []})
     if st.get("paused"):
         if commands:
             plan["resume"] = True
@@ -208,7 +212,7 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     # No CI run will come for a base CI does not cover, so there is nothing to wait for.
     settled = (snap.get("ci") in ("pass", "fail") or bool(snap.get("force"))
                or not ci_covers(pr.get("base") or "main"))
-    if (moved and settled) or claims:
+    if (moved and settled) or claims or arrived:
         if int(st.get("rounds") or 0) >= int(snap.get("max_rounds") or MAX_ROUNDS):
             if claims:
                 # Leave them unread: a paused loop must not approve past them.
@@ -219,6 +223,8 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
             why.append(f"new head {pr['head'][:7]}, CI {snap.get('ci')}")
         if claims:
             why.append(f"{len(claims)} comment(s) for the review")
+        if arrived:
+            why.append("what " + ", ".join(f"#{i}" for i in arrived) + " waits for is on the base")
         return out("step", "; ".join(why))
     if moved:
         return out("none", f"waiting for CI on {pr['head'][:7]}")
@@ -432,6 +438,32 @@ def pr_people(plan: dict[str, Any]) -> list[str]:
     return sorted({n for n in names if n and not n.endswith("[bot]")})
 
 
+WAIT_PATH_RE = re.compile(r"^(?!/)(?!.*(^|/)\.\.(/|$))[\w./@+-]{1,300}$")
+
+
+def check_waits(fid: int, w: Any) -> dict[str, list] | None:
+    """A finding's `waits_on`: what must be on the base before it can be fixed, as `prs` (numbers
+    of PRs in this repository that must merge) and `paths` (files that must exist on the base).
+    None when the finding waits for nothing. Raises ValueError on any other shape."""
+    if w in (None, {}, []):
+        return None
+    if not isinstance(w, dict) or set(w) - {"prs", "paths"}:
+        raise ValueError(f"finding #{fid} has waits_on {w!r}"[:200])
+    prs, paths = w.get("prs") or [], w.get("paths") or []
+    if (not isinstance(prs, list) or len(prs) > 10
+            or any(not isinstance(n, int) or isinstance(n, bool) or n < 1 for n in prs)):
+        raise ValueError(f"finding #{fid} waits on PRs {prs!r}"[:200])
+    if (not isinstance(paths, list) or len(paths) > 20
+            or any(not isinstance(p, str) or not WAIT_PATH_RE.match(p) for p in paths)):
+        raise ValueError(f"finding #{fid} waits on paths {paths!r}"[:200])
+    return {"prs": sorted(set(prs)), "paths": sorted(set(paths))} if prs or paths else None
+
+
+def waiting(st: dict[str, Any]) -> list[dict[str, Any]]:
+    """The open blocking findings that wait for a change on the base."""
+    return [f for f in st.get("findings", []) if blocking_open(f) and f.get("waits_on")]
+
+
 def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
                     ref_ids: list[str] | None = None, people: list[str] | None = None) -> dict[str, Any]:
     """The agent's result.json, checked against the state it was given. Raises ValueError.
@@ -490,6 +522,7 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
                 raise ValueError(f"finding #{fid} is re-pointed at another comment: {ref!r}"[:200])
         elif ref is not None and str(ref) not in refs:
             raise ValueError(f"finding #{fid} confirms a comment the agent was not shown: {ref!r}"[:200])
+        waits = check_waits(fid, f.get("waits_on", (prev or {}).get("waits_on")))
         title = clean_text(f.get("title") or (prev or {}).get("title"), MAX_TITLE).replace("\n", " ")
         if not title.strip():
             raise ValueError(f"finding #{fid} has no title")
@@ -500,7 +533,7 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
                     "thread": (prev or {}).get("thread"), "note": note,
                     "was": (prev.get("severity") or "high") if rerated else None,
                     "ref": (prev or {}).get("ref") if prev else (str(ref) if ref is not None else None),
-                    "body": body if prev is None else "", "new": prev is None})
+                    "waits_on": waits, "body": body if prev is None else "", "new": prev is None})
     missing = sorted(set(old) - seen)
     if missing:
         raise ValueError(f"earlier findings missing from the result: {missing}")

@@ -54,6 +54,7 @@ Write `$AR/result.json`, and nothing else in `$AR`:
 - **`path`/`line`** anchor a new finding inline. The line must be in `full.diff` (an added or context line on the new side); otherwise leave `line` null and the finding goes in the body.
 - **`body`**: new findings only, in the finding format below.
 - **`ref`**: for a new finding that records a point another reviewer already made, the `id` of their comment in `others.json` (see "Other reviewers"). Keep it unchanged on later rounds. Leave it out otherwise.
+- **`waits_on`**: for a finding that can be fixed only by a change on the base, what it waits for: `{"prs": [2778], "paths": [".claude/skills/x/SKILL.md"]}` (PRs in this repository that must merge, files that must exist on the base). When all of it is on the base, the loop wakes and you re-check the finding. Keep it on later rounds, or change it if what is needed changed.
 - **`replies`**: answers to entries in `new_comments` or `others.json`, by their `id`. Don't write replies for status changes: the workflow posts those in the finding's thread from `note`.
 - **`summary`**: empty when nothing changed that the author needs to read (for example, a round where only an acknowledged comment arrived).
 
@@ -69,7 +70,7 @@ Every finding has a severity:
   - a failing or vacuous test (one that passes without the fix);
   - a false claim in docs, comments or the PR body that a reader would likely act on wrongly, with nothing to catch the mistake (a false claim in the PR body about what the change does is always high);
   - something the closed issue asks for that the PR doesn't do;
-  - a step the change requires that cannot run on the base: a file, skill, workflow, flag or command it names that is not on the base branch (`git cat-file -e origin/<base>:<path>` in `pr-head/`), or a PR it says it depends on that is not merged. It stays open until the base holds what is needed; the author's promise of a merge order does not fix it.
+  - a step the change requires that cannot run on the base: a file, skill, workflow, flag or command it names that is not on the base branch (`git cat-file -e origin/<base>:<path>` in `pr-head/`), or a PR it says it depends on that is not merged. It stays open until the base holds what is needed; the author's promise of a merge order does not fix it. Give it `waits_on` (see Output), so the loop re-checks it when that arrives.
 - **medium** (important): a real weakness that is not wrong today. Examples: a missing test for a case the code handles, an edge case that is unguarded but not reachable from the CLI, an unclear error message, a misleading comment, or a false claim in docs where the main docs are right or a check refuses the wrong use.
 - **low** (nice to have): clearer code, a smaller change, better naming, a cheap simplification.
 
@@ -144,6 +145,7 @@ Read `others.json` before writing any finding. Never post a point someone alread
    - With `delta.diff`: if every changed part touches the code behind an open finding (or adds its test), re-check those findings only. Otherwise also review the new part with the same bar.
    - With `range-diff.txt` (a rebase whose own changes differ): review the PR again, keeping the existing finding numbers.
    - For each open finding, re-run its evidence. Mark it `fixed` with the evidence, or keep it `open`.
+   - `waits_met` in `context.json` lists the findings whose `waits_on` is now on the base. Re-check each against `origin/<base>`, which is already fetched; the PR head may not have moved.
    - If `qa.json` is present, treat its answers as in a first review: they cover the whole PR, not only the new commits.
    - **The depth changed** (a new entry in `requests` asks for a different depth): review the whole PR again at the new depth. Keep the existing findings and their numbers; a narrower depth leaves earlier medium and low findings as they are.
 2. **New comments** (`new_comments`). Skip anything that isn't a claim about the code (thanks, questions to others). A comment that is only a request in `requests` needs no reply.

@@ -131,6 +131,8 @@ class Poster:
         except (ValueError, json.JSONDecodeError) as e:
             return self.fail(f"the review result was invalid ({str(e)[:200]})")
         self.st["rounds"] = int(self.st.get("rounds") or 0) + 1
+        # The arrivals this round has seen: each wakes the agent once.
+        self.st["waits_seen"] = list(self.plan.get("waits_met") or [])
         now = ghio.pr_view(self.repo, self.pr)["headRefOid"]
         if now != self.a.reviewed_head:
             # The PR moved while the agent worked: findings at old lines would mislead. Post
@@ -181,7 +183,8 @@ class Poster:
         if elsewhere:
             self.comment("\n\n---\n\n".join(elsewhere))
         self.st["findings"] = [
-            {k: f.get(k) for k in ("id", "status", "severity", "title", "path", "line", "source", "note", "ref")}
+            {k: f.get(k) for k in ("id", "status", "severity", "title", "path", "line", "source", "note", "ref",
+                                   "waits_on")}
             | {"thread": threads.get(f["id"], f.get("thread"))}
             for f in clean["findings"]]
 

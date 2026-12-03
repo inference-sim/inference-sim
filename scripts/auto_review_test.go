@@ -368,7 +368,7 @@ func TestAutoReview_OnlyThePostJobWrites(t *testing.T) {
 	}
 	for name, j := range jobs {
 		for scope, level := range j.Permissions {
-			if level == "write" && name != "post" && (name != "find-pr" || scope != "actions") {
+			if level == "write" && name != "post" && ((name != "find-pr" && name != "base-moved") || scope != "actions") {
 				t.Errorf("job %s has %s: write; only post may write", name, scope)
 			}
 		}
@@ -861,6 +861,7 @@ func fakeGh(t *testing.T, head string, unknown int) (dir string, env []string) {
 	dir = t.TempDir()
 	script := `#!/bin/bash
 echo "$*" >> "$FAKE_DIR/calls"
+for x in "$@"; do case "$x" in body=@*) cat "${x#body=@}" >> "$FAKE_DIR/bodies"; echo >> "$FAKE_DIR/bodies";; esac; done
 case "$*" in
   "pr view"*)
     n=$(cat "$FAKE_DIR/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_DIR/n"
@@ -1212,5 +1213,210 @@ func TestAutoReview_PrepareReportsTheQuestions(t *testing.T) {
 	}
 	if out := run("step", head); !strings.Contains(out, "qa=false") {
 		t.Errorf("a re-check whose head did not move asks the questions:\n%s", out)
+	}
+}
+
+// A finding that waits for a change on the base wakes the agent once when it arrives: triage
+// reports the findings whose waits are met, and post records what a round has seen.
+func TestAutoReview_ArrivalOnTheBaseWakesOnce(t *testing.T) {
+	f := finding(1, "open")
+	f["waits_on"] = map[string]any{"prs": []int{5}}
+	st := activeState("h", f)
+	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h", "mergeable": "MERGEABLE"}, "state": st,
+		"ci": "pass", "comments": []any{}, "my_reviews": []any{}, "waits_met": []int{1}}
+	if got, _, out := arState(t, "decide", snap); got["mode"] != "step" {
+		t.Errorf("what #1 waits for arrived, but the agent was not woken:\n%s", out)
+	}
+	st["waits_seen"] = []int{1}
+	if got, _, out := arState(t, "decide", snap); got["mode"] == "step" {
+		t.Errorf("an arrival the last round saw woke the agent again:\n%s", out)
+	}
+	delete(snap, "waits_met")
+	st["waits_seen"] = []int{}
+	if got, _, out := arState(t, "decide", snap); got["mode"] == "step" {
+		t.Errorf("nothing arrived, but the agent was woken:\n%s", out)
+	}
+}
+
+// waits_on names PRs in this repository and paths on the base, and nothing else; an earlier
+// finding keeps its own unless the agent changes it.
+func TestAutoReview_WaitsOnIsChecked(t *testing.T) {
+	prev := finding(1, "open")
+	prev["waits_on"] = map[string]any{"prs": []int{5}, "paths": []string{}}
+	result := func(w any) map[string]any {
+		f := map[string]any{"id": 1, "status": "open", "severity": "high", "title": "t"}
+		if w != nil {
+			f["waits_on"] = w
+		}
+		return map[string]any{"state": activeState("h", prev), "result": map[string]any{"summary": "", "findings": []any{f}}}
+	}
+	got, code, out := arState(t, "validate", result(nil))
+	if code != 0 {
+		t.Fatalf("validate failed: %s", out)
+	}
+	if w, _ := got["findings"].([]any)[0].(map[string]any)["waits_on"].(map[string]any); w == nil || len(w["prs"].([]any)) != 1 {
+		t.Errorf("an earlier finding lost its waits_on: %s", out)
+	}
+	if _, code, out := arState(t, "validate", result(map[string]any{"paths": []string{".claude/skills/x/SKILL.md"}, "prs": []int{2778}})); code != 0 {
+		t.Errorf("a valid waits_on was refused: %s", out)
+	}
+	for _, bad := range []any{
+		map[string]any{"paths": []string{"../etc/passwd"}},
+		map[string]any{"paths": []string{"/abs"}},
+		map[string]any{"prs": []any{"12"}},
+		map[string]any{"prs": []int{0}},
+		map[string]any{"issues": []int{3}},
+		"2778",
+	} {
+		if _, code, _ := arState(t, "validate", result(bad)); code == 0 {
+			t.Errorf("waits_on %v was accepted", bad)
+		}
+	}
+}
+
+// The arrival check: a merged PR and a present path count; an open or missing PR, or a missing
+// path, does not; any other gh failure raises rather than reading as "not there".
+func TestAutoReview_WaitsMetAsksTheBase(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/bash
+case "$*" in
+  "pr view 5 "*) echo MERGED;;
+  "pr view 6 "*) echo OPEN;;
+  "pr view 7 "*) echo "GraphQL: Could not resolve to a PullRequest" >&2; exit 1;;
+  *"contents/here.md?ref=main"*) exit 0;;
+  *"contents/boom.md"*) echo "HTTP 500: server error" >&2; exit 1;;
+  *contents/*) echo "gh: Not Found (HTTP 404)" >&2; exit 1;;
+  *) echo "unexpected: $*" >&2; exit 2;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	mk := func(id int, prs []int, paths []string) map[string]any {
+		f := finding(id, "open")
+		f["waits_on"] = map[string]any{"prs": prs, "paths": paths}
+		return f
+	}
+	st := activeState("h", mk(1, []int{5}, []string{"here.md"}), mk(2, []int{6}, nil), mk(3, []int{7}, nil),
+		mk(4, nil, []string{"gone.md"}), mk(5, []int{5}, []string{"gone.md"}))
+	b, _ := json.Marshal(st)
+	code := "import json,sys; sys.path.insert(0,'auto_review'); import ghio; print(json.dumps(ghio.waits_met('o/r','main',json.loads(sys.argv[1]))))"
+	out, rc := runWith(t, env, "-c", code, string(b))
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if rc != 0 || lines[len(lines)-1] != "[1]" {
+		t.Errorf("waits met = %q (exit %d), want [1]", out, rc)
+	}
+	boom := activeState("h", mk(1, nil, []string{"boom.md"}))
+	b, _ = json.Marshal(boom)
+	if out, rc := runWith(t, env, "-c", code, string(b)); rc == 0 {
+		t.Errorf("a server error read as not there: %s", out)
+	}
+}
+
+// A push to a base CI covers wakes base-moved, which only dispatches; the bases are CI_BASES.
+func TestAutoReview_BaseMovedJob(t *testing.T) {
+	wf, jobs, _ := loadAutoReview(t)
+	push, _ := wf["on"].(map[string]any)["push"].(map[string]any)
+	var got []string
+	for _, b := range push["branches"].([]any) {
+		got = append(got, b.(string))
+	}
+	out, _ := runPy(t, "", "-c", "import sys; sys.path.insert(0,'auto_review'); import state; print(','.join(state.CI_BASES))")
+	if want := strings.TrimSpace(out); strings.Join(got, ",") != want {
+		t.Errorf("push branches %v, want state.CI_BASES %s", got, want)
+	}
+	j, ok := jobs["base-moved"]
+	if !ok || j.If != "github.event_name == 'push'" {
+		t.Fatalf("no base-moved job, or it runs on more than a push: %q", j.If)
+	}
+	for scope, level := range j.Permissions {
+		if level == "write" && scope != "actions" {
+			t.Errorf("base-moved has %s: write; it needs only actions: write to dispatch", scope)
+		}
+	}
+	if strings.Contains(jobs["triage"].If, "'push'") {
+		t.Errorf("a push must not start triage directly: it names no PR")
+	}
+}
+
+// base_moved.py dispatches a run only for a followed PR whose open blocking finding waits on the
+// base, and asks it to wait for CI like an event-driven run.
+func TestAutoReview_BaseMovedDispatchesWaitingPRs(t *testing.T) {
+	dir := t.TempDir()
+	waits := finding(1, "open")
+	waits["waits_on"] = map[string]any{"prs": []int{9}, "paths": []string{}}
+	bodies := map[string]any{"3": activeState("h", waits), "4": activeState("h", finding(1, "open"))}
+	enc := "import json,sys; sys.path.insert(0,'auto_review'); import state\n" +
+		"for n, st in json.loads(sys.argv[1]).items():\n" +
+		"    c = [{'id': int(n), 'user': {'login': state.BOT}, 'body': state.encode_marker(st)}]\n" +
+		"    open(sys.argv[2] + '/c' + n + '.json', 'w').write(json.dumps([c]))\n"
+	b, _ := json.Marshal(bodies)
+	if out, rc := runPy(t, "", "-c", enc, string(b), dir); rc != 0 {
+		t.Fatalf("encode: %s", out)
+	}
+	script := `#!/bin/bash
+echo "$*" >> "$FAKE_DIR/calls"
+case "$*" in
+  "pr list"*) echo '[{"number":3},{"number":4}]';;
+  *"issues/3/comments"*) cat "$FAKE_DIR/c3.json";;
+  *"issues/4/comments"*) cat "$FAKE_DIR/c4.json";;
+  "workflow run"*) ;;
+  *) echo "unexpected: $*" >&2; exit 2;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE_DIR="+dir)
+	if out, rc := runWith(t, env, "auto_review/base_moved.py", "--repo", "o/r", "--branch", "main", "--ref", "main"); rc != 0 {
+		t.Fatalf("base_moved.py exit %d: %s", rc, out)
+	}
+	calls := readFileOrFail(t, filepath.Join(dir, "calls"))
+	if !strings.Contains(calls, "workflow run auto-review.yml --repo o/r --ref main -f pr=3 -f wait_ci=true") {
+		t.Errorf("no run dispatched for the waiting PR:\n%s", calls)
+	}
+	if strings.Contains(calls, "pr=4") {
+		t.Errorf("a PR with nothing waiting on the base was dispatched:\n%s", calls)
+	}
+	if !strings.Contains(calls, "--base main") {
+		t.Errorf("PRs into other bases were considered:\n%s", calls)
+	}
+}
+
+// A review round records the arrivals it saw, so each wakes the agent once, and keeps each
+// finding's waits_on in the state.
+func TestAutoReview_PostRecordsWhatArrived(t *testing.T) {
+	dir, env := fakeGh(t, "h1", 0)
+	ar := t.TempDir()
+	f := finding(1, "open")
+	f["waits_on"] = map[string]any{"prs": []int{9}, "paths": []string{}}
+	plan := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
+		"state": activeState("h1", f), "new_comments": []any{}, "others": []any{}, "waits_met": []int{1},
+		"status_comment_id": nil, "base": "main"}
+	result := map[string]any{"summary": "", "findings": []any{map[string]any{"id": 1, "status": "open", "severity": "high"}}}
+	for name, v := range map[string]any{"plan.json": plan, "result.json": result} {
+		b, _ := json.Marshal(v)
+		if err := os.WriteFile(filepath.Join(ar, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u",
+		"--reviewed-head", "h1", "--reviewed-tree", "t", "--review-outcome", "success"); code != 0 {
+		t.Fatalf("post.py exit %d: %s", code, out)
+	}
+	bodies := readFileOrFail(t, filepath.Join(dir, "bodies"))
+	dec := "import json,sys; sys.path.insert(0,'auto_review'); import state\n" +
+		"print(json.dumps(state.decode_marker(sys.stdin.read())))"
+	out, rc := runPy(t, bodies, "-c", dec)
+	var st map[string]any
+	if rc != 0 || json.Unmarshal([]byte(strings.TrimSpace(out)), &st) != nil || st == nil {
+		t.Fatalf("no state in the posted status: %s", out)
+	}
+	if seen, _ := st["waits_seen"].([]any); len(seen) != 1 || seen[0] != float64(1) {
+		t.Errorf("waits_seen = %v, want [1]", st["waits_seen"])
+	}
+	if w, _ := st["findings"].([]any)[0].(map[string]any)["waits_on"].(map[string]any); w == nil {
+		t.Errorf("the finding's waits_on was not kept: %v", st["findings"])
 	}
 }
