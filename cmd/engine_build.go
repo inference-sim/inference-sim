@@ -1924,7 +1924,7 @@ func weightLoadTime(k kernel.Kernel, gpusPerNode int, tier string, tpDegree int)
 // scenario's opened kernel otherwise.
 func weightLoader(def *engineModel, variants map[string]*poolChip) func(gpu, tier string, tpDegree int) (time.Duration, error) {
 	if def == nil && adoptedSGLang != nil {
-		return adoptedSGLang.weightLoader()
+		return adoptedSGLang.weightLoader(variants)
 	}
 	return func(gpu, tier string, tpDegree int) (time.Duration, error) {
 		m := def
@@ -1943,7 +1943,7 @@ func requireWeightSource(tier string, def *engineModel, variants map[string]*poo
 		return
 	}
 	if def == nil && adoptedSGLang != nil {
-		adoptedSGLang.requireWeightSource(tier)
+		adoptedSGLang.requireWeightSource(tier, variants)
 		return
 	}
 	chips := map[string]*engineModel{gpu: def}

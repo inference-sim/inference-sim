@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -31,7 +32,9 @@ import (
 type adoptedSGLangRun struct {
 	// inputs are the kernel's inputs of the pool, opened with SGLang's rules and lowering: the
 	// neutral facts of the deployment (the chip, the model graph, the cluster).
-	inputs     latencykernel.Inputs
+	inputs latencykernel.Inputs
+	// k is the pool's SGLang kernel, which prices its host work and its weight loads.
+	k          *latencykernel.Kernel
 	packaging  scenario.Packaging
 	adopted    engine.Adopted
 	drafting   engine.DraftSpec
@@ -40,54 +43,78 @@ type adoptedSGLangRun struct {
 
 var adoptedSGLang *adoptedSGLangRun
 
+// openedSGLangPool is the first pool of an SGLang scenario opened and adopted.
+type openedSGLangPool struct {
+	run   *adoptedSGLangRun
+	sc    *scenario.Scenario
+	dep   *deployment.Deployment
+	shape scenarioShapeT
+	eng   engine.Engine
+}
+
+// openSGLangPool reads the scenario file name in dir, builds the engine it names for its first
+// pool, and adopts what the engine states. It sets no global of the run, so a variant of the
+// scenario for another chip (SIM-17) is opened the same way, once.
+func openSGLangPool(name, dir string, ref engineRef) (openedSGLangPool, error) {
+	data := mustRunData()
+	path := filepath.Join(dir, name)
+	sc, dep, err := blisschemas.LoadBundle(path)
+	if err != nil {
+		return openedSGLangPool{}, err
+	}
+	shape := neutralShape(sc.Model, sc, dep, ref.Version)
+	if !slices.Contains(shape.Roles, deployment.RolePrefill) && len(shape.Roles) > 1 {
+		return openedSGLangPool{}, fmt.Errorf("states %d colocated pools; a run simulates one colocated "+
+			"engine, so state one pool and scale it with --num-instances", len(shape.Roles))
+	}
+	in, err := latencykernel.OpenInputs(name, sglangRepos(dir, data), 0)
+	if err != nil {
+		return openedSGLangPool{}, err
+	}
+	pk, err := in.Scenario.Cluster.Packaging(in.Chip)
+	if err != nil {
+		return openedSGLangPool{}, err
+	}
+	registerContractEngines()
+	eng, err := newContractEngine(engine.Spec{Kind: ref.Kind, UpstreamVersion: ref.Version,
+		Roots: contractRoots(path), Pool: 0, Seed: seed}, data)
+	if err != nil {
+		return openedSGLangPool{}, fmt.Errorf("engine %s: %w", ref, err)
+	}
+	k := sglangKernels.get(0)
+	a, err := engine.Adopt(eng)
+	if err != nil {
+		return openedSGLangPool{}, fmt.Errorf("engine %s: %w", ref, err)
+	}
+	// The roles the engine serves decide which pools the host may start: a pool in a role the
+	// engine does not serve is refused before any request is made, not run and dropped.
+	for _, r := range shape.Roles {
+		if !slices.Contains(a.Facts.Roles, engine.Role(r)) {
+			return openedSGLangPool{}, fmt.Errorf("engine %s: %s", ref, roleRefusal(r, a.Facts.Roles))
+		}
+	}
+	s := &adoptedSGLangRun{inputs: in, packaging: pk, adopted: a, k: k}
+	if d, ok := eng.(engine.Drafting); ok && a.Plan.Drafts.Chain > 0 {
+		s.drafting, s.speculates = d.Drafting(), true
+		if err := s.drafting.Validate(); err != nil {
+			return openedSGLangPool{}, fmt.Errorf("engine %s: %w", ref, err)
+		}
+	}
+	return openedSGLangPool{run: s, sc: sc, dep: dep, shape: shape, eng: eng}, nil
+}
+
 // adoptSGLangRun adopts the scenario's first pool for an SGLang run and sets the run's host-side
 // state from it.
 func adoptSGLangRun(cmd *cobra.Command, ref engineRef) {
 	sglangKernels.reset()
 	adoptedSGLang = nil
 	kernelOpened, kernelPDOpened = nil, nil
-	data := mustRunData()
-	sc, dep, err := blisschemas.LoadBundle(engineScenarioPath())
+	o, err := openSGLangPool(kernelScenario, kernelScenarioDir, ref)
 	if err != nil {
 		logrus.Fatalf("scenario %q: %v", kernelScenario, err)
 	}
-	shape := neutralShape(sc.Model, sc, dep, ref.Version)
-	if !slices.Contains(shape.Roles, deployment.RolePrefill) && len(shape.Roles) > 1 {
-		logrus.Fatalf("scenario %q states %d colocated pools; a run simulates one colocated "+
-			"engine, so state one pool and scale it with --num-instances", kernelScenario, len(shape.Roles))
-	}
-	in, err := latencykernel.OpenInputs(kernelScenario, sglangRepos(kernelScenarioDir, data), 0)
-	if err != nil {
-		logrus.Fatalf("scenario %q: %v", kernelScenario, err)
-	}
-	pk, err := in.Scenario.Cluster.Packaging(in.Chip)
-	if err != nil {
-		logrus.Fatalf("scenario %q: %v", kernelScenario, err)
-	}
-	registerContractEngines()
-	eng, err := newContractEngine(engine.Spec{Kind: ref.Kind, UpstreamVersion: ref.Version,
-		Roots: contractRoots(engineScenarioPath()), Pool: 0, Seed: seed}, data)
-	if err != nil {
-		logrus.Fatalf("scenario %q: engine %s: %v", kernelScenario, ref, err)
-	}
-	a, err := engine.Adopt(eng)
-	if err != nil {
-		logrus.Fatalf("scenario %q: engine %s: %v", kernelScenario, ref, err)
-	}
-	// The roles the engine serves decide which pools the host may start: a pool in a role the
-	// engine does not serve is refused before any request is made, not run and dropped.
-	for _, r := range shape.Roles {
-		if !slices.Contains(a.Facts.Roles, engine.Role(r)) {
-			logrus.Fatalf("scenario %q: engine %s: %s", kernelScenario, ref, roleRefusal(r, a.Facts.Roles))
-		}
-	}
-	s := &adoptedSGLangRun{inputs: in, packaging: pk, adopted: a}
-	if d, ok := eng.(engine.Drafting); ok && a.Plan.Drafts.Chain > 0 {
-		s.drafting, s.speculates = d.Drafting(), true
-		if err := s.drafting.Validate(); err != nil {
-			logrus.Fatalf("scenario %q: engine %s: %v", kernelScenario, ref, err)
-		}
-	}
+	s, sc, dep, shape, eng := o.run, o.sc, o.dep, o.shape, o.eng
+	a, in := s.adopted, s.inputs
 	adoptedSGLang = s
 
 	// The facts the scenario states of the deployment, engine-neutrally.
@@ -205,9 +232,8 @@ func (h hostCosts) PostDecodeFixedOverhead() int64         { return h.post.Micro
 
 // latency is the host's latency model of the pool, from the pool's SGLang kernel.
 func (s *adoptedSGLangRun) latency() latencyModel {
-	k := sglangKernels.get(0)
 	hc := hostCosts{}
-	if k != nil {
+	if k := s.k; k != nil {
 		hc.post, hc.perToken = k.CompletionOverhead(), k.OutputTokenOverhead()
 	}
 	if st, ok := s.adopted.Facts.Stream.Get(); ok {
@@ -216,19 +242,38 @@ func (s *adoptedSGLangRun) latency() latencyModel {
 	return hc
 }
 
-// weightLoader prices the load of an instance's weights from a tier on the pool's kernel.
-func (s *adoptedSGLangRun) weightLoader() func(gpu, tier string, tpDegree int) (time.Duration, error) {
-	return func(_, tier string, tpDegree int) (time.Duration, error) {
-		return weightLoadTime(sglangKernels.get(0), s.packaging.GPUsPerNode, tier, tpDegree)
+// weightLoader prices the load of an instance's weights from a tier on the kernel of the chip the
+// instance is placed on: the scenario's own, or the variant opened for another chip (SIM-17).
+func (s *adoptedSGLangRun) weightLoader(variants map[string]*poolChip) func(gpu, tier string, tpDegree int) (time.Duration, error) {
+	return func(g, tier string, tpDegree int) (time.Duration, error) {
+		run := s
+		if v, ok := variants[strings.ToLower(g)]; ok && v.sg != nil {
+			run = v.sg
+		}
+		return weightLoadTime(run.k, run.packaging.GPUsPerNode, tier, tpDegree)
 	}
 }
 
-// requireWeightSource refuses a weight source the pool's kernel cannot price.
-func (s *adoptedSGLangRun) requireWeightSource(tier string) {
-	if d := sglangKernels.get(0).TierTime(tier, kernel.DirectionFromTier, 1, 1); d < 0 || d >= time.Duration(math.MaxInt64/4) {
-		logrus.Fatalf("policy bundle instance_lifecycle.weight_source %q cannot be priced on chip %q: the coefficient sets "+
-			"of the scenario carry no %s, %s and %s for it (the registry set cost-model-offload-tiers; the catalog's "+
-			"storage tiers are in catalog/devices/storage.yaml)", tier, gpu, coefficient.OffloadTierReadRate(tier),
-			coefficient.OffloadTierWriteRate(tier), coefficient.OffloadTierBaseLatency(tier))
+// requireWeightSource refuses a weight source that the kernel of any chip the run places instances
+// on cannot price.
+func (s *adoptedSGLangRun) requireWeightSource(tier string, variants map[string]*poolChip) {
+	chips := map[string]*adoptedSGLangRun{gpu: s}
+	for _, v := range variants {
+		if v.sg != nil {
+			chips[v.chip] = v.sg
+		}
+	}
+	names := make([]string, 0, len(chips))
+	for c := range chips {
+		names = append(names, c)
+	}
+	slices.Sort(names)
+	for _, c := range names {
+		if d := chips[c].k.TierTime(tier, kernel.DirectionFromTier, 1, 1); d < 0 || d >= time.Duration(math.MaxInt64/4) {
+			logrus.Fatalf("policy bundle instance_lifecycle.weight_source %q cannot be priced on chip %q: the coefficient sets "+
+				"of the scenario carry no %s, %s and %s for it (the registry set cost-model-offload-tiers; the catalog's "+
+				"storage tiers are in catalog/devices/storage.yaml)", tier, c, coefficient.OffloadTierReadRate(tier),
+				coefficient.OffloadTierWriteRate(tier), coefficient.OffloadTierBaseLatency(tier))
+		}
 	}
 }

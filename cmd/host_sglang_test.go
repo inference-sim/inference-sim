@@ -208,3 +208,26 @@ func copyRouterFragment(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 }
+
+// An SGLang run whose policy bundle places instances in node pools of two chips is answered, each
+// instance priced on its pool's chip (SIM-17): the variant for the second chip is opened through
+// the engine, once, and no pool is refused for carrying another chip than the scenario's.
+func TestSGLangRunWithNodePoolsOfTwoChipsIsAnswered(t *testing.T) {
+	dir := sglangGateScenarios(t, func(_, s string) string {
+		s = strings.Replace(s, "  nodes: 1\n", "  nodes: 2\n  pools:\n    - name: fast\n      hardware: h100\n    - name: older\n      hardware: h200\n", 1)
+		return strings.Replace(s, "    nodes: 1\n", "    nodes: 2\n", 1)
+	}, "sglang-llama-stated")
+	bundle := filepath.Join(dir, "bundle.yaml")
+	text := "node_pools:\n" +
+		"  - {name: fast, gpu_type: h100, gpus_per_node: 8, gpu_memory_gib: 79.1895752, initial_nodes: 1, min_nodes: 1, max_nodes: 1, cost_per_hour: 20}\n" +
+		"  - {name: older, gpu_type: h200, gpus_per_node: 8, gpu_memory_gib: 139.80072021, initial_nodes: 1, min_nodes: 1, max_nodes: 1, cost_per_hour: 32}\n" +
+		"instance_lifecycle:\n  warm_start_initial_instances: true\n"
+	if err := os.WriteFile(bundle, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-llama-stated.yaml", "--policy-config", bundle,
+		"--num-instances", "2", "--rate", "4", "--num-requests", "8", "--seed", "1")
+	if err != nil || !completedIs(out, 8) {
+		t.Fatalf("a run with node pools of two chips is answered: %v\n%s", err, lastLines(stderr, 3))
+	}
+}
