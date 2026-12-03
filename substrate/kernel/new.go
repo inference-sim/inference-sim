@@ -1860,6 +1860,10 @@ type gemmFit struct {
 	// weightOnly is a weight-only kernel's own measured ramp (Marlin W8A16 or W4A16), which
 	// the registry validated with experts divided by their tensor-parallel slice.
 	weightOnly bool
+	// tileBreak and tileFactor are a grouped kernel's tile steps: its time is multiplied by tileFactor[i] once the
+	// tokens each expert receives (tokens x top_k / experts) pass tileBreak[i]. hasTile says the registry carries them.
+	tileBreak, tileFactor [2]float64
+	hasTile               bool
 	// rankOwn is a ramp fitted on each rank's own routed FLOPs (its tensor-parallel slice of
 	// every expert), as a weight-only one is: the routed term divides the expert work by the
 	// slice for it (step.go, dpSlice). The grouped ramps per MoE backend are fitted that way.
@@ -2108,6 +2112,18 @@ func (k *Kernel) groupedExperts(grouped bool) string {
 	return ""
 }
 
+// tileScale is the multiplier a grouped kernel's tile steps put on its time at this many tokens per expert: 1 up to
+// the first break, then each step's factor (an absolute multiplier, not cumulative).
+func (f gemmFit) tileScale(tokensPerExpert float64) float64 {
+	switch {
+	case !f.hasTile || tokensPerExpert <= f.tileBreak[0]:
+		return 1
+	case tokensPerExpert <= f.tileBreak[1]:
+		return f.tileFactor[0]
+	}
+	return f.tileFactor[1]
+}
+
 // liftFit reads one fit's ramp. The asymptote and half-max are required; the shape-aware
 // pair is opt-in by its presence, and both are required together: a k factor without an n
 // factor is a different law, not a partial one, and fitting one of the two leaves the
@@ -2126,6 +2142,24 @@ func (k *Kernel) liftFit(c *resolve.Coefficients, spec fitSpec) (gemmFit, error)
 	}
 	if err := mustPositive("gemm_eps_max_"+spec.suffix, fit.epsMax); err != nil {
 		return gemmFit{}, err
+	}
+	if c.Has("gemm_tile_break_1_" + spec.suffix) {
+		for i := range fit.tileBreak {
+			n := strconv.Itoa(i + 1)
+			if fit.tileBreak[i], err = c.Value("gemm_tile_break_" + n + "_" + spec.suffix); err != nil {
+				return gemmFit{}, fmt.Errorf("tile step %s: %w", n, err)
+			}
+			if fit.tileFactor[i], err = c.Value("gemm_tile_factor_" + n + "_" + spec.suffix); err != nil {
+				return gemmFit{}, fmt.Errorf("tile step %s: %w", n, err)
+			}
+			if err := mustPositive("gemm_tile_factor_"+n+"_"+spec.suffix, fit.tileFactor[i]); err != nil {
+				return gemmFit{}, err
+			}
+		}
+		if fit.tileBreak[0] >= fit.tileBreak[1] {
+			return gemmFit{}, fmt.Errorf("%s: the tile breaks %g and %g are not increasing", spec.suffix, fit.tileBreak[0], fit.tileBreak[1])
+		}
+		fit.hasTile = true
 	}
 	nHalf, nErr := c.Value("gemm_n_half_" + spec.suffix)
 	kHalf, kErr := c.Value("gemm_k_half_" + spec.suffix)

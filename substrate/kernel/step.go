@@ -428,6 +428,8 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		// compose with its own compute the way the dense primitives do. See the composition
 		// below.
 		var routedWeightBytes float64
+		// routedTPE is the tokens each expert receives at this step, which a grouped kernel's tile steps read.
+		var routedTPE float64
 		// attnSMSeconds is prefill attention, which binds on compute where decode binds on
 		// bandwidth. kvFallback records that a decode request had no measured form, so the
 		// raw KV read is charged instead.
@@ -543,6 +545,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			// -14.9% at dp=1 tep2, -34.0% at dp=2 and -46.7% at dp=4, ordering by dp.
 			routedTokens := tokensF * s.funnel
 			eg := k.geom(l)
+			routedTPE = routedTokens * float64(l.TopK) / math.Max(float64(eg.total), 1)
 			routedPerRank := routedTokens * float64(l.TopK) * eg.share
 			// With expert parallelism off, the MoE is flattened over dp x tp (see expertTensorShards),
 			// so each rank computes its 1/(dp x tp) slice of every expert for the funnel's tokens.
@@ -948,6 +951,12 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			routedSM += fit.floor
 		}
 		routedHBM := routedWeightBytes / k.hbmBytesPerSecond
+		if routedFLOPs > 0 {
+			// The kernel's tile steps scale its whole time, floor, compute and weight read alike.
+			tile := k.fit(l.RoutedFormat, true).tileScale(routedTPE)
+			routedSM *= tile
+			routedHBM *= tile
+		}
 		routed := routedSM + routedHBM
 
 		// Each half of the routed cost is charged to the resource that actually does it, so

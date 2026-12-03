@@ -54,11 +54,14 @@ build for the MoE grouped GEMM, and no SGLang table exists, so these entries can
 the fit's interval recorded, and are regraded `measured` and keyed when a release lists the build. The
 kernel reads them only where the plan states the experts kernel (plan.ExpertsFlashInferTRTLLMMXFP4).
 
-KNOWN LIMITS, measured against the kernel rows (S1 SGLang 0.5.21, V4-Pro geometry, predicted / measured signed median).
-The kernel's time steps up between 512 and 768 tokens (a tile change: 311 to 452 us at tp 8 on B200) and then climbs to
-880 us at 12,288 tokens, which no smooth ramp carries. The fit is within 1.05 of the rows at 257-1024 tokens, under-predicts
-at 513-8192 tokens (tp 8: 0.73 and 0.85) and over-predicts tp 1 above 4096 tokens (1.5). Extending the M_half grid to 65,536
-gives the same optimum, and a max composition fits worse (held-out 1.303x), so the sum form with one saturating ramp stands.
+THE TILE STEPS. The kernel's time is not one smooth ramp: on every geometry it steps up (x1.2-1.5) once each expert
+receives more than about 8 tokens (tokens x top_k / experts; V4-Pro tp 8 on B200: 512 -> 768 tokens, 311 -> 452 us), and
+again (x1.6-2.0) between 192 and 219-288 tokens an expert, where the kernel changes tile configuration. The registry holds
+scalars only, so the steps are two breaks (tokens per expert) and two factors that multiply the whole routed time (floor,
+compute and weight read); the ramp is refitted on measured / factor and the factors on the ramp, alternately, four rounds.
+The breaks are read off the training geometries before the fit (TILE_BREAKS, BREAK_CI), the factors are fitted. What stays:
+the fit is within 1.05-1.1 of the rows at 257-1024 tokens, and tp 1 above 4096 tokens is over-predicted (a smooth
+saturating ramp against a kernel that autotunes a new tile each octave).
 
 INTERVALS (VAL-10). `ci95` is the 2.5 and 97.5 percentiles of 200 bootstrap refits that resample WHOLE
 SWEEPS (one geometry at one tp, all token counts), each refit searched on a local grid around the full
@@ -102,7 +105,14 @@ OTHER_ENGINE = ("vllm", "0.30.0",
 MAX_TP = 8
 PARTS = [("b200_sxm", "b200"), ("b300_sxm", "b300"), ("gb200", "gb200-nvl72"), ("gb300", "gb300")]
 OPX_PART = {"b200": "b200", "b300": "b300"}
-NAMES = tuple(f"gemm_{p}_{SUFFIX}" for p in ("eps_max", "m_half", "floor"))
+NAMES = tuple(f"gemm_{p}_{SUFFIX}" for p in ("eps_max", "m_half", "floor", "tile_break_1", "tile_break_2",
+                                              "tile_factor_1", "tile_factor_2"))
+# The kernel's tile steps, in tokens per expert (tokens x top_k / experts), read off the TRAINING geometries' rows
+# before the fit: every geometry's time steps up (x1.2-1.5) between 8 and 9-12 tokens an expert (V4-Pro: 512 -> 768
+# tokens, 311 -> 452 us at tp 8 on B200) and again (x1.6-2.0) between 192 and 219-288. Each break sits between the
+# last token count measured below the step and the first above it on every training geometry; BREAK_CI is that bracket.
+TILE_BREAKS = (8.5, 200.0)
+BREAK_CI = ((8.0, 9.0), (192.0, 219.0))
 HARNESS = ("AISimulate collector/{engine}/collect_moe.py at ai-dynamo/aisim 6fdf6fb6: the MoE module's "
            "forward, timed by CUDA events over CUDA-graph replays on the autotuned tactic")
 
@@ -128,6 +138,37 @@ def load(data: Path, sku: str, source: tuple[str, str, str], ep1: bool = True,
     return out
 
 
+def per_expert(r: dict) -> np.ndarray:
+    """Tokens each expert receives, on average: tokens x top_k / experts."""
+    return r["num_tokens"] * r["topk"] / r["num_experts"]
+
+
+def tile_scale(x, gs) -> np.ndarray:
+    """The multiplier of the kernel's tile steps at x tokens per expert: 1, then gs[0], then gs[1]."""
+    x = np.asarray(x, float)
+    return np.where(x > TILE_BREAKS[1], gs[1], np.where(x > TILE_BREAKS[0], gs[0], 1.0))
+
+
+def segment_factors(x, S, base) -> tuple[float, float]:
+    """Geometric mean of measured / base over each tile segment above the first (the first is the ramp's own)."""
+    out = []
+    for lo, hi in ((TILE_BREAKS[0], TILE_BREAKS[1]), (TILE_BREAKS[1], math.inf)):
+        m = (x > lo) & (x <= hi)
+        out.append(float(np.exp(np.mean(np.log(S[m] / base[m])))) if m.any() else 1.0)
+    return out[0], out[1]
+
+
+def fit_tiled(r: dict, bw: float, peak: float, rounds: int = 4):
+    """Floor, ramp and tile factors jointly: alternately the ramp on measured / factors and the factors on the ramp."""
+    T, F, H, S = h.terms(r, bw)
+    x = per_expert(r)
+    gs = (1.0, 1.0)
+    for _ in range(rounds):
+        eps, mh, floor, err = h.fit(T, F, H, S / tile_scale(x, gs), peak)
+        gs = segment_factors(x, S, h.predict(T, F, H, peak, eps, mh, floor))
+    return eps, mh, floor, gs
+
+
 def sub(r: dict, m: np.ndarray) -> dict:
     return {k: v[m] for k, v in r.items()}
 
@@ -147,7 +188,7 @@ def sweep_ids(r: dict) -> np.ndarray:
     return np.array([order[k] for k in keys])
 
 
-def bootstrap(T, F, H, S, sweeps, peak, eps, mh, floor, n=200, seed=151):
+def bootstrap(T, F, H, S, X, sweeps, peak, eps, mh, floor, gs, n=200, seed=151):
     """2.5 and 97.5 percentiles of refits on resampled whole sweeps, on a local grid around the fit."""
     rng = np.random.default_rng(seed)
     ids = np.unique(sweeps)
@@ -155,11 +196,12 @@ def bootstrap(T, F, H, S, sweeps, peak, eps, mh, floor, n=200, seed=151):
     eg = np.round(np.arange(max(0.01, eps - 0.08), eps + 0.0801, 0.01), 2)
     mg = h.MHALF_GRID[(h.MHALF_GRID >= mh / 4) & (h.MHALF_GRID <= mh * 4)]
     fg = np.arange(max(0.0, floor - 8e-6), floor + 8.01e-6, 1e-6)
-    out = {"eps": [], "mh": [], "floor": []}
+    out = {"eps": [], "mh": [], "floor": [], "g1": [], "g2": []}
     for _ in range(n):
         pick = rng.choice(ids, size=len(ids), replace=True)
         i = np.concatenate([members[p] for p in pick])
-        t, f, hh, y = T[i], F[i], H[i], S[i]
+        t, f, hh, x = T[i], F[i], H[i], X[i]
+        y = S[i] / tile_scale(x, gs)
         best = (math.inf, 0, 0, 0)
         for fl in fg:
             for e in eg:
@@ -169,10 +211,14 @@ def bootstrap(T, F, H, S, sweeps, peak, eps, mh, floor, n=200, seed=151):
                 if err[j] < best[0]:
                     best = (err[j], e, mg[j], fl)
         out["eps"].append(best[1]); out["mh"].append(best[2]); out["floor"].append(best[3])
+        g1, g2 = segment_factors(x, S[i], h.predict(t, f, hh, peak, best[1], best[2], best[3]))
+        out["g1"].append(g1); out["g2"].append(g2)
     q = {k: (float(np.percentile(v, 2.5)), float(np.percentile(v, 97.5))) for k, v in out.items()}
     return {"eps": (round(q["eps"][0] - 0.005, 3), round(q["eps"][1] + 0.005, 3)),
             "mh": (max(1.0, math.floor(q["mh"][0])), math.ceil(q["mh"][1])),
-            "floor": (round(q["floor"][0] * 1e6 - 0.5, 1), round(q["floor"][1] * 1e6 + 0.5, 1))}
+            "floor": (round(q["floor"][0] * 1e6 - 0.5, 1), round(q["floor"][1] * 1e6 + 0.5, 1)),
+            "g1": (round(q["g1"][0] - 0.005, 3), round(q["g1"][1] + 0.005, 3)),
+            "g2": (round(q["g2"][0] - 0.005, 3), round(q["g2"][1] + 0.005, 3))}
 
 
 def committed_pair(chip: str, suffix: str) -> tuple[float, float]:
@@ -187,7 +233,7 @@ def catalog_peak(catalog: Path, chip: str, key: str) -> float:
 def score(r: dict, bw: float, fp8_peak: float, fit: tuple, nv_peak: float, nv: tuple) -> dict:
     """Geometric error and signed ratio of the fit and of today's price (dense NVFP4 ramp, no floor)."""
     T, F, H, S = h.terms(r, bw)
-    new = h.predict(T, F, H, fp8_peak, *fit)
+    new = tile_scale(per_expert(r), fit[3]) * h.predict(T, F, H, fp8_peak, *fit[:3])
     old = h.predict(T, F, H, nv_peak, nv[0], nv[1], 0.0)
     return {"n": len(S), "new": h.errors(new, S), "old": h.errors(old, S)}
 
@@ -201,10 +247,11 @@ def fit_part(data: Path, catalog: Path, sku: str, chip: str, opx_dir: Path | Non
     isheld = geometry_split(rows)
     train, held = sub(rows, ~isheld), sub(rows, isheld)
     T, F, H, S = h.terms(train, bw)
-    eps, mh, floor, err = h.fit(T, F, H, S, fp8_peak)
-    ci = bootstrap(T, F, H, S, sweep_ids(train), fp8_peak, eps, mh, floor)
-    fit = (eps, mh, floor)
-    out = {"sku": sku, "chip": chip, "eps": eps, "mh": int(mh), "floor_us": round(floor * 1e6, 1), "err": err,
+    eps, mh, floor, gs = fit_tiled(train, bw, fp8_peak)
+    err = score(train, bw, fp8_peak, (eps, mh, floor, gs), nv_peak, nv)["new"][0]
+    ci = bootstrap(T, F, H, S, per_expert(train), sweep_ids(train), fp8_peak, eps, mh, floor, gs)
+    fit = (eps, mh, floor, gs)
+    out = {"sku": sku, "chip": chip, "eps": eps, "mh": int(mh), "floor_us": round(floor * 1e6, 1), "err": err, "g1": round(gs[0], 3), "g2": round(gs[1], 3),
            "n": len(S), "geoms": len(set(zip(train["hidden_size"], train["inter_size"], train["topk"],
                                              train["num_experts"]))),
            "ci": ci, "peak_tf": fp8_peak / 1e12,
@@ -246,7 +293,7 @@ def operatorx(opx_dir: Path, part: str, chip: str, catalog: Path, bw: float, fp8
         for name in files:
             d = json.loads((opx_dir / f"operatorx_moe__{model}__{name}.json").read_text())
             m = d["measurements"][part]
-            T, F, H, S = [], [], [], []
+            T, F, H, S, X, SH = [], [], [], [], [], []
             for i, c in enumerate(d["cases"]):
                 if m["status"][i] != "ok" or d["kernels"][m["kernel"][i]] != "TrtLlmMxfp4ExpertsModular":
                     continue
@@ -264,13 +311,13 @@ def operatorx(opx_dir: Path, part: str, chip: str, catalog: Path, bw: float, fp8
                 si = sh["inter"] / tp
                 sh_sm = t * 6 * hid * si / (fp8_peak * fp8[0] * t / (t + fp8[1]))
                 sh_hbm = 3 * hid * si * (1 + 1 / 32) / (bw)
-                T.append(t); F.append(routed_f); H.append(routed_h + max(sh_sm, sh_hbm))
-                S.append(m["latencyUs"][i] * 1e-6)
+                T.append(t); F.append(routed_f); H.append(routed_h); SH.append(max(sh_sm, sh_hbm))
+                X.append(t * top / ne); S.append(m["latencyUs"][i] * 1e-6)
             if not S:
                 continue
-            T, F, H, S = map(np.asarray, (T, F, H, S))
-            new = h.predict(T, F, H, fp8_peak, *fit)
-            old = h.predict(T, F, H, nv_peak, nv[0], nv[1], 0.0)
+            T, F, H, S, X, SH = map(np.asarray, (T, F, H, S, X, SH))
+            new = tile_scale(X, fit[3]) * h.predict(T, F, H, fp8_peak, *fit[:3]) + SH
+            old = h.predict(T, F, H, nv_peak, nv[0], nv[1], 0.0) + SH
             res[f"{model} {name}"] = {"n": len(S), "new": h.errors(new, S), "old": h.errors(old, S)}
     return res
 
@@ -283,10 +330,12 @@ def entry_lines(name: str, f: dict) -> list[str]:
     common = (f"FlashInfer's TRT-LLM routed MoE (trtllm_fp4_block_scale_routed_moe) on MXFP4 experts with MXFP8 "
               f"activations on SM100/SM103, which SGLang's flashinfer_mxfp4 runner and vLLM's "
               f"TrtLlmMxfp4ExpertsModular both call. Fitted jointly (gemm_eps_max_{SUFFIX}, gemm_m_half_{SUFFIX}, "
-              f"gemm_floor_{SUFFIX}) under the kernel's routed-expert composition: the floor plus the rank's OWN "
+              f"gemm_floor_{SUFFIX}, and the tile steps gemm_tile_break_N_{SUFFIX} and gemm_tile_factor_N_{SUFFIX}) under the kernel's routed-expert composition: the floor plus the rank's OWN "
               f"routed FLOPs (tokens x top_k x 6 x hidden x inter / tp) at the dense FP8 peak ({f['peak_tf']:g} "
               f"TFLOPS; MXFP4 x MXFP8 issues at the FP8 rate) times the ramp, summed with the distinct experts' "
-              f"stored bytes (0.53125 B/weight) at BwPeak x hbm_derate. Held-out geometries (every second one, "
+              f"stored bytes (0.53125 B/weight) at BwPeak x hbm_derate, the whole multiplied by the tile step the tokens each expert "
+              f"receives have reached (x1 up to {TILE_BREAKS[0]:g}, x{f['g1']:.2f} to {TILE_BREAKS[1]:g}, x{f['g2']:.2f} above: the kernel changes "
+              f"tile configuration there, on every training geometry). Held-out geometries (every second one, "
               f"{', '.join('/'.join(map(str, g)) for g in f['held_geoms'])}): geometric error "
               f"{held['new'][0]:.3f}x (signed {held['new'][1]:.3f}) against the dense NVFP4 ramp's "
               f"{held['old'][0]:.3f}x (signed {held['old'][1]:.3f}) under the same composition. "
@@ -301,8 +350,19 @@ def entry_lines(name: str, f: dict) -> list[str]:
                 "only where the plan states the TRT-LLM MXFP4 experts kernel. A change to the composition "
                 "(the floor's place, sum versus max, the ramp's argument, the tensor-parallel division) needs a "
                 "refit. Reproduce with scripts/fit_trtllm_mxfp4_grouped_ramp.py.")
-    key = {"gemm_eps_max": "eps", "gemm_m_half": "mh", "gemm_floor": "floor"}[name.rsplit("_" + SUFFIX, 1)[0]]
-    if key == "eps":
+    key = {"gemm_eps_max": "eps", "gemm_m_half": "mh", "gemm_floor": "floor", "gemm_tile_break_1": "b1",
+           "gemm_tile_break_2": "b2", "gemm_tile_factor_1": "g1", "gemm_tile_factor_2": "g2"}[name.rsplit("_" + SUFFIX, 1)[0]]
+    if key in ("b1", "b2"):
+        i = int(key[1]) - 1
+        value, units = f"{TILE_BREAKS[i]:g}", "tokens"
+        rat = (f"Tokens each expert receives (tokens x top_k / experts) above which the kernel's time steps up to its next tile "
+               f"configuration. Read off the training geometries' rows: between the last token count measured below the step and "
+               f"the first above it, {BREAK_CI[i][0]:g} to {BREAK_CI[i][1]:g}. {common}")
+    elif key in ("g1", "g2"):
+        value, units = f"{f[key]:.2f}", "dimensionless"
+        rat = (f"The multiplier on the kernel's whole routed time once the tokens each expert receives pass gemm_tile_break_"
+               f"{key[1]}_{SUFFIX}: the geometric mean of measured over the ramp-and-floor price in that segment of the training rows. {common}")
+    elif key == "eps":
         value, units, rat = f"{f['eps']:.2f}", "dimensionless", f"Asymptotic fraction of the part's dense FP8 peak that {common}"
     elif key == "mh":
         value, units = str(f["mh"]), "tokens"
@@ -313,8 +373,13 @@ def entry_lines(name: str, f: dict) -> list[str]:
         value, units = f"{f['floor_us']:g}", "us_per_transfer"
         rat = (f"The per-layer device time of the grouped experts however few tokens reach them, which the ramp's "
                f"work term alone cannot carry. {common}")
-    lo, hi = f["ci"][key]
-    fmt = (lambda v: f"{v:.3f}") if key == "eps" else (lambda v: f"{v:g}")
+    if key in ("b1", "b2"):
+        lo, hi = BREAK_CI[int(key[1]) - 1]
+    else:
+        lo, hi = f["ci"][key]
+        v = float(value)
+        lo, hi = min(lo, v), max(hi, v)
+    fmt = (lambda v: f"{v:.3f}") if key in ("eps", "g1", "g2") else (lambda v: f"{v:g}")
     return [
         f"  - {name}:",
         f"      value: {value}",
@@ -348,7 +413,8 @@ def render(text: str, fits: list[dict]) -> str:
 
 def report(f: dict) -> None:
     print(f"{f['chip']:12} eps_max={f['eps']:.2f} m_half={f['mh']:3d} floor={f['floor_us']:5.1f}us "
-          f"ci95 eps {f['ci']['eps']} mh {f['ci']['mh']} floor {f['ci']['floor']}us; train {f['err']:.3f}x "
+          f"tile x{f['g1']:.2f}/x{f['g2']:.2f} at {TILE_BREAKS[0]:g}/{TILE_BREAKS[1]:g} tok/expert; "
+          f"ci95 eps {f['ci']['eps']} mh {f['ci']['mh']} floor {f['ci']['floor']}us g1 {f['ci']['g1']} g2 {f['ci']['g2']}; train {f['err']:.3f}x "
           f"(n={f['n']}, {f['geoms']} geometries)")
     for lab, v in [("train (fit rows)", f["train"]), ("held-out geometries", f["held"])] + list(f["extra"].items()) \
             + [("operatorx " + k, v) for k, v in f.get("operatorx", {}).items()]:
