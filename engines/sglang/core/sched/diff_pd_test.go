@@ -321,7 +321,7 @@ func TestPDStepsEqualSGLangs(t *testing.T) {
 			var sc pdScenario
 			readJSON(t, filepath.Join(PDScenarioDir, name+".json"), &sc)
 			diff, err := replayPD(&tr, sc)
-			if err != nil && retractionGoldens[name] && errors.Is(err, ErrRefused) && strings.Contains(err.Error(), "#2352") {
+			if err != nil && retractionGoldens[name] && errors.Is(err, ErrRefused) && strings.Contains(err.Error(), "decode KV exhaustion needs retraction") {
 				// Every round before the retraction equals SGLang's (replayPD compares as it goes).
 				t.Skipf("%v: decode retraction restores from a KV backup backend, refused by name", err)
 			}

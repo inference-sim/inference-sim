@@ -164,6 +164,14 @@ type Planned interface {
 // The order is stated here rather than left to each simulator because the same events
 // processed in a different order at one instant are a different run.
 
+// ErrRefused is wrapped by an error an engine returns from Schedule or Complete when a run reaches a state its model
+// refuses by name: a behaviour the engine does not model and will not run as something else (for instance a decode
+// node whose KV pool is exhausted, which SGLang meets by retracting a request to a backup the engine does not
+// model). The error states the cause. The simulator then ends the engine's run cleanly: it stops scheduling on
+// it, gives every request it holds a fate (dropped as unservable, naming the cause) and records the cause; it
+// does not panic and does not lose the Result.
+var ErrRefused = errors.New("refused")
+
 // ErrNoCapacity is returned by Schedule when InFlightLimit batches are in flight.
 var ErrNoCapacity = errors.New("engine: no free in-flight batch slot")
 

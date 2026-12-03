@@ -214,6 +214,8 @@ type EngineDriver struct {
 	// stallErr is the watchdog's error once the count passes the limit (SIM-7).
 	stalledSteps int
 	stallErr     error
+	// refused is the engine's refusal that ended its run (engineRefused): nothing is scheduled after it.
+	refused error
 
 	// A data-parallel group with one instance per rank (engine_driver_group.go): leader is rank
 	// 0's driver for a member, nil for the leader or an engine of its own; members are the
@@ -535,6 +537,10 @@ func (e *driverQueuedEvent) run(d *EngineDriver) {
 		d.done(req, e.at)
 		return
 	}
+	if d.refused != nil {
+		d.dropRefused(req, d.refused, e.at)
+		return
+	}
 	er := d.engineRequest(req)
 	// A disaggregated prefill keeps its KV for the decode side's pull (Result.Handoffs).
 	er.RemoteDecode = req.RetainKVOnFinish
@@ -641,6 +647,10 @@ type driverStepEnd struct {
 func (e *driverStepEnd) Timestamp() int64 { return e.at }
 func (e *driverStepEnd) Priority() int    { return PriorityStep }
 func (e *driverStepEnd) run(d *EngineDriver) {
+	if d.refused != nil {
+		// The engine's run ended in a refusal (engineRefused); the steps it had in flight are not completed.
+		return
+	}
 	if e.applied {
 		d.kick(e.at)
 		return
@@ -652,6 +662,9 @@ func (e *driverStepEnd) run(d *EngineDriver) {
 	d.inFlight = d.inFlight[1:]
 	res, err := d.eng.Complete(fb.b.ID, d.outcome(fb.b), e.at)
 	if err != nil {
+		if d.engineRefused(err, e.at) {
+			return
+		}
 		panic(fmt.Sprintf("engine driver: Complete(%d) at %d: %v", fb.b.ID, e.at, err))
 	}
 	d.apply(fb.b, res, e.at)
@@ -749,6 +762,9 @@ func (d *EngineDriver) dropReq(id string) {
 // free, then asks the engine when to wake. Batches are scheduled only when the GPU has a free
 // in-flight slot: Schedule returns ErrNoCapacity at the engine's limit.
 func (d *EngineDriver) kick(now int64) {
+	if d.refused != nil {
+		return
+	}
 	if d.leader != nil {
 		d.kickMember(now)
 		return
@@ -763,6 +779,9 @@ func (d *EngineDriver) kick(now int64) {
 			break
 		}
 		if err != nil {
+			if d.engineRefused(err, now) {
+				return
+			}
 			panic(fmt.Sprintf("engine driver: Schedule at %d: %v", now, err))
 		}
 		d.notePreempted(b, now)
@@ -784,6 +803,9 @@ func (d *EngineDriver) kick(now int64) {
 		if d.cfg.ApplyAtStepStart {
 			res, err := d.eng.Complete(b.ID, d.outcome(b), end)
 			if err != nil {
+				if d.engineRefused(err, now) {
+					return
+				}
 				panic(fmt.Sprintf("engine driver: Complete(%d) at %d: %v", b.ID, now, err))
 			}
 			d.apply(b, res, end)
@@ -1558,4 +1580,52 @@ func int32s(ts []TokenID) []int32 {
 		out[i] = int32(t)
 	}
 	return out
+}
+
+// engineRefused ends the run of an engine whose Schedule or Complete returned an error wrapping engine.ErrRefused,
+// at now: the engine met a state its model refuses by name. The driver stops scheduling on it and gives every
+// request it holds a fate, dropped as unservable, naming the cause (SIM-7); a request that arrives later is
+// dropped the same way. It reports whether err was such a refusal; any other error is a failure of the run.
+func (d *EngineDriver) engineRefused(err error, now int64) bool {
+	if !errors.Is(err, engine.ErrRefused) {
+		return false
+	}
+	if d.refused != nil {
+		return true
+	}
+	d.refused = err
+	ids := make([]string, 0, len(d.reqs))
+	for id := range d.reqs {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	logrus.Warnf("engine refused at %d µs, ending its run: %v; its %d request(s) are dropped as unservable", now, err, len(ids))
+	for _, id := range ids {
+		if r := d.reqs[id]; r != nil {
+			req := r.req
+			d.dropReq(id)
+			d.unserved = markUnserved(d.unserved, id)
+			d.dropRefused(req, err, now)
+		}
+	}
+	d.inFlight = nil
+	return true
+}
+
+func markUnserved(m map[string]bool, id string) map[string]bool {
+	if m == nil {
+		m = map[string]bool{}
+	}
+	m[id] = true
+	return m
+}
+
+// dropRefused records req as dropped unservable because the engine refused (engineRefused), and reports it done.
+func (d *EngineDriver) dropRefused(req *Request, err error, at int64) {
+	d.Metrics.DroppedUnservable++
+	d.Metrics.RecordUnserved(req, false)
+	delete(d.Metrics.Requests, req.ID)
+	// A drop reaches the done callback as StateQueued, as a request the engine refuses at Add does.
+	req.State = StateQueued
+	d.done(req, at)
 }

@@ -5,6 +5,8 @@ package sched
 import (
 	"fmt"
 	"testing"
+
+	"github.com/inference-sim/inference-sim/engines/sglang/core/disagg"
 )
 
 // The recv skipper (--scheduler-recv-interval above 1, scheduler_components/recv_skipper.py@c4af57ff) sits in the
@@ -131,5 +133,39 @@ func TestRecvIntervalHoldsAnArrivalUnderTheColocatedOverlapLoop(t *testing.T) {
 	}
 	if got, want := extendAt(held, 1), extendAt(modes(5, false), 1); got != want {
 		t.Errorf("b extends at step %d under the overlap loop and %d under the plain loop with the same interval", got, want)
+	}
+}
+
+// SGLang's disaggregation loops are busy loops: a decode node with a request waiting for its transfer and no batch
+// to run iterates again at once, and each such iteration adds the recv skipper's weight for no batch (1), so a new
+// request is received within N iterations, microseconds, not N scheduling rounds. The node does not hold it for the
+// interval (recv_skipper.py:50-61 at c4af57ff: handle counts every iteration, with a batch or without).
+func TestRecvIntervalDoesNotHoldAnArrivalOnADecodeNodeWithNothingToRun(t *testing.T) {
+	for _, overlap := range []bool{false, true} {
+		t.Run(fmt.Sprintf("overlap=%v", overlap), func(t *testing.T) {
+			metaRound := func(interval int) int {
+				// a's transfer takes 30 rounds, so the decode node has a queued request and no batch for all of them.
+				g := newRig(t, map[int64]disagg.Delays{1000: {Connect: 1, Dest: 1, Transfer: 30}}, func(_ string, c *Config) {
+					c.EnableOverlap = overlap
+					c.SchedulerRecvInterval = interval
+				})
+				a, b := arrival("a", 1, 10, 5, 1000), arrival("b", 2, 10, 5, 1001)
+				pa := map[int][]Arrival{0: {a}, 4: {b}}
+				da := map[int][]Arrival{0: {a}, 4: {b}}
+				for round := 0; round < 12; round++ {
+					_, dr := g.step(pa[round], da[round])
+					for _, m := range dr.Metadata {
+						if m.RID == "b" {
+							return round
+						}
+					}
+				}
+				t.Fatalf("the decode node never published b's destination (interval %d)", interval)
+				return -1
+			}
+			if got, want := metaRound(50), metaRound(1); got > want+1 {
+				t.Errorf("b's destination was published in round %d with interval 50 and round %d with interval 1: a node with nothing to run must not hold it for the interval", got, want)
+			}
+		})
 	}
 }

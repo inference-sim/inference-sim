@@ -130,6 +130,7 @@ func (s *Scheduler) launchPDOnce() (l *Launched) {
 		}
 	}
 	s.last = batch
+	s.pdSpin(batch)
 	return l
 }
 
