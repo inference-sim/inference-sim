@@ -2422,7 +2422,8 @@ MLA_LAYOUTS = {
     "DeepseekV3ForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     # SarvamMLAAttention builds the KV A-projection as a ReplicatedLinear and, with no
     # q_lora_rank, a column-parallel q_proj; it passes fused_qkv_a_proj=None to the MLA wrapper
-    # (sarvam.py:137-221@0fda86a35419), as DeepSeek-V2-Lite's attention does.
+    # (sarvam.py:137-221@0fda86a35419), as DeepSeek-V2-Lite's attention does. Documentation
+    # only for now: with no q_lora_rank the default layout derives the same graph.
     "SarvamMLAForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     # MistralLarge3ForCausalLM subclasses DeepseekV3ForCausalLM and adds only a weight-name
     # mapper (models/mistral_large_3.py@4ba787ec9959), so it builds DeepseekV2MLAAttention.
