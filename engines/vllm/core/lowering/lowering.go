@@ -857,6 +857,9 @@ func expertsKernel(g *model.Graph, c *lowerContext, stated string) (plan.KernelI
 	if trtllmMXFP4Experts(g, c, stated) {
 		return plan.ExpertsFlashInferTRTLLMMXFP4, nil
 	}
+	if name, ok := statedMXExperts(g, c, stated); ok {
+		return plan.KernelImpl{Library: name}, nil
+	}
 	if !c.hopper() || stackRoutedExperts(g) == 0 || !blockFP8Experts(g) {
 		return plan.KernelImpl{}, nil
 	}
@@ -883,6 +886,40 @@ func expertsKernel(g *model.Graph, c *lowerContext, stated string) (plan.KernelI
 	}
 	major, minor := capability(c.chip)
 	return blisvllm.Implementation(plan.PrimMoEGroupedGEMM, blisvllm.MoESelection("fp8", member), library, variant, major, minor)
+}
+
+// statedMXExperts names the experts kernel a run states with moe_backend for microscaled (MXFP8 or MXFP4)
+// routed experts on a compute-capability-10 part, where the registry has no grouped ramp for it: Marlin,
+// DeepGEMM and the rest. The plan carries the name, so the cost model records that the routed term is priced
+// by its weight format and not by the kernel the engine runs; unstated, the Result priced a Marlin or
+// DeepGEMM run as FlashInfer TRT-LLM without saying so. A TRT-LLM backend is left unstated: its class is what
+// the weight format's ramp prices (and the MXFP4 form is stated by trtllmMXFP4Experts).
+func statedMXExperts(g *model.Graph, c *lowerContext, stated string) (string, bool) {
+	backend := strings.ReplaceAll(strings.ToLower(stated), "-", "_")
+	if backend == "" || backend == "auto" || strings.Contains(backend, "trtllm") {
+		return "", false
+	}
+	if major, _ := capability(c.chip); major != 10 || stackRoutedExperts(g) == 0 {
+		return "", false
+	}
+	found := false
+	for _, lk := range stackKinds(g.LayerKinds, g.Stack) {
+		for _, n := range lk.Nodes {
+			if n.Op != model.OpGroupedGEMM || n.TopK <= 0 || n.IsSharedExpert() {
+				continue
+			}
+			d := n.WeightDType
+			if d == "" {
+				d = g.Global.WeightDType
+			}
+			mxfp8 := d == model.DTypeFP8 && g.Global.WeightScale != nil && g.Global.WeightScale.Elements == 32
+			if !mxfp8 && d != model.DTypeMXFP4 {
+				return "", false
+			}
+			found = true
+		}
+	}
+	return backend, found
 }
 
 // trtllmMXFP4Experts reports whether vLLM runs the routed experts of this model on FlashInfer's TRT-LLM
