@@ -6,8 +6,10 @@
 // it ran. The API states the commit only in the image tag, so a row whose image is not tagged
 // with a full commit is left out. The benchmark name and the serve arguments come from the
 // vllm-project/perf-eval recipe whose model, GPU and benchmark shape the row matches. A unit
-// is a configuration at a commit; its role key is the commit, the model, the hardware, the
-// benchmark name and the configuration hash. The input is the rows and the recipes exported by
+// is a configuration at a commit and a concurrency; its role key is the model, the hardware, the
+// benchmark name and the configuration hash, which leaves out the commit and the concurrency: the
+// same benchmark configuration at two adjacent commits, or at two concurrencies, is a near-copy,
+// and near-copies share a role (design §10.2, #2746). The input is the rows and the recipes exported by
 // export.py, pinned in sources.yaml by hash (D3); no measured value is committed (X12).
 package vllmperf
 
@@ -42,8 +44,13 @@ const (
 	LeftOutEmptyMetric     = "empty_metric"
 )
 
-// IdentityFields are a unit's identifying fields besides the source.
-var IdentityFields = []string{"commit", "model", "hardware", "benchmark", "config_sha256"}
+// IdentityFields are a unit's identifying fields besides the source. config_sha256 hashes the
+// configuration without its concurrency, which is a field of its own.
+var IdentityFields = []string{"commit", "model", "hardware", "benchmark", "config_sha256", "concurrency"}
+
+// RoleKeyFields are the identifying fields the role key keeps: what stays the same between
+// near-copies. The commit and the concurrency vary between them, and stay in the identity.
+var RoleKeyFields = []string{"model", "hardware", "benchmark", "config_sha256"}
 
 // Metrics are the measured fields of a row, in the API's names.
 var Metrics = []string{"tput_per_gpu", "input_tput_per_gpu", "output_tput_per_gpu",
@@ -193,8 +200,9 @@ func deref(s *string) string {
 	return *s
 }
 
-// RoleKey returns the role key of a vLLM perf identity: the commit, model, hardware, benchmark
-// name and configuration hash. It refuses an identity that lacks a field or holds another.
+// RoleKey returns the role key of a vLLM perf identity: the model, hardware, benchmark name and
+// configuration hash, without the commit and the concurrency. It refuses an identity that lacks
+// a field or holds another.
 func RoleKey(identity map[string]any) (map[string]any, error) {
 	if len(identity) != len(IdentityFields)+1 {
 		return nil, fmt.Errorf("identity has %d fields, want source and the %d of %v", len(identity), len(IdentityFields), IdentityFields)
@@ -202,13 +210,14 @@ func RoleKey(identity map[string]any) (map[string]any, error) {
 	if identity["source"] != SourceID {
 		return nil, fmt.Errorf("identity.source: %v, want %q", identity["source"], SourceID)
 	}
-	rk := map[string]any{"source": SourceID}
 	for _, f := range IdentityFields {
-		v, ok := identity[f]
-		if !ok {
+		if _, ok := identity[f]; !ok {
 			return nil, fmt.Errorf("identity lacks %q", f)
 		}
-		rk[f] = v
+	}
+	rk := map[string]any{"source": SourceID}
+	for _, f := range RoleKeyFields {
+		rk[f] = identity[f]
 	}
 	return rk, nil
 }
@@ -261,13 +270,13 @@ func Ingest(in *Input, revision string) ([]ledger.Unit, *Report, error) {
 			left[why] = append(left[why], rec)
 			continue
 		}
-		cfg, err := ledger.ID(map[string]any{"tp": deref(r.TP), "conc": deref(r.Conc), "isl": deref(r.ISL),
+		cfg, err := ledger.ID(map[string]any{"tp": deref(r.TP), "isl": deref(r.ISL),
 			"osl": deref(r.OSL), "precision": deref(r.Precision), "image_repository": repo, "serve_args": rc.ServeArgs})
 		if err != nil {
 			return nil, nil, err
 		}
 		id := map[string]any{"source": SourceID, "commit": commit, "model": deref(r.Model), "hardware": deref(r.Device),
-			"benchmark": rc.Benchmark, "config_sha256": cfg}
+			"benchmark": rc.Benchmark, "config_sha256": cfg, "concurrency": deref(r.Conc)}
 		rk, err := RoleKey(id)
 		if err != nil {
 			return nil, nil, err

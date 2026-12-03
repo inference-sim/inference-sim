@@ -2,7 +2,8 @@
 // (design §10.2, requirements Table 1.4).
 //
 // A unit is one trace file, traces/<run_id>/<server config>/<timestamp>/<file>: one batch size
-// and input length of one phase, rank 0. Its role key is the file. A trace is hundreds of
+// and input length of one phase, rank 0. Its role key is the configuration without the run: the
+// model and parallelism, the batch size and input length, the rank and the phase. A trace is hundreds of
 // megabytes, so the ingest tool does not read one: the input is the listing of the pinned
 // commit's traces tree, one JSON object per file with its git blob SHA-1 and size, which is
 // what identifies the content. The output is the unit list and the ingest report, a function of
@@ -109,14 +110,31 @@ func ReadListing(rd io.Reader) (*Listing, error) {
 	return l, nil
 }
 
-// RoleKey returns the role key of a trace unit: the file. It refuses an identity that is not
-// the source and a file.
+var (
+	// runDir is a trace's model directory, <model>_<parallelism>_<unix time>; the time is the run's.
+	runDirTime = regexp.MustCompile(`_[0-9]+$`)
+	// batchFile is a trace's file name, bs-<batch>-il-<input length>-<time>-<rank and phase>.trace.json.gz; the time is the run's.
+	batchFile = regexp.MustCompile(`^(bs-[0-9]+-il-[0-9]+)-[0-9]+(?:\.[0-9]+)?(-TP-.*\.trace\.json\.gz)$`)
+)
+
+// RoleKey returns the role key of a trace unit: the model and parallelism of its run's directory, and the batch size, input
+// length, rank and phase of its file, without the run (its id, and the times in its directory and file names). The same
+// configuration traced in two runs is a near-copy, and near-copies share a role (design §10.2, #2746). It refuses an identity
+// that is not the source and a trace file path.
 func RoleKey(identity map[string]any) (map[string]any, error) {
 	file, ok := identity["file"].(string)
 	if len(identity) != 2 || identity["source"] != SourceID || !ok || file == "" {
 		return nil, fmt.Errorf("identity %v is not {source: %q, file}", identity, SourceID)
 	}
-	return map[string]any{"source": SourceID, "file": file}, nil
+	parts := strings.Split(file, "/")
+	if !tracePath.MatchString(file) || len(parts) != 5 {
+		return nil, fmt.Errorf("identity file %q is not traces/<run>/<model dir>/<time>/<file>", file)
+	}
+	m := batchFile.FindStringSubmatch(parts[4])
+	if m == nil {
+		return nil, fmt.Errorf("identity file %q: the file name is not bs-<batch>-il-<length>-<time>-<rank>.trace.json.gz", file)
+	}
+	return map[string]any{"source": SourceID, "model": runDirTime.ReplaceAllString(parts[2], ""), "trace": m[1] + m[2]}, nil
 }
 
 func phase(path string) string {

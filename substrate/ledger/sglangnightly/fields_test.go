@@ -73,9 +73,9 @@ func TestUnitFieldsMatchTheirRecord(t *testing.T) {
 	if id, _ := ledger.ID(wantIdentity); u.UnitID != id {
 		t.Errorf("unit id %s, want %s", u.UnitID, id)
 	}
-	wantRK, _ := ledger.ID(map[string]any{"source": "sglang-nightly", "commit": commit, "test": "tp8-mtp", "model": "org/model-y", "hardware": "8-gpu-b200"})
+	wantRK, _ := ledger.ID(map[string]any{"source": "sglang-nightly", "test": "tp8-mtp", "model": "org/model-y", "hardware": "8-gpu-b200"})
 	if u.RoleKey != wantRK {
-		t.Errorf("role key %s, want %s: it is the commit, test, model and hardware", u.RoleKey, wantRK)
+		t.Errorf("role key %s, want %s: it is the test, model and hardware, without the commit (#2746)", u.RoleKey, wantRK)
 	}
 	rows := []any{
 		map[string]any{"batch_size": json.Number("4"), "input_len": json.Number("1000"), "output_len": json.Number("100"), "latency": json.Number("1.25"), "last_ttft": json.Number("0.5")},

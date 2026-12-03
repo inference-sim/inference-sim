@@ -5,8 +5,8 @@
 // nightly workflow uploaded. Its results are test cases: a GPU configuration, a partition, a
 // model, a variant and the resolved server arguments, with the benchmark rows (one per batch
 // size and sequence lengths) measured for it. A unit is one test case in one nightly run; its
-// role key is the commit, the test name (the case's variant), the model and the hardware, so
-// every case at a commit shares a role with its partitions and re-runs. The artifacts are
+// role key is the test name (the case's variant), the model and the hardware, so the same case
+// at any commit shares a role with its partitions and re-runs: adjacent commits are near-copies. The artifacts are
 // pinned in sources.yaml by run, attempt and SHA-256 (D3); the input is the directory of their
 // zips, named by the pin's id. No measured value is committed (X12).
 package sglangnightly
@@ -42,7 +42,7 @@ const LeftOutNoBenchmarks = "no_benchmark_rows"
 var IdentityFields = []string{"run_id", "commit", "test", "model", "hardware", "partition", "server_args_sha256"}
 
 // RoleKeyFields are the identifying fields the role key keeps.
-var RoleKeyFields = []string{"commit", "test", "model", "hardware"}
+var RoleKeyFields = []string{"test", "model", "hardware"}
 
 // Result is one test case of an artifact.
 type Result struct {
@@ -206,8 +206,9 @@ func (a *Artifact) Identity(i int) (map[string]any, error) {
 		"model": r.Model, "hardware": r.GPUConfig, "partition": part, "server_args_sha256": h}, nil
 }
 
-// RoleKey returns the role key of a SGLang nightly identity: the commit, the test name, the
-// model and the hardware. It refuses an identity that lacks a field or holds another.
+// RoleKey returns the role key of a SGLang nightly identity: the test name, the model and the
+// hardware, without the commit: the same test at two adjacent commits is a near-copy, and
+// near-copies share a role (design §10.2, #2746). It refuses an identity that lacks a field or holds another.
 func RoleKey(identity map[string]any) (map[string]any, error) {
 	if len(identity) != len(IdentityFields)+1 {
 		return nil, fmt.Errorf("identity has %d fields, want source and the %d of %v", len(identity), len(IdentityFields), IdentityFields)

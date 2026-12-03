@@ -38,8 +38,12 @@ func TestUnitFieldsMatchTheirRecord(t *testing.T) {
 			t.Errorf("%s: no unit has the identity of its listing line", c.path)
 			continue
 		}
-		if !reflect.DeepEqual(u.Identity, id) || u.RoleKey != uid {
-			t.Errorf("%s: identity %v role key %s, want %v and its hash", c.path, u.Identity, u.RoleKey, id)
+		if !reflect.DeepEqual(u.Identity, id) {
+			t.Errorf("%s: identity %v, want %v", c.path, u.Identity, id)
+		}
+		rk, _ := sglangtraces.RoleKey(id)
+		if want, _ := ledger.ID(rk); u.RoleKey != want {
+			t.Errorf("%s: role key %s, want the hash of %v", c.path, u.RoleKey, rk)
 		}
 		want, _ := ledger.MeasuredID(map[string]any{"git_blob_sha1": c.blob, "size": c.size})
 		if m := u.Measurements[0]; m.Measured != want || m.Record != c.path {

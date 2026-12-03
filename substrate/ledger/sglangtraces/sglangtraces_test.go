@@ -140,3 +140,34 @@ func TestRoleKeyRefusesOtherIdentities(t *testing.T) {
 		}
 	}
 }
+
+// The role key leaves out the run: the same model, parallelism, batch size, input length, rank and phase traced in two runs is a
+// near-copy and shares a role; another batch size, input length or phase is another trace (design §10.2, #2746).
+func TestTheRoleKeyLeavesOutTheRunButNotTheConfiguration(t *testing.T) {
+	key := func(file string) string {
+		rk, err := sglangtraces.RoleKey(map[string]any{"source": sglangtraces.SourceID, "file": file})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := ledger.ID(rk)
+		return id
+	}
+	a := key("traces/100/org_Model_TP8_1780897434/1780897515.84/bs-1-il-4096-1780897515.85-TP-0-EXTEND.trace.json.gz")
+	if b := key("traces/200/org_Model_TP8_1790000000/1790000001.01/bs-1-il-4096-1790000001.02-TP-0-EXTEND.trace.json.gz"); b != a {
+		t.Error("the same configuration traced in two runs has two role keys")
+	}
+	for name, file := range map[string]string{
+		"another batch size":   "traces/100/org_Model_TP8_1780897434/1780897515.84/bs-2-il-4096-1780897515.85-TP-0-EXTEND.trace.json.gz",
+		"another input length": "traces/100/org_Model_TP8_1780897434/1780897515.84/bs-1-il-1024-1780897515.85-TP-0-EXTEND.trace.json.gz",
+		"another phase":        "traces/100/org_Model_TP8_1780897434/1780897515.84/bs-1-il-4096-1780897515.85-TP-0-DECODE.trace.json.gz",
+		"another parallelism":  "traces/100/org_Model_TP4_1780897434/1780897515.84/bs-1-il-4096-1780897515.85-TP-0-EXTEND.trace.json.gz",
+		"another model":        "traces/100/org_Other_TP8_1780897434/1780897515.84/bs-1-il-4096-1780897515.85-TP-0-EXTEND.trace.json.gz",
+	} {
+		if key(file) == a {
+			t.Errorf("%s shares the role key of the first trace", name)
+		}
+	}
+	if _, err := sglangtraces.RoleKey(map[string]any{"source": sglangtraces.SourceID, "file": "traces/1/x/y/z.trace.json.gz"}); err == nil {
+		t.Error("a file name that is not a batch trace was given a role key")
+	}
+}

@@ -195,6 +195,28 @@ ledger owner's release-time step below). A change of
 source revision and a change of identities go in separate pull requests, so the pairing is
 always made on one revision.
 
+## Near-copies share a role
+
+Design §10.2: units that are near-copies of one another share a role, so that a unit that fits a value is never beside a near-copy that
+judges it. A source states the near-copies by what its role key leaves out. For the three training-only sources the role key leaves out
+what varies between near-copies and keeps it in the identity (`ledger check` refuses a unit whose role key is not the function's of
+its identity):
+
+| Source | Role key | Left out of the role key (kept in the identity) |
+|---|---|---|
+| `vllm-ci-perf` | model, hardware, benchmark, configuration hash (without concurrency) | the commit, and the concurrency, which is a field of its own |
+| `sglang-nightly` | test, model, hardware | the commit (and the run, attempt and partition, which the identity already held) |
+| `sglang-traces` | model and parallelism of the run's directory; batch size, input length, rank and phase of the file | the run, and the times in its directory and file names |
+
+`ledger check` also refuses published lists that give one role key two roles for these sources: a role key with a unit on the fit or anchor
+list has every unit on it. The committed lists of InferenceX do not satisfy that rule (1,836 of its 3,760 role keys of more than one unit have
+a unit on the fit or anchor list beside units on neither), so the rule is not applied to them; that is a finding about the lists, and is
+recorded in the lane's notes.
+
+Giving a source's existing units new role keys changes the roles they draw. For a training-only source none of whose units is on a published
+list at the merge base, no role has left the seed-holding jobs, so `check-base` asks for no alias table (`rolesUnpublished`); the first unit
+of the source on a list ends that exemption for every later change, and then the change goes through aliases or a new partition version as above.
+
 ## Creating the seed
 
 The seed is created once per partition version, in this repository and, with a seed of its own,

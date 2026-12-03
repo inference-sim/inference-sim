@@ -1012,3 +1012,97 @@ func TestSupplementPinsRefused(t *testing.T) {
 		}
 	}
 }
+
+// Near-copies share a role (design §10.2, #2746): the lists a release wrote have one role for every unit of a role key, and a list that puts
+// one unit of a role key on the fit list and another on no list, or on the anchor list, is refused, naming the role key.
+func TestPublishedListsKeepEveryRoleKeyInOneRole(t *testing.T) {
+	cfg := testConfig()
+	rawSeed, _ := hex.DecodeString(strings.Repeat("5a", 32))
+	sum := sha256.Sum256(rawSeed)
+	cfg.Seed = SeedRecord{SHA256: hex.EncodeToString(sum[:]), GeneratedBy: "test", GeneratedOn: "2026-11-04", RotationOwner: "test"}
+	cfg.Rules["vllm-ci-perf"] = SourceRule{CutPoints: TrainingCutPoints()}
+	keys := map[string]RoleKeyFunc{"s": testRoleKeys["s"], "vllm-ci-perf": testRoleKeys["s"]}
+	a, err := NewAssigner(cfg, nil, keys, strings.Repeat("5a", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a source that gives the release its anchor list, and 100 role keys of three units each in a training-only source: three near-copies (n) of one configuration (k)
+	var held, units []Unit
+	for i := 0; i < 200; i++ {
+		held = append(held, testUnit(i, i))
+	}
+	for k := 0; k < 100; k++ {
+		for n := 0; n < 3; n++ {
+			units = append(units, testUnit(1000+k*3+n, 1000+k))
+		}
+	}
+	byUnit := map[string][]Unit{"s": held, "vllm-ci-perf": units}
+	lists, err := a.Release(cfg, byUnit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(t *testing.T, mut func(map[Role]*Published)) string {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, DirPublished), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cp := map[Role]*Published{}
+		for r, p := range lists {
+			q := *p
+			q.Units = append([]string(nil), p.Units...)
+			cp[r] = &q
+		}
+		mut(cp)
+		for r, p := range cp {
+			sort.Strings(p.Units)
+			b, err := yaml.Marshal(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, DirPublished, string(r)+".yaml"), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	if _, err := LoadPublished(write(t, func(map[Role]*Published) {}), cfg, byUnit); err != nil {
+		t.Fatalf("the lists the release wrote, whose units share role keys, were refused: %v", err)
+	}
+	inTraining := func(m map[Role]*Published) string { // the first unit of the fit list that is a near-copy
+		in := map[string]bool{}
+		for _, u := range units {
+			in[u.UnitID] = true
+		}
+		for _, id := range m[RoleFit].Units {
+			if in[id] {
+				return id
+			}
+		}
+		t.Fatal("no unit of the training-only source is on the fit list")
+		return ""
+	}
+	without := func(us []string, id string) []string {
+		var out []string
+		for _, u := range us {
+			if u != id {
+				out = append(out, u)
+			}
+		}
+		return out
+	}
+	// drop one unit of a role key from the fit list: it is now beside two fit units and on no list
+	if _, err := LoadPublished(write(t, func(m map[Role]*Published) { m[RoleFit].Units = without(m[RoleFit].Units, inTraining(m)) }), cfg, byUnit); err == nil ||
+		!strings.Contains(err.Error(), "a role key has one role") || !strings.Contains(err.Error(), "on the fit list") {
+		t.Errorf("a role key with a unit on the fit list and a near-copy on no list was accepted: %v", err)
+	}
+	// move one unit of a role key from the fit list to the anchor list
+	_, err = LoadPublished(write(t, func(m map[Role]*Published) {
+		moved := inTraining(m)
+		m[RoleFit].Units = without(m[RoleFit].Units, moved)
+		m[RoleAnchor].Units = append(m[RoleAnchor].Units, moved)
+	}), cfg, byUnit)
+	if err == nil || !strings.Contains(err.Error(), "a role key has one role") {
+		t.Errorf("a role key split between the fit and the anchor list was accepted: %v", err)
+	}
+}

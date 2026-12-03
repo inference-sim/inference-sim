@@ -61,8 +61,8 @@ func TestIngestUnitsAndLeftOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Records != 9 || rep.Units != 2 || rep.RoleKeys != 2 || rep.Duplicates != 1 || rep.JoinedUnits != 1 {
-		t.Errorf("records %d units %d role keys %d duplicates %d joined %d, want 9 2 2 1 1", rep.Records, rep.Units, rep.RoleKeys, rep.Duplicates, rep.JoinedUnits)
+	if rep.Records != 9 || rep.Units != 2 || rep.RoleKeys != 1 || rep.Duplicates != 1 || rep.JoinedUnits != 1 {
+		t.Errorf("records %d units %d role keys %d duplicates %d joined %d, want 9 2 1 1 1", rep.Records, rep.Units, rep.RoleKeys, rep.Duplicates, rep.JoinedUnits)
 	}
 	for why, n := range map[string]int{vllmperf.LeftOutNoCommit: 2, vllmperf.LeftOutNoRecipe: 2, vllmperf.LeftOutEmptyMetric: 1} {
 		if len(rep.LeftOut[why]) != n {
@@ -100,22 +100,35 @@ func TestAmbiguousRecipeIsLeftOut(t *testing.T) {
 	}
 }
 
-// The role key keeps the commit, so rows of one configuration at two commits do not share one,
-// and the configuration hash separates the same name at another tensor-parallel size.
-func TestRoleKeySeparatesCommitsAndConfigurations(t *testing.T) {
-	rs := []string{recipe("w", "H200", "m", "b", 128)}
+// The role key leaves out what varies between near-copies: rows of one configuration at two commits, or at two
+// concurrencies, are two units with one role key, so they draw one role and a unit that fits a value is never beside a
+// near-copy that judges it (design §10.2, #2746). Another tensor-parallel size is another configuration, and has its own.
+func TestRoleKeyLeavesOutTheCommitAndTheConcurrencyButNotTheConfiguration(t *testing.T) {
+	rs := []string{recipe("w", "H200", "m", "b", 128), recipe("w", "H200", "m", "b", 256)}
 	other := strings.Replace(row("2026-06-01 00:00:00", "m", "h200", "128", img(c1), "3.5"), `"tp":"8"`, `"tp":"4"`, 1)
 	rows := []string{
 		row("2026-06-01 00:00:00", "m", "h200", "128", img(c1), "1.5"),
-		row("2026-06-01 00:00:00", "m", "h200", "128", img(c2), "2.5"),
+		row("2026-06-01 00:00:00", "m", "h200", "128", img(c2), "2.5"), // the next commit
+		row("2026-06-01 00:00:00", "m", "h200", "256", img(c1), "4.5"), // another concurrency
 		other,
 	}
-	_, rep, err := vllmperf.Ingest(input(t, rows, rs), "rev")
+	units, rep, err := vllmperf.Ingest(input(t, rows, rs), "rev")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Units != 3 || rep.RoleKeys != 3 {
-		t.Errorf("units %d role keys %d, want 3 3", rep.Units, rep.RoleKeys)
+	if rep.Units != 4 || rep.RoleKeys != 2 {
+		t.Errorf("units %d role keys %d, want 4 units and 2 role keys: commits and concurrencies share one, another configuration has its own", rep.Units, rep.RoleKeys)
+	}
+	byKey := map[string]int{}
+	for _, u := range units {
+		byKey[u.RoleKey]++
+	}
+	counts := []int{}
+	for _, n := range byKey {
+		counts = append(counts, n)
+	}
+	if len(counts) != 2 || counts[0]+counts[1] != 4 || (counts[0] != 3 && counts[1] != 3) {
+		t.Errorf("units per role key %v, want 3 and 1", counts)
 	}
 }
 

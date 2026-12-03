@@ -185,3 +185,38 @@ func TestRoleKeyRefusesOtherIdentities(t *testing.T) {
 		}
 	}
 }
+
+// The role key leaves out the commit: the same test, model and hardware at two commits, runs or partitions is a near-copy and
+// shares a role (design §10.2, #2746); another test, model or hardware has its own.
+func TestTheRoleKeyLeavesOutTheCommitButNotTheTestModelOrHardware(t *testing.T) {
+	id := func(mut func(map[string]any)) string {
+		m := map[string]any{"source": sglangnightly.SourceID, "run_id": "1", "commit": strings.Repeat("a", 40), "test": "tp8", "model": "org/m",
+			"hardware": "8-gpu-b200", "partition": int64(0), "server_args_sha256": strings.Repeat("b", 64)}
+		mut(m)
+		rk, err := sglangnightly.RoleKey(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, _ := ledger.ID(rk)
+		return h
+	}
+	base := id(func(map[string]any) {})
+	for name, mut := range map[string]func(map[string]any){
+		"the next commit":   func(m map[string]any) { m["commit"] = strings.Repeat("c", 40) },
+		"another run":       func(m map[string]any) { m["run_id"] = "2" },
+		"another partition": func(m map[string]any) { m["partition"] = int64(1) },
+	} {
+		if id(mut) != base {
+			t.Errorf("%s has another role key: near-copies would draw separate roles", name)
+		}
+	}
+	for name, mut := range map[string]func(map[string]any){
+		"another test":     func(m map[string]any) { m["test"] = "tp4" },
+		"another model":    func(m map[string]any) { m["model"] = "org/n" },
+		"another hardware": func(m map[string]any) { m["hardware"] = "4-gpu-b200" },
+	} {
+		if id(mut) == base {
+			t.Errorf("%s shares the role key", name)
+		}
+	}
+}

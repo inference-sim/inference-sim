@@ -67,10 +67,10 @@ func TestUnitFieldsMatchTheirRecord(t *testing.T) {
 	}
 	u, m := units[0], units[0].Measurements[0]
 
-	cfg, _ := ledger.ID(map[string]any{"tp": "4", "conc": "64", "isl": "2048", "osl": "256", "precision": "fp8",
+	cfg, _ := ledger.ID(map[string]any{"tp": "4", "isl": "2048", "osl": "256", "precision": "fp8",
 		"image_repository": repo, "serve_args": "--tp 4 --kv-cache-dtype fp8"})
 	wantIdentity := map[string]any{"source": "vllm-ci-perf", "commit": commit, "model": "org/model-x", "hardware": "b200",
-		"benchmark": "2k-in-256-out", "config_sha256": cfg}
+		"benchmark": "2k-in-256-out", "config_sha256": cfg, "concurrency": "64"}
 	if !reflect.DeepEqual(u.Identity, wantIdentity) {
 		t.Errorf("identity %v, want %v", u.Identity, wantIdentity)
 	}
@@ -78,8 +78,9 @@ func TestUnitFieldsMatchTheirRecord(t *testing.T) {
 	if u.UnitID != wantID {
 		t.Errorf("unit id %s, want %s", u.UnitID, wantID)
 	}
-	if u.RoleKey != wantID {
-		t.Errorf("role key %s, want the identity's hash %s: every identity field is in it", u.RoleKey, wantID)
+	wantRK, _ := ledger.ID(map[string]any{"source": "vllm-ci-perf", "model": "org/model-x", "hardware": "b200", "benchmark": "2k-in-256-out", "config_sha256": cfg})
+	if u.RoleKey != wantRK {
+		t.Errorf("role key %s, want %s: the model, hardware, benchmark and configuration, without the commit and the concurrency (#2746)", u.RoleKey, wantRK)
 	}
 	wantM, _ := ledger.MeasuredID(wantMeasured)
 	if m.Measured != wantM || m.Record != "row:0" {

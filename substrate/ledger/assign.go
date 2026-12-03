@@ -253,7 +253,44 @@ func LoadPublished(dir string, cfg *Config, units map[string][]Unit) (map[Role]*
 			on[id] = r
 		}
 	}
+	errs = append(errs, checkRoleKeysShareRoles(units, on)...)
 	return out, errors.Join(errs...)
+}
+
+// checkRoleKeysShareRoles is design §10.2's rule that near-copies share a role, checked on what the lists say (#2746): the units of one
+// role key all hold one role, so a role key with a unit on the fit list has every unit on it, and one with a unit on the anchor list has
+// every unit on that. A unit on no list is none of the two, so it cannot stand beside a unit that is on one. It is checked for the
+// training-only sources, whose role keys leave out what varies between near-copies; the committed lists of InferenceX do not satisfy it
+// (1,836 of its 3,760 role keys of more than one unit have units on the fit or anchor list beside units on neither), which is a finding
+// about those lists and not a rule this check applies to them.
+func checkRoleKeysShareRoles(units map[string][]Unit, on map[string]Role) []error {
+	var errs []error
+	for _, src := range TrainingOnlySources {
+		if _, ok := units[src]; !ok {
+			continue
+		}
+		first := map[string]Unit{}
+		for _, u := range units[src] {
+			f, seen := first[u.RoleKey]
+			if !seen {
+				first[u.RoleKey] = u
+				continue
+			}
+			if on[f.UnitID] != on[u.UnitID] {
+				errs = append(errs, fmt.Errorf("%s: units %s (%s) and %s (%s) have the role key %s, and a role key has one role: near-copies never draw different roles (D4, §10.2)",
+					src, f.UnitID, listed(on[f.UnitID]), u.UnitID, listed(on[u.UnitID]), u.RoleKey))
+				break
+			}
+		}
+	}
+	return errs
+}
+
+func listed(r Role) string {
+	if r == "" {
+		return "on no list"
+	}
+	return "on the " + string(r) + " list"
 }
 
 // Release computes the two published lists from every unit of every source. It returns
