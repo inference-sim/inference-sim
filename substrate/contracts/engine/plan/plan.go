@@ -569,6 +569,11 @@ type HostPlan struct {
 	// NativeFrontend is true when request admission and detokenizing run in a compiled
 	// frontend, whose per-token cost differs from an interpreted one's.
 	NativeFrontend bool
+	// BlockingLaunch is true when the run states CUDA_LAUNCH_BLOCKING=1: the CUDA runtime then
+	// makes every host-side launch (a kernel when eager, a graph replay under a graph) wait for
+	// its work to finish before it returns, so the host cannot run ahead of the device and each
+	// launch pays a synchronisation round trip the asynchronous run hides.
+	BlockingLaunch bool
 	// Admission is the shape of the queue a request waits in before the engine admits it: the
 	// host work of tokenizing it, which only so many requests do at once. The engine states it
 	// from its own settings; what a request asks of it is the cost model's answer

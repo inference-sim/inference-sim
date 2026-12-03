@@ -516,3 +516,38 @@ coefficients:
         is a defect in another term of the ConfigIQ path, not in this value, and a maintainer accepted it on 2026-11-21.
         The preregistered held-out whole-run gate (VAL-6) has not been run for this value; it is the first evaluation after
         the release.
+
+  - host_launch_blocking_per_kernel:
+      value: 179
+      units: us_per_transfer
+      method: calibrated
+      fitted: true
+      scope: {hardware: [h200], model: [kimi-k3], host_cpu: [x86]}
+      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
+      measures:
+        time: device_and_host
+        execution: eager
+        harness: "the dashboard scorer's end-to-end TPOT over the InferenceX Kimi-K3 H200 agentic run of 2026-09-13 at concurrency 1 (tp16 dp2 ep32, enforce-eager, DSpark, CUDA_LAUNCH_BLOCKING=1), through the kernel cost model; one degree of freedom, this value"
+      fit_range:
+        - {dim: requests, low: 1.0, high: 1.0}
+        - {dim: context_tokens, low: 0.0, high: 400000.0}
+      validated:
+        - "NOT HELD OUT: the same run's concurrency 4 and 12 points, which share the deployment, are the only check (TPOT 188 ms at c1 fitted; c4 193 against 224 measured, c12 208 against 349)"
+      ci95: [150, 210]
+      sources:
+        - {kind: measured_case, cite: "InferenceX run 34744300699 (Kimi-K3 H200, 4 nodes, tp16 dp2 ep32, enforce-eager, DSpark K=2, launch environment CUDA_LAUNCH_BLOCKING=1): measured mean ITL 0.1865 s and mean TPOT 0.1852 s at concurrency 1, mean input 329,520 tokens", role: primary}
+      rationale: >
+        CALIBRATED ON ONE DEPLOYMENT, NOT HELD OUT. The synchronisation round trip one host-side
+        launch pays when the run states CUDA_LAUNCH_BLOCKING=1: the CUDA runtime does not return
+        from a launch until its work is done, so the host cannot queue the next launch behind
+        the running one. The kernel already composes a step as host plus device without
+        overlap, so the no-overlap form is not what this term adds; it adds the per-launch round
+        trip, charged on every launch of an eager step (one on a graph replay, one a piece
+        under piecewise). No measured launch-and-synchronise latency exists in the benchmark tables or registry, so
+        the value is the one that takes the kernel's concurrency-1 TPOT for this run to the measured 185 ms
+        (BLIS before: 16 ms; the value added to the part-wide 7 us eager launch). It is NOT a physical
+        sync latency: a launch-and-wait is tens of microseconds, and this value also absorbs
+        whatever else that deployment's eager step carried (Python dispatch per op, which the registry
+        derives at 70 to 93 us per launch for DeepSeek's eager runs and states for no Kimi-K3 run; the
+        interconnect's socket transport, which NCCL_SOCKET_IFNAME=eth0 in the recipe suggests). With one deployment the
+        two cannot be told apart. Applied only where the run states CUDA_LAUNCH_BLOCKING=1, scoped to the deployment it was fitted on, and named in the Result's assumptions.

@@ -91,6 +91,7 @@ PoolPlan.WeightFormat # kernel: TestEachResolvedPlanSettingMovesAPrice
 DraftPolicy.Adaptive # kernel: TestAnAdaptiveVerifierThePlanStatesVerifiesFewerDrafts
 HostPlan.CodeID # kernel: TestTheEnginePathCodeIDDecidesWhichHostCoefficientPrices
 HostPlan.NativeFrontend # kernel: TestTheCompiledFrontendIsPricedAtItsOwnRate
+HostPlan.BlockingLaunch # kernel: TestABlockingLaunchIsNeverPricedFasterThanAnAsynchronousOne
 PoolPlan.Host # kernel: TestTheCompiledFrontendIsPricedAtItsOwnRate
 PoolPlan.Launches # kernel: TestTheLaunchesTheEnginesFusedKernelsRemoveAreNotCharged
 LaunchChange.FromTokens # kernel: TestTheLaunchesTheEnginesFusedKernelsRemoveAreNotCharged

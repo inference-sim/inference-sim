@@ -1058,6 +1058,22 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	// carries the host set is what a scored deployment needs, and its absence is recorded.
 	k.launchPerKernel = time.Duration(k.optional(c, "host_launch_per_kernel", true,
 		hostWithout("per-kernel launch cost")) * float64(time.Microsecond))
+	// CUDA_LAUNCH_BLOCKING=1 (plan.Host.BlockingLaunch): each host-side launch waits for its work.
+	// The cost is a registry coefficient; a run that states the variable with no coefficient is
+	// priced as if it did not, and says so.
+	if k.low.Host.BlockingLaunch {
+		if c.Has("host_launch_blocking_per_kernel") {
+			k.launchBlocking = time.Duration(c.ValueOr("host_launch_blocking_per_kernel", 0) *
+				float64(time.Microsecond))
+			k.assume("cuda_launch_blocking", "priced", "the run states CUDA_LAUNCH_BLOCKING=1, so every host-side "+
+				"launch pays host_launch_blocking_per_kernel; that coefficient is calibrated on one deployment and "+
+				"not held out (see its entry), and it also absorbs whatever else that deployment's slow step carried")
+		} else {
+			k.assume("cuda_launch_blocking", "not modelled", "the run states CUDA_LAUNCH_BLOCKING=1 and the "+
+				"registry carries no host_launch_blocking_per_kernel: the step is priced as an asynchronous one, "+
+				"faster than the run (https://github.com/inference-sim/inference-sim/issues/2620)")
+		}
+	}
 	k.replayPerStep = time.Duration(k.optional(c, "host_replay_graph_per_step", true,
 		hostWithout("graph replay cost")) * float64(time.Microsecond))
 	// How much of a step a captured graph covers, which sets the launch count rather

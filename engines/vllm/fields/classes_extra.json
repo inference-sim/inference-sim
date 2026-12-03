@@ -132,6 +132,18 @@
    }
   ]
  },
+ "CUDA_LAUNCH_BLOCKING": {
+  "stated": [
+   {
+    "trace": "kerneltests/launch_blocking_test.go",
+    "values": [
+     "0",
+     "1"
+    ],
+    "why": "TestBlockingLaunchesAreNeverFasterAndEagerPaysMost states 1 beside the unstated default and asserts a blocking step is never faster and an eager one pays most; TestBlockingLaunchIsDisclosedWhenStated states 0, which prices as unset, and 1 with and without a registry value; the engine refuses any other value (core/vllm/readenv_test.go)"
+   }
+  ]
+ },
  "UCX_CUDA_IPC_ENABLE_MNNVL": {
   "stated": [
    {
