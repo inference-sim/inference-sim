@@ -38,7 +38,10 @@ func pricesOf(k *Kernel) string {
 	// A prefill of the engine's whole token budget, which is where a collective's message is
 	// large enough for its bandwidth ceiling (the peak rate) to bind rather than its ramp.
 	huge := kernel.ReqShape{Scheduled: 8192, PromptLen: 8192}
-	for _, reqs := range [][]kernel.ReqShape{{decode}, {prefill}, {decode, prefill, decode}, {huge}} {
+	// A prefill a grouped kernel's second tile step falls inside: 12,000 tokens is 187 tokens to each of V4-Pro's
+	// experts, between 0.8 and 1 of the TRT-LLM MXFP4 kernel's break at 200.
+	tile := kernel.ReqShape{Scheduled: 12000, PromptLen: 12000}
+	for _, reqs := range [][]kernel.ReqShape{{decode}, {prefill}, {decode, prefill, decode}, {huge}, {tile}} {
 		e := k.StepTime(kernel.Batch{DecodeThreshold: 1, Reqs: reqs})
 		fmt.Fprintf(&b, "step %d %d|", e.Overlap, e.NoOverlap)
 	}
