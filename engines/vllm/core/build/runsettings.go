@@ -19,6 +19,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kernelmodel"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 )
 
 // RunSettings are the settings one measured point ran with that a scoring harness restates on a
@@ -58,6 +59,30 @@ func StatedRunSettings(m *kernelmodel.Model) (RunSettings, error) {
 		GPUMemoryUtilization:  e.GPUMemoryUtilization,
 		EnableExpertParallel:  d.ExpertParallel,
 	}, nil
+}
+
+// BlockSizeStatement is what a pool says of its block_size, for a harness restating a run whose
+// engine release is not the pin's (#2678).
+type BlockSizeStatement struct {
+	// Stated is whether the pool states block_size. When false the pin resolved the size
+	// (RunSettings.BlockSize is that resolution).
+	Stated bool
+	// AsRecorded is the size an unstated block_size resolves to on the releases whose default was
+	// 16, as the block-size oracle recorded it at v0.33.0 (kernelmodel.Model.BlockSizeAsRecorded);
+	// zero when the pool states one, or that table does not resolve the deployment.
+	AsRecorded int
+}
+
+// StatedBlockSize is m's pool's BlockSizeStatement.
+func StatedBlockSize(m *kernelmodel.Model) BlockSizeStatement {
+	// A release whose settings are returned as stated carries no source, and Engine refuses an
+	// unstated block_size for it, so an absent source is a stated size.
+	src, has := m.EngineSources()["block_size"]
+	if !has || src == vllm.SourceStated {
+		return BlockSizeStatement{Stated: true}
+	}
+	recorded, _ := m.BlockSizeAsRecorded()
+	return BlockSizeStatement{AsRecorded: recorded}
 }
 
 // ScenarioVariant is the scenario file src with its single pool's run settings replaced by rs:

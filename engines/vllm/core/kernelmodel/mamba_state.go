@@ -264,10 +264,11 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 			// differs only at fp8 KV and head size 512 on SM90, flash_attn.py:467-472), so the platform
 			// keeps CacheConfig.DEFAULT_BLOCK_SIZE (_preferred_block_size_for_backends,
 			// vllm/platforms/interface.py:711-770@0fda86a3), for the head sizes attentionOf accepts.
-			block = 16
-			plan.assumptions = append(plan.assumptions, "block_size = 16 before the hybrid alignment: unstated, and every "+
-				"non-MLA CUDA attention backend accepts a 16-token block, so vLLM keeps CacheConfig.DEFAULT_BLOCK_SIZE "+
-				"(vllm/platforms/interface.py:700-745@5df63a72); the block-size oracle does not run for a model with recurrent layers")
+			block = vllm.DefaultBlockSize()
+			plan.assumptions = append(plan.assumptions, fmt.Sprintf("block_size = %d before the hybrid alignment: unstated, and every "+
+				"non-MLA CUDA attention backend accepts a 16-token block and any multiple of it up to the head size, and prefers none other, so vLLM keeps "+
+				"CacheConfig.DEFAULT_BLOCK_SIZE, %d at the pin (vllm/platforms/interface.py:710-776@0fda86a3, vllm/config/cache.py:185), "+
+				"and the alignment starts from it (:1139-1145); the block-size oracle does not run for a model with recurrent layers", block, block))
 		}
 	}
 	if attn.kernelErr != nil {
