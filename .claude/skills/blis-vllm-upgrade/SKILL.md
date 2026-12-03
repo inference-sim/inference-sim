@@ -9,10 +9,10 @@ Input: an upstream vLLM tag (`v0.35.0`) or a full commit. Forks are out of scope
 
 Related:
 - Design discussion: https://github.com/inference-sim/inference-sim/discussions/2775.
-- `.claude/skills/onboard-model/SKILL.md` (#2778) adds a model at the current pin. It reports when a model needs a newer vLLM, and does not move the pin. This skill moves the pin.
-- `.claude/skills/blis-pr-review/SKILL.md` is the self-review. `.claude/skills/auto-review/SKILL.md` and `.github/workflows/auto-review.yml` (#2784) are the team review loop.
+- The onboard-model skill (.claude/skills/onboard-model/SKILL.md, #2778) adds a model at the current pin. It reports when a model needs a newer vLLM, and does not move the pin. This skill moves the pin.
+- `.claude/skills/blis-pr-review/SKILL.md` is the self-review. The auto-review skill and workflow (.claude/skills/auto-review/SKILL.md and .github/workflows/auto-review.yml, #2784) are the team review loop.
 
-Command paths below are relative to `engines/vllm/`; run them from there, as CI does. The exception is `engines/upgrade/upgrade_report.py`, which runs from the repository root.
+Run the commands below from `engines/vllm/`, as CI does. The exception is `engines/upgrade/upgrade_report.py`, which runs from the repository root.
 
 ## The finish line (one goal, checked by running)
 
@@ -20,7 +20,7 @@ The upgrade is done only when ALL of these are true. Never defer one to a follow
 
 1. **The new release runs.** The vLLM entry in `stack.json`, the oracle lock and every ported file name the new tag and commit. The dashboard's deployment set runs on the new release: each answered point is answered, or is refused by name with a reason the new release forces.
 2. **Conformance holds.** Every oracle tier passes at zero mismatches against traces recorded from the real vLLM at the new commit (VLM-1; the `oracle-vllm` workflow, `.github/workflows/oracle-vllm.yml`, jobs `oracle-scenarios`, `oracle-inertness`, `oracle-fuzz`). Every trace that changed has a `golden-reviewed: <trace>: <reason>` trailer with the upstream reason (FID-3).
-3. **No feature is lost.** `engines/vllm/surface.json` and `engines/vllm/fields.json` are regenerated from the new tree (`tools/surface/gen_surface.py`, `fields/gen_fields.py`). Every new or changed item is modelled, proven inert, or refused with an issue (VLM-3, VLM-4, VLM-7). Nothing that was modelled before becomes "not modelled".
+3. **No feature is lost.** `engines/vllm/surface.json` and `engines/vllm/fields.json` are regenerated from the new tree (`engines/vllm/tools/surface/gen_surface.py`, `engines/vllm/fields/gen_fields.py`). Every new or changed item is modelled, proven inert, or refused with an issue (VLM-3, VLM-4, VLM-7). Nothing that was modelled before becomes "not modelled".
 4. **Accuracy does not drop.** The final full check (Tier C below) shows no lost point and no worse error, with the gates written down before the data.
 5. **Coverage does not drop, and grows where the release allows.** Count answered points per source (accuracy dashboard, InferenceX, configiq) before and after.
 6. **Refit and catalog are current.** Coefficients are refitted when the release changes a priced kernel. Catalog entries are added for models the release newly supports. Each change has its source and a held-out check (step 5).
@@ -47,7 +47,7 @@ The upgrade is done only when ALL of these are true. Never defer one to a follow
 
 ### 1. Move the pin (mechanical, one commit)
 
-- The vLLM entry in `stack.json`; `engines/vllm/oracle/requirements.lock`, then `oracle/lock.sh`; the Upstream record in `engines/vllm/internal/upstream/upstream.go`.
+- The vLLM entry in `stack.json`; `engines/vllm/oracle/requirements.lock`, then `engines/vllm/oracle/lock.sh`; the Upstream record in `engines/vllm/internal/upstream/upstream.go`.
 - Version strings and provenance headers: `python3 -I tools/reversion/reversion.py <old> <new> --header <old commit> <new commit> --write <files>`.
 - Re-record the oracle goldens at the new commit with the runners (`BLIS_VLLM_ALLOW_GOLDEN_UPDATE=1`, see `engines/vllm/oracle/README.md`). Refresh their provenance from CI's environment with `.github/workflows/oracle-traces-vllm.yml` (`workflow_dispatch`).
 - Run a canary immediately: one `blis run` and one `blis replay` on the new release. If they do not run, that is the first thing to fix, not a follow-up.
@@ -97,7 +97,7 @@ Simulating is cheap and scoring is slow. So simulate first, and score only the p
 
 - Start from the report's coefficients part: the coefficients whose kernel code changed. Refit only what the release changed: a new default backend, a new MoE or attention kernel, new CUDA-graph or chunking defaults. Get the measurements from the release's own data (vLLM CI performance runs, InferenceX rows at the new version). Give each one its source URL plus commit or sha256.
 - Do the refit as the last stage, after the port is scored with the old coefficients. Evaluate it on held-out data: model-chip groups it was not fitted on, and preferably a source other than the one it was fitted on. Scoring a refit on the same InferenceX rows it was fitted on is not a held-out check. Keep the old coefficients if the refit is not better, and record why.
-- Catalog: add the models the release newly supports and the dashboard measures. For each one, run phases 1, 2, 4 and 5 of `.claude/skills/onboard-model/SKILL.md` (#2778) at the new pin. This upgrade moves the pin, and the refit stage is the explicit go-ahead that its Phase 3 asks for. Check FID-7 for each one (resident weights equal what upstream allocates; its CI check does not exist yet, so check it by hand).
+- Catalog: add the models the release newly supports and the dashboard measures. For each one, run phases 1, 2, 4 and 5 of the onboard-model skill (#2778) at the new pin. This upgrade moves the pin, and the refit stage is the explicit go-ahead that its Phase 3 asks for. Check FID-7 for each one (resident weights equal what upstream allocates; its CI check does not exist yet, so check it by hand).
 
 ### 6. PR and review
 
