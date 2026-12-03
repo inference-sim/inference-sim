@@ -64,6 +64,22 @@ type Req struct {
 	// DecodeBatchIdx counts the decode batches the request has been in (decode_batch_idx).
 	DecodeBatchIdx  int
 	RetractionCount int
+
+	// BootstrapRoom is the room the prefill and decode nodes meet in (nil: the request named none).
+	BootstrapRoom *int64
+	// PendingBootstrap is pending_bootstrap (schedule_batch.py:849-866@c4af57ff): the sender exists and
+	// the decode node's destination is not yet known. With optimistic prefill off it is true only
+	// in the bootstrap queue.
+	PendingBootstrap bool
+	// MetadataBufferIndex is the request's row of the metadata buffers, or -1.
+	MetadataBufferIndex int
+	// StartSendIdx is start_send_idx: where the next KV send starts; DisaggDecodePrefixLen is the
+	// prefix the decode node already holds (disagg_decode_prefix_len).
+	StartSendIdx          int
+	DisaggDecodePrefixLen int
+
+	// pd is the request's place in a P/D node's queues (disagg.go).
+	pd pdSlot
 }
 
 // Finished is Req.finished (schedule_batch.py:1657).
@@ -167,6 +183,8 @@ type Arrival struct {
 	// Priority is nil when the client sent none. RoutingKey is empty when it sent none.
 	Priority   *int
 	RoutingKey string
+	// BootstrapRoom is the room a P/D request names (bootstrap_room); nil when the client sent none.
+	BootstrapRoom *int64
 }
 
 func (a Arrival) String() string { return fmt.Sprintf("%s(%d tokens)", a.RID, len(a.Prompt)) }

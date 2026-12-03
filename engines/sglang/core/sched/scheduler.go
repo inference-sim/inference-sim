@@ -107,6 +107,9 @@ type Config struct {
 	// lands on, 1 to leave the cut alone. Only 1 is modelled.
 	MambaChunkGrid     int `json:"mamba_chunk_grid,omitempty"`
 	SpecNumDraftTokens int `json:"speculative_num_draft_tokens,omitempty"`
+	// PD is the disaggregation settings ("pd" of the oracle's configuration); a node of mode
+	// prefill or decode needs it.
+	PD *PDConfig `json:"pd,omitempty"`
 }
 
 // HiCacheRefusal is the open issue that ports HiCache (the hierarchical cache and a host KV tier) to the
@@ -195,6 +198,8 @@ type Scheduler struct {
 
 	// accepted is the drafts the verify of the result being processed accepted, by request.
 	accepted map[string]int
+	// pd is the P/D machinery of a node whose disaggregation mode is prefill or decode.
+	pd *pdState
 	// AcceptedFor, when set, gives the drafts the verify of the result being processed accepted for a
 	// request that accepted gives none for: the replay test supplies the oracle scenario's counts.
 	AcceptedFor func(rid string) int
@@ -209,12 +214,16 @@ type Scheduler struct {
 // New builds the scheduler over a tree cache, an allocator and a request pool (Scheduler.__init__,
 // scheduler.py:470-735@297e54fd, with the cache pieces made by the caller). It refuses, by name,
 // what the normal loop does not model.
-func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.ReqToTokenPool, sampledToken int64) (*Scheduler, error) {
+func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.ReqToTokenPool, sampledToken int64, opts ...Option) (*Scheduler, error) {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
 	switch {
 	case cfg.RetractionPolicy != "" && cfg.RetractionPolicy != "length" && cfg.RetractionPolicy != "priority":
 		return nil, fmt.Errorf("sched: the %s retraction policy does not exist in SGLang v0.5.23 (choices: length, priority)", cfg.RetractionPolicy)
-	case cfg.DisaggregationMode != "null" && cfg.DisaggregationMode != "":
-		return nil, fmt.Errorf("sched: disaggregation mode %q belongs to S25 (%s)", cfg.DisaggregationMode, Refusal)
+	case cfg.DisaggregationMode != "null" && cfg.DisaggregationMode != "" && cfg.pdMode() == "":
+		return nil, fmt.Errorf("sched: disaggregation mode %q does not exist in SGLang (choices: null, prefill, decode)", cfg.DisaggregationMode)
 	case cfg.PPSize > 1:
 		return nil, fmt.Errorf("sched: pipeline parallelism belongs to S37 (%s)", Refusal)
 	case cfg.TreeCache != "UnifiedRadixCache":
@@ -223,6 +232,11 @@ func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.R
 		return nil, refused("allocator " + cfg.Allocator)
 	case cfg.ChunkedPrefillSize != nil && *cfg.ChunkedPrefillSize <= 0:
 		return nil, fmt.Errorf("sched: a non-positive chunked prefill size is chunked prefill off, which SGLang spells None")
+	}
+	if cfg.pdMode() != "" {
+		if err := validatePD(cfg); err != nil {
+			return nil, err
+		}
 	}
 	if err := validateSpec(cfg); err != nil {
 		return nil, err
@@ -253,6 +267,11 @@ func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.R
 		return nil, refused("a mamba prefill chunk grid above 1")
 	}
 	s.stream = NewStream(int64(cfg.RandomSeed), "sched/random-policy/waiting-queue")
+	if cfg.pdMode() != "" {
+		if err := s.initPD(o.backend); err != nil {
+			return nil, err
+		}
+	}
 	return s, nil
 }
 
@@ -326,7 +345,8 @@ func (s *Scheduler) handleGenerateRequest(a Arrival) {
 			panic(refused("a prompt token outside the vocabulary"))
 		}
 	}
-	r := &Req{MaxNewTokens: a.MaxNewTokens, IgnoreEOS: a.IgnoreEOS, RoutingKey: a.RoutingKey, Script: a.Script}
+	r := &Req{MaxNewTokens: a.MaxNewTokens, IgnoreEOS: a.IgnoreEOS, RoutingKey: a.RoutingKey, Script: a.Script,
+		BootstrapRoom: a.BootstrapRoom, MetadataBufferIndex: -1}
 	if a.Priority != nil {
 		r.Priority = *a.Priority
 		r.HasPriority = true
@@ -335,6 +355,12 @@ func (s *Scheduler) handleGenerateRequest(a Arrival) {
 	if a.CacheSalt != "" {
 		salt := a.CacheSalt
 		r.C.CacheSalt = &salt
+	}
+	if s.pd != nil && r.BootstrapRoom == nil && s.cfg.PD.TransferBackend != "fake" {
+		// Invalid request for disaggregated mode (scheduler.py:3469-3482@c4af57ff): rejected at the door.
+		prepareAbort(r)
+		s.retireUnadmitted(r)
+		return
 	}
 	s.initReqMaxNewTokens(r)
 	// validate_input_length (managers/utils.py:259-289@297e54fd): an input at or past the limit is cut
@@ -361,6 +387,12 @@ func (r *Req) setFinishWithAbort() {
 // tokens one request can forward; the last token generated is sampled and never forwarded, so a
 // request may generate max_req_len - input_len + 1 of them.
 func (s *Scheduler) initReqMaxNewTokens(r *Req) {
+	if s.pd != nil && s.pd.mode == "prefill" {
+		// PD prefill never decodes: budget the single handoff token and return before the clamps
+		// (scheduler.py:3079-3089@c4af57ff).
+		r.MaxNewTokens = 1
+		return
+	}
 	inputLen := len(r.C.OriginInputIDs)
 	maxNew := max(0, min(r.MaxNewTokens, s.cfg.MaxReqLen-inputLen+1))
 	capacity := s.cfg.MaxTotalNumTokens
@@ -419,6 +451,15 @@ func (s *Scheduler) abortOnQueuedLimit(in *Req) bool {
 // addRequestToQueue is _add_request_to_queue (:3480-3502) outside disaggregation.
 func (s *Scheduler) addRequestToQueue(r *Req) {
 	if !s.setOrValidatePriority(r) {
+		return
+	}
+	if s.pd != nil {
+		// _add_request_to_queue by mode (scheduler.py:3956-3983@c4af57ff): a P/D node's requests join its own queue.
+		if s.pd.mode == "prefill" {
+			s.pdPrefillAdd(r)
+		} else {
+			s.pdDecodeAdd(r)
+		}
 		return
 	}
 	if s.abortOnQueuedLimit(r) {
@@ -694,6 +735,10 @@ func (s *Scheduler) updateRunningBatch(b *Batch) *Batch {
 		b.BatchIsFull = false
 		return nil
 	}
+	if retract && s.pd != nil {
+		// Decode retraction restores the KV from a backup backend (retraction_backup, arg_groups/fields/disagg.py:92-108@c4af57ff).
+		panic(refusedAt("retraction on a decode node", DecodeRetractionRefusal))
+	}
 	if retract {
 		retracted, ratio := b.RetractDecode(s)
 		s.numRetracted = len(retracted)
@@ -757,6 +802,8 @@ type State struct {
 	ProcessedTokens int          `json:"processed_tokens"`
 	// Mamba is the recurrent state held, under a hybrid model.
 	Mamba *MambaState `json:"mamba,omitempty"`
+	// PD is the P/D state of a prefill or decode node.
+	PD *PDState `json:"pd,omitempty"`
 }
 
 // StepRecord is one loop iteration.
@@ -766,6 +813,10 @@ type StepRecord struct {
 	After    State     `json:"after"`
 	// Reports are the calls the metrics reporter received this step, in order (EnableMetrics).
 	Reports []Report `json:"reports,omitempty"`
+	// Sends, Metadata and Polls are the calls a P/D node's backend saw, in call order.
+	Sends    []SendRecord     `json:"sends,omitempty"`
+	Metadata []MetadataRecord `json:"metadata,omitempty"`
+	Polls    []PollRecord     `json:"polls,omitempty"`
 }
 
 func ridOrNil(r *Req) *string {
@@ -927,6 +978,9 @@ func (s *Scheduler) onIdle() {
 // (:2061-2134) when overlap scheduling is on, with the given arrivals.
 // A refused feature is returned as an error wrapping ErrRefused.
 func (s *Scheduler) Step(arrivals []Arrival) (rec StepRecord, err error) {
+	if s.pd != nil {
+		return rec, fmt.Errorf("sched: a %s node runs StepPrefill or StepDecode", s.pd.mode)
+	}
 	defer func() {
 		if p := recover(); p != nil {
 			if rf, ok := p.(refusal); ok {
@@ -978,6 +1032,7 @@ func (s *Scheduler) State() State {
 	if s.hybrid != nil {
 		st.Mamba = s.mambaState()
 	}
+	st.PD = s.pdStateOf()
 	return st
 }
 
