@@ -1682,6 +1682,44 @@ func TestGenerateWorkload_ConcurrencyClient_StaggeredArrivals(t *testing.T) {
 	}
 }
 
+// A ramp-up starts user k of C at k*R/C, and replaces the think-time stagger; a ramp-up of zero
+// leaves the stagger as it was.
+func TestGenerateWorkload_ConcurrencyClient_RampUp(t *testing.T) {
+	spec := func(rampUpUs, thinkUs int64) *WorkloadSpec {
+		return &WorkloadSpec{Version: "2", Seed: 42, Category: "language",
+			Clients: []ClientSpec{{ID: "conc", Concurrency: 7, ThinkTimeUs: thinkUs, RampUpUs: rampUpUs,
+				Arrival:    ArrivalSpec{Process: "constant"},
+				InputDist:  DistSpec{Type: "constant", Params: map[string]float64{"value": 100}},
+				OutputDist: DistSpec{Type: "constant", Params: map[string]float64{"value": 50}}}}}
+	}
+	arrivals := func(s *WorkloadSpec) []int64 {
+		wl, err := generateWorkload(s, 100_000_000, 0)
+		if err != nil {
+			t.Fatalf("GenerateWorkload failed: %v", err)
+		}
+		out := make([]int64, len(wl.Requests))
+		for i, r := range wl.Requests {
+			out[i] = r.ArrivalTime
+		}
+		return out
+	}
+	for k, got := range arrivals(spec(1_000_000, 0)) {
+		if want := int64(k) * 1_000_000 / 7; got != want {
+			t.Errorf("ramp-up: user %d arrives at %d, want k*R/C = %d", k, got, want)
+		}
+	}
+	for k, got := range arrivals(spec(1_000_000, 700_000)) {
+		if want := int64(k) * 1_000_000 / 7; got != want {
+			t.Errorf("ramp-up beats think-time stagger: user %d arrives at %d, want %d", k, got, want)
+		}
+	}
+	for k, got := range arrivals(spec(0, 700_000)) {
+		if want := int64(k) * 700_000 / 7; got != want {
+			t.Errorf("no ramp-up: user %d arrives at %d, want the think-time stagger %d", k, got, want)
+		}
+	}
+}
+
 func TestGenerateWorkload_ConcurrencyClient_ZeroThinkTime_AllAtZero(t *testing.T) {
 	spec := &WorkloadSpec{
 		Version:  "2",

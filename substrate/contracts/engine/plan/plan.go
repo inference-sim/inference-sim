@@ -55,6 +55,9 @@ type PoolPlan struct {
 	// (SUB-14).
 	Weights []ResidentTensor
 	Buffers []Buffer
+	// WeightOffload is the weights each rank keeps in pinned host memory and the engine reads over
+	// the host link on every forward pass (UVA); the zero value offloads nothing.
+	WeightOffload WeightOffload
 	// InFlight is the most steps in flight at once; 0 means 1, the value without asynchronous
 	// or overlap scheduling.
 	InFlight int
@@ -82,6 +85,17 @@ type PoolPlan struct {
 	MoE MoEPlan
 	// Collectives says which collectives the engine's layers run.
 	Collectives CollectivePlan
+	// Sharding is how the engine divides each node of the pool's model graph across the
+	// tensor-parallel ranks: its layout (column, row, sharded or replicated) for the nodes the
+	// engine states one for. A node with no entry is divided as the consumer infers it from its
+	// shape. How an engine shards a model is its lowering of it (SUB-15), so the graph states
+	// no layout and the cost model reads this list.
+	Sharding []NodeLayout
+	// Stages are the layers each pipeline stage holds, as the engine partitions them, when the pool
+	// runs pipeline parallelism: stage i holds the layers [Stages[i].Start, Stages[i].End) of the
+	// model's stack. Which layers a stage holds is the engine's rule (X3), so the cost model reads
+	// the ranges and derives none (SUB-6). Empty is no pipeline.
+	Stages []LayerSpan
 	// DecodeContext is how a decode-context-parallel group combines and stripes; read only when
 	// the layout's decode-context width exceeds one.
 	DecodeContext DecodeContextPlan
@@ -885,4 +899,82 @@ const (
 // Valid reports whether k is a known kind.
 func (k TransferKind) Valid() bool {
 	return k == TransferToTier || k == TransferFromTier || k == TransferPeer
+}
+
+// LayerSpan is the layers [Start, End) of a model's stack.
+type LayerSpan struct{ Start, End int }
+
+// NodeLayout is the tensor-parallel layout of one node of the pool's model graph: the part of the
+// graph it is in (Section, as for a CollectiveRun), its place in that part (Position, from 0, over
+// every node the part lists) and its primitive (Op). A node is found by where it is, not by the
+// label it carries: relabelling a node moves no price (SUB-11, SUB-20).
+type NodeLayout struct {
+	Section  string
+	Position int
+	Op       string
+	TP       TPLayout
+}
+
+// TPLayout is how the engine divides one node's work and weights across the tensor-parallel ranks.
+// A node with no stated layout is divided as the consumer infers it from the node's shape: a GEMM
+// whose input is hidden-wide and whose output is not by its output width, any other by its input
+// width, and every other node by the rank count.
+type TPLayout string
+
+const (
+	// TPDefault is the zero value: the consumer infers the layout.
+	TPDefault TPLayout = ""
+	// TPColumn, on a GEMM: the output width n splits across ranks (ColumnParallelLinear). Each rank
+	// holds n/tp x k and computes its share.
+	TPColumn TPLayout = "column"
+	// TPRow, on a GEMM: the input width k splits across ranks (RowParallelLinear), and the partial
+	// outputs are summed by a collective.
+	TPRow TPLayout = "row"
+	// TPSharded, on an Elementwise or Attention node: the work splits across ranks with the heads or
+	// columns it operates on.
+	TPSharded TPLayout = "sharded"
+	// TPReplicated: every rank holds the node's whole weight and does the whole node's work for every
+	// token it holds. Under a layout that shards tokens across the tensor-parallel ranks (sequence
+	// parallelism), each rank holds fewer tokens; the weight is still whole.
+	TPReplicated TPLayout = "replicated"
+)
+
+// tpLayoutsByOp lists the layouts each op accepts. A GEMM splits along one of its two dimensions or
+// not at all; an Elementwise or Attention node is sharded with its heads or replicated. Other ops
+// have no per-node choice: a GroupedGEMM's split is decided by the expert- and tensor-parallel
+// layout together, and a collective is defined by its group.
+var tpLayoutsByOp = map[string]map[TPLayout]bool{
+	"GEMM":        {TPColumn: true, TPRow: true, TPReplicated: true},
+	"Elementwise": {TPSharded: true, TPReplicated: true},
+	"Attention":   {TPSharded: true, TPReplicated: true},
+}
+
+// ValidFor reports whether l is a layout the op (a primitive's name) accepts. The default is valid
+// for every op.
+func (l TPLayout) ValidFor(op string) bool {
+	return l == TPDefault || tpLayoutsByOp[op][l]
+}
+
+// WeightOffload is a rank's weights held in host memory (vLLM's cpu_offload_gb). The engine takes
+// the parameters of its modules in model order, whole parameters, until the budget is reached
+// (UVAOffloader._maybe_offload_to_cpu), and the forward pass reads each offloaded parameter
+// through a UVA view of the pinned host copy, so every step reads, over the host link, the part of
+// them the step needs. The HBM they would have held is KV.
+type WeightOffload struct {
+	// Bytes is the budget per rank, in bytes; zero offloads nothing.
+	Bytes units.Bytes
+	// Backend names the offloader: "uva", which reads the host copy in place. The prefetch
+	// offloader, which copies ahead of the layer and overlaps, is not described by this plan.
+	Backend string
+}
+
+// Valid refuses a negative budget and a backend the plan does not describe.
+func (w WeightOffload) Valid() error {
+	if w.Bytes < 0 {
+		return fmt.Errorf("plan: weight offload of %d bytes", int64(w.Bytes))
+	}
+	if w.Bytes > 0 && w.Backend != "uva" {
+		return fmt.Errorf("plan: weight offload backend %q; only uva is described", w.Backend)
+	}
+	return nil
 }

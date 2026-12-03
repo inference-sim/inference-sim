@@ -12,10 +12,12 @@ The report has five parts.
                 items present at both whose "value" (the fact an item records from source, such as a
                 default or a priority list) differs, each with its status; the transformers_fallback
                 items are the Transformers-backed fallback paths
-  fields        the fields added, removed or changed in status, and for a demand (field -> value ->
+  fields        the fields added, removed or changed in status (the new list is derived from --source
+                unless --new-fields gives it; a new field is "unstatused"), and for a demand (field -> value ->
                 points the dashboard could not run) which of it the engine models
   source        the ported files (every Go file's "Derived from" header, file level) whose upstream
-                file changed, the host and graph code paths whose function hashes changed, and the
+                file changed, with its new path when it was renamed; the changed upstream files
+                that a Go comment cites and no header names; the host and graph code paths whose function hashes changed, and the
                 kernel implementations whose code hash changed
   models        for each catalog model: its entry, how the engine supports it before and after, the
                 models that run only through a Transformers fallback, and the missing coefficients
@@ -41,6 +43,8 @@ import sys
 
 FALLBACK = "transformers_fallback"
 DERIVED = re.compile(r"^// Derived from (\S+) at ", re.M)
+COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+PY_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*/[A-Za-z0-9_.-]+\.py\b")
 CODE_IDS = re.compile(r"\bcode_ids:\s*\[([^\]]*)\]")
 IMPLS = re.compile(r"\bkernel_impls:\s*\[(.*)\]\s*$", re.M)
 HASH = re.compile(r"\bcode_hash:\s*([0-9a-f]{64})")
@@ -126,6 +130,20 @@ def field_demand(old_fields, new_fields, demand):
     }
 
 
+def new_field_list(gen, src, status, old_fields):
+    """The fields of the new commit, derived from its source by the engine's gen_fields (gen): each
+    field the pin lists keeps its row (status, value classes), a new one is "unstatused". status is
+    the engine's fields/status.json, for the env reads it lists by hand. A tree the generator cannot
+    read (an env read by a name it cannot list) stops the report rather than diffing nothing."""
+    try:
+        keys = gen.field_keys(src, status)
+    except SystemExit as e:
+        raise SystemExit("upgrade_report: cannot derive the new commit's fields from --source; update the engine's "
+                         "fields/status.json, or pass --new-fields (a fields.json for the new commit):\n%s" % e)
+    old = {(f["source"], f["name"]): f for f in old_fields}
+    return [old.get((s, n)) or {"name": n, "source": s, "status": "unstatused"} for s, n in keys]
+
+
 def code_path_diff(old_table, new_table):
     """Per path (host, graphs): the CodeIDs and the functions whose hash changed, appeared or went."""
     old = {p["path"]: p for p in old_table["paths"]}
@@ -165,12 +183,31 @@ def derived_files(texts):
     return {k: sorted(v) for k, v in sorted(out.items())}
 
 
-def source_diff(derived, changed_files, code_paths, kernel_impls):
-    """The ported files whose upstream file changed in the commit range, with code_paths (the
-    code_path_diff) and kernel_impls (the kernel_impls_diff, or None when the engine has none)."""
-    changed = set(changed_files)
+def cited_files(texts):
+    """{upstream path: [file]} for every upstream path (a/b.py) a comment of a file names; texts is
+    {file: text}. A citation is not a port: these files are reported apart from derived_files."""
+    out = {}
+    for name, text in texts.items():
+        for c in COMMENT.findall(text):
+            for u in PY_PATH.findall(c):
+                out.setdefault(u, set()).add(name)
+    return {k: sorted(v) for k, v in sorted(out.items())}
+
+
+def source_diff(derived, changed_files, code_paths, kernel_impls, renames=None, cited=None):
+    """The ported files whose upstream file changed in the commit range, each with the path a
+    renamed upstream file has now (renames is {old: new}); the changed upstream files that comments
+    cite (cited, the cited_files) and no header names; code_paths (the code_path_diff) and
+    kernel_impls (the kernel_impls_diff, or None when the engine has none)."""
+    renames = renames or {}
+    # a comment may cite a renamed file by its new path: that path changed too
+    changed = set(changed_files) | set(renames.values())
+
+    def row(u, f):
+        return dict({"upstream": u, "files": f}, **({"renamed_to": renames[u]} if u in renames else {}))
     return {
-        "ported_files_changed": [{"upstream": u, "files": f} for u, f in derived.items() if u in changed],
+        "ported_files_changed": [row(u, f) for u, f in derived.items() if u in changed],
+        "cited_files_changed": [row(u, f) for u, f in (cited or {}).items() if u in changed and u not in derived],
         "code_paths": code_paths,
         "kernel_impls": kernel_impls,
     }
@@ -247,14 +284,14 @@ def coverage(coefficients):
     return ids, hashes
 
 
-def go_headers(root):
+def go_sources(root):
     out = {}
     for d, _, files in os.walk(root):
         for fn in files:
             if fn.endswith(".go"):
                 p = os.path.join(d, fn)
                 with open(p, encoding="utf-8") as f:
-                    out[os.path.relpath(p, root)] = f.read(400)
+                    out[os.path.relpath(p, root)] = f.read()
     return out
 
 
@@ -263,6 +300,19 @@ def git(src, *args):
     if r.returncode != 0:
         raise SystemExit("upgrade_report: git %s: %s" % (" ".join(args), r.stderr.strip()))
     return r.stdout.strip()
+
+
+def upstream_changes(src, pin, commit):
+    """The upstream files the range changed, by their path at the pin, and {old: new} for the ones
+    it renamed (git's rename detection; a ported file's header names the old path)."""
+    changed, renames = [], {}
+    for line in git(src, "diff", "-M", "--name-status", pin, commit).splitlines():
+        parts = line.split("\t")
+        if parts[0].startswith("R"):
+            renames[parts[1]] = parts[2]
+        if not parts[0].startswith("A"):
+            changed.append(parts[1])
+    return changed, renames
 
 
 def derive_items(gen, src, repo, manifest):
@@ -285,7 +335,11 @@ def build_report(a):
                                      derive_items(gen, a.source, base, a.manifest), statuses)
 
     old_fields = load_json(os.path.join(base, "fields.json"))["fields"]
-    new_fields = load_json(a.new_fields)["fields"] if a.new_fields else old_fields
+    if a.new_fields:
+        new_fields = load_json(a.new_fields)["fields"]
+    else:
+        gf = load_module(os.path.join(base, "fields", "gen_fields.py"), "gen_fields_" + a.engine)
+        new_fields = new_field_list(gf, a.source, load_json(os.path.join(base, "fields", "status.json")), old_fields)
     report["fields"] = field_demand(old_fields, new_fields, load_json(a.demand) if a.demand else {})
 
     spec = load_json(os.path.join(base, "code_paths", "spec.json"))
@@ -302,8 +356,10 @@ def build_report(a):
         new_impls = load_json(a.new_kernel_impls) if a.new_kernel_impls else old_impls
         impls = kernel_impls_diff(old_impls, new_impls)
         new_hashes = impls["hashes"]
-    changed = git(a.source, "diff", "--name-only", pin, commit).splitlines() if pin != commit else []
-    report["source"] = source_diff(derived_files(go_headers(base)), changed, paths, impls)
+    changed, renames = upstream_changes(a.source, pin, commit) if pin != commit else ([], {})
+    texts = go_sources(base)
+    report["source"] = source_diff(derived_files({k: v[:400] for k, v in texts.items()}), changed, paths, impls,
+                                   renames, cited_files(texts))
 
     ids, hashes = coverage(a.coefficients or os.path.join(a.repo, "substrate", "registry", "coefficients"))
     report["coefficients"] = uncovered(new_ids, new_hashes, ids, hashes)
@@ -320,7 +376,7 @@ def main(argv):
     ap.add_argument("--source", required=True, help="a git checkout of the engine at the new commit; it must hold the pin too")
     ap.add_argument("--old-source", help="a checkout at the pin, for the models' old support (omitted: not reported)")
     ap.add_argument("--demand", help='JSON {"field": {"value": points}}')
-    ap.add_argument("--new-fields", help="the fields.json gen_fields wrote for the new commit")
+    ap.add_argument("--new-fields", help="the fields.json gen_fields wrote for the new commit (default: derived from --source)")
     ap.add_argument("--new-kernel-impls", help="the kernel_impls.json gen_kernel_impls wrote for the new commit")
     ap.add_argument("--manifest", help="vLLM only: the metric manifest for the new commit")
     ap.add_argument("--catalog", help="default: <repo>/substrate/catalog")

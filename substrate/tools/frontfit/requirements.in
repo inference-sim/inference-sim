@@ -1,0 +1,5 @@
+# The fit tool's requirements (frontfit.py). The shipped artifact was written with xgboost 2.1.4; the same version reproduces its models byte for byte.
+numpy
+scikit-learn==1.7.2
+pytest
+xgboost==2.1.4

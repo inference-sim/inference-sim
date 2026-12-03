@@ -110,13 +110,11 @@ func TestPackRuleSet(t *testing.T) {
 		"mamba-cache-mode-matches-model",
 		"max-model-len-within-context-window",
 		"mla-prefill-backend-known",
-		"model-sequence-parallel-collectives",
 		"moe-ep-backend-binds-passthrough",
 		"moonep-requirements",
 		"offload-spec-known",
 		"quantization-known",
 		"qwen4-exp-qsa-backend",
-		"sequence-parallel-architecture-known",
 		"sequence-parallel-moe-implied",
 		"speculative-method-known",
 	}
@@ -662,27 +660,6 @@ func TestModelSequenceParallel(t *testing.T) {
 	}
 }
 
-// A graph asks about the model's sequence parallelism through a collective's emit
-// condition. On an architecture with no rule, that is a question nothing answers.
-func TestSequenceParallelArchitectureKnown(t *testing.T) {
-	pl := deployment.Parallelism{TP: 8, PP: 1, DP: 1}
-	for name, n := range map[string]model.Node{
-		"emit": {Op: model.OpAllGather, Emit: model.EmitSequenceParallel},
-	} {
-		g := moe224Graph()
-		g.LayerKinds[0].Nodes = append(g.LayerKinds[0].Nodes, n)
-		g.Global.Architecture = "GraniteMoeForCausalLM"
-		p := run(t, dep(colocated(pl, engineconfig.Engine{})), g)
-		if !fired(p, "sequence-parallel-architecture-known") || !strings.Contains(p.Error(), "."+name+": ") {
-			t.Errorf("%s: an architecture with no rule should warn, naming the field:\n%s", name, p.Error())
-		}
-		g.Global.Architecture = enginefacts.ArchDeepseekV41
-		if p := run(t, dep(colocated(pl, engineconfig.Engine{})), g); fired(p, "sequence-parallel-architecture-known") {
-			t.Errorf("%s: V4.1 has a rule in this release:\n%s", name, p.Error())
-		}
-	}
-}
-
 func TestEnumValuesForMambaAndMoE(t *testing.T) {
 	pl := deployment.Parallelism{TP: 8, PP: 1, DP: 1}
 	for _, c := range []struct {
@@ -994,91 +971,6 @@ func TestCacheRecordDTypesKnown(t *testing.T) {
 			if got := fired(p, "cache-record-dtypes-known"); got != want {
 				t.Errorf("%q (override %v): fired=%v, want %v\n%s", key, inOverride, got, want, p.Error())
 			}
-		}
-	}
-}
-
-// On an architecture with its own sequence parallelism, a decoder-layer reduction keyed
-// to the engine-wide MoE rule is an error and a plain tensor-parallel all-reduce a
-// warning; the same graph on an architecture without one draws neither, and neither does
-// a head collective, which runs after the stream is gathered back.
-func TestModelSequenceParallelCollectives(t *testing.T) {
-	pl := deployment.Parallelism{TP: 8, PP: 1, DP: 1}
-	graph := func(arch string, emit model.EmitCondition, inHead bool) *model.Graph {
-		g := moe224Graph()
-		g.Global.Architecture = arch
-		n := model.Node{Op: model.OpAllReduce, Role: "mlp_out", Emit: emit}
-		if inHead {
-			g.Head = append(g.Head, n)
-		} else {
-			g.LayerKinds[0].Nodes = append(g.LayerKinds[0].Nodes, n)
-		}
-		return g
-	}
-	severity := func(g *model.Graph) string {
-		for _, pr := range run(t, dep(colocated(pl, engineconfig.Engine{})), g).All() {
-			if pr.Rule == "model-sequence-parallel-collectives" {
-				return string(pr.Severity)
-			}
-		}
-		return ""
-	}
-	v41 := enginefacts.ArchDeepseekV41
-	for _, c := range []struct {
-		arch   string
-		emit   model.EmitCondition
-		inHead bool
-		want   string
-	}{
-		{v41, model.EmitTensorParallelUnlessSequenceParallelMoE, false, "error"},
-		{v41, model.EmitTensorParallel, false, "warning"},
-		{v41, model.EmitTensorParallelUnlessSequenceParallel, false, ""},
-		{v41, model.EmitTensorParallel, true, ""},
-		{"DeepseekV3ForCausalLM", model.EmitTensorParallelUnlessSequenceParallelMoE, false, ""},
-		{"DeepseekV3ForCausalLM", model.EmitTensorParallel, false, ""},
-	} {
-		if got := severity(graph(c.arch, c.emit, c.inHead)); got != c.want {
-			t.Errorf("%s %q (head %v): got %q, want %q", c.arch, c.emit, c.inHead, got, c.want)
-		}
-	}
-}
-
-// The draft's vocab-parallel lookup reduces before the draft shards its stream, as the
-// target's does. Stated in the speculator's embedding it draws nothing; the same nodes at
-// the head of the draft's layer kind read as a decoder-layer reduction and draw the
-// warning, so the slot, not an exemption, is what tells the two apart.
-func TestDraftEmbeddingReductionIsNotADecoderLayerOne(t *testing.T) {
-	pl := deployment.Parallelism{TP: 8, PP: 1, DP: 1}
-	lookup := []model.Node{
-		{Op: model.OpGather, Role: "draft_embed_tokens", Rows: 49155, RowBytes: 3072, RowsPerToken: 1,
-			OutBytesPerToken: 3072, Shard: model.ShardRows, Aliases: "embedding.embed_tokens"},
-		{Op: model.OpAllReduce, Role: "draft_embed_out", Emit: model.EmitTensorParallel},
-	}
-	graph := func(inSlot bool) *model.Graph {
-		g := moe224Graph()
-		g.Global.Architecture = enginefacts.ArchDeepseekV41
-		g.Embedding = []model.Node{{Op: model.OpGather, Role: "embed_tokens", Rows: 49155,
-			RowBytes: 3072, RowsPerToken: 1, OutBytesPerToken: 3072, Shard: model.ShardRows}}
-		draft := model.LayerKind{ID: "draft", Nodes: []model.Node{
-			{Op: model.OpGEMM, Role: "draft_proj", N: 3072, K: 3072, TP: model.TPReplicated}}}
-		g.Speculator = &model.Speculator{Method: "dspark", NumSpec: 5, Drafting: model.DraftingParallelBlock,
-			Stack: model.Stack{Pattern: []string{"draft"}, Repeat: 1}}
-		if inSlot {
-			g.Speculator.Embedding = append([]model.Node(nil), lookup...)
-		} else {
-			draft.Nodes = append(append([]model.Node(nil), lookup...), draft.Nodes...)
-		}
-		g.LayerKinds = append(g.LayerKinds, draft)
-		return g
-	}
-	for _, inSlot := range []bool{true, false} {
-		g := graph(inSlot)
-		if p := g.Validate(); !p.OK() {
-			t.Fatalf("in slot %v: invalid graph:\n%s", inSlot, p.Error())
-		}
-		p := run(t, dep(colocated(pl, engineconfig.Engine{})), g)
-		if got := fired(p, "model-sequence-parallel-collectives"); got == inSlot {
-			t.Errorf("in slot %v: rule fired %v:\n%s", inSlot, got, p.Error())
 		}
 	}
 }
@@ -1541,5 +1433,27 @@ func TestQwen4ExpQSABackendRefusals(t *testing.T) {
 	d.Offload = &deployment.Offload{Tiers: []deployment.Tier{{Device: "cpu", Bytes: 1 << 30}}}
 	if p := run(t, d, qwen); !fired(p, "qwen4-exp-qsa-backend") {
 		t.Errorf("an offload connector beside the QSA backend was accepted:\n%s", p.Error())
+	}
+}
+
+// DeepSeek-V4.1's compressed and indexer caches take the page their sparse backends accept: 64 tokens
+// on SM90, 128 on SM100 (deepseek_v41/sparse_mla.py:117; mla/indexer.py:325 at 0fda86a3). The window
+// ring is 32 tokens on both, and V4's caches are 256 on both. #2470.
+func TestV41SparseCachesPageByChipFamily(t *testing.T) {
+	p := Pack()
+	for _, c := range []struct {
+		arch, cache   string
+		family, block int
+		align         int
+	}{
+		{enginefacts.ArchDeepseekV41, "compressed", 9, 64, 576}, {enginefacts.ArchDeepseekV41, "compressed", 10, 128, 512},
+		{enginefacts.ArchDeepseekV41, "index", 9, 64, 576}, {enginefacts.ArchDeepseekV41, "index", 10, 128, 512},
+		{enginefacts.ArchDeepseekV41, "swa", 9, 32, 576}, {enginefacts.ArchDeepseekV41, "swa", 10, 32, 512},
+		{enginefacts.ArchDeepseekV4, "compressed", 10, 256, 576}, {enginefacts.ArchDeepseekV4, "index", 9, 256, 576},
+	} {
+		b, a, ok := p.Paging(c.arch, c.family, c.cache)
+		if !ok || b != c.block || a != c.align {
+			t.Errorf("%s %s on family %d: page %d aligned %d (%t), want %d aligned %d", c.arch, c.cache, c.family, b, a, ok, c.block, c.align)
+		}
 	}
 }

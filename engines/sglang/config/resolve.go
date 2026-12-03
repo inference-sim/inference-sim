@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/arg_groups/pipeline.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
-// Derived from python/sglang/srt/arg_groups/overrides.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
+// Derived from python/sglang/srt/arg_groups/pipeline.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
+// Derived from python/sglang/srt/arg_groups/overrides.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
 
 // Package config is SGLang's ServerArgs and its default resolution, ported from SGLang's own
 // resolution pipeline (python/sglang/srt/arg_groups/pipeline.py, run by ServerArgs.resolve_once).
@@ -89,10 +89,13 @@ type Input struct {
 	Model ModelFacts
 }
 
-// Internal holds the three ServerArgs fields whose names start with an underscore. SGLang's
-// resolution writes them; no user sets them (arg_groups/fields/memory.py:45, schedule.py:164,
-// spec.py:226@297e54fd).
+// Internal holds the four ServerArgs fields whose names start with an underscore. SGLang's
+// resolution writes them; no user sets them (arg_groups/fields/memory.py:45, schedule.py:38,
+// spec.py:226@c4af57ff).
 type Internal struct {
+	// MaxRunningRequestsExplicitlySet records whether the input stated max_running_requests, not
+	// whether resolution gave one (a model's default leaves it false).
+	MaxRunningRequestsExplicitlySet           *bool
 	RadixEvictionPolicyExplicitlySet          bool
 	SwaFullTokensRatioExplicitlySet           *bool
 	SpeculativeDraftQuantizationExplicitlySet *bool
@@ -111,10 +114,12 @@ type Resolved struct {
 	RandomSeedDrawn bool
 }
 
-// Value is a resolved field's value as JSON holds it, by its SGLang name, including the three
+// Value is a resolved field's value as JSON holds it, by its SGLang name, including the four
 // internal fields.
 func (r *Resolved) Value(name string) (any, bool) {
 	switch name {
+	case "_max_running_requests_explicitly_set":
+		return jsonPtr(r.Internal.MaxRunningRequestsExplicitlySet), true
 	case "_radix_eviction_policy_explicitly_set":
 		return r.Internal.RadixEvictionPolicyExplicitlySet, true
 	case "_swa_full_tokens_ratio_explicitly_set":
@@ -201,6 +206,12 @@ func (r *resolver) raise(site, message string) {
 
 // Resolve resolves input as SGLang v0.5.23's ServerArgs.resolve_once does on the input's chip.
 func Resolve(in Input) (res *Resolved, err error) {
+	if err := checkRemovedKwargs(in.Args); err != nil {
+		return nil, err
+	}
+	if err := checkRemovedOptions(in.Args); err != nil {
+		return nil, err
+	}
 	raw := Defaults()
 	names := make([]string, 0, len(in.Args))
 	for name := range in.Args {
@@ -300,7 +311,7 @@ func deref(p any) any {
 // field for any input Resolve accepts (accepted.go) is named in a comment rather than ported;
 // SGLang's start-up checks in those steps are not yet ported either (inference-sim/inference-sim#2344).
 func (r *resolver) run() {
-	r.handleDeprecatedDPAttention()
+	// validate_removed_options runs in Resolve (checkRemovedOptions), on the input as given.
 	// handle_mega_moe, handle_return_hidden_states_mode, handle_media_url_security (it declares
 	// allowed_media_domains, the [] it holds), handle_watermark_config: no change here.
 	r.handleHicacheRatioDefault()
@@ -308,7 +319,7 @@ func (r *resolver) run() {
 	// validate_prefill_cp_platform, handle_hardware_runtime_validation, handle_model_source_paths,
 	// apply_muse_spark_env_defaults, handle_multimodal, handle_ssl_validation and
 	// handle_asr_validation: no change here.
-	r.handleDeprecatedArgs()
+	r.handleGrpcArgs()
 	r.handleMissingDefaultValues()
 	// handle_expert_pack: no change here.
 	r.handlePDDisaggregation()

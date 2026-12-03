@@ -32,7 +32,6 @@ layer_kinds:
     k: 4096
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
@@ -45,7 +44,6 @@ layer_kinds:
     k: 14336
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1

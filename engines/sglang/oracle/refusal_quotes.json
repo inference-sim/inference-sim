@@ -1,10 +1,10 @@
 {
-  "release": "v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90)",
+  "release": "v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d)",
   "quotes": [
     {
       "name": "unknown schedule policy",
       "file": "managers/schedule_policy.py",
-      "lines": [340, 344],
+      "lines": [583, 587],
       "source_literals": ["Unknown schedule_policy: policy={policy!r}"],
       "source_code": ["except ValueError:", "return CacheAgnosticPolicy(policy)"],
       "go": {"file": "core/sched/policy.go", "fragments": ["Unknown schedule_policy: policy="]},
@@ -13,7 +13,7 @@
     {
       "name": "shortest-prefill-first without a prefix cache",
       "file": "managers/schedule_policy.py",
-      "lines": [332, 344],
+      "lines": [575, 587],
       "source_literals": [
         "Experimental shortest-prefill-first requires prefix caching",
         "Unknown schedule_policy: policy={policy!r}"
@@ -28,7 +28,7 @@
     {
       "name": "radix eviction policy tlru off the unified tree",
       "file": "mem_cache/registry.py",
-      "lines": [261, 271],
+      "lines": [312, 318],
       "source_literals": [
         "--radix-eviction-policy tlru requires UnifiedRadixCache, but tree_cache is {type(cache).__name__}. Drop the flag or the option that selected another tree cache for this model."
       ],
@@ -51,7 +51,7 @@
     {
       "name": "priority scheduling over a policy other than fcfs or lof",
       "file": "arg_groups/validation_hook.py",
-      "lines": [281, 287],
+      "lines": [424, 430],
       "source_literals": [
         "To use priority scheduling, schedule_policy must be 'fcfs' or 'lof'. '{cfg.schedule_policy}' is not supported."
       ],
@@ -68,7 +68,7 @@
     {
       "name": "priority retraction without priority scheduling",
       "file": "arg_groups/validation_hook.py",
-      "lines": [303, 306],
+      "lines": [453, 456],
       "source_literals": ["--retraction-policy priority requires --enable-priority-scheduling"],
       "source_code": ["if cfg.retraction_policy == \"priority\" and not cfg.enable_priority_scheduling:"],
       "go": {

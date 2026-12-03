@@ -75,6 +75,15 @@ func (k *Kernel) tailBatchOf(b kernel.Batch) (kernel.Batch, bool) {
 	}
 	t := b
 	t.PadTokens, t.TailFrom, t.TailPadTokens = max(b.TailPadTokens, 0), 0, 0
+	// The tail prices its experts from this rank's own (trimmed) tokens, not the data-parallel
+	// group's real combined load: zeroing GroupTokens here makes step.go's moeDPFunnel split
+	// (moeRows = GroupTokens/funnel) fall back to this rank's own token count, as if every DP
+	// rank carried the tail's tokens in an equal share. The real engine's replay layers instead
+	// gather and price each rank's actual group token count (model_state.py:633-636@0fda86a3),
+	// which can differ from an equal split at dp > 1 under uneven routing. This is an accepted
+	// approximation, documented rather than resolved: TestTailBatchOfZerosGroupTokens
+	// (tail_rows_test.go) pins it, so a future per-rank group-tokens source for the tail changes
+	// this deliberately, not silently.
 	t.GroupTokens = 0
 	t.Reqs = make([]kernel.ReqShape, len(b.Reqs))
 	for i, r := range b.Reqs {
@@ -92,7 +101,7 @@ func (k *Kernel) tailBatchOf(b kernel.Batch) (kernel.Batch, bool) {
 
 // priceTarget prices the target's layer stack for one step: every layer on the step's shape s,
 // or, where the batch states a tail, the layers before it on s and the rest on the tail's own.
-func (k *Kernel) priceTarget(b kernel.Batch, s *stepShape, per *[numResources]float64) float64 {
+func (k *Kernel) priceTarget(b kernel.Batch, s *stepShape, per *acct) float64 {
 	tb, ok := k.tailBatchOf(b)
 	if !ok {
 		return k.priceLayers(k.plan.Layers, k.layerFits, k.layerKV, s, per)
@@ -104,7 +113,7 @@ func (k *Kernel) priceTarget(b kernel.Batch, s *stepShape, per *[numResources]fl
 // priceSplit prices the target's layers at positions [lo, hi) with those before from on head and
 // the rest on tail.
 func (k *Kernel) priceSplit(lo, hi, from int, head, tail *stepShape,
-	per *[numResources]float64) float64 {
+	per *acct) float64 {
 	seq := k.graph.Stack.Expand()
 	var seconds float64
 	if first := k.spanOf(seq, lo, min(hi, from)); len(first.layers) > 0 {

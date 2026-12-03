@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/mem_cache/unified_radix_cache.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
+// Derived from python/sglang/srt/mem_cache/unified_radix_cache.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
 // Also derived from, at the same release: python/sglang/srt/mem_cache/base_prefix_cache.py and
 // python/sglang/srt/mem_cache/common.py (free_kv_row_segments, coalesce_ranges).
 
@@ -28,6 +28,8 @@ type RadixConfig struct {
 	EvictionPolicy string
 	// SessionRadixCache is --enable-session-radix-cache, which is refused.
 	SessionRadixCache bool
+	// Mamba adds the recurrent-state slot of a hybrid model to the tree, or is nil.
+	Mamba *MambaTreeConfig
 }
 
 // RadixCache is UnifiedRadixCache (unified_radix_cache.py:199-3973@297e54fd) with the Python
@@ -43,7 +45,15 @@ type RadixCache struct {
 	pool  ReqToTokenPool
 	// host is the HiCache tier init_hicache attaches, or nil for a device-only cache.
 	host HostTier
+	// life is MambaComponent's request side, for a tree with a state component.
+	life *MambaLifecycle
 }
+
+// stateEvictor lets the lifecycle ask the cache to evict for a state slot (evict_for_alloc with
+// KVDemand(state_slots=n), mamba.py:868).
+type stateEvictor struct{ c *RadixCache }
+
+func (e stateEvictor) EvictForAlloc(n int) { e.c.EvictForAlloc(KVDemand{StateSlots: n}) }
 
 var _ PrefixCache = (*RadixCache)(nil)
 
@@ -104,6 +114,8 @@ func (c *RadixCache) ApplyActions(actions []CacheAction) {
 			if a.AckID != nil && c.host != nil {
 				c.host.ReplacePendingWriteThroughNode(*a.AckID, a.OldNode, []NodeID{a.NewNode, a.NewChild})
 			}
+		case MambaEvictExcessPathStatesAction:
+			c.ApplyEvictionStep(c.core.EvictExcessPathStates(a.TailNode))
 		default:
 			panic(fmt.Sprintf("cache: unhandled cache action %s", a.Kind))
 		}
@@ -115,6 +127,10 @@ func (c *RadixCache) ApplyEvictionStep(s EvictionStep) {
 	for _, v := range s.DeviceFrees[FullComponentType] {
 		// FreeComponentDeviceSlot, applied by FullComponent (components/full.py:537-552).
 		c.alloc.FreeSegment(v, 0)
+	}
+	for _, v := range s.DeviceFrees[MambaComponentType] {
+		// FreeComponentDeviceSlot of the state component: the slots go back to the state allocator.
+		c.tree.mamba.cfg.Pool.Mamba.Free(v)
 	}
 	if hv := s.HostFrees[FullComponentType]; len(hv) > 0 {
 		if c.host == nil {
@@ -145,6 +161,18 @@ func NewRadixCache(cfg RadixConfig, alloc Allocator, pool ReqToTokenPool) (*Radi
 	c := &RadixCache{cfg: cfg, alloc: alloc, pool: pool,
 		tree: newTreeCore(cfg.PageSize, cfg.IsEagle, events, cfg.DynamoFormat)}
 	c.tree.full.heap.priority = prio
+	if cfg.Mamba != nil {
+		if cfg.Mamba.Pool == nil {
+			return nil, fmt.Errorf("cache: a tree with a state component needs the hybrid request pool")
+		}
+		c.tree.mamba = newMambaTree(c.tree, *cfg.Mamba)
+		life, err := NewMambaLifecycle(MambaLifecycleParams{Pool: cfg.Mamba.Pool, ExtraBuffer: cfg.Mamba.Pool.extraBuffer,
+			Evictor: stateEvictor{c}, CheckpointsLevel: cfg.Mamba.CheckpointsLevel})
+		if err != nil {
+			return nil, err
+		}
+		c.life = life
+	}
 	c.core = c.tree
 	c.Reset()
 	return c, nil
@@ -167,7 +195,53 @@ func (c *RadixCache) MatchPrefix(p MatchPrefixParams) MatchResult {
 	r := c.core.MatchPrefix(p)
 	c.ApplyActions(r.Actions)
 	r.Actions = nil
+	if c.tree.mamba != nil {
+		c.finalizeMatchInCache(p, r)
+	}
 	return r
+}
+
+// finalizeMatchInCache is MambaComponent.finalize_match_result_in_cache (components/mamba.py:220-265@c4af57ff):
+// with copy on write, the matched state is staged into the request's own slot. The slot is taken
+// now, evicting a state for it if the pool has none (the matched node pinned meanwhile), unless
+// the row's binding takes it.
+func (c *RadixCache) finalizeMatchInCache(p MatchPrefixParams, r MatchResult) {
+	if !p.CowMamba {
+		return
+	}
+	src := c.core.ComponentDeviceValue(MambaComponentType, r.BestMatchNode)
+	if p.Req != nil && p.Req.KV.Mamba == nil {
+		p.Req.KV.Mamba = &MambaKV{}
+	}
+	if src == nil {
+		// A source from an earlier match of an unadmitted request may have been evicted and its slot
+		// reused since; never carry it over.
+		if p.Req != nil {
+			p.Req.KV.Mamba.CowSrcIndex = nil
+		}
+		return
+	}
+	req := p.Req
+	if req == nil {
+		panic("cache: a copy-on-write match with no request")
+	}
+	m := req.KV.Mamba
+	if !m.HoldsMamba() && !p.DeferCowSlot {
+		slots := c.tree.mamba.cfg.Pool.Mamba
+		dst, ok := slots.Alloc(1)
+		if !ok {
+			lock := c.IncLockRef(r.BestMatchNode)
+			c.EvictForAlloc(KVDemand{StateSlots: 1})
+			dst, ok = slots.Alloc(1)
+			c.DecLockRef(r.BestMatchNode, lock)
+			if !ok {
+				panic("cache: can not alloc mamba cache")
+			}
+		}
+		m.PoolIdx = &dst[0]
+	}
+	m.CowSrcIndex = &src[0]
+	m.NeedsClear = false
 }
 
 // TouchPrefix is touch_prefix (:647-652): the tree walk alone.
@@ -181,7 +255,7 @@ func (c *RadixCache) TouchPrefix(k Key) {
 func (c *RadixCache) SupportsFastMatchPrefix() bool { return c.core.SupportsFastMatchPrefix() }
 func (c *RadixCache) SupportsPrefixSharing() bool   { return !c.cfg.Disable }
 func (c *RadixCache) SupportsSWA() bool             { return false }
-func (c *RadixCache) SupportsMamba() bool           { return false }
+func (c *RadixCache) SupportsMamba() bool           { return c.tree.mamba != nil }
 
 // Insert is insert (:661-688): the resumable walk, each step's actions applied at its barrier
 // (the duplicate slots freed at the allocator as page-exact segments, a backup run), then
@@ -205,70 +279,124 @@ func (c *RadixCache) Insert(p InsertParams) InsertResult {
 	return *step.Result
 }
 
-// Evict is evict and _evict (:690-839) for the FULL component.
+// Evict is evict and _evict (:690-839): the components' requests, each by its own walk.
 func (c *RadixCache) Evict(p EvictParams) EvictResult {
 	if c.cfg.Disable {
 		return EvictResult{}
 	}
-	return c.evict(p.NumTokens, -1)
+	return c.evict(p, nil)
 }
 
-// evict is _evict (:805-839): the walk, then under write-back the blocking write check.
-func (c *RadixCache) evict(request, target int) EvictResult {
-	n := c.evictFull(request, target)
+// evict is _evict (:1044-1090@c4af57ff): the walks, then under write-back the blocking write check.
+// demand is the allocation the walk serves, per component, or nil.
+func (c *RadixCache) evict(p EvictParams, demand map[ComponentType]int) EvictResult {
+	tr := Tracker{FullComponentType: 0}
+	request := map[ComponentType]int{FullComponentType: p.NumTokens}
+	cts := []ComponentType{FullComponentType}
+	if c.tree.mamba != nil {
+		tr[MambaComponentType] = 0
+		request[MambaComponentType] = p.MambaNum
+		cts = append(cts, MambaComponentType)
+	}
+	c.evictComponents(cts, request, tr, demand)
 	if c.host != nil && c.IsWriteBack() {
 		c.host.WritingCheck(true)
 	}
-	return EvictResult{NumTokensEvicted: n}
+	return EvictResult{NumTokensEvicted: tr[FullComponentType], MambaNumEvicted: tr[MambaComponentType]}
 }
 
-// EvictForAlloc is evict_for_alloc (:697-779) for the FULL component: the walk runs until the
-// allocator can serve p's shortfall beyond what it has free now.
-func (c *RadixCache) EvictForAlloc(p EvictParams) EvictResult {
+// poolAvailable is _pool_available (:1029-1042): what the component's own pool can serve now.
+func (c *RadixCache) poolAvailable(ct ComponentType) int {
+	if ct == MambaComponentType {
+		return c.tree.mamba.cfg.Pool.Mamba.AvailableSize()
+	}
+	return c.alloc.OwnerAvailableSize()
+}
+
+// EvictForAlloc is evict_for_alloc and evict_pool_shortfalls (unified_radix_cache.py:806-850@c4af57ff)
+// for pools of their own: each component's shortfall against what d takes of it is what its walk is
+// asked for, and a walk runs until its pool serves d.
+func (c *RadixCache) EvictForAlloc(d KVDemand) EvictResult {
 	if c.cfg.Disable {
 		return EvictResult{}
 	}
-	if p.NumTokens <= 0 {
+	demand := map[ComponentType]int{}
+	if d.FullTokens > 0 {
+		demand[FullComponentType] = d.FullTokens
+	}
+	if c.tree.mamba != nil && d.StateSlots > 0 {
+		demand[MambaComponentType] = d.StateSlots
+	}
+	short := map[ComponentType]int{}
+	for _, ct := range []ComponentType{FullComponentType, MambaComponentType} {
+		n, ok := demand[ct]
+		if !ok {
+			continue
+		}
+		if s := n - c.poolAvailable(ct); s > 0 {
+			short[ct] = s
+		}
+	}
+	if len(short) == 0 {
 		return EvictResult{}
 	}
-	target := c.alloc.AvailableSize() + p.NumTokens
-	// A shared Mamba pool would fund the target from FULL (:740-777); a FULL-only allocator has
-	// no donor.
-	if c.alloc.MambaFullCacheDonor() != nil {
-		panic("cache: a Mamba donor allocator under a FULL-only radix cache")
+	served := map[ComponentType]int{}
+	for ct := range short {
+		served[ct] = demand[ct]
 	}
-	return c.evict(p.NumTokens, target)
+	return c.evict(EvictParams{NumTokens: short[FullComponentType], MambaNum: short[MambaComponentType]}, served)
 }
 
-// evictFull is _evict_components (:952-1058) for the FULL component; target < 0 means no
-// availability target.
-func (c *RadixCache) evictFull(request, target int) int {
-	tr := Tracker{FullComponentType: 0}
-	// target_reached (:968-998) reads the allocator's free size, and reads it again when the
-	// first read falls short.
-	reached := func() bool {
-		if target < 0 {
-			return false
-		}
-		if c.alloc.AvailableSize() >= target {
-			return true
-		}
-		return c.alloc.AvailableSize() >= target
-	}
-	toTarget := target >= 0 && request > 0
-	if reached() || (!toTarget && tr[FullComponentType] >= request) {
+// WindowCheckpointInterval is window_checkpoint_interval (unified_radix_cache.py:4791-4799@c4af57ff):
+// a tree with no state keeps no checkpoints; one with state keeps them on its grid.
+func (c *RadixCache) WindowCheckpointInterval() int {
+	if c.tree.mamba == nil {
 		return 0
 	}
-	quota := request
-	if toTarget {
-		quota = max(request, tr[FullComponentType]+c.core.FullEvictableSize())
+	return c.tree.mamba.grid
+}
+
+// evictComponents is _evict_components (:1206-1257): each component in turn, FULL first. An
+// allocation-driven FULL request names the allocator's shortfall, not what the walk must free, so
+// its walk runs to the target; a walk skipped when its pool already serves the demand (an earlier
+// component's cascade may have freed it).
+func (c *RadixCache) evictComponents(cts []ComponentType, request map[ComponentType]int, tr Tracker, demand map[ComponentType]int) {
+	reached := func(ct ComponentType) bool {
+		d, ok := demand[ct]
+		if demand == nil || !ok {
+			return false
+		}
+		return c.poolAvailable(ct) >= d
 	}
-	c.core.EvictDeviceStart(FullComponentType, quota)
-	defer c.core.EvictDeviceEnd(FullComponentType)
+	for _, ct := range cts {
+		req := request[ct]
+		_, inDemand := demand[ct]
+		toTarget := ct == FullComponentType && req > 0 && demand != nil && inDemand
+		if reached(ct) || (!toTarget && tr[ct] >= req) {
+			continue
+		}
+		quota := req
+		if toTarget {
+			quota = max(req, tr[ct]+c.core.FullEvictableSize())
+		}
+		c.evictWalk(ct, quota, tr, reached)
+	}
+}
+
+// evictWalk is _evict_device_walk (:1276-1390) without the write-back batching: the component's
+// walk, a leaf it selects evicted as a leaf, until the walk runs dry or the pool serves the demand.
+func (c *RadixCache) evictWalk(ct ComponentType, quota int, tr Tracker, reached func(ComponentType) bool) {
+	add := func(s EvictionStep) {
+		for k, v := range s.Tracker {
+			tr[k] += v
+		}
+	}
+	c.core.EvictDeviceStart(ct, quota)
+	defer c.core.EvictDeviceEnd(ct)
 	for {
-		step := c.core.EvictDeviceNextNode(FullComponentType, tr)
+		step := c.core.EvictDeviceNextNode(ct, tr)
 		c.ApplyEvictionStep(step)
-		tr[FullComponentType] += step.Tracker[FullComponentType]
+		add(step)
 		if step.Node == nil {
 			if !step.MadeProgress {
 				break
@@ -276,7 +404,7 @@ func (c *RadixCache) evictFull(request, target int) int {
 		} else {
 			leaf := c.core.EvictDeviceLeaf(*step.Node, c.IsWriteBack())
 			c.ApplyEvictionStep(leaf)
-			tr[FullComponentType] += leaf.Tracker[FullComponentType]
+			add(leaf)
 			if leaf.BackupKV != nil {
 				// Deferred demote (:1031-1052): back the leaf up, demote it only once written;
 				// failing that, drop its subtree.
@@ -284,19 +412,18 @@ func (c *RadixCache) evictFull(request, target int) int {
 					c.host.WritingCheck(true)
 					d := c.core.Demote(*step.Node)
 					c.ApplyEvictionStep(d)
-					tr[FullComponentType] += d.Tracker[FullComponentType]
+					add(d)
 				} else {
 					d := c.core.DropSubtreeNoHost(*step.Node)
 					c.ApplyEvictionStep(d)
-					tr[FullComponentType] += d.Tracker[FullComponentType]
+					add(d)
 				}
 			}
 		}
-		if reached() {
+		if reached(ct) {
 			break
 		}
 	}
-	return tr[FullComponentType]
 }
 
 // IncLockRef and DecLockRef are inc_lock_ref and dec_lock_ref (:1077-1092).
@@ -329,31 +456,49 @@ func (c *RadixCache) Unlock(l *TreeLock) {
 	c.DecLockRef(l.Node, l.Receipt)
 }
 
-// Checkpoint is checkpoint and checkpoint_into_tree (:1159-1336) for the FULL component and a
-// request outside any streaming session.
+// Checkpoint is checkpoint and checkpoint_into_tree (:1632-1840@c4af57ff) for a request outside any
+// streaming session. A tree with a state component first lets that component prepare the insert: a
+// finished request donates its tracked state, a running one donates a copy of it (or holds the
+// checkpoint back), and the length it lets the insert cover bounds the key.
 func (c *RadixCache) Checkpoint(req *Req, upTo int) {
+	finished := req.Finished
 	if c.cfg.Disable {
+		if finished && c.life != nil {
+			c.cleanup(req, true, nil, nil)
+		}
 		return
 	}
 	tokens := req.FillIDs[:min(upTo, len(req.FillIDs))]
-	row := c.pool.Row(*req.KV.ReqPoolIdx)
-	if len(tokens) == 0 {
+	p := InsertParams{PrevPrefixLen: req.KV.CacheProtectedLen, InsertedLen: req.KV.CacheInsertedLen,
+		Priority: req.Priority, SessionID: req.SessionID}
+	var ins MambaInsert
+	effective := len(tokens)
+	if c.life != nil {
+		n, err := c.life.PrepareForCachingReq(req, &ins, len(tokens), finished)
+		if err != nil {
+			panic(err)
+		}
+		effective = min(effective, n)
+	}
+	key := Key{Tokens: tokens[:effective], ExtraKey: req.ExtraKey, CacheSalt: req.CacheSalt, Bigram: c.tree.isEagle}
+	if effective <= 0 {
+		c.cleanup(req, finished, nil, &ins)
 		return
 	}
-	key := Key{Tokens: tokens, ExtraKey: req.ExtraKey, CacheSalt: req.CacheSalt, Bigram: c.tree.isEagle}
+	row := c.pool.Row(*req.KV.ReqPoolIdx)
 	key = key.pageAligned(c.cfg.PageSize)
 	aligned := key.Len()
 	values := append([]int64{}, row[:aligned]...)
-	p := InsertParams{Key: key, Value: values, PrevPrefixLen: req.KV.CacheProtectedLen,
-		InsertedLen: req.KV.CacheInsertedLen, Priority: req.Priority, SessionID: req.SessionID}
+	p.Key, p.Value = key, values
+	p.MambaValue, p.MambaKeepIdx, p.MambaCheckpointDeferred = ins.Value, ins.KeepIdx, ins.CheckpointDeferred
 	res := c.Insert(p)
 	req.KV.CacheInsertedLen = max(req.KV.CacheInsertedLen, aligned)
 
 	// Split the leaf at the prompt boundary, so eviction can drop the output without the
-	// prompt (:1250-1271).
+	// prompt (:1750-1771): only a tree of FULL alone does.
 	prompt := Key{Tokens: req.OriginInputIDs, ExtraKey: req.ExtraKey, CacheSalt: req.CacheSalt,
 		Bigram: c.tree.isEagle}.pageAligned(c.cfg.PageSize)
-	if pl := prompt.Len(); pl > 0 && pl < aligned {
+	if pl := prompt.Len(); c.life == nil && pl > 0 && pl < aligned {
 		prio := req.Priority
 		if prio < math.MaxInt64 {
 			prio++
@@ -373,11 +518,25 @@ func (c *RadixCache) Checkpoint(req *Req, upTo int) {
 	req.Lock = c.Lock(last)
 	req.KV.CacheProtectedLen = len(indices)
 	req.LastNode = &last
+	c.cleanup(req, finished, &MambaInsertResult{Exist: res.MambaExist}, &ins)
+}
+
+// cleanup is each component's cleanup_after_caching_req: FULL has none; the state component frees
+// what the request still holds once the tree took, or did not take, its donated state.
+func (c *RadixCache) cleanup(req *Req, finished bool, res *MambaInsertResult, ins *MambaInsert) {
+	if c.life == nil {
+		return
+	}
+	if err := c.life.CleanupAfterCachingReq(req, finished, res, ins); err != nil {
+		panic(err)
+	}
 }
 
 // FreeKVRow is free_kv_row (base_prefix_cache.py:507-521@297e54fd) with no SWA: the row's
 // slots in the coalesced ranges, freed as segments.
 func (c *RadixCache) FreeKVRow(req *Req, ranges [][2]int) {
+	// window_sub_pool_of reads the allocator's target window pool, whether or not it has one.
+	c.alloc.TargetWindowPool()
 	row := c.pool.Row(*req.KV.ReqPoolIdx)
 	var segs []Segment
 	for _, r := range coalesce(ranges) {
@@ -408,11 +567,22 @@ func (c *RadixCache) PrefixDeviceIndices(req *Req) []int64 {
 }
 
 // The streaming-session entries: a request outside a session is never handed to one.
-func (c *RadixCache) MaybeHandToSession(req *Req)           {}
-func (c *RadixCache) ClaimKVRow(req *Req) bool              { return false }
-func (c *RadixCache) OnRelease(req *Req, checkpointed bool) {}
-func (c *RadixCache) SessionRecords() map[string]ReqKV      { return map[string]ReqKV{} }
-func (c *RadixCache) SWAReprefillTailTokens(req *Req) int   { return 0 }
+func (c *RadixCache) MaybeHandToSession(req *Req) {}
+func (c *RadixCache) ClaimKVRow(req *Req) bool    { return false }
+
+// OnRelease is on_release (:1620-1627@c4af57ff): a request that was not checkpointed still hands
+// back what its components hold.
+func (c *RadixCache) OnRelease(req *Req, checkpointed bool) {
+	if checkpointed {
+		return
+	}
+	c.cleanup(req, true, nil, nil)
+}
+func (c *RadixCache) SessionRecords() map[string]ReqKV       { return map[string]ReqKV{} }
+func (c *RadixCache) WindowReprefillTailTokens(req *Req) int { return 0 }
+func (c *RadixCache) RetainedWindowTokens() int              { return 0 }
+func (c *RadixCache) RetainedWindowReqCount() int            { return 0 }
+func (c *RadixCache) LeaseCheckpointStateSlots(reqs []*Req)  {}
 
 // The host-tier entries, with no host tier.
 func (c *RadixCache) FlushPendingBackups()                                {}
@@ -420,11 +590,15 @@ func (c *RadixCache) FinishStoragePrefetchAdmission(string, int, *string) {}
 func (c *RadixCache) ReleaseHostResources()                               {}
 
 func (c *RadixCache) EvictableSize() int     { return c.core.EvictableSize() }
-func (c *RadixCache) ProtectedSize() int     { return c.core.ProtectedSize() }
+func (c *RadixCache) ProtectedSize() int     { return c.core.FullProtectedSize() } // protected_size is full_protected_size (unified_radix_cache.py:4946@c4af57ff)
 func (c *RadixCache) FullEvictableSize() int { return c.core.FullEvictableSize() }
 func (c *RadixCache) FullProtectedSize() int { return c.core.FullProtectedSize() }
-func (c *RadixCache) TotalSize() (int, int)  { return c.tree.totalSize(), 0 }
-func (c *RadixCache) TakeEvents() []Event    { return c.core.TakeEvents() }
+
+// MambaEvictableSize and MambaProtectedSize are the state component's ledgers (zero without one).
+func (c *RadixCache) MambaEvictableSize() int { return c.core.MambaEvictableSize() }
+func (c *RadixCache) MambaProtectedSize() int { return c.core.MambaProtectedSize() }
+func (c *RadixCache) TotalSize() (int, int)   { return c.core.TotalSize() }
+func (c *RadixCache) TakeEvents() []Event     { return c.core.TakeEvents() }
 
 // DFSWeightOrder is dfs_weight_order (:3972-3973): the tree core's, over node handles.
 func (c *RadixCache) DFSWeightOrder(handles []NodeID) []int { return c.core.DFSWeightOrder(handles) }

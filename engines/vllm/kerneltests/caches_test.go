@@ -11,6 +11,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/kernelmodel"
 )
 
 // Per-layer caches, as a graph states them (blis-schemas model.Cache), checked through
@@ -406,7 +407,8 @@ func TestAdmissionReservationProperties(t *testing.T) {
 // remove_skipped_blocks, vllm/v1/core/single_type_kv_cache_manager.py:687-725, 1153-1175 at
 // v0.31.0). A request that has seen nothing holds only its compressor rings.
 func TestSequenceBoundedBytesProperties(t *testing.T) {
-	k := build(t, fixtureInputs(t, v41))
+	in := fixtureInputs(t, v41)
+	k := boundedOf(build(t, in), in)
 	if got, want := k.SequenceBoundedBytes(6), k.SequenceFixedBytes(); got != want {
 		t.Errorf("SequenceBoundedBytes(1 + K) = %d, want SequenceFixedBytes %d", got, want)
 	}
@@ -451,4 +453,22 @@ func TestSequenceBoundedBytesProperties(t *testing.T) {
 		t.Errorf("a request that has seen nothing holds %d B, want its ring group's one "+
 			"block, %d", got, want)
 	}
+}
+
+// bounded is a kernel with the engine's page rule beside it: the pages a request holds in a window
+// ring are the engine's to state, so the bounded bytes of a request in flight are the adapter's
+// (kernelmodel.BoundedState), not the kernel's.
+type bounded struct {
+	*Kernel
+	state kernelmodel.BoundedState
+}
+
+func boundedOf(k *Kernel, in Inputs) bounded {
+	return bounded{Kernel: k, state: kernelmodel.BoundedState{K: k, Pages: in.Rules.WindowPagesPerRequest}}
+}
+
+func (b bounded) SequenceBoundedBytes(inFlight int) int64 { return b.state.Bytes(inFlight) }
+
+func (b bounded) SequenceBoundedBytesAt(computed, inFlight int) int64 {
+	return b.state.BytesAt(computed, inFlight)
 }

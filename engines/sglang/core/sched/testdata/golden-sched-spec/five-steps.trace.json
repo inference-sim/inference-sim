@@ -1,0 +1,499 @@
+{
+ "classes": {
+  "allocator": "TokenToKVPoolAllocator",
+  "tree_cache": "UnifiedRadixCache",
+  "tree_core": "UnifiedTreeCore"
+ },
+ "config": {
+  "abort_on_priority_when_disabled": false,
+  "allocator": "TokenToKVPoolAllocator",
+  "allow_auto_truncate": false,
+  "chunked_prefill_size": 8192,
+  "clip_max_new_tokens": 4096,
+  "context_len": 32768,
+  "disable_overlap_after_prefill": false,
+  "disaggregation_mode": "null",
+  "enable_overlap": false,
+  "enable_priority_preemption": false,
+  "enable_priority_scheduling": false,
+  "eos_token_ids": [
+   151643,
+   151645
+  ],
+  "in_batch_prefix_check_threshold": 32,
+  "in_batch_prefix_deprioritize_threshold": 32,
+  "is_mixed_chunk": false,
+  "max_context_len": 32780,
+  "max_prefill_tokens": 16384,
+  "max_queued_requests": null,
+  "max_req_input_len": 4090,
+  "max_req_len": 4095,
+  "max_running_requests": 8,
+  "max_total_num_tokens": 4096,
+  "need_sort": false,
+  "new_token_ratio": {
+   "decay": 0.0010033333333333333,
+   "init": 0.7,
+   "min": 0.098
+  },
+  "page_size": 1,
+  "policy": "fcfs",
+  "pp_max_micro_batch_size": 8,
+  "pp_size": 1,
+  "prefill_decode_interval": 0,
+  "prefill_max_requests": null,
+  "priority_scheduling_preemption_threshold": 10,
+  "radix_cache_disabled": false,
+  "radix_eviction_policy": "lru",
+  "random_seed": 0,
+  "req_pool_size": 8,
+  "retract_decode_steps": 20,
+  "retraction_policy": "length",
+  "schedule_low_priority_values_first": false,
+  "speculative_num_draft_tokens": 6,
+  "speculative_num_steps": 5,
+  "tree_cache": "UnifiedRadixCache",
+  "vocab_size": 151936
+ },
+ "finished": {
+  "a": {
+   "reason": {
+    "ignored_stop": null,
+    "length": 20,
+    "type": "length"
+   },
+   "step": 5
+  },
+  "b": {
+   "reason": {
+    "ignored_stop": null,
+    "length": 7,
+    "type": "length"
+   },
+   "step": 1
+  }
+ },
+ "harness_problems": [],
+ "pool": {
+  "max_req_input_len": 4090,
+  "max_total_num_tokens": 4096
+ },
+ "provenance": {
+  "blis_sglang_commit": "a9c01f910e6be4d7cab705c8bf722df860132276",
+  "lockfile_sha256": "ba0da9abbcc9995d4e1bf52f830bd8a7796b0b7be1f4f88edfb65d8830ecc0da",
+  "mock_version": "gpu-mock/13+157ab4c8fb9f",
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "model_revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+  "oracle_inputs": {
+   "oracle/harness.json": "a616a3a535dc670cba483de6102f925d9d45054931c49e0561abe765b71ab2d8",
+   "oracle/harness.py": "cdba51e7883c1837f9e9eee4231b32104d54d6e3e1213917eba18549df0c5e16",
+   "oracle/mocks.json": "887fcdfabf6bbb283fa1d3860bee90056c25739cd11952cd224c4b4635edcb9e",
+   "oracle/requirements.lock": "800ae40c627115119e8e011de073df8005a70924979f4a1597411c7768d9f807",
+   "oracle/run_sched.py": "9077a301ded53ba7d0e4aa92d8573e6b14d73cbd46df36e4b1068b21ace61024",
+   "oracle/run_sched_mamba.py": "7755db109b89c55ee11a904c8d0e8dd5d7b379320e51c7e6295cd5ae15dfe9d4",
+   "oracle/run_sched_spec.py": "c616edf8af9f94a7a959a207aa39c51845abad693b987b1cbb0107e197a23ae2",
+   "oracle/run_scheduler.py": "f5504d3253fc4b4e2b7596d7017a6f8075b071f4530e41e989cfdb2d2dff6450",
+   "oracle/scenarios-sched-spec/five-steps.json": "5e3def724f1fd80ead4702f65e44935671c65435872a1c775be5acdaeeb49519",
+   "oracle/stubs.py": "e30a3a770e3a4f91008449145089328ba8fbb83b35bda7082e1c77e323eb1692",
+   "oracle/traces.py": "66d1818a2eb1b3d8bbfa3c5988bc088a8741798e46e536152ab368961bbd28a6"
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "800ae40c627115119e8e011de073df8005a70924979f4a1597411c7768d9f807",
+  "scenario_sha256": "5e3def724f1fd80ead4702f65e44935671c65435872a1c775be5acdaeeb49519",
+  "seed": 0,
+  "sglang_commit": "c4af57ff93f301846fa1da4c31f8523c08c7510d",
+  "tier": 2
+ },
+ "receive": {
+  "max_recv_per_poll": -1,
+  "scheduler_recv_interval": 1
+ },
+ "resolved": {
+  "chunked_prefill_size": 8192,
+  "max_running_requests": 8,
+  "max_total_tokens": 4096,
+  "page_size": 1,
+  "schedule_policy": "fcfs",
+  "speculative_algorithm": "EAGLE",
+  "speculative_num_draft_tokens": 6,
+  "speculative_num_steps": 5
+ },
+ "sglang_env": {
+  "SGLANG_UNIFIED_RADIX_TREE_CORE_BACKEND": "python"
+ },
+ "shutdown_sent": true,
+ "steps": [
+  {
+   "after": {
+    "available_tokens": 4040,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 0,
+    "forward_ct": 1,
+    "new_token_ratio": 0.7,
+    "processed_tokens": 56,
+    "protected": 54,
+    "req_pool_available": 6,
+    "running": [],
+    "waiting": []
+   },
+   "arrivals": [
+    "a",
+    "b"
+   ],
+   "forwards": [
+    {
+     "available_tokens": 4040,
+     "batch_size": 2,
+     "chunked": null,
+     "decoding": null,
+     "extend_prefix_lens": [
+      0,
+      0
+     ],
+     "extend_seq_lens": [
+      30,
+      26
+     ],
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_normal",
+      "line": 2219,
+      "upstream_code": true
+     },
+     "mode": "EXTEND",
+     "req_pool_indices": [
+      7,
+      8
+     ],
+     "rids": [
+      "a",
+      "b"
+     ],
+     "seq_lens": [
+      30,
+      26
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 0
+  },
+  {
+   "after": {
+    "available_tokens": 4023,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 31,
+    "forward_ct": 2,
+    "new_token_ratio": 0.6989966666666666,
+    "processed_tokens": 56,
+    "protected": 29,
+    "req_pool_available": 7,
+    "running": [
+     {
+      "kv_allocated": 42,
+      "kv_committed": 36,
+      "output_len": 7,
+      "prefix_len": 30,
+      "rid": "a"
+     },
+     {
+      "kv_allocated": 0,
+      "kv_committed": 32,
+      "output_len": 7,
+      "prefix_len": 26,
+      "rid": "b"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      5,
+      5
+     ],
+     "available_tokens": 4016,
+     "batch_size": 2,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 6,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_normal",
+      "line": 2219,
+      "upstream_code": true
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      7,
+      8
+     ],
+     "rids": [
+      "a",
+      "b"
+     ],
+     "seq_lens": [
+      30,
+      26
+     ]
+    }
+   ],
+   "outputs": [
+    {
+     "finished": [
+      "b"
+     ],
+     "output_lens": [
+      7
+     ],
+     "rids": [
+      "b"
+     ],
+     "type": "BatchTokenIDOutput"
+    }
+   ],
+   "step": 1
+  },
+  {
+   "after": {
+    "available_tokens": 4017,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 31,
+    "forward_ct": 3,
+    "new_token_ratio": 0.6979933333333332,
+    "processed_tokens": 56,
+    "protected": 29,
+    "req_pool_available": 7,
+    "running": [
+     {
+      "kv_allocated": 48,
+      "kv_committed": 39,
+      "output_len": 10,
+      "prefix_len": 30,
+      "rid": "a"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      2
+     ],
+     "available_tokens": 4017,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 6,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_normal",
+      "line": 2219,
+      "upstream_code": true
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      7
+     ],
+     "rids": [
+      "a"
+     ],
+     "seq_lens": [
+      36
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 2
+  },
+  {
+   "after": {
+    "available_tokens": 4014,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 31,
+    "forward_ct": 4,
+    "new_token_ratio": 0.6969899999999999,
+    "processed_tokens": 56,
+    "protected": 29,
+    "req_pool_available": 7,
+    "running": [
+     {
+      "kv_allocated": 51,
+      "kv_committed": 40,
+      "output_len": 11,
+      "prefix_len": 30,
+      "rid": "a"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      0
+     ],
+     "available_tokens": 4014,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 6,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_normal",
+      "line": 2219,
+      "upstream_code": true
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      7
+     ],
+     "rids": [
+      "a"
+     ],
+     "seq_lens": [
+      39
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 3
+  },
+  {
+   "after": {
+    "available_tokens": 4013,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 31,
+    "forward_ct": 5,
+    "new_token_ratio": 0.6959866666666665,
+    "processed_tokens": 56,
+    "protected": 29,
+    "req_pool_available": 7,
+    "running": [
+     {
+      "kv_allocated": 52,
+      "kv_committed": 45,
+      "output_len": 16,
+      "prefix_len": 30,
+      "rid": "a"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      4
+     ],
+     "available_tokens": 4013,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 6,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_normal",
+      "line": 2219,
+      "upstream_code": true
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      7
+     ],
+     "rids": [
+      "a"
+     ],
+     "seq_lens": [
+      40
+     ]
+    }
+   ],
+   "outputs": [],
+   "step": 4
+  },
+  {
+   "after": {
+    "available_tokens": 4016,
+    "batch_is_full": false,
+    "chunked": null,
+    "evictable": 80,
+    "forward_ct": 6,
+    "new_token_ratio": 0.6949833333333332,
+    "processed_tokens": 56,
+    "protected": 0,
+    "req_pool_available": 8,
+    "running": [
+     {
+      "kv_allocated": 0,
+      "kv_committed": 51,
+      "output_len": 22,
+      "prefix_len": 30,
+      "rid": "a"
+     }
+    ],
+    "waiting": []
+   },
+   "arrivals": [],
+   "forwards": [
+    {
+     "accepted": [
+      5
+     ],
+     "available_tokens": 4008,
+     "batch_size": 1,
+     "chunked": null,
+     "decoding": null,
+     "draft_tokens": 6,
+     "loop": {
+      "file": "python/sglang/srt/managers/scheduler.py",
+      "function": "event_loop_normal",
+      "line": 2219,
+      "upstream_code": true
+     },
+     "mode": "TARGET_VERIFY",
+     "req_pool_indices": [
+      7
+     ],
+     "rids": [
+      "a"
+     ],
+     "seq_lens": [
+      45
+     ]
+    }
+   ],
+   "outputs": [
+    {
+     "finished": [
+      "a"
+     ],
+     "output_lens": [
+      20
+     ],
+     "rids": [
+      "a"
+     ],
+     "type": "BatchTokenIDOutput"
+    }
+   ],
+   "step": 5
+  },
+  {
+   "arrivals": [],
+   "forwards": [],
+   "outputs": [],
+   "shutdown": true,
+   "step": 6
+  }
+ ],
+ "truncated": false
+}

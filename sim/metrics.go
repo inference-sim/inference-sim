@@ -38,7 +38,12 @@ type Metrics struct {
 	AllITLs                 IntSeries          // list of all requests' ITL
 	RequestE2Es             map[string]float64 // list of all requests' latencies
 	RequestCompletionTimes  map[string]float64 // list of all requests' completion times in ticks
-	RequestStepCounters     []int              // list of all requests' num of steps between scheduled and finished
+	// RequestPreemptions[id] is the clock, in ticks, of each preemption of request id in the
+	// order they happened. Its lengths sum to PreemptionCount. A request never preempted has no
+	// entry. Observability only: nothing reads it back into the simulation.
+	RequestPreemptions map[string][]int64
+
+	RequestStepCounters []int // list of all requests' num of steps between scheduled and finished
 
 	NumWaitQRequests        []int                     // number of requests in waitQ over different steps
 	NumRunningBatchRequests []int                     // number of request in runningBatch over different steps
@@ -76,6 +81,9 @@ type Metrics struct {
 	// Busy is the steps the instance's engine ran (#2081); see busy.go. Per instance: the
 	// aggregate holds none.
 	Busy BusyLedger
+
+	// Classes is the same steps by kernel class (design section 9.5); see classes.go. Empty for an engine that states no class times.
+	Classes ClassLedger
 
 	// Measured-window inputs of the --metrics-path aggregates (#1938); see
 	// metrics_measured.go. MeasuredWindow, when set, fixes the window's bounds (aiperf's
@@ -246,6 +254,7 @@ func NewMetrics() *Metrics {
 		RequestE2Es:             make(map[string]float64),
 		RequestCompletionTimes:  make(map[string]float64),
 		RequestSchedulingDelays: make(map[string]int64),
+		RequestPreemptions:      make(map[string][]int64),
 		NumWaitQRequests:        []int{},
 		NumRunningBatchRequests: []int{},
 		Requests:                make(map[string]RequestMetrics),

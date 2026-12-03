@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/configs/mamba_utils.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
-// Derived from python/sglang/srt/mem_cache/allocation_sizing.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
+// Derived from python/sglang/srt/configs/mamba_utils.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
+// Derived from python/sglang/srt/mem_cache/allocation_sizing.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
 
 package lower
 
 import (
+	"fmt"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/config"
+	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
 )
 
 // issueHybrid is the issue that models the hybrid (Gated DeltaNet plus attention) model's cache.
@@ -68,11 +70,78 @@ func lowerRecurrent(a *config.ServerArgs, g *model.Graph, c *plan.CacheFormat, n
 		}
 	}
 	c.StateElementBytes = temporal.Bytes()
-	if !a.DisableRadixCache {
-		return &NotLowered{Name: "the mamba radix cache (strategy " + a.MambaRadixCacheStrategy + ")", Issue: issueHybrid}
-	}
-	c.Recurrent = plan.RecurrentLatest
 	note("recurrent_state_width", string(temporal),
 		"the temporal state's dtype (mamba_ssm_dtype); the bfloat16 convolution state is priced at the same width")
+	if a.DisableRadixCache {
+		c.Recurrent = plan.RecurrentLatest
+		return nil
+	}
+	if a.EnableInt8MambaCheckpoint {
+		return &NotLowered{Name: "int8 mamba checkpoints", Issue: "inference-sim/inference-sim#2460"}
+	}
+	switch a.MambaRadixCacheStrategy {
+	case "extra_buffer", "extra_buffer_lazy":
+		c.Recurrent = plan.RecurrentTracked
+		c.TrackingSlots = cache.MambaTrackingSlots(true, !a.DisableOverlapSchedule, a.MambaRadixCacheStrategy == "extra_buffer_lazy")
+	case "no_buffer":
+		// The cached states of prefixes are slots of the same pool, which the engine sizes; a request
+		// itself holds its working state alone.
+		c.Recurrent = plan.RecurrentLatest
+	default:
+		return &NotLowered{Name: "the mamba radix cache (strategy " + a.MambaRadixCacheStrategy + ")", Issue: issueHybrid}
+	}
 	return nil
+}
+
+// StatePerRequestBytes is mamba_cache_per_req (Mamba2CacheParams.mamba_cache_per_req, configs/mamba_utils.py)
+// of a Gated-DeltaNet model on one rank: for every recurrent layer, its convolution state (the
+// layer's intermediate width over tp, by the kernel less one, in bfloat16) and its temporal state
+// (value heads over tp, by the head width squared, in the temporal dtype). The graph states the
+// dimensions of the whole model; the head and width counts must divide by tp (SGLang pads the key
+// groups when they do not; a graph that states no group count is taken to have the 16 of the catalog's
+// Gated-DeltaNet models, so a width above 16 is refused). A recurrent family other than
+// Gated DeltaNet is refused by name. mambaSsmDtype is --mamba-ssm-dtype, nil when unset.
+func StatePerRequestBytes(g *model.Graph, tp int, mambaSsmDtype *string) (int64, error) {
+	if tp < 1 {
+		return 0, fmt.Errorf("lower: tensor parallel width %d", tp)
+	}
+	kinds := map[string]*model.LayerKind{}
+	for i := range g.LayerKinds {
+		kinds[g.LayerKinds[i].ID] = &g.LayerKinds[i]
+	}
+	var total int64
+	for _, id := range g.Stack.Expand() {
+		k, ok := kinds[id]
+		if !ok {
+			continue
+		}
+		for _, n := range k.Nodes {
+			if n.Op != model.OpRecurrentUpdate {
+				continue
+			}
+			if n.RecurrentKind != model.RecurrentGDN {
+				return 0, &NotLowered{Name: "the state of recurrent family " + string(n.RecurrentKind), Issue: issueHybrid}
+			}
+			if n.IntermediateSize%tp != 0 || n.NumHeads%tp != 0 || (n.NumGroups > 0 && n.NumGroups%tp != 0) || (n.NumGroups == 0 && tp > 16) {
+				return 0, &NotLowered{Name: fmt.Sprintf("a state of %d channels and %d heads at tensor parallel width %d", n.IntermediateSize, n.NumHeads, tp), Issue: issueHybrid}
+			}
+			temporal := n.StateDType
+			if temporal == "" {
+				temporal = model.DTypeFP32
+			}
+			if mambaSsmDtype != nil {
+				switch *mambaSsmDtype {
+				case "float32":
+					temporal = model.DTypeFP32
+				case "bfloat16":
+					temporal = model.DTypeBF16
+				case "float16":
+					temporal = model.DTypeFP16
+				}
+			}
+			conv := int64(n.IntermediateSize/tp) * int64(n.ConvKernel-1) * 2
+			total += conv + int64(float64(n.NumHeads/tp*n.StateSize*n.StateSize)*temporal.Bytes())
+		}
+	}
+	return total, nil
 }

@@ -39,6 +39,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	specmodel "github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
+	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 )
 
 // The one place inference-sim builds the vLLM engine (#2021 B2). The engine's configuration -- the
@@ -165,13 +166,6 @@ func resolveAcceptanceFor(cmd *cobra.Command, m *engineModel, k int, method stri
 	if err := checkRealisationFlag(fl); err != nil {
 		logrus.Fatalf("%v", err)
 	}
-	if sglangSpeculation.Algorithm != "" {
-		for _, f := range []string{build.AcceptanceRateFlag, build.AcceptanceLengthFlag} {
-			if fl.Changed(f) {
-				logrus.Fatalf("%v", sglangSpeculationRefusal(f))
-			}
-		}
-	}
 	a, speculating, err := build.ResolveAcceptance(poolAcceptanceInputs(m, build.AcceptanceInputs{
 		Scenario: kernelScenario, Shape: scenarioShape, Data: mustRunData(), Hardware: gpu,
 		Workload: workloadAcceptance,
@@ -265,7 +259,13 @@ func fatalf(format string, args ...any) { logrus.Fatalf(format, args...) }
 // scenarioEndpointTopology uses the same role-specific kernel placements that price KV
 // handoffs (build.EndpointGroupPlacements), as the cluster's endpoint topology.
 func scenarioEndpointTopology(model *kernelmodel.Model, pools *kernelPools, total, prefill, decode int) (map[cluster.InstanceID]cluster.EndpointTopology, error) {
-	placed, err := build.EndpointGroupPlacements(model, pools.pools(), total, prefill, decode)
+	// A group is one instance (EndpointGroupPlacements), except under external DP load balancing,
+	// where every rank is its own router-visible instance, placed per rank (EndpointPlacements).
+	place := build.EndpointGroupPlacements
+	if externalDPActive() {
+		place = build.EndpointPlacements
+	}
+	placed, err := place(model, pools.pools(), total, prefill, decode)
 	if err != nil || placed == nil {
 		return nil, err
 	}
@@ -630,12 +630,113 @@ func rankInPool(id cluster.InstanceID, firstDecode int) int {
 	return build.RankInPool(string(id), firstDecode)
 }
 
-// requireKernelCapacity refuses a run whose instances do not fit the scenario's pools
-// (build.RequireGroupCapacity). Called once the instance counts are final.
+// requireKernelCapacity refuses a run whose instances do not fit the scenario's pools. Called
+// once the instance counts are final. The host runs a data-parallel group as one instance
+// (build.RequireGroupCapacity: a pool holds whole dp x pp x tp groups), except under external DP
+// load balancing, where every rank is its own router-visible instance (build.RequireCapacity: a
+// pool holds whole ranks).
 func requireKernelCapacity(p *kernelPools) {
-	if err := build.RequireGroupCapacity(kernelScenario, kernelOpened, p.pools(), runTopology()); err != nil {
+	check := build.RequireGroupCapacity
+	if externalDPActive() {
+		check = build.RequireCapacity
+	}
+	if err := check(kernelScenario, kernelOpened, p.pools(), runTopology()); err != nil {
 		logrus.Fatalf("%v", err)
 	}
+}
+
+// externalDP reports the data-parallel width to expose per rank under external load balancing and
+// whether external balancing is active (inference-sim#2699). A colocated run is governed by the
+// run-wide mode. A disaggregated (P/D) run resolves each pool's mode on its own: the run-wide
+// dpLoadBalancing is the flag's value, which for a P/D run RunEngineKnobs leaves at the default
+// (internal) whatever the pools state (engines/vllm/core/build/policy.go), so it cannot be trusted
+// here -- reading it is what made a P/D external deployment build collapsed-internal while the
+// Result reported external.
+//
+// External DP is driven for a colocated deployment and for a disaggregated (P/D) one: each rank is
+// a router-visible endpoint, the shared group steps through the sim leader/member path, and a
+// remote-prefilled decode sub-request completes on its rank through the leader/member split. A P/D
+// deployment must run external at the same data-parallel width on both pools; a mixed-mode or
+// mixed-width disaggregated deployment is refused (not run silently as one collapsed instance), its
+// per-pool handling not driven yet.
+func externalDP() (dp int, active bool) {
+	if kernelPDOpened == nil {
+		if dataParallelism > 1 && dpLoadBalancing == sim.DPLoadBalancingExternal {
+			return dataParallelism, true
+		}
+		return 0, false
+	}
+	pExt, pDP := poolExternalDP(kernelPDOpened.prefill)
+	dExt, dDP := poolExternalDP(kernelPDOpened.decode)
+	if !pExt && !dExt {
+		return 0, false
+	}
+	bothExternalSameWidth := pExt && dExt && pDP == dDP && pDP > 1
+	if !bothExternalSameWidth {
+		logrus.Fatalf("scenario %q: external data-parallel load balancing on a disaggregated deployment needs both pools "+
+			"external at the same data-parallel width; got prefill external=%v/dp%d, decode external=%v/dp%d",
+			kernelScenario, pExt, pDP, dExt, dDP)
+	}
+	return pDP, true
+}
+
+// poolExternalDP is a P/D pool's data-parallel width and whether it resolves to external balancing,
+// from the pool's own kernel model (its stated mode, resolved as vLLM resolves it -- a dp_local=1
+// hybrid resolves to external). A pool that is not a data-parallel group (dp <= 1) is not external.
+func poolExternalDP(m *engineModel) (external bool, dp int) {
+	dp = m.DataParallelWidth()
+	if dp <= 1 {
+		return false, dp
+	}
+	runs := m.ResolveDPLoadBalancing(m.Kernel().Deployment().Parallel)
+	return runs == deployment.DPLBExternal, dp
+}
+
+// externalDPActive reports whether the run drives a data-parallel group under external load
+// balancing: each rank is its own router-visible endpoint (inference-sim#2699).
+func externalDPActive() bool {
+	_, active := externalDP()
+	return active
+}
+
+// effectiveDPLoadBalancing is the DeploymentConfig.DPLoadBalancing the run sets: external when the
+// run drives external balancing (so the cluster's DPEachRankIsAnEndpoint check and the shared-group
+// JoinGroup fire), else the run-wide mode. The run-wide dpLoadBalancing is the flag default for a
+// P/D run and so is internal even when the pools state external; externalDPActive resolves the mode
+// per pool, so this reflects it.
+func effectiveDPLoadBalancing() string {
+	if externalDPActive() {
+		return sim.DPLoadBalancingExternal
+	}
+	return dpLoadBalancing
+}
+
+// externalDPLockstepRanks is the DeploymentConfig.DPLockstepRanks the run sets: the DP width under
+// external balancing (so the cluster groups each run of that many instances into one shared-group
+// replica), and 0 otherwise (a group is one collapsed instance, as before).
+func externalDPLockstepRanks() int {
+	dp, active := externalDP()
+	if active {
+		return dp
+	}
+	return 0
+}
+
+// scaleInstanceCountsForExternalDP multiplies the run's instance counts by the DP width when the
+// run drives external DP load balancing: every rank of a group becomes its own instance. A no-op
+// otherwise. Called once the group counts are final and before the capacity check reads them.
+// External balancing requires every pool's data-parallel width to match (externalDP), so one
+// width scales every pool's count alike.
+func scaleInstanceCountsForExternalDP() {
+	dp, active := externalDP()
+	if !active {
+		return
+	}
+	numInstances *= dp
+	prefillInstances *= dp
+	decodeInstances *= dp
+	prefillDecodeInstances *= dp
+	encodeInstances *= dp
 }
 
 // offloadPricing is what the engine's offload pricing reads from the run.
@@ -983,6 +1084,80 @@ func engineResolutions(models []*engineModel, dep deployment.Deployment) ([]resu
 	return out, nil
 }
 
+// poolMemoryOf is the breakdown of the opened pool m, with loraReserved bytes of the replica's
+// HBM set aside for adapters (sharded over its tensor-parallel GPUs, as the KV budget does)
+// and kvBlocks the blocks its instances were built with (0 when none is known). It reads the
+// kernel's own figures, the ones the KV budget was derived from, so the breakdown cannot
+// disagree with the pool. It reads the pool model, so it is here at the build site.
+func poolMemoryOf(m *engineModel, loraReserved, kvBlocks int64) (poolMemory, error) {
+	mem, err := m.KVMemory()
+	if err != nil {
+		return poolMemory{}, err
+	}
+	fixed := m.Kernel().FixedBytes()
+	e, engErr := m.Engine()
+	var loraPerGPU int64
+	// When kv_cache_memory_bytes is stated, the engine skips profiling and does not take the
+	// static LoRA reservation from the KV budget (kernelmodel.Model.KVMemory).
+	if engErr != nil || e.KVCacheMemoryBytes == nil {
+		loraPerGPU = loraReserved / int64(m.Kernel().Resolved().TensorParallel())
+	}
+	// The engine takes the whole fixed occupancy from the budget, or all of it but the graphs
+	// when vLLM's profiler does not estimate them; the bytes it left say which.
+	graphInBudget := mem.BudgetBytes-mem.AllocatableBytes == mem.FixedBytes
+	admitted := fixed.Total()
+	if !graphInBudget {
+		admitted -= fixed.CUDAGraph
+	}
+	kvPool := mem.AllocatableBytes - loraPerGPU
+	out := poolMemory{
+		Engine: engineKindVLLM,
+		PerGPU: memoryBytes{
+			DeviceTotal:      mem.DeviceBytes,
+			Budget:           mem.BudgetBytes,
+			Weights:          fixed.Weights,
+			ActivationPeak:   fixed.ActivationPeak,
+			CUDAGraph:        fixed.CUDAGraph,
+			EPLBRedundant:    fixed.EPLBRedundant,
+			CommBuffers:      fixed.CommBuffers,
+			NonTorchInBudget: fixed.NonTorchInBudget,
+			EngineBuffers:    fixed.EngineBuffers,
+			LoRAReserved:     loraPerGPU,
+			KVPool:           kvPool,
+			// vLLM charges every admitted term to the budget, so nothing is left over. It is
+			// stated so a reader can re-add the parts to the budget without assuming that.
+			SlackBytes: mem.BudgetBytes - admitted - loraPerGPU - kvPool,
+		},
+		CUDAGraphInBudget: graphInBudget,
+		GPUsPerReplica:    m.WorldSize(),
+		DataParallel:      m.DataParallelWidth(),
+		KVBlocks:          kvBlocks,
+	}
+	if engErr == nil {
+		out.BlockSizeTokens = int64(e.BlockSize)
+	}
+	// The settings the pool admits against: the same call its engine reads, so the blocks and
+	// per-block bytes are the ones the run uses. Aggregate blocks are one instance's usable
+	// count: DP-scaled for a model with experts, whose DP cores share one pool, and per rank for
+	// a dense model. Its size is known from the settings' own DP scaling, since kvBlocks is one
+	// rank's usable count.
+	if s, err := m.SettingsCheckedByGroupsReserving(loraReserved); err == nil {
+		out.KVBytesPerBlock = s.KVBytesPerBlock
+		out.NumGPUBlocks = s.KVBlocks
+		if kvBlocks > 0 {
+			out.AggregateBlocks = kvBlocks
+			if s.AggregateKVBlocks > s.KVBlocks {
+				out.AggregateBlocks = kvBlocks * int64(m.DataParallelWidth())
+			}
+		}
+	}
+	if m.PipelineStages() == 1 {
+		r := out.PerGPU.scaled(int64(out.GPUsPerReplica))
+		out.PerReplica = &r
+	}
+	return out, nil
+}
+
 // provenanceOf is a pool's kernel evidence as the host's report records it, field for field.
 func provenanceOf(p cengine.KernelPoolProvenance) sim.KernelPoolProvenance {
 	out := sim.KernelPoolProvenance{MethodCounts: p.MethodCounts, Evidenced: p.Evidenced, Total: p.Total,
@@ -1173,6 +1348,34 @@ func EngineReleases() []stack.Upstream {
 	}
 }
 
+// vllmEngineModel is the vLLM engine as this build runs it, for `blis version`. The record states
+// two pins, and they are different facts:
+//
+//   - Version and Commit are the upstream tree the build runs (blisvllm.Upstream): the pair
+//     stack.json records and every Result's engine record states, and the tree the engine's rules
+//     were ported from.
+//   - KernelBehaviourVersion and KernelBehaviourCommit are the release whose engine behaviour the
+//     cost model runs (the substrate's EngineBehaviourVersion). They are a separate pin from the
+//     engine tree the rules came from, and need not name the same release.
+//
+// Roles are the engine's own declaration (core/vllm.Roles), not a list held here. A vLLM pool can
+// take any deployment role: colocated, or one side of a prefill/decode deployment. Whether a
+// particular model can disaggregate (its attention backend may have no KV connector) is a
+// per-model fact the run itself refuses, not a fact about the kind.
+func vllmEngineModel() engineReport {
+	// The upstream tree the rules came from is the build's own pin, read where stack.json and
+	// `blis version` read it, so the two reports cannot drift.
+	upstream := builtEngines()[blisvllm.Kind]
+	return engineReport{
+		Kind:                   upstream.Kind,
+		Version:                upstream.Version,
+		Commit:                 upstream.Commit,
+		KernelBehaviourVersion: latencykernel.EngineBehaviourVersion,
+		KernelBehaviourCommit:  latencykernel.EngineBehaviourCommit,
+		Roles:                  coreengine.Roles(),
+	}
+}
+
 // contractRoots are the roots the engine factory reads beside the run's Data: the scenario
 // file's path, which it opens itself. The catalog, registry and overlay roots are absent on
 // purpose: the engine reads the run's opened Data as it is and refuses a root that names other
@@ -1180,6 +1383,16 @@ func EngineReleases() []stack.Upstream {
 // (dataOptions) and passed whole.
 func contractRoots(scenarioPath string) map[string]string {
 	return map[string]string{coreengine.RootScenario: scenarioPath}
+}
+
+// dpRankViews exposes a built external data-parallel group as one engine.Engine per rank — the
+// per-endpoint views the router sees under external load balancing (inference-sim#2699, H3),
+// through the engine module's host facade (vllmengine.DPRankViews). It reports false for any engine
+// that is not such a shared group, so the caller keeps its single collapsed instance. cmd reaches
+// the view engine only through engine.Engine and the facade, never the engine's core/vllm or
+// dprankview packages (the reach-the-engine-only-through-the-contract boundary).
+func dpRankViews(eng engine.Engine) ([]engine.Engine, bool) {
+	return coreengine.DPRankViews(eng)
 }
 
 // newContractEngine builds one engine from spec over the run's opened data. Every engine of a
@@ -1806,4 +2019,19 @@ func placePeerInstance(eng engine.Engine, colocated *kernelmodel.Model, index in
 		return fmt.Errorf("instance_%d: %w", index, err)
 	}
 	return nil
+}
+
+// kernelPoolIndices is each engine pool's index in the scenario, by role: the engine module's own
+// numbering, asked of it here because this file is the build site (X7).
+func kernelPoolIndices() (map[deployment.Role]int, error) {
+	return build.PoolIndices(kernelScenario, kernelmodel.Repos{Scenarios: kernelScenarioDir, Data: mustRunData()})
+}
+
+// sloPriorityOf is the engine priority of an SLO class: the host's class map (critical 4,
+// standard 3, batch -1, sheddable -2, background -3; an unknown or empty class is standard) with
+// the run's --policy-config priority.slo_priorities overrides applied, inverted into the engine
+// contract's convention, where a lower value is more urgent (SLOPriorityMap.InvertForVLLM). The
+// overrides are range-checked where the policy bundle is read.
+func sloPriorityOf(overrides map[string]int) func(string) int {
+	return cengine.NewSLOPriorityMap(overrides).InvertForVLLM
 }

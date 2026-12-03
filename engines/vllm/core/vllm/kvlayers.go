@@ -34,6 +34,8 @@ type KVLayerRun struct {
 	Alignment       int    `yaml:"alignment,omitempty"`
 	StrideAlignment int    `yaml:"stride_alignment,omitempty"`
 	BoundedReplay   bool   `yaml:"bounded_replay,omitempty"`
+	// BlockOutermost marks a layer whose backend supports block-outermost layouts only (kv.Layer).
+	BlockOutermost bool `yaml:"block_outermost,omitempty"`
 	// Draft marks a drafter's layers (KVCacheSpec.is_draft, vllm/v1/kv_cache_interface.py:215
 	// @4ba787ec): the groups holding them are the drafter's (kv.GroupOptions.TagDraftGroups).
 	Draft bool `yaml:"draft,omitempty"`
@@ -280,7 +282,7 @@ func KVLayers(runs []KVLayerRun) ([]kv.Layer, error) {
 			layers = append(layers, kv.Layer{Spec: spec, Window: r.SlidingWindow, KVHeads: r.NumKVHeads,
 				HeadSize: r.HeadSize, BlockSize: r.BlockSize, TokensPerState: r.TokensPerState,
 				StateBytes: r.StateBytes, ElemBytes: r.ElemBytes, Alignment: r.Alignment,
-				StrideAlignment: r.StrideAlignment, BoundedReplay: r.BoundedReplay, Draft: r.Draft,
+				StrideAlignment: r.StrideAlignment, BoundedReplay: r.BoundedReplay, Draft: r.Draft, BlockOutermost: r.BlockOutermost,
 				PageSizePadded: r.PageSizePadded, MambaCacheMode: r.MambaCacheMode,
 				NumSpeculativeBlocks: r.NumSpeculativeBlocks, NumPrefillCheckpointBlocks: r.NumPrefillCheckpointBlocks,
 				PrefillCheckpointAlignment: r.PrefillCheckpointAlignment})

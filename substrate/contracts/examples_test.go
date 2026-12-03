@@ -13,6 +13,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/trace"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/version"
 )
 
 // fixture returns a loaded document, panicking on a load error: every path here is committed,
@@ -150,6 +151,11 @@ func TestDocExamplesValidate(t *testing.T) {
 			t.Errorf("point-record.json: %s", p)
 		}
 	})
+	t.Run("version", func(t *testing.T) {
+		if _, err := version.Load(ex("version.json")); err != nil {
+			t.Error(err)
+		}
+	})
 	t.Run("trace file", func(t *testing.T) {
 		h, err := os.Open(ex("trace-header.yaml"))
 		if err != nil {
@@ -188,6 +194,7 @@ func TestDocExamplesValidate(t *testing.T) {
 		"field-list.json":         true,
 		"kernel-impl-table.json":  true,
 		"trace-header.yaml":       true, "trace-data.csv": true, "workload-spec.yaml": true, "point-record.json": true,
+		"version.json": true,
 	}
 	all, err := filepath.Glob(ex("*"))
 	if err != nil {

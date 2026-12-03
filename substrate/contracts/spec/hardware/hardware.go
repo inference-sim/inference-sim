@@ -28,8 +28,8 @@ import (
 )
 
 // The catalog's files carry free-text keys prefixed with "_comment" — _comment,
-// _comment_interconnect, _comment_sm, _comment_pd_transfer — holding the provenance
-// narrative for each number.
+// _comment_interconnect, _comment_sm, _comment_tdp, _comment_pd_transfer — holding the
+// provenance narrative for each number.
 // They are deliberate content rather than stray fields, so a strict decoder must accept
 // them while still rejecting a misspelled real field.
 //
@@ -92,6 +92,16 @@ type Chip struct {
 	MemoryBandwidthTBs float64 `yaml:"BwPeakTBs"`
 	MemoryGiB          float64 `yaml:"MemoryGiB"`
 
+	// TDPWatts is the board power the vendor specifies for the part as shipped, in
+	// watts, per GPU. It is a packaging fact rather than a rate: the vendor's
+	// configuration maximum for the SKU, not a measured draw. No simulator component
+	// reads it; `catalog list` reports it.
+	//
+	// Zero means not stated. A part whose board power no public source states is left
+	// unstated rather than filled in from another configuration: the vendor bins these
+	// parts at different powers over one die, so 350 W and 700 W parts can share it.
+	TDPWatts float64 `yaml:"TDPWatts,omitempty"`
+
 	// IntraNodeBwGBps is per-GPU unidirectional on-node bandwidth: NVLink where
 	// present. It stays on the chip because it is a die-and-package property.
 	IntraNodeBwGBps float64 `yaml:"IntraNodeBwGBps"`
@@ -117,6 +127,14 @@ type Chip struct {
 	// scoped by it (coefficient.Scope.HostCPU). Empty means not stated: no coefficient scoped
 	// by host_cpu applies to such a chip.
 	HostCPU string `yaml:"HostCPU,omitempty"`
+
+	// HostMemoryGiBPerNode is the host (CPU) memory of one node, in GiB, where the chip's
+	// product fixes it: a GB200 or GB300 NVL72 compute tray carries two Grace CPUs with a
+	// fixed 480 GiB of LPDDR5X each, cited in the entry. A chip that ships in several node
+	// types (an HGX board in OEM servers of 1, 2 or 4 TiB) states none, and the scenario's
+	// cluster states host_memory_gib, which also overrides this value for a node that differs.
+	// Zero means not stated: nothing is checked against it (scenario.Cluster.HostMemory).
+	HostMemoryGiBPerNode float64 `yaml:"HostMemoryGiBPerNode,omitempty"`
 
 	// GPUsPerNode and GPUsPerRack describe packaging. GPUsPerRack is non-zero only
 	// where a rack boundary is a distinct link from a node boundary, which is the

@@ -4,14 +4,6 @@
   "finished"
  ],
  "held": {
-  "bodies_run[]": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "boundary_at": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
   "budgets[].message": {
    "kind": "gap",
    "reason": "Every hybrid mamba pool scenario runs one configuration; a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."
@@ -136,6 +128,14 @@
    "kind": "gap",
    "reason": "Every scheduler scenario runs one configuration and one model (or one ending of this kind); a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."
   },
+  "finished.*.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "SGLang main records the stop position a finished reason ignores (ignored_stop); no scenario of the set sets a stop string or a stop token that is ignored, so it stays null (inference-sim/inference-sim#2340)."
+  },
+  "finished.*.reason.ignored_stop.position": {
+   "kind": "gap",
+   "reason": "SGLang main records the stop position a finished reason ignores (ignored_stop); no scenario of the set sets a stop string or a stop token that is ignored, so it stays null (inference-sim/inference-sim#2340)."
+  },
   "finished.*.reason.matched": {
    "kind": "gap",
    "reason": "Every scheduler scenario runs one configuration and one model (or one ending of this kind); a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."
@@ -143,14 +143,6 @@
   "harness_problems": {
    "kind": "fixed",
    "reason": "A run with a harness problem writes no trace, so a golden always records none."
-  },
-  "hosts": {
-   "kind": "gap",
-   "reason": "Every HiCache host-pool scenario runs one configuration; a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."
-  },
-  "hosts[].raises": {
-   "kind": "gap",
-   "reason": "Every HiCache host-pool scenario runs one configuration; a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."
   },
   "receive.max_recv_per_poll": {
    "kind": "fixed",
@@ -168,7 +160,7 @@
    "kind": "fixed",
    "reason": "The oracle's base platform is the CPU device (oracle/mocks.json, \"the base platform\")."
   },
-  "sglang_env.SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP": {
+  "sglang_env.SGLANG_DISABLE_OVERLAP_AFTER_PREFILL": {
    "kind": "gap",
    "reason": "Every scheduler scenario runs one configuration and one model (or one ending of this kind); a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."
   },
@@ -179,42 +171,6 @@
   "shutdown_sent": {
    "kind": "fixed",
    "reason": "A run whose loop returned before the harness's ShutdownReq writes no trace."
-  },
-  "states": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.ack_load_queue[].node_ids": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.ack_write_queue[].node_ids": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.layer_counter.consumer_index": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.layer_counter.finished": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.load_queue[].node_ids": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.write_queue[].device_indices": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.write_queue[].host_indices": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.write_queue[].node_ids": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
   },
   "steps": {
    "kind": "fixed",

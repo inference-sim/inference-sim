@@ -73,7 +73,7 @@ func TestBudgetHasNoCapacityWhenEitherRemainderIsSpent(t *testing.T) {
 
 	// The expected decode tokens use up all the room, while the tokens needed right now do not.
 	totalSpent := newBudget(s.alloc, s.tree, 0)
-	totalSpent.reserve(10, float64(room-11), 0)
+	totalSpent.reserve(10, float64(room-11), 0, 0, 0, false)
 	if totalSpent.remainingTotal() != 0 || totalSpent.remainingCurrent() <= 0 {
 		t.Fatalf("setup: remaining total %v, current %v", totalSpent.remainingTotal(), totalSpent.remainingCurrent())
 	}
@@ -84,7 +84,7 @@ func TestBudgetHasNoCapacityWhenEitherRemainderIsSpent(t *testing.T) {
 	// After a preemption gives back running requests' expected tokens, the total offset falls
 	// below the current one; the current offset can then be the one that is spent.
 	currentSpent := newBudget(s.alloc, s.tree, 0)
-	currentSpent.reserve(10, 0, 0)
+	currentSpent.reserve(10, 0, 0, 0, 0, false)
 	currentSpent.totalOffset = 1
 	currentSpent.currentOffset = float64(room)
 	if currentSpent.remainingCurrent() != 0 || currentSpent.remainingTotal() <= 0 {
@@ -95,9 +95,9 @@ func TestBudgetHasNoCapacityWhenEitherRemainderIsSpent(t *testing.T) {
 	}
 }
 
-// A chunk is cut to what remains in total; a continuing chunk with nothing left keeps its limit,
-// so that it still makes progress and releases its KV.
-func TestChunkTokensAreCutToWhatRemainsAndKeepTheLimitWhenNothingDoes(t *testing.T) {
+// A chunk is cut to what remains in total; a continuing chunk with nothing left parks (no chunk is
+// offered) rather than take the headroom the running decodes were promised.
+func TestChunkTokensAreCutToWhatRemainsAndParkWhenNothingDoes(t *testing.T) {
 	s, err := build(baseConfig(t), 13)
 	if err != nil {
 		t.Fatal(err)
@@ -106,10 +106,11 @@ func TestChunkTokensAreCutToWhatRemainsAndKeepTheLimitWhenNothingDoes(t *testing
 	for _, c := range []struct{ remaining, limit, want int }{
 		{room, 7, 7}, // plenty left: the limit
 		{3, 7, 3},    // less left than the limit: what is left
-		{0, 7, 7},    // nothing left: the limit again
+		{0, 7, 0},    // nothing left: parks
 	} {
 		b := newBudget(s.alloc, s.tree, room-c.remaining)
-		if got := b.availableChunkTokens(c.limit); got != c.want {
+		got, ok := b.availableChunkTokens(c.limit)
+		if ok != (c.want > 0) || got != c.want {
 			t.Errorf("limit %d with %d tokens remaining: %d chunk tokens, want %d", c.limit, c.remaining, got, c.want)
 		}
 	}
@@ -211,41 +212,35 @@ func TestKVEventsLeaveWithAReportOrOnIdle(t *testing.T) {
 
 // ---- overlap.go -----------------------------------------------------------------------------
 
-// Two extend batches in a row, a mixed batch being one, do not overlap when the environment says
-// so; a decode batch on either side does.
-func TestDisabledConsecutivePrefillOverlapAppliesToExtendAndMixedOnly(t *testing.T) {
-	cfg := baseConfig(t)
-	cfg.EnableOverlap = true
-	cfg.DisableConsecutivePrefillOverlap = true
-	s, err := build(cfg, 13)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := func(m Mode) *Batch { return &Batch{Mode: m} }
-	for _, c := range []struct {
-		batch, last *Batch
-		want        bool
-	}{
-		{b(Extend), b(Extend), true},
-		{b(Mixed), b(Mixed), true},
-		{b(Extend), b(Mixed), true},
-		{b(Mixed), b(Extend), true},
-		{b(Decode), b(Extend), false},
-		{b(Decode), b(Mixed), false},
-		{b(Extend), b(Decode), false},
-		{b(Mixed), b(Decode), false},
-		{b(Decode), b(Decode), false},
-		{nil, b(Extend), false},
-		{b(Extend), nil, false},
-	} {
-		if got := s.isDisableOverlapForBatch(c.batch, c.last); got != c.want {
-			name := func(x *Batch) Mode {
-				if x == nil {
-					return "none"
+// With the switch on, the result of an extend batch, a mixed batch being one, is processed before the
+// next batch is formed; a decode batch or none leaves it to overlap, and with the switch off no
+// batch is processed early.
+func TestOverlapAfterPrefillSwitchAppliesToExtendAndMixedOnly(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		cfg := baseConfig(t)
+		cfg.EnableOverlap = true
+		cfg.DisableOverlapAfterPrefill = on
+		s, err := build(cfg, 13)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := func(m Mode) *Batch { return &Batch{Mode: m} }
+		for _, c := range []struct {
+			last *Batch
+			want bool
+		}{
+			{b(Extend), on},
+			{b(Mixed), on},
+			{b(Decode), false},
+			{nil, false},
+		} {
+			if got := s.shouldProcessLastBatchEarly(c.last); got != c.want {
+				name := Mode("none")
+				if c.last != nil {
+					name = c.last.Mode
 				}
-				return x.Mode
+				t.Errorf("switch %v, last batch %s: processed early = %v, want %v", on, name, got, c.want)
 			}
-			t.Errorf("batch %s after %s: overlap disabled = %v, want %v", name(c.batch), name(c.last), got, c.want)
 		}
 	}
 }

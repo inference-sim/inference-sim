@@ -219,6 +219,11 @@ type Engine struct {
 	// or projector, so their weights are not resident. Tri-state: nil states nothing, which is
 	// vLLM's default, false. A text-only model has no MultiModalConfig and is unaffected.
 	LanguageModelOnly *bool `yaml:"language_model_only,omitempty"`
+	// CPUOffloadGB is UVAOffloadConfig.cpu_offload_gb (vllm/config/offload.py:23@0fda86a3): the GiB
+	// of model weights each GPU keeps in pinned host memory, read through UVA on every forward pass
+	// (vllm/model_executor/offloader/uva.py). Zero is unset, the engine default: nothing offloaded.
+	// Not negative.
+	CPUOffloadGB float64 `yaml:"cpu_offload_gb,omitempty"`
 	// MaxModelLen is the context length: omitted, auto, or a count. See MaxModelLen.
 	MaxModelLen MaxModelLen `yaml:"max_model_len,omitempty"`
 	// KVCacheMemoryBytes fixes the KV cache's size per GPU in bytes, instead of deriving it

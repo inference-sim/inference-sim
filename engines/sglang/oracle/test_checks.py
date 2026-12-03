@@ -40,7 +40,7 @@ def digest(mocks):
 
 # A provenance block of the trace format (oracle/traces.py), for scratch traces.
 PROVENANCE = {
-    "tier": 2, "sglang_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90", "requirements_lock_sha256": "1" * 64,
+    "tier": 2, "sglang_commit": "c4af57ff93f301846fa1da4c31f8523c08c7510d", "requirements_lock_sha256": "1" * 64,
     "lockfile_sha256": "2" * 64, "scenario_sha256": "3" * 64, "seed": 0, "mock_version": "gpu-mock/1+x",
     "model": "m", "model_revision": "r", "python": "3.12.0", "platform": "linux-x86_64",
     "blis_sglang_commit": "4" * 40, "oracle_inputs": {"oracle/scenarios/a.json": "3" * 64},
@@ -427,7 +427,7 @@ class CheckProvenance(unittest.TestCase):
         with open(os.path.join(root, "oracle", "requirements.lock"), "w") as f:
             f.write("torch==2.14.1\n")
         self.put(root, "oracle/scenarios/a.json", self.SCENARIO)
-        prov = {**PROVENANCE, "sglang_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+        prov = {**PROVENANCE, "sglang_commit": "c4af57ff93f301846fa1da4c31f8523c08c7510d",
                 "requirements_lock_sha256": self.sha(root, "oracle/requirements.lock"),
                 "scenario_sha256": self.sha(root, "oracle/scenarios/a.json"), "seed": 5,
                 "mock_version": "gpu-mock/9+abc",
@@ -1071,6 +1071,41 @@ class Runner(unittest.TestCase):
             with self.subTest(name):
                 got = rs.trace_problems(self.result(**over), self.SCENARIO)
                 self.assertTrue(any(text in p for p in got), got)
+
+    def test_the_rendezvous_is_a_file_of_the_run_s_own_directory_not_a_port(self):
+        rs = import_oracle("run_scheduler")
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            env_a = rs.rendezvous_env(os.path.join(a, "result.json"))
+            env_b = rs.rendezvous_env(os.path.join(b, "result.json"))
+        self.assertEqual(list(env_a), ["SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE"])
+        init = env_a["SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE"]
+        self.assertTrue(init.startswith("file://" + os.path.realpath(a) + os.sep) or init.startswith("file://" + a + os.sep), init)
+        self.assertNotEqual(init, env_b["SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE"])
+        self.assertNotIn("SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE", rs.KEPT_SGLANG_ENV,
+                         "it decides nothing the trace records, so the trace's sglang_env leaves it out")
+
+    def test_both_scheduler_children_install_the_rendezvous_before_sglang_loads(self):
+        rs = import_oracle("run_scheduler")
+        sched = import_oracle("run_sched")
+
+        class Loaded(Exception):
+            pass
+
+        def install():
+            raise Loaded(dict(os.environ))
+
+        stubs = type(sys)("stubs")
+        stubs.install = install
+        for name, child in [("run_scheduler", rs.child), ("run_sched", sched.child)]:
+            with self.subTest(name), tempfile.TemporaryDirectory() as d, \
+                    mock.patch.dict(os.environ, {"SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE": "tcp://stale"}), \
+                    mock.patch.dict(sys.modules, {"stubs": stubs}), mock.patch.object(rs, "arm_hang_dump"):
+                out = os.path.join(d, "result.json")
+                with self.assertRaises(Loaded) as got:
+                    child({}, d, out)
+                env = got.exception.args[0]
+                self.assertEqual(env.get("SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE"),
+                                 rs.rendezvous_env(out)["SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE"])
 
 
 class Harness(unittest.TestCase):

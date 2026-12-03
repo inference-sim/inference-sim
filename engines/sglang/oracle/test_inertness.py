@@ -88,6 +88,51 @@ class Verdict(unittest.TestCase):
         self.assertTrue(problems(o))
 
 
+def tree(files):
+    """A synthetic SGLang tree of `files` ({path: text}), padded past the scan's floor of 1000 files."""
+    import tempfile
+
+    d = tempfile.mkdtemp()
+    for rel, text in dict(files, **{"python/sglang/pad/f%d.py" % i: "x = 1\n" for i in range(1000)}).items():
+        p = os.path.join(d, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(text)
+    return d
+
+
+RECIPE = "python/sglang/cli/_commands/m.json"
+SPEC = {"names": ["PYTHONNOUSERSITE"], "release": "x", "data_files": [{"file": RECIPE, "why": "recipe data"}]}
+
+
+class Unread(unittest.TestCase):
+    def test_a_variable_only_a_recipe_names_is_unread_by_the_process(self):
+        r = inertness.evaluate_unread(tree({RECIPE: '{"env": {"PYTHONNOUSERSITE": "1"}}'}), SPEC)
+        self.assertEqual(r["verdict"], "inert", r["problems"])
+        self.assertEqual(r["occurrences"], {"PYTHONNOUSERSITE": [RECIPE]})
+
+    def test_a_variable_a_code_file_names_is_not_unread(self):
+        r = inertness.evaluate_unread(tree({RECIPE: "PYTHONNOUSERSITE", "python/sglang/srt/x.py": 'os.environ.get("PYTHONNOUSERSITE")'}), SPEC)
+        self.assertEqual(r["verdict"], "not_inert")
+        self.assertTrue(any("srt/x.py" in p for p in r["problems"]), r["problems"])
+
+    def test_a_substring_of_another_name_is_not_the_name(self):
+        r = inertness.evaluate_unread(tree({RECIPE: "PYTHONNOUSERSITE", "rust/a/b.rs": 'env::var("PYTHONNOUSERSITE_EXTRA")'}), SPEC)
+        self.assertEqual(r["verdict"], "inert", r["problems"])
+
+    def test_a_listed_data_file_that_no_longer_names_it_is_stale(self):
+        r = inertness.evaluate_unread(tree({RECIPE: "nothing"}), SPEC)
+        self.assertEqual(r["verdict"], "not_inert")
+
+    def test_a_tree_that_is_not_sglang_is_refused(self):
+        import tempfile
+
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "python/sglang"))
+        r = inertness.evaluate_unread(d, dict(SPEC, data_files=[]))
+        self.assertEqual(r["verdict"], "not_inert")
+
+
 class Projection(unittest.TestCase):
     def trace(self, outputs):
         return {"provenance": {"scenario_sha256": "x"}, "config": {"a": 1, "inertness": {"executed": []}},
@@ -127,6 +172,29 @@ class Projection(unittest.TestCase):
     def test_the_digest_does_not_depend_on_key_order(self):
         self.assertEqual(inertness.digest({"a": 1, "b": [1, 2]}), inertness.digest({"b": [1, 2], "a": 1}))
 
+
+
+class FailureOutput(unittest.TestCase):
+    DUMP = ("Timeout (0:09:30)!\nThread 0x1 (most recent call first):\n"
+            "  File \"torch/distributed/rendezvous.py\", line 215 in _create_c10d_store\n"
+            + "".join("  File \"frame%d.py\", line 1 in f\n" % i for i in range(60)))
+
+    def test_a_hang_dump_is_kept_whole_with_the_call_it_was_blocked_in(self):
+        stderr = "noise\n" * 1000 + self.DUMP + "the scheduler process did not finish in 600 s; terminated\n"
+        out = inertness.failure_output(stderr)
+        self.assertTrue(out.startswith("Timeout (0:09:30)!"))
+        self.assertIn("_create_c10d_store", out)
+        self.assertIn("did not finish in 600 s", out)
+        self.assertNotIn("noise", out)
+
+    def test_a_later_line_naming_a_timeout_does_not_cut_the_dump(self):
+        out = inertness.failure_output("noise\n" + self.DUMP + "Timeout (again)\n")
+        self.assertTrue(out.startswith("Timeout (0:09:30)!"))
+        self.assertIn("_create_c10d_store", out)
+
+    def test_without_a_hang_dump_the_tail_is_shown(self):
+        stderr = "x" * 5000 + "Traceback: the real error\n"
+        self.assertEqual(inertness.failure_output(stderr), stderr[-2000:])
 
 if __name__ == "__main__":
     unittest.main()

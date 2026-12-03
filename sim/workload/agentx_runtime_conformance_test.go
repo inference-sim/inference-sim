@@ -319,7 +319,18 @@ func ptrF(p *float64) any {
 // replay, under the same per-request service time on the six-trace slice, send the same
 // requests (stream, turn, phase, prompt length and hash-block layout, max_tokens) at the
 // same times, and leave the same requests unfinished at the grace end.
+// wideTokenSpace widens the content token space for a test that decodes a prompt back to
+// its hash blocks by token value: in the production range (below sim.MaxTokenID) a single
+// token matches some block's token by chance, and the decoder cannot tell it from the block's.
+func wideTokenSpace(t *testing.T) {
+	t.Helper()
+	old := agxContentSpan
+	agxContentSpan = 1<<30 - agxContentBase
+	t.Cleanup(func() { agxContentSpan = old })
+}
+
 func TestAgentXRuntimeMatchesAiperf(t *testing.T) {
+	wideTokenSpace(t)
 	c, err := LoadAgentXCorpus("testdata/agentx/weka_v7_slice.jsonl", "", 0, true)
 	if err != nil {
 		t.Fatal(err)
@@ -346,6 +357,7 @@ func TestAgentXRuntimeMatchesAiperf(t *testing.T) {
 // TestAgentXRuntimeMatchesAiperfOnFullCorpus is the same over the full corpus, gated on
 // AGENTX_CORPUS and AGENTX_AIPERF_RUNTIME (a comma-separated list of dumps).
 func TestAgentXRuntimeMatchesAiperfOnFullCorpus(t *testing.T) {
+	wideTokenSpace(t)
 	corpus, dumps := os.Getenv("AGENTX_CORPUS"), os.Getenv("AGENTX_AIPERF_RUNTIME")
 	if corpus == "" || dumps == "" {
 		t.Skip("set AGENTX_CORPUS and AGENTX_AIPERF_RUNTIME to compare the full corpus")

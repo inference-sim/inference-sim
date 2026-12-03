@@ -23,6 +23,12 @@ import (
 
 // EngineDriverConfig is the host side of an engine-driven instance.
 type EngineDriverConfig struct {
+	// PriorityOf is the engine priority of an SLO class, in the engine contract's convention
+	// (engine.Request.Priority: lower is more urgent). The driver sends it as the request's
+	// Priority; an engine under a priority policy orders its queue and picks its preemption
+	// victim by it, and an engine under fcfs ignores it. Nil sends every request at priority 0.
+	// The class map lives at the build site (cmd), which knows the run's overrides.
+	PriorityOf func(sloClass string) int
 	// Environment is the cost model the driver asks what each transfer the engine starts
 	// demands of the fabric (design 6.2, 6.3): for every engine.Transfer in a batch's
 	// TransfersStarted the driver calls env.DemandFor(Environment, engine.Plan(), t), so an
@@ -208,9 +214,13 @@ type EngineDriver struct {
 
 	// A data-parallel group with one instance per rank (engine_driver_group.go): leader is rank
 	// 0's driver for a member, nil for the leader or an engine of its own; members are the
-	// leader's other ranks' drivers, in rank order.
-	leader  *EngineDriver
-	members []*EngineDriver
+	// leader's other ranks' drivers, in rank order. groupInFlight are the leader's lockstep steps
+	// scheduled and not yet completed, oldest first (the group analog of inFlight): the leader
+	// keeps each step's batch in flight and completes it at its step's end (driverGroupStepEnd),
+	// mirroring the normal driver's inFlight/driverStepEnd.
+	leader        *EngineDriver
+	members       []*EngineDriver
+	groupInFlight []groupBatch
 }
 
 type driverReq struct {
@@ -554,6 +564,9 @@ func (d *EngineDriver) engineRequest(req *Request) engine.Request {
 		ArrivalTime:     req.ArrivalTime,
 		Adapter:         req.Adapter,
 	}
+	if d.cfg.PriorityOf != nil {
+		er.Priority = d.cfg.PriorityOf(req.SLOClass)
+	}
 	if req.SLOClass != "" {
 		// The request's SLO class, an opaque fact for an engine whose priority policy reads it.
 		er.Tags = map[string]string{"slo_class": req.SLOClass}
@@ -580,7 +593,11 @@ func (d *EngineDriver) stepAfterArrivals(now int64) {
 		return
 	}
 	d.rearmWake(now)
-	if len(d.inFlight) > 0 || d.stepPending {
+	// The leader keeps its lockstep steps in groupInFlight, not inFlight, so a step in flight for
+	// the group is gated here too: without this a leader arrival would queue a redundant step that
+	// kickGroup's StepDue guard only drops. The next step is scheduled when the in-flight one ends
+	// (driverGroupStepEnd re-kicks the leader).
+	if len(d.inFlight) > 0 || len(d.groupInFlight) > 0 || d.stepPending {
 		return
 	}
 	d.stepPending = true
@@ -732,15 +749,16 @@ func (d *EngineDriver) kick(now int64) {
 		if err != nil {
 			panic(fmt.Sprintf("engine driver: Schedule at %d: %v", now, err))
 		}
-		d.notePreempted(b)
+		d.notePreempted(b, now)
 		d.finishUnrun(b.Finished, now)
 		if b.Empty() {
 			d.noteEmptyStep(b)
 			d.startTransfers(b.TransfersStarted, now)
 			break
 		}
-		start, end := d.timeBatch(b, now)
+		start, end, classes := d.timeBatchClasses(b, now, true)
 		d.Metrics.Busy.Record(d.eng, b, start, end)
+		d.Metrics.Classes.RecordNanos(b, classes, start, end)
 		// The worker submits a step's offload copies after its forward pass, and each copy's
 		// stream waits on the compute stream (startTierTransfer): they start when the step ends.
 		d.startTransfersAfter(b.TransfersStarted, now, end)
@@ -770,17 +788,36 @@ func (d *EngineDriver) kick(now int64) {
 // keeps max_concurrent_batches batches in flight for (vllm/v1/engine/core.py:698-810@5df63a72).
 // The contract is blis-schemas engine.Pipelined; its stages sum to StepTime.
 func (d *EngineDriver) timeBatch(b engine.Batch, now int64) (start, end int64) {
+	start, end, _ = d.timeBatchClasses(b, now, false)
+	return start, end
+}
+
+// timeBatchClasses is timeBatch that, when withClasses is set, also returns the step's class times from the estimate that priced it (engine.ClassPriced), so the cost model prices the step
+// once; nil for an engine that states none.
+func (d *EngineDriver) timeBatchClasses(b engine.Batch, now int64, withClasses bool) (start, end int64, classes map[string]int64) {
 	start = max(now, d.gpuFreeAt)
-	total := max(d.eng.StepTime(b), 1)
+	var total int64
+	switch cp, priced := d.eng.(engine.ClassPriced); {
+	case withClasses && priced:
+		total, classes = cp.StepTimeClasses(b)
+		total = max(total, 1)
+	case withClasses:
+		total = max(d.eng.StepTime(b), 1)
+		if ct, ok := d.eng.(engine.ClassTimed); ok {
+			classes = ct.StepClassNanos(b)
+		}
+	default:
+		total = max(d.eng.StepTime(b), 1)
+	}
 	p, ok := d.eng.(engine.Pipelined)
 	if !ok {
 		d.gpuFreeAt = start + total
-		return start, d.gpuFreeAt
+		return start, d.gpuFreeAt, classes
 	}
 	stages := p.StageTimes(b)
 	if len(stages) <= 1 && d.stageFreeAt == nil {
 		d.gpuFreeAt = start + total
-		return start, d.gpuFreeAt
+		return start, d.gpuFreeAt, classes
 	}
 	if len(stages) <= 1 {
 		// A batch the engine did not split, behind pipelined ones, holds every stage: it starts
@@ -793,7 +830,7 @@ func (d *EngineDriver) timeBatch(b engine.Batch, now int64) (start, end int64) {
 		}
 		d.gpuFreeAt, d.pipelineDrainsAt = end, end
 		d.noteStaged(b, end, len(d.stageFreeAt))
-		return start, end
+		return start, end, classes
 	}
 	if len(d.stageFreeAt) != len(stages) {
 		d.stageFreeAt = make([]int64, len(stages))
@@ -822,7 +859,7 @@ func (d *EngineDriver) timeBatch(b engine.Batch, now int64) (start, end int64) {
 	d.gpuFreeAt = d.stageFreeAt[0]
 	d.pipelineDrainsAt = at
 	d.noteStaged(b, at, pp)
-	return start, at
+	return start, at, classes
 }
 
 // ppWait is when the runner step pp back leaves the last stage, if the step about to run waits on
@@ -980,9 +1017,12 @@ func (d *EngineDriver) admit(b engine.Batch, now, start int64) {
 	}
 }
 
-func (d *EngineDriver) notePreempted(b engine.Batch) {
+// notePreempted counts each request the step at now preempted, and records now as the time
+// of that preemption against the request (Metrics.RequestPreemptions).
+func (d *EngineDriver) notePreempted(b engine.Batch, now int64) {
 	for _, id := range b.Preempted {
 		d.Metrics.PreemptionCount++
+		d.Metrics.RequestPreemptions[id] = append(d.Metrics.RequestPreemptions[id], now)
 		if r := d.reqs[id]; r != nil {
 			r.req.State = StateQueued
 			if d.OnRunState != nil {
@@ -994,13 +1034,18 @@ func (d *EngineDriver) notePreempted(b engine.Batch) {
 }
 
 // rearmWake follows the contract's wake protocol: an earlier instant than the pending wake
-// supersedes it, a later one or none replaces it. A pending wake due at now, not yet fired, stays:
-// NextWake names only instants after now, so the engine cannot name it again, and replacing it
-// would lose the step it is for (#2685). It fires this instant, and its kick rearms.
+// supersedes it, a later one or none replaces it, and a wake already due at now is left alone.
 func (d *EngineDriver) rearmWake(now int64) {
 	at, ok := d.eng.NextWake(now)
 	d.wakePastHorizon = ok && at > d.Horizon
 	if d.pendingWake != nil {
+		// A wake already due at this instant has not run yet: a call at the same instant reached
+		// rearmWake first, because a cluster event runs before the instance's own events at a tick
+		// (BC-4) — AddRemote starting a handoff's pull, say. It will fire this instant and step the
+		// engine, which re-arms the next wake, so leave it: NextWake reports only wakes strictly
+		// after now (the engine's idle wake is now the current instant, no longer > now), so
+		// cancelling the due one here would strand the step it stands for and the run would stall
+		// with work outstanding and no event to move it (#2788, SIM-7).
 		if d.pendingWake.at <= now {
 			return
 		}

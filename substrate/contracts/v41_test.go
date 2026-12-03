@@ -121,6 +121,9 @@ func TestV41WindowRingTerm(t *testing.T) {
 					if !c.Owned || c.Kind != model.CacheWindow {
 						continue
 					}
+					// The page is the engine's to state: V4.1's window ring takes 32-token blocks of
+					// records padded to the decode kernel's 576 B stride (the engine's paging rule).
+					c.BlockSize, c.PageAlignment = 32, 576
 					pages := windowPagesPerRequest(c, engineBlock, inFlight, maxModelLen)
 					page := c.BlockSize * c.BytesPerEntry
 					if a := c.PageAlignment; a > 0 {
@@ -199,18 +202,18 @@ func TestV41WeightBytes(t *testing.T) {
 // 528 B one on SM100, where nvfp4_ds_mla also shrinks the compressed cache to 288 B.
 func TestV41ArchOverride(t *testing.T) {
 	g := v41(t)
-	record := func(g *model.Graph, name, dtype string) (int, int) {
+	record := func(g *model.Graph, name, dtype string) int {
 		for _, lk := range g.LayerKinds {
 			for _, n := range lk.Nodes {
 				for _, c := range n.Caches {
 					if c.Name == name && c.Owned {
-						return c.EntryBytes(dtype), c.PageAlignment
+						return c.EntryBytes(dtype)
 					}
 				}
 			}
 		}
 		t.Fatalf("no owned cache %q", name)
-		return 0, 0
+		return 0
 	}
 	h, err := g.ForCapability(9)
 	if err != nil {
@@ -221,30 +224,29 @@ func TestV41ArchOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
-		g          *model.Graph
-		arch       string
-		name       string
-		dtype      string
-		bytes, pad int
+		g     *model.Graph
+		arch  string
+		name  string
+		dtype string
+		bytes int
 	}{
-		{h, "sm90", "swa", "fp8_ds_mla", 584, 576},
-		{h, "sm90", "compressed", "fp8_ds_mla", 584, 576},
-		{b, "sm100", "swa", "fp8_ds_mla", 528, 512},
-		{b, "sm100", "swa", "nvfp4_ds_mla", 528, 512},
-		{b, "sm100", "compressed", "fp8_ds_mla", 528, 512},
-		{b, "sm100", "compressed", "nvfp4_ds_mla", 288, 512},
-		{b, "sm100", "index", "fp8_ds_mla", 132, 512},
+		{h, "sm90", "swa", "fp8_ds_mla", 584},
+		{h, "sm90", "compressed", "fp8_ds_mla", 584},
+		{b, "sm100", "swa", "fp8_ds_mla", 528},
+		{b, "sm100", "swa", "nvfp4_ds_mla", 528},
+		{b, "sm100", "compressed", "fp8_ds_mla", 528},
+		{b, "sm100", "compressed", "nvfp4_ds_mla", 288},
+		{b, "sm100", "index", "fp8_ds_mla", 132},
 	} {
-		if bytes, pad := record(c.g, c.name, c.dtype); bytes != c.bytes || pad != c.pad {
-			t.Errorf("%s %s under %s: %d B aligned to %d, want %d aligned to %d",
-				c.arch, c.name, c.dtype, bytes, pad, c.bytes, c.pad)
+		if bytes := record(c.g, c.name, c.dtype); bytes != c.bytes {
+			t.Errorf("%s %s under %s: %d B, want %d", c.arch, c.name, c.dtype, bytes, c.bytes)
 		}
 	}
 	if len(b.ArchOverrides) != 0 {
 		t.Error("a resolved graph should carry no overrides")
 	}
 	// Resolving must not touch the graph it was resolved from.
-	if bytes, _ := record(g, "swa", "fp8_ds_mla"); bytes != 584 {
+	if bytes := record(g, "swa", "fp8_ds_mla"); bytes != 584 {
 		t.Errorf("ForCapability modified its receiver: base swa is now %d B", bytes)
 	}
 	if p := b.Validate(); !p.OK() {

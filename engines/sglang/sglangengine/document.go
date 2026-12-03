@@ -7,9 +7,12 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
 	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
 	"github.com/inference-sim/inference-sim/engines/sglang/config"
+	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
+	"github.com/inference-sim/inference-sim/engines/sglang/core/sched"
 	"github.com/inference-sim/inference-sim/engines/sglang/core/sglang"
 	"github.com/inference-sim/inference-sim/engines/sglang/lower"
 )
@@ -24,8 +27,12 @@ type Pool struct {
 	// PreModelLoadGiB is the device's free memory before the weights load.
 	PreModelLoadGiB float64
 	ContextLen      int
-	EOSTokenIDs     []int64
-	VocabSize       int
+	// Graph is the pool's model graph: a hybrid model's state per request is read from its dimensions.
+	Graph *model.Graph
+	// HostKVTier is a host KV tier (offload tiers) in the pool's deployment: HiCache's host tier.
+	HostKVTier  bool
+	EOSTokenIDs []int64
+	VocabSize   int
 	// Args are the pool's ServerArgs fields by SGLang's names, as the host lowered the pool with
 	// them (the engine block with the pool's tensor- and data-parallel widths: lower.Args). Nil
 	// reads the spec's engine block alone.
@@ -50,20 +57,53 @@ func RegisterWith(h Host) { engine.Register(FactoryFor(h)) }
 // FactoryFor builds engines of kind "sglang" from a deployment document's engine block.
 func FactoryFor(h Host) engine.Factory { return factory{host: h} }
 
-// newFromDocument resolves the document's ServerArgs as SGLang resolves them, sizes the pools,
-// and builds the engine. Anything the engine does not model is refused by name.
-func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
-	if s.UpstreamVersion != "" && s.UpstreamVersion != blissglang.Upstream.Version {
-		return nil, fmt.Errorf("sglangengine: this build models SGLang %s, not %s", blissglang.Upstream.Version, s.UpstreamVersion)
+// resolution is a pool's configuration as SGLang resolves it: the ServerArgs, the process
+// environment its settings read, the scheduler's arguments and the pool sizes they produce. The
+// engine and the memory report are both built from it, so neither describes a pool the other did
+// not size.
+type resolution struct {
+	pool Pool
+	args config.ServerArgs
+	env  sglang.Env
+	sa   sglang.SchedArgs
+	rt   sglang.Runtime
+}
+
+// resolvePool opens the pool s selects and resolves it (resolveFromPool).
+func resolvePool(h Host, s engine.Spec) (resolution, error) {
+	// The release check runs before anything is opened: a spec naming a release this build does
+	// not model is refused without sizing (and recording) a pool the run can never use.
+	if err := checkUpstreamVersion(s); err != nil {
+		return resolution{}, err
 	}
 	pool, err := h.Open(s)
 	if err != nil {
-		return nil, err
+		return resolution{}, err
+	}
+	return resolveFromPool(pool, s)
+}
+
+// checkUpstreamVersion refuses a spec that names a release this build does not model. It is
+// called before a pool is opened and again where an already-opened pool is resolved, so both
+// paths refuse by name.
+func checkUpstreamVersion(s engine.Spec) error {
+	if s.UpstreamVersion != "" && s.UpstreamVersion != blissglang.Upstream.Version {
+		return fmt.Errorf("sglangengine: this build models SGLang %s, not %s", blissglang.Upstream.Version, s.UpstreamVersion)
+	}
+	return nil
+}
+
+// resolveFromPool resolves an opened pool's ServerArgs as SGLang resolves them, and sizes the
+// pools. Anything the engine does not model is refused by name.
+func resolveFromPool(pool Pool, s engine.Spec) (resolution, error) {
+	if err := checkUpstreamVersion(s); err != nil {
+		return resolution{}, err
 	}
 	args := pool.Args
+	var err error
 	if args == nil {
 		if err := s.Config.Decode(&args); err != nil {
-			return nil, fmt.Errorf("sglangengine: the engine block: %w", err)
+			return resolution{}, fmt.Errorf("sglangengine: the engine block: %w", err)
 		}
 	}
 	// The engine block's env map is the process environment the scheduler's settings read: it is
@@ -75,10 +115,10 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 	if raw, ok := args["env"]; ok {
 		m, isMap := raw.(map[string]any)
 		if !isMap {
-			return nil, fmt.Errorf("sglangengine: the engine block's env must be a map of variable names to values, got %T", raw)
+			return resolution{}, fmt.Errorf("sglangengine: the engine block's env must be a map of variable names to values, got %T", raw)
 		}
 		if env, err = sglang.EnvFrom(env, m); err != nil {
-			return nil, fmt.Errorf("sglangengine: %w", err)
+			return resolution{}, fmt.Errorf("sglangengine: %w", err)
 		}
 		rest := make(map[string]any, len(args))
 		for k, v := range args {
@@ -90,35 +130,68 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 	}
 	res, err := config.Resolve(config.Input{Args: args, Chip: pool.Chip, Model: pool.Model})
 	if err != nil {
-		return nil, err
+		return resolution{}, err
 	}
 	a := res.Args
 	if err := config.CheckServerArgs(&a); err != nil {
-		return nil, err
+		return resolution{}, err
 	}
 	if err := refuseUnmodelled(&a); err != nil {
-		return nil, err
+		return resolution{}, err
 	}
 	sa, err := schedArgs(&a, s.Seed)
 	if err != nil {
-		return nil, err
+		return resolution{}, err
+	}
+	if pool.HostKVTier {
+		return resolution{}, fmt.Errorf("sglangengine: a host KV tier (the deployment's offload tiers) is HiCache's host tier, which is not modelled at this release; refused until it is ported (%s)", sched.HiCacheRefusal)
 	}
 	in := sglang.PoolInput{PreModelLoadGiB: pool.PreModelLoadGiB, MemFractionStatic: *a.MemFractionStatic,
 		PageSize: sa.PageSize, MaxTotalTokens: a.MaxTotalTokens, MaxRunningRequests: a.MaxRunningRequests,
 		ContextLen: pool.ContextLen, AttnDPSize: max(a.AttnDpSize, 1)}
+	if a.UsesMambaRadixCache {
+		// A hybrid model that keeps the states of cached prefixes: its state pool shares the cache
+		// budget (mamba_full_memory_ratio, 0.9 unset: arg_groups/fields/schedule.py:261-268).
+		ratio := 0.9
+		if a.MambaFullMemoryRatio != nil {
+			ratio = *a.MambaFullMemoryRatio
+		}
+		var perReq int64
+		if pool.Graph != nil {
+			if perReq, err = lower.StatePerRequestBytes(pool.Graph, max(a.TpSize, 1), a.MambaSsmDtype); err != nil {
+				return resolution{}, err
+			}
+		}
+		in.Mamba = &sglang.MambaPoolInput{StatePerReqBytes: perReq, Strategy: cache.MambaStrategy(a.MambaRadixCacheStrategy),
+			DisableOverlap: a.DisableOverlapSchedule, MaxMambaCacheSize: a.MaxMambaCacheSize, FullMemoryRatio: ratio,
+			SpecDraftTokens: sa.SpeculativeNumDraftTokens}
+		sa.MambaStrategy = a.MambaRadixCacheStrategy
+	}
 	rt, err := sglang.PoolPlan(pool.Kernel, in)
+	if err != nil {
+		return resolution{}, err
+	}
+	rt.EOSTokenIDs, rt.VocabSize = pool.EOSTokenIDs, pool.VocabSize
+	return resolution{pool: pool, args: a, env: env, sa: sa, rt: rt}, nil
+}
+
+// newFromDocument resolves the document's ServerArgs as SGLang resolves them, sizes the pools,
+// and builds the engine (resolvePool), then derives the scheduler's settings and capture buckets
+// from that one resolution.
+func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
+	r, err := resolvePool(h, s)
 	if err != nil {
 		return nil, err
 	}
-	rt.EOSTokenIDs, rt.VocabSize = pool.EOSTokenIDs, pool.VocabSize
-	cfg, err := sglang.SchedConfig(sa, rt, env)
+	a, rt := r.args, r.rt
+	cfg, err := sglang.SchedConfig(r.sa, rt, r.env)
 	if err != nil {
 		return nil, err
 	}
 	var buckets []int
 	// A verify pass carries the target's whole draft width per request (num_draft_tokens), and the
 	// decode runner captures its batch sizes at that width (base_cuda_graph_runner.py:65-110).
-	width := max(sa.SpeculativeNumDraftTokens, 1)
+	width := max(r.sa.SpeculativeNumDraftTokens, 1)
 	if !a.DisableCudaGraph {
 		if buckets, err = lower.CaptureBatchSizes(&a, rt.ReqPoolSize, width); err != nil {
 			return nil, err
@@ -128,7 +201,12 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return sglang.New(cfg, &pricer{k: pool.Kernel, buckets: buckets, width: width}, list)
+	eng, err := sglang.New(cfg, &pricer{k: r.pool.Kernel, buckets: buckets, width: width}, list)
+	if err != nil {
+		return nil, err
+	}
+	eng.SetHost(lower.HostPlan(&a))
+	return eng, nil
 }
 
 type factory struct{ host Host }
@@ -142,14 +220,18 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 	switch {
 	case a.SpeculativeEagleTopk != nil && *a.SpeculativeEagleTopk > 1:
 		return fmt.Errorf("sglangengine: tree drafting and tree verification (speculative_eagle_topk %d) are not modelled by the engine (inference-sim/inference-sim#2355)", *a.SpeculativeEagleTopk)
-	case a.EnableDpAttention || a.DpSize > 1:
+	case a.AttnDpSize > 1 || a.DpSize > 1:
 		return fmt.Errorf("sglangengine: DP attention is not modelled by the engine (inference-sim/inference-sim#2356)")
 	case a.PpSize > 1:
 		return fmt.Errorf("sglangengine: pipeline parallelism is not modelled by the engine (inference-sim/inference-sim#2358)")
 	case a.DisaggregationMode != "null":
 		return fmt.Errorf("sglangengine: P/D disaggregation is not modelled by the engine (inference-sim/inference-sim#2351)")
+	case a.UsesMambaRadixCache && (a.EnableLinearReplayssm || a.EnableLinearReplayssmSpec):
+		return fmt.Errorf("sglangengine: the replay-SSM state ring (enable_linear_replayssm, enable_linear_replayssm_spec) is not modelled by the engine (inference-sim/inference-sim#2355)")
+	case a.UsesMambaRadixCache && a.EnableInt8MambaCheckpoint:
+		return fmt.Errorf("sglangengine: int8 mamba checkpoints are not modelled by the engine (inference-sim/inference-sim#2460)")
 	case a.EnableHierarchicalCache:
-		return fmt.Errorf("sglangengine: HiCache is not modelled by the engine (inference-sim/inference-sim#2341)")
+		return fmt.Errorf("sglangengine: HiCache (enable_hierarchical_cache) is not modelled at this release; refused until it is ported (%s)", sched.HiCacheRefusal)
 	}
 	return nil
 }
@@ -171,9 +253,12 @@ func schedArgs(a *config.ServerArgs, seed int64) (sglang.SchedArgs, error) {
 		EnablePriorityScheduling:   a.EnablePriorityScheduling, DisablePriorityPreemption: a.DisablePriorityPreemption,
 		PriorityPreemptionThreshold: a.PrioritySchedulingPreemptionThreshold, ScheduleLowPriorityValuesFirst: a.ScheduleLowPriorityValuesFirst,
 		AbortOnPriorityWhenDisabled: a.AbortOnPriorityWhenDisabled, MaxQueuedRequests: a.MaxQueuedRequests,
+		HiCache:            a.EnableHierarchicalCache,
 		PrefillMaxRequests: a.PrefillMaxRequests, RetractionPolicy: a.RetractionPolicy, AllowAutoTruncate: a.AllowAutoTruncate,
 		RandomSeed: rs, DisaggregationMode: a.DisaggregationMode, PPSize: a.PpSize, PPMaxMicroBatchSize: a.PpMaxMicroBatchSize,
 		RadixEvictionPolicy: a.RadixEvictionPolicy, EnableMetrics: a.EnableMetrics, DecodeLogInterval: a.DecodeLogInterval,
+		HybridCacheCheckpointsLevel: a.HybridCacheCheckpointsLevel, MambaTrackInterval: a.MambaTrackInterval,
+		MambaMaxStatesPerPath:     a.MambaMaxStatesPerPath,
 		SpeculativeNumSteps:       specValue(a.SpeculativeAlgorithm, a.SpeculativeNumSteps),
 		SpeculativeNumDraftTokens: specValue(a.SpeculativeAlgorithm, a.SpeculativeNumDraftTokens),
 	}, nil
@@ -201,6 +286,29 @@ func (p *pricer) StepTime(b engine.Batch) engine.Duration {
 	// NoOverlap is the edge the vLLM engine measured nearly unbiased (engines/vllm/core/kernelmodel); microseconds,
 	// at least one so a pass always takes time.
 	return max(engine.Duration(p.k.StepTime(p.shape(b)).NoOverlap.Microseconds()), 1)
+}
+
+// StepClassNanos is where the pass's time goes by kernel class (core/sglang.ClassPricer), from the same shape StepTime priced.
+func (p *pricer) StepClassNanos(b engine.Batch) map[string]int64 {
+	return classNanos(p.k.StepTime(p.shape(b)))
+}
+
+// StepTimeClasses is StepTime and StepClassNanos from one estimate (core/sglang.ClassStepPricer).
+func (p *pricer) StepTimeClasses(b engine.Batch) (engine.Duration, map[string]int64) {
+	e := p.k.StepTime(p.shape(b))
+	return max(engine.Duration(e.NoOverlap.Microseconds()), 1), classNanos(e)
+}
+
+// classNanos is an estimate's time by kernel class, in nanoseconds; nil when it states none.
+func classNanos(e kernel.StepEstimate) map[string]int64 {
+	if len(e.PerClass) == 0 {
+		return nil
+	}
+	out := make(map[string]int64, len(e.PerClass))
+	for c, d := range e.PerClass {
+		out[string(c)] = d.Nanoseconds()
+	}
+	return out
 }
 
 // shape is the batch the cost model prices for a pass.

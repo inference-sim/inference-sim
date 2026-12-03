@@ -438,6 +438,16 @@ func buildCases(t *testing.T, r *recipeModel, family string) []recipeCase {
 				}
 				c := recipeCase{family: family, name: strategy, hw: hw, variant: variant, model: r.catalogName(variant), strategy: strategy}
 				nodes := nodesFor(strategy, hw)
+				// A recipe that states the GPUs a strategy needs by strategy (Inkling-2-Small-MXFP8:
+				// 8 for both) runs it on as many nodes as hold them: one 8-GPU node, or two 4-GPU
+				// trays. A strategy that then needs one node is single_node_tp, and one that needs
+				// several is multi_node_tp; the other name is not a layout on that hardware.
+				if need := r.StrategyMinGPUs[strategy]; need > 0 {
+					nodes = (need + h.perNode - 1) / h.perNode
+					if (strategy == "single_node_tp") != (nodes == 1) {
+						continue
+					}
+				}
 				if min := r.StrategyMinGPUs[hw]; min > nodes*h.perNode && strategy != "single_node_tp" {
 					t.Fatalf("%s on %s needs %d GPUs and the layout has %d", strategy, hw, min, nodes*h.perNode)
 				}
@@ -829,23 +839,34 @@ func TestRecipePresetsRunOnEveryNVIDIAHardware(t *testing.T) {
 	recipes := []struct {
 		family, rel string
 		blockSize   int
+		// tag names a recipe beside another of its family, so their subtests do not share a name.
+		tag string
+		// least is the fewest commands the recipe must resolve to, a guard against a recipe that
+		// parses to nothing; the MXFP8 recipe offers one layout a hardware, so five.
+		least int
 	}{
 		// block_size is the engine's, not the recipe's: the block-size oracle does not cover these
 		// models, so the scenario states it (Mistral: the MLA page of 64 tokens; Inkling: the
 		// recurrent layers' alignment, 16).
-		{"mistral", "mistralai/Mistral-Large-4-1T-A52B.yaml", 64},
-		{"inkling", "thinkingmachines/Inkling-2-Small.yaml", 16},
+		{"mistral", "mistralai/Mistral-Large-4-1T-A52B.yaml", 64, "", 8},
+		{"inkling", "thinkingmachines/Inkling-2-Small.yaml", 16, "", 8},
+		// The MXFP8 checkpoint of the same model: a catalog entry of its own (inkling-2-small-mxfp8),
+		// with every MoE layer at MXFP8 and the attention at BF16.
+		{"inkling", "thinkingmachines/Inkling-2-Small-MXFP8.yaml", 16, "mxfp8", 5},
 	}
 	const requests = 8
 	for _, rc := range recipes {
 		r := loadRecipe(t, root, rc.rel)
 		cases := buildCases(t, r, rc.family)
-		if len(cases) < 8 {
+		if len(cases) < rc.least {
 			t.Fatalf("%s: resolved %d commands", rc.family, len(cases))
 		}
 		for _, c := range cases {
 			c := c
 			key := fmt.Sprintf("%s/%s/%s/%s", rc.family, c.hw, c.name, c.variant)
+			if rc.tag != "" {
+				key = fmt.Sprintf("%s-%s/%s/%s/%s", rc.family, rc.tag, c.hw, c.name, c.variant)
+			}
 			t.Run(key, func(t *testing.T) {
 				t.Parallel()
 				if _, err := os.Stat(filepath.Join(catalog, "models", c.model, "graph.yaml")); err != nil {

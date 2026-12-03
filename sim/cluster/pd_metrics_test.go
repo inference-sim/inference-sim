@@ -29,6 +29,66 @@ func buildParentRequest(id string, prefillSubReqID string, transferStart, transf
 	}
 }
 
+func TestCollectPDMetricsSkipsHandoffsWithoutPeerWrites(t *testing.T) {
+	peer := buildParentRequest("written", "written_prefill", 10, 10)
+	peer.P2P = true
+	noWrite := buildParentRequest("no-write", "no-write_prefill", 20, 20)
+	noWrite.P2P = true
+	noWrite.DecodeSubReq = &sim.Request{TTFTSet: true}
+	ordinary := buildParentRequest("ordinary", "ordinary_prefill", 20, 60)
+	parents := []*ParentRequest{peer, noWrite, ordinary}
+	cs := ClusterSimulator{parentRequests: map[string]*ParentRequest{peer.ID: peer}}
+	cs.recordP2PWrite(peer.ID, 11, 31, 20)
+
+	pd := CollectPDMetrics(parents, sim.NewMetrics(), nil, nil)
+	if pd.P2PHandoffs != 2 || pd.P2PHandoffsWithoutWrite != 1 {
+		t.Errorf("peer handoffs = %d, no-write handoffs = %d, want 2 and 1", pd.P2PHandoffs, pd.P2PHandoffsWithoutWrite)
+	}
+	if pd.Transfers != 2 || pd.TransferDuration.Mean != 30 {
+		t.Errorf("transfer count = %d, mean = %v us, want two physical transfers of 20 and 40 us", pd.Transfers, pd.TransferDuration.Mean)
+	}
+}
+
+func TestCollectPDMetricsAccountsForEachPeerWrite(t *testing.T) {
+	for _, tt := range []struct {
+		name                 string
+		starts, lands, alone [2]int64
+		span, sum, queueing  float64
+	}{
+		{
+			name:   "overlapping writes",
+			starts: [2]int64{110, 110}, lands: [2]int64{130, 130}, alone: [2]int64{10, 10},
+			span: 20, sum: 40, queueing: 20,
+		},
+		{
+			name:   "split writes without contention",
+			starts: [2]int64{110, 150}, lands: [2]int64{120, 160}, alone: [2]int64{10, 10},
+			span: 50, sum: 20, queueing: 0,
+		},
+		{
+			name:   "write begun at tick zero lands second",
+			starts: [2]int64{10, 0}, lands: [2]int64{30, 40}, alone: [2]int64{10, 20},
+			span: 40, sum: 60, queueing: 30,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			peer := buildParentRequest("peer", "peer_prefill", 100, 100)
+			peer.P2P = true
+			cs := ClusterSimulator{parentRequests: map[string]*ParentRequest{peer.ID: peer}}
+			for i := range tt.starts {
+				cs.recordP2PWrite(peer.ID, tt.starts[i], tt.lands[i], tt.alone[i])
+			}
+			pd := CollectPDMetrics([]*ParentRequest{peer}, sim.NewMetrics(), nil, nil)
+			if pd.Transfers != 1 || pd.P2PWrites != 2 || pd.TransferDuration.Mean != tt.span {
+				t.Errorf("transfers=%d writes=%d span=%v, want 1, 2, %v us", pd.Transfers, pd.P2PWrites, pd.TransferDuration.Mean, tt.span)
+			}
+			if pd.P2PWriteTotal != tt.sum || pd.TransferQueueDelay.Mean != tt.queueing {
+				t.Errorf("total=%v queueing=%v us, want %v and %v us", pd.P2PWriteTotal, pd.TransferQueueDelay.Mean, tt.sum, tt.queueing)
+			}
+		})
+	}
+}
+
 // ---- Panic-path tests ----
 
 // CollectPDMetrics panics when aggregated is nil with non-empty parents (programming error guard).

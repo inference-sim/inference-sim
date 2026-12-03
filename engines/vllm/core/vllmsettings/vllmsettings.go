@@ -26,6 +26,8 @@ type Settings struct {
 	MambaCacheDType string
 	MambaCacheMode  string
 	MoEBackend      string
+	// CPUOffloadGB is cpu_offload_gb: the GiB of weights each GPU keeps in host memory; zero is none.
+	CPUOffloadGB float64
 
 	BlockSize           int
 	MaxNumSeqs          int
@@ -187,6 +189,7 @@ func Of(e engineconfig.Engine) Settings {
 		MaxNumSeqs:              e.MaxNumSeqs,
 		MaxNumBatchedTokens:     e.MaxNumBatchedTokens,
 		GPUMemoryUtilization:    e.GPUMemoryUtilization,
+		CPUOffloadGB:            e.CPUOffloadGB,
 		MaxModelLen:             MaxModelLen(e.MaxModelLen),
 		EnablePrefixCaching:     e.EnablePrefixCaching,
 		AsyncScheduling:         e.AsyncScheduling,

@@ -1,6 +1,7 @@
 package latencykernel
 
 import (
+	"github.com/inference-sim/inference-sim/substrate/contracts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/check"
 	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -128,4 +129,34 @@ func (r panicTagged) CUDAGraphCaptureSizes(in enginefacts.CUDAGraphCaptureInput)
 func (r panicTagged) ResolveDPLoadBalancing(pl deployment.Parallelism) deployment.DPLoadBalancing {
 	defer tag()
 	return r.EngineRules.ResolveDPLoadBalancing(pl)
+}
+
+// checkerTagged forwards the engine's document checks (contracts.EngineChecker) and re-raises a
+// panic from one of them as a rulesPanic, as panicTagged does for the rules.
+type checkerTagged struct{ contracts.EngineChecker }
+
+func (c checkerTagged) EngineVersion() string {
+	defer tag()
+	return c.EngineChecker.EngineVersion()
+}
+
+func (c checkerTagged) CheckEngineBlock(at string, b deployment.EngineBlock) *validate.Problems {
+	defer tag()
+	return c.EngineChecker.CheckEngineBlock(at, b)
+}
+
+func (c checkerTagged) CheckConnectorOptions(at string, b deployment.EngineBlock) *validate.Problems {
+	defer tag()
+	return c.EngineChecker.CheckConnectorOptions(at, b)
+}
+
+func (c checkerTagged) DraftTokens(b deployment.EngineBlock) int {
+	defer tag()
+	return c.EngineChecker.DraftTokens(b)
+}
+
+// GroupWith is the engine's function for the requests to group KV cache layers, from its rules, with
+// a panic in the rules reported as a refusal that names them (NewGrouped).
+func GroupWith(r enginefacts.EngineRules) func(enginefacts.KVCacheGroupsInput) (enginefacts.KVCacheGrouping, error) {
+	return panicTagged{r}.KVCacheGroups
 }

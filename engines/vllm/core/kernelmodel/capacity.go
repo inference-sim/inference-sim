@@ -153,6 +153,11 @@ func (m *Model) kvBudget(reservedBytes int64, grouped bool) (KVBudget, error) {
 			"kernelmodel: the kernel (%T) does not report the per-sequence admission "+
 				"reservation (SequenceAdmissionBytes), which the KV budget charges", m.k)
 	}
+	if _, ok := m.k.(WindowRings); !ok {
+		return KVBudget{}, fmt.Errorf(
+			"kernelmodel: the kernel (%T) does not list its window rings, which the sequence "+
+				"state is sized from", m.k)
+	}
 	seqFixed := adm.SequenceAdmissionBytes()
 	steady := m.k.SequenceFixedBytes()
 	if seqFixed < 0 {
@@ -294,7 +299,6 @@ func (m *Model) kvMemory(reservedBytes int64) (KVMemory, error) {
 // #2614).
 type admissionReserver interface {
 	SequenceAdmissionBytes() int64
-	SequenceBoundedBytesAt(computedTokens, inFlightTokens int) int64
 }
 
 const gibToBytes = 1 << 30

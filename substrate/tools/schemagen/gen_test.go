@@ -72,6 +72,7 @@ func TestExamplesConformToTheSchemas(t *testing.T) {
 		{"scenario", ex("replay-binding.yaml")},
 		{"deployment", ex("deployment.yaml")},
 		{"deployment", ex("deployment-disaggregated.yaml")},
+		{"version", ex("version.json")},
 	}
 	for _, c := range cases {
 		t.Run(filepath.Base(c.path), func(t *testing.T) {
@@ -96,6 +97,33 @@ func TestSchemaRefusesASeventhFate(t *testing.T) {
 	rows[0].(map[string]any)["fate"] = "length_capped"
 	if errs := conform(s, s, doc, ""); len(errs) == 0 {
 		t.Error("the result schema accepted a fate outside design §8.7")
+	}
+}
+
+// TestSchemaStatesTheCommitFormat: a commit is a full upstream commit in the schema too, so a
+// client that reads only the published schema refuses an abbreviated one.
+func TestSchemaStatesTheCommitFormat(t *testing.T) {
+	s := loadSchema(t, "version")
+	doc := loadDoc(t, filepath.Join(root, "contracts", "testdata", "examples", "version.json")).(map[string]any)
+	engines := doc["engines"].([]any)
+	llm := doc["llm_d"].(map[string]any)
+	for _, c := range []struct {
+		field  string
+		holder map[string]any
+	}{
+		{"commit", engines[0].(map[string]any)},
+		{"kernel_behaviour_commit", engines[0].(map[string]any)},
+		{"commit", llm},
+	} {
+		original := c.holder[c.field]
+		c.holder[c.field] = "abc"
+		if errs := conform(s, s, doc, ""); len(errs) == 0 {
+			t.Errorf("the version schema accepted the abbreviated %s %q", c.field, "abc")
+		}
+		c.holder[c.field] = original
+		if errs := conform(s, s, doc, ""); len(errs) > 0 {
+			t.Errorf("the example's %s is refused after restore:\n%s", c.field, strings.Join(errs, "\n"))
+		}
 	}
 }
 
@@ -162,6 +190,12 @@ func conform(rootSchema, s map[string]any, v any, at string) []string {
 	}
 	if e, ok := s["enum"].([]any); ok && !contains(e, v) {
 		fail("%v is not one of %v", v, e)
+	}
+	if p, ok := s["pattern"].(string); ok {
+		str, isString := v.(string)
+		if !isString || !regexp.MustCompile(p).MatchString(str) {
+			fail("%v does not match %s", v, p)
+		}
 	}
 	if one, ok := s["oneOf"].([]any); ok {
 		n := 0

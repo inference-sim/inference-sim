@@ -390,19 +390,6 @@ Example:
 		// Resolve the latency model (single code path shared with runCmd).
 		lr := resolveLatencyConfig(cmd)
 
-		// #1583: derive PerBlockBytes for an offload config the scenario supplies (a
-		// converted trace or an agentic replay). A trace
-		// header blis run or blis replay wrote already
-		// carries the run-computed value (>0), so this is skipped for run/replay parity;
-		// a flag-supplied config has PerBlockBytes==0 until the model resolves. Mirrors
-		// the derivation in cmd/root.go (runCmd) so run and replay agree.
-		sizeOffloadBlocks(&kvOffloadCfg, true)
-
-		// The kernel prices every offload transfer: the secondary tiers through TierTime and
-		// the legacy CPU tier as one whole per-block reload charge, through the SAME helper
-		// runCmd uses (INV-13).
-		applyKernelOffloadPricing(&kvOffloadCfg)
-
 		// Numeric flag validation (same as runCmd)
 		if numInstances < 1 {
 			logrus.Fatalf("num-instances must be >= 1")
@@ -471,6 +458,18 @@ Example:
 		kernelPD := openKernelPools()
 		if kernelPD != nil {
 			prefillOverrides, decodeOverrides = kernelPD.overrides()
+			if replayTraceOutput != "" {
+				if err := refuseUnrecordableOffload(kvOffloadCfg, decodeOffloadCfg); err != nil {
+					logrus.Fatalf("--trace-output: %v", err)
+				}
+			}
+		}
+
+		// Size scenario-derived configs after the export guard compares the two
+		// resolved configs. A generated or replayed input already records the size.
+		sizeOffloadBlocks(&kvOffloadCfg, true)
+		applyKernelOffloadPricing(&kvOffloadCfg)
+		if kernelPD != nil {
 			// Each pool sizes and prices the offload by its own kernel, as in runCmd (INV-13).
 			kernelPD.applyOffload(kvOffloadCfg, decodeOffloadCfg, &prefillOverrides, &decodeOverrides)
 		}
@@ -482,6 +481,8 @@ Example:
 		// Build cluster config (same as runCmd, using replayHorizon instead of simulationHorizon).
 		// INV-13 SYNC POINT: PD fields below must stay in sync with cmd/root.go (runCmd
 		// DeploymentConfig literal). See .github/agent-prompts/standards/invariants.md INV-13.
+		// Under external DP load balancing every rank is its own instance (as on run).
+		scaleInstanceCountsForExternalDP()
 		requireKernelCapacity(kernelPD)
 		requirePullPricing(kernelPD, pdTransferContention)
 		scenarioTopology, topologyErr := scenarioEndpointTopology(kernelOpened, kernelPD, numInstances, prefillInstances, decodeInstances)
@@ -496,7 +497,8 @@ Example:
 		config := cluster.DeploymentConfig{
 			InstanceConfig:             instanceConfigOf(runEngine),
 			NumInstances:               numInstances,
-			DPLoadBalancing:            dpLoadBalancing,
+			DPLoadBalancing:            effectiveDPLoadBalancing(),
+			DPLockstepRanks:            externalDPLockstepRanks(),
 			TraceLevel:                 traceLevel,
 			CounterfactualK:            counterfactualK,
 			PrefillInstances:           prefillInstances,
@@ -674,7 +676,7 @@ Example:
 			if sessionMgr != nil || poolDriver != nil {
 				allReqs := append(append([]*sim.Request{}, requests...), followUpRequests...)
 				var rErr error
-				records, rErr = workload.ReExportClosedLoopRecords(allReqs, thinkUsByReqID, string(traceData.Header.SessionContextGrowth))
+				records, rErr = workload.ReExportClosedLoopRecords(traceRequestsWithOutcomes(cs, allReqs), thinkUsByReqID, string(traceData.Header.SessionContextGrowth))
 				if rErr != nil {
 					logrus.Fatalf("faithful closed-loop re-export: %v", rErr)
 				}
@@ -691,7 +693,7 @@ Example:
 					logrus.Infof("--trace-output in pool mode: re-exported %d captured records as a complete closed-loop session corpus; replay with --session-mode closed-loop (not re-cloned).", len(records))
 				}
 			} else {
-				records = workload.RequestsToTraceRecords(allRequests)
+				records = workload.RequestsToTraceRecords(traceRequestsWithOutcomes(cs, allRequests))
 			}
 			header := &workload.TraceHeader{
 				Version:              workload.TraceVersion,

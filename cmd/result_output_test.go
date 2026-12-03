@@ -1506,3 +1506,135 @@ func TestResult_OneReplicationByDefaultStatesItHasNoInterval(t *testing.T) {
 		}
 	}
 }
+
+// Every row that arrived states the simulated time its fate was written (ended_us), so a
+// request that did not complete has the time it was dropped, timed out or cut off, while a
+// not_started request (never arrived) leaves ended_us absent. A timeout is the client's deadline
+// after the arrival, and a request the horizon cuts off ends at the horizon.
+func TestResult_RowsStateWhenTheirFateWasWritten(t *testing.T) {
+	common := []string{"run", "--scenario", kernelTestScenario, "--seed", "7", "--num-requests", "30",
+		"--rate", "300", "--output-tokens", "400", "--output-tokens-stdev", "0", "--output-tokens-min", "400",
+		"--output-tokens-max", "400"}
+	run := func(extra ...string) *result.Result {
+		t.Helper()
+		out, stderr, err := runKernelCLI(t, append(append([]string{}, common...), extra...)...)
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, lastLines(stderr, 5))
+		}
+		return parseResult(t, out)
+	}
+	for _, row := range run().RequestRows {
+		if row.EndedUs == nil {
+			t.Fatalf("%s (%s) states no ended_us", row.ID, row.Fate)
+		}
+		// The fate ledger is written after the fixed post-decode overhead, so completed rows can
+		// end slightly later than arrival_us + e2e_us (client-visible completion); check >=, not ==.
+		if row.Fate == result.FateCompleted && row.E2EUs != nil && *row.EndedUs < row.ArrivalUs+*row.E2EUs {
+			t.Errorf("%s ended at %d, before its arrival %d plus its e2e %d", row.ID, *row.EndedUs, row.ArrivalUs, *row.E2EUs)
+		}
+	}
+	t.Run("timed out", func(t *testing.T) {
+		n := 0
+		for _, row := range run("--timeout", "1").RequestRows {
+			if row.Fate == result.FateTimedOut {
+				n++
+				if row.EndedUs == nil || *row.EndedUs != row.ArrivalUs+1_000_000 {
+					t.Errorf("%s timed out with ended_us %v, want arrival %d plus the 1 s timeout", row.ID, row.EndedUs, row.ArrivalUs)
+				}
+			}
+		}
+		if n == 0 {
+			t.Fatal("non-vacuity: nothing timed out")
+		}
+	})
+	t.Run("cut by horizon", func(t *testing.T) {
+		n := 0
+		for _, row := range run("--horizon", "600000").RequestRows {
+			if row.Fate == result.FateInFlightAtHorizon || row.Fate == result.FateQueuedAtHorizon {
+				n++
+				if row.EndedUs == nil || *row.EndedUs != 600000 {
+					t.Errorf("%s (%s) has ended_us %v, want the horizon 600000", row.ID, row.Fate, row.EndedUs)
+				}
+			}
+		}
+		if n == 0 {
+			t.Fatal("non-vacuity: the horizon cut nothing off")
+		}
+	})
+	t.Run("not started", func(t *testing.T) {
+		spec := filepath.Join(t.TempDir(), "spec.yaml")
+		if err := os.WriteFile(spec, []byte(`version: "2"
+seed: 5
+category: reasoning
+aggregate_rate: 40
+num_requests: 40
+clients:
+  - id: r
+    rate_fraction: 1.0
+    arrival: {process: poisson}
+    prefix_group: sys
+    prefix_length: 256
+    input_distribution: {type: gaussian, params: {mean: 200, std_dev: 20, min: 100, max: 300}}
+    output_distribution: {type: gaussian, params: {mean: 40, std_dev: 5, min: 20, max: 60}}
+    reasoning:
+      multi_turn: {max_rounds: 4, think_time_us: 400000, context_growth: accumulate}
+`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, stderr, err := runKernelCLI(t, "run", "--scenario", kernelTestScenario, "--seed", "5",
+			"--workload-spec", spec, "--horizon", "2000000")
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, lastLines(stderr, 5))
+		}
+		n := 0
+		for _, row := range parseResult(t, out).RequestRows {
+			if row.Fate == result.FateNotStarted {
+				n++
+				if row.EndedUs != nil {
+					t.Errorf("%s (not_started) has ended_us %d, want nil", row.ID, *row.EndedUs)
+				}
+			} else if row.EndedUs == nil || *row.EndedUs < row.ArrivalUs {
+				t.Errorf("%s (%s) has ended_us %v, want >= arrival_us %d", row.ID, row.Fate, row.EndedUs, row.ArrivalUs)
+			}
+		}
+		if n == 0 {
+			t.Fatal("non-vacuity: no request remained not_started past the horizon")
+		}
+	})
+}
+
+// A request shed by the gateway has the time it was shed. Under the bounded flow-control queue of
+// TestResult_RequestsCountEveryFateAndGenerated, a dropped request has ended_us at or after its arrival, and one
+// that expired in flow control leaves at least the 2 s TTL after its arrival (the router's expiry
+// sweep notices it at the next sweep, so later, never earlier).
+func TestResult_ShedRowsStateWhenTheyWereShed(t *testing.T) {
+	dir := colocatedRouterVariant(t, "router:\n  epp_flags: [--pool-name=vllm, --refresh-metrics-interval=20ms]\n"+
+		"  endpoint_picker_config: epp-config.yaml\n  manifests: [pool.yaml]\n", "      app: vllm\n",
+		map[string]string{"epp-config.yaml": writeRouterFile(t, "epp-config.yaml", inv13Config),
+			"pool.yaml": writeRouterFile(t, "pool.yaml", inv13Manifests)})
+	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "variant.yaml", "--num-instances", "2",
+		"--rate", "2000", "--num-requests", "1500", "--seed", "7", "--horizon", "600000000",
+		"--gateway-latency", "300", "--epp-scrape-jitter", "5000", noRenderQueue[0], noRenderQueue[1])
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, lastLines(stderr, 5))
+	}
+	dropped, expired := 0, 0
+	for _, row := range parseResult(t, stdout).RequestRows {
+		if row.Fate != result.FateDropped {
+			continue
+		}
+		dropped++
+		if row.EndedUs == nil || *row.EndedUs < row.ArrivalUs {
+			t.Fatalf("%s dropped (%s) with ended_us %v, before its arrival %d", row.ID, row.DropReason, row.EndedUs, row.ArrivalUs)
+		}
+		if row.DropReason == result.DropGatewayExpired {
+			expired++
+		}
+		if row.DropReason == result.DropGatewayExpired && *row.EndedUs-row.ArrivalUs < 2_000_000 {
+			t.Errorf("%s expired %d us after its arrival, before the 2 s TTL", row.ID, *row.EndedUs-row.ArrivalUs)
+		}
+	}
+	if expired == 0 {
+		t.Fatalf("non-vacuity: no request expired in flow control (%d drops)", dropped)
+	}
+}

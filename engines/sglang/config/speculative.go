@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/arg_groups/speculative_hook.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
-// Derived from python/sglang/srt/arg_groups/overrides.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
+// Derived from python/sglang/srt/arg_groups/speculative_hook.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
+// Derived from python/sglang/srt/arg_groups/overrides.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
 
 package config
 
@@ -14,6 +14,12 @@ var eagleDraftInTarget = map[string]bool{
 	"MistralLarge3ForCausalLM": true, "PixtralForConditionalGeneration": true, "HYV3ForCausalLM": true,
 	"HYV4ForCausalLM": true, "Qwen4ExpForConditionalGeneration": true,
 }
+
+// eagleDraftPathless are the architectures whose NextN/MTP draft layer also ships in the target
+// checkpoint but is not in the list above, so the draft path stays None and the draft is the target
+// checkpoint read in draft mode (spec_aux_hidden_state.py:146-176@297e54fd; Qwen3.5 recipes pass
+// no draft path).
+var eagleDraftPathless = map[string]bool{"Qwen3_5MoeForConditionalGeneration": true}
 
 // handleSpeculativeDecoding is handle_speculative_decoding (speculative_hook.py:121-284) for the
 // accepted algorithms, EAGLE and its alias NEXTN, with no separate draft checkpoint.

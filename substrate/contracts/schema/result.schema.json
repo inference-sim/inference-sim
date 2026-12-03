@@ -983,6 +983,9 @@
         "phases": {
           "$ref": "#/$defs/result.Phases"
         },
+        "protocol": {
+          "$ref": "#/$defs/result.Protocol"
+        },
         "stop": {
           "$ref": "#/$defs/result.StopRule"
         }
@@ -1256,6 +1259,48 @@
       ],
       "type": "object"
     },
+    "result.Protocol": {
+      "additionalProperties": false,
+      "properties": {
+        "duration_s": {
+          "type": "number"
+        },
+        "in_flight_at_end": {
+          "type": "string"
+        },
+        "length_draw": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ramp_up_s": {
+          "type": "number"
+        },
+        "random_range_ratio": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string"
+        },
+        "statistics": {
+          "type": "string"
+        },
+        "unmodelled": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "in_flight_at_end",
+        "name",
+        "source",
+        "statistics"
+      ],
+      "type": "object"
+    },
     "result.RatesShape": {
       "additionalProperties": false,
       "properties": {
@@ -1368,6 +1413,9 @@
         "e2e_us": {
           "type": "integer"
         },
+        "ended_us": {
+          "type": "integer"
+        },
         "fate": {
           "enum": [
             "completed",
@@ -1407,6 +1455,15 @@
             "grace"
           ],
           "type": "string"
+        },
+        "preempted_at_us": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "preemptions": {
+          "type": "integer"
         },
         "prompt_tokens": {
           "type": "integer"
@@ -2079,6 +2136,9 @@
         },
         "hardware": {
           "type": "string"
+        },
+        "host_memory_gib": {
+          "type": "number"
         },
         "nodes": {
           "type": "integer"

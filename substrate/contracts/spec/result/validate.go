@@ -428,6 +428,9 @@ func (f Frame) validate(p *validate.Problems) {
 		p.Field("frame.initial_state.caches", "%q is not %q or %q", f.InitialState.Caches, CachesEmpty, CachesWarmed)
 	}
 	f.Phases.validate(p)
+	if pr := f.Protocol; pr != nil {
+		pr.validate(p)
+	}
 	s := f.Stop
 	if s.Requests < 0 {
 		p.Field("frame.stop.requests", "must not be negative")
@@ -477,6 +480,22 @@ func (f Frame) Accepted() bool {
 		}
 	}
 	return true
+}
+
+func (pr Protocol) validate(p *validate.Problems) {
+	if pr.Name == "" || pr.Source == "" || pr.Statistics == "" {
+		p.Field("frame.protocol", "states a name, the source of its rules and its statistics")
+	}
+	switch pr.InFlightAtEnd {
+	case InFlightCancelled, InFlightAwaited:
+	default:
+		p.Field("frame.protocol.in_flight_at_end", "%q is not %s or %s", pr.InFlightAtEnd, InFlightCancelled, InFlightAwaited)
+	}
+	for name, v := range map[string]*float64{"ramp_up_s": pr.RampUpS, "duration_s": pr.DurationS} {
+		if v != nil && p.FiniteField("frame.protocol."+name, *v) && *v <= 0 {
+			p.Field("frame.protocol."+name, "must be positive when stated")
+		}
+	}
 }
 
 func (ph Phases) validate(p *validate.Problems) {
@@ -757,7 +776,7 @@ func (r *Result) validateRows(p *validate.Problems) {
 		}
 		for f, v := range map[string]*int64{"ttft_us": row.TTFTUs, "e2e_us": row.E2EUs,
 			"scheduling_delay_us": row.SchedulingDelayUs, "gateway_queue_delay_us": row.GatewayQueueDelayUs,
-			"queue_entry_us": row.QueueEntryUs, "first_token_us": row.FirstTokenUs} {
+			"queue_entry_us": row.QueueEntryUs, "first_token_us": row.FirstTokenUs, "ended_us": row.EndedUs} {
 			if v != nil && *v < 0 {
 				p.Field(at+"."+f, "must not be negative")
 			}
@@ -765,6 +784,12 @@ func (r *Result) validateRows(p *validate.Problems) {
 		// The event times lie on the one simulated clock, in the order a request lives them (#1973).
 		if row.QueueEntryUs != nil && *row.QueueEntryUs < row.ArrivalUs {
 			p.Field(at+".queue_entry_us", "is %d, before the request's arrival_us %d", *row.QueueEntryUs, row.ArrivalUs)
+		}
+		if row.EndedUs != nil && row.Fate == FateNotStarted {
+			p.Field(at+".ended_us", "a request that never started has no ended_us")
+		}
+		if row.EndedUs != nil && row.Fate != FateNotStarted && *row.EndedUs < row.ArrivalUs {
+			p.Field(at+".ended_us", "is %d, before the request's arrival_us %d", *row.EndedUs, row.ArrivalUs)
 		}
 		if row.FirstTokenUs != nil && row.OutputTokens < 1 {
 			p.Field(at+".first_token_us", "a request that emitted no token has no first-token time")
@@ -775,6 +800,16 @@ func (r *Result) validateRows(p *validate.Problems) {
 		if row.FirstTokenUs != nil && row.TTFTUs != nil && *row.FirstTokenUs-row.ArrivalUs != *row.TTFTUs {
 			p.Field(at+".first_token_us", "is %d: ttft_us %d must equal first_token_us - arrival_us (%d)",
 				*row.FirstTokenUs, *row.TTFTUs, *row.FirstTokenUs-row.ArrivalUs)
+		}
+		if row.Preemptions < 0 {
+			p.Field(at+".preemptions", "must not be negative")
+		} else if len(row.PreemptedAtUs) != row.Preemptions {
+			p.Field(at+".preempted_at_us", "has %d times but preemptions is %d", len(row.PreemptedAtUs), row.Preemptions)
+		}
+		for j, t := range row.PreemptedAtUs {
+			if t < row.ArrivalUs || (j > 0 && t < row.PreemptedAtUs[j-1]) {
+				p.Field(at+".preempted_at_us", "time %d is before the request's arrival or the previous preemption", t)
+			}
 		}
 		if row.TPOTUs != nil && (math.IsNaN(*row.TPOTUs) || math.IsInf(*row.TPOTUs, 0) || *row.TPOTUs < 0) {
 			p.Field(at+".tpot_us", "must be a finite number, not negative")

@@ -149,6 +149,7 @@ func emitRunResult(p postRun) {
 	}
 	eng := engineSection(aggregated, sum, raw, series, prefixCacheRecords, acceptanceRecord, poolAcceptanceRecords(), instanceSections(cs, sum), p.agentic)
 	addBusy(eng, cs, docs.Deployment, sum)
+	addClassShares(eng, cs, docs.Deployment, sum)
 	out := resultMetrics{
 		Aggregated:      aggregated,
 		Ledger:          resultLedger(cs),
@@ -157,7 +158,7 @@ func emitRunResult(p postRun) {
 		Peer:            cs.PeerStats(),
 		Engine:          eng,
 		Router:          routerSection(routerReq, raw.ShedByTier, raw),
-		Kernel:          kernelSection(kernelProvenance(kernelOpened, kernelPDOpened)),
+		Kernel:          kernelSection(kernelProvenance(kernelOpened, kernelPDOpened), memorySection(pooled(kernelOpened, kernelPDOpened), cs)),
 		InjectedByClass: cs.InjectedByClass(),
 		Rows:            requestRows(cs, aggregated),
 		ClockUs:         cs.Clock(),

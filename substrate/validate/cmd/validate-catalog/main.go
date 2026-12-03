@@ -377,6 +377,10 @@ func validateWorkloads(r *reporter, root string) {
 		if r.record(w.Name(), p) {
 			continue
 		}
+		if pr := w.Protocol; pr != nil {
+			r.pass(fmt.Sprintf("%-46s protocol of %s", pr.Name, pr.Client))
+			continue
+		}
 		if rp := w.Replay; rp != nil {
 			r.pass(fmt.Sprintf("%-46s replay %s over %s@%s", rp.Name, rp.Scenario,
 				rp.Corpus.Source.HuggingFace, rp.Corpus.Source.Revision))

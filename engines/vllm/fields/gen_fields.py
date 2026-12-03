@@ -140,11 +140,27 @@ def named_class(ann, classes):
     return hits[0] if len(hits) == 1 else None
 
 
+def all_fields(cls, classes, seen=frozenset()):
+    """The fields of a config class and of its config base classes: a dataclass collects its bases'
+    fields in reverse MRO, and a field the class declares again keeps its place with the new
+    annotation (KVEventsConfig(PublisherConfig, _KVEventsToggle) declares none of its own). A
+    textual base-class cycle, which parses but cannot run, is refused as expand refuses one."""
+    if cls in seen:
+        raise SystemExit("gen_fields: config class %s is its own base class" % cls)
+    out = {}
+    for b in reversed(classes[cls].bases):
+        base = ast.unparse(b).split(".")[-1]
+        if base in classes:
+            out.update(all_fields(base, classes, seen | {cls}))
+    out.update(class_fields(classes[cls]))
+    return list(out.items())
+
+
 def expand(prefix, cls, classes, seen):
     if cls in seen:
         raise SystemExit("gen_fields: config class %s contains itself" % cls)
     out = []
-    for name, ann in class_fields(classes[cls]):
+    for name, ann in all_fields(cls, classes):
         sub = named_class(ann, classes)
         if sub is not None:
             out += expand(prefix + name + ".", sub, classes, seen | {cls})
@@ -681,8 +697,13 @@ def key(source, name):
     return source + ":" + name
 
 
+def field_keys(src, status):
+    """The (source, name) of every field the tree reads; status gives extra_env and dynamic_reads."""
+    return [("config", n) for n in config_names(src)] + [("env", n) for n in env_names(src, status.get("extra_env", []), status.get("dynamic_reads", {}))]
+
+
 def build(src, status, value_classes=None):
-    derived = [("config", n) for n in config_names(src)] + [("env", n) for n in env_names(src, status.get("extra_env", []), status.get("dynamic_reads", {}))]
+    derived = field_keys(src, status)
     entries = status["fields"]
     missing = [key(s, n) for s, n in derived if key(s, n) not in entries]
     stale = sorted(set(entries) - {key(s, n) for s, n in derived})

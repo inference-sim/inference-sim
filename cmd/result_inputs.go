@@ -478,21 +478,22 @@ func instanceMeasuredWindow(cs *cluster.ClusterSimulator, inst *cluster.Instance
 	id := string(inst.ID())
 	// The cluster's inter-token figures keep a request only when it completes by an explicit window's
 	// end; a derived window ends at the last completion and cuts nothing.
-	var gapEnd int64
+	win := sim.MeasuredWindow{StartUs: sum.WindowStartUs, EndUs: sum.WindowEndUs, CompletedFromStart: sum.WindowCompletedFromStart}
+	var gapWin sim.MeasuredWindow
 	if sum.MeasuredWindowSource == sim.WindowSourceExplicit {
-		gapEnd = sum.WindowEndUs
+		gapWin = sim.MeasuredWindow{StartUs: win.StartUs, EndUs: win.EndUs, CompletedFromStart: win.CompletedFromStart}
 	}
 	if roles == nil {
-		w := inst.Metrics().SummaryOver(func(sim.RequestMetrics) bool { return true }, sum.WindowStartUs, sum.WindowEndUs)
+		w := inst.Metrics().SummaryOverWindow(func(sim.RequestMetrics) bool { return true }, win)
 		mw := measuredWindowFigures(sum, w)
-		addClientITL(mw, inst.Metrics().ClientITLOver(gapEnd))
+		addClientITL(mw, inst.Metrics().ClientITLOverWindow(gapWin))
 		return mw
 	}
 	agg := cs.AggregatedMetrics()
 	role := roles[id]
 	if role.Has(cluster.PoolRolePrefill) && !role.Has(cluster.PoolRoleDecode) {
 		mine := prefilled[id]
-		w := agg.SummaryOver(func(rm sim.RequestMetrics) bool { return mine[rm.ID] }, sum.WindowStartUs, sum.WindowEndUs)
+		w := agg.SummaryOverWindow(func(rm sim.RequestMetrics) bool { return mine[rm.ID] }, win)
 		mw := measuredWindowFigures(sum, w)
 		mw["role"] = "prefill"
 		mw["measured_user_requests"] = w.MeasuredCompletedRequests
@@ -500,11 +501,11 @@ func instanceMeasuredWindow(cs *cluster.ClusterSimulator, inst *cluster.Instance
 		mw["output_tok_s"] = 0.0
 		return mw
 	}
-	w := agg.SummaryOver(func(rm sim.RequestMetrics) bool { return rm.HandledBy == id }, sum.WindowStartUs, sum.WindowEndUs)
+	w := agg.SummaryOverWindow(func(rm sim.RequestMetrics) bool { return rm.HandledBy == id }, win)
 	mw := measuredWindowFigures(sum, w)
 	mw["role"] = role.String()
 	mw["measured_user_requests"] = w.MeasuredCompletedRequests
-	addClientITL(mw, inst.Metrics().ClientITLOver(gapEnd))
+	addClientITL(mw, inst.Metrics().ClientITLOverWindow(gapWin))
 	return mw
 }
 
@@ -567,14 +568,22 @@ func routerSection(req embed.Requirements, shed map[string]int, anomalies *clust
 	return r
 }
 
-// kernelSection is the latency kernel's per-pool coefficient provenance.
-func kernelSection(p map[string]sim.KernelPoolProvenance) map[string]any {
+// kernelSection is the latency kernel's per-pool report: the coefficient provenance and, under
+// "memory", the memory breakdown the pool's KV capacity was derived from (memorySection). A
+// pool with no breakdown reports its provenance alone.
+func kernelSection(p map[string]sim.KernelPoolProvenance, mem map[string]poolMemory) map[string]any {
 	if len(p) == 0 {
 		return nil
 	}
 	out := map[string]any{}
 	for role, prov := range p {
-		out[role] = toGeneric(prov)
+		section := toGeneric(prov)
+		if pm, ok := mem[role]; ok {
+			if m, isMap := section.(map[string]any); isMap {
+				m["memory"] = toGeneric(pm)
+			}
+		}
+		out[role] = section
 	}
 	return out
 }

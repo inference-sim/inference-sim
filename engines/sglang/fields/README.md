@@ -26,6 +26,15 @@ docstring of `fields/gen_fields.py`. In short:
 - an environment variable is an `Envs` field of `python/sglang/srt/environ.py`, a deprecated
   name it keeps, or a variable the serving process reads by a literal name.
 
+A run measured on an SGLang release before the pinned one can set a name the pinned release removed. `status.json`'s
+`extra_config` lists each such flag a reviewer gave a rule (it must be in `server_args.py`'s `REMOVED_FLAGS`, which
+`declarations.json` records under `removed`, and no field of the release), so the list says what the run's setting
+means here instead of leaving the point refused as a field the release does not list.
+`enable_flashinfer_allreduce_fusion` is the one so far: SGLang 1.0 says to pass `--flashinfer-allreduce-fusion-backend auto`,
+and the entry carries that as a named approximation. An environment variable that no code of the serving process reads, only
+the interpreter, is proven inert by a proof of kind `unread` (`oracle/inertness.py`), a scan of the source for its name
+(`PYTHONNOUSERSITE`).
+
 ## Regenerating
 
 With an SGLang checkout at the pinned commit in `sglang-source`:

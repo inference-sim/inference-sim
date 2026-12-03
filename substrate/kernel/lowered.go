@@ -15,7 +15,15 @@ func cloneLowered(l plan.Lowered) plan.Lowered {
 	l.Notes = slices.Clone(l.Notes)
 	l.Plan.Graphs.Buckets = slices.Clone(l.Plan.Graphs.Buckets)
 	l.Plan.Launches = slices.Clone(l.Plan.Launches)
+	l.Plan.Cache.WindowHolds = slices.Clone(l.Plan.Cache.WindowHolds)
+	l.Plan.Stages = slices.Clone(l.Plan.Stages)
+	l.Plan.Sharding = slices.Clone(l.Plan.Sharding)
 	l.Plan.Collectives.Runs = slices.Clone(l.Plan.Collectives.Runs)
+	if e := l.Encoder; e != nil {
+		c := *e
+		c.Sharding = slices.Clone(c.Sharding)
+		l.Encoder = &c
+	}
 	if w := l.ServedLayout; w != nil {
 		c := *w
 		l.ServedLayout = &c
@@ -78,6 +86,7 @@ func (k *Kernel) adoptLowered(l plan.Lowered) error {
 	c := l.Plan.Collectives
 	k.layout.SequenceParallelMoE = c.SequenceParallelMoE
 	k.layout.ModelSequenceParallel = c.SequenceParallelModel
+	k.layout.MoEDispatch, k.layout.MoERoutedAll2All = c.MoEDispatches, c.MoERoutedAll2All
 	k.layout.CustomAllReduce = l.Reported.SMAllReduce
 	k.allReduce = c.AllReduce
 	if k.allReduce == plan.AllReduceUnstated {

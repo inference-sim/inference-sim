@@ -277,7 +277,7 @@ func LoadWorkload(path string) (*workload.Shape, error) {
 		return nil, err
 	}
 	if w.Shape == nil {
-		return nil, fmt.Errorf("%s is a replay workload, not a shape; load it with LoadCatalogWorkload", path)
+		return nil, fmt.Errorf("%s is a replay or protocol workload, not a shape; load it with LoadCatalogWorkload", path)
 	}
 	return w.Shape, nil
 }
@@ -308,6 +308,9 @@ func ParseCatalogWorkload(path string, b []byte) (*workload.CatalogWorkload, err
 	var doc yaml.Node
 	if err := yaml.Unmarshal(b, &doc); err != nil {
 		return nil, fmt.Errorf("decoding %s: %w", path, err)
+	}
+	if topLevelKey(&doc, "protocol") {
+		return parseCatalogProtocol(path, &doc)
 	}
 	if err := validate.CheckNode(&doc, reflect.TypeOf(&catalogReplayFile{})); err != nil && topLevelKey(&doc, "replay") {
 		return nil, fmt.Errorf("decoding %s: %w", path, err)
@@ -342,6 +345,37 @@ func ParseCatalogWorkload(path string, b []byte) (*workload.CatalogWorkload, err
 	}
 	return &workload.CatalogWorkload{Replay: &workload.CatalogReplay{
 		Name: stem(path), ReplayDefinition: *f.Replay}}, nil
+}
+
+// parseCatalogProtocol decodes a workloads/<name>.yaml whose top-level key is protocol:, a
+// benchmark client's protocol. It decodes strictly, as a replay does, and accepts the catalog's
+// `_comment` provenance keys at the top level.
+func parseCatalogProtocol(path string, doc *yaml.Node) (*workload.CatalogWorkload, error) {
+	top := doc.Content[0]
+	if err := validate.RejectUnknownKeys(top, catalogProtocolFile{}, validate.IgnoreCatalogComments); err != nil {
+		return nil, fmt.Errorf("decoding %s: %w", path, err)
+	}
+	validate.StripCatalogComments(top)
+	clean, err := yaml.Marshal(top)
+	if err != nil {
+		return nil, fmt.Errorf("decoding %s: %w", path, err)
+	}
+	var f catalogProtocolFile
+	dec := yaml.NewDecoder(bytes.NewReader(clean))
+	dec.KnownFields(true)
+	if err := dec.Decode(&f); err != nil {
+		return nil, fmt.Errorf("decoding %s: %w", path, err)
+	}
+	if f.Protocol == nil {
+		return nil, fmt.Errorf("decoding %s: protocol: is empty", path)
+	}
+	return &workload.CatalogWorkload{Protocol: &workload.CatalogProtocol{
+		Name: stem(path), ProtocolDefinition: *f.Protocol}}, nil
+}
+
+// catalogProtocolFile is the catalog protocol file form.
+type catalogProtocolFile struct {
+	Protocol *workload.ProtocolDefinition `yaml:"protocol"`
 }
 
 // catalogReplayFile is the catalog replay file form.

@@ -483,7 +483,43 @@ type Frame struct {
 	// Metrics are the registry identifiers the frame measures, sorted. Every key of
 	// Result.Metrics is one of them.
 	Metrics []string `yaml:"metrics"`
+	// Protocol names the benchmark client's protocol the run followed, with the values the
+	// run gave it. Absent for a run that follows none.
+	Protocol *Protocol `yaml:"protocol,omitempty"`
 }
+
+// Protocol is a benchmark client's protocol: the rules that make a closed-loop run follow the
+// client, and the values the run supplied for them. The warm-up is in Phases.Warmup, the horizon
+// in Stop.
+type Protocol struct {
+	// Name is the preset's name, such as guidellm-concurrent.
+	Name string `yaml:"name"`
+	// Source is the client release and file its rules are read from.
+	Source string `yaml:"source"`
+	// RampUpS is the time over which the users started, in seconds; absent when they started
+	// together.
+	RampUpS *float64 `yaml:"ramp_up_s,omitempty"`
+	// DurationS is the time at which the run ended, in seconds; absent for a run by request count.
+	DurationS *float64 `yaml:"duration_s,omitempty"`
+	// RandomRangeRatio is the range ratio the run drew its request lengths with, and LengthDraw
+	// the client's rule for the draw (lower_fraction or symmetric); absent when the lengths were
+	// the nominal ones.
+	RandomRangeRatio *float64 `yaml:"random_range_ratio,omitempty"`
+	LengthDraw       string   `yaml:"length_draw,omitempty"`
+	// InFlightAtEnd is what the client does with requests in flight when the run ends:
+	// cancelled (they are not successful) or awaited (the client waits for every request).
+	InFlightAtEnd string `yaml:"in_flight_at_end"`
+	// Statistics names the statistic family the client reports.
+	Statistics string `yaml:"statistics"`
+	// Unmodelled lists rules of the client the run did not simulate.
+	Unmodelled []string `yaml:"unmodelled,omitempty"`
+}
+
+// Values of Protocol.InFlightAtEnd.
+const (
+	InFlightCancelled = "cancelled"
+	InFlightAwaited   = "awaited"
+)
 
 // FrameKind is terminating or steady-state.
 type FrameKind string
@@ -804,6 +840,11 @@ type RequestRow struct {
 	FirstTokenUs *int64 `yaml:"first_token_us,omitempty"`
 	// GatewayQueueDelayUs is the time spent in the router's flow-control queue.
 	GatewayQueueDelayUs *int64 `yaml:"gateway_queue_delay_us,omitempty"`
+	// EndedUs is the simulated time at which the request's fate was written: when it
+	// completed, was dropped (DropReason says why), timed out, or was cut off by the
+	// horizon (then the horizon). Absent for a not_started request (which never arrived)
+	// and in a Result written before it was added.
+	EndedUs *int64 `yaml:"ended_us,omitempty"`
 	// CompletionIndex is the request's 1-based position in the run's order of completion,
 	// for a completed request.
 	CompletionIndex int `yaml:"completion_index,omitempty"`
@@ -817,6 +858,15 @@ type RequestRow struct {
 	// LengthCapped: the request completed at a length limit rather than at end of
 	// sequence.
 	LengthCapped bool `yaml:"length_capped,omitempty"`
+
+	// Preemptions is how many times the engine preempted the request: freed its KV blocks
+	// and returned it to the waiting queue, to recompute its tokens when it runs again.
+	// PreemptedAtUs holds the simulated time of each, in order; its length equals
+	// Preemptions. For a disaggregated request, both fold its prefill and decode
+	// preemptions together (while Instance names only the decode instance). Both are absent
+	// for a request never preempted.
+	Preemptions   int     `yaml:"preemptions,omitempty"`
+	PreemptedAtUs []int64 `yaml:"preempted_at_us,omitempty"`
 
 	// Phase is the request's benchmark phase, when the workload marks phases.
 	Phase Phase `yaml:"phase,omitempty"`
@@ -901,8 +951,11 @@ type Breakdowns struct {
 // Reports are the components' own reports, keyed as each component keys them. The
 // document carries them as reported; their contents are not figures under the registry.
 type Reports struct {
-	Engine     map[string]any `yaml:"engine,omitempty"`
-	Router     map[string]any `yaml:"router,omitempty"`
+	Engine map[string]any `yaml:"engine,omitempty"`
+	Router map[string]any `yaml:"router,omitempty"`
+	// Kernel holds each pool's kernel report. A pool's memory block under it is not yet typed, so
+	// blis schema result does not describe its fields, and its shape is unstable until SUB-19
+	// defines it (inference-sim/inference-sim#2761).
 	Kernel     map[string]any `yaml:"kernel,omitempty"`
 	Saturation map[string]any `yaml:"saturation,omitempty"`
 }

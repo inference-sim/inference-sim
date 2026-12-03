@@ -110,6 +110,29 @@ func TestTheFactoryBuildsAnEngineFromADocumentBlock(t *testing.T) {
 	}
 }
 
+// refusingOpenHost records whether the host was asked to open a pool at all.
+type refusingOpenHost struct{ opened bool }
+
+func (h *refusingOpenHost) Open(engine.Spec) (Pool, error) {
+	h.opened = true
+	return Pool{}, fmt.Errorf("the host opened a pool")
+}
+
+// A release this build does not model is refused before the host opens anything: the refusal
+// must not size (and record) a pool the run can never use.
+func TestTheFactoryRefusesAnotherReleaseBeforeOpeningAPool(t *testing.T) {
+	h := &refusingOpenHost{}
+	s := specOf(t, "model_path: m\n")
+	s.UpstreamVersion = "0.4.0"
+	_, err := FactoryFor(h).New(s)
+	if err == nil || !strings.Contains(err.Error(), "0.4.0") {
+		t.Fatalf("got %v, want a refusal naming the release", err)
+	}
+	if h.opened {
+		t.Error("the host opened a pool before the release was refused")
+	}
+}
+
 func TestTheFactoryRefusesAnotherReleaseAndWhatTheEngineDoesNotModel(t *testing.T) {
 	h := newHost()
 	s := specOf(t, "model_path: m\n")
@@ -118,9 +141,9 @@ func TestTheFactoryRefusesAnotherReleaseAndWhatTheEngineDoesNotModel(t *testing.
 		t.Errorf("got %v, want a refusal naming the release", err)
 	}
 	for block, issue := range map[string]string{
-		"model_path: m\ntp_size: 8\ndp_size: 8\nenable_dp_attention: true\n": "#2356",
-		"model_path: m\nenable_hierarchical_cache: true\n":                   "#2341",
-		"model_path: m\nscheduler_recv_interval: 10\n":                       "#2344",
+		"model_path: m\ntp_size: 8\nattn_dp_size: 8\n":     "#2356",
+		"model_path: m\nenable_hierarchical_cache: true\n": "#2719",
+		"model_path: m\nscheduler_recv_interval: 10\n":     "#2344",
 	} {
 		_, err := FactoryFor(h).New(specOf(t, block))
 		if err == nil || !strings.Contains(err.Error(), issue) {
@@ -233,11 +256,12 @@ func TestEachUnmodelledSettingIsRefusedOnItsOwn(t *testing.T) {
 		issue string
 	}{
 		{"tree drafting and verification", func(a *config.ServerArgs) { a.SpeculativeAlgorithm = &spec; a.SpeculativeEagleTopk = &topk }, "#2355"},
-		{"DP attention", func(a *config.ServerArgs) { a.EnableDpAttention = true }, "#2356"},
+		{"DP attention", func(a *config.ServerArgs) { a.AttnDpSize = 2 }, "#2356"},
 		{"a data-parallel size above one", func(a *config.ServerArgs) { a.DpSize = 2 }, "#2356"},
 		{"pipeline parallelism", func(a *config.ServerArgs) { a.PpSize = 2 }, "#2358"},
 		{"P/D disaggregation", func(a *config.ServerArgs) { a.DisaggregationMode = "prefill" }, "#2351"},
-		{"HiCache", func(a *config.ServerArgs) { a.EnableHierarchicalCache = true }, "#2341"},
+		{"HiCache", func(a *config.ServerArgs) { a.EnableHierarchicalCache = true }, "#2719"},
+		{"the replay-SSM ring on a hybrid model", func(a *config.ServerArgs) { a.UsesMambaRadixCache = true; a.EnableLinearReplayssmSpec = true }, "#2355"},
 	} {
 		a := config.Defaults()
 		tc.set(&a)
@@ -264,7 +288,7 @@ func TestTheEngineReadsItsEnvironmentFromTheEnvMap(t *testing.T) {
 		_, err := FactoryFor(h).New(specOf(t, "model_path: m\nmax_running_requests: 8\nenv: {"+env+"}\n"))
 		return err
 	}
-	for _, ok := range []string{"SGLANG_ENABLE_JIT_DEEPGEMM: '1'", "SGLANG_ENABLE_JIT_DEEPGEMM: true",
+	for _, ok := range []string{"PYTHONNOUSERSITE: '1'", "SGLANG_ENABLE_JIT_DEEPGEMM: '1'", "SGLANG_ENABLE_JIT_DEEPGEMM: true",
 		"SGLANG_RADIX_FORCE_MISS: '0'", "SGLANG_RETRACT_DECODE_STEPS: '10', SGLANG_CLIP_MAX_NEW_TOKENS_ESTIMATION: '2048'"} {
 		if err := build(ok); err != nil {
 			t.Errorf("env {%s}: %v", ok, err)
@@ -276,7 +300,7 @@ func TestTheEngineReadsItsEnvironmentFromTheEnvMap(t *testing.T) {
 		"NCCL_NVLS_ENABLE: '1'":            "NCCL_NVLS_ENABLE",
 		"SGLANG_RETRACT_DECODE_STEPS: 'x'": "SGLANG_RETRACT_DECODE_STEPS",
 		// read by the engine's scheduler settings, whose own refusal names it
-		"SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP: 'true'": "SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP",
+		"SGLANG_DISABLE_OVERLAP_AFTER_PREFILL: 'true'": "SGLANG_DISABLE_OVERLAP_AFTER_PREFILL",
 	} {
 		if err := build(env); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("env {%s}: got %v, want a refusal naming %s", env, err, want)
@@ -374,4 +398,106 @@ func TestTheFactoryBuildsAnEagleChain(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A hybrid model's state cache under speculation runs through the engine: the verify pass is scheduled
+// at the draft width, its accepted drafts are emitted, and the state tracking the scheduler keeps moves
+// with them; a request that crosses the track interval is not refused or stalled.
+func TestAHybridEngineRunsASpeculativeChainPastTheTrackInterval(t *testing.T) {
+	const steps = 3
+	h := hybridHost{fakeHost: fakeHost{k: fakeKernel{lastPad: new(int)}, arch: "Qwen3_5MoeForConditionalGeneration"}}
+	e, err := FactoryFor(h).New(specOf(t, fmt.Sprintf("model_path: m\nspeculative_algorithm: NEXTN\nspeculative_num_steps: %d\n"+
+		"speculative_eagle_topk: 1\nspeculative_num_draft_tokens: %d\nmax_mamba_cache_size: 40\nmax_running_requests: 8\n", steps, steps+1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]int32, 200)
+	for i := range out {
+		out[i] = int32(500 + i)
+	}
+	if err := e.Add(engine.Request{ID: "a", Prompt: make([]int32, 58), Output: out, Tags: map[string]string{"ignore_eos": "true"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	emitted, now := 0, engine.Time(0)
+	for i := 0; i < 100 && emitted < 100; i++ {
+		b, err := e.Schedule(now)
+		if err != nil || b.Empty() {
+			t.Fatalf("pass %d: %+v %v", i, b, err)
+		}
+		res, err := e.Complete(b.ID, engine.Outcome{Accepted: map[string]int{"a": steps}}, now+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		emitted += res.Emitted["a"]
+		now++
+	}
+	if emitted < 100 {
+		t.Fatalf("the request emitted %d tokens in 100 passes, want at least 100 past the 64-token interval", emitted)
+	}
+}
+
+// hybridKernel adds what a hybrid model's cost model states: the bytes of the recurrent state a
+// request holds (its working state and the tracking slots of the extra buffer).
+type hybridKernel struct{ fakeKernel }
+
+func (hybridKernel) SequenceFixedBytes() int64 { return 3 * 64 << 20 }
+
+// A hybrid model with its radix cache on is built with the request pool that holds the state slots,
+// and a running request is charged the state slots its strategy keeps (extra_buffer with overlap: a
+// base of 3 and 2 tracking slots, 5 in all): a state pool of 40 slots admits 8 requests, however many
+// are waiting.
+func TestTheFactoryBuildsAHybridEngineWhoseStatePoolBoundsTheBatch(t *testing.T) {
+	h := fakeHost{k: fakeKernel{lastPad: new(int)}, arch: "Qwen3_5MoeForConditionalGeneration"}
+	hk := hybridHost{fakeHost: h}
+	e, err := FactoryFor(hk).New(specOf(t, "model_path: m\nmax_mamba_cache_size: 40\nmax_running_requests: 64\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		id := fmt.Sprintf("r%d", i)
+		if err := e.Add(engine.Request{ID: id, Prompt: make([]int32, 100+i), Output: []int32{5, 6, 7, 8}}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := e.Schedule(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(b.Reqs); got != 8 {
+		t.Fatalf("the first pass holds %d requests, want 8 (40 state slots over 5 a request)", got)
+	}
+}
+
+// hybridHost is a host whose pool's cost model states a recurrent state.
+type hybridHost struct{ fakeHost }
+
+func (h hybridHost) Open(s engine.Spec) (Pool, error) {
+	p, err := h.fakeHost.Open(s)
+	p.Kernel = hybridKernel{fakeKernel: h.k}
+	return p, err
+}
+
+// A pool whose deployment names a host KV tier is HiCache's host tier, refused by name before the
+// engine is built, citing the issue that ports it; the same pool without the tier starts.
+func TestAPoolWithAHostKVTierIsRefusedByName(t *testing.T) {
+	h := tierHost{fakeHost: newHost()}
+	if _, err := FactoryFor(h).New(specOf(t, "model_path: m\n")); err != nil {
+		t.Fatalf("the pool without a tier does not start: %v", err)
+	}
+	h.tier = true
+	_, err := FactoryFor(h).New(specOf(t, "model_path: m\n"))
+	if err == nil || !strings.Contains(err.Error(), "host KV tier") || !strings.Contains(err.Error(), "#2719") {
+		t.Fatalf("got %v, want a refusal naming the host KV tier and #2719", err)
+	}
+}
+
+type tierHost struct {
+	fakeHost
+	tier bool
+}
+
+func (h tierHost) Open(s engine.Spec) (Pool, error) {
+	p, err := h.fakeHost.Open(s)
+	p.HostKVTier = h.tier
+	return p, err
 }

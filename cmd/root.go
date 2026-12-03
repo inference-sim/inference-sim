@@ -64,6 +64,7 @@ var (
 	numRequests               int                    // Number of requests
 	concurrency               int                    // Number of concurrent virtual users (closed-loop)
 	thinkTimeMs               int                    // Think time between response and next request (ms)
+	runProto                  runProtocol            // the closed-loop measurement protocol the run resolved (run_protocol.go)
 	prefixTokens              int                    // Prefix Token Count
 	promptTokensMean          int                    // Average Prompt Token Count
 	promptTokensStdev         int                    // Stdev Prompt Token Count
@@ -80,7 +81,6 @@ var (
 	kernelOpened              *engineModel           // the kernel adoptKernelDeployment opened; nil until it runs
 	scenarioEngine            engineRef              // the engine the scenario selects (selectEngine); set by adoptKernelDeployment
 	kernelPDOpened            *kernelPools           // the per-role kernels openKernelPools opened; nil for a colocated run
-	scenarioScheduler         string                 // the scheduler the scenario's engine states ("" = none)
 	scenarioOffload           *deployment.Offload    // the offload block of the run's first-served pool (prefill under P/D, else the colocated pool), the deployment's applied; nil when it states none (#1910)
 	scenarioDecodeOffload     *deployment.Offload    // the decode pool's, under P/D (pool offload, else the deployment's)
 	scenarioOverrides         []sim.ScenarioOverride // what the run took from other than its scenario (results file)
@@ -245,7 +245,6 @@ func refuseDPAutoscaler(isMoE bool, dp int, autoscalerActive bool) error {
 // first, then by arrival -- BLIS's priority-fcfs). The scenario is the only source (#2037).
 func adoptSchedulingPolicy(m *engineModel) {
 	stated := enginePolicyOf(m)
-	scenarioScheduler = stated.scheduler
 	scheduler, preemptionPolicy = stated.scheduler, stated.preemption
 }
 
@@ -275,7 +274,7 @@ type enginePolicy struct{ scheduler, preemption string }
 // who chose it. The gates still execute, on these values.
 func adoptKernelDeployment(cmd *cobra.Command) {
 	// A fresh adoption starts with no scenario facts recorded (tests adopt more than once).
-	scenarioScheduler, scenarioOverrides = "", nil
+	scenarioOverrides = nil
 	scenarioRouter, scenarioStatesRouter = routerInputs{}, false
 	// The engine is selected, and a release this build does not run refused (LIF-6), before the
 	// deployment is read: no other check runs on a scenario this build cannot run.
@@ -760,6 +759,14 @@ var runCmd = &cobra.Command{
 		if err := workload.ExpandClientsAndCohorts(spec); err != nil {
 			logrus.Fatalf("Failed to expand workload spec: %v", err)
 		}
+		// The closed-loop measurement protocol: the specification's ramp_up_us, duration_us, warm-up
+		// and the catalog protocol it names (run_protocol.go).
+		var protoErr error
+		runProto, simulationHorizon, protoErr = resolveProtocol(spec, catalogProtocol, simulationHorizon,
+			cmd.Flags().Changed("horizon"), cmd.Flags().Changed("num-requests"))
+		if protoErr != nil {
+			logrus.Fatalf("%v", protoErr)
+		}
 		if workloadSpecPath == "" || cmd.Flags().Changed("timeout") {
 			applyTimeoutToSpec(spec, requestTimeoutSecs)
 		}
@@ -995,6 +1002,10 @@ var runCmd = &cobra.Command{
 		// Unified cluster path (used for all values of numInstances).
 		// INV-13 SYNC POINT: PD fields below must stay in sync with cmd/replay.go (replayCmd
 		// DeploymentConfig literal). See .github/agent-prompts/standards/invariants.md INV-13.
+		// Under external DP load balancing every rank of a group is its own router-visible
+		// instance, so the group counts become rank counts before anything reads them (the
+		// capacity check, the handoff pricer and the endpoint topology all index by instance).
+		scaleInstanceCountsForExternalDP()
 		// The instance counts are final: every instance must fit
 		// its pool, and the P/D handoff pricer places instances by these counts.
 		requireKernelCapacity(kernelPD)
@@ -1011,7 +1022,8 @@ var runCmd = &cobra.Command{
 		config := cluster.DeploymentConfig{
 			InstanceConfig:                 instanceConfigOf(runEngine),
 			NumInstances:                   numInstances,
-			DPLoadBalancing:                dpLoadBalancing,
+			DPLoadBalancing:                effectiveDPLoadBalancing(),
+			DPLockstepRanks:                externalDPLockstepRanks(),
 			TraceLevel:                     traceLevel,
 			CounterfactualK:                counterfactualK,
 			PrefillInstances:               prefillInstances,
@@ -1140,6 +1152,7 @@ var runCmd = &cobra.Command{
 		if err := cs.Run(); err != nil {
 			logrus.Fatalf("Simulation failed: %v", err)
 		}
+		applyMeasurementWindow(cs, runProto)
 
 		// Surface any terminal sampler / generator error the source recorded on a per-client
 		// state during the run; without this check the run would exit 0 with reduced traffic
@@ -1185,14 +1198,15 @@ var runCmd = &cobra.Command{
 			if traceArrivals == nil {
 				logrus.Fatalf("Trace export: arrival hook was not installed but --trace-output=%q is set — install/export branches diverged", traceOutput)
 			}
-			records := workload.RequestsToTraceRecords(traceArrivals)
+			exportedRequests := traceRequestsWithOutcomes(cs, traceArrivals)
+			records := workload.RequestsToTraceRecords(exportedRequests)
 			// #1914 (INV-13): accumulate sessions export as per-round deltas under a header that
 			// says so; absolute rounds would replay without the reuse of the previous round's
 			// context. The re-export is also what fixed-accumulate replay reads.
 			var growth tracespec.ContextGrowth
 			if allSessionsAccumulate(wl) {
 				var rErr error
-				records, rErr = workload.ReExportClosedLoopRecords(traceArrivals, thinkUsByReqID, "accumulate")
+				records, rErr = workload.ReExportClosedLoopRecords(exportedRequests, thinkUsByReqID, "accumulate")
 				if rErr != nil {
 					logrus.Fatalf("Trace export of accumulate sessions: %v", rErr)
 				}
@@ -1202,7 +1216,7 @@ var runCmd = &cobra.Command{
 				// Open-loop accumulate sessions export as deltas too: absolute rounds would
 				// replay without the previous round's context (#1914).
 				var rErr error
-				records, rErr = workload.ReExportOpenLoopAccumulateRecords(traceArrivals)
+				records, rErr = workload.ReExportOpenLoopAccumulateRecords(exportedRequests)
 				if rErr != nil {
 					logrus.Fatalf("Trace export of open-loop accumulate sessions: %v", rErr)
 				}
@@ -1276,7 +1290,7 @@ var runCmd = &cobra.Command{
 // runFrameGenerator is what a run tells the experimental frame about its requests: the
 // generator that made them, the workload's identity, and the seed its draws used.
 func runFrameGenerator(spec *workload.WorkloadSpec) frameGenerator {
-	g := frameGenerator{Seed: seed}
+	g := frameGenerator{Seed: seed, WarmupDurationUs: runProto.warmupUs, WarmupRequests: runProto.warmupRequests, Protocol: runProto.frameRecord()}
 	if spec != nil {
 		g.Seed = spec.Seed
 	}

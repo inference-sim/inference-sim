@@ -73,6 +73,7 @@ var engineKeys = map[string][]string{
 	"stream_interval":                          {"stream_interval"},
 	"disable_hybrid_kv_cache_manager":          {"disable_hybrid_kv_cache_manager"},
 	"language_model_only":                      {"language_model_only"},
+	"cpu_offload_gb":                           {"cpu_offload_gb"},
 	"max_model_len":                            {"max_model_len"},
 	"kv_cache_memory_bytes":                    {"kv_cache_memory_bytes"},
 	"prefix_match_unit":                        {"prefix_match_unit"},

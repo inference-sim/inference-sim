@@ -225,6 +225,14 @@ func TestExampleLayersAreTheGraphs(t *testing.T) {
 	}
 	for i := range got {
 		gc, wc := got[i].Cache, want[i].Cache
+		// The page of an owned cache is the release's (CachePagingRules), which the graph does not state.
+		// The example states a block size for its window ring alone, and the alignment of every record.
+		if b, a, ok := v0_33.Pack().Paging(enginefacts.ArchDeepseekV41, 9, gc.Name); ok {
+			if wc.BlockSize != 0 {
+				gc.BlockSize = b
+			}
+			gc.PageAlignment = a
+		}
 		if got[i].Name != want[i].Name || gc.Kind != wc.Kind || gc.BytesPerEntry != wc.BytesPerEntry ||
 			gc.EntryTokens() != wc.EntryTokens() || gc.Window != wc.Window || gc.Entries != wc.Entries ||
 			gc.BlockSize != wc.BlockSize || gc.PageAlignment != wc.PageAlignment {

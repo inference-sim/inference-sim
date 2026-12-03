@@ -199,6 +199,9 @@ func TestEachResolvedPlanSettingMovesAPrice(t *testing.T) {
 		{"PoolPlan.MemoryFraction", piped, func(l *plan.Lowered) { l.Plan.MemoryFraction = 0.95 },
 			func(l *plan.Lowered) { l.Plan.MemoryFraction = 0.3 }},
 		{"PoolPlan.WeightFormat", dense, nil, func(l *plan.Lowered) { l.Plan.WeightFormat = "fp8" }},
+		{"WeightOffload.Bytes", dense, nil, func(l *plan.Lowered) {
+			l.Plan.WeightOffload = plan.WeightOffload{Bytes: 8 << 30, Backend: "uva"}
+		}},
 		{"CacheFormat.Record", v41, nil, func(l *plan.Lowered) { l.Plan.Cache.Record = "nvfp4_ds_mla" }},
 		{"CacheFormat.ElementBytes", dense, nil, func(l *plan.Lowered) { l.Plan.Cache.ElementBytes = 1 }},
 		{"CacheFormat.LatentCellBytes", latent, nil, func(l *plan.Lowered) { l.Plan.Cache.LatentCellBytes = 656 }},
