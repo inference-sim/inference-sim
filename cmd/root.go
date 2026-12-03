@@ -1033,6 +1033,7 @@ var runCmd = &cobra.Command{
 			PeerMessageLatency:             peerMessageLatencyUs,
 			PDTransferContention:           pdTransferContention,
 			PDPrefillKVHold:                kernelPD.holdsPrefillKV(),
+			PDPush:                         pdPushProtocol(kernelPD),
 			PDPrefillSamplesFirstToken:     true,
 			Roles:                          rolesOf(runEngine, prefillOverrides, decodeOverrides),
 			ModelAutoscalerIntervalUs:      bundleAutoscalerIntervalUs,

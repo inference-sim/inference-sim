@@ -27,6 +27,10 @@ func (e *PrefillRoutingEvent) Priority() int    { return 4 }
 
 // Execute injects the prefill sub-request on the prefill instance the gateway chose.
 func (e *PrefillRoutingEvent) Execute(cs *ClusterSimulator) {
+	if e.parentReq.Push {
+		e.executePush(cs)
+		return
+	}
 	target := string(e.parentReq.PrefillInstanceID)
 	logrus.Debugf("[cluster] prefill req %s → instance %s", e.request.ID, target)
 
@@ -91,28 +95,9 @@ func (e *KVTransferStartedEvent) Execute(cs *ClusterSimulator) {
 		panic(fmt.Sprintf("KVTransferStartedEvent: nil OriginalRequest for parent %s — NewParentRequest should have attached it",
 			e.parentReq.ID))
 	}
-	orig := e.parentReq.OriginalRequest
 
-	// InputTokens and OutputTokens are slice-header aliases of orig's fields
-	// (#1445) — the sub-request views the same underlying token buffer, no
-	// flatten. If Request.InputTokens ever becomes lazy/chained, this site must
-	// update.
-	decodeSubReq := &sim.Request{
-		ID:                 e.parentReq.DecodeSubReqID,
-		InputTokens:        orig.InputTokens,
-		OutputTokens:       orig.OutputTokens,
-		MaxOutputLen:       orig.MaxOutputLen,
-		Deadline:           orig.Deadline,
-		PrefixGroup:        orig.PrefixGroup,
-		State:              sim.StateWaitingForRemoteKVs,
-		ArrivalTime:        orig.ArrivalTime,
-		TenantID:           orig.TenantID,
-		SLOClass:           orig.SLOClass,
-		Model:              orig.Model,
-		Phase:              orig.Phase,
-		Adapter:            orig.Adapter,
-		IsDecodeSubRequest: true,
-	}
+	// The sub-request's InputTokens and OutputTokens alias the original's (#1445).
+	decodeSubReq := newDecodeSubRequest(e.parentReq)
 
 	decodeInstID := string(e.parentReq.DecodeInstanceID)
 	decodeInst := cs.instanceByID(InstanceID(decodeInstID))

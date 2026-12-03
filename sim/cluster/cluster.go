@@ -118,6 +118,14 @@ type ClusterSimulator struct {
 	pendingPrefillByInstance map[string]map[string]string
 	pendingDecodeByInstance  map[string]map[string]string
 	pdEvictedAfterPrefill    int // INV-1: parents the gateway evicted in transfer or decode (counted gatewayEvicted)
+	// The push-model pairs' own counts (pd_push.go): their prefill completions (included in
+	// pdPrefillCompletedCount, which corrects the completed total), their decode sub-requests in
+	// pendingDecodeCompletions (a push decode sub-request is pending from dispatch, not from the
+	// end of the transfer), requests refused for want of a routable decode instance, and the rooms in use.
+	pushPrefillCompleted int
+	pushDecodePending    int
+	pushDroppedUnrouted  int
+	pushRooms            map[int64]string
 	// transfersInitiated counts every request that reaches
 	// KVTransferStartedEvent (issue #1343: both successful reservations
 	// that enter the transfer pipeline AND drop-at-start cases where the
@@ -602,7 +610,10 @@ func (cs *ClusterSimulator) wireInstance(inst *InstanceSimulator) {
 		cs.gateway.OnFirstToken(req, at)
 	}
 	onRequestDone := func(req *sim.Request, tick int64) []*sim.Request {
-		if parent := cs.parentOf(req); parent != nil {
+		if parent := cs.parentOf(req); parent != nil && parent.Push {
+			// A push pair's legs report here, as they end (pd_push.go).
+			cs.pushLegDone(inst, parent, req, tick)
+		} else if parent != nil {
 			// Decode completions report in detectDecodeCompletions, at parent granularity; a
 			// prefill that does not complete ends its parent here.
 			switch {
@@ -641,8 +652,16 @@ func (cs *ClusterSimulator) wireInstance(inst *InstanceSimulator) {
 	// A WRITE to a peer is a transfer like a tier copy: it shares the links it crosses.
 	inst.setPeerWritePriced(func(id engine.TransferID, request string, demand kernel.TransferDemand, at int64) {
 		alone := AloneTicks(FlowOf(demand))
+		push := cs.pushParentOfWrite(request)
+		if push != nil {
+			cs.pushWriteStarted(push, at)
+		}
 		cs.admitTierFlow(demand, at, func(land int64) {
-			cs.recordP2PWrite(request, at, land, alone)
+			if push != nil {
+				cs.pushWriteLanded(push, at, land, alone)
+			} else {
+				cs.recordP2PWrite(request, at, land, alone)
+			}
 			inst.drv.PeerWriteLanded(id, land)
 		})
 	})
@@ -980,7 +999,8 @@ func (c *ClusterSimulator) Run() error {
 	if c.droppedAtDecodeKV > 0 {
 		c.aggregatedMetrics.DroppedUnservable += c.droppedAtDecodeKV
 	}
-	c.aggregatedMetrics.DroppedUnservable += c.gatewayUnservable
+	c.aggregatedMetrics.DroppedUnservable += c.gatewayUnservable + c.pushDroppedUnrouted
+	c.countPushLegsOnce()
 	// In-flight PD transfers: requests whose prefill completed but decode hasn't
 	// finished or been dropped yet (e.g., simulation ended at bounded horizon while
 	// KV transfer was in progress). These requests were subtracted from CompletedRequests
@@ -1081,8 +1101,10 @@ func (c *ClusterSimulator) Run() error {
 // pdInTransfer is the disaggregated parents whose prefill completed and whose decode is on no
 // instance and not yet terminal: in KV transfer, or in the cluster event queue (see Run).
 func (c *ClusterSimulator) pdInTransfer() int {
-	return c.pdPrefillCompletedCount - c.pdDecodeCompletedCount - c.pdDecodeTimedOutCount - c.droppedAtDecodeKV -
-		c.pdEvictedAfterPrefill - len(c.pendingDecodeCompletions)
+	// A push pair is on both engines from its dispatch and never in transfer between them, so it is
+	// outside this count (pd_push.go).
+	return c.pdPrefillCompletedCount - c.pushPrefillCompleted - c.pdDecodeCompletedCount - c.pdDecodeTimedOutCount -
+		c.droppedAtDecodeKV - c.pdEvictedAfterPrefill - (len(c.pendingDecodeCompletions) - c.pushDecodePending)
 }
 
 // instanceCounters is the terminal-request counters of one instance before an event.
@@ -1503,86 +1525,101 @@ func (c *ClusterSimulator) detectDecodeCompletions(inst *InstanceSimulator) {
 
 	// Phase 2: process completions in deterministic order
 	for _, subReqID := range completedIDs {
-		parent := c.parentRequests[c.pendingDecodeCompletions[subReqID]]
-		// The end of the decode sub-request's final step -- not the cluster clock, which
-		// reads that step's START when this detector runs (#1903) -- plus
-		// PostDecodeFixedOverhead, so parent.CompletionTime is the client-visible completion,
-		// matching non-PD E2E semantics (issue #846). No zero-output guard needed: decode
-		// sub-requests always carry the full output token list (set in
-		// KVTransferCompletedEvent.Execute).
-		//
-		// This line IS INV-PD-6b (parent completion includes post-decode overhead).
-		parent.CompletionTime = parent.DecodeSubReq.DepartureTime + inst.PostDecodeFixedOverhead()
-		// The E2E the request reports also carries each token's output-processing time,
-		// which the sub-request's last step does not. A follow-up round is released when
-		// the client has the response, so it waits for the later of the two.
-		if e2e, ok := pdReportedE2E(inst.Metrics(), subReqID, parent); ok {
-			parent.CompletionTime = max(parent.CompletionTime, parent.ArrivalTime+int64(e2e))
-		}
-		c.clearPendingDecode(subReqID)
-		c.pdDecodeCompletedCount++
-		c.endRequest(parent.OriginalRequest, sim.FateCompleted, "", parent.CompletionTime)
-		c.parentDone(parent, parent.CompletionTime, DoneCompleted)
-
-		// Issue #884: trigger session follow-up for the original (parent) request.
-		// The per-instance OnRequestDone fires for the decode sub-request (no
-		// SessionID), so SessionManager never sees PD completions. We call
-		// sessionCallback directly with the original request to generate follow-ups.
-		if c.sessionCallback != nil {
-			// Value copy to avoid mutating the shared *sim.Request pointer
-			// (contract at ParentRequests: callers must not mutate via OriginalRequest).
-			origCopy := *parent.OriginalRequest
-			origCopy.State = sim.StateCompleted
-			// The session manager grows the context by the tokens the round emitted, which
-			// parentDone has copied from the decode sub-request onto the original request
-			// (GeneratedTokens), so a length-capped round contributes what it emitted and not
-			// its sampled length. The decode sub-request's final ProgressIndex is still handed to
-			// the callback, as the colocated path hands its own, for a callback that reads it;
-			// the session manager does not.
-			// (blis replay passes onRequestDone=nil, so this code never runs in replay mode.)
-			origCopy.ProgressIndex = parent.DecodeSubReq.ProgressIndex
-			// The client has the response at its last content chunk, before the overhead.
-			nextReqs := c.sessionCallback(&origCopy, parent.CompletionTime-inst.PostDecodeFixedOverhead())
-			for _, next := range nextReqs {
-				c.pushArrival(next, next.ArrivalTime, &c.workloadSender)
-			}
-		}
+		c.decodeCompleted(inst, subReqID)
 	}
 
 	// Phase 3: process timed-out decode sub-requests (INV-11 session completeness).
 	// Non-PD equivalent: TimeoutEvent.Execute calls OnRequestDone with StateTimedOut →
 	// SessionManager cancels the session. The PD path needs the same treatment.
 	for _, subReqID := range timedOutIDs {
-		parent := c.parentRequests[c.pendingDecodeCompletions[subReqID]]
-		// No PostDecodeFixedOverhead here, unlike the INV-PD-6b line above: a
-		// timed-out parent never finished decoding, so it never pays the
-		// post-decode overhead.
-		//
-		// Note for anyone reconciling this against the doc: these timed-out parents
-		// DO satisfy INV-PD-6b's parenthetical `DecodeInstanceID != ""`
-		// (detectDecodeCompletions reaches them by decode-instance match), so read
-		// on its own that gloss appears to cover this line. It does not: the
-		// statement's governing qualifier is "successfully decoded" parent
-		// requests, and a parent whose decode sub-request timed out is by
-		// definition not successfully decoded. The parenthetical is loose; the
-		// statement is correctly scoped and must NOT be narrowed on the strength
-		// of this line.
-		parent.CompletionTime = c.clock
-		c.clearPendingDecode(subReqID)
-		c.pdDecodeTimedOutCount++
-		c.endRequest(parent.OriginalRequest, sim.FateTimedOut, "", c.clock)
-		c.parentDone(parent, c.clock, DoneTimedOut)
+		c.decodeTimedOut(subReqID, c.clock)
+	}
+}
 
-		if c.sessionCallback != nil {
-			origCopy := *parent.OriginalRequest
-			origCopy.State = sim.StateTimedOut
-			origCopy.ProgressIndex = parent.DecodeSubReq.ProgressIndex
-			// SessionManager.OnComplete cancels the session for StateTimedOut (session.go:112).
-			// No follow-ups expected, but handle defensively.
-			nextReqs := c.sessionCallback(&origCopy, parent.CompletionTime)
-			for _, next := range nextReqs {
-				c.pushArrival(next, next.ArrivalTime, &c.workloadSender)
-			}
+// decodeCompleted ends the parent of the decode sub-request subReqID, which completed on inst.
+func (c *ClusterSimulator) decodeCompleted(inst *InstanceSimulator, subReqID string) {
+	parent := c.parentRequests[c.pendingDecodeCompletions[subReqID]]
+	// The end of the decode sub-request's final step -- not the cluster clock, which
+	// reads that step's START when this detector runs (#1903) -- plus
+	// PostDecodeFixedOverhead, so parent.CompletionTime is the client-visible completion,
+	// matching non-PD E2E semantics (issue #846). No zero-output guard needed: decode
+	// sub-requests always carry the full output token list (set in
+	// KVTransferCompletedEvent.Execute).
+	//
+	// This line IS INV-PD-6b (parent completion includes post-decode overhead).
+	parent.CompletionTime = parent.DecodeSubReq.DepartureTime + inst.PostDecodeFixedOverhead()
+	// The E2E the request reports also carries each token's output-processing time,
+	// which the sub-request's last step does not. A follow-up round is released when
+	// the client has the response, so it waits for the later of the two.
+	if e2e, ok := pdReportedE2E(inst.Metrics(), subReqID, parent); ok {
+		parent.CompletionTime = max(parent.CompletionTime, parent.ArrivalTime+int64(e2e))
+	}
+	c.clearPendingDecode(subReqID)
+	if !parent.Push {
+		c.pdDecodeCompletedCount++
+	}
+	c.endRequest(parent.OriginalRequest, sim.FateCompleted, "", parent.CompletionTime)
+	c.parentDone(parent, parent.CompletionTime, DoneCompleted)
+
+	// Issue #884: trigger session follow-up for the original (parent) request.
+	// The per-instance OnRequestDone fires for the decode sub-request (no
+	// SessionID), so SessionManager never sees PD completions. We call
+	// sessionCallback directly with the original request to generate follow-ups.
+	if c.sessionCallback != nil {
+		// Value copy to avoid mutating the shared *sim.Request pointer
+		// (contract at ParentRequests: callers must not mutate via OriginalRequest).
+		origCopy := *parent.OriginalRequest
+		origCopy.State = sim.StateCompleted
+		// The session manager grows the context by the tokens the round emitted, which
+		// parentDone has copied from the decode sub-request onto the original request
+		// (GeneratedTokens), so a length-capped round contributes what it emitted and not
+		// its sampled length. The decode sub-request's final ProgressIndex is still handed to
+		// the callback, as the colocated path hands its own, for a callback that reads it;
+		// the session manager does not.
+		// (blis replay passes onRequestDone=nil, so this code never runs in replay mode.)
+		origCopy.ProgressIndex = parent.DecodeSubReq.ProgressIndex
+		// The client has the response at its last content chunk, before the overhead.
+		nextReqs := c.sessionCallback(&origCopy, parent.CompletionTime-inst.PostDecodeFixedOverhead())
+		for _, next := range nextReqs {
+			c.pushArrival(next, next.ArrivalTime, &c.workloadSender)
+		}
+	}
+
+}
+
+// decodeTimedOut ends the parent of the decode sub-request subReqID, which timed out, at now.
+func (c *ClusterSimulator) decodeTimedOut(subReqID string, now int64) {
+	parent := c.parentRequests[c.pendingDecodeCompletions[subReqID]]
+	// No PostDecodeFixedOverhead here, unlike the INV-PD-6b line above: a
+	// timed-out parent never finished decoding, so it never pays the
+	// post-decode overhead.
+	//
+	// Note for anyone reconciling this against the doc: these timed-out parents
+	// DO satisfy INV-PD-6b's parenthetical `DecodeInstanceID != ""`
+	// (detectDecodeCompletions reaches them by decode-instance match), so read
+	// on its own that gloss appears to cover this line. It does not: the
+	// statement's governing qualifier is "successfully decoded" parent
+	// requests, and a parent whose decode sub-request timed out is by
+	// definition not successfully decoded. The parenthetical is loose; the
+	// statement is correctly scoped and must NOT be narrowed on the strength
+	// of this line.
+	parent.CompletionTime = now
+	c.clearPendingDecode(subReqID)
+	if !parent.Push {
+		c.pdDecodeTimedOutCount++
+	}
+	c.endRequest(parent.OriginalRequest, sim.FateTimedOut, "", now)
+	c.parentDone(parent, now, DoneTimedOut)
+
+	if c.sessionCallback != nil {
+		origCopy := *parent.OriginalRequest
+		origCopy.State = sim.StateTimedOut
+		origCopy.ProgressIndex = parent.DecodeSubReq.ProgressIndex
+		// SessionManager.OnComplete cancels the session for StateTimedOut (session.go:112).
+		// No follow-ups expected, but handle defensively.
+		nextReqs := c.sessionCallback(&origCopy, parent.CompletionTime)
+		for _, next := range nextReqs {
+			c.pushArrival(next, next.ArrivalTime, &c.workloadSender)
 		}
 	}
 }
@@ -2344,7 +2381,7 @@ func serverSeriesOfEngines(insts []*InstanceSimulator) *sim.ServerSeriesOutput {
 // parent names.
 func (c *ClusterSimulator) setPendingPrefill(subReqID, parentID string) {
 	c.pendingPrefillCompletions[subReqID] = parentID
-	if parent := c.parentRequests[parentID]; parent != nil {
+	if parent := c.parentRequests[parentID]; parent != nil && !parent.Push {
 		inst := string(parent.PrefillInstanceID)
 		if c.pendingPrefillByInstance[inst] == nil {
 			c.pendingPrefillByInstance[inst] = map[string]string{}
@@ -2356,7 +2393,7 @@ func (c *ClusterSimulator) setPendingPrefill(subReqID, parentID string) {
 // clearPendingPrefill removes a prefill sub-request from detection.
 func (c *ClusterSimulator) clearPendingPrefill(subReqID string) {
 	if parentID, ok := c.pendingPrefillCompletions[subReqID]; ok {
-		if parent := c.parentRequests[parentID]; parent != nil {
+		if parent := c.parentRequests[parentID]; parent != nil && !parent.Push {
 			delete(c.pendingPrefillByInstance[string(parent.PrefillInstanceID)], subReqID)
 		}
 		delete(c.pendingPrefillCompletions, subReqID)
@@ -2367,7 +2404,9 @@ func (c *ClusterSimulator) clearPendingPrefill(subReqID string) {
 // parent names.
 func (c *ClusterSimulator) setPendingDecode(subReqID, parentID string) {
 	c.pendingDecodeCompletions[subReqID] = parentID
-	if parent := c.parentRequests[parentID]; parent != nil {
+	if parent := c.parentRequests[parentID]; parent != nil && parent.Push {
+		c.pushDecodePending++
+	} else if parent != nil {
 		inst := string(parent.DecodeInstanceID)
 		if c.pendingDecodeByInstance[inst] == nil {
 			c.pendingDecodeByInstance[inst] = map[string]string{}
@@ -2379,7 +2418,9 @@ func (c *ClusterSimulator) setPendingDecode(subReqID, parentID string) {
 // clearPendingDecode removes a decode sub-request from detection.
 func (c *ClusterSimulator) clearPendingDecode(subReqID string) {
 	if parentID, ok := c.pendingDecodeCompletions[subReqID]; ok {
-		if parent := c.parentRequests[parentID]; parent != nil {
+		if parent := c.parentRequests[parentID]; parent != nil && parent.Push {
+			c.pushDecodePending--
+		} else if parent != nil {
 			delete(c.pendingDecodeByInstance[string(parent.DecodeInstanceID)], subReqID)
 		}
 		delete(c.pendingDecodeCompletions, subReqID)

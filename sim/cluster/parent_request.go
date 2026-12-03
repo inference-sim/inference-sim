@@ -75,6 +75,23 @@ type ParentRequest struct {
 	P2PWriteDurationTicks       int64
 	P2PWriteQueueDelayTicks     int64
 
+	// Push is whether the pair runs as SGLang's disaggregation does (pd_push.go): both sub-requests
+	// reach their engines when the gateway dispatches the request, and the engines move the KV by
+	// peer messages and WRITEs. Room is the bootstrap room both carry. A push handoff has no pull:
+	// TransferStartTime is the first WRITE's start and TransferCompleteTime the instant the last
+	// landed (both the prefill's instant when no WRITE was needed), which is not later than
+	// PrefillCompleteTime, and DecodeEnqueueTime is when the decode engine got its request, which
+	// is not later than TransferCompleteTime. The decode sub-request runs only after the transfer
+	// (INV-PD-1 for a push pair). PushWrites are the WRITEs that landed, PushWriteQueueDelayTicks
+	// the time contended links added to them.
+	Push                     bool
+	Room                     int64
+	PushWrites               int
+	PushWriteQueueDelayTicks int64
+	pushTransferOpen         bool
+	pushWritesStarted        int   // WRITEs started
+	pushLastLand             int64 // when the last WRITE landed so far
+
 	// EncodeInstanceIDs are the encoders the router chose for a multimodal request, in the
 	// router's order (x-llm-d-encoder-hosts-ports), empty when it was not encoded.
 	EncodeInstanceIDs []InstanceID

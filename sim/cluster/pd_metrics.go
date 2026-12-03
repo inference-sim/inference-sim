@@ -73,7 +73,13 @@ type PDMetrics struct {
 	// transfer duration (TransferDuration) is the time from the first WRITE's start to the last's
 	// landing, and its queueing delay what the contended links added to the WRITEs alone.
 	P2PHandoffs, P2PHandoffsWithoutWrite, P2PWrites int
-	P2PWriteTotal                                   float64
+	// PushHandoffs counts requests whose pair ran as SGLang's disaggregation does (PDPush) and
+	// whose transfer completed, and PushWrites the WRITEs that landed for them. Their transfer
+	// duration (TransferDuration) is the time from the first WRITE's start to the last's landing,
+	// and its queueing delay what the contended links added to the WRITEs alone; a pair that
+	// needed no WRITE supplies a transfer of no time.
+	PushHandoffs, PushWrites int
+	P2PWriteTotal            float64
 	// CPUTierHitRate is, per pool, the share of looked-up prompt tokens the pool's CPU
 	// offload tier served (reloaded tokens over looked-up tokens, summed over the pool's
 	// instances), keyed "prefill" and "decode"; absent for a pool with no lookups.
@@ -126,6 +132,7 @@ func CollectPDMetrics(
 	var ttftValues, transferValues, delayValues []float64
 	var disaggCount, droppedAtDecodeKV int
 	var p2pHandoffs, p2pNoWrite, p2pWrites int
+	var pushHandoffs, pushWrites int
 	var p2pTotal float64
 
 	for _, p := range sorted {
@@ -156,6 +163,15 @@ func CollectPDMetrics(
 		//
 		// A p2p handoff is not a pull of the cluster's: the decode engine loads the prompt from
 		// the prefill engine's WRITE, so its transfer is the WRITE (first start to last landing).
+		if p.Push {
+			if p.TransferCompleteTime > 0 {
+				pushHandoffs++
+				pushWrites += p.PushWrites
+				transferValues = append(transferValues, float64(p.TransferCompleteTime-p.TransferStartTime))
+				delayValues = append(delayValues, float64(p.PushWriteQueueDelayTicks))
+			}
+			continue
+		}
 		if p.P2P {
 			if p.TransferCompleteTime > 0 {
 				p2pHandoffs++
@@ -192,6 +208,7 @@ func CollectPDMetrics(
 		TransferQueueDelayP90: percentileOf(delayValues, 90),
 		CPUTierHitRate:        collectPoolCPUTierHitRate(poolMembership, metricsByID),
 		P2PHandoffs:           p2pHandoffs, P2PHandoffsWithoutWrite: p2pNoWrite, P2PWrites: p2pWrites, P2PWriteTotal: p2pTotal,
+		PushHandoffs: pushHandoffs, PushWrites: pushWrites,
 	}
 
 	pd.PrefillThroughput, pd.DecodeThroughput, pd.LoadImbalanceRatio =
