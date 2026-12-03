@@ -1,6 +1,6 @@
 ---
 name: blis-vllm-upgrade
-description: Move BLIS to a new upstream vLLM tag or commit with `/blis-vllm-upgrade <tag or commit>`. Ports every upstream change that BLIS models, keeps every feature and every answered setup, proves conformance against the real vLLM with the oracle, protects accuracy with a tiered check, and refits coefficients and updates the catalog when the release needs it. Delivers one draft PR, with the upgrade checklist in its description.
+description: Move BLIS to a new upstream vLLM tag or commit with `/blis-vllm-upgrade <tag or commit>`. Ports every upstream change that BLIS models, keeps every feature and every answered setup, proves conformance against the real vLLM with the oracle, protects accuracy with a tiered check, and updates the catalog. A needed coefficient refit follows in its own small PR. Delivers one draft PR, with the upgrade checklist in its description.
 ---
 
 # BLIS vLLM upgrade
@@ -18,13 +18,13 @@ Run the commands below from `engines/vllm/`, as CI does. The exception is `engin
 
 The upgrade is done only when ALL of these are true. Never defer one to a follow-up issue.
 
-1. **The new release runs.** The vLLM entry in `stack.json`, the oracle lock and every ported file name the new tag and commit. The dashboard's deployment set runs on the new release: each answered point is answered, or is refused by name with a reason the new release forces.
+1. **The new release runs.** The vLLM entry in `stack.json`, the oracle lock and every ported file name the new tag and commit. The dashboard's deployment set runs on the new release: each answered point is still answered. The one exception is a point that uses a feature the new release removes or breaks upstream. It may become refused by name, but only with the upstream commit cited and the point listed in the PR. Such points are the only loss allowed by finishes 3 and 5.
 2. **Conformance holds.** Every oracle tier passes at zero mismatches against traces recorded from the real vLLM at the new commit (VLM-1; the `oracle-vllm` workflow, `.github/workflows/oracle-vllm.yml`, jobs `oracle-scenarios`, `oracle-inertness`, `oracle-fuzz`). Every trace that changed has a `golden-reviewed: <trace>: <reason>` trailer with the upstream reason (FID-3).
-3. **No feature is lost.** `engines/vllm/surface.json` and `engines/vllm/fields.json` are regenerated from the new tree (`engines/vllm/tools/surface/gen_surface.py`, `engines/vllm/fields/gen_fields.py`). Every new or changed item is modelled, proven inert, or refused with an issue (VLM-3, VLM-4, VLM-7). Nothing that was modelled before becomes "not modelled".
+3. **No feature is lost.** `engines/vllm/surface.json` and `engines/vllm/fields.json` are regenerated from the new tree (`engines/vllm/tools/surface/gen_surface.py`, `engines/vllm/fields/gen_fields.py`). Every new or changed item is modelled, proven inert, or refused with an issue (VLM-3, VLM-4, VLM-7). Nothing that was modelled before becomes "not modelled", except a feature that upstream removes (finish 1).
 4. **Accuracy does not drop.** The final full check (Tier C below) shows no lost point and no worse error, with the gates written down before the data.
-5. **Coverage does not drop, and grows where the release allows.** Count answered points per source (accuracy dashboard, InferenceX, configiq) before and after.
-6. **Refit and catalog are current.** Coefficients are refitted when the release changes a priced kernel. Catalog entries are added for models the release newly supports. Each change has its source and a held-out check (step 5).
-7. **Cost does not regress.** Wall time, CPU time and peak RSS against the old pin, on one real-size agentic replay (`/usr/bin/time -l`, `GODEBUG=gctrace=1`).
+5. **Coverage does not drop, and grows where the release allows.** Count answered points per source (accuracy dashboard, InferenceX, configiq) before and after. Upstream-forced refusals (finish 1) are counted apart and do not count as a drop.
+6. **The catalog is current, and the coefficients still fit.** Catalog entries are added for models the release newly supports. The PR keeps the old coefficients, so it is a verification change (DEV-12). If the release changes a priced kernel so much that the old coefficients no longer fit, a refit follows in a small follow-up PR, which is a validation change (step 5).
+7. **Cost does not regress.** On one pinned real-size agentic replay, run on the same machine for both pins, take the median of 3 runs of wall time, CPU time and peak RSS. The gate is at most +10% on each, written down before the runs. Measure with `/usr/bin/time -v` on Linux or `/usr/bin/time -l` on macOS, and the live heap with `GODEBUG=gctrace=1`.
 
 ## Steps
 
@@ -54,7 +54,7 @@ The upgrade is done only when ALL of these are true. Never defer one to a follow
 
 ### 2. Port, in small pieces
 
-Group the checklist rows into about 4 to 6 **stages** in dependency order. For example: (1) the scheduler and KV; (2) connectors and offload; (3) spec decode; (4) DP and EP; (5) catalog models; (6) the refit, always last. The port stages are scored with the old coefficients, so a refit cannot hide a port bug. Each stage is a series of small **steps**, one per row. For each step:
+Group the checklist rows into about 4 to 6 **stages** in dependency order. For example: (1) the scheduler and KV; (2) connectors and offload; (3) spec decode; (4) DP and EP; (5) catalog models. Every stage is scored with the old coefficients, so the PR's numbers show the port alone. Each stage is a series of small **steps**, one per row. For each step:
 - Port the upstream change line for line. Keep vLLM's licence header and the provenance line.
 - Run the oracle tier for that row and the targeted Go tests locally. Get zero mismatches before the next step.
 - **What to port.** Start fresh at every upgrade: go through every feature and setting of the new release (the regenerated `surface.json` and field list). Do not inherit old labels; they may be wrong or out of date. Each item gets a decision for this release, with its reason and its evidence (code at the new commit, a test, or a run) in the checklist.
@@ -85,8 +85,12 @@ Simulating is cheap and scoring is slow. So simulate first, and score only the p
   4. A control that moved means the impact map is wrong. Widen the selection to the whole sample.
   5. Score only the deployments that moved, against the gates written before the data (for example: no point lost; TTFT within ±10% per point; TPOT within ±1% per point). Explain any larger move by an upstream change in the checklist, or treat it as a bug.
 - **After the last stage:** simulate the whole sample against the old pin, and score only what moved. This catches interactions between stages.
-- **Tier C (always, once, on the final head, after self-review and team review):** the full accuracy-dashboard night, configiq's scorecard and the InferenceX lane, old pin against new pin, on the same points. The stage samples are early warnings and never replace it. They catch most problems, so Tier C should pass. If it fails, fix the problem, get the delta re-reviewed, and run Tier C again. The PR shows the stage sample tables, so reviewers see numbers before they approve.
-- Run the accuracy checks yourself, and read the numbers. Do not trust a status line.
+- **Tier C (always, once, on the final head, after the team has approved the code):** the full accuracy-dashboard night, configiq's scorecard and the InferenceX lane, old pin against new pin, on the same points. The stage samples are early warnings and never replace it. They catch most problems, so Tier C should pass.
+  - Commit its gates (no point lost; error not worse; the per-point tolerances) before it runs (X8).
+  - Run it only through the dashboard's own workflows (D7). The PR's code produces only a predictions file. The dashboard's default-branch job scores it and returns aggregates. The agent never reads held units or private rows, and never runs PR code where the dashboard's secrets are.
+  - Post the Tier C table on the PR. A reviewer then confirms it at the same head. Merge only after that.
+  - If Tier C fails: fix the problem, get the delta reviewed, and run Tier C again.
+- Read the numbers yourself. Do not trust a status line.
 
 ### 4. Coverage
 
@@ -95,9 +99,15 @@ Simulating is cheap and scoring is slow. So simulate first, and score only the p
 
 ### 5. Refit and catalog
 
-- Start from the report's coefficients part: the coefficients whose kernel code changed. Refit only what the release changed: a new default backend, a new MoE or attention kernel, new CUDA-graph or chunking defaults. Get the measurements from the release's own data (vLLM CI performance runs, InferenceX rows at the new version). Give each one its source URL plus commit or sha256.
-- Do the refit as the last stage, after the port is scored with the old coefficients. Evaluate it on held-out data: model-chip groups it was not fitted on, and preferably a source other than the one it was fitted on. Scoring a refit on the same InferenceX rows it was fitted on is not a held-out check. Keep the old coefficients if the refit is not better, and record why.
-- Catalog: add the models the release newly supports and the dashboard measures. For each one, run phases 1, 2, 4 and 5 of the onboard-model skill (#2778) at the new pin. This upgrade moves the pin, and the refit stage is the explicit go-ahead that its Phase 3 asks for. Check FID-7 for each one (resident weights equal what upstream allocates; its CI check does not exist yet, so check it by hand).
+- The upgrade PR keeps the old coefficients. Start from the report's coefficients part: the coefficients whose kernel code changed. If the port's numbers show that the old coefficients no longer fit (for example a new default attention or MoE kernel), list them in the PR. Then do the refit in a small follow-up PR, which is a validation change (DEV-12).
+- The refit PR:
+  - uses the release's own measurements (vLLM CI performance runs, InferenceX rows at the new version), each with its source URL plus commit or sha256;
+  - trains only on the rows the dashboard's ledger gives a fit or select role;
+  - commits its success gate before it reads held-out data (X8);
+  - is scored on held units only through the dashboard's gate job (D7).
+  
+  Keep the old coefficients if the refit is not better.
+- Catalog: add the models the release newly supports and the dashboard measures. For each one, run phases 1, 2, 4 and 5 of the onboard-model skill (#2778) at the new pin. This upgrade moves the pin. Its Phase 3 (no refit unless asked) holds: a needed refit goes to the follow-up PR. Check FID-7 for each one (resident weights equal what upstream allocates; its CI check does not exist yet, so check it by hand).
 
 ### 6. PR and review
 
@@ -107,11 +117,11 @@ Simulating is cheap and scoring is slow. So simulate first, and score only the p
   - the conformance results;
   - the per-stage sample tables and the Tier C table, against their pre-written gates;
   - the coverage change by reason;
-  - the refit and catalog evidence;
+  - the catalog evidence, and any coefficients the follow-up refit must cover;
   - the cost table.
 - Self-review with `/blis-pr-review`. Check the invariant registry (`substrate/contracts/invariants/`) and the cost table. Fix what it finds.
-- Team review: a maintainer comments `@claude /auto-review` on the PR (#2784). It reviews again after each push or comment, until the PR is merged or closed. Answer every finding with a fix or with evidence.
-- Then run Tier C. Never merge.
+- Team review: a maintainer comments `@claude /auto-review` on the PR (#2784). It reviews again after each push or comment, until the PR is merged or closed. Answer every finding with a fix or with evidence. The team approves the code before Tier C, so Tier C runs once.
+- Then run Tier C (step 3), post its table, and get a reviewer's confirmation of it at the same head. Never merge.
 - After the release: bump the downstream pins (for example blis-config-search) and run their smoke checks.
 
 ## How to run it: a lightweight PR workflow, not a long loop
@@ -125,7 +135,7 @@ One agent delivers the PR in chunks. It does not run as an open-ended loop.
    - the canary on every step (local);
    - the impact-based sample check per stage;
    - the whole sample after the last stage;
-   - Tier C once, after all reviews.
+   - Tier C once, after the team approves the code; then a reviewer confirms its table.
 5. Self-review at the end of each stage. Do the full self-review before asking for team review.
 
 Lessons from the 0.32 port:
