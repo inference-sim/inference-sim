@@ -119,6 +119,10 @@ type frontReport struct {
 	// training support and some dimension is not one that training varied. Extrapolated is true when one is class (c).
 	Dimensions   []frontDimension `json:"dimensions,omitempty"`
 	Extrapolated bool             `json:"extrapolated,omitempty"`
+	// FrontBasis is "simulator" when rule R applied (design 15.1): every dimension along which the points differ, other than load, is class
+	// (b), so the fronts, front scores and pair probabilities above are the simulator's own (1, 0 or 0.5 from its predicted values and the
+	// artifact's epsilon), and the stage's are beside them (stage_fronts of each point, stage_p_* of each pair). Absent otherwise.
+	FrontBasis string `json:"front_basis,omitempty"`
 	// ClassBPairs gives, for each front and each pair of points that differ only along class (b) dimensions, the stage's verdict and the
 	// simulator's own, and marks the pair where they disagree.
 	ClassBPairs []frontVerdictPair `json:"class_b_pairs,omitempty"`
@@ -179,6 +183,8 @@ type frontPoint struct {
 	LogT *float64 `json:"log_p90_ttft_ms,omitempty"`
 	// Fronts is keyed by front name.
 	Fronts map[string]frontMembership `json:"fronts,omitempty"`
+	// StageFronts is the stage's own membership, given beside Fronts when the simulator's own front is reported (rule R).
+	StageFronts map[string]frontMembership `json:"stage_fronts,omitempty"`
 }
 
 type frontMembership struct {
@@ -209,6 +215,9 @@ type frontPairProb struct {
 	// Extrapolated: the pair differs along a class (c) dimension, one that training did not vary and the simulator does not model with
 	// upstream code.
 	Extrapolated bool `json:"extrapolated,omitempty"`
+	// StageADominatesB and StageBDominatesA are the stage's probabilities, given beside the simulator's own when rule R applies.
+	StageADominatesB *float64 `json:"stage_p_a_dominates_b,omitempty"`
+	StageBDominatesA *float64 `json:"stage_p_b_dominates_a,omitempty"`
 }
 
 // refusal is the document of a point the simulator refused to simulate.
@@ -360,12 +369,27 @@ func runFront(w io.Writer, o frontOptions) error {
 		if err != nil {
 			return fmt.Errorf("front: %w", err)
 		}
+		stageMem, stagePi := mem, pi
+		simOwn := false
+		if support != nil && support.SimulatorOwn && allSimulated(report, placed) {
+			if sm, sp, ok := stage.SimulatorFront(f, points); ok {
+				mem, pi, simOwn = sm, sp, true
+				out.FrontBasis = "simulator"
+			}
+		}
 		for k, ri := range placed {
 			if !mem[k].Answered && !mem[k].Estimated {
 				report[ri].Fronts[string(f)] = frontMembership{} // placed on no front: the stage has no fallback for it
 				continue
 			}
 			report[ri].Fronts[string(f)] = frontMembership{Answered: mem[k].Answered, Estimated: mem[k].Estimated, OnFront: mem[k].OnFront, FrontScore: mem[k].FrontScore}
+			if simOwn {
+				if report[ri].StageFronts == nil {
+					report[ri].StageFronts = map[string]frontMembership{}
+				}
+				sm := stageMem[k]
+				report[ri].StageFronts[string(f)] = frontMembership{Answered: sm.Answered, Estimated: sm.Estimated, OnFront: sm.OnFront, FrontScore: sm.FrontScore}
+			}
 		}
 		for _, pr := range pairs {
 			a, b := local[pr[0]], local[pr[1]]
@@ -374,12 +398,17 @@ func runFront(w io.Writer, o frontOptions) error {
 			}
 			basis := stage.PairBasis(f, points[a], points[b])
 			_, _, anyC := support.pairClass(pr[0], pr[1])
-			out.Pairs = append(out.Pairs, frontPairProb{Front: string(f), A: pr[0], B: pr[1], ADominatesB: pi[a][b], BDominatesA: pi[b][a],
+			pp := frontPairProb{Front: string(f), A: pr[0], B: pr[1], ADominatesB: pi[a][b], BDominatesA: pi[b][a],
 				Basis: string(basis), Estimated: basis == decision.BasisFallback, Extrapolated: anyC,
-				Certified: pairCertified(stage, f, report[placed[a]], report[placed[b]], points[a], points[b])})
+				Certified: pairCertified(stage, f, report[placed[a]], report[placed[b]], points[a], points[b])}
+			if simOwn {
+				sab, sba := stagePi[a][b], stagePi[b][a]
+				pp.StageADominatesB, pp.StageBDominatesA = &sab, &sba
+			}
+			out.Pairs = append(out.Pairs, pp)
 		}
 		if support != nil {
-			out.ClassBPairs = append(out.ClassBPairs, classBPairs(stage, f, support, report, placed, points, mem, pi)...)
+			out.ClassBPairs = append(out.ClassBPairs, classBPairs(stage, f, support, report, placed, points, stageMem, stagePi)...)
 		}
 	}
 	out.Certification = certificationReport(stage, art, fronts, report, placed, points)
@@ -750,4 +779,14 @@ func classBPairs(stage *decision.Stage, f decision.Front, support *frontSupportR
 		}
 	}
 	return out
+}
+
+// allSimulated reports whether the simulator simulated every point the stage places: rule R needs its verdict on each.
+func allSimulated(report []frontPoint, placed []int) bool {
+	for _, ri := range placed {
+		if report[ri].Basis != basisSimulated {
+			return false
+		}
+	}
+	return true
 }
