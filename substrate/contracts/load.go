@@ -21,6 +21,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/evaluation"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/homes"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/kernelimpls"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/measurement"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
@@ -96,7 +97,7 @@ func LoadBundle(path string) (*scenario.Scenario, *deployment.Deployment, error)
 			return nil, nil, fmt.Errorf("%s is empty: a kernel needs a scenario and the "+
 				"deployment applied to it", path)
 		}
-		return nil, nil, fmt.Errorf("decoding the scenario in %s: %w", path, err)
+		return nil, nil, fmt.Errorf("decoding the scenario in %s: %w", path, homes.Annotate(err, homes.Scenario))
 	}
 
 	var dep deployment.Deployment
@@ -105,7 +106,7 @@ func LoadBundle(path string) (*scenario.Scenario, *deployment.Deployment, error)
 			return nil, nil, fmt.Errorf("%s holds a scenario but no deployment: the pools "+
 				"a kernel prices live in a second YAML document, separated by `---`", path)
 		}
-		return nil, nil, fmt.Errorf("decoding the deployment in %s: %w", path, err)
+		return nil, nil, fmt.Errorf("decoding the deployment in %s: %w", path, homes.Annotate(err, homes.Deployment))
 	}
 	if err := dec.Decode(&yaml.Node{}); !errors.Is(err, io.EOF) {
 		return nil, nil, fmt.Errorf("%s holds more than a scenario and a deployment: a third "+
@@ -296,7 +297,10 @@ func LoadWorkloadSpec(path string) (*workload.Spec, error) {
 }
 
 // LoadFrame reads a frame document (design §8.6). It does not validate; call Validate.
-func LoadFrame(path string) (*frame.Document, error) { return loadFile(path, frame.Parse) }
+func LoadFrame(path string) (*frame.Document, error) {
+	f, err := loadFile(path, frame.Parse)
+	return f, homes.Annotate(err, homes.Frame)
+}
 
 // LoadCatalogWorkload reads one catalog workloads/<name>.yaml in either form: a traffic
 // shape, or a replay workload when the file's top-level key is replay:. Both are named
@@ -529,7 +533,11 @@ func decodeStrict(path string, dst any) error {
 // convert exactly to its field, a non-finite number, a repeated key and a recursive alias
 // (validate.CheckNode).
 func decodeStrictBytes(path string, data []byte, dst any) error {
-	return validate.DecodeStrict(path, data, dst)
+	err := validate.DecodeStrict(path, data, dst)
+	if d, ok := homes.DocumentOf(dst); ok {
+		err = homes.Annotate(err, d)
+	}
+	return err
 }
 
 // loadFile reads path and decodes it with parse.
