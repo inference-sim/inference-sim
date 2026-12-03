@@ -1343,7 +1343,10 @@ jobs:
       # The upgrade report (design 12.4) over synthetic trees. engines/upgrade is a path no class of
       # scripts/ci-changes.sh names, so a change there runs every group, this one included.
       - name: The upgrade report's tests
-        run: python3 -I engines/upgrade/test_upgrade_report.py
+        run: |
+          set -euo pipefail
+          python3 -I engines/upgrade/test_upgrade_report.py
+          python3 -I engines/vllm/tools/reversion/test_reversion.py
 
   # The race detector over the packages of the vLLM engine that start goroutines. The guard fails
   # when a package with a concurrency primitive is in neither the raced list nor EXCLUDED, so a
