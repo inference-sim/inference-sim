@@ -138,17 +138,6 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	}, nil
 }
 
-// sglangServedRoles are the roles the SGLang engine declares it serves (sglangengine.Roles), in the
-// engine contract's words. The engine states them without being built, so the host can refuse a
-// pool of a role the engine does not serve before it builds anything for it.
-func sglangServedRoles() []engine.Role {
-	var out []engine.Role
-	for _, r := range sglangengine.Roles() {
-		out = append(out, engine.Role(r))
-	}
-	return out
-}
-
 // sglangFactory is the SGLang engine's factory over the run's opened data.
 func sglangFactory(data *load.Data) engine.Factory {
 	return sglangengine.FactoryFor(sglangHost{data: data})
