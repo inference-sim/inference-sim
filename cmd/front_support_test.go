@@ -260,3 +260,30 @@ func TestAnArtifactWithAnUnknownTrainingSupportDimensionIsRefused(t *testing.T) 
 		t.Fatal("an artifact that names a dimension blis front does not compare was loaded")
 	}
 }
+
+// The artifact shipped with this build records its training support, and a case that varies only the router, which no training row varied,
+// is class (b) under it.
+func TestTheShippedArtifactClassifiesARouterOnlyCase(t *testing.T) {
+	_, art, err := decision.LoadShipped(decision.DefaultEpsilon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if art.TrainingSupport == nil || !art.TrainingSupport.Varied("tp") {
+		t.Fatalf("the shipped artifact records no training support, or not that tp varied: %+v", art.TrainingSupport)
+	}
+	for _, d := range []string{"router", "scheduler", "instances"} {
+		if art.TrainingSupport.Varied(d) {
+			t.Errorf("%s is no column of the training table and cannot have varied", d)
+		}
+	}
+	base, _ := aRealResult(t, "4")
+	dir := t.TempDir()
+	files := []string{
+		writeFrontResult(t, dir, routed(t, base, "x", "one", 100, 10, 100)),
+		writeFrontResult(t, dir, routed(t, base, "y", "two", 150, 8, 80)),
+	}
+	rep := frontOut(t, frontOptions{Epsilon: decision.DefaultEpsilon, Files: files, Context: llamaSizes(t)})
+	if len(rep.Dimensions) != 1 || rep.Dimensions[0].Class != "b" || rep.Extrapolated || len(rep.ClassBPairs) != len(decision.Fronts) {
+		t.Errorf("shipped artifact: %+v extrapolated=%v class (b) pairs %d", rep.Dimensions, rep.Extrapolated, len(rep.ClassBPairs))
+	}
+}

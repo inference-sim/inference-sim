@@ -796,3 +796,50 @@ def test_a_context_file_that_states_a_data_source_is_refused(tmp_path):
         F.read_context(str(p))
     json.dump({"*": {"m_tot": 3.4, "lisl": 7.0}}, open(p, "w"))
     assert F.read_context(str(p)) == {"*": {"m_tot": 3.4, "lisl": 7.0}}
+
+
+# ------------------------------------------------------------------ the training support (DEC-5)
+def support_rows(spec):
+    """Points of a training set. `spec` is a list of (case, overrides of the configuration columns); the columns not overridden are constant."""
+    base = dict(kind=0, lconc=math.log(16), tp=math.log(4), ep=0.0, dp=0.0, gpus=math.log(4), pd=0.0, spec=0.0, seqs=math.log(256), btok=math.log(8192),
+                pdfrac=float("nan"), m_tot=3.0, m_act=3.0, c_hbm=80.0, c_bw=3.0, c_fp8=2.0, engine=0, lisl=7.0, losl=6.0)
+    rows = []
+    for i, (case, over) in enumerate(spec):
+        rows.append(dict(id=f"p{i}", case=case, group="m|c", unit=f"u{i}", role="fit", source=None, pair_rule="all", config="{}", external=False, ok=True,
+                         V=[1.0, 1.0, -1.0], S=[1.0, 1.0, -1.0], origin="base", keep=True, why="", **dict(base, **over)))
+    return F.Points(rows)
+
+
+def test_a_training_set_in_which_only_tp_varies_records_exactly_tp():
+    P = support_rows([("c1", dict(tp=math.log(t))) for t in (1, 2, 8)] + [("c2", dict(tp=math.log(t))) for t in (2, 4)])
+    sup = F.training_support(P, np.ones(P.n, bool))
+    assert sorted(sup["dimensions"]) == ["tp"]
+    assert sup["dimensions"]["tp"] == {"min": 1.0, "max": 8.0}
+
+
+def test_a_dimension_that_differs_only_between_cases_did_not_vary_in_training():
+    # every case holds its own constant ep and engine, and the cases differ: nothing varied within a case
+    P = support_rows([("c1", dict(ep=0.0, engine=0)), ("c1", dict(ep=0.0, engine=0)), ("c2", dict(ep=math.log(8), engine=1)), ("c2", dict(ep=math.log(8), engine=1))])
+    assert F.training_support(P, np.ones(P.n, bool))["dimensions"] == {}
+
+
+def test_only_the_points_that_trained_count_toward_the_support_and_codes_are_named():
+    P = support_rows([("c1", dict(kind=0)), ("c1", dict(kind=3)), ("c1", dict(kind=1, spec=1.0))])
+    used = np.array([True, True, False])
+    sup = F.training_support(P, used)
+    assert sup["dimensions"] == {"layout_kind": {"values": ["tp", "pd"]}}
+
+
+def test_the_support_names_only_dimensions_blis_front_compares_and_never_the_instance_count_router_or_scheduler():
+    assert set(F.SUPPORT_COLUMNS) <= set(json.load(open(os.path.join(TESTDATA, "support_dimensions.json"))))
+    assert not {"instances", "router", "scheduler"} & set(F.SUPPORT_COLUMNS)
+
+
+def test_the_artifact_records_the_support_of_its_training_data(tmp_path):
+    rows = subset_table()
+    out = tmp_path / "shipped"
+    art = F.run(F.parser().parse_args(["--out", str(out), "--writer-commit", COMMIT, "--replaces", "none", "--cv-by", "case", *base_args(tmp_path, rows)]))
+    dims = art["training_support"]["dimensions"]
+    assert dims and set(dims) <= set(F.SUPPORT_COLUMNS)
+    assert not {"instances", "router", "scheduler"} & set(dims)
+    assert json.load(open(out / "artifact.json"))["training_support"] == art["training_support"]

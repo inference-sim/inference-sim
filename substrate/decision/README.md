@@ -63,7 +63,7 @@ training table's own figures, not the catalog's datasheet values, which differ s
 
 ### The training support
 
-`training_support` (optional, `{"dimensions": {name: {min, max} or {values}}}`) records each configuration dimension that varied within the
+`training_support` (optional; the writer records it: a dimension that is a column of the training table and varied within a training case; the instance count, router and scheduler are not columns, so they are never listed, `{"dimensions": {name: {min, max} or {values}}}`) records each configuration dimension that varied within the
 training cases, with its range (DEC-5). The names are `decision.SupportDimensions`: engine, layout_kind, tp, ep, dp, pd, speculative,
 max_num_seqs, max_num_batched_tokens, concurrency, instances, router, scheduler. A listed dimension varied; an unlisted one did not.
 With it, `blis front` reports each dimension along which the points of a case differ in a class (design section 15.1): (a) varied in
