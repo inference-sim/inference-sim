@@ -35,6 +35,8 @@ type Req struct {
 
 	// ExtendEnd is the position the request's current extend stops at (extend_end).
 	ExtendEnd int
+	// TmpEndIdx is tmp_end_idx (prefill.py:1693-1697@c4af57ff): where the overlap loop's next send of a chunk ends.
+	TmpEndIdx int
 	// NumMatchedPrefixTokens is the prefix the last match found, capped to leave one token to
 	// compute (num_matched_prefix_tokens).
 	NumMatchedPrefixTokens int

@@ -303,7 +303,7 @@ func nonNilPoll(x []PollRecord) []PollRecord {
 
 // retractionGoldens are the traces in which the decode node retracts: the port refuses retraction
 // by name (#2352), so each is replayed up to the round of the refusal and then skipped.
-var retractionGoldens = map[string]bool{"decode-retract": true}
+var retractionGoldens = map[string]bool{"decode-retract": true, "ov-decode-retract": true}
 
 func TestPDStepsEqualSGLangs(t *testing.T) {
 	files, err := testgz.Glob(filepath.Join(PDGoldenDir, "*.trace.json"))

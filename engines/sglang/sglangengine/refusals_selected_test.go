@@ -73,15 +73,13 @@ func envVar(why, name, v string) selector {
 // (scheduler.py:6225-6247, the conditions the surface list records); overlap is on unless
 // disable_overlap_schedule is set (scheduler.py:500).
 var schedulerLoopSelectors = map[string]selector{
-	"event_loop_pdmux":                  setting("scheduler.py:6225", "enable_pdmux", true),
-	"event_loop_pp":                     setting("scheduler.py:6227", "pp_size", 2),
-	"event_loop_normal":                 setting("scheduler.py:6233: not enable_overlap", "disable_overlap_schedule", true),
-	"event_loop_pp_disagg_prefill":      disagg("prefill", map[string]any{"pp_size": 2}, "pp_size"),
-	"event_loop_overlap_disagg_prefill": disagg("prefill", nil, "disaggregation"),
-	"event_loop_normal_disagg_prefill":  disagg("prefill", map[string]any{"disable_overlap_schedule": true}, "disable_overlap_schedule"),
-	"event_loop_pp_disagg_decode":       disagg("decode", map[string]any{"pp_size": 2}, "pp_size"),
-	"event_loop_overlap_disagg_decode":  disagg("decode", nil, "disaggregation"),
-	"event_loop_normal_disagg_decode":   disagg("decode", map[string]any{"disable_overlap_schedule": true}, "disable_overlap_schedule"),
+	"event_loop_pdmux":                 setting("scheduler.py:6225", "enable_pdmux", true),
+	"event_loop_pp":                    setting("scheduler.py:6227", "pp_size", 2),
+	"event_loop_normal":                setting("scheduler.py:6233: not enable_overlap", "disable_overlap_schedule", true),
+	"event_loop_pp_disagg_prefill":     disagg("prefill", map[string]any{"pp_size": 2}, "pp_size"),
+	"event_loop_normal_disagg_prefill": disagg("prefill", map[string]any{"disable_overlap_schedule": true}, "disable_overlap_schedule"),
+	"event_loop_pp_disagg_decode":      disagg("decode", map[string]any{"pp_size": 2}, "pp_size"),
+	"event_loop_normal_disagg_decode":  disagg("decode", map[string]any{"disable_overlap_schedule": true}, "disable_overlap_schedule"),
 }
 
 func disagg(mode string, more map[string]any, names ...string) selector {

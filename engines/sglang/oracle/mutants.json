@@ -772,9 +772,56 @@
       "new": "_ = cachedEnd",
       "suite": "go",
       "package": "./core/sched"
+    },
+    {
+      "id": "PD44",
+      "guards": "an overlap chunk's KV is sent where process_batch_result_disagg_prefill sends it, up to tmp_end_idx (prefill.py:1357-1363)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "if s.cfg.EnableOverlap && !r.PendingBootstrap {",
+      "new": "if false && !r.PendingBootstrap {",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD45",
+      "guards": "process_prefill_chunk leaves a chunk's send to its result under overlap (prefill.py:1693-1697)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "if computed && s.cfg.EnableOverlap {",
+      "new": "if false && s.cfg.EnableOverlap {",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD46",
+      "guards": "the overlap decode loop holds a destination until its forward is done (decode.py:2398-2442)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "\tif s.cfg.EnableOverlap {\n\t\t// held:",
+      "new": "\tif false {\n\t\t// held:",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD47",
+      "guards": "the overlap loops of a P/D node do not skip the token of a request finishing in flight (scheduler.py:7114)",
+      "file": "core/sched/overlap.go",
+      "old": "|| s.pd != nil || len(s.resultQueue) == 0",
+      "new": "|| len(s.resultQueue) == 0",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD48",
+      "guards": "the held destinations go out when the transfer queue has been polled (decode.py:3863)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "\t// self.publish_pending_metadata(polls) (decode.py:3863).\n\ts.publishPendingMetadata()",
+      "new": "\t// self.publish_pending_metadata(polls) (decode.py:3863).",
+      "suite": "go",
+      "package": "./core/sched"
     }
   ],
   "known_gaps": {
+    "PD44": "inference-sim/inference-sim#2351: a chunk's send moves from process_prefill_chunk to its result's processing under overlap, both inside one loop iteration; only the order against another request's early cached-prefix send in that iteration tells them apart, and no scenario of oracle/scenarios-pd puts the two in one round. Needs a scenario with a chunked prompt and a prefix-cached request admitted in the same batch.",
+    "PD45": "inference-sim/inference-sim#2351: the other half of PD44 (the mutant sends the chunk at process_prefill_chunk, where the normal loop does).",
     "config/models.go:handleModelSpecificAdjustments:||->&&#1:case qwen35Hybrid[r.model.Architecture] || qwen3MoeFamily[r.model.Architecture]:": "T1 rest: inference-sim/inference-sim#2344. Reached only by an architecture that is in exactly one of qwen35Hybrid and qwen3MoeFamily (InternS2MobiusForConditionalGeneration is hybrid-only; Qwen3MoeForCausalLM and Qwen3VLMoeForConditionalGeneration are MoE-family-only); the only accepted Qwen3.5 architecture, Qwen3_5MoeForConditionalGeneration, is in both, so no accepted input tells || from && until a second architecture of the family is accepted.",
     "config/speculative.go:handleEagleFamily:>->>=#2:if topk > 1 && *r.cfg.PageSize > 1 {": "T1 rest: inference-sim/inference-sim#2344. At page size 1 the mutant raises only when the attention backend, as resolved so far, is outside flashinfer, fa3 and triton; every pool the accepted models and attention backends can state resolves to one of those three on SM90 (oracle case dsv3-h200-tp8-mtp-topk2-page1 records fa3), so no accepted input tells the mutant apart until a backend outside the list is accepted.",
     "config/models.go:dsaKVCacheDtypeDefault:!=->==#1:if sinks && kv != \"auto\" && kv != \"bf16\" && kv != \"bfloat16\" {": "T1 rest: inference-sim/inference-sim#2344. Reached only by a DSA model with learnable attention sinks (sinks is true); no model of oracle/serverargs/cases.json has them, and the first one is a model the lowering does not accept yet.",

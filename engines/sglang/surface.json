@@ -7,9 +7,9 @@
  },
  "sites_under": "python/sglang/srt/",
  "counts": {
-  "modelled": 28,
+  "modelled": 30,
   "out_of_scope": 23,
-  "refused": 532
+  "refused": 530
  },
  "items": [
   {
@@ -4982,8 +4982,10 @@
    "name": "event_loop_overlap_disagg_prefill",
    "site": "managers/scheduler.py:7129",
    "condition": "not (disaggregation_mode == DisaggregationMode.NULL) and disaggregation_mode == DisaggregationMode.PREFILL and not (get_parallel().pp_size > 1) and scheduler.enable_overlap",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+   ]
   },
   {
    "id": "scheduler_loop:event_loop_normal_disagg_prefill",
@@ -5011,8 +5013,10 @@
    "name": "event_loop_overlap_disagg_decode",
    "site": "managers/scheduler.py:7136",
    "condition": "not (disaggregation_mode == DisaggregationMode.NULL) and not (disaggregation_mode == DisaggregationMode.PREFILL) and disaggregation_mode == DisaggregationMode.DECODE and not (get_parallel().pp_size > 1) and scheduler.enable_overlap",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2352"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+   ]
   },
   {
    "id": "scheduler_loop:event_loop_normal_disagg_decode",

@@ -54,7 +54,8 @@ func (q *pairQueue) Pop() any {
 type node struct {
 	e        *Engine
 	addr     string
-	inFlight bool
+	inFlight int   // batches launched and not completed
+	lastEnd  int64 // when the last launched batch ends: batches complete in launch order
 	// fates counts the finishes of each request: SIM-7 wants exactly one.
 	fates map[string][]engine.Finished
 	// when is the instant of each finish, firstRun the first batch a request ran in.
@@ -105,11 +106,14 @@ const (
 	kStep
 )
 
+// pdOverlap says whether the pair's engines run SGLang's default overlap loops.
+var pdOverlap = false
+
 func pdEngine(t *testing.T, mode string, page, tokens, rows, extra int) *Engine {
 	t.Helper()
 	chunk := 64
 	a := SchedArgs{PageSize: page, SchedulePolicy: "fcfs", MaxPrefillTokens: 16384, ChunkedPrefillSize: &chunk,
-		DisableRadixCache: mode == "decode", DisableOverlapSchedule: true, ScheduleConservativeness: 1, DisaggregationMode: mode,
+		DisableRadixCache: mode == "decode", DisableOverlapSchedule: !pdOverlap, ScheduleConservativeness: 1, DisaggregationMode: mode,
 		PD: &PDArgs{NumReservedDecodeTokens: 4, DecodePollingInterval: 1, DecodeExtraSlots: extra, TransferBackend: "nixl", AllocationPolicy: "early"}}
 	cfg, err := SchedConfig(a, Runtime{MaxTotalNumTokens: tokens, ReqPoolSize: rows, MaxRunningRequests: rows, ContextLen: 4096,
 		EOSTokenIDs: []int64{100}, VocabSize: 1000}, DefaultEnv())
@@ -175,7 +179,7 @@ func (p *pair) finish(n *node, f engine.Finished) {
 
 // kick steps the node while it has a free slot and its steps start work.
 func (p *pair) kick(n *node) {
-	for !n.inFlight {
+	for n.inFlight < n.e.InFlightLimit() {
 		b, err := n.e.Schedule(p.now)
 		if err != nil {
 			p.t.Fatalf("%s Schedule at %d: %v", n.addr, p.now, err)
@@ -206,19 +210,21 @@ func (p *pair) kick(n *node) {
 			}
 			continue
 		}
-		n.inFlight = true
+		n.inFlight++
 		for _, r := range b.Reqs {
 			if _, ok := n.firstRun[r.ID]; !ok {
 				n.firstRun[r.ID] = p.now
 			}
 		}
 		id, dur := b.ID, n.e.StepTime(b)
-		p.at(p.now+dur, kComplete, func() {
+		end := max(p.now+dur, n.lastEnd)
+		n.lastEnd = end
+		p.at(end, kComplete, func() {
 			res, err := n.e.Complete(id, engine.Outcome{}, p.now)
 			if err != nil {
 				p.t.Fatalf("%s Complete at %d: %v", n.addr, p.now, err)
 			}
-			n.inFlight = false
+			n.inFlight--
 			for _, f := range res.Finished {
 				p.finish(n, f)
 			}
@@ -283,7 +289,26 @@ func (p *pair) lastMsg(kind, to string, room int64) int64 {
 // roomOf is the room send gave request i.
 func roomOf(i int) int { return 500 + i }
 
+// bothLoops runs f once with the normal loops and once with SGLang's default overlap loops.
+func bothLoops(t *testing.T, f func(t *testing.T)) {
+	for _, ov := range []bool{false, true} {
+		name := "normal"
+		if ov {
+			name = "overlap"
+		}
+		t.Run(name, func(t *testing.T) {
+			pdOverlap = ov
+			defer func() { pdOverlap = false }()
+			f(t)
+		})
+	}
+}
+
 func TestPairServesEveryRequestOnBothNodes(t *testing.T) {
+	bothLoops(t, testPairServesEveryRequest)
+}
+
+func testPairServesEveryRequest(t *testing.T) {
 	for _, page := range []int{1, 16} {
 		t.Run(fmt.Sprintf("page%d", page), func(t *testing.T) {
 			pre := pdEngine(t, "prefill", page, 4096, 8, 0)
@@ -352,6 +377,10 @@ func TestPairServesEveryRequestOnBothNodes(t *testing.T) {
 // A prompt the decode node can never hold is dropped at its door with a named fate; the host ends the
 // prefill leg, which finishes as an error too, and the rest of the set is unharmed.
 func TestPairDropsPromptTooLongForDecode(t *testing.T) {
+	bothLoops(t, testPairDropsPromptTooLong)
+}
+
+func testPairDropsPromptTooLong(t *testing.T) {
 	pre := pdEngine(t, "prefill", 1, 4096, 8, 0)
 	dec := pdEngine(t, "decode", 1, 256, 4, 0)
 	p := newPair(t, pre, dec)
@@ -473,4 +502,22 @@ func BenchmarkScheduleWithIdleRequestsWaitingForTheirPeer(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+// An overlap node keeps two batches in flight, the other one: the engine's limit is what the loop's
+// result queue allows (prefill.py:977-1133, decode.py:4108-4183@c4af57ff), and the pair completes
+// the same requests either way.
+func TestPairNodesKeepAsManyBatchesInFlightAsTheirLoopAllows(t *testing.T) {
+	for _, tc := range []struct {
+		overlap bool
+		want    int
+	}{{false, 1}, {true, 2}} {
+		pdOverlap = tc.overlap
+		for _, mode := range []string{"prefill", "decode"} {
+			if got := pdEngine(t, mode, 16, 4096, 4, 4).InFlightLimit(); got != tc.want {
+				t.Errorf("overlap %v, %s node: in-flight limit %d, want %d", tc.overlap, mode, got, tc.want)
+			}
+		}
+	}
+	pdOverlap = false
 }

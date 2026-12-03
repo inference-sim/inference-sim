@@ -37,8 +37,8 @@ var acceptedFields = map[string][]any{
 	// (core/sched/disagg*.go, replayed against oracle/scenarios-pd): the reservation, the poll
 	// cadence, the decode rows beyond the running set, the early allocation policy (the only
 	// one), no optimistic prefill, and the bootstrap port, which only names the address.
-	// The overlap loops of a P/D node are refused by the scheduler (event_loop_overlap_disagg_*), so a
-	// P/D node runs with the normal loop: disable_overlap_schedule, which the scheduler reads.
+	// A P/D node runs the overlap loops (event_loop_overlap_disagg_*, the default) or, with
+	// disable_overlap_schedule, the normal ones; the scheduler reads the setting.
 	"disable_overlap_schedule":                {nil, true, false},
 	"disaggregation_decode_allocation_policy": {"early"},
 	"disaggregation_decode_polling_interval":  nil,

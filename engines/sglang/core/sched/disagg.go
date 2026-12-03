@@ -101,8 +101,6 @@ func validatePD(cfg Config) error {
 		return refuse("HiSparse", DecodeRefusal)
 	case pd.HostReceiveThreshold != nil && *pd.HostReceiveThreshold < 1:
 		return refuse("a decode host receive threshold below 1", DecodeRefusal)
-	case cfg.EnableOverlap:
-		return refuse("the overlap loop of a P/D node (event_loop_overlap_disagg_"+mode+")", refusalFor(mode))
 	case cfg.speculative():
 		return refuse("speculative decoding on a P/D node", refusalFor(mode))
 	case cfg.Mamba != nil:
@@ -418,28 +416,29 @@ func (s *Scheduler) runPD(mode string, arrivals []Arrival, now int, record bool,
 	return rec, nil
 }
 
-// StepPrefill runs one iteration of event_loop_normal_disagg_prefill (prefill.py:868-908@c4af57ff) in
+// StepPrefill runs one iteration of event_loop_normal_disagg_prefill (prefill.py:868-908@c4af57ff), or of
+// event_loop_overlap_disagg_prefill (:977-1133) when overlap scheduling is on, in
 // round now with the given arrivals, and returns what it did: the forward launched, the requests
 // that finished, the state it left, and the calls the backend saw.
 func (s *Scheduler) StepPrefill(arrivals []Arrival, now int) (StepRecord, error) {
-	return s.runPD("prefill", arrivals, now, true, s.iteratePrefill)
+	return s.runPD("prefill", arrivals, now, true, s.prefillLoop())
 }
 
 // AdvancePrefill is StepPrefill without the record: the iteration an engine runs, doing no work
 // beyond SGLang's decisions and the requests whose backend state can have changed.
 func (s *Scheduler) AdvancePrefill(arrivals []Arrival, now int) error {
-	_, err := s.runPD("prefill", arrivals, now, false, s.iteratePrefill)
+	_, err := s.runPD("prefill", arrivals, now, false, s.prefillLoop())
 	return err
 }
 
 // StepDecode runs one iteration of event_loop_normal_disagg_decode (decode.py:4063-4106@c4af57ff).
 func (s *Scheduler) StepDecode(arrivals []Arrival, now int) (StepRecord, error) {
-	return s.runPD("decode", arrivals, now, true, s.iterateDecode)
+	return s.runPD("decode", arrivals, now, true, s.decodeLoop())
 }
 
 // AdvanceDecode is StepDecode without the record.
 func (s *Scheduler) AdvanceDecode(arrivals []Arrival, now int) error {
-	_, err := s.runPD("decode", arrivals, now, false, s.iterateDecode)
+	_, err := s.runPD("decode", arrivals, now, false, s.decodeLoop())
 	return err
 }
 
@@ -482,3 +481,19 @@ func (s *Scheduler) pdStateOf() *PDState {
 }
 
 var _ cache.ReqToTokenPool = (*disagg.DecodeRequestPool)(nil)
+
+// prefillLoop is the iteration of the loop the node runs: the normal one, or the overlap one.
+func (s *Scheduler) prefillLoop() func([]Arrival) {
+	if s.cfg.EnableOverlap {
+		return s.iteratePrefillOverlap
+	}
+	return s.iteratePrefill
+}
+
+// decodeLoop is the iteration of the loop the node runs: the normal one, or the overlap one.
+func (s *Scheduler) decodeLoop() func([]Arrival) {
+	if s.cfg.EnableOverlap {
+		return s.iterateDecodeOverlap
+	}
+	return s.iterateDecode
+}

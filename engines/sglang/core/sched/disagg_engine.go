@@ -124,6 +124,9 @@ func (s *Scheduler) launchPDOnce() (l *Launched) {
 	}
 	if batch != nil {
 		l = &Launched{Forward: s.runBatch(batch), batch: batch, reqs: slices.Clone(batch.Reqs)}
+		if s.cfg.EnableOverlap {
+			s.resultQueue = append(s.resultQueue, batch.snapshot())
+		}
 	}
 	s.last = batch
 	return l
@@ -145,6 +148,14 @@ func (s *Scheduler) CompletePD(step PDStep) (c Completion, err error) {
 	s.finishedThisStep = nil
 	s.pdFinished = nil
 	b := step.Launched.batch
+	if s.cfg.EnableOverlap {
+		// The overlap loop processes the oldest launched result (pop_and_process).
+		if len(s.resultQueue) == 0 {
+			return c, errors.New("sched: no launched pass to complete")
+		}
+		b = s.resultQueue[0]
+		s.resultQueue = s.resultQueue[1:]
+	}
 	c.Emitted = map[string]int{}
 	if s.pd.pf != nil {
 		s.processBatchResultDisaggPrefill(b)

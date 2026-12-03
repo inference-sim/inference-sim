@@ -86,8 +86,6 @@ def copy_no_kv(*args, **kwargs) -> None:
 
 def refused(scenario: dict) -> list:
     bad = []
-    if scenario.get("overlap"):
-        bad.append("overlap loops are a named limitation of oracle/run_pd.py")
     for side in SIDES:
         for k in scenario[side].get("server_args", {}):
             if k in REFUSED_SERVER_ARGS:
@@ -111,7 +109,7 @@ def side_scenario(scenario: dict, side: str) -> dict:
             leg.update(arrival_step=r.get("decode_arrival_step", r["arrival_step"]), max_new_tokens=r["max_new_tokens"])
         reqs.append(leg)
     out = {k: v for k, v in scenario.items() if k not in ("prefill", "decode", "requests")}
-    out.update(requests=reqs, overlap=False)
+    out.update(requests=reqs, overlap=bool(scenario.get("overlap")))
     return out
 
 
@@ -666,7 +664,7 @@ def pd_server_args(scenario: dict, side: str):
         model_path=os.environ["ORACLE_MODEL"], load_format="dummy", skip_tokenizer_init=True, device="cpu",
         attention_backend="torch_native", sampling_backend="pytorch", disable_cuda_graph=True,
         random_seed=scenario["seed"], page_size=sc["page_size"], max_total_tokens=sc["max_total_tokens"],
-        max_running_requests=sc["max_running_requests"], disable_overlap_schedule=True,
+        max_running_requests=sc["max_running_requests"], disable_overlap_schedule=not scenario.get("overlap"),
         disaggregation_mode=side, **extra)
 
 
@@ -704,7 +702,8 @@ def trace_problems(result: dict, scenario: dict) -> list:
             problems.append(f"{side}: finished {sorted(result['finished'][side])}, expected {sorted(expected_of[side])}")
         if not result["shutdown_sent"][side]:
             problems.append(f"{side}: the event loop returned before the harness sent its ShutdownReq")
-    want = {"prefill": "event_loop_normal_disagg_prefill", "decode": "event_loop_normal_disagg_decode"}
+    kind = "overlap" if scenario.get("overlap") else "normal"
+    want = {"prefill": f"event_loop_{kind}_disagg_prefill", "decode": f"event_loop_{kind}_disagg_decode"}
     files = {"prefill": "python/sglang/srt/disaggregation/prefill.py", "decode": "python/sglang/srt/disaggregation/decode.py"}
     forwards = {s: 0 for s in SIDES}
     for step in result["steps"]:

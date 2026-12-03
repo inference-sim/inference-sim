@@ -1845,12 +1845,16 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2451"
   },
   "scheduler_loop:event_loop_overlap_disagg_decode": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2352"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+   ]
   },
   "scheduler_loop:event_loop_overlap_disagg_prefill": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+   ]
   },
   "scheduler_loop:event_loop_overlap_mlx": {
    "status": "refused",

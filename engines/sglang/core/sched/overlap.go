@@ -69,7 +69,9 @@ func (s *Scheduler) overlapIteration(rec *StepRecord) *Batch {
 // queued result commits their last output by length. The decode batch leaves them out, so the
 // step does not decode a token no one will read.
 func (s *Scheduler) reqsFinishingInflight(b *Batch) map[*Req]bool {
-	if !s.cfg.EnableOverlap || len(s.resultQueue) == 0 {
+	// enable_skip_finishing_decode is set by event_loop_overlap only (scheduler.py:2257) and cleared for
+	// every other loop (:7114): a P/D node's overlap loops decode the extra token.
+	if !s.cfg.EnableOverlap || s.pd != nil || len(s.resultQueue) == 0 {
 		return nil
 	}
 	if len(s.resultQueue) != 1 {

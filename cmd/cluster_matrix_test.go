@@ -125,8 +125,6 @@ var matrixClasses = []matrixClass{
 		why: "the tensor-parallel size does not divide the KV head count of a projection that cannot replicate a head"},
 	{id: "heads_not_divisible", re: regexp.MustCompile(`is not divisible by tensor_parallel_size`), step: "tp",
 		why: "the tensor-parallel size does not divide the head count"},
-	{id: "sglang_pd_overlap_not_modelled", re: regexp.MustCompile(`the overlap loop of a P/D node \(event_loop_overlap_disagg_(?:prefill|decode)\) is not modelled`), defect: true,
-		issue: "inference-sim/inference-sim#2351", why: "the SGLang engine models the normal prefill/decode disaggregation loops only; SGLang runs the overlap loops unless overlap scheduling is disabled"},
 	{id: "sglang_pd_not_modelled", re: regexp.MustCompile(`prefill/decode disaggregation is not modelled yet \(inference-sim/(?:blis-sglang|inference-sim)#\d+\)`), defect: true,
 		why: "the SGLang engine does not model prefill/decode disaggregation"},
 	{id: "sglang_pd_not_placeable", re: regexp.MustCompile(`the engine does not implement engine\.Placeable`), defect: true, issue: "inference-sim/inference-sim#2351",

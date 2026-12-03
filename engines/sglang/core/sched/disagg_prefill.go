@@ -290,7 +290,11 @@ func (s *Scheduler) processPrefillChunk(last *Batch) {
 			s.checkpointDisaggPrefill(r)
 		}
 		// check_bootstrap: a request past bootstrap is not pending, and is not polled.
-		if computed {
+		if computed && s.cfg.EnableOverlap {
+			// Delay KV transfer to process_batch_result_disagg_prefill when overlap is enabled, to ensure the
+			// results are resolved (:1693-1697).
+			r.TmpEndIdx = min(r.ExtendEnd, len(r.C.OriginInputIDs))
+		} else if computed {
 			s.sendKVChunk(r, false, nil)
 		}
 	}
@@ -376,6 +380,12 @@ func (s *Scheduler) processBatchResultDisaggPrefill(b *Batch) {
 	for _, r := range b.Reqs {
 		if r == b.ChunkedReq {
 			// being chunked reqs' prefill is not finished; in non-overlap mode KV is sent in process_prefill_chunk.
+			// With overlap it is sent here, up to the end process_prefill_chunk set (:1357-1363). A chunked
+			// request still chunks: the batch that follows this result holds it (inflight_steps > 1, :1349).
+			if s.cfg.EnableOverlap && !r.PendingBootstrap {
+				end := r.TmpEndIdx
+				s.sendKVChunk(r, false, &end)
+			}
 			continue
 		}
 		r.C.OutputIDs = append(r.C.OutputIDs, s.tokenFor(r))
@@ -460,6 +470,36 @@ func (s *Scheduler) iteratePrefill(arrivals []Arrival) {
 		s.pd.forwards = append(s.pd.forwards, s.runBatch(batch))
 		s.processBatchResultDisaggPrefill(batch)
 	} else if s.pdFullyIdle() {
+		s.onIdle()
+	}
+	s.processDisaggPrefillTransferQueue()
+	s.last = batch
+}
+
+// iteratePrefillOverlap is one iteration of event_loop_overlap_disagg_prefill (prefill.py:977-1133@c4af57ff)
+// with its polling options off (their environment variables default off): the next batch is formed and
+// launched before the result of the last is processed, and at most two forwards are in flight.
+func (s *Scheduler) iteratePrefillOverlap(arrivals []Arrival) {
+	for _, a := range arrivals {
+		s.handleGenerateRequest(a)
+	}
+	s.pdMoveBootstrapped()
+	var batch *Batch
+	if len(s.resultQueue) < 2 {
+		batch = s.getNextDisaggPrefillBatchToRun()
+		if batch != nil {
+			for _, r := range batch.Reqs {
+				s.maybeSendCachedPrefixChunk(r)
+			}
+			s.pd.forwards = append(s.pd.forwards, s.runBatch(batch))
+			s.resultQueue = append(s.resultQueue, batch.snapshot())
+		}
+	}
+	if s.last != nil {
+		b := s.resultQueue[0]
+		s.resultQueue = s.resultQueue[1:]
+		s.processBatchResultDisaggPrefill(b)
+	} else if batch == nil && s.pdFullyIdle() {
 		s.onIdle()
 	}
 	s.processDisaggPrefillTransferQueue()

@@ -32,6 +32,14 @@ type decodeReq struct {
 	// num_tokens_pre_allocated).
 	preFill, extendEnd int
 	where              pdWhere
+	// pendingMeta is the destination the overlap loop holds until the forward in flight is done
+	// (decode.py:2398-2442): set by publishDestination, sent by publishPendingMetadata.
+	pendingMeta *pendingMetadata
+}
+
+type pendingMetadata struct {
+	pages []int64
+	aux   int
 }
 
 // pdDecode is DecodePreallocQueue (decode.py:471-3300@c4af57ff) and DecodeTransferQueue (decode.py:3303-4060)
@@ -44,6 +52,8 @@ type pdDecode struct {
 
 	preWatch, trWatch *disagg.Watch
 	preBySeq, trBySeq map[int]*decodeReq
+	// held are the requests of the transfer queue whose metadata the overlap loop has not sent yet.
+	held []*decodeReq
 	// ready are the sequence numbers of the queue's requests that are waiting for input, ascending:
 	// the only ones the preallocation loop looks at.
 	ready []int
@@ -248,10 +258,44 @@ func (s *Scheduler) publishDestination(dr *decodeReq, fill int) {
 	dr.metadataBufferIndex = i
 	row := s.pool.Row(*r.C.KV.ReqPoolIdx)
 	pages := kvToPageIndices(row[0:fill], s.cfg.PageSize)
-	dr.receiver.SendMetadata(pages, i, 0)
+	if s.cfg.EnableOverlap {
+		// held: a forward still in flight may write pages this request was just given, and the peer's
+		// transfer follows no stream, so the destination is sent once the forward is done (decode.py:2398-2442).
+		// The event is recorded on the forward stream; the CPU oracle's completes by the next poll.
+		dr.pendingMeta = &pendingMetadata{pages: pages, aux: i}
+		s.pd.dc.held = append(s.pd.dc.held, dr)
+		return
+	}
+	s.sendMetadata(dr, pages, i)
+}
+
+// sendMetadata is receiver.send_metadata and the record of the call.
+func (s *Scheduler) sendMetadata(dr *decodeReq, pages []int64, aux int) {
+	dr.receiver.SendMetadata(pages, aux, 0)
 	if s.pd.record {
-		s.pd.metadata = append(s.pd.metadata, MetadataRecord{Side: "decode", RID: r.RID(), Room: *r.BootstrapRoom,
-			DstPages: len(pages), PrefixLen: 0, AuxIndex: i})
+		s.pd.metadata = append(s.pd.metadata, MetadataRecord{Side: "decode", RID: dr.req.RID(), Room: *dr.req.BootstrapRoom,
+			DstPages: len(pages), PrefixLen: 0, AuxIndex: aux})
+	}
+}
+
+// publishPendingMetadata is DecodeTransferQueue.publish_pending_metadata (decode.py:3614-3646@c4af57ff): the
+// destinations the overlap loop held go out once their forward is done, in queue order. A request that
+// left the queue (failed) sends nothing.
+func (s *Scheduler) publishPendingMetadata() {
+	d := s.pd.dc
+	if len(d.held) == 0 {
+		return
+	}
+	held := d.held
+	d.held = nil
+	slices.SortFunc(held, func(a, b *decodeReq) int { return a.seq - b.seq })
+	for _, dr := range held {
+		if dr.pendingMeta == nil || dr.receiver == nil {
+			continue
+		}
+		m := dr.pendingMeta
+		dr.pendingMeta = nil
+		s.sendMetadata(dr, m.pages, m.aux)
 	}
 }
 
@@ -434,6 +478,8 @@ func (s *Scheduler) moveTransferred() {
 	for _, dr := range transferred {
 		s.waiting = append(s.waiting, dr.req)
 	}
+	// self.publish_pending_metadata(polls) (decode.py:3863).
+	s.publishPendingMetadata()
 }
 
 // processDecodeQueue is process_decode_queue (decode.py:4541-4597@c4af57ff) for the default path: the queues are polled
@@ -441,6 +487,8 @@ func (s *Scheduler) moveTransferred() {
 func (s *Scheduler) processDecodeQueue() {
 	d := s.pd.dc
 	// try to resume retracted requests: none is ever retracted (a retraction is refused).
+	// Held destinations go out before the queues move (decode.py:4558-4559).
+	s.publishPendingMetadata()
 	d.pollingCount = (d.pollingCount + 1) % s.cfg.PD.DecodePollingInterval
 	if d.pollingCount%s.cfg.PD.DecodePollingInterval == 0 {
 		s.movePreallocated()
@@ -550,6 +598,33 @@ func (s *Scheduler) iterateDecode(arrivals []Arrival) {
 		s.pd.forwards = append(s.pd.forwards, s.runBatch(batch))
 		s.processBatchResult(batch)
 	} else if s.pdFullyIdle() {
+		s.onIdle()
+	}
+	s.last = batch
+}
+
+// iterateDecodeOverlap is one iteration of event_loop_overlap_disagg_decode (decode.py:4108-4183@c4af57ff)
+// with its deferred preallocation off (SGLANG_ENABLE_NV_MEGA_PDDEC_RUNTIME_OPTIMIZATION defaults off): the
+// next decode batch is launched before the result of the last is processed.
+func (s *Scheduler) iterateDecodeOverlap(arrivals []Arrival) {
+	for _, a := range arrivals {
+		s.handleGenerateRequest(a)
+	}
+	s.processDecodeQueue()
+	early := s.shouldProcessLastBatchEarly(s.last)
+	if early {
+		s.popAndProcess()
+	}
+	batch := s.getNextDisaggDecodeBatchToRun()
+	if batch != nil {
+		s.pd.forwards = append(s.pd.forwards, s.runBatch(batch))
+		s.resultQueue = append(s.resultQueue, batch.snapshot())
+	}
+	if s.last != nil {
+		if !early {
+			s.popAndProcess()
+		}
+	} else if batch == nil && s.pdFullyIdle() {
 		s.onIdle()
 	}
 	s.last = batch

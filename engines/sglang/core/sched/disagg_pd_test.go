@@ -568,8 +568,6 @@ func TestPDRefusalsAreNamed(t *testing.T) {
 		{"offload", "decode", func(c *Config) { c.PD.DecodeOffload = yes }, "#2352"},
 		{"hisparse", "decode", func(c *Config) { c.PD.HiSparse = yes }, "#2352"},
 		{"host receive", "decode", func(c *Config) { c.PD.HostReceiveThreshold = &thr }, "#2352"},
-		{"overlap prefill", "prefill", func(c *Config) { c.EnableOverlap = yes }, "#2351"},
-		{"overlap decode", "decode", func(c *Config) { c.EnableOverlap = yes }, "#2352"},
 		{"speculative", "decode", func(c *Config) { c.SpecNumSteps, c.SpecNumDraftTokens = 2, 3 }, "#2352"},
 		{"hicache", "prefill", func(c *Config) { c.HiCache = yes }, "#2351"},
 		{"priority", "prefill", func(c *Config) { c.EnablePriorityScheduling = yes }, "#2351"},
