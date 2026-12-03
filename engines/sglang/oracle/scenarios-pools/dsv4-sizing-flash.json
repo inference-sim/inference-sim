@@ -1593,6 +1593,112 @@
    "available_bytes": 53687091
   },
   {
+   "name": "flash-sliver-0.0005-cap",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 536870
+  },
+  {
+   "name": "flash-sliver-0.0005-ratio",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048,
+    "swa_full_tokens_ratio": 0.5
+   },
+   "available_bytes": 536870
+  },
+  {
+   "name": "flash-sliver-0.001-cap",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 1073741
+  },
+  {
+   "name": "flash-sliver-0.001-ratio",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048,
+    "swa_full_tokens_ratio": 0.5
+   },
+   "available_bytes": 1073741
+  },
+  {
+   "name": "flash-sliver-0.002-cap",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 2147483
+  },
+  {
+   "name": "flash-sliver-0.002-ratio",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048,
+    "swa_full_tokens_ratio": 0.5
+   },
+   "available_bytes": 2147483
+  },
+  {
+   "name": "flash-sliver-0.004-cap",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 4294967
+  },
+  {
+   "name": "flash-sliver-0.004-ratio",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048,
+    "swa_full_tokens_ratio": 0.5
+   },
+   "available_bytes": 4294967
+  },
+  {
+   "name": "flash-swa-floor-refused",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 128,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_full_tokens_ratio": 0.1
+   },
+   "max_total_num_tokens": 2560
+  },
+  {
+   "name": "flash-swa-floor-ok",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 128,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_full_tokens_ratio": 0.1
+   },
+   "max_total_num_tokens": 3840
+  },
+  {
    "name": "flash-page128",
    "model": "deepseek-v4.1-flash",
    "runtime": {
@@ -3041,6 +3147,112 @@
     "chunked_prefill_size": 4096
    },
    "available_bytes": 53687091
+  },
+  {
+   "name": "mixed-sliver-0.0005-cap",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 536870
+  },
+  {
+   "name": "mixed-sliver-0.0005-ratio",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048,
+    "swa_full_tokens_ratio": 0.5
+   },
+   "available_bytes": 536870
+  },
+  {
+   "name": "mixed-sliver-0.001-cap",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 1073741
+  },
+  {
+   "name": "mixed-sliver-0.001-ratio",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048,
+    "swa_full_tokens_ratio": 0.5
+   },
+   "available_bytes": 1073741
+  },
+  {
+   "name": "mixed-sliver-0.002-cap",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 2147483
+  },
+  {
+   "name": "mixed-sliver-0.002-ratio",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048,
+    "swa_full_tokens_ratio": 0.5
+   },
+   "available_bytes": 2147483
+  },
+  {
+   "name": "mixed-sliver-0.004-cap",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 4294967
+  },
+  {
+   "name": "mixed-sliver-0.004-ratio",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048,
+    "swa_full_tokens_ratio": 0.5
+   },
+   "available_bytes": 4294967
+  },
+  {
+   "name": "mixed-swa-floor-refused",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 128,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_full_tokens_ratio": 0.1
+   },
+   "max_total_num_tokens": 2560
+  },
+  {
+   "name": "mixed-swa-floor-ok",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 128,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_full_tokens_ratio": 0.1
+   },
+   "max_total_num_tokens": 3840
   },
   {
    "name": "mixed-page128",
