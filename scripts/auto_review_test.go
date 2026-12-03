@@ -1068,7 +1068,7 @@ func TestAutoReview_CrossVendorQuestionsWhen(t *testing.T) {
 		}
 		return b.String()
 	}
-	big, small, golden := diff("sim/a.go", 300), diff("sim/a.go", 20), diff("testdata/run.golden", 5000)
+	big, small, golden := diff("sim/a.go", 150), diff("sim/a.go", 149), diff("testdata/run.golden", 5000)
 	ask := func(body string) []any { return []any{map[string]any{"login": "alice", "body": body}} }
 	cases := []struct {
 		name    string
@@ -1076,7 +1076,7 @@ func TestAutoReview_CrossVendorQuestionsWhen(t *testing.T) {
 		want    bool
 		minimum float64
 	}{
-		{"first review of a large PR", map[string]any{"mode": "start", "diff": big}, true, 300},
+		{"first review of a large PR", map[string]any{"mode": "start", "diff": big}, true, 150},
 		{"first review of a small PR", map[string]any{"mode": "start", "diff": small}, false, 0},
 		{"generated files do not count", map[string]any{"mode": "start", "diff": small + golden}, false, 0},
 		{"new commits on a large PR", map[string]any{"mode": "step", "new_code": true, "diff": big}, true, 0},

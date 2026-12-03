@@ -334,9 +334,8 @@ def range_diff_identical(text: str) -> bool:
 
 # ── Cross-vendor questions (qa-review) ───────────────────────────────────────────────────────
 
-# A PR this small gets no cross-vendor questions unless the request asks for a thorough review:
-# the same size at which the skill starts its own parallel perspectives.
-QA_MIN_LINES = 300
+# A PR under this many lines gets no cross-vendor questions unless the request asks for them.
+QA_MIN_LINES = 150
 # Files that are generated or bulk data: large, with little to question.
 QA_SKIP_RE = re.compile(r"(^|/)(testdata|vendor|node_modules)/|(^|/)golden|\.golden$|(^|/)go\.sum$|\.lock$"
                         r"|(^|/)package-lock\.json$|\.(csv|tsv|txt|jsonl|parquet|png|jpg|svg|pdf)$", re.IGNORECASE)

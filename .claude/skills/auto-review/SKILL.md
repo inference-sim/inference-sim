@@ -21,7 +21,7 @@ The prompt names a directory, `$AR`. It holds:
 | `delta.diff` | `step` only, when the old head is an ancestor: last reviewed head to new head |
 | `range-diff.txt` | `step` only, after a rebase or force-push: `git range-diff` of old and new |
 | `pr-head/` | A checkout of the PR head. Read, build and test here |
-| `qa.json` | When present: questions another model asked about the whole PR, and a third model's answers (`status`: `CONFIDENT`, `FLAW_FOUND` or `CANNOT_ANSWER`, with `answer` and `evidence`). It is there on a first review and on new commits of a PR of about 300 changed lines or more, or when a request asks for a thorough review. `qa-note.txt` says when it failed |
+| `qa.json` | When present: questions another model asked about the whole PR, and a third model's answers (`status`: `CONFIDENT`, `FLAW_FOUND` or `CANNOT_ANSWER`, with `answer` and `evidence`). It is there on a first review and on new commits of a PR of about 150 changed lines or more (generated and data files excluded), or when a request asks for a thorough review. `qa-note.txt` says when it failed |
 
 Work only from these files and the checkout. Do not fetch comments, reviews or issues from GitHub yourself: the files hold the text you are allowed to read.
 
