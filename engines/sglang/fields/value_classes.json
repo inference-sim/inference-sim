@@ -17317,6 +17317,1448 @@
     ]
    }
   },
+  "speculative_algorithm": {
+   "value_classes": {
+    "type": "enumerated",
+    "covered": [
+     "EAGLE"
+    ]
+   },
+   "basis": {
+    "name": "speculative_algorithm",
+    "kind": "open",
+    "sites": [
+     {
+      "at": "python/sglang/srt/arg_groups/attention_hook.py:98",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "view.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/attention_hook.py:166",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/attention_hook.py:495",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/boundary_reduction.py:73",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "view.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:66",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:77",
+      "op": "NotEq",
+      "values": [
+       "DFLASH"
+      ],
+      "expr": "cfg.speculative_algorithm != 'DFLASH'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/cuda_graph_hook.py:605",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:202",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:203",
+      "op": "In",
+      "values": [
+       "EAGLE",
+       "DSPARK"
+      ],
+      "expr": "cfg.speculative_algorithm in ('EAGLE', 'DSPARK')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:209",
+      "op": "Eq",
+      "values": [
+       "EAGLE"
+      ],
+      "expr": "cfg.speculative_algorithm == 'EAGLE'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:380",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:399",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/glm5_next_hook.py:21",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/hicache_hook.py:158",
+      "op": "In",
+      "values": [
+       null,
+       "DSPARK",
+       "DFLASH"
+      ],
+      "expr": "cfg.speculative_algorithm in (None, 'DSPARK', 'DFLASH')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/hicache_hook.py:248",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/hisparse_hook.py:142",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kimi_k3_hook.py:20",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kimi_k3_hook.py:42",
+      "op": "Eq",
+      "values": [
+       "DSPARK"
+      ],
+      "expr": "cfg.speculative_algorithm == 'DSPARK'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:198",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:276",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:505",
+      "op": "NotIn",
+      "values": [
+       null,
+       "DFLASH",
+       "EAGLE",
+       "EAGLE3"
+      ],
+      "expr": "cfg.speculative_algorithm not in {None, 'EAGLE', 'EAGLE3', 'DFLASH'}"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:639",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:680",
+      "op": "In",
+      "values": [
+       null,
+       "DSPARK",
+       "EAGLE",
+       "EAGLE3",
+       "DFLASH"
+      ],
+      "expr": "cfg.speculative_algorithm in (None, 'DSPARK', 'EAGLE', 'EAGLE3', 'DFLASH')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:700",
+      "op": "In",
+      "values": [
+       "EAGLE",
+       "EAGLE3"
+      ],
+      "expr": "cfg.speculative_algorithm in ('EAGLE', 'EAGLE3')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:726",
+      "op": "In",
+      "values": [
+       "EAGLE",
+       "EAGLE3"
+      ],
+      "expr": "cfg.speculative_algorithm in ('EAGLE', 'EAGLE3')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:735",
+      "op": "In",
+      "values": [
+       "EAGLE",
+       "EAGLE3"
+      ],
+      "expr": "cfg.speculative_algorithm in ('EAGLE', 'EAGLE3')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:846",
+      "op": "In",
+      "values": [
+       "DSPARK",
+       "DFLASH"
+      ],
+      "expr": "cfg.speculative_algorithm in ('DSPARK', 'DFLASH')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:902",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_shard_hook.py:148",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_shard_hook.py:152",
+      "op": "NotEq",
+      "values": [
+       "EAGLE"
+      ],
+      "expr": "cfg.speculative_algorithm != 'EAGLE'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_shard_hook.py:387",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/lora_hook.py:184",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/lora_hook.py:244",
+      "op": "In",
+      "values": [
+       "NGRAM",
+       null
+      ],
+      "expr": "cfg.speculative_algorithm in ['NGRAM', None]"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/lora_hook.py:254",
+      "op": "Eq",
+      "values": [
+       "FROZEN_KV_MTP"
+      ],
+      "expr": "cfg.speculative_algorithm == 'FROZEN_KV_MTP'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/lora_hook.py:269",
+      "op": "Eq",
+      "values": [
+       "DSPARK"
+      ],
+      "expr": "cfg.speculative_algorithm == 'DSPARK'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/mega_moe_hook.py:102",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/mega_moe_hook.py:121",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/mega_moe_hook.py:181",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_override_base.py:343",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/deepseek_v2.py:48",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/ernie55.py:120",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/gigachat35.py:18",
+      "op": "Eq",
+      "values": [
+       "EAGLE"
+      ],
+      "expr": "cfg.speculative_algorithm == 'EAGLE'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/iquest_q1.py:24",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:64",
+      "op": "Eq",
+      "values": [
+       "DSPARK"
+      ],
+      "expr": "cfg.speculative_algorithm == 'DSPARK'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:133",
+      "op": "NotEq",
+      "values": [
+       "DSPARK"
+      ],
+      "expr": "cfg.speculative_algorithm != 'DSPARK'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:185",
+      "op": "NotIn",
+      "values": [
+       null,
+       "DSPARK",
+       "DFLASH"
+      ],
+      "expr": "cfg.speculative_algorithm not in (None, 'DSPARK', 'DFLASH')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:197",
+      "op": "Eq",
+      "values": [
+       "DSPARK"
+      ],
+      "expr": "cfg.speculative_algorithm == 'DSPARK'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:207",
+      "op": "Eq",
+      "values": [
+       "DFLASH"
+      ],
+      "expr": "cfg.speculative_algorithm == 'DFLASH'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:219",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/lfm3.py:22",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/mimo_v2.py:23",
+      "op": "Eq",
+      "values": [
+       "EAGLE"
+      ],
+      "expr": "cfg.speculative_algorithm == 'EAGLE'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:62",
+      "op": "NotIn",
+      "values": [
+       null,
+       "DSPARK",
+       "DFLASH"
+      ],
+      "expr": "cfg.speculative_algorithm not in (None, 'DSPARK', 'DFLASH')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:66",
+      "op": "In",
+      "values": [
+       "DSPARK",
+       "DFLASH"
+      ],
+      "expr": "cfg.speculative_algorithm in ('DSPARK', 'DFLASH')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:74",
+      "op": "Eq",
+      "values": [
+       "DFLASH"
+      ],
+      "expr": "algorithm == 'DFLASH'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:82",
+      "op": "Eq",
+      "values": [
+       "DFLASH"
+      ],
+      "expr": "algorithm == 'DFLASH'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:97",
+      "op": "Eq",
+      "values": [
+       "DSPARK"
+      ],
+      "expr": "algorithm == 'DSPARK'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:106",
+      "op": "Eq",
+      "values": [
+       "DSPARK"
+      ],
+      "expr": "algorithm == 'DSPARK'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/minimax_m3_hip.py:39",
+      "op": "Eq",
+      "values": [
+       "DFLASH"
+      ],
+      "expr": "cfg.speculative_algorithm == 'DFLASH'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/minimax_m3_hip.py:50",
+      "op": "Eq",
+      "values": [
+       "DSPARK"
+      ],
+      "expr": "cfg.speculative_algorithm == 'DSPARK'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/minimax_m3_hip.py:119",
+      "op": "Eq",
+      "values": [
+       "DSPARK"
+      ],
+      "expr": "cfg.speculative_algorithm == 'DSPARK'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/nemotron_h.py:135",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/qwen3_5.py:43",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/qwen4_exp.py:67",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/unlimited_ocr_v2.py:17",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_path_hook.py:281",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/moe_hook.py:439",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/moe_hook.py:719",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "view.speculative_algorithm"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/moe_hook.py:780",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "view.speculative_algorithm"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/muse_spark_hook.py:110",
+      "op": "Eq",
+      "values": [
+       "DFLASH"
+      ],
+      "expr": "cfg.speculative_algorithm == 'DFLASH'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:350",
+      "op": "Eq",
+      "values": [
+       "EAGLE"
+      ],
+      "expr": "cfg.speculative_algorithm == 'EAGLE'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:1039",
+      "op": "Eq",
+      "values": [
+       "EAGLE"
+      ],
+      "expr": "view.speculative_algorithm == 'EAGLE'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:1301",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "view.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:1321",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "view.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/parallel_hook.py:514",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/parallel_hook.py:767",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:195",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "view.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/platform_hook.py:263",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "view.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:148",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:177",
+      "op": "NotIn",
+      "values": [
+       null,
+       "DFLASH",
+       "DSPARK",
+       "EAGLE",
+       "EAGLE3"
+      ],
+      "expr": "cfg.speculative_algorithm not in (None, 'DFLASH', 'DSPARK', 'EAGLE', 'EAGLE3')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:187",
+      "op": "NotIn",
+      "values": [
+       "EAGLE",
+       "EAGLE3",
+       "DFLASH",
+       "DSPARK"
+      ],
+      "expr": "cfg.speculative_algorithm not in ('EAGLE', 'EAGLE3', 'DFLASH', 'DSPARK')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:199",
+      "op": "In",
+      "values": [
+       "EAGLE",
+       "EAGLE3"
+      ],
+      "expr": "cfg.speculative_algorithm in ('EAGLE', 'EAGLE3')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:224",
+      "op": "NotIn",
+      "values": [
+       "EAGLE",
+       "EAGLE3",
+       "DFLASH"
+      ],
+      "expr": "cfg.speculative_algorithm not in ('EAGLE', 'EAGLE3', 'DFLASH')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:249",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:265",
+      "op": "NotIn",
+      "values": [
+       "EAGLE",
+       "EAGLE3",
+       "DSPARK"
+      ],
+      "expr": "cfg.speculative_algorithm not in ('EAGLE', 'EAGLE3', 'DSPARK')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1271",
+      "op": "Eq",
+      "values": [
+       "STANDALONE"
+      ],
+      "expr": "cfg.speculative_algorithm == 'STANDALONE'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1410",
+      "op": "NotIn",
+      "values": [
+       "EAGLE",
+       "EAGLE3"
+      ],
+      "expr": "cfg.speculative_algorithm not in ('EAGLE', 'EAGLE3')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1632",
+      "op": "Eq",
+      "values": [
+       "STANDALONE"
+      ],
+      "expr": "cfg.speculative_algorithm == 'STANDALONE'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:82",
+      "op": "NotIn",
+      "values": [
+       null,
+       "DSPARK",
+       "EAGLE",
+       "EAGLE3",
+       "NGRAM"
+      ],
+      "expr": "cfg.speculative_algorithm not in {None, 'NGRAM', 'EAGLE', 'EAGLE3', 'DSPARK'}"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:87",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:226",
+      "op": "In",
+      "values": [
+       "DSPARK",
+       "DFLASH"
+      ],
+      "expr": "cfg.speculative_algorithm in ('DSPARK', 'DFLASH')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:235",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:385",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:1046",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm"
+     },
+     {
+      "at": "python/sglang/srt/kernel_plugins/amd/binding.py:104",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/kernel_plugins/amd/binding.py:246",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm"
+     },
+     {
+      "at": "python/sglang/srt/kernel_plugins/nvidia/binding.py:765",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is not None"
+     },
+     {
+      "at": "python/sglang/srt/sampling/watermarking/synthid/adapter.py:374",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_algorithm is None"
+     },
+     {
+      "at": "python/sglang/srt/sampling/watermarking/synthid/adapter.py:376",
+      "op": "NotIn",
+      "values": [
+       "EAGLE",
+       "EAGLE3"
+      ],
+      "expr": "cfg.speculative_algorithm not in ('EAGLE', 'EAGLE3')"
+     },
+     {
+      "at": "python/sglang/srt/speculative/adaptive_spec_params.py:58",
+      "op": "NotIn",
+      "values": [
+       "EAGLE",
+       "EAGLE3"
+      ],
+      "expr": "cfg.speculative_algorithm not in ('EAGLE', 'EAGLE3')"
+     }
+    ],
+    "stated": [
+     {
+      "value": "EAGLE",
+      "trace": "core/sched/testdata/golden-sched-spec/basic.trace.json"
+     },
+     {
+      "value": "EAGLE",
+      "trace": "core/sched/testdata/golden-sched-spec/one-step.trace.json"
+     },
+     {
+      "value": "EAGLE",
+      "trace": "core/sched/testdata/golden-sched-spec/five-steps.trace.json"
+     }
+    ],
+    "classes": [
+     {
+      "values": [
+       "DFLASH"
+      ],
+      "compared_at": [
+       "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:77",
+       "python/sglang/srt/arg_groups/hicache_hook.py:158",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:505",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:680",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:846",
+       "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:185",
+       "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:207",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:62",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:66",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:74",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:82",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3_hip.py:39",
+       "python/sglang/srt/arg_groups/muse_spark_hook.py:110",
+       "python/sglang/srt/arg_groups/speculative_hook.py:177",
+       "python/sglang/srt/arg_groups/speculative_hook.py:187",
+       "python/sglang/srt/arg_groups/speculative_hook.py:224",
+       "python/sglang/srt/arg_groups/validation_hook.py:226"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "DSPARK"
+      ],
+      "compared_at": [
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:203",
+       "python/sglang/srt/arg_groups/hicache_hook.py:158",
+       "python/sglang/srt/arg_groups/kimi_k3_hook.py:42",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:680",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:846",
+       "python/sglang/srt/arg_groups/lora_hook.py:269",
+       "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:64",
+       "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:133",
+       "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:185",
+       "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:197",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:62",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:66",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:97",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:106",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3_hip.py:50",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3_hip.py:119",
+       "python/sglang/srt/arg_groups/speculative_hook.py:177",
+       "python/sglang/srt/arg_groups/speculative_hook.py:187",
+       "python/sglang/srt/arg_groups/speculative_hook.py:265",
+       "python/sglang/srt/arg_groups/validation_hook.py:82",
+       "python/sglang/srt/arg_groups/validation_hook.py:226"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "EAGLE"
+      ],
+      "compared_at": [
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:203",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:209",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:505",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:680",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:700",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:726",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:735",
+       "python/sglang/srt/arg_groups/kv_shard_hook.py:152",
+       "python/sglang/srt/arg_groups/model_overrides/gigachat35.py:18",
+       "python/sglang/srt/arg_groups/model_overrides/mimo_v2.py:23",
+       "python/sglang/srt/arg_groups/overrides.py:350",
+       "python/sglang/srt/arg_groups/overrides.py:1039",
+       "python/sglang/srt/arg_groups/speculative_hook.py:177",
+       "python/sglang/srt/arg_groups/speculative_hook.py:187",
+       "python/sglang/srt/arg_groups/speculative_hook.py:199",
+       "python/sglang/srt/arg_groups/speculative_hook.py:224",
+       "python/sglang/srt/arg_groups/speculative_hook.py:265",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1410",
+       "python/sglang/srt/arg_groups/validation_hook.py:82",
+       "python/sglang/srt/sampling/watermarking/synthid/adapter.py:376",
+       "python/sglang/srt/speculative/adaptive_spec_params.py:58"
+      ],
+      "covered_by": [
+       "core/sched/testdata/golden-sched-spec/basic.trace.json",
+       "core/sched/testdata/golden-sched-spec/five-steps.trace.json",
+       "core/sched/testdata/golden-sched-spec/one-step.trace.json"
+      ]
+     },
+     {
+      "values": [
+       "EAGLE3"
+      ],
+      "compared_at": [
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:505",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:680",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:700",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:726",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:735",
+       "python/sglang/srt/arg_groups/speculative_hook.py:177",
+       "python/sglang/srt/arg_groups/speculative_hook.py:187",
+       "python/sglang/srt/arg_groups/speculative_hook.py:199",
+       "python/sglang/srt/arg_groups/speculative_hook.py:224",
+       "python/sglang/srt/arg_groups/speculative_hook.py:265",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1410",
+       "python/sglang/srt/arg_groups/validation_hook.py:82",
+       "python/sglang/srt/sampling/watermarking/synthid/adapter.py:376",
+       "python/sglang/srt/speculative/adaptive_spec_params.py:58"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "FROZEN_KV_MTP"
+      ],
+      "compared_at": [
+       "python/sglang/srt/arg_groups/lora_hook.py:254"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "NGRAM"
+      ],
+      "compared_at": [
+       "python/sglang/srt/arg_groups/lora_hook.py:244",
+       "python/sglang/srt/arg_groups/validation_hook.py:82"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "STANDALONE"
+      ],
+      "compared_at": [
+       "python/sglang/srt/arg_groups/speculative_hook.py:1271",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1632"
+      ],
+      "covered_by": []
+     },
+     {
+      "unset": true,
+      "compared_at": [
+       "python/sglang/srt/arg_groups/attention_hook.py:98",
+       "python/sglang/srt/arg_groups/attention_hook.py:166",
+       "python/sglang/srt/arg_groups/attention_hook.py:495",
+       "python/sglang/srt/arg_groups/boundary_reduction.py:73",
+       "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:66",
+       "python/sglang/srt/arg_groups/cuda_graph_hook.py:605",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:202",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:380",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:399",
+       "python/sglang/srt/arg_groups/glm5_next_hook.py:21",
+       "python/sglang/srt/arg_groups/hicache_hook.py:158",
+       "python/sglang/srt/arg_groups/hicache_hook.py:248",
+       "python/sglang/srt/arg_groups/hisparse_hook.py:142",
+       "python/sglang/srt/arg_groups/kimi_k3_hook.py:20",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:198",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:276",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:505",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:639",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:680",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:902",
+       "python/sglang/srt/arg_groups/kv_shard_hook.py:148",
+       "python/sglang/srt/arg_groups/kv_shard_hook.py:387",
+       "python/sglang/srt/arg_groups/lora_hook.py:184",
+       "python/sglang/srt/arg_groups/lora_hook.py:244",
+       "python/sglang/srt/arg_groups/mega_moe_hook.py:102",
+       "python/sglang/srt/arg_groups/mega_moe_hook.py:121",
+       "python/sglang/srt/arg_groups/mega_moe_hook.py:181",
+       "python/sglang/srt/arg_groups/model_override_base.py:343",
+       "python/sglang/srt/arg_groups/model_overrides/deepseek_v2.py:48",
+       "python/sglang/srt/arg_groups/model_overrides/ernie55.py:120",
+       "python/sglang/srt/arg_groups/model_overrides/iquest_q1.py:24",
+       "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:185",
+       "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:219",
+       "python/sglang/srt/arg_groups/model_overrides/lfm3.py:22",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:62",
+       "python/sglang/srt/arg_groups/model_overrides/nemotron_h.py:135",
+       "python/sglang/srt/arg_groups/model_overrides/qwen3_5.py:43",
+       "python/sglang/srt/arg_groups/model_overrides/qwen4_exp.py:67",
+       "python/sglang/srt/arg_groups/model_overrides/unlimited_ocr_v2.py:17",
+       "python/sglang/srt/arg_groups/model_path_hook.py:281",
+       "python/sglang/srt/arg_groups/moe_hook.py:439",
+       "python/sglang/srt/arg_groups/moe_hook.py:719",
+       "python/sglang/srt/arg_groups/moe_hook.py:780",
+       "python/sglang/srt/arg_groups/overrides.py:1301",
+       "python/sglang/srt/arg_groups/overrides.py:1321",
+       "python/sglang/srt/arg_groups/parallel_hook.py:514",
+       "python/sglang/srt/arg_groups/parallel_hook.py:767",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:195",
+       "python/sglang/srt/arg_groups/platform_hook.py:263",
+       "python/sglang/srt/arg_groups/speculative_hook.py:148",
+       "python/sglang/srt/arg_groups/speculative_hook.py:177",
+       "python/sglang/srt/arg_groups/speculative_hook.py:249",
+       "python/sglang/srt/arg_groups/validation_hook.py:82",
+       "python/sglang/srt/arg_groups/validation_hook.py:87",
+       "python/sglang/srt/arg_groups/validation_hook.py:235",
+       "python/sglang/srt/arg_groups/validation_hook.py:385",
+       "python/sglang/srt/arg_groups/validation_hook.py:1046",
+       "python/sglang/srt/kernel_plugins/amd/binding.py:104",
+       "python/sglang/srt/kernel_plugins/amd/binding.py:246",
+       "python/sglang/srt/kernel_plugins/nvidia/binding.py:765",
+       "python/sglang/srt/sampling/watermarking/synthid/adapter.py:374"
+      ],
+      "covered_by": []
+     },
+     {
+      "other": true,
+      "compared_at": [],
+      "covered_by": []
+     }
+    ]
+   }
+  },
+  "speculative_num_draft_tokens": {
+   "value_classes": {
+    "type": "numeric",
+    "covered_classes": [
+     0
+    ],
+    "thresholds": [
+     {
+      "value": 129,
+      "closed": "above"
+     }
+    ]
+   },
+   "basis": {
+    "name": "speculative_num_draft_tokens",
+    "kind": "numeric",
+    "sites": [
+     {
+      "at": "python/sglang/srt/arg_groups/mamba_hook.py:137",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "view.speculative_num_draft_tokens is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/mega_moe_hook.py:102",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/mega_moe_hook.py:123",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/mega_moe_hook.py:181",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/memory_hook.py:315",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:147",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/muse_spark_hook.py:123",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:199",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:2260",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:381",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:396",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:474",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "verify_width is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:513",
+      "op": "Gt",
+      "values": [
+       128
+      ],
+      "expr": "verify_width > 128"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:832",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:842",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:856",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1357",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1509",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens is None"
+     },
+     {
+      "at": "python/sglang/srt/kernel_plugins/amd/binding.py:246",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens"
+     },
+     {
+      "at": "python/sglang/srt/speculative/spec_info.py:274",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_draft_tokens is None"
+     }
+    ],
+    "stated": [
+     {
+      "value": 4,
+      "trace": "core/sched/testdata/golden-sched-spec/basic.trace.json"
+     },
+     {
+      "value": 4,
+      "trace": "core/sched/testdata/golden-sched-spec/basic.trace.json"
+     },
+     {
+      "value": 2,
+      "trace": "core/sched/testdata/golden-sched-spec/one-step.trace.json"
+     },
+     {
+      "value": 2,
+      "trace": "core/sched/testdata/golden-sched-spec/one-step.trace.json"
+     },
+     {
+      "value": 6,
+      "trace": "core/sched/testdata/golden-sched-spec/five-steps.trace.json"
+     },
+     {
+      "value": 6,
+      "trace": "core/sched/testdata/golden-sched-spec/five-steps.trace.json"
+     }
+    ],
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": 129,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [
+       "python/sglang/srt/arg_groups/speculative_hook.py:513"
+      ],
+      "covered_by": [
+       "core/sched/testdata/golden-sched-spec/basic.trace.json",
+       "core/sched/testdata/golden-sched-spec/five-steps.trace.json",
+       "core/sched/testdata/golden-sched-spec/one-step.trace.json"
+      ]
+     },
+     {
+      "lo": 129,
+      "hi": null,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [
+       "python/sglang/srt/arg_groups/speculative_hook.py:513"
+      ],
+      "covered_by": []
+     }
+    ]
+   }
+  },
+  "speculative_num_steps": {
+   "value_classes": {
+    "type": "numeric",
+    "covered_classes": [
+     1
+    ],
+    "thresholds": [
+     {
+      "value": 1,
+      "closed": "above"
+     }
+    ]
+   },
+   "basis": {
+    "name": "speculative_num_steps",
+    "kind": "numeric",
+    "sites": [
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:346",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_steps is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:496",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_steps is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:775",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_steps is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1187",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "steps is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1189",
+      "op": "Lt",
+      "values": [
+       1
+      ],
+      "expr": "steps < 1"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1354",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_steps is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1519",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_steps is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1604",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_num_steps is None"
+     }
+    ],
+    "stated": [
+     {
+      "value": 3,
+      "trace": "core/sched/testdata/golden-sched-spec/basic.trace.json"
+     },
+     {
+      "value": 3,
+      "trace": "core/sched/testdata/golden-sched-spec/basic.trace.json"
+     },
+     {
+      "value": 1,
+      "trace": "core/sched/testdata/golden-sched-spec/one-step.trace.json"
+     },
+     {
+      "value": 1,
+      "trace": "core/sched/testdata/golden-sched-spec/one-step.trace.json"
+     },
+     {
+      "value": 5,
+      "trace": "core/sched/testdata/golden-sched-spec/five-steps.trace.json"
+     },
+     {
+      "value": 5,
+      "trace": "core/sched/testdata/golden-sched-spec/five-steps.trace.json"
+     }
+    ],
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": 1,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [
+       "python/sglang/srt/arg_groups/speculative_hook.py:1189"
+      ],
+      "covered_by": []
+     },
+     {
+      "lo": 1,
+      "hi": null,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [
+       "python/sglang/srt/arg_groups/speculative_hook.py:1189"
+      ],
+      "covered_by": [
+       "core/sched/testdata/golden-sched-spec/basic.trace.json",
+       "core/sched/testdata/golden-sched-spec/five-steps.trace.json",
+       "core/sched/testdata/golden-sched-spec/one-step.trace.json"
+      ]
+     }
+    ]
+   }
+  },
   "stream_interval": {
    "value_classes": {
     "type": "numeric",

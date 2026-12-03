@@ -4608,9 +4608,15 @@
    }
   },
   "config:speculative_algorithm": {
-   "status": "not_modelled",
+   "status": "modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2355"
+    "traces": [
+     "core/sched/testdata/golden-sched-spec/basic.trace.json",
+     "core/sched/testdata/golden-sched-spec/one-step.trace.json",
+     "core/sched/testdata/golden-sched-spec/five-steps.trace.json",
+     "core/sched/testdata/golden-sched-spec/hybrid-basic.trace.json.gz",
+     "core/sched/testdata/golden-sched-spec/hybrid-lazy-dense.trace.json.gz"
+    ]
    },
    "estimation": {
     "rule": "none"
@@ -4878,18 +4884,30 @@
    }
   },
   "config:speculative_num_draft_tokens": {
-   "status": "not_modelled",
+   "status": "modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2355"
+    "traces": [
+     "core/sched/testdata/golden-sched-spec/basic.trace.json",
+     "core/sched/testdata/golden-sched-spec/one-step.trace.json",
+     "core/sched/testdata/golden-sched-spec/five-steps.trace.json",
+     "core/sched/testdata/golden-sched-spec/hybrid-basic.trace.json.gz",
+     "core/sched/testdata/golden-sched-spec/hybrid-lazy-dense.trace.json.gz"
+    ]
    },
    "estimation": {
     "rule": "none"
    }
   },
   "config:speculative_num_steps": {
-   "status": "not_modelled",
+   "status": "modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2355"
+    "traces": [
+     "core/sched/testdata/golden-sched-spec/basic.trace.json",
+     "core/sched/testdata/golden-sched-spec/one-step.trace.json",
+     "core/sched/testdata/golden-sched-spec/five-steps.trace.json",
+     "core/sched/testdata/golden-sched-spec/hybrid-basic.trace.json.gz",
+     "core/sched/testdata/golden-sched-spec/hybrid-lazy-dense.trace.json.gz"
+    ]
    },
    "estimation": {
     "rule": "none"
