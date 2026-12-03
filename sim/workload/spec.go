@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/homes"
 	tracespec "github.com/inference-sim/inference-sim/substrate/contracts/spec/trace"
 	"gopkg.in/yaml.v3"
 
@@ -287,7 +288,7 @@ func LoadWorkloadSpec(path string) (*WorkloadSpec, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&spec); err != nil {
-		return nil, fmt.Errorf("parsing workload spec: %w", err)
+		return nil, fmt.Errorf("parsing workload spec: %w", homes.Annotate(err, homes.Workload))
 	}
 	UpgradeV1ToV2(&spec)
 	return &spec, nil

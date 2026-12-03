@@ -162,6 +162,14 @@
     "deployment.Deployment": {
       "additionalProperties": false,
       "properties": {
+        "adapters": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "control_loops": {
+          "additionalProperties": {},
+          "type": "object"
+        },
         "kind": {
           "const": "Deployment"
         },
@@ -279,6 +287,9 @@
           "description": "The pool's engine settings, in the engine's own names; validated by the engine, not by this schema.",
           "type": "object"
         },
+        "instances": {
+          "type": "integer"
+        },
         "labels": {
           "additionalProperties": {
             "type": "string"
@@ -319,6 +330,9 @@
         "endpoint_picker_config": {
           "type": "string"
         },
+        "environment": {
+          "$ref": "#/$defs/deployment.RouterEnvironment"
+        },
         "epp_flags": {
           "items": {
             "type": "string"
@@ -330,6 +344,21 @@
             "type": "string"
           },
           "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "deployment.RouterEnvironment": {
+      "additionalProperties": false,
+      "properties": {
+        "gateway_latency_us": {
+          "type": "integer"
+        },
+        "kv_event_delay_us": {
+          "type": "integer"
+        },
+        "scrape_jitter_us": {
+          "type": "integer"
         }
       },
       "type": "object"
@@ -348,6 +377,172 @@
         "bytes",
         "tier"
       ],
+      "type": "object"
+    },
+    "frame.Data": {
+      "additionalProperties": false,
+      "properties": {
+        "catalog": {
+          "type": "string"
+        },
+        "catalog_overlays": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "registry": {
+          "type": "string"
+        },
+        "registry_overlays": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "frame.Document": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/frame.Data"
+        },
+        "kind": {
+          "const": "Frame"
+        },
+        "metrics": {
+          "$ref": "#/$defs/frame.Metrics"
+        },
+        "observations": {
+          "$ref": "#/$defs/frame.Observations"
+        },
+        "replications": {
+          "$ref": "#/$defs/frame.Replications"
+        },
+        "schema_version": {
+          "const": 1
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "stop": {
+          "$ref": "#/$defs/frame.Stop"
+        },
+        "warmup": {
+          "$ref": "#/$defs/frame.Warmup"
+        }
+      },
+      "required": [
+        "kind",
+        "schema_version",
+        "stop"
+      ],
+      "type": "object"
+    },
+    "frame.Goodput": {
+      "additionalProperties": false,
+      "properties": {
+        "e2e_s": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "itl_s": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "ttft_s": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "frame.Metrics": {
+      "additionalProperties": false,
+      "properties": {
+        "goodput": {
+          "$ref": "#/$defs/frame.Goodput"
+        }
+      },
+      "type": "object"
+    },
+    "frame.Observations": {
+      "additionalProperties": false,
+      "properties": {
+        "counterfactual_k": {
+          "type": "integer"
+        },
+        "detectors": {
+          "type": "string"
+        },
+        "server_series_interval_s": {
+          "type": "number"
+        },
+        "summarize_trace": {
+          "type": "boolean"
+        },
+        "trace_level": {
+          "enum": [
+            "none",
+            "decisions"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "frame.Replications": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "interval_width": {
+          "type": "number"
+        },
+        "max": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "frame.Stop": {
+      "additionalProperties": false,
+      "properties": {
+        "horizon_s": {
+          "type": "number"
+        },
+        "rule": {
+          "enum": [
+            "workload_end",
+            "horizon"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule"
+      ],
+      "type": "object"
+    },
+    "frame.Warmup": {
+      "additionalProperties": false,
+      "properties": {
+        "duration_s": {
+          "type": "number"
+        },
+        "requests": {
+          "type": "integer"
+        }
+      },
       "type": "object"
     },
     "measurement.Load": {
@@ -1074,6 +1269,9 @@
           },
           "type": "array"
         },
+        "frame_document": {
+          "$ref": "#/$defs/frame.Document"
+        },
         "options": {
           "items": {
             "$ref": "#/$defs/result.Option"
@@ -1086,6 +1284,12 @@
         "policy": {
           "additionalProperties": {},
           "type": "object"
+        },
+        "resolved": {
+          "items": {
+            "$ref": "#/$defs/result.ResolvedInput"
+          },
+          "type": "array"
         },
         "scenario": {
           "$ref": "#/$defs/scenario.Scenario"
@@ -1100,6 +1304,39 @@
       "required": [
         "deployment",
         "scenario"
+      ],
+      "type": "object"
+    },
+    "result.InputSource": {
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "flag": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "document",
+            "preset",
+            "upstream_default",
+            "schema_default",
+            "command_line",
+            "environment",
+            "flag_default"
+          ],
+          "type": "string"
+        },
+        "preset": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
       ],
       "type": "object"
     },
@@ -1582,6 +1819,26 @@
       "required": [
         "engine",
         "setting"
+      ],
+      "type": "object"
+    },
+    "result.ResolvedInput": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/result.InputSource"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "source",
+        "value"
       ],
       "type": "object"
     },

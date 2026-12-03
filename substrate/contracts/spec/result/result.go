@@ -26,6 +26,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/measurement"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
@@ -380,7 +381,71 @@ type Input struct {
 	// Files are the small input files the run read, whole (File), sorted by path: what a
 	// reproduction needs that the scenario, deployment, policy and options do not hold.
 	Files []File `yaml:"files,omitempty"`
+	// FrameDocument is the frame document (design §8.6, SIM-19) as the run resolved it, whole:
+	// the seed, the stop rule, the replications and the observations are stated, whether the run
+	// was given them by a document, by a command-line option or by the schema's default; the
+	// warm-up and the goodput targets are stated when the run has them. It states no host
+	// path: the data the run read is under the Result's data. A run is reproduced by taking
+	// this out of its Result.
+	FrameDocument *frame.Document `yaml:"frame_document,omitempty"`
+	// Resolved is every resolved input of the run with where its value came from (SIM-20),
+	// sorted by field. It covers the fields of the frame document and, where the run holds
+	// them, the workload's; the scenario is recorded whole under Scenario and Deployment.
+	Resolved []ResolvedInput `yaml:"resolved,omitempty"`
 }
+
+// ResolvedInput is one resolved input of a run and its source (SIM-20).
+type ResolvedInput struct {
+	// Field is the input, as the document that owns it and the field's path in it, for
+	// example "frame.seed" or "frame.stop.horizon_s".
+	Field string `yaml:"field"`
+	// Value is the value the run used, as text. A host path is never a value: a data
+	// directory is recorded as "path" (its content hash is under data).
+	Value string `yaml:"value"`
+	// Source says where the value came from.
+	Source InputSource `yaml:"source"`
+}
+
+// InputSource is where a resolved input's value came from.
+type InputSource struct {
+	Kind SourceKind `yaml:"kind"`
+	// Document and Field name the document and the field that stated the value
+	// (SourceDocument), or whose schema or upstream states the default (SourceSchemaDefault,
+	// SourceUpstreamDefault).
+	Document string `yaml:"document,omitempty"`
+	Field    string `yaml:"field,omitempty"`
+	// Preset names the catalog preset that fixed the value (SourcePreset).
+	Preset string `yaml:"preset,omitempty"`
+	// Flag names the command-line option (SourceCommandLine, SourceFlagDefault) or the environment
+	// variable (SourceEnvironment), without its dashes.
+	Flag string `yaml:"flag,omitempty"`
+}
+
+// SourceKind says where a resolved input's value came from (SIM-20).
+type SourceKind string
+
+const (
+	// SourceDocument: a document the run was given stated the field.
+	SourceDocument SourceKind = "document"
+	// SourcePreset: a catalog preset fixed the field.
+	SourcePreset SourceKind = "preset"
+	// SourceUpstreamDefault: the field was left unset and the upstream's default applies, as
+	// the upstream would apply it (X1).
+	SourceUpstreamDefault SourceKind = "upstream_default"
+	// SourceSchemaDefault: the document left the field out and its schema names a default.
+	SourceSchemaDefault SourceKind = "schema_default"
+	// SourceCommandLine: a command-line option stated the value. A document field has one
+	// home (SIM-19); this source exists until the options that duplicate a document field
+	// are refused.
+	SourceCommandLine SourceKind = "command_line"
+	// SourceEnvironment: an environment variable stated the value (Flag names the variable).
+	SourceEnvironment SourceKind = "environment"
+	// SourceFlagDefault: no document and no option stated the field, and the command line's
+	// own built-in value applies. The schema names no default for these fields (the stop
+	// rule, the workload's lengths and rate): the source marks each place a run still falls
+	// back on a built-in value, which SIM-20 refuses once the options are gone.
+	SourceFlagDefault SourceKind = "flag_default"
+)
 
 // Option is one option that changes the Result.
 type Option struct {
