@@ -54,7 +54,7 @@ func scenarioStatements(d *deployment.Deployment, writeFile func(name string, v 
 	case stated[deployment.RoleColocated]:
 		add("num-instances", "pools.instances (colocated)", strconv.Itoa(byRole[deployment.RoleColocated]))
 	case stated[deployment.RolePrefill] || stated[deployment.RoleDecode]:
-		if !(stated[deployment.RolePrefill] && stated[deployment.RoleDecode]) {
+		if !stated[deployment.RolePrefill] || !stated[deployment.RoleDecode] {
 			return nil, fmt.Errorf("pools.instances: a disaggregated deployment states the instances of both its prefill and its decode pool")
 		}
 		add("num-instances", "pools.instances (prefill + decode)", strconv.Itoa(byRole[deployment.RolePrefill]+byRole[deployment.RoleDecode]))
