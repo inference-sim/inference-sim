@@ -151,6 +151,12 @@ func (e *PrefillRoutingEvent) executePush(cs *ClusterSimulator) {
 // pushLegDone is the instance's report that a leg of a push pair ended at tick: completed, or
 // failed as the instance's counters say (dropped as unservable, timed out).
 func (cs *ClusterSimulator) pushLegDone(inst *InstanceSimulator, parent *ParentRequest, req *sim.Request, tick int64) {
+	if !cs.inInstanceEvent {
+		// The leg ended in a WRITE landing or a peer message, outside the counters' comparison around an
+		// instance event (afterInstanceEvent): release its in-flight slot here.
+		id := string(inst.ID())
+		cs.inFlightRequests[id] = max(cs.inFlightRequests[id]-1, 0)
+	}
 	switch {
 	case !req.IsDecodeSubRequest && req.State == sim.StateCompleted:
 		cs.pushPrefillDone(parent)

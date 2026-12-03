@@ -89,12 +89,16 @@ type ClusterSimulator struct {
 	fates *sim.FateLedger
 	// requestFacts are what a request row states that no metric keeps: each created request's
 	// arrival, prompt length and tags, by ID (RequestFacts).
-	requestFacts     map[string]RequestFact
-	liveRequests     map[string]*sim.Request
-	fateErr          error
-	trace            *trace.SimulationTrace // nil when trace-level is "none" (BC-1: zero overhead)
-	requestSource    RequestSource          // Source of requests to inject as arrival events. Drained once by Run().
-	inFlightRequests map[string]int         // instance ID → dispatched-but-not-completed count (#463)
+	requestFacts  map[string]RequestFact
+	liveRequests  map[string]*sim.Request
+	fateErr       error
+	trace         *trace.SimulationTrace // nil when trace-level is "none" (BC-1: zero overhead)
+	requestSource RequestSource          // Source of requests to inject as arrival events. Drained once by Run().
+	// inInstanceEvent is true while an instance's own event runs: its terminal counters are compared around
+	// the event (afterInstanceEvent). A push-model leg that ends outside it (a WRITE landing, a peer message)
+	// is not in that comparison, so pushLegDone releases its in-flight slot itself.
+	inInstanceEvent  bool
+	inFlightRequests map[string]int // instance ID → dispatched-but-not-completed count (#463)
 	// inFlightSamples is the step function of the in-flight total across instances, one
 	// sample per change, and measuredUnserved the measured-phase requests the cluster itself
 	// never served (rejected, shed, dropped at decode KV). Both feed the --metrics-path
@@ -931,7 +935,9 @@ func (c *ClusterSimulator) Run() error {
 			}
 			c.counterScratch = before
 
+			c.inInstanceEvent = true
 			ev := inst.ProcessNextEvent()
+			c.inInstanceEvent = false
 
 			// If ProcessNextEvent() skipped a superseded wake or the timeout of a request that
 			// already completed (lazy cancellation: the instance clock was not advanced), restore

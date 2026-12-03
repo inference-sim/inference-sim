@@ -1083,6 +1083,11 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 		return err
 	}
 	k.graphModeName = name
+	if k.graphDecode == graphModeEager && k.graphOther == graphModePiecewise {
+		k.assume("cudagraph_capture_bytes_set", "piecewise",
+			"a prefill server with its decode graphs disabled captures piecewise prefill graphs only; no figure is "+
+				"measured for that set, so the piecewise set's assumed capture memory stands in for it")
+	}
 	// A uniform decode batch verifies 1 + the draft length tokens per request.
 	k.uniformDecodeWidth = 1 + k.numSpecTokens()
 	k.maxNumSeqs = k.low.Batch.Requests

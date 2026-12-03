@@ -238,6 +238,7 @@ type driverReq struct {
 	acceptCarry  float64 // the fraction of an accepted draft the request is owed
 	resumed      bool    // preempted after its first token, not yet emitting again
 	lookedUp     bool    // its first admission's prefix-cache lookup is recorded
+	prefillLeg   bool    // the prefill leg of a push-model pair: it ends with its transfer, not as a client response
 	remote       bool    // a decode sub-request whose prompt a peer's prefill computed (LandRemote)
 }
 
@@ -543,7 +544,7 @@ func (e *driverQueuedEvent) run(d *EngineDriver) {
 		d.Metrics.EngineAccepted++
 	}
 	req.State = StateQueued
-	dr := &driverReq{req: req}
+	dr := &driverReq{req: req, prefillLeg: leg != nil && leg.prefill}
 	if leg.isDecode() {
 		dr.remote, dr.lookedUp = true, true
 	}
@@ -1286,7 +1287,9 @@ func (d *EngineDriver) complete(r *driverReq, f engine.Finished, end int64) {
 	// produced (ProgressIndex - InputLen), as the compatibility engine leaves it: the prompt plus
 	// every sampled token but the last, which is never fed back.
 	req.ProgressIndex = req.InputLen() + int64(max(f.OutputTokens-1, 0))
-	if f.Reason == engine.FinishLength {
+	// A push-model prefill leg ends by length (FINISH_LENGTH(0)) when its transfer is done; it is not a
+	// client response capped at a budget, so it is not a length cap of the run.
+	if f.Reason == engine.FinishLength && !r.prefillLeg {
 		req.LengthCapped = true
 		d.Metrics.RecordLengthCapped(req)
 	}

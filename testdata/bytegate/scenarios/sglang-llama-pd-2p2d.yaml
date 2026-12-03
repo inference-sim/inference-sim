@@ -1,0 +1,29 @@
+# Two prefill and two decode instances, page size 16: SGLang prefill/decode disaggregation over NIXL, normal loops (the overlap loops are not modelled: inference-sim/inference-sim#2351).
+kind: Scenario
+name: sglang-llama-pd-2p2d
+engine: {kind: sglang}
+model: llama-3.1-8b-instruct
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]
+cluster:
+  hardware: h100
+  fabric: ib-400g
+  nodes: 4
+  gpus_per_node: 8
+---
+kind: Deployment
+name: sglang-llama-pd-2p2d
+pools:
+  - role: prefill
+    nodes: 2
+    parallel: {tp: 1, pp: 1, dp: 1, enable_expert_parallel: false}
+    engine: {mem_fraction_static: 0.85, context_length: 8192, page_size: 16, disaggregation_transfer_backend: nixl, disable_overlap_schedule: true}
+  - role: decode
+    nodes: 2
+    parallel: {tp: 1, pp: 1, dp: 1, enable_expert_parallel: false}
+    engine: {mem_fraction_static: 0.85, context_length: 8192, page_size: 16, disaggregation_transfer_backend: nixl, disable_overlap_schedule: true}
+
+pd_transfer:
+  connector: NixlConnector
+
+router:
+  endpoint_picker_config: router/pd-always.yaml
