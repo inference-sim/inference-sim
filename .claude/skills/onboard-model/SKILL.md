@@ -83,11 +83,15 @@ scenario targeting SGLang, use these equivalents instead (verified real, not ass
 | connector/offload/cache-policy surface categories | SGLang's own categories: `transfer_backend`, `nixl_plugin`, `kv_event_*`, `hicache_*` (KV/offload), `moe_a2a_backend` (MoE dispatch), `spec_algo`/`spec_worker`/`drafter_arch` (speculative decoding) |
 | `engines/vllm/AGENTS.md` provenance/oracle rules | `engines/sglang/AGENTS.md` — same discipline, read it for SGLang's exact wording |
 
-**Step A — Read the model's own architecture.** Pull its HF `config.json` (if the canonical repo
-is gated, try an open mirror — e.g. `unsloth/<model>` or `NousResearch/<model>` are commonly
-open; the fields that matter rarely differ from the gated original). Note `architectures`/
-`model_type`, MoE fields (`num_experts`, `num_experts_per_tok`), attention type (MHA/GQA/MLA),
-`tie_word_embeddings`, and any custom-op hints in the model card.
+**Step A — Read the model's own architecture.** Pull its HF `config.json` to understand the
+architecture (if the canonical repo is gated, an open mirror — e.g. `unsloth/<model>` or
+`NousResearch/<model>` — is fine for *this investigative step only*; the fields that matter
+rarely differ). Note `architectures`/`model_type`, MoE fields (`num_experts`,
+`num_experts_per_tok`), attention type (MHA/GQA/MLA), `tie_word_embeddings`, and any custom-op
+hints in the model card. **A mirror is not evidence of anything about licensing or redistribution
+rights, and is not interchangeable with the canonical checkpoint** — Phase 2's actual catalog
+entry pins the canonical repository, never a mirror, unless the mirror is itself separately
+pinned and justified as the source of record (rare; don't default to it).
 
 **Step B — Read the recipe as a matrix, not a single recommendation.** The user can bring in any
 recipe source they want onboarded — an internal deployment report, a third-party guide, a custom
@@ -262,10 +266,29 @@ invent oracle/surface/code-path work that isn't needed.**
 
 ## Phase 2 — catalog entry
 
-**Don't assume this is just the three new files.** Before deriving anything, check a couple of
-recent real model-onboarding commits on `main` (`git log --oneline -- 'substrate/catalog/models/*/graph.yaml'`)
-and see everything they actually touched — then expect the same breadth here, not less. Derive
-`substrate/catalog/models/<short-name>/{config.json,graph.yaml,model.yaml}` via
+**Don't assume this is just the three new files, and don't assume `config.json` alone is
+enough.** Before deriving anything, check a couple of recent real model-onboarding commits on
+`main` (`git log --oneline -- 'substrate/catalog/models/*/graph.yaml'`) and see everything they
+actually touched — then expect the same breadth here, not less.
+
+**Provenance and licensing come first, per the canonical procedure (`docs/workflows.md`'s
+"Onboard a model" §1, `CONTRIBUTING.md`'s "Adding a New Model to the Catalog"), not as an
+afterthought:**
+1. Pin the *canonical* HF repository (never a mirror used in Step A) at an exact revision, with
+   the retrieval date, in `model.yaml`.
+2. Check the licence. If it's on BLIS's allow-list, commit `config.json` as-is. If it isn't,
+   commit only its SHA-256 (X12) — open access on HF is not evidence that redistributing the
+   file itself is licensed.
+3. **Check whether `config.json` actually states the checkpoint's stored weight widths.** Some
+   checkpoints (ModelOpt, compressed-tensors, and others) quantize without `config.json` saying
+   so at all — the real widths live in a separate quant-config file (e.g. `hf_quant_config.json`)
+   and each shard's safetensors header. `substrate/catalog/models/deepseek-r1-0528-fp4-v2/model.yaml`
+   is the real precedent: it pins the shard index and every shard header by SHA-256 precisely
+   because `config.json` states no quantization there. Skipping this for a quantized checkpoint
+   silently prices it as BF16 — check for this explicitly, don't assume a successfully-parsed
+   `config.json` is sufficient just because it parses.
+
+Only then derive `substrate/catalog/models/<short-name>/{config.json,graph.yaml,model.yaml}` via
 `substrate/catalog/scripts/derive_graph.py` (its own tests:
 `substrate/catalog/tests/test_derive_graph.py`). Never hand-write `graph.yaml`; never fetch HF
 live at run time (NS-6). If the deriver refuses or mis-derives something, that's real deriver
@@ -299,23 +322,34 @@ calibration transitively — check this first, same "precedent first" instinct a
 the default path this skill takes without being asked.
 
 If the model introduces a primitive nothing covers — really a Phase 1 engine-gap finding
-(Step E), surfacing here — **stop and tell the user plainly before starting a fit or touching
-`substrate/registry/gates/`.** A refit is a formal, gated process (`substrate/registry/gates/defaults.yaml`
-— the VAL-6 acceptance gate: baseline = previous-release registry, paired-bootstrap
-significance test, held-out evaluation after selection), and the same is true of a large
-engine-side change: both are big enough that the default is to flag them, not do them
-unprompted. But neither is permanently off-limits — **if the user explicitly asks for it** (a
-real refit, a large engine-side change), go do it, through the formal gated process named above,
-not a shortcut. Moving the engine pin is handled separately (Steps D and F): this skill never
-does it itself, and hands off to the engine's upgrade skill only on the user's explicit
-go-ahead. Absent an explicit ask for a refit, the default stays: price it
-via the closest-analog existing coefficient, state plainly in the catalog entry/PR that this is
-an approximation (name which coefficient is reused and why), and file an issue for a real
-calibration round. A flagged approximation beats an invented number, and it beats an
-unauthorized fit too. **Done when:** either no new coefficients were needed, or — with the
-user's explicit go-ahead — new coefficients passed the calibration gate; never when a number was
-asserted without
-going through it, and never when a fit was started without being asked for.
+(Step E), surfacing here: **this is a completeness gap (VAL-2: every primitive family and
+catalog chip needs some entry), not a refusal, and not something a borrowed value can satisfy.**
+Add a new entry for that exact primitive/coefficient key, scoped to the new chip or
+architecture, using one of the ranked methods VAL-1 requires sources for: `roofline` (computed
+from catalog facts already known — FLOPs, bandwidth, the formula that justifies the number) or
+`assumed` (a written, reasoned derivation — e.g. a transfer from a sibling part's own measured
+value with an explicit ratio and justification, the way `cost-model-attention.yaml`'s
+`attention_decode_floor_swa` entry for `a100-80`/`a100-sxm` derives from that same part's own
+measured sibling rather than guessing). **Never substitute a different, unrelated primitive's
+existing value and call it an approximation** — that isn't an entry for the right key at all, so
+flagging it doesn't make it satisfy VAL-1/VAL-2. Writing a properly-justified `roofline` or
+`assumed` entry is real engineering work (the precedent above runs to a full paragraph: the
+derivation, alternatives considered and rejected, and a holdout check) — treat it with the same
+weight as a large engine-side change: tell the user what's needed before doing it, not after.
+
+A genuine **refit** — recalibrating from new *measured* data, not just filling a missing entry —
+is the heavier, formal, gated process (`substrate/registry/gates/defaults.yaml` — the VAL-6
+acceptance gate: baseline = previous-release registry, paired-bootstrap significance test,
+held-out evaluation after selection), and the same stop-first posture applies to a large
+engine-side change. Both are big enough that the default is to flag them, not do them
+unprompted — but neither is permanently off-limits: **if the user explicitly asks for it**, go
+do it, through the formal gated process named above, not a shortcut. Moving the engine pin is
+handled separately (Steps D and F): this skill never does it itself, and hands off to the
+engine's upgrade skill only on the user's explicit go-ahead. **Done when:** either no new
+coefficients were needed (existing coverage confirmed), or a new entry was added for the actual
+missing primitive/chip with a VAL-1-compliant method and rationale; never when a mismatched
+coefficient was borrowed and relabeled an approximation, and never when a genuine refit was
+started without being asked for.
 
 ## Phase 4 — hardware/scenario
 
@@ -370,25 +404,33 @@ locally.
 ## Completion criteria (overall)
 
 **The actual goal: every recipe in scope (Step 0's target set — the default hardware/network
-matrix, plus any additional recipe source the user supplied) runs in BLIS as-is, without errors.**
-Concretely: for each one, a scenario YAML derived from that recipe passes `blis schema`/
-`blis fields` validation and `blis run` executes it cleanly end to end. That's the bar — not "a
-gap report was written" or "a catalog entry exists." The per-phase "done when" criteria earlier
-in this skill are checkpoints toward that bar, not substitutes for it; the repo's standard PR
-gates (`go test ./...`, `golangci-lint run ./...`) must also be green. This is **not** gated on
-having a measured accuracy benchmark for the new model — one may not exist yet — but it is gated
-on honesty about what's approximated (Phase 3) or deferred (Phase 1, e.g. a cited-but-not-yet-
-fixed Transformers-fallback gap): an approximated or deferred piece can still run clean, it just
-has to say so.
+matrix, plus any additional recipe source the user supplied) runs in BLIS, without errors — as
+reduced by whatever Phase 1 explicitly deferred or reported as unsupported, never silently.**
+If Step F deferred a feature or Step G flagged a fallback-only architecture, what actually gets
+built and run is that reported subset, not the original published recipe unmodified — say so
+plainly rather than describing a reduced recipe as having run "as-is." Concretely: for each
+target in scope, a scenario YAML derived from that recipe — carrying its real TP/PP/DP/EP,
+quantization, speculative-decoding and connector/strategy settings, not a generic stand-in —
+passes `blis schema`/`blis fields` validation and `blis run` executes it cleanly end to end.
+That's the bar — not "a gap report was written" or "a catalog entry exists." The per-phase "done
+when" criteria earlier in this skill are checkpoints toward that bar, not substitutes for it;
+the repo's standard PR gates (`go test ./...`, `golangci-lint run ./...`) must also be green.
+This is **not** gated on having a measured accuracy benchmark for the new model — one may not
+exist yet — but it is gated on honesty about what's approximated (Phase 3) or deferred (Phase 1,
+e.g. a cited-but-not-yet-fixed Transformers-fallback gap): an approximated or deferred piece can
+still run clean, it just has to say so.
 
-There's already an automated, scriptable version of this check: `go test ./cmd -run ClusterMatrix
--update-matrix` regenerates `docs/support-matrix.md`/`.tsv` — one row per model × chip × fabric ×
-serving mode × engine, each scored `simulate` or `refused` (and if refused, a *limit*, e.g. the
-model doesn't fit the device or the engine's own backend doesn't support the mode, or a *defect*,
-BLIS refuses for lack of a modelled feature, citing the issue). Run it after Phases 1-4 and read
-the new entry's rows for every target in Step 0's set — a `refused, a defect` cell where you
-expected `simulate` means something upstream didn't actually land clean, whatever the per-phase
-"done when" checks claimed.
+**`go test ./cmd -run ClusterMatrix -update-matrix` is a useful signal, but it is not a
+per-recipe check — don't treat it as proof a recipe runs as-is.** It covers only six hardcoded
+chips (`cmd/cluster_matrix_test.go`'s `matrixChips`: h100, h200, b200, b300, gb200-nvl72, gb300
+— not `a100-80`, `a100-sxm`, `l40s`, or `rtx6000pro-server`, four of Step 0's ten targets), and
+every cell it builds is a fixed, generic scenario: a TP sweep and block-size search only, always
+`pp: 1`/`dp: 1`/`enable_expert_parallel: false`, one fixed `NixlConnector` for disaggregated
+mode, no recipe quantization, no speculative decoding, no recipe-stated strategy. A cell can
+score `simulate` while the actual recipe, with its real settings, still fails. Use it as a
+broad, generic catalog/engine-support smoke signal after Phases 1-4 — a `refused, a defect` cell
+where you expected `simulate` is still worth investigating — but the explicit per-recipe
+scenarios from Phase 4 are the real completion check, not this.
 
 **Close by self-reviewing, then opening exactly one PR.** Once everything above is done, review
 the whole diff yourself before anyone else does (this repo's own PR-workflow discipline:
@@ -426,9 +468,12 @@ the end.
   out of scope for this skill.
 - Picking a hardware target of your own choosing when Step 0's default intersection comes up
   empty, instead of stopping and telling the user — this is a refusal, not a judgment call.
-- Starting a pricing coefficient fit — with or without measured ground truth — without the
-  user's explicit permission first; the default when a new primitive turns up is to flag the
-  closest-analog reuse as an approximation and file an issue, not to refit.
+- Starting a genuine refit (recalibrating from new measured data) without the user's explicit
+  permission first.
+- Borrowing a different, unrelated primitive's existing coefficient value and calling it an
+  approximation when a new primitive/chip has no entry at all — VAL-1/VAL-2 need a new,
+  correctly-scoped entry for that primitive (`roofline` or `assumed`, with a written rationale),
+  not a mismatched one relabeled.
 - Trying to cover every published recipe variant instead of scoping to the hardware/parallelism
   targets actually requested, and silently dropping (instead of reporting) a recipe knob the
   scenario schema doesn't yet support.
