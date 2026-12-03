@@ -67,6 +67,14 @@ func openSGLangPool(name, dir string, ref engineRef) (openedSGLangPool, error) {
 		return openedSGLangPool{}, fmt.Errorf("states %d colocated pools; a run simulates one colocated "+
 			"engine, so state one pool and scale it with --num-instances", len(shape.Roles))
 	}
+	// A pool in a role the engine declares it does not serve is refused before anything is built for
+	// it. The engine's roles are checked again from its host facts once it is built.
+	served := sglangServedRoles()
+	for _, r := range shape.Roles {
+		if !slices.Contains(served, engine.Role(r)) {
+			return openedSGLangPool{}, fmt.Errorf("engine %s: %s", ref, roleRefusal(r, served))
+		}
+	}
 	in, err := latencykernel.OpenInputs(name, sglangRepos(dir, data), 0)
 	if err != nil {
 		return openedSGLangPool{}, err
