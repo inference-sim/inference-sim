@@ -592,6 +592,7 @@ func (s *Scheduler) iterateDecode(arrivals []Arrival) {
 	for _, a := range arrivals {
 		s.handleGenerateRequest(a)
 	}
+	s.recvRequests()
 	s.processDecodeQueue()
 	batch := s.getNextDisaggDecodeBatchToRun()
 	if batch != nil {
@@ -610,6 +611,7 @@ func (s *Scheduler) iterateDecodeOverlap(arrivals []Arrival) {
 	for _, a := range arrivals {
 		s.handleGenerateRequest(a)
 	}
+	s.recvRequests()
 	s.processDecodeQueue()
 	early := s.shouldProcessLastBatchEarly(s.last)
 	if early {

@@ -461,6 +461,7 @@ func (s *Scheduler) iteratePrefill(arrivals []Arrival) {
 	for _, a := range arrivals {
 		s.handleGenerateRequest(a)
 	}
+	s.recvRequests()
 	s.pdMoveBootstrapped()
 	batch := s.getNextDisaggPrefillBatchToRun()
 	if batch != nil {
@@ -483,6 +484,7 @@ func (s *Scheduler) iteratePrefillOverlap(arrivals []Arrival) {
 	for _, a := range arrivals {
 		s.handleGenerateRequest(a)
 	}
+	s.recvRequests()
 	s.pdMoveBootstrapped()
 	var batch *Batch
 	if len(s.resultQueue) < 2 {

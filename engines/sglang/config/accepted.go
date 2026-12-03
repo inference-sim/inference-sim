@@ -27,6 +27,7 @@ var acceptedFields = map[string][]any{
 	"max_running_requests":            nil,
 	"page_size":                       nil,
 	"schedule_policy":                 nil,
+	"scheduler_recv_interval":         nil,
 	"disable_radix_cache":             nil,
 	"enable_hierarchical_cache":       nil,
 	"hicache_storage_backend":         {nil, "file"},

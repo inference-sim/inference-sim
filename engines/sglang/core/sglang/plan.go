@@ -42,6 +42,8 @@ type SchedArgs struct {
 	RadixEvictionPolicy            string
 	EnableMetrics                  bool
 	DecodeLogInterval              int
+	// SchedulerRecvInterval is --scheduler-recv-interval.
+	SchedulerRecvInterval int
 	// SpeculativeNumSteps and SpeculativeNumDraftTokens are speculative_num_steps and
 	// speculative_num_draft_tokens of an EAGLE-family algorithm at top-k 1; zero is no speculation.
 	SpeculativeNumSteps       int
@@ -234,6 +236,7 @@ func SchedConfig(a SchedArgs, rt Runtime, env Env) (sched.Config, error) {
 		PrefillMaxRequests:          a.PrefillMaxRequests,
 		SpecNumSteps:                a.SpeculativeNumSteps,
 		SpecNumDraftTokens:          a.SpeculativeNumDraftTokens,
+		SchedulerRecvInterval:       a.SchedulerRecvInterval,
 	}, nil
 }
 
