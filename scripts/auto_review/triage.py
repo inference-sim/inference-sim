@@ -49,7 +49,7 @@ def main() -> int:
     plan = state.decide(snap)
     plan.update({"status_comment_id": comment_id, "state": st or state.empty_state(),
                  "head": view["headRefOid"], "author_gate": snap["author_gate"],
-                 "base": view.get("baseRefName") or ""})
+                 "base": view.get("baseRefName") or "", "author": author})
     with open(os.path.join(a.out, "plan.json"), "w") as f:
         json.dump(plan, f, indent=1)
 

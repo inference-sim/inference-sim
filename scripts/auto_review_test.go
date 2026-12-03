@@ -1003,3 +1003,25 @@ func TestAutoReview_ApprovalNamesTheReviewedCommit(t *testing.T) {
 		t.Errorf("the approval does not name the reviewed commit:\n%s", calls)
 	}
 }
+
+// Posted text mentions (and so notifies) only people on the PR; any other @login, and every
+// @claude, which would start another run, is shown without the @.
+func TestAutoReview_MentionsOnlyPeopleOnThePR(t *testing.T) {
+	summary := "@alice see this. cc @mallory and @claude, also `@claude` and @claude[bot]. Mail a@b.com."
+	got, code, out := arState(t, "validate", map[string]any{"state": map[string]any{"findings": []any{}},
+		"result": map[string]any{"summary": summary, "findings": []any{}}, "people": []string{"alice", "bob"}})
+	if code != 0 {
+		t.Fatalf("validate failed: %s", out)
+	}
+	s := got["summary"].(string)
+	for _, want := range []string{"@alice", "`mallory`", "a@b.com"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("summary lacks %q:\n%s", want, s)
+		}
+	}
+	for _, bad := range []string{"@mallory", "@claude", "@Claude"} {
+		if strings.Contains(s, bad) {
+			t.Errorf("summary still has %q:\n%s", bad, s)
+		}
+	}
+}

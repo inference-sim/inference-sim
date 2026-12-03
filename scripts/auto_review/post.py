@@ -123,7 +123,8 @@ class Poster:
                 raw = json.load(f)
             ids = [str(c["id"]) for c in self.plan["new_comments"]]
             refs = [str(c["id"]) for c in self.plan.get("others", [])]
-            clean = state.validate_result(self.st, raw, ids, refs)
+            people = state.pr_people(self.plan)
+            clean = state.validate_result(self.st, raw, ids, refs, people)
         except FileNotFoundError:
             return self.fail("the review wrote no result")
         except (ValueError, json.JSONDecodeError) as e:
@@ -175,7 +176,7 @@ class Poster:
                 self.reply_inline(r["to"], r["body"])
             else:
                 who = (c.get("author") or {}).get("login") or "someone"
-                elsewhere.append(f"**Re: `{who}`'s comment** ({c.get('url') or ''})\n\n{r['body']}")
+                elsewhere.append(f"**Re: {state.mention(who)}'s comment** ({c.get('url') or ''})\n\n{r['body']}")
         if elsewhere:
             self.comment("\n\n---\n\n".join(elsewhere))
         self.st["findings"] = [
@@ -231,7 +232,7 @@ class Poster:
             open_ = [f for f in self.st["findings"] if state.blocking_open(f)]
             text = "Withdrawing my approval: " + "; ".join(
                 f"#{f['id']} {f['title']}" + (f" (`{f['path']}:{f['line']}`)" if f.get("line") else "")
-                + (f", raised by `{f['source']}`" if f.get("ref") else "")
+                + (f", raised by {state.mention(f['source'], state.pr_people(self.plan))}" if f.get("ref") else "")
                 for f in open_) + " is open. I'll re-check on the next push."
             ghio.run(["gh", "pr", "review", str(self.pr), "--repo", self.repo, "--request-changes",
                       "--body-file", self._body_file(text)])

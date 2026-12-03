@@ -332,10 +332,19 @@ def range_diff_identical(text: str) -> bool:
 # ── The agent's result ───────────────────────────────────────────────────────────────────────
 
 
-def clean_text(text: Any, limit: int) -> str:
+MENTION_ANY_RE = re.compile(r"(?<![\w`/.@-])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?)(?![\w-])")
+
+
+def clean_text(text: Any, limit: int, people: set[str] | frozenset[str] = frozenset()) -> str:
     """Agent text made safe to post: secrets redacted, no HTML comments (so it cannot forge a
-    marker), no lines about the loop's own inputs, checkout paths made relative, capped."""
+    marker), no lines about the loop's own inputs, checkout paths made relative, capped.
+
+    `@login` stays a mention (and notifies) only for a login in `people`, the people on this PR;
+    any other, and `@claude`, which would start another run, is shown as `login` and notifies no one."""
     s = scrub(str(text or ""))
+    s = MENTION_ANY_RE.sub(lambda m: m.group(0) if m.group(1).lower() in people and m.group(1).lower() != "claude"
+                           else f"`{m.group(1)}`", s)
+    s = re.sub(r"@(?=claude)", "", s, flags=re.IGNORECASE)  # even in code: claude.yml matches the text
     s = s.replace("<!--", "&lt;!--").replace("-->", "--&gt;")
     s = CHECKOUT_RE.sub("", s)
     s = "\n".join(ln for ln in s.split("\n") if not INTERNAL_RE.search(ln))
@@ -344,17 +353,35 @@ def clean_text(text: Any, limit: int) -> str:
     return s
 
 
+def mention(login: str, people: list[str] | None = None) -> str:
+    """`@login` for a person (one of `people`, when given); a bot, or anyone else, as `login`, so it
+    notifies no one and `@claude[bot]` cannot start another run."""
+    ok = bool(login) and not login.endswith("[bot]") and login.lower() != "claude" and (
+        people is None or login.lower() in {p.lower() for p in people})
+    return f"@{login}" if ok else f"`{login}`"
+
+
+def pr_people(plan: dict[str, Any]) -> list[str]:
+    """Who the loop may mention: the PR's author, its requesters, and the people whose comments it
+    was shown. Bots are left out."""
+    names = [plan.get("author") or ""] + list(plan.get("requesters") or [])
+    names += [(c.get("author") or {}).get("login") or "" for c in (plan.get("others") or []) + (plan.get("new_comments") or [])]
+    return sorted({n for n in names if n and not n.endswith("[bot]")})
+
+
 def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
-                    ref_ids: list[str] | None = None) -> dict[str, Any]:
+                    ref_ids: list[str] | None = None, people: list[str] | None = None) -> dict[str, Any]:
     """The agent's result.json, checked against the state it was given. Raises ValueError.
 
     Every earlier finding must still be there with its id; new findings take ids above the
     highest earlier one and need a body; a status change needs a note; replies go only to
     comments the agent was shown (reply_ids, or another reviewer's in ref_ids). A new finding
     that records another reviewer's point names that comment in `ref` (one of ref_ids); it is
-    tracked for approval and never posted. An earlier finding keeps its `ref`.
+    tracked for approval and never posted. An earlier finding keeps its `ref`. Posted text may
+    mention only `people` (see clean_text).
     """
     refs = {str(i) for i in (ref_ids or [])}
+    who = {p.lower() for p in (people or []) if p}
     if not isinstance(result, dict):
         raise ValueError("result is not a JSON object")
     old = {f["id"]: f for f in st.get("findings", [])}
@@ -383,7 +410,7 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
             raise ValueError(f"finding #{fid} has line {line!r}")
         if prev is None and fid <= top:
             raise ValueError(f"finding #{fid} is new but not numbered above #{top}")
-        note = clean_text(f.get("note"), MAX_NOTE)
+        note = clean_text(f.get("note"), MAX_NOTE, who)
         if prev is not None and prev.get("status") != status and not note.strip():
             raise ValueError(f"finding #{fid} changed status without a note")
         # A re-rating can clear a blocker as surely as a status change, so it carries the same
@@ -391,7 +418,7 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
         rerated = prev is not None and severity != (prev.get("severity") or "high")
         if rerated and not note.strip():
             raise ValueError(f"finding #{fid} changed severity without a note")
-        body = clean_text(f.get("body"), MAX_BODY)
+        body = clean_text(f.get("body"), MAX_BODY, who)
         if prev is None and not body.strip():
             raise ValueError(f"new finding #{fid} has no body")
         ref = f.get("ref")
@@ -422,11 +449,11 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
     for r in replies:
         if not isinstance(r, dict) or str(r.get("to")) not in allowed:
             raise ValueError(f"reply to a comment the agent was not shown: {r!r}"[:200])
-        body = clean_text(r.get("body"), MAX_BODY)
+        body = clean_text(r.get("body"), MAX_BODY, who)
         if body.strip():
             clean_replies.append({"to": str(r["to"]), "body": body})
     out.sort(key=lambda f: f["id"])
-    return {"summary": clean_text(result.get("summary"), MAX_SUMMARY), "findings": out, "replies": clean_replies}
+    return {"summary": clean_text(result.get("summary"), MAX_SUMMARY, who), "findings": out, "replies": clean_replies}
 
 
 # ── The status comment ───────────────────────────────────────────────────────────────────────
@@ -500,7 +527,8 @@ def main(argv: list[str]) -> int:
         elif cmd == "approval":
             out = {"action": approval_action(data["state"], data["live"])}
         elif cmd == "validate":
-            out = validate_result(data["state"], data["result"], data.get("reply_ids", []), data.get("ref_ids", []))
+            out = validate_result(data["state"], data["result"], data.get("reply_ids", []), data.get("ref_ids", []),
+                                  data.get("people", []))
         elif cmd == "ci":
             out = {"ci": ci_status(data)}
         elif cmd == "rangediff":

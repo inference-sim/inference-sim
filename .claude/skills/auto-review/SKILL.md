@@ -179,7 +179,7 @@ Apply the ones the diff touches. The linked documents are the source; read them,
 
 ## Writing
 
-Short sentences, active voice, one idea per sentence, with the evidence next to each claim. No praise, no summary of the PR, and no names of tools or models. Refer to people by login without `@`.
+Short sentences, active voice, one idea per sentence, with the evidence next to each claim. No praise, no summary of the PR, and no names of tools or models. Address the people you answer, or whose point you name, as `@login`, so they are notified. Mention no one else, and never `@claude`.
 
 Everything you write is for the author. Say what you ran and read, and what it showed. Never mention this skill, its steps, modes or rounds, the review depth you applied, the input files (`context.json`, `others.json`, the diffs), `result.json`, or the checkout directory: give paths relative to the repository. The workflow drops lines that name its inputs and strips the checkout directory from paths, but write so it has nothing to drop.
 
