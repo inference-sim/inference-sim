@@ -44,6 +44,12 @@ func refuseSilentWorkloadFlags(cmd *cobra.Command) {
 		}
 		return out
 	}
+	// Think time is read by the closed-loop (--concurrency) synthesis alone. An open-loop run, a
+	// preset or a distribution run never reads it, yet the Result would record it as applied.
+	if workloadSpecPath == "" && concurrency == 0 && cmd.Flags().Changed("think-time-ms") {
+		logrus.Fatalf("--think-time-ms states the pause between a user's response and its next request, and this run is open-loop " +
+			"(--rate, no --concurrency): no user waits, so the option would be ignored. Remove --think-time-ms, or run closed-loop with --concurrency")
+	}
 	switch {
 	case workloadSpecPath != "":
 		// A specification states each client's lengths, arrival and think time; --num-requests,
