@@ -117,7 +117,23 @@ of scenario YAMLs; `examplescenarios/` ships ready-to-run ones) and a scenario (
 within it). The catalog and the coefficient registry default to the copies embedded from
 `substrate/catalog` and `substrate/registry`; `--catalog`/`BLIS_CATALOG` and
 `--registry`/`BLIS_REGISTRY` replace them whole (the flag wins). The Result records which data the
-run read under `data`. To read a catalog of your own:
+run read under `data`.
+
+Every Result carries each opened pool's memory under `reports.kernel.<role>.memory`: the device,
+the engine whose sizing it states, the memory the pool may use (`budget_bytes`), the kernel's
+request-independent occupancy decomposed, and the KV pool the remainder was cut into (the block
+size, bytes a block, `num_gpu_blocks`, the usable `kv_blocks` of one data-parallel rank,
+`data_parallel` and the instance's `aggregate_blocks`). The terms are the engine's sizing, not a
+second derivation: `kv_pool_bytes` is the memory the engine's rules left for KV, and `slack_bytes`
+is the part of the budget neither an occupancy term nor the KV pool claims. vLLM charges every
+admitted term to the budget, so it leaves no slack; SGLang subtracts the weights and a flat
+memory-fraction slack instead, and states what that leaves. The block size and byte figures are
+the ones the run admits against, and `per_replica` holds the same figures summed over the GPUs of
+one replica. The block is a component report, not a typed part of the Result schema: `blis schema
+result` does not describe its fields yet, and its shape is unstable until SUB-19 types it in
+`substrate/contracts/spec/result` (inference-sim/inference-sim#2761).
+
+To read a catalog of your own:
 
 <!-- BEGIN GENERATED from stack.json: data-checkout -->
 ```bash

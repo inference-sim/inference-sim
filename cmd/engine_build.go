@@ -1109,7 +1109,16 @@ func poolMemoryOf(m *engineModel, loraReserved, kvBlocks int64) (poolMemory, err
 	if engErr != nil || e.KVCacheMemoryBytes == nil {
 		loraPerGPU = loraReserved / int64(m.Kernel().Resolved().TensorParallel())
 	}
+	// The engine takes the whole fixed occupancy from the budget, or all of it but the graphs
+	// when vLLM's profiler does not estimate them; the bytes it left say which.
+	graphInBudget := mem.BudgetBytes-mem.AllocatableBytes == mem.FixedBytes
+	admitted := fixed.Total()
+	if !graphInBudget {
+		admitted -= fixed.CUDAGraph
+	}
+	kvPool := mem.AllocatableBytes - loraPerGPU
 	out := poolMemory{
+		Engine: engineKindVLLM,
 		PerGPU: memoryBytes{
 			DeviceTotal:      mem.DeviceBytes,
 			Budget:           mem.BudgetBytes,
@@ -1121,20 +1130,33 @@ func poolMemoryOf(m *engineModel, loraReserved, kvBlocks int64) (poolMemory, err
 			NonTorchInBudget: fixed.NonTorchInBudget,
 			EngineBuffers:    fixed.EngineBuffers,
 			LoRAReserved:     loraPerGPU,
-			KVPool:           mem.AllocatableBytes - loraPerGPU,
+			KVPool:           kvPool,
+			// vLLM charges every admitted term to the budget, so nothing is left over. It is
+			// stated so a reader can re-add the parts to the budget without assuming that.
+			SlackBytes: mem.BudgetBytes - admitted - loraPerGPU - kvPool,
 		},
-		// The engine takes the whole fixed occupancy from the budget, or all of it but the
-		// graphs when vLLM's profiler does not estimate them; the bytes it left say which.
-		CUDAGraphInBudget: mem.BudgetBytes-mem.AllocatableBytes == mem.FixedBytes,
+		CUDAGraphInBudget: graphInBudget,
 		GPUsPerReplica:    m.WorldSize(),
+		DataParallel:      m.DataParallelWidth(),
 		KVBlocks:          kvBlocks,
 	}
 	if engErr == nil {
 		out.BlockSizeTokens = int64(e.BlockSize)
 	}
-	if b, err := m.KVBudgetReserving(loraReserved); err == nil {
-		out.KVBytesPerBlock = b.PerBlockBytes
-		out.NumGPUBlocks = b.PerRankBlocks
+	// The settings the pool admits against: the same call its engine reads, so the blocks and
+	// per-block bytes are the ones the run uses. Aggregate blocks are one instance's usable
+	// count: DP-scaled for a model with experts, whose DP cores share one pool, and per rank for
+	// a dense model. Its size is known from the settings' own DP scaling, since kvBlocks is one
+	// rank's usable count.
+	if s, err := m.SettingsCheckedByGroupsReserving(loraReserved); err == nil {
+		out.KVBytesPerBlock = s.KVBytesPerBlock
+		out.NumGPUBlocks = s.KVBlocks
+		if kvBlocks > 0 {
+			out.AggregateBlocks = kvBlocks
+			if s.AggregateKVBlocks > s.KVBlocks {
+				out.AggregateBlocks = kvBlocks * int64(m.DataParallelWidth())
+			}
+		}
 	}
 	if m.PipelineStages() == 1 {
 		r := out.PerGPU.scaled(int64(out.GPUsPerReplica))

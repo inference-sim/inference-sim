@@ -951,8 +951,11 @@ type Breakdowns struct {
 // Reports are the components' own reports, keyed as each component keys them. The
 // document carries them as reported; their contents are not figures under the registry.
 type Reports struct {
-	Engine     map[string]any `yaml:"engine,omitempty"`
-	Router     map[string]any `yaml:"router,omitempty"`
+	Engine map[string]any `yaml:"engine,omitempty"`
+	Router map[string]any `yaml:"router,omitempty"`
+	// Kernel holds each pool's kernel report. A pool's memory block under it is not yet typed, so
+	// blis schema result does not describe its fields, and its shape is unstable until SUB-19
+	// defines it (inference-sim/inference-sim#2761).
 	Kernel     map[string]any `yaml:"kernel,omitempty"`
 	Saturation map[string]any `yaml:"saturation,omitempty"`
 }

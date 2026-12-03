@@ -14,9 +14,10 @@ import (
 // hand-maintained copies drift: they already disagreed on how a chip's unstated packaging was
 // encoded (a null on one, a zero on the other), and a client trusts whichever it read.
 
-// chipFacts is one chip's datasheet figures, packaging and provenance, as both commands report
-// them. Every number is nominal: an achievable rate is a coefficient, not a chip fact, so nothing
-// here is derated.
+// chipFacts is one chip's datasheet figures, packaging and provenance. `catalog list` reports the
+// whole record; `catalog resolve` surfaces only its Packaging, so a fact added here reaches clients
+// through the listing. Every number is nominal: an achievable rate is a coefficient, not a chip
+// fact, so nothing here is derated.
 type chipFacts struct {
 	Provenance string `json:"provenance,omitempty"`
 	// FieldProvenance names the fields whose source differs from Provenance, keyed by this
@@ -26,6 +27,10 @@ type chipFacts struct {
 	BF16TFlops  float64 `json:"bf16_tflops"`
 	FP8TFlops   float64 `json:"fp8_tflops"`
 	NVFP4TFlops float64 `json:"nvfp4_tflops,omitempty"`
+	// TDPWatts is the board power the vendor specifies for the part as shipped, in watts per GPU:
+	// a configuration maximum, not a measured draw. It is omitted where the entry states none,
+	// which means unstated, not a zero-watt part.
+	TDPWatts float64 `json:"tdp_watts,omitempty"`
 	// MemoryGiB is the device's memory in GiB, the unit the catalog states it in; a client showing
 	// bytes multiplies by 2^30.
 	MemoryGiB          float64 `json:"memory_gib"`
@@ -53,6 +58,7 @@ func chipFactsOf(c *hardware.Chip) chipFacts {
 		BF16TFlops:         c.BF16Peak,
 		FP8TFlops:          c.FP8Peak,
 		NVFP4TFlops:        c.NVFP4Peak,
+		TDPWatts:           c.TDPWatts,
 		MemoryGiB:          c.MemoryGiB,
 		MemoryBandwidthTBs: c.MemoryBandwidthTBs,
 		IntraNodeBwGBps:    c.IntraNodeBwGBps,
@@ -106,6 +112,7 @@ var chipFieldNames = map[string]string{
 	"TFlopsPeak":        "bf16_tflops",
 	"TFlopsFP8":         "fp8_tflops",
 	"TFlopsNVFP4":       "nvfp4_tflops",
+	"TDPWatts":          "tdp_watts",
 	"MemoryGiB":         "memory_gib",
 	"BwPeakTBs":         "memory_bandwidth_tbs",
 	"IntraNodeBwGBps":   "intra_node_bw_gbps",

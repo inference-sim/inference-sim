@@ -9,6 +9,8 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/sirupsen/logrus"
+
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/env"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
@@ -100,7 +102,6 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	// The kernel registers the coefficients it priced with the run's Data, so the Result's
 	// selected-entry report covers this pool as it covers every engine's (VAL-6).
 	k.RecordSelected(h.data)
-	sglangKernels.put(s.Pool, k)
 	args, err := sglanglower.Args(pin)
 	if err != nil {
 		return sglangengine.Pool{}, err
@@ -126,7 +127,7 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	if ctx <= 0 {
 		return sglangengine.Pool{}, fmt.Errorf("sglang engine: the model graph states no context window and the engine block no context_length (inference-sim/inference-sim#2344)")
 	}
-	return sglangengine.Pool{
+	pool := sglangengine.Pool{
 		Kernel: k, Chip: chip, Model: facts, Args: args,
 		PreModelLoadGiB: in.Chip.MemoryGiB - overhead,
 		ContextLen:      ctx, VocabSize: in.Model.Global.VocabSize, Graph: in.Model,
@@ -136,7 +137,9 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 		// holds: the first id past the vocabulary.
 		EOSTokenIDs: []int64{int64(in.Model.Global.VocabSize)},
 		Nodes:       in.Deployment.Pools[in.PoolIndex].Nodes, Fabric: fabricName(in.Fabric),
-	}, nil
+	}
+	sglangKernels.put(s.Pool, k, pool)
+	return pool, nil
 }
 
 // sglangFactory is the SGLang engine's factory over the run's opened data.
@@ -171,24 +174,29 @@ func sglangEngineModel() engineReport {
 // sglangKernels are the kernels the SGLang engines of the run opened, by pool index. The Result's
 // resolutions and kernel provenance are read from them, so they state what SGLang's rules resolved
 // and what its kernel priced, not what the host's vLLM-form twin resolved.
-var sglangKernels = &sglangKernelSet{byPool: map[int]*latencykernel.Kernel{}}
+var sglangKernels = &sglangKernelSet{byPool: map[int]*latencykernel.Kernel{}, opened: map[int]sglangengine.Pool{}}
 
 type sglangKernelSet struct {
 	mu     sync.Mutex
 	byPool map[int]*latencykernel.Kernel
+	// opened are the host's pools by index: what sized each kernel, kept so a report of the
+	// pool's memory reads the pool the engine was built from instead of opening it again.
+	opened map[int]sglangengine.Pool
 }
 
-func (s *sglangKernelSet) put(pool int, k *latencykernel.Kernel) {
+func (s *sglangKernelSet) put(pool int, k *latencykernel.Kernel, opened sglangengine.Pool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.byPool[pool] = k
+	s.opened[pool] = opened
 }
 
-// reset forgets the kernels of an earlier run in this process.
+// reset forgets the kernels and pools of an earlier run in this process.
 func (s *sglangKernelSet) reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.byPool = map[int]*latencykernel.Kernel{}
+	s.opened = map[int]sglangengine.Pool{}
 }
 
 // pools are the opened pool indices, ascending.
@@ -207,6 +215,90 @@ func (s *sglangKernelSet) get(pool int) *latencykernel.Kernel {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.byPool[pool]
+}
+
+// pool is the host's opened pool at index, the one whose kernel sized it.
+func (s *sglangKernelSet) pool(pool int) (sglangengine.Pool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.opened[pool]
+	return p, ok
+}
+
+// sglangMemorySpec is the engine.Spec that selects one of the scenario's SGLang pools: the engine
+// this build runs at the scenario's version, opening the pool from the scenario file the run
+// reads. A memory report uses it to open or re-resolve the pool exactly as a run's factory does.
+func sglangMemorySpec(pool int) engine.Spec {
+	return engine.Spec{Kind: engineKindSGLang, UpstreamVersion: scenarioEngine.Version,
+		Roots: contractRoots(engineScenarioPath()), Pool: pool, Seed: seed}
+}
+
+// poolMemoryOfSGLang is a SGLang pool's memory in the record a Result carries, on the same terms
+// as a vLLM pool's: the device, the memory the pool may use, the kernel's occupancy decomposed,
+// and the KV pool it was cut into. SGLang budgets from the device's free memory before the weights
+// load and subtracts the weights plus a flat memory-fraction slack, so the part of the budget it
+// leaves unclaimed is stated as slack rather than charged to a term. The engine refuses data and
+// pipeline parallelism above one, so the pool is one rank's and its aggregate is its per-rank
+// figure.
+func poolMemoryOfSGLang(m sglangengine.PoolMemory) poolMemory {
+	fixed := m.Fixed
+	out := poolMemory{
+		Engine: engineKindSGLang,
+		PerGPU: memoryBytes{
+			DeviceTotal:      m.DeviceBytes,
+			Budget:           m.BudgetBytes,
+			Weights:          fixed.Weights,
+			ActivationPeak:   fixed.ActivationPeak,
+			CUDAGraph:        fixed.CUDAGraph,
+			EPLBRedundant:    fixed.EPLBRedundant,
+			CommBuffers:      fixed.CommBuffers,
+			NonTorchInBudget: fixed.NonTorchInBudget,
+			EngineBuffers:    fixed.EngineBuffers,
+			KVPool:           m.AllocatableBytes,
+			SlackBytes:       m.BudgetBytes - fixed.Total() - m.AllocatableBytes,
+		},
+		// SGLang's budget is taken after the weights and a flat memory-fraction slack, so every
+		// occupancy term the kernel states is inside it.
+		CUDAGraphInBudget: true,
+		GPUsPerReplica:    m.GPUsPerReplica,
+		DataParallel:      m.DataParallel,
+		BlockSizeTokens:   int64(m.BlockTokens),
+		KVBytesPerBlock:   m.BlockBytes,
+		// SGLang states one block count: the pool it cut from the budget is what it admits
+		// against, so the sized and usable counts are the same figure.
+		NumGPUBlocks:    m.BlocksPerRank,
+		KVBlocks:        m.BlocksPerRank,
+		AggregateBlocks: m.AggregateBlocks,
+	}
+	if m.GPUsPerReplica > 1 {
+		r := out.PerGPU.scaled(int64(m.GPUsPerReplica))
+		out.PerReplica = &r
+	}
+	return out
+}
+
+// sglangMemorySection is the open SGLang pool's memory, keyed by the role the Result states it
+// under. The engine refuses P/D disaggregation, so the only pool is the colocated one, and a run
+// reports the first pool it opened. A pool whose memory cannot be split is left out with a
+// warning: the run already sized its engines from the same figures, so this does not happen for a
+// run that started.
+func sglangMemorySection() map[string]poolMemory {
+	indices := sglangKernels.pools()
+	if len(indices) == 0 {
+		return nil
+	}
+	i := indices[0]
+	opened, ok := sglangKernels.pool(i)
+	if !ok {
+		logrus.Warnf("reports.kernel.colocated.memory omitted: sglang pool %d has a kernel but no opened pool", i)
+		return nil
+	}
+	m, err := sglangengine.MemoryOfPool(opened, sglangMemorySpec(i))
+	if err != nil {
+		logrus.Warnf("reports.kernel.colocated.memory omitted: %v", err)
+		return nil
+	}
+	return map[string]poolMemory{string(deployment.RoleColocated): poolMemoryOfSGLang(m)}
 }
 
 // planSubstitutions are the overrides the engine's lowering stated, as machine-readable substitutions on the

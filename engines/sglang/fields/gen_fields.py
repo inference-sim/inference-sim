@@ -821,9 +821,14 @@ def key(source, name):
     return source + ":" + name
 
 
-def build(src, status, value_classes=None):
-    derived = [("config", n) for n in sorted(set(config_names(src)) | set(extra_config_names(src, status)))] + \
+def field_keys(src, status):
+    """The (source, name) of every field the tree reads; status gives extra_env and dynamic_reads."""
+    return [("config", n) for n in sorted(set(config_names(src)) | set(extra_config_names(src, status)))] + \
         [("env", n) for n in env_names(src, status.get("extra_env", []), status.get("dynamic_reads", {}))]
+
+
+def build(src, status, value_classes=None):
+    derived = field_keys(src, status)
     entries = status["fields"]
     missing = [key(s, n) for s, n in derived if key(s, n) not in entries]
     stale = sorted(set(entries) - {key(s, n) for s, n in derived})

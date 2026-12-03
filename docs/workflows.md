@@ -317,7 +317,8 @@ python3 -I engines/upgrade/upgrade_report.py --engine vllm --repo . \
 ```
 
    It lists the surface items added or removed, fields that changed, ported files whose upstream file
-   changed, models whose support changes, and coefficients that name code the new commit does not.
+   changed or was renamed, changed upstream files a Go comment cites, models whose support changes, and
+   coefficients that name code the new commit does not.
 3. Port the changed files as a diff from the previous release. Each ported file keeps the licence and
    a `Derived from ... at <release> (<commit>)` header; `go test ./engines/vllm -run
    TestEveryFileStatesItsProvenance` enforces it. Regenerate the engine's recorded tables with the

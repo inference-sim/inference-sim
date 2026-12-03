@@ -3,15 +3,18 @@ package cmd
 // Behavioral contracts of the Result's memory breakdown (reports.kernel.<role>.memory):
 //
 //	BC-M1 the parts of a GPU's memory (each term of the kernel's fixed occupancy, the LoRA
-//	      reservation and the KV pool) add up to the budget, which is the device total times
-//	      gpu_memory_utilization rounded up (or fixed + kv_cache_memory_bytes when stated);
-//	      the CUDA-graph term counts only when the engine took it from the budget.
+//	      reservation and the KV pool) plus the slack the engine leaves add up to the budget, which
+//	      is the device total times gpu_memory_utilization rounded up (or fixed +
+//	      kv_cache_memory_bytes when stated); the CUDA-graph term counts only when the engine took
+//	      it from the budget.
 //	BC-M2 a replica's figures are its GPUs' figures summed (absent under pipeline parallelism).
 //	BC-M3 the KV pool's bytes divide into num_gpu_blocks blocks, of which one data-parallel rank's
 //	      instances can use all but the null block (kv_blocks); for a model with one KV cache
 //	      group num_gpu_blocks * block_size_tokens is kv_capacity_tokens_per_replica.
-//	BC-M4 each opened pool of a disaggregated run has its own breakdown; SGLang runs omit it
-//	      because kernelOpened is the host's vLLM twin.
+//	BC-M4 each opened pool of a disaggregated run has its own breakdown; an SGLang run states its
+//	      colocated pool from SGLang's own sizing, on the same terms.
+//	BC-M5 the block states the engine that sized it and the data-parallel width of one instance;
+//	      aggregate_blocks is what one instance holds.
 
 import (
 	"encoding/json"
@@ -54,7 +57,7 @@ func memoryOf(t *testing.T, stdout string) map[string]poolMemory {
 // CUDA-graph estimate is one of them.
 func (b memoryBytes) partsSum(graphs bool) int64 {
 	sum := b.Weights + b.ActivationPeak + b.EPLBRedundant + b.CommBuffers + b.NonTorchInBudget +
-		b.EngineBuffers + b.LoRAReserved + b.KVPool
+		b.EngineBuffers + b.LoRAReserved + b.KVPool + b.SlackBytes
 	if graphs {
 		sum += b.CUDAGraph
 	}
@@ -129,6 +132,49 @@ func TestResult_MemoryIsPerGPUAndPerReplicaUnderTensorParallelism(t *testing.T) 
 	}
 }
 
+// A vLLM block states vLLM, the data-parallel width of its instance, and the usable blocks of
+// that instance: per rank for a dense model, whose data parallelism is replicas, and DP-scaled
+// for an MoE model, whose DP cores share one pool. vLLM charges every admitted term to the
+// budget, so it leaves no slack.
+func TestResult_MemoryStatesTheEngineDataParallelismAndAggregate(t *testing.T) {
+	for name, c := range map[string]struct {
+		scenario string
+		wantDP   int
+	}{
+		"dense model, one rank of data parallelism": {kernelTestScenario, 1},
+		"MoE model, two data-parallel ranks":        {dpScenario, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stdout, stderr, err := runKernelCLI(t, "run", "--scenario", c.scenario, "--seed", "7",
+				"--num-requests", "10", "--rate", "10", "--horizon", "600000000")
+			if err != nil {
+				t.Fatalf("run: %v\n%s", err, lastLines(stderr, 5))
+			}
+			pm, ok := memoryOf(t, stdout)["colocated"]
+			if !ok {
+				t.Fatal("no breakdown for the colocated pool")
+			}
+			if pm.Engine != engineKindVLLM {
+				t.Errorf("engine %q, want %q", pm.Engine, engineKindVLLM)
+			}
+			if pm.DataParallel != c.wantDP {
+				t.Errorf("data_parallel %d, want %d", pm.DataParallel, c.wantDP)
+			}
+			if pm.PerGPU.SlackBytes != 0 {
+				t.Errorf("slack_bytes = %d; vLLM charges every admitted term to the budget", pm.PerGPU.SlackBytes)
+			}
+			want := pm.KVBlocks
+			if c.wantDP > 1 {
+				want = pm.KVBlocks * int64(c.wantDP)
+			}
+			if pm.AggregateBlocks != want {
+				t.Errorf("aggregate_blocks %d, want %d (kv_blocks %d x data_parallel %d)",
+					pm.AggregateBlocks, want, pm.KVBlocks, c.wantDP)
+			}
+		})
+	}
+}
+
 // denseScenario is a model with one KV cache group (Llama 3.1 70B, full attention only), whose
 // reported KV capacity is its blocks times the block size. kernelTestScenario (gpt-oss-120b,
 // sliding window and full attention) has two groups, and its reported capacity is the tokens one
@@ -187,9 +233,11 @@ func TestResult_MemoryKVPoolHoldsTheInstancesBlocks(t *testing.T) {
 	}
 }
 
-// On an SGLang run, kernelOpened is the host's vLLM twin, so reports.kernel carries SGLang's
-// provenance without a vLLM memory breakdown beside it.
-func TestResult_MemoryOmittedOnSGLang(t *testing.T) {
+// An SGLang run states its colocated pool under the same reports.kernel.<role>.memory record,
+// from SGLang's own sizing: the budget is the device's free memory before the weights load, and
+// the part of it neither an occupancy term nor the KV pool claims is the slack. kernelOpened is
+// the host's vLLM twin, so a report read from the kernel models would be the wrong pool.
+func TestResult_MemoryReportsSGLangPool(t *testing.T) {
 	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
 	if err != nil {
 		t.Fatal(err)
@@ -203,8 +251,41 @@ func TestResult_MemoryOmittedOnSGLang(t *testing.T) {
 	if r.Reports.Kernel["colocated"] == nil {
 		t.Fatal("expected SGLang kernel provenance under reports.kernel.colocated")
 	}
-	if mem := memoryOf(t, stdout); len(mem) != 0 {
-		t.Errorf("SGLang run should omit reports.kernel.<role>.memory, got %+v", mem)
+	pm, ok := memoryOf(t, stdout)["colocated"]
+	if !ok {
+		t.Fatal("no breakdown for the colocated pool")
+	}
+	// THEN the block names SGLang and describes SGLang's pool, not the vLLM twin's
+	if pm.Engine != engineKindSGLang {
+		t.Errorf("engine %q, want %q", pm.Engine, engineKindSGLang)
+	}
+	if pm.PerGPU.KVPool <= 0 || pm.PerGPU.Weights <= 0 {
+		t.Errorf("weights %d, KV pool %d; both must be positive", pm.PerGPU.Weights, pm.PerGPU.KVPool)
+	}
+	// SGLang subtracts the weights and a flat memory-fraction slack from the budget, so the part
+	// no term claims is stated rather than charged to one.
+	if pm.PerGPU.SlackBytes <= 0 {
+		t.Errorf("slack_bytes = %d, want the budget SGLang leaves unclaimed", pm.PerGPU.SlackBytes)
+	}
+	if got := pm.PerGPU.partsSum(pm.CUDAGraphInBudget); got != pm.PerGPU.Budget {
+		t.Errorf("per GPU: the parts and slack add up to %d, the budget is %d", got, pm.PerGPU.Budget)
+	}
+	if pm.GPUsPerReplica != 8 || pm.PerReplica == nil {
+		t.Fatalf("gpus_per_replica %d, per_replica %v; want 8 GPUs and a replica total", pm.GPUsPerReplica, pm.PerReplica)
+	}
+	if want := pm.PerGPU.scaled(int64(pm.GPUsPerReplica)); *pm.PerReplica != want {
+		t.Errorf("per replica: %+v, want the per-GPU figures times %d GPUs, %+v", *pm.PerReplica, pm.GPUsPerReplica, want)
+	}
+	if got := pm.PerReplica.partsSum(pm.CUDAGraphInBudget); got != pm.PerReplica.Budget {
+		t.Errorf("per replica: the parts and slack add up to %d, the budget is %d", got, pm.PerReplica.Budget)
+	}
+	// SGLang states one block count, so the sized and usable figures are the same.
+	if pm.KVBlocks != pm.NumGPUBlocks {
+		t.Errorf("kv_blocks %d, num_gpu_blocks %d; SGLang states one count", pm.KVBlocks, pm.NumGPUBlocks)
+	}
+	if pm.DataParallel != 1 || pm.AggregateBlocks != pm.KVBlocks {
+		t.Errorf("data_parallel %d, aggregate_blocks %d, kv_blocks %d; SGLang models one rank",
+			pm.DataParallel, pm.AggregateBlocks, pm.KVBlocks)
 	}
 }
 
@@ -327,5 +408,64 @@ func TestResult_MemoryPoolKVBlocksIncludesSharedInstances(t *testing.T) {
 				t.Errorf("poolKVBlocks() = %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// The README's memory paragraph names the block and a set of its keys. Every backticked field
+// name in it must be a key the block emits, so a renamed key fails here rather than leaving the
+// prose naming a field a client can no longer read (X26).
+func TestResultMemoryDocumentedNamesExist(t *testing.T) {
+	doc, err := os.ReadFile("../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(doc)
+	const start = "Every Result carries each opened pool's memory"
+	const end = "one replica."
+	i := strings.Index(s, start)
+	if i < 0 {
+		t.Fatalf("README.md has no memory paragraph (%q)", start)
+	}
+	j := strings.Index(s[i:], end)
+	if j < 0 {
+		t.Fatalf("the memory paragraph does not end with %q", end)
+	}
+	para := s[i : i+j]
+
+	names := map[string]bool{}
+	for _, typ := range []reflect.Type{reflect.TypeOf(poolMemory{}), reflect.TypeOf(memoryBytes{})} {
+		for n := 0; n < typ.NumField(); n++ {
+			name, _, _ := strings.Cut(typ.Field(n).Tag.Get("json"), ",")
+			if name != "" && name != "-" {
+				names[name] = true
+			}
+		}
+	}
+
+	checked := 0
+	for rest := para; ; {
+		a := strings.Index(rest, "`")
+		if a < 0 {
+			break
+		}
+		rest = rest[a+1:]
+		b := strings.Index(rest, "`")
+		if b < 0 {
+			break
+		}
+		name := rest[:b]
+		rest = rest[b+1:]
+		// A field name is a lower-case identifier with an underscore; the block's path and the
+		// surrounding words are not.
+		if !strings.Contains(name, "_") || strings.ContainsAny(name, ".<> ") || strings.ToLower(name) != name {
+			continue
+		}
+		checked++
+		if !names[name] {
+			t.Errorf("the README names %q, which is not a key of reports.kernel.<role>.memory", name)
+		}
+	}
+	if checked < 6 {
+		t.Fatalf("non-vacuity: checked %d documented field names, want at least 6", checked)
 	}
 }

@@ -10,8 +10,8 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "8507d1c587e009dc14a91e85cb844a5e6b009403244c2c759532149f00805aef",
-      "combined_hash": "8507d1c587e009dc14a91e85cb844a5e6b009403244c2c759532149f00805aef"
+      "hash": "e7ea7d42ae10f5b55e57c2c67fcbedd06034a11711e765b4908968e9de73f0ac",
+      "combined_hash": "e7ea7d42ae10f5b55e57c2c67fcbedd06034a11711e765b4908968e9de73f0ac"
     },
     "registry": {
       "source": "path",
@@ -2762,8 +2762,11 @@
           }
         ],
         "memory": {
+          "aggregate_blocks": 11586,
           "block_size_tokens": 64,
           "cuda_graph_in_budget": true,
+          "data_parallel": 1,
+          "engine": "vllm",
           "gpus_per_replica": 8,
           "kv_blocks": 11586,
           "kv_bytes_per_block": 3274752,
@@ -2779,6 +2782,7 @@
             "kv_pool_bytes": 37945988539,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 0,
             "weights_bytes": 95287487040
           },
           "per_replica": {
@@ -2792,6 +2796,7 @@
             "kv_pool_bytes": 303567908312,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 0,
             "weights_bytes": 762299896320
           }
         },
@@ -3337,8 +3342,11 @@
           }
         ],
         "memory": {
+          "aggregate_blocks": 11586,
           "block_size_tokens": 64,
           "cuda_graph_in_budget": true,
+          "data_parallel": 1,
+          "engine": "vllm",
           "gpus_per_replica": 8,
           "kv_blocks": 11586,
           "kv_bytes_per_block": 3274752,
@@ -3354,6 +3362,7 @@
             "kv_pool_bytes": 37945988539,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 0,
             "weights_bytes": 95287487040
           },
           "per_replica": {
@@ -3367,6 +3376,7 @@
             "kv_pool_bytes": 303567908312,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 0,
             "weights_bytes": 762299896320
           }
         },

@@ -245,6 +245,8 @@ PATH_LOADERS = [
      r"resolve_obj_by_qualname\(name\)", r"def _resolve_policy"),
     ("scheduler_config.scheduler_cls", "vllm/config/scheduler.py",
      r"return resolve_obj_by_qualname\(self\.scheduler_cls\)", r"def get_scheduler_cls"),
+    ("kv_connector_extra_config.fs_backend_module_path (fs_backend names the class)", "vllm/v1/kv_offload/fs/factory.py",
+     r"module = importlib\.import_module\(module_path\)", r'module_path = extra_config\.get\("fs_backend_module_path"\)', True),
     ("speculative_config.method custom_class (speculative_config.model as a module path)",
      "vllm/v1/spec_decode/custom_class_proposer.py",
      r"importlib\.import_module\(module_path\)", r"module = importlib\.import_module\(module_path\)", True),
@@ -933,14 +935,32 @@ def field_default(n, consts):
     return value_of(v)
 
 
+def same_file_bases(tree, c, seen=frozenset()):
+    """The base classes of c that its file defines, furthest first (the order a dataclass collects
+    their fields in): KVEventsConfig(PublisherConfig, _KVEventsToggle) declares no field itself. A
+    textual base-class cycle, which parses but cannot run, is a GenError."""
+    if c.name in seen:
+        raise GenError("class %s is its own base class" % c.name)
+    defined = {k.name: k for k in classes(tree)}
+    out = []
+    for b in reversed(c.bases):
+        base = defined.get(ast.unparse(b))
+        if base is not None and base not in out:
+            out += [k for k in same_file_bases(tree, base, seen | {c.name}) if k not in out] + [base]
+    return out
+
+
 def engine_defaults(src):
     out = []
     for rel, cname, wanted in DEFAULT_FIELDS:
-        c = find_class(parse(src, rel), rel, cname)
+        tree = parse(src, rel)
+        c = find_class(tree, rel, cname)
         cvars = {n.target.id: n for n in c.body if is_classvar(n) and n.value is not None}
         consts = {k: n.value for k, n in cvars.items()}
-        fields = {n.target.id: n for n in c.body
-                  if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and not is_classvar(n)}
+        fields = {}
+        for k in same_file_bases(tree, c) + [c]:
+            fields.update({n.target.id: n for n in k.body
+                           if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and not is_classvar(n)})
         for f in wanted:
             if f not in fields:
                 if "%s.%s" % (cname, f) in DEFAULTS_ADDED_LATER:
