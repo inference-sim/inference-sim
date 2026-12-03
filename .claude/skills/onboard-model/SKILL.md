@@ -275,14 +275,22 @@ actually touched — then expect the same breadth here, not less.
 "Onboard a model" §1, `CONTRIBUTING.md`'s "Adding a New Model to the Catalog"), not as an
 afterthought:**
 1. Pin the *canonical* HF repository (never a mirror used in Step A) at an exact revision, with
-   the retrieval date, in `model.yaml`.
-2. Check the licence. If it's on BLIS's allow-list, commit `config.json` as-is. **If it isn't,
-   do not commit `config.json` at all** — commit only its SHA-256 (in `model.yaml`'s `config:`
-   block, X12). `substrate/catalog/models/glm-4.6/` is the real precedent for this case: its
-   directory holds only `graph.yaml` and `model.yaml` (`config: {sha256: ...}`), no `config.json`
-   file at all — and no shard pins either, because nothing about this model's stored widths is
-   ambiguous without one. Open access on HF is not evidence that redistributing the file itself
-   is licensed.
+   the retrieval date, in `model.yaml`. **Also record the licence itself** — `licence.id` and
+   `licence.evidence` (the README URL at that exact pinned revision); every entry has both
+   (`substrate/catalog/models/glm-4.6/model.yaml:7-9` is one example). Checking the allow-list
+   without recording this evidence doesn't satisfy X8.
+2. Check the licence against BLIS's allow-list. If it's on the list, commit `config.json`
+   as-is. **If it isn't, do not commit `config.json` at all** — commit only its SHA-256 (in
+   `model.yaml`'s `config:` block, X12). `substrate/catalog/models/glm-4.6/` is the real
+   precedent for this case: its directory holds only `graph.yaml` and `model.yaml`
+   (`config: {sha256: ...}`), no `config.json` file at all. Open access on HF is not evidence
+   that redistributing the file itself is licensed. **Whether this step also requires pinning
+   the safetensors shard headers and shard index is unsettled between sources**:
+   `docs/workflows.md`'s §1 step 1 reads, literally, as requiring it whenever config is
+   hash-pinned ("otherwise commit its SHA-256, *and* pin each safetensors shard header... as
+   the existing entries do"), but `glm-4.6` — an existing entry, hash-pinned for licence reasons
+   alone — has no shard pins at all. Don't silently resolve this either way: check the most
+   recent real precedent commit for a comparable case, or ask before assuming.
 3. **Separately, check whether `config.json` (or its absence) actually determines the
    checkpoint's stored weight widths.** Some checkpoints (ModelOpt, compressed-tensors, and
    others) quantize without `config.json` saying so at all — the real widths live in a separate
@@ -293,15 +301,28 @@ afterthought:**
    for this explicitly, don't assume a successfully-parsed `config.json` is sufficient just
    because it parses.
 
-Only then derive `graph.yaml` (next to `model.yaml`, plus `config.json` only when step 2 allows
-committing it) via `substrate/catalog/scripts/derive_graph.py --model <short-name>`, then its
-`--check`; for a hash-pinned config (step 2's "otherwise" branch), re-deriving also needs
-`scripts/fetch_pinned_configs.py <outdir>` and `derive_graph.py --check --fetched <outdir>
---allow-unfetched` (`docs/workflows.md` §1 — a plain `--model` run can't re-derive an entry
-whose `config.json` isn't actually committed in the repo). Its own tests:
-`substrate/catalog/tests/test_derive_graph.py`. Never hand-write `graph.yaml`; never fetch HF
-live at run time (NS-6). If the deriver refuses or mis-derives something, that's real deriver
-work, not a sign you're doing something wrong — figure out what's actually needed from how it
+Only then derive the graph — and the two licence cases from step 2 derive differently; this was
+verified directly (`python3 scripts/derive_graph.py --model <name>` and `--check --fetched
+<outdir> --allow-unfetched` both refuse a brand-new hash-pinned entry outright, because there is
+no committed `graph.yaml` yet for either to compare a fetched hash against — "re-deriving" only
+works once a first graph already exists).
+
+- **Allow-listed (config.json committed):** run `python3 scripts/derive_graph.py --model
+  <short-name>` from `substrate/catalog/`. This writes `graph.yaml` directly.
+- **Hash-pinned (no config.json committed):** (1) temporarily place the real `config.json` in
+  the entry's directory, with `model.yaml` *not yet* stating `config: {sha256: ...}`; (2) run
+  the same plain `--model <short-name>` derive — this writes `graph.yaml` and records the real
+  file's hash in its own `derived_from.sha256`; (3) only now add `config: {sha256: ...}` to
+  `model.yaml` (that same hash) and delete the committed `config.json`; (4) verify with
+  `python3 scripts/fetch_pinned_configs.py <outdir>` (fetches the pinned file fresh and checks
+  it against `model.yaml`'s hash) and `python3 scripts/derive_graph.py --check --fetched
+  <outdir> --allow-unfetched` (confirms the committed `graph.yaml` still matches) — both run
+  from `substrate/catalog/`, same as the plain derive.
+
+Its own tests: `substrate/catalog/tests/test_derive_graph.py`. Never hand-write `graph.yaml`;
+never fetch HF live at run time (NS-6). If the deriver refuses or mis-derives something, that's
+real deriver work, not a sign you're doing something wrong — figure out what's actually needed
+from how it
 fails and from the precedent commits, rather than assuming the scope in advance. Each
 quantization **variant** and each speculative-decoding **draft model** the recipe names (Step B)
 is usually its own catalog entry, not a flag on one entry — run Phase 1 Step C's sibling-precedent
