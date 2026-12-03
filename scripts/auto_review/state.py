@@ -210,6 +210,9 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
                or not ci_covers(pr.get("base") or "main"))
     if (moved and settled) or claims:
         if int(st.get("rounds") or 0) >= int(snap.get("max_rounds") or MAX_ROUNDS):
+            if claims:
+                # Leave them unread: a paused loop must not approve past them.
+                plan["handled_up_to"] = since
             return out("pause", f"{st.get('rounds')} rounds reached")
         why = []
         if moved and settled:
@@ -332,7 +335,8 @@ def range_diff_identical(text: str) -> bool:
 # ── The agent's result ───────────────────────────────────────────────────────────────────────
 
 
-MENTION_ANY_RE = re.compile(r"(?<![\w`/.@-])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?)(?![\w-])")
+MENTION_ANY_RE = re.compile(r"(?<![\w`/.@-])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?)(?![\w/-])")
+CODE_RE = re.compile(r"(```.*?```|`[^`\n]*`)", re.DOTALL)
 
 
 def clean_text(text: Any, limit: int, people: set[str] | frozenset[str] = frozenset()) -> str:
@@ -340,10 +344,13 @@ def clean_text(text: Any, limit: int, people: set[str] | frozenset[str] = frozen
     marker), no lines about the loop's own inputs, checkout paths made relative, capped.
 
     `@login` stays a mention (and notifies) only for a login in `people`, the people on this PR;
-    any other, and `@claude`, which would start another run, is shown as `login` and notifies no one."""
+    any other, and `@claude`, which would start another run, is shown as `login` and notifies no one.
+    Code is left as written, except that `@claude` is removed everywhere."""
     s = scrub(str(text or ""))
-    s = MENTION_ANY_RE.sub(lambda m: m.group(0) if m.group(1).lower() in people and m.group(1).lower() != "claude"
-                           else f"`{m.group(1)}`", s)
+    # Code is left as written: GitHub notifies no one from code, and `@property` is not a mention.
+    s = "".join(p if i % 2 else MENTION_ANY_RE.sub(
+        lambda m: m.group(0) if m.group(1).lower() in people and m.group(1).lower() != "claude"
+        else f"`{m.group(1)}`", p) for i, p in enumerate(CODE_RE.split(s)))
     s = re.sub(r"@(?=claude)", "", s, flags=re.IGNORECASE)  # even in code: claude.yml matches the text
     s = s.replace("<!--", "&lt;!--").replace("-->", "--&gt;")
     s = CHECKOUT_RE.sub("", s)

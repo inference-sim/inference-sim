@@ -103,7 +103,8 @@ class Poster:
             self.st["paused"] = True
             self.comment(f"Paused after {self.st.get('rounds')} review rounds. "
                          "Comment `/auto-review` to continue.")
-            return self.finish()
+            # A review that arrived at the limit is unread: hold the approval until someone resumes.
+            return self.finish(approve=not self.plan.get("new_comments"))
         if mode not in ("start", "step"):
             return 0
         if mode == "start":
@@ -150,8 +151,8 @@ class Poster:
         new = [f for f in clean["findings"] if f["new"] and not f.get("ref")]
         inline = [f for f in new if f["path"] and f["line"]]
         body = clean["summary"].strip()
-        if body and self.plan["mode"] == "start":
-            body += "\n\n" + state.CHECK_FIRST
+        if new or (body and self.plan["mode"] == "start"):
+            body = (body + "\n\n" + state.CHECK_FIRST).strip()
         body_only = [f for f in new if f not in inline]
         if body_only:
             body += "\n\n" + "\n\n".join(heading(f) for f in body_only)
@@ -210,11 +211,13 @@ class Poster:
                     threads[f["id"]] = c["id"]
         return threads
 
-    def finish(self) -> int:
-        """Approve, withdraw or leave as is; then save the status comment."""
+    def finish(self, approve: bool = True) -> int:
+        """Approve (unless `approve` is false), withdraw or leave as is; then save the status comment."""
         lv = ghio.live(self.repo, self.pr)
         # approval_action approves only when the reviewed head is the live head.
         action = state.approval_action(self.st, lv)
+        if action == "approve" and not approve:
+            action = "none"
         if self.st.get("approve_blocked") and self.st["approve_blocked"].get("head") != lv["head"]:
             self.st["approve_blocked"] = None
         if action == "approve":

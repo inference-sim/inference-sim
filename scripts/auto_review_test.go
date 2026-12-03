@@ -1007,14 +1007,15 @@ func TestAutoReview_ApprovalNamesTheReviewedCommit(t *testing.T) {
 // Posted text mentions (and so notifies) only people on the PR; any other @login, and every
 // @claude, which would start another run, is shown without the @.
 func TestAutoReview_MentionsOnlyPeopleOnThePR(t *testing.T) {
-	summary := "@alice see this. cc @mallory and @claude, also `@claude` and @claude[bot]. Mail a@b.com."
+	summary := "@alice see this. cc @mallory and @claude, also `@claude` and @claude[bot]. Mail a@b.com. See @types/node.\n" +
+		"```suggestion\n    @property\n    def name(self):\n```\nand `@pytest.fixture`."
 	got, code, out := arState(t, "validate", map[string]any{"state": map[string]any{"findings": []any{}},
 		"result": map[string]any{"summary": summary, "findings": []any{}}, "people": []string{"alice", "bob"}})
 	if code != 0 {
 		t.Fatalf("validate failed: %s", out)
 	}
 	s := got["summary"].(string)
-	for _, want := range []string{"@alice", "`mallory`", "a@b.com"} {
+	for _, want := range []string{"@alice", "`mallory`", "a@b.com", "@types/node", "    @property\n", "`@pytest.fixture`"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("summary lacks %q:\n%s", want, s)
 		}
@@ -1023,5 +1024,33 @@ func TestAutoReview_MentionsOnlyPeopleOnThePR(t *testing.T) {
 		if strings.Contains(s, bad) {
 			t.Errorf("summary still has %q:\n%s", bad, s)
 		}
+	}
+}
+
+// At the round limit, a review that arrives while an approval is due stays unread, and the pause
+// does not approve past it.
+func TestAutoReview_RoundLimitDoesNotApprovePastAReview(t *testing.T) {
+	st := activeState("h1")
+	st["rounds"] = 10
+	review := by("5", "review", "dave", "write access", "2026-01-02T00:00:00Z", "Blocking: INV-1 breaks")
+	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h1", "mergeable": "MERGEABLE"}, "state": st,
+		"ci": "pass", "max_rounds": 10, "comments": []any{review}, "my_reviews": []any{}}
+	got, _, out := arState(t, "decide", snap)
+	if got["mode"] != "pause" || got["handled_up_to"] != "2026-01-01T00:00:00Z" {
+		t.Errorf("at the round limit the review was marked read: mode %v, handled_up_to %v\n%s", got["mode"], got["handled_up_to"], out)
+	}
+	dir, env := fakeGh(t, "h1", 0)
+	env = append(env, `FAKE_CI=[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS","workflowName":"CI"}]`)
+	ar := t.TempDir()
+	got["status_comment_id"], got["state"], got["base"] = nil, st, "main"
+	b, _ := json.Marshal(got)
+	if err := os.WriteFile(filepath.Join(ar, "plan.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u"); code != 0 {
+		t.Fatalf("post.py exit %d: %s", code, out)
+	}
+	if calls := readFileOrFail(t, filepath.Join(dir, "calls")); strings.Contains(calls, "event=APPROVE") {
+		t.Errorf("the pause approved past an unread review:\n%s", calls)
 	}
 }
