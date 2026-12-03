@@ -108,7 +108,7 @@ func TestFrontReportsARouterOnlyCaseInClassBWithBothVerdictsPerPair(t *testing.T
 		files = append(files, writeFrontResult(t, dir, routed(t, base, n, "router-"+n, f[0], f[1], f[2])))
 	}
 	art := supportArtifact(t, map[string][2]float64{"tp": {1, 8}})
-	rep := frontOut(t, frontOptions{Artifact: art, Epsilon: decision.DefaultEpsilon, Files: files, Context: llamaSizes(t), AllPairs: true})
+	rep := frontOut(t, frontOptions{Artifact: art, Epsilon: decision.DefaultEpsilon, Files: files, AllPairs: true})
 
 	if len(rep.Dimensions) != 1 || rep.Dimensions[0].Name != "router" || rep.Dimensions[0].Class != "b" {
 		t.Fatalf("a case that varies only the router is reported in class (b): %+v", rep.Dimensions)
@@ -164,7 +164,7 @@ func TestFrontMarksAnUntrainedInstanceCountExtrapolated(t *testing.T) {
 	for i, n := range []int{1, 2, 4} {
 		files = append(files, writeFrontResult(t, dir, withInstances(t, base, "n"+strconv.Itoa(n), n, 100*float64(i+1), 10, 100/float64(i+1))))
 	}
-	o := frontOptions{Artifact: supportArtifact(t, map[string][2]float64{"tp": {1, 8}}), Epsilon: decision.DefaultEpsilon, Files: files, Context: llamaSizes(t), AllPairs: true}
+	o := frontOptions{Artifact: supportArtifact(t, map[string][2]float64{"tp": {1, 8}}), Epsilon: decision.DefaultEpsilon, Files: files, AllPairs: true}
 	rep := frontOut(t, o)
 	if !rep.Extrapolated || len(rep.Dimensions) != 1 || rep.Dimensions[0].Name != "instances" || rep.Dimensions[0].Class != "c" || !rep.Dimensions[0].Extrapolated {
 		t.Fatalf("an untrained instance count is class (c) and extrapolated: %+v extrapolated=%v", rep.Dimensions, rep.Extrapolated)
@@ -204,7 +204,7 @@ func TestFrontGivesVerdictsOnlyForPairsThatDifferOnlyInClassB(t *testing.T) {
 	for _, r := range []*result.Result{a, b, c} {
 		files = append(files, writeFrontResult(t, dir, r))
 	}
-	rep := frontOut(t, frontOptions{Artifact: supportArtifact(t, map[string][2]float64{"tp": {1, 8}}), Epsilon: decision.DefaultEpsilon, Files: files, Context: llamaSizes(t), AllPairs: true})
+	rep := frontOut(t, frontOptions{Artifact: supportArtifact(t, map[string][2]float64{"tp": {1, 8}}), Epsilon: decision.DefaultEpsilon, Files: files, AllPairs: true})
 	for _, v := range rep.ClassBPairs {
 		if v.A != "a" || v.B != "b" {
 			t.Errorf("pair %s:%s differs in an instance count and has no class (b) verdicts", v.A, v.B)
@@ -232,7 +232,7 @@ func TestFrontIsByteIdenticalForACaseTrainingCovers(t *testing.T) {
 	with := supportArtifact(t, map[string][2]float64{"tp": {1, 8}, "concurrency": {1, 64}, "instances": {1, 8}, "router": {0, 1}})
 	without := supportArtifact(t, nil)
 	run := func(art string) []byte {
-		b := frontBytes(t, frontOptions{Artifact: art, Epsilon: decision.DefaultEpsilon, Files: files, Context: llamaSizes(t), AllPairs: true})
+		b := frontBytes(t, frontOptions{Artifact: art, Epsilon: decision.DefaultEpsilon, Files: files, AllPairs: true})
 		return bytes.ReplaceAll(b, []byte(filepath.Clean(art)), []byte("ARTIFACT"))
 	}
 	a, b := run(with), run(without)
@@ -250,7 +250,7 @@ func TestFrontIsByteIdenticalForACaseTrainingCovers(t *testing.T) {
 		writeFrontResult(t, dir, routed(t, base, "rb", "two", 150, 8, 80)),
 	}
 	trainedRouter := supportArtifact(t, map[string][2]float64{"router": {0, 1}})
-	b2 := frontBytes(t, frontOptions{Artifact: trainedRouter, Epsilon: decision.DefaultEpsilon, Files: routedFiles, Context: llamaSizes(t)})
+	b2 := frontBytes(t, frontOptions{Artifact: trainedRouter, Epsilon: decision.DefaultEpsilon, Files: routedFiles})
 	if bytes.Contains(b2, []byte(`"class_b_pairs"`)) || bytes.Contains(b2, []byte(`"dimensions"`)) {
 		t.Errorf("a router that training varied carries no flag")
 	}
@@ -284,7 +284,7 @@ func TestTheShippedArtifactClassifiesARouterOnlyCase(t *testing.T) {
 		writeFrontResult(t, dir, routed(t, base, "x", "one", 100, 10, 100)),
 		writeFrontResult(t, dir, routed(t, base, "y", "two", 150, 8, 80)),
 	}
-	rep := frontOut(t, frontOptions{Epsilon: decision.DefaultEpsilon, Files: files, Context: llamaSizes(t)})
+	rep := frontOut(t, frontOptions{Epsilon: decision.DefaultEpsilon, Files: files})
 	if len(rep.Dimensions) != 1 || rep.Dimensions[0].Class != "b" || rep.Extrapolated || len(rep.ClassBPairs) != len(decision.Fronts) {
 		t.Errorf("shipped artifact: %+v extrapolated=%v class (b) pairs %d", rep.Dimensions, rep.Extrapolated, len(rep.ClassBPairs))
 	}
@@ -311,7 +311,7 @@ func TestFrontCountsARouterByItsContentNotItsPath(t *testing.T) {
 		writeFrontResult(t, dir, withRouterFile(t, base, "b", "/runs/two/epp-copy.yaml", same, 150, 8, 80)),
 		writeFrontResult(t, dir, withRouterFile(t, base, "c", "/runs/three/epp.yaml", other, 220, 6, 50)),
 	}
-	rep := frontOut(t, frontOptions{Artifact: supportArtifact(t, map[string][2]float64{"tp": {1, 8}}), Epsilon: decision.DefaultEpsilon, Files: files, Context: llamaSizes(t)})
+	rep := frontOut(t, frontOptions{Artifact: supportArtifact(t, map[string][2]float64{"tp": {1, 8}}), Epsilon: decision.DefaultEpsilon, Files: files})
 	seen := map[string]bool{}
 	for _, v := range rep.ClassBPairs {
 		seen[v.A+":"+v.B] = true
@@ -323,7 +323,7 @@ func TestFrontCountsARouterByItsContentNotItsPath(t *testing.T) {
 		t.Errorf("a configuration with other content is a router difference: %v", seen)
 	}
 	// the same content and path-only differences everywhere: no dimension differs at all
-	only := frontOut(t, frontOptions{Artifact: supportArtifact(t, map[string][2]float64{"tp": {1, 8}}), Epsilon: decision.DefaultEpsilon, Files: files[:2], Context: llamaSizes(t)})
+	only := frontOut(t, frontOptions{Artifact: supportArtifact(t, map[string][2]float64{"tp": {1, 8}}), Epsilon: decision.DefaultEpsilon, Files: files[:2]})
 	if len(only.Dimensions) != 0 || len(only.ClassBPairs) != 0 {
 		t.Errorf("two paths to one configuration are a difference: %+v", only.Dimensions)
 	}
