@@ -122,24 +122,45 @@ func instanceCounts(opts []result.Option) string {
 	return strings.Join(parts, ",")
 }
 
-// routerValue names the router configuration: its flags, its files and the content of each file the Result holds.
+// routerValue names the router configuration by what it is: its effective flags (the flag that names the configuration file is not
+// one, its path being where the file lay) and the content hash of the configuration file and of each manifest, as the Result holds
+// them. Two configurations with the same content and flags under different paths are the same setting. A file whose content the Result
+// does not hold (a Result written before the simulator recorded router files) is known only by its path, and the value says so.
 func routerValue(in *result.Input) string {
 	r := in.Deployment.Router
 	if r == nil {
 		return "builtin"
 	}
-	paths := map[string]bool{r.EndpointPickerConfig: r.EndpointPickerConfig != ""}
-	for _, m := range r.Manifests {
-		paths[m] = true
-	}
-	var parts []string
-	parts = append(parts, "flags="+strings.Join(r.EPPFlags, " "), "config="+r.EndpointPickerConfig, "manifests="+strings.Join(r.Manifests, ","))
+	sha := map[string]string{}
 	for _, f := range in.Files {
-		if paths[f.Path] || strings.Contains(strings.Join(r.EPPFlags, " "), f.Path) {
-			parts = append(parts, f.Path+"@"+f.SHA256)
-		}
+		sha[f.Path] = f.SHA256
 	}
-	return strings.Join(parts, ";")
+	content := func(path string) string {
+		if h, ok := sha[path]; ok {
+			return "sha256:" + h
+		}
+		return "unrecorded:" + path
+	}
+	var flags, files []string
+	cfg := r.EndpointPickerConfig
+	for _, fl := range r.EPPFlags {
+		if v, ok := strings.CutPrefix(fl, "--config-file="); ok {
+			cfg = v
+			continue
+		}
+		flags = append(flags, fl)
+	}
+	sort.Strings(flags)
+	if cfg != "" {
+		files = append(files, "config="+content(cfg))
+	}
+	var man []string
+	for _, m := range r.Manifests {
+		man = append(man, content(m))
+	}
+	sort.Strings(man)
+	files = append(files, "manifests="+strings.Join(man, ","))
+	return "flags=" + strings.Join(flags, " ") + ";" + strings.Join(files, ";")
 }
 
 // schedulerValue names the scheduler settings of the main pool's engine.

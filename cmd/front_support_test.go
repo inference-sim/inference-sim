@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"math"
 	"os"
@@ -285,5 +287,62 @@ func TestTheShippedArtifactClassifiesARouterOnlyCase(t *testing.T) {
 	rep := frontOut(t, frontOptions{Epsilon: decision.DefaultEpsilon, Files: files, Context: llamaSizes(t)})
 	if len(rep.Dimensions) != 1 || rep.Dimensions[0].Class != "b" || rep.Extrapolated || len(rep.ClassBPairs) != len(decision.Fronts) {
 		t.Errorf("shipped artifact: %+v extrapolated=%v class (b) pairs %d", rep.Dimensions, rep.Extrapolated, len(rep.ClassBPairs))
+	}
+}
+
+// withRouterFile is a copy of base routed by the configuration file at path with the given content, which the Result holds whole.
+func withRouterFile(t *testing.T, base *result.Result, name, path, content string, x, itl, ttft float64) *result.Result {
+	t.Helper()
+	r := variant(t, base, name, x, itl, ttft)
+	r.Input.Deployment.Router = &deployment.Router{EndpointPickerConfig: path}
+	sum := sha256.Sum256([]byte(content))
+	r.Input.Files = []result.File{{Path: path, SHA256: hex.EncodeToString(sum[:]), Content: content}}
+	return r
+}
+
+// A router setting is its configuration's content and effective flags, never the path the file lay at: the same content under two paths is
+// one setting, so a pair that differs only in the path is no class (b) difference; different content is.
+func TestFrontCountsARouterByItsContentNotItsPath(t *testing.T) {
+	base, _ := aRealResult(t, "4")
+	dir := t.TempDir()
+	same, other := "plugins:\n- type: queue-scorer\n", "plugins:\n- type: random-picker\n"
+	files := []string{
+		writeFrontResult(t, dir, withRouterFile(t, base, "a", "/runs/one/epp.yaml", same, 100, 10, 100)),
+		writeFrontResult(t, dir, withRouterFile(t, base, "b", "/runs/two/epp-copy.yaml", same, 150, 8, 80)),
+		writeFrontResult(t, dir, withRouterFile(t, base, "c", "/runs/three/epp.yaml", other, 220, 6, 50)),
+	}
+	rep := frontOut(t, frontOptions{Artifact: supportArtifact(t, map[string][2]float64{"tp": {1, 8}}), Epsilon: decision.DefaultEpsilon, Files: files, Context: llamaSizes(t)})
+	seen := map[string]bool{}
+	for _, v := range rep.ClassBPairs {
+		seen[v.A+":"+v.B] = true
+	}
+	if seen["a:b"] {
+		t.Errorf("a and b hold the same router configuration under different paths and are reported as differing in the router")
+	}
+	if !seen["a:c"] || !seen["b:c"] {
+		t.Errorf("a configuration with other content is a router difference: %v", seen)
+	}
+	// the same content and path-only differences everywhere: no dimension differs at all
+	only := frontOut(t, frontOptions{Artifact: supportArtifact(t, map[string][2]float64{"tp": {1, 8}}), Epsilon: decision.DefaultEpsilon, Files: files[:2], Context: llamaSizes(t)})
+	if len(only.Dimensions) != 0 || len(only.ClassBPairs) != 0 {
+		t.Errorf("two paths to one configuration are a difference: %+v", only.Dimensions)
+	}
+}
+
+// The flag that names the configuration file is not an effective flag: its value is a path.
+func TestFrontIgnoresTheConfigFileFlagsPath(t *testing.T) {
+	base, _ := aRealResult(t, "4")
+	mk := func(name, path string) *result.Result {
+		r := withRouterFile(t, base, name, path, "plugins: []\n", 100, 10, 100)
+		r.Input.Deployment.Router = &deployment.Router{EPPFlags: []string{"--config-file=" + path, "--pool-name=p"}}
+		return r
+	}
+	a, b := mk("a", "/x/epp.yaml"), mk("b", "/y/epp.yaml")
+	if routerValue(&a.Input) != routerValue(&b.Input) {
+		t.Errorf("%q differs from %q", routerValue(&a.Input), routerValue(&b.Input))
+	}
+	b.Input.Deployment.Router.EPPFlags[1] = "--pool-name=q"
+	if routerValue(&a.Input) == routerValue(&b.Input) {
+		t.Errorf("a different effective flag is not a difference")
 	}
 }
