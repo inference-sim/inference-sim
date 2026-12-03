@@ -21,8 +21,9 @@
 # scratch branch and running the whole suite: only the jobs listed here failed.
 #
 # A _test.go file can only change the job that tests its package, `lint`, and `cmd` (cmd's
-# repository guards scan every Go source). A path under .github/ is NOT "shared": only the
-# workflow files are read, by the scripts tests and actionlint.
+# repository guards scan every Go source). A path under .github/ is NOT "shared": the workflow
+# files are read by the scripts tests and actionlint, the agent prompts by the scripts tests, and
+# the invariant registry by the core and cluster tests too.
 #
 # substrate/, engines/vllm and engines/sglang (the DC3 merge, design v4.2.0 section 3.4) are
 # classed by directory. Their non-test, non-testdata files are imported by the simulator, so a
@@ -178,6 +179,8 @@ classify() {
                                           mark vllm scripts actionlint ;;
     # The recorded race durations only move tests between vllm-race's shards.
     .github/ci-durations/vllmengine-race.tsv) mark vllm ;;
+    # The recorded cmd durations only move tests between the cmd shards (test-shards).
+    .github/ci-durations/cmd.tsv)         mark cmd ;;
     .github/workflows/oracle-sglang.yml|.github/workflows/mutation-sglang.yml|\
     .github/actions/oracle-env-sglang/*)
                                           mark sglang scripts actionlint ;;
@@ -186,6 +189,12 @@ classify() {
     Dockerfile|k8s/*|.github/archon-trigger-anchor.patch|.archon-version)
                                           mark scripts ;;
     .claude/*)                            mark scripts cmd ;;
+    # The invariant registry is read by the core and cluster tests, not only by the scripts
+    # package: sim/inv_registry_complete_test.go resolves every cited INV ID against it, and
+    # sim/inv1_conservation_test.go and sim/cluster/inv1_conservation_test.go compare INV-1's
+    # stated equations with the helpers (#2793). No other file under .github/agent-prompts/ is
+    # opened by a test outside scripts/; the others are only named in comments and messages.
+    .github/agent-prompts/standards/invariants.md) mark scripts core cluster ;;
     .github/agent-prompts/*)              mark scripts ;;
     # Deleting these left every job green (scratch run with the whole tree present otherwise).
     LICENSE|.gitignore|.github/ISSUE_TEMPLATE/*|.github/pull_request_template.md|\
