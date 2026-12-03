@@ -178,6 +178,11 @@ type Kernel struct {
 	// rather than hashing strings.
 	hbmBytesPerSecond     float64
 	computeFLOPsPerSecond float64
+	// gemmComputeNotHidden keeps the dense GEMMs' compute and weight stream summed in the NoOverlap edge, as before they were composed as a max (priceLayers). Only a
+	// test sets it: the GLM-5.3 attention-module probe is a layer cut from a mixture-of-experts layer, so it must be priced as that layer is, which keeps the sum.
+	gemmComputeNotHidden bool
+	// hideGEMMCompute is whether a layer's dense GEMMs take the longer of their compute and weight stream in the NoOverlap edge (priceLayers): a model with no routed experts, for the layers whose GEMMs are unquantised bf16.
+	hideGEMMCompute bool
 	// nHalf and kHalf extend the efficiency ramp to the GEMM's own shape. Zero means the
 	// registry carries no shape-aware entry for this part and dtype, and the kernel keeps
 	// the token-count ramp -- so a partially migrated registry prices as it did before
