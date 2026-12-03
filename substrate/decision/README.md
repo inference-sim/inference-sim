@@ -61,6 +61,17 @@ the catalog names that stand for each. `blis front` gives a candidate the figure
 branches its training rows took; a model or chip it does not hold is refused by name unless `--context` supplies the figures. It is the
 training table's own figures, not the catalog's datasheet values, which differ slightly (the catalog's B200 bandwidth is 7.7 TB/s, the table's 8.0).
 
+### The training support
+
+`training_support` (optional, `{"dimensions": {name: {min, max} or {values}}}`) records each configuration dimension that varied within the
+training cases, with its range (DEC-5). The names are `decision.SupportDimensions`: engine, layout_kind, tp, ep, dp, pd, speculative,
+max_num_seqs, max_num_batched_tokens, concurrency, instances, router, scheduler. A listed dimension varied; an unlisted one did not.
+With it, `blis front` reports each dimension along which the points of a case differ in a class (design section 15.1): (a) varied in
+training, no flag; (b) not varied, but modelled with the upstream's code (router, scheduler), with the simulator's own verdict beside
+the stage's for every pair that differs only along such dimensions, disagreements marked (`class_b_pairs`); (c) neither, marked
+extrapolated. The command never refuses on a class. An artifact without `training_support` is classified nowhere, and a case whose every
+difference is class (a) is reported as before.
+
 ### No identifier is an input
 
 The stage reads what a case is, never which one it is (DEC-4, design §15.3): no feature names a model, a chip or a data source. Model and
