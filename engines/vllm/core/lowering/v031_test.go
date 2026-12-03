@@ -38,8 +38,10 @@ func TestModelSpecificMTPNamesAreMTP(t *testing.T) {
 // they gather to 64 and it starts (flashmla_sparse.py:436-460, :684-687). With PCP the gathered
 // count is heads x tp when dcp spans tp x pcp: at tp4/pcp2/dcp8, 32 local heads gather to
 // 128 and are refused, where pcp2/dcp2 leaves them at 32 (vLLM admits dcp only as 1, pcp or
-// tp x pcp under PCP, vllm/config/parallel.py:571-577). The a2a combine is refused on
-// FlashMLA-sparse (:416-422), and a dtype no backend lists has none.
+// tp x pcp under PCP, vllm/config/parallel.py:750-760@0fda86a35419). At vLLM v0.34.0+0fda86a35419 FlashMLA-sparse
+// takes the a2a combine and a 16-bit cache under DCP, which v0.31.0 refused (it reads neither the
+// combine nor, for the 16-bit kernel, the head counts: flashmla_sparse.py:462-496), and a dtype no
+// backend lists has none.
 func TestSparseMLABackendRefusesWhatNoBackendServes(t *testing.T) {
 	starts := func(r sparseMLABackendRequest) bool {
 		if r.dcpComm == "" {
@@ -62,7 +64,11 @@ func TestSparseMLABackendRefusesWhatNoBackendServes(t *testing.T) {
 		{"128 heads, tp8 pcp2 dcp2", sparseMLABackendRequest{cache: "fp8", headsPerRank: 16,
 			tp: 8, dcp: 2, pcp: 2}, true},
 		{"a2a combine", sparseMLABackendRequest{cache: "fp8", headsPerRank: 8, tp: 8, dcp: 2,
-			pcp: 1, dcpComm: DCPAllToAll}, false},
+			pcp: 1, dcpComm: DCPAllToAll}, true},
+		{"16-bit cache, 128 heads gathered", sparseMLABackendRequest{cache: "auto", headsPerRank: 16,
+			tp: 8, dcp: 8, pcp: 1}, true},
+		{"16-bit cache with pcp", sparseMLABackendRequest{cache: "auto", headsPerRank: 16,
+			tp: 8, dcp: 2, pcp: 2}, false},
 		{"fp8_e5m2 on hopper", sparseMLABackendRequest{cache: "fp8_e5m2", headsPerRank: 8,
 			tp: 8, dcp: 1, pcp: 1}, false},
 	} {
@@ -325,19 +331,12 @@ func TestSparseMLAOnSM90PrefersFlashInferAtHeadSize512(t *testing.T) {
 		{"head size 512 selects FlashInfer SM90", 512, 1, backendFlashInferSM90},
 		{"head size 576 selects FlashAttention sparse", 576, 1, backendFlashAttnMLASparse},
 		{"no head size stated keeps FlashAttention sparse", 0, 1, backendFlashAttnMLASparse},
-		{"head size 512 under DCP falls to FlashMLA sparse (no DCP in FlashInfer SM90 or FlashAttention)", 512, 2, ""},
+		{"head size 512 under DCP falls to FlashMLA sparse (no DCP in FlashInfer SM90 or FlashAttention)", 512, 2, backendFlashMLASparse},
 	} {
 		r := base
 		r.headSize, r.dcp = c.headSize, c.dcp
 		r.dcpComm = DCPAllGatherReduceScatter
 		got, _, err := sparseMLABackend(r)
-		if c.want == "" {
-			// FlashMLA-sparse takes a 16-bit cache under DCP only with an fp8_ds_mla cache, so the layout refuses it.
-			if err == nil {
-				t.Errorf("%s: selected %s, want a refusal", c.name, got)
-			}
-			continue
-		}
 		if err != nil || got != c.want {
 			t.Errorf("%s: selected %q (%v), want %q", c.name, got, err, c.want)
 		}

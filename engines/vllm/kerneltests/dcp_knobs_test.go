@@ -142,9 +142,13 @@ func TestEachDCPLayoutLaunchesTheCombineTheEngineRuns(t *testing.T) {
 // only -- so inflating either 4-rank primitive must move a decode step.
 func TestUnderPCPTheCombineIsAnLSEGatherAndAnAllReduce(t *testing.T) {
 	decode := decodeBatch(8, 1, 8192)
-	base := mustDCPVariant(t, dcpSparseFixture, 2, 4, 4, nil).StepTime(decode).NoOverlap
+	// GlmMoeDsaForCausalLM's hook defaults the combine to a2a, which the engine refuses beside PCP
+	// ("MRV2 PCP + DCP requires dcp_comm_backend='ag_rs'", vllm/v1/worker/gpu/pcp_manager.py:211-216@0fda86a35419),
+	// so a PCP layout of this model states ag_rs, as a deployment that starts does.
+	base := mustDCPVariant(t, dcpSparseFixture, 2, 4, 4, withBackend("ag_rs")).StepTime(decode).NoOverlap
 	for _, prim := range []string{"all_reduce_fp16_4rank", "all_gather_fp16_4rank"} {
 		inflated := mustDCPVariant(t, dcpSparseFixture, 2, 4, 4, func(in *Inputs) {
+			withBackend("ag_rs")(in)
 			in.Coefficients = scaleFloors(in.Coefficients, prim, 10)
 		}).StepTime(decode).NoOverlap
 		if inflated <= base {
@@ -167,8 +171,9 @@ func TestUnderPCPTheCombineIsAnLSEGatherAndAnAllReduce(t *testing.T) {
 func TestUnderPCPTheQueryIsGatheredOverTPOnlyWhenDCPSpansTheBlock(t *testing.T) {
 	decode := decodeBatch(8, 1, 8192)
 	moved := func(dcp int) time.Duration {
-		base := mustDCPVariant(t, dcpSparseFixture, 2, 4, dcp, nil)
+		base := mustDCPVariant(t, dcpSparseFixture, 2, 4, dcp, withBackend("ag_rs"))
 		inflated := mustDCPVariant(t, dcpSparseFixture, 2, 4, dcp, func(in *Inputs) {
+			withBackend("ag_rs")(in)
 			in.Coefficients = scaleFloors(in.Coefficients, "all_gather_fp16_2rank", 10)
 		})
 		return inflated.StepTime(decode).NoOverlap - base.StepTime(decode).NoOverlap
@@ -311,7 +316,10 @@ func TestA2AIsRefusedAlongsidePCP(t *testing.T) {
 func TestAReplicatedQueryIsRefusedOnlyWhereItWouldTakeEffect(t *testing.T) {
 	yes, no := true, false
 	qrep := func(v *bool) func(*Inputs) {
-		return func(in *Inputs) { editInputsEngine(in, func(e *engineconfig.Engine) { e.DCPQReplicate = v }) }
+		// The combine is stated: a PCP layout of the DSA fixture refuses the model's a2a default.
+		return func(in *Inputs) {
+			editInputsEngine(in, func(e *engineconfig.Engine) { e.DCPQReplicate, e.DCPCommBackend = v, "ag_rs" })
+		}
 	}
 	if _, err := dcpVariant(t, dcpMLAFixture, 8, 1, 8, qrep(&yes)); err == nil {
 		t.Error("dcp_q_replicate on a latent model with dcp=8 was priced; its replicated " +
@@ -439,15 +447,15 @@ func TestUnderNIXLAnUnstatedInterleaveIsTheBlockSize(t *testing.T) {
 	}
 }
 
-// A STATED STRIPE MUST FIT THE BLOCK. Under DCP v0.31.0 asserts the interleave is no larger
-// than the block and divides it, unless NIXL P/D is configured, where each worker pins it
-// (VllmConfig.validate_block_size, vllm/config/vllm.py:3388-3402). On the disaggregated decode
-// pool at block 64: 32 starts, 48 and 128 do not, 128 does under NIXL, and under a
-// MultiConnector -- whose NIXL child a deployment cannot name -- a misfit is refused rather
-// than guessed. Against a block the kernel only assumed, a misfit is refused too: the
-// platform usually keeps the default 16 and the kernel cannot tell when it would not, so the
-// deployment must state the block. A DSA model's block, 64, is the engine's own and checked
-// as such: 64 fits it, 128 does not.
+// A STATED STRIPE MUST FIT THE BLOCK. Under DCP the engine asserts the interleave is no larger
+// than the block and divides it, under every connector: vLLM v0.34.0+0fda86a35419 validates after
+// it resolves an unstated size from NIXL, where v0.31.0 skipped the assert under NIXL
+// (VllmConfig.validate_block_size, vllm/config/vllm.py:3706-3724). On the disaggregated decode
+// pool at block 64: 32 and 64 start, 48 and 128 do not, under NIXL too, and under a MultiConnector
+// -- whose NIXL child a deployment cannot name -- a misfit is refused rather than guessed. Against a
+// block the kernel only assumed, a misfit is refused too: the platform usually keeps the default 16
+// and the kernel cannot tell when it would not, so the deployment must state the block. A DSA model's
+// block, 64, is the engine's own and checked as such: 64 fits it, 128 does not.
 func TestAStatedInterleaveMustFitTheBlock(t *testing.T) {
 	r := writeDisaggregated(t)
 	starts := func(connector string, block, interleave int) bool {
@@ -473,7 +481,10 @@ func TestAStatedInterleaveMustFitTheBlock(t *testing.T) {
 		{"MooncakeConnector", 64, 64, true},
 		{"MooncakeConnector", 64, 48, false},
 		{"MooncakeConnector", 64, 128, false},
-		{"NixlConnector", 64, 128, true},
+		// The head asserts the fit after the NIXL resolution, which only an unstated size takes, so a
+		// stated misfit is refused under NIXL too (VllmConfig.validate_block_size runs after
+		// adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3706-3724@0fda86a35419); v0.31.0 skipped it.
+		{"NixlConnector", 64, 128, false},
 		{"MultiConnector", 64, 128, false},
 		{"MooncakeConnector", 0, 128, false},
 		{"MooncakeConnector", 0, 16, true},

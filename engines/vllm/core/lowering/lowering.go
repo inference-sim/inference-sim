@@ -395,18 +395,21 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	}
 	p.PageTokens = units.Tokens(block)
 
-	// Decode-context parallelism. A replicated query projection is not priced, so it is
-	// refused where it would take effect (dcp > 1, pcp <= 1, on a latent layer).
-	if q := eng.DCPQReplicate; q != nil && *q && pl.DCP > 1 && pl.PCP <= 1 {
-		for _, a := range stackPrimaryAttentions(g) {
-			if a.NumQHeads > 0 && latentAttention(a.AttentionKind) {
-				return nil, fmt.Errorf("resolving decode-context parallelism: "+
-					"dcp_q_replicate is requested with dcp %d on a latent-attention model; "+
-					"the replicated query projection it costs is not priced by this "+
-					"kernel, so the knob is refused rather than credited for the "+
-					"collective it saves", pl.DCP)
-			}
+	// Decode-context parallelism, as vLLM v0.34.0+0fda86a35419 resolves it (dcp.go). A replicated
+	// query projection is not priced, so it is refused where a stated value would take effect
+	// (dcp > 1, pcp <= 1, on a latent layer).
+	latent := false
+	for _, a := range stackPrimaryAttentions(g) {
+		if a.NumQHeads > 0 && latentAttention(a.AttentionKind) {
+			latent = true
 		}
+	}
+	if q := eng.DCPQReplicate; q != nil && *q && pl.DCP > 1 && pl.PCP <= 1 && latent {
+		return nil, fmt.Errorf("resolving decode-context parallelism: "+
+			"dcp_q_replicate is requested with dcp %d on a latent-attention model; "+
+			"the replicated query projection it costs is not priced by this "+
+			"kernel, so the knob is refused rather than credited for the "+
+			"collective it saves", pl.DCP)
 	}
 	accepted := in.Rules.DCPCommBackendNames()
 	if b := eng.DCPCommBackend; b != "" && accepted == nil {
@@ -414,8 +417,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			"stated, and checked against the backends this kernel prices, but not against "+
 				"the names the engine release accepts: the rules value carries no list")
 	}
-	dc, dcOverrides, err := resolveDecodeContext(c.pool, eng, in.Deployment, block,
-		blockFinal, accepted)
+	dc, dcOverrides, err := resolveDecodeContext(decodeContextInput{pool: c.pool, settings: eng,
+		dep: in.Deployment, poolIndex: in.PoolIndex, blockSize: block, blockFinal: blockFinal,
+		accepted: accepted, architecture: arch, latentText: latent})
 	if err != nil {
 		return nil, fmt.Errorf("resolving decode-context parallelism: %w", err)
 	}
@@ -428,15 +432,18 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.DecodeContext.Interleave = units.Tokens(dc.Interleave)
 	if pl.DCP > 1 && eng.DCPCommBackend == "" {
 		note("dcp_comm_backend", dc.CommBackend,
-			"the engine's stock default (ParallelConfig.set_dcp_defaults, "+
-				"vllm/config/parallel.py:581-594 at v0.31.0), with the query projection not "+
-				"replicated; a model's configuration hook runs first and may choose "+
-				"otherwise -- GlmMoeDsaForCausalLM selects a2a with dcp_q_replicate "+
-				"(vllm/model_executor/models/config.py:43-50) -- and the kernel cannot see "+
-				"which model class serves this graph, so state both to price it exactly. On "+
-				"that model, where FlashMLA-sparse serves the layout, the difference "+
-				"decides whether it starts: that backend runs DCP only with ag_rs "+
-				"(flashmla_sparse.py:416-422)")
+			"the combine the engine runs when none is stated: the model's configuration hook "+
+				"chooses first (ParallelConfig.set_dcp_defaults, called from "+
+				"vllm/model_executor/models/config.py for GlmMoeDsaForCausalLM and "+
+				"MistralLarge4ForCausalLM), then the stock default ag_rs "+
+				"(vllm/config/vllm.py:1620-1626 at v0.34.0+0fda86a35419)")
+	}
+	if dc.QReplicate && pl.DCP > 1 && pl.PCP <= 1 && latent && (eng.DCPQReplicate == nil || !*eng.DCPQReplicate) {
+		note("dcp_q_replicate", "true",
+			"the model's configuration hook turns the query replication on when none is stated "+
+				"(GlmMoeDsaForCausalLM, vllm/model_executor/models/config.py:188-206); the replicated "+
+				"projection and the query gather it skips are not priced, so the step is priced "+
+				"with the query gathered")
 	}
 
 	// Asynchronous scheduling (vllm/config/vllm.py:1544-1635 at v0.31.0).

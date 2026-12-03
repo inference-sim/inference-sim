@@ -1,7 +1,7 @@
 // Original to blis-vllm.
-// Moved unchanged from blis-substrate's kernel/internal/resolve/dcp.go at
-// 00817b10798cbc00f560e51921c30c7084fa5e0c, when the engine-settings resolution left the cost
-// model (inference-sim/inference-sim#2479).
+// Moved from blis-substrate's kernel/internal/resolve/dcp.go at 00817b10798cbc00f560e51921c30c7084fa5e0c,
+// when the engine-settings resolution left the cost model (inference-sim/inference-sim#2479), and
+// re-derived from vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad) for #2599 B4.
 
 package lowering
 
@@ -16,9 +16,9 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 )
 
-// The decode-context-parallel combine backends this kernel prices. They are the engine's
-// DCPCommBackend literal at v0.31.0 (vllm/config/parallel.py:40), and each launches a
-// different set of collectives per decode layer; see dcpDecodeCollectives.
+// The decode-context-parallel combine backends the engine release accepts: its DCPCommBackend
+// literal (vllm/config/parallel.py:48@0fda86a35419). Each launches a different set of collectives
+// per decode layer; see dcpDecodeCollectives.
 const (
 	// DCPAllGatherReduceScatter is the engine default: a log-sum-exp all-gather, then an
 	// output reduce-scatter (vllm/v1/attention/ops/dcp.py:438-500).
@@ -32,43 +32,89 @@ const (
 type DecodeContext struct {
 	// CommBackend is the combine that runs: DCPAllGatherReduceScatter or DCPAllToAll.
 	CommBackend string
+	// QReplicate is dcp_q_replicate as it runs: the MLA query projection replicated within the
+	// DCP group, which skips the query all-gather and computes the projection on every rank.
+	QReplicate bool
 	// Interleave is how many consecutive tokens one rank holds before the next takes
 	// over (cp_kv_cache_interleave_size), as it will run.
 	Interleave int
 }
 
-// resolveDecodeContext settles two of the three decode-context-parallel engine knobs that
-// blis-schemas v0.2.2 made expressible -- the combine backend and the interleave -- the way
-// vLLM v0.31.0 settles them. The third, dcp_q_replicate, is refused where it would take
-// effect, by the kernel's resolveContextParallel.
+// decodeContextInput is what the resolution reads: the pool, its engine settings, and the facts of
+// the model and connectors that the engine's own resolution reads.
+type decodeContextInput struct {
+	pool      deployment.Pool
+	settings  vllmsettings.Settings
+	dep       *deployment.Deployment
+	poolIndex int
+	// blockSize is the KV block size the kernel resolved, and blockFinal whether it is the size the
+	// engine will run. A stated interleave that does not fit the block is refused either way:
+	// against a final block because the engine refuses it, and against one the kernel assumed
+	// because it cannot tell whether the engine would, so the deployment must state the block.
+	blockSize  int
+	blockFinal bool
+	// accepted is the set of backend names the engine release accepts, from its rules pack; nil
+	// means the caller has no pack to consult, and only the names the kernel can price are checked.
+	accepted map[string]bool
+	// architecture is the model class the engine serves the checkpoint with (the graph's
+	// Global.Architecture) and latentText whether the graph's attention is latent (MLA): the engine's
+	// per-model hook for a wrapper architecture reads the wrapped text model's type.
+	architecture string
+	latentText   bool
+}
+
+// dcpModelDefaults is what a model's configuration hook passes to ParallelConfig.set_dcp_defaults
+// before the stock call (vllm/config/vllm.py:1620-1626@0fda86a35419), by the architecture the
+// engine serves the checkpoint with (MODELS_CONFIG_MAP, vllm/model_executor/models/config.py): the
+// hooks and what they pass are listed by oracle/dcp/oracle.py, whose answers
+// (core/lowering/testdata/vllm_dcp.json) this table is held to.
 //
-// accepted is the set of backend names the scenario's engine release accepts, from its
-// rules pack; nil means the caller has no pack to consult, and only the names this kernel
-// can price are checked. blockSize is the KV block size the kernel resolved, and blockFinal
-// whether it is the size the engine will run. A stated interleave that does not fit the block
-// is refused either way: against a final block because the engine refuses it, and against
-// one the kernel assumed because it cannot tell whether the engine would -- the platform
-// usually keeps the default 16 and may raise it -- so the deployment must state the block.
+//   - GlmMoeDsaForCausalLM: a2a, with the query projection replicated (config.py:188-206);
+//   - MistralLarge4ForCausalLM: a2a when prefill context parallelism is off (config.py:147-178),
+//     and through PixtralForConditionalGeneration when its text model is mistral_large_4
+//     (config.py:180-186). The graph carries no text model_type; a Pixtral graph whose attention
+//     is latent is that model, as no other Pixtral checkpoint has latent attention.
 //
-// What it does NOT settle is the model's own preference. An unstated backend is the stock
-// default here, ag_rs, but a model's configuration hook may choose otherwise before the
-// stock default applies (ParallelConfig.set_dcp_defaults, parallel.py:581-594, called from
-// vllm/config/vllm.py:1434-1440) -- GlmMoeDsaForCausalLM selects a2a with a replicated query
-// projection (vllm/model_executor/models/config.py:43-50). The kernel holds no model
-// identity to dispatch on, so a deployment of such a model must state the backend it runs;
-// the caller records the default as an assumption so the gap is visible.
-func resolveDecodeContext(pool deployment.Pool, e vllmsettings.Settings, dep *deployment.Deployment, blockSize int,
-	blockFinal bool, accepted map[string]bool) (DecodeContext, []plan.Override, error) {
-	dcp, pcp := pool.Parallel.DCP, pool.Parallel.PCP
-	out := DecodeContext{CommBackend: DCPAllGatherReduceScatter, Interleave: 1}
+// A stated value is never replaced (set_dcp_defaults fills only what is None).
+func dcpModelDefaults(architecture string, latentText bool, pcp int) (backend string, qReplicate bool) {
+	backend = DCPAllGatherReduceScatter
+	switch architecture {
+	case "GlmMoeDsaForCausalLM":
+		return DCPAllToAll, true
+	case "MistralLarge4ForCausalLM":
+		if pcp <= 1 {
+			return DCPAllToAll, false
+		}
+	case "PixtralForConditionalGeneration":
+		if latentText && pcp <= 1 {
+			return DCPAllToAll, false
+		}
+	}
+	return backend, false
+}
+
+// resolveDecodeContext settles the decode-context-parallel engine knobs the way vLLM
+// v0.34.0+0fda86a35419 settles them: the combine backend and the query replication (a model's
+// hook, then the stock defaults, under what the deployment states), the interleave (stated, else
+// the NIXL pull connector's pin to the local block size).
+//
+// A replicated query projection is not priced by the kernel: stated true is refused where it
+// takes effect (dcp > 1, pcp <= 1, a latent layer), and one a model's hook turns on is recorded
+// as an approximation by the caller (QReplicate), since refusing it would refuse every
+// deployment of such a model that states nothing.
+func resolveDecodeContext(in decodeContextInput) (DecodeContext, []plan.Override, error) {
+	dcp, pcp := in.pool.Parallel.DCP, in.pool.Parallel.PCP
+	e := in.settings
+	defBackend, defQRep := dcpModelDefaults(in.architecture, in.latentText, pcp)
+	out := DecodeContext{CommBackend: defBackend, QReplicate: defQRep, Interleave: 1}
 
 	// The backend is a closed literal the engine validates whatever the DCP width, so an
 	// unknown name is refused even where it would have no effect.
 	if b := e.DCPCommBackend; b != "" {
-		if accepted != nil && !accepted[b] {
+		if in.accepted != nil && !in.accepted[b] {
 			return DecodeContext{}, nil, fmt.Errorf(
 				"dcp_comm_backend %q is not one this engine release accepts (%s)",
-				b, strings.Join(sortedNames(accepted), ", "))
+				b, strings.Join(sortedNames(in.accepted), ", "))
 		}
 		if b != DCPAllGatherReduceScatter && b != DCPAllToAll {
 			return DecodeContext{}, nil, fmt.Errorf(
@@ -77,14 +123,17 @@ func resolveDecodeContext(pool deployment.Pool, e vllmsettings.Settings, dep *de
 		}
 		out.CommBackend = b
 	}
+	if q := e.DCPQReplicate; q != nil {
+		out.QReplicate = *q
+	}
 	if dcp <= 1 {
 		// Nothing is sharded, so neither the combine nor the stripe exists.
-		return out, nil, nil
+		return DecodeContext{CommBackend: out.CommBackend, QReplicate: out.QReplicate, Interleave: 1}, nil, nil
 	}
 	// Where PCP with DCP runs at all (the DSA layers that opt in; New refuses the rest), the
 	// combine is an all-gather and an all-reduce, and the engine refuses the all-to-all
 	// there outright: "MRV2 PCP + DCP requires dcp_comm_backend='ag_rs'"
-	// (vllm/v1/worker/gpu/pcp_manager.py:188-194).
+	// (vllm/v1/worker/gpu/pcp_manager.py:211-216@0fda86a35419).
 	if pcp > 1 && out.CommBackend == DCPAllToAll {
 		return DecodeContext{}, nil, fmt.Errorf(
 			"dcp_comm_backend a2a with pcp %d: the engine requires ag_rs when prefill- "+
@@ -92,100 +141,112 @@ func resolveDecodeContext(pool deployment.Pool, e vllmsettings.Settings, dep *de
 	}
 
 	var overrides []plan.Override
-	switch stated := e.CPKVCacheInterleaveSize; {
-	case stated > 0:
-		// Stated: v0.31.0 honours it, NIXL or not. Only an unstated size is auto-resolved
-		// (_allow_auto_resolve_cp_interleave_size is set exactly when the flag is omitted,
-		// vllm/engine/arg_utils.py:2509-2516).
+	conn := connectorFacts(in.dep, in.poolIndex, in.pool.Role)
+	// A stated size stands unless the deprecated name overrides it, and then only on a KV-transfer
+	// instance (VllmConfig.adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3655-3704).
+	stated := e.CPKVCacheInterleaveSize
+	if stated > 0 {
 		out.Interleave = stated
-		// And it must fit the block: no larger, and dividing it, unless NIXL P/D is
-		// configured, where each worker pins it instead (VllmConfig.validate_block_size,
-		// vllm/config/vllm.py:3382-3404; ParallelConfig, vllm/config/parallel.py:402-403).
-		if fits := stated <= blockSize && blockSize%stated == 0; !fits {
-			names := connectorNames(dep)
-			switch {
-			case names["MultiConnector"]:
-				return DecodeContext{}, nil, fmt.Errorf(
-					"cp_kv_cache_interleave_size %d does not fit block_size %d, which the "+
-						"engine refuses unless NixlConnector is configured, and a "+
-						"MultiConnector's children cannot be named in a deployment",
-					stated, blockSize)
-			case names["NixlConnector"]:
-			case blockFinal:
-				return DecodeContext{}, nil, fmt.Errorf(
-					"cp_kv_cache_interleave_size %d must be no larger than block_size %d "+
-						"and divide it; the engine refuses this layout at startup",
-					stated, blockSize)
-			default:
-				return DecodeContext{}, nil, fmt.Errorf(
-					"cp_kv_cache_interleave_size %d does not fit block_size %d; the engine "+
-						"refuses it if that is the block it runs, which the kernel cannot "+
-						"confirm -- an unstated block is assumed, and a hybrid model's may be "+
-						"re-aligned by the platform -- so the layout is refused rather than "+
-						"priced", stated, blockSize)
-			}
+	}
+	if conn.instance && e.DCPKVCacheInterleaveSize > 1 && out.Interleave != e.DCPKVCacheInterleaveSize {
+		overrides = append(overrides, plan.Override{
+			Field:     "cp_kv_cache_interleave_size",
+			Requested: fmt.Sprint(out.Interleave),
+			Resolved:  fmt.Sprint(e.DCPKVCacheInterleaveSize),
+			Reason: "dcp_kv_cache_interleave_size, the deprecated name, overrides it on a KV-transfer " +
+				"instance (adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3672-3683)",
+		})
+		out.Interleave = e.DCPKVCacheInterleaveSize
+	}
+	// Only an unstated size is auto-resolved (_allow_auto_resolve_cp_interleave_size is set exactly
+	// when the flag is omitted, vllm/engine/arg_utils.py:2627-2634): with a NIXL pull connector on a
+	// KV-transfer instance, to the local block size, deliberately not the DCP-scaled one, for
+	// block-level alignment across the transfer (vllm/config/vllm.py:3685-3704).
+	if conn.instance && stated == 0 {
+		if conn.unknown {
+			return DecodeContext{}, nil, fmt.Errorf(
+				"cp_kv_cache_interleave_size is unstated under a MultiConnector, whose " +
+					"children a deployment cannot name; the engine pins the size to the " +
+					"block size only if one of them is a NIXL pull connector, so state the size")
 		}
-	default:
-		pinned, err := nixlPinsInterleave(dep)
-		if err != nil {
-			return DecodeContext{}, nil, err
-		}
-		if pinned && blockSize > 1 {
-			// With NIXL configured, the engine sets an unstated size to the LOCAL block
-			// size -- deliberately not the dcp-scaled one -- for block-level alignment
-			// across the transfer (vllm/config/vllm.py:3333-3378). Recorded, because a
-			// reader of the deployment sees no interleave at all.
-			out.Interleave = blockSize
+		if conn.nixlPull && in.blockSize > 1 && out.Interleave != in.blockSize {
 			overrides = append(overrides, plan.Override{
 				Field:     "cp_kv_cache_interleave_size",
 				Requested: "unstated (engine default 1)",
-				Resolved:  fmt.Sprint(blockSize),
-				Reason: "with NixlConnector configured and the size unstated, the " +
+				Resolved:  fmt.Sprint(in.blockSize),
+				Reason: "with a NIXL pull connector configured and the size unstated, the " +
 					"engine aligns the decode-context stripe to the KV block so " +
-					"transferred blocks stay whole",
+					"transferred blocks stay whole (adjust_dcp_kv_cache_interleave_size, " +
+					"vllm/config/vllm.py:3685-3704)",
 			})
+			out.Interleave = in.blockSize
+		}
+	}
+	// The size must then fit the block: no larger, and dividing it, with or without a connector
+	// (VllmConfig.validate_block_size, vllm/config/vllm.py:3706-3724@0fda86a35419, which runs after
+	// the resolution above).
+	if fits := out.Interleave <= in.blockSize && in.blockSize%out.Interleave == 0; !fits {
+		switch {
+		case in.blockFinal:
+			return DecodeContext{}, nil, fmt.Errorf(
+				"cp_kv_cache_interleave_size %d must be no larger than block_size %d "+
+					"and divide it; the engine refuses this layout at startup",
+				out.Interleave, in.blockSize)
+		default:
+			return DecodeContext{}, nil, fmt.Errorf(
+				"cp_kv_cache_interleave_size %d does not fit block_size %d; the engine "+
+					"refuses it if that is the block it runs, which the kernel cannot "+
+					"confirm -- an unstated block is assumed, and a hybrid model's may be "+
+					"re-aligned by the platform -- so the layout is refused rather than "+
+					"priced", out.Interleave, in.blockSize)
 		}
 	}
 	return out, overrides, nil
 }
 
-// nixlPinsInterleave reports whether the deployment configures the NIXL connector, which
-// is the only one that auto-resolves the interleave at v0.31.0 (vllm/config/vllm.py:3356-3360
-// returns early unless kv_transfer_config.has_connector("NixlConnector")).
-//
-// A deployment names a connector for prefill-to-decode transfer and one for offload, and
-// the engine's has_connector also looks inside a MultiConnector's children
-// (vllm/config/kv_transfer.py:156-163). Those children are not expressible in a deployment,
-// so a MultiConnector leaves the answer unknown, and that is an error rather than a guess:
-// guessing 1 or the block size misstates a rank's share of every sequence.
-func nixlPinsInterleave(dep *deployment.Deployment) (bool, error) {
-	names := connectorNames(dep)
-	if names["MultiConnector"] {
-		return false, fmt.Errorf(
-			"cp_kv_cache_interleave_size is unstated under a MultiConnector, whose " +
-				"children a deployment cannot name; the engine pins the size to the " +
-				"block size only if one of them is NixlConnector, so state the size")
-	}
-	return names["NixlConnector"], nil
+// connectorKV is what the engine's KV-transfer configuration says about a pool.
+type connectorKV struct {
+	// instance is whether the pool's kv_transfer_config names a connector and a role
+	// (KVTransferConfig.is_kv_transfer_instance, vllm/config/kv_transfer.py:147-149).
+	instance bool
+	// nixlPull is whether it names a NIXL pull connector, directly or as a MultiConnector child
+	// (has_connector("NixlPullConnector"), which counts NixlConnector too, kv_transfer.py:208-219).
+	nixlPull bool
+	// unknown is whether a MultiConnector's children are not known.
+	unknown bool
 }
 
-// connectorNames is the set of KV connectors a deployment configures: one for
-// prefill-to-decode transfer and one for offload.
-func connectorNames(dep *deployment.Deployment) map[string]bool {
-	names := map[string]bool{}
+// connectorFacts reads the pool's own connector, as the engine's kv_transfer_config for that pool
+// states it: the deployment's pd_transfer connector with the role of a prefill (kv_producer) or
+// decode (kv_consumer) pool, and an offload connector with kv_both. Only the pool's own settings
+// reach its engine, so another pool's connector does not.
+func connectorFacts(dep *deployment.Deployment, poolIndex int, role deployment.Role) connectorKV {
+	var out connectorKV
 	if dep == nil {
-		return names
+		return out
 	}
-	// Every block the document states, a pool's own included. A pool's engine would see only its own
-	// connector, so this is the conservative union: it can refuse a layout that a pool beside a
-	// MultiConnector pool would run, never run one the engine refuses.
-	for _, t := range dep.PDTransfers() {
-		names[t.PDTransfer.Connector] = true
+	if t := dep.PoolPDTransfer(poolIndex); t != nil {
+		switch role {
+		case deployment.RolePrefill, deployment.RoleDecode:
+			out.instance = true
+		}
+		switch t.Connector {
+		case "NixlConnector", "NixlPullConnector":
+			out.nixlPull = true
+		case "MultiConnector":
+			// A MultiConnector's children are not expressible in a deployment, except the pairing a
+			// pool with an offload tier states, which is a NIXL child beside the offloading one.
+			if dep.PoolOffload(poolIndex) != nil {
+				out.nixlPull = true
+			} else {
+				out.unknown = true
+			}
+		}
 	}
-	for _, o := range dep.Offloads() {
-		names[o.Offload.Connector] = true
+	if dep.PoolOffload(poolIndex) != nil {
+		out.instance = true
 	}
-	return names
+	return out
 }
 
 func sortedNames(m map[string]bool) []string {

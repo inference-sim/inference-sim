@@ -1,0 +1,30 @@
+{
+  "description": "Everything oracle/dcp/oracle.py replaces (design FID-1). Its answers are core/lowering/testdata/vllm_dcp.json, regenerated and compared in CI.",
+  "replacements": [
+    {
+      "symbol": "logger",
+      "kind": "environment",
+      "how": "vllm.logger's logger: a message goes nowhere. The hooks and VllmConfig's methods log what they resolved; no decision reads a log call."
+    },
+    {
+      "symbol": "current_platform, vllm, vllm.platforms",
+      "kind": "environment",
+      "how": "the platform the models' configuration hooks ask (is_rocm, is_cuda, is_device_capability_family): an NVIDIA CUDA part that is not a Blackwell family, since the DCP defaults a hook passes do not turn on the platform (the cache-dtype branches beside them do, and those are not read). GlmMoeDsaForCausalLM imports it inside its hook, so the modules answer too."
+    },
+    {
+      "symbol": "MODELS_CONFIG_MAP",
+      "kind": "environment",
+      "how": "the source's own table (vllm/model_executor/models/config.py) read with ast into architecture name -> hook class name, since evaluating the assignment would need every hook class of the module; each hook that sets DCP defaults, directly or through another, is then run as written, and a hook that does neither is shown not to (dcp_hook_classes) and is not run."
+    },
+    {
+      "symbol": "ParallelConfigDefaults, KVTransferConfigHolder, VllmConfigDcp (instances of namespaces holding the fields the methods read)",
+      "kind": "environment",
+      "how": "ParallelConfig.set_dcp_defaults, KVTransferConfig.has_connector and is_kv_transfer_instance, and VllmConfig.adjust_dcp_kv_cache_interleave_size and validate_block_size are taken out of their classes by ast and run as written on objects that hold only what each reads (the sizes, the block size, the connector and its role); the pydantic classes they belong to are not constructed, since that needs the whole engine configuration."
+    },
+    {
+      "symbol": "engine-args conversion of the interleave",
+      "kind": "environment",
+      "how": "vllm/engine/arg_utils.py turns a stated cp_kv_cache_interleave_size into the size and an unstated one into the field's default of 1 with auto-resolution allowed (_allow_auto_resolve_cp_interleave_size); the cases apply that conversion, and the script fails unless the source still reads that way."
+    }
+  ]
+}

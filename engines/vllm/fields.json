@@ -7686,9 +7686,31 @@
     {
       "name": "cp_kv_cache_interleave_size",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2599"
+        "traces": [
+          "core/sched/testdata/golden-dcp/fuzz-dcp-0.json",
+          "core/sched/testdata/golden-dcp/fuzz-dcp-1.json",
+          "core/sched/testdata/golden-dcp/fuzz-dcp-3.json",
+          "core/lowering/testdata/vllm_dcp.json"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "thresholds": [
+          {
+            "value": 1,
+            "closed": "above"
+          },
+          {
+            "value": 2,
+            "closed": "above"
+          }
+        ],
+        "covered_classes": [
+          1,
+          2
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -8011,9 +8033,22 @@
     {
       "name": "dcp_comm_backend",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2483"
+        "traces": [
+          "core/lowering/testdata/vllm_dcp.json"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "ag_rs",
+          "a2a"
+        ],
+        "covered": [
+          "a2a",
+          "ag_rs"
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -8022,9 +8057,24 @@
     {
       "name": "dcp_kv_cache_interleave_size",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2599"
+        "traces": [
+          "core/lowering/testdata/vllm_dcp.json"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "thresholds": [
+          {
+            "value": 2,
+            "closed": "above"
+          }
+        ],
+        "covered_classes": [
+          0,
+          1
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -8033,9 +8083,18 @@
     {
       "name": "dcp_q_replicate",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2599"
+        "traces": [
+          "core/lowering/testdata/vllm_dcp.json"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "false",
+          "true"
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -8044,9 +8103,39 @@
     {
       "name": "decode_context_parallel_size",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2483"
+        "traces": [
+          "core/sched/testdata/golden-dcp/dcp-16-tp16-startup-fits.json",
+          "core/sched/testdata/golden-dcp/dcp-2-tp2-startup-fits.json",
+          "core/sched/testdata/golden-dcp/dcp-8-tp8-startup-fits.json"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "thresholds": [
+          {
+            "value": 2,
+            "closed": "above"
+          },
+          {
+            "value": 8,
+            "closed": "above"
+          },
+          {
+            "value": 9,
+            "closed": "above"
+          },
+          {
+            "value": 17,
+            "closed": "above"
+          }
+        ],
+        "covered_classes": [
+          1,
+          2,
+          3
+        ]
       },
       "estimation": {
         "rule": "none"
