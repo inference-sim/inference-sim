@@ -145,6 +145,12 @@ func TestDocExamplesValidate(t *testing.T) {
 			t.Errorf("workload-spec.yaml: %s", p)
 		}
 	})
+	t.Run("frame document", func(t *testing.T) {
+		f := fixture(LoadFrame(ex("frame.yaml")))
+		for _, p := range f.Validate().All() {
+			t.Errorf("frame.yaml: %s", p)
+		}
+	})
 	t.Run("point record", func(t *testing.T) {
 		r := fixture(LoadPointRecord(ex("point-record.json")))
 		for _, p := range r.Validate().All() {
@@ -195,6 +201,7 @@ func TestDocExamplesValidate(t *testing.T) {
 		"kernel-impl-table.json":  true,
 		"trace-header.yaml":       true, "trace-data.csv": true, "workload-spec.yaml": true, "point-record.json": true,
 		"version.json": true,
+		"frame.yaml":   true,
 	}
 	all, err := filepath.Glob(ex("*"))
 	if err != nil {

@@ -865,11 +865,290 @@
         "name": "rate",
         "value": "20",
         "source": "command_line"
+      }
+    ],
+    "frame_document": {
+      "kind": "Frame",
+      "schema_version": 1,
+      "seed": 21,
+      "stop": {
+        "rule": "workload_end"
+      },
+      "replications": {
+        "count": 1
+      },
+      "observations": {
+        "trace_level": "none",
+        "counterfactual_k": 0,
+        "summarize_trace": false,
+        "server_series_interval_s": 0,
+        "detectors": ""
+      }
+    },
+    "resolved": [
+      {
+        "field": "frame.data.catalog",
+        "value": "path",
+        "source": {
+          "kind": "document",
+          "document": "frame",
+          "field": "data.catalog"
+        }
       },
       {
-        "name": "seed",
+        "field": "frame.data.registry",
+        "value": "path",
+        "source": {
+          "kind": "document",
+          "document": "frame",
+          "field": "data.registry"
+        }
+      },
+      {
+        "field": "frame.observations.counterfactual_k",
+        "value": "0",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.counterfactual_k"
+        }
+      },
+      {
+        "field": "frame.observations.detectors",
+        "value": "",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.detectors"
+        }
+      },
+      {
+        "field": "frame.observations.server_series_interval_s",
+        "value": "0",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.server_series_interval_s"
+        }
+      },
+      {
+        "field": "frame.observations.summarize_trace",
+        "value": "false",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.summarize_trace"
+        }
+      },
+      {
+        "field": "frame.observations.trace_level",
+        "value": "none",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.trace_level"
+        }
+      },
+      {
+        "field": "frame.replications.count",
+        "value": "1",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "replications.count"
+        }
+      },
+      {
+        "field": "frame.seed",
         "value": "21",
-        "source": "command_line"
+        "source": {
+          "kind": "command_line",
+          "flag": "seed"
+        }
+      },
+      {
+        "field": "frame.stop.rule",
+        "value": "workload_end",
+        "source": {
+          "kind": "flag_default",
+          "flag": "horizon"
+        }
+      },
+      {
+        "field": "frame.warmup",
+        "value": "none",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "warmup"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.all_reduce_backend",
+        "value": "custom",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.all_reduce_backend"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.async_scheduling",
+        "value": "true",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.async_scheduling"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.cascade_attention",
+        "value": "false",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.cascade_attention"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.data_parallel_width",
+        "value": "1",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.data_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.expert_parallel_width",
+        "value": "1",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.expert_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.sequence_parallel_moe",
+        "value": "false",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.sequence_parallel_moe"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.tensor_parallel_width",
+        "value": "2",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.tensor_parallel_width"
+        }
+      },
+      {
+        "field": "workload.num_requests",
+        "value": "80",
+        "source": {
+          "kind": "command_line",
+          "flag": "num-requests"
+        }
+      },
+      {
+        "field": "workload.output.tokens",
+        "value": "512",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens"
+        }
+      },
+      {
+        "field": "workload.output.tokens_max",
+        "value": "7000",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-max"
+        }
+      },
+      {
+        "field": "workload.output.tokens_min",
+        "value": "2",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-min"
+        }
+      },
+      {
+        "field": "workload.output.tokens_stdev",
+        "value": "256",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-stdev"
+        }
+      },
+      {
+        "field": "workload.prefix_tokens",
+        "value": "2048",
+        "source": {
+          "kind": "command_line",
+          "flag": "prefix-tokens"
+        }
+      },
+      {
+        "field": "workload.preset",
+        "value": "distribution",
+        "source": {
+          "kind": "flag_default",
+          "flag": "workload"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens",
+        "value": "512",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_max",
+        "value": "7000",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-max"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_min",
+        "value": "2",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-min"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_stdev",
+        "value": "256",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-stdev"
+        }
+      },
+      {
+        "field": "workload.rate",
+        "value": "20",
+        "source": {
+          "kind": "command_line",
+          "flag": "rate"
+        }
+      },
+      {
+        "field": "workload.timeout_s",
+        "value": "300",
+        "source": {
+          "kind": "flag_default",
+          "flag": "timeout"
+        }
       }
     ]
   },

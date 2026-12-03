@@ -174,14 +174,16 @@ func TestRun_ReplicationsAskForAnInterval(t *testing.T) {
 		t.Errorf("frame seed = %d, want the run's own seed 7", r.Frame.Generator.Seed)
 	}
 	// The options are the interval request's own command line, not a replication's.
-	var seedOpt string
-	for _, o := range r.Input.Options {
-		if o.Name == "seed" {
-			seedOpt = o.Value
+	var seedIn result.ResolvedInput
+	for _, in := range r.Input.Resolved {
+		if in.Field == "frame.seed" {
+			seedIn = in
 		}
 	}
-	if seedOpt != "7" {
-		t.Errorf("input.options seed = %q, want the run's --seed 7 and not a replication's", seedOpt)
+	if seedIn.Value != "7" || seedIn.Source.Kind != result.SourceCommandLine || r.Input.FrameDocument == nil ||
+		*r.Input.FrameDocument.Seed != 7 || *r.Input.FrameDocument.Replications.Count != 5 {
+		t.Errorf("the recorded frame seed is %+v (document %+v), want the run's --seed 7 and its five replications, not a replication's",
+			seedIn, r.Input.FrameDocument)
 	}
 	if len(r.Metrics) == 0 {
 		t.Fatal("no figures")

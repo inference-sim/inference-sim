@@ -50,6 +50,14 @@ type Deployment struct {
 	// deployment's requests. Absent means the router's built-in configuration in standalone
 	// mode over every pod of the deployment.
 	Router *Router `yaml:"router,omitempty"`
+
+	// ControlLoops are the cluster's control loops beside the router: the autoscaler, node
+	// pools, instance lifecycle, priority and preemption, in the simulator's policy-bundle form,
+	// carried unopened (SIM-14, SIM-19). They replace the policy configuration file.
+	ControlLoops map[string]any `yaml:"control_loops,omitempty"`
+	// Adapters are the LoRA adapters, their capacity and cost coefficients, as the lora: block
+	// of the adapter configuration file, carried unopened (SIM-19).
+	Adapters map[string]any `yaml:"adapters,omitempty"`
 }
 
 // Router names the llm-d router's own inputs, exactly as a real deployment gives them to the
@@ -71,6 +79,22 @@ type Router struct {
 	// Manifests are Kubernetes manifest files. The router reads the InferencePool,
 	// InferenceObjective and InferenceModelRewrite objects in them; other kinds are ignored.
 	Manifests []string `yaml:"manifests,omitempty"`
+	// Environment is what surrounds the router: the hops before it, the age of the metrics it
+	// reads and the delay of the KV-cache events it ingests (SIM-19: the router's environment
+	// is the scenario's).
+	Environment *RouterEnvironment `yaml:"environment,omitempty"`
+}
+
+// RouterEnvironment is the router's surroundings, in microseconds.
+type RouterEnvironment struct {
+	// GatewayLatencyUs is the time from a request's arrival to the router's first look at it.
+	GatewayLatencyUs *int64 `yaml:"gateway_latency_us,omitempty"`
+	// ScrapeJitterUs bounds the seeded phase offset of each endpoint's metrics collection; 0 scrapes
+	// every endpoint in phase.
+	ScrapeJitterUs *int64 `yaml:"scrape_jitter_us,omitempty"`
+	// KVEventDelayUs is the time from an engine publishing its KV-cache events to the router
+	// ingesting them; 0 is before any later routing decision.
+	KVEventDelayUs *int64 `yaml:"kv_event_delay_us,omitempty"`
 }
 
 // Role distinguishes the engines of a disaggregated deployment.
@@ -106,9 +130,13 @@ func (r Role) RoleLabelValue() string {
 // over `size` nodes, so a 36-node prefill pool of dp 8 is 36 one-node engines. Nodes is
 // therefore the pool's whole extent, which one engine's layout may occupy only part of.
 type Pool struct {
-	Role     Role        `yaml:"role"`
-	Nodes    int         `yaml:"nodes"`
-	Parallel Parallelism `yaml:"parallel"`
+	Role  Role `yaml:"role"`
+	Nodes int  `yaml:"nodes"`
+	// Instances is how many engine instances the pool runs (design SIM-19: instance counts are
+	// the scenario's). Absent: the run takes the count its layout and nodes fit, or the command
+	// line's, until the options leave the command line.
+	Instances *int        `yaml:"instances,omitempty"`
+	Parallel  Parallelism `yaml:"parallel"`
 	// Engine is the pool's engine settings, held unopened: the engine model the
 	// build's release selects opens it (EngineBlock).
 	Engine EngineBlock `yaml:"engine"`

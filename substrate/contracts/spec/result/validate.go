@@ -344,6 +344,10 @@ func (in Input) validate(p *validate.Problems) {
 		}
 	}
 	validateFiles(in.Files, p)
+	if in.FrameDocument != nil {
+		p.Merge("input.frame_document", in.FrameDocument.Validate())
+	}
+	validateResolved(in.Resolved, p)
 	for i, w := range in.WorkloadProperties {
 		at := fmt.Sprintf("input.workload_properties[%d]", i)
 		switch {
@@ -1160,6 +1164,37 @@ func (f Figure) validateInterval(p *validate.Problems, at string, want bool) {
 		highOK := p.FiniteField(at+".interval.high", f.Interval.High)
 		if lowOK && highOK && !(f.Interval.Low <= f.Value && f.Value <= f.Interval.High) {
 			p.Field(at+".interval", "[%v, %v] does not contain the value %v", f.Interval.Low, f.Interval.High, f.Value)
+		}
+	}
+}
+
+// validateResolved holds the record of resolved inputs to SIM-20: each field is listed once,
+// sorted, and its source names where the value came from.
+func validateResolved(rs []ResolvedInput, p *validate.Problems) {
+	for i, r := range rs {
+		at := fmt.Sprintf("input.resolved[%d]", i)
+		switch {
+		case r.Field == "" || !strings.Contains(r.Field, "."):
+			p.Field(at+".field", "names the document and the field in it, such as frame.seed, got %q", r.Field)
+		case i > 0 && r.Field <= rs[i-1].Field:
+			p.Field(at+".field", "inputs are listed once each, sorted by field")
+		}
+		s := r.Source
+		switch s.Kind {
+		case SourceDocument, SourceSchemaDefault, SourceUpstreamDefault:
+			if s.Document == "" || s.Field == "" {
+				p.Field(at+".source", "a %s source names the document and the field", s.Kind)
+			}
+		case SourcePreset:
+			if s.Preset == "" {
+				p.Field(at+".source.preset", "a preset source names the preset")
+			}
+		case SourceCommandLine, SourceFlagDefault, SourceEnvironment:
+			if s.Flag == "" {
+				p.Field(at+".source.flag", "a %s source names the option", s.Kind)
+			}
+		default:
+			p.Field(at+".source.kind", "%q is not one of document, preset, upstream_default, schema_default, command_line, environment, flag_default", s.Kind)
 		}
 	}
 }
