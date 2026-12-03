@@ -160,7 +160,8 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	if env.dcp > 1 || env.pcp > 1 {
 		return refuse("decode_context_parallel_size %d and prefill_context_parallel_size %d: a recurrent layer's state is "+
 			"replicated across context-parallel ranks (MambaBase.supports_dcp is False, "+
-			"vllm/model_executor/layers/mamba/abstract.py:26@5df63a72), which is not modelled", env.dcp, env.pcp)
+			"vllm/model_executor/layers/mamba/abstract.py:26@5df63a72), which is not modelled "+
+			"(https://github.com/inference-sim/inference-sim/issues/2799)", env.dcp, env.pcp)
 	}
 
 	// The cache mode that runs: a recurrent layer's state is cached when prefix caching is on and

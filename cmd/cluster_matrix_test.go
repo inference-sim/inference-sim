@@ -127,7 +127,7 @@ var matrixClasses = []matrixClass{
 		why: "the tensor-parallel size does not divide the head count"},
 	{id: "sglang_pd_not_modelled", re: regexp.MustCompile(`prefill/decode disaggregation is not modelled yet \(inference-sim/(?:blis-sglang|inference-sim)#\d+\)`), defect: true,
 		why: "the SGLang engine does not model prefill/decode disaggregation"},
-	{id: "sglang_pd_not_placeable", re: regexp.MustCompile(`the engine does not implement engine\.Placeable`), defect: true, issue: "inference-sim/inference-sim#2351",
+	{id: "sglang_pd_not_placeable", re: regexp.MustCompile(`the engine does not implement engine\.Placeable`), defect: true, issue: "inference-sim/inference-sim#2805",
 		why: "the SGLang engine does not model prefill/decode disaggregation, so a pool of several nodes is refused at placement before a request is"},
 	{id: "sglang_not_lowered", re: regexp.MustCompile(`\(inference-sim/(?:blis-sglang|inference-sim)#\d+\)`), defect: true,
 		why: "the SGLang engine does not lower this architecture, chip or setting"},
@@ -884,8 +884,8 @@ func TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason(t *testing.T) 
 
 func TestClusterMatrix_ReadsAnEngineRefusalOfARequest(t *testing.T) {
 	for _, tc := range []struct{ line, reason, issue string }{
-		{`time="2026-11-20T16:12:07-05:00" level=warning msg="dropping request request_1_prefill: the engine refused it: sglang: prefill/decode disaggregation is not modelled yet (inference-sim/inference-sim#2351): request request_1_prefill"` + "\n",
-			"sglang: prefill/decode disaggregation is not modelled yet (inference-sim/inference-sim#2351)", "inference-sim/inference-sim#2351"},
+		{`time="2026-11-20T16:12:07-05:00" level=warning msg="dropping request request_1_prefill: the engine refused it: sglang: prefill/decode disaggregation is not modelled yet (inference-sim/inference-sim#2805): request request_1_prefill"` + "\n",
+			"sglang: prefill/decode disaggregation is not modelled yet (inference-sim/inference-sim#2805)", "inference-sim/inference-sim#2805"},
 		{`time="2026-11-20T18:20:38-05:00" level=warning msg="dropping request request_0: the engine refused it: refused: sched: a prompt token outside the vocabulary is not modelled (inference-sim/inference-sim#2346)"` + "\n",
 			"refused: sched: a prompt token outside the vocabulary is not modelled (inference-sim/inference-sim#2346)", "inference-sim/inference-sim#2346"},
 	} {

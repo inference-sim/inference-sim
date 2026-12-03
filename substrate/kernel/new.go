@@ -1076,7 +1076,7 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 		} else {
 			k.assume("cuda_launch_blocking", "not modelled", "the run states CUDA_LAUNCH_BLOCKING=1 and the "+
 				"registry carries no host_launch_blocking_per_kernel: the step is priced as an asynchronous one, "+
-				"faster than the run (https://github.com/inference-sim/inference-sim/issues/2620)")
+				"faster than the run (https://github.com/inference-sim/inference-sim/issues/2811)")
 		}
 	}
 	k.replayPerStep = time.Duration(k.optional(c, "host_replay_graph_per_step", true,
@@ -2736,7 +2736,7 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 	if pinned || ((r == nil || r.Layer == routing.LayerDefault) && k.layout.DP <= 1) {
 		// No measured profile or stated value applies: the busiest expert-parallel rank is priced at
 		// the expected maximum of uniform independent routing of a step's tokens x top-k over the
-		// ranks (inference-sim#2309). It is the default, assumed and not measured; a scenario that
+		// ranks (inference-sim#2801). It is the default, assumed and not measured; a scenario that
 		// wants even loading states routing.value with token_imbalance 1.
 		reason := "no routing resolution was supplied"
 		if r != nil && r.Layer == routing.LayerDefault && r.Reason != "" {
@@ -2748,7 +2748,7 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 		k.ballsInBins = true
 		k.assume(name, "balls-in-bins expectation", reason+": the busiest expert-parallel rank is priced by the balls-in-bins expectation, the "+
 			"expected maximum of uniform independent routing of a step's tokens x top-k over the ranks "+
-			"(inference-sim#2309): assumed, not measured")
+			"(inference-sim#2801): assumed, not measured")
 		return
 	}
 	if r == nil || r.Layer == routing.LayerDefault {
@@ -2792,7 +2792,7 @@ func (k *Kernel) routingAt(s *stepShape, tokens float64, topK int) (tok, exp flo
 	if k.routing == nil {
 		if k.ballsInBins && k.layout.ExpertWidth > 1 && topK > 0 {
 			// No routing resolution: the expected busiest rank of uniform independent routing
-			// (ballsInBins), a stated assumption (inference-sim#2309).
+			// (ballsInBins), a stated assumption (inference-sim#2801).
 			return ballsInBins(int(tokens+0.5)*topK, k.layout.ExpertWidth), 1
 		}
 		return 1, 1

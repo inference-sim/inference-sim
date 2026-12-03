@@ -188,7 +188,7 @@ func (v Value) Expert() float64 {
 
 // EstimateBallsInBins is the one named estimate a pin may ask for: the expected busiest
 // expert-parallel rank of uniform independent routing of a step's tokens x top-k over the
-// ranks that hold whole experts (inference-sim#2309). It is assumed, not measured.
+// ranks that hold whole experts (inference-sim#2801). It is assumed, not measured.
 const EstimateBallsInBins = "balls_in_bins"
 
 // Pin is a scenario's routing slot: a named profile set (a sensitivity set is usable only

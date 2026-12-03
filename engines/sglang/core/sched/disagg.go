@@ -14,10 +14,10 @@ import (
 // (disagg_prefill.go, disagg_decode.go); this file holds what the two share: the configuration,
 // what is refused, the request lists, and the entry points that run one iteration of a node's loop.
 
-// P/D refusals cite the issue that ports the feature (X28): #2351 for the prefill node and what both
-// nodes share, #2352 for the decode node.
+// P/D refusals cite the issue that ports the feature (X28): #2805 for the prefill node and what both
+// nodes share (the default path was delivered by #2351, v0.22.0), #2352 for the decode node.
 const (
-	PrefillRefusal = "inference-sim/inference-sim#2351"
+	PrefillRefusal = "inference-sim/inference-sim#2805"
 	DecodeRefusal  = "inference-sim/inference-sim#2352"
 )
 

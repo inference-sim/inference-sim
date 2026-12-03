@@ -156,9 +156,9 @@ func sglangEngineRelease() (kind, version, commit string) {
 // rules encode its own release, so the engine's own pin and the kernel-behaviour pin are the same
 // pair (blissglang.Upstream): the release it prices and the tree its rules were ported from.
 //
-// An SGLang pool is colocated only: the engine refuses prefill/decode disaggregation
-// (engines/sglang/core/sglang, Engine.Add, names inference-sim/inference-sim#2351), and Roles is
-// the engine's own declaration of that.
+// An SGLang pool runs colocated or as a prefill/decode pair (inference-sim#2351, v0.22.0); the
+// options of a P/D node that the engine refuses name inference-sim/inference-sim#2805, and Roles
+// is the engine's own declaration of the roles it serves.
 func sglangEngineModel() engineReport {
 	upstream := builtEngines()[engineKindSGLang]
 	return engineReport{

@@ -192,18 +192,13 @@ func adoptSGLangRun(cmd *cobra.Command, ref engineRef) {
 		ref, blockSizeTokens, maxNumSeqs, maxNumBatchedTokens, maxModelLen, numSpeculativeTokens)
 }
 
-// roleRefusal is the refusal of a pool in a role the engine does not serve. A disaggregated pair
-// names the open issue the engine cites, so the matrix classifies it as it always has.
+// roleRefusal is the refusal of a pool in a role the engine does not serve.
 func roleRefusal(r deployment.Role, served []engine.Role) string {
 	names := make([]string, len(served))
 	for i, s := range served {
 		names[i] = string(s)
 	}
-	msg := fmt.Sprintf("the scenario states a %s pool and the engine serves only %s", r, strings.Join(names, ", "))
-	if r == deployment.RolePrefill || r == deployment.RoleDecode {
-		msg = "prefill/decode disaggregation is not modelled yet (inference-sim/inference-sim#2351): " + msg
-	}
-	return msg
+	return fmt.Sprintf("the scenario states a %s pool and the engine serves only %s", r, strings.Join(names, ", "))
 }
 
 // neutralShape is the deployment's shape as the scenario states it, with no engine block read.

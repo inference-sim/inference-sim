@@ -81,7 +81,7 @@ metric family or a loop is refused where its configuration is).
 | ServerArgs inputs, models and chips that T1 resolution leaves refused | #2344 |
 | HiCache L2 host tier (`enable_hierarchical_cache`), the stage | #2341, #2453; DeepSeek-V4: #2360; extra configuration as a file: #2459 |
 | HiCache L3 storage, NIXL, storage backends, linkers | #2342, #2443, #2444, #2445 |
-| P/D disaggregation: queues, transfer backends, allocation policy | #2351, #2352, #2353, #2446 (mooncake), #2455 (the stage) |
+| P/D disaggregation: queues, transfer backends, allocation policy | the default path runs (#2351, v0.22.0); the options it refuses #2805; decode side #2352; #2353, #2446 (mooncake), #2455 (the stage) |
 | EAGLE-family speculation, top-k above 1 | #2355; DSpark drafter: #2454; other drafters: #2456 |
 | Attention data parallelism (`enable_dp_attention`, `dp_size` above 1) | #2356 |
 | Pipeline parallelism (`pp_size` above 1) | #2358 |

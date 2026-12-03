@@ -37,7 +37,7 @@ import (
 //     connector asks for them (Manager.OfferBoundaryStates): they feed the connector and change
 //     no block table. _producer_partial_tail_reqs and finalize_partial_tail_offload belong to the
 //     partial-tail path, which is not ported (see the next paragraph).
-//   - DCP = PCP = 1 (:1458-1459).
+//   - DCP = PCP = 1 (:1458-1459); a Mamba group beside DCP is refused (inference-sim#2799).
 //
 // Not ported, refused by name: fine-grained partial hash hits (the coordinator's
 // enable_partial_hash_hits, kv_cache_coordinator.py:684-706, which lowers

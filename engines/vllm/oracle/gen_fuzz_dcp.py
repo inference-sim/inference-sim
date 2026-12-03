@@ -100,7 +100,7 @@ def multi(seed: int) -> dict:
     MLAAttentionSpec of DeepSeek V4's attention, vllm/models/deepseek_v4/attention.py:856-925). The
     block size of the MLA run is twice the engine's; its width gives pages equal to the full layers'.
     (A page three times as large, which vLLM v0.33.0 leaves at its own block size and the Go port
-    unifies, differs from vLLM without DCP too; it is outside this corpus, #2599.) The scheduler runs at the LCM of the groups' block sizes
+    unifies, differs from vLLM without DCP too; it is outside this corpus, #2799.) The scheduler runs at the LCM of the groups' block sizes
     and hashes at their GCD, each group's times the DCP width (resolve_kv_cache_block_sizes,
     vllm/v1/core/kv_cache_utils.py:816-916@4ba787ec). The trace's `parallel` record holds the sizes the
     Scheduler resolved."""
