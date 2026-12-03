@@ -1125,6 +1125,8 @@ func TestAutoReview_CrossVendorQuestionsWhen(t *testing.T) {
 		{"a large PR asked for critical only", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review critical only")}, false, 0},
 		{"don't run is off", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review but don't run qa-review")}, false, 0},
 		{"a typographic apostrophe is off", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review but don’t run qa-review")}, false, 0},
+		{"do not run is off", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review but do not run qa-review")}, false, 0},
+		{"don't without run is off", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review but don't qa-review")}, false, 0},
 		{"without is off", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review without qa-review")}, false, 0},
 		{"no nits does not turn it on", map[string]any{"mode": "start", "diff": small, "requests": ask("/auto-review no nits please")}, false, 0},
 		{"the latest request decides", map[string]any{"mode": "start", "diff": small,

@@ -371,7 +371,7 @@ QA_MIN_LINES = 150
 QA_SKIP_RE = re.compile(r"(^|/)(testdata|vendor|node_modules)/|(^|/)golden|\.golden$|(^|/)go\.sum$|\.lock$"
                         r"|(^|/)package-lock\.json$|\.(csv|tsv|txt|jsonl|parquet|png|jpg|svg|pdf)$", re.IGNORECASE)
 QA_ON_RE = re.compile(r"\b(everything|thorough|qa-review)\b", re.IGNORECASE)
-QA_OFF_RE = re.compile(r"\b(critical only|deal-breakers only|(no|skip|without|don['’]?t run)\s+qa-review)\b", re.IGNORECASE)
+QA_OFF_RE = re.compile(r"\b(critical only|deal-breakers only|(no|skip|without|(don['’]?t|do not)(\s+run)?)\s+qa-review)\b", re.IGNORECASE)
 
 
 def review_lines(diff: str) -> int:
