@@ -143,18 +143,25 @@ state that exact version/commit in the gap report, even if it's unreleased/night
 "unsupported." **Don't try to port just that model's feature in on its own** — BLIS models
 exactly one vLLM release at a time, and every ported file must name that exact release and
 commit (design SIM-1, VLM-2, LIF-5), so a feature outside the pin needs a full upgrade first,
-never a selective one. This skill doesn't perform that upgrade itself, not even by invoking the
-upgrade skill unprompted: tell the user plainly that a pin upgrade is needed and to which
-version/commit, and stop there. Only if the user explicitly says to proceed, invoke the engine's
-own upgrade skill (`blis-vllm-upgrade`, proposed in #2775; the equivalent SGLang upgrade skill
-once one exists) rather than attempting any part of the upgrade here — then resume this skill's
-Phase 1 at the new pin once that upgrade lands.
+never a selective one. This is architecture-level, not one feature of an otherwise-working
+model: there's no partial support to fall back to, so it ends onboarding for this model on this
+engine entirely (other engines or hardware targets still in scope from Step 0 are unaffected
+unless they hit the same gap). This skill doesn't perform that upgrade itself, not even by
+invoking the upgrade skill unprompted: tell the user plainly that a pin upgrade is needed and to
+which version/commit, and go no further on this engine for this model. Only if the user
+explicitly says to proceed, invoke the engine's own upgrade skill (`blis-vllm-upgrade`, proposed
+in #2775; the equivalent SGLang upgrade skill once one exists) rather than attempting any part
+of the upgrade here — then resume this skill's Phase 1 at the new pin once that upgrade lands.
 
 **Step E — If native: diff against what's already generically priced.**
 - Any `(op, role)` string Phase 2's deriver newly emits (not already in `engines/vllm/core/lowering/sharding_tables.go`'s
   `decoderTP`, or `engines/sglang/lower/sharding_tables.go`'s equivalent) needs an entry stating
-  how that node shards across TP ranks — `replicated`, `sharded`, or `""` or an architecture
-  override in `decoderTPByArch` if it diverges from the default. This is genuinely engine-side
+  how that node shards across TP ranks — the full set `plan.TPLayout` allows is `column`/`row`
+  (on a GEMM: output or input width splits across ranks) and `sharded`/`replicated` (on an
+  Elementwise or Attention node), or `""` to let the consumer infer it; add an architecture
+  override in `decoderTPByArch` instead if it diverges from the default only for this
+  architecture. Both tables are held to `testdata/graph-sharding/pre-strip.tsv` (named in each
+  file's own header) — update it too. This is genuinely engine-side
   (design SUB-15: "how an engine shards a model is the engine's," not the model's) even though
   it's triggered by a new architecture; sibling precedent (Step C) usually covers it for free
   when the new model reuses an existing architecture's node/role vocabulary — it only becomes
@@ -198,7 +205,9 @@ exactly as the "genuinely absent" case below.
 If that specific feature is genuinely absent at the pin: note it in the gap report, same as
 Step D's unsupported case — not yours to resolve here, and not something to bring in on its own
 (same SIM-1/VLM-2/LIF-5 reasoning as Step D: BLIS models one release at a time, so a feature
-outside it needs a full upgrade, not a selective port). Tell the user plainly and stop; only on
+outside it needs a full upgrade, not a selective port). Tell the user plainly and go no further
+on that feature — unlike Step D's case, this is one feature of an otherwise-working model, so
+the rest of the onboarding continues (see below); only on
 their explicit go-ahead does this invoke the engine's upgrade skill (`blis-vllm-upgrade`, #2775,
 or SGLang's equivalent once one exists) — never on its own. Always state the exact version or
 commit that *does* have it, even if that's an unreleased/nightly commit, not just "needs a newer
@@ -227,12 +236,16 @@ invent oracle/surface/code-path work that isn't needed.**
 
 - **No — it only exists in a newer vLLM (Steps D/F found it missing).** Never build any part of
   it, at any size. Tell the user plainly that a pin upgrade is needed and name the exact
-  version/commit; then stop. This skill does not perform that upgrade itself, and does not
-  invoke the upgrade skill on its own — only on the user's explicit go-ahead does it invoke
-  `blis-vllm-upgrade` (#2775) or SGLang's equivalent. This is a hard rule, not a judgment call:
-  BLIS models exactly one vLLM release at a time, and every ported file must name that release
-  and commit (SIM-1, VLM-2, LIF-5), so a feature from a newer release cannot be pulled in
-  piecemeal no matter how small it looks.
+  version/commit; then go no further on whichever is blocked — the whole model on this engine,
+  if it's Step D's architecture-level gap (there's no partial support to fall back to), or just
+  that one feature, if it's Step F's (the rest of the onboarding continues against the current
+  pin). Not the entire onboarding across every target either way — other engines or hardware
+  targets in scope are unaffected unless they hit the same gap. This skill does not perform that
+  upgrade itself, and does not invoke the upgrade skill on its own — only on the user's explicit
+  go-ahead does it invoke `blis-vllm-upgrade` (#2775) or SGLang's equivalent. This is a hard
+  rule, not a judgment call: BLIS models exactly one vLLM release at a time, and every ported
+  file must name that release and commit (SIM-1, VLM-2, LIF-5), so a feature from a newer
+  release cannot be pulled in piecemeal no matter how small it looks.
 
 - **Yes — vLLM already has it at the pin, BLIS just hasn't modeled it in Go yet.** No version
   change is involved, so there's nothing to ask permission for on that front — but *size* still
@@ -293,9 +306,9 @@ significance test, held-out evaluation after selection), and the same is true of
 engine-side change: both are big enough that the default is to flag them, not do them
 unprompted. But neither is permanently off-limits — **if the user explicitly asks for it** (a
 real refit, a large engine-side change), go do it, through the formal gated process named above,
-not a shortcut. Moving the engine pin itself is different and stays out of scope regardless of
-what's asked for here — that's always the maintainer's call at PR review (Steps D and F), not
-something this skill does even with permission. Absent an explicit ask for a refit, the default stays: price it
+not a shortcut. Moving the engine pin is handled separately (Steps D and F): this skill never
+does it itself, and hands off to the engine's upgrade skill only on the user's explicit
+go-ahead. Absent an explicit ask for a refit, the default stays: price it
 via the closest-analog existing coefficient, state plainly in the catalog entry/PR that this is
 an approximation (name which coefficient is reused and why), and file an issue for a real
 calibration round. A flagged approximation beats an invented number, and it beats an
@@ -311,10 +324,10 @@ either here. That means one scenario per {hardware tier} × {engine in scope}, b
 vLLM and SGLang for every tier, not just one. Pair each tier with the network fabric the recipe
 actually states, once the precedent check just below confirms that fabric class exists.
 
-Check precedent: `substrate/catalog/hardware/` already has H100, H200, GB200-NVL72, B200, B300,
-GB300, A100, L40S; `substrate/catalog/networks/` already has reusable fabric classes
-(`roce-400g`, `roce-800g`, `ib-400g`, `ib-800g`, `ethernet-100gbe`, `roce-200g`) that pair with a
-chip at scenario time. **This skill does not onboard new silicon or new fabric classes.** If a
+Check precedent: `substrate/catalog/hardware/` already has the tiers listed in Step 0;
+`substrate/catalog/networks/` already has reusable fabric classes (`roce-400g`, `roce-800g`,
+`ib-400g`, `ib-800g`, `ethernet-100gbe`, `roce-200g`) that pair with a chip at scenario time.
+**This skill does not onboard new silicon or new fabric classes.** If a
 target names a GPU or network BLIS doesn't already catalog, that's out of scope here — tell the
 user directly that it isn't supported yet, rather than adding a new hardware/network file
 yourself or silently substituting/dropping the target. Onboarding new hardware is a separate
@@ -345,8 +358,12 @@ genuinely different, not mirror images: vLLM's `.github/workflows/oracle-vllm.ym
 `oracle-scenarios`/`oracle-inertness`/`oracle-fuzz` (`engines/vllm/oracle/README.md`); SGLang's
 `.github/workflows/oracle-sglang.yml` runs a different job set —
 `oracle-checks`/`oracle-env`/`oracle-run`/`oracle`/`treecore-diff`/`fields`
-(`engines/sglang/oracle/README.md`). **Done when** every job in the target engine's workflow is
-green locally.
+(`engines/sglang/oracle/README.md`). If onboarding this model changes which decision an existing
+oracle-recorded golden trace makes (not the catalog-hash byte-gate goldens from Phase 2 — a
+recorded trace's own decisions), that commit needs a `golden-reviewed: <trace>: <reason>`
+trailer and a "Golden changes" section in the PR body (`engines/vllm/AGENTS.md`), same
+discipline as Phase 2's `Golden change:` statement but a different mechanism and a different
+set of files. **Done when** every job in the target engine's workflow is green locally.
 
 ## Completion criteria (overall)
 
@@ -394,8 +411,8 @@ the end.
   sibling model with that architecture) as new work scoped to *this* model, instead of citing the
   existing tracking issue.
 - Assuming a plain dense decoder needs a new fused-kernel oracle when none of its ops are new.
-- Deliberating over whether to actually bump the pin, or estimating what it would cost — that
-  decision belongs to the maintainer at PR review; just note the gap and move on.
+- Deliberating over whether to bump the pin, or estimating what it would cost: name the exact
+  version/commit needed and leave the decision to the user (Steps D and F).
 - Forgetting provenance headers on new/touched ported Go files.
 - Deriving `graph.yaml` by hand instead of via `derive_graph.py`, or fetching HF config live.
 - Burying a large amount of new engine-side work (several new oracles, non-trivial kernel
