@@ -14,7 +14,10 @@ whether a second engine would need the same edit. If it would not, the change be
 - The cost model resolves nothing: every default, backend choice, padding and capture decision
   arrives in the plan or the step shape (SUB-6).
 - The catalog holds declared facts, each with a citation. A fitted or assumed value is a
-  coefficient, and belongs in the coefficient registry (SUB-3, SUB-18).
+  coefficient, and belongs in the coefficient registry (SUB-3, SUB-18). A chip field is a cited
+  datasheet fact about the part — a peak, a capacity or a vendor maximum — never a rate or a
+  deployment assumption; those belong in the registry or with the client that models the
+  deployment.
 - Every coefficient is written by its family's writer script, never by hand (SUB-4).
 - Packages under `contracts/` import only the Go standard library, the YAML parser and each
   other, and change only compatibly (SUB-1).
