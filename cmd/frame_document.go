@@ -631,3 +631,16 @@ func resolutionInputs(rs []result.Resolution) []result.ResolvedInput {
 	}
 	return out
 }
+
+// workloadSpecStatesSeed reports whether the workload spec file states a seed, a stated 0 included:
+// WorkloadSpec.Seed is a plain number, and a seed of 0 left out reads the same as one written.
+func workloadSpecStatesSeed(path string) bool {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var doc struct {
+		Seed *int64 `yaml:"seed"`
+	}
+	return yaml.Unmarshal(raw, &doc) == nil && doc.Seed != nil
+}

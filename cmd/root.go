@@ -679,7 +679,9 @@ var runCmd = &cobra.Command{
 			// A frame document's seed and the workload spec's own seed: one home (SIM-19), the
 			// frame's. The frame's value is set through --seed, which would overwrite the spec's
 			// silently.
-			if frameDoc != nil && frameDoc.Seed != nil && spec.Seed != 0 {
+			// Whether the spec states a seed is read from the file: a seed of 0 is a stated seed as well,
+			// and the Go value cannot tell it from none.
+			if frameDoc != nil && frameDoc.Seed != nil && workloadSpecStatesSeed(workloadSpecPath) {
 				logrus.Fatalf("the workload spec states seed %d and the frame document states seed %d (--frame %s): "+
 					"the seed has one home, the frame document; remove seed from the workload spec", spec.Seed, *frameDoc.Seed, framePath)
 			}
