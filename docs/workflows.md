@@ -84,11 +84,15 @@ dominates) and `front_score`. `--pair` and `--all-pairs` add `p_a_dominates_b` a
 The stage's artifact, its training data hash and its writer commit are in the report's `artifact`
 member. The report's `schema_version` is 2; version 1 called the score `probability`.
 
-`blis front` gives each candidate the case figures its model's and chip's training rows had: the
-model's size and the chip's HBM, bandwidth and FP8 rate from the artifact, and the workload's input
-and output lengths from the Result (`--prompt-tokens` and `--output-tokens`, or the run's defaults).
-A model or chip the artifact does not hold is refused with the figures named; give them with
-`--context` (below). Nothing is filled in silently.
+`blis front` derives each candidate's seven case figures from documents that already state them, with one
+function (`blis front figures` prints it): the model's log total and active parameters, counted from the
+catalog's graph of the model the Result names; the chip's HBM, bandwidth and FP8 rate, from the catalog's
+entry for its hardware; and the workload's input and output lengths from the Result (a catalog shape, the
+run's `--prompt-tokens` and `--output-tokens` or their defaults, or, for a replayed trace, the request
+records the Result holds, and failing those the trace file it names). The training table's writer takes the
+same figures from the same function. A model or chip the catalog does not hold, or a trace whose lengths
+cannot be read, is refused with the figures named; there is no `--context` (it was removed, and for one
+release its use fails with a message saying where each figure now comes from). Nothing is filled in silently.
 
 What to read, and how far to trust it:
 
@@ -160,16 +164,12 @@ You give it three things, one file per point named by the point:
   group; otherwise they come from the Result (the scenario's model and hardware, and its workload).
 
 ```sh
-blis front fit --measured measured --simulated simulated --roles roles.json \
-    --context context.json --out artifact
+blis front fit --measured measured --simulated simulated --roles roles.json --out artifact
 blis front --artifact artifact simulated/*.json --front XIT
 ```
 
-`--context` is the file `blis front --context` takes: `{"<name or *>": {"m_tot", "m_act", "c_hbm", "c_bw",
-"c_fp8", "lisl", "losl"}}`, an override of the case figures (the log total and active parameters in billions
-of the model, the chip's HBM in GB, bandwidth in TB/s and FP8 rate in PFLOP/s, and the logs of the input and
-output lengths) that a Result does not state and the artifact does not hold for your model or chip. There is
-no data-source or model-identifier input. Before it writes anything, the fit is graded on held-out units (DEC-5): each model-chip group of
+The case figures of each point are derived by `blis front figures` from the catalog and the measured Result, as
+`blis front` derives them; there is no data-source or model-identifier input. A model the catalog lacks is refused by name. Before it writes anything, the fit is graded on held-out units (DEC-5): each model-chip group of
 your points is held out in turn (`--cv-by case` holds out cases, for one group), the models are fitted
 on the rest, and the front F1 and configuration order of the combined rule are printed beside those of
 the simulator alone, and stored in `artifact.json` with the same for the artifact being replaced
@@ -222,8 +222,8 @@ The numbers come from a held-out evaluation, outside this repository, on the BLI
 That evaluation graded the whole decision method: the simulator, a calibration model of measured
 outcomes (design section 15.2, not in this release) and the pairwise stage. The artifact shipped here
 is the pairwise stage alone. Its own grades are in its `artifact.json`, under `chosen.grades`, and are
-out of fold: the writer (`blis front fit --base`) held each of the 43 model-chip groups out of every
-row of its fit and graded the group's cases (83 in all) with the models fitted without it, never with the
+out of fold: the writer (`blis front fit --base`) held each of the 35 model-chip groups out of every
+row of its fit and graded the group's cases (72 in all) with the models fitted without it, never with the
 shipped models on the cases they were fitted on. So read the table below for where the simulator helps and
 where it does not, not as the shipped artifact's own scores; for those, read `chosen.grades`. "The method" below is the whole decision method. An interval is a
 95% interval.
@@ -294,9 +294,9 @@ go test ./cmd -run ClusterMatrix
    assumed entry, and each Result lists the method of every entry it used (`selected_entries`). New
    entries follow §3.
 7. The decision stage answers the new model without a refit: it reads the simulator's results and the
-   configuration's features; the model's size and the chip's figures come from the artifact's
-   `case_context` for a model and chip in its training data, and otherwise from `--context` (`blis front`
-   refuses a point whose figures it cannot fill, and names them). The artifact's grades are those of the models it
+   configuration's features; the model's size and the chip's figures come from the
+   catalog's graph and chip entry (`blis front` refuses a point whose figures it cannot derive, and names
+   them). The artifact's grades are those of the models it
    was graded on, not of this one, until measured runs of it exist. Once they do, refresh the artifact
    (§4).
 

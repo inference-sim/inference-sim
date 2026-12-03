@@ -45,21 +45,26 @@ fewer than `min_pairs` training pairs were eligible) and the `pairs` it rests on
 different configurations and the same concurrency, one measured above the other by more than the
 tolerance on every objective of the front, both answered by the simulator. The separating error of a
 pair is the larger, over the front's objectives, of the difference between the two points'
-simulator errors (prediction minus measurement). It reads training rows only (DEC-2).
+simulator errors (prediction minus measurement). It reads fit-role training rows only (DEC-2).
 `Stage.Certified` certifies a pair when both points are answered on the front and the smaller of the
 two margins of the simulator's predicted relation exceeds the bound, strictly; `blis front` also
 withholds it from any pair with an estimated point. Versions 1 and 2 load, and certify nothing. The writer
-computes the bounds in the same fit as the models (`frontfit.py --add-certification DIR --base POINTER` adds them to a version 2 artifact
-and changes no model). Its test, `certify_test.go`, holds the decisions to those of the analysis that defined
+computes the bounds in the same pass as the models and the grades; there is no step that adds them to an artifact afterwards (a version 2
+artifact is not upgraded: it is written again). Its test, `certify_test.go`, holds the decisions to those of the analysis that defined
 them (`substrate/decision/testdata/certify/parity.json`, written by that analysis's own code).
 
 ### The case context
 
-`case_context` holds, for each model and chip of the training table, the case figures its rows carried (`m_tot`, `m_act`: log total and
-active parameters in billions, null when the table had none; `c_hbm` in GB, `c_bw` in TB/s, `c_fp8` in PFLOP/s, as the table states them), with
-the catalog names that stand for each. `blis front` gives a candidate the figures of its model and chip from it, so that its trees take the
-branches its training rows took; a model or chip it does not hold is refused by name unless `--context` supplies the figures. It is the
-training table's own figures, not the catalog's datasheet values, which differ slightly (the catalog's B200 bandwidth is 7.7 TB/s, the table's 8.0).
+`case_context` records, for each model and chip of the training table, the case figures its rows carried (`m_tot`, `m_act`: log total and
+active parameters in billions; `c_hbm` in GB, `c_bw` in TB/s, `c_fp8` in PFLOP/s), with the catalog names that stand for each. It is a record
+of what the stage was fitted on and is never an input: `blis front` derives every case figure from the catalog's model graph and chip entry and the
+Result's workload, with the function (`figures.go`, `ParametersOfGraph` and `ChipFiguresOf`, and `cmd/front_case.go`) that the training table's
+figures are held to. The writer refuses a table row whose figures differ from that function's output for its model and chip, naming the row and
+the figure (`blis front figures --model --chip` prints them), so training and serving cannot diverge; `figures_test.go` holds the record to the
+function for every model and chip. A chip's HBM is the catalog's `MemoryGiB` in decimal GB (191.5 GB for the B200, whose datasheet says 180), its
+bandwidth the catalog's `BwPeakTBs` (7.7 TB/s for the B200, where an earlier table said 8.0), its FP8 rate the catalog's dense `TFlopsFP8` over a
+thousand. A model's parameters are counted from its graph: every GEMM's n x k, three n x k matrices for each expert of a grouped GEMM, the head,
+and the embedding table once; the active count takes top_k of the experts and leaves the embedding out.
 
 ### The training support
 
@@ -83,21 +88,27 @@ no feature reads a point's label, and `LoadStage` refuses an artifact that lists
 
 The artifact is written offline, in the way coefficients are (§9), by `substrate/tools/frontfit/frontfit.py`, which
 `blis front fit` runs; its tests are `substrate/tools/frontfit/test_frontfit.py`. Given the shipped training table (`--base`, with no `--measured`) it
-writes the shipped artifact, grading it out of fold (each of the 43 model-chip groups is removed from every fit and graded by the models fitted
+writes the shipped artifact, grading it out of fold (each of the 35 model-chip groups is removed from every fit and graded by the models fitted
 without it; `chosen.grades`), and on macOS the models byte for byte (arm64 and x86-64 agree to
 1.2e-7 on the parity fixture). On Linux the hash is the same and the column sampler draws differently, so the
 forest differs, by up to 0.095 in probability on the fixture. `artifact.json` records the writer's commit and the
-content hash of the training table the models were fitted on (DEC-5). The writer:
+content hash of the training table the models were fitted on (DEC-5). CI refuses a change under `substrate/decision/artifact/` whose
+`artifact.json` has no held-out grades, or whose grades are lower than those of the artifact it replaces by more than a margin (`prcheck artifact`).
+The writer:
 
-- fits both models of each front on every training row, with no unit held out for grading;
-- checks every base row against the ledger and fits only rows whose unit is in the ledger with role `fit` or `select` (computed from the
-  published lists and the legacy table, never read from the table's role string; a table that states another role is refused) and rows of a
-  source the ledger classifies as training-only, `vllm-ci-perf` and `sglang-nightly` (DEC-2). A row in no ledger unit, of a held, anchor or
-  undetermined unit, or of another source is left out; the count of each reason is in `chosen.ledger.rows_left_out_by_reason`. The shipped
-  artifact: 4,606 of 13,259 rows left out (1,391 anchor, 2,046 held, 16 undetermined, 1,153 in no ledger unit), 1,546 fit and 517 select
-  units and 3,546 training-source rows used;
-- takes the hyper-parameters each front's cross-fit selected most often (the vote counts are in
-  `chosen`);
+- refuses a row that names no ledger unit, or a unit the ledger does not list (DEC-2); it never keeps such a row, and never leaves it out silently.
+  The shipped table's 1,153 such rows and its 6,559 rows of the two training-only sources (a point there is a median over many records and names
+  no unit) are not in the table of this release; the counts are in the pointer's record of what was left out;
+- fits each model on the fit-role pairs only: a pair joins two points of one case that hold the same role, so a fit point and a select point are
+  never paired; the select job chooses each model's form among the three candidate forms by log loss on select-role pairs, of the model fitted on
+  the fit pairs; the error job reports the log loss and accuracy of the fitted models on validate-role pairs (none in this ledger yet: the roles
+  validate and select are drawn by the seed-holding jobs, and only fit and anchor are published, so a unit is fit when it is on the published
+  fit list, select when its legacy side is FIT and it is not, and any other unit is held, anchor or undetermined and trains nothing);
+- reads each row's objectives by their descriptor (the pointer's `objective_sets`): a registry metric, a scope and the version of the metric's
+  definition. The stage's objectives are total tokens per second per GPU, `interactivity_p90` (1000 over the P90 over requests of each request's time per
+  output token) and `ttft_p90_ms`, all at cluster scope. A case whose rows state one objective by two descriptors is refused, naming the source,
+  the row and the objective; a case whose rows state an objective by another descriptor than the stage's (a median, a figure the registry does not
+  define) is never paired on a front that uses it, and the artifact's `chosen.objectives` counts the points by source and set;
 - gives the models the 28 pair features this package computes (`PairFeatureNames`). The calibration
   stage's columns, the adjusted-TTFT column and the engine-version columns are not inputs.
 
