@@ -180,7 +180,7 @@ func applyFrameDocument(command string, cmd *cobra.Command) {
 		return
 	}
 	if fromResultPath != "" {
-		logrus.Fatalf("--frame cannot be combined with --from-result: the Result records its own frame document")
+		logrus.Fatalf("--frame cannot be combined with --from-result: the Result records its own frame document, and a run is reproduced by taking its documents out of its Result whole (SIM-19)")
 	}
 	doc, err := contracts.LoadFrame(framePath)
 	if err != nil {
