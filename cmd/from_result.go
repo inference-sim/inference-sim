@@ -72,7 +72,7 @@ func applyFromResult(command string, cmd *cobra.Command) func() {
 		logrus.Fatalf("--from-result %s: this Result came from `blis %s` (its frame's generator), not `blis %s`; use `blis %s --from-result`",
 			fromResultPath, other, command, other)
 	}
-	for _, name := range []string{"scenario", "policy-config"} {
+	for _, name := range []string{"scenario", "policy-config", "frame"} {
 		if cmd.Flags().Changed(name) {
 			logrus.Fatalf("--%s cannot be combined with --from-result: the Result records its own %s", name, name)
 		}
@@ -183,6 +183,7 @@ func applyFromResult(command string, cmd *cobra.Command) func() {
 		}
 		setFlag(cmd, o.Name, o.Value)
 	}
+	applyRecordedFrame(&doc, cmd)
 	return cleanup
 }
 

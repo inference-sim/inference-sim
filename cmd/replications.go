@@ -61,6 +61,9 @@ var replicationFlags = map[string]bool{
 	"replications": true, "max-replications": true, "interval-width": true,
 	// Output flags: the driver writes the one document; a child writes JSON to a pipe.
 	"format": true, "output": true, "view": true,
+	// The frame document is read once, by the driver: its fields reach the child as the options
+	// the driver set from it.
+	"frame": true,
 }
 
 // replicationRefused are the flags that describe one run and have no meaning across replications.
@@ -106,9 +109,19 @@ func checkReplicationFlags(cmd *cobra.Command) {
 // childArgs is the command line of one replication: the run's own flags, the replication's
 // seed, and a JSON document on stdout.
 func childArgs(fs *pflag.FlagSet, seedValue int64) []string {
-	args := []string{"run", "--format", string(result.FormatJSON), fmt.Sprintf("--seed=%d", seedValue)}
+	args := []string{"run", "--format", string(result.FormatJSON)}
+	if frameDoc != nil {
+		// The frame document is the home of what it states: the child reads a copy of it with
+		// the replication's seed, and no option restates a field the document holds.
+		args = append(args, "--frame", childFrameFile(seedValue))
+	} else {
+		args = append(args, fmt.Sprintf("--seed=%d", seedValue))
+	}
 	fs.Visit(func(f *pflag.Flag) {
 		if replicationFlags[f.Name] || f.Name == "seed" {
+			return
+		}
+		if _, fromFrame := frameSet[f.Name]; fromFrame {
 			return
 		}
 		if sv, ok := f.Value.(pflag.SliceValue); ok {
@@ -154,6 +167,12 @@ func runReplication(args []string) (*result.Result, error) {
 // writes the one Result, and returns.
 func runReplications(cmd *cobra.Command) {
 	snapshotResultFlags("run", cmd)
+	defer func() {
+		if childFrameDir != "" {
+			_ = os.RemoveAll(childFrameDir)
+			childFrameDir = ""
+		}
+	}()
 	var docs []*result.Result
 	var seeds []int64
 	for {
@@ -178,6 +197,7 @@ func runReplications(cmd *cobra.Command) {
 		}
 		agg.Frame.Generator.Seed = seed
 		agg.Input.Options = resultInputOptions
+		agg.Input.FrameDocument, agg.Input.Resolved = parentFrameRecord(docs[0])
 		agg.Name = fmt.Sprintf("%s-n%d", resultName(agg), len(docs))
 		emitResult(agg, nil)
 		return

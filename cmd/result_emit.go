@@ -128,7 +128,12 @@ func emitRunResult(p postRun) {
 		logrus.Fatalf("%v", err)
 	}
 	data := mustRunData()
+	// The frame document as the run resolved it, and every resolved input with its source
+	// (SIM-19, SIM-20). The data is recorded by its hash.
+	rec := buildFrameRecord(frameFacts{g: p.frame, horizonUs: cs.Horizon(), goodput: p.goodputTargets, data: resultData(data)})
 	in := resultInputs{
+		FrameDocument:  rec.doc,
+		Resolved:       withRecordedSources(rec.resolved),
 		Scenario:       docs.Scenario,
 		Deployment:     docs.Deployment,
 		Packaging:      resultPackaging(kernelOpened),
