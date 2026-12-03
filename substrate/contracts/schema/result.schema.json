@@ -988,6 +988,33 @@
       ],
       "type": "object"
     },
+    "result.EngineRefusal": {
+      "additionalProperties": false,
+      "properties": {
+        "at_us": {
+          "type": "integer"
+        },
+        "cause": {
+          "type": "string"
+        },
+        "dropped_requests": {
+          "type": "integer"
+        },
+        "member": {
+          "type": "string"
+        },
+        "pool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "at_us",
+        "cause",
+        "dropped_requests",
+        "member"
+      ],
+      "type": "object"
+    },
     "result.Estimate": {
       "additionalProperties": false,
       "properties": {
@@ -1859,6 +1886,12 @@
         },
         "engine": {
           "$ref": "#/$defs/result.Engine"
+        },
+        "engine_refusals": {
+          "items": {
+            "$ref": "#/$defs/result.EngineRefusal"
+          },
+          "type": "array"
         },
         "estimate": {
           "$ref": "#/$defs/result.Estimate"

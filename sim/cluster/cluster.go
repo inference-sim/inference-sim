@@ -1661,6 +1661,29 @@ func (c *ClusterSimulator) Instances() []*InstanceSimulator {
 	return c.instances
 }
 
+// EngineRefusals lists the instances whose engine ended its run in a mid-run refusal, in instance order:
+// the instance, its pool role ("" outside a disaggregated run), and what the driver recorded.
+func (c *ClusterSimulator) EngineRefusals() []InstanceRefusal {
+	var out []InstanceRefusal
+	for _, inst := range c.instances {
+		if r := inst.Refusal(); r != nil {
+			role := ""
+			if pr, ok := c.poolMembership[string(inst.ID())]; ok {
+				role = pr.String()
+			}
+			out = append(out, InstanceRefusal{Member: string(inst.ID()), Pool: role, Refusal: *r})
+		}
+	}
+	return out
+}
+
+// InstanceRefusal is one instance's mid-run engine refusal (ClusterSimulator.EngineRefusals).
+type InstanceRefusal struct {
+	Member  string
+	Pool    string
+	Refusal sim.EngineRefusal
+}
+
 // AggregatedMetrics returns the merged metrics across all instances.
 // Panics if called before Run() has completed.
 func (c *ClusterSimulator) AggregatedMetrics() *sim.Metrics {

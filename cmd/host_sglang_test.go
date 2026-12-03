@@ -256,22 +256,41 @@ func TestSGLangDecodeKVExhaustionEndsTheRunByNameNotByPanic(t *testing.T) {
 	if strings.Contains(stderr, "panic:") {
 		t.Fatalf("the run panicked:\n%s", lastLines(stderr, 6))
 	}
-	for _, want := range []string{"decode KV exhaustion needs retraction", "not modelled"} {
-		if !strings.Contains(stderr, want) {
-			t.Errorf("the refusal does not say %q:\n%s", want, lastLines(stderr, 4))
-		}
-	}
-	if strings.Contains(stderr, "#2352") {
-		t.Errorf("the refusal names an issue number, not its cause:\n%s", lastLines(stderr, 4))
-	}
 	var res struct {
 		Requests struct {
 			Generated, Completed int
 			Dropped              struct{ Unservable int }
 		}
+		EngineRefusals []struct {
+			Member  string `json:"member"`
+			Pool    string `json:"pool"`
+			AtUs    int64  `json:"at_us"`
+			Cause   string `json:"cause"`
+			Dropped int    `json:"dropped_requests"`
+		} `json:"engine_refusals"`
 	}
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("no Result: %v", err)
+	}
+	// The refusal is in the Result (design DEV-9's dropped fate, SIM-7, SIM-9): the engine, its pool, the
+	// simulated time and the named cause, not only a warning on stderr.
+	if len(res.EngineRefusals) != 1 {
+		t.Fatalf("the Result carries %d engine refusals, want 1 (the decode instance)", len(res.EngineRefusals))
+	}
+	ref := res.EngineRefusals[0]
+	if ref.Pool != "decode" || ref.Member == "" || ref.AtUs <= 0 || ref.Dropped == 0 {
+		t.Errorf("the refusal does not name its engine, pool, time and held requests: %+v", ref)
+	}
+	for _, want := range []string{"decode KV exhaustion needs retraction", "not modelled"} {
+		if !strings.Contains(ref.Cause, want) {
+			t.Errorf("the refusal's cause does not say %q: %q", want, ref.Cause)
+		}
+	}
+	if strings.Contains(ref.Cause, "#2352") || strings.Contains(ref.Cause, "refused:") {
+		t.Errorf("the cause names an issue number or carries the sentinel's prefix: %q", ref.Cause)
+	}
+	if ref.Dropped > res.Requests.Dropped.Unservable {
+		t.Errorf("the refusal counts %d dropped requests but the Result's unservable drops are %d", ref.Dropped, res.Requests.Dropped.Unservable)
 	}
 	if got := res.Requests.Completed + res.Requests.Dropped.Unservable; got != res.Requests.Generated || res.Requests.Dropped.Unservable == 0 {
 		t.Errorf("%d generated, %d completed, %d dropped: every request must reach a fate and the refused ones are dropped as unservable",
@@ -387,5 +406,38 @@ func TestSGLangPDPairReportsEachPoolsMemoryAndEvidenceUnderItsRole(t *testing.T)
 	}
 	if k["prefill"].Total == 0 || k["decode"].Total == 0 {
 		t.Errorf("a role carries no kernel evidence: prefill %d, decode %d", k["prefill"].Total, k["decode"].Total)
+	}
+}
+
+// A trace exported by an SGLang push-model P/D run, replayed with the same flags, reproduces the run
+// (design DEV-7: run, export and replay under the same configuration give an identical Result; INV-13).
+// The replay builds the same placement, dual dispatch and peer WRITE pricing as the run, so nothing is
+// silently dropped: the per-request rows and the cluster figures match, and the P/D legs are really there.
+func TestSGLangPDReplayReproducesTheRun(t *testing.T) {
+	dir := sglangGateScenarios(t, nil, "sglang-llama-pd")
+	copyRouterFragment(t, dir)
+	prefix := filepath.Join(t.TempDir(), "trace")
+	flags := []string{"--scenarios", dir, "--scenario", "sglang-llama-pd.yaml", "--num-instances", "2",
+		"--prefill-instances", "1", "--decode-instances", "1", "--seed", "1", "--horizon", "9223372036854775807"}
+	runOut, stderr, err := runKernelCLI(t, append([]string{"run", "--rate", "4", "--num-requests", "12",
+		"--prompt-tokens", "512", "--output-tokens", "32", "--trace-output", prefix}, flags...)...)
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, lastLines(stderr, 3))
+	}
+	replayOut, stderr, err := runKernelCLI(t, append([]string{"replay", "--trace-header", prefix + ".yaml",
+		"--trace-data", prefix + ".csv"}, flags...)...)
+	if err != nil {
+		t.Fatalf("replay: %v\n%s", err, lastLines(stderr, 3))
+	}
+	if n := clusterMetricInt(t, runOut, "completed_requests"); n != 12 {
+		t.Fatalf("the parity check would be vacuous: the run completed %d of 12 requests", n)
+	}
+	for name, out := range map[string]string{"run": runOut, "replay": replayOut} {
+		if !strings.Contains(out, "decode") || !strings.Contains(out, "prefill") {
+			t.Errorf("the %s's Result names no prefill and decode pools: the disaggregated placement was not built", name)
+		}
+	}
+	if a, b := inv13View(t, runOut), inv13View(t, replayOut); a != b {
+		t.Errorf("the replay of an SGLang P/D run differs from the run\n--- run\n%s\n--- replay\n%s", a, b)
 	}
 }
