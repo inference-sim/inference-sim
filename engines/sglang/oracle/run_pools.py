@@ -26,6 +26,27 @@ A sequence:
 An argument {"value": name} is a result bound by "as", {"value": [name, start, end]} a slice of
 it, {"tensor": [...]} an int64 tensor, {"dtype": "bfloat16"} a torch dtype.
 
+A sequence may also carry `dsv4_sizing`: SGLang's own DSV4PoolConfigurator (pool_configurator.py:1179-1900),
+the KV pool sizing of the DeepSeek-V4 family, built by its own constructor and asked its own
+calculate_pool_sizes, calculate_pool_sizes_from_max_tokens and finalize_with_max_running_requests.
+    {"models": {name: {"qk_nope_head_dim", "qk_rope_head_dim", "index_head_dim", "context_len", "window_size",
+                       "compress_ratios": [...], "kv_source_layer_ids": [...]}},
+     "env": {"SGLANG_...": "..."},
+     "dsv4_sizing": [{"name": ..., "model": name, "env": {...}, "available_bytes": n, "max_total_num_tokens": n,
+                      "runtime": {"page_size", "attn_dp_size", "max_running_requests", "chunked_prefill_size",
+                                  "disable_overlap_schedule", "swa_full_tokens_ratio", "swa_prefix_tails",
+                                  "disable_radix_cache", "speculative_algorithm", "speculative_num_steps",
+                                  "speculative_eagle_topk", "speculative_num_draft_tokens",
+                                  "disaggregation_mode", "disaggregation_decode_extra_slots",
+                                  "dsv4_attn_backend", "sliding_window_size", "stage": [start, end]}}]}
+The configurator reads the process-wide runtime context (get_schedule(), get_spec(), get_memory(),
+get_disagg(), get_exec()). The runner fills a ServerArgs with the entry's fields and installs it with
+RuntimeContext.set_server_args, which projects the bags with SGLang's own code; nothing in SGLang is
+replaced. The KVCacheConfigurator it is handed holds only the attributes the constructor reads. The file's
+`env` is set before SGLang is imported, because deepseek_v4_memory_pool.ONLINE_C128 is read from
+SGLANG_OPT_USE_ONLINE_COMPRESS at import; an entry's `env` is set around its calls and may not change that
+variable. A refusal (an exception of the constructor or of a call) is recorded by type and message.
+
 Usage: python -I oracle/run_pools.py direct <sglang checkout> <sequence.json> <out.json>
 Environment as for oracle/run_cache_iface.py (ORACLE_LOCKFILE, ORACLE_MODEL_REVISION).
 """
@@ -101,6 +122,123 @@ def cell_size(entry: dict) -> int:
     return int(Configurator()._compute_cell_size(kvc, layers))
 
 
+def refusal(exc: BaseException) -> dict:
+    return {"type": type(exc).__name__, "message": str(exc)}
+
+
+def dsv4_case(entry: dict, models: dict, file_env: dict) -> dict:
+    """SGLang's DSV4PoolConfigurator for one entry: constructor, then the sizing calls."""
+    import dataclasses
+
+    from sglang.srt import runtime_context
+    from sglang.srt.mem_cache import deepseek_v4_memory_pool
+    from sglang.srt.model_executor.pool_configurator import DSV4PoolConfigurator
+    from sglang.srt.server_args import ServerArgs
+    from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
+
+    online = file_env.get("SGLANG_OPT_USE_ONLINE_COMPRESS", "0") in ("1", "true", "True")
+    if bool(deepseek_v4_memory_pool.ONLINE_C128) != online:
+        raise SystemExit("SGLANG_OPT_USE_ONLINE_COMPRESS was read at import as "
+                         f"{deepseek_v4_memory_pool.ONLINE_C128}, not as the scenario's env says")
+    if "SGLANG_OPT_USE_ONLINE_COMPRESS" in entry.get("env", {}) and entry["env"]["SGLANG_OPT_USE_ONLINE_COMPRESS"] != file_env.get("SGLANG_OPT_USE_ONLINE_COMPRESS"):
+        raise SystemExit(f"{entry['name']}: an entry cannot change SGLANG_OPT_USE_ONLINE_COMPRESS, which is read at import")
+    m, r = models[entry["model"]], entry["runtime"]
+    out = {"name": entry["name"], "inputs": {k: v for k, v in entry.items() if k != "name"}}
+    saved = {k: os.environ.get(k) for k in entry.get("env", {})}
+    os.environ.update(entry.get("env", {}))
+    try:
+        explicit = r.get("swa_full_tokens_ratio") is not None
+        fields = {
+            "max_running_requests": r.get("max_running_requests"),
+            "chunked_prefill_size": r.get("chunked_prefill_size"),
+            "disable_overlap_schedule": r.get("disable_overlap_schedule", False),
+            "swa_full_tokens_ratio": r.get("swa_full_tokens_ratio"),
+            "_swa_full_tokens_ratio_explicitly_set": explicit,
+            "swa_prefix_tails": r.get("swa_prefix_tails"),
+            "disable_radix_cache": r.get("disable_radix_cache", False),
+            "speculative_algorithm": r.get("speculative_algorithm"),
+            "speculative_num_steps": r.get("speculative_num_steps"),
+            "speculative_eagle_topk": r.get("speculative_eagle_topk"),
+            "speculative_num_draft_tokens": r.get("speculative_num_draft_tokens"),
+            "disaggregation_mode": r.get("disaggregation_mode", "null"),
+            "disaggregation_decode_extra_slots": r.get("disaggregation_decode_extra_slots"),
+            "dsv4_attn_backend": r.get("dsv4_attn_backend", "flashmla"),
+        }
+        sa = ServerArgs(model_path="dummy", page_size=r["page_size"], **fields)
+        runtime_context.get_context().set_server_args(sa)
+        spec = runtime_context.get_spec()
+        out["published"] = {"max_speculative_num_draft_tokens": spec.max_speculative_num_draft_tokens,
+                            "speculative_num_draft_tokens": spec.speculative_num_draft_tokens}
+        stage = r.get("stage", [0, len(m["compress_ratios"])])
+        kvc = types.SimpleNamespace(
+            kv_cache_dtype_str=r.get("kv_cache_dtype_str", "auto"),
+            model_config=types.SimpleNamespace(
+                qk_nope_head_dim=m["qk_nope_head_dim"], qk_rope_head_dim=m["qk_rope_head_dim"],
+                index_head_dim=m["index_head_dim"], context_len=m["context_len"], window_size=m["window_size"],
+                compress_ratios=m["compress_ratios"],
+                hf_config=types.SimpleNamespace(kv_source_layer_ids=m["kv_source_layer_ids"])),
+            layer_info=types.SimpleNamespace(start_layer=stage[0], end_layer=stage[1]),
+            pp_size=1, pp_group=types.SimpleNamespace(rank_in_group=0),
+            sliding_window_size=r.get("sliding_window_size", m["window_size"]),
+            page_size=r["page_size"], attn_dp_size=r.get("attn_dp_size", 1),
+            spec_algorithm=SpeculativeAlgorithm.from_string(r.get("speculative_algorithm")),
+            spec_aux_config=None, is_hybrid_swa=True)
+        try:
+            c = DSV4PoolConfigurator(kvc)
+        except Exception as exc:  # the constructor's own refusal
+            out["init"] = refusal(exc)
+            return out
+        out["init"] = None
+        out["internals"] = {
+            "kv_bytes": c.kv_bytes, "indexer_bytes_per_token": c.indexer_bytes_per_token,
+            "low_ratio_index_bytes": c.low_ratio_index_bytes,
+            "ring_sizes": {str(k): v for k, v in c.ring_sizes.items()},
+            "owner_layers": {str(k): len(v) for k, v in c.stage_owner_layers.items()},
+            "num_layers_total": c.num_layers_total,
+            "swa_ratio": c.swa_ratio, "swa_prefix_tails": c.swa_prefix_tails, "swa_cap_tokens": c.swa_cap_tokens,
+            "bytes_per_swa_token": c.bytes_per_swa_token, "bytes_per_full_token": c.bytes_per_full_token,
+            "spec_infl": c._spec_infl,
+            "requested_max_running_requests_per_worker": c.requested_max_running_requests_per_worker}
+
+        def asdict(cfg):
+            keys = ("max_total_num_tokens", "full_max_total_num_tokens", "swa_max_total_num_tokens",
+                    "c4_max_total_num_tokens", "c128_max_total_num_tokens", "c4_state_pool_size",
+                    "c128_state_pool_size", "max_running_requests")
+            return {k: getattr(cfg, k) for k in keys}
+
+        def call(fn, *a):
+            try:
+                return {"config": asdict(fn(*a))}
+            except Exception as exc:
+                return {"refused": refusal(exc)}
+
+        page = r["page_size"]
+        full = None
+        if "available_bytes" in entry:
+            avail = entry["available_bytes"]
+            mrr = c._resolve_max_running_requests_per_worker(avail)
+            out["resolved_max_running_requests"] = mrr
+            out["fixed_bytes"] = {"c128_state": c._get_c128_state_fixed_bytes(mrr),
+                                  "c2_state": c._get_c2_state_fixed_bytes(mrr),
+                                  "swa": c._get_swa_fixed_bytes()}
+            out["calculate_pool_sizes"] = call(c.calculate_pool_sizes, avail, page)
+            if "config" in out["calculate_pool_sizes"]:
+                full = out["calculate_pool_sizes"]["config"]["full_max_total_num_tokens"]
+                cfg = dataclasses.replace(c.calculate_pool_sizes(avail, page), max_running_requests=mrr)
+                out["finalize_with_max_running_requests"] = {"config": asdict(c.finalize_with_max_running_requests(cfg))}
+        if "max_total_num_tokens" in entry:
+            full = entry["max_total_num_tokens"]
+        if full is not None:
+            out["calculate_pool_sizes_from_max_tokens"] = {"max_total_num_tokens": full,
+                                                           **call(c.calculate_pool_sizes_from_max_tokens, full, page)}
+        return out
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ.update({k: v})
+
+
 def drive(sglang_root: str, path: str) -> dict:
     import importlib
 
@@ -109,11 +247,20 @@ def drive(sglang_root: str, path: str) -> dict:
     for name in [n for n in os.environ if n.startswith("SGLANG_")]:
         os.environ.pop(name)
     os.environ.update(run_scheduler.KEPT_SGLANG_ENV)
-    from cache_interfaces import Monitor
-    from sglang.srt.server_args import ServerArgs, set_global_server_args_for_scheduler
-
     with open(path) as f:
         sq = json.load(f)
+    os.environ.update(sq.get("env", {}))
+    from sglang.srt.server_args import ServerArgs, set_global_server_args_for_scheduler
+
+    if "dsv4_sizing" in sq:
+        if sq["pools"] or sq["calls"] or sq.get("cells"):
+            raise SystemExit(f"{path}: a dsv4_sizing sequence holds no pools, calls or cells")
+        # A sizing-only sequence builds no pool and makes no call at a cache interface, so it does not
+        # load the cache framework the Monitor observes.
+        return {"provenance": traces.provenance(TIER, sglang_root, path, sq, INPUTS), "kind": "direct",
+                "calls": [], "sizing": [], "cells": [], "dsv4_models": sq["models"],
+                "dsv4_sizing": [dsv4_case(e, sq["models"], sq.get("env", {})) for e in sq["dsv4_sizing"]]}
+    from cache_interfaces import Monitor
     set_global_server_args_for_scheduler(ServerArgs(model_path="dummy", page_size=sq.get("page_size", 1)))
     mon = Monitor()
     bound: dict = {}
@@ -147,7 +294,7 @@ def main(argv) -> int:
         return 2
     sys.path.insert(0, os.path.join(os.path.abspath(root), "python"))
     trace = drive(root, path)
-    if not any(c["i"] == "allocator" for c in trace["calls"]) and not trace["sizing"]:
+    if not any(c["i"] == "allocator" for c in trace["calls"]) and not trace["sizing"] and not trace.get("dsv4_sizing"):
         print(f"{path}: no allocator call and no pool was recorded", file=sys.stderr)
         return 1
     traces.write(out, trace)

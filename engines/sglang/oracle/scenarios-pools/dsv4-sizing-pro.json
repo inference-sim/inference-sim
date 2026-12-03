@@ -1,0 +1,1703 @@
+{
+ "description": "SGLang's DSV4PoolConfigurator on DeepSeek-V4-Pro's shape (61 layers of compress ratios 128 and 4), with the online c128 state off: budgets of 60, 120 and 200 GiB; request caps of 8, 256 and 4352; chunk sizes of 2048, 4096 and 8192; radix on and off; no speculation and EAGLE; cap mode and an explicit ratio; page sizes; disaggregation; backend, dtype and layout switches; pipeline stages; and each refusal the constructor and the calls make.",
+ "model": "none: the driver builds SGLang's DSV4PoolConfigurator from the entries' model shapes",
+ "seed": 0,
+ "page_size": 256,
+ "pools": [],
+ "calls": [],
+ "env": {
+  "SGLANG_OPT_USE_ONLINE_COMPRESS": "0"
+ },
+ "models": {
+  "deepseek-v4-pro": {
+   "qk_nope_head_dim": 448,
+   "qk_rope_head_dim": 64,
+   "index_head_dim": 128,
+   "context_len": 1048576,
+   "window_size": 128,
+   "compress_ratios": [
+    128,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4,
+    128,
+    4
+   ],
+   "kv_source_layer_ids": []
+  },
+  "deepseek-v4.1-flash": {
+   "qk_nope_head_dim": 448,
+   "qk_rope_head_dim": 64,
+   "index_head_dim": 128,
+   "context_len": 1048576,
+   "window_size": 128,
+   "compress_ratios": [
+    0,
+    0,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "kv_source_layer_ids": [
+    2,
+    8,
+    14,
+    20
+   ]
+  },
+  "mixed-ratios": {
+   "qk_nope_head_dim": 448,
+   "qk_rope_head_dim": 64,
+   "index_head_dim": 128,
+   "context_len": 262144,
+   "window_size": 128,
+   "compress_ratios": [
+    0,
+    2,
+    2,
+    1,
+    1,
+    4,
+    128,
+    4,
+    128,
+    2,
+    1,
+    4,
+    128,
+    4,
+    0,
+    1,
+    2,
+    4,
+    128,
+    4,
+    128,
+    2,
+    1,
+    128
+   ],
+   "kv_source_layer_ids": [
+    1,
+    3,
+    4,
+    9,
+    10,
+    14,
+    16,
+    22,
+    1
+   ]
+  },
+  "bad": {
+   "qk_nope_head_dim": 448,
+   "qk_rope_head_dim": 64,
+   "index_head_dim": 128,
+   "context_len": 1048576,
+   "window_size": 128,
+   "compress_ratios": [
+    128,
+    3,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "kv_source_layer_ids": []
+  },
+  "flash-no-src": {
+   "qk_nope_head_dim": 448,
+   "qk_rope_head_dim": 64,
+   "index_head_dim": 128,
+   "context_len": 1048576,
+   "window_size": 128,
+   "compress_ratios": [
+    0,
+    0,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "kv_source_layer_ids": []
+  }
+ },
+ "dsv4_sizing": [
+  {
+   "name": "pro-grid-a60-r8-c2048",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-grid-a60-r8-c4096",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-grid-a60-r8-c8192",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 8192
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-grid-a60-r256-c2048",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-grid-a60-r256-c4096",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-grid-a60-r256-c8192",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 8192
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-grid-a60-r4352-c2048",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-grid-a60-r4352-c4096",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-grid-a60-r4352-c8192",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 8192
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-grid-a120-r8-c2048",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-grid-a120-r8-c4096",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-grid-a120-r8-c8192",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 8192
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-grid-a120-r256-c2048",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-grid-a120-r256-c4096",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-grid-a120-r256-c8192",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 8192
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-grid-a120-r4352-c2048",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-grid-a120-r4352-c4096",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-grid-a120-r4352-c8192",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 8192
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-grid-a200-r8-c2048",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-grid-a200-r8-c4096",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-grid-a200-r8-c8192",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 8192
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-grid-a200-r256-c2048",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-grid-a200-r256-c4096",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-grid-a200-r256-c8192",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 8192
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-grid-a200-r4352-c2048",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 2048
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-grid-a200-r4352-c4096",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-grid-a200-r4352-c8192",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 8192
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-noradix-a60-r256",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "disable_radix_cache": true
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-noradix-a120-r8",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 4096,
+    "disable_radix_cache": true
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-noradix-a120-r256",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "disable_radix_cache": true
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-noradix-a120-r4352",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 4096,
+    "disable_radix_cache": true
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-noradix-a200-r256",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "disable_radix_cache": true
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-eagle-a60-r8",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-eagle-a60-r256",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-eagle-a60-r4352",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-eagle-a120-r8",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-eagle-a120-r256",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-eagle-a120-r4352",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-eagle-a200-r8",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-eagle-a200-r256",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-eagle-a200-r4352",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-eagle-c2048",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 2048,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-eagle-c8192",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 8192,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-eagle-noradix",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "disable_radix_cache": true,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-eagle-no-overlap",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "disable_overlap_schedule": true,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-no-overlap",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "disable_overlap_schedule": true
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-ratio0.05",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_full_tokens_ratio": 0.05
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-ratio0.1",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_full_tokens_ratio": 0.1
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-ratio0.25",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_full_tokens_ratio": 0.25
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-ratio0.5",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_full_tokens_ratio": 0.5
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-ratio-eagle",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_full_tokens_ratio": 0.3,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-ratio-too-small",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_full_tokens_ratio": 0.0005
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-mrr-unset-a60",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 64424509440
+  },
+  {
+   "name": "pro-mrr-unset-a120",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-mrr-unset-a200",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 214748364800
+  },
+  {
+   "name": "pro-mrr-unset-eagle",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-chunk-unset",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-chunk-zero",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 0
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-tails0",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_prefix_tails": 0
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-tails100",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_prefix_tails": 100
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-tails5000",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_prefix_tails": 5000
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-no-sliding-window",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "sliding_window_size": null
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-dp2",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "attn_dp_size": 2
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-dp8-small-mrr",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4,
+    "chunked_prefill_size": 4096,
+    "attn_dp_size": 8
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-tiny-budget-cap",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 1073741824
+  },
+  {
+   "name": "pro-tiny-budget-ratio",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_full_tokens_ratio": 0.1
+   },
+   "available_bytes": 1073741824
+  },
+  {
+   "name": "pro-tiny-budget-unset",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 53687091
+  },
+  {
+   "name": "pro-page128",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 128,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-page512",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 512,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-page64",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 64,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-page192",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 192,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-pd-decode",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "disaggregation_mode": "decode",
+    "disaggregation_decode_extra_slots": 512
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-pd-decode-nochunk",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "disaggregation_mode": "decode",
+    "disaggregation_decode_extra_slots": 64
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-pd-decode-noslots",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "disaggregation_mode": "decode"
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-pd-decode-ratio",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "disaggregation_mode": "decode",
+    "disaggregation_decode_extra_slots": 512,
+    "swa_full_tokens_ratio": 0.2
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-pd-prefill",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 8192,
+    "disaggregation_mode": "prefill"
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-eagle-topk2",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 2,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-eagle-topk4-steps5",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 5,
+    "speculative_eagle_topk": 4,
+    "speculative_num_draft_tokens": 8
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-eagle3",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE3",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-standalone",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "STANDALONE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-ngram-topk2",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "NGRAM",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 2,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-eagle-unset-steps",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_draft_tokens": 2
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-draft2",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 2
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-draft3",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 3
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-draft8",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 8
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-draft10",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 10
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-draft11",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 11
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-draft16",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 16
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-draft130",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 130
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-draft131",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 131
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-spec-draft-unset",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-spec-dspark",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "DSPARK",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-spec-dflash",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "DFLASH",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-spec-uno",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "UNO",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-spec-nextn",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "NEXTN",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-spec-uno-topk2-page128",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 128,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "UNO",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 2,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-trtllm",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "dsv4_attn_backend": "trtllm"
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-trtllm-eagle",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "dsv4_attn_backend": "trtllm",
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-backend-auto",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "dsv4_attn_backend": "auto"
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-mega",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "dsv4_attn_backend": "flashmla_mega"
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-state-bf16",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_DSV4_COMPRESS_STATE_DTYPE": "bf16"
+   }
+  },
+  {
+   "name": "pro-state-fp32",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_DSV4_COMPRESS_STATE_DTYPE": " FP32 "
+   }
+  },
+  {
+   "name": "pro-state-bad",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_DSV4_COMPRESS_STATE_DTYPE": "fp16"
+   }
+  },
+  {
+   "name": "pro-layout-v41",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_DSV4_KV_LAYOUT": "v41"
+   }
+  },
+  {
+   "name": "pro-layout-auto",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_DSV4_KV_LAYOUT": "auto"
+   }
+  },
+  {
+   "name": "pro-layout-bogus",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_DSV4_KV_LAYOUT": "v5"
+   }
+  },
+  {
+   "name": "pro-compressed-fp8",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_DSV4_COMPRESSED_KV_LAYOUT": "fp8"
+   }
+  },
+  {
+   "name": "pro-compressed-fp4",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_DSV4_COMPRESSED_KV_LAYOUT": "fp4"
+   }
+  },
+  {
+   "name": "pro-compressed-bogus",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_DSV4_COMPRESSED_KV_LAYOUT": "fp6"
+   }
+  },
+  {
+   "name": "pro-evict1",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_SWA_EVICTION_INTERVAL": "1"
+   }
+  },
+  {
+   "name": "pro-evict512",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_SWA_EVICTION_INTERVAL": "512"
+   }
+  },
+  {
+   "name": "pro-evict-eagle512",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   },
+   "available_bytes": 128849018880,
+   "env": {
+    "SGLANG_SWA_EVICTION_INTERVAL": "512"
+   }
+  },
+  {
+   "name": "pro-maxtok0",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "max_total_num_tokens": 0
+  },
+  {
+   "name": "pro-maxtok256",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "max_total_num_tokens": 256
+  },
+  {
+   "name": "pro-maxtok4096",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "max_total_num_tokens": 4096
+  },
+  {
+   "name": "pro-maxtok2000000",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "max_total_num_tokens": 2000000
+  },
+  {
+   "name": "pro-maxtok-ratio",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "swa_full_tokens_ratio": 0.2
+   },
+   "max_total_num_tokens": 3000064
+  },
+  {
+   "name": "pro-maxtok-page100",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 100,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "max_total_num_tokens": 3000
+  },
+  {
+   "name": "pro-avail-page100",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 100,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-stage0-30",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "stage": [
+     0,
+     30
+    ]
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-stage30-61",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "stage": [
+     30,
+     61
+    ]
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-stage-past-end",
+   "model": "deepseek-v4-pro",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "stage": [
+     0,
+     66
+    ]
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "pro-bad-ratio",
+   "model": "bad",
+   "runtime": {
+    "page_size": 256,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
+   },
+   "available_bytes": 128849018880
+  }
+ ]
+}
