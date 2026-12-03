@@ -68,8 +68,10 @@ BLOCKING = ("critical", "high")
 CI_BASES = ("main", "feature/**", "llm-d-r")
 # Posted text is for the author: lines that name the loop's own inputs are dropped, and paths in
 # the agent's checkout are made relative to the repository.
-INTERNAL_RE = re.compile(r"\b(result|context|others|qa)\.json\b|\bqa-note\.txt\b|\b(full|delta|qa)\.diff\b|\b(range-diff|base-files)\.txt\b"
-                         r"|auto-review skill|\bthis skill\b", re.IGNORECASE)
+# Lines naming the loop's own input files are dropped. Words alone are not: a PR can be about a
+# skill, and a line that names one is content.
+INTERNAL_RE = re.compile(r"\b(result|context|others|qa)\.json\b|\bqa-note\.txt\b|\b(full|delta|qa)\.diff\b"
+                         r"|\b(range-diff|base-files)\.txt\b", re.IGNORECASE)
 CHECKOUT_RE = re.compile(r"[^\s`'\"(]*/pr-head/")
 MAX_TITLE = 120
 MAX_BODY = 6000
@@ -140,7 +142,7 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     """Decide this run's mode from the PR's current state (never from the event that woke it).
 
     snap: {"pr": {"state", "head", "mergeable", "author"}, "author_gate": "allowed|blocked|failed",
-           "ci": "pass|fail|pending|none" (on the current head), "state": marker state or null,
+           "ci": "pass|fail|pending|cancelled|none" (on the current head), "state": marker state or null,
            "comments": trusted comments (deliver-trusted-comments.sh --json),
            "my_reviews": [{"state", "commit_id", "submitted_at"}],
            "force": bool (a manual run: skip the wait for CI), "max_rounds": int}
@@ -320,19 +322,35 @@ def blocking_open(f: dict[str, Any]) -> bool:
     return f.get("status") == "open" and (f.get("severity") or "high") in BLOCKING
 
 
+# A check that ended this way failed. A cancelled one has no result: it neither passes nor fails.
+CI_BAD = frozenset(("FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"))
+
+
+def _ci_named(rollup: list[dict[str, Any]], ends: set[str] | frozenset[str]) -> list[str]:
+    return sorted({c.get("name") or c.get("context") or "?" for c in rollup or []
+                   if c.get("workflowName") != WORKFLOW_NAME and (c.get("conclusion") or c.get("state")) in ends})
+
+
 def ci_failing(rollup: list[dict[str, Any]]) -> list[str]:
     """The names of the checks on the head that failed, except this workflow's own."""
-    bad = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
-    return sorted({c.get("name") or c.get("context") or "?" for c in rollup or []
-                   if c.get("workflowName") != WORKFLOW_NAME and (c.get("conclusion") or c.get("state")) in bad})
+    return _ci_named(rollup, CI_BAD)
+
+
+def ci_cancelled(rollup: list[dict[str, Any]]) -> list[str]:
+    """The names of the checks on the head that were cancelled, except this workflow's own."""
+    return _ci_named(rollup, {"CANCELLED"})
 
 
 def ci_status(rollup: list[dict[str, Any]]) -> str:
-    """pass, fail, pending or none, over every check on the head except this workflow's own."""
-    bad = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
+    """pass, fail, pending, cancelled or none, over every check on the head except this workflow's own.
+
+    cancelled: no check failed or is running, and one was cancelled. That run gave no result, so a new
+    head waits for the next one (a re-run, a push, or a manual run), and nothing is approved on it."""
+    bad = CI_BAD
     good = {"SUCCESS", "NEUTRAL", "SKIPPED"}
     seen = False
     pending = False
+    cancelled = False
     for c in rollup or []:
         if c.get("workflowName") == WORKFLOW_NAME:
             continue
@@ -350,11 +368,60 @@ def ci_status(rollup: list[dict[str, Any]]) -> str:
         concl = c.get("conclusion") or ""
         if concl in bad:
             return "fail"
-        if concl not in good:
+        if concl == "CANCELLED":
+            cancelled = True
+        elif concl not in good:
             pending = True
     if not seen:
         return "none"
-    return "pending" if pending else "pass"
+    return "pending" if pending else "cancelled" if cancelled else "pass"
+
+
+def approval_note(st: dict[str, Any], live: dict[str, Any], people: list[str] | None = None,
+                  others: list[dict[str, Any]] | None = None) -> str:
+    """One line for the review body: whether this round leaves the PR approved, and if not, every
+    reason, from the same facts approval_action reads. Empty when the approval follows this post."""
+    open_ = [f for f in st.get("findings", []) if blocking_open(f)]
+    head = live.get("head") or ""
+    if approved_now(live.get("my_reviews", [])) and not open_:
+        return "**Approval:** my approval stands."
+    if approval_action(st, live) == "approve":
+        return ""
+    links = {str(c.get("id")): c.get("url") or "" for c in others or []}
+    why = []
+    for f in open_:
+        s = f"#{f['id']} {f.get('title') or ''}".rstrip()
+        if f.get("ref"):
+            s += f", raised by {mention(f.get('source') or '', people)}"
+            if links.get(str(f["ref"])):
+                s += f" ({links[str(f['ref'])]})"
+        s += " is open"
+        prs = (f.get("waits_on") or {}).get("prs") or []
+        if prs:
+            s += "; it clears when " + ", ".join(f"#{n}" for n in prs) + (" merges" if len(prs) == 1 else " merge")
+        why.append(s)
+    if st.get("head") and head and st["head"] != head:
+        why.append(f"the PR moved to `{head[:7]}` after this review")
+    ci = live.get("ci")
+    names = lambda key: ": " + ", ".join(f"`{n}`" for n in live[key]) if live.get(key) else ""
+    if ci == "pending":
+        why.append("CI on this commit is still running")
+    elif ci == "fail":
+        why.append("CI fails" + names("failing"))
+    elif ci == "cancelled":
+        why.append("CI was cancelled before it finished" + names("cancelled") + ", so it needs a re-run")
+    elif ci != "pass":
+        why.append("no CI has reported on this commit")
+    if live.get("mergeable") == "CONFLICTING":
+        why.append(f"the branch conflicts with `{live.get('base') or 'its base'}`")
+    elif live.get("mergeable") != "MERGEABLE":
+        why.append("GitHub has not yet said whether the branch merges cleanly")
+    blocked = st.get("approve_blocked") or {}
+    if blocked.get("head") and blocked["head"] == head:
+        why.append(f"the approval was refused ({blocked.get('reason')})")
+    if not why:
+        return ""
+    return "**Approval:** not yet: " + "; ".join(why) + "."
 
 
 def range_diff_identical(text: str) -> bool:

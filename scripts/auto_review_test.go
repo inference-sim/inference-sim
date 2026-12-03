@@ -88,6 +88,9 @@ func TestAutoReview_Decide(t *testing.T) {
 		{"a new head waits while CI on it runs",
 			map[string]any{"pr": open, "state": activeState("h1"), "ci": "pending"},
 			"none"},
+		{"a new head waits when CI on it was cancelled",
+			map[string]any{"pr": open, "state": activeState("h1"), "ci": "cancelled"},
+			"none"},
 		{"a new head waits until CI on it has started",
 			map[string]any{"pr": open, "state": activeState("h1"), "ci": "none"},
 			"none"},
@@ -186,6 +189,7 @@ func TestAutoReview_Approval(t *testing.T) {
 		{"ready and not approved", activeState("h", finding(1, "fixed")), ready, "approve"},
 		{"an open finding blocks", activeState("h", finding(1, "open")), ready, "none"},
 		{"pending CI blocks", activeState("h"), with("ci", "pending"), "none"},
+		{"cancelled CI blocks", activeState("h"), with("ci", "cancelled"), "none"},
 		{"a conflict blocks", activeState("h"), with("mergeable", "CONFLICTING"), "none"},
 		{"an unreviewed head blocks", activeState("old"), ready, "none"},
 		{"an approval that stands is not repeated", activeState("h"), with("my_reviews", approved), "none"},
@@ -291,6 +295,10 @@ func TestAutoReview_CIStatus(t *testing.T) {
 		{"one running", []any{done("build", "CI", "SUCCESS"), map[string]any{"__typename": "CheckRun", "workflowName": "CI", "status": "IN_PROGRESS"}}, "pending"},
 		{"its own checks do not count", []any{done("build", "CI", "SUCCESS"), done("post", "Auto Review", "FAILURE")}, "pass"},
 		{"a failed commit status", []any{map[string]any{"__typename": "StatusContext", "context": "x", "state": "FAILURE"}}, "fail"},
+		// A cancelled run gave no result: it neither passes nor fails, and a real failure still wins.
+		{"a cancelled check", []any{done("build", "CI", "SUCCESS"), done("test", "CI", "CANCELLED")}, "cancelled"},
+		{"a cancelled check beside a failure", []any{done("test", "CI", "CANCELLED"), done("lint", "CI", "FAILURE")}, "fail"},
+		{"a cancelled check beside a running one", []any{done("test", "CI", "CANCELLED"), map[string]any{"__typename": "CheckRun", "workflowName": "CI", "status": "IN_PROGRESS"}}, "pending"},
 		{"no checks", []any{}, "none"},
 	}
 	for _, c := range cases {
@@ -770,7 +778,8 @@ print("ok")`)
 func TestAutoReview_OthersPointsAreNotPosted(t *testing.T) {
 	dir, env := fakeGh(t, "h1", 0)
 	ar := t.TempDir()
-	other := map[string]any{"id": "77", "source": "inline", "author": map[string]any{"login": "dave"}, "body": "off by one"}
+	other := map[string]any{"id": "77", "source": "inline", "author": map[string]any{"login": "dave"}, "body": "off by one",
+		"url": "https://example.test/77"}
 	disputed := map[string]any{"id": "78", "source": "inline", "author": map[string]any{"login": "erin"}, "body": "leaks a file"}
 	plan := map[string]any{"mode": "start", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
 		"state": map[string]any{"v": 1, "findings": []any{}}, "new_comments": []any{}, "others": []any{other, disputed},
@@ -790,11 +799,124 @@ func TestAutoReview_OthersPointsAreNotPosted(t *testing.T) {
 		t.Fatalf("post.py exit %d: %s", code, out)
 	}
 	calls := readFileOrFail(t, filepath.Join(dir, "calls"))
-	if strings.Contains(calls, "comments/77/replies") || strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews") {
-		t.Errorf("another reviewer's point was posted again:\n%s", calls)
+	if strings.Contains(calls, "comments/77/replies") {
+		t.Errorf("another reviewer's point was answered in their thread:\n%s", calls)
 	}
 	if !strings.Contains(calls, "comments/78/replies") {
 		t.Errorf("the reply disputing a point was not posted:\n%s", calls)
+	}
+	// The confirmed point holds approval, so the review says so and whose it is, with a link, and
+	// does not restate it: neither the agent's evidence nor a finding heading is posted.
+	inputs := readFileOrFail(t, filepath.Join(dir, "inputs"))
+	if !strings.Contains(inputs, "#1 off by one, raised by @dave (https://example.test/77) is open") {
+		t.Errorf("the review does not say which confirmed point holds approval:\n%s", inputs)
+	}
+	if strings.Contains(inputs, "fails at h1") || strings.Contains(inputs, "**1. ") {
+		t.Errorf("the review restates the other reviewer's point:\n%s", inputs)
+	}
+}
+
+// Every posted review ends with where approval stands and every reason it is not given, from the
+// facts approval reads: an author never has to guess why a clean review did not approve.
+func TestAutoReview_ReviewSaysWhyItDoesNotApprove(t *testing.T) {
+	note := func(st, live map[string]any) string {
+		in, _ := json.Marshal(map[string]any{"st": st, "live": live})
+		out, rc := runPy(t, string(in), "-c", "import json,sys; sys.path.insert(0,'auto_review'); import state\n"+
+			"d=json.load(sys.stdin); print(state.approval_note(d['st'], d['live'], ['dave']))")
+		if rc != 0 {
+			t.Fatalf("approval_note: %s", out)
+		}
+		return strings.TrimSpace(out)
+	}
+	ready := map[string]any{"head": "h", "ci": "pass", "mergeable": "MERGEABLE", "base": "main", "my_reviews": []any{}}
+	with := func(kv ...any) map[string]any {
+		m := map[string]any{}
+		for a, b := range ready {
+			m[a] = b
+		}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i].(string)] = kv[i+1]
+		}
+		return m
+	}
+	f := finding(1, "open")
+	f["title"], f["ref"], f["source"] = "needs four PRs", "6", "dave"
+	f["waits_on"] = map[string]any{"prs": []int{2796, 2790}}
+	approved := []any{map[string]any{"state": "APPROVED", "submitted_at": "2026-01-02T00:00:00Z"}}
+	for _, c := range []struct {
+		name       string
+		st, live   map[string]any
+		want, miss []string
+	}{
+		{"ready: the approval follows, nothing to say", activeState("h"), ready, nil, []string{"Approval"}},
+		{"CI still running", activeState("h"), with("ci", "pending"), []string{"not yet", "CI on this commit is still running"}, nil},
+		{"CI fails, by name", activeState("h"), with("ci", "fail", "failing", []string{"lint"}), []string{"CI fails: `lint`"}, nil},
+		{"CI cancelled", activeState("h"), with("ci", "cancelled", "cancelled", []string{"test"}), []string{"cancelled before it finished: `test`", "re-run"}, nil},
+		{"a conflict, with the base", activeState("h"), with("mergeable", "CONFLICTING"), []string{"conflicts with `main`"}, nil},
+		{"the PR moved", activeState("h"), with("head", "h2xxxxxx"), []string{"moved to `h2xxxxx`"}, nil},
+		{"a confirmed point and what it waits for", activeState("h", f), ready,
+			[]string{"#1 needs four PRs, raised by @dave is open", "clears when #2796, #2790 merge"}, nil},
+		{"every reason at once", activeState("h", f), with("ci", "pending", "mergeable", "CONFLICTING"),
+			[]string{"#1 needs four PRs", "still running", "conflicts"}, nil},
+		{"an approval that stands", activeState("h"), with("my_reviews", approved), []string{"my approval stands"}, []string{"not yet"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := note(c.st, c.live)
+			for _, w := range c.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("note %q lacks %q", got, w)
+				}
+			}
+			for _, w := range c.miss {
+				if strings.Contains(got, w) {
+					t.Errorf("note %q has %q", got, w)
+				}
+			}
+		})
+	}
+}
+
+// A clean review that cannot approve says why in the review itself: here CI is still running.
+func TestAutoReview_PostedReviewEndsWithTheApprovalLine(t *testing.T) {
+	dir, env := fakeGh(t, "h1", 0)
+	env = append(env, `FAKE_CI=[{"__typename":"CheckRun","name":"build","workflowName":"CI","status":"IN_PROGRESS"}]`)
+	ar := t.TempDir()
+	plan := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
+		"state": activeState("h0"), "new_comments": []any{}, "others": []any{}, "status_comment_id": nil, "base": "main"}
+	result := map[string]any{"summary": "Checked `h1`: no issues to fix.", "findings": []any{}}
+	for name, v := range map[string]any{"plan.json": plan, "result.json": result} {
+		b, _ := json.Marshal(v)
+		if err := os.WriteFile(filepath.Join(ar, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u",
+		"--reviewed-head", "h1", "--reviewed-tree", "t", "--review-outcome", "success")
+	if code != 0 {
+		t.Fatalf("post.py exit %d: %s", code, out)
+	}
+	inputs := readFileOrFail(t, filepath.Join(dir, "inputs"))
+	if !strings.Contains(inputs, "no issues to fix") || !strings.Contains(inputs, "**Approval:** not yet: CI on this commit is still running.") {
+		t.Errorf("the review does not end with why it does not approve:\n%s", inputs)
+	}
+}
+
+// A line is dropped for naming the loop's own input files, never for naming a skill: a PR can be
+// about one, and the line that names it is the finding.
+func TestAutoReview_ALineNamingASkillIsKept(t *testing.T) {
+	st := activeState("h")
+	res := map[string]any{"summary": "1. `.claude/skills/auto-review/SKILL.md` and the auto-review skill are absent on main.\n" +
+		"2. As this skill says.\n3. See result.json.", "findings": []any{}}
+	got, code, out := arState(t, "validate", map[string]any{"state": st, "result": res})
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	s := got["summary"].(string)
+	if !strings.Contains(s, "auto-review skill are absent") || !strings.Contains(s, "As this skill says") {
+		t.Errorf("a line naming a skill was dropped: %q", s)
+	}
+	if strings.Contains(s, "result.json") {
+		t.Errorf("a line naming the loop's input file was kept: %q", s)
 	}
 }
 
@@ -900,6 +1022,7 @@ func fakeGh(t *testing.T, head string, unknown int) (dir string, env []string) {
 	dir = t.TempDir()
 	script := `#!/bin/bash
 echo "$*" >> "$FAKE_DIR/calls"
+case "$*" in *"--input -"*) cat >> "$FAKE_DIR/inputs"; echo >> "$FAKE_DIR/inputs";; esac
 for x in "$@"; do case "$x" in body=@*) cat "${x#body=@}" >> "$FAKE_DIR/bodies"; echo >> "$FAKE_DIR/bodies";; esac; done
 case "$*" in
   "pr view"*)

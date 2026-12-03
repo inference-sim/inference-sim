@@ -114,5 +114,7 @@ def author_gate(login: str) -> str:
 def live(repo: str, pr: int) -> dict[str, Any]:
     """What approval depends on, read now."""
     v = pr_view(repo, pr)
-    return {"state": v["state"], "head": v["headRefOid"], "mergeable": v.get("mergeable"),
-            "ci": state.ci_status(v.get("statusCheckRollup") or []), "my_reviews": my_reviews(repo, pr)}
+    rollup = v.get("statusCheckRollup") or []
+    return {"state": v["state"], "head": v["headRefOid"], "mergeable": v.get("mergeable"), "base": v.get("baseRefName") or "",
+            "ci": state.ci_status(rollup), "failing": state.ci_failing(rollup), "cancelled": state.ci_cancelled(rollup),
+            "my_reviews": my_reviews(repo, pr)}

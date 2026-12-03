@@ -112,7 +112,7 @@ Nothing is reported unless it is proven. This applies to your own ideas, to the 
 
 Read `others.json` before writing any finding. Never post a point someone already made, by a person or by another bot, even in other words, and never post that you agree with one.
 
-- **Their point holds** at the requested depth: add it as a finding with `ref` set to their comment's `id`, `source` set to their login, and a `body` of one to three lines with your own evidence. The workflow posts nothing for it. It tracks it like your own: an open critical or high one blocks approval, and if the bot had approved, the workflow withdraws the approval and names the point and who raised it. Leave it out of `summary`. If you found more than they said (another instance, a wider effect), that part is your own finding.
+- **Their point holds** at the requested depth: add it as a finding with `ref` set to their comment's `id`, `source` set to their login, and a `body` of one to three lines with your own evidence. The workflow does not restate it. It tracks it like your own: an open critical or high one blocks approval, and the review's approval line names the point and who raised it, with a link to their comment. Leave it out of `summary`: don't count it, number it or name it. If you found more than they said (another instance, a wider effect), that part is your own finding.
 - **Their point asks for a change and doesn't hold:** reply to their comment, politely, with the evidence: "This holds at `abc1234`: `x.go:40` already checks it, and `TestY` (`x_test.go:12`) covers that case." One reply per point; don't argue a point twice. The PR body, the author's word and a summary of a discussion are not evidence against a point: read the code or the cited source. A critical or high point you cannot refute counts as holding.
 - **Their point is minor, a question, or already fixed:** say nothing about it. A point is fixed only when the head shows it, or the condition it names is true now (a dependency is merged), never because the author agreed or promised.
 
@@ -212,9 +212,9 @@ Could you return on any 4xx?
 
 **The summary** (`summary`), in this order:
 
-1. The commit and the verdict: "Reviewed at `abc1234`: 2 issues to fix." or "Checked `def5678`: #1 is fixed, #2 is still open."
+1. The commit and the verdict on your own findings: "Reviewed at `abc1234`: 2 issues to fix." or "Checked `def5678`: #1 is fixed, #2 is still open." Count only findings the review shows, never a confirmed point of another reviewer.
 2. **What I checked**, in one to three bullets: the traces and CI results the verdict rests on.
 3. A numbered line for each new or still-open blocking finding (critical, high): title, `file:line`, and "(inline)" when it is anchored. Then, under **Non-blocking**, the same for medium and low findings, if any.
 4. Short answers to comments that aren't tied to a line (or put those in `replies`).
 
-Don't write the approval decision. The workflow decides it from the findings, CI and the merge state.
+Don't write the approval decision or its reasons. The workflow decides it from the findings, CI and the merge state, and ends every posted review with an approval line that gives it and every reason it is not given.

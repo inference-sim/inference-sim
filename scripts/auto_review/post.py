@@ -153,6 +153,9 @@ class Poster:
         # A point another reviewer made is tracked for approval but never posted: no agreement,
         # no restating. Only a reply that disputes it (in replies) is posted.
         new = [f for f in clean["findings"] if f["new"] and not f.get("ref")]
+        # A point another reviewer made that now holds approval: not restated, but the review says
+        # that it holds approval and whose it is (approval_note), so the author is not left guessing.
+        confirmed = [f for f in clean["findings"] if f["new"] and f.get("ref") and state.blocking_open(f)]
         inline = [f for f in new if f["path"] and f["line"]]
         body = clean["summary"].strip()
         if new or (body and self.plan["mode"] == "start"):
@@ -161,7 +164,15 @@ class Poster:
         if body_only:
             body += "\n\n" + "\n\n".join(heading(f) for f in body_only)
         threads: dict[int, int] = {}
-        if body.strip() or inline:
+        if body.strip() or inline or confirmed:
+            # Every posted review ends with where approval stands and why, from the facts finish()
+            # approves on; the agent's summary never states it.
+            lv = ghio.live(self.repo, self.pr)
+            note = state.approval_note({"findings": clean["findings"], "head": self.a.reviewed_head,
+                                        "approve_blocked": self.st.get("approve_blocked")},
+                                       lv, state.pr_people(self.plan), self.plan.get("others"))
+            if note:
+                body = (body + "\n\n" + note).strip()
             threads = self.post_review(body, inline)
         shown = {str(c["id"]): c for c in self.plan["new_comments"]}
         others = {str(c["id"]): c for c in self.plan.get("others", [])}
