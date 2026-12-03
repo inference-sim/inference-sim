@@ -71,6 +71,8 @@ jobs:
           python -I oracle/run_tiering.py vllm-source oracle/scenarios/tiering oracle/out/scenarios-tiering
           # core/kv's block hashes: the generator refuses to write if any hash differs.
           python -I oracle/gen_block_hashes.py vllm-source core/kv/testdata/block_hashes.json > oracle/out/block_hashes.json
+          mkdir -p oracle/out/scenarios-dcp
+          python -I oracle/run_scheduler.py vllm-source oracle/scenarios/dcp oracle/out/scenarios-dcp
       # FID-5: the offload interface traces, recorded (the offloading and multi-connector scenarios) and
       # direct (oracle/scenarios-fid5), for core/connector/offloading/testdata/golden-fid5.
       - name: record the offload interface traces

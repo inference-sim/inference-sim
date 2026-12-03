@@ -113,6 +113,15 @@ def layer_specs(cfg: dict) -> dict:
     return out
 
 
+def checkpoint_dir(name: str) -> str:
+    """The configuration-only checkpoint a scenario names in "model_checkpoint"
+    (oracle/models/<name>/config.json)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", name)
+    if not os.path.isfile(os.path.join(path, "config.json")):
+        sys.exit(f"no configuration-only checkpoint oracle/models/{name}/config.json")
+    return path
+
+
 def has_mamba(cfg: dict) -> bool:
     """Whether the scenario's kv_layers hold a Mamba run."""
     return any(run["spec"] == "mamba" for run in cfg.get("kv_layers", []))
@@ -257,6 +266,14 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     # oracle/README.md); its configuration does not reach any scheduling decision, which the
     # scenario's fixed num_blocks and block_size govern.
     model = os.environ.get("ORACLE_MODEL", "facebook/opt-125m")
+    with open(scenario_path) as f:
+        checkpoint = json.load(f)["config"].get("model_checkpoint")
+    if checkpoint:
+        # A scenario that needs a model the helper's default is not (decode context parallelism
+        # needs a multi-query model with 16 heads, which opt-125m is not): a configuration-only
+        # checkpoint of this directory (oracle/models/<name>/config.json, architecture and sizes,
+        # no weights), as oracle/drafts holds the drafters'.
+        model = checkpoint_dir(checkpoint)
 
     import tests.v1.core.utils as helpers  # noqa: E402
     from tests.v1.core.utils import EOS_TOKEN_ID, create_scheduler  # noqa: E402
@@ -449,6 +466,8 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         out["kv_config"] = mamba_config(scheduler)
     if cfg.get("engine_core_block_sizes"):
         out["kv_blocks"] = block_config(scheduler)
+    if cfg.get("parallel"):
+        out["parallel"] = parallel_record(scheduler)
     if pool_sizes:
         out["kv_pool"] = pool_sizes[-1]
         pool_sizes.clear()
@@ -485,6 +504,17 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
         sched_extra["disable_hybrid_kv_cache_manager"] = cfg["disable_hybrid_kv_cache_manager"]
     real_vllm_config, real_scheduler_config = helpers.VllmConfig, helpers.SchedulerConfig
     real_cache_config = helpers.CacheConfig
+    real_parallel_config = helpers.ParallelConfig
+    parallel = cfg.get("parallel")
+
+    def parallel_config(**kw):
+        # The scenario's tensor and decode-context parallel sizes (and the DCP interleave), which
+        # the helper's ParallelConfig call does not expose. They go to vLLM's own ParallelConfig,
+        # whose validators (tensor_parallel_size % decode_context_parallel_size, the interleave)
+        # and ModelConfig.verify_with_parallel_config (heads and KV heads per rank) run on them as
+        # at launch. No worker is started: the Scheduler reads these sizes and nothing else.
+        kw.update(parallel)
+        return real_parallel_config(**kw)
 
     built = {}
     groups_outcome.clear()
@@ -620,10 +650,12 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
     helpers.VllmConfig, helpers.SchedulerConfig = vllm_config, scheduler_config
     helpers.CacheConfig = cache_config
     helpers.KVCacheConfig = kv_cache_config
+    if parallel:
+        helpers.ParallelConfig = parallel_config
     real_scheduler_cls = (extra or {}).get("scheduler_cls")
-    if cfg.get("kv_layers") and (cfg.get("engine_core_block_sizes") or
-                                 any(r["spec"] in ("mla", "sliding_window_mla", "circular_buffer", "mamba")
-                                     for r in cfg["kv_layers"])):
+    if parallel or (cfg.get("kv_layers") and (cfg.get("engine_core_block_sizes") or
+                                              any(r["spec"] in ("mla", "sliding_window_mla", "circular_buffer", "mamba")
+                                                  for r in cfg["kv_layers"]))):
         # Groups of several block sizes (the layers' own, or, for "engine_core_block_sizes", the block sizes
         # unify_kv_cache_spec_page_size gives layers of unequal pages): the engine core hands the Scheduler the block sizes
         # vLLM's own resolve_kv_cache_block_sizes resolves from the groups, the scheduler block
@@ -653,12 +685,16 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
             block_size=cfg["block_size"],
             max_model_len=cfg.get("max_model_len"),
             scheduling_policy=cfg.get("scheduling_policy", "fcfs"),
+            # The helper's own switch: a configuration-only checkpoint has no tokenizer files, and
+            # the Scheduler reads none (it takes token ids).
+            **({"skip_tokenizer_init": True} if cfg.get("model_checkpoint") else {}),
             **{"use_v2_model_runner": v2 or None, **(extra or {})},
         )
     finally:
         helpers.VllmConfig, helpers.SchedulerConfig = real_vllm_config, real_scheduler_config
         helpers.CacheConfig = real_cache_config
         helpers.KVCacheConfig = real_kv_cache_config
+        helpers.ParallelConfig = real_parallel_config
         restore_env()
 
 
@@ -823,6 +859,31 @@ def block_config(scheduler) -> dict:
             "num_blocks": scheduler.kv_cache_manager.block_pool.num_gpu_blocks, "groups": groups}
 
 
+def parallel_record(scheduler) -> dict:
+    """What the Scheduler resolved from the scenario's tensor and decode-context parallel sizes,
+    which the Go side must resolve to the same values: the sizes vLLM's ParallelConfig holds, the
+    scheduler and hash block sizes the engine core hands the Scheduler
+    (resolve_kv_cache_block_sizes, vllm/v1/core/kv_cache_utils.py:816-916@4ba787ec), each KV
+    cache group's manager block size (SingleTypeKVCacheManager.block_size,
+    single_type_kv_cache_manager.py:107-109), and the engine core's effective_attention_block_size
+    (vllm/v1/engine/core.py:418-431@4ba787ec), the figure a deployment's cache_config_info reports."""
+    from vllm.v1.kv_cache_interface import is_full_attention_spec  # noqa: E402
+
+    par = scheduler.vllm_config.parallel_config
+    managers = scheduler.kv_cache_manager.coordinator.single_type_managers
+    full = {m.block_size for m in managers if is_full_attention_spec(m.kv_cache_spec)}
+    return {
+        "tensor_parallel_size": par.tensor_parallel_size,
+        "decode_context_parallel_size": par.decode_context_parallel_size,
+        "cp_kv_cache_interleave_size": par.cp_kv_cache_interleave_size,
+        "scheduler_block_size": scheduler.block_size,
+        "hash_block_size": scheduler.hash_block_size,
+        "manager_block_sizes": [m.block_size for m in managers],
+        "effective_attention_block_size": full.pop() if len(full) == 1 else None,
+        "num_blocks": scheduler.kv_cache_manager.block_pool.num_gpu_blocks,
+    }
+
+
 def blis_vllm_commit() -> str:
     """The blis-vllm commit a run checks: CI's GITHUB_SHA, else this checkout's HEAD (with
     "+dirty" when it has uncommitted changes), else "unknown"."""
@@ -872,6 +933,14 @@ def oracle_inputs(scenario_path) -> dict:
     return out
 
 
+def scenario_model(scenario_path: str) -> str:
+    """The model a scenario runs on: the helper's default, or the configuration-only checkpoint
+    it names in "model_checkpoint"."""
+    with open(scenario_path) as f:
+        checkpoint = json.load(f).get("config", {}).get("model_checkpoint")
+    return f"oracle/models/{checkpoint}" if checkpoint else "facebook/opt-125m"
+
+
 def scenario_seed(scenario_path: str):
     """The seed a generated (fuzz) scenario was made from, or None for a hand-written one."""
     with open(scenario_path) as f:
@@ -907,8 +976,9 @@ def provenance(vllm_root: str, scenario_path: str) -> dict:
         "vllm_commit": git("rev-parse", "HEAD"),
         "scenario_sha256": digest,
         "mock_version": mocks["version"],
-        # The model's identity, never the local path ORACLE_MODEL points at.
-        "model": "facebook/opt-125m",
+        # The model's identity, never the local path ORACLE_MODEL points at; a scenario that names
+        # a configuration-only checkpoint (oracle/models) names it here.
+        "model": scenario_model(scenario_path),
         "model_revision": os.environ.get("ORACLE_MODEL_REVISION", "unpinned"),
         "mocks": [m["symbol"] for m in mocks["mocks"]],
         "python": sys.version.split()[0],

@@ -1,0 +1,82 @@
+{
+ "name": "dcp-16-tp16-startup-refused",
+ "description": "DCP 16, TP 16: one max_model_len 1000 request needs 4096 bytes of KV (2 layers, block 4); the pool is given 4096 bytes (refused).",
+ "config": {
+  "model_checkpoint": "dcp-mqa-16",
+  "parallel": {
+   "tensor_parallel_size": 16,
+   "decode_context_parallel_size": 16,
+   "cp_kv_cache_interleave_size": 1
+  },
+  "max_num_seqs": 2,
+  "max_num_batched_tokens": 64,
+  "block_size": 4,
+  "num_blocks": 64,
+  "max_model_len": 1000,
+  "enable_prefix_caching": true,
+  "kv_layers": [
+   {
+    "count": 2,
+    "spec": "full",
+    "num_kv_heads": 1,
+    "head_size": 4
+   }
+  ],
+  "kv_available_bytes": 4096,
+  "kv_startup_check": true
+ },
+ "requests": [
+  {
+   "id": "r0",
+   "arrival_step": 0,
+   "prompt": [
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112,
+    113,
+    114,
+    115,
+    116,
+    117,
+    118,
+    119,
+    120,
+    121,
+    122,
+    123,
+    124,
+    125,
+    126,
+    127,
+    128,
+    129,
+    130,
+    131,
+    132,
+    133,
+    134,
+    135,
+    136,
+    137,
+    138,
+    139
+   ],
+   "output": [
+    900,
+    901,
+    902
+   ]
+  }
+ ],
+ "max_steps": 400
+}
