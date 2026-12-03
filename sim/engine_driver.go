@@ -216,6 +216,8 @@ type EngineDriver struct {
 	stallErr     error
 	// refused is the engine's refusal that ended its run (engineRefused): nothing is scheduled after it.
 	refused error
+	// refusal is what engineRefused recorded for the Result: when, the cause and how many requests it dropped.
+	refusal *EngineRefusal
 
 	// A data-parallel group with one instance per rank (engine_driver_group.go): leader is rank
 	// 0's driver for a member, nil for the leader or an engine of its own; members are the
@@ -1594,6 +1596,7 @@ func (d *EngineDriver) engineRefused(err error, now int64) bool {
 		return true
 	}
 	d.refused = err
+	d.refusal = &EngineRefusal{AtUs: now, Cause: refusalCause(err)}
 	ids := make([]string, 0, len(d.reqs))
 	for id := range d.reqs {
 		ids = append(ids, id)
@@ -1608,6 +1611,7 @@ func (d *EngineDriver) engineRefused(err error, now int64) bool {
 			d.dropRefused(req, err, now)
 		}
 	}
+	d.refusal.Dropped = len(ids)
 	d.inFlight = nil
 	return true
 }
@@ -1622,10 +1626,28 @@ func markUnserved(m map[string]bool, id string) map[string]bool {
 
 // dropRefused records req as dropped unservable because the engine refused (engineRefused), and reports it done.
 func (d *EngineDriver) dropRefused(req *Request, err error, at int64) {
+	if d.refusal != nil && d.refusal.AtUs != at {
+		d.refusal.Dropped++ // an arrival after the refusal
+	}
 	d.Metrics.DroppedUnservable++
 	d.Metrics.RecordUnserved(req, false)
 	delete(d.Metrics.Requests, req.ID)
 	// A drop reaches the done callback as StateQueued, as a request the engine refuses at Add does.
 	req.State = StateQueued
 	d.done(req, at)
+}
+
+// EngineRefusal is the engine's mid-run refusal as the driver recorded it (engineRefused).
+type EngineRefusal struct {
+	AtUs    int64
+	Cause   string
+	Dropped int
+}
+
+// Refusal is the refusal that ended the engine's run, nil when it ran on.
+func (d *EngineDriver) Refusal() *EngineRefusal { return d.refusal }
+
+// refusalCause is the engine's statement of what it refuses, without the sentinel's own word in front.
+func refusalCause(err error) string {
+	return strings.TrimPrefix(err.Error(), engine.ErrRefused.Error()+": ")
 }

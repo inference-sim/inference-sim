@@ -107,6 +107,12 @@ type Result struct {
 	// value (design §11.2, which grades a point G2 where a resolved value that a benchmark
 	// run logged differs from the engine's resolution of the value passed).
 	Resolutions []Resolution `yaml:"resolutions,omitempty"`
+	// EngineRefusals are the engines whose run ended in a refusal: the engine met, mid-run, a state its
+	// model refuses by name (a behaviour it does not model and will not run as something else) and the
+	// simulator stopped scheduling on it. Each names the member, its pool, the simulated time and the cause,
+	// and counts the requests it held, which are dropped as unservable (SIM-7). A run with none ran every
+	// engine to its horizon. The run's exit status is unchanged: it ends cleanly with this Result.
+	EngineRefusals []EngineRefusal `yaml:"engine_refusals,omitempty"`
 	// Artifacts are bulk outputs, by reference.
 	Artifacts map[string]Artifact `yaml:"artifacts,omitempty"`
 
@@ -1038,6 +1044,20 @@ type Override struct {
 	Run   string `yaml:"run"`
 	// Source is what chose Run, for example a command-line flag.
 	Source string `yaml:"source"`
+}
+
+// EngineRefusal is one engine's mid-run refusal (Result.EngineRefusals).
+type EngineRefusal struct {
+	// Member is the instance whose engine refused, and Pool the pool it belongs to (a disaggregated run's
+	// prefill or decode pool, else empty).
+	Member string `yaml:"member"`
+	Pool   string `yaml:"pool,omitempty"`
+	// AtUs is the simulated time of the refusal in microseconds.
+	AtUs int64 `yaml:"at_us"`
+	// Cause is the engine's own statement of what it refuses, by name.
+	Cause string `yaml:"cause"`
+	// Dropped is how many requests the engine held at the refusal, each dropped as unservable.
+	Dropped int `yaml:"dropped_requests"`
 }
 
 // Resolution is the engine's resolution of one setting, beside the value the host gave it.

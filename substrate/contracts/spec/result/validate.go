@@ -64,6 +64,18 @@ func (r *Result) Validate() *validate.Problems {
 		}
 	}
 	r.validateResolutions(p)
+	for i, e := range r.EngineRefusals {
+		at := fmt.Sprintf("engine_refusals[%d]", i)
+		if e.Member == "" {
+			p.Field(at+".member", "required")
+		}
+		if e.Cause == "" {
+			p.Field(at+".cause", "required: the engine's own statement of what it refuses")
+		}
+		if e.AtUs < 0 || e.Dropped < 0 {
+			p.Field(at, "a refusal at %d µs that dropped %d requests", e.AtUs, e.Dropped)
+		}
+	}
 	for _, name := range sortedKeys(r.Artifacts) {
 		a := r.Artifacts[name]
 		at := "artifacts." + name
