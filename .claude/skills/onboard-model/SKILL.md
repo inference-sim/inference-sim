@@ -310,10 +310,13 @@ works once a first graph already exists).
 - **Allow-listed (config.json committed):** run `python3 scripts/derive_graph.py --model
   <short-name>` from `substrate/catalog/`. This writes `graph.yaml` directly.
 - **Hash-pinned (no config.json committed):** (1) temporarily place the real `config.json` in
-  the entry's directory, with `model.yaml` *not yet* stating `config: {sha256: ...}`; (2) run
-  the same plain `--model <short-name>` derive — this writes `graph.yaml` and records the real
-  file's hash in its own `derived_from.sha256`; (3) only now add `config: {sha256: ...}` to
-  `model.yaml` (that same hash) and delete the committed `config.json`; (4) verify with
+  the entry's directory *on disk only* — **never `git add` or commit it, at any point in this
+  sequence; it must stay untracked the whole time**, with `model.yaml` *not yet* stating
+  `config: {sha256: ...}`; (2) run the same plain `--model <short-name>` derive — this writes
+  `graph.yaml` and records the real file's hash in its own `derived_from.sha256`; (3) only now
+  add `config: {sha256: ...}` to `model.yaml` (that same hash) and delete the untracked
+  `config.json` from disk (there is nothing to un-commit — it was never committed); (4) verify
+  with
   `python3 scripts/fetch_pinned_configs.py <outdir>` (fetches the pinned file fresh and checks
   it against `model.yaml`'s hash) and `python3 scripts/derive_graph.py --check --fetched
   <outdir> --allow-unfetched` (confirms the committed `graph.yaml` still matches) — both run
