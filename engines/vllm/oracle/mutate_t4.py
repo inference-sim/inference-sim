@@ -36,7 +36,7 @@ MUTANTS = [
      "\tfor _, id := range asyncFailed {\n\t\ts.recvFailed[id] = true\n\t}\n\treturn syncFailed",
      "\tfor _, id := range asyncFailed {\n\t\ts.recvFailed[id] = true\n\t}\n\treturn append(asyncFailed, syncFailed...)"),
     ("N9", "computed tokens cut at the first invalid block", "core/sched/connector.go",
-     "\t\t\tr.NumComputed = idx * s.cfg.BlockSize", "\t\t\tr.NumComputed = (idx + 1) * s.cfg.BlockSize"),
+     "\t\t\tr.NumComputed = idx * bs", "\t\t\tr.NumComputed = (idx + 1) * bs"),
     ("N10", "kv_holding_waiting drains first", "core/sched/scheduler.go",
      "\t\t\tq := &s.holding\n\t\t\tif q.len() == 0 {\n\t\t\t\tq = &s.waiting\n\t\t\t}",
      "\t\t\tq := &s.waiting\n\t\t\tif q.len() == 0 {\n\t\t\t\tq = &s.holding\n\t\t\t}"),
