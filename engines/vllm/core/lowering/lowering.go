@@ -854,6 +854,9 @@ func lowerEngram(in Input, pool deployment.Pool, eng vllmsettings.Settings, lay 
 // the cost model prices it by weight format and records that. Any other format or part states
 // none.
 func expertsKernel(g *model.Graph, c *lowerContext, stated string) (plan.KernelImpl, error) {
+	if trtllmMXFP4Experts(g, c, stated) {
+		return plan.ExpertsFlashInferTRTLLMMXFP4, nil
+	}
 	if !c.hopper() || stackRoutedExperts(g) == 0 || !blockFP8Experts(g) {
 		return plan.KernelImpl{}, nil
 	}
@@ -880,6 +883,45 @@ func expertsKernel(g *model.Graph, c *lowerContext, stated string) (plan.KernelI
 	}
 	major, minor := capability(c.chip)
 	return blisvllm.Implementation(plan.PrimMoEGroupedGEMM, blisvllm.MoESelection("fp8", member), library, variant, major, minor)
+}
+
+// trtllmMXFP4Experts reports whether vLLM runs the routed experts of this model on FlashInfer's TRT-LLM
+// routed MoE with MXFP4 weights and MXFP8 activations (TrtLlmMxfp4ExpertsModular, which wraps
+// trtllm_fp4_block_scale_routed_moe: experts/trtllm_mxfp4_moe.py:287-488@0fda86a3). A DeepSeek-V4 family
+// checkpoint with MXFP4 experts is served by Mxfp4MoEMethod, whose backend selection
+// (select_deepseek_v4_mxfp4_moe_backend, oracle/mxfp4.py:795-865@0fda86a3) takes the first of
+// FLASHINFER_TRTLLM_MXFP4_MXFP8, DEEPGEMM_MXFP4, MARLIN, BATCHED_MARLIN, HUMMING
+// (_get_priority_backends, :468-492) the part supports; the TRT-LLM one supports a compute-capability-10
+// family part with FlashInfer (_supports_current_device, trtllm_mxfp4_moe.py:127-129). A stated moe_backend
+// is honoured as stated (:810-835): "flashinfer_trtllm" and "flashinfer_trtllm_afp8" name it (the BF16
+// variant is gated to SM90), any other names another kernel, which the plan then leaves unstated. gpt-oss
+// has its own method and priority list (GptOssMxfp4MoEMethod, BF16 activations first) and is not stated here.
+func trtllmMXFP4Experts(g *model.Graph, c *lowerContext, stated string) bool {
+	if major, _ := capability(c.chip); major != 10 || !deepseekV4Family(g) || stackRoutedExperts(g) == 0 {
+		return false
+	}
+	switch strings.ReplaceAll(strings.ToLower(stated), "-", "_") {
+	case "", "auto", "flashinfer_trtllm", "flashinfer_trtllm_afp8":
+	default:
+		return false
+	}
+	found := false
+	for _, lk := range stackKinds(g.LayerKinds, g.Stack) {
+		for _, n := range lk.Nodes {
+			if n.Op != model.OpGroupedGEMM || n.TopK <= 0 || n.IsSharedExpert() {
+				continue
+			}
+			d := n.WeightDType
+			if d == "" {
+				d = g.Global.WeightDType
+			}
+			if d != model.DTypeMXFP4 {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
 }
 
 // sparseMLAKernels states, for each layer whose primary attention is a sparse MLA run by
