@@ -577,6 +577,49 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			},
 		},
 		{
+			Name: "dcp-window-groups",
+			Because: "decode-context parallelism beside a sliding-window, chunked-local or circular-buffer KV group is not modelled: " +
+				"v0.33.0 asserts \"DCP not support sliding window attn now\" (single_type_kv_cache_manager.py:984@4ba787ec), and the " +
+				"modelled commit runs such a group with dcp_sharded false, which no scheduler oracle scenario at either commit exercises " +
+				"(oracle/scenarios/dcp holds full-attention and latent-attention groups only); the engine refuses it until it is " +
+				"modelled (https://github.com/inference-sim/inference-sim/issues/2799)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				kinds := windowedGroupKinds(in)
+				if len(kinds) == 0 {
+					return
+				}
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					if pool.Parallel.DCP > 1 {
+						out.RuleErrorf("dcp-window-groups",
+							"%s.parallel: decode_context_parallel_size %d beside the model's %s KV cache group is not modelled: no scheduler "+
+								"oracle scenario runs a DCP width over such a group at engine %s, and the engine before it asserts "+
+								"\"DCP not support sliding window attn now\"; set dcp to 1 "+
+								"(https://github.com/inference-sim/inference-sim/issues/2799)",
+							at, pool.Parallel.DCP, strings.Join(kinds, " and "), Version)
+					}
+				})
+			},
+		},
+		{
+			Name: "dcp-speculation",
+			Because: "decode-context parallelism beside speculative decoding is not modelled: the modelled commit moved the " +
+				"EAGLE and multi-token-prediction last-block drop from the managers into the KV cache coordinators " +
+				"(use_eagle, num_prefill_lookahead, eagle_group_ids), and no scheduler oracle scenario at either commit " +
+				"runs speculation under a DCP width; the engine refuses it until it is modelled " +
+				"(https://github.com/inference-sim/inference-sim/issues/2290)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					if pool.Parallel.DCP > 1 && pool.Engine.Speculative != nil && pool.Engine.Speculative.Method != "" {
+						out.RuleErrorf("dcp-speculation",
+							"%s: decode_context_parallel_size %d beside speculative_config method %q is not modelled: no scheduler oracle "+
+								"scenario runs speculation under a DCP width at engine %s; set dcp to 1 or remove speculative_config "+
+								"(https://github.com/inference-sim/inference-sim/issues/2290)",
+							at, pool.Parallel.DCP, pool.Engine.Speculative.Method, Version)
+					}
+				})
+			},
+		},
+		{
 			Name:    "cp-kv-cache-interleave-fits-block",
 			Because: "with decode-context parallelism on and a stated cp_kv_cache_interleave_size, this release asserts at startup that block_size is at least, and divisible by, the size (vllm/config/vllm.py validate_block_size), so a layout breaking it does not start. A NIXL pull connector resolves the size to the block size itself only where the size is left unstated (adjust_dcp_kv_cache_interleave_size, _allow_auto_resolve_cp_interleave_size), so a stated size meets the assert under every connector; v0.29.0 skipped it under NIXL. The block size it checks is the smallest prefix-cacheable KV cache group's, which can be a model's own window-cache page size rather than the stated one",
 			Check: func(in pack.Input, out *validate.Problems) {
@@ -1407,6 +1450,43 @@ func nonLatentHeads(in pack.Input) (q, kv int, ok bool) {
 		}
 	}
 	return q, kv, q > 0 && kv > 0
+}
+
+// windowedGroupKinds names the KV cache group kinds of the model that are not full or latent
+// attention: a sliding-window attention layer or window cache, and a state ring (the circular
+// buffer). A chunked-local group has no graph form in the catalog today, so none is named here. An
+// unknown model names none: a rule that reads the model is silent where it is absent.
+func windowedGroupKinds(in pack.Input) []string {
+	if in.Model == nil {
+		return nil
+	}
+	var window, ring bool
+	for _, lk := range in.Model.LayerKinds {
+		for _, n := range lk.Nodes {
+			if n.Op != model.OpAttention {
+				continue
+			}
+			if n.AttentionKind == model.AttentionSWA {
+				window = true
+			}
+			for _, c := range n.Caches {
+				switch c.Kind {
+				case model.CacheWindow:
+					window = true
+				case model.CacheState:
+					ring = true
+				}
+			}
+		}
+	}
+	var out []string
+	if window {
+		out = append(out, "sliding-window")
+	}
+	if ring {
+		out = append(out, "circular-buffer")
+	}
+	return out
 }
 
 func modelHasRecurrent(in pack.Input) bool {

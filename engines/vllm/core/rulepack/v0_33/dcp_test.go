@@ -64,3 +64,41 @@ func TestDecodeContextRefusalsAreVLLMs(t *testing.T) {
 		t.Errorf("the GQA head rule fired on a latent-attention model:\n%s", p.Error())
 	}
 }
+
+// X18: each DCP refusal of the pack names a known-bad input it must fire on, and the nearest good
+// inputs it must stay silent on. The modelled commit's scheduler oracle (oracle/scenarios/dcp) runs
+// a DCP width over full-attention and latent-attention groups only, so a sliding-window or
+// circular-buffer group, and speculation, beside a width above 1 are refused by name until modelled.
+func TestDecodeContextBesideUnvalidatedGroupsAndSpeculationIsRefused(t *testing.T) {
+	withNode := func(mut func(n *model.Node)) *model.Graph {
+		g := moe224Graph()
+		mut(&g.LayerKinds[0].Nodes[0])
+		return g
+	}
+	swa := withNode(func(n *model.Node) { n.AttentionKind = model.AttentionSWA })
+	windowCache := withNode(func(n *model.Node) { n.Caches = []model.Cache{{Name: "w", Kind: model.CacheWindow, Window: 128}} })
+	ring := withNode(func(n *model.Node) { n.Caches = []model.Cache{{Name: "r", Kind: model.CacheState, Entries: 8}} })
+	pl := func(dcp int) deployment.Parallelism { return deployment.Parallelism{TP: 16, PP: 1, DP: 1, DCP: dcp} }
+	spec := engineconfig.Engine{Speculative: &engineconfig.Speculative{Method: "mtp", NumSpecTokens: 1}}
+
+	for name, g := range map[string]*model.Graph{"sliding-window attention": swa, "a window cache": windowCache, "a state ring": ring} {
+		if p := run(t, dep(colocated(pl(2), engineconfig.Engine{})), g); !fired(p, "dcp-window-groups") {
+			t.Errorf("%s beside dcp 2 was not refused:\n%s", name, p.Error())
+		}
+		if p := run(t, dep(colocated(pl(1), engineconfig.Engine{})), g); fired(p, "dcp-window-groups") {
+			t.Errorf("%s with dcp 1 was refused:\n%s", name, p.Error())
+		}
+	}
+	if p := run(t, dep(colocated(pl(2), engineconfig.Engine{})), moe224Graph()); fired(p, "dcp-window-groups") {
+		t.Errorf("a full-attention model beside dcp 2 was refused by the window rule:\n%s", p.Error())
+	}
+	if p := run(t, dep(colocated(pl(2), spec)), moe224Graph()); !fired(p, "dcp-speculation") {
+		t.Errorf("speculation beside dcp 2 was not refused:\n%s", p.Error())
+	}
+	if p := run(t, dep(colocated(pl(1), spec)), moe224Graph()); fired(p, "dcp-speculation") {
+		t.Errorf("speculation with dcp 1 was refused by the DCP rule:\n%s", p.Error())
+	}
+	if p := run(t, dep(colocated(pl(2), engineconfig.Engine{})), moe224Graph()); fired(p, "dcp-speculation") {
+		t.Errorf("dcp 2 with no speculation was refused by the speculation rule:\n%s", p.Error())
+	}
+}
