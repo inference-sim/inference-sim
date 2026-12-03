@@ -8,7 +8,10 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/contracts/units"
+
+	"github.com/inference-sim/inference-sim/engines/sglang/config"
 )
 
 func adopt(t *testing.T, block string) engine.Adopted {
@@ -146,5 +149,41 @@ func TestASpeculatingEngineStatesItsDraftWidthAndHowItDrafts(t *testing.T) {
 	}
 	if got := adopt(t, "model_path: m\nmax_running_requests: 8\n").Plan.Drafts.Chain; got != 0 {
 		t.Errorf("an engine that does not speculate drafts %d tokens", got)
+	}
+}
+
+// A DSPARK or DFLASH block drafts with a separate drafter checkpoint, and the registry's lookup is
+// keyed by that drafter and by the method the algorithm names (#2489): the engine states both, the
+// drafter as the catalog names a checkpoint, the repository its speculative_draft_model_path ends in,
+// lower-cased. An algorithm the model's own speculator serves takes the method the graph states for
+// it and names no drafter, whatever path the block carries.
+func TestTheDraftingStatementNamesTheDrafterABlockDrafts(t *testing.T) {
+	str := func(s string) *string { return &s }
+	graph := &model.Graph{Speculator: &model.Speculator{Method: "eagle3"}}
+	for _, tc := range []struct {
+		name    string
+		alg     *string
+		path    *string
+		graph   *model.Graph
+		method  string
+		drafter string
+	}{
+		{"DSPARK names its drafter", str("DSPARK"), str("deepseek-ai/DeepSeek-V4.1-Flash-DSpark"), nil, "dspark", "deepseek-v4.1-flash-dspark"},
+		{"DFLASH names its drafter", str("DFLASH"), str("z-lab/Kimi-K3-DFlash"), nil, "dflash", "kimi-k3-dflash"},
+		{"DFLASH2 is DFLASH", str("DFLASH2"), str("z-lab/Muse-DFlash2"), nil, "dflash", "muse-dflash2"},
+		{"the algorithm's case does not matter", str("dspark"), str("a/b/DS-Drafter"), nil, "dspark", "ds-drafter"},
+		{"a block drafting with no path names no drafter", str("DSPARK"), nil, nil, "dspark", ""},
+		{"EAGLE takes the graph's method and names no drafter", str("EAGLE"), str("some/draft-checkpoint"), graph, "eagle3", ""},
+		{"EAGLE on a graph with no speculator is mtp", str("EAGLE"), nil, &model.Graph{}, "mtp", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := draftingOf(&config.ServerArgs{SpeculativeAlgorithm: tc.alg, SpeculativeDraftModelPath: tc.path}, tc.graph)
+			if d.Method != tc.method || d.Drafter != tc.drafter {
+				t.Errorf("drafting method %q, drafter %q; want %q, %q", d.Method, d.Drafter, tc.method, tc.drafter)
+			}
+			if err := d.Validate(); err != nil {
+				t.Errorf("the statement does not validate: %v", err)
+			}
+		})
 	}
 }
