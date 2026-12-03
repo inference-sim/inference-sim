@@ -66,9 +66,9 @@ select_reads: [select, validate]
 # The fields each source's role key holds (the canonical JSON the draw is taken over).
 role_key_fields:
   inferencex: [source, model, hardware, precision, framework, benchmark_type, configuration_hash]
-  vllm-ci-perf: [source, commit, model, hardware, benchmark, config_sha256]
-  sglang-nightly: [source, commit, test, model, hardware]
-  sglang-traces: [source, file]
+  vllm-ci-perf: [source, model, hardware, benchmark, config_sha256]
+  sglang-nightly: [source, test, model, hardware]
+  sglang-traces: [source, model, trace]
 
 # configiq is anchor-only (section 1.4): never fit, selected, validated or held, so no
 # pre-registration may name it as a source.

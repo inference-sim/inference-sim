@@ -67,7 +67,7 @@ var frontCmd = &cobra.Command{
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if cmd.Flags().Changed("context") {
-			return fmt.Errorf("front: --context is removed (SIM-19): an input that changes what is computed has one home. " + contextRemoved)
+			return fmt.Errorf("front: --context is removed (SIM-19): an input that changes what is computed has one home; %s", contextRemoved)
 		}
 		return runFront(cmd.OutOrStdout(), frontOptions{
 			Artifact: frontArtifact, Epsilon: frontEpsilon, Pairs: frontPairs,

@@ -106,9 +106,9 @@ func TestDefaultsAgreeWithTheLedger(t *testing.T) {
 	d := mustLoad(t, committedGates).Defaults
 	want := map[string][]string{
 		"inferencex":     inferencex.RoleKeyFields,
-		"vllm-ci-perf":   append([]string{"source"}, vllmperf.IdentityFields...),
+		"vllm-ci-perf":   append([]string{"source"}, vllmperf.RoleKeyFields...),
 		"sglang-nightly": append([]string{"source"}, sglangnightly.RoleKeyFields...),
-		"sglang-traces":  {"source", "file"},
+		"sglang-traces":  {"source", "model", "trace"},
 	}
 	if !reflect.DeepEqual(d.RoleKeyFields, want) {
 		t.Errorf("role_key_fields %v, want %v", d.RoleKeyFields, want)

@@ -148,7 +148,7 @@ func lengthsOfTrace(ref *workload.TraceRef, rows []result.RequestRow) (isl, osl 
 	if err != nil {
 		return 0, 0, false, fmt.Sprintf("the workload is the trace %q, whose request records the Result does not hold and the file cannot be read (%v)", ref.Data, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	recs, err := trace.ReadRecords(f)
 	if err != nil {
 		return 0, 0, false, fmt.Sprintf("the workload is the trace %q, which cannot be read (%v)", ref.Data, err)

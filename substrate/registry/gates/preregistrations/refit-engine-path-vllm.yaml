@@ -31,7 +31,7 @@ measured_sha256: ""
 pins:
   partition_version: 1
   seed_sha256: "0c741364a9f124cb87d0364c3de4682bd45cb20707ba19dbce704bb1795fb839"
-  defaults_sha256: "ce5778052ee645bd17c6f096f1052d980c07700fd64963f5bedf2958f7ec2bfc"
+  defaults_sha256: "184aacde5720dc0393b74611eb1ad35d43d8963faafc3b4ff9667592fbf3f739"
   sources:
     inferencex: "606493f08e76aa0aab39e34729d825caed84e0b0bbc57625c8d1b123aae5fbbf"
     vllm-ci-perf: "262ffe0b1f24abb8ea51d022aecafc36b7b50e467d403dff83c87d55644226cc"
