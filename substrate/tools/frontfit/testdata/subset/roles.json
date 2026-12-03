@@ -656,192 +656,192 @@
 "unit": "x2"
 },
 "vci:5": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v1"
 },
 "vci:6": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v1"
 },
 "vci:7": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:12": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v1"
 },
 "vci:13": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:14": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:32": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:33": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:41": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:42": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:43": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:44": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v1"
 },
 "vci:62": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:63": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v1"
 },
 "vci:66": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:67": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:68": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v1"
 },
 "vci:451": {
-"role": "other_source",
-"unit": null
+"role": "undetermined",
+"unit": "v2"
 },
 "vci:452": {
-"role": "other_source",
-"unit": null
+"role": "undetermined",
+"unit": "v2"
 },
 "vci:453": {
-"role": "other_source",
-"unit": null
+"role": "undetermined",
+"unit": "v2"
 },
 "vci:454": {
-"role": "other_source",
-"unit": null
+"role": "undetermined",
+"unit": "v2"
 },
 "vci:457": {
-"role": "other_source",
-"unit": null
+"role": "undetermined",
+"unit": "v2"
 },
 "vci:458": {
-"role": "other_source",
-"unit": null
+"role": "undetermined",
+"unit": "v2"
 },
 "vci:2432": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:2437": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v0"
 },
 "vci:2441": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "v1"
 },
 "sgl:2453": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s1"
 },
 "sgl:2454": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s1"
 },
 "sgl:2455": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s1"
 },
 "sgl:2456": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s1"
 },
 "sgl:2457": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s1"
 },
 "sgl:2458": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s1"
 },
 "sgl:2462": {
-"role": "other_source",
-"unit": null
+"role": "undetermined",
+"unit": "s2"
 },
 "sgl:2463": {
-"role": "other_source",
-"unit": null
+"role": "undetermined",
+"unit": "s2"
 },
 "sgl:2464": {
-"role": "other_source",
-"unit": null
+"role": "undetermined",
+"unit": "s2"
 },
 "sgl:2465": {
-"role": "other_source",
-"unit": null
+"role": "undetermined",
+"unit": "s2"
 },
 "sgl:2466": {
-"role": "other_source",
-"unit": null
+"role": "undetermined",
+"unit": "s2"
 },
 "sgl:2467": {
-"role": "other_source",
-"unit": null
+"role": "undetermined",
+"unit": "s2"
 },
 "sgl:2468": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s0"
 },
 "sgl:2469": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s0"
 },
 "sgl:2470": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s0"
 },
 "sgl:2471": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s0"
 },
 "sgl:2472": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s0"
 },
 "sgl:2473": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s0"
 },
 "sgl:2474": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s0"
 },
 "sgl:2475": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s0"
 },
 "sgl:2476": {
-"role": "other_source",
-"unit": null
+"role": "fit",
+"unit": "s0"
 },
 "old:96489": {
 "role": "select",

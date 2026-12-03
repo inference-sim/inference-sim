@@ -2,9 +2,9 @@
 """blis front fit: refit the decision stage's artifact on an operator's measured runs.
 
     python3 -I frontfit.py --measured DIR --simulated DIR --roles roles.json --out DIR
-        [--context ctx.json] [--base POINTER.json] [--ledger DIR] [--replaces DIR|none] [--cv-by group|case]
-        [--folds N] [--select-hyper-parameters] [--epsilon 0.05] [--writer-commit HEX]
-    python3 -I frontfit.py --base POINTER.json --out DIR [--ledger DIR] --replaces none [--writer-commit HEX]     (the shipped stage)
+        [--blis BLIS | --registry FILE] [--base POINTER.json] [--ledger DIR] [--replaces DIR|none] [--cv-by group|case]
+        [--folds N] [--epsilon 0.05] [--writer-commit HEX]
+    python3 -I frontfit.py --base POINTER.json --out DIR --blis BLIS [--ledger DIR] --replaces none [--writer-commit HEX]     (the shipped stage)
 
 The writer of substrate/decision/artifact/ (design 15.4), for anyone's runs. It reads
 
@@ -12,22 +12,28 @@ The writer of substrate/decision/artifact/ (design 15.4), for anyone's runs. It 
                one per point: the deployment is the Result's input, the objectives are its figures
                total_tokens_per_second_per_gpu, tpot_p90_ms (interactivity is 1000 over it: InferenceX's
                statistic, the P90 over requests of each request's time per output token) and ttft_p90_ms at
-               cluster scope.
+               cluster scope. Each point's seven case figures are what `blis front figures` derives from the catalog and the
+               Result (#2776): the writer computes none of them, so training and serving use one function.
   --simulated  the simulator's Result (or a refusal document) for each point, matched by name. A point with no
                document, or with a refusal, is a point the simulator did not answer: only the fallback model
                learns from it.
   --roles      {"<name>": "fit" | "select" | "validate"}, or an object {"role", "unit", "case", "group"}. Every
                point must be marked a training role; a point marked held or anchor, or not marked, is refused (DEC-2).
+  --blis       the blis binary: `blis metrics --json` is the metric registry every objective is checked against (DEV-8), and
+               `blis front figures` derives the case figures. `blis front fit` gives its own. --registry FILE is the
+               registry's output, for a run with no binary.
   --base       a pointer to the shipped training data's points table, {"kind": "TrainingDataPointer", "path",
-               "sha256", ...}. The table stays where it is: it is read, its digest is checked, and the artifact
-               records the pointer and digest, never the rows. Every row is checked against the ledger (--ledger, default this
-               checkout's catalog/ledger), whatever role the table states: a row trains only when its unit is in the ledger with role
-               fit or select, or it is a row of a source the ledger classifies as training-only (`source` names it). A row in no ledger
-               unit, of a held, anchor or undetermined unit, or of any other source is left out and counted by reason; a table that states
-               another role for a unit than the ledger gives it is refused (DEC-2). With no --measured the base table alone is fitted and
+               "sha256", "case_names", "objective_sets", ...}. The table stays where it is: it is read, its digest is checked, and
+               the artifact records the pointer and digest, never the rows. Every row names its ledger unit (a row with none is
+               refused, DEC-2), and is checked against the ledger (--ledger, default this checkout's catalog/ledger), whatever
+               role the table states: a row trains only when its unit is in the ledger with role fit (a fit reads fit pairs only),
+               its role select is read by the select job alone, and a table that states another role is refused. Every row
+               names its objective set (#2773): what its X, I and T are, as registry metrics at a scope with the version of each
+               definition; rows of one case state each objective alike, or the table is refused, and a case whose objective is not
+               the stage's (a median, say) is not paired on a front that uses it. Every row's case figures are held to the function's
+               output for its model and chip (the pointer's `case_names`). With no --measured the base table alone is fitted and
                graded out of fold: each model-chip group (or case) of its decision points is held out of every row, the models are fitted
-               on the rest, and the group is graded by the models that did not see it. This is how the shipped stage is written. The
-               pointer's `case_names` ({"models": {name: [catalog names]}, "chips": {...}}) say which catalog names stand for the table's.
+               on the rest, and the group is graded by the models that did not see it. This is how the shipped stage is written.
 
 It writes DIR/artifact.json (schema version 3, with the certification bounds) and DIR/model-<front>.json and DIR/fallback-<front>.json for
 the fronts XI, XT, IT and XIT, in the format `blis front --artifact DIR` loads. Before it writes anything it grades the
@@ -68,6 +74,15 @@ EXCLUDED_ROLES = ("anchor", "held", "undetermined")
 KIND = {"tp": 0, "ep": 1, "dpa": 2, "pd": 3}
 METRIC_X, METRIC_I, METRIC_T = "total_tokens_per_second_per_gpu", "tpot_p90_ms", "ttft_p90_ms"
 NAN = float("nan")
+MS_PER_S = 1000.0     # the one conversion between a figure in milliseconds and a rate per second (DEV-8): interactivity = MS_PER_S / (P90 time per output token in ms)
+
+# The stage's three objectives, as registry metrics at a scope (design 8.7, DEV-8). A training value is comparable with another only when its
+# metric, definition and scope are the same (#2773): the registry's `interactivity_p90` is 1000 over `tpot_p90_ms`, the P90 over requests of each
+# request's time per output token (design 15.1); a median is another metric, `interactivity_p50`, and is never compared with it.
+OBJECTIVES = ("X", "I", "T")
+STAGE_OBJECTIVES = {"X": dict(metric="total_tokens_per_second_per_gpu", scope="cluster"),
+                    "I": dict(metric="interactivity_p90", scope="cluster"),
+                    "T": dict(metric="ttft_p90_ms", scope="cluster")}
 
 
 class Refusal(SystemExit):
@@ -75,6 +90,66 @@ class Refusal(SystemExit):
 
     def __init__(self, msg):
         super().__init__("front fit: " + msg)
+
+
+# ------------------------------------------------------------------ the metric registry and objective descriptors (#2773)
+def definition_sha(defn):
+    """The version of a registry definition: the SHA-256 of its canonical JSON. A definition that changes meaning has another version."""
+    return hashlib.sha256(json.dumps(defn, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def load_registry(blis=None, path=None):
+    """-> {metric id: definition}, from `blis metrics --json` (the build's registry, DEV-8): read from --registry FILE, or by running --blis.
+    The writer keeps no table of metric definitions of its own (X7)."""
+    if path:
+        raw = open(path).read()
+    elif blis:
+        try:
+            raw = subprocess.run([blis, "metrics", "--json"], capture_output=True, text=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError) as e:
+            raise Refusal(f"{blis} metrics --json failed ({e}); --blis names a blis binary, --registry the output of `blis metrics --json`") from e
+    else:
+        raise Refusal("the metric registry is needed to check what each training value is: give --registry FILE (the output of `blis metrics --json`) "
+                      "or --blis PATH (`blis front fit` gives it)")
+    try:
+        defs = json.loads(raw)["metrics"]
+        return {d["id"]: d for d in defs}
+    except (ValueError, KeyError, TypeError) as e:
+        raise Refusal(f"the metric registry is not the output of `blis metrics --json`: {e}") from e
+
+
+def stage_descriptors(registry):
+    """The descriptor of each of the stage's objectives: registry metric, scope and the definition's version."""
+    out = {}
+    for k, d in STAGE_OBJECTIVES.items():
+        if d["metric"] not in registry:
+            raise Refusal(f"the registry has no metric {d['metric']!r}, the stage's objective {k}")
+        out[k] = dict(d, definition_sha256=definition_sha(registry[d["metric"]]))
+    return out
+
+
+def read_objective_sets(sets, registry, where):
+    """The pointer's objective sets: for each set name, the descriptor of X, I and T: {metric, scope, definition_sha256}. A descriptor whose metric
+    the registry holds must state the version of the definition it was written against, and the registry's must be the same (a mismatch is refused
+    naming the set and objective); a set may state `metric: null` for a statistic the registry does not define, which then matches nothing."""
+    out = {}
+    for name, desc in sorted((sets or {}).items()):
+        if set(desc) != set(OBJECTIVES):
+            raise Refusal(f"{where}: objective set {name!r} describes {sorted(desc)}, and must describe each of {', '.join(OBJECTIVES)}")
+        out[name] = {}
+        for k in OBJECTIVES:
+            d = desc[k]
+            if set(d) - {"metric", "scope", "definition_sha256", "note"} or "scope" not in d or "metric" not in d:
+                raise Refusal(f"{where}: objective set {name!r}, objective {k}: a descriptor states metric, scope and definition_sha256 (and a note), got {sorted(d)}")
+            if d["metric"] is not None:
+                if d["metric"] not in registry:
+                    raise Refusal(f"{where}: objective set {name!r}, objective {k}: the registry has no metric {d['metric']!r}")
+                want = definition_sha(registry[d["metric"]])
+                if d.get("definition_sha256") != want:
+                    raise Refusal(f"{where}: objective set {name!r}, objective {k}: the definition of {d['metric']} has version {want} in this registry and the "
+                                  f"table says {d.get('definition_sha256')!r}: a figure is compared only with the same definition (DEV-8)")
+            out[name][k] = dict(d)
+    return out
 
 
 # ------------------------------------------------------------------ points
@@ -90,7 +165,9 @@ class Points:
     """Columns over points. V: measured (log X, log I, -log T), higher is better. S: the simulator's prediction in
     the same convention. NaN is a value not given."""
 
-    def __init__(self, rows):
+    def __init__(self, rows, sets=None, stage=None):
+        """sets: {name: {X, I, T: descriptor}} (the pointer's objective sets); stage: the stage's descriptors. A row names its set in `objectives`;
+        without `sets` every objective of every row is the stage's (a table built in memory, a test)."""
         self.n = len(rows)
         self.id = np.array([r["id"] for r in rows], dtype=object)
         for c in ("case", "group", "unit", "role", "pair_rule", "config", "source"):
@@ -104,6 +181,16 @@ class Points:
         self.origin = np.array([r["origin"] for r in rows], dtype=object)    # "operator" or "base"
         self.keep = np.array([r.get("keep", True) for r in rows], bool)      # may the row train a model (DEC-2)? set by the ledger check for base rows
         self.why = np.array([r.get("why", "") for r in rows], dtype=object)  # the reason a base row is left out
+        self.oset = np.array([r.get("objectives") for r in rows], dtype=object)
+        # adm[k, j]: row k states objective j as the stage defines it (same registry metric, definition version and scope)
+        self.adm = np.ones((self.n, 3), bool)
+        if sets is not None:
+            for k, name in enumerate(self.oset):
+                if name not in sets:
+                    raise Refusal(f"row {self.id[k]!r} (source {self.source[k]!r}) names the objective set {name!r}, which the pointer does not define; "
+                                  f"a row states what each of its objectives is (#2773)")
+                for j, o in enumerate(OBJECTIVES):
+                    self.adm[k, j] = _same_descriptor(sets[name][o], stage[o])
 
     def key(self, i):
         """The configuration of a point, without its concurrency."""
@@ -111,12 +198,34 @@ class Points:
             "kind", "tp", "ep", "dp", "gpus", "pd", "spec", "seqs", "btok", "pdfrac")))
 
 
+def _same_descriptor(a, b):
+    return a.get("metric") is not None and (a["metric"], a["scope"], a.get("definition_sha256")) == (b["metric"], b["scope"], b["definition_sha256"])
+
+
+def check_case_descriptors(P, sets):
+    """Every row of one case states each objective with the same descriptor: a case that mixes a median with a P90 (or a request with a cluster
+    figure) would label a pair dominated because two unlike statistics were treated as one (#2773). Refused, naming the source, the row and the
+    objective."""
+    first = {}
+    for k in range(P.n):
+        desc = sets[P.oset[k]] if sets is not None and P.oset[k] in sets else None
+        if desc is None:
+            continue
+        ref = first.setdefault(P.case[k], (k, desc))
+        for o in OBJECTIVES:
+            if desc[o] != ref[1][o]:
+                j = ref[0]
+                raise Refusal(f"case {P.case[k]!r} mixes statistics: row {P.id[k]!r} (source {P.source[k]!r}) states objective {o} as "
+                              f"{desc[o].get('metric')} at scope {desc[o]['scope']}, and row {P.id[j]!r} (source {P.source[j]!r}) as "
+                              f"{ref[1][o].get('metric')} at scope {ref[1][o]['scope']}; a pair is labelled only between values of one definition (#2773, DEV-8)")
+
+
 def row_of_table(d, origin="base"):
     """A points-table row (one JSON object) as a point row. `source` names the ledger source of a row that is in no InferenceX unit; the
     table's own role string is carried in `table_role` and is never what decides a row's role (see Ledger.classify)."""
     m, s = d.get("measured"), d.get("simulated")
     return dict(id=str(d["id"]), case=d["case"], group=d["group"], unit=d.get("unit"), role=d.get("role") or "not_in_ledger", source=d.get("source"),
-                pair_rule=d.get("pair_rule", "all"), config=json.dumps(d.get("config")), external=bool(d.get("external", False)),
+                pair_rule=d.get("pair_rule", "all"), config=json.dumps(d.get("config")), external=bool(d.get("external", False)), objectives=d.get("objectives"),
                 ok=bool(d.get("ok", s is not None)),
                 V=[m[0], m[1], None if m[2] is None else -m[2]] if m else [None] * 3,
                 S=[s[0], s[1], None if s[2] is None else -s[2]] if s else [None] * 3,
@@ -176,26 +285,38 @@ def monotone(front, use_sim):
 
 class Pairs:
     """Every ordered pair of a points table, with features and labels: the rows any fit draws from. Internal rows
-    (points with a simulator) come first, then external rows (points of other sources, which no simulator ran)."""
+    (points with a simulator) come first, then external rows (points of other sources, which no simulator ran).
+
+    A pair joins two points of one case that hold the same role (D2): a pair of a fit point and a select point is never formed, so each pair is read
+    under one role and a fit reads fit pairs only (DEC-2, #2750). A pair is labelled on a front only when both points state each objective of the
+    front as the stage defines it (#2773); otherwise its label there is missing and no model reads it."""
 
     def __init__(self, P, eps):
         inner = np.where(~P.ext)[0]
         outer = np.where(P.ext)[0]
-        ia, ib = ordered_pairs(P.case, inner)
-        ea, eb = ordered_pairs(P.case, outer)
+        keys = np.array([f"{c}\x1f{r}" for c, r in zip(P.case, P.role)], dtype=object)
+        ia, ib = ordered_pairs(keys, inner)
+        ea, eb = ordered_pairs(keys, outer)
         if len(ea):
             drop = (P.pair_rule[ea] == "different_config") & (P.config[ea] == P.config[eb])
             ea, eb = ea[~drop], eb[~drop]
         self.ia, self.ib = np.concatenate([ia, ea]), np.concatenate([ib, eb])
+        self.role = P.role[self.ia]
         self.n_inner = len(ia)
         self.is_ext = np.arange(len(self.ia)) >= self.n_inner
         self.X = pair_features(P, self.ia, self.ib)
-        self.Y = {f: pair_labels(P, self.ia, self.ib, f, eps) for f in FRONTS}
+        self.Y = {}
+        for f, ks in FRONTS.items():
+            y = pair_labels(P, self.ia, self.ib, f, eps)
+            ok = P.adm[self.ia][:, list(ks)].all(1) & P.adm[self.ib][:, list(ks)].all(1)
+            y[~ok] = np.nan
+            self.Y[f] = y
         self.sim = self.is_ext | (P.ok[self.ia] & P.ok[self.ib])    # rows the simulator model learns from
 
-    def rows(self, include, kind):
-        """The rows of a fit whose two points are in `include` (a mask over points): the simulator model's or the fallback's."""
-        m = include[self.ia] & include[self.ib]
+    def rows(self, include, kind, roles=("fit",)):
+        """The rows of a fit whose two points are in `include` (a mask over points) and whose role is in `roles`: the simulator model's or the
+        fallback's. A fit reads role fit; selection reads role select (design 15.4)."""
+        m = include[self.ia] & include[self.ib] & np.isin(self.role, roles)
         if kind == "model":
             m &= self.sim
         return np.where(m)[0]
@@ -224,23 +345,79 @@ def fit_model(X, y, front, hp, use_sim):
     return clf
 
 
+def hp_of(hp, kind, front):
+    """The index into HPS of one model: hp is {front: index} (both models of the front) or {(kind, front): index}."""
+    return hp[(kind, front)] if (kind, front) in hp else hp[front]
+
+
 def fit_all(pairs, include, hp):
-    """Both models of each front on the pairs inside `include`. hp: {front: index into HPS}. -> models, fallbacks, hash, training record."""
+    """Both models of each front, fitted on the fit-role pairs inside `include` and on nothing else (design 15.4: a fit reads the role fit; a
+    select or validate pair is read only by its own job below). hp: see hp_of. -> models, fallbacks, hash, training record."""
     h = hashlib.sha256()
     h.update(json.dumps(FEATS).encode())
     models, fallbacks, record = {}, {}, {}
     for f in FRONTS:
         for kind in ("model", "fallback"):
-            rows = pairs.rows(include, kind)
+            rows = pairs.rows(include, kind, ("fit",))
             X, y = pairs.xy(rows, f, kind)
             h.update(f"{kind}|{f}|{X.shape}".encode())
             h.update(np.ascontiguousarray(X, np.float32).tobytes())
             h.update(np.ascontiguousarray(y, np.float32).tobytes())
-            clf = fit_model(X, y, f, HPS[hp[f]], kind == "model")
+            hpk = HPS[hp_of(hp, kind, f)]
+            clf = fit_model(X, y, f, hpk, kind == "model")
             (models if kind == "model" else fallbacks)[f] = clf
             record[f"{kind}-{f}"] = dict(rows=int(np.isfinite(y).sum()), positive_rate=float(np.nanmean(y)),
-                                         max_depth=HPS[hp[f]]["max_depth"], n_estimators=HPS[hp[f]]["n_estimators"])
+                                         max_depth=hpk["max_depth"], n_estimators=hpk["n_estimators"])
     return models, fallbacks, "sha256:" + h.hexdigest(), record
+
+
+def log_loss(y, p):
+    p = np.clip(np.asarray(p, float), 1e-12, 1 - 1e-12)
+    y = np.asarray(y, float)
+    return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)))
+
+
+SELECT_MIN = 100      # fewest labelled select pairs a model's form is chosen on; below it the form is the default and the record says so
+
+
+def select_job(pairs, include):
+    """The select job (design 15.4): each model's form is chosen among HPS by the log loss, on the select-role pairs, of the model fitted on the
+    fit-role pairs. Select pairs enter nothing else. A model with fewer than SELECT_MIN labelled select pairs (or only one label among them) keeps the
+    default form, and the record says why. -> ({(kind, front): index}, the record)."""
+    hp, record = {}, {}
+    for f in FRONTS:
+        for kind in ("model", "fallback"):
+            sel = pairs.rows(include, kind, ("select",))
+            Xs, ys = pairs.xy(sel, f, kind)
+            m = np.isfinite(ys)
+            rec = dict(select_pairs=int(m.sum()), loss=None)
+            if m.sum() >= SELECT_MIN and len(set(ys[m].tolist())) == 2:
+                X, y = pairs.xy(pairs.rows(include, kind, ("fit",)), f, kind)
+                loss = [log_loss(ys[m], fit_model(X, y, f, HPS[h], kind == "model").predict_proba(Xs[m])[:, 1]) for h in range(len(HPS))]
+                best = min(range(len(HPS)), key=lambda h: (loss[h], h != DEFAULT_HP))
+                rec.update(loss=loss, chosen=best)
+            else:
+                best = DEFAULT_HP
+                rec.update(chosen=best, reason=f"fewer than {SELECT_MIN} labelled select pairs, or one label among them: the default form")
+            hp[(kind, f)] = best
+            record[f"{kind}-{f}"] = rec
+    return hp, record
+
+
+def error_job(pairs, include, models, fallbacks):
+    """The error job (design 15.4): the typical error of the fitted models, on the validate-role pairs only. Nothing is fitted or chosen on them."""
+    out = {}
+    for f in FRONTS:
+        for kind, d in (("model", models), ("fallback", fallbacks)):
+            rows = pairs.rows(include, kind, ("validate",))
+            X, y = pairs.xy(rows, f, kind)
+            m = np.isfinite(y)
+            if not m.any():
+                out[f"{kind}-{f}"] = dict(validate_pairs=0, log_loss=None, accuracy=None)
+                continue
+            p = d[f].predict_proba(X[m])[:, 1]
+            out[f"{kind}-{f}"] = dict(validate_pairs=int(m.sum()), log_loss=log_loss(y[m], p), accuracy=float(((p > 0.5) == (y[m] > 0.5)).mean()))
+    return out
 
 
 # ------------------------------------------------------------------ the combined rule and its grades
@@ -323,7 +500,7 @@ def grade_cases(P, idx_by_case, systems, eps):
     tallies["all_points_rule"] = Tally()
     for case, idx in idx_by_case.items():
         for f, ks in FRONTS.items():
-            ok = np.isfinite(P.V[idx][:, list(ks)]).all(1)
+            ok = np.isfinite(P.V[idx][:, list(ks)]).all(1) & P.adm[idx][:, list(ks)].all(1)
             sub = idx[ok]
             if len(sub) < 2:
                 continue
@@ -485,28 +662,50 @@ def case_of(doc):
     return group, f"{group}|{tag}"
 
 
-def operator_row(name, measured, simulated, mark, ctx):
-    """One point of the operator's runs."""
+OPERATOR_SET = "stage"      # an operator's point states its objectives as the stage defines them: they are read from the figures of the stage's own metrics
+
+
+def run_blis(blis, args, what):
+    """Run `blis ARGS` and return its standard output, or refuse with its standard error."""
+    try:
+        return subprocess.run([blis, *args], capture_output=True, text=True, check=True).stdout
+    except OSError as e:
+        raise Refusal(f"{what}: cannot run {blis} ({e})") from e
+    except subprocess.CalledProcessError as e:
+        raise Refusal(f"{what}: `blis {' '.join(args[:3])} ...` failed: {(e.stderr or '').strip()[-1500:]}") from e
+
+
+def results_figures(blis, paths):
+    """-> {point name: {figure: value or None}}: the seven case figures of each Result, as `blis front figures` derives them (#2776). The writer
+    computes none of them itself, so training and serving cannot diverge."""
+    if not blis:
+        raise Refusal("a point's case figures are derived by `blis front figures`: give --blis PATH (`blis front fit` gives it)")
+    out = {}
+    for i in range(0, len(paths), 100):
+        doc = json.loads(run_blis(blis, ["front", "figures", *paths[i:i + 100]], "the case figures"))
+        out.update(doc["points"])
+    return out
+
+
+def operator_row(name, measured, simulated, mark, figs):
+    """One point of the operator's runs. figs: its seven case figures (results_figures)."""
     x, tpot, ttft = (figure(measured, m) for m in (METRIC_X, METRIC_I, METRIC_T))
-    V = [math.log(x) if x else None, math.log(1000 / tpot) if tpot else None, -math.log(ttft) if ttft else None]
+    V = [math.log(x) if x else None, math.log(MS_PER_S / tpot) if tpot else None, -math.log(ttft) if ttft else None]
     S = [None, None, None]
     ok = False
     if simulated is not None and simulated.get("kind") != "Refusal":
         sx, si, st = (figure(simulated, m) for m in (METRIC_X, METRIC_I, METRIC_T))
-        S = [math.log(sx) if sx else None, math.log(1000 / si) if si else None, -math.log(st) if st else None]
+        S = [math.log(sx) if sx else None, math.log(MS_PER_S / si) if si else None, -math.log(st) if st else None]
         ok = bool(sx and si)
     group, case = case_of(measured)
     c = configuration(measured)
-    pts = dict(c, lconc=concurrency_of(measured), engine=1.0 if (measured.get("engine") or {}).get("kind") == "sglang" else 0.0,
-               m_tot=None, m_act=None, c_hbm=None, c_bw=None, c_fp8=None, lisl=None, losl=None)
-    for key in ("*", name):
-        pts.update({k: v for k, v in (ctx.get(key) or {}).items() if v is not None})
+    pts = dict(c, lconc=concurrency_of(measured), engine=1.0 if (measured.get("engine") or {}).get("kind") == "sglang" else 0.0, **figs)
     if math.isnan(pts["lconc"]) and simulated is not None:
         pts["lconc"] = concurrency_of(simulated)
     if not (measured.get("input") or {}).get("deployment", {}).get("pools"):
         raise Refusal(f"the measured Result {name!r} states no deployment")
     return dict(id=name, case=mark.get("case") or case, group=mark.get("group") or group, unit=mark.get("unit") or name,
-                role=mark["role"], pair_rule="all", config=json.dumps(None), external=False, ok=ok, V=V, S=S,
+                role=mark["role"], pair_rule="all", config=json.dumps(None), external=False, ok=ok, V=V, S=S, objectives=OPERATOR_SET,
                 origin="operator", **{k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in pts.items()})
 
 
@@ -532,30 +731,17 @@ def read_roles(path, names):
     return out
 
 
-# The case properties --context may state, as blis front --context reads them; any other key is refused (no data-source input, DEC-4).
-CONTEXT_KEYS = ("m_tot", "m_act", "c_hbm", "c_bw", "c_fp8", "lisl", "losl")
-
-
-def read_context(path):
-    ctx = json.load(open(path))
-    for name, entry in ctx.items():
-        bad = sorted(set(entry or {}) - set(CONTEXT_KEYS))
-        if bad:
-            raise Refusal(f"--context {path}: entry {name!r} states {', '.join(bad)}; the keys are {', '.join(CONTEXT_KEYS)}")
-    return ctx
-
-
-def read_operator(a):
+def read_operator(a, blis):
     measured, mdigest = read_dir(a.measured, "measured")
     simulated, sdigest = read_dir(a.simulated, "simulated") if a.simulated else ({}, None)
-    ctx = read_context(a.context) if a.context else {}
     marks = read_roles(a.roles, sorted(measured))
     stray = sorted(set(simulated) - set(measured))
     if stray:
         raise Refusal(f"--simulated holds documents with no measured run: {', '.join(stray[:5])}")
-    rows = [operator_row(n, measured[n], simulated.get(n), marks[n], ctx) for n in sorted(measured)]
-    return rows, dict(measured_sha256=mdigest, simulated_sha256=sdigest, roles_sha256=sha_file(a.roles),
-                      context_sha256=sha_file(a.context) if a.context else None, points=len(rows))
+    paths = {glob_name: p for p, glob_name in ((p, load_doc(p).get("name")) for p in sorted(glob.glob(os.path.join(a.measured, "*"))) if os.path.isfile(p) and p.rsplit(".", 1)[-1] in ("json", "yaml", "yml"))}
+    figs = results_figures(blis, [paths[n] for n in sorted(measured)])
+    rows = [operator_row(n, measured[n], simulated.get(n), marks[n], figs[n]) for n in sorted(measured)]
+    return rows, dict(measured_sha256=mdigest, simulated_sha256=sdigest, roles_sha256=sha_file(a.roles), points=len(rows))
 
 
 # ------------------------------------------------------------------ the shipped training data, by pointer
@@ -584,10 +770,20 @@ class Ledger:
             self.fit, self.anchor = self._published("fit"), self._published("anchor")
             self.side, self.units = self._legacy(), self._units("inferencex")
             self.training_only, self.sources = self._rules()
+            self._source_units = {}
         except OSError as e:
             raise Refusal(f"the ledger {path} cannot be read ({e}); --ledger names a catalog/ledger directory") from e
         if not (self.fit and self.anchor and self.units):
             raise Refusal(f"the ledger {path} holds no published fit or anchor list, or no InferenceX units")
+
+    def source_units(self, source):
+        """The unit ids of a training-only source, read when a row of it is first classified."""
+        if source not in self._source_units:
+            try:
+                self._source_units[source] = self._units(source)
+            except OSError as e:
+                raise Refusal(f"the ledger {self.path} has no unit list for the source {source!r} ({e})") from e
+        return self._source_units[source]
 
     def _published(self, role):
         ids, on = set(), False
@@ -647,31 +843,37 @@ class Ledger:
         return {"FIT": "select", "HELD": "held"}.get(self.side.get(unit), "undetermined")
 
     def classify(self, row):
-        """-> (keep, role, why) of a base row. A row trains only when its unit is in the ledger with role fit or select (the role is the ledger's,
-        and a table that states another is refused), or when it is a row of a source the ledger classifies as training-only. Any other row is left
-        out, with the reason."""
+        """-> (keep, role, why) of a base row. Every row names a ledger unit, or it is refused (DEC-2: a point with no ledger unit is refused, never kept
+        and never silently left out). A row trains only when its unit is in the ledger with role fit or select (the role is the ledger's, and a table that
+        states another is refused); a row of a training-only source needs its unit on the published fit list to be a fit row, and no such list holds one
+        yet, so its role is undetermined. Any other row is left out of every fit, with the reason."""
         unit, source = row.get("unit"), row.get("source")
+        if not unit:
+            raise Refusal(f"DEC-2: row {row.get('id')!r} (source {source or 'inferencex'}) names no ledger unit; a point with no ledger unit is refused. "
+                          f"Give it the unit of the measurement it states, or leave it out of the table")
         if source:
             if source not in self.sources:
-                return False, "unknown_source", "unknown_source"
+                raise Refusal(f"DEC-2: row {row.get('id')!r} names the source {source!r}, which the ledger does not list")
             if source not in self.training_only:
-                return False, "source_not_training_only", "source_not_training_only"
-            if unit:
-                return False, "unit_on_a_source_row", "a_training_only_source_row_names_a_unit"
-            return True, "training_only_source", ""
-        if not unit:
-            return False, "not_in_ledger", "no_ledger_unit"
+                raise Refusal(f"DEC-2: row {row.get('id')!r} names the source {source!r}, which the ledger does not classify as training-only")
+            if unit not in self.source_units(source):
+                raise Refusal(f"DEC-2: row {row.get('id')!r}: unit {unit} is not a unit of the source {source!r} in the ledger")
+            role = "fit" if unit in self.fit else "undetermined"
+            if row.get("role") not in (role, None):
+                raise Refusal(f"DEC-2: the table says row {row.get('id')!r} has role {row.get('role')!r}, and the ledger says its unit has role {role}")
+            return role in KEEP_ROLES, role, "" if role in KEEP_ROLES else "training_only_unit_role_not_published"
         role = self.role(unit)
         if role is None:
-            return False, "not_in_ledger", "unit_not_in_the_ledger"
+            raise Refusal(f"DEC-2: row {row.get('id')!r}: unit {unit} is not in the ledger's unit list; a point with no ledger unit is refused")
         if row.get("role") not in (role, None):
             raise Refusal(f"DEC-2: the table says row {row.get('id')!r} has role {row.get('role')!r}, and the ledger says its unit has role {role}")
         return role in KEEP_ROLES, role, "" if role in KEEP_ROLES else role
 
 
-def read_base(pointer_path, ledger=None):
-    """Read the table a pointer names, after checking its digest. -> (rows, record). The rows are used and dropped; the artifact keeps the pointer and digest.
-    Every row is checked against the ledger (DEC-2): its `keep`, `role` and `why` are the ledger's."""
+def read_base(pointer_path, ledger=None, registry=None):
+    """Read the table a pointer names, after checking its digest. -> (rows, record, sets). The rows are used and dropped; the artifact keeps the pointer and digest.
+    Every row is checked against the ledger (DEC-2): its `keep`, `role` and `why` are the ledger's, and a row with no ledger unit is refused. The pointer
+    states the objective sets (#2773), checked against the registry; a row names the set that says what each of its objectives is."""
     ptr = json.load(open(pointer_path))
     if ptr.get("kind") != "TrainingDataPointer" or not ptr.get("sha256"):
         raise Refusal(f"{pointer_path}: not a TrainingDataPointer with a sha256")
@@ -684,6 +886,9 @@ def read_base(pointer_path, ledger=None):
     got = sha_file(path)
     if got != ptr["sha256"]:
         raise Refusal(f"the training table {path} has sha256 {got}, and its pointer says {ptr['sha256']}")
+    if not ptr.get("objective_sets"):
+        raise Refusal(f"{pointer_path}: the pointer states no objective_sets, so no row says what its objectives are (#2773)")
+    sets = read_objective_sets(ptr["objective_sets"], registry, pointer_path)
     ledger = ledger or Ledger(DEFAULT_LEDGER)
     opener = gzip.open if path.endswith(".gz") else open
     rows, left_out = [], collections.Counter()
@@ -696,30 +901,63 @@ def read_base(pointer_path, ledger=None):
                 r.update(keep=keep, role=role, why=why)
                 left_out[why] += 0 if keep else 1
                 rows.append(r)
-    return rows, dict(pointer=ptr, table_sha256=got, rows=len(rows), left_out_by_reason={k: v for k, v in sorted(left_out.items()) if v})
+    return rows, dict(pointer=ptr, table_sha256=got, rows=len(rows), left_out_by_reason={k: v for k, v in sorted(left_out.items()) if v}), sets
 
 
-def case_context(P, names=None):
-    """The case figures the base table's rows carry, by model and by chip (the stage's `case_context`): what each model and chip had in the
-    training rows, so that `blis front` gives a candidate the same figures. A model with no size in the table is listed with null sizes (the
-    trees were fitted with it missing). `names` is the pointer's `case_names`: {"models": {key: [catalog names]}, "chips": {...}}."""
-    names = names or {}
+def derived_figures(blis, names):
+    """-> ({model key: (m_tot, m_act)}, {chip key: (c_hbm, c_bw, c_fp8)}): what `blis front figures` derives from the catalog for the table's model and chip keys
+    (the pointer's `case_names`; a chip key with no names is a catalog name itself). The names that stand for one key must agree: a quantised variant of a
+    model has the same sizes, and a drafter's graph is not the model's."""
+    if not blis:
+        raise Refusal("the case figures of the table's models and chips are checked against `blis front figures`: give --blis PATH (`blis front fit` gives it)")
+    mnames = {k: sorted(v) for k, v in (names.get("models") or {}).items()}
+    cnames = {k: sorted(v) for k, v in (names.get("chips") or {}).items()}
+    cnames = {k: cnames.get(k, [k]) for k in sorted(set(cnames) | set(CHIP_KEYS))}
+    args = ["front", "figures"] + [x for v in mnames.values() for n in v for x in ("--model", n)] + [x for v in cnames.values() for n in v for x in ("--chip", n)]
+    doc = json.loads(run_blis(blis, args, "the catalog figures of the table's models and chips"))
     models, chips = {}, {}
-    fin = lambda v: None if v != v else float(v)
+    for key, ns in mnames.items():
+        vals = {n: (doc["models"][n]["m_tot"], doc["models"][n]["m_act"]) for n in ns}
+        if max(abs(a - b) for v in vals.values() for a, b in zip(v, next(iter(vals.values())))) > 1e-3:
+            raise Refusal(f"the table's model {key!r} stands for catalog names whose figures differ: {vals}")
+        models[key] = next(iter(vals.values()))
+    for key, ns in cnames.items():
+        vals = {n: (doc["chips"][n]["c_hbm"], doc["chips"][n]["c_bw"], doc["chips"][n]["c_fp8"]) for n in ns}
+        if len(set(vals.values())) > 1:
+            raise Refusal(f"the table's chip {key!r} stands for catalog names whose figures differ: {vals}")
+        chips[key] = next(iter(vals.values()))
+    return models, chips
+
+
+CHIP_KEYS = ("h100", "h200", "b200", "b300", "gb200", "gb300")     # the chips of the training table; each is a catalog name unless the pointer's case_names says otherwise
+FIGURE_TOL = 1e-9
+
+
+def check_row_figures(P, models, chips):
+    """The table's case figures are the ones `blis front` derives (#2776): a base row whose model or chip figures differ from what the function gives for its
+    model and chip is refused, naming the row and the figure. A row whose model or chip the pointer does not name cannot be checked and is refused."""
     for k in np.where(P.origin == "base")[0]:
         if "|" not in P.group[k]:
-            continue
+            raise Refusal(f"row {P.id[k]!r}: group {P.group[k]!r} is not model|chip")
         model, chip = P.group[k].split("|", 1)
-        if model.startswith("other:"):
-            continue
-        m = (fin(P.m_tot[k]), fin(P.m_act[k]))
-        c = (fin(P.c_hbm[k]), fin(P.c_bw[k]), fin(P.c_fp8[k]))
-        for table, key, val, what in ((models, model, m, "model"), (chips, chip, c, "chip")):
-            if table.setdefault(key, val) != val:
-                raise Refusal(f"the table gives the {what} {key!r} two sets of case figures, {table[key]} and {val}")
-    out_models = {k: dict(m_tot=v[0], m_act=v[1], **({"names": sorted(names["models"][k])} if k in names.get("models", {}) else {})) for k, v in sorted(models.items())}
-    out_chips = {k: dict(c_hbm=v[0], c_bw=v[1], c_fp8=v[2], **({"names": sorted(names["chips"][k])} if k in names.get("chips", {}) else {}))
-                 for k, v in sorted(chips.items()) if None not in v}
+        if model not in models or chip not in chips:
+            raise Refusal(f"row {P.id[k]!r} (source {P.source[k]!r}): its {'model ' + repr(model) if model not in models else 'chip ' + repr(chip)} "
+                          f"is in the pointer's case_names under no catalog name, so its case figures cannot be checked against the catalog (#2776)")
+        for name, got, want in (("m_tot", P.m_tot[k], models[model][0]), ("m_act", P.m_act[k], models[model][1]), ("c_hbm", P.c_hbm[k], chips[chip][0]),
+                                ("c_bw", P.c_bw[k], chips[chip][1]), ("c_fp8", P.c_fp8[k], chips[chip][2])):
+            if not abs(got - want) <= FIGURE_TOL:      # a NaN fails the test too
+                raise Refusal(f"row {P.id[k]!r} (source {P.source[k]!r}): {name} is {got} in the table and the catalog gives {want} for {model if name[0] == 'm' else chip}; "
+                              f"the table's figures are the function's (blis front figures), so training and use cannot diverge (#2776)")
+
+
+def case_context(P, names, models, chips):
+    """The case figures the stage was fitted on, by model and by chip (the artifact's `case_context`): a record, never an input of `blis front`, equal to
+    the figures the function derives for every model and chip of the training data (check_row_figures held every row to them)."""
+    used_models = sorted({g.split("|", 1)[0] for g in P.group[P.origin == "base"]} & set(models))
+    used_chips = sorted({g.split("|", 1)[1] for g in P.group[P.origin == "base"]} & set(chips))
+    out_models = {k: dict(m_tot=models[k][0], m_act=models[k][1], names=sorted(names["models"][k])) for k in used_models}
+    out_chips = {k: dict(c_hbm=chips[k][0], c_bw=chips[k][1], c_fp8=chips[k][2], **({"names": sorted(names["chips"][k])} if k in (names.get("chips") or {}) else {}))
+                 for k in used_chips}
     return dict(models=out_models, chips=out_chips)
 
 
@@ -839,13 +1077,18 @@ def cases_of(P, mask):
 
 
 def certification_bounds(P, include, alpha, min_pairs, eps):
-    """The certification of an artifact (DEC-2: the points `include` marks as training rows, and nothing else): per front, the bound and the
-    pairs behind it."""
+    """The certification of an artifact (DEC-2: the fit-role points `include` marks, and nothing else): per front, the bound and the
+    pairs behind it. A point that does not state the front's objectives as the stage defines them is not in the front's sample (#2773)."""
     out = {}
+    fit_points = include & (P.role == "fit")        # the bound is estimated from the fit-role pairs of a case, as a model is: a quantile of a sample is a fit
     for f in FRONTS:
         errs = []
-        for idx in cases_of(P, include).values():
-            sim, meas, cfg, conc = front_arrays(P, np.array(idx), f)
+        ks = list(FRONTS[f])
+        for idx in cases_of(P, fit_points).values():
+            idx = np.array([k for k in idx if P.adm[k, ks].all()])
+            if len(idx) < 2:
+                continue
+            sim, meas, cfg, conc = front_arrays(P, idx, f)
             errs.append(training_errors(sim, meas, cfg, conc, eps))
         errs = np.concatenate(errs) if errs else np.zeros(0)
         out[f] = dict(bound=bound_of(errs, alpha, min_pairs), pairs=int(len(errs)))
@@ -883,30 +1126,6 @@ def fold_masks(P, key_col, fold, base_only):
     in_fold = np.array([key_col[k] in fold for k in range(P.n)])
     graded = in_fold & (~P.ext if base_only else (P.origin == "operator"))
     return in_fold, graded
-
-
-def select_hp(P, pairs, include, graded_keys, key_col, n_folds, eps):
-    """Per front, the hyper-parameters with the best mean held-out front F1 of the combined rule over inner folds of the operator's units."""
-    folds = folds_of([key_col[k] for k in np.where(include & (P.origin == "operator"))[0]], n_folds)
-    if len(folds) < 2:
-        return {f: DEFAULT_HP for f in FRONTS}, None
-    score = {(h, f): [] for h in range(len(HPS)) for f in FRONTS}
-    for fold in folds:
-        left_out, graded = fold_masks(P, key_col, fold, False)
-        inc = include & ~left_out
-        cases = case_index(P, np.where(include & graded)[0])
-        for h in range(len(HPS)):
-            models, fallbacks, _, _ = fit_all(pairs, inc, {f: h for f in FRONTS})
-            g = grade_cases(P, cases, {"decision_stage": system_combined(models, fallbacks)}, eps)["decision_stage"]
-            for f in FRONTS:
-                if g[f]["front_f1"] is not None:
-                    score[(h, f)].append(g[f]["front_f1"])
-    best, votes = {}, {}
-    for f in FRONTS:
-        means = [np.mean(score[(h, f)]) if score[(h, f)] else -1.0 for h in range(len(HPS))]
-        best[f] = int(np.argmax(means)) if max(means) >= 0 else DEFAULT_HP
-        votes[f] = means
-    return best, votes
 
 
 def case_index(P, idx):
@@ -954,10 +1173,7 @@ def cross_validate(P, pairs, include, a, hp, eps):
     for fold in folds:
         left_out, graded = fold_masks(P, key_col, fold, base_only)
         inc = include & ~left_out
-        fold_hp = hp
-        if a.select_hyper_parameters:
-            fold_hp, _ = select_hp(P, pairs, inc, None, key_col, a.folds, eps)
-        models, fallbacks, _, _ = fit_all(pairs, inc, fold_hp)
+        models, fallbacks, _, _ = fit_all(pairs, inc, hp)
         cases = case_index(P, np.where(graded)[0] if base_only else np.where(include & graded)[0])
         fold_cert = certification_bounds(P, inc, a.alpha, a.min_pairs, math.log(1 + eps))
         for f in FRONTS:
@@ -1032,19 +1248,32 @@ def default_replaces():
 def run(a):
     eps = a.epsilon
     commit = writer_commit(a.writer_commit)
-    rows, op_rec = read_operator(a) if a.measured else ([], None)
-    base_rec = None
+    blis = a.blis or os.environ.get("BLIS_FRONTFIT_BLIS")
+    registry = load_registry(blis, a.registry)
+    stage = stage_descriptors(registry)
+    sets = {OPERATOR_SET: stage}
+    rows, op_rec = read_operator(a, blis) if a.measured else ([], None)
+    base_rec, base_sets = None, {}
     if a.base:
-        brows, base_rec = read_base(a.base, Ledger(a.ledger))
+        brows, base_rec, base_sets = read_base(a.base, Ledger(a.ledger), registry)
+        sets.update(base_sets)
         rows = brows + rows
     if not rows:
         raise Refusal("there is nothing to fit: give --measured, or --base alone to write the shipped stage")
-    P = Points(rows)
+    P = Points(rows, sets, stage)
+    check_case_descriptors(P, sets)
+    figures = None
+    if a.base:
+        names = base_rec["pointer"].get("case_names")
+        if not names:
+            raise Refusal(f"{a.base}: the pointer states no case_names, so the table's case figures cannot be checked against the catalog (#2776)")
+        figures = derived_figures(blis, names)
+        check_row_figures(P, *figures)
     pairs = Pairs(P, eps)
     left_out = excluded_points(P)
     include = ~left_out
     dropped = int(left_out.sum())
-    all_rows = pairs.rows(include, "fallback")
+    all_rows = pairs.rows(include, "fallback", ("fit", "select", "validate"))
     used = sorted(set(pairs.ia[all_rows].tolist()) | set(pairs.ib[all_rows].tolist()))
     role_check(P, used)
     units = {}
@@ -1052,29 +1281,40 @@ def run(a):
         units[P.unit[k] or "rec:" + P.id[k]] = P.role[k]
     counts = collections.Counter(units.values())
     if a.measured and not any(P.origin[k] == "operator" for k in used):
-        raise Refusal("none of the operator's points forms a pair with another: a case needs at least two points")
-    hp, votes = {f: DEFAULT_HP for f in FRONTS}, None
-    if a.select_hyper_parameters:
-        hp, votes = select_hp(P, pairs, include, None, P.group if a.cv_by == "group" else P.case, a.folds, eps)
+        raise Refusal("none of the operator's points forms a pair with another of its role: a case needs at least two points of one role")
+    hp, selection = select_job(pairs, include)            # the select job: forms chosen on select pairs only
     grades, cv = cross_validate(P, pairs, include, a, hp, eps)     # DEC-5: graded before anything is written
     models, fallbacks, digest, training = fit_all(pairs, include, hp)
+    error = error_job(pairs, include, models, fallbacks)           # the error job: validate pairs only
     certification = certification_bounds(P, include, a.alpha, a.min_pairs, math.log(1 + eps))
     import xgboost
-    chosen = dict(learner=LEARNER, hyper_parameters_simulator_model={f: HPS[hp[f]] for f in FRONTS},
-                  hyper_parameters_fallback={f: HPS[hp[f]] for f in FRONTS}, training=training,
+    chosen = dict(learner=LEARNER, hyper_parameters_simulator_model={f: HPS[hp[("model", f)]] for f in FRONTS},
+                  hyper_parameters_fallback={f: HPS[hp[("fallback", f)]] for f in FRONTS}, training=training, selection=selection, error=error,
+                  objectives=dict(stage=stage, rows_by_objective_set=_rows_by_set(P)),
                   ledger=dict(units_by_role=dict(counts), rows_left_out=dropped,
                               rows_left_out_by_reason=(base_rec or {}).get("left_out_by_reason", {}),
-                              rule="a base row trains only when its unit is in the ledger with role fit or select, or it is a row of a source the ledger classifies as training-only"),
+                              rule="every row names a ledger unit, or it is refused; a fit reads the units of role fit, and a pair joins two points of one role; "
+                                   "the select job reads role select and the error job role validate"),
                   sources=dict(operator=op_rec, base=base_rec and dict(pointer=base_rec["pointer"], table_sha256=base_rec["table_sha256"], rows=base_rec["rows"])),
                   cross_validation=cv,
                   writer=dict(tool="frontfit", version=WRITER_VERSION, xgboost=xgboost.__version__, numpy=np.__version__))
-    if votes:
-        chosen["inner_fold_mean_f1_by_hyper_parameters"] = {f: [float(v) for v in votes[f]] for f in FRONTS}
+    context = case_context(P, base_rec["pointer"]["case_names"], *figures) if figures else None
+    fit_rows = pairs.rows(include, "fallback")              # the support is that of the points that trained a model: the fit-role pairs
+    fit_used = set(pairs.ia[fit_rows].tolist()) | set(pairs.ib[fit_rows].tolist())
     art = write_artifact(a.out, models, fallbacks, digest, dict(fit=counts.get("fit", 0), select=counts.get("select", 0),
-                         validate=counts.get("validate", 0)), eps, commit, chosen, grades, certification,
-                         case_context(P, (base_rec["pointer"].get("case_names") if base_rec else None)),
-                         training_support(P, np.isin(np.arange(P.n), used)))
+                         validate=counts.get("validate", 0)), eps, commit, chosen, grades, certification, context,
+                         training_support(P, np.isin(np.arange(P.n), sorted(fit_used))))
     return art
+
+
+def _rows_by_set(P):
+    """How many points of each source state each objective set, and which of the stage's objectives each set matches (what a training value means)."""
+    out = collections.OrderedDict()
+    for k in range(P.n):
+        key = f"{P.source[k] or ('external' if P.ext[k] else 'decision')}|{P.oset[k]}"
+        e = out.setdefault(key, dict(points=0, admitted_objectives=[o for o, ok in zip(OBJECTIVES, P.adm[k]) if ok]))
+        e["points"] += 1
+    return dict(out)
 
 
 def parser():
@@ -1082,16 +1322,16 @@ def parser():
     ap.add_argument("--measured", help="directory of the measured Result documents")
     ap.add_argument("--simulated", help="directory of the simulator's Result or refusal documents, matched by name")
     ap.add_argument("--roles", help="JSON file marking each point's role: fit, select or validate")
-    ap.add_argument("--context", help="JSON file of case properties, as `blis front --context`")
+    ap.add_argument("--blis", help="a blis binary: it derives each point's case figures (`blis front figures`) and states the metric registry (`blis metrics --json`); "
+                    "`blis front fit` gives its own (default: $BLIS_FRONTFIT_BLIS)")
+    ap.add_argument("--registry", help="the output of `blis metrics --json`, instead of running --blis for it")
     ap.add_argument("--base", help="pointer to the shipped training data's points table (with no --measured: fit the shipped stage from it alone)")
     ap.add_argument("--ledger", default=DEFAULT_LEDGER, help="the catalog/ledger directory every base row is checked against (default: this checkout's)")
     ap.add_argument("--out", help="directory to write the artifact into")
-    ap.add_argument("--add-certification", metavar="DIR", help="add the certification bounds to the artifact in DIR from the training data named by --base, and change nothing else (version 2 becomes 3)")
     ap.add_argument("--add-training-support", metavar="DIR", help="add the training support to the artifact in DIR from the training data named by --base, and change nothing else")
     ap.add_argument("--replaces", default=None, help="the artifact this one would replace, graded beside it (default: the shipped one; none)")
     ap.add_argument("--cv-by", choices=("group", "case"), default="group", help="hold out whole model-chip groups (default) or whole cases")
     ap.add_argument("--folds", type=int, default=0, help="number of hold-out parts; 0 holds out one unit at a time")
-    ap.add_argument("--select-hyper-parameters", action="store_true", help="choose each front's hyper-parameters on inner folds; default: the shipped artifact's")
     ap.add_argument("--alpha", type=float, default=ALPHA, help="certification level: a pair is certified when its margin exceeds the 1 - alpha quantile of the separating error of the training pairs")
     ap.add_argument("--min-pairs", type=int, default=MIN_PAIRS, help="fewest training pairs a front's bound may rest on; below it the front certifies nothing")
     ap.add_argument("--epsilon", type=float, default=EPSILON, help="dominance tolerance of the labels; blis front must use the same")
@@ -1099,38 +1339,19 @@ def parser():
     return ap
 
 
-def add_certification(a):
-    """Give an artifact written without bounds its certification, from the training rows of its own training data. The models are not touched."""
-    if not a.base:
-        raise Refusal("--add-certification reads the training data the artifact was fitted on: give --base")
-    path = os.path.join(a.add_certification, "artifact.json")
-    art = json.load(open(path))
-    if art.get("certification") is not None or art.get("schema_version") != 2:
-        raise Refusal(f"{path}: only a version 2 artifact without certification can be given bounds")
-    rows, rec = read_base(a.base, Ledger(a.ledger))
-    P = Points(rows)
-    left_out = excluded_points(P)
-    art["certification"] = certification_bounds(P, ~left_out, a.alpha, a.min_pairs, math.log(1 + art["epsilon"]))
-    art["schema_version"] = 3
-    art.setdefault("chosen", {})["certification_source"] = dict(pointer=rec["pointer"], table_sha256=rec["table_sha256"], rows=rec["rows"],
-                                                                 rows_left_out=int(left_out.sum()), writer=dict(tool="frontfit", version=WRITER_VERSION))
-    with open(path, "w") as f:
-        json.dump(art, f, indent=1)
-        f.write("\n")
-    return art
-
-
 def add_training_support(a):
     """Give an artifact written without a training support the support of its own training data, and change nothing else: the models, the
-    certification and every other field are left as they are. The rows that trained it are the rows of the table that form a pair."""
+    certification and every other field are left as they are. The rows that trained it are the fit-role rows of the table that form a pair."""
     if not a.base:
         raise Refusal("--add-training-support reads the training data the artifact was fitted on: give --base")
     path = os.path.join(a.add_training_support, "artifact.json")
     art = json.load(open(path))
     if "training_support" in art:
         raise Refusal(f"{path}: the artifact already records its training support")
-    rows, rec = read_base(a.base, Ledger(a.ledger))
-    P = Points(rows)
+    registry = load_registry(a.blis or os.environ.get("BLIS_FRONTFIT_BLIS"), a.registry)
+    stage = stage_descriptors(registry)
+    rows, rec, sets = read_base(a.base, Ledger(a.ledger), registry)
+    P = Points(rows, sets, stage)
     include = ~excluded_points(P)
     pairs = Pairs(P, art["epsilon"])
     sel = pairs.rows(include, "fallback")
@@ -1147,10 +1368,6 @@ def main(argv=None):
     if a.add_training_support:
         art = add_training_support(a)
         print(f"wrote {a.add_training_support}/artifact.json: training support {json.dumps(art['training_support'])}")
-        return
-    if a.add_certification:
-        art = add_certification(a)
-        print(f"wrote {a.add_certification}/artifact.json: certification {json.dumps(art['certification'])}")
         return
     for flag in ("out",) + (("measured", "roles") if not a.base else ()):
         if not getattr(a, flag):
