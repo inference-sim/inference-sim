@@ -67,7 +67,8 @@ Every finding has a severity:
   - a broken contract, consumer or invariant;
   - a failing or vacuous test (one that passes without the fix);
   - a false claim in docs, comments or the PR body that a reader would likely act on wrongly, with nothing to catch the mistake (a false claim in the PR body about what the change does is always high);
-  - something the closed issue asks for that the PR doesn't do.
+  - something the closed issue asks for that the PR doesn't do;
+  - a step the change requires that cannot run on the base: a file, skill, workflow, flag or command it names that is not on the base branch (`git cat-file -e origin/<base>:<path>` in `pr-head/`), or a PR it says it depends on that is not merged. It stays open until the base holds what is needed; the author's promise of a merge order does not fix it.
 - **medium** (important): a real weakness that is not wrong today. Examples: a missing test for a case the code handles, an edge case that is unguarded but not reachable from the CLI, an unclear error message, a misleading comment, or a false claim in docs where the main docs are right or a check refuses the wrong use.
 - **low** (nice to have): clearer code, a smaller change, better naming, a cheap simplification.
 
@@ -109,8 +110,8 @@ Nothing is reported unless it is proven. This applies to your own ideas, to suba
 Read `others.json` before writing any finding. Never post a point someone already made, by a person or by another bot, even in other words, and never post that you agree with one.
 
 - **Their point holds** at the requested depth: add it as a finding with `ref` set to their comment's `id`, `source` set to their login, and a `body` of one to three lines with your own evidence. The workflow posts nothing for it. It tracks it like your own: an open critical or high one blocks approval, and if the bot had approved, the workflow withdraws the approval and names the point and who raised it. Leave it out of `summary`. If you found more than they said (another instance, a wider effect), that part is your own finding.
-- **Their point asks for a change and doesn't hold:** reply to their comment, politely, with the evidence: "This holds at `abc1234`: `x.go:40` already checks it, and `go test ./x -run TestY` passes." One reply per point; don't argue a point twice.
-- **Their point is minor, a question, or already fixed:** say nothing about it.
+- **Their point asks for a change and doesn't hold:** reply to their comment, politely, with the evidence: "This holds at `abc1234`: `x.go:40` already checks it, and `go test ./x -run TestY` passes." One reply per point; don't argue a point twice. The PR body, the author's word and a summary of a discussion are not evidence against a point: read the code or the cited source. A critical or high point you cannot refute counts as holding.
+- **Their point is minor, a question, or already fixed:** say nothing about it. A point is fixed only when the head shows it, or the condition it names is true now (a dependency is merged), never because the author agreed or promised.
 
 ## A first review (`mode: start`)
 
@@ -129,6 +130,8 @@ Read `others.json` before writing any finding. Never post a point someone alread
    | user-visible text: help, labels, units, docs, comments | `pr-review-toolkit:comment-analyzer`, plus: every label and help line says what the code does |
    | types or interfaces | `pr-review-toolkit:type-design-analyzer` |
    | a design or specification document | **contract completeness**: everything the prose says is declared, read or refused exists in the interfaces shown; and **cross-section consistency**: each new rule, check or ban against every existing section it touches |
+   | a procedure an agent or person follows: a skill, runbook, checklist or agent prompt | **walk-through**: follow each step as whoever runs it, where it runs (CI is Linux). Every command, flag and path exists on the base or in this PR; every gate is decidable (a written threshold, the statistic, repeats against noise); no two rules contradict; the evidence a review judges exists before that review; the procedure always ends at "done" or a stated refusal |
+   | accuracy, coefficients, refits, measurements, held-out data or the dashboard | **evaluation integrity**, against the substrate's invariant registry (see "BLIS checks") |
 3. Apply the BLIS checks below that the diff touches. In another repository, read its own `CLAUDE.md`/`AGENTS.md` and apply those rules instead; the BLIS checks then apply only to claims about BLIS.
 4. Prove each candidate (above). Keep the proven findings at the requested depth.
 5. Write the result. Number findings from 1.
@@ -170,10 +173,14 @@ Apply the ones the diff touches. The linked documents are the source; read them,
   - dependencies are pinned by release tag or pushed head;
   - no internal names appear in public files.
 - **Docs and comments** are current after the change. CLAUDE.md holds operating context only.
-- **Accuracy claims:**
+- **The substrate's invariant registry** (`substrate/contracts/invariants/*.yaml`): every ID a changed file, the PR or its issue names, and the families whose scope the change touches (DEV, D, X, VAL, VLM, FID and the rest).
+- **Accuracy claims and evaluation:**
   - the same quantity is compared on the same points;
-  - the gates were declared before the data;
-  - the held-out evidence comes from a script;
+  - the gates were declared before the data (X8);
+  - the held-out evidence comes from a script, and held-out data is reached only through the gated jobs (D7);
+  - a change that is both verification and validation is split, and each is judged as such (DEV-12);
+  - a fidelity fix is never rejected for exposing an error elsewhere (X13, VAL-11);
+  - ground truth was measured on the exact version being judged; other versions only report;
   - the PR says how like-for-like the comparison is.
 - **Domain perspectives** (`.github/agent-prompts/perspectives.md`, Code Review): DES event ordering and the clock, vLLM/SGLang behaviour, distributed routing and admission, performance at scale.
 
