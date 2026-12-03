@@ -477,11 +477,6 @@ type chunkSet struct {
 
 func (s *chunkSet) get(k Key) *chunk { return s.m[k] }
 
-func (s *chunkSet) has(k Key) bool {
-	_, ok := s.m[k]
-	return ok
-}
-
 func (s *chunkSet) put(k Key, c *chunk) {
 	s.m[k] = c
 	s.epoch++
@@ -726,13 +721,6 @@ func (p *lruPolicy) touch(keys []Key) {
 
 // push is _push_evictable (lru.py:70-74): an entry for the key at its current rank.
 func (p *lruPolicy) push(k Key, c *chunk) { p.heap.push(heapEntry{c.rank, k}) }
-
-// isCurrent is _is_current (lru.py:76-78): the entry still names its key's rank, and the key is
-// still evictable.
-func (p *lruPolicy) isCurrent(e heapEntry) bool {
-	c := p.chunks.get(e.key)
-	return c != nil && c.evictable && c.rank == e.rank
-}
 
 // rebuild is the heap rebuilt from the evictable keys alone, with each at its current rank.
 func (p *lruPolicy) rebuild() {
