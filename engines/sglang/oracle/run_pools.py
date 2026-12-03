@@ -258,13 +258,14 @@ def dsv4_case(entry: dict, models: dict, file_env: dict) -> dict:
         full = None
         if "available_bytes" in entry:
             avail = entry["available_bytes"]
-            mrr = c._resolve_max_running_requests_per_worker(avail)
-            out["resolved_max_running_requests"] = mrr
-            out["fixed_bytes"] = {"c128_state": c._get_c128_state_fixed_bytes(mrr),
-                                  "c2_state": c._get_c2_state_fixed_bytes(mrr),
-                                  "swa": c._get_swa_fixed_bytes()}
             out["calculate_pool_sizes"] = call(c.calculate_pool_sizes, avail, page)
             if "config" in out["calculate_pool_sizes"]:
+                # The helpers below cannot raise where calculate_pool_sizes did not.
+                mrr = c._resolve_max_running_requests_per_worker(avail)
+                out["resolved_max_running_requests"] = mrr
+                out["fixed_bytes"] = {"c128_state": c._get_c128_state_fixed_bytes(mrr),
+                                      "c2_state": c._get_c2_state_fixed_bytes(mrr),
+                                      "swa": c._get_swa_fixed_bytes()}
                 full = out["calculate_pool_sizes"]["config"]["full_max_total_num_tokens"]
                 cfg = dataclasses.replace(c.calculate_pool_sizes(avail, page), max_running_requests=mrr)
                 out["finalize_with_max_running_requests"] = {"config": asdict(c.finalize_with_max_running_requests(cfg))}
