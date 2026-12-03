@@ -400,7 +400,7 @@ type ResolvedInput struct {
 	// example "frame.seed" or "frame.stop.horizon_s".
 	Field string `yaml:"field"`
 	// Value is the value the run used, as text. A host path is never a value: a data
-	// directory is recorded by its content hash.
+	// directory is recorded as "path" (its content hash is under data).
 	Value string `yaml:"value"`
 	// Source says where the value came from.
 	Source InputSource `yaml:"source"`

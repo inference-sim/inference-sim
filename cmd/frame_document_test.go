@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 )
 
@@ -126,7 +127,7 @@ func TestFrame_TheResultRecordsEveryResolvedInputWithItsSource(t *testing.T) {
 		"frame.seed": result.SourceSchemaDefault, "frame.stop.rule": result.SourceFlagDefault,
 		"frame.warmup": result.SourceSchemaDefault, "frame.replications.count": result.SourceSchemaDefault,
 		"frame.observations.trace_level": result.SourceSchemaDefault, "frame.observations.detectors": result.SourceSchemaDefault,
-		"frame.data.catalog": result.SourceCommandLine, "frame.data.registry": result.SourceCommandLine, // the harness names both
+		"frame.data.catalog": result.SourceDocument, "frame.data.registry": result.SourceDocument, // the harness names both
 	}
 	for field, kind := range want {
 		if g := sourceKind(t, r, field); g != kind {
@@ -353,4 +354,40 @@ func firstDiffPath(path string, a, b any) string {
 		}
 	}
 	return ""
+}
+
+// SIM-19: an option whose field belongs to the frame document names a field the frame schema
+// has. The table frameFlagHomes is checked against the schema by walking its yaml tags, so a
+// field renamed or removed in the schema fails here, and not at a run.
+func TestFrame_EveryOptionThatMovedNamesARealField(t *testing.T) {
+	for flag, path := range frameFlagHomes {
+		if !yamlPathExists(reflect.TypeOf(frame.Document{}), strings.Split(path, ".")) {
+			t.Errorf("--%s is homed at frame field %q, which the frame schema does not have", flag, path)
+		}
+		if runCmd.Flags().Lookup(flag) == nil {
+			t.Errorf("--%s is homed in the frame document but `blis run` has no such option", flag)
+		}
+	}
+	if len(frameFlagHomes) < 15 {
+		t.Fatalf("non-vacuity: %d options homed", len(frameFlagHomes))
+	}
+}
+
+// yamlPathExists walks a type by yaml keys.
+func yamlPathExists(t reflect.Type, path []string) bool {
+	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Map || t.Kind() == reflect.Slice {
+		t = t.Elem()
+	}
+	if len(path) == 0 {
+		return true
+	}
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	for i := 0; i < t.NumField(); i++ {
+		if strings.Split(t.Field(i).Tag.Get("yaml"), ",")[0] == path[0] {
+			return yamlPathExists(t.Field(i).Type, path[1:])
+		}
+	}
+	return false
 }

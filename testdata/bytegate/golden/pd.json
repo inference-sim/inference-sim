@@ -1068,18 +1068,20 @@
     "resolved": [
       {
         "field": "frame.data.catalog",
-        "value": "8507d1c587e009dc14a91e85cb844a5e6b009403244c2c759532149f00805aef",
+        "value": "path",
         "source": {
-          "kind": "command_line",
-          "flag": "catalog"
+          "kind": "document",
+          "document": "frame",
+          "field": "data.catalog"
         }
       },
       {
         "field": "frame.data.registry",
-        "value": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271",
+        "value": "path",
         "source": {
-          "kind": "command_line",
-          "flag": "registry"
+          "kind": "document",
+          "document": "frame",
+          "field": "data.registry"
         }
       },
       {

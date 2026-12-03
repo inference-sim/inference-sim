@@ -412,23 +412,23 @@ func buildFrameRecord(f frameFacts) frameRecord {
 	add("frame.observations.summarize_trace", strconv.FormatBool(st), frameSourceOf("summarize-trace", schemaDefault("observations.summarize_trace")))
 	add("frame.observations.trace_level", traceLevel, frameSourceOf("trace-level", schemaDefault("observations.trace_level")))
 
-	// The data: recorded by content hash, never by host path.
-	dataSource := func(flag, env string, def result.InputSource, given bool) result.InputSource {
-		src := frameSourceOf(flag, def)
-		if src.Kind == result.SourceSchemaDefault && given && env != "" {
-			return result.InputSource{Kind: result.SourceEnvironment, Flag: env}
+	// The data: whether the catalog and the registry are the embedded copies or a directory, and
+	// the source of the directory's name. The directory is a fact of the host and the content
+	// hash is the data record's (data), so neither is repeated here (INV-6: the Result is the same
+	// whichever form names the directory).
+	dataSource := func(source result.Source, field string) result.InputSource {
+		if source == result.SourceEmbedded {
+			return schemaDefault(field)
 		}
-		return src
+		return result.InputSource{Kind: result.SourceDocument, Document: "frame", Field: field}
 	}
-	catSrc := dataSource("catalog", catalogEnvVar, schemaDefault("data.catalog"), os.Getenv(catalogEnvVar) != "")
-	regSrc := dataSource("registry", registryEnvVar, schemaDefault("data.registry"), os.Getenv(registryEnvVar) != "")
-	add("frame.data.catalog", f.data.Catalog.CombinedHash, catSrc)
-	add("frame.data.registry", f.data.Registry.CombinedHash, regSrc)
-	for i, o := range f.data.Catalog.Overlays {
-		add(fmt.Sprintf("frame.data.catalog_overlays.%02d", i), o.Hash, frameSourceOf("catalog-overlay", result.InputSource{Kind: result.SourceCommandLine, Flag: "catalog-overlay"}))
+	add("frame.data.catalog", string(f.data.Catalog.Source), dataSource(f.data.Catalog.Source, "data.catalog"))
+	add("frame.data.registry", string(f.data.Registry.Source), dataSource(f.data.Registry.Source, "data.registry"))
+	for i := range f.data.Catalog.Overlays {
+		add(fmt.Sprintf("frame.data.catalog_overlays.%02d", i), "named", dataSource(result.SourcePath, "data.catalog_overlays"))
 	}
-	for i, o := range f.data.Registry.Overlays {
-		add(fmt.Sprintf("frame.data.registry_overlays.%02d", i), o.Hash, frameSourceOf("registry-overlay", result.InputSource{Kind: result.SourceCommandLine, Flag: "registry-overlay"}))
+	for i := range f.data.Registry.Overlays {
+		add(fmt.Sprintf("frame.data.registry_overlays.%02d", i), "named", dataSource(result.SourcePath, "data.registry_overlays"))
 	}
 
 	sort.Slice(rec.resolved, func(i, j int) bool { return rec.resolved[i].Field < rec.resolved[j].Field })
