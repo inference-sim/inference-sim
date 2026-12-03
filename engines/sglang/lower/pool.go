@@ -362,6 +362,15 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 		if err != nil {
 			return nil, err
 		}
+		if a.MoeRunnerBackend == "flashinfer_mxfp4" {
+			// flashinfer_mxfp4 on MXFP4 experts: SM90 and SM120 take Mxfp4FlashinferCutlassMoEMethod, every other
+			// part Mxfp4FlashinferTrtllmMoEMethod, which calls FlashInfer's trtllm_fp4_block_scale_routed_moe
+			// (fp8.py:461-481, mxfp4_flashinfer_trtllm_moe.py:416-426@c4af57ff). The registry measures that
+			// kernel's ramp and floor on the compute-capability-10 parts (gemm_*_mxfp4_grouped_trtllm).
+			if major, _, ok := capability(chip.ComputeCapability); ok && major != 9 && major != 12 {
+				experts = plan.ExpertsFlashInferTRTLLMMXFP4
+			}
+		}
 		p.MoE.Experts, p.MoE.Routing = experts, routing
 		if a.MoeRunnerBackend == "flashinfer_trtllm" {
 			if routedExpertsDType(g) == model.DTypeNVFP4 {

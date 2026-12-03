@@ -82,8 +82,15 @@ func TestPoolLowersDeepseekV4(t *testing.T) {
 		if p.MoE.Routing != plan.RoutingSeparate {
 			t.Errorf("%s: routing %q, want a separate selection launch", chip, p.MoE.Routing)
 		}
-		if p.MoE.Experts != (plan.KernelImpl{}) {
-			t.Errorf("%s: experts kernel %+v named; the substrate prices 4-bit experts from their format", chip, p.MoE.Experts)
+		// SM100 and SM103 run Mxfp4FlashinferTrtllmMoEMethod, FlashInfer's trtllm_fp4_block_scale_routed_moe, which
+		// the registry measures; SM90 runs the CUTLASS W4A16 method, which the substrate prices from its format
+		// (fp8.py:461-481@c4af57ff).
+		want := plan.KernelImpl{}
+		if chip != "h200" {
+			want = plan.ExpertsFlashInferTRTLLMMXFP4
+		}
+		if p.MoE.Experts != want {
+			t.Errorf("%s: experts kernel %+v, want %+v", chip, p.MoE.Experts, want)
 		}
 		if p.PageTokens != 256 || p.Cache.Record != "fp8" || p.Cache.ElementBytes != 1 {
 			t.Errorf("%s: page %v record %q element %v", chip, p.PageTokens, p.Cache.Record, p.Cache.ElementBytes)
