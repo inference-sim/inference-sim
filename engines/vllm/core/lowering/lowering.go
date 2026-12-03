@@ -478,6 +478,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	}
 
 	p.Host.NativeFrontend = eng.RustFrontend()
+	// CUDA_LAUNCH_BLOCKING is read by the CUDA runtime, not by vLLM; the cost model prices what
+	// it does to a step (the kernel's host_launch_blocking_per_kernel).
+	p.Host.BlockingLaunch = eng.LaunchBlocking
 
 	// The identity of the code that does the host and the launch work (Table DC): the engine-path
 	// coefficients are keyed by it, so a release that changes that code is priced by its own.

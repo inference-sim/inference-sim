@@ -68,6 +68,8 @@ type Settings struct {
 
 	// Frontend is the API server: "" or "python" (the default), or "rust".
 	Frontend string
+	// LaunchBlocking is the engine environment's CUDA_LAUNCH_BLOCKING=1: every launch waits for its work.
+	LaunchBlocking bool
 
 	DBO         *DBO
 	EPLB        *EPLB
@@ -209,6 +211,7 @@ func Of(e engineconfig.Engine) Settings {
 		CPKVCacheInterleaveSize:  e.CPKVCacheInterleaveSize,
 		DCPKVCacheInterleaveSize: e.DCPKVCacheInterleaveSize,
 		Frontend:                 string(e.Frontend),
+		LaunchBlocking:           e.Env["CUDA_LAUNCH_BLOCKING"] == "1",
 	}
 	if e.DBO != nil {
 		s.DBO = &DBO{Enabled: e.DBO.Enabled}

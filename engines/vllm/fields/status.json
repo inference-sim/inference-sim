@@ -5959,26 +5959,15 @@
   },
   "env:CUDA_LAUNCH_BLOCKING": {
    "estimation": {
-    "rule": "none",
-    "approximates": {
-     "mode": {
-      "env.CUDA_LAUNCH_BLOCKING": null
-     },
-     "evidence": "vLLM names CUDA_LAUNCH_BLOCKING nowhere (no file under vllm/, csrc/ or rust/ of the pinned release, searched 2026-11-21): the CUDA runtime reads it. The engine prices a step from the registry's per-kernel rates, fitted on AISimulate kernel timings of single operators, which are device times taken with ordinary asynchronous launches",
-     "differs": "a stated 1 makes the CUDA runtime wait for each kernel to finish before the host launches the next, so the launch latency and host gaps that overlap with device work in a normal run add to the step; the step is priced faster than a run that states it, most where a step is launch-bound (an eager step; a replayed CUDA graph is one launch)",
-     "when": [
-      {
-       "value_in": [
-        "1"
-       ]
-      }
-     ]
-    }
+    "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "traces": [
+     "core/vllm/readenv_test.go",
+     "kerneltests/launch_blocking_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "env:CUDA_PATH": {
    "estimation": {

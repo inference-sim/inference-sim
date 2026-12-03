@@ -760,6 +760,12 @@ func refuseUnmodelled(e engineconfig.Engine) error {
 			"change step time are the latency kernel's to price (https://github.com/inference-sim/inference-sim/issues/2627)",
 			strings.Join(keys, ", "), strings.Join(readEnv, ", "))
 	}
+	if v, ok := e.Env["CUDA_LAUNCH_BLOCKING"]; ok && v != "0" && v != "1" {
+		// The CUDA runtime reads the variable as 0 (asynchronous launches) or 1 (each launch
+		// waits for its work); another value is not a mode this engine prices.
+		return fmt.Errorf("vllm: env CUDA_LAUNCH_BLOCKING=%q is not 0 or 1, the two launch modes the CUDA runtime documents "+
+			"(https://github.com/inference-sim/inference-sim/issues/2620)", v)
+	}
 	switch {
 	case e.PrefixMatchUnit != 0:
 		return fmt.Errorf("vllm: prefix_match_unit is not modelled (https://github.com/inference-sim/inference-sim/issues/2483)")
@@ -895,7 +901,7 @@ func refuseUnreadSettings(e engineconfig.Engine) error {
 
 // readEnv are the engine environment variables this engine reads (resolveV2Runner).
 var readEnv = append([]string{"PYTHONHASHSEED", "VLLM_USE_V2_MODEL_RUNNER", "UCX_CUDA_IPC_ENABLE_MNNVL", "VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS",
-	"PYTORCH_CUDA_ALLOC_CONF"}, p2pEnvNames...)
+	"PYTORCH_CUDA_ALLOC_CONF", "CUDA_LAUNCH_BLOCKING"}, p2pEnvNames...)
 
 // checkAllocatorWithConnector refuses PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True beside a KV
 // connector, as VllmConfig._verify_kv_transfer_compat does (vllm/config/vllm.py:1337-1389@0fda86a3):

@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "4cfedc04218b6f772438e263ee80c1357af302c940b483238526e3866bc730fb",
-      "combined_hash": "4cfedc04218b6f772438e263ee80c1357af302c940b483238526e3866bc730fb"
+      "hash": "352fa705ad380e978cf621161f1d9bb110f9484c2569ae1a622861752f14e1a9",
+      "combined_hash": "352fa705ad380e978cf621161f1d9bb110f9484c2569ae1a622861752f14e1a9"
     },
     "released_data": false,
     "build": "unreleased"

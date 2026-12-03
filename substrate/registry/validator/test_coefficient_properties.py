@@ -729,6 +729,12 @@ def test_hardware_independent_sets_cover_every_catalog_part():
         if (name == "host_launch_eager_per_kernel" and tuple(models) == ("deepseek-v4-pro",)
                 and covered == {"h200"}):
             continue
+        # host_launch_blocking_per_kernel is read only by a run that states CUDA_LAUNCH_BLOCKING=1 and
+        # is calibrated on one deployment (Kimi-K3 on h200); a part it does not scope is priced without
+        # the term and the Result says "not modelled" (kernel new.go), not zeroed silently.
+        if (name == "host_launch_blocking_per_kernel" and tuple(models) == ("kimi-k3",)
+                and covered == {"h200"}):
+            continue
         missing = sorted(cat - covered)
         assert not missing, (
             f"{setname}: {name} for {list(models)} does not scope {missing}, so the term is "
@@ -1035,7 +1041,11 @@ def test_the_h100_host_link_is_the_cpu_tier_fit_not_a_second_number():
 # DeepSeek-V4-Pro host_launch_eager_per_kernel entry on h200 (scripts/fit_deepseek_v4_pro_eager.py), checked on
 # legacy-select units the fit did not see. It stands in for the general per-launch eager dispatch rate of the
 # V4 family (the V4.1-Flash entries beside it), which lowers this back.
-MAX_SINGLE_MODEL_ENTRIES = 74
+# Raised by one, 74 -> 75: host_launch_blocking_per_kernel for Kimi-K3 on h200, the launch round trip of a run that
+# states CUDA_LAUNCH_BLOCKING=1, calibrated on one deployment and not held out. It stands in for a general
+# per-launch blocking rate that one deployment cannot identify (it also carries that run's eager dispatch cost);
+# a second deployment that states the variable lowers this back.
+MAX_SINGLE_MODEL_ENTRIES = 75
 
 
 def single_model_entries(entries):
@@ -1099,6 +1109,8 @@ FITTED = [(s, n, b) for s, n, b in ENTRIES if b.get("method") in ("measured", "c
 # of measured NCCL sweep statistics, like the ~895 collective entries beside them. A collective has
 # no fit_range to state (the dimensions are tokens, requests and context_tokens; a collective's are
 # message bytes and ranks), and the collective writers do not write measures or ci95 yet.
+# Raised by one (1027 to 1028 fitted entries): host_launch_blocking_per_kernel for Kimi-K3 on h200, a calibrated entry
+# that states measures, fit_range and ci95, so the three counts below do not move.
 # Raised by one (1026 to 1027 fitted entries): SGLang's admission delay on B200, a calibrated entry that states
 # measures, fit_range and ci95, so the three counts below do not move.
 MAX_FITTED_WITHOUT = {"measures": 976, "fit_range": 976, "ci95": 976}
@@ -1110,7 +1122,7 @@ def test_fitted_entries_without_an_evidence_record_only_go_down(field):
     assert len(missing) <= MAX_FITTED_WITHOUT[field], (
         f"{len(missing)} measured or calibrated entries state no {field}, above the "
         f"{MAX_FITTED_WITHOUT[field]} committed. A new fitted entry records {field}.")
-    assert len(FITTED) == 1027, f"{len(FITTED)} fitted entries; update the ratchets with it"
+    assert len(FITTED) == 1028, f"{len(FITTED)} fitted entries; update the ratchets with it"
 
 
 def fitted_without(field, entries):

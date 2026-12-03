@@ -82,3 +82,20 @@ func TestTheEngineAcceptsTheFlashInferMoeFp4VariableItProvesInert(t *testing.T) 
 		t.Errorf("an unproven VLLM_ variable must still be refused by name, got %v", err)
 	}
 }
+
+// CUDA_LAUNCH_BLOCKING is read by the CUDA runtime and priced by the kernel (host_launch_blocking_per_kernel): the
+// engine accepts its two documented values, 0 and 1, and refuses any other, so a run that states it is never
+// priced as if it had not.
+func TestTheEngineAcceptsCUDALaunchBlockingZeroOrOneAndRefusesOthers(t *testing.T) {
+	for _, v := range []string{"0", "1"} {
+		if err := refuseUnmodelled(engineconfig.Engine{Env: map[string]string{"CUDA_LAUNCH_BLOCKING": v}}); err != nil {
+			t.Errorf("CUDA_LAUNCH_BLOCKING=%s is refused: %v", v, err)
+		}
+	}
+	for _, v := range []string{"2", "true", ""} {
+		err := refuseUnmodelled(engineconfig.Engine{Env: map[string]string{"CUDA_LAUNCH_BLOCKING": v}})
+		if err == nil || !strings.Contains(err.Error(), "CUDA_LAUNCH_BLOCKING") {
+			t.Errorf("CUDA_LAUNCH_BLOCKING=%q: err %v, want a refusal naming the variable", v, err)
+		}
+	}
+}

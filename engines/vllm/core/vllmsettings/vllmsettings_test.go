@@ -82,6 +82,11 @@ func zeroes(v reflect.Value, path string, out *[]string) {
 func TestOfFillsEverySetting(t *testing.T) {
 	var e engineconfig.Engine
 	populate(t, reflect.ValueOf(&e).Elem(), "Engine")
+	// CUDA_LAUNCH_BLOCKING is read from the environment map: only its stated value 1 sets the setting.
+	if e.Env == nil {
+		e.Env = map[string]string{}
+	}
+	e.Env["CUDA_LAUNCH_BLOCKING"] = "1"
 	var missing []string
 	zeroes(reflect.ValueOf(Of(e)), "Settings", &missing)
 	noKey := map[string]bool{
