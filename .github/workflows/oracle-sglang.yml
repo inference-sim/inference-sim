@@ -22,7 +22,7 @@ on:
         type: string
         default: ""
       # The four-job layout, each job running its parts' cases several at once on its CPUs. Off
-      # (the default) is the 14-job layout, one case at a time. Nothing sets it yet: no run has
+      # (the default) is the 16-job layout, one case at a time. Nothing sets it yet: no run has
       # measured several SGLang processes at once (oracle/forkpool.py's memory cap is an estimate).
       parallel:
         type: boolean
@@ -161,17 +161,18 @@ jobs:
   #   lower       lowering (T1), case k in part k mod 4                            about 6 min
   #   tier2       every tier-2 scenario
   #   sched       the scheduling loop (S13), scenario i in part i mod 3            about 11 min
-  #   cache       the cache framework's interfaces (FID-5) and the pools (SGL-6)   about 4 min
-  #   mamba       the hybrid mamba pools, MambaComponent and the mamba tree (S48)  about 5 min
-  #   sched-mamba-spec  the scheduler over a hybrid model, and under speculation   about 5 min
+  #   cache       the cache framework's interfaces (FID-5) and the pools (SGL-6)   about 5 min
+  #   mamba       the hybrid mamba pools, MambaComponent and the mamba tree (S48)  about 8 min
+  #   sched-mamba-spec  the scheduler over a hybrid model, and under speculation   about 6 min
   #   hicache     the metrics and KV events (S15); HiCache (FID-5) returns with its port   about 4 min
   #
   # cache, mamba and sched-mamba-spec were one job, cache, until #2793: it took 16 to 17 min in
   # every full run (46995026385, 46964629030, 46962086728, 47035361182, 47021078141, 47028744316)
   # and ended last, while the other parts took 10 min or less. Its steps took 2.8 to 3.5 min (the
   # cache interfaces), 0.6 to 0.8 min (the pools) and 9.1 to 11.6 min (the hybrid mamba pools,
-  # whose last two runners, the hybrid and speculative schedulers, took about half of it), so the
-  # mamba step is the two parts above. Each part writes its own directories, so the oracle job
+  # whose last two runners, the hybrid and speculative schedulers, took about half of it). The cache job keeps the
+  # first two steps; the third step is now two jobs, mamba and sched-mamba-spec. In run
+  # 47144213385 the three jobs took 4.7, 7.5 and 6.0 min. Each part writes its own directories, so the oracle job
   # compares the same traces as before.
   # On a 4-CPU runner, hosted or a scale set's pod of that size, the parts side by side are slower
   # than one part a job, so each part is a job of its own (16 jobs). With the input parallel, four

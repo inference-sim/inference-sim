@@ -31,7 +31,8 @@
 # runs of outside contributors for a maintainer's approval (k8s/ci/README.md, Isolation).
 set -euo pipefail
 
-# The team members (all members of the inference-sim organization) whose forks run on the scale sets.
+# The team members whose forks run on the scale sets. Each is an inference-sim organization member,
+# but the list does not follow the organization: a new member is added here by hand.
 FORK_AUTHORS="sriumcp susiejojo jgchn namasl kalantar vishakha-ramani atantawi mtoslalibu toslali-ibm"
 # The labels CI_RUNS_ON_LARGE, CI_RUNS_ON_ORACLE and CI_RUNS_ON_SMALL hold (k8s/ci/values-*.yaml).
 FORK_LARGE=blis-ci-large
