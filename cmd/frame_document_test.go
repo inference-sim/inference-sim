@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/pflag"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	schemaworkload "github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
@@ -381,6 +382,9 @@ func yamlPathExists(t reflect.Type, path []string) bool {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Map || t.Kind() == reflect.Slice {
 		t = t.Elem()
 	}
+	if t.Kind() == reflect.Interface {
+		return true // a document held unopened
+	}
 	if len(path) == 0 {
 		return true
 	}
@@ -430,6 +434,11 @@ func TestEveryOptionHasAHome(t *testing.T) {
 			}
 		case "workload":
 			root = reflect.TypeOf(schemaworkload.Spec{})
+		case "scenario":
+			root = reflect.TypeOf(deployment.Deployment{})
+			if scenarioHomeFlags[name] != h.Field {
+				t.Errorf("--%s is homed at scenario field %q but the scenario table applies %q", name, h.Field, scenarioHomeFlags[name])
+			}
 		default:
 			t.Errorf("--%s is %q in the %s document, which has no schema to check it against", name, h.State, h.Document)
 			continue

@@ -90,18 +90,18 @@ var flagHomes = map[string]flagHome{
 	"routing-expert-imbalance":           {"workload", "routing.expert_imbalance", flagPending},
 
 	// The scenario: what serves.
-	"num-instances": {"scenario", "pools.instances", flagPending}, "prefill-instances": {"scenario", "pools.instances", flagPending},
-	"decode-instances": {"scenario", "pools.instances", flagPending}, "prefill-decode-instances": {"scenario", "pools.instances", flagPending},
+	"num-instances": {"scenario", "pools.instances", flagHomed}, "prefill-instances": {"scenario", "pools.instances", flagHomed},
+	"decode-instances": {"scenario", "pools.instances", flagHomed}, "prefill-decode-instances": {"scenario", "pools.instances", flagPending},
 	"encode-instances":             {"scenario", "pools.instances", flagPending},
 	"api-server-count":             {"scenario", "pools.engine.api_server_count", flagPending},
 	"renderer-num-workers":         {"scenario", "pools.engine.renderer_num_workers", flagPending},
 	"pd-transfer-contention":       {"scenario", "pd_transfer.contention", flagPending},
-	"gateway-latency":              {"scenario", "router.environment.gateway_latency_us", flagPending},
-	"epp-scrape-jitter":            {"scenario", "router.environment.scrape_jitter_us", flagPending},
-	"kv-event-delay":               {"scenario", "router.environment.kv_event_delay_us", flagPending},
-	"policy-config":                {"scenario", "control_loops", flagPending},
+	"gateway-latency":              {"scenario", "router.environment.gateway_latency_us", flagHomed},
+	"epp-scrape-jitter":            {"scenario", "router.environment.scrape_jitter_us", flagHomed},
+	"kv-event-delay":               {"scenario", "router.environment.kv_event_delay_us", flagHomed},
+	"policy-config":                {"scenario", "control_loops", flagHomed},
 	"model-autoscaler-interval-us": {"scenario", "control_loops.autoscaler.interval_us", flagPending},
-	"lora-config":                  {"scenario", "adapters", flagPending}, "lora-adapter-capacity": {"scenario", "adapters.capacity", flagPending},
+	"lora-config":                  {"scenario", "adapters", flagHomed}, "lora-adapter-capacity": {"scenario", "adapters.capacity", flagPending},
 
 	// The registry: cost coefficients, with their methods (#2216).
 	"lora-footprint-bytes-per-rank": {"registry", "coefficients", flagPending}, "lora-load-base-latency-us": {"registry", "coefficients", flagPending},

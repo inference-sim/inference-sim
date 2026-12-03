@@ -134,7 +134,7 @@ func applyFromResult(command string, cmd *cobra.Command) func() {
 	}
 	setFlag(cmd, "scenarios", tmp)
 	setFlag(cmd, "scenario", bundle)
-	if doc.Input.Policy != nil {
+	if doc.Input.Policy != nil && len(doc.Input.Deployment.ControlLoops) == 0 {
 		d, err := yaml.Marshal(doc.Input.Policy)
 		if err != nil {
 			logrus.Fatalf("--from-result: %v", err)

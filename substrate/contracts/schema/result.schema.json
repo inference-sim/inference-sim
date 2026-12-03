@@ -162,6 +162,14 @@
     "deployment.Deployment": {
       "additionalProperties": false,
       "properties": {
+        "adapters": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "control_loops": {
+          "additionalProperties": {},
+          "type": "object"
+        },
         "kind": {
           "const": "Deployment"
         },
@@ -279,6 +287,9 @@
           "description": "The pool's engine settings, in the engine's own names; validated by the engine, not by this schema.",
           "type": "object"
         },
+        "instances": {
+          "type": "integer"
+        },
         "labels": {
           "additionalProperties": {
             "type": "string"
@@ -319,6 +330,9 @@
         "endpoint_picker_config": {
           "type": "string"
         },
+        "environment": {
+          "$ref": "#/$defs/deployment.RouterEnvironment"
+        },
         "epp_flags": {
           "items": {
             "type": "string"
@@ -330,6 +344,21 @@
             "type": "string"
           },
           "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "deployment.RouterEnvironment": {
+      "additionalProperties": false,
+      "properties": {
+        "gateway_latency_us": {
+          "type": "integer"
+        },
+        "kv_event_delay_us": {
+          "type": "integer"
+        },
+        "scrape_jitter_us": {
+          "type": "integer"
         }
       },
       "type": "object"

@@ -599,6 +599,8 @@ var runCmd = &cobra.Command{
 		}
 		defer applyFromResult("run", cmd)()
 		snapshotResultFlags("run", cmd)
+		defer applyScenarioHomes(cmd)()
+		validateRouterFlags()
 
 		// The deployment comes from the scenario, so that resolution runs BEFORE the
 		// gates below: those refuse a run whose deployment nobody chose, and the scenario

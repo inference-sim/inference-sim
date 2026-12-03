@@ -67,6 +67,8 @@ Example:
 		checkResultFlags()
 		defer applyFromResult("replay", cmd)()
 		snapshotResultFlags("replay", cmd)
+		defer applyScenarioHomes(cmd)()
+		validateRouterFlags()
 
 		// Validate required inputs (BC-6, BC-8). An agentic replay (#1937) reads its
 		// corpus instead of a TraceV2 file.
