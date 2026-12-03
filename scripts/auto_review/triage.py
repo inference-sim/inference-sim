@@ -58,7 +58,9 @@ def main() -> int:
             "mode": plan["mode"],
             "pr": {"number": a.pr, "title": view.get("title"), "author": author,
                    "base": view.get("baseRefName"), "head": view["headRefOid"]},
-            "state": {"head": (st or {}).get("head"), "findings": (st or {}).get("findings", [])},
+            "state": {"head": (st or {}).get("head"), "findings": (st or {}).get("findings", []),
+                      # Why the last round's result was refused, so this round does not repeat it.
+                      "last_error": (st or {}).get("last_error") or ""},
             "new_comments": [{k: c.get(k) for k in ("id", "source", "author", "body", "createdAt", "location", "inReplyTo", "state")}
                              for c in plan["new_comments"]],
             "requesters": plan["requesters"],

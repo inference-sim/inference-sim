@@ -88,6 +88,7 @@ class Poster:
             return 0
         if mode == "stop":
             self.st["active"] = False
+            self.st["stopped_by"] = self.plan.get("stopped_by") or ""
             self.save_status(ghio.live(self.repo, self.pr))
             self.label(False)
             return 0
@@ -106,7 +107,8 @@ class Poster:
         if mode not in ("start", "step"):
             return 0
         if mode == "start":
-            self.st.update({"active": True, "refused": "", "rounds": 0, "paused": False, "superseded": None})
+            self.st.update({"active": True, "refused": "", "rounds": 0, "paused": False, "superseded": None,
+                            "stopped_by": ""})
         self.label(True)
         if self.plan.get("resume"):
             self.st.update({"paused": False, "rounds": 0})
@@ -142,10 +144,13 @@ class Poster:
 
     def publish(self, clean: dict[str, Any]) -> None:
         old = {f["id"]: f for f in self.st.get("findings", [])}
-        confirms = [f for f in clean["findings"] if f["new"] and f.get("ref")]
+        # A point another reviewer made is tracked for approval but never posted: no agreement,
+        # no restating. Only a reply that disputes it (in replies) is posted.
         new = [f for f in clean["findings"] if f["new"] and not f.get("ref")]
         inline = [f for f in new if f["path"] and f["line"]]
         body = clean["summary"].strip()
+        if body and self.plan["mode"] == "start":
+            body += "\n\n" + state.CHECK_FIRST
         body_only = [f for f in new if f not in inline]
         if body_only:
             body += "\n\n" + "\n\n".join(heading(f) for f in body_only)
@@ -159,22 +164,13 @@ class Poster:
         # conversation when it has none.
         for f in clean["findings"]:
             prev = old.get(f["id"])
-            if prev and (prev.get("status") != f["status"] or f.get("was")):
+            if prev and not f.get("ref") and (prev.get("status") != f["status"] or f.get("was")):
                 if f.get("thread"):
                     self.reply_inline(f["thread"], change_text(f, self.a.reviewed_head))
                 else:
                     elsewhere.append(f"**#{f['id']} {f['title']}**: {change_text(f, self.a.reviewed_head)}")
-        # A point another reviewer already made is confirmed where they made it, not posted again.
-        for f in confirms:
-            c = others[f["ref"]]
-            if c.get("source") == "inline":
-                self.reply_inline(f["ref"], confirmation(f))
-                threads[f["id"]] = int(f["ref"])
-            else:
-                who = (c.get("author") or {}).get("login") or "another reviewer"
-                elsewhere.append(f"**Confirming `{who}`'s point** ({c.get('url') or ''})\n\n{confirmation(f)}")
         for r in clean["replies"]:
-            c = shown[r["to"]]
+            c = shown.get(r["to"]) or others[r["to"]]
             if c.get("source") == "inline":
                 self.reply_inline(r["to"], r["body"])
             else:
@@ -223,8 +219,11 @@ class Poster:
         if action == "approve":
             text = f"Checked `{lv['head'][:7]}`; approving. No blocking finding is open, CI is green and the branch merges cleanly."
             try:
-                ghio.run(["gh", "pr", "review", str(self.pr), "--repo", self.repo, "--approve",
-                          "--body-file", self._body_file(text)])
+                # Bound to the reviewed commit: if the PR moved since, the approval lands on the old
+                # commit, which GitHub then treats as stale, never on code nobody reviewed.
+                ghio.run(["gh", "api", "-X", "POST", f"repos/{self.repo}/pulls/{self.pr}/reviews",
+                          "-f", f"commit_id={self.st['head']}", "-f", "event=APPROVE",
+                          "-F", f"body=@{self._body_file(text)}"])
             except ghio.GhError as e:
                 print(f"::warning::could not approve: {e}")
                 self.st["approve_blocked"] = {"head": lv["head"], "reason": short_reason(str(e))}
@@ -232,6 +231,7 @@ class Poster:
             open_ = [f for f in self.st["findings"] if state.blocking_open(f)]
             text = "Withdrawing my approval: " + "; ".join(
                 f"#{f['id']} {f['title']}" + (f" (`{f['path']}:{f['line']}`)" if f.get("line") else "")
+                + (f", raised by `{f['source']}`" if f.get("ref") else "")
                 for f in open_) + " is open. I'll re-check on the next push."
             ghio.run(["gh", "pr", "review", str(self.pr), "--repo", self.repo, "--request-changes",
                       "--body-file", self._body_file(text)])
@@ -268,12 +268,6 @@ def heading(f: dict[str, Any]) -> str:
 def tagged(text: str) -> str:
     """Every body this loop posts carries state.POST_TAG, so later runs skip it as their own."""
     return text if state.POST_TAG in text else f"{text.rstrip()}\n\n{state.POST_TAG}"
-
-
-def confirmation(f: dict[str, Any]) -> str:
-    """The reply that confirms another reviewer's point, with this review's own evidence."""
-    label = "" if (f.get("severity") or "high") in state.BLOCKING else f" ({f['severity']}, non-blocking)"
-    return f"**{f['id']}. Confirmed: {f['title']}**{label}\n\n{(f.get('body') or '').strip()}"
 
 
 def change_text(f: dict[str, Any], head: str) -> str:

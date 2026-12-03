@@ -18,10 +18,11 @@ as github-actions[bot]: a visible summary plus a hidden marker holding this JSON
 
     {"v": 1, "active": bool, "head": sha|null, "tree": str, "requesters": [login],
      "findings": [{"id", "status", "severity", "title", "path", "line", "source", "thread", "note",
-                   "ref" (the other reviewer's comment it confirms, or null)}],
+                   "ref" (the other reviewer's comment it records, or null)}],
      "handled_up_to": iso-time, "approve_blocked": {"head", "reason"}|null,
      "refused": str, "last_error": str, "run": url, "rounds": int, "paused": bool,
-     "superseded": {"reviewed", "by"}|null, "base": the PR's base branch}
+     "superseded": {"reviewed", "by"}|null, "base": the PR's base branch,
+     "stopped_by": login of the `/auto-review stop` that stopped it, or ""}
 """
 
 from __future__ import annotations
@@ -47,6 +48,8 @@ MARKER_RE = re.compile(r"<!-- auto-review-state:v1 ([A-Za-z0-9+/=]+) -->")
 COMMAND_RE = re.compile(r"(^|\s)/auto-review(\s|$)")
 # A comment that is only the request (optionally addressed to @claude) asks for nothing to review.
 PURE_COMMAND_RE = re.compile(r"^\s*(@claude\s+)?/auto-review\s*$", re.IGNORECASE)
+# `/auto-review stop` hands the PR back to people: the loop stops following it until asked again.
+STOP_RE = re.compile(r"(^|\s)/auto-review\s+stop\b", re.IGNORECASE)
 
 STATUSES = ("open", "fixed", "dropped")
 # Agent rounds on one PR before the loop pauses and waits for a new /auto-review. The repository
@@ -69,6 +72,10 @@ MAX_TITLE = 120
 MAX_BODY = 6000
 MAX_SUMMARY = 20000
 MAX_NOTE = 400
+# Said once to the author, in the first review and in the status comment.
+CHECK_FIRST = ("Each finding is a claim with its evidence, not an instruction. Before you change code for one, "
+               "re-run its evidence or write the failing test. If it doesn't hold, reply in its thread with your "
+               "evidence, and it is checked again.")
 
 
 # ── The marker ───────────────────────────────────────────────────────────────────────────────
@@ -77,7 +84,7 @@ MAX_NOTE = 400
 def empty_state() -> dict[str, Any]:
     return {"v": 1, "active": False, "head": None, "tree": "", "requesters": [], "findings": [],
             "handled_up_to": "", "approve_blocked": None, "refused": "", "last_error": "", "run": "",
-            "rounds": 0, "paused": False, "superseded": None, "base": ""}
+            "rounds": 0, "paused": False, "superseded": None, "base": "", "stopped_by": ""}
 
 
 def encode_marker(state: dict[str, Any]) -> str:
@@ -113,15 +120,16 @@ def _human(comment: dict[str, Any]) -> bool:
 
 
 def own(comment: dict[str, Any]) -> bool:
-    """A comment this loop posted: post.py tags every body, and the status comment has the marker."""
+    """A comment this loop posted: by the bot, and tagged (post.py tags every body; the status
+    comment has the marker). A person's comment that quotes the tag is still theirs."""
     body = comment.get("body") or ""
-    return POST_TAG in body or MARKER_PREFIX in body
+    return (comment.get("author") or {}).get("login") == BOT and (POST_TAG in body or MARKER_PREFIX in body)
 
 
 def other_reviews(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """What other reviewers said: every trusted comment, review and inline comment, by people or by
     other automation (another bot's report), that this loop did not post. The agent reads these so
-    that it confirms a point instead of repeating it."""
+    that it neither repeats a point nor posts agreement with one."""
     return [c for c in comments if c.get("label") in ("write access", "automation") and not own(c)]
 
 
@@ -135,8 +143,8 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
            "force": bool (a manual run: skip the wait for CI), "max_rounds": int}
 
     Modes: none, start, step (the agent runs), ack (a new requester), check (approval only),
-    pause (the round limit is reached), stop (closed or merged), refuse (the PR's author lacks
-    write access, or the probe failed).
+    pause (the round limit is reached), stop (closed, merged, or `/auto-review stop`), refuse
+    (the PR's author lacks write access, or the probe failed).
 
     A new head waits for CI on it to finish (pass or fail), so a burst of pushes, whose earlier
     CI runs are cancelled, costs one review. Only comments addressed to the review start the
@@ -165,6 +173,13 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
         plan["mode"], plan["reason"] = mode, reason
         return plan
 
+    # The latest request decides: `/auto-review stop` stops the loop, a later `/auto-review` restarts it.
+    stopped_by = commands[-1]["author"]["login"] if commands and STOP_RE.search(commands[-1].get("body") or "") else ""
+    if stopped_by:
+        commands = []
+        plan["stopped_by"] = stopped_by
+        if st and st.get("active") and pr["state"] == "OPEN":
+            return out("stop", f"stopped by {stopped_by}")
     if not st or not st.get("active"):
         if not commands:
             return out("none", "not requested" if not st else "not active, no new request")
@@ -176,7 +191,8 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
 
     if pr["state"] != "OPEN":
         return out("stop", f"PR is {pr['state'].lower()}")
-    claims = [c for c in newer if wakes_agent(c, st, pr.get("author") or "")]
+    approved = approved_now(snap.get("my_reviews", []))
+    claims = [c for c in newer if wakes_agent(c, st, pr.get("author") or "", approved)]
     plan["new_comments"] = claims
     action = approval_action(st, {"head": pr["head"], "ci": snap.get("ci"), "mergeable": pr.get("mergeable"),
                                   "my_reviews": snap.get("my_reviews", [])})
@@ -210,26 +226,28 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
 MENTION_RE = re.compile(r"(^|\W)@claude\b", re.IGNORECASE)
 
 
-def wakes_agent(c: dict[str, Any], st: dict[str, Any], author: str) -> bool:
-    """Whether a new comment needs the agent: a request with more than the command (a depth
-    change), a reply in a finding's thread, a mention of @claude, the PR author's comment once
-    there are findings, or another review: a review with a body, an inline comment, or a report by
-    claude[bot]. "Thanks" or a question to someone else in the conversation is not."""
+def wakes_agent(c: dict[str, Any], st: dict[str, Any], author: str, approved: bool = False) -> bool:
+    """Whether a new comment needs the agent now.
+
+    Always: a request with more than the command (a depth change), a reply in a finding's thread,
+    a mention of @claude, or the PR author's comment once there are findings. Another review (a
+    review with a body, an inline comment, a report by claude[bot]) only while the bot's approval
+    stands, since it may hold a point that withdraws it; otherwise the next round reads it anyway.
+    "Thanks" or a question to someone else in the conversation never does."""
     body = c.get("body") or ""
     if is_command(c):
         return _human(c) and not PURE_COMMAND_RE.match(body)
-    if (c.get("source") == "review" and body.strip()) or c.get("source") == "inline":
-        return True
-    if (c.get("author") or {}).get("login") == "claude[bot]":
-        return True
-    if c.get("label") != "write access":
-        return False
+    login = (c.get("author") or {}).get("login")
     threads = {str(f["thread"]) for f in st.get("findings", []) if f.get("thread")}
-    if c.get("source") == "inline" and str(c.get("inReplyTo") or "") in threads:
+    trusted = c.get("label") == "write access"
+    if trusted and c.get("source") == "inline" and str(c.get("inReplyTo") or "") in threads:
         return True
-    if MENTION_RE.search(body):
+    if trusted and MENTION_RE.search(body):
         return True
-    return bool(author) and (c.get("author") or {}).get("login") == author and bool(st.get("findings"))
+    if trusted and bool(author) and login == author and bool(st.get("findings")):
+        return True
+    review = (c.get("source") == "review" and body.strip()) or c.get("source") == "inline" or login == "claude[bot]"
+    return bool(review) and approved
 
 
 # ── Approval ─────────────────────────────────────────────────────────────────────────────────
@@ -328,9 +346,9 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
 
     Every earlier finding must still be there with its id; new findings take ids above the
     highest earlier one and need a body; a status change needs a note; replies go only to
-    comments the agent was shown. A new finding that confirms another reviewer's point names
-    that comment in `ref` (one of ref_ids); its body is the confirmation, posted as a reply there
-    instead of as a new finding.
+    comments the agent was shown (reply_ids, or another reviewer's in ref_ids). A new finding
+    that records another reviewer's point names that comment in `ref` (one of ref_ids); it is
+    tracked for approval and never posted. An earlier finding keeps its `ref`.
     """
     refs = {str(i) for i in (ref_ids or [])}
     if not isinstance(result, dict):
@@ -373,7 +391,10 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
         if prev is None and not body.strip():
             raise ValueError(f"new finding #{fid} has no body")
         ref = f.get("ref")
-        if ref is not None and (prev is not None or str(ref) not in refs):
+        if prev is not None:
+            if ref is not None and str(ref) != str(prev.get("ref")):
+                raise ValueError(f"finding #{fid} is re-pointed at another comment: {ref!r}"[:200])
+        elif ref is not None and str(ref) not in refs:
             raise ValueError(f"finding #{fid} confirms a comment the agent was not shown: {ref!r}"[:200])
         title = clean_text(f.get("title") or (prev or {}).get("title"), MAX_TITLE).replace("\n", " ")
         if not title.strip():
@@ -392,7 +413,7 @@ def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
     replies = result.get("replies") or []
     if not isinstance(replies, list):
         raise ValueError("replies is not a list")
-    allowed = {str(i) for i in reply_ids}
+    allowed = {str(i) for i in reply_ids} | refs
     clean_replies = []
     for r in replies:
         if not isinstance(r, dict) or str(r.get("to")) not in allowed:
@@ -413,7 +434,8 @@ def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
     if st.get("refused"):
         lines.append(f"Not running: {st['refused']}")
     elif not st.get("active"):
-        lines.append("No longer following this PR.")
+        by = st.get("stopped_by")
+        lines.append(f"Stopped by `{by}`. Comment `/auto-review` to start again." if by else "No longer following this PR.")
     else:
         head = (st.get("head") or "")[:7] or "none"
         tree = (st.get("tree") or "")[:12]
@@ -437,6 +459,7 @@ def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
                           "A maintainer can approve."]
     findings = st.get("findings", [])
     if findings:
+        lines += ["", CHECK_FIRST]
         lines += ["", "| # | Status | Severity | Where | Finding |", "|---|---|---|---|---|"]
         for f in findings:
             where = f"`{f['path']}:{f['line']}`" if f.get("path") and f.get("line") else (

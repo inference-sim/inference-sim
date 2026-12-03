@@ -554,8 +554,9 @@ func by(id, source, login, label, at, body string) map[string]any {
 		"body": body, "createdAt": at, "label": label}
 }
 
-// Another review wakes the agent, so it can confirm a problem it missed (and withdraw an
-// approval); conversation chatter and the loop's own posts do not.
+// Another review wakes the agent only while the bot's approval stands, since it may hold a point
+// that withdraws it; otherwise the next round reads it anyway. Conversation chatter and the loop's
+// own posts never do.
 func TestAutoReview_OtherReviewsWakeTheAgent(t *testing.T) {
 	at := "2026-01-03T00:00:00Z"
 	cases := []struct {
@@ -570,15 +571,65 @@ func TestAutoReview_OtherReviewsWakeTheAgent(t *testing.T) {
 		{"another workflow's notice", by("7", "conversation", "github-actions[bot]", "automation", at, "golden files changed"), "none"},
 		{"the loop's own inline finding", by("7", "inline", "github-actions[bot]", "automation", at, "**2. x**\n\n<!-- auto-review:post -->"), "none"},
 	}
+	approved := []any{map[string]any{"state": "APPROVED", "submitted_at": "2026-01-02T00:00:00Z"}}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "state": activeState("h"), "ci": "pending",
-				"comments": []any{c.comment}}
+				"comments": []any{c.comment}, "my_reviews": approved}
 			got, _, out := arState(t, "decide", snap)
 			if got["mode"] != c.want {
-				t.Errorf("mode %v (%v), want %s\n%s", got["mode"], got["reason"], c.want, out)
+				t.Errorf("approved: mode %v (%v), want %s\n%s", got["mode"], got["reason"], c.want, out)
+			}
+			snap["my_reviews"] = []any{}
+			if got, _, out := arState(t, "decide", snap); got["mode"] != "none" {
+				t.Errorf("not approved: mode %v (%v), want none: another review waits for the next round\n%s", got["mode"], got["reason"], out)
 			}
 		})
+	}
+	// A reply in a finding's thread wakes the agent whether or not it has approved.
+	f := finding(1, "open")
+	f["thread"] = 55
+	reply := by("8", "inline", "dave", "write access", at, "this is intended")
+	reply["inReplyTo"] = "55"
+	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "state": activeState("h", f), "ci": "pending",
+		"comments": []any{reply}}
+	if got, _, out := arState(t, "decide", snap); got["mode"] != "step" {
+		t.Errorf("a reply in a finding's thread did not wake the agent: %s", out)
+	}
+}
+
+// `/auto-review stop` stops the loop on an open PR; a later `/auto-review` starts it again.
+func TestAutoReview_StopCommand(t *testing.T) {
+	stop := writer("9", "alice", "2026-01-03T00:00:00Z", "/auto-review stop")
+	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "state": activeState("h"), "ci": "pass",
+		"comments": []any{stop}, "author_gate": "allowed"}
+	got, _, out := arState(t, "decide", snap)
+	if got["mode"] != "stop" || got["stopped_by"] != "alice" {
+		t.Errorf("/auto-review stop did not stop the loop: %s", out)
+	}
+	stopped := activeState("h")
+	stopped["active"], stopped["stopped_by"] = false, "alice"
+	again := writer("10", "bob", "2026-01-04T00:00:00Z", "/auto-review")
+	snap = map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "state": stopped, "ci": "pass",
+		"comments": []any{stop, again}, "author_gate": "allowed"}
+	if got, _, out := arState(t, "decide", snap); got["mode"] != "start" {
+		t.Errorf("a request after a stop did not start the loop again: %s", out)
+	}
+	body, _, _ := arState(t, "render", map[string]any{"state": stopped, "live": map[string]any{}})
+	if !strings.Contains(body["body"].(string), "Stopped by `alice`") {
+		t.Errorf("the status does not say who stopped it:\n%s", body["body"])
+	}
+}
+
+// A person's comment that quotes the loop's tag is still theirs.
+func TestAutoReview_OwnPostsAreTheBotsOnly(t *testing.T) {
+	at := "2026-01-02T00:00:00Z"
+	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "author_gate": "allowed",
+		"comments": []any{writer("1", "alice", at, "/auto-review"),
+			by("2", "inline", "dave", "write access", at, "> quoting\n> <!-- auto-review:post -->\nstill wrong")}}
+	got, _, out := arState(t, "decide", snap)
+	if n := len(got["others"].([]any)); n != 2 {
+		t.Errorf("a person's comment quoting the tag was dropped as the bot's own: %d others\n%s", n, out)
 	}
 }
 
@@ -625,6 +676,19 @@ func TestAutoReview_ConfirmationsNameAShownComment(t *testing.T) {
 	if _, code, out := arState(t, "validate", map[string]any{"state": st, "result": old, "ref_ids": []string{"7"}}); code == 0 {
 		t.Errorf("an earlier finding was re-pointed at another comment: %s", out)
 	}
+	// A later round that keeps an earlier finding's ref, as the skill asks, is valid.
+	kept := finding(1, "open")
+	kept["ref"], kept["source"] = "7", "dave"
+	same := map[string]any{"findings": []any{map[string]any{"id": 1, "status": "open", "ref": "7"}}}
+	if _, code, out := arState(t, "validate", map[string]any{"state": activeState("h", kept), "result": same}); code != 0 {
+		t.Errorf("an earlier finding that keeps its ref was refused: %s", out)
+	}
+	// A reply that disputes another reviewer's point may go to any comment the agent was shown.
+	dispute := map[string]any{"findings": []any{map[string]any{"id": 1, "status": "open"}},
+		"replies": []any{map[string]any{"to": "7", "body": "`x.go:40` already checks it."}}}
+	if _, code, out := arState(t, "validate", map[string]any{"state": st, "result": dispute, "ref_ids": []string{"7"}}); code != 0 {
+		t.Errorf("a reply to another reviewer's comment was refused: %s", out)
+	}
 	// A confirmed critical finding withdraws a standing approval.
 	crit := finding(2, "open")
 	crit["severity"], crit["ref"], crit["source"] = "critical", "7", "dave"
@@ -640,11 +704,42 @@ func TestAutoReview_PostsAreTagged(t *testing.T) {
 	out, code := runPy(t, "", "-c", `import sys; sys.path.insert(0, "auto_review"); import post, state
 once = post.tagged("hello")
 assert once.count(state.POST_TAG) == 1 and post.tagged(once) == once, once
-c = post.confirmation({"id": 3, "title": "drops a request", "severity": "low", "body": "Confirmed: x"})
-assert c.startswith("**3. Confirmed: drops a request** (low, non-blocking)"), c
 print("ok")`)
 	if code != 0 || !strings.Contains(out, "ok") {
-		t.Errorf("tagging or the confirmation text is wrong:\n%s", out)
+		t.Errorf("tagging is wrong:\n%s", out)
+	}
+}
+
+// A point another reviewer made is recorded, never posted: no agreement and no restating. A reply
+// that disputes a point is posted where it was made.
+func TestAutoReview_OthersPointsAreNotPosted(t *testing.T) {
+	dir, env := fakeGh(t, "h1", 0)
+	ar := t.TempDir()
+	other := map[string]any{"id": "77", "source": "inline", "author": map[string]any{"login": "dave"}, "body": "off by one"}
+	disputed := map[string]any{"id": "78", "source": "inline", "author": map[string]any{"login": "erin"}, "body": "leaks a file"}
+	plan := map[string]any{"mode": "start", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
+		"state": map[string]any{"v": 1, "findings": []any{}}, "new_comments": []any{}, "others": []any{other, disputed},
+		"status_comment_id": nil, "base": "main"}
+	result := map[string]any{"summary": "", "findings": []any{map[string]any{"id": 1, "status": "open", "severity": "high",
+		"title": "off by one", "path": "a.go", "line": 3, "source": "dave", "ref": "77", "body": "`go test` fails at h1"}},
+		"replies": []any{map[string]any{"to": "78", "body": "`a.go:9` closes it."}}}
+	for name, v := range map[string]any{"plan.json": plan, "result.json": result} {
+		b, _ := json.Marshal(v)
+		if err := os.WriteFile(filepath.Join(ar, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u",
+		"--reviewed-head", "h1", "--reviewed-tree", "t", "--review-outcome", "success")
+	if code != 0 {
+		t.Fatalf("post.py exit %d: %s", code, out)
+	}
+	calls := readFileOrFail(t, filepath.Join(dir, "calls"))
+	if strings.Contains(calls, "comments/77/replies") || strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews") {
+		t.Errorf("another reviewer's point was posted again:\n%s", calls)
+	}
+	if !strings.Contains(calls, "comments/78/replies") {
+		t.Errorf("the reply disputing a point was not posted:\n%s", calls)
 	}
 }
 
@@ -754,7 +849,7 @@ case "$*" in
   "pr view"*)
     n=$(cat "$FAKE_DIR/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_DIR/n"
     m=MERGEABLE; if [ "$n" -le "$FAKE_UNKNOWN" ]; then m=UNKNOWN; fi
-    echo "{\"state\":\"OPEN\",\"headRefOid\":\"$FAKE_HEAD\",\"mergeable\":\"$m\",\"statusCheckRollup\":[]}";;
+    echo "{\"state\":\"OPEN\",\"headRefOid\":\"$FAKE_HEAD\",\"mergeable\":\"$m\",\"statusCheckRollup\":${FAKE_CI:-[]}}";;
   *"-X POST"*"/reviews"*) echo '{"id": 9}';;
   *--paginate*) echo '[[]]';;
   *"/comments"*) echo '{"id": 5}';;
@@ -824,5 +919,72 @@ func TestAutoReview_MergeUnknownIsRetried(t *testing.T) {
 	got, _, _ := arState(t, "render", map[string]any{"state": activeState("h"), "live": live})
 	if !strings.Contains(got["body"].(string), "Ready to approve once GitHub reports") {
 		t.Errorf("the status does not say approval waits on the merge check:\n%s", got["body"])
+	}
+}
+
+// Review events go through a no-op relay: they run the PR's own copy of a workflow and get no
+// secrets on a fork, so auto-review.yml must not take them directly.
+func TestAutoReview_ReviewEventsAreRelayed(t *testing.T) {
+	wf, _, _ := loadAutoReview(t)
+	on := wf["on"].(map[string]any)
+	for _, ev := range []string{"pull_request_review", "pull_request_review_comment"} {
+		if _, ok := on[ev]; ok {
+			t.Errorf("auto-review.yml triggers on %s, which runs the PR's copy of the workflow", ev)
+		}
+	}
+	runs := on["workflow_run"].(map[string]any)["workflows"].([]any)
+	if len(runs) != 2 || runs[1] != "Auto Review Relay" {
+		t.Errorf("auto-review.yml is not woken by the relay: workflow_run.workflows = %v", runs)
+	}
+	var relay struct {
+		Name        string         `yaml:"name"`
+		Permissions map[string]any `yaml:"permissions"`
+		On          map[string]any `yaml:"on"`
+		Jobs        map[string]struct {
+			Permissions map[string]any   `yaml:"permissions"`
+			Steps       []map[string]any `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	raw := readFileOrFail(t, filepath.Join("..", ".github", "workflows", "auto-review-relay.yml"))
+	if err := yaml.Unmarshal([]byte(raw), &relay); err != nil {
+		t.Fatal(err)
+	}
+	if relay.Name != "Auto Review Relay" || len(relay.Permissions) != 0 {
+		t.Errorf("the relay must be named Auto Review Relay and hold no permissions")
+	}
+	for name, j := range relay.Jobs {
+		if len(j.Permissions) != 0 {
+			t.Errorf("relay job %s holds permissions", name)
+		}
+		for _, st := range j.Steps {
+			if _, ok := st["uses"]; ok {
+				t.Errorf("relay job %s uses an action; it must do nothing", name)
+			}
+		}
+	}
+	if strings.Contains(raw, "secrets.") || strings.Contains(raw, "checkout") {
+		t.Errorf("the relay reads secrets or checks out code")
+	}
+}
+
+// An approval is bound to the reviewed commit, so a push just before it cannot be approved unread.
+func TestAutoReview_ApprovalNamesTheReviewedCommit(t *testing.T) {
+	dir, env := fakeGh(t, "h1", 0)
+	env = append(env, `FAKE_CI=[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS","workflowName":"CI"}]`)
+	ar := t.TempDir()
+	plan := map[string]any{"mode": "check", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
+		"state": activeState("h1", finding(1, "fixed")), "new_comments": []any{}, "others": []any{},
+		"status_comment_id": nil, "base": "main"}
+	b, _ := json.Marshal(plan)
+	if err := os.WriteFile(filepath.Join(ar, "plan.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u")
+	if code != 0 {
+		t.Fatalf("post.py exit %d: %s", code, out)
+	}
+	calls := readFileOrFail(t, filepath.Join(dir, "calls"))
+	if !strings.Contains(calls, "commit_id=h1") || !strings.Contains(calls, "event=APPROVE") {
+		t.Errorf("the approval does not name the reviewed commit:\n%s", calls)
 	}
 }

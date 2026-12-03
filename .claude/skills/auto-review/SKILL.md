@@ -13,7 +13,7 @@ The prompt names a directory, `$AR`. It holds:
 
 | File | What it is |
 |---|---|
-| `context.json` | The round: `mode` (`start` or `step`), the PR (number, title, author, base, head), `state` (the findings so far, the last reviewed head), `new_comments` (what arrived since the last round that needs you: a reply in a finding's thread, a mention of `@claude`, the author's comment once there are findings, a request that sets the depth, or another review; from people with write access and other bots only), `requesters`, and `requests` (the text of every `/auto-review` request, oldest first) |
+| `context.json` | The round: `mode` (`start` or `step`), the PR (number, title, author, base, head), `state` (the findings so far, the last reviewed head, and `last_error`: why the last result was refused, if it was; don't repeat it), `new_comments` (what arrived since the last round that needs you: a reply in a finding's thread, a mention of `@claude`, the author's comment once there are findings, a request that sets the depth, or another review; from people with write access and other bots only), `requesters`, and `requests` (the text of every `/auto-review` request, oldest first) |
 | `others.json` | Everything other reviewers already said: reviews, inline comments and comments by people with write access, and reports by other bots. Each has an `id` |
 | `pr-body.md` | The PR description |
 | `issues/<N>.md` | Each issue the PR closes, with the design refinements from its thread |
@@ -52,8 +52,8 @@ Write `$AR/result.json`, and nothing else in `$AR`:
 - **`source`** is `review` for your own findings, or the login of the person who raised it.
 - **`path`/`line`** anchor a new finding inline. The line must be in `full.diff` (an added or context line on the new side); otherwise leave `line` null and the finding goes in the body.
 - **`body`**: new findings only, in the finding format below.
-- **`ref`**: for a new finding that confirms a point another reviewer already made, the `id` of their comment in `others.json` (see "Other reviewers"). Leave it out otherwise.
-- **`replies`**: answers to entries in `new_comments`, by their `id`. Don't write replies for status changes: the workflow posts those in the finding's thread from `note`.
+- **`ref`**: for a new finding that records a point another reviewer already made, the `id` of their comment in `others.json` (see "Other reviewers"). Keep it unchanged on later rounds. Leave it out otherwise.
+- **`replies`**: answers to entries in `new_comments` or `others.json`, by their `id`. Don't write replies for status changes: the workflow posts those in the finding's thread from `note`.
 - **`summary`**: empty when nothing changed that the author needs to read (for example, a round where only an acknowledged comment arrived).
 
 ## The bar (what to report)
@@ -84,6 +84,8 @@ Critical and high findings block approval. Medium and low ones are posted as non
 
 Whatever the depth, every finding is proven (below), and there is no quota: zero findings is a good result, and so is ten. A narrower depth never hides a critical finding.
 
+**Depth limits what you report, never what you examine.** Run every perspective the diff calls for, and follow medium-looking leads to their end: a default that "only" looks odd is often where a high finding is.
+
 ## Proving a finding
 
 Nothing is reported unless it is proven. This applies to your own ideas, to subagents' findings, and to claims in comments and in the PR body.
@@ -99,30 +101,35 @@ Nothing is reported unless it is proven. This applies to your own ideas, to suba
    - check that a fix's test fails without it: revert the fix in `pr-head/`, run the test, restore;
    - for a behaviour change, show that it reaches the output, not just exit code 0.
 3. **Check claims about other programs in their source** (vLLM, SGLang, the llm-d router fork), at the version `stack.json` pins. This repo's comments and the PR's own fixtures are not evidence.
-4. **Sweep for siblings.** Once a finding holds, name its pattern in a few words. Grep the diff for other instances, and check the neighbouring cases in the same function.
+4. **Check the PR's own claims of coverage.** "Checked against ten models", "every engine", "all fields": run the check over the whole set (the catalog, every engine, every field), not the examples it names.
+5. **Sweep for siblings.** Once a finding holds, name its pattern in a few words. Grep the diff for other instances, and check the neighbouring cases in the same function.
 
 ## Other reviewers
 
-Read `others.json` before writing any finding. Never post a point someone already made, by a person or by another bot, even in other words.
+Read `others.json` before writing any finding. Never post a point someone already made, by a person or by another bot, even in other words, and never post that you agree with one.
 
-- **You verified their point:** add it as a finding with `ref` set to their comment's `id`, `source` set to their login, and a `body` of one to three lines with your own evidence, for example "Confirmed: `go test ./sim/ -run TestX` fails at `abc1234` with …". The workflow posts it as a reply where they made the point, not as a new comment, and tracks it like your own. If you found more (another instance, a wider effect), say so in that body.
-- **Their point doesn't hold:** say nothing about it.
-- **Their point is already fixed:** say nothing about it.
-
-A confirmed critical or high finding blocks approval like your own. If the bot had approved, the workflow withdraws the approval.
+- **Their point holds** at the requested depth: add it as a finding with `ref` set to their comment's `id`, `source` set to their login, and a `body` of one to three lines with your own evidence. The workflow posts nothing for it. It tracks it like your own: an open critical or high one blocks approval, and if the bot had approved, the workflow withdraws the approval and names the point and who raised it. Leave it out of `summary`. If you found more than they said (another instance, a wider effect), that part is your own finding.
+- **Their point asks for a change and doesn't hold:** reply to their comment, politely, with the evidence: "This holds at `abc1234`: `x.go:40` already checks it, and `go test ./x -run TestY` passes." One reply per point; don't argue a point twice.
+- **Their point is minor, a question, or already fixed:** say nothing about it.
 
 ## A first review (`mode: start`)
 
 1. Read `pr-body.md`, the `issues/` files and `full.diff`. Note every claim the PR makes: numbers, "no figure moves", "byte-identical", "absent when …".
-2. Pick the fewest perspectives that cover the diff. Run them as parallel subagents (`Agent`) only when the diff is large enough to need them. Brief each one with the bar above and the `pr-head/` path:
-   - always: correctness against the issue and the design;
-   - `pr-review-toolkit:silent-failure-hunter` when the diff handles errors or defaults;
-   - `pr-review-toolkit:pr-test-analyzer` when tests are the evidence;
-   - an **evidence-integrity** pass when tests or numbers are the PR's proof. It looks for: tests that pass without the fix, settings that bypass the code path, regenerated goldens with no explanation, mocks replacing the logic under test, weakened asserts, and numbers in the PR body that no run backs;
-   - an upstream-contract pass when the diff relies on another program's names, formats or behaviour;
-   - `pr-review-toolkit:comment-analyzer` when docs or comments change;
-   - `pr-review-toolkit:type-design-analyzer` when types are added.
-3. Apply the BLIS checks below that the diff touches.
+2. List what the diff contains, then run **every perspective below that applies**. They are not optional. For a diff over about 300 changed lines (generated data excluded), run them as parallel subagents (`Agent`), at most four, grouping small ones; brief each with the bar above, "depth limits the report, not the search", and the `pr-head/` path. Every code path the diff adds gets a perspective: a second search method or mode is not covered by a review of the first.
+
+   | The diff contains | Perspective |
+   |---|---|
+   | anything | correctness against the issue and the design |
+   | an algorithm: search, ranking, scoring, selection, stopping, scheduling, merging | **adversarial small cases**: build tiny inputs and run them (ties, empty input, one item, numbers that sort differently as text, groups of very different sizes, values at a tolerance's edge); trace every zero, default and fallback to the code that reads it |
+   | data handed to another program (arguments, files, documents) | **boundary fidelity**: for each input the other program reads, show that what we hand it carries that input; a missing one silently becomes the other program's default |
+   | state kept across runs (resume, caches, nightly merges, windows) | **across-runs trace**: run or trace two runs in a row, with items entering and leaving |
+   | errors, defaults or parsing | `pr-review-toolkit:silent-failure-hunter`, including malformed input from other programs |
+   | tests or numbers as the PR's proof | `pr-review-toolkit:pr-test-analyzer` and an **evidence-integrity** pass: tests that pass without the fix, settings that bypass the code path, regenerated goldens with no explanation, mocks replacing the logic under test, weakened asserts, numbers in the PR body that no run backs, no case near a tolerance |
+   | another program's names, formats or behaviour | an **upstream-contract** pass, in that program's source |
+   | user-visible text: help, labels, units, docs, comments | `pr-review-toolkit:comment-analyzer`, plus: every label and help line says what the code does |
+   | types or interfaces | `pr-review-toolkit:type-design-analyzer` |
+   | a design or specification document | **contract completeness**: everything the prose says is declared, read or refused exists in the interfaces shown; and **cross-section consistency**: each new rule, check or ban against every existing section it touches |
+3. Apply the BLIS checks below that the diff touches. In another repository, read its own `CLAUDE.md`/`AGENTS.md` and apply those rules instead; the BLIS checks then apply only to claims about BLIS.
 4. Prove each candidate (above). Keep the proven findings at the requested depth.
 5. Write the result. Number findings from 1.
 
@@ -135,7 +142,7 @@ A confirmed critical or high finding blocks approval like your own. If the bot h
    - **The depth changed** (a new entry in `requests` asks for a different depth): review the whole PR again at the new depth. Keep the existing findings and their numbers; a narrower depth leaves earlier medium and low findings as they are.
 2. **New comments** (`new_comments`). Skip anything that isn't a claim about the code (thanks, questions to others). A comment that is only a request in `requests` needs no reply.
    - **The author pushes back on a finding:** check their argument against the code. If it holds, mark the finding `dropped` with the reason. If not, reply with the evidence.
-   - **Another review or comment claims a problem:** prove it like your own. If it holds, confirm it as in "Other reviewers". If it doesn't and it was addressed to you, reply with the evidence; otherwise say nothing.
+   - **Another review or comment claims a problem:** prove it like your own, and handle it as in "Other reviewers".
 3. Write the result. If nothing changed for the author, leave `summary` empty.
 
 ## BLIS checks

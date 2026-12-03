@@ -30,10 +30,9 @@ permissions: {}
 on:
   issue_comment:
     types: [created]
-  pull_request_review:
-    types: [submitted]
-  pull_request_review_comment:
-    types: [created]
+  # No pull_request_review or pull_request_review_comment: those events run the PR's own copy of a
+  # workflow, and on a PR from a fork they get no secrets. auto-review-relay.yml takes them, does
+  # nothing, and its workflow_run (below) wakes this workflow from the default branch.
   # pull_request_target, not pull_request: the workflow file and scripts come from the default
   # branch, so a PR cannot change how it is reviewed. No job here runs PR code except the review
   # job's agent, on a PR whose author holds write access. No `synchronize`: a new commit is
@@ -42,7 +41,7 @@ on:
   pull_request_target:
     types: [reopened, closed]
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Auto Review Relay]
     types: [completed]
   # A manual run does not wait for CI: it covers a CI run that never finishes. The `find-pr` job
   # also dispatches a run, with wait_ci, for a PR whose CI run names no PR (see that job).
@@ -66,7 +65,8 @@ concurrency:
         || (github.event_name == 'issue_comment' && github.event.issue.pull_request
             && (contains(github.event.comment.body, '/auto-review') || contains(github.event.issue.labels.*.name, 'auto-review')))
         || (startsWith(github.event_name, 'pull_request') && contains(github.event.pull_request.labels.*.name, 'auto-review'))
-        || (github.event_name == 'workflow_run' && github.event.workflow_run.pull_requests[0] != null))
+        || (github.event_name == 'workflow_run' && github.event.workflow_run.pull_requests[0] != null
+            && github.event.workflow_run.conclusion != 'skipped'))
       && (inputs.pr || github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number)
       || format('unrelated-{0}', github.run_id) }}
   cancel-in-progress: false
@@ -78,7 +78,8 @@ jobs:
   # dispatch with GITHUB_TOKEN starts a workflow; other events posted with it do not. No agent.
   find-pr:
     if: >-
-      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
+      github.event_name == 'workflow_run'
+      && contains(fromJSON('["pull_request", "pull_request_review", "pull_request_review_comment"]'), github.event.workflow_run.event)
       && github.event.workflow_run.pull_requests[0] == null
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -110,7 +111,8 @@ jobs:
       || (github.event_name == 'issue_comment' && github.event.issue.pull_request
           && (contains(github.event.comment.body, '/auto-review') || contains(github.event.issue.labels.*.name, 'auto-review')))
       || (startsWith(github.event_name, 'pull_request') && contains(github.event.pull_request.labels.*.name, 'auto-review'))
-      || (github.event_name == 'workflow_run' && github.event.workflow_run.pull_requests[0] != null)
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.pull_requests[0] != null
+            && github.event.workflow_run.conclusion != 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
