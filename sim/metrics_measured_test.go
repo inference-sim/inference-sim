@@ -278,3 +278,61 @@ func TestBuildMeasured_ATimeoutIsAFailureNotACancellation(t *testing.T) {
 		t.Errorf("cancelled %d failed %d, want 0 and 2 (c1 timed out)", out.CancelledRequests, out.FailedRequests)
 	}
 }
+
+// Interactivity is 1 / P90 of the per-request time per output token (design v6.0.0 §15.1, DEV-8): the population is the measured window's
+// completed requests with at least two output tokens, the quantile is linear interpolation between order statistics, and it is taken in
+// seconds per output token before the reciprocal, so the value never depends on the unit a source stores time in. This test computes the
+// figure independently from each request's time per output token expressed in seconds, in milliseconds and in microseconds, with the
+// reciprocal after the quantile each time, and holds the figure BLIS reports to all three on random request sets. A figure that took the
+// quantile in one unit and converted with a bare constant in another would differ from one of them.
+func TestInteractivityP90IsTheReciprocalOfTheP90TimePerOutputTokenWhateverTheUnit(t *testing.T) {
+	linear := func(sorted []float64, q float64) float64 { // numpy's default, as the registry's percentile method states it
+		rank := q * float64(len(sorted)-1)
+		lo := int(math.Floor(rank))
+		hi := min(lo+1, len(sorted)-1)
+		return sorted[lo] + (sorted[hi]-sorted[lo])*(rank-float64(lo))
+	}
+	for seed := 0; seed < 25; seed++ {
+		state := uint64(seed)*2862933555777941757 + 3037000493
+		next := func() float64 { // a small deterministic generator in [0, 1)
+			state = state*6364136223846793005 + 1442695040888963407
+			return float64(state>>11) / float64(1<<53)
+		}
+		m := NewMetrics()
+		var tpotUs []float64 // per-request time per output token in microseconds, of the requests that count
+		for i := 0; i < 40+seed; i++ {
+			osl := 1 + int(next()*30) // one token is a request with no time per output token: it is excluded
+			ttft := int64(10_000 + next()*400_000)
+			decode := int64(next() * 3_000_000)
+			e2e := ttft + decode
+			id := fmt.Sprintf("r%03d", i)
+			m.Requests[id] = RequestMetrics{ID: id, ArrivedAt: float64(i) * 0.01, Phase: PhaseProfile, OutputTokens: osl}
+			m.RequestTTFTs[id] = float64(ttft)
+			m.RequestE2Es[id] = float64(e2e)
+			m.RequestCompletionTimes[id] = float64(int64(i)*10_000 + e2e)
+			m.CompletedRequests++
+			if osl >= 2 {
+				tpotUs = append(tpotUs, float64(decode)/float64(osl-1))
+			}
+		}
+		sum := m.Summary()
+		if sum.RequestITLCount != len(tpotUs) {
+			t.Fatalf("seed %d: %d requests behind the figure, want the %d with two or more output tokens", seed, sum.RequestITLCount, len(tpotUs))
+		}
+		sort.Float64s(tpotUs)
+		for _, unit := range []struct {
+			name      string
+			perSecond float64 // units per second
+		}{{"seconds", 1}, {"milliseconds", 1e3}, {"microseconds", 1e6}} {
+			scaled := make([]float64, len(tpotUs))
+			for i, v := range tpotUs {
+				scaled[i] = v / 1e6 * unit.perSecond // the request's time per output token in this unit
+			}
+			p90 := linear(scaled, 0.90)
+			got := unit.perSecond / p90 // tokens per second: the reciprocal after the quantile
+			if math.Abs(got-sum.InteractivityP90) > 1e-9*got {
+				t.Errorf("seed %d: interactivity %.12g, but 1 / P90 of the time per output token in %s is %.12g", seed, sum.InteractivityP90, unit.name, got)
+			}
+		}
+	}
+}
