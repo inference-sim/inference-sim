@@ -2027,3 +2027,13 @@ func kernelPoolIndices() (map[deployment.Role]int, error) {
 func sloPriorityOf(overrides map[string]int) func(string) int {
 	return cengine.NewSLOPriorityMap(overrides).InvertForVLLM
 }
+
+// sglangAcceptanceInputs states the engine's part of an acceptance lookup from what the engine
+// declared (engine.Drafting), under the engine's own key.
+func (s *adoptedSGLangRun) acceptanceInputs(in build.AcceptanceInputs) build.AcceptanceInputs {
+	d := s.drafting
+	in.Engine, in.Drafter = d.Engine, d.Drafter
+	in.DraftSampler, in.Verifier = acceptance.DraftSampler(d.DraftSampler), acceptance.Verifier(d.Verifier)
+	in.DefaultDraftSampler, in.DefaultVerifier = acceptance.DraftSampler(d.DefaultDraftSampler), acceptance.Verifier(d.DefaultVerifier)
+	return in
+}

@@ -6,8 +6,6 @@ import (
 	"sort"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 )
 
@@ -50,6 +48,16 @@ func (o Optional[T]) IsSet() bool { return o.state != optUnset }
 
 // Get returns the value, and false for an absence or an unset field.
 func (o Optional[T]) Get() (T, bool) { return o.value, o.state == optSome }
+
+// Role is a pool role an engine serves, in the words a deployment states them. A deployment's
+// role is the same string; the engine contract holds its own so that it names no document type.
+type Role string
+
+const (
+	RoleColocated Role = "colocated"
+	RolePrefill   Role = "prefill"
+	RoleDecode    Role = "decode"
+)
 
 // Layer is where in the serving path an engine applies a rule.
 type Layer string
@@ -139,7 +147,7 @@ type HostFacts struct {
 	Stream Optional[Stream]
 	Series SeriesSet
 	// Roles are the pool roles the engine serves, in a fixed order.
-	Roles []deployment.Role
+	Roles []Role
 	// Recorded are engine-labelled values, sorted by name; queue order, preemption, prefix caching,
 	// the long-prefill mechanism, data-parallel balancing and the draft method are recorded this way.
 	Recorded []Labelled
@@ -214,7 +222,7 @@ func (h HostFacts) Validate() error {
 	if len(h.Roles) == 0 {
 		bad("Roles is empty: an engine serves at least one role")
 	}
-	roles := map[deployment.Role]bool{}
+	roles := map[Role]bool{}
 	for _, r := range h.Roles {
 		if roles[r] {
 			bad("Roles holds %q twice", r)
@@ -296,8 +304,9 @@ type DraftSpec struct {
 	Drafter string
 	// DraftSampler and Verifier are how the run drafts and verifies; the Default pair is what the
 	// engine does when a block states neither, which a profile's "default" marker means.
-	DraftSampler, DefaultDraftSampler acceptance.DraftSampler
-	Verifier, DefaultVerifier         acceptance.Verifier
+	// The registry's words: a sampler is greedy or probabilistic, a verifier standard, block or fly.
+	DraftSampler, DefaultDraftSampler string
+	Verifier, DefaultVerifier         string
 }
 
 // Validate refuses a drafting statement the registry cannot be asked about.
@@ -306,8 +315,11 @@ func (d DraftSpec) Validate() error {
 	if d.Engine == "" || d.Method == "" {
 		errs = append(errs, fmt.Errorf("engine: drafting: engine %q and method %q must both be stated", d.Engine, d.Method))
 	}
-	if !d.DraftSampler.Resolved() || !d.DefaultDraftSampler.Resolved() || !d.Verifier.Resolved() || !d.DefaultVerifier.Resolved() {
-		errs = append(errs, fmt.Errorf("engine: drafting: a sampler or verifier is the engine-default marker; state the resolved value"))
+	for name, v := range map[string]string{"DraftSampler": d.DraftSampler, "DefaultDraftSampler": d.DefaultDraftSampler,
+		"Verifier": d.Verifier, "DefaultVerifier": d.DefaultVerifier} {
+		if v == "" || v == "default" {
+			errs = append(errs, fmt.Errorf("engine: drafting: %s is %q: state the resolved value, never the engine-default marker", name, v))
+		}
 	}
 	return errors.Join(errs...)
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 
-	"github.com/inference-sim/inference-sim/engines/vllm/core/build"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
@@ -78,7 +77,7 @@ func adoptSGLangRun(cmd *cobra.Command, ref engineRef) {
 	// The roles the engine serves decide which pools the host may start: a pool in a role the
 	// engine does not serve is refused before any request is made, not run and dropped.
 	for _, r := range shape.Roles {
-		if !slices.Contains(a.Facts.Roles, r) {
+		if !slices.Contains(a.Facts.Roles, engine.Role(r)) {
 			logrus.Fatalf("scenario %q: engine %s: %s", kernelScenario, ref, roleRefusal(r, a.Facts.Roles))
 		}
 	}
@@ -131,7 +130,7 @@ func adoptSGLangRun(cmd *cobra.Command, ref engineRef) {
 
 // roleRefusal is the refusal of a pool in a role the engine does not serve. A disaggregated pair
 // names the open issue the engine cites, so the matrix classifies it as it always has.
-func roleRefusal(r deployment.Role, served []deployment.Role) string {
+func roleRefusal(r deployment.Role, served []engine.Role) string {
 	names := make([]string, len(served))
 	for i, s := range served {
 		names[i] = string(s)
@@ -189,16 +188,6 @@ func expertCountsOf(in latencykernel.Inputs) (experts, topK int) {
 		}
 	}
 	return 0, 0
-}
-
-// sglangAcceptanceInputs states the engine's part of an acceptance lookup from what the engine
-// declared (engine.Drafting), under the engine's own key.
-func (s *adoptedSGLangRun) acceptanceInputs(in build.AcceptanceInputs) build.AcceptanceInputs {
-	d := s.drafting
-	in.Engine, in.Drafter = d.Engine, d.Drafter
-	in.DraftSampler, in.Verifier = d.DraftSampler, d.Verifier
-	in.DefaultDraftSampler, in.DefaultVerifier = d.DefaultDraftSampler, d.DefaultVerifier
-	return in
 }
 
 // hostCosts is the latency model the host holds for an SGLang pool: the host work around a request,

@@ -10,7 +10,6 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 
@@ -217,7 +216,7 @@ func hostFactsOf(a *config.ServerArgs, cfg sched.Config) engine.HostFacts {
 			PageSize: engine.Some(sel("sglang:page_size")), BlockCount: engine.Some(sel("sglang:num_pages")),
 			KVEvents: kvEvents,
 		},
-		Roles: Roles(),
+		Roles: engineRoles(),
 		Recorded: []engine.Labelled{
 			{Name: "draft_method", Value: spec},
 			{Name: "long_prefill_chunk", Value: chunk},
@@ -235,8 +234,7 @@ func hostFactsOf(a *config.ServerArgs, cfg sched.Config) engine.HostFacts {
 // drafts greedily (top-k 1) and verifies token by token, which is also what it does unstated.
 func draftingOf(a *config.ServerArgs, g *model.Graph) engine.DraftSpec {
 	d := engine.DraftSpec{Engine: Kind, Method: "mtp",
-		DraftSampler: acceptance.DraftGreedy, DefaultDraftSampler: acceptance.DraftGreedy,
-		Verifier: acceptance.VerifierStandard, DefaultVerifier: acceptance.VerifierStandard}
+		DraftSampler: "greedy", DefaultDraftSampler: "greedy", Verifier: "standard", DefaultVerifier: "standard"}
 	alg := ""
 	if a.SpeculativeAlgorithm != nil {
 		alg = strings.ToUpper(*a.SpeculativeAlgorithm)
@@ -380,4 +378,13 @@ func (p *pricer) shape(b engine.Batch) kernel.Batch {
 		}
 	}
 	return kb
+}
+
+// engineRoles are the roles the engine serves, in the engine contract's words.
+func engineRoles() []engine.Role {
+	out := make([]engine.Role, 0, 1)
+	for _, r := range Roles() {
+		out = append(out, engine.Role(r))
+	}
+	return out
 }

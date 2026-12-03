@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 )
 
@@ -56,7 +55,7 @@ func TestTheAdoptedHostFactsCarryTheStreamIntervalAndTheRoles(t *testing.T) {
 	if got := adopt(t, "model_path: m\nmax_running_requests: 8\n"); func() int { s, _ := got.Facts.Stream.Get(); return s.Interval }() != 1 {
 		t.Errorf("an unstated stream interval is SGLang's default of 1")
 	}
-	if len(a.Facts.Roles) != 1 || a.Facts.Roles[0] != deployment.RoleColocated {
+	if len(a.Facts.Roles) != 1 || a.Facts.Roles[0] != engine.RoleColocated {
 		t.Errorf("roles %v: SGLang serves only a colocated pool at this release", a.Facts.Roles)
 	}
 }

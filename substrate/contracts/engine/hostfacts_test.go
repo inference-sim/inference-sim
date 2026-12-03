@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 )
 
@@ -17,7 +16,7 @@ func validFacts() HostFacts {
 		Stream: Some(Stream{Interval: 4, Layer: LayerFrontend, PerRequest: PerRequestLarger}),
 		Series: SeriesSet{Queued: sel("q"), Running: sel("r"), KVUsage: sel("kv"),
 			PageSize: Some(sel("page")), BlockCount: None[Selector](), KVEvents: None[SeriesFormat]()},
-		Roles:    []deployment.Role{deployment.RoleColocated},
+		Roles:    []Role{RoleColocated},
 		Recorded: []Labelled{{"order", "fcfs"}, {"preemption", "recompute"}},
 	}
 }
@@ -83,7 +82,7 @@ func TestInconsistentFactsAreRefused(t *testing.T) {
 		"unsorted labels": func(h *HostFacts) {
 			h.Series.Queued.Labels = []Label{{"z", "1"}, {"a", "2"}}
 		},
-		"a repeated role":     func(h *HostFacts) { h.Roles = []deployment.Role{deployment.RoleColocated, deployment.RoleColocated} },
+		"a repeated role":     func(h *HostFacts) { h.Roles = []Role{RoleColocated, RoleColocated} },
 		"unsorted recorded":   func(h *HostFacts) { h.Recorded = []Labelled{{"b", "1"}, {"a", "2"}} },
 		"a repeated recorded": func(h *HostFacts) { h.Recorded = []Labelled{{"a", "1"}, {"a", "2"}} },
 	} {

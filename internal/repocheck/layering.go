@@ -197,7 +197,7 @@ func CheckNoEngineImportsHostPricer(module string, pkgs []Package) []Violation {
 	var out []Violation
 	for _, p := range pkgs {
 		dir, ok := strings.CutPrefix(p.ImportPath, module+"/")
-		if !ok || !(dir == "engines" || strings.HasPrefix(dir, "engines/")) {
+		if !ok || (dir != "engines" && !strings.HasPrefix(dir, "engines/")) {
 			continue
 		}
 		for _, imp := range append(append(append([]string{}, p.Imports...), p.TestImports...), p.XTestImports...) {
