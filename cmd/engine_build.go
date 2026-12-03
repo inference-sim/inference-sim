@@ -212,6 +212,9 @@ func vllmAcceptanceRequest(req acceptance.Request, draftSample, rejectionSample 
 // defaults (build.AcceptanceInputs.VLLMInputs). A pool that names no drafter drafts with the
 // target's own speculator.
 func poolAcceptanceInputs(m *engineModel, in build.AcceptanceInputs) build.AcceptanceInputs {
+	if m == nil && adoptedSGLang != nil {
+		return adoptedSGLang.acceptanceInputs(in)
+	}
 	if m == nil {
 		return in.VLLMInputs(nil)
 	}
@@ -891,6 +894,7 @@ type (
 	batchConfig       = cengine.BatchConfig
 	speculativeConfig = cengine.SpeculativeConfig
 	latencyModel      = cengine.LatencyModel
+	latencyRequest    = cengine.Request
 	stepOverheadTier  = cengine.StepOverheadTier
 )
 
@@ -1047,6 +1051,9 @@ func hostOverheads(dcfg *sim.EngineDriverConfig, m latencyModel) {
 // gets here: the scenario's validation refuses it. A model that is not the engine's own reports
 // none.
 func streamIntervalOf(m latencyModel) (int, error) {
+	if hc, ok := m.(hostCosts); ok {
+		return hc.stream, nil
+	}
 	km, ok := m.(*engineModel)
 	if !ok {
 		return 0, nil
@@ -1916,6 +1923,9 @@ func weightLoadTime(k kernel.Kernel, gpusPerNode int, tier string, tpDegree int)
 // its pool's chip, the variant for a chip other than the scenario's own (withPoolChips) and the
 // scenario's opened kernel otherwise.
 func weightLoader(def *engineModel, variants map[string]*poolChip) func(gpu, tier string, tpDegree int) (time.Duration, error) {
+	if def == nil && adoptedSGLang != nil {
+		return adoptedSGLang.weightLoader()
+	}
 	return func(gpu, tier string, tpDegree int) (time.Duration, error) {
 		m := def
 		if v, ok := variants[strings.ToLower(gpu)]; ok {
@@ -1930,6 +1940,10 @@ func weightLoader(def *engineModel, variants map[string]*poolChip) func(gpu, tie
 // entries the tier needs (the TierTime of a tier with no entry is unbounded, never zero).
 func requireWeightSource(tier string, def *engineModel, variants map[string]*poolChip) {
 	if tier == "" {
+		return
+	}
+	if def == nil && adoptedSGLang != nil {
+		adoptedSGLang.requireWeightSource(tier)
 		return
 	}
 	chips := map[string]*engineModel{gpu: def}

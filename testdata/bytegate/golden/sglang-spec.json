@@ -304,7 +304,6 @@
           "hardware": [
             "a100-80",
             "a100-sxm",
-            "b200",
             "b300",
             "gb200-nvl72",
             "gb300",
@@ -320,7 +319,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -775,7 +774,7 @@
     "acceptance_profiles": [
       {
         "set": "inferencex-golden-al",
-        "key": "glm-5.3-nvfp4/mtp/k3/thinking-on/coding/draft-default/verify-standard/engine-sglang",
+        "key": "glm-5.3-nvfp4/mtp/k3/thinking-on/coding/draft-greedy/verify-standard/engine-sglang",
         "file": "acceptance/inferencex-golden-al.yaml"
       }
     ],
@@ -1313,11 +1312,7 @@
       "cluster": {
         "acceptance": {
           "entry": {
-            "differed": [
-              "draft_sampler",
-              "engine"
-            ],
-            "key": "glm-5.3-nvfp4/mtp/k3/thinking-on/coding/draft-default/verify-standard/engine-sglang",
+            "key": "glm-5.3-nvfp4/mtp/k3/thinking-on/coding/draft-greedy/verify-standard/engine-sglang",
             "method": "measured",
             "per_position_rates": [
               1,
@@ -1325,14 +1320,14 @@
               0
             ],
             "profiles": [
-              "inferencex-golden-al glm-5.3-nvfp4/mtp/k3/thinking-on/coding/draft-default/verify-standard/engine-sglang"
+              "inferencex-golden-al glm-5.3-nvfp4/mtp/k3/thinking-on/coding/draft-greedy/verify-standard/engine-sglang"
             ],
             "rates_derived": true,
             "rates_schedule": "minimum_variance",
             "run": "https://github.com/SemiAnalysisAI/InferenceX/actions/runs/41127067850",
             "set": "inferencex-golden-al",
             "source": "https://github.com/SemiAnalysisAI/InferenceX/blob/e63beeeee981b5f7bd055685a32cc38ad30c7fdb/inferencex-e2e/infx/golden_al_distribution/glm-5.3-nvfp4__mtp__native__default-default.yaml",
-            "step": "same_drafter_other_settings"
+            "step": "exact"
           },
           "length": 2.94,
           "rate": 0.6466666666666666,
@@ -1936,18 +1931,6 @@
         "skipped_rule_findings": [],
         "skipped_rules": [],
         "substitutions": [
-          {
-            "priced": "a vLLM-form twin of the scenario",
-            "reason": "the host takes the model, hardware, parallelism and request-bounding facts through the vLLM engine's adapter, which decodes only a vLLM engine block; the engine itself, its KV pool and its step pricing are SGLang's (inference-sim/inference-sim#2344)",
-            "setting": "host_side_facts",
-            "stated": "the SGLang engine block"
-          },
-          {
-            "priced": "the registry's engine-independent host-overhead coefficients",
-            "reason": "post_decode_fixed_overhead and output_token_processing_time are read from the registry's cost-model-host-overheads set, measured under vLLM's server; no SGLang-specific measurement exists (inference-sim/inference-sim#2344)",
-            "setting": "host_overheads",
-            "stated": "SGLang's API-server and detokenizer path"
-          },
           {
             "priced": "the part-wide sparse-MLA attention pair",
             "reason": "flashmla_sparse, flashmla_kv, trtllm and fa3 are different kernels; the plan has no attention-backend slot and the substrate prices DSA attention from the graph's sparse-MLA lane with the registry's part-wide attention pair, so the backend the engine runs is not what is priced; that price is a transfer from the vLLM-measured kernel, not a measurement of SGLang's (attention_backend nsa is the deprecated alias of dsa: layers/attention/attention_registry.py:166-176@297e54fd)",

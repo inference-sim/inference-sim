@@ -285,11 +285,11 @@ func adoptKernelDeployment(cmd *cobra.Command) {
 		}
 		scenarioEngine = ref
 		if ref.Kind == engineKindSGLang {
-			sglangKernels.reset()
-			if err := adoptSGLangTwin(); err != nil {
-				logrus.Fatalf("%v", err)
-			}
+			// The engine states what the host adopts; no vLLM adoption runs on the scenario.
+			adoptSGLangRun(cmd, ref)
+			return
 		}
+		adoptedSGLang = nil
 	}
 	in := adoptInputs(cmd)
 	a, err := adoptScenario(in)
@@ -334,11 +334,6 @@ func adoptKernelDeployment(cmd *cobra.Command) {
 	// The engine the kernel priced, so the simulated scheduler admits against the same caps,
 	// pages and pool (the build site, adoptFirstPoolEngine).
 	adoptFirstPoolEngine(m, settings)
-	if scenarioEngine.Kind == engineKindSGLang {
-		// The prefix-cache record is the host adapter's reading of vLLM's model runner and cache
-		// layout; SGLang's radix cache is the engine's own and reports through its metrics.
-		prefixCacheRecords = nil
-	}
 }
 
 // resolveLatencyConfig builds the latency model for a run or a replay: the blis-latency-kernel
@@ -356,6 +351,9 @@ func adoptKernelDeployment(cmd *cobra.Command) {
 // Side effects: model (lowercased).
 func resolveLatencyConfig(cmd *cobra.Command) latencyResolution {
 	model = strings.ToLower(model)
+	if adoptedSGLang != nil {
+		return latencyResolution{KernelModel: adoptedSGLang.latency(), ModelConfig: expertModelConfig()}
+	}
 	m := kernelOpened
 	if m == nil {
 		// adoptKernelDeployment has not run (a caller that resolves the latency model

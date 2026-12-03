@@ -116,3 +116,34 @@ func TestThePriorityLabelSelectsThePoolsTotal(t *testing.T) {
 		t.Errorf("series %q", a.Facts.Series.Running.Series)
 	}
 }
+
+func TestASpeculatingEngineStatesItsDraftWidthAndHowItDrafts(t *testing.T) {
+	h := newHost()
+	h.oracleCase = "glm53-h100-tp8-mtp"
+	e, err := FactoryFor(h).New(specOf(t, "model_path: m\nspeculative_algorithm: EAGLE\nspeculative_num_steps: 3\n"+
+		"speculative_eagle_topk: 1\nspeculative_num_draft_tokens: 4\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := engine.Adopt(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Plan.Drafts.Chain != 3 {
+		t.Errorf("drafted tokens %d, want 3 (the verify width of 4 less the verified token)", a.Plan.Drafts.Chain)
+	}
+	d, ok := e.(engine.Drafting)
+	if !ok {
+		t.Fatal("a speculating engine implements engine.Drafting")
+	}
+	s := d.Drafting()
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if s.Engine != "sglang" || s.Method == "" || s.Drafter != "" {
+		t.Errorf("drafting %+v: want engine sglang, the graph's method and no separate drafter", s)
+	}
+	if got := adopt(t, "model_path: m\nmax_running_requests: 8\n").Plan.Drafts.Chain; got != 0 {
+		t.Errorf("an engine that does not speculate drafts %d tokens", got)
+	}
+}

@@ -304,7 +304,6 @@
           "hardware": [
             "a100-80",
             "a100-sxm",
-            "b200",
             "b300",
             "gb200-nvl72",
             "gb300",
@@ -320,7 +319,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -1781,20 +1780,6 @@
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "substitutions": [
-          {
-            "priced": "a vLLM-form twin of the scenario",
-            "reason": "the host takes the model, hardware, parallelism and request-bounding facts through the vLLM engine's adapter, which decodes only a vLLM engine block; the engine itself, its KV pool and its step pricing are SGLang's (inference-sim/inference-sim#2344)",
-            "setting": "host_side_facts",
-            "stated": "the SGLang engine block"
-          },
-          {
-            "priced": "the registry's engine-independent host-overhead coefficients",
-            "reason": "post_decode_fixed_overhead and output_token_processing_time are read from the registry's cost-model-host-overheads set, measured under vLLM's server; no SGLang-specific measurement exists (inference-sim/inference-sim#2344)",
-            "setting": "host_overheads",
-            "stated": "SGLang's API-server and detokenizer path"
-          }
-        ],
         "total": 172
       }
     }

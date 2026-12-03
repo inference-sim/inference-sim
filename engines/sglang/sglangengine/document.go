@@ -4,10 +4,13 @@ package sglangengine
 
 import (
 	"fmt"
+	"path"
 	"strconv"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 
@@ -164,6 +167,9 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 	}
 	eng.SetHost(lower.HostPlan(&a))
 	eng.SetHostFacts(hostFactsOf(&a, cfg))
+	if sa.SpeculativeNumDraftTokens > 0 {
+		eng.SetDrafting(draftingOf(&a, pool.Graph))
+	}
 	return eng, nil
 }
 
@@ -220,6 +226,36 @@ func hostFactsOf(a *config.ServerArgs, cfg sched.Config) engine.HostFacts {
 			{Name: "queue_order", Value: cfg.Policy},
 		},
 	}
+}
+
+// draftingOf states how a speculating pool drafts, in the acceptance registry's words. EAGLE and
+// the other algorithms the model's own speculator serves take the method its graph states for it
+// ("mtp" when it states none); DSPARK and DFLASH name a separate drafter checkpoint, the catalog
+// drafter named for the repository its speculative_draft_model_path ends in. SGLang's EAGLE chain
+// drafts greedily (top-k 1) and verifies token by token, which is also what it does unstated.
+func draftingOf(a *config.ServerArgs, g *model.Graph) engine.DraftSpec {
+	d := engine.DraftSpec{Engine: Kind, Method: "mtp",
+		DraftSampler: acceptance.DraftGreedy, DefaultDraftSampler: acceptance.DraftGreedy,
+		Verifier: acceptance.VerifierStandard, DefaultVerifier: acceptance.VerifierStandard}
+	alg := ""
+	if a.SpeculativeAlgorithm != nil {
+		alg = strings.ToUpper(*a.SpeculativeAlgorithm)
+	}
+	switch alg {
+	case "DSPARK":
+		d.Method = "dspark"
+	case "DFLASH", "DFLASH2":
+		d.Method = "dflash"
+	default:
+		if g != nil && g.Speculator != nil && g.Speculator.Method != "" {
+			d.Method = g.Speculator.Method
+		}
+		return d
+	}
+	if a.SpeculativeDraftModelPath != nil && *a.SpeculativeDraftModelPath != "" {
+		d.Drafter = strings.ToLower(path.Base(*a.SpeculativeDraftModelPath))
+	}
+	return d
 }
 
 type factory struct{ host Host }

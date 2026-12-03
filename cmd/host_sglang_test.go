@@ -1,0 +1,210 @@
+package cmd
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/core/kernelmodel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+)
+
+// The host adopts an SGLang run from the engine it built (design SIM-21, inference-sim#2587):
+// what it holds of the pool is what SGLang resolved, and no rule of another engine judges the
+// scenario.
+
+// sglangGateScenarios copies the named scenarios of the byte gate into a directory of their own,
+// with edit applied to each text, and returns the directory.
+func sglangGateScenarios(t *testing.T, edit func(name, text string) string, names ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, n := range names {
+		raw, err := os.ReadFile(filepath.Join("..", "testdata", "bytegate", "scenarios", n+".yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		if edit != nil {
+			text = edit(n, text)
+		}
+		if err := os.WriteFile(filepath.Join(dir, n+".yaml"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// adoptedSizing adopts the scenario in process, as `blis run` does, and returns what the host
+// holds of the pool afterwards.
+func adoptedSizing(t *testing.T, dir, scenario string) sizedKnobs {
+	t.Helper()
+	_, catalog, registry := kernelRepos(t)
+	setupKernelTestFixtures(t)
+	saved := currentSizedKnobs()
+	savedModel, savedGPU, savedTP, savedEP := model, gpu, tensorParallelism, enableExpertParallel
+	t.Cleanup(func() {
+		totalKVBlocks, blockSizeTokens, maxNumSeqs = saved.kvBlocks, saved.blockSize, saved.maxNumSeqs
+		maxNumBatchedTokens, maxModelLen, numSpeculativeTokens = saved.maxBatched, saved.maxModelLen, saved.specTokens
+		dataParallelism, noEnablePrefixCaching = saved.dp, saved.noPrefixCaching
+		model, gpu, tensorParallelism, enableExpertParallel = savedModel, savedGPU, savedTP, savedEP
+		adoptedSGLang = nil
+	})
+	cmd := &cobra.Command{}
+	registerSimConfigFlags(cmd)
+	if err := cmd.ParseFlags([]string{"--scenario", scenario + ".yaml", "--scenarios", dir, "--registry", registry, "--catalog", catalog}); err != nil {
+		t.Fatal(err)
+	}
+	adoptKernelDeployment(cmd)
+	return currentSizedKnobs()
+}
+
+// engineAdopted builds the scenario's engine as the host does and returns what it states.
+func engineAdopted(t *testing.T, dir, scenario string) engine.Adopted {
+	t.Helper()
+	_, catalog, registry := kernelRepos(t)
+	setupKernelTestFixtures(t)
+	_ = catalog
+	_ = registry
+	spec, data := sglangTestSpec(t, "glm-5-h200-fp8-sglang-tp8.yaml")
+	spec.Roots = contractRoots(filepath.Join(dir, scenario+".yaml"))
+	e, err := newContractEngine(spec, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := engine.Adopt(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// A pool that states no page is paged as SGLang pages it (1 on a CUDA chip for a model with no
+// page rule of its own), never a number the host picks; a stated page reaches the host as stated.
+func TestSGLangHostPageSizeIsTheEnginesResolvedPage(t *testing.T) {
+	dir := sglangGateScenarios(t, nil, "sglang-llama-default", "sglang-llama-stated", "sglang-glm5-h200-tp8")
+	for _, tc := range []struct {
+		scenario string
+		want     int64
+	}{{"sglang-llama-default", 1}, {"sglang-llama-stated", 1}} {
+		if got := adoptedSizing(t, dir, tc.scenario).blockSize; got != tc.want {
+			t.Errorf("%s: the host's KV block is %d tokens, want SGLang's %d", tc.scenario, got, tc.want)
+		}
+	}
+	// Whatever the engine resolves for a sparse-attention model, the host holds exactly that.
+	want := int64(engineAdopted(t, dir, "sglang-glm5-h200-tp8").Plan.PageTokens)
+	if got := adoptedSizing(t, dir, "sglang-glm5-h200-tp8").blockSize; got != want || want <= 0 {
+		t.Errorf("the host's KV block is %d tokens and the engine resolved %d", got, want)
+	}
+}
+
+// The batch bound the router and the autoscaler read is SGLang's max_running_requests, stated
+// or resolved, not vLLM's default for the chip.
+func TestSGLangHostBatchBoundIsMaxRunningRequests(t *testing.T) {
+	dir := sglangGateScenarios(t, nil, "sglang-llama-max-running", "sglang-llama-default")
+	if got := adoptedSizing(t, dir, "sglang-llama-max-running").maxNumSeqs; got != 48 {
+		t.Errorf("max_running_requests 48 states the bound; the host holds %d", got)
+	}
+	want := int64(engineAdopted(t, dir, "sglang-llama-default").Plan.Batch.Requests)
+	if got := adoptedSizing(t, dir, "sglang-llama-default").maxNumSeqs; got != want || want == 256 {
+		t.Errorf("an unstated bound is SGLang's resolved %d; the host holds %d", want, got)
+	}
+}
+
+// No rule of vLLM runs on an SGLang scenario: adopting it opens no pool through vLLM's lowering.
+func TestNoVLLMRuleRunsOnAnSGLangRun(t *testing.T) {
+	dir := sglangGateScenarios(t, nil, "sglang-llama-default", "sglang-llama-stated", "sglang-glm-eagle", "sglang-dsr1-h200-tp8")
+	before := kernelmodel.OpensForTest()
+	for _, s := range []string{"sglang-llama-default", "sglang-llama-stated", "sglang-dsr1-h200-tp8"} {
+		adoptedSizing(t, dir, s)
+	}
+	if n := kernelmodel.OpensForTest() - before; n != 0 {
+		t.Errorf("adopting SGLang scenarios opened %d pool(s) through vLLM's lowering and rules", n)
+	}
+}
+
+// A stated SGLang page that vLLM's sparse-attention rule would refuse is SGLang's to judge: the run
+// is answered, and its text names no vLLM rule.
+func TestSGLangPageVLLMsRuleWouldRefuseIsJudgedBySGLang(t *testing.T) {
+	dir := sglangGateScenarios(t, func(_, s string) string {
+		return strings.Replace(s, "context_length: 202752", "context_length: 202752\n      page_size: 16", 1)
+	},
+		"sglang-glm5-h200-tp8")
+	out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-glm5-h200-tp8.yaml", "--rate", "4", "--num-requests", "4", "--seed", "1")
+	if err != nil || strings.Contains(stderr, "block_size") {
+		t.Fatalf("the scenario is judged by vLLM's block rule: %v\n%s", err, lastLines(stderr, 3))
+	}
+	if !completedIs(out, 4) {
+		t.Errorf("want 4 completed requests")
+	}
+}
+
+// SGLang's context length, when the block states none, is the model's own window: the engine reads
+// it from the graph, and a model whose graph states none is refused by the engine, which says so.
+// The host no longer demands the field itself.
+func TestSGLangMissingContextLengthIsTheEnginesToRefuse(t *testing.T) {
+	dir := sglangGateScenarios(t, func(_, s string) string {
+		var keep []string
+		for _, l := range strings.Split(s, "\n") {
+			if !strings.Contains(l, "context_length:") {
+				keep = append(keep, l)
+			}
+		}
+		return strings.Join(keep, "\n")
+	}, "sglang-llama-stated")
+	_, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-llama-stated.yaml", "--rate", "4", "--num-requests", "4", "--seed", "1")
+	if err == nil {
+		t.Fatal("a model with no stated window and no context_length ran")
+	}
+	if !strings.Contains(stderr, "engine sglang 1.0.0") || strings.Contains(stderr, "the SGLang engine block must state context_length") {
+		t.Errorf("the refusal is the host's, not the engine's:\n%s", lastLines(stderr, 3))
+	}
+}
+
+// The Result names no twin: the host no longer reads the pool through another engine.
+func TestSGLangResultCarriesNoTwinSubstitution(t *testing.T) {
+	dir := sglangGateScenarios(t, nil, "sglang-llama-stated")
+	out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-llama-stated.yaml", "--rate", "4", "--num-requests", "4", "--seed", "1")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, lastLines(stderr, 3))
+	}
+	for _, name := range []string{"host_side_facts", "host_overheads", "vLLM-form twin"} {
+		if strings.Contains(out, name) {
+			t.Errorf("the Result still names %q", name)
+		}
+	}
+}
+
+// A prefill/decode pair is a deployment SGLang does not serve at this release: it is refused when
+// the run starts, naming the role and the issue, and no request is made to be dropped (SIM-7).
+func TestSGLangDisaggregatedPairIsRefusedBeforeAnyRequest(t *testing.T) {
+	dir := sglangGateScenarios(t, nil, "sglang-llama-pd")
+	copyRouterFragment(t, dir)
+	out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-llama-pd.yaml", "--num-instances", "2",
+		"--prefill-instances", "1", "--decode-instances", "1", "--rate", "4", "--num-requests", "6", "--seed", "1")
+	if err == nil {
+		t.Fatalf("the run was not refused; it answered:\n%s", out)
+	}
+	if !strings.Contains(stderr, "prefill/decode disaggregation is not modelled yet") || !strings.Contains(stderr, "inference-sim#2351") && !strings.Contains(stderr, "inference-sim/inference-sim#2351") {
+		t.Errorf("the refusal does not name the role and the open issue:\n%s", lastLines(stderr, 3))
+	}
+	if strings.Contains(stderr, "dropping request") {
+		t.Errorf("requests were made and dropped instead of the run being refused")
+	}
+}
+
+func copyRouterFragment(t *testing.T, dir string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "testdata", "bytegate", "scenarios", "router", "pd-always.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "router"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "router", "pd-always.yaml"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -162,8 +162,8 @@ func TestSGLangRunAndReplayAreOneResult(t *testing.T) {
 		for _, s := range subs {
 			named = append(named, fmt.Sprint(s.(map[string]any)["setting"]))
 		}
-		if !slices.Contains(named, "host_side_facts") {
-			t.Errorf("%s: the vLLM-form twin is not named a substitution; substitutions: %v", leg, named)
+		if slices.Contains(named, "host_side_facts") || slices.Contains(named, "host_overheads") {
+			t.Errorf("%s: the Result names a vLLM-form twin the host no longer reads; substitutions: %v", leg, named)
 		}
 		raw, _ := json.Marshal(pool["assumptions"])
 		if strings.Contains(string(raw), "vLLM v0.31.0's default (vllm/config") {
@@ -381,8 +381,8 @@ func TestSGLangResultNamesTheDSAAttentionBackendsAsSubstitutions(t *testing.T) {
 	if pre == nil || pre["stated"] != "flashmla_sparse" {
 		t.Errorf("the prefill backend flashmla_sparse is not a substitution on the Result: %v", pre)
 	}
-	if glm["host_side_facts"] == nil {
-		t.Error("the twin's substitution was lost")
+	if glm["host_side_facts"] != nil || glm["host_overheads"] != nil {
+		t.Error("the Result names a vLLM-form twin the host no longer reads")
 	}
 	r1 := subs("deepseek-r1-h200-fp8-sglang-tp8.yaml")
 	if r1["dsa_decode_backend"] != nil || r1["dsa_prefill_backend"] != nil {

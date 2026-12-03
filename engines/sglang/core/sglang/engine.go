@@ -51,6 +51,9 @@ type Engine struct {
 	host plan.HostPlan
 	// facts are the host facts the engine states (SetHostFacts); the host reads them once, at Adopt.
 	facts engine.HostFacts
+	// drafting is how the engine drafts and verifies (SetDrafting); the zero value for an engine that
+	// does not speculate.
+	drafting engine.DraftSpec
 
 	nextBatch engine.BatchID
 	inFlight  []*flight
@@ -374,6 +377,15 @@ func (e *Engine) HostFacts() engine.HostFacts { return e.facts }
 
 var _ engine.Hosted = (*Engine)(nil)
 
+// SetDrafting states how the engine drafts and verifies, in the acceptance registry's words.
+func (e *Engine) SetDrafting(d engine.DraftSpec) { e.drafting = d }
+
+// Drafting implements engine.Drafting. It states nothing for an engine that does not speculate
+// (its plan drafts no tokens).
+func (e *Engine) Drafting() engine.DraftSpec { return e.drafting }
+
+var _ engine.Drafting = (*Engine)(nil)
+
 // Plan implements engine.Planned. It states what the engine resolved of the pool that the host
 // adopts: the most requests and tokens a step schedules, the longest sequence it admits and the KV
 // page, all as the scheduler runs them, beside its host work (plan.HostPlan). The engine starts no
@@ -389,7 +401,16 @@ func (e *Engine) Plan() plan.PoolPlan {
 			budget = *c.ChunkedPrefillSize
 		}
 	}
+	// The tokens drafted a step: the verify width less the verified token, else the chain's steps.
+	drafted := c.SpecNumSteps
+	if c.SpecNumDraftTokens > 1 {
+		drafted = c.SpecNumDraftTokens - 1
+	}
+	if c.SpecNumDraftTokens == 0 {
+		drafted = 0
+	}
 	return plan.PoolPlan{
+		Drafts:     plan.DraftPolicy{Chain: drafted},
 		Host:       e.host,
 		Batch:      plan.BatchLimits{Requests: c.MaxRunningRequests, Tokens: units.Tokens(max(budget, c.MaxRunningRequests))},
 		MaxContext: units.Tokens(c.ContextLen),

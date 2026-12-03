@@ -3,6 +3,8 @@
 package kernelmodel
 
 import (
+	"sync/atomic"
+
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 
@@ -34,3 +36,11 @@ func DraftForTest(in *latencykernel.Inputs, method string, k int) error {
 	e.Speculative = &engineconfig.Speculative{Method: method, NumSpecTokens: k}
 	return SetEngine(pool, e)
 }
+
+// opens counts the pools opened through vLLM's lowering and rules (OpenPool).
+var opens atomic.Int64
+
+// OpensForTest is how many pools this process has opened through vLLM's lowering and rules. A
+// simulator-level test reads it before and after a run of another engine to show that none of
+// vLLM's rules ran on that engine's scenario (SIM-21).
+func OpensForTest() int64 { return opens.Load() }

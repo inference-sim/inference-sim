@@ -169,26 +169,39 @@ func openPoolChips(pools []sim.NodePoolBundleConfig) map[string]*poolChip {
 				"(cluster.pools; cluster.hardware where a pool states none): every instance is priced for its "+
 				"pool's chip, so the bundle must agree with the scenario", np.Name, np.GPUType, kernelScenario, chip)
 		}
-		m := kernelOpened
-		if !strings.EqualFold(chip, gpu) {
-			v := variants[strings.ToLower(chip)]
-			if v == nil {
-				v = openPoolChip(path, np.Name, chip)
-				variants[strings.ToLower(chip)] = v
+		var mem float64
+		var pk scenario.Packaging
+		if adoptedSGLang != nil {
+			// An SGLang run opens no variant for another chip: its kernel is the engine's, built once
+			// for the scenario's chip.
+			if !strings.EqualFold(chip, gpu) {
+				logrus.Fatalf("node pool %q is chip %q, but scenario %q runs on %q: an SGLang run prices every pool on the "+
+					"scenario's chip; a variant for another chip is not built (inference-sim/inference-sim#2587)", np.Name, chip, kernelScenario, gpu)
 			}
-			m = v.model
+			mem, pk = adoptedSGLang.inputs.Chip.MemoryGiB, adoptedSGLang.packaging
+		} else {
+			m := kernelOpened
+			if !strings.EqualFold(chip, gpu) {
+				v := variants[strings.ToLower(chip)]
+				if v == nil {
+					v = openPoolChip(path, np.Name, chip)
+					variants[strings.ToLower(chip)] = v
+				}
+				m = v.model
+			}
+			mem, pk = m.Deployment().DeviceMemoryGiB, m.Packaging()
 		}
 		// The kernel sizes every instance's KV from its chip's memory; a pool stating other
 		// memory would describe a device the run does not simulate.
-		if mem := m.Deployment().DeviceMemoryGiB; np.GPUMemoryGiB > 0 && math.Abs(np.GPUMemoryGiB-mem) > 1e-9 {
+		if np.GPUMemoryGiB > 0 && math.Abs(np.GPUMemoryGiB-mem) > 1e-9 {
 			logrus.Fatalf("policy bundle node pool %q states gpu_memory_gib %g, but the catalog chip %q has %g GiB, "+
 				"from which the kernel sizes every instance's KV; state %g", np.Name, np.GPUMemoryGiB, chip, mem, mem)
 		}
 		// A pool's gpus_per_node is the node its chip's kernel places and prices ranks on.
-		if gpn := m.Packaging().GPUsPerNode; np.GPUsPerNode != gpn {
+		if gpn := pk.GPUsPerNode; np.GPUsPerNode != gpn {
 			logrus.Fatalf("policy bundle node pool %q states gpus_per_node %d, but scenario %q resolves to %d GPUs "+
 				"per node (%s) on chip %q, on which the kernel places and prices every rank; state %d",
-				np.Name, np.GPUsPerNode, kernelScenario, gpn, m.Packaging(), chip, gpn)
+				np.Name, np.GPUsPerNode, kernelScenario, gpn, pk, chip, gpn)
 		}
 	}
 	if len(variants) == 0 {

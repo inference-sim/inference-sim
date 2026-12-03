@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 )
@@ -274,4 +275,39 @@ func Adopt(e Engine) (Adopted, error) {
 		return Adopted{}, fmt.Errorf("engine: %T: %w", e, err)
 	}
 	return Adopted{Plan: p.Plan(), Facts: facts}, nil
+}
+
+// Drafting is an optional capability of an engine that speculates: how it drafts and verifies, in
+// the words the acceptance registry's profiles use, so the host looks the acceptance up under the
+// engine's own key (D8). The number of drafted tokens a step is the plan's (Drafts.Chain). An
+// engine that does not speculate need not implement it.
+type Drafting interface {
+	Drafting() DraftSpec
+}
+
+// DraftSpec is what an acceptance lookup needs of an engine's drafting beyond its width.
+type DraftSpec struct {
+	// Engine is the engine's name as acceptance profiles record the engine that measured them.
+	Engine string
+	// Method is the speculator's method in the catalog's vocabulary (mtp, dspark, dflash, ...).
+	Method string
+	// Drafter is the catalog name of a separate drafter checkpoint, "" for the target's own
+	// in-graph speculator.
+	Drafter string
+	// DraftSampler and Verifier are how the run drafts and verifies; the Default pair is what the
+	// engine does when a block states neither, which a profile's "default" marker means.
+	DraftSampler, DefaultDraftSampler acceptance.DraftSampler
+	Verifier, DefaultVerifier         acceptance.Verifier
+}
+
+// Validate refuses a drafting statement the registry cannot be asked about.
+func (d DraftSpec) Validate() error {
+	var errs []error
+	if d.Engine == "" || d.Method == "" {
+		errs = append(errs, fmt.Errorf("engine: drafting: engine %q and method %q must both be stated", d.Engine, d.Method))
+	}
+	if !d.DraftSampler.Resolved() || !d.DefaultDraftSampler.Resolved() || !d.Verifier.Resolved() || !d.DefaultVerifier.Resolved() {
+		errs = append(errs, fmt.Errorf("engine: drafting: a sampler or verifier is the engine-default marker; state the resolved value"))
+	}
+	return errors.Join(errs...)
 }
