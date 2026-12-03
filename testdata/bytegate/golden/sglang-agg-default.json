@@ -10,8 +10,8 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "8507d1c587e009dc14a91e85cb844a5e6b009403244c2c759532149f00805aef",
-      "combined_hash": "8507d1c587e009dc14a91e85cb844a5e6b009403244c2c759532149f00805aef"
+      "hash": "e7ea7d42ae10f5b55e57c2c67fcbedd06034a11711e765b4908968e9de73f0ac",
+      "combined_hash": "e7ea7d42ae10f5b55e57c2c67fcbedd06034a11711e765b4908968e9de73f0ac"
     },
     "registry": {
       "source": "path",
@@ -1771,6 +1771,31 @@
             "Set": "cost-model-host-overheads"
           }
         ],
+        "memory": {
+          "aggregate_blocks": 406672,
+          "block_size_tokens": 1,
+          "cuda_graph_in_budget": true,
+          "data_parallel": 1,
+          "engine": "sglang",
+          "gpus_per_replica": 1,
+          "kv_blocks": 406672,
+          "kv_bytes_per_block": 131072,
+          "num_gpu_blocks": 406672,
+          "per_gpu": {
+            "activation_peak_bytes": 738197504,
+            "budget_bytes": 81603922498,
+            "comm_buffers_bytes": 0,
+            "cuda_graph_bytes": 1159725056,
+            "device_total_bytes": 85520809984,
+            "engine_buffers_bytes": 0,
+            "eplb_redundant_bytes": 0,
+            "kv_pool_bytes": 53303344107,
+            "lora_reserved_bytes": 0,
+            "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 10342665815,
+            "weights_bytes": 16059990016
+          }
+        },
         "method_counts": {
           "assumed": 42,
           "literature": 1,
