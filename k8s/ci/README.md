@@ -8,7 +8,7 @@ in it (Isolation, below). What an approved run can still do, and how each risk i
 | Scale set | Pod | Max pods | Jobs |
 |---|---|---|---|
 | `blis-ci-large` | 16 CPU, 32 GiB (limit 48 GiB) | 3 | ci.yml: `substrate kernel`, `cmd cluster matrix`, `vllm-race (kernelmodel-census)`, `vllm-race (vllmengine-5)` |
-| `blis-ci-oracle` | 4 CPU, 16 GiB | 18 | oracle-vllm.yml: scenarios, inertness, 2 fuzz jobs; oracle-sglang.yml: the 14 `oracle-run` jobs, one case at a time as hosted |
+| `blis-ci-oracle` | 4 CPU, 16 GiB | 18 | oracle-vllm.yml: scenarios, inertness, 2 fuzz jobs; oracle-sglang.yml: the 16 `oracle-run` jobs, one case at a time as hosted |
 | `blis-ci-small` | 4 CPU, 16 GiB (request 8 GiB), with jq | 20 | ci.yml: every other job but `changes`, `required` and `cache-warm`'s arm64 entry (build, lint, the `test` entries and shards, the substrate and vLLM checks but `substrate-registry`, `selected-deps`, `actionlint`, `claude-md-size`) |
 
 `ci.yml`'s `changes` job decides once where the heavy jobs run, and every job reads its outputs
@@ -17,9 +17,11 @@ larger pods can afford, `BLIS_PERTURBATION_WORKERS` and `BLIS_CLUSTER_MATRIX_WOR
 `ci.yml` can name a scale set for its default jobs with the `runner_small` input, which tries
 `blis-ci-small` on one run before `CI_RUNS_ON_SMALL` sends every run there.
 
-A job goes to a scale set whenever its variable is set, whoever opened the pull request: a fork's
-pull request runs where this repository's own branches run. With the variables unset, everything
-runs hosted as before. The gate jobs (`changes`, `required`), `cache-warm`'s arm64 entry, `byte gate arm64`,
+A job goes to a scale set whenever its variable is set. GitHub passes the variables to no fork's
+pull request run, so a fork's pull request runs hosted, unless its author is on the list in
+`scripts/ci-runners.sh`, which names the scale sets for it (#2793). That list is a default, not a
+security boundary (approval is, below). With the variables unset, this repository's own runs go
+hosted as before; empty the list to do the same for the forks. The gate jobs (`changes`, `required`), `cache-warm`'s arm64 entry, `byte gate arm64`,
 `release.yml`, `substrate-registry` (its tests start setup-python's Python with an empty environment, which
 finds its shared library only on a hosted image), the SGLang oracle's `oracle-checks`, `fields`, `treecore-diff` (it needs `rustup`) and
 `oracle` jobs, and the other workflows (`gofmt`, `private-names`, `blis`, `golden-change`) stay
@@ -41,8 +43,8 @@ What keeps a fork's code off the cluster until someone has read it is approval, 
 repository's Actions setting *Require approval for all external contributors* (setup step 0) holds
 every outside contributor's workflow run until a maintainer approves it. A fork's pull request runs
 its own copy of the workflows, so it can name a scale set's label in `runs-on`. So before approving
-a fork's run, read its diff, and under `.github/` look for a changed `runs-on` or `vars.` reference,
-above all one that names an agent pool, `blis-ci-agents` or `blis-ci-pr-review` (k8s/agents/README.md, Risks).
+a fork's run, read its diff, and under `.github/` (and in `scripts/ci-runners.sh`) look for a changed
+`runs-on`, `vars.` reference or label, above all one that names an agent pool, `blis-ci-agents` or `blis-ci-pr-review` (k8s/agents/README.md, Risks).
 A repository-level scale set cannot be limited to selected workflows; an organization-level runner
 group can, if the scale sets move to the organization.
 
@@ -242,4 +244,4 @@ reaches slowly (about 160 kB/s, against 8 to 40 MB/s from the Actions cache). `c
 (ci.yml, on every push to `main`) keeps both oracle environments in `main`'s scope, which every pull
 request reads; a pull request's own entries are its alone. And oracle-sglang.yml's `oracle-env` job
 builds the SGLang environment once a run when the entry is missing (a changed lock, say), before
-the 14 `oracle-run` jobs restore it.
+the 16 `oracle-run` jobs restore it.
