@@ -258,7 +258,7 @@ def drive(sglang_root: str, path: str) -> dict:
         # A sizing-only sequence builds no pool and makes no call at a cache interface, so it does not
         # load the cache framework the Monitor observes.
         return {"provenance": traces.provenance(TIER, sglang_root, path, sq, INPUTS), "kind": "direct",
-                "calls": [], "sizing": [], "cells": [], "dsv4_models": sq["models"],
+                "calls": [], "sizing": [], "cells": [], "dsv4_models": sq["models"], "dsv4_env": sq.get("env", {}),
                 "dsv4_sizing": [dsv4_case(e, sq["models"], sq.get("env", {})) for e in sq["dsv4_sizing"]]}
     from cache_interfaces import Monitor
     set_global_server_args_for_scheduler(ServerArgs(model_path="dummy", page_size=sq.get("page_size", 1)))
