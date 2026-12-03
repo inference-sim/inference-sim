@@ -1141,7 +1141,8 @@ def getenv_default(src, rel, name):
 
 
 def reads_env(src, rel, name):
-    """The lines in rel that read envs.<name> (environ.py's Envs)."""
+    """The lines in rel that read envs.<name>. It matches the name `envs` only: it does not check
+    that `envs` is bound to environ.py's Envs."""
     return sorted({n.lineno for n in ast.walk(parse(src, rel)) if isinstance(n, ast.Attribute) and n.attr == name
                    and isinstance(n.value, ast.Name) and n.value.id == "envs"})
 
