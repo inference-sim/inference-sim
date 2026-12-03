@@ -65,6 +65,7 @@ MODE = "full_and_piecewise"
 MIN_UNITS = 5
 ACT_BYTES = 2  # bf16, the kernel's price.ActivationBytes
 ENGINE_BUFFER_MODELS = {"deepseek-v4.1-flash"}
+FACTOR_HARDWARE = {"b200", "b300"}
 DEFAULT_MAX_NUM_SEQS = 1024  # vLLM's default on a >= 70 GiB part (engine/arg_utils.py:2311-2320@v0.22.0)
 SEED = 20261117
 BOOT = 1000
@@ -84,6 +85,11 @@ def ceilings(u: dict) -> tuple[int, int]:
     sizes = capture_sizes(u["ceiling"], u["mnbt"])
     dec = decode_graphs(u["ceiling"], u["mnbt"], seqs, 1 + int(u.get("spec_tokens") or 0))
     return max(sizes), (max(dec) if dec else 0)
+
+
+def is_spec(u: dict) -> bool:
+    """Whether the run drafts: its profile run also runs the drafter."""
+    return bool(u.get("spec")) and u["spec"] != "none"
 
 
 def widen(lo: float, hi: float, v: float) -> tuple[float, float]:
@@ -178,7 +184,7 @@ def fit(table: dict) -> dict:
              and u.get("mode") == MODE.upper()]
     graphs = {m: yaml.safe_load((CATALOG / m / "graph.yaml").read_text())
               for m in sorted({u["model"] for u in units})}
-    res = {"capture": [], "activation": [], "nontorch": [], "named": []}
+    res = {"capture": [], "capture_floor": [], "activation": [], "nontorch": [], "named": []}
     # Per tensor-parallel width as well: a rank's graph buffers follow its share of the heads and
     # the hidden width, so a TP1 start-up is not a TP4 one (Kimi-K2.5 on B300: 2.58 GiB at ceiling
     # 256 at TP1, 1.36 at 512 at TP4).
@@ -187,6 +193,18 @@ def fit(table: dict) -> dict:
             res["named"].append(f"capture {m} {hw} tp{tp}: no anchor unit to check it out of sample")
             continue
         cmixes = {ceilings(u)[0] for u in us}
+        if len(cmixes) == 1 and len(cmixes) < 3:
+            # One capture ceiling in every unit: only the floor is identified. It is the median estimate
+            # of the units without a drafter (a drafter's graphs are the speculation increment below); the
+            # slopes are not identified and are not charged.
+            bu = [u for u in us if not is_spec(u)]
+            if len(bu) >= MIN_UNITS:
+                est = [u["cudagraph_estimate_gib"] * GIB for u in bu]
+                lo, hi = widen(*boot(est, statistics.median), statistics.median(est))
+                res["capture_floor"].append(dict(model=m, hw=hw, tp=tp, n=len(bu), floor=statistics.median(est),
+                                                 ci=(lo, hi), ceiling=next(iter(cmixes)),
+                                                 runs=sorted({u["run"] for u in bu})))
+                continue
         if len(us) < MIN_UNITS or len(cmixes) < 3:
             res["named"].append(f"capture {m} {hw} tp{tp}: {len(us)} fit units, {len(cmixes)} distinct ceilings")
             continue
@@ -227,6 +245,16 @@ def fit(table: dict) -> dict:
         if statistics.median(tr) <= statistics.median(sampler):
             res["named"].append(f"activation {m} {hw} {n}rank: transient at or below the sampler peak")
             continue
+        # The multiple is the base peak, without a drafter's pass: the units that draft form their own
+        # level (activation_speculation_factor below). A group whose every unit drafts has no base to
+        # separate, so it keeps the multiple measured with the drafter running.
+        idx = [i for i, u in enumerate(us) if not is_spec(u)]
+        if idx and len(idx) < MIN_UNITS:
+            res["named"].append(f"activation {m} {hw} {n}rank: {len(idx)} fit units without a drafter")
+            continue
+        if idx:
+            us = [us[i] for i in idx]
+            tr = [tr[i] for i in idx]
         counts = [t / (u["mnbt"] * h * ACT_BYTES) for t, u in zip(tr, us)]
         q = 2 * QUANTUM / statistics.median([u["mnbt"] * h * ACT_BYTES for u in us])  # Y and E each rounded
         lo, hi = boot(counts, statistics.median)
@@ -234,6 +262,91 @@ def fit(table: dict) -> dict:
         res["activation"].append(dict(model=m, hw=hw, tp=tp, rank=n, n=len(us), value=statistics.median(counts),
                                       ci=(lo, hi), h=h, mnbt=(min(u["mnbt"] for u in us), max(u["mnbt"] for u in us)),
                                       runs=sorted({u["run"] for u in us})))
+    res["factor"] = []
+    for m in sorted({u["model"] for u in units}):
+        if m in ENGINE_BUFFER_MODELS:
+            continue
+        g = graphs[m]
+        h = activation_width(g)
+        mult = lambda u: (u["peak_activation_gib"] - u["cudagraph_estimate_gib"]) * GIB / (u["mnbt"] * h * ACT_BYTES)
+        # Blackwell only: the committed Hopper multiples were fitted with the drafter running.
+        mu = [u for u in units if u["model"] == m and u["hardware"] in FACTOR_HARDWARE]
+        sp = [u for u in mu if is_spec(u)]
+        base = [u for u in mu if not is_spec(u)]
+        if len(sp) < MIN_UNITS or len(base) < MIN_UNITS:
+            res["named"].append(f"activation speculation factor {m}: {len(sp)} drafting and {len(base)} other fit units on {sorted(FACTOR_HARDWARE)}")
+            continue
+        b = statistics.median([mult(u) for u in base])
+        ratios = [mult(u) / b for u in sp]
+        lo, hi = boot(ratios, statistics.median)
+        res["factor"].append(dict(model=m, n=len(sp), nbase=len(base), value=statistics.median(ratios), ci=(lo, hi),
+                                  mnbt=(min(u["mnbt"] for u in sp), max(u["mnbt"] for u in sp)),
+                                  hw=sorted({u["hardware"] for u in sp}), runs=sorted({u["run"] for u in sp})))
+    # The shared form: the capture estimate is the workspace of the captured shapes, so it is a floor plus
+    # a multiple of the largest capture's activation (ceiling x hidden size x 2 bytes, unsharded: the graph
+    # pool is not divided by tensor parallelism in these logs) plus an increment while a drafter's graphs
+    # are captured. One set of coefficients for every model, part and width. A trimmed least squares drops
+    # the 15% of largest residuals three times: the engine's own extrapolation sometimes inflates the estimate
+    # (about 8% of logs at 2x or more), which is disclosed as a range and not fitted.
+    def shared_rows(us):
+        out = []
+        for u in us:
+            hh = int(graphs[u["model"]]["global"]["hidden_size"])
+            out.append((1.0, ceilings(u)[0] * hh * 2 / GIB, 1.0 if is_spec(u) else 0.0))
+        return out
+
+    def shared_fit(us):
+        rows, y = shared_rows(us), [u["cudagraph_estimate_gib"] for u in us]
+        idx = list(range(len(us)))
+        c = None
+        for _ in range(3):
+            c = lstsq([rows[i] for i in idx], [y[i] for i in idx])
+            if c is None:
+                return None
+            r = [abs(y[i] - sum(a * b for a, b in zip(c, rows[i]))) for i in idx]
+            cut = sorted(r)[int(0.85 * len(r)) - 1]
+            idx = [i for i, ri in zip(idx, r) if ri <= cut]
+        return c, len(idx)
+    sh = shared_fit(units)
+    res["capture_shared"] = []
+    if sh and min(sh[0]) >= 0:
+        rng = random.Random(SEED)
+        draws = []
+        for _ in range(BOOT):
+            b = shared_fit([rng.choice(units) for _ in units])
+            if b and min(b[0]) >= 0:
+                draws.append(b[0])
+        ci = [(sorted(d[i] for d in draws)[int(0.025 * len(draws))], sorted(d[i] for d in draws)[int(0.975 * len(draws)) - 1]) for i in range(3)]
+        res["capture_shared"].append(dict(coef=sh[0], kept=sh[1], n=len(units), ci=ci,
+                                          models=sorted({u["model"] for u in units}),
+                                          runs=sorted({u["run"] for u in units}),
+                                          tokens=(min(ceilings(u)[0] for u in units), max(ceilings(u)[0] for u in units))))
+    else:
+        res["named"].append("capture shared form: no non-negative fit")
+    res["capture_spec"] = []
+    for m in sorted({u["model"] for u in units}):
+        mu = [u for u in units if u["model"] == m and u["hardware"] in FACTOR_HARDWARE]
+        if len({ceilings(x)[0] for x in mu}) != 1:
+            continue  # the increment is read at one capture ceiling
+        sp = [u for u in mu if is_spec(u)]
+        base = [u for u in mu if not is_spec(u)]
+        if len(sp) < MIN_UNITS or len(base) < MIN_UNITS:
+            continue
+        # Against the median of the units without a drafter on the same part and tensor-parallel width: the
+        # estimate moves with the width, so a pooled base would mix widths into the increment.
+        bmed = {}
+        for key in {(u["hardware"], u["tp"]) for u in base}:
+            vs = [u["cudagraph_estimate_gib"] * GIB for u in base if (u["hardware"], u["tp"]) == key]
+            if len(vs) >= 3:
+                bmed[key] = statistics.median(vs)
+        inc = [u["cudagraph_estimate_gib"] * GIB - bmed[(u["hardware"], u["tp"])] for u in sp
+               if (u["hardware"], u["tp"]) in bmed]
+        if len(inc) < MIN_UNITS:
+            continue
+        lo, hi = boot(inc, statistics.median)
+        res["capture_spec"].append(dict(model=m, n=len(sp), nbase=len(base), value=statistics.median(inc), ci=(lo, hi),
+                                        hw=sorted({u["hardware"] for u in sp}), ceiling=ceilings(sp[0])[0],
+                                        runs=sorted({u["run"] for u in sp})))
     return res
 
 
@@ -251,6 +364,8 @@ MECHANISM = {
                             "further"),
     "kimi-k2.5-nvfp4": ("its latent attention, whose activation width is the 7,168 hidden size (MLA), and its "
                         "routed-expert workspace at 384 experts; no drafter"),
+    "minimax-m3-nvfp4": ("its MTP drafter (method mtp in the Blackwell runs), whose forward shares the profile run, "
+                         "and its block-sparse attention"),
     "minimax-m3-mxfp8": ("its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share "
                          "the profile, and its block-sparse attention"),
 }
@@ -330,6 +445,50 @@ def entries(res: dict) -> list[list[str]]:
                         f"        Not charged apart: in these runs the uniform-decode FULL ceiling moves with the "
                         f"capture ceiling, so the decode family's bytes are not separable from the mixed slope, "
                         f"which carries both. {tail}"])
+    for r in res["capture_shared"]:
+        c0, c1, c2 = r["coef"]
+        hw = "[a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server]"
+        models = ", ".join(r["models"])
+        sc = f"{{hardware: {hw}, model: [{models}]}}"
+        why = (f"Shared form of the CUDA-graph capture estimate vLLM subtracts: floor + multiple x (capture ceiling x hidden size x 2 bytes) "
+               f"+ drafter increment, fitted by trimmed least squares on {r['n']} fit units of every model, part and width in the "
+               f"file ({r['kept']} kept after trimming the largest residuals); the engine's inflated estimates (about 8% of logs) "
+               f"are a range, not fitted. Read where no per-group floor measures the deployment, for the models whose logs it was fitted on; "
+               f"another model keeps the flat value until its logs are in the file. " + base_note)
+        fr = [("tokens", float(r["tokens"][0]), float(r["tokens"][1]))]
+        out.append(entry(f"cudagraph_capture_shared_floor_bytes_{MODE}", int(round(c0 * GIB)), "bytes_per_rank", sc,
+                         tuple(int(round(x * GIB)) for x in r["ci"][0]), fr,
+                         f"The floor of the shared capture form, {c0:.3f} GiB per rank. {why}"))
+        out.append(entry(f"cudagraph_capture_workspace_multiple_{MODE}", round(c1, 3), "dimensionless", sc,
+                         (round(r["ci"][1][0], 3), round(r["ci"][1][1], 3)), fr,
+                         f"Multiple of the largest capture's activation (ceiling x hidden size x 2 bytes), {c1:.1f}. {why}"))
+        out.append(entry(f"cudagraph_capture_shared_speculation_bytes_{MODE}", int(round(c2 * GIB)), "bytes_per_rank", sc,
+                         tuple(int(round(x * GIB)) for x in r["ci"][2]), fr,
+                         f"The drafter's graphs added to the shared form while a deployment drafts, {c2:.3f} GiB per rank. {why}"))
+    for r in res["capture_floor"]:
+        sc = scope(r)
+        tail = (f"{r['n']} fit units without a drafter of {r['model']} on {r['hw']} at tp{r['tp']} (runs "
+                f"{', '.join(str(x) for x in r['runs'][:6])}), all at capture ceiling {r['ceiling']}, so only the floor "
+                f"is identified. " + note_for(r))
+        fr = [("tokens", float(r["ceiling"]), float(r["ceiling"]))]
+        out.append(entry(f"cudagraph_capture_floor_bytes_{MODE}", int(round(r["floor"])), "bytes_per_rank", sc,
+                         tuple(int(round(x)) for x in r["ci"]), fr,
+                         f"The CUDA-graph capture estimate vLLM subtracts, {r['floor'] / GIB:.3f} GiB per rank (median). {tail}"))
+        for nm, unit in ((f"cudagraph_capture_bytes_per_mixed_token_{MODE}", "bytes_per_token"),
+                         (f"cudagraph_capture_bytes_per_decode_token_{MODE}", "bytes_per_token")):
+            out.append([f"  - {nm}:", "      value: 0", f"      units: {unit}", "      method: not_charged",
+                        "      fitted: false", f"      scope: {sc}", "      sources:",
+                        f'        - {{kind: discussion, cite: "InferenceX server logs of fit-role units, derived '
+                        f'figures vendored in validator/testdata/anchors/{ANCHOR.name}", role: primary}}',
+                        "      rationale: >",
+                        f"        Not charged: every unit has one capture ceiling, so the slope is not identified. {tail}"])
+    for r in res["capture_spec"]:
+        sc = f"{{hardware: [{', '.join(r['hw'])}], model: [{r['model']}]}}"
+        out.append(entry(f"cudagraph_capture_speculation_bytes_{MODE}", int(round(r["value"])), "bytes_per_rank", sc,
+                         tuple(int(round(x)) for x in r["ci"]), [("tokens", float(r["ceiling"]), float(r["ceiling"]))],
+                         f"The addition to the capture estimate while {r['model']} drafts (the drafter's graphs), "
+                         f"{r['value'] / GIB:.3f} GiB per rank: median over {r['n']} drafting fit units of their estimate minus the "
+                         f"median of {r['nbase']} units without a drafter, on {', '.join(r['hw'])}. {base_note}"))
     for r in res["activation"]:
         out.append(entry(f"activation_buffer_count_moe_{r['rank']}rank", round(r["value"], 3), "dimensionless", scope(r),
                          (round(r["ci"][0], 3), round(r["ci"][1], 3)),
@@ -338,6 +497,15 @@ def entries(res: dict) -> list[list[str]]:
                          f"parallelism: the transient (logged peak activation minus the logged CUDA-graph "
                          f"estimate) over max_num_batched_tokens x {r['h']} x 2, median of {r['n']} fit units. "
                          f"{note_for(r)}"))
+    for r in res["factor"]:
+        sc = f"{{hardware: [{', '.join(r['hw'])}], model: [{r['model']}]}}"
+        out.append(entry("activation_speculation_factor", round(r["value"], 3), "dimensionless", sc,
+                         (round(r["ci"][0], 3), round(r["ci"][1], 3)),
+                         [("tokens", float(r["mnbt"][0]), float(r["mnbt"][1]))],
+                         f"The factor on the activation multiple while {r['model']} drafts (MTP): the profile run also runs "
+                         f"the drafter at the same token count, so the transient is {r['value']:.2f} times the base peak. "
+                         f"Median over {r['n']} drafting fit units on {', '.join(r['hw'])} of their transient multiple over the "
+                         f"median of {r['nbase']} units without a drafter. {base_note}"))
     for r in res["nontorch"]:
         out.append(entry(f"nontorch_in_budget_bytes_{r['rank']}rank", int(round(r["value"])), "bytes_per_rank", scope(r),
                          (int(round(r["ci"][0])), int(round(r["ci"][1])) + 1),
@@ -352,7 +520,7 @@ def entries(res: dict) -> list[list[str]]:
 
 def render(text: str, new: list[list[str]]) -> str:
     blocks = cb.split(text)
-    families = ("activation_buffer_count_", "cudagraph_capture_", "nontorch_in_budget_bytes_")
+    families = ("activation_buffer_count_", "activation_speculation_", "cudagraph_capture_", "nontorch_in_budget_bytes_")
     for e in new:
         cb.upsert(blocks, e, after=lambda b: (cb.name_of(b) or "").startswith(families))
     return cb.join(blocks)

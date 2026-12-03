@@ -265,9 +265,15 @@ type Kernel struct {
 	workspaceBytes    int64
 	captureBytes      int64
 	activationBuffers float64
-	activationFloor   float64
-	activationWidth   float64
-	batchedTokens     int
+	// captureHidden is the model's hidden size, the width of the largest capture's activation.
+	captureHidden float64
+	// activationSpecFactor multiplies the activation multiple while the deployment drafts: the
+	// profile run also runs the drafter at the same token count (activation_speculation_factor,
+	// fitted on the fit units that print the decomposition); 1 where no entry measures it.
+	activationSpecFactor float64
+	activationFloor      float64
+	activationWidth      float64
+	batchedTokens        int
 
 	// The heaviest rank's expert count, derived once, and every MoE layer's geometry by its
 	// expert count (geom).

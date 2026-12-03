@@ -975,5 +975,285 @@ coefficients:
         - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
       rationale: >
         vLLM's non-torch memory growth inside the KV budget on minimax-m3-mxfp8 on h200 at 8-rank tensor parallelism, 1.950 GiB per rank: consumed memory minus Model loading took, median of 6 fit units. It is part of non_kv_cache_memory (gpu_worker.py:720-756) and is not the communicator or workspace reservation the kernel holds before the snapshot. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-mxfp8's own because of its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share the profile, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - activation_buffer_count_moe_4rank:
+      value: 11.56
+      units: dimensionless
+      method: measured
+      fitted: true
+      scope: {hardware: [b200], model: [minimax-m3-mxfp8], tp: [4]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 16384.0, high: 16384.0}
+      ci95: [11.52, 20.96]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        The activation multiple of minimax-m3-mxfp8 on b200 at 4-rank tensor parallelism: the transient (logged peak activation minus the logged CUDA-graph estimate) over max_num_batched_tokens x 8192 x 2, median of 5 fit units. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-mxfp8's own because of its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share the profile, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - activation_buffer_count_moe_8rank:
+      value: 11.52
+      units: dimensionless
+      method: measured
+      fitted: true
+      scope: {hardware: [b300], model: [minimax-m3-mxfp8], tp: [8]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 16384.0, high: 16384.0}
+      ci95: [11.48, 11.56]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        The activation multiple of minimax-m3-mxfp8 on b300 at 8-rank tensor parallelism: the transient (logged peak activation minus the logged CUDA-graph estimate) over max_num_batched_tokens x 8192 x 2, median of 8 fit units. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-mxfp8's own because of its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share the profile, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - activation_buffer_count_moe_2rank:
+      value: 11.52
+      units: dimensionless
+      method: measured
+      fitted: true
+      scope: {hardware: [b200], model: [minimax-m3-nvfp4], tp: [2]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 16384.0, high: 16384.0}
+      ci95: [11.48, 11.56]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        The activation multiple of minimax-m3-nvfp4 on b200 at 2-rank tensor parallelism: the transient (logged peak activation minus the logged CUDA-graph estimate) over max_num_batched_tokens x 8192 x 2, median of 5 fit units. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-nvfp4's own because of its MTP drafter (method mtp in the Blackwell runs), whose forward shares the profile run, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - nontorch_in_budget_bytes_4rank:
+      value: 1814623683
+      units: bytes_per_rank
+      method: measured
+      fitted: true
+      scope: {hardware: [b200], model: [minimax-m3-mxfp8], tp: [4]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 16384.0, high: 16384.0}
+      ci95: [1739461755, 2136746231]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        vLLM's non-torch memory growth inside the KV budget on minimax-m3-mxfp8 on b200 at 4-rank tensor parallelism, 1.690 GiB per rank: consumed memory minus Model loading took, median of 8 fit units. It is part of non_kv_cache_memory (gpu_worker.py:720-756) and is not the communicator or workspace reservation the kernel holds before the snapshot. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-mxfp8's own because of its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share the profile, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - nontorch_in_budget_bytes_4rank:
+      value: 2136746230
+      units: bytes_per_rank
+      method: measured
+      fitted: true
+      scope: {hardware: [b300], model: [minimax-m3-mxfp8], tp: [4]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 16384.0, high: 16384.0}
+      ci95: [1739461755, 2142114940]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        vLLM's non-torch memory growth inside the KV budget on minimax-m3-mxfp8 on b300 at 4-rank tensor parallelism, 1.990 GiB per rank: consumed memory minus Model loading took, median of 7 fit units. It is part of non_kv_cache_memory (gpu_worker.py:720-756) and is not the communicator or workspace reservation the kernel holds before the snapshot. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-mxfp8's own because of its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share the profile, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - nontorch_in_budget_bytes_8rank:
+      value: 2168958484
+      units: bytes_per_rank
+      method: measured
+      fitted: true
+      scope: {hardware: [b300], model: [minimax-m3-mxfp8], tp: [8]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 16384.0, high: 16384.0}
+      ci95: [1760936591, 2185064613]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        vLLM's non-torch memory growth inside the KV budget on minimax-m3-mxfp8 on b300 at 8-rank tensor parallelism, 2.020 GiB per rank: consumed memory minus Model loading took, median of 12 fit units. It is part of non_kv_cache_memory (gpu_worker.py:720-756) and is not the communicator or workspace reservation the kernel holds before the snapshot. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-mxfp8's own because of its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share the profile, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - nontorch_in_budget_bytes_2rank:
+      value: 912680550
+      units: bytes_per_rank
+      method: measured
+      fitted: true
+      scope: {hardware: [b200], model: [minimax-m3-nvfp4], tp: [2]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 16384.0, high: 16384.0}
+      ci95: [901943132, 1245540517]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        vLLM's non-torch memory growth inside the KV budget on minimax-m3-nvfp4 on b200 at 2-rank tensor parallelism, 0.850 GiB per rank: consumed memory minus Model loading took, median of 9 fit units. It is part of non_kv_cache_memory (gpu_worker.py:720-756) and is not the communicator or workspace reservation the kernel holds before the snapshot. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-nvfp4's own because of its MTP drafter (method mtp in the Blackwell runs), whose forward shares the profile run, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - nontorch_in_budget_bytes_2rank:
+      value: 1519344681
+      units: bytes_per_rank
+      method: measured
+      fitted: true
+      scope: {hardware: [b300], model: [minimax-m3-nvfp4], tp: [2]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 16384.0, high: 16384.0}
+      ci95: [912680550, 2126008813]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        vLLM's non-torch memory growth inside the KV budget on minimax-m3-nvfp4 on b300 at 2-rank tensor parallelism, 1.415 GiB per rank: consumed memory minus Model loading took, median of 8 fit units. It is part of non_kv_cache_memory (gpu_worker.py:720-756) and is not the communicator or workspace reservation the kernel holds before the snapshot. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-nvfp4's own because of its MTP drafter (method mtp in the Blackwell runs), whose forward shares the profile run, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - activation_speculation_factor:
+      value: 2.062
+      units: dimensionless
+      method: measured
+      fitted: true
+      scope: {hardware: [b200, b300], model: [minimax-m3-nvfp4]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 16384.0, high: 16384.0}
+      ci95: [2.062, 2.063]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        The factor on the activation multiple while minimax-m3-nvfp4 drafts (MTP): the profile run also runs the drafter at the same token count, so the transient is 2.06 times the base peak. Median over 13 drafting fit units on b200, b300 of their transient multiple over the median of 14 units without a drafter. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - activation_speculation_factor:
+      value: 2.062
+      units: dimensionless
+      method: measured
+      fitted: true
+      scope: {hardware: [b200, b300], model: [minimax-m3-mxfp8]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 16384.0, high: 16384.0}
+      ci95: [2.059, 2.062]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        The factor on the activation multiple while minimax-m3-mxfp8 drafts (MTP): the profile run also runs the drafter at the same token count, so the transient is 2.06 times the base peak. Median over 14 drafting fit units on b200, b300 of their transient multiple over the median of 17 units without a drafter. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - cudagraph_capture_floor_bytes_full_and_piecewise:
+      value: 5229122683
+      units: bytes_per_rank
+      method: measured
+      fitted: true
+      scope: {hardware: [b200], model: [minimax-m3-mxfp8], tp: [4]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 2048.0, high: 2048.0}
+      ci95: [5218385265, 8106750771]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        The CUDA-graph capture estimate vLLM subtracts, 4.870 GiB per rank (median). 5 fit units without a drafter of minimax-m3-mxfp8 on b200 at tp4 (runs 30208026609), all at capture ceiling 2048, so only the floor is identified. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-mxfp8's own because of its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share the profile, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - cudagraph_capture_bytes_per_mixed_token_full_and_piecewise:
+      value: 0
+      units: bytes_per_token
+      method: not_charged
+      fitted: false
+      scope: {hardware: [b200], model: [minimax-m3-mxfp8], tp: [4]}
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+      rationale: >
+        Not charged: every unit has one capture ceiling, so the slope is not identified. 5 fit units without a drafter of minimax-m3-mxfp8 on b200 at tp4 (runs 30208026609), all at capture ceiling 2048, so only the floor is identified. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-mxfp8's own because of its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share the profile, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - cudagraph_capture_bytes_per_decode_token_full_and_piecewise:
+      value: 0
+      units: bytes_per_token
+      method: not_charged
+      fitted: false
+      scope: {hardware: [b200], model: [minimax-m3-mxfp8], tp: [4]}
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+      rationale: >
+        Not charged: every unit has one capture ceiling, so the slope is not identified. 5 fit units without a drafter of minimax-m3-mxfp8 on b200 at tp4 (runs 30208026609), all at capture ceiling 2048, so only the floor is identified. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-mxfp8's own because of its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share the profile, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - cudagraph_capture_floor_bytes_full_and_piecewise:
+      value: 4198330532
+      units: bytes_per_rank
+      method: measured
+      fitted: true
+      scope: {hardware: [b300], model: [minimax-m3-mxfp8], tp: [8]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 2048.0, high: 2048.0}
+      ci95: [4085587640, 4203699241]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        The CUDA-graph capture estimate vLLM subtracts, 3.910 GiB per rank (median). 8 fit units without a drafter of minimax-m3-mxfp8 on b300 at tp8 (runs 30208026609), all at capture ceiling 2048, so only the floor is identified. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-mxfp8's own because of its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share the profile, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - cudagraph_capture_bytes_per_mixed_token_full_and_piecewise:
+      value: 0
+      units: bytes_per_token
+      method: not_charged
+      fitted: false
+      scope: {hardware: [b300], model: [minimax-m3-mxfp8], tp: [8]}
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+      rationale: >
+        Not charged: every unit has one capture ceiling, so the slope is not identified. 8 fit units without a drafter of minimax-m3-mxfp8 on b300 at tp8 (runs 30208026609), all at capture ceiling 2048, so only the floor is identified. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-mxfp8's own because of its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share the profile, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - cudagraph_capture_bytes_per_decode_token_full_and_piecewise:
+      value: 0
+      units: bytes_per_token
+      method: not_charged
+      fitted: false
+      scope: {hardware: [b300], model: [minimax-m3-mxfp8], tp: [8]}
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+      rationale: >
+        Not charged: every unit has one capture ceiling, so the slope is not identified. 8 fit units without a drafter of minimax-m3-mxfp8 on b300 at tp8 (runs 30208026609), all at capture ceiling 2048, so only the floor is identified. A single-model entry, a recorded exception to the single-model ratchet: the term is minimax-m3-mxfp8's own because of its EAGLE3 drafter (method eagle3 in every fitted run), whose forward and graphs share the profile, and its block-sparse attention. The general form is inference-sim/inference-sim#2409. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - cudagraph_capture_speculation_bytes_full_and_piecewise:
+      value: 923417969
+      units: bytes_per_rank
+      method: measured
+      fitted: true
+      scope: {hardware: [b200, b300], model: [minimax-m3-mxfp8]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 2048.0, high: 2048.0}
+      ci95: [912680550, 1073741824]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        The addition to the capture estimate while minimax-m3-mxfp8 drafts (the drafter's graphs), 0.860 GiB per rank: median over 14 drafting fit units of their estimate minus the median of 17 units without a drafter, on b200, b300. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - cudagraph_capture_shared_floor_bytes_full_and_piecewise:
+      value: 43175263
+      units: bytes_per_rank
+      method: measured
+      fitted: true
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [deepseek-v4-pro-nvfp4, deepseek-v4.1-flash, kimi-k2.5-nvfp4, minimax-m3-mxfp8, minimax-m3-nvfp4]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 2.0, high: 8176.0}
+      ci95: [15502655, 776740035]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        The floor of the shared capture form, 0.040 GiB per rank. Shared form of the CUDA-graph capture estimate vLLM subtracts: floor + multiple x (capture ceiling x hidden size x 2 bytes) + drafter increment, fitted by trimmed least squares on 137 fit units of every model, part and width in the file (88 kept after trimming the largest residuals); the engine's inflated estimates (about 8% of logs) are a range, not fitted. Read where no per-group floor measures the deployment, for the models whose logs it was fitted on; another model keeps the flat value until its logs are in the file. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - cudagraph_capture_workspace_multiple_full_and_piecewise:
+      value: 204.033
+      units: dimensionless
+      method: measured
+      fitted: true
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [deepseek-v4-pro-nvfp4, deepseek-v4.1-flash, kimi-k2.5-nvfp4, minimax-m3-mxfp8, minimax-m3-nvfp4]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 2.0, high: 8176.0}
+      ci95: [181.532, 228.551]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        Multiple of the largest capture's activation (ceiling x hidden size x 2 bytes), 204.0. Shared form of the CUDA-graph capture estimate vLLM subtracts: floor + multiple x (capture ceiling x hidden size x 2 bytes) + drafter increment, fitted by trimmed least squares on 137 fit units of every model, part and width in the file (88 kept after trimming the largest residuals); the engine's inflated estimates (about 8% of logs) are a range, not fitted. Read where no per-group floor measures the deployment, for the models whose logs it was fitted on; another model keeps the flat value until its logs are in the file. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
+  - cudagraph_capture_shared_speculation_bytes_full_and_piecewise:
+      value: 1158221946
+      units: bytes_per_rank
+      method: measured
+      fitted: true
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [deepseek-v4-pro-nvfp4, deepseek-v4.1-flash, kimi-k2.5-nvfp4, minimax-m3-mxfp8, minimax-m3-nvfp4]}
+      measures: {time: device, execution: eager, harness: "vLLM's start-up memory profile (gpu_worker.py determine_available_memory) on InferenceX fit-role units"}
+      fit_range:
+        - {dim: tokens, low: 2.0, high: 8176.0}
+      ci95: [307042634, 1352686867]
+      sources:
+        - {kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures vendored in validator/testdata/anchors/memory_startup_fit_units.json", role: primary}
+        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 (determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", role: supporting}
+      rationale: >
+        The drafter's graphs added to the shared form while a deployment drafts, 1.079 GiB per rank. Shared form of the CUDA-graph capture estimate vLLM subtracts: floor + multiple x (capture ceiling x hidden size x 2 bytes) + drafter increment, fitted by trimmed least squares on 137 fit units of every model, part and width in the file (88 kept after trimming the largest residuals); the engine's inflated estimates (about 8% of logs) are a range, not fitted. Read where no per-group floor measures the deployment, for the models whose logs it was fitted on; another model keeps the flat value until its logs are in the file. Fitted by scripts/fit_memory_startup.py on fit-role units only (D7); groups below 5 fit units keep the committed value. The logged peak activation holds the CUDA-graph estimate (gpu_worker.py:748-750), so this split charges the estimate once; the estimate is profile_cudagraph_memory's (vllm/v1/worker/gpu_model_runner.py:6268@v0.33.0).
 
 # 14 entries generated.

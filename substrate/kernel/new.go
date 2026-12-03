@@ -1355,6 +1355,7 @@ func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 	if err != nil {
 		return err
 	}
+	k.captureHidden = float64(g.Global.HiddenSize)
 	k.captureBytes = k.captureMemory(c, capture)
 	k.draftCaptureTokens = k.uniformCaptureTokens(k.numSpecTokens())
 
@@ -1371,6 +1372,10 @@ func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 	}
 	if k.activationFloor, err = need("activation_scratch_floor_bytes"); err != nil {
 		return err
+	}
+	k.activationSpecFactor = 1
+	if k.speculating && c.Has("activation_speculation_factor") {
+		k.activationSpecFactor = c.ValueOr("activation_speculation_factor", 1)
 	}
 	k.activationWidth = activationWidth(k.plan, g)
 
@@ -1402,6 +1407,19 @@ func (k *Kernel) captureMemory(c *resolve.Coefficients, flat float64) int64 {
 	}
 	mode := k.graphModeName
 	floorName := "cudagraph_capture_floor_bytes_" + mode
+	// The shared form reaches every configuration: the capture estimate is the workspace of the captured
+	// shapes, so it is a multiple of the largest capture's activation (ceiling x hidden size x 2 bytes)
+	// plus a floor, and the drafter's graphs add an increment. It is read where no per-group floor
+	// measures the deployment (cudagraph_capture_workspace_multiple_<mode>, fit_memory_startup.py).
+	sharedMult := "cudagraph_capture_workspace_multiple_" + mode
+	if !c.Has(floorName) && c.Has(sharedMult) && k.captureHidden > 0 && k.graphOther != graphModeEager {
+		bytes := c.ValueOr("cudagraph_capture_shared_floor_bytes_"+mode, 0) +
+			c.ValueOr(sharedMult, 0)*float64(k.captureTokens)*k.captureHidden*2
+		if k.speculating {
+			bytes += c.ValueOr("cudagraph_capture_shared_speculation_bytes_"+mode, 0)
+		}
+		return int64(bytes)
+	}
 	terms := map[string]float64{}
 	if k.graphOther != graphModeEager {
 		terms["cudagraph_capture_bytes_per_mixed_token_"+mode] = float64(k.captureTokens)
@@ -1436,6 +1454,11 @@ func (k *Kernel) captureMemory(c *resolve.Coefficients, flat float64) int64 {
 		if n != floorName {
 			bytes += c.ValueOr(n, 0) * terms[n]
 		}
+	}
+	// A drafting deployment's estimate also holds the drafter's graphs, measured as an increment over the
+	// floor of the same part and width (fit_memory_startup.py).
+	if specName := "cudagraph_capture_speculation_bytes_" + mode; k.speculating && c.Has(specName) {
+		bytes += c.ValueOr(specName, 0)
 	}
 	return int64(bytes)
 }
@@ -2323,7 +2346,7 @@ func (k *Kernel) eplbRedundantBytes(layers []price.PlannedLayer) float64 {
 // occupancy.
 func (k *Kernel) activationBytes(g *model.Graph, samples bool) float64 {
 	const activationBytes = price.ActivationBytes
-	act := math.Max(k.activationBuffers*float64(k.batchedTokens)*k.activationWidth*activationBytes,
+	act := math.Max(k.activationBuffers*k.activationSpecFactor*float64(k.batchedTokens)*k.activationWidth*activationBytes,
 		k.activationFloor)
 	if samples {
 		act = math.Max(act, k.samplerPeakBytes(g))
