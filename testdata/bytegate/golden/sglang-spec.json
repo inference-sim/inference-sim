@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "3e4e28773ea8445f52b63c704aaaec1f61c850d11ddb429c347cbd32c6895026",
-      "combined_hash": "3e4e28773ea8445f52b63c704aaaec1f61c850d11ddb429c347cbd32c6895026"
+      "hash": "10bc61402341c924017dd2e4c625bcde4ed17846e0e44dd607df744ee18d435c",
+      "combined_hash": "10bc61402341c924017dd2e4c625bcde4ed17846e0e44dd607df744ee18d435c"
     },
     "released_data": false,
     "build": "unreleased"
@@ -1842,6 +1842,15 @@
           {
             "KernelMatch": "unkeyed",
             "Method": "assumed",
+            "Name": "gemm_eps_max_mxfp8_cutedsl",
+            "Primitive": "gemm",
+            "Running": "",
+            "Scope": "hardware: b300",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
             "Name": "gemm_floor_fp8_grouped_trtllm",
             "Primitive": "moe.grouped_gemm",
             "Running": "",
@@ -1871,6 +1880,15 @@
             "Method": "assumed",
             "Name": "gemm_m_half_mxfp4_grouped_trtllm",
             "Primitive": "moe.grouped_gemm",
+            "Running": "",
+            "Scope": "hardware: b300",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "gemm_m_half_mxfp8_cutedsl",
+            "Primitive": "gemm",
             "Running": "",
             "Scope": "hardware: b300",
             "Set": "cost-model-primitives"
@@ -1954,7 +1972,7 @@
           }
         ],
         "method_counts": {
-          "assumed": 55,
+          "assumed": 57,
           "literature": 1,
           "measured": 110,
           "not_charged": 1,
@@ -1988,7 +2006,7 @@
             "stated": "trtllm"
           }
         ],
-        "total": 181
+        "total": 183
       }
     }
   },
