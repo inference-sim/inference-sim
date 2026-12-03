@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	sim "github.com/inference-sim/inference-sim/sim"
 	"math"
 	"path/filepath"
 	"slices"
@@ -176,11 +177,16 @@ func adoptSGLangRun(cmd *cobra.Command, ref engineRef) {
 	// The queue order, preemption, prefix caching and the long-prefill mechanism are the engine's
 	// own and are recorded, not read (design §6.3): the instance scheduler the host holds is its
 	// default, and the engine orders its queue itself.
-	scheduler, preemptionPolicy = "fcfs", "fcfs"
+	// The instance configuration still carries a scheduler, a preemption policy, a long-prefill
+	// threshold and a balancing mode, and the engine driver reads none of them: SGLang orders its
+	// queue, retracts, chunks and balances itself (its values are recorded in the host facts,
+	// queue_order, preemption, long_prefill_chunk). None is vLLM's default; the names below are
+	// the configuration's neutral "unspecified" and are not adopted from any engine.
+	scheduler, preemptionPolicy = unusedInstancePolicy, unusedInstancePolicy
 	longPrefillTokenThreshold = 0
-	dpLoadBalancing = defaultDPLoadBalancing
+	dpLoadBalancing = unusedBalancing
 	if m := shape.DPLoadBalancings[0]; m != "" {
-		dpLoadBalancing = string(m.Mode())
+		dpLoadBalancing = string(m)
 	}
 	logrus.Infof("deployment from scenario %s -- model %s, hardware %s, tp %d, dp %d, expert-parallel %t; "+
 		"engine %s adopted -- page %d tokens, max running requests %d, tokens a step %d, max context %d, speculative tokens %d",
@@ -310,3 +316,10 @@ func (s *adoptedSGLangRun) requireWeightSource(tier string, variants map[string]
 		}
 	}
 }
+
+// The instance configuration's placeholders for settings an SGLang pool decides itself. The
+// engine driver does not read them.
+const (
+	unusedInstancePolicy = "fcfs"
+	unusedBalancing      = sim.DPLoadBalancingInternal
+)

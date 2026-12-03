@@ -202,7 +202,9 @@ func hostFactsOf(a *config.ServerArgs, cfg sched.Config) engine.HostFacts {
 	if cfg.ChunkedPrefillSize != nil {
 		chunk = strconv.Itoa(*cfg.ChunkedPrefillSize)
 	}
+	st := engine.Some(engine.Stated{})
 	return engine.HostFacts{
+		Plan: engine.PlanStatement{Page: st, Batch: st, Context: st},
 		Admission: engine.Admission{
 			MaxInput:           engine.Some(units.Tokens(cfg.MaxReqInputLen - 1)),
 			MaxTotal:           engine.Some(units.Tokens(cfg.MaxReqLen)),

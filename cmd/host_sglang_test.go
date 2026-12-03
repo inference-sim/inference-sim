@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
 	"os"
 	"path/filepath"
 	"strings"
@@ -201,7 +202,7 @@ func TestSGLangMissingContextLengthIsTheEnginesToRefuse(t *testing.T) {
 	if err == nil {
 		t.Fatal("a model with no stated window and no context_length ran")
 	}
-	if !strings.Contains(stderr, "engine sglang 1.0.0") || strings.Contains(stderr, "the SGLang engine block must state context_length") {
+	if !strings.Contains(stderr, "engine sglang "+blissglang.Upstream.Version) || strings.Contains(stderr, "the SGLang engine block must state context_length") {
 		t.Errorf("the refusal is the host's, not the engine's:\n%s", lastLines(stderr, 3))
 	}
 }

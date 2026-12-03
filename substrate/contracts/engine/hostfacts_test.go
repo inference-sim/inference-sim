@@ -10,7 +10,9 @@ import (
 
 func validFacts() HostFacts {
 	sel := func(s string) Selector { return Selector{Series: s, Labels: []Label{{"model", "m"}}} }
+	st := Some(Stated{})
 	return HostFacts{
+		Plan: PlanStatement{Page: st, Batch: st, Context: st},
 		Admission: Admission{MaxInput: Some(units.Tokens(4096)), MaxTotal: Some(units.Tokens(8192)),
 			SpeculationReserve: None[units.Tokens](), OverBound: OverBoundRefuse, Layers: []Layer{LayerFrontend, LayerScheduler}},
 		Stream: Some(Stream{Interval: 4, Layer: LayerFrontend, PerRequest: PerRequestLarger}),
@@ -47,6 +49,9 @@ func TestAnUnsetFactIsRefusedByName(t *testing.T) {
 		{"Series.BlockCount", func(h *HostFacts) { h.Series.BlockCount = Optional[Selector]{} }},
 		{"Series.KVEvents", func(h *HostFacts) { h.Series.KVEvents = Optional[SeriesFormat]{} }},
 		{"Roles", func(h *HostFacts) { h.Roles = nil }},
+		{"Plan.Page", func(h *HostFacts) { h.Plan.Page = Optional[Stated]{} }},
+		{"Plan.Batch", func(h *HostFacts) { h.Plan.Batch = Optional[Stated]{} }},
+		{"Plan.Context", func(h *HostFacts) { h.Plan.Context = Optional[Stated]{} }},
 	} {
 		h := validFacts()
 		tc.mut(&h)
@@ -126,7 +131,7 @@ func TestAdoptRefusesAnEngineWithoutEachInterfaceNamingIt(t *testing.T) {
 // Adopt is a function of the engine's two statements alone: the same engine adopts to equal
 // values however often it is asked.
 func TestAdoptIsPure(t *testing.T) {
-	e := withFacts{withPlan: withPlan{p: plan.PoolPlan{Hardware: "h200"}}, h: validFacts()}
+	e := withFacts{withPlan: withPlan{p: plan.PoolPlan{Hardware: "h200", PageTokens: 16, Batch: plan.BatchLimits{Requests: 8, Tokens: 4096}, MaxContext: 8192}}, h: validFacts()}
 	a, err := Adopt(e)
 	if err != nil {
 		t.Fatal(err)
@@ -137,5 +142,48 @@ func TestAdoptIsPure(t *testing.T) {
 	}
 	if a.Plan.Hardware != "h200" || a.Plan.Hardware != b.Plan.Hardware || a.Facts.Roles[0] != b.Facts.Roles[0] {
 		t.Fatalf("adoption differs between calls: %+v %+v", a, b)
+	}
+}
+
+// A plan that is silent about a field the engine says it states is refused by name, and so is a plan
+// that holds a field the engine says it has none of: an omission is never read as an absence.
+func TestAdoptHoldsThePlanToWhatTheEngineSaysItStates(t *testing.T) {
+	full := plan.PoolPlan{PageTokens: 16, Batch: plan.BatchLimits{Requests: 8, Tokens: 4096}, MaxContext: 8192}
+	if _, err := Adopt(withFacts{withPlan: withPlan{p: full}, h: validFacts()}); err != nil {
+		t.Fatalf("a plan that holds what is stated: %v", err)
+	}
+	for field, mut := range map[string]func(*plan.PoolPlan){
+		"PageTokens": func(p *plan.PoolPlan) { p.PageTokens = 0 },
+		"Batch":      func(p *plan.PoolPlan) { p.Batch = plan.BatchLimits{} },
+		"MaxContext": func(p *plan.PoolPlan) { p.MaxContext = 0 },
+	} {
+		p := full
+		mut(&p)
+		if _, err := Adopt(withFacts{withPlan: withPlan{p: p}, h: validFacts()}); err == nil || !strings.Contains(err.Error(), field) {
+			t.Errorf("a plan with no %s: want a refusal naming it, got %v", field, err)
+		}
+	}
+	// An engine with no pages says so, and its plan holds none; a plan that holds a page is refused.
+	h := validFacts()
+	h.Plan.Page = None[Stated]()
+	noPage := full
+	noPage.PageTokens = 0
+	if _, err := Adopt(withFacts{withPlan: withPlan{p: noPage}, h: h}); err != nil {
+		t.Errorf("an engine with no pages: %v", err)
+	}
+	if _, err := Adopt(withFacts{withPlan: withPlan{p: full}, h: h}); err == nil || !strings.Contains(err.Error(), "PageTokens") {
+		t.Errorf("an engine with no pages whose plan holds one: got %v", err)
+	}
+}
+
+// The refusal lists its findings in one order, however often it is built.
+func TestHostFactsRefusalIsDeterministic(t *testing.T) {
+	h := validFacts()
+	h.Series.Queued, h.Series.Running, h.Series.KVUsage = Selector{}, Selector{}, Selector{}
+	first := h.Validate().Error()
+	for i := 0; i < 50; i++ {
+		if got := h.Validate().Error(); got != first {
+			t.Fatalf("the refusal differs between calls:\n%s\n%s", first, got)
+		}
 	}
 }

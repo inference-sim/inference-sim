@@ -124,7 +124,7 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 		}
 	}
 	if ctx <= 0 {
-		return sglangengine.Pool{}, fmt.Errorf("sglang engine: the model graph states no context window and the engine block no context_length")
+		return sglangengine.Pool{}, fmt.Errorf("sglang engine: the model graph states no context window and the engine block no context_length (inference-sim/inference-sim#2344)")
 	}
 	return sglangengine.Pool{
 		Kernel: k, Chip: chip, Model: facts, Args: args,

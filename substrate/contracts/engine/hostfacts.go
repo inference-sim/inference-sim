@@ -140,8 +140,24 @@ type SeriesSet struct {
 // Labelled is an engine-labelled value, recorded in the Result and never interpreted.
 type Labelled struct{ Name, Value string }
 
+// Stated says that an engine states a plan field or states that it has none: the value of
+// Optional[Stated] is Some(Stated{}) for a field the plan holds and None for a field that does not
+// apply to the engine (an engine with no KV pages states no page).
+type Stated struct{}
+
+// PlanStatement says, for the plan fields the simulator adopts, whether the plan holds each or the
+// engine has none. A field left unset is refused by name, so a plan that is silent is never read as
+// an engine with no such thing.
+type PlanStatement struct {
+	// Page is plan.PageTokens, Batch is plan.Batch (requests and tokens a step), Context is
+	// plan.MaxContext.
+	Page, Batch, Context Optional[Stated]
+}
+
 // HostFacts is what the simulator adopts of an engine beside its plan.
 type HostFacts struct {
+	// Plan says which of the plan's fields the engine states.
+	Plan      PlanStatement
 	Admission Admission
 	// Stream is how the engine holds tokens before streaming; absent for an engine that streams every token.
 	Stream Optional[Stream]
@@ -158,6 +174,14 @@ func (h HostFacts) Validate() error {
 	var errs []error
 	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf("engine: host facts: "+format, a...)) }
 	a := h.Admission
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{{"Plan.Page", h.Plan.Page.IsSet()}, {"Plan.Batch", h.Plan.Batch.IsSet()}, {"Plan.Context", h.Plan.Context.IsSet()}} {
+		if !f.set {
+			bad("%s is unset: state it, or state that the engine has none", f.name)
+		}
+	}
 	for _, f := range []struct {
 		name string
 		set  bool
@@ -204,15 +228,21 @@ func (h HostFacts) Validate() error {
 			bad("Stream.PerRequest is %q: ignore, larger or replace", s.PerRequest)
 		}
 	}
-	for name, s := range map[string]Selector{"Series.Queued": h.Series.Queued, "Series.Running": h.Series.Running, "Series.KVUsage": h.Series.KVUsage} {
-		if err := s.validate(); err != nil {
-			bad("%s: %v", name, err)
+	for _, f := range []struct {
+		name string
+		s    Selector
+	}{{"Series.Queued", h.Series.Queued}, {"Series.Running", h.Series.Running}, {"Series.KVUsage", h.Series.KVUsage}} {
+		if err := f.s.validate(); err != nil {
+			bad("%s: %v", f.name, err)
 		}
 	}
-	for name, o := range map[string]Optional[Selector]{"Series.PageSize": h.Series.PageSize, "Series.BlockCount": h.Series.BlockCount} {
-		if s, ok := o.Get(); ok {
+	for _, f := range []struct {
+		name string
+		o    Optional[Selector]
+	}{{"Series.PageSize", h.Series.PageSize}, {"Series.BlockCount", h.Series.BlockCount}} {
+		if s, ok := f.o.Get(); ok {
 			if err := s.validate(); err != nil {
-				bad("%s: %v", name, err)
+				bad("%s: %v", f.name, err)
 			}
 		}
 	}
@@ -282,7 +312,11 @@ func Adopt(e Engine) (Adopted, error) {
 	if err := facts.Validate(); err != nil {
 		return Adopted{}, fmt.Errorf("engine: %T: %w", e, err)
 	}
-	return Adopted{Plan: p.Plan(), Facts: facts}, nil
+	pl := p.Plan()
+	if err := facts.Plan.check(pl); err != nil {
+		return Adopted{}, fmt.Errorf("engine: %T: %w", e, err)
+	}
+	return Adopted{Plan: pl, Facts: facts}, nil
 }
 
 // Drafting is an optional capability of an engine that speculates: how it drafts and verifies, in
@@ -315,10 +349,34 @@ func (d DraftSpec) Validate() error {
 	if d.Engine == "" || d.Method == "" {
 		errs = append(errs, fmt.Errorf("engine: drafting: engine %q and method %q must both be stated", d.Engine, d.Method))
 	}
-	for name, v := range map[string]string{"DraftSampler": d.DraftSampler, "DefaultDraftSampler": d.DefaultDraftSampler,
-		"Verifier": d.Verifier, "DefaultVerifier": d.DefaultVerifier} {
-		if v == "" || v == "default" {
-			errs = append(errs, fmt.Errorf("engine: drafting: %s is %q: state the resolved value, never the engine-default marker", name, v))
+	for _, f := range []struct{ name, v string }{{"DraftSampler", d.DraftSampler}, {"DefaultDraftSampler", d.DefaultDraftSampler},
+		{"Verifier", d.Verifier}, {"DefaultVerifier", d.DefaultVerifier}} {
+		if f.v == "" || f.v == "default" {
+			errs = append(errs, fmt.Errorf("engine: drafting: %s is %q: state the resolved value, never the engine-default marker", f.name, f.v))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// check compares what the engine says its plan holds with the plan: a field stated must be set in the
+// plan, and a field declared absent must be empty there.
+func (ps PlanStatement) check(p plan.PoolPlan) error {
+	var errs []error
+	for _, f := range []struct {
+		name string
+		st   Optional[Stated]
+		held bool
+	}{
+		{"PageTokens", ps.Page, p.PageTokens > 0},
+		{"Batch", ps.Batch, p.Batch.Requests > 0 && p.Batch.Tokens > 0},
+		{"MaxContext", ps.Context, p.MaxContext > 0},
+	} {
+		_, stated := f.st.Get()
+		switch {
+		case stated && !f.held:
+			errs = append(errs, fmt.Errorf("the host facts say the plan states %s and the plan holds none", f.name))
+		case !stated && f.held:
+			errs = append(errs, fmt.Errorf("the host facts say the engine has no %s and the plan holds one", f.name))
 		}
 	}
 	return errors.Join(errs...)

@@ -113,8 +113,8 @@ func poolKVBlocks(cs *cluster.ClusterSimulator) map[string]int64 {
 }
 
 // memorySection is each opened pool's memory breakdown, keyed by pool role, for the Result's
-// reports.kernel. Empty when no kernel was opened or when the run uses SGLang (whose
-// kernelOpened is the host's vLLM twin, not SGLang's pool). A pool whose memory cannot be split
+// reports.kernel. Empty when no kernel was opened or when the run uses SGLang (whose pool
+// is not a vLLM pool model; its memory breakdown is not reported at this release). A pool whose memory cannot be split
 // is left out with a warning: the run has already sized its KV pool from the same figures, so
 // this does not happen for a run that started.
 func memorySection(models []*engineModel, cs *cluster.ClusterSimulator) map[string]poolMemory {
