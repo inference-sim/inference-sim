@@ -307,7 +307,7 @@ func runFront(w io.Writer, o frontOptions) error {
 
 	// Every case figure is derived; the catalog is not read again. Release it before the stage evaluates every pair, whose working set is the
 	// command's peak, so that reading the catalog adds nothing to the peak resident size (design gate 7).
-	data, frontCatalogData = nil, nil
+	frontCatalogData = nil
 	debug.FreeOSMemory()
 
 	pairs, err := requestedPairs(o, byName, report)
