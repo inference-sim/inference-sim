@@ -436,7 +436,11 @@ func (s *Scheduler) markInvalid(rs []*Request, bad map[int]bool, scheduled map[s
 		isAffected, markedOne := false, false
 		computed := r.NumComputed - scheduled[r.ID]
 		blocks := s.KV.Blocks(r.ID)
-		for idx := 0; idx < cdiv(computed, s.cfg.BlockSize) && idx < len(blocks); idx++ {
+		// The scheduler's block size, which a DCP-sharded group scales by dcp (self.block_size,
+		// scheduler.py:3846-3872@0fda86a35419; kv_cache_utils.py:815-833): the blocks indexed are the
+		// manager's, so the span a block covers is its.
+		bs := s.KV.BlockSize()
+		for idx := 0; idx < cdiv(computed, bs) && idx < len(blocks); idx++ {
 			id := blocks[idx].ID
 			if !bad[id] {
 				continue
@@ -450,7 +454,7 @@ func (s *Scheduler) markInvalid(rs []*Request, bad map[int]bool, scheduled map[s
 				continue
 			}
 			markedOne = true
-			r.NumComputed = idx * s.cfg.BlockSize
+			r.NumComputed = idx * bs
 		}
 		if isAffected {
 			if !markedOne {
