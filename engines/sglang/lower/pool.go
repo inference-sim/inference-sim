@@ -189,6 +189,13 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	if a.EnableTwoBatchOverlap || a.EnableSingleBatchOverlap {
 		return nil, &NotLowered{Name: "two-batch / single-batch overlap", Issue: issueLower}
 	}
+	if isDeepseekV4(g) {
+		note("prediction_confidence", "low",
+			"DeepSeek-V4 under SGLang is not yet validated: on the 71 fixed-length points measured so far (InferenceX, H200, B200, B300, TP 8) "+
+				"the prediction is optimistic, median predicted/measured interactivity 1.42 and median |log| 0.41, worst on B300 at high "+
+				"concurrency; the KV pool never binds in those runs, so the error is in step time (the 4-bit experts' grouped-GEMM price, host "+
+				"overhead), not the pool; the KV pool sizing (DSV4PoolConfigurator) and the speculative acceptance are not validated")
+	}
 	if runsEngram(g) {
 		// SGLang resolves the Engram lookup of a V4.1 checkpoint at model construction: peer reads of the owner's
 		// shard in place where the tensor-parallel group is in one NVLink domain, an all-to-all or all-reduce
