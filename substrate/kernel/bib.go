@@ -2,16 +2,8 @@ package latencykernel
 
 import (
 	"math"
-	"os"
 	"sync"
 )
-
-// routingImbalanceEnv switches the balls-in-bins expectation on: BLIS_ROUTING_IMBALANCE=balls-in-bins.
-// Unset (the default) leaves the kernel byte-identical to the release: an expert-parallel group with no
-// routing resolution is priced as evenly loaded.
-const routingImbalanceEnv = "BLIS_ROUTING_IMBALANCE"
-
-func ballsInBinsOn() bool { return os.Getenv(routingImbalanceEnv) == "balls-in-bins" }
 
 // ballsInBins is the expected busiest-rank load over the mean rank's, for n routed assignments (a step's
 // tokens x top-k) thrown uniformly and independently over r ranks that hold whole experts: E[max_i N_i] /

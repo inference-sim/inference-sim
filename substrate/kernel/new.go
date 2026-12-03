@@ -2672,10 +2672,29 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 		return
 	}
 	const name = "routing_imbalance"
-	if (r == nil || r.Layer == routing.LayerDefault) && ballsInBinsOn() {
+	// The default is not validated for data-parallel attention, so it applies only without it. It was
+	// validated on tensor-parallel plus expert-parallel units (235 fit-role points). BLIS already prices
+	// data-parallel-attention expert-parallel groups with errors of both signs (7 of 30 sample points
+	// over-predicted by more than 10%, 9 under-predicted), and the estimate moved the over-predicted
+	// ones further off (TPOT +23.0% to +31.4%). That pricing error is tracked in inference-sim#2786;
+	// until it is fixed and the default re-validated, an unresolved routing stays evenly loaded there.
+	// This says nothing about how real routing loads the experts. A scenario pin applies to either.
+	pinned := r != nil && r.Estimate == routing.EstimateBallsInBins
+	if pinned || ((r == nil || r.Layer == routing.LayerDefault) && k.layout.DP <= 1) {
+		// No measured profile or stated value applies: the busiest expert-parallel rank is priced at
+		// the expected maximum of uniform independent routing of a step's tokens x top-k over the
+		// ranks (inference-sim#2309). It is the default, assumed and not measured; a scenario that
+		// wants even loading states routing.value with token_imbalance 1.
+		reason := "no routing resolution was supplied"
+		if r != nil && r.Layer == routing.LayerDefault && r.Reason != "" {
+			reason = r.Reason
+		}
+		if r != nil && r.Estimate != "" {
+			reason = "the scenario pins the estimate"
+		}
 		k.ballsInBins = true
-		k.assume(name, "balls-in-bins expectation", "no routing resolution was supplied, so the busiest expert-parallel rank is "+
-			"priced at the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks "+
+		k.assume(name, "balls-in-bins expectation", reason+": the busiest expert-parallel rank is priced by the balls-in-bins expectation, the "+
+			"expected maximum of uniform independent routing of a step's tokens x top-k over the ranks "+
 			"(inference-sim#2309): assumed, not measured")
 		return
 	}
@@ -2685,7 +2704,8 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 			reason = r.Reason
 		}
 		k.assume(name, "1 (evenly loaded)", reason+": every expert-parallel rank is priced "+
-			"at the mean rank's routed tokens and experts")
+			"at the mean rank's routed tokens and experts; the balls-in-bins default is not validated "+
+			"for data-parallel attention, where BLIS's pricing error is tracked in inference-sim#2786")
 		return
 	}
 	k.routing = r

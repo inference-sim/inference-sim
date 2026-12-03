@@ -32,7 +32,7 @@ func withRouting(t *testing.T, scenario string, r *routing.Resolution) *Kernel {
 // multiplies the routed weight read and nothing else.
 func TestRoutingImbalanceScalesTheBusiestRanksRoutedWork(t *testing.T) {
 	const sc = "minimax-m25-h200-ep8.yaml"
-	even := fixture(t, sc)
+	even := withRouting(t, sc, routingValue(1, 1)) // the default is now the balls-in-bins expectation; even loading is stated
 	tokOnly := withRouting(t, sc, routingValue(1.5, 1))
 	expOnly := withRouting(t, sc, routingValue(1, 0.5))
 	b := decodeBatch(256, 1, 8192)
@@ -52,5 +52,25 @@ func TestRoutingImbalanceScalesTheBusiestRanksRoutedWork(t *testing.T) {
 	}
 	if sm(expOnly) != sm(even) {
 		t.Errorf("expert imbalance moved the SM term")
+	}
+}
+
+// The balls-in-bins default applies to tensor-parallel plus expert-parallel groups, not to
+// data-parallel attention (ep72 is dp 9), where it is not validated (inference-sim#2786) and stays even loading; a
+// scenario pin applies to either (inference-sim#2309).
+func TestBallsInBinsDefaultSkipsDataParallelAttention(t *testing.T) {
+	step := func(k *Kernel) float64 { return k.StepTime(decodeBatch(256, 1, 8192)).Overlap.Seconds() }
+	for _, c := range []struct {
+		sc          string
+		slowDefault bool
+	}{{"minimax-m25-h200-ep8.yaml", true}, {"minimax-m25-h200-ep72.yaml", false}} {
+		def := step(fixture(t, c.sc))
+		even := step(withRouting(t, c.sc, routingValue(1, 1)))
+		if c.slowDefault && !(def > even) {
+			t.Errorf("%s: the default step %.6g is not above even loading %.6g", c.sc, def, even)
+		}
+		if !c.slowDefault && def != even {
+			t.Errorf("%s: data-parallel attention default %.6g differs from even loading %.6g", c.sc, def, even)
+		}
 	}
 }

@@ -205,7 +205,7 @@ type Kernel struct {
 	// group as evenly loaded (adoptRouting).
 	routing *routing.Resolution
 	// ballsInBins prices an expert-parallel group with no routing resolution at the balls-in-bins
-	// expectation (bib.go); off unless BLIS_ROUTING_IMBALANCE=balls-in-bins.
+	// expectation (bib.go); set when the scenario pins routing.estimate: balls_in_bins.
 	ballsInBins bool
 
 	// Per-operation collective floors and peak rates, resolved once. Keyed by op
