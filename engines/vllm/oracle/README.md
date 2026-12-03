@@ -338,3 +338,35 @@ reports every scenario that fails before exiting non-zero, not only the first.
 `num_computed` and `num_tokens`; `prefix_hit` waits for the scheduler to record the prefix hit of a first schedule. The mock list
 is `gpu-mock/5`: `tests.v1.core.utils.CacheConfig` is called with the Mamba settings, which the list now states.
 
+
+## DCP at the modelled commit
+
+The DCP scheduler and start-up goldens (`core/sched/testdata/golden-dcp`, 24 scenarios, and the DCP
+fuzz corpus) are recorded at `OracleCommit`, vLLM v0.33.0 (4ba787ec). The engine models
+`Commit`, 0fda86a35419 (FID-2, FID-14). `oracle/dcp/pin_compare.py` runs the same scenarios through
+`run_scheduler.py` at both commits and compares every trace:
+
+```
+python -I oracle/dcp/pin_compare.py <vLLM at 4ba787ec> <vLLM at 0fda86a35419> <work dir>
+```
+
+It runs the 24 scenarios of `oracle/scenarios/dcp` and the corpus the oracle workflow generates
+(`gen_fuzz_dcp.py`: 1,000 single-group seeds, 500 two-group seeds, DCP 2, 8 and 16, prefix caching,
+preemption), and exits 1 if a trace differs. `run_scheduler.py` reads the KV layers of either
+commit: where the per-class specs are gone it builds the full-attention and latent layers as an
+`AttentionSpec` or `MLAAttentionSpec` with the `FullAttentionManager`'s layer configuration
+(`layer_configs_at_pin`); the other layer kinds are not ported to that commit.
+
+Result, 3 December 2026 (macOS, CPU torch, the uses-standalone-CPU-runner switch forced off as
+`oracle/README.md` says for a host without Triton): all 1,524 traces are identical between the
+commits. Two differences are renames or advice text, not decisions, and are normalised: the class
+`FullAttentionSpec` is `AttentionSpec` at the later commit, and the four start-up refusals end with
+a different advice sentence (their verdict, block count and estimated maximum model length are
+equal). The recordings were not re-made at 0fda86a35419: `oracle-traces-vllm` and `oracle-vllm`
+check vLLM out at `OracleCommit` and run every scenario with a golden, and 82 of the 111
+scheduler scenarios do not yet build at the later commit, so one dispatch cannot record
+`golden-dcp` there; moving `OracleCommit` is the L16 migration (inference-sim#2787).
+
+What no scenario at either commit runs, and the pack refuses by name (`dcp-window-groups`,
+`dcp-speculation`, `engines/vllm/core/rulepack/v0_33/pack.go`): a DCP width above 1 beside a
+sliding-window, chunked-local or circular-buffer KV group, and beside speculative decoding.
