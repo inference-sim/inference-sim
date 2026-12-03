@@ -1881,6 +1881,12 @@ func dtypeFitSuffix(d model.DType, chip hardware.Chip) fitSpec {
 	return fitSpec{suffix: suffix, peak: peak}
 }
 
+// capabilityMajorIs reports whether the chip states a compute capability whose major version is major.
+func capabilityMajorIs(chip hardware.Chip, major int) bool {
+	m, ok := chip.CapabilityMajor()
+	return ok && m == major
+}
+
 // fp8BlockScaleElements is the elements one scale covers in a 128x128 block-scaled FP8 weight.
 const fp8BlockScaleElements = 128 * 128
 
@@ -1919,6 +1925,12 @@ func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router 
 		return fitSpec{suffix: "w4a16_mxfp4_grouped", fallback: "bf16", peak: bf16}
 	case f.DType == model.DTypeFP8 && f.MX() && hopper:
 		return fitSpec{suffix: "w8a16_mxfp8", fallback: "bf16", peak: bf16}
+	case f.DType == model.DTypeFP8 && f.MX() && !grouped && chip.FP8Peak > 0 && capabilityMajorIs(chip, 10):
+		// MXFP8 on a compute-capability-10 part: vLLM 0fda86a24 serves a dense MXFP8 GEMM with the first of its
+		// MXFP8 linear kernels the part supports, FlashInfer's CuteDSL kernel
+		// (model_executor/kernels/linear/__init__.py:594-604, mxfp8/flashinfer.py), whose own ramp is measured
+		// (scripts/fit_cutedsl_mxfp8_linear_ramp.py) at the FP8 peak; the FP8 ramp otherwise, which is recorded.
+		return fitSpec{suffix: "mxfp8_cutedsl", fallback: "fp8", peak: chip.FP8Peak * 1e12}
 	case (f.DType == model.DTypeMXFP4 || f.DType == model.DTypeNVFP4) && chip.NVFP4Peak <= 0:
 		if grouped {
 			// NVFP4 on Hopper is Marlin W4A16 too ("MuseSpark NVFP4: Marlin W4A16 GEMMs",

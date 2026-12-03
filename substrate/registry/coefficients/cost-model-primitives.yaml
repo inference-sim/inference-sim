@@ -294,6 +294,28 @@ coefficients:
         - {kind: model, cite: "NVIDIA AISimulate systems/data/b200_sxm/moe/sglang/0.5.21/moe_perf.parquet, sglang_mxfp4_flashinfer_trtllm_moe, moe_dtype w4a8_mxfp4_mxfp8, balanced, moe_ep 1, moe_tp 1-8, 1-16384 tokens, 324 training rows over the even half of the sweep's expert geometries (3 fitted)", role: primary}
       rationale: >
         The per-layer device time of the grouped experts however few tokens reach them, which the ramp's work term alone cannot carry. FlashInfer's TRT-LLM routed MoE (trtllm_fp4_block_scale_routed_moe) on MXFP4 experts with MXFP8 activations on SM100/SM103, which SGLang's flashinfer_mxfp4 runner and vLLM's TrtLlmMxfp4ExpertsModular both call. Fitted jointly (gemm_eps_max_mxfp4_grouped_trtllm, gemm_m_half_mxfp4_grouped_trtllm, gemm_floor_mxfp4_grouped_trtllm) under the kernel's routed-expert composition: the floor plus the rank's OWN routed FLOPs (tokens x top_k x 6 x hidden x inter / tp) at the dense FP8 peak (4500 TFLOPS; MXFP4 x MXFP8 issues at the FP8 rate) times the ramp, summed with the distinct experts' stored bytes (0.53125 B/weight) at BwPeak x hbm_derate. Held-out geometries (every second one, 2880/2880/4/128, 4096/2048/6/256): geometric error 1.225x (signed 0.949) against the dense NVFP4 ramp's 1.821x (signed 0.551) under the same composition. sglang 0.5.14 (not fitted, n=216): 1.176x against 1.456x. sglang 0.5.14 (V4-Pro geometry) (not fitted, n=108): 1.169x against 1.306x. vllm 0.30.0 (not fitted, n=216): 1.177x against 1.494x. vllm 0.30.0 (V4-Pro geometry) (not fitted, n=108): 1.159x against 1.344x. Outside the fit: moe_tp above 8, moe_ep above 1 (priced by the composition's division of the rank's tokens, not fitted; reported in the fit script), and geometries far from hidden 2880-7168, inter 2048-3072. GRADED ASSUMED, NOT MEASURED: the engine release's kernel_impls.json lists no sm_100a or sm_103a build for the MoE grouped GEMM, so the entry cannot name a code hash (VAL-8); it is regraded measured and keyed when the build is listed. It applies to every implementation without having been shown to match; the kernel reads it only where the plan states the TRT-LLM MXFP4 experts kernel. A change to the composition (the floor's place, sum versus max, the ramp's argument, the tensor-parallel division) needs a refit. Reproduce with scripts/fit_trtllm_mxfp4_grouped_ramp.py.
+  - gemm_eps_max_mxfp8_cutedsl:
+      value: 0.489
+      units: dimensionless
+      method: assumed
+      fitted: false
+      scope: {hardware: [b200]}
+      ci95: [0.426, 0.489]
+      sources:
+        - {kind: model, cite: "InferenceX OperatorX https://inferencex.semianalysis.com/api/v1/operatorx/compare?op=gemm&workload=gemm:<model> (rows sha256 09fc7cf46e18e6590387a6402cb231e533179c9ce43d97526482f89f5e04a931), FlashInferCutedslMxfp8LinearKernel on b200, MXFP8 (e4m3 with ue8m0 scale per 32), DeepSeek-V4.1-Flash and MiniMax-M3 layers, 464 rows over the even half of the 16 (N, K) shapes, 1-65536 tokens", role: primary}
+      rationale: >
+        Asymptotic fraction of the part's dense FP8 peak that vLLM's FlashInfer CuteDSL MXFP8 linear kernel, the first of vLLM 0fda86a24's MXFP8 linear kernels a compute-capability-10 part supports. Fitted jointly (gemm_eps_max_mxfp8_cutedsl, gemm_m_half_mxfp8_cutedsl) by least squares on the envelope (highest achieved fraction of the dense FP8 peak, 4500 TFLOPS, at each token count), residual 0.0407. On the held-out shapes (every second one) the envelope's rms residual is 0.0669 against 0.2359 for the dense FP8 ramp (0.767 / 180.0) that priced it before. fit on DeepSeek-V4.1-Flash, scored on MiniMax-M3: rms 0.0602 against the FP8 ramp's 0.1831. fit on MiniMax-M3, scored on DeepSeek-V4.1-Flash: rms 0.0475 against the FP8 ramp's 0.2053. GRADED ASSUMED, NOT MEASURED: the engine release's kernel_impls.json lists no linear-layer kernel, so the entry cannot name a code hash (VAL-8). Reproduce with scripts/fit_cutedsl_mxfp8_linear_ramp.py.
+  - gemm_m_half_mxfp8_cutedsl:
+      value: 207
+      units: tokens
+      method: assumed
+      fitted: false
+      scope: {hardware: [b200]}
+      ci95: [203, 434]
+      sources:
+        - {kind: model, cite: "InferenceX OperatorX https://inferencex.semianalysis.com/api/v1/operatorx/compare?op=gemm&workload=gemm:<model> (rows sha256 09fc7cf46e18e6590387a6402cb231e533179c9ce43d97526482f89f5e04a931), FlashInferCutedslMxfp8LinearKernel on b200, MXFP8 (e4m3 with ue8m0 scale per 32), DeepSeek-V4.1-Flash and MiniMax-M3 layers, 464 rows over the even half of the 16 (N, K) shapes, 1-65536 tokens", role: primary}
+      rationale: >
+        The token count at which the ramp reaches half its asymptote. vLLM's FlashInfer CuteDSL MXFP8 linear kernel, the first of vLLM 0fda86a24's MXFP8 linear kernels a compute-capability-10 part supports. Fitted jointly (gemm_eps_max_mxfp8_cutedsl, gemm_m_half_mxfp8_cutedsl) by least squares on the envelope (highest achieved fraction of the dense FP8 peak, 4500 TFLOPS, at each token count), residual 0.0407. On the held-out shapes (every second one) the envelope's rms residual is 0.0669 against 0.2359 for the dense FP8 ramp (0.767 / 180.0) that priced it before. fit on DeepSeek-V4.1-Flash, scored on MiniMax-M3: rms 0.0602 against the FP8 ramp's 0.1831. fit on MiniMax-M3, scored on DeepSeek-V4.1-Flash: rms 0.0475 against the FP8 ramp's 0.2053. GRADED ASSUMED, NOT MEASURED: the engine release's kernel_impls.json lists no linear-layer kernel, so the entry cannot name a code hash (VAL-8). Reproduce with scripts/fit_cutedsl_mxfp8_linear_ramp.py.
   - moe_routing_imbalance_median:
       value: 0.969
       units: dimensionless
@@ -532,6 +554,28 @@ coefficients:
         - {kind: model, cite: "NVIDIA AISimulate systems/data/b300_sxm/moe/sglang/0.5.21/moe_perf.parquet, sglang_mxfp4_flashinfer_trtllm_moe, moe_dtype w4a8_mxfp4_mxfp8, balanced, moe_ep 1, moe_tp 1-8, 1-16384 tokens, 324 training rows over the even half of the sweep's expert geometries (3 fitted)", role: primary}
       rationale: >
         The per-layer device time of the grouped experts however few tokens reach them, which the ramp's work term alone cannot carry. FlashInfer's TRT-LLM routed MoE (trtllm_fp4_block_scale_routed_moe) on MXFP4 experts with MXFP8 activations on SM100/SM103, which SGLang's flashinfer_mxfp4 runner and vLLM's TrtLlmMxfp4ExpertsModular both call. Fitted jointly (gemm_eps_max_mxfp4_grouped_trtllm, gemm_m_half_mxfp4_grouped_trtllm, gemm_floor_mxfp4_grouped_trtllm) under the kernel's routed-expert composition: the floor plus the rank's OWN routed FLOPs (tokens x top_k x 6 x hidden x inter / tp) at the dense FP8 peak (4500 TFLOPS; MXFP4 x MXFP8 issues at the FP8 rate) times the ramp, summed with the distinct experts' stored bytes (0.53125 B/weight) at BwPeak x hbm_derate. Held-out geometries (every second one, 2880/2880/4/128, 4096/2048/6/256): geometric error 1.225x (signed 0.951) against the dense NVFP4 ramp's 1.829x (signed 0.548) under the same composition. sglang 0.5.14 (not fitted, n=432): 1.177x against 1.459x. sglang 0.5.14 (V4-Pro geometry) (not fitted, n=216): 1.171x against 1.304x. vllm 0.30.0 (not fitted, n=216): 1.185x against 1.494x. vllm 0.30.0 (V4-Pro geometry) (not fitted, n=108): 1.166x against 1.348x. Outside the fit: moe_tp above 8, moe_ep above 1 (priced by the composition's division of the rank's tokens, not fitted; reported in the fit script), and geometries far from hidden 2880-7168, inter 2048-3072. GRADED ASSUMED, NOT MEASURED: the engine release's kernel_impls.json lists no sm_100a or sm_103a build for the MoE grouped GEMM, so the entry cannot name a code hash (VAL-8); it is regraded measured and keyed when the build is listed. It applies to every implementation without having been shown to match; the kernel reads it only where the plan states the TRT-LLM MXFP4 experts kernel. A change to the composition (the floor's place, sum versus max, the ramp's argument, the tensor-parallel division) needs a refit. Reproduce with scripts/fit_trtllm_mxfp4_grouped_ramp.py.
+  - gemm_eps_max_mxfp8_cutedsl:
+      value: 0.503
+      units: dimensionless
+      method: assumed
+      fitted: false
+      scope: {hardware: [b300]}
+      ci95: [0.441, 0.503]
+      sources:
+        - {kind: model, cite: "InferenceX OperatorX https://inferencex.semianalysis.com/api/v1/operatorx/compare?op=gemm&workload=gemm:<model> (rows sha256 09fc7cf46e18e6590387a6402cb231e533179c9ce43d97526482f89f5e04a931), FlashInferCutedslMxfp8LinearKernel on b300, MXFP8 (e4m3 with ue8m0 scale per 32), DeepSeek-V4.1-Flash and MiniMax-M3 layers, 464 rows over the even half of the 16 (N, K) shapes, 1-65536 tokens", role: primary}
+      rationale: >
+        Asymptotic fraction of the part's dense FP8 peak that vLLM's FlashInfer CuteDSL MXFP8 linear kernel, the first of vLLM 0fda86a24's MXFP8 linear kernels a compute-capability-10 part supports. Fitted jointly (gemm_eps_max_mxfp8_cutedsl, gemm_m_half_mxfp8_cutedsl) by least squares on the envelope (highest achieved fraction of the dense FP8 peak, 4500 TFLOPS, at each token count), residual 0.0382. On the held-out shapes (every second one) the envelope's rms residual is 0.0614 against 0.2372 for the dense FP8 ramp (0.806 / 196.0) that priced it before. fit on DeepSeek-V4.1-Flash, scored on MiniMax-M3: rms 0.0609 against the FP8 ramp's 0.1944. fit on MiniMax-M3, scored on DeepSeek-V4.1-Flash: rms 0.0423 against the FP8 ramp's 0.2125. GRADED ASSUMED, NOT MEASURED: the engine release's kernel_impls.json lists no linear-layer kernel, so the entry cannot name a code hash (VAL-8). Reproduce with scripts/fit_cutedsl_mxfp8_linear_ramp.py.
+  - gemm_m_half_mxfp8_cutedsl:
+      value: 216
+      units: tokens
+      method: assumed
+      fitted: false
+      scope: {hardware: [b300]}
+      ci95: [213, 444]
+      sources:
+        - {kind: model, cite: "InferenceX OperatorX https://inferencex.semianalysis.com/api/v1/operatorx/compare?op=gemm&workload=gemm:<model> (rows sha256 09fc7cf46e18e6590387a6402cb231e533179c9ce43d97526482f89f5e04a931), FlashInferCutedslMxfp8LinearKernel on b300, MXFP8 (e4m3 with ue8m0 scale per 32), DeepSeek-V4.1-Flash and MiniMax-M3 layers, 464 rows over the even half of the 16 (N, K) shapes, 1-65536 tokens", role: primary}
+      rationale: >
+        The token count at which the ramp reaches half its asymptote. vLLM's FlashInfer CuteDSL MXFP8 linear kernel, the first of vLLM 0fda86a24's MXFP8 linear kernels a compute-capability-10 part supports. Fitted jointly (gemm_eps_max_mxfp8_cutedsl, gemm_m_half_mxfp8_cutedsl) by least squares on the envelope (highest achieved fraction of the dense FP8 peak, 4500 TFLOPS, at each token count), residual 0.0382. On the held-out shapes (every second one) the envelope's rms residual is 0.0614 against 0.2372 for the dense FP8 ramp (0.806 / 196.0) that priced it before. fit on DeepSeek-V4.1-Flash, scored on MiniMax-M3: rms 0.0609 against the FP8 ramp's 0.1944. fit on MiniMax-M3, scored on DeepSeek-V4.1-Flash: rms 0.0423 against the FP8 ramp's 0.2125. GRADED ASSUMED, NOT MEASURED: the engine release's kernel_impls.json lists no linear-layer kernel, so the entry cannot name a code hash (VAL-8). Reproduce with scripts/fit_cutedsl_mxfp8_linear_ramp.py.
   - moe_routing_imbalance_median:
       value: 0.927
       units: dimensionless
