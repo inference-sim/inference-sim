@@ -2672,20 +2672,22 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 		return
 	}
 	const name = "routing_imbalance"
-	if r != nil && r.Estimate == routing.EstimateBallsInBins {
-		k.ballsInBins = true
-		k.assume(name, "balls-in-bins expectation", "the scenario pins the estimate: the busiest expert-parallel rank is "+
-			"priced at the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks "+
-			"(inference-sim#2309): assumed, not measured")
-		return
-	}
-	if r == nil || r.Layer == routing.LayerDefault {
+	if r == nil || r.Layer == routing.LayerDefault || r.Estimate == routing.EstimateBallsInBins {
+		// No measured profile or stated value applies: the busiest expert-parallel rank is priced at
+		// the expected maximum of uniform independent routing of a step's tokens x top-k over the
+		// ranks (inference-sim#2309). It is the default, assumed and not measured; a scenario that
+		// wants even loading states routing.value with token_imbalance 1.
 		reason := "no routing resolution was supplied"
-		if r != nil && r.Reason != "" {
+		if r != nil && r.Layer == routing.LayerDefault && r.Reason != "" {
 			reason = r.Reason
 		}
-		k.assume(name, "1 (evenly loaded)", reason+": every expert-parallel rank is priced "+
-			"at the mean rank's routed tokens and experts")
+		if r != nil && r.Estimate != "" {
+			reason = "the scenario pins the estimate"
+		}
+		k.ballsInBins = true
+		k.assume(name, "balls-in-bins expectation", reason+": the busiest expert-parallel rank is priced by the balls-in-bins expectation, the "+
+			"expected maximum of uniform independent routing of a step's tokens x top-k over the ranks "+
+			"(inference-sim#2309): assumed, not measured")
 		return
 	}
 	k.routing = r

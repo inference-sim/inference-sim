@@ -51,8 +51,8 @@ func stringsOf(t *testing.T, v any) []string {
 // and the prefill pool does not.
 func TestResult_CarriesTheEnginesDisclosedAssumptions(t *testing.T) {
 	const (
-		routing       = "routing_imbalance = 1 (evenly loaded): no default-role routing profile for minimax-m2.5//decode/linear/ep4:"
-		routingDecode = "routing_imbalance = 1 (evenly loaded): no default-role routing profile for minimax-m2.5//decode/linear/ep8:"
+		routing       = "routing_imbalance = balls-in-bins expectation: no default-role routing profile for minimax-m2.5//decode/linear/ep4:"
+		routingDecode = "routing_imbalance = balls-in-bins expectation: no default-role routing profile for minimax-m2.5//decode/linear/ep8:"
 	)
 	dir, name := dpPoolScenarios(t, 4, 4)
 	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name,
