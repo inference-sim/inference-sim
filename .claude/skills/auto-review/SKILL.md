@@ -66,9 +66,9 @@ Every finding has a severity:
   - a silent ignore or fallback: an input with no effect, an error turned into a default;
   - a broken contract, consumer or invariant;
   - a failing or vacuous test (one that passes without the fix);
-  - a false claim in docs, comments or the PR body;
+  - a false claim in docs, comments or the PR body that a reader would likely act on wrongly, with nothing to catch the mistake (a false claim in the PR body about what the change does is always high);
   - something the closed issue asks for that the PR doesn't do.
-- **medium** (important): a real weakness that is not wrong today. Examples: a missing test for a case the code handles, an edge case that is unguarded but not reachable from the CLI, an unclear error message, a misleading comment.
+- **medium** (important): a real weakness that is not wrong today. Examples: a missing test for a case the code handles, an edge case that is unguarded but not reachable from the CLI, an unclear error message, a misleading comment, or a false claim in docs where the main docs are right or a check refuses the wrong use.
 - **low** (nice to have): clearer code, a smaller change, better naming, a cheap simplification.
 
 Critical and high findings block approval. Medium and low ones are posted as non-blocking and never hold the merge.
