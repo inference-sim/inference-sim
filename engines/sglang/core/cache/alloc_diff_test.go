@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -38,6 +39,10 @@ func TestAllocatorAndRequestPoolAnswerAsSGLang(t *testing.T) {
 		all["pools/"+name] = tr
 	}
 	for name, tr := range all {
+		// A DeepSeek-V4 sizing trace makes no call at an allocator or a pool; dsv4_sizing_test.go replays it.
+		if strings.HasPrefix(name, "pools/direct/dsv4-sizing-") {
+			continue
+		}
 		t.Run(name, func(t *testing.T) {
 			r := newAllocReplay(t, tr)
 			r.run()
