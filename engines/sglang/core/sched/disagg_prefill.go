@@ -311,6 +311,25 @@ func (s *Scheduler) clampKVSendEnd(r *Req, end int) int {
 	return min(end, r.C.KV.CacheProtectedLen)
 }
 
+// maybeSendCachedPrefixChunk is maybe_send_cached_prefix_chunk (prefill.py:1714-1752@c4af57ff), which
+// run_batch calls for each request of a prefill batch before the forward pass
+// (scheduler.py:5456-5462@c4af57ff): the part of the prompt the prefix cache already holds is sent
+// at once, overlapping the forward pass of the rest. SGLANG_DISAGG_PREFILL_EARLY_SEND_CACHED_PREFIX is on by default.
+func (s *Scheduler) maybeSendCachedPrefixChunk(r *Req) {
+	if r.PendingBootstrap {
+		return
+	}
+	cachedEnd := r.C.PrefixLen
+	if cachedEnd <= r.StartSendIdx {
+		return
+	}
+	// DCP radix hits can end on a boundary that is not a whole page; the final send covers them.
+	if cachedEnd%s.cfg.PageSize != 0 {
+		return
+	}
+	s.sendKVChunk(r, false, &cachedEnd)
+}
+
 // sendKVChunk is send_kv_chunk and _send_kv_chunk (prefill.py:1754-2086@c4af57ff) on the default path:
 // no checksum, no staging, no transfer limit. A send that is not the last ends on a page boundary, so
 // that the partial last page goes with the next send. endIdx nil is "up to what is computed".
@@ -434,6 +453,9 @@ func (s *Scheduler) iteratePrefill(arrivals []Arrival) {
 	s.pdMoveBootstrapped()
 	batch := s.getNextDisaggPrefillBatchToRun()
 	if batch != nil {
+		for _, r := range batch.Reqs {
+			s.maybeSendCachedPrefixChunk(r)
+		}
 		s.pd.forwards = append(s.pd.forwards, s.runBatch(batch))
 		s.processBatchResultDisaggPrefill(batch)
 	} else if s.pdFullyIdle() {

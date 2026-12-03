@@ -4,6 +4,7 @@ package sched
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -55,14 +56,14 @@ type pdTrace struct {
 type pdScenario struct {
 	SampledToken int64 `json:"sampled_token"`
 	Requests     []struct {
-		RID                string  `json:"rid"`
-		ArrivalStep        int     `json:"arrival_step"`
-		DecodeArrivalStep  *int    `json:"decode_arrival_step"`
-		Prompt             []int64 `json:"prompt"`
-		MaxNewTokens       int     `json:"max_new_tokens"`
-		PrefillMaxNewToken *int    `json:"prefill_max_new_tokens"`
-		IgnoreEOS          *bool   `json:"ignore_eos"`
-		BootstrapRoom      *int64  `json:"bootstrap_room"`
+		RID                string          `json:"rid"`
+		ArrivalStep        int             `json:"arrival_step"`
+		DecodeArrivalStep  json.RawMessage `json:"decode_arrival_step"`
+		Prompt             []int64         `json:"prompt"`
+		MaxNewTokens       int             `json:"max_new_tokens"`
+		PrefillMaxNewToken *int            `json:"prefill_max_new_tokens"`
+		IgnoreEOS          *bool           `json:"ignore_eos"`
+		BootstrapRoom      *int64          `json:"bootstrap_room"`
 		Backend            struct {
 			Connect  *int `json:"connect_delay"`
 			Dest     *int `json:"dest_delay"`
@@ -104,8 +105,14 @@ func (sc pdScenario) arrivals(side string, round int) []Arrival {
 	rooms := sc.rooms()
 	for i, r := range sc.Requests {
 		at := r.ArrivalStep
-		if side == "decode" && r.DecodeArrivalStep != nil {
-			at = *r.DecodeArrivalStep
+		if side == "decode" && len(r.DecodeArrivalStep) > 0 {
+			if string(r.DecodeArrivalStep) == "null" {
+				// The router never sent the request to the decode node: the prefill node refused it.
+				continue
+			}
+			if err := json.Unmarshal(r.DecodeArrivalStep, &at); err != nil {
+				panic(err)
+			}
 		}
 		if at != round {
 			continue
@@ -294,6 +301,10 @@ func nonNilPoll(x []PollRecord) []PollRecord {
 	return x
 }
 
+// retractionGoldens are the traces in which the decode node retracts: the port refuses retraction
+// by name (#2352), so each is replayed up to the round of the refusal and then skipped.
+var retractionGoldens = map[string]bool{"decode-retract": true}
+
 func TestPDStepsEqualSGLangs(t *testing.T) {
 	files, err := testgz.Glob(filepath.Join(PDGoldenDir, "*.trace.json"))
 	if err != nil {
@@ -310,6 +321,10 @@ func TestPDStepsEqualSGLangs(t *testing.T) {
 			var sc pdScenario
 			readJSON(t, filepath.Join(PDScenarioDir, name+".json"), &sc)
 			diff, err := replayPD(&tr, sc)
+			if err != nil && retractionGoldens[name] && errors.Is(err, ErrRefused) && strings.Contains(err.Error(), "#2352") {
+				// Every round before the retraction equals SGLang's (replayPD compares as it goes).
+				t.Skipf("%v: decode retraction restores from a KV backup backend, refused by name", err)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -337,14 +352,14 @@ func TestPDStepsEqualSGLangs(t *testing.T) {
 func TestPDReplayMechanics(t *testing.T) {
 	sc := pdScenario{SampledToken: testSampled}
 	sc.Requests = make([]struct {
-		RID                string  `json:"rid"`
-		ArrivalStep        int     `json:"arrival_step"`
-		DecodeArrivalStep  *int    `json:"decode_arrival_step"`
-		Prompt             []int64 `json:"prompt"`
-		MaxNewTokens       int     `json:"max_new_tokens"`
-		PrefillMaxNewToken *int    `json:"prefill_max_new_tokens"`
-		IgnoreEOS          *bool   `json:"ignore_eos"`
-		BootstrapRoom      *int64  `json:"bootstrap_room"`
+		RID                string          `json:"rid"`
+		ArrivalStep        int             `json:"arrival_step"`
+		DecodeArrivalStep  json.RawMessage `json:"decode_arrival_step"`
+		Prompt             []int64         `json:"prompt"`
+		MaxNewTokens       int             `json:"max_new_tokens"`
+		PrefillMaxNewToken *int            `json:"prefill_max_new_tokens"`
+		IgnoreEOS          *bool           `json:"ignore_eos"`
+		BootstrapRoom      *int64          `json:"bootstrap_room"`
 		Backend            struct {
 			Connect  *int `json:"connect_delay"`
 			Dest     *int `json:"dest_delay"`

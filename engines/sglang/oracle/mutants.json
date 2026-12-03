@@ -763,6 +763,15 @@
       "new": "_ = out",
       "suite": "go",
       "package": "./core/disagg"
+    },
+    {
+      "id": "PD42",
+      "guards": "the cached prefix is sent before the forward pass (prefill.py:1714-1752)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "s.sendKVChunk(r, false, &cachedEnd)",
+      "new": "_ = cachedEnd",
+      "suite": "go",
+      "package": "./core/sched"
     }
   ],
   "known_gaps": {
