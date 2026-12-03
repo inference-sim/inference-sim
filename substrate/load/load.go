@@ -179,6 +179,41 @@ func Open(o Options) (*Data, error) {
 	return d, nil
 }
 
+// OpenCatalog opens and checks the catalog alone, with the overlays o names, and leaves the registry unread: a reader of a model's graph or a
+// chip's entry (Model, Chip, Workload and the lists) needs no coefficient. A Data from it must not be asked for a coefficient set, a routing or
+// acceptance profile or a router, which live in the registry; those methods are for Open's Data. `blis front` uses it, so its start-up does not
+// pay for checking the registry it never reads (design §3.3: the catalog's checks are the same).
+func OpenCatalog(o Options) (*Data, error) {
+	cat, catProv, err := readBase("catalog", o.Catalog, substrate.Catalog, catalogRules())
+	if err != nil {
+		return nil, err
+	}
+	c, problems := dataset.CheckCatalog(cat.files)
+	if err := refuse(cat.label, problems); err != nil {
+		return nil, err
+	}
+	d := &Data{Catalog: catProv, loaded: map[string]bool{}, selected: map[string]Selected{}, setFile: map[string]string{}}
+	if len(o.CatalogOverlays) > 0 {
+		files := cloneFiles(cat.files)
+		for _, dir := range o.CatalogOverlays {
+			ov, err := readOverlay(dir, catalogOverlayRules())
+			if err != nil {
+				return nil, err
+			}
+			if err := applyCatalogOverlay(files, ov.files); err != nil {
+				return nil, err
+			}
+			d.Catalog.Overlays = append(d.Catalog.Overlays, Overlay{Path: dir, Hash: Hash(ov.files)})
+		}
+		if c, problems = dataset.CheckCatalog(files); len(problems) > 0 {
+			return nil, refuse("the catalog with overlays "+strings.Join(o.CatalogOverlays, ", "), problems)
+		}
+	}
+	d.catalog = c
+	d.Catalog.CombinedHash = combinedHash(d.Catalog.Hash, d.Catalog.Overlays)
+	return d, nil
+}
+
 func (p Provenance) label() string {
 	if p.Source == SourceEmbedded {
 		return "the embedded data"

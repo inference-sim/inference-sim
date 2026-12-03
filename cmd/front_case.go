@@ -174,3 +174,24 @@ const contextRemoved = "The model's m_tot and m_act are counted from the catalog
 	"c_fp8 are the catalog's entry for its cluster hardware; lisl and losl come from the Result's workload (a catalog shape, its " +
 	"--prompt-tokens and --output-tokens, or the request records of a replayed trace). A model or chip the catalog does not hold is " +
 	"refused by name, as `blis run` does; add it to the catalog, or point --catalog at yours. `blis front figures RESULT...` prints the figures."
+
+// frontCatalog opens the catalog alone, with the flags' path and overlays, once: `blis front` and `blis front figures` read a model's graph
+// and a chip's entry and nothing of the registry.
+func frontCatalog() (*load.Data, error) {
+	o := dataOptions()
+	key := fmt.Sprintf("%q", []any{o.Catalog, o.CatalogOverlays})
+	if frontCatalogData != nil && frontCatalogFor == key {
+		return frontCatalogData, nil
+	}
+	d, err := load.OpenCatalog(o)
+	if err != nil {
+		return nil, fmt.Errorf("the catalog: %w", err)
+	}
+	frontCatalogData, frontCatalogFor = d, key
+	return d, nil
+}
+
+var (
+	frontCatalogData *load.Data
+	frontCatalogFor  string
+)

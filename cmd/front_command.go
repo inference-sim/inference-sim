@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 
@@ -253,7 +254,7 @@ func runFront(w io.Writer, o frontOptions) error {
 	if err != nil {
 		return fmt.Errorf("front: %w", err)
 	}
-	data, err := runData()
+	data, err := frontCatalog()
 	if err != nil {
 		return fmt.Errorf("front: %w", err)
 	}
@@ -303,6 +304,11 @@ func runFront(w io.Writer, o frontOptions) error {
 		}
 		report = append(report, row)
 	}
+
+	// Every case figure is derived; the catalog is not read again. Release it before the stage evaluates every pair, whose working set is the
+	// command's peak, so that reading the catalog adds nothing to the peak resident size (design gate 7).
+	data, frontCatalogData = nil, nil
+	debug.FreeOSMemory()
 
 	pairs, err := requestedPairs(o, byName, report)
 	if err != nil {

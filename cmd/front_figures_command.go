@@ -59,7 +59,7 @@ func runFrontFigures(w io.Writer, files []string) error {
 	if len(files) == 0 {
 		return fmt.Errorf("front figures: give at least one Result file")
 	}
-	data, err := runData()
+	data, err := frontCatalog()
 	if err != nil {
 		return fmt.Errorf("front figures: %w", err)
 	}
@@ -94,7 +94,7 @@ type frontNamedFigures struct {
 }
 
 func runFrontFiguresOfNames(w io.Writer, models, chips []string) error {
-	data, err := runData()
+	data, err := frontCatalog()
 	if err != nil {
 		return fmt.Errorf("front figures: %w", err)
 	}
