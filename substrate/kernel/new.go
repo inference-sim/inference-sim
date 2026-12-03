@@ -771,6 +771,11 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	if err != nil {
 		return err
 	}
+	routed := false
+	for _, l := range k.plan.Layers {
+		routed = routed || l.ExpertFLOPsPerTokenPerExpert > 0
+	}
+	k.hideGEMMCompute = !routed
 	k.hbmBytesPerSecond = k.chip.MemoryBandwidthTBs * 1e12 * derate
 	if err := mustPositive("HBM bandwidth", k.hbmBytesPerSecond); err != nil {
 		return err

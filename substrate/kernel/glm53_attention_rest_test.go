@@ -205,6 +205,8 @@ func TestGLM53AttentionRestIsCurrent(t *testing.T) {
 		probe.Model = glm53ModuleProbe(t, in.Model, n)
 		probe = glm53ProbeLayouts(probe, in)
 		k := mustKernel(t, probe)
+		// The probe is a layer cut from a mixture-of-experts layer and is priced as that layer is: its dense GEMMs keep compute and stream summed.
+		k.gemmComputeNotHidden = true
 		return func(r glm53RestRow) float64 {
 			reqs := make([]kernel.ReqShape, r.batch)
 			for i := range reqs {
@@ -355,6 +357,8 @@ func testGLM53DecodeRestIsCurrent(t *testing.T) {
 		probe.Model = glm53ModuleProbe(t, in.Model, n)
 		probe = glm53ProbeLayouts(probe, in)
 		k := mustKernel(t, probe)
+		// The probe is a layer cut from a mixture-of-experts layer and is priced as that layer is: its dense GEMMs keep compute and stream summed.
+		k.gemmComputeNotHidden = true
 		return func(b, x int) float64 {
 			reqs := make([]kernel.ReqShape, b)
 			for i := range reqs {

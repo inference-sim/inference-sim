@@ -424,6 +424,8 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		// shape's efficiency. It replaces the flops-and-one-ramp path, so exactly one of
 		// the two is populated per layer.
 		var denseShapedSeconds float64
+		// notBF16 is whether any dense GEMM of the layer is not an unquantised bf16 one: the kernel tables favour the max composition for bf16 only (see below).
+		notBF16 := false
 		// The routed-expert term is kept apart from the dense terms because it does NOT
 		// compose with its own compute the way the dense primitives do. See the composition
 		// below.
@@ -488,6 +490,9 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				kk /= k.tp
 			}
 			weightBytes += g.WeightReadBytes / div
+			if g.Format.DType != model.DTypeBF16 || g.Format.ScaleElements != 0 {
+				notBF16 = true
+			}
 			eff := price.Efficiency(rows, fit.epsMax, fit.mHalf)
 			if fit.shapeAware {
 				eff = price.ShapeEfficiency(rows, n, kk,
@@ -1080,8 +1085,29 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		stage += routed
 		overlapSeconds += count * stage
 
-		perResource[idxSM] += count * sm
-		perResource[idxHBM] += count * hbm
+		// The dense GEMMs compose their own compute and weight stream as a MAX in the sum-over-resources edge too, not as the sum two separate resource
+		// totals would make of them. A GEMM is one kernel: its weights stream while its tensor cores work, so it takes the longer of the two. The kernel
+		// tables say so: priced against AISimulate's H100 bf16 GEMM sweep for Llama-3.1-70B at tp 4 (qkv, o, gate_up, down; 80 layers), the table is
+		// 12.7-13.9 ms for 1 to 128 tokens, the max of this ramp and the HBM stream 12.8 ms, and their sum 18.8-23.2 ms (47% to 90% over). Only the
+		// part of the compute that the weight stream does not cover is charged to SM when the GEMMs are memory-bound; only the part of the stream that
+		// the compute does not cover to HBM when they are compute-bound. The per-layer stage (Overlap) is unchanged: its max over resources already hides it.
+		//
+		// Scope: max where the GEMM terms are from first principles or tables, sum where coefficients were fitted under the sum, until they are refitted.
+		// bf16 GEMMs: AISimulate's tables agree with the max on every part checked (Llama-3.1-70B tp 4, 80 layers, 1 to 128 tokens: H100 12.7-13.9 ms against max 12.8 and sum 18.8-23.2;
+		// H200 9.1-10.1 against 8.9 and 12.7-17.2; B200 6.2-7.2 against 5.6 and 8.4-10.4). FP8 GEMMs: the tables sit between the two (same shapes: H100 7.6-9.5 ms, max 6.4-6.9, sum 9.9-13.3;
+		// H200 6.3-7.7, 4.5-5.6, 7.1-10.1; B200 5.3-6.0, 2.8-3.1, 4.6-5.8) because each small FP8 kernel costs more than the roofline, so the sum is the nearer and stays until a per-GEMM
+		// floor is fitted. Layers of models with routed experts stay summed: their step edge was chosen on whole-forward MoE measurements, and host_launch_per_kernel (3.2 us on Hopper from
+		// two MoE runs; 2.6 on B200, 2.25 on B300 from the committed kernel's TPOT on MoE fit units) and the V4 eager entries were fitted end to end under the sum. Refits: L18b.
+		smNo, hbmNo := sm, hbm
+		if gemmSM, gemmHBM := denseShapedSeconds*smDerate, weightBytes/k.hbmBytesPerSecond; k.hideGEMMCompute && !notBF16 && !k.gemmComputeNotHidden && gemmSM > 0 && gemmHBM > 0 {
+			if gemmSM <= gemmHBM {
+				smNo -= gemmSM
+			} else {
+				hbmNo -= gemmHBM
+			}
+		}
+		perResource[idxSM] += count * smNo
+		perResource[idxHBM] += count * hbmNo
 		perResource[idxNVLink] += count * onNode
 		perResource[idxNIC] += count * crossNode
 
@@ -1096,7 +1122,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		moe := routedSM + routedHBM
 		ew := elementwise/k.hbmBytesPerSecond + mhcSM + hostSeconds
 		comm := onNode + crossNode
-		dense := sm + hbm + comm - attn - recurrentSeconds - moe - ew - comm
+		dense := smNo + hbmNo + comm - attn - recurrentSeconds - moe - ew - comm
 		perResource[attnClass] += count * attn
 		perResource[clsOtherAttention] += count * recurrentSeconds
 		perResource[clsMoE] += count * moe
