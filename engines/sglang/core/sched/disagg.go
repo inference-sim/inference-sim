@@ -334,7 +334,7 @@ func isAborted(r *Req) bool { return r.ToFinish == "abort" || r.FinishedReason =
 // isUnadmittedReject is is_unadmitted_reject (utils.py:2017-2040@c4af57ff): a request rejected at
 // intake, before it acquired anything.
 func isUnadmittedReject(r *Req) bool {
-	return isAborted(r) && !(r.IsRetracted || r.C.KV.ReqPoolIdx != nil || r.C.KV.Mamba.HoldsMamba() || r.MetadataBufferIndex >= 0)
+	return isAborted(r) && !r.IsRetracted && r.C.KV.ReqPoolIdx == nil && !r.C.KV.Mamba.HoldsMamba() && r.MetadataBufferIndex < 0
 }
 
 // retireUnadmitted is RequestRetirer.retire_unadmitted (request_retirer.py:80-96@c4af57ff): the request

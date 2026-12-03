@@ -266,7 +266,7 @@ func TestMetadataRowsAreGivenInQueueOrder(t *testing.T) {
 	pa := map[int][]Arrival{0: {arrival("a", 1, 8, 1, 1000), arrival("b", 2, 8, 1, 1001), arrival("c", 3, 8, 1, 1002)}}
 	g.run(14, pa, pa)
 	fa, fb, fc := finishedAt(g.pr, "a"), finishedAt(g.pr, "b"), finishedAt(g.pr, "c")
-	if !(fa > 0 && fa < fb && fb < fc) {
+	if fa <= 0 || fa >= fb || fb >= fc {
 		t.Fatalf("prefill finished a,b,c in rounds %d,%d,%d, want ascending: one metadata row serves one at a time", fa, fb, fc)
 	}
 	for i, r := range g.pr {
@@ -665,7 +665,7 @@ func TestDecodePreallocationWaitsForARequestRow(t *testing.T) {
 	pa := map[int][]Arrival{0: {arrival("a", 1, 8, 2, 1000), arrival("b", 2, 8, 2, 1001)}}
 	g.run(14, pa, pa)
 	fa, fb := finishedAt(g.dr, "a"), finishedAt(g.dr, "b")
-	if !(fa > 0 && fb > fa) {
+	if fa <= 0 || fb <= fa {
 		t.Fatalf("decode finished a,b in rounds %d,%d, want a first", fa, fb)
 	}
 	for i, r := range g.dr {

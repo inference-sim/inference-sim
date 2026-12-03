@@ -46,7 +46,6 @@ type sgEngine struct {
 	inFlight []engine.Batch
 
 	addedAt map[string]int64 // when each request reached Add
-	tags    map[string]map[string]string
 	reqSeen map[string]engine.Request
 }
 

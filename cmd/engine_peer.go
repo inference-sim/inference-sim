@@ -1,9 +1,6 @@
 package cmd
 
-import (
-	"github.com/inference-sim/inference-sim/engines/sglang/sglangengine"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
-)
+import ()
 
 // peerMessageLatencyUs is the time a peer message takes from sender to receiver, in microseconds: the
 // named substitution peer_message_delivery_latency. vLLM's p2p tier sends them over ZMQ between
@@ -21,10 +18,5 @@ func pdPushProtocol(pd *kernelPools) bool {
 	if pd == nil || scenarioEngine.Kind != engineKindSGLang {
 		return false
 	}
-	var prefill, decode bool
-	for _, r := range sglangengine.Roles() {
-		prefill = prefill || r == deployment.RolePrefill
-		decode = decode || r == deployment.RoleDecode
-	}
-	return prefill && decode
+	return sglangDeclaresPDRoles()
 }

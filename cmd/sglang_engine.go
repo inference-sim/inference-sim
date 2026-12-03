@@ -333,3 +333,14 @@ func sglangHostEnvironment(_ env.Environment, pool int) env.Environment {
 func engineScenarioPath() string {
 	return filepath.Join(kernelScenarioDir, kernelScenario)
 }
+
+// sglangDeclaresPDRoles reports whether the SGLang engine declares both the prefill and the decode role
+// (its own Roles): the condition for running its P/D pairs as the push model (pdPushProtocol).
+func sglangDeclaresPDRoles() bool {
+	var prefill, decode bool
+	for _, r := range sglangengine.Roles() {
+		prefill = prefill || r == deployment.RolePrefill
+		decode = decode || r == deployment.RoleDecode
+	}
+	return prefill && decode
+}
