@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/cataloglist"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
 )
@@ -51,6 +52,16 @@ func modelNamed(t *testing.T, l catalogListing, name string) catalogModel {
 		t.Fatalf("the listing has no model %q", name)
 	}
 	return l.Models[i]
+}
+
+// TestCatalogListOutputSatisfiesTheContract runs the command's real output through the
+// published contract: the strict decoder refuses an unknown key, and Validate enforces the
+// guarantees `catalog list` makes (named records, sorted once, positive stated counts).
+func TestCatalogListOutputSatisfiesTheContract(t *testing.T) {
+	out := runCatalogCLI(t, "catalog", "list", "--json")
+	if _, err := cataloglist.Parse("blis catalog list --json", []byte(out)); err != nil {
+		t.Fatalf("the command's output does not satisfy the contract: %v", err)
+	}
 }
 
 // Every entity class is listed, sorted by name, and each record states the facts that make it
@@ -230,7 +241,7 @@ func TestCatalogListStatesChipProvenance(t *testing.T) {
 // as unstated rather than as a zero-watt part. A field_provenance entry naming the catalog's
 // TDPWatts is rekeyed like every other fact, so a reader can find its source.
 func TestCatalogChipReportsStatedBoardPower(t *testing.T) {
-	stated := catalogChip{Name: "h200", chipFacts: chipFactsOf(&hardware.Chip{
+	stated := catalogChip{Name: "h200", ChipFacts: chipFactsOf(&hardware.Chip{
 		Name: "h200", TDPWatts: 700,
 		FieldProvenance: map[string]string{"TDPWatts": "vendor_spec"},
 	})}
@@ -254,7 +265,7 @@ func TestCatalogChipReportsStatedBoardPower(t *testing.T) {
 		t.Errorf("field_provenance is keyed by the catalog's field names: %v", prov)
 	}
 
-	unstated, err := json.Marshal(catalogChip{Name: "x", chipFacts: chipFactsOf(&hardware.Chip{Name: "x"})})
+	unstated, err := json.Marshal(catalogChip{Name: "x", ChipFacts: chipFactsOf(&hardware.Chip{Name: "x"})})
 	if err != nil {
 		t.Fatalf("marshalling a chip: %v", err)
 	}

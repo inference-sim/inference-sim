@@ -4,51 +4,22 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/cataloglist"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	specmodel "github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
 // The catalog's per-entity projections. `catalog list` and `catalog resolve` report the same
-// entities, so each entity is projected once and both commands read that projection. Two
-// hand-maintained copies drift: they already disagreed on how a chip's unstated packaging was
-// encoded (a null on one, a zero on the other), and a client trusts whichever it read.
+// entities, so each entity is projected once and both commands read that projection. The
+// record types are defined once in contracts/spec/cataloglist (SUB-19); the aliases below
+// keep the builders readable in this package.
 
-// chipFacts is one chip's datasheet figures, packaging and provenance. `catalog list` reports the
-// whole record; `catalog resolve` surfaces only its Packaging, so a fact added here reaches clients
-// through the listing. Every number is nominal: an achievable rate is a coefficient, not a chip
-// fact, so nothing here is derated.
-type chipFacts struct {
-	Provenance string `json:"provenance,omitempty"`
-	// FieldProvenance names the fields whose source differs from Provenance, keyed by this
-	// record's own field names ("memory_gib" for the catalog's MemoryGiB).
-	FieldProvenance map[string]string `json:"field_provenance,omitempty"`
-
-	BF16TFlops  float64 `json:"bf16_tflops"`
-	FP8TFlops   float64 `json:"fp8_tflops"`
-	NVFP4TFlops float64 `json:"nvfp4_tflops,omitempty"`
-	// TDPWatts is the board power the vendor specifies for the part as shipped, in watts per GPU:
-	// a configuration maximum, not a measured draw. It is omitted where the entry states none,
-	// which means unstated, not a zero-watt part.
-	TDPWatts float64 `json:"tdp_watts,omitempty"`
-	// MemoryGiB is the device's memory in GiB, the unit the catalog states it in; a client showing
-	// bytes multiplies by 2^30.
-	MemoryGiB          float64 `json:"memory_gib"`
-	MemoryBandwidthTBs float64 `json:"memory_bandwidth_tbs"`
-	// IntraNodeBwGBps is per-GPU unidirectional on-node bandwidth; IntraRackBwGBps is the
-	// within-rack tier where it differs from the inter-rack fabric, zero where the part has none.
-	IntraNodeBwGBps float64 `json:"intra_node_bw_gbps"`
-	IntraRackBwGBps float64 `json:"intra_rack_bw_gbps,omitempty"`
-	SMCount         int     `json:"sm_count"`
-	// ComputeCapability is the CUDA capability, "major.minor", and HostCPU the architecture of the
-	// CPU that drives the GPUs; each empty where the entry states none.
-	ComputeCapability string `json:"compute_capability,omitempty"`
-	HostCPU           string `json:"host_cpu,omitempty"`
-	// Packaging is the GPUs per node and per rack the product fixes. Both are null where the entry
-	// leaves the count to the scenario, which is a different fact from zero: one command reporting
-	// the two as an absent field and the other as 0 is what made the shared projection necessary.
-	Packaging chipPackaging `json:"packaging"`
-}
+type (
+	chipFacts     = cataloglist.ChipFacts
+	chipPackaging = cataloglist.Packaging
+	drafterInfo   = cataloglist.Drafter
+)
 
 // chipFactsOf is one chip's facts. The provenance map is rekeyed to the record's field names, so a
 // client reads which of the numbers beside it came from another source than the file's own.
@@ -75,13 +46,6 @@ func chipFactsOf(c *hardware.Chip) chipFacts {
 		}
 	}
 	return out
-}
-
-// chipPackaging is what a chip's catalog entry states about its packaging: the GPUs per node and
-// per rack the product fixes, each null where the entry leaves it to the scenario.
-type chipPackaging struct {
-	GPUsPerNode *int `json:"gpus_per_node"`
-	GPUsPerRack *int `json:"gpus_per_rack"`
 }
 
 // packagingOf is a chip's packaging, with an unstated count left null rather than encoded as zero:
@@ -122,20 +86,6 @@ var chipFieldNames = map[string]string{
 	"HostCPU":           "host_cpu",
 	"GPUsPerNode":       "gpus_per_node",
 	"GPUsPerRack":       "gpus_per_rack",
-}
-
-// drafterInfo is one entry of a target's drafters: the word "speculator" for its own in-graph
-// speculator, or the catalog name of a separate drafter checkpoint.
-//
-// Method and NumSpecTokens are the speculator the drafter's graph states (the target's own graph
-// for the in-graph speculator) and the draft length its checkpoint defaults to, which is not a
-// limit (the substrate model.Speculator.NumSpec). Both are omitted when the catalog ships no graph
-// for the name: a separate drafter checkpoint need not have one, and an empty method or a zero
-// length would read as a stated value.
-type drafterInfo struct {
-	Name          string  `json:"name"`
-	Method        *string `json:"method,omitempty"`
-	NumSpecTokens *int    `json:"num_spec_tokens,omitempty"`
 }
 
 // draftersOf is what a model's entry lists as able to draft for it, in the entry's order, with the

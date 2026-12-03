@@ -11,6 +11,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/schema"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/cataloglist"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/version"
 )
 
@@ -124,6 +125,13 @@ var validators = map[string]func(path string) (findings []string, err error){
 			return nil, err
 		}
 		return problemLines(d.Validate().Errors()), nil
+	},
+	"catalog": func(path string) ([]string, error) {
+		l, err := cataloglist.Decode(path)
+		if err != nil {
+			return nil, err
+		}
+		return problemLines(l.Validate().Errors()), nil
 	},
 }
 

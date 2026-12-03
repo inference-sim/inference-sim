@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/cataloglist"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	specmodel "github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/load"
@@ -36,10 +37,8 @@ var catalogListCmd = &cobra.Command{
 		"count to the scenario), compute capability and host CPU, with its provenance and any " +
 		"per-field provenance. A fabric's record states its nominal inter-node bandwidth, " +
 		"whether it keeps the CPU out of the data path, and its provenance. With --json the " +
-		"output is {\"models\": [...], \"chips\": [...], \"fabrics\": [...]}, each sorted by name. " +
-		"The JSON shape is not a published contract yet: no schema defines it, so a client that " +
-		"reads it must treat it as provisional until SUB-19 types it " +
-		"(inference-sim/inference-sim#2762).",
+		"output is {\"models\": [...], \"chips\": [...], \"fabrics\": [...]}, each sorted by name, " +
+		"and `blis schema catalog` is its published schema.",
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -58,102 +57,17 @@ var catalogListCmd = &cobra.Command{
 	},
 }
 
-// catalogListing is catalog list's document: the catalog's three entity classes, each sorted by
-// name.
-//
-// It is not part of the Result schema and no schema under substrate/contracts/spec defines it yet,
-// so blis schema does not describe these fields: the shape is unstable until SUB-19 types it and
-// publishes it there (inference-sim/inference-sim#2762). A client that reads it, including
-// ConfigIQ, must treat it as provisional.
-type catalogListing struct {
-	Models  []catalogModel  `json:"models"`
-	Chips   []catalogChip   `json:"chips"`
-	Fabrics []catalogFabric `json:"fabrics"`
-}
-
-// catalogModel is one priceable model: the entry's identity, and the shape facts its graph states.
-//
-// The numbers are the graph's, not the vendor configuration's: the graph is what this build prices,
-// so a client that shows a model's head count or context window beside a prediction shows the
-// figures the prediction used. ContextWindow is the longest context the engine admits where the
-// deployment states no other limit, which is not always the configuration's
-// max_position_embeddings (a RoPE factor scales it, a sliding window caps it).
-type catalogModel struct {
-	Name string `json:"name"`
-	// Source is the vendor repository the entry was derived from, and its pinned revision; absent
-	// for an entry whose model.yaml states none.
-	Source *catalogModelSource `json:"source,omitempty"`
-	// Architecture is the model class the engine serves the checkpoint with, empty where the graph
-	// states none.
-	Architecture  string `json:"architecture,omitempty"`
-	ContextWindow int    `json:"context_window,omitempty"`
-	Layers        int    `json:"layers"`
-	HiddenSize    int    `json:"hidden_size"`
-	VocabSize     int    `json:"vocab_size"`
-	WeightDType   string `json:"weight_dtype,omitempty"`
-	// Attention is the KV-holding attention layer kind's head shape, absent for a model with no
-	// attention layer at all (a pure state-space stack).
-	Attention *catalogAttention `json:"attention,omitempty"`
-	// Experts is the routed experts of the first layer kind that states any, absent for a dense
-	// model.
-	Experts *catalogExperts `json:"experts,omitempty"`
-	// Drafters is what the entry lists as able to draft for this model, as `blis catalog resolve`
-	// reports it: omitted for a model that lists none.
-	Drafters []drafterInfo `json:"drafters,omitempty"`
-}
-
-// catalogModelSource is a model's vendor origin.
-type catalogModelSource struct {
-	Provider string `json:"provider"`
-	Repo     string `json:"repo"`
-	Revision string `json:"revision,omitempty"`
-}
-
-// catalogAttention is the head shape of the attention layer kind that reads the engine's KV cache:
-// the head counts and head width its node states. A zero field is one the graph does not state.
-//
-// A latent-attention node states the same fields, not a different set: an MLA layer's n_q query
-// heads share one KV head (n_kv 1) whose latent width is d_h, so the record reports all three
-// rather than implying the counts are a grouped-query-only view.
-type catalogAttention struct {
-	Kind    string `json:"kind,omitempty"`
-	Heads   int    `json:"heads,omitempty"`
-	KVHeads int    `json:"kv_heads,omitempty"`
-	HeadDim int    `json:"head_dim,omitempty"`
-}
-
-// catalogExperts is a routed mixture of experts: how many experts a token chooses among (Count)
-// and how many it activates (TopK). Shared is the shared_experts count the routed node itself
-// states, experts every token passes through inside that node; it is not a count of separate
-// shared-expert nodes, which this record does not include. No shipped catalog graph states
-// shared_experts, so it is 0 there, and a model whose shared experts are separate nodes (a
-// GroupedGEMM with shared true) also reports 0: the value is what the routed node states, not a
-// claim that the model has none.
-type catalogExperts struct {
-	Count  int `json:"count"`
-	TopK   int `json:"top_k"`
-	Shared int `json:"shared,omitempty"`
-}
-
-// catalogChip is one chip's record in the listing: the shared chip facts, under the chip's name.
-type catalogChip struct {
-	Name string `json:"name"`
-	chipFacts
-}
-
-// catalogFabric is one inter-node network class. A fabric is a property of the cluster a deployment
-// runs on, not of a chip, so it is listed on its own.
-type catalogFabric struct {
-	Name       string `json:"name"`
-	Provenance string `json:"provenance,omitempty"`
-	// FieldProvenance names the fields whose source differs from Provenance, keyed by this
-	// record's own field names, as a chip's is.
-	FieldProvenance map[string]string `json:"field_provenance,omitempty"`
-	// InterNodeBwGBps is per-GPU unidirectional and nominal: a line rate, not a measurement.
-	InterNodeBwGBps float64 `json:"inter_node_bw_gbps"`
-	// RDMA reports whether the fabric keeps the CPU out of the data path.
-	RDMA bool `json:"rdma"`
-}
+// catalog list's document and its records are defined once in contracts/spec/cataloglist
+// (SUB-19); the aliases below keep the builders readable in this package.
+type (
+	catalogListing     = cataloglist.Listing
+	catalogModel       = cataloglist.Model
+	catalogModelSource = cataloglist.ModelSource
+	catalogAttention   = cataloglist.Attention
+	catalogExperts     = cataloglist.Experts
+	catalogChip        = cataloglist.Chip
+	catalogFabric      = cataloglist.Fabric
+)
 
 // catalogListingOf builds the document from the catalog in use.
 func catalogListingOf(data *load.Data) (catalogListing, error) {
@@ -174,7 +88,7 @@ func catalogListingOf(data *load.Data) (catalogListing, error) {
 		if err != nil {
 			return catalogListing{}, err
 		}
-		out.Chips = append(out.Chips, catalogChip{Name: c.Name, chipFacts: chipFactsOf(c)})
+		out.Chips = append(out.Chips, catalogChip{Name: c.Name, ChipFacts: chipFactsOf(c)})
 	}
 	for _, name := range data.Fabrics() {
 		f, err := data.Fabric(name)
