@@ -152,7 +152,9 @@ its size and the size under each setting of the facts. The committed table is
 (`Commit` in `engines/vllm/internal/upstream`):
 
 ```sh
-BLIS_ORACLE_CATALOG=substrate/catalog/models \
+# A config.json over 1 MB is committed as config.json.gz; unpack a copy of the catalog first:
+#   cp -R substrate/catalog/models /tmp/models && find /tmp/models -name config.json.gz -exec gunzip {} +
+BLIS_ORACLE_CATALOG=/tmp/models \
   python -I oracle/blocksize/oracle.py <vllm checkout> table > oracle/blocksize/TABLE.tsv   # for reading
   python -I oracle/blocksize/oracle.py <vllm checkout> json > core/vllm/blocksize_table.json
 ```
@@ -205,7 +207,9 @@ prints. It needs vLLM's `requirements/common.txt`, `torch` and `torchvision` (th
 model's modules); it does not need a GPU.
 
 ```sh
-BLIS_ORACLE_CATALOG=substrate/catalog/models \
+# A config.json over 1 MB is committed as config.json.gz; unpack a copy of the catalog first:
+#   cp -R substrate/catalog/models /tmp/models && find /tmp/models -name config.json.gz -exec gunzip {} +
+BLIS_ORACLE_CATALOG=/tmp/models \
   python -I oracle/quantization/oracle.py <vllm checkout> json > core/quantization/resolved.json
 ```
 

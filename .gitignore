@@ -47,6 +47,7 @@ __pycache__/*
 !testdata/bytegate/golden/*.json
 !specs/**/*.json
 !substrate/catalog/models/*/config.json
+!substrate/catalog/models/*/config.json.gz
 !cmd/testdata/**/*.json
 !engines/vllm/oracle/*/replacements.json
 # The SGLang engine's oracle scenarios, goldens, field lists and test data are JSON the tests read.

@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import gzip
 import hashlib
 import json
 import re
@@ -10434,8 +10435,23 @@ def params_to_hf(params: dict[str, Any], model: str) -> dict[str, Any]:
     return out
 
 
+def read_config(config_path: Path) -> bytes:
+    """The bytes of a vendor config.json: the file, or the gunzipped config.json.gz that stands for
+    it when it is over 1 MB (SUB-13: the module zip stays under 100 MB). The digest a graph records
+    is of these bytes, so it is the same in either form."""
+    if config_path.is_file():
+        return config_path.read_bytes()
+    with gzip.open(str(config_path) + ".gz", "rb") as f:
+        return f.read()
+
+
+def config_committed(config_path: Path) -> bool:
+    """Whether the config.json is committed, plain or as config.json.gz."""
+    return config_path.is_file() or Path(str(config_path) + ".gz").is_file()
+
+
 def _derive(config_path: Path, model: str) -> dict[str, Any]:
-    source = config_path.read_bytes()
+    source = read_config(config_path)
     raw = json.loads(source)
     source_format, source_path = "hf_config_json", "config.json"
     if is_params_json(raw):
@@ -10768,7 +10784,7 @@ def main() -> int:
         # (X12). Pull-request jobs check that the graph was derived from that hash; the
         # nightly job, which holds the access token, fetches the file and re-derives.
         if pinned is not None:
-            if cfg.exists():
+            if config_committed(cfg):
                 failed.append(f"{entry.name}: config.json is committed although model.yaml "
                               f"pins config.sha256; commit one or the other")
                 continue
@@ -10788,7 +10804,7 @@ def main() -> int:
                 else:
                     failed.append(f"{entry.name}: no fetched config.json at {cfg}")
                 continue
-            got = hashlib.sha256(cfg.read_bytes()).hexdigest()
+            got = hashlib.sha256(read_config(cfg)).hexdigest()
             if got != pinned:
                 failed.append(f"{entry.name}: the fetched config.json has sha256 {got}, "
                               f"not the pinned {pinned}")
@@ -10843,7 +10859,7 @@ def main() -> int:
         # Each entry is the full line to print. A DeriveError already names the model,
         # because derive() is also called directly and its message has to stand alone
         # there; the other failures do not, so only they get the prefix.
-        if not cfg.is_file():
+        if not config_committed(cfg):
             failed.append(f"{entry.name}: no config.json")
             continue
         try:
