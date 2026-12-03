@@ -118,7 +118,7 @@ func (c *Cache) SetActive(adapters []int) ([]Event, error) {
 
 // Load is add_lora, the worker's side of vLLM's dynamic adapter load (POST /v1/load_lora_adapter ->
 // EngineCore.add_lora -> LRUCacheWorkerLoRAManager.add_adapter, vllm/v1/worker/lora_model_runner_mixin.py:
-// 296-298@4ba787ec): the adapter is loaded unless the CPU cache holds it (the oldest is evicted for
+// 297-299@0fda86a3): the adapter is loaded unless the CPU cache holds it (the oldest is evicted for
 // room), it is made most recent in both caches, and it is given a GPU slot. Unlike a batch's
 // SetActive it is one adapter and is not bounded by the slots.
 func (c *Cache) Load(adapter int) ([]Event, error) {

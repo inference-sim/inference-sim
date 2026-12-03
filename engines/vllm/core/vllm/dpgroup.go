@@ -151,7 +151,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 		e.queued = func(id string) bool { return g.inFlight(rank, id) }
 		if e.pd != nil {
 			// Each rank is its own engine core with its own connector (vLLM gives each its own
-			// engine_id and side-channel port, nixl/base_scheduler.py:76-80@4ba787ec), so each states
+			// engine_id and side-channel port, nixl/base_scheduler.py:77-81@0fda86a3), so each states
 			// its own transfers. The group tells them apart by ID alone (TransferDone).
 			e.pd.stride, e.pd.lane = n, i
 		}
@@ -170,7 +170,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 
 // publish is the coordinator's stats update at now: the balancer's counts become the ranks'
 // [waiting, running, kv_cache_usage] at the first routing of each publication interval
-// (coordinator.py:152-160, 265-267; core_client.py:1587-1600@4ba787ec).
+// (coordinator.py:152-160, 265-267; core_client.py:1659-1672@0fda86a3).
 func (g *DPGroup) publish(now engine.Time) {
 	epoch := int64(now) / g.statsIntervalUs
 	if epoch == g.epoch {

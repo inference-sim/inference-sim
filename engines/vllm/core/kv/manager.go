@@ -318,7 +318,7 @@ func (m *Manager) NumGroups() int { return len(m.groups) }
 
 // PrefixIndexable reports whether KV cache group g is one a router's prefix index takes: a full
 // attention group. vLLM tags each event with its group's kv_cache_spec_kind
-// (KVCacheManager.take_events, vllm/v1/core/kv_cache_manager.py:709-730@4ba787ec), and llm-d's
+// (KVCacheManager.take_events, vllm/v1/core/kv_cache_manager.py:716-737@0fda86a3), and llm-d's
 // indexer skips the stores and removals of a sliding-window or ring group.
 func (m *Manager) PrefixIndexable(g uint32) bool {
 	return int(g) < len(m.groups) && m.groups[g].spec.Kind == FullAttention
@@ -358,7 +358,7 @@ func (m *Manager) PrefixCacheable(g int) bool { return m.groups[g].spec.cacheabl
 // GroupSpec is group g's spec.
 func (m *Manager) GroupSpec(g int) Group { return m.groups[g].spec }
 
-// RemoveSkipped is remove_skipped_blocks (kv_cache_manager.py:640-658@4ba787ec): each sliding
+// RemoveSkipped is remove_skipped_blocks (kv_cache_manager.py:652-670@0fda86a3): each sliding
 // window frees the request's blocks wholly below its window for processed computed tokens.
 func (m *Manager) RemoveSkipped(id string, processed int) { m.removeSkipped(id, processed) }
 
@@ -1112,7 +1112,7 @@ func (m *Manager) PopBlocks(id string) []*Block {
 	return out
 }
 
-// NewStepStarts is new_step_starts (kv_cache_manager.py:929-931@4ba787ec), which the scheduler
+// NewStepStarts is new_step_starts (kv_cache_manager.py:933-935@0fda86a3), which the scheduler
 // calls at the start of each step: a Mamba align group forgets the hashes cached in the last
 // step, so a request hitting one of them is no longer deferred.
 func (m *Manager) NewStepStarts() {
@@ -1164,7 +1164,7 @@ func (m *Manager) TakeBoundaryStateOffloads() []BoundaryRequest {
 }
 
 // EnablePartialHashHits is the coordinator's enable_partial_hash_hits
-// (kv_cache_coordinator.py:694-716@4ba787ec). It is always false here: a manager whose Mamba
+// (kv_cache_coordinator.py:641-663@0fda86a3). It is always false here: a manager whose Mamba
 // block exceeds the hash block size, the only case where vLLM enables it, is refused at
 // construction.
 func (m *Manager) EnablePartialHashHits() bool { return false }

@@ -15,7 +15,7 @@ import (
 )
 
 // Key is an OffloadKey: a block hash with its KV cache group index appended as 4 big-endian
-// bytes (make_offload_key, vllm/v1/kv_offload/base.py:29-31@5df63a72), as a string.
+// bytes (make_offload_key, vllm/v1/kv_offload/base.py:39-41@0fda86a3), as a string.
 type Key string
 
 func makeKey(hash []byte, group int) Key {
@@ -71,7 +71,7 @@ func ChunkBytes(workerBytesPerBlock int64, worldSize, blocksPerChunk int, pageSi
 }
 
 // OffloadGroup is one KV cache group as the CPU tier's info reads it (OffloadingGroupConfig,
-// vllm/v1/kv_offload/config.py:11-21@4ba787ec): its tokens a block and, for a sliding-window group,
+// vllm/v1/kv_offload/config.py:11-21@0fda86a3): its tokens a block and, for a sliding-window group,
 // the chunks a request keeps (nil for a full-attention group).
 type OffloadGroup struct {
 	TokensPerBlock int  `json:"tokens_per_block"`
@@ -79,9 +79,9 @@ type OffloadGroup struct {
 }
 
 // ConfigInfo is CPUOffloadingManager.config_info's one series (vllm/v1/kv_offload/cpu/common.py:34-72
-// and cpu/manager.py:482-485@4ba787ec): the vllm:kv_offload_config_info labels, the tier's chunks,
+// and cpu/manager.py:508-511@0fda86a3): the vllm:kv_offload_config_info labels, the tier's chunks,
 // blocks a chunk, bytes, and the tokens it holds for requests of maxModelLen tokens ("None" when
-// maxModelLen is not known). A tiering manager adds its tier label (tiering/manager.py:1231-1248),
+// maxModelLen is not known). A tiering manager adds its tier label (tiering/manager.py:1366-1383),
 // which core/connector/tiering answers.
 func ConfigInfo(numChunks, blocksPerChunk int, bytesPerChunk int64, maxModelLen int, groups []OffloadGroup) map[string]any {
 	var tokens any = "None"
@@ -228,9 +228,9 @@ func (m *cpuManager) allocate(n int) []*chunk {
 	return out
 }
 
-// record is _record_request_cache_access (vllm/v1/kv_offload/cpu/manager.py:163-189@4ba787ec)
+// record is _record_request_cache_access (vllm/v1/kv_offload/cpu/manager.py:175-201@0fda86a3)
 // for the keys' order. It returns the keys the request observes for the first time, which the
-// manager reports to the policy (on_request_access, :182-183).
+// manager reports to the policy (on_request_access, :194-195).
 func (a *reqAccess) record(keys []Key) []Key {
 	var fresh []Key
 	for _, k := range keys {
@@ -430,7 +430,7 @@ func sortByPosition(keys []Key, positions map[Key]int) {
 	}
 }
 
-// rank is an LRU recency rank (lru.py:16, _HeapEntry@4ba787ec): a request's keys share its
+// rank is an LRU recency rank (lru.py:16, _HeapEntry@0fda86a3): a request's keys share its
 // provisional rank, ordered by minus their token position so its tails precede its heads; every
 // other rank is (n, 0). Ranks order lexicographically.
 type rank struct{ major, minor int }

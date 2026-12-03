@@ -27,10 +27,10 @@ import (
 
 // kdaGateLowerBoundAssumption is the one fact the KDA prefill backend turns on that the model
 // graph does not carry: whether the checkpoint states linear_attn_config.gate_lower_bound
-// (FlashKDA needs a bounded gate, kda.py:341-357@5df63a72). The catalog's kimi-k3 config.json
+// (FlashKDA needs a bounded gate, kda.py:358-374@0fda86a3). The catalog's kimi-k3 config.json
 // states -5.0, and this package takes every KDA graph to be a checkpoint that does.
 const kdaGateLowerBoundAssumption = "kda_prefill_backend = flashkda: the graph does not carry the checkpoint's " +
-	"linear_attn_config.gate_lower_bound, which FlashKDA needs bounded (vllm/models/kimi_k3/nvidia/kda.py:341-357@5df63a72); " +
+	"linear_attn_config.gate_lower_bound, which FlashKDA needs bounded (vllm/models/kimi_k3/nvidia/kda.py:358-374@0fda86a3); " +
 	"the catalog's Kimi-K3 config states -5.0, and a KDA graph is taken to state one. A checkpoint without it runs the " +
 	"triton backend, which takes no prefill checkpoint block"
 
@@ -58,7 +58,7 @@ type mambaPlan struct {
 	// run is the "mamba" run one layer of the model's main geometry is (Count 1); runs holds the
 	// run of every geometry the model has, which is that one alone unless the architecture builds
 	// several Mamba state layouts (Qwen4Exp's Gated DeltaNet layers and its per-layer embedding's
-	// short convolution, get_mamba_specs_from_config, qwen4_exp/nvidia/model.py:880-900@4ba787ec).
+	// short convolution, get_mamba_specs_from_config, qwen4_exp/nvidia/model.py:913-933@0fda86a3).
 	run  KVLayerRun
 	runs map[geometry]KVLayerRun
 	// assumptions are the facts the plan could not read from the graph, as pricing assumptions.
@@ -187,8 +187,8 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 		return refuse("%v", err)
 	}
 	state := conv*int64(convBytes) + ssm*int64(ssmBytes)
-	// Every geometry's own state; the model's page is the largest (platforms/interface.py:1049-1056
-	// @4ba787ec), and the smaller states are padded to it.
+	// Every geometry's own state; the model's page is the largest (platforms/interface.py:1119-1126
+	// @0fda86a3), and the smaller states are padded to it.
 	states := map[geometry]int64{recurrentGeometry(n): state}
 	page := state
 	for _, x := range extra {
@@ -325,7 +325,7 @@ func runsOf(run KVLayerRun, states map[geometry]int64) map[geometry]KVLayerRun {
 
 // modelDType is the width of the model's activations, which the conv state takes under
 // mamba_cache_dtype auto (MambaStateDtypeCalculator._mamba_state_dtype,
-// mamba_utils.py:98-110@5df63a72), and whether they are bfloat16. The graph states the weights'
+// mamba_utils.py:106-118@0fda86a3), and whether they are bfloat16. The graph states the weights'
 // dtype, not the model's: a weight format narrower than 16 bits is a storage width and the model
 // computes in bf16, as the kernel reads it; a 16- or 32-bit format is its own compute width.
 func modelDType(g *model.Graph) (bytes int, bf16 bool) {
@@ -490,7 +490,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 }
 
 // extraGroupsForHeadShards is MambaStateShapeCalculator.extra_groups_for_head_shards
-// (mamba_utils.py:269-278@5df63a72): the groups added so every head's group is sharded with it.
+// (mamba_utils.py:269-278@0fda86a3): the groups added so every head's group is sharded with it.
 func extraGroupsForHeadShards(groups, tp int) int {
 	if groups%tp == 0 {
 		return 0

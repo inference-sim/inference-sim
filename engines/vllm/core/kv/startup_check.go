@@ -180,7 +180,7 @@ func CheckEnoughKVCacheMemory(layers []Layer, o GroupOptions, blockSize int, lim
 }
 
 // pyFloat is a float as Python's repr prints it for these figures: shortest digits, and ".0" on a
-// whole number (format_gib returns round(x, 2), vllm/utils/mem_utils.py:30-31@4ba787ec).
+// whole number (format_gib returns round(x, 2), vllm/utils/mem_utils.py:31-32@0fda86a3).
 func pyFloat(f float64) string {
 	s := strconv.FormatFloat(f, 'f', -1, 64)
 	if !strings.Contains(s, ".") {

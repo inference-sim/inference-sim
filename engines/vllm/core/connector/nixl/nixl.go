@@ -6,7 +6,7 @@
 
 // Package nixl is the scheduler side of vLLM's NIXL connector in its pull mode
 // (NixlConnector = NixlPullConnector, vllm/distributed/kv_transfer/kv_connector/factory.py:
-// 177-189@4ba787ec): what the engine decides about a P/D request. On the decoder
+// 183-195@0fda86a3): what the engine decides about a P/D request. On the decoder
 // (kv_consumer) a request with do_remote_prefill waits in WAITING_FOR_REMOTE_KVS while its
 // prompt's KV is pulled; on the prefiller (kv_producer) a request with do_remote_decode keeps
 // its blocks after it finishes until the decoder has read them. The worker side, which moves

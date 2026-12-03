@@ -197,8 +197,8 @@ type settings struct {
 	// coordinator's publish interval and the prefill throttle interval.
 	dp dpSettings
 	// hashSeed is PYTHONHASHSEED when the deployment sets it (nil: unset), which roots every
-	// request's block-hash chain (resolve_none_hash_seed, vllm/v1/core/kv_cache_utils.py:131-146
-	// @5df63a72). It changes the hashes a KV-event stream publishes, never which blocks hit.
+	// request's block-hash chain (resolve_none_hash_seed, vllm/v1/core/kv_cache_utils.py:115-130
+	// @0fda86a3). It changes the hashes a KV-event stream publishes, never which blocks hit.
 	hashSeed *string
 	// maxCPULoRAs is the capacity of the worker's adapter cache (max_cpu_loras, resolved); 0 when LoRA is off.
 	maxCPULoRAs int
@@ -225,7 +225,7 @@ type dpSettings struct {
 	local     int
 }
 
-// The data-parallel balancing modes the engine runs (vllm/v1/engine/core_client.py:155-166@4ba787ec
+// The data-parallel balancing modes the engine runs (vllm/v1/engine/core_client.py:168-179@0fda86a3
 // for the client each makes).
 const (
 	dpInternal = "internal"
@@ -234,7 +234,7 @@ const (
 )
 
 // resolveDPBalancing is EngineArgs.create_engine_config's resolution of the load-balancing flags
-// for a group of dp ranks (vllm/engine/arg_utils.py:2383-2392, 2447-2538@4ba787ec) and
+// for a group of dp ranks (vllm/engine/arg_utils.py:2392-2401, 2456-2547@0fda86a3) and
 // make_async_mp_client's choice of client. The group is the whole data-parallel deployment: a
 // rank's own --data-parallel-rank or --data-parallel-start-rank only says which pod runs it.
 //   - hybrid and external together are refused;
@@ -250,7 +250,7 @@ func resolveDPBalancing(c Config, dp int) (mode string, local int, err error) {
 	}
 	if c.DataParallelHybridLB && external {
 		return "", 0, fmt.Errorf("vllm: data_parallel_hybrid_lb and data_parallel_external_lb cannot be enabled together; " +
-			"vLLM refuses the pair (arg_utils.py:2383-2390@4ba787ec)")
+			"vLLM refuses the pair (arg_utils.py:2392-2399@0fda86a3)")
 	}
 	if dp <= 1 {
 		return dpInternal, 1, nil
@@ -260,12 +260,12 @@ func resolveDPBalancing(c Config, dp int) (mode string, local int, err error) {
 	case external:
 		if local != 0 && local != 1 {
 			return "", 0, fmt.Errorf("vllm: an external data-parallel rank requires data_parallel_size_local 1; got %d "+
-				"(arg_utils.py:2476-2482@4ba787ec)", local)
+				"(arg_utils.py:2485-2491@0fda86a3)", local)
 		}
 		return dpExternal, 1, nil
 	case c.DataParallelHybridLB && local == 0:
 		return "", 0, fmt.Errorf("vllm: data_parallel_hybrid_lb requires data_parallel_size_local, the ranks on each node " +
-			"(arg_utils.py:2527-2532@4ba787ec)")
+			"(arg_utils.py:2536-2541@0fda86a3)")
 	case c.DataParallelHybridLB && local == 1:
 		return dpExternal, 1, nil // not eligible with one rank per node: vLLM switches to external
 	case c.DataParallelHybridLB && local < dp:
@@ -751,16 +751,16 @@ func refuseUnmodelled(e engineconfig.Engine) error {
 	case e.PrefixMatchUnit != 0:
 		return fmt.Errorf("vllm: prefix_match_unit is not modelled (https://github.com/inference-sim/inference-sim/issues/2483)")
 	case e.PrefixCacheRetentionInterval != nil && *e.PrefixCacheRetentionInterval != 0:
-		// CacheConfig.prefix_cache_retention_interval: 0 (vllm/config/cache.py:159@5df63a72); a stated 0
+		// CacheConfig.prefix_cache_retention_interval: 0 (vllm/config/cache.py:285@0fda86a3); a stated 0
 		// is the default and keeps only the semantic checkpoints, which this engine builds.
 		return fmt.Errorf("vllm: prefix_cache_retention_interval is not modelled (https://github.com/inference-sim/inference-sim/issues/2483)")
 	case e.PrefillScheduleInterval < 0:
 		// SchedulerConfig.prefill_schedule_interval: Field(default=1, ge=1)
-		// (vllm/config/scheduler.py:203@4ba787ec); 0 is the block's unstated.
+		// (vllm/config/scheduler.py:239@0fda86a3); 0 is the block's unstated.
 		return fmt.Errorf("vllm: prefill_schedule_interval %d is below 1, which vLLM refuses "+
-			"(vllm/config/scheduler.py:203@4ba787ec)", e.PrefillScheduleInterval)
+			"(vllm/config/scheduler.py:239@0fda86a3)", e.PrefillScheduleInterval)
 	case e.MaxCPULoRAs > 0 && e.MaxCPULoRAs < max(e.MaxLoRAs, 1):
-		// LoRAConfig._validate_lora_config (vllm/config/lora.py:123-126@4ba787ec).
+		// LoRAConfig._validate_lora_config (vllm/config/lora.py:116-119@0fda86a3).
 		return fmt.Errorf("vllm: max_cpu_loras (%d) must be >= max_loras (%d)", e.MaxCPULoRAs, max(e.MaxLoRAs, 1))
 	case e.MaxCPULoRAs > 1 && e.MaxLoRAs == 0:
 		// LoRAConfig exists only when LoRA is on (max_loras stated); without it the cache the field
@@ -970,11 +970,11 @@ func checkAdaptiveVerification(e engineconfig.Engine, pp int, v2 bool) error {
 }
 
 // fullCUDAGraphs is CUDAGraphMode.has_full_cudagraphs for a stated mode: FULL, FULL_DECODE_ONLY
-// and FULL_AND_PIECEWISE capture full graphs (vllm/config/compilation.py:59-91@5df63a72). An
-// unstated mode is vLLM's default, FULL_AND_PIECEWISE (vllm/config/vllm.py:303@5df63a72).
+// and FULL_AND_PIECEWISE capture full graphs (vllm/config/compilation.py:171-203@0fda86a3). An
+// unstated mode is vLLM's default, FULL_AND_PIECEWISE (vllm/config/vllm.py:356@0fda86a3).
 func fullCUDAGraphs(mode string) bool {
 	// CompilationConfig upper-cases a string before it parses the mode
-	// (vllm/config/compilation.py:873-879@5df63a72).
+	// (vllm/config/compilation.py:1061-1067@0fda86a3).
 	switch strings.ToUpper(mode) {
 	case "", "FULL", "FULL_DECODE_ONLY", "FULL_AND_PIECEWISE":
 		return true

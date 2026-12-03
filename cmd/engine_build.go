@@ -1042,7 +1042,7 @@ func hostOverheads(dcfg *sim.EngineDriverConfig, m latencyModel) {
 }
 
 // streamIntervalOf is the pool's engine.stream_interval, how many tokens the API server holds
-// before streaming them to the client (vllm/config/scheduler.py:213@5df63a72), which the driver
+// before streaming them to the client (vllm/config/scheduler.py:284@0fda86a3), which the driver
 // applies to the delivery of tokens. Zero, unstated, is vLLM's default of 1. A negative value never
 // gets here: the scenario's validation refuses it. A model that is not the engine's own reports
 // none.

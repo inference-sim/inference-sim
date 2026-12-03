@@ -96,7 +96,7 @@ const (
 	Running
 	Preempted
 	// WaitingForRemoteKVs is a request whose prompt KV a connector is loading
-	// asynchronously (vllm/v1/request.py:375@4ba787ec).
+	// asynchronously (vllm/v1/request.py:432@0fda86a3).
 	WaitingForRemoteKVs
 	FinishedStopped
 	FinishedLength
@@ -789,7 +789,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	}
 
 	// The LoRAs every running request holds, scheduled this step or not: one left out of this
-	// step can join a later batch (vllm/v1/core/sched/scheduler.py:1038-1047@4ba787ec; v0.32.0
+	// step can join a later batch (vllm/v1/core/sched/scheduler.py:1029-1038@0fda86a3; v0.32.0
 	// counted only the scheduled ones).
 	scheduledLoRAs := map[int]bool{}
 	if s.cfg.MaxLoRAs > 0 {
@@ -1151,7 +1151,7 @@ func (s *Scheduler) run(r *Request) kv.StoredRun {
 		SharedPrefixBoundary: r.sharedPrefixBoundary}
 }
 
-// prefillEnd is max(num_prompt_tokens, num_tokens - 1) (kv_cache_manager.py:529@4ba787ec).
+// prefillEnd is max(num_prompt_tokens, num_tokens - 1) (kv_cache_manager.py:540@0fda86a3).
 func (r *Request) prefillEnd() int { return max(len(r.Prompt), r.NumTokens()-1) }
 
 // mambaSplitRequest is the request's part of the aligned split's input.
