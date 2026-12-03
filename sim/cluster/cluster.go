@@ -1018,6 +1018,8 @@ func (c *ClusterSimulator) Run() error {
 	// drained without reaching its horizon leaves no request without a fate.
 	if stoppedAtHorizon || c.waitsPastHorizon() {
 		if !stoppedAtHorizon {
+			logrus.Debugf("[cluster] drained at %d µs with %d request(s) held, each engine holding work waking past the horizon: ending at the horizon %d µs",
+				c.clock, len(c.fates.Held()), c.config.Horizon)
 			c.clock = c.config.Horizon // the reported clock agrees with the horizon fates
 		}
 		c.endAtHorizon()
