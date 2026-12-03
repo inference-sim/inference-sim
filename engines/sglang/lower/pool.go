@@ -9,6 +9,7 @@ package lower
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
@@ -56,15 +57,37 @@ func Args(in PoolInput) (map[string]any, error) {
 	if pl.PP > 1 || pl.DCP > 1 || pl.PCP > 1 {
 		return nil, &NotLowered{Name: "pool parallelism beyond tensor and data (pp, dcp, pcp)", Issue: issueLower}
 	}
+	if pl.EnableExpertParallel && max(pl.DP, 1) > 1 {
+		// Only DeepSeek-V4's layer rules for attention data parallelism are ported (attentionDPRuns); another
+		// architecture's would be a guess.
+		if in.Model == nil || !isDeepseekV4(in.Model) {
+			return nil, &NotLowered{Name: "expert parallel beside data parallel (ported for DeepSeek-V4 only)", Issue: issueLower}
+		}
+		// Expert parallelism beside data parallelism is SGLang's data-parallel attention with expert
+		// parallelism (the form SGLang recipes pass: --tp N --dp D --enable-dp-attention --ep-size N, which
+		// SGLang 1.0 states as tp_size N, attn_dp_size D, ep_size N). The pool's tensor and data widths are the
+		// attention group's: the ranks hold tp x dp devices, tp_size spans them all, attn_dp_size is the
+		// pool's dp, and the experts shard over all of them (ep_size must divide tp_size, which it does).
+		// SGLang's own replicas (dp_size) stay one.
+		world := max(pl.TP, 1) * max(pl.DP, 1)
+		for name, want := range map[string]int{"tp_size": world, "attn_dp_size": max(pl.DP, 1), "ep_size": world, "dp_size": 1} {
+			if got, ok := args[name]; ok {
+				if n, isInt := asInt(got); !isInt || n != want {
+					return nil, fmt.Errorf("the engine block states %s %v and the pool's expert and data parallelism state %d: they must agree", name, got, want)
+				}
+			}
+			args[name] = want
+		}
+		if _, ok := args["model_path"]; !ok {
+			args["model_path"] = "<model>"
+		}
+		return args, nil
+	}
 	if pl.EnableExpertParallel {
 		// Expert parallel is SGLang's ep_size: the experts shard over ep_size ranks of the
 		// tensor-parallel group (moe_ep_size = ep_size, tp_size % ep_size == 0). A pool that enables
 		// expert parallel spans the experts over the whole tensor-parallel group, the form SGLang
-		// recipes pass (--tp N --ep-size N). Data parallelism beside it is not lowered: the experts'
-		// width would then be tp x dp, which SGLang's ep_size cannot state.
-		if max(pl.DP, 1) > 1 {
-			return nil, &NotLowered{Name: "expert parallel beside data parallel", Issue: issueLower}
-		}
+		// recipes pass (--tp N --ep-size N).
 		if got, ok := args["ep_size"]; ok {
 			if n, isInt := asInt(got); !isInt || n != max(pl.TP, 1) {
 				return nil, fmt.Errorf("the engine block states ep_size %v and the pool's expert parallelism spans tp_size %d: they must agree", got, max(pl.TP, 1))
@@ -165,6 +188,21 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	})
 	if a.EnableTwoBatchOverlap || a.EnableSingleBatchOverlap {
 		return nil, &NotLowered{Name: "two-batch / single-batch overlap", Issue: issueLower}
+	}
+	if isDeepseekV4(g) {
+		note("prediction_confidence", "low",
+			"DeepSeek-V4 under SGLang is not yet validated: on the 71 fixed-length points measured so far (InferenceX, H200, B200, B300, TP 8) "+
+				"the prediction is optimistic, median predicted/measured interactivity 1.42 and median |log| 0.41, worst on B300 at high "+
+				"concurrency; the KV pool never binds in those runs, so the error is in step time (the 4-bit experts' grouped-GEMM price, host "+
+				"overhead), not the pool; the KV pool sizing (DSV4PoolConfigurator) and the speculative acceptance are not validated")
+	}
+	if runsEngram(g) {
+		// SGLang resolves the Engram lookup of a V4.1 checkpoint at model construction: peer reads of the owner's
+		// shard in place where the tensor-parallel group is in one NVLink domain, an all-to-all or all-reduce
+		// elsewhere, over tables sharded by hash column (layers/engram.py:1183-1220@c4af57ff). None of it is
+		// lowered, and the tables' placement decides the weights each rank holds, so the layers are refused
+		// rather than priced as another engine's.
+		return nil, &NotLowered{Name: "Engram layers (the lookup resolves by the topology: layers/engram.py resolve_engram_config)", Issue: issueLower}
 	}
 
 	// The served weight format. A checkpoint is served in the format it was quantized in unless
@@ -375,7 +413,7 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	p.Collectives.Runs = runs
 	p.Sharding = nodeLayouts(g)
 	p.Collectives.MoEGroupWidth, p.Collectives.MoEDispatches = moeGroup(a)
-	p.Cache.WindowHolds = windowHolds(g)
+	p.Cache.WindowHolds = windowHolds(a, g)
 	return out, nil
 }
 
@@ -425,6 +463,22 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 			return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend + " on " + string(g.Global.WeightDType) + " experts", Issue: issueLower}
 		}
 		return plan.ExpertsTriton, plan.RoutingSeparate, nil
+	case "flashinfer_mxfp4", "flashinfer_trtllm_routed":
+		// DeepSeek-V4's 4-bit routed experts. Both run FlashInfer's fused MoE on the top-k SGLang's own TopK
+		// computed: flashinfer_mxfp4 on MXFP4 experts (fp8.py:461-481@c4af57ff: SM90 takes
+		// Mxfp4FlashinferCutlassMoEMethod, W4A16, SM100 Mxfp4FlashinferTrtllmMoEMethod), and
+		// flashinfer_trtllm_routed on a hybrid FP8 + NVFP4 checkpoint (model_overrides/deepseek_v4.py:84-86). The
+		// TRT-LLM kernel bypasses TopK only for sigmoid scoring with a correction bias and grouped top-k
+		// (configure_bypassed_topk, mxfp4_flashinfer_trtllm_moe.py:121-134); V4 scores with sqrtsoftplus, so
+		// TopK runs as its own launch and the kernel takes topk_ids (:416-426).
+		want := model.DTypeMXFP4
+		if a.MoeRunnerBackend == "flashinfer_trtllm_routed" {
+			want = model.DTypeNVFP4
+		}
+		if g.Global.Architecture != "DeepseekV4ForCausalLM" && g.Global.Architecture != "DeepseekV41ForCausalLM" || routedExpertsDType(g) != want {
+			return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend + " on " + g.Global.Architecture + " with " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
+		}
+		return plan.KernelImpl{}, plan.RoutingSeparate, nil
 	case "flashinfer_trtllm":
 		// FlashInfer's TRT-LLM monolithic MoE (layers/moe/moe_runner/flashinfer_trtllm.py): router logits
 		// in, expert selection inside the kernel. The substrate prices it where the plan names no experts
@@ -550,4 +604,11 @@ func DraftPasses(a *config.ServerArgs) (first plan.FirstPassRows, passes plan.Pa
 		return "", "", false
 	}
 	return plan.FirstPassScheduled, plan.PassRequestsSampling, true
+}
+
+// runsEngram reports whether the model's layers run an Engram lookup (DeepSeek-V4.1).
+func runsEngram(g *model.Graph) bool {
+	found := false
+	g.EachNode(func(_ string, n model.Node) { found = found || strings.HasPrefix(n.Role, "engram_") })
+	return found
 }

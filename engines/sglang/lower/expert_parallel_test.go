@@ -28,13 +28,13 @@ func TestAnExpertParallelPoolStatesEpSizeEqualToTheTensorParallelWidth(t *testin
 	}
 }
 
-// What cannot be stated as an ep_size stays refused: data parallelism beside it (the experts would
-// span tp x dp), and an engine block that states another width.
+// What cannot be stated as an ep_size stays refused: an engine block that states another width, and
+// data parallelism beside expert parallelism for an architecture whose attention-DP rules are not ported.
 func TestExpertParallelStaysRefusedWhereEpSizeCannotStateIt(t *testing.T) {
 	d := pool(t, 8, "mem_fraction_static: 0.82\n")
 	d.Pools[0].Parallel.EnableExpertParallel, d.Pools[0].Parallel.DP = true, 2
-	if _, err := Args(PoolInput{Deployment: d}); !refused(err) {
-		t.Errorf("expert parallel beside data parallel: want a NotLowered refusal, got %v", err)
+	if _, err := Args(PoolInput{Deployment: d, Model: graph(t, "deepseek-r1-0528")}); !refused(err) {
+		t.Errorf("expert parallel beside data parallel on DeepSeek-R1: want a NotLowered refusal, got %v", err)
 	}
 	d = pool(t, 8, "ep_size: 4\n")
 	d.Pools[0].Parallel.EnableExpertParallel = true

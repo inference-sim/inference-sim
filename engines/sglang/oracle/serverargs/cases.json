@@ -1933,6 +1933,143 @@
    "model": "yi-34b",
    "chip": "B200",
    "args": {}
+  },
+  {
+   "name": "dsv4-h200-tp8-recipe",
+   "model": "deepseek-v4-flash",
+   "chip": "H200",
+   "args": {
+    "attention_backend": "dsv4",
+    "kv_cache_dtype": "fp8_e4m3",
+    "page_size": 256,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "context_length": 32768,
+    "tp_size": 8,
+    "mem_fraction_static": 0.88,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 4096,
+    "disable_radix_cache": true
+   }
+  },
+  {
+   "name": "dsv4-b200-tp8-recipe",
+   "model": "deepseek-v4-flash",
+   "chip": "B200",
+   "args": {
+    "attention_backend": "dsv4",
+    "kv_cache_dtype": "fp8_e4m3",
+    "page_size": 256,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "context_length": 32768,
+    "tp_size": 8,
+    "mem_fraction_static": 0.9,
+    "max_running_requests": 512,
+    "chunked_prefill_size": 8192,
+    "disable_radix_cache": true
+   }
+  },
+  {
+   "name": "dsv4-b300-tp8-recipe-graph-bs",
+   "model": "deepseek-v4-flash",
+   "chip": "B300",
+   "args": {
+    "attention_backend": "dsv4",
+    "kv_cache_dtype": "fp8_e4m3",
+    "page_size": 256,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "context_length": 32768,
+    "tp_size": 8,
+    "mem_fraction_static": 0.82,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096,
+    "disable_radix_cache": true,
+    "cuda_graph_max_bs_decode": 512
+   }
+  },
+  {
+   "name": "dsv4-b300-tp8-radix-recipe",
+   "model": "deepseek-v4-flash",
+   "chip": "B300",
+   "args": {
+    "attention_backend": "dsv4",
+    "kv_cache_dtype": "fp8_e4m3",
+    "page_size": 256,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "context_length": 32768,
+    "tp_size": 8,
+    "mem_fraction_static": 0.9,
+    "max_running_requests": 8,
+    "chunked_prefill_size": 8192,
+    "disable_radix_cache": false
+   }
+  },
+  {
+   "name": "dsv4-b300-tp4-eagle-recipe",
+   "model": "deepseek-v4-flash",
+   "chip": "B300",
+   "args": {
+    "attention_backend": "dsv4",
+    "kv_cache_dtype": "fp8_e4m3",
+    "page_size": 256,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "context_length": 32768,
+    "tp_size": 4,
+    "mem_fraction_static": 0.9,
+    "max_running_requests": 48,
+    "chunked_prefill_size": 8192,
+    "disable_radix_cache": false,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   }
+  },
+  {
+   "name": "dsv4-h200-tp8-eagle-recipe",
+   "model": "deepseek-v4-flash",
+   "chip": "H200",
+   "args": {
+    "attention_backend": "dsv4",
+    "kv_cache_dtype": "fp8_e4m3",
+    "page_size": 256,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "context_length": 32768,
+    "tp_size": 8,
+    "mem_fraction_static": 0.88,
+    "max_running_requests": 12,
+    "chunked_prefill_size": 4096,
+    "disable_radix_cache": true,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   }
+  },
+  {
+   "name": "dsv4-b200-tp8-dp8-ep8-recipe",
+   "model": "deepseek-v4-flash",
+   "chip": "B200",
+   "args": {
+    "attention_backend": "dsv4",
+    "kv_cache_dtype": "fp8_e4m3",
+    "page_size": 256,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "context_length": 32768,
+    "tp_size": 8,
+    "attn_dp_size": 8,
+    "ep_size": 8,
+    "mem_fraction_static": 0.835,
+    "max_running_requests": 4352,
+    "chunked_prefill_size": 2048,
+    "disable_radix_cache": true
+   }
   }
  ]
 }
