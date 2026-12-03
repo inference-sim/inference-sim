@@ -1996,7 +1996,8 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 		hopper = k.hopper()
 	}
 	experts := k.groupedExperts(grouped)
-	if e := k.low.MoE.Experts; grouped && experts == "" && e != (plan.KernelImpl{}) {
+	trtllmFP4 := trtllmMXFP4Experts(f, grouped, k.family, k.low.MoE.Experts)
+	if e := k.low.MoE.Experts; grouped && experts == "" && !trtllmFP4 && e != (plan.KernelImpl{}) {
 		k.assume("moe_experts_kernel", e.Library+" "+e.Variant,
 			"the registry has no grouped ramp for this experts kernel, so the routed term is "+
 				"priced by its weight format")
@@ -2007,6 +2008,18 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 	}
 	if blackwellBlockFP8Experts(f, grouped, k.family, k.low.MoE.Experts) {
 		spec = fitSpec{suffix: "fp8_grouped_trtllm", fallback: spec.suffix, peak: k.chip.FP8Peak * 1e12}
+	}
+	if trtllmFP4 {
+		// The ramp is a fraction of the FP8 peak (MXFP4 x MXFP8 issues at the FP8 rate), so it cannot
+		// stand in for the dense NVFP4 ramp's peak: where the registry lacks it for this part the format's
+		// own spec is kept, and the Result says the kernel is not fitted.
+		if c.Has("gemm_eps_max_" + trtllmMXFP4Suffix) {
+			spec = fitSpec{suffix: trtllmMXFP4Suffix, peak: k.chip.FP8Peak * 1e12}
+		} else {
+			k.assume("gemm_eps_max_"+trtllmMXFP4Suffix, spec.suffix,
+				"priced on the "+spec.suffix+" ramp: the TRT-LLM MXFP4 routed MoE kernel is not fitted on "+
+					k.chip.Name)
+		}
 	}
 	if spec.fallback != "" && !c.Has("gemm_eps_max_"+spec.suffix) {
 		k.assume("gemm_eps_max_"+spec.suffix, spec.fallback,
@@ -2031,7 +2044,7 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 	}
 	fit.weightOnly = strings.HasPrefix(spec.suffix, "w8a16_") ||
 		strings.HasPrefix(spec.suffix, "w4a16_")
-	if strings.HasPrefix(spec.suffix, "fp8_grouped_") {
+	if strings.HasPrefix(spec.suffix, "fp8_grouped_") || spec.suffix == trtllmMXFP4Suffix {
 		fit.rankOwn = true
 		if c.Has("gemm_floor_" + spec.suffix) {
 			us, err := c.Value("gemm_floor_" + spec.suffix)
@@ -2060,6 +2073,20 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 func blackwellBlockFP8Experts(f price.Format, grouped bool, family int, stated plan.KernelImpl) bool {
 	return grouped && family == 10 && f.DType == model.DTypeFP8 && !f.MX() &&
 		f.ScaleElements == fp8BlockScaleElements && stated == (plan.KernelImpl{})
+}
+
+// trtllmMXFP4Suffix is the coefficient suffix of FlashInfer's TRT-LLM MXFP4 routed MoE ramp, floor included
+// (gemm_*_mxfp4_grouped_trtllm, scripts/fit_trtllm_mxfp4_grouped_ramp.py).
+const trtllmMXFP4Suffix = "mxfp4_grouped_trtllm"
+
+// trtllmMXFP4Experts reports whether the routed experts are MXFP4 grouped GEMMs on a data-center Blackwell
+// part (compute capability 10) that the plan states run FlashInfer's TRT-LLM routed MoE
+// (plan.ExpertsFlashInferTRTLLMMXFP4). The ramp is measured for that kernel only: a plan that states none
+// is priced as before, by the weight format.
+func trtllmMXFP4Experts(f price.Format, grouped bool, family int, stated plan.KernelImpl) bool {
+	return grouped && family == 10 && f.DType == model.DTypeMXFP4 &&
+		stated.Library == plan.ExpertsFlashInferTRTLLMMXFP4.Library &&
+		stated.Variant == plan.ExpertsFlashInferTRTLLMMXFP4.Variant
 }
 
 // groupedExperts is the registry's word for the grouped-expert kernel the plan states the engine
