@@ -140,6 +140,9 @@ type pool struct {
 	maxModelLen int
 	engine      yaml.Node
 	pp, dp      int
+	// dcp is the pool's parallel.dcp (decode_context_parallel_size), 1 when unstated: the engine
+	// block does not carry it, so complete() restates it for the scheduler's block span.
+	dcp int
 	// externalLB is whether the pool's parallel.data_parallel_load_balancing resolves to external
 	// (inference-sim#2699): the deployment states the mode under parallel, which the engine block
 	// does not carry, so complete() translates it into the engine's data_parallel_external_lb. A
@@ -251,7 +254,7 @@ func open(s engine.Spec, given *load.Data) (pool, error) {
 	if err != nil {
 		return pool{}, fmt.Errorf("vllmengine: %s: %w", filepath.Base(path), err)
 	}
-	return pool{model: m, resolved: resolved, blocks: blocks, kvBytes: kvBytes, maxModelLen: st.MaxModelLen, engine: node, pp: max(par.PP, 1), dp: max(par.DP, 1),
+	return pool{model: m, resolved: resolved, blocks: blocks, kvBytes: kvBytes, maxModelLen: st.MaxModelLen, engine: node, pp: max(par.PP, 1), dp: max(par.DP, 1), dcp: max(par.DCP, 1),
 		externalLB: max(par.DP, 1) > 1 && m.ResolveDPLoadBalancing(par) == deployment.DPLBExternal,
 		role:       m.Role(), connector: poolConnector, offload: off}, nil
 }
@@ -677,6 +680,10 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 		setIfAbsent(&block, "kv_available_bytes", fmt.Sprint(p.kvBytes))
 	}
 	setIfAbsent(&block, "pipeline_parallel_size", fmt.Sprint(p.pp))
+	if p.dcp > 1 {
+		// The pool's parallel.dcp: each full-attention block spans block_size x dcp tokens (#2599).
+		setIfAbsent(&block, "decode_context_parallel_size", fmt.Sprint(p.dcp))
+	}
 	if p.dp > 1 {
 		// The pool's parallel.dp: the factory builds the data-parallel group behind one endpoint.
 		setIfAbsent(&block, "data_parallel_size", fmt.Sprint(p.dp))

@@ -168,7 +168,26 @@ type Options struct {
 	// PrefixMatchUnit is cache_config.prefix_match_unit: the hash block size when set
 	// (resolve_kv_cache_block_sizes, vllm/v1/core/kv_cache_utils.py:890-893@4ba787ec), 0 unset.
 	PrefixMatchUnit int
+	// DCP is parallel_config.decode_context_parallel_size, the ranks that shard a full-attention
+	// group's token positions (vllm/config/parallel.py:385-389@4ba787ec); 0 and 1 are off. A
+	// sharded group's block spans block_size x DCP tokens (resolve_dcp_kv_block_size,
+	// vllm/v1/core/kv_cache_utils.py:740-742@4ba787ec; SingleTypeKVCacheManager.__init__,
+	// single_type_kv_cache_manager.py:107-109), and the scheduler and hash block sizes follow
+	// (resolve_kv_cache_block_sizes, :816-916). Only full-attention groups are sharded (dcpSharded).
+	DCP int
 }
+
+// dcpSharded is the group spec's dcp_sharded: whether decode context parallelism shards the
+// group's token positions across the DCP ranks, so its block spans block_size x dcp. This port
+// shards full attention, the group kind the oracle checks (oracle/scenarios/dcp). Any other kind is
+// replicated: blocks of block_size, as vLLM runs a group whose spec is not dcp_sharded
+// (resolve_dcp_kv_block_size, kv_cache_utils.py:730-732@0fda86a35419). That is vLLM's own treatment of
+// a Mamba group (it keeps its full per-rank state) and of the windows a model states replicated, but
+// the oracle's vLLM v0.33.0 asserts "DCP not support sliding window attn now"
+// (single_type_kv_cache_manager.py:984@4ba787ec), so a window or ring beside DCP is not checked
+// against it, and Mamba beside DCP needs the copy-on-write path mamba_manager_align.go lists as
+// unported (#2290).
+func (g Group) dcpSharded() bool { return g.Kind == FullAttention }
 
 // NewManager builds a manager over a fresh pool of numBlocks blocks. watermarkBlocks is the
 // free blocks admission must leave: int(watermark * numBlocks) in vLLM.
@@ -185,6 +204,7 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 	if err := CheckGroups(specs, enableCaching); err != nil {
 		panic(err)
 	}
+	dcp := max(o.DCP, 1)
 	m := &Manager{
 		Pool: NewPool(numBlocks, enableCaching), blockSize: blockSize, maxModelLen: maxModelLen,
 		caching: enableCaching, watermark: watermarkBlocks, eagle: o.EagleBlockDrop,
@@ -196,13 +216,16 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 		if bs == 0 {
 			bs = blockSize
 		}
+		if dcp > 1 && g.dcpSharded() {
+			bs *= dcp
+		}
 		gr := &group{id: uint32(i), spec: g, blockSize: bs, reqBlocks: map[string][]*Block{}, numCached: map[string]int{}}
 		if g.Kind == SlidingWindow || g.Kind == SlidingWindowMLA {
 			gr.extraRetained = m.reprefillable
 		}
 		m.groups = append(m.groups, gr)
 	}
-	m.blockSize, m.hashBlockSize = blockSizes(specs, blockSize, enableCaching)
+	m.blockSize, m.hashBlockSize = blockSizes(specs, blockSize, enableCaching, dcp)
 	if o.PrefixMatchUnit > 0 && enableCaching {
 		m.hashBlockSize = o.PrefixMatchUnit
 	}
@@ -245,11 +268,18 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 }
 
 // blockSizes is resolve_kv_cache_block_sizes (vllm/v1/core/kv_cache_utils.py:816-916@4ba787ec)
-// without DCP or a connector: one group runs at the engine's block size; several at the LCM of
-// their block sizes, with hashes at the GCD of the prefix-cacheable ones' when prefix caching
-// is on, at the LCM when it is off (:868-873).
-func blockSizes(groups []Group, engine int, caching bool) (scheduler, hash int) {
+// without a connector: one group runs at the engine's block size, times dcp when the group is
+// DCP-sharded (:840-843); several at the LCM of their block sizes (each times dcp when sharded,
+// resolve_dcp_kv_block_size :740-742), with hashes at the GCD of the prefix-cacheable ones' when
+// prefix caching is on, at the LCM when it is off (:868-873). The connector branch (:861-866) keeps
+// hashing at the GCD with prefix caching off when a KV connector is configured; this port does not
+// take it (several groups with a connector and no prefix caching only).
+func blockSizes(groups []Group, engine int, caching bool, dcp int) (scheduler, hash int) {
 	if len(groups) <= 1 {
+		if len(groups) == 1 && dcp > 1 && groups[0].dcpSharded() {
+			// cache_config.block_size * dcp (:840-843).
+			return engine * dcp, engine * dcp
+		}
 		return engine, engine
 	}
 	scheduler, hash = 1, 0
@@ -257,6 +287,9 @@ func blockSizes(groups []Group, engine int, caching bool) (scheduler, hash int) 
 		bs := g.BlockSize
 		if bs == 0 {
 			bs = engine
+		}
+		if dcp > 1 && g.dcpSharded() {
+			bs *= dcp
 		}
 		scheduler = scheduler / gcd(scheduler, bs) * bs
 		if g.cacheable() {
@@ -349,6 +382,9 @@ func (m *Manager) GroupBlocks(g int, id string) []*Block { return m.groups[g].re
 
 // GroupBlockSize is group g's own block size, in tokens.
 func (m *Manager) GroupBlockSize(g int) int { return m.groups[g].blockSize }
+
+// GroupKind is KV cache group g's attention type.
+func (m *Manager) GroupKind(g int) GroupKind { return m.groups[g].spec.Kind }
 
 // PrefixCacheable is whether group g is prefix-cacheable (KVCacheSpec.prefix_cacheable): a ring and a
 // bounded-replay window are not. A KV connector's hash-addressed stores take only these groups

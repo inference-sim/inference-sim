@@ -1,0 +1,187 @@
+{
+ "finished": {
+  "r0": {
+   "output_tokens": 3,
+   "reason": "stop",
+   "step": 2
+  }
+ },
+ "kv_pool": {
+  "available_bytes": 32256,
+  "kv_cache_layout": "LBNHC",
+  "num_blocks": 126,
+  "startup": {
+   "max_concurrent_batches": 1,
+   "refused": false
+  }
+ },
+ "parallel": {
+  "cp_kv_cache_interleave_size": 1,
+  "decode_context_parallel_size": 2,
+  "effective_attention_block_size": 8,
+  "hash_block_size": 8,
+  "manager_block_sizes": [
+   8
+  ],
+  "num_blocks": 64,
+  "scheduler_block_size": 8,
+  "tensor_parallel_size": 2
+ },
+ "provenance": {
+  "blis_vllm_commit": "75c60d4b4b3427f0f6955d86a182f7d524155f41",
+  "lockfile_sha256": "b506453042a0cc429fbcc68423217b73f3facb3894490cd7178930b4760a260b",
+  "mock_version": "gpu-mock/10+e852b1959401",
+  "mocks": [
+   "vllm.v1.outputs.ModelRunnerOutput",
+   "tests.v1.core.utils.create_scheduler",
+   "sampled token stream",
+   "vllm.v1.core.sched.scheduler.time",
+   "vllm.v1.metrics.stats.time",
+   "vllm.v1.engine.time",
+   "vllm.v1.outputs.DraftTokenIds",
+   "spec-decode acceptance",
+   "tests.v1.core.utils.VllmConfig",
+   "tests.v1.core.utils.SchedulerConfig",
+   "vllm.config.vllm.HAS_TRITON",
+   "KV event publisher",
+   "tests.v1.core.utils.KVCacheConfig",
+   "tests.v1.core.utils.CacheConfig",
+   "tests.v1.core.utils.ParallelConfig",
+   "vllm.v1.executor.abstract.Executor",
+   "EngineCore construction",
+   "vllm.platforms.cpu async override",
+   "use_v2_model_runner (CPU wheel without Triton)",
+   "vllm.config.ParallelConfig.sync_dp_state",
+   "DP coordinator stats transport",
+   "DPLBAsyncMPClient construction",
+   "DPEngineCoreProc construction",
+   "DP wave loop (harness copy of DPEngineCoreProc.run_busy_loop)",
+   "NIXL connector scheduler config",
+   "KV-transfer parameters on a request",
+   "OffloadingConnector scheduler config",
+   "OffloadingConnector worker (OffloadingWorkerMetadata transport)",
+   "finished_req_ids iteration order (per-process hash seed)",
+   "nixl._api.nixl_agent (OBJ and UCX backends)",
+   "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
+   "time.monotonic",
+   "vLLM environment variables of a tiering sequence"
+  ],
+  "model": "oracle/models/dcp-mqa-16",
+  "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
+  "oracle_inputs": {
+   "oracle/mocks.json": "4126183cd3b79f9b0e65edf9bc83ea57ed622d27dcfed30c3e0da3fb283afa50",
+   "oracle/requirements.lock": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
+   "oracle/run_scheduler.py": "2ff07b88baf6950be94bb78bda03c5915cfe49ca06a58be0d8b1828101557b6a",
+   "oracle/scenarios/dcp/dcp-2-tp2-startup-fits.json": "a86188b88733bdde5dd57021ea86ff61889446e5d235804e0e0b9363b361dc51"
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
+  "scenario_sha256": "a86188b88733bdde5dd57021ea86ff61889446e5d235804e0e0b9363b361dc51",
+  "seed": null,
+  "tier": 2,
+  "vllm_commit": "4ba787ec9959e566d3b587a796dff07673324da5",
+  "vllm_distribution": "0.33.0+cpu",
+  "vllm_version": "0.33.0"
+ },
+ "steps": [
+  {
+   "blocks": {
+    "r0": [
+     [
+      "78abca83a09b40939629e52b029312ef96169dfb3188db75e4d03e8bd58e84e100000000",
+      1
+     ],
+     [
+      "14bf22999df60cf262e19d50dabf823ff17206dc126ae27264b8e5a195755f9e00000000",
+      1
+     ],
+     [
+      "ed204da786276bca5b8fc4301b0d905454c79c6ae7b1ecd13ec94b9636513b5700000000",
+      1
+     ],
+     [
+      "9996b04c56d8d9621d49a4e8eedd72c6db1450d1be707a0d1f8387e2210fe74900000000",
+      1
+     ],
+     [
+      "8e0fb5ccfc4bda20d38e60ccad11b38d0459b825cc66f79b0dd2d4a31cabcb4f00000000",
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 58,
+   "kv_usage": 0.07936507936507942,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "r0"
+   ],
+   "scheduled": {
+    "r0": 40
+   },
+   "step": 0
+  },
+  {
+   "blocks": {
+    "r0": [
+     [
+      "78abca83a09b40939629e52b029312ef96169dfb3188db75e4d03e8bd58e84e100000000",
+      1
+     ],
+     [
+      "14bf22999df60cf262e19d50dabf823ff17206dc126ae27264b8e5a195755f9e00000000",
+      1
+     ],
+     [
+      "ed204da786276bca5b8fc4301b0d905454c79c6ae7b1ecd13ec94b9636513b5700000000",
+      1
+     ],
+     [
+      "9996b04c56d8d9621d49a4e8eedd72c6db1450d1be707a0d1f8387e2210fe74900000000",
+      1
+     ],
+     [
+      "8e0fb5ccfc4bda20d38e60ccad11b38d0459b825cc66f79b0dd2d4a31cabcb4f00000000",
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 57,
+   "kv_usage": 0.09523809523809523,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "r0"
+   ],
+   "scheduled": {
+    "r0": 1
+   },
+   "step": 1
+  },
+  {
+   "blocks": {},
+   "finished": [
+    "r0"
+   ],
+   "free_blocks": 63,
+   "kv_usage": 0.0,
+   "num_running": 0,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [],
+   "scheduled": {
+    "r0": 1
+   },
+   "step": 2
+  }
+ ]
+}

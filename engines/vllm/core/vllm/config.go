@@ -57,6 +57,12 @@ type Config struct {
 	PipelineParallelSize  *int  `yaml:"pipeline_parallel_size"`
 	UseV2ModelRunner      *bool `yaml:"use_v2_model_runner,omitempty"`
 	MTPNextnPredictLayers int   `yaml:"mtp_nextn_predict_layers,omitempty"`
+	// DecodeContextParallelSize is the pool's parallel.dcp, restated as pipeline_parallel_size is
+	// (the parallel block is not part of the engine block): the ranks that shard a full-attention
+	// group's token positions (vllm/config/parallel.py:385-389@4ba787ec). Above 1 each such
+	// group's block spans block_size x dcp tokens, which the scheduler's block sizes, the pool's
+	// capacity and the start-up check follow (#2599). Unstated or 1 is no sharding.
+	DecodeContextParallelSize int `yaml:"decode_context_parallel_size,omitempty"`
 	// DataParallelSize is the pool's parallel.dp, restated as pipeline_parallel_size is: above 1
 	// the factory builds a data-parallel group of that many ranks behind one endpoint (DPGroup).
 	// Unstated or 1 is one engine.
@@ -341,10 +347,16 @@ func resolve(c Config) (settings, error) {
 	// A model stating its KV layers is checked over its KV cache groups instead, with vLLM's own
 	// message (checkKVLayersFit, check_enough_kv_cache_memory): a hybrid model's groups share the
 	// pool, so one full-attention group's need is not the whole of it.
-	if need := (maxLen + blockSize - 1) / blockSize; len(c.KVLayers) == 0 && need > c.NumGPUBlocks-1 {
+	// Under decode context parallelism the block spans block_size x dcp tokens: the spec divides
+	// max_model_len by dcp first (FullAttentionSpec.max_memory_usage_bytes,
+	// vllm/v1/kv_cache_interface.py:643-648@4ba787ec), cdiv(cdiv(L, dcp), block_size) =
+	// cdiv(L, block_size x dcp). The scheduler's pool holds the same spans (kv.Options.DCP), so a
+	// request this check lets through fits.
+	span := blockSize * max(c.DecodeContextParallelSize, 1)
+	if need := (maxLen + span - 1) / span; len(c.KVLayers) == 0 && need > c.NumGPUBlocks-1 {
 		return s, fmt.Errorf("vllm: num_gpu_blocks %d cannot hold one max_model_len %d sequence (%d blocks of %d "+
 			"beside the null block), which vLLM refuses at startup (vllm/v1/core/kv_cache_utils.py:2638-2647@5df63a72)",
-			c.NumGPUBlocks, maxLen, need, blockSize)
+			c.NumGPUBlocks, maxLen, need, span)
 	}
 	seqs, budget := e.MaxNumSeqs, e.MaxNumBatchedTokens
 	if len(c.statedZero) > 0 {
@@ -527,6 +539,7 @@ func resolve(c Config) (settings, error) {
 		DecodeStagger:        pp,
 		UseV2ModelRunner:     v2,
 		KVGroups:             groups,
+		DCP:                  c.DecodeContextParallelSize,
 		// An engine that is not DP-coordinated applies prefill_schedule_interval itself
 		// (vllm/v1/core/sched/scheduler.py:395-425@4ba787ec); a data-parallel group's engine core
 		// throttles instead (DPGroup, core.Wave), so its ranks' Schedulers keep the interval at 1.

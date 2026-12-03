@@ -30,6 +30,7 @@ pools:
     parallel: {tp: 1, pp: 1, dp: 4, dp_local: 1, pcp: 8, dcp: %d, enable_expert_parallel: true}
     engine:
       all2all_backend: deepep_high_throughput
+      dcp_comm_backend: ag_rs
       quantization: fp8
       kv_cache_dtype: fp8
       block_size: 64
@@ -53,13 +54,14 @@ func openDCP(t *testing.T, dcp, maxLen int) (*Model, error) {
 	return Open("dcp.yaml", r)
 }
 
-// The pool does not shard a sequence across decode-context-parallel ranks yet (#2599), so the
-// pool holds (KVBlocks - 1) x block_size tokens of one request whatever the DCP width. Both
-// start-up checks must read that pool: the engine core refuses a window above it
-// (cdiv(max_model_len, block_size) > num_gpu_blocks - 1), and the kernel-model check must refuse
-// exactly the same windows. Before this agreed, the kernel-model check divided max_model_len by
-// DCP, passed a window the pool could not hold, and a request of that length would wait for ever
-// in an engine that started.
+// The pool shards a sequence across decode-context-parallel ranks (#2599 B3): its blocks span
+// block_size x dcp tokens, so it holds (KVBlocks - 1) x block_size x dcp tokens of one request. Both
+// start-up checks read that pool: the engine core refuses a window above it
+// (cdiv(max_model_len, block_size x dcp) > num_gpu_blocks - 1; core/vllm TestUnderDecodeContext
+// ParallelismTheSmallestPoolHoldsADCPTimesLongerWindow) and the kernel-model check must refuse
+// exactly the same windows. B1 had them agree at the unsharded figure while the pool did not shard;
+// with the pool sharded, the kernel-model check divides max_model_len by DCP first, as vLLM does,
+// and a window that only a sharded pool holds starts.
 func TestStartupChecksAgreeAtDecodeContextParallelism(t *testing.T) {
 	for _, dcp := range []int{1, 8} {
 		m, err := openDCP(t, dcp, 131072)
@@ -70,46 +72,43 @@ func TestStartupChecksAgreeAtDecodeContextParallelism(t *testing.T) {
 		if err != nil {
 			t.Fatalf("dcp %d at 131072: %v", dcp, err)
 		}
-		held := (int(s.KVBlocks) - 1) * s.BlockSize // what the pool holds of one request
+		span := s.BlockSize * dcp
+		held := (int(s.KVBlocks) - 1) * span // what the pool holds of one request
 		for _, maxLen := range []int{held, held + 1, 2 * held} {
 			m, err := openDCP(t, dcp, maxLen)
 			if err != nil {
 				t.Fatalf("dcp %d at %d: %v", dcp, maxLen, err)
 			}
 			_, err = m.Settings()
-			engineCoreRefuses := (maxLen+s.BlockSize-1)/s.BlockSize > int(s.KVBlocks)-1
+			engineCoreRefuses := (maxLen+span-1)/span > int(s.KVBlocks)-1
 			if refused := err != nil; refused != engineCoreRefuses {
 				t.Errorf("dcp %d, max_model_len %d (pool holds %d): kernel-model check refused=%v (%v), engine-core check refused=%v",
 					dcp, maxLen, held, refused, err, engineCoreRefuses)
 			}
 		}
 	}
+	// The issue's threshold: at dcp 8 a window 8 times the unsharded pool's starts.
+	one, _ := openDCP(t, 1, 131072)
+	s1, _ := one.Settings()
+	if m, err := openDCP(t, 8, (int(s1.KVBlocks)-1)*s1.BlockSize+1); err != nil {
+		t.Fatal(err)
+	} else if _, err := m.Settings(); err != nil {
+		t.Errorf("dcp 8 refused a window one token past the unsharded pool, which its sharded pool holds: %v", err)
+	}
 }
 
-// A stated decode_context_parallel_size above 1 and a stated cp_kv_cache_interleave_size are
-// recorded in the run report's engine assumptions as not modelled, and a pool at dcp 1 records
-// neither (#2599, B1).
-func TestDecodeContextParallelismIsRecordedAsNotModelled(t *testing.T) {
-	has := func(m *Model, name string) bool {
-		for _, a := range m.EngineAssumptions() {
-			if strings.HasPrefix(a, name+" = ") && strings.Contains(a, "not modelled") {
-				return true
-			}
-		}
-		return false
-	}
+// The run report no longer records decode context parallelism as not modelled: a full-attention
+// pool models it (#2599 B3), at any width and interleave. A hybrid Mamba pool does not model it,
+// and the kernel refuses that layout by name rather than record it (mamba_state.go), so no
+// assumption is left to state.
+func TestDecodeContextParallelismIsNoLongerRecordedAsNotModelled(t *testing.T) {
 	m, err := openDCP(t, 8, 131072)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !has(m, "decode_context_parallel_size") {
-		t.Errorf("dcp 8 pool: the run report's assumptions %q do not record decode_context_parallel_size as not modelled", m.EngineAssumptions())
-	}
-	m1, err := openDCP(t, 1, 131072)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if has(m1, "decode_context_parallel_size") {
-		t.Errorf("dcp 1 pool records decode_context_parallel_size as not modelled: %q", m1.EngineAssumptions())
+	for _, a := range m.EngineAssumptions() {
+		if strings.Contains(a, "decode_context_parallel_size") || strings.Contains(a, "cp_kv_cache_interleave_size") {
+			t.Errorf("dcp 8 pool records %q", a)
+		}
 	}
 }

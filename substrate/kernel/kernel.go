@@ -516,22 +516,6 @@ func (k *Kernel) recurrentRankBytes(l price.PlannedLayer) float64 {
 // SequenceVariableBytes returns per-sequence KV bytes for a token count, quantized to the
 // engine's page size.
 func (k *Kernel) SequenceVariableBytes(tokens int) int64 {
-	return k.sequenceVariableBytes(tokens, k.layout.DCP)
-}
-
-// SequenceVariableBytesUnsharded is SequenceVariableBytes as if the pool were not sharded by
-// decode context parallelism: the KV a sequence of tokens tokens occupies when every rank holds
-// all of it. A caller whose KV pool does not yet divide a sequence across DCP ranks (the
-// scheduler counts blocks of block_size tokens, not block_size x dcp, inference-sim#2599) sizes a
-// request against the pool it really has with this, not with the sharded figure the step
-// pricing reads.
-func (k *Kernel) SequenceVariableBytesUnsharded(tokens int) int64 {
-	return k.sequenceVariableBytes(tokens, 1)
-}
-
-// sequenceVariableBytes is SequenceVariableBytes with the DCP width that shards the token count
-// given, so the unsharded figure shares every other term.
-func (k *Kernel) sequenceVariableBytes(tokens, dcp int) int64 {
 	if tokens <= 0 {
 		return 0
 	}
@@ -572,8 +556,8 @@ func (k *Kernel) sequenceVariableBytes(tokens, dcp int) int64 {
 	// Neither is worth doing for an inadmissible layout, so the disagreement is recorded
 	// rather than resolved.
 	shardedTokens := tokens
-	if dcp > 1 && k.dcpShardsAllKVLayers {
-		shardedTokens = (tokens + dcp - 1) / dcp
+	if k.layout.DCP > 1 && k.dcpShardsAllKVLayers {
+		shardedTokens = (tokens + k.layout.DCP - 1) / k.layout.DCP
 	}
 	// The inferred caches that grow with context, the drafter's while the deployment
 	// speculates (a draft layer holds a cache of its own), and the growing caches a graph

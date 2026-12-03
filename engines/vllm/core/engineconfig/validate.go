@@ -31,6 +31,7 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 		"max_num_seqs":                 e.MaxNumSeqs,
 		"long_prefill_token_threshold": e.LongPrefillTokenThreshold,
 		"cp_kv_cache_interleave_size":  e.CPKVCacheInterleaveSize,
+		"dcp_kv_cache_interleave_size": e.DCPKVCacheInterleaveSize,
 	} {
 		if v < 0 {
 			p.Field(at+".engine."+field, "must not be negative")

@@ -96,6 +96,8 @@ func TestPackRuleSet(t *testing.T) {
 		"dbo-thresholds-stated-when-enabled",
 		"dcp-comm-backend-known",
 		"dcp-divides-tp",
+		"dcp-gqa-heads",
+		"dcp-nvfp4-latent-cache",
 		"deepseek-v41-refuses-mtp",
 		"engram-config-valid",
 		"engram-excludes-dbo",

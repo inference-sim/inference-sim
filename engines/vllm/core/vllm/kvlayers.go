@@ -337,7 +337,7 @@ func checkKVLayersFit(c Config, blockSize, maxModelLen, inFlight, prefillLookahe
 		perBlock = c.KVAvailableBytes / int64(c.NumGPUBlocks)
 	}
 	limits := kv.RequestLimits{MaxModelLen: maxModelLen, MaxInFlightTokens: inFlight,
-		ExtraRetained: max(0, prefillLookahead-1)}
+		ExtraRetained: max(0, prefillLookahead-1), DCP: c.DecodeContextParallelSize}
 	if err := kv.CheckEnoughKVCacheMemory(layers, o, blockSize, limits, int64(c.NumGPUBlocks), perBlock,
 		c.KVAvailableBytes); err != nil {
 		return fmt.Errorf("vllm: %w", err)
@@ -362,7 +362,7 @@ func kvCapacityOf(c Config, blockSize, maxModelLen, inFlight, prefillLookahead i
 	o := kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager != nil && *c.DisableHybridKVCacheManager,
 		TagDraftGroups: TagsDraftGroups(method)}
 	limits := kv.RequestLimits{MaxModelLen: maxModelLen, MaxInFlightTokens: inFlight,
-		ExtraRetained: max(0, prefillLookahead-1)}
+		ExtraRetained: max(0, prefillLookahead-1), DCP: c.DecodeContextParallelSize}
 	cp, err := kv.KVCapacity(layers, o, blockSize, limits, int64(c.NumGPUBlocks))
 	if err != nil {
 		return kv.Capacity{}, fmt.Errorf("vllm: kv_layers: %w", err)

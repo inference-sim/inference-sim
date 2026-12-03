@@ -63,6 +63,8 @@ type Settings struct {
 	DCPCommBackend          string
 	DCPQReplicate           *bool
 	CPKVCacheInterleaveSize int
+	// DCPKVCacheInterleaveSize is dcp_kv_cache_interleave_size, the deprecated name of the same setting.
+	DCPKVCacheInterleaveSize int
 
 	// Frontend is the API server: "" or "python" (the default), or "rust".
 	Frontend string
@@ -180,32 +182,33 @@ func (s Settings) Clone() Settings {
 // Of is the settings of a vLLM engine block, as blis-vllm decodes it (engineconfig.Decode).
 func Of(e engineconfig.Engine) Settings {
 	s := Settings{
-		Quantization:            e.Quantization,
-		CacheDType:              e.CacheDType,
-		MambaCacheDType:         e.MambaCacheDType,
-		MambaCacheMode:          e.MambaCacheMode,
-		MoEBackend:              e.MoEBackend,
-		BlockSize:               e.BlockSize,
-		MaxNumSeqs:              e.MaxNumSeqs,
-		MaxNumBatchedTokens:     e.MaxNumBatchedTokens,
-		GPUMemoryUtilization:    e.GPUMemoryUtilization,
-		CPUOffloadGB:            e.CPUOffloadGB,
-		MaxModelLen:             MaxModelLen(e.MaxModelLen),
-		EnablePrefixCaching:     e.EnablePrefixCaching,
-		AsyncScheduling:         e.AsyncScheduling,
-		DisableCascadeAttn:      e.DisableCascadeAttn,
-		LanguageModelOnly:       e.LanguageModelOnly,
-		All2AllBackend:          e.All2AllBackend,
-		AllReduceBackend:        e.AllReduceBackend,
-		DisableCustomAllReduce:  e.DisableCustomAllReduce,
-		CUDAGraphMode:           e.CUDAGraphMode,
-		EnforceEager:            e.EnforceEager,
-		MaxCUDAGraphCaptureSize: e.MaxCUDAGraphCaptureSize,
-		CUDAGraphCaptureSizes:   e.CUDAGraphCaptureSizes,
-		DCPCommBackend:          e.DCPCommBackend,
-		DCPQReplicate:           e.DCPQReplicate,
-		CPKVCacheInterleaveSize: e.CPKVCacheInterleaveSize,
-		Frontend:                string(e.Frontend),
+		Quantization:             e.Quantization,
+		CacheDType:               e.CacheDType,
+		MambaCacheDType:          e.MambaCacheDType,
+		MambaCacheMode:           e.MambaCacheMode,
+		MoEBackend:               e.MoEBackend,
+		BlockSize:                e.BlockSize,
+		MaxNumSeqs:               e.MaxNumSeqs,
+		MaxNumBatchedTokens:      e.MaxNumBatchedTokens,
+		GPUMemoryUtilization:     e.GPUMemoryUtilization,
+		CPUOffloadGB:             e.CPUOffloadGB,
+		MaxModelLen:              MaxModelLen(e.MaxModelLen),
+		EnablePrefixCaching:      e.EnablePrefixCaching,
+		AsyncScheduling:          e.AsyncScheduling,
+		DisableCascadeAttn:       e.DisableCascadeAttn,
+		LanguageModelOnly:        e.LanguageModelOnly,
+		All2AllBackend:           e.All2AllBackend,
+		AllReduceBackend:         e.AllReduceBackend,
+		DisableCustomAllReduce:   e.DisableCustomAllReduce,
+		CUDAGraphMode:            e.CUDAGraphMode,
+		EnforceEager:             e.EnforceEager,
+		MaxCUDAGraphCaptureSize:  e.MaxCUDAGraphCaptureSize,
+		CUDAGraphCaptureSizes:    e.CUDAGraphCaptureSizes,
+		DCPCommBackend:           e.DCPCommBackend,
+		DCPQReplicate:            e.DCPQReplicate,
+		CPKVCacheInterleaveSize:  e.CPKVCacheInterleaveSize,
+		DCPKVCacheInterleaveSize: e.DCPKVCacheInterleaveSize,
+		Frontend:                 string(e.Frontend),
 	}
 	if e.DBO != nil {
 		s.DBO = &DBO{Enabled: e.DBO.Enabled}

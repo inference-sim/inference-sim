@@ -27,6 +27,12 @@ type RequestLimits struct {
 	// ExtraRetained is a sliding window's extra_retained_tokens, num_prefill_lookahead_tokens - 1
 	// (get_kv_cache_configs, kv_cache_utils.py:2583-2589@5df63a72).
 	ExtraRetained int
+	// DCP is decode_context_parallel_size; 0 and 1 are off. A DCP-sharded full-attention group's
+	// request is max_model_len / DCP tokens a rank: FullAttentionSpec.max_memory_usage_bytes
+	// divides the length by it before counting blocks (vllm/v1/kv_cache_interface.py:
+	// 643-648@4ba787ec), cdiv(cdiv(max_model_len, dcp), block_size) = cdiv(max_model_len,
+	// block_size x dcp). Only full-attention groups are sharded (dcpSharded).
+	DCP int
 }
 
 // MaxRequestBlocks is the pool blocks one request of limits.MaxModelLen tokens takes at most,
@@ -79,6 +85,9 @@ func groupRequestPages(g Group, blockSize int, limits RequestLimits) int {
 		tokens := min(g.Window-1+limits.ExtraRetained+limits.MaxInFlightTokens, limits.MaxModelLen)
 		return cdiv(tokens, blockSize) + 1
 	default:
+		if limits.DCP > 1 && g.dcpSharded() {
+			return cdiv(cdiv(limits.MaxModelLen, limits.DCP), blockSize)
+		}
 		return cdiv(limits.MaxModelLen, blockSize)
 	}
 }

@@ -338,6 +338,12 @@ type Engine struct {
 	// from stating nothing. The deprecated dcp_kv_cache_interleave_size it replaced is
 	// deliberately not carried.
 	CPKVCacheInterleaveSize int `yaml:"cp_kv_cache_interleave_size,omitempty"`
+	// DCPKVCacheInterleaveSize is the deprecated name cp_kv_cache_interleave_size replaced
+	// (vllm/config/parallel.py:554-559@0fda86a35419). Above 1 it overrides cp_kv_cache_interleave_size
+	// where the engine core resolves the interleave for a KV-transfer instance
+	// (VllmConfig.adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3672-3683); on an engine
+	// with no KV connector it changes nothing. Zero is unstated, which is the field's default of 1.
+	DCPKVCacheInterleaveSize int `yaml:"dcp_kv_cache_interleave_size,omitempty"`
 }
 
 // DBO is dual-batch overlap: splitting a batch so one microbatch's communication

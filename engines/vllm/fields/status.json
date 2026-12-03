@@ -1289,9 +1289,14 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2599"
+    "traces": [
+     "core/sched/testdata/golden-dcp/fuzz-dcp-0.json",
+     "core/sched/testdata/golden-dcp/fuzz-dcp-1.json",
+     "core/sched/testdata/golden-dcp/fuzz-dcp-3.json",
+     "core/lowering/testdata/vllm_dcp.json"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:cpu_distributed_timeout_seconds": {
    "estimation": {
@@ -1499,36 +1504,46 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2483"
+    "traces": [
+     "core/lowering/testdata/vllm_dcp.json"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:dcp_kv_cache_interleave_size": {
    "estimation": {
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2599"
+    "traces": [
+     "core/lowering/testdata/vllm_dcp.json"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:dcp_q_replicate": {
    "estimation": {
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2599"
+    "traces": [
+     "core/lowering/testdata/vllm_dcp.json"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:decode_context_parallel_size": {
    "estimation": {
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2483"
+    "traces": [
+     "core/sched/testdata/golden-dcp/dcp-16-tp16-startup-fits.json",
+     "core/sched/testdata/golden-dcp/dcp-2-tp2-startup-fits.json",
+     "core/sched/testdata/golden-dcp/dcp-8-tp8-startup-fits.json"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:default_chat_template_kwargs": {
    "estimation": {

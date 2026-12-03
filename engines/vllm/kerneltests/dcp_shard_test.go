@@ -85,6 +85,10 @@ func TestNewRefusesTheContextParallelLayoutsTheEngineRefuses(t *testing.T) {
 		pool := &in.Deployment.Pools[0]
 		pool.Parallel.TP, pool.Parallel.PCP, pool.Parallel.DCP = tp, pcp, dcp
 		pool.Nodes, in.Scenario.Cluster.Nodes = nodes, nodes
+		if pcp > 1 {
+			// The model's a2a default is refused beside PCP (pcp_manager.py:211-216@0fda86a35419): state ag_rs.
+			editPoolEngine(t, pool, func(e *engineconfig.Engine) { e.DCPCommBackend = "ag_rs" })
+		}
 		if nodes > 1 {
 			in.Scenario.Cluster.Fabric = "ib-400g"
 			f, err := schemas.LoadFabric(filepath.Join(catalogRoot, "networks", "ib-400g.yaml"))
