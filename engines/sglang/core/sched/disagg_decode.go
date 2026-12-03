@@ -602,6 +602,7 @@ func (s *Scheduler) iterateDecode(arrivals []Arrival) {
 		s.onIdle()
 	}
 	s.last = batch
+	s.pdSpin(batch)
 }
 
 // iterateDecodeOverlap is one iteration of event_loop_overlap_disagg_decode (decode.py:4108-4183@c4af57ff)
@@ -630,4 +631,5 @@ func (s *Scheduler) iterateDecodeOverlap(arrivals []Arrival) {
 		s.onIdle()
 	}
 	s.last = batch
+	s.pdSpin(batch)
 }

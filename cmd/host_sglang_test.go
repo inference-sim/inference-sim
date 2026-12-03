@@ -240,6 +240,45 @@ func TestSGLangDisaggregatedPairIsAnswered(t *testing.T) {
 	}
 }
 
+// A decode node whose KV pool runs out while its requests decode would retract one to its backup, which the engine does
+// not model. The run ends cleanly at that moment: no panic, a Result, every request with a fate (dropped as unservable),
+// and the cause named, not an issue number. Saturating the pair (rate 400, 1,500-token prompts, 3,000-token outputs)
+// reaches it after about 15 s of simulated time.
+func TestSGLangDecodeKVExhaustionEndsTheRunByNameNotByPanic(t *testing.T) {
+	dir := sglangGateScenarios(t, nil, "sglang-llama-pd")
+	copyRouterFragment(t, dir)
+	out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-llama-pd.yaml", "--num-instances", "2",
+		"--prefill-instances", "1", "--decode-instances", "1", "--rate", "400", "--num-requests", "600",
+		"--prompt-tokens", "1500", "--output-tokens", "3000", "--seed", "1")
+	if err != nil {
+		t.Fatalf("the run did not end cleanly: %v\n%s", err, lastLines(stderr, 4))
+	}
+	if strings.Contains(stderr, "panic:") {
+		t.Fatalf("the run panicked:\n%s", lastLines(stderr, 6))
+	}
+	for _, want := range []string{"decode KV exhaustion needs retraction", "not modelled"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("the refusal does not say %q:\n%s", want, lastLines(stderr, 4))
+		}
+	}
+	if strings.Contains(stderr, "#2352") {
+		t.Errorf("the refusal names an issue number, not its cause:\n%s", lastLines(stderr, 4))
+	}
+	var res struct {
+		Requests struct {
+			Generated, Completed int
+			Dropped              struct{ Unservable int }
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("no Result: %v", err)
+	}
+	if got := res.Requests.Completed + res.Requests.Dropped.Unservable; got != res.Requests.Generated || res.Requests.Dropped.Unservable == 0 {
+		t.Errorf("%d generated, %d completed, %d dropped: every request must reach a fate and the refused ones are dropped as unservable",
+			res.Requests.Generated, res.Requests.Completed, res.Requests.Dropped.Unservable)
+	}
+}
+
 // A decider that sends some requests to the decode pool alone cannot work with SGLang: its decode node serves no
 // request without a prefill leg (llm-d's SGLang guide). The run is answered and each such request reaches a fate:
 // dropped, named by the engine's refusal, and none is completed as if it had been prefilled.

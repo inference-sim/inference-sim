@@ -475,6 +475,7 @@ func (s *Scheduler) iteratePrefill(arrivals []Arrival) {
 	}
 	s.processDisaggPrefillTransferQueue()
 	s.last = batch
+	s.pdSpin(batch)
 }
 
 // iteratePrefillOverlap is one iteration of event_loop_overlap_disagg_prefill (prefill.py:977-1133@c4af57ff)
@@ -506,4 +507,5 @@ func (s *Scheduler) iteratePrefillOverlap(arrivals []Arrival) {
 	}
 	s.processDisaggPrefillTransferQueue()
 	s.last = batch
+	s.pdSpin(batch)
 }

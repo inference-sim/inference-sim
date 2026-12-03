@@ -5,12 +5,12 @@
 package sched
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"slices"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
 // NewTokenRatioConfig is NewTokenRatioTracker.from_config's result (scheduler_components/
@@ -148,11 +148,14 @@ const RetractionRefusal = "inference-sim/inference-sim#2363"
 func refusedAt(what, issue string) refusal { return refusal{what, issue} }
 
 func (r refusal) Error() string {
+	if r.issue == "" {
+		return fmt.Sprintf("sched: %s", r.what)
+	}
 	return fmt.Sprintf("sched: %s is not modelled (%s)", r.what, r.issue)
 }
 
 // ErrRefused is wrapped by every error that names a feature the port refuses.
-var ErrRefused = errors.New("refused")
+var ErrRefused = engine.ErrRefused
 
 // Scheduler is the state of Scheduler (managers/scheduler.py@297e54fd) the normal loop keeps
 // between iterations.
@@ -538,9 +541,6 @@ func (s *Scheduler) recvRequests() {
 	if s.recvSkipperHandle() {
 		s.flushRecv()
 	}
-	if s.pd != nil {
-		s.pdIdlePoll()
-	}
 }
 
 func (s *Scheduler) flushRecv() {
@@ -570,11 +570,13 @@ func (s *Scheduler) batchAfterPoll() *Batch {
 	return b
 }
 
-// pdIdlePoll is the idle spin of a P/D node's loop: a node with no queue, no batch and no last batch iterates in
-// microseconds, so a request waiting for a poll is received within N such iterations, which the port takes as at
-// once (as nextBatch does for the plain loop).
-func (s *Scheduler) pdIdlePoll() {
-	if len(s.recvPending) > 0 && s.last == nil && s.running.IsEmpty() && len(s.waiting) == 0 && s.chunkedReq == nil && s.pdFullyIdle() {
+// pdSpin is the spin of a P/D node's loop after an iteration that ran no batch. SGLang's disaggregation loops are
+// busy loops: with nothing to run (a node waiting for a transfer or for a destination, or with nothing at all) the next
+// iteration follows at once, and each adds the recv skipper's weight for no last batch (recv_skipper.py:50-61; the
+// default weight 1, environ.py:741-744), so the poll comes within N iterations, microseconds later. The port takes it as
+// at once, as the plain loop's batchAfterPoll does: the pending requests are received before the next iteration.
+func (s *Scheduler) pdSpin(batch *Batch) {
+	if batch == nil && len(s.recvPending) > 0 {
 		s.flushRecv()
 	}
 }
@@ -844,7 +846,8 @@ func (s *Scheduler) updateRunningBatch(b *Batch) *Batch {
 	}
 	if retract && s.pd != nil {
 		// Decode retraction restores the KV from a backup backend (retraction_backup, arg_groups/fields/disagg.py:92-108@c4af57ff).
-		panic(refusedAt("retraction on a decode node", DecodeRetractionRefusal))
+		panic(refusedAt("decode KV exhaustion needs retraction, which is not modelled: the decode node's KV pool cannot take "+
+			"the next decode step of its running requests, and SGLang would retract one to its retraction backup", ""))
 	}
 	if retract {
 		retracted, ratio := b.RetractDecode(s)

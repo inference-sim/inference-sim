@@ -474,8 +474,8 @@ func TestDecodeRetractionIsRefused(t *testing.T) {
 		t.Fatal("could not take the free tokens")
 	}
 	_, err := g.d.StepDecode(nil, g.round)
-	if err == nil || !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "#2352") {
-		t.Fatalf("got %v, want a refusal naming #2352", err)
+	if err == nil || !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "decode KV exhaustion needs retraction") {
+		t.Fatalf("got %v, want a refusal naming decode KV exhaustion that needs retraction", err)
 	}
 }
 
