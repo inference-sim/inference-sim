@@ -227,3 +227,44 @@ func TestScenarioSendsAnEmptyLastSegment(t *testing.T) {
 		t.Fatal("a segment with pages goes; one without goes only as the last")
 	}
 }
+
+func TestDecodePoolWriteBounds(t *testing.T) {
+	p := NewDecodeRequestPool(2, 10, 1)
+	ok := func(row, start, n int) { t.Helper(); p.Write(row, start, make([]int64, n)) }
+	ok(0, 0, 10)
+	ok(3, 0, 10)
+	ok(1, 9, 1)
+	for _, tc := range [][3]int{{-1, 0, 1}, {4, 0, 1}, {1, -1, 1}, {1, 9, 2}, {1, 0, 11}} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("write row %d start %d len %d did not panic", tc[0], tc[1], tc[2])
+				}
+			}()
+			p.Write(tc[0], tc[1], make([]int64, tc[2]))
+		}()
+	}
+}
+
+func TestDecodePoolReusedRowMustHoldKV(t *testing.T) {
+	p := NewDecodeRequestPool(2, 10, 0)
+	var r cache.Req
+	p.Alloc([]*cache.Req{&r})
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a reused row with no allocated KV did not panic")
+		}
+	}()
+	p.Alloc([]*cache.Req{&r})
+}
+
+func TestDecodePoolKeepsARowItHolds(t *testing.T) {
+	p := NewDecodeRequestPool(2, 10, 0)
+	var r cache.Req
+	p.Alloc([]*cache.Req{&r})
+	r.KV.KVAllocatedLen = 4
+	rows, ok := p.Alloc([]*cache.Req{&r})
+	if !ok || rows[0] != 1 || p.AvailableSize() != 1 {
+		t.Fatalf("rows %v ok %v free %d, want the held row and one free", rows, ok, p.AvailableSize())
+	}
+}

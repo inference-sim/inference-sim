@@ -215,26 +215,19 @@ func (s *Scheduler) pdMoveBootstrapped() {
 func (s *Scheduler) handleBootstrapFailure(r *Req) {
 	p := s.pd.pf
 	prepareAbort(r)
-	s.releasePrefillSender(r, false)
+	s.releasePrefillSender(r)
 	if r.pd.where == whereWaiting {
 		s.waiting = slices.DeleteFunc(s.waiting, func(x *Req) bool { return x == r })
 	}
-	if s.chunkedReq == r {
-		s.chunkedReq = nil
-	}
+	// Only a request in the bootstrap or waiting queue is polled, and with optimistic prefill off it
+	// holds no KV yet, so there is none to release.
 	p.leave(r)
-	if r.C.KV.ReqPoolIdx != nil {
-		s.releaseKVCache(r, false)
-	}
 	s.noteFinished(r)
 }
 
-// releasePrefillSender is release_prefill_sender (prefill.py:716-735@c4af57ff).
-func (s *Scheduler) releasePrefillSender(r *Req, abortSender bool) {
-	if abortSender && r.pd.sender != nil {
-		r.pd.sender.Abort()
-		r.pd.sender.Clear()
-	}
+// releasePrefillSender is release_prefill_sender (prefill.py:716-735@c4af57ff) for a sender that
+// has already concluded: its metadata row is freed.
+func (s *Scheduler) releasePrefillSender(r *Req) {
 	s.maybeReleaseMetadataBuffer(r)
 	r.PendingBootstrap = false
 }
@@ -246,7 +239,7 @@ func (s *Scheduler) resolveWaitingQueueBootstrap() {
 	p := s.pd.pf
 	for _, seq := range p.waitWatch.Take(s.pd.now) {
 		r := p.waitBySeq[seq]
-		if r == nil || isAborted(r) {
+		if r == nil {
 			continue
 		}
 		poll := r.pd.sender.Poll()
@@ -266,7 +259,7 @@ func (s *Scheduler) getNextDisaggPrefillBatchToRun() *Batch {
 	// HACK (byronhsu): reset the flag because update_running_batch is never entered (:848-851).
 	running.BatchIsFull = false
 	s.resolveWaitingQueueBootstrap()
-	s.processPrefillChunk(s.last, running)
+	s.processPrefillChunk(s.last)
 	nb, running := s.getNewBatchPrefill(running)
 	s.running = running
 	if nb != nil {
@@ -286,7 +279,7 @@ func (s *Scheduler) checkpointDisaggPrefill(r *Req) { s.checkpointKVCache(r) }
 
 // processPrefillChunk is process_prefill_chunk (prefill.py:1662-1711@c4af57ff) for the normal loop: the chunk
 // the last batch computed is published and its KV sent before the next chunk is admitted.
-func (s *Scheduler) processPrefillChunk(last, running *Batch) {
+func (s *Scheduler) processPrefillChunk(last *Batch) {
 	exclude := map[*Req]bool{}
 	if r := s.chunkedReq; r != nil {
 		exclude[r] = true
@@ -299,19 +292,13 @@ func (s *Scheduler) processPrefillChunk(last, running *Batch) {
 		if computed {
 			s.sendKVChunk(r, false, nil)
 		}
-		if s.chunkedReq != nil {
-			running.BatchIsFull = false
-		}
 	}
 	if last != nil && (last.Mode == Extend || last.Mode == Mixed) {
 		if last.ChunkedReq != nil {
 			exclude[last.ChunkedReq] = true
 		}
-		lastBS := last.Size()
+		// The running batch is empty on a prefill node, so the batch_is_full flags SGLang clears here are already clear.
 		last.FilterBatch(exclude)
-		if last.Size() < lastBS {
-			running.BatchIsFull = false
-		}
 	}
 }
 
@@ -369,9 +356,6 @@ func (s *Scheduler) processBatchResultDisaggPrefill(b *Batch) {
 	for _, r := range b.Reqs {
 		if r == b.ChunkedReq {
 			// being chunked reqs' prefill is not finished; in non-overlap mode KV is sent in process_prefill_chunk.
-			if r.InflightMiddleChunks > 0 {
-				r.InflightMiddleChunks--
-			}
 			continue
 		}
 		r.C.OutputIDs = append(r.C.OutputIDs, s.tokenFor(r))

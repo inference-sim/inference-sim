@@ -5,6 +5,7 @@
 package sched
 
 import (
+	"math"
 	"slices"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
@@ -150,12 +151,9 @@ func (s *Scheduler) needSpaceForSingleReq(retractable *int) int {
 	if retractable == nil || len(s.running.Reqs) == 0 {
 		return 0
 	}
-	maxReq := 0
-	for i, x := range s.running.Reqs {
-		n := min(x.MaxNewTokens, s.cfg.ClipMaxNewTokens) + len(x.C.OriginInputIDs)
-		if i == 0 || n > maxReq {
-			maxReq = n
-		}
+	maxReq := math.MinInt
+	for _, x := range s.running.Reqs {
+		maxReq = max(maxReq, min(x.MaxNewTokens, s.cfg.ClipMaxNewTokens)+len(x.C.OriginInputIDs))
 	}
 	return maxReq - *retractable
 }
@@ -364,7 +362,7 @@ func (s *Scheduler) moveTransferred() {
 	}
 	seqs := d.trWatch.Take(s.pd.now)
 	fresh := seqs
-	if len(d.gated) > 0 {
+	if len(d.gated) != 0 {
 		seqs = slices.Clone(fresh)
 		for q := range d.gated {
 			if _, ok := slices.BinarySearch(fresh, q); !ok {
@@ -451,11 +449,10 @@ func (s *Scheduler) getNewPrebuiltBatch(running *Batch) *Batch {
 		return nil
 	}
 	batchSize := min(s.pool.Size(), s.cfg.MaxRunningRequests)
-	numNotUsed := batchSize - running.Size()
-	if numNotUsed <= 0 {
+	n := max(0, min(batchSize-running.Size(), len(s.waiting)))
+	if n == 0 {
 		return nil
 	}
-	n := min(numNotUsed, len(s.waiting))
 	canRun := slices.Clone(s.waiting[:n])
 	s.waiting = slices.Clone(s.waiting[n:])
 	for _, r := range canRun {
@@ -486,9 +483,7 @@ func (b *Batch) prepareForPrebuilt() {
 		b.ExtendNumTokens += r.ExtendLen()
 		if !r.RetractedStain {
 			// Clamp to avoid double-counting: already_computed was seeded from the prefill's report.
-			if delta := max(0, pre-r.AlreadyComputed); delta > 0 {
-				r.CachedTokens += delta
-			}
+			r.CachedTokens += max(0, pre-r.AlreadyComputed)
 			r.AlreadyComputed = seq
 		}
 		r.IsRetracted = false

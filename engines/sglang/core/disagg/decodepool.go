@@ -19,7 +19,6 @@ import (
 type DecodeRequestPool struct {
 	size, preAlloc, maxContextLen int
 	free                          []int
-	head                          int
 	rows                          map[int][]int64
 	generation                    []int64
 }
@@ -38,7 +37,7 @@ func (p *DecodeRequestPool) PreAllocSize() int  { return p.preAlloc }
 func (p *DecodeRequestPool) MaxContextLen() int { return p.maxContextLen }
 
 // AvailableSize is decode.py:278-279.
-func (p *DecodeRequestPool) AvailableSize() int { return len(p.free) - p.head }
+func (p *DecodeRequestPool) AvailableSize() int { return len(p.free) }
 
 // Alloc is decode.py:295-316: a request that holds a row keeps it, each other request takes the
 // next row at the front of the free list, in order.
@@ -54,8 +53,8 @@ func (p *DecodeRequestPool) Alloc(reqs []*cache.Req) ([]int, bool) {
 	if need > p.AvailableSize() {
 		return nil, false
 	}
-	taken := p.free[p.head : p.head+need]
-	p.head += need
+	taken := p.free[:need]
+	p.free = p.free[need:]
 	k := 0
 	out := make([]int, len(reqs))
 	for i, r := range reqs {
@@ -66,10 +65,6 @@ func (p *DecodeRequestPool) Alloc(reqs []*cache.Req) ([]int, bool) {
 			p.generation[row]++
 		}
 		out[i] = *r.KV.ReqPoolIdx
-	}
-	if p.head > 64 && p.head*2 > len(p.free) {
-		p.free = slices.Clone(p.free[p.head:])
-		p.head = 0
 	}
 	return out, true
 }
@@ -86,7 +81,6 @@ func (p *DecodeRequestPool) Free(req *cache.Req) {
 // Clear is decode.py:323-325.
 func (p *DecodeRequestPool) Clear() {
 	p.free = make([]int, p.size+p.preAlloc)
-	p.head = 0
 	for i := range p.free {
 		p.free[i] = i + 1
 	}
@@ -99,9 +93,7 @@ func (p *DecodeRequestPool) Write(row, start int, values []int64) {
 			start, p.size+p.preAlloc+1, p.maxContextLen))
 	}
 	r := p.rows[row]
-	if end := start + len(values); end > len(r) {
-		r = append(r, make([]int64, end-len(r))...)
-	}
+	r = append(r, make([]int64, max(start+len(values)-len(r), 0))...)
 	copy(r[start:], values)
 	p.rows[row] = r
 }
@@ -118,4 +110,4 @@ func (p *DecodeRequestPool) SchedulableTokenCapacity(physicalCapacity int) int {
 func (p *DecodeRequestPool) AllocAuxToLengths(reqPoolIndices, targetSeqLens []int) {}
 
 // FreeRows lists the free rows in the order they will be taken.
-func (p *DecodeRequestPool) FreeRows() []int { return slices.Clone(p.free[p.head:]) }
+func (p *DecodeRequestPool) FreeRows() []int { return slices.Clone(p.free) }

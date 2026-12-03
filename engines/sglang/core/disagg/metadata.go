@@ -11,7 +11,6 @@ import "slices"
 type ReqToMetadataIdxAllocator struct {
 	size int
 	free []int
-	head int
 }
 
 // NewReqToMetadataIdxAllocator is __init__ (utils.py:623-628): rows 0..size-1 are free, in order.
@@ -26,19 +25,15 @@ func NewReqToMetadataIdxAllocator(size int) *ReqToMetadataIdxAllocator {
 func (a *ReqToMetadataIdxAllocator) Size() int { return a.size }
 
 // AvailableSize is utils.py:630-631.
-func (a *ReqToMetadataIdxAllocator) AvailableSize() int { return len(a.free) - a.head }
+func (a *ReqToMetadataIdxAllocator) AvailableSize() int { return len(a.free) }
 
 // Alloc is utils.py:633-637: the row at the front of the queue, or false when none is free.
 func (a *ReqToMetadataIdxAllocator) Alloc() (int, bool) {
-	if a.AvailableSize() == 0 {
+	if len(a.free) == 0 {
 		return 0, false
 	}
-	i := a.free[a.head]
-	a.head++
-	if a.head > 64 && a.head*2 > len(a.free) {
-		a.free = slices.Clone(a.free[a.head:])
-		a.head = 0
-	}
+	i := a.free[0]
+	a.free = a.free[1:]
 	return i, true
 }
 
@@ -46,7 +41,7 @@ func (a *ReqToMetadataIdxAllocator) Alloc() (int, bool) {
 func (a *ReqToMetadataIdxAllocator) Free(i int) { a.free = append(a.free, i) }
 
 // FreeRows lists the free rows in the order they will be taken.
-func (a *ReqToMetadataIdxAllocator) FreeRows() []int { return slices.Clone(a.free[a.head:]) }
+func (a *ReqToMetadataIdxAllocator) FreeRows() []int { return slices.Clone(a.free) }
 
 // MetadataRow is the part of a MetadataBuffers row that decides anything: the first output token,
 // the cached-token count the prefill reports, and the bootstrap room the decode node validates

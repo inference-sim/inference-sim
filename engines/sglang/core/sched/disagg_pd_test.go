@@ -760,3 +760,105 @@ func TestDecodeDestinationsWaitForAMetadataRow(t *testing.T) {
 		t.Fatalf("destinations sent in rounds %v, want [1 4]", rounds)
 	}
 }
+
+func TestFloorDivRoundsDown(t *testing.T) {
+	for _, tc := range [][3]int{{7, 2, 3}, {-7, 2, -4}, {7, -2, -4}, {-7, -2, 3}, {-8, 2, -4}, {8, 2, 4}, {0, 5, 0}} {
+		if got := floorDiv(tc[0], tc[1]); got != tc[2] {
+			t.Errorf("floorDiv(%d, %d) = %d, want %d", tc[0], tc[1], got, tc[2])
+		}
+	}
+}
+
+// A request that holds metadata row 0 holds a row: ensure_metadata_buffer takes no second one.
+func TestEnsureMetadataBufferKeepsTheRowItHolds(t *testing.T) {
+	s := newNode(t, pdBase("prefill"), disagg.NewFabric(nil).Prefill())
+	r := &Req{MetadataBufferIndex: -1}
+	if !s.ensureMetadataBuffer(r) || r.MetadataBufferIndex != 0 {
+		t.Fatalf("first call: row %d", r.MetadataBufferIndex)
+	}
+	free := s.pd.meta.AvailableSize()
+	if !s.ensureMetadataBuffer(r) || r.MetadataBufferIndex != 0 || s.pd.meta.AvailableSize() != free {
+		t.Fatalf("second call took another row: %d, %d free of %d", r.MetadataBufferIndex, s.pd.meta.AvailableSize(), free)
+	}
+}
+
+// The room the longest running request still needs, over all running requests, and none when there
+// is no running request or no estimate.
+func TestNeedSpaceForSingleReq(t *testing.T) {
+	s := newNode(t, pdBase("decode"), disagg.NewFabric(nil).Decode())
+	n := 10
+	if got := s.needSpaceForSingleReq(&n); got != 0 {
+		t.Errorf("no running request: %d, want 0", got)
+	}
+	short := &Req{MaxNewTokens: 5}
+	short.C.OriginInputIDs = pdPrompt(1, 5)
+	long := &Req{MaxNewTokens: 50}
+	long.C.OriginInputIDs = pdPrompt(2, 20)
+	mid := &Req{MaxNewTokens: 30}
+	mid.C.OriginInputIDs = pdPrompt(3, 10)
+	s.running.Reqs = []*Req{short, long, mid}
+	if got := s.needSpaceForSingleReq(nil); got != 0 {
+		t.Errorf("no estimate: %d, want 0", got)
+	}
+	if got := s.needSpaceForSingleReq(&n); got != 70-10 {
+		t.Errorf("three running: %d, want %d (the longest, 50+20, less the 10 held)", got, 60)
+	}
+	s.running.Reqs = []*Req{mid, long}
+	if got := s.needSpaceForSingleReq(&n); got != 70-10 {
+		t.Errorf("longest last: %d, want 60", got)
+	}
+}
+
+// A request that is chunking is not polled: its sender failing is noticed when it reaches the
+// sending queue, as in SGLang, where only the waiting queue is polled before admission.
+func TestChunkingRequestIsNotPolled(t *testing.T) {
+	g := newRig(t, nil, nil)
+	a := arrival("a", 1, 150, 1, 1000)
+	g.run(3, g.both(a), g.both(a))
+	if got := g.p.State().Chunked; got == nil {
+		t.Fatal("the request is not chunking")
+	}
+	g.p.chunkedReq.pd.sender.Abort()
+	pr, _ := g.step(nil, nil)
+	if len(pr.Polls) != 0 || slices.Contains(pr.Finished, "a") {
+		t.Fatalf("polls %v finished %v, want the chunking request left alone", pr.Polls, pr.Finished)
+	}
+}
+
+// The prefill node reports its batch to the metrics reporter when metrics are on.
+func TestPrefillReportsWhenMetricsAreOn(t *testing.T) {
+	g := newRig(t, nil, func(side string, c *Config) {
+		if side == "prefill" {
+			c.EnableMetrics = true
+		}
+	})
+	a := arrival("a", 1, 10, 1, 1000)
+	g.run(4, g.both(a), g.both(a))
+	if len(g.pr[2].Reports) != 1 || g.pr[2].Reports[0].Prefill == nil {
+		t.Fatalf("reports in the prefill round: %+v", g.pr[2].Reports)
+	}
+	if len(g.pr[0].Reports) != 0 {
+		t.Fatalf("reports in an idle round: %+v", g.pr[0].Reports)
+	}
+}
+
+// A Success whose metadata row has not landed is held as Transferring, and goes through when the row
+// is written, with no further event.
+func TestMetadataGateHoldsAnUnwrittenRow(t *testing.T) {
+	g := newRig(t, nil, nil)
+	a := arrival("a", 1, 10, 1, 1000)
+	g.run(3, g.both(a), g.both(a)) // rounds 0..2: the last send is in round 2
+	idx := g.d.pd.dc.transfer.Slice()[0].metadataBufferIndex
+	row := g.d.pd.bufs.Get(idx)
+	g.d.pd.bufs.ClearSlot(idx)
+	_, dr := g.step(nil, nil) // round 3: the receiver polls Success
+	if slices.Contains(dr.Finished, "a") || !slices.Equal(dr.After.PD.TransferQueue, []string{"a"}) {
+		t.Fatalf("round 3: finished %v transfer %v, want the request held", dr.Finished, dr.After.PD.TransferQueue)
+	}
+	g.step(nil, nil) // round 4: still unwritten
+	g.d.pd.bufs.Set(idx, row)
+	_, dr = g.step(nil, nil) // round 5
+	if !slices.Contains(dr.Finished, "a") || len(dr.After.PD.TransferQueue) != 0 {
+		t.Fatalf("round 5: finished %v transfer %v, want the request received", dr.Finished, dr.After.PD.TransferQueue)
+	}
+}
