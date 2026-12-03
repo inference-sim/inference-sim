@@ -56,15 +56,37 @@ func Args(in PoolInput) (map[string]any, error) {
 	if pl.PP > 1 || pl.DCP > 1 || pl.PCP > 1 {
 		return nil, &NotLowered{Name: "pool parallelism beyond tensor and data (pp, dcp, pcp)", Issue: issueLower}
 	}
+	if pl.EnableExpertParallel && max(pl.DP, 1) > 1 {
+		// Only DeepSeek-V4's layer rules for attention data parallelism are ported (attentionDPRuns); another
+		// architecture's would be a guess.
+		if in.Model == nil || !isDeepseekV4(in.Model) {
+			return nil, &NotLowered{Name: "expert parallel beside data parallel (ported for DeepSeek-V4 only)", Issue: issueLower}
+		}
+		// Expert parallelism beside data parallelism is SGLang's data-parallel attention with expert
+		// parallelism (the form SGLang recipes pass: --tp N --dp D --enable-dp-attention --ep-size N, which
+		// SGLang 1.0 states as tp_size N, attn_dp_size D, ep_size N). The pool's tensor and data widths are the
+		// attention group's: the ranks hold tp x dp devices, tp_size spans them all, attn_dp_size is the
+		// pool's dp, and the experts shard over all of them (ep_size must divide tp_size, which it does).
+		// SGLang's own replicas (dp_size) stay one.
+		world := max(pl.TP, 1) * max(pl.DP, 1)
+		for name, want := range map[string]int{"tp_size": world, "attn_dp_size": max(pl.DP, 1), "ep_size": world, "dp_size": 1} {
+			if got, ok := args[name]; ok {
+				if n, isInt := asInt(got); !isInt || n != want {
+					return nil, fmt.Errorf("the engine block states %s %v and the pool's expert and data parallelism state %d: they must agree", name, got, want)
+				}
+			}
+			args[name] = want
+		}
+		if _, ok := args["model_path"]; !ok {
+			args["model_path"] = "<model>"
+		}
+		return args, nil
+	}
 	if pl.EnableExpertParallel {
 		// Expert parallel is SGLang's ep_size: the experts shard over ep_size ranks of the
 		// tensor-parallel group (moe_ep_size = ep_size, tp_size % ep_size == 0). A pool that enables
 		// expert parallel spans the experts over the whole tensor-parallel group, the form SGLang
-		// recipes pass (--tp N --ep-size N). Data parallelism beside it is not lowered: the experts'
-		// width would then be tp x dp, which SGLang's ep_size cannot state.
-		if max(pl.DP, 1) > 1 {
-			return nil, &NotLowered{Name: "expert parallel beside data parallel", Issue: issueLower}
-		}
+		// recipes pass (--tp N --ep-size N).
 		if got, ok := args["ep_size"]; ok {
 			if n, isInt := asInt(got); !isInt || n != max(pl.TP, 1) {
 				return nil, fmt.Errorf("the engine block states ep_size %v and the pool's expert parallelism spans tp_size %d: they must agree", got, max(pl.TP, 1))

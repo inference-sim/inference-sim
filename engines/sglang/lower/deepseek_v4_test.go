@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
 
 // The facts the lowering hands config.Resolve for a catalog DeepSeek-V4 and V4.1 checkpoint are the
@@ -154,5 +155,83 @@ func TestDeepseekV4RefusesAnotherMoERunner(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "moe_runner_backend") {
 		t.Errorf("refusal %q does not name the setting", err)
+	}
+}
+
+func epDPPool(t *testing.T, tp, dp int, block string) *deployment.Deployment {
+	t.Helper()
+	d := pool(t, tp, block)
+	d.Pools[0].Parallel.DP, d.Pools[0].Parallel.EnableExpertParallel = dp, true
+	return d
+}
+
+// Expert parallelism beside data parallelism on DeepSeek-V4 is SGLang's data-parallel attention with
+// expert parallelism: tp_size spans every device, attn_dp_size is the pool's dp, ep_size spans every device,
+// and SGLang's own replicas (dp_size) stay one.
+func TestExpertParallelBesideDataParallelIsAttentionDPOnDeepseekV4(t *testing.T) {
+	in := PoolInput{Deployment: epDPPool(t, 1, 8, v4Recipe), Model: graph(t, "deepseek-v4-pro"), Chip: chipFile(t, "b200")}
+	res, err := Resolve(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := res.Args
+	if a.TpSize != 8 || a.AttnDpSize != 8 || a.EpSize != 8 || a.DpSize != 1 {
+		t.Errorf("tp %d attn_dp %d ep %d dp %d, want 8, 8, 8, 1", a.TpSize, a.AttnDpSize, a.EpSize, a.DpSize)
+	}
+	// SGLang divides the per-step chunk over the attention-DP ranks (the oracle's dsv4-b200-tp8-dp8-ep8-recipe).
+	if a.ChunkedPrefillSize == nil || *a.ChunkedPrefillSize != 4096/8 {
+		t.Errorf("chunked_prefill_size %v, want 512 (4096 over 8 ranks)", a.ChunkedPrefillSize)
+	}
+	if _, err := Pool(in); err != nil {
+		t.Fatal(err)
+	}
+	// A block that states another width than the pool's disagrees.
+	bad := in
+	bad.Deployment = epDPPool(t, 1, 8, v4Recipe+"attn_dp_size: 4\n")
+	if _, err := Args(bad); err == nil || !strings.Contains(err.Error(), "agree") {
+		t.Errorf("a block stating attn_dp_size 4 beside a pool of dp 8: %v", err)
+	}
+	// Another architecture's attention-DP rules are not ported.
+	other := PoolInput{Deployment: epDPPool(t, 1, 8, "mem_fraction_static: 0.8\n"), Model: graph(t, "deepseek-r1-0528"), Chip: chipFile(t, "b200")}
+	if _, err := Args(other); !refused(err) {
+		t.Errorf("DeepSeek-R1 expert parallel beside data parallel: %v", err)
+	}
+}
+
+func runsOf(low *plan.Lowered) map[string]bool {
+	ran := map[string]bool{}
+	for _, r := range low.Plan.Collectives.Runs {
+		ran[r.Op+"/"+r.Role] = ran[r.Op+"/"+r.Role] || r.Runs
+	}
+	return ran
+}
+
+// With attention data parallel over the whole group (tp == attn_dp == ep) the layer runs no attention or
+// MoE all-reduce and no embedding all-reduce: the MoE input is gathered over the DP ranks and the output
+// returned by reduce-scatterv, which the expert dispatch node prices over the 8 ranks; the head gathers.
+func TestDeepseekV4CollectivesUnderAttentionDataParallelism(t *testing.T) {
+	low, err := Pool(PoolInput{Deployment: epDPPool(t, 1, 8, v4Recipe), Model: graph(t, "deepseek-v4-pro"), Chip: chipFile(t, "b200")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := runsOf(low)
+	for op, want := range map[string]bool{"AllReduce/attn_out": false, "AllReduce/mlp_out": false, "AllReduce/embed_out": false,
+		"All2All/moe_dispatch_combine": true, "AllGather/head_in": true, "AllGather/attn_in": false} {
+		if ran[op] != want {
+			t.Errorf("%s runs %v, want %v", op, ran[op], want)
+		}
+	}
+	if c := low.Plan.Collectives; c.MoEGroupWidth != 8 || !c.MoEDispatches {
+		t.Errorf("MoE group width %d dispatches %v, want 8 and true", c.MoEGroupWidth, c.MoEDispatches)
+	}
+	// Attention TP 2 beside attention DP 4: the attention all-reduce spans 2 ranks and the MoE output keeps
+	// its all-reduce and dp_scatter (the reduce-scatterv needs attention TP 1).
+	low, err = Pool(PoolInput{Deployment: epDPPool(t, 2, 4, v4Recipe), Model: graph(t, "deepseek-v4-pro"), Chip: chipFile(t, "b200")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran = runsOf(low)
+	if !ran["AllReduce/attn_out"] || !ran["AllReduce/mlp_out"] || ran["AllReduce/embed_out"] || !ran["All2All/moe_dispatch_combine"] {
+		t.Errorf("tp 2 x attention dp 4: runs %v", ran)
 	}
 }

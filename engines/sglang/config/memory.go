@@ -20,11 +20,17 @@ func (r *resolver) handleCudaGraphConfig() {
 	r.applyCudaGraphDisaggregationRoles()
 }
 
-// parseCudaGraphConfig is parse_cuda_graph_config (cuda_graph_hook.py:32-101). None of the
-// per-phase flags it reads is accepted, so the configuration is the default and nothing is
-// locked.
+// parseCudaGraphConfig is parse_cuda_graph_config (cuda_graph_hook.py:32-101). Of the per-phase flags
+// it reads, only cuda_graph_max_bs_decode is accepted: a stated value is set into the decode phase
+// and locks it (cuda_graph_hook.py:72-73), so the memory hook neither replaces it with the memory
+// default nor clamps it to max_running_requests (memory_hook.py:85, decode_max_bs_is_default).
 func (r *resolver) parseCudaGraphConfig() {
-	r.declare("_parse_cuda_graph_config", "cuda_graph_config", defaultCudaGraphConfig())
+	cg := defaultCudaGraphConfig()
+	if v := r.cfg.CudaGraphMaxBsDecode; v != nil {
+		cg.Decode.MaxBs = ptr(*v)
+		r.cgLocked[[2]string{"decode", "max_bs"}] = true
+	}
+	r.declare("_parse_cuda_graph_config", "cuda_graph_config", cg)
 }
 
 // applyCudaGraphCompatibility is apply_cuda_graph_compatibility (cuda_graph_hook.py:136-167) with
