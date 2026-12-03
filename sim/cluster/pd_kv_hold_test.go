@@ -329,16 +329,22 @@ func TestPrefillKVHold_PullOnDecodeWakeDoesNotStall(t *testing.T) {
 		return out
 	}
 	base := reqs()
-	on := runHold(t, holdConfig(true, 15), clone(base)...)
-	off := runHold(t, holdConfig(false, 15), clone(base)...)
+	on := runHold(t, holdConfig(true, 15), clone(base)...).AggregatedMetrics()
+	off := runHold(t, holdConfig(false, 15), clone(base)...).AggregatedMetrics()
 	// runHold already fails the test on a SIM-7 stall (mustRun); assert the metamorphic property
-	// too, so the test still bites if the run completes but the hold changes an outcome.
-	if a, b := on.AggregatedMetrics().CompletedRequests, off.AggregatedMetrics().CompletedRequests; a != len(arrivals) || b != len(arrivals) {
+	// too, so the test still bites if the run completes but the hold changes an outcome. Same
+	// fields as TestPrefillKVHold_AmpleCapacityChangesNoLatency, the property test this pins.
+	if a, b := on.CompletedRequests, off.CompletedRequests; a != len(arrivals) || b != len(arrivals) {
 		t.Fatalf("completed: hold=%d free=%d, want %d each", a, b, len(arrivals))
 	}
-	if !reflect.DeepEqual(on.AggregatedMetrics().RequestE2Es, off.AggregatedMetrics().RequestE2Es) {
-		t.Errorf("E2E differs with ample capacity:\nhold %v\nfree %v",
-			on.AggregatedMetrics().RequestE2Es, off.AggregatedMetrics().RequestE2Es)
+	for _, m := range []struct {
+		name   string
+		on, of any
+	}{{"TTFT", on.RequestTTFTs, off.RequestTTFTs}, {"E2E", on.RequestE2Es, off.RequestE2Es},
+		{"ITL", on.AllITLs.Flatten(), off.AllITLs.Flatten()}} {
+		if !reflect.DeepEqual(m.on, m.of) {
+			t.Errorf("%s differs with ample capacity:\nhold %v\nfree %v", m.name, m.on, m.of)
+		}
 	}
 }
 
