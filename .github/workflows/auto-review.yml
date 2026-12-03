@@ -37,8 +37,8 @@ on:
   # workflow, and on a PR from a fork they get no secrets. auto-review-relay.yml takes them, does
   # nothing, and its workflow_run (below) wakes this workflow from the default branch.
   # pull_request_target, not pull_request: the workflow file and scripts come from the default
-  # branch, so a PR cannot change how it is reviewed. No job here runs PR code except the review
-  # job's agent, on a PR whose author holds write access. No `synchronize`: a new commit is
+  # branch, so a PR cannot change how it is reviewed. No job here runs PR code; the review job's
+  # agent only reads it, on a PR whose author holds write access. No `synchronize`: a new commit is
   # re-checked when CI on it finishes (workflow_run), so a burst of pushes, whose earlier CI runs
   # are cancelled, costs one review and the review has the CI result in hand.
   # `edited`: a new base changes the reviewed diff, and a new title or body can change what the PR
