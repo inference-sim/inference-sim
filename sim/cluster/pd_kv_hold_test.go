@@ -294,6 +294,54 @@ func TestPrefillKVHold_DropReleasesAsTheConnectorRuleSays(t *testing.T) {
 	}
 }
 
+// Regression for #2788 (SIM-7): a decode engine schedules an idle wake for a future tick W (its
+// NextWake reports only wakes strictly after the current instant). When the next handoff's pull
+// starts at exactly W — its KVTransferStartedEvent runs AddRemote at W, a cluster event that
+// precedes the instance's own wake event at that tick (BC-4) — AddRemote on a busy engine used to
+// re-arm the wake, read NextWake(W)=false (W is no longer > W), and cancel the still-due wake. The
+// engine was then never stepped, so its queued decodes never finished and later handoffs' pulls
+// never started: the run drained before its horizon with requests held and no event to move them.
+//
+// This is the smallest arrival pattern (from the rapid seed that first caught it) that lands a
+// handoff's pull on a decode engine's own pending wake: three requests arrive together and two
+// more land their prefills on a shared tick, so a 1P1D cluster serialises their handoffs onto the
+// single decode engine until one collides with its idle wake. It is deterministic on purpose — it
+// pins the collision, not a rapid seed. Both hold settings must complete cleanly; before the fix
+// the hold=true leg (and the hold=false leg alike, the bug being in the shared wake path) stalled.
+func TestPrefillKVHold_PullOnDecodeWakeDoesNotStall(t *testing.T) {
+	// a@0, b@0, d@0, f@3115, c@3116, e@3116 — the arrivals the seed drew (arrival = i*gap_i).
+	arrivals := []int64{0, 0, 3116, 0, 3116, 3115}
+	reqs := func() []*sim.Request {
+		out := make([]*sim.Request, len(arrivals))
+		for i := range out {
+			r := holdTestRequest(string(rune('a'+i)), i, arrivals[i], 64+16*(i%4), 1+i%5)
+			copy(r.InputTokens[:32], make([]sim.TokenID, 32)) // a shared head, as the property test uses
+			out[i] = r
+		}
+		return out
+	}
+	clone := func(in []*sim.Request) []*sim.Request {
+		out := make([]*sim.Request, len(in))
+		for i, r := range in {
+			c := *r
+			out[i] = &c
+		}
+		return out
+	}
+	base := reqs()
+	on := runHold(t, holdConfig(true, 15), clone(base)...)
+	off := runHold(t, holdConfig(false, 15), clone(base)...)
+	// runHold already fails the test on a SIM-7 stall (mustRun); assert the metamorphic property
+	// too, so the test still bites if the run completes but the hold changes an outcome.
+	if a, b := on.AggregatedMetrics().CompletedRequests, off.AggregatedMetrics().CompletedRequests; a != len(arrivals) || b != len(arrivals) {
+		t.Fatalf("completed: hold=%d free=%d, want %d each", a, b, len(arrivals))
+	}
+	if !reflect.DeepEqual(on.AggregatedMetrics().RequestE2Es, off.AggregatedMetrics().RequestE2Es) {
+		t.Errorf("E2E differs with ample capacity:\nhold %v\nfree %v",
+			on.AggregatedMetrics().RequestE2Es, off.AggregatedMetrics().RequestE2Es)
+	}
+}
+
 // Metamorphic: when the prefill pool's KV never runs short, holding blocks changes nothing a
 // client sees. The hold only removes capacity; it does not move a step or a prefix hit, since a
 // released block keeps its hash on the free list just as a held one keeps it in use.

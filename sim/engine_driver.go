@@ -1025,10 +1025,20 @@ func (d *EngineDriver) notePreempted(b engine.Batch, now int64) {
 }
 
 // rearmWake follows the contract's wake protocol: an earlier instant than the pending wake
-// supersedes it, a later one or none replaces it.
+// supersedes it, a later one or none replaces it, and a wake already due at now is left alone.
 func (d *EngineDriver) rearmWake(now int64) {
 	at, ok := d.eng.NextWake(now)
 	if d.pendingWake != nil {
+		// A wake already due at this instant has not run yet: a call at the same instant reached
+		// rearmWake first, because a cluster event runs before the instance's own events at a tick
+		// (BC-4) — AddRemote starting a handoff's pull, say. It will fire this instant and step the
+		// engine, which re-arms the next wake, so leave it: NextWake reports only wakes strictly
+		// after now (the engine's idle wake is now the current instant, no longer > now), so
+		// cancelling the due one here would strand the step it stands for and the run would stall
+		// with work outstanding and no event to move it (#2788, SIM-7).
+		if d.pendingWake.at <= now {
+			return
+		}
 		if ok && at == d.pendingWake.at {
 			return
 		}
