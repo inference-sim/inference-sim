@@ -1,4 +1,4 @@
-package decision_test
+package cmd
 
 import (
 	"math"
