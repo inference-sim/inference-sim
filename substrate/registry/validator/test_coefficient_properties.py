@@ -1056,6 +1056,10 @@ def test_the_h100_host_link_is_the_cpu_tier_fit_not_a_second_number():
 # capture-floor entries for the groups with at least five fit-role units that print vLLM's memory decomposition
 # (fit_memory_startup.py, recorded exceptions with their mechanism). Each lowers the held-out anchors' KV-capacity
 # error; the shared capture form and the speculation factor are multi-model and add none.
+# APPROVED (coordinator decision, 3 Dec 2026, notes/m4/L3.md): a recorded exception on these grounds: each entry is a
+# quantity vLLM measures at runtime per model, part and width; each states its measures, fit range and interval; the gain
+# holds on held-out anchors (median KV-capacity ratio 1.063 to 1.018 over 40 anchors, 34 of 40 within 5%); and the shared
+# capture form covers every other configuration of the fitted models.
 MAX_SINGLE_MODEL_ENTRIES = 92
 
 
