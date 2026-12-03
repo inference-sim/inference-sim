@@ -135,6 +135,7 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 		// it at the script's end (engine.Request.Output), so the end-of-sequence id is one no script
 		// holds: the first id past the vocabulary.
 		EOSTokenIDs: []int64{int64(in.Model.Global.VocabSize)},
+		Nodes:       in.Deployment.Pools[in.PoolIndex].Nodes, Fabric: fabricName(in.Fabric),
 	}, nil
 }
 
@@ -343,4 +344,12 @@ func sglangDeclaresPDRoles() bool {
 		decode = decode || r == deployment.RoleDecode
 	}
 	return prefill && decode
+}
+
+// fabricName is the catalog name of the network between a pool's nodes, "" when the scenario names none.
+func fabricName(f *hardware.Fabric) string {
+	if f == nil {
+		return ""
+	}
+	return f.Name
 }

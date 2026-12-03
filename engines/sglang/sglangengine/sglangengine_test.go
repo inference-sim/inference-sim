@@ -5,6 +5,7 @@ package sglangengine
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"os"
 	"strings"
 	"testing"
@@ -42,6 +43,9 @@ type fakeHost struct {
 	// arch, when set, replaces the opened model's architecture: the model a scenario names selects a
 	// class by it (an architecture SGLang's config translation yields), and the allowlist reads it.
 	arch string
+	// nodes and fabric are the pool's, when set.
+	nodes  int
+	fabric string
 }
 
 func (h fakeHost) Open(engine.Spec) (Pool, error) {
@@ -69,7 +73,7 @@ func (h fakeHost) Open(engine.Spec) (Pool, error) {
 				c.Model.Architecture = h.arch
 			}
 			return Pool{Kernel: h.k, Chip: c.Chip, Model: c.Model, PreModelLoadGiB: 78, ContextLen: 32768,
-				EOSTokenIDs: []int64{151643, 151645}, VocabSize: 151936}, nil
+				EOSTokenIDs: []int64{151643, 151645}, VocabSize: 151936, Nodes: h.nodes, Fabric: h.fabric}, nil
 		}
 	}
 	return Pool{}, os.ErrNotExist
@@ -507,5 +511,26 @@ func TestTheFactoryBuildsPrefillAndDecodeNodesAndRefusesWhatTheSchedulersRefuse(
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want a refusal naming %s", block, err, want)
 		}
+	}
+}
+
+// A pool of several nodes states them, and the network between them, in the plan of its nodes' transfers,
+// and a node of the pool beyond the first is a place the instance can run: the host prices a push from
+// node 3 of a four-node pool, which a plan that states one node would refuse.
+func TestAPDNodeStatesItsPoolsNodesInThePlanOfItsTransfers(t *testing.T) {
+	h := newHost()
+	h.nodes, h.fabric = 4, "ib-400g"
+	e, err := FactoryFor(h).New(specOf(t, "model_path: m\ndisaggregation_mode: prefill\ndisaggregation_transfer_backend: nixl\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.(engine.Planned).Plan(); got.Layout.Nodes != 4 || got.Fabric != "ib-400g" {
+		t.Errorf("plan states %d nodes on %q, want 4 on ib-400g", got.Layout.Nodes, got.Fabric)
+	}
+	if err := e.(engine.Placeable).PlaceAt(plan.Endpoint{Node: 3}); err != nil {
+		t.Errorf("a node of a four-node pool: %v", err)
+	}
+	if err := e.(engine.Placeable).PlaceAt(plan.Endpoint{Node: 4}); err == nil {
+		t.Error("node 4 of a four-node pool was accepted")
 	}
 }

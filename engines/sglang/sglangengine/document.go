@@ -34,7 +34,11 @@ type Pool struct {
 	// Graph is the pool's model graph: a hybrid model's state per request is read from its dimensions.
 	Graph *model.Graph
 	// HostKVTier is a host KV tier (offload tiers) in the pool's deployment: HiCache's host tier.
-	HostKVTier  bool
+	HostKVTier bool
+	// Nodes is the nodes of the pool the engine's instance belongs to and Fabric the network between them
+	// (a pool of several nodes names it): the plan of a P/D node's transfers states them.
+	Nodes       int
+	Fabric      string
 	EOSTokenIDs []int64
 	VocabSize   int
 	// Args are the pool's ServerArgs fields by SGLang's names, as the host lowered the pool with
@@ -182,6 +186,10 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 			return nil, err
 		}
 		eng.SetKVBytesPerToken(sglang.KVCellBytes(pool.Kernel))
+		// The pool's nodes and the network between them, which its transfers' plan names.
+		if err := eng.SetPoolPlacement(pool.Nodes, pool.Fabric); err != nil {
+			return nil, err
+		}
 	}
 	return eng, nil
 }
