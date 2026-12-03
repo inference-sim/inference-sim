@@ -2672,7 +2672,13 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 		return
 	}
 	const name = "routing_imbalance"
-	if r == nil || r.Layer == routing.LayerDefault || r.Estimate == routing.EstimateBallsInBins {
+	// The default applies without data-parallel attention: it was validated on tensor-parallel plus
+	// expert-parallel units (fit-role, 235 points). With data-parallel attention the sample's 27
+	// dp-attention ep8 points were already over-predicted and the estimate worsened them (TPOT mean
+	// |error| 15.71 to 17.95), so there the default stays even loading until it is measured there.
+	// A scenario pin applies to either.
+	pinned := r != nil && r.Estimate == routing.EstimateBallsInBins
+	if pinned || ((r == nil || r.Layer == routing.LayerDefault) && k.layout.DP <= 1) {
 		// No measured profile or stated value applies: the busiest expert-parallel rank is priced at
 		// the expected maximum of uniform independent routing of a step's tokens x top-k over the
 		// ranks (inference-sim#2309). It is the default, assumed and not measured; a scenario that
@@ -2688,6 +2694,15 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 		k.assume(name, "balls-in-bins expectation", reason+": the busiest expert-parallel rank is priced by the balls-in-bins expectation, the "+
 			"expected maximum of uniform independent routing of a step's tokens x top-k over the ranks "+
 			"(inference-sim#2309): assumed, not measured")
+		return
+	}
+	if r == nil || r.Layer == routing.LayerDefault {
+		reason := "no routing resolution was supplied"
+		if r != nil && r.Reason != "" {
+			reason = r.Reason
+		}
+		k.assume(name, "1 (evenly loaded)", reason+": every expert-parallel rank is priced "+
+			"at the mean rank's routed tokens and experts (data-parallel attention: the balls-in-bins default is not measured there)")
 		return
 	}
 	k.routing = r
