@@ -127,7 +127,7 @@ version/commit for the base config and separately for any individual feature tha
 — a recipe can gate one specific feature behind a version or commit newer than the one its base
 config needs (see Step F).
 
-**Step C — Check for sibling precedent first.** `grep -rh 'architecture:' substrate/catalog/models/*/graph.yaml` for the same architecture string — grep `graph.yaml`, not `config.json`: every entry has a `graph.yaml` with the architecture recorded under `global.architecture`, but `config.json` is absent for hash-pinned entries (`glm-4.6` and any other licence-SHA256-only model), so grepping `config.json` alone silently misses every sibling that isn't allow-listed. If an existing cataloged model already shares it, the catalog/graph-shape analysis is already settled by precedent — don't redo it; go straight to confirming the new model doesn't diverge (different MoE shape, different attention, etc.). This shortcuts Step A and this step only — it does not shortcut Step B (reading the recipe matrix is still needed regardless of architecture precedent). **Still run Step D's current-pin support check** even with strong sibling precedent — the vLLM pin can move between onboardings, so a sibling's support status isn't guaranteed current.
+**Step C — Check for sibling precedent first.** `grep -rh 'architecture:' substrate/catalog/models/*/graph.yaml` for the same architecture string — grep `graph.yaml`, not `config.json`: every entry has a `graph.yaml` with the architecture recorded under `global.architecture`, but `config.json` is absent for hash-pinned entries (`glm-4.6`, `opt-350m`, `minimax-m2.7` among others), so grepping `config.json` alone silently misses every sibling whose config isn't committed. If an existing cataloged model already shares it, the catalog/graph-shape analysis is already settled by precedent — don't redo it; go straight to confirming the new model doesn't diverge (different MoE shape, different attention, etc.). This shortcuts Step A and this step only — it does not shortcut Step B (reading the recipe matrix is still needed regardless of architecture precedent). **Still run Step D's current-pin support check** even with strong sibling precedent — the vLLM pin can move between onboardings, so a sibling's support status isn't guaranteed current.
 
 **Step D — Check native-vs-fallback status.** Grep `engines/vllm/surface.json` and
 `engines/vllm/tools/surface/status.json` for the architecture string. BLIS already classifies
@@ -275,22 +275,21 @@ actually touched — then expect the same breadth here, not less.
 "Onboard a model" §1, `CONTRIBUTING.md`'s "Adding a New Model to the Catalog"), not as an
 afterthought:**
 1. Pin the *canonical* HF repository (never a mirror used in Step A) at an exact revision, with
-   the retrieval date, in `model.yaml`. **Also record the licence itself** — `licence.id` and
-   `licence.evidence` (the README URL at that exact pinned revision); every entry has both
-   (`substrate/catalog/models/glm-4.6/model.yaml:7-9` is one example). Checking the allow-list
-   without recording this evidence doesn't satisfy X8.
-2. Check the licence against BLIS's allow-list. If it's on the list, commit `config.json`
-   as-is. **If it isn't, do not commit `config.json` at all** — commit only its SHA-256 (in
-   `model.yaml`'s `config:` block, X12). `substrate/catalog/models/glm-4.6/` is the real
-   precedent for this case: its directory holds only `graph.yaml` and `model.yaml`
-   (`config: {sha256: ...}`), no `config.json` file at all. Open access on HF is not evidence
-   that redistributing the file itself is licensed. **Whether this step also requires pinning
-   the safetensors shard headers and shard index is unsettled between sources**:
-   `docs/workflows.md`'s §1 step 1 reads, literally, as requiring it whenever config is
-   hash-pinned ("otherwise commit its SHA-256, *and* pin each safetensors shard header... as
-   the existing entries do"), but `glm-4.6` — an existing entry, hash-pinned for licence reasons
-   alone — has no shard pins at all. Don't silently resolve this either way: check the most
-   recent real precedent commit for a comparable case, or ask before assuming.
+   the retrieval date, in `model.yaml`. **Also record the licence itself**: `licence.id` and
+   `licence.evidence` (the URL it was read from at that exact pinned revision — the model
+   card's front matter, the provider's API record, or the licence file when the card names
+   none); every entry has both (`substrate/catalog/models/glm-4.6/model.yaml:7-9` is one
+   example). Checking the allow-list without recording this evidence doesn't satisfy X8.
+2. Check the licence against BLIS's allow-list (`substrate/contracts/vocab/licence.go`). If
+   it's on the list, commit `config.json` as-is. **If it isn't, do not commit `config.json` at
+   all**: commit only its SHA-256 (in `model.yaml`'s `config:` block, X12).
+   `substrate/catalog/models/opt-350m/` is the real precedent: its licence
+   (`LicenseRef-opt-175b`) forbids redistribution, so its directory holds only `graph.yaml` and
+   `model.yaml` (`minimax-m2.7` is another). Open access on HF is not evidence that
+   redistributing the file itself is licensed. Hash-pinning the config does not by itself
+   require shard pins: `headers`/`shard_index` are for a checkpoint whose `config.json` doesn't
+   state its quantization (step 3; `substrate/contracts/spec/model/identity.go:54-65`), a
+   separate question from licensing — `opt-350m` and `minimax-m2.7` both pin none.
 3. **Separately, check whether `config.json` (or its absence) actually determines the
    checkpoint's stored weight widths.** Some checkpoints (ModelOpt, compressed-tensors, and
    others) quantize without `config.json` saying so at all — the real widths live in a separate
@@ -309,14 +308,12 @@ works once a first graph already exists).
 
 - **Allow-listed (config.json committed):** run `python3 scripts/derive_graph.py --model
   <short-name>` from `substrate/catalog/`. This writes `graph.yaml` directly.
-- **Hash-pinned (no config.json committed):** (1) temporarily place the real `config.json` in
-  the entry's directory *on disk only* — **never `git add` or commit it, at any point in this
-  sequence; it must stay untracked the whole time**, with `model.yaml` *not yet* stating
-  `config: {sha256: ...}`; (2) run the same plain `--model <short-name>` derive — this writes
-  `graph.yaml` and records the real file's hash in its own `derived_from.sha256`; (3) only now
-  add `config: {sha256: ...}` to `model.yaml` (that same hash) and delete the untracked
-  `config.json` from disk (there is nothing to un-commit — it was never committed); (4) verify
-  with
+- **Hash-pinned (no config.json committed):** (1) with `model.yaml` *not yet* stating
+  `config: {sha256: ...}`, place the real `config.json` in the entry's directory on disk only;
+  never `git add` or commit it at any point (X12); (2) run the same plain `--model
+  <short-name>` derive, which writes `graph.yaml` and records the real file's hash in its own
+  `derived_from.sha256`; (3) only now add `config: {sha256: ...}` to `model.yaml` (that same
+  hash) and delete the temporary `config.json` (never commit it); (4) verify with
   `python3 scripts/fetch_pinned_configs.py <outdir>` (fetches the pinned file fresh and checks
   it against `model.yaml`'s hash) and `python3 scripts/derive_graph.py --check --fetched
   <outdir> --allow-unfetched` (confirms the committed `graph.yaml` still matches) — both run
