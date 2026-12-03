@@ -56,7 +56,7 @@ func TestRoutingImbalanceScalesTheBusiestRanksRoutedWork(t *testing.T) {
 }
 
 // The balls-in-bins default applies to tensor-parallel plus expert-parallel groups, not to
-// data-parallel attention (ep72 is dp 9), where it stays even loading until measured there; a
+// data-parallel attention (ep72 is dp 9), where it is not validated (inference-sim#2786) and stays even loading; a
 // scenario pin applies to either (inference-sim#2309).
 func TestBallsInBinsDefaultSkipsDataParallelAttention(t *testing.T) {
 	step := func(k *Kernel) float64 { return k.StepTime(decodeBatch(256, 1, 8192)).Overlap.Seconds() }

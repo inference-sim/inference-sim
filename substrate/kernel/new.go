@@ -2672,11 +2672,13 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 		return
 	}
 	const name = "routing_imbalance"
-	// The default applies without data-parallel attention: it was validated on tensor-parallel plus
-	// expert-parallel units (fit-role, 235 points). With data-parallel attention the sample's 27
-	// dp-attention ep8 points were already over-predicted and the estimate worsened them (TPOT mean
-	// |error| 15.71 to 17.95), so there the default stays even loading until it is measured there.
-	// A scenario pin applies to either.
+	// The default is not validated for data-parallel attention, so it applies only without it. It was
+	// validated on tensor-parallel plus expert-parallel units (235 fit-role points). BLIS already prices
+	// data-parallel-attention expert-parallel groups with errors of both signs (7 of 30 sample points
+	// over-predicted by more than 10%, 9 under-predicted), and the estimate moved the over-predicted
+	// ones further off (TPOT +23.0% to +31.4%). That pricing error is tracked in inference-sim#2786;
+	// until it is fixed and the default re-validated, an unresolved routing stays evenly loaded there.
+	// This says nothing about how real routing loads the experts. A scenario pin applies to either.
 	pinned := r != nil && r.Estimate == routing.EstimateBallsInBins
 	if pinned || ((r == nil || r.Layer == routing.LayerDefault) && k.layout.DP <= 1) {
 		// No measured profile or stated value applies: the busiest expert-parallel rank is priced at
@@ -2702,7 +2704,8 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 			reason = r.Reason
 		}
 		k.assume(name, "1 (evenly loaded)", reason+": every expert-parallel rank is priced "+
-			"at the mean rank's routed tokens and experts (data-parallel attention: the balls-in-bins default is not measured there)")
+			"at the mean rank's routed tokens and experts; the balls-in-bins default is not validated "+
+			"for data-parallel attention, where BLIS's pricing error is tracked in inference-sim#2786")
 		return
 	}
 	k.routing = r
