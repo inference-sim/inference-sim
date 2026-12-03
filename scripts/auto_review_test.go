@@ -8,6 +8,7 @@ package scripts_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1007,7 +1008,7 @@ func TestAutoReview_ApprovalNamesTheReviewedCommit(t *testing.T) {
 // Posted text mentions (and so notifies) only people on the PR; any other @login, and every
 // @claude, which would start another run, is shown without the @.
 func TestAutoReview_MentionsOnlyPeopleOnThePR(t *testing.T) {
-	summary := "@alice see this. cc @mallory and @claude, also `@claude` and @claude[bot]. Mail a@b.com. See @types/node.\n" +
+	summary := "@alice see this. cc @mallory and @claude, also `@claude` and @claude[bot]. Mail a@b.com. See @types/node. Also @inference-sim/maintainers and @mallory/.\n" +
 		"```suggestion\n    @property\n    def name(self):\n```\nand `@pytest.fixture`."
 	got, code, out := arState(t, "validate", map[string]any{"state": map[string]any{"findings": []any{}},
 		"result": map[string]any{"summary": summary, "findings": []any{}}, "people": []string{"alice", "bob"}})
@@ -1020,7 +1021,7 @@ func TestAutoReview_MentionsOnlyPeopleOnThePR(t *testing.T) {
 			t.Errorf("summary lacks %q:\n%s", want, s)
 		}
 	}
-	for _, bad := range []string{"@mallory", "@claude", "@Claude"} {
+	for _, bad := range []string{"cc @mallory", "and @mallory/", " @inference-sim/maintainers", "@claude", "@Claude"} {
 		if strings.Contains(s, bad) {
 			t.Errorf("summary still has %q:\n%s", bad, s)
 		}
@@ -1052,5 +1053,164 @@ func TestAutoReview_RoundLimitDoesNotApprovePastAReview(t *testing.T) {
 	}
 	if calls := readFileOrFail(t, filepath.Join(dir, "calls")); strings.Contains(calls, "event=APPROVE") {
 		t.Errorf("the pause approved past an unread review:\n%s", calls)
+	}
+}
+
+// The cross-vendor questions run on a first review and on new commits of a PR with enough
+// reviewable lines (generated and bulk-data files do not count), and the request can override the
+// size either way. A round that only answers comments never runs them.
+func TestAutoReview_CrossVendorQuestionsWhen(t *testing.T) {
+	diff := func(path string, n int) string {
+		var b strings.Builder
+		fmt.Fprintf(&b, "diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -1 +1 @@\n", path, path, path, path)
+		for i := 0; i < n; i++ {
+			b.WriteString("+x\n")
+		}
+		return b.String()
+	}
+	big, small, golden := diff("sim/a.go", 300), diff("sim/a.go", 20), diff("testdata/run.golden", 5000)
+	ask := func(body string) []any { return []any{map[string]any{"login": "alice", "body": body}} }
+	cases := []struct {
+		name    string
+		in      map[string]any
+		want    bool
+		minimum float64
+	}{
+		{"first review of a large PR", map[string]any{"mode": "start", "diff": big}, true, 300},
+		{"first review of a small PR", map[string]any{"mode": "start", "diff": small}, false, 0},
+		{"generated files do not count", map[string]any{"mode": "start", "diff": small + golden}, false, 0},
+		{"new commits on a large PR", map[string]any{"mode": "step", "new_code": true, "diff": big}, true, 0},
+		{"a comment-only round", map[string]any{"mode": "step", "new_code": false, "diff": big}, false, 0},
+		{"a small PR asked to be thorough", map[string]any{"mode": "start", "diff": small, "requests": ask("@claude /auto-review everything")}, true, 0},
+		{"a large PR asked for critical only", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review critical only")}, false, 0},
+		{"the latest request decides", map[string]any{"mode": "start", "diff": small,
+			"requests": append(ask("/auto-review no qa-review"), ask("/auto-review thorough")...)}, true, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, code, out := arState(t, "qa", c.in)
+			if code != 0 {
+				t.Fatalf("qa failed: %s", out)
+			}
+			if got["qa"] != c.want {
+				t.Errorf("qa = %v (%v), want %v", got["qa"], got["reason"], c.want)
+			}
+			if d := got["diff"].(string); strings.Contains(d, "testdata/") || (strings.Contains(c.in["diff"].(string), "sim/a.go") && !strings.Contains(d, "sim/a.go")) {
+				t.Errorf("the questions' diff must drop generated files and keep code:\n%.200s", d)
+			}
+			if c.minimum > 0 && got["lines"].(float64) < c.minimum {
+				t.Errorf("counted %v lines, want at least %v", got["lines"], c.minimum)
+			}
+		})
+	}
+}
+
+// The cross-vendor step runs before the agent, from the trusted scripts, with the answerer unable
+// to run the PR's code, and only when prepare.py asks for it. The model key is in that step alone.
+func TestAutoReview_CrossVendorStepIsReadOnly(t *testing.T) {
+	raw := readFileOrFail(t, filepath.Join("..", ".github", "workflows", "auto-review.yml"))
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string            `yaml:"name"`
+				If   string            `yaml:"if"`
+				Run  string            `yaml:"run"`
+				Uses string            `yaml:"uses"`
+				Env  map[string]string `yaml:"env"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(raw), &wf); err != nil {
+		t.Fatal(err)
+	}
+	steps := wf.Jobs["review"].Steps
+	qa, review := -1, -1
+	for i, st := range steps {
+		switch st.Name {
+		case "Cross-vendor questions":
+			qa = i
+		case "Review":
+			review = i
+		}
+	}
+	if qa < 0 || review < 0 || qa > review {
+		t.Fatalf("the cross-vendor step must come before the agent's review (at %d and %d)", qa, review)
+	}
+	st := steps[qa]
+	if !strings.Contains(st.If, "steps.prepare.outputs.qa == 'true'") {
+		t.Errorf("the step does not wait for prepare.py's decision: if %q", st.If)
+	}
+	if !strings.Contains(st.Run, "answerer.py") || !strings.Contains(st.Run, "--no-exec") {
+		t.Errorf("the answerer must run with --no-exec")
+	}
+	if !strings.Contains(st.Run, "python3 scripts/qa-review/") || strings.Contains(st.Run, "pr-head/scripts") {
+		t.Errorf("the qa scripts must come from the trusted checkout, not the PR head")
+	}
+	if strings.Contains(st.Run, "gh pr comment") || strings.Contains(st.Run, "gh api") {
+		t.Errorf("the cross-vendor step posts; only the post job may")
+	}
+	for i, s := range steps {
+		if i == qa {
+			continue
+		}
+		for k, v := range s.Env {
+			if strings.Contains(v, "LITELLM_API_KEY") && s.Name != "Record whether a result was written" && s.Uses == "" {
+				t.Errorf("step %q holds the model key in %s", s.Name, k)
+			}
+		}
+	}
+}
+
+// prepare.py reports whether this round asks the cross-vendor questions: on a first review of a
+// large PR, and not on a re-check whose head did not move.
+func TestAutoReview_PrepareReportsTheQuestions(t *testing.T) {
+	dir := t.TempDir()
+	git := func(cwd string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = cwd
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	origin, work := filepath.Join(dir, "origin.git"), filepath.Join(dir, "work")
+	git(dir, "init", "-q", "--bare", "-b", "main", origin)
+	git(dir, "clone", "-q", origin, work)
+	if err := os.WriteFile(filepath.Join(work, "a.go"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(work, "add", ".")
+	git(work, "commit", "-q", "-m", "base")
+	git(work, "push", "-q", "origin", "HEAD:main")
+	if err := os.WriteFile(filepath.Join(work, "a.go"), []byte(strings.Repeat("line\n", 400)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(work, "commit", "-q", "-am", "big change")
+	head := git(work, "rev-parse", "HEAD")
+	scripts, _ := filepath.Abs("auto_review/prepare.py")
+	run := func(mode, old string) string {
+		t.Helper()
+		ar := t.TempDir()
+		ctx, _ := json.Marshal(map[string]any{"mode": mode, "pr": map[string]any{"head": head},
+			"state": map[string]any{"head": old}, "requests": []any{}})
+		if err := os.WriteFile(filepath.Join(ar, "context.json"), ctx, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("python3", scripts, "--ar", ar, "--base", "main")
+		cmd.Dir = work
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("prepare.py: %v\n%s", err, out)
+		}
+		return string(out)
+	}
+	if out := run("start", ""); !strings.Contains(out, "qa=true") {
+		t.Errorf("a first review of a 400-line PR does not ask the questions:\n%s", out)
+	}
+	if out := run("step", head); !strings.Contains(out, "qa=false") {
+		t.Errorf("a re-check whose head did not move asks the questions:\n%s", out)
 	}
 }

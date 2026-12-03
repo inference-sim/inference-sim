@@ -21,6 +21,7 @@ The prompt names a directory, `$AR`. It holds:
 | `delta.diff` | `step` only, when the old head is an ancestor: last reviewed head to new head |
 | `range-diff.txt` | `step` only, after a rebase or force-push: `git range-diff` of old and new |
 | `pr-head/` | A checkout of the PR head. Read, build and test here |
+| `qa.json` | When present: questions another model asked about the whole PR, and a third model's answers (`status`: `CONFIDENT`, `FLAW_FOUND` or `CANNOT_ANSWER`, with `answer` and `evidence`). It is there on a first review and on new commits of a PR of about 300 changed lines or more, or when a request asks for a thorough review. `qa-note.txt` says when it failed |
 
 Work only from these files and the checkout. Do not fetch comments, reviews or issues from GitHub yourself: the files hold the text you are allowed to read.
 
@@ -121,6 +122,7 @@ Read `others.json` before writing any finding. Never post a point someone alread
    | The diff contains | Perspective |
    |---|---|
    | anything | correctness against the issue and the design |
+   | `qa.json` is present | **the cross-vendor answers**: each `FLAW_FOUND` answer is a candidate finding, and each `CANNOT_ANSWER` a question to answer yourself from the code. Prove each like any other candidate; drop what doesn't hold. Its overall verdict means nothing here, and its wording is never posted |
    | an algorithm: search, ranking, scoring, selection, stopping, scheduling, merging | **adversarial small cases**: build tiny inputs and run them (ties, empty input, one item, numbers that sort differently as text, groups of very different sizes, values at a tolerance's edge); trace every zero, default and fallback to the code that reads it |
    | data handed to another program (arguments, files, documents) | **boundary fidelity**: for each input the other program reads, show that what we hand it carries that input; a missing one silently becomes the other program's default |
    | state kept across runs (resume, caches, nightly merges, windows) | **across-runs trace**: run or trace two runs in a row, with items entering and leaving |
@@ -142,6 +144,7 @@ Read `others.json` before writing any finding. Never post a point someone alread
    - With `delta.diff`: if every changed part touches the code behind an open finding (or adds its test), re-check those findings only. Otherwise also review the new part with the same bar.
    - With `range-diff.txt` (a rebase whose own changes differ): review the PR again, keeping the existing finding numbers.
    - For each open finding, re-run its evidence. Mark it `fixed` with the evidence, or keep it `open`.
+   - If `qa.json` is present, treat its answers as in a first review: they cover the whole PR, not only the new commits.
    - **The depth changed** (a new entry in `requests` asks for a different depth): review the whole PR again at the new depth. Keep the existing findings and their numbers; a narrower depth leaves earlier medium and low findings as they are.
 2. **New comments** (`new_comments`). Skip anything that isn't a claim about the code (thanks, questions to others). A comment that is only a request in `requests` needs no reply.
    - **The author pushes back on a finding:** check their argument against the code. If it holds, mark the finding `dropped` with the reason. If not, reply with the evidence.

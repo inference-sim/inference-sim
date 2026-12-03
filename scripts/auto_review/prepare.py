@@ -7,6 +7,7 @@ Run from the trusted checkout, after the PR head has been fetched. Writes <dir>/
 (merge-base to head) and, on a re-check, <dir>/delta.diff (old head to new head) when the old head
 is an ancestor, or <dir>/range-diff.txt after a rebase. Prints `rebase_only=true` when the new
 commits are the old ones replayed unchanged and no comment needs an answer: then no agent runs.
+Prints `qa=true` when this round asks the cross-vendor questions (state.qa_wanted), and `qa_reason`.
 """
 
 from __future__ import annotations
@@ -64,7 +65,17 @@ def main() -> int:
         with open(os.path.join(a.ar, "context.json"), "w") as f:
             json.dump(ctx, f, indent=1)
 
+    # The cross-vendor questions cover the whole PR; they run only when this round has new code.
+    with open(os.path.join(a.ar, "full.diff")) as f:
+        full = f.read()
+    lines = state.review_lines(full)
+    with open(os.path.join(a.ar, "qa.diff"), "w") as f:
+        f.write(state.reviewable_diff(full))
+    new_code = ctx["mode"] == "start" or (old is not None and old != head and not rebase_only)
+    qa, why = state.qa_wanted(ctx["mode"], new_code, lines, ctx.get("requests") or [])
     print(f"rebase_only={'true' if rebase_only else 'false'}")
+    print(f"qa={'true' if qa else 'false'}")
+    print(f"qa_reason={why}")
     return 0
 
 

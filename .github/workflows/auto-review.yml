@@ -215,6 +215,37 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/auto_review/prepare.py --ar "$RUNNER_TEMP/ar" --base "$BASE" >> "$GITHUB_OUTPUT"
+      # Cross-vendor questions (the qa-review scripts, as deliver-verify.yml runs them) over the
+      # whole PR, from the trusted checkout. The answerer runs --no-exec: it reads the PR head and
+      # never runs it. The answers are one more input for the agent, which proves each claim before
+      # it is posted; nothing here posts. A failure only leaves qa-note.txt saying so.
+      - name: Cross-vendor questions
+        if: steps.prepare.outputs.rebase_only != 'true' && steps.prepare.outputs.qa == 'true'
+        env:
+          OPENAI_BASE_URL: ${{ secrets.LITELLM_BASE_URL }}
+          OPENAI_API_KEY: ${{ secrets.LITELLM_API_KEY }}
+          QA_QUESTIONER_MODEL: ${{ vars.QA_QUESTIONER_MODEL || 'gcp/gemini-3.6-flash' }}
+          QA_ANSWERER_MODEL: ${{ vars.QA_ANSWERER_MODEL || 'azure/gpt-5.6-sol' }}
+          QA_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          QA_REASON: ${{ steps.prepare.outputs.qa_reason }}
+        run: |
+          set -uo pipefail
+          AR="$RUNNER_TEMP/ar"
+          skip() { echo "The cross-vendor questions did not run: $1." > "$AR/qa-note.txt"; echo "::warning::$1"; exit 0; }
+          echo "qa: $QA_REASON"
+          [[ -s "$AR/qa.diff" ]] || skip "there is no reviewable diff"
+          title=$(jq -r '.pr.title // ""' "$AR/context.json")
+          issue=$(find "$AR/issues" -name '*.md' 2>/dev/null | sed 's#.*/##; s#\.md$##' | sort -n | head -1)
+          python3 scripts/qa-review/questioner.py --title "$title" --body-file "$AR/pr-body.md" \
+            --diff-file "$AR/qa.diff" > "$RUNNER_TEMP/qa-questions.json" || skip "the questioner failed"
+          python3 scripts/qa-review/answerer.py --worktree "$AR/pr-head" --no-exec \
+            --questions-file "$RUNNER_TEMP/qa-questions.json" --pr "$PR" --issue "${issue:-}" \
+            > "$RUNNER_TEMP/qa-answers.json" || skip "the answerer failed"
+          jq -e 'type == "array" and length > 0' "$RUNNER_TEMP/qa-answers.json" > /dev/null 2>&1 \
+            || skip "the answerer gave no answers"
+          jq -s '{questions: .[0], answers: .[1]}' "$RUNNER_TEMP/qa-questions.json" "$RUNNER_TEMP/qa-answers.json" \
+            > "$AR/qa.json" || skip "could not combine the questions and answers"
       - name: Review
         if: steps.prepare.outputs.rebase_only != 'true'
         uses: anthropics/claude-code-action@ed670b4cf9de2a5a570d130d2f6197b9e543cd64 # v1

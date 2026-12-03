@@ -65,7 +65,7 @@ BLOCKING = ("critical", "high")
 CI_BASES = ("main", "feature/**", "llm-d-r")
 # Posted text is for the author: lines that name the loop's own inputs are dropped, and paths in
 # the agent's checkout are made relative to the repository.
-INTERNAL_RE = re.compile(r"\b(result|context|others)\.json\b|\b(full|delta)\.diff\b|\brange-diff\.txt\b"
+INTERNAL_RE = re.compile(r"\b(result|context|others|qa)\.json\b|\bqa-note\.txt\b|\b(full|delta|qa)\.diff\b|\brange-diff\.txt\b"
                          r"|auto-review skill|\bthis skill\b", re.IGNORECASE)
 CHECKOUT_RE = re.compile(r"[^\s`'\"(]*/pr-head/")
 MAX_TITLE = 120
@@ -332,10 +332,66 @@ def range_diff_identical(text: str) -> bool:
     return bool(pairs) and all(re.match(r"^\s*\d+:\s+\S+\s+=\s", ln) for ln in pairs)
 
 
+# ── Cross-vendor questions (qa-review) ───────────────────────────────────────────────────────
+
+# A PR this small gets no cross-vendor questions unless the request asks for a thorough review:
+# the same size at which the skill starts its own parallel perspectives.
+QA_MIN_LINES = 300
+# Files that are generated or bulk data: large, with little to question.
+QA_SKIP_RE = re.compile(r"(^|/)(testdata|vendor|node_modules)/|(^|/)golden|\.golden$|(^|/)go\.sum$|\.lock$"
+                        r"|(^|/)package-lock\.json$|\.(csv|tsv|txt|jsonl|parquet|png|jpg|svg|pdf)$", re.IGNORECASE)
+QA_ON_RE = re.compile(r"\b(everything|thorough|nits?|qa-review)\b", re.IGNORECASE)
+QA_OFF_RE = re.compile(r"\b(critical only|deal-breakers only|no qa-review|skip qa-review)\b", re.IGNORECASE)
+
+
+def review_lines(diff: str) -> int:
+    """Added plus removed lines of a unified diff, outside generated and bulk-data files."""
+    n, skip = 0, False
+    for ln in diff.split("\n"):
+        if ln.startswith("diff --git "):
+            path = ln.split(" b/", 1)[-1]
+            skip = bool(QA_SKIP_RE.search(path))
+        elif skip or ln.startswith(("+++", "---")):
+            continue
+        elif ln.startswith(("+", "-")):
+            n += 1
+    return n
+
+
+def reviewable_diff(diff: str) -> str:
+    """The diff without generated and bulk-data files (QA_SKIP_RE), for the cross-vendor questions:
+    their input is capped, and the cap should go to the code."""
+    out, skip = [], False
+    for ln in diff.split("\n"):
+        if ln.startswith("diff --git "):
+            skip = bool(QA_SKIP_RE.search(ln.split(" b/", 1)[-1]))
+        if not skip:
+            out.append(ln)
+    return "\n".join(out)
+
+
+def qa_wanted(mode: str, new_code: bool, lines: int, requests: list[dict[str, Any]]) -> tuple[bool, str]:
+    """Whether this round asks the cross-vendor questions, and why. They run on a first review and
+    on a re-check of new commits (never on a round that only answers comments), over the whole PR,
+    when it has QA_MIN_LINES or more. The latest request that says so overrides the size: "everything",
+    "thorough", "nits" or "qa-review" turn them on; "critical only" or "no qa-review" turn them off."""
+    if mode not in ("start", "step") or (mode == "step" and not new_code):
+        return False, "no new code"
+    for r in reversed(requests or []):
+        body = r.get("body") or ""
+        if QA_OFF_RE.search(body):
+            return False, "turned off by the request"
+        if QA_ON_RE.search(body):
+            return True, "asked for by the request"
+    if lines < QA_MIN_LINES:
+        return False, f"{lines} changed lines, under {QA_MIN_LINES}"
+    return True, f"{lines} changed lines"
+
+
 # ── The agent's result ───────────────────────────────────────────────────────────────────────
 
 
-MENTION_ANY_RE = re.compile(r"(?<![\w`/.@-])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?)(?![\w/-])")
+MENTION_ANY_RE = re.compile(r"(?<![\w`/.@-])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?)(/[\w.-]*)?(?![\w-])")
 CODE_RE = re.compile(r"(```.*?```|`[^`\n]*`)", re.DOTALL)
 
 
@@ -349,7 +405,8 @@ def clean_text(text: Any, limit: int, people: set[str] | frozenset[str] = frozen
     s = scrub(str(text or ""))
     # Code is left as written: GitHub notifies no one from code, and `@property` is not a mention.
     s = "".join(p if i % 2 else MENTION_ANY_RE.sub(
-        lambda m: m.group(0) if m.group(1).lower() in people and m.group(1).lower() != "claude"
+        lambda m: f"`{m.group(0)}`" if m.group(2) is not None  # a team (@org/team) or a package
+        else m.group(0) if m.group(1).lower() in people and m.group(1).lower() != "claude"
         else f"`{m.group(1)}`", p) for i, p in enumerate(CODE_RE.split(s)))
     s = re.sub(r"@(?=claude)", "", s, flags=re.IGNORECASE)  # even in code: claude.yml matches the text
     s = s.replace("<!--", "&lt;!--").replace("-->", "--&gt;")
@@ -536,6 +593,10 @@ def main(argv: list[str]) -> int:
         elif cmd == "validate":
             out = validate_result(data["state"], data["result"], data.get("reply_ids", []), data.get("ref_ids", []),
                                   data.get("people", []))
+        elif cmd == "qa":
+            lines = review_lines(data.get("diff", ""))
+            on, why = qa_wanted(data["mode"], data.get("new_code", False), lines, data.get("requests", []))
+            out = {"qa": on, "reason": why, "lines": lines, "diff": reviewable_diff(data.get("diff", ""))}
         elif cmd == "ci":
             out = {"ci": ci_status(data)}
         elif cmd == "rangediff":
