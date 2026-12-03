@@ -960,6 +960,87 @@
         }
       },
       {
+        "field": "scenario.pools.colocated.engine.all_reduce_backend",
+        "value": "custom",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.all_reduce_backend"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.async_scheduling",
+        "value": "true",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.async_scheduling"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.cascade_attention",
+        "value": "false",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.cascade_attention"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.data_parallel_width",
+        "value": "1",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.data_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.dsa_decode_backend",
+        "value": "the part-wide sparse-MLA attention pair",
+        "source": {
+          "kind": "document",
+          "document": "scenario",
+          "field": "engine.dsa_decode_backend"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.dsa_prefill_backend",
+        "value": "the part-wide sparse-MLA attention pair",
+        "source": {
+          "kind": "document",
+          "document": "scenario",
+          "field": "engine.dsa_prefill_backend"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.expert_parallel_width",
+        "value": "1",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.expert_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.sequence_parallel_moe",
+        "value": "false",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.sequence_parallel_moe"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.tensor_parallel_width",
+        "value": "8",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.tensor_parallel_width"
+        }
+      },
+      {
         "field": "workload.num_requests",
         "value": "10",
         "source": {

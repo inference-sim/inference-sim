@@ -8,8 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/pflag"
+
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
+	schemaworkload "github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
 )
 
 // The frame document (design §8.6, SIM-19, SIM-20) through the command: the document states how
@@ -390,4 +393,71 @@ func yamlPathExists(t reflect.Type, path []string) bool {
 		}
 	}
 	return false
+}
+
+// SIM-19, "every flag has a home": each option of run and replay is in the mapping, so an option
+// added later fails here until it is given a home; each option whose document field exists names
+// a field its document's schema has; and the frame options agree with the table that applies them.
+func TestEveryOptionHasAHome(t *testing.T) {
+	seen := map[string]bool{}
+	for _, c := range []struct {
+		name string
+		fs   interface{ VisitAll(func(*pflag.Flag)) }
+	}{{"run", runCmd.Flags()}, {"replay", replayCmd.Flags()}} {
+		c.fs.VisitAll(func(f *pflag.Flag) {
+			seen[f.Name] = true
+			if _, ok := flagHomes[f.Name]; !ok {
+				t.Errorf("%s: --%s has no home in flagHomes (SIM-19): name the document and field that will state it", c.name, f.Name)
+			}
+		})
+	}
+	for name, h := range flagHomes {
+		if !seen[name] {
+			t.Errorf("flagHomes lists --%s, which neither command has", name)
+		}
+		if h.State != flagStays && h.State != flagRemoved && (h.Document == "" || h.Field == "") {
+			t.Errorf("--%s moves but names no document and field", name)
+		}
+		if h.State != flagHomed {
+			continue
+		}
+		var root reflect.Type
+		switch h.Document {
+		case "frame":
+			root = reflect.TypeOf(frame.Document{})
+			if frameFlagHomes[name] == "" {
+				t.Errorf("--%s is homed in the frame document but the frame table does not apply it", name)
+			}
+		case "workload":
+			root = reflect.TypeOf(schemaworkload.Spec{})
+		default:
+			t.Errorf("--%s is %q in the %s document, which has no schema to check it against", name, h.State, h.Document)
+			continue
+		}
+		path := h.Field
+		if h.Document == "frame" {
+			path = frameFlagHomes[name]
+		}
+		if !yamlPathExists(root, strings.Split(path, ".")) {
+			t.Errorf("--%s is homed at %s field %q, which its schema does not have", name, h.Document, path)
+		}
+	}
+	// The one-home table agrees with itself: every frame option is homed in the frame document.
+	for name := range frameFlagHomes {
+		if h := flagHomes[name]; h.Document != "frame" || h.State != flagHomed {
+			t.Errorf("--%s is applied from the frame document but flagHomes says %+v", name, h)
+		}
+	}
+	// A message names the document and the field, for each option that has moved.
+	for name, h := range flagHomes {
+		if h.Document == "" {
+			continue
+		}
+		if m := flagHomeMessage(name); !strings.Contains(m, h.Document) || !strings.Contains(m, h.Field) {
+			t.Errorf("--%s: the refusal %q does not name the document %q and the field %q", name, m, h.Document, h.Field)
+		}
+	}
+	if n := len(flagsOf(flagHomed)) + len(flagsOf(flagPending)); n < 60 {
+		t.Fatalf("non-vacuity: only %d options move", n)
+	}
 }

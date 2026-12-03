@@ -612,3 +612,22 @@ func applyRecordedFrame(doc *result.Result, cmd *cobra.Command) {
 		}
 	}
 }
+
+// resolutionInputs are the engine's resolutions as resolved inputs of the run (SIM-20): a setting
+// the scenario left unset takes the upstream's default, as the upstream would (X1), and is
+// recorded as that; a setting the host gave is the scenario's own field.
+func resolutionInputs(rs []result.Resolution) []result.ResolvedInput {
+	out := make([]result.ResolvedInput, 0, len(rs))
+	for _, r := range rs {
+		field := "scenario.engine." + r.Setting
+		if r.Pool != "" {
+			field = "scenario.pools." + r.Pool + ".engine." + r.Setting
+		}
+		src := result.InputSource{Kind: result.SourceUpstreamDefault, Document: "scenario", Field: "engine." + r.Setting}
+		if r.Host != "" {
+			src.Kind = result.SourceDocument
+		}
+		out = append(out, result.ResolvedInput{Field: field, Value: r.Engine, Source: src})
+	}
+	return out
+}
