@@ -25,9 +25,11 @@
 package offloading
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -1463,16 +1465,10 @@ func (s *Scheduler) ExternalHitSources(r *sched.Request, external int) map[strin
 		src := s.manager.LoadSource(lr.key, st.access)
 		edges = append(edges, edge{lo, 1, src}, edge{hi, -1, src})
 	}
-	sort.SliceStable(edges, func(i, j int) bool {
-		a, b := edges[i], edges[j]
-		if a.at != b.at {
-			return a.at < b.at
-		}
-		if a.delta != b.delta {
-			return a.delta < b.delta
-		}
-		return sourceRank(a.src) < sourceRank(b.src)
-	})
+	// The sweep below reads the active sources only at the first edge of a new position, before
+	// that position's edges are applied, and their sum there does not depend on their order, so
+	// the edges need ordering by position alone.
+	slices.SortFunc(edges, func(a, b edge) int { return cmp.Compare(a.at, b.at) })
 	active := map[string]int{}
 	pos := start
 	for _, e := range edges {

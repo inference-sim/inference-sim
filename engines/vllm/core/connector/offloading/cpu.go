@@ -8,7 +8,6 @@ package offloading
 
 import (
 	"cmp"
-	"container/heap"
 	"fmt"
 	"slices"
 	"sort"
@@ -44,6 +43,12 @@ const (
 type chunk struct {
 	refCnt int
 	id     int
+	// The LRU policy's state for the chunk's key, kept here so that one lookup of the key reaches
+	// all of it. They are the policy's alone, and exist exactly while the chunk is in its cache.
+	rank      rank
+	born      int
+	evictable bool
+	picked    bool
 }
 
 func (c *chunk) ready() bool { return c.refCnt >= 0 }
@@ -448,15 +453,15 @@ func (r rank) less(o rank) bool {
 // and an entry that no longer matches its key's rank or evictability is dropped when popped, so
 // an eviction of k chunks costs O(k log n) rather than a sort of every evictable chunk.
 type lruPolicy struct {
-	chunks    chunkSet
-	ranks     map[Key]rank
-	evictable map[Key]bool
-	heap      entryHeap
-	// born is the order chunks entered the cache in (Python's dict order of LRUCachePolicy.chunks),
-	// which a trace's listing of equal ranks follows; the eviction order breaks ties by key bytes.
-	born     map[Key]int
-	nextBorn int
-	next     int
+	// chunks holds each cached chunk with its rank, its evictability and the order it entered the
+	// cache in (Python's dict order of LRUCachePolicy.chunks, which a trace's listing of equal
+	// ranks follows; the eviction order breaks ties by key bytes).
+	chunks chunkSet
+	heap   entryHeap
+	// numEvictable is the number of chunks whose evictable flag is set.
+	numEvictable int
+	nextBorn     int
+	next         int
 	// generation is _cache_generation, which clear advances so no request keeps a rank taken
 	// before the reset.
 	generation int
@@ -471,11 +476,6 @@ type chunkSet struct {
 }
 
 func (s *chunkSet) get(k Key) *chunk { return s.m[k] }
-
-func (s *chunkSet) has(k Key) bool {
-	_, ok := s.m[k]
-	return ok
-}
 
 func (s *chunkSet) put(k Key, c *chunk) {
 	s.m[k] = c
@@ -512,25 +512,72 @@ type entryHeap struct {
 }
 
 func (h *entryHeap) Len() int { return len(h.items) }
-func (h *entryHeap) Less(i, j int) bool {
+
+// less is the heap's order; it counts the comparison.
+func (h *entryHeap) less(i, j int) bool {
 	h.compared++
-	a, b := h.items[i], h.items[j]
+	a, b := &h.items[i], &h.items[j]
 	if a.rank != b.rank {
 		return a.rank.less(b.rank)
 	}
 	return a.key < b.key
 }
-func (h *entryHeap) Swap(i, j int) { h.items[i], h.items[j] = h.items[j], h.items[i] }
-func (h *entryHeap) Push(x any)    { h.items = append(h.items, x.(heapEntry)) }
-func (h *entryHeap) Pop() any {
+
+// push, pop and init are container/heap's Push, Pop and Init (the same sifts, so the same
+// comparisons and the same layout), called without the interface.
+func (h *entryHeap) push(e heapEntry) {
+	h.items = append(h.items, e)
+	h.up(len(h.items) - 1)
+}
+
+func (h *entryHeap) pop() heapEntry {
 	n := len(h.items) - 1
+	h.items[0], h.items[n] = h.items[n], h.items[0]
+	h.down(0, n)
 	e := h.items[n]
 	h.items = h.items[:n]
 	return e
 }
 
+func (h *entryHeap) init() {
+	n := len(h.items)
+	for i := n/2 - 1; i >= 0; i-- {
+		h.down(i, n)
+	}
+}
+
+func (h *entryHeap) up(j int) {
+	for {
+		i := (j - 1) / 2 // parent
+		if i == j || !h.less(j, i) {
+			break
+		}
+		h.items[i], h.items[j] = h.items[j], h.items[i]
+		j = i
+	}
+}
+
+func (h *entryHeap) down(i0, n int) {
+	i := i0
+	for {
+		j1 := 2*i + 1
+		if j1 >= n || j1 < 0 { // j1 < 0 after int overflow
+			break
+		}
+		j := j1 // left child
+		if j2 := j1 + 1; j2 < n && h.less(j2, j1) {
+			j = j2 // = 2*i + 2  // right child
+		}
+		if !h.less(j, i) {
+			break
+		}
+		h.items[i], h.items[j] = h.items[j], h.items[i]
+		i = j
+	}
+}
+
 func newLRU() *lruPolicy {
-	return &lruPolicy{chunks: chunkSet{m: map[Key]*chunk{}}, ranks: map[Key]rank{}, evictable: map[Key]bool{}, born: map[Key]int{}}
+	return &lruPolicy{chunks: chunkSet{m: map[Key]*chunk{}}}
 }
 
 // get is get (lru.py:104-105).
@@ -538,16 +585,16 @@ func (p *lruPolicy) get(k Key) *chunk { return p.chunks.get(k) }
 
 // remove is remove, after a failed store.
 func (p *lruPolicy) remove(k Key) {
+	if c := p.chunks.get(k); c != nil && c.evictable {
+		p.numEvictable--
+	}
 	p.chunks.del(k)
-	delete(p.ranks, k)
-	delete(p.evictable, k)
-	delete(p.born, k)
 }
 
 // clear is clear (lru.py:165-172): it also advances the cache generation.
 func (p *lruPolicy) clear() {
 	p.chunks.reset()
-	p.ranks, p.evictable, p.born, p.next = map[Key]rank{}, map[Key]bool{}, map[Key]int{}, 0
+	p.numEvictable, p.next = 0, 0
 	p.heap.items = p.heap.items[:0]
 	p.generation++
 }
@@ -590,15 +637,19 @@ func (p *lruPolicy) onRequestAccess(keys []Key, a *reqAccess) {
 	var updated []Key
 	for _, k := range keys {
 		pos, ok := a.positions[k]
-		if !ok || !p.chunks.has(k) {
+		if !ok {
+			continue
+		}
+		c := p.chunks.get(k)
+		if c == nil {
 			continue
 		}
 		nr := rank{rr, -pos}
-		if !p.ranks[k].less(nr) {
+		if !c.rank.less(nr) {
 			continue
 		}
-		p.ranks[k] = nr
-		if p.evictable[k] {
+		c.rank = nr
+		if c.evictable {
 			updated = append(updated, k)
 		}
 	}
@@ -619,18 +670,36 @@ func (p *lruPolicy) onRequestFinished(groups [][]Key, positions map[Key]int) {
 // insert is insert (lru.py:107-121): a key the request positions takes the request's shared
 // rank at minus its position; any other the next rank.
 func (p *lruPolicy) insert(k Key, c *chunk, a *reqAccess) {
+	// A key already cached keeps its evictable flag, as the policy's flag was the key's, not the chunk's.
+	if old := p.chunks.get(k); old != nil && old != c {
+		c.evictable = old.evictable
+		if old.evictable {
+			p.numEvictable--
+		}
+	}
+	if c.evictable {
+		p.numEvictable++
+	}
 	p.chunks.put(k, c)
 	p.nextBorn++
-	p.born[k] = p.nextBorn
+	c.born = p.nextBorn
 	if pos, ok := a.positionOf(k); ok {
-		p.ranks[k] = rank{p.requestRank(a), -pos}
+		c.rank = rank{p.requestRank(a), -pos}
 	} else {
 		p.next++
-		p.ranks[k] = rank{p.next, 0}
+		c.rank = rank{p.next, 0}
 	}
 	if c.refCnt == 0 {
-		p.evictable[k] = true
-		p.push(k)
+		p.setEvictable(c)
+		p.push(k, c)
+	}
+}
+
+// setEvictable sets the chunk's evictable flag, keeping the count.
+func (p *lruPolicy) setEvictable(c *chunk) {
+	if !c.evictable {
+		c.evictable = true
+		p.numEvictable++
 	}
 }
 
@@ -639,10 +708,10 @@ func (p *lruPolicy) insert(k Key, c *chunk, a *reqAccess) {
 func (p *lruPolicy) touch(keys []Key) {
 	var updated []Key
 	for _, k := range keys {
-		if p.chunks.has(k) {
+		if c := p.chunks.get(k); c != nil {
 			p.next++
-			p.ranks[k] = rank{p.next, 0}
-			if p.evictable[k] {
+			c.rank = rank{p.next, 0}
+			if c.evictable {
 				updated = append(updated, k)
 			}
 		}
@@ -651,28 +720,23 @@ func (p *lruPolicy) touch(keys []Key) {
 }
 
 // push is _push_evictable (lru.py:70-74): an entry for the key at its current rank.
-func (p *lruPolicy) push(k Key) { heap.Push(&p.heap, heapEntry{p.ranks[k], k}) }
-
-// isCurrent is _is_current (lru.py:76-78): the entry still names its key's rank, and the key is
-// still evictable.
-func (p *lruPolicy) isCurrent(e heapEntry) bool {
-	r, ok := p.ranks[e.key]
-	return p.evictable[e.key] && ok && r == e.rank
-}
+func (p *lruPolicy) push(k Key, c *chunk) { p.heap.push(heapEntry{c.rank, k}) }
 
 // rebuild is the heap rebuilt from the evictable keys alone, with each at its current rank.
 func (p *lruPolicy) rebuild() {
 	p.heap.items = p.heap.items[:0]
-	for k := range p.evictable {
-		p.heap.items = append(p.heap.items, heapEntry{p.ranks[k], k})
+	for k, c := range p.chunks.m {
+		if c.evictable {
+			p.heap.items = append(p.heap.items, heapEntry{c.rank, k})
+		}
 	}
-	heap.Init(&p.heap)
+	p.heap.init()
 }
 
 // maybeCompact is _maybe_compact_heap (lru.py:80-84): once lazy entries outnumber the evictable
 // keys twice over (and 64), they are dropped.
 func (p *lruPolicy) maybeCompact() {
-	if len(p.heap.items) < max(64, 2*len(p.evictable)) {
+	if len(p.heap.items) < max(64, 2*p.numEvictable) {
 		return
 	}
 	p.rebuild()
@@ -683,12 +747,12 @@ func (p *lruPolicy) updateHeap(updated []Key) {
 	if len(updated) == 0 {
 		return
 	}
-	if len(updated) >= max(64, len(p.evictable)/4) {
+	if len(updated) >= max(64, p.numEvictable/4) {
 		p.rebuild()
 		return
 	}
 	for _, k := range updated {
-		p.push(k)
+		p.push(k, p.chunks.get(k))
 	}
 	p.maybeCompact()
 }
@@ -706,16 +770,24 @@ func (p *lruPolicy) evict(n int, protected map[Key]bool) []eviction {
 	if n == 0 {
 		return []eviction{}
 	}
-	var selected, deferred []heapEntry
-	picked := map[Key]bool{}
+	var selected []heapEntry
+	var deferred []heapEntry
+	var chosen []*chunk
+	// unpick clears the marks of the chunks chosen so far (a chunk's picked flag is a set of the keys picked in this call).
+	unpick := func() {
+		for _, c := range chosen {
+			c.picked = false
+		}
+	}
 	for p.heap.Len() > 0 && len(selected) < n {
-		e := heap.Pop(&p.heap).(heapEntry)
-		if !p.isCurrent(e) {
+		e := p.heap.pop()
+		c := p.chunks.get(e.key)
+		if c == nil || !c.evictable || c.rank != e.rank {
 			continue
 		}
 		// Re-pinning without a recency change can leave an equivalent lazy entry behind: each
 		// key is selected once.
-		if picked[e.key] {
+		if c.picked {
 			continue
 		}
 		if protected[e.key] {
@@ -723,28 +795,30 @@ func (p *lruPolicy) evict(n int, protected map[Key]bool) []eviction {
 			continue
 		}
 		selected = append(selected, e)
-		picked[e.key] = true
+		c.picked = true
+		chosen = append(chosen, c)
 	}
+	unpick()
 	if len(selected) < n {
 		for _, e := range selected {
-			heap.Push(&p.heap, e)
+			p.heap.push(e)
 		}
 		for _, e := range deferred {
-			heap.Push(&p.heap, e)
+			p.heap.push(e)
 		}
 		return nil
 	}
 	for _, e := range deferred {
-		heap.Push(&p.heap, e)
+		p.heap.push(e)
 	}
 	out := make([]eviction, n)
 	for i, e := range selected {
 		k := e.key
-		out[i] = eviction{k, p.chunks.get(k)}
-		delete(p.evictable, k)
+		c := chosen[i]
+		out[i] = eviction{k, c}
+		c.evictable = false
+		p.numEvictable--
 		p.chunks.del(k)
-		delete(p.ranks, k)
-		delete(p.born, k)
 	}
 	p.maybeCompact()
 	return out
@@ -752,13 +826,22 @@ func (p *lruPolicy) evict(n int, protected map[Key]bool) []eviction {
 
 // markEvictable is mark_evictable (lru.py:222-229): a chunk whose store or last load completed.
 func (p *lruPolicy) markEvictable(k Key) {
-	p.evictable[k] = true
-	p.push(k)
+	c := p.chunks.get(k)
+	if c == nil {
+		return
+	}
+	p.setEvictable(c)
+	p.push(k, c)
 	p.maybeCompact()
 }
 
 // markNonEvictable is mark_non_evictable (lru.py:231-233): a load pins the chunk; its heap entries go stale.
-func (p *lruPolicy) markNonEvictable(k Key) { delete(p.evictable, k) }
+func (p *lruPolicy) markNonEvictable(k Key) {
+	if c := p.chunks.get(k); c != nil && c.evictable {
+		c.evictable = false
+		p.numEvictable--
+	}
+}
 
 // inRankOrder lists the cached chunks, least recent first: a trace's view of the CPU tier.
 func (p *lruPolicy) inRankOrder() []Key {
@@ -769,11 +852,11 @@ func (p *lruPolicy) inRankOrder() []Key {
 	// run_offloading.py lists chunks sorted by rank alone, so equal ranks follow the order the
 	// chunks entered the cache in (a dict keeps insertion order), not the heap's key order.
 	sort.Slice(out, func(i, j int) bool {
-		ri, rj := p.ranks[out[i]], p.ranks[out[j]]
-		if ri != rj {
-			return ri.less(rj)
+		ci, cj := p.chunks.m[out[i]], p.chunks.m[out[j]]
+		if ci.rank != cj.rank {
+			return ci.rank.less(cj.rank)
 		}
-		return p.born[out[i]] < p.born[out[j]]
+		return ci.born < cj.born
 	})
 	return out
 }
