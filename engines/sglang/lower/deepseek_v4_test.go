@@ -3,6 +3,7 @@
 package lower
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -233,5 +234,15 @@ func TestDeepseekV4CollectivesUnderAttentionDataParallelism(t *testing.T) {
 	ran = runsOf(low)
 	if !ran["AllReduce/attn_out"] || !ran["AllReduce/mlp_out"] || ran["AllReduce/embed_out"] || !ran["All2All/moe_dispatch_combine"] {
 		t.Errorf("tp 2 x attention dp 4: runs %v", ran)
+	}
+}
+
+// DeepSeek-V4.1's Engram layers resolve their lookup by topology in SGLang (layers/engram.py), which is not
+// lowered; the pool is refused by name, not priced with another engine's table placement.
+func TestDeepseekV41EngramIsRefusedByName(t *testing.T) {
+	_, err := Pool(PoolInput{Deployment: pool(t, 8, v4Recipe), Model: graph(t, "deepseek-v4.1-flash"), Chip: chipFile(t, "b200")})
+	var nl *NotLowered
+	if !errors.As(err, &nl) || !strings.Contains(nl.Name, "Engram") {
+		t.Fatalf("V4.1 pool: %v, want a refusal naming Engram", err)
 	}
 }

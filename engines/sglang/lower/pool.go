@@ -9,6 +9,7 @@ package lower
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
@@ -187,6 +188,14 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	})
 	if a.EnableTwoBatchOverlap || a.EnableSingleBatchOverlap {
 		return nil, &NotLowered{Name: "two-batch / single-batch overlap", Issue: issueLower}
+	}
+	if runsEngram(g) {
+		// SGLang resolves the Engram lookup of a V4.1 checkpoint at model construction: peer reads of the owner's
+		// shard in place where the tensor-parallel group is in one NVLink domain, an all-to-all or all-reduce
+		// elsewhere, over tables sharded by hash column (layers/engram.py:1183-1220@c4af57ff). None of it is
+		// lowered, and the tables' placement decides the weights each rank holds, so the layers are refused
+		// rather than priced as another engine's.
+		return nil, &NotLowered{Name: "Engram layers (the lookup resolves by the topology: layers/engram.py resolve_engram_config)", Issue: issueLower}
 	}
 
 	// The served weight format. A checkpoint is served in the format it was quantized in unless
@@ -588,4 +597,11 @@ func DraftPasses(a *config.ServerArgs) (first plan.FirstPassRows, passes plan.Pa
 		return "", "", false
 	}
 	return plan.FirstPassScheduled, plan.PassRequestsSampling, true
+}
+
+// runsEngram reports whether the model's layers run an Engram lookup (DeepSeek-V4.1).
+func runsEngram(g *model.Graph) bool {
+	found := false
+	g.EachNode(func(_ string, n model.Node) { found = found || strings.HasPrefix(n.Role, "engram_") })
+	return found
 }
