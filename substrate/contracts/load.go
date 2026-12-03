@@ -19,6 +19,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/connector"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/evaluation"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/kernelimpls"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/measurement"
@@ -293,6 +294,9 @@ func LoadWorkloadSpec(path string) (*workload.Spec, error) {
 	}
 	return &s, nil
 }
+
+// LoadFrame reads a frame document (design §8.6). It does not validate; call Validate.
+func LoadFrame(path string) (*frame.Document, error) { return loadFile(path, frame.Parse) }
 
 // LoadCatalogWorkload reads one catalog workloads/<name>.yaml in either form: a traffic
 // shape, or a replay workload when the file's top-level key is replay:. Both are named
