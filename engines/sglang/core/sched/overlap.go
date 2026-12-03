@@ -48,7 +48,7 @@ func (s *Scheduler) overlapIteration(rec *StepRecord) *Batch {
 	if early {
 		s.popAndProcess()
 	}
-	batch := s.getNextBatchToRun()
+	batch := s.nextBatch()
 	// Launch the current batch.
 	if batch != nil {
 		rec.Forwards = append(rec.Forwards, s.runBatch(batch))

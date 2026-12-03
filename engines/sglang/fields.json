@@ -2131,9 +2131,15 @@
     {
       "name": "PYTHONUNBUFFERED",
       "source": "env",
-      "status": "not_modelled",
+      "status": "proven_inert",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2460"
+        "proof": "oracle/inertness/PYTHONUNBUFFERED.json"
+      },
+      "value_classes": {
+        "type": "numeric",
+        "covered_classes": [
+          0
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -17212,9 +17218,29 @@
     {
       "name": "ep_size",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2456"
+        "traces": [
+          "config/testdata/serverargs.json",
+          "lower/testdata/sglang_lower.json"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "thresholds": [
+          {
+            "value": 1,
+            "closed": "above"
+          },
+          {
+            "value": 2,
+            "closed": "above"
+          }
+        ],
+        "covered_classes": [
+          1,
+          2
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -20019,9 +20045,23 @@
     {
       "name": "scheduler_recv_interval",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2451"
+        "traces": [
+          "core/sched/testdata/golden-recv/recv-interval.trace.json"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "thresholds": [
+          {
+            "value": 2,
+            "closed": "above"
+          }
+        ],
+        "covered_classes": [
+          1
+        ]
       },
       "estimation": {
         "rule": "none"

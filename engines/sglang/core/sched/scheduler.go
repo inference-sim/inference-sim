@@ -107,6 +107,9 @@ type Config struct {
 	// lands on, 1 to leave the cut alone. Only 1 is modelled.
 	MambaChunkGrid     int `json:"mamba_chunk_grid,omitempty"`
 	SpecNumDraftTokens int `json:"speculative_num_draft_tokens,omitempty"`
+	// SchedulerRecvInterval is --scheduler-recv-interval: above 1 the scheduler polls for new requests
+	// only when the recv skipper lets an iteration through (recvSkipper). 0 and 1 poll every iteration.
+	SchedulerRecvInterval int `json:"scheduler_recv_interval,omitempty"`
 }
 
 // HiCacheRefusal is the open issue that ports HiCache (the hierarchical cache and a host KV tier) to the
@@ -159,7 +162,11 @@ type Scheduler struct {
 	// hybrid is pool when it is the hybrid model's request pool, which holds the state slots.
 	hybrid *cache.HybridRequestPool
 
-	waiting       []*Req
+	waiting []*Req
+	// recvPending are the requests the scheduler has been sent and not yet polled; recvCounter is the recv
+	// skipper's running sum (SchedulerRecvInterval above 1).
+	recvPending   []*Req
+	recvCounter   int
 	running       *Batch
 	last          *Batch
 	chunkedReq    *Req
@@ -426,9 +433,81 @@ func (s *Scheduler) addRequestToQueue(r *Req) {
 	}
 	// The tree records the request's priority on the nodes it inserts (unified_radix_cache.py:1186@297e54fd).
 	r.C.Priority = r.Priority
+	if s.cfg.SchedulerRecvInterval > 1 {
+		// The request sits in the scheduler's inbound socket until a poll the recv skipper lets through
+		// (request_receiver.py:114-116@c4af57ff); the scheduler cannot see it before.
+		s.recvPending = append(s.recvPending, r)
+		return
+	}
+	s.enterWaitingQueue(r)
+}
+
+// enterWaitingQueue puts a received request in the waiting queue.
+func (s *Scheduler) enterWaitingQueue(r *Req) {
 	s.waiting = append(s.waiting, r)
 	r.WaitQueueEntryStep = s.step
 	r.ArrivalProcessedTokens = s.processedTokens
+}
+
+// The recv skipper (scheduler_components/recv_skipper.py@c4af57ff, used by the request receiver at
+// request_receiver.py:114-116). With --scheduler-recv-interval N above 1 each loop iteration adds a
+// weight that depends on the batch the last iteration ran, and the scheduler polls for requests only when the
+// sum reaches N, then resets it. The environment's weights are the defaults (environ.py:741-744): 1000 for any
+// batch that is not a decode, a target-verify or no batch (so the poll follows every extend at once), and 1 for
+// those three (so a decode-only stretch polls every N-th iteration).
+const (
+	recvWeightDefault = 1000
+	recvWeightDecode  = 1
+	recvWeightNone    = 1
+)
+
+// recvSkipperHandle is SchedulerRecvSkipper.handle: whether this iteration polls.
+func (s *Scheduler) recvSkipperHandle() bool {
+	w := recvWeightDefault
+	switch {
+	case s.last == nil:
+		w = recvWeightNone
+	case s.last.Mode == Decode:
+		w = recvWeightDecode
+	}
+	s.recvCounter += w
+	if s.recvCounter >= s.cfg.SchedulerRecvInterval {
+		s.recvCounter = 0
+		return true
+	}
+	return false
+}
+
+// recvRequests is the poll of one loop iteration: the pending requests enter the waiting queue when
+// the skipper lets the iteration through.
+func (s *Scheduler) recvRequests() {
+	if s.cfg.SchedulerRecvInterval <= 1 {
+		return
+	}
+	if s.recvSkipperHandle() {
+		s.flushRecv()
+	}
+}
+
+func (s *Scheduler) flushRecv() {
+	s.recvCounter = 0
+	for _, r := range s.recvPending {
+		s.enterWaitingQueue(r)
+	}
+	s.recvPending = nil
+}
+
+// nextBatch is one iteration's poll and batch. A loop with nothing to run spins: the SGLang scheduler
+// iterates in microseconds when idle, so a request waiting for a poll is received within N such
+// iterations, which the port takes as at once (the iteration that finds nothing to run flushes).
+func (s *Scheduler) nextBatch() *Batch {
+	s.recvRequests()
+	b := s.getNextBatchToRun()
+	if b == nil && len(s.recvPending) > 0 {
+		s.flushRecv()
+		b = s.getNextBatchToRun()
+	}
+	return b
 }
 
 // isFullyIdle is is_fully_idle (:5337-5365) outside pipeline parallelism and disaggregation.
@@ -945,7 +1024,7 @@ func (s *Scheduler) Step(arrivals []Arrival) (rec StepRecord, err error) {
 	if s.cfg.EnableOverlap {
 		batch = s.overlapIteration(&rec)
 	} else {
-		batch = s.getNextBatchToRun()
+		batch = s.nextBatch()
 		if batch != nil {
 			rec.Forwards = append(rec.Forwards, s.runBatch(batch))
 			s.processBatchResult(batch)

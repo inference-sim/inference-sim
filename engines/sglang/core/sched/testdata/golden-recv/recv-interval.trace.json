@@ -1,0 +1,19 @@
+{
+ "description": "scheduler_recv_interval 3, a on step 0 and b on step 2: the mode each iteration launched (recv_skipper.py@c4af57ff)",
+ "server_args": {
+  "scheduler_recv_interval": 3
+ },
+ "arrivals": [
+  "a",
+  "",
+  "b"
+ ],
+ "modes": [
+  "EXTEND",
+  "DECODE",
+  "DECODE",
+  "DECODE",
+  "EXTEND",
+  "DECODE"
+ ]
+}
