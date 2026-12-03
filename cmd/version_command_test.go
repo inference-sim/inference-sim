@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"reflect"
 	"regexp"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/engines/sglang/sglangengine"
 	coreengine "github.com/inference-sim/inference-sim/engines/vllm/vllmengine"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/version"
 	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 )
 
@@ -76,9 +76,9 @@ func TestVersionCommandPrintsTheCommitsTheBuildRuns(t *testing.T) {
 // kernel's may be older and is not interchangeable with it.
 func TestVersionJSONReportsEachEnginesPinsAndRoles(t *testing.T) {
 	withBundledStack(t)
-	var doc versionDocument
-	if err := json.Unmarshal([]byte(runVersion(t, true)), &doc); err != nil {
-		t.Fatalf("the output is not JSON: %v", err)
+	doc, err := version.Parse("blis version --json", []byte(runVersion(t, true)))
+	if err != nil {
+		t.Fatalf("the output does not satisfy the version contract: %v", err)
 	}
 	built := builtEngines()
 	if len(doc.Engines) != len(built) {
@@ -138,18 +138,6 @@ func TestVersionJSONReportsEachEnginesPinsAndRoles(t *testing.T) {
 		t.Errorf("SGLang roles = %v, want the engine's declaration %v", sglang.Roles, want)
 	}
 
-	for _, m := range doc.Engines {
-		if m.Kind == "" || m.Version == "" || m.Commit == "" ||
-			m.KernelBehaviourVersion == "" || m.KernelBehaviourCommit == "" || len(m.Roles) == 0 {
-			t.Errorf("record %+v leaves a field a caller needs empty", m)
-		}
-		for role := range m.Roles {
-			if !m.Roles[role].Valid() {
-				t.Errorf("%s reports the role %q, which the deployment contract does not define", m.Kind, m.Roles[role])
-			}
-		}
-	}
-
 	// Sorted by kind, so two runs of the same build are byte-identical (X6).
 	if kinds := []string{doc.Engines[0].Kind, doc.Engines[1].Kind}; !reflect.DeepEqual(kinds, []string{"sglang", "vllm"}) {
 		t.Errorf("kinds are ordered %v, want sorted", kinds)
@@ -162,7 +150,10 @@ func TestVersionJSONOmitsLLMDWithoutAStack(t *testing.T) {
 	prev := bundledStack
 	SetBundledStack(nil)
 	t.Cleanup(func() { SetBundledStack(prev) })
-	doc := versionDocumentOf(revisionsFrom(nil), engineModels())
+	doc, err := version.Parse("blis version --json", []byte(runVersion(t, true)))
+	if err != nil {
+		t.Fatalf("a build with no stack writes a document the contract refuses: %v", err)
+	}
 	if doc.LLMD != nil {
 		t.Errorf("a build with no stack reports llm-d %+v", doc.LLMD)
 	}

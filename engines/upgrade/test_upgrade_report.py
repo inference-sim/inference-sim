@@ -5,6 +5,7 @@ Run: python3 -I engines/upgrade/test_upgrade_report.py
 """
 
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -100,6 +101,36 @@ class TestFieldDemand(unittest.TestCase):
         self.assertEqual([r["points"] for r in d["demand"]], [11, 7, 5])
 
 
+class FakeFieldGenerator:
+    """What new_field_list uses of an engine's gen_fields: one call, field_keys, which raises
+    SystemExit when it cannot read the tree."""
+    def __init__(self, keys=None, refusal=None):
+        self.keys, self.refusal = keys, refusal
+
+    def field_keys(self, src, status):
+        if self.refusal:
+            raise SystemExit(self.refusal)
+        return self.keys
+
+
+class TestNewFieldList(unittest.TestCase):
+    # #2779 item 3: without --new-fields the field diff was the old list against itself, {} with no word.
+    def test_the_new_fields_come_from_the_source_with_the_status_at_the_pin(self):
+        old = [field("a", type="boolean", covered=["true"]), field("gone", "not_modelled")]
+        new = ur.new_field_list(FakeFieldGenerator([("config", "a"), ("config", "added"), ("env", "VLLM_X")]), "src", {}, old)
+        self.assertEqual(new, [field("a", type="boolean", covered=["true"]), field("added", "unstatused"),
+                               field("VLLM_X", "unstatused", "env")])
+        d = ur.field_demand(old, new, {})
+        self.assertEqual([f["name"] for f in d["added"]], ["added", "VLLM_X"])
+        self.assertEqual(d["removed"], [{"name": "gone", "source": "config"}])
+
+    def test_a_tree_the_generator_cannot_read_fails_with_a_message(self):
+        with self.assertRaises(SystemExit) as e:
+            ur.new_field_list(FakeFieldGenerator(refusal="gen_fields: dynamic_reads entries missing"), "src", {}, [])
+        self.assertIn("--new-fields", str(e.exception))
+        self.assertIn("gen_fields: dynamic_reads entries missing", str(e.exception))
+
+
 def table(**paths):
     return {"paths": [{"path": p, "code_id": cid, "functions": [{"id": k, "hash": h} for k, h in fns.items()]}
                       for p, (cid, fns) in paths.items()]}
@@ -134,6 +165,75 @@ class TestSourceDiff(unittest.TestCase):
         d = ur.source_diff(derived, ["vllm/v1/a.py", "vllm/other.py"], [], None)
         self.assertEqual(d["ported_files_changed"], [{"upstream": "vllm/v1/a.py", "files": ["a.go", "b.go"]}])
         self.assertEqual(ur.source_diff(derived, [], [], None)["ported_files_changed"], [])
+
+
+def git(d, *args):
+    subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"] + list(args),
+                   check=True, capture_output=True)
+
+
+class TestUpstreamChanges(unittest.TestCase):
+    # #2779 item 4: tiering/async_lookup.py moved to kv_offload/async_lookup.py (R100); the ported
+    # file's header names the old path, which --name-only does not list.
+    def test_a_renamed_upstream_file_is_reported_with_its_new_path(self):
+        old, new = "vllm/v1/kv_offload/tiering/async_lookup.py", "vllm/v1/kv_offload/async_lookup.py"
+        with tempfile.TemporaryDirectory() as d:
+            git(d, "init", "-q")
+            for rel, text in ((old, "def lookup():\n    return 1\n" * 20), ("vllm/a.py", "x = 1\n"), ("vllm/b.py", "y = 1\n")):
+                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                with open(os.path.join(d, rel), "w") as f:
+                    f.write(text)
+            git(d, "add", "-A")
+            git(d, "commit", "-qm", "pin")
+            pin = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+            git(d, "mv", old, new)
+            with open(os.path.join(d, "vllm/a.py"), "w") as f:
+                f.write("x = 2\n")
+            git(d, "commit", "-qam", "move")
+            changed, renames = ur.upstream_changes(d, pin, "HEAD")
+        self.assertEqual(sorted(changed), ["vllm/a.py", old])
+        self.assertEqual(renames, {old: new})
+        derived = {old: ["core/connector/tiering/asynclookup.go"], "vllm/b.py": ["b.go"]}
+        self.assertEqual(ur.source_diff(derived, changed, [], None, renames)["ported_files_changed"],
+                         [{"upstream": old, "renamed_to": new, "files": ["core/connector/tiering/asynclookup.go"]}])
+
+
+class TestCitedFiles(unittest.TestCase):
+    # #2779 item 5: BLIS cites upstream files in comments, not only in "Derived from" headers.
+    TEXTS = {"core/kv/capacity.go": "// Original to blis-vllm.\n// per group (vllm/v1/core/kv_cache_planning.py:896-1017)\n"
+                                    "var x = \"vllm/not_a_comment.py\"\n",
+             "core/kv/pool.go": "// Derived from vllm/v1/core/block_pool.py at vLLM v0.33.0 (abc).\n"
+                                "// see vllm/v1/core/block_pool.py:10 and vllm/v1/core/kv_cache_planning.py\n",
+             "core/x.go": "\t// vllm/v1/simple_kv_offload/manager.py:40, vllm/v1/unchanged.py\n"}
+
+    def test_cited_files_are_read_from_comments_only(self):
+        self.assertEqual(ur.cited_files(self.TEXTS), {
+            "vllm/v1/core/block_pool.py": ["core/kv/pool.go"],
+            "vllm/v1/core/kv_cache_planning.py": ["core/kv/capacity.go", "core/kv/pool.go"],
+            "vllm/v1/simple_kv_offload/manager.py": ["core/x.go"],
+            "vllm/v1/unchanged.py": ["core/x.go"]})
+
+    def test_changed_cited_files_are_their_own_section_without_the_ported_ones(self):
+        changed = ["vllm/v1/core/block_pool.py", "vllm/v1/core/kv_cache_planning.py", "vllm/v1/simple_kv_offload/manager.py",
+                   "vllm/not_a_comment.py"]
+        d = ur.source_diff(ur.derived_files(self.TEXTS), changed, [], None, {}, ur.cited_files(self.TEXTS))
+        self.assertEqual(d["ported_files_changed"], [{"upstream": "vllm/v1/core/block_pool.py", "files": ["core/kv/pool.go"]}])
+        self.assertEqual(d["cited_files_changed"], [
+            {"upstream": "vllm/v1/core/kv_cache_planning.py", "files": ["core/kv/capacity.go", "core/kv/pool.go"]},
+            {"upstream": "vllm/v1/simple_kv_offload/manager.py", "files": ["core/x.go"]}])
+
+    def test_a_block_comment_citation_is_read(self):
+        # Review of #2780: a /* ... */ comment is a comment too.
+        texts = {"core/y.go": "package y\n/* follows vllm/v1/worker/gpu_input_batch.py */\nvar s = \"vllm/in_a_string.py\"\n"}
+        self.assertEqual(ur.cited_files(texts), {"vllm/v1/worker/gpu_input_batch.py": ["core/y.go"]})
+
+    def test_a_file_cited_by_its_new_name_after_a_rename_is_reported(self):
+        # Review of #2780: changed_files holds the path at the pin; a comment may already name the new path.
+        texts = {"core/z.go": "package z\n// see vllm/v1/kv_offload/async_lookup.py\n"}
+        d = ur.source_diff({}, ["vllm/v1/kv_offload/tiering/async_lookup.py"], [], None,
+                           {"vllm/v1/kv_offload/tiering/async_lookup.py": "vllm/v1/kv_offload/async_lookup.py"},
+                           ur.cited_files(texts))
+        self.assertEqual(d["cited_files_changed"], [{"upstream": "vllm/v1/kv_offload/async_lookup.py", "files": ["core/z.go"]}])
 
 
 class TestModels(unittest.TestCase):

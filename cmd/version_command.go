@@ -10,8 +10,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/inference-sim/inference-sim/internal/stack"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/version"
 )
 
 // bundledStack is the repository's stack.json compiled into the binary (main.go embeds it):
@@ -42,45 +42,13 @@ func llmdCommit() string {
 	return ""
 }
 
-// engineReport is one engine kind as this build runs it: the engine's own upstream release and
-// commit, the release whose engine behaviour the cost model runs (the same pair when the engine's
-// rules encode its own release), and the deployment roles the engine can run.
-type engineReport struct {
-	Kind string `json:"kind"`
-	// Version is the upstream release this build runs for Kind, and Commit the commit it names:
-	// the pair stack.json records and every Result's engine record states. The engine's rules
-	// were ported from this tree.
-	Version string `json:"version"`
-	Commit  string `json:"commit"`
-	// KernelBehaviourVersion is the release whose engine behaviour this build runs for Kind, and
-	// KernelBehaviourCommit the commit it names. An engine whose rules encode its own release
-	// reports the same pair as Version and Commit; one whose cost model runs a different release
-	// names that release.
-	KernelBehaviourVersion string `json:"kernel_behaviour_version"`
-	KernelBehaviourCommit  string `json:"kernel_behaviour_commit"`
-	// Roles are the deployment roles this build can run the kind in: a colocated pool, or one
-	// side of a prefill/decode deployment.
-	Roles []deployment.Role `json:"roles"`
-}
-
-// versionDocument is `blis version --json`'s document. It is the build's identity plus the
-// engines it runs: the same facts the text form prints, addressed by name rather than by line.
-type versionDocument struct {
-	InferenceSim string `json:"inference_sim"`
-	Substrate    string `json:"substrate"`
-	// Engines is one record per engine kind this build runs, sorted by kind.
-	Engines []engineReport `json:"engines"`
-	// LLMD is the llm-d release the router fork is based on, and that fork's commit. Absent for
-	// a build with no compiled-in stack, which reports the simulator and substrate alone.
-	LLMD *versionLLMD `json:"llm_d,omitempty"`
-}
-
-// versionLLMD is the llm-d release a build's router fork is based on.
-type versionLLMD struct {
-	Version    string `json:"version"`
-	Commit     string `json:"commit"`
-	RouterFork string `json:"router_fork"`
-}
+// `blis version --json` writes the document contracts/spec/version defines (SUB-19): the
+// aliases below keep its names short in this package while the definition stays in one place.
+type (
+	engineReport    = version.Engine
+	versionDocument = version.Document
+	versionLLMD     = version.LLMD
+)
 
 var versionJSON bool
 
@@ -97,8 +65,7 @@ var versionCmd = &cobra.Command{
 		"the inference-sim release that runs it. With --json the output is " +
 		"{\"inference_sim\", \"substrate\", \"engines\": [{\"kind\", \"version\", \"commit\", " +
 		"\"kernel_behaviour_version\", \"kernel_behaviour_commit\", \"roles\"}], \"llm_d\"}, with " +
-		"one engine record per kind, sorted by kind. The JSON shape is not a published contract " +
-		"until a SUB-19 schema under substrate/contracts/spec defines it.",
+		"one engine record per kind, sorted by kind.",
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/schema"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/version"
 )
 
 // The commands the applications read the document schemas through (design §5, SUB-19):
@@ -116,6 +117,13 @@ var validators = map[string]func(path string) (findings []string, err error){
 			return nil, err
 		}
 		return problemLines(w.Validate().Errors()), nil
+	},
+	"version": func(path string) ([]string, error) {
+		d, err := version.Decode(path)
+		if err != nil {
+			return nil, err
+		}
+		return problemLines(d.Validate().Errors()), nil
 	},
 }
 
