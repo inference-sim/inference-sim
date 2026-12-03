@@ -143,7 +143,12 @@ func forwardAt(recs []StepRecord, mode Mode) []int {
 func TestRequestLifecycleRounds(t *testing.T) {
 	g := newRig(t, nil, nil)
 	a := arrival("a", 1, 10, 3, 1000)
-	g.run(8, g.both(a), g.both(a))
+	g.step(g.both(a)[0], g.both(a)[0])
+	pr := g.p.pd.pf.bootstrap.Slice()[0]
+	g.run(7, g.both(a), g.both(a))
+	if pr.FinishedReason != "length" || !pr.C.Finished {
+		t.Errorf("the prefill request ended %q (finished %v), want finished by length: the handoff token is its only one", pr.FinishedReason, pr.C.Finished)
+	}
 
 	if got := finishedAt(g.pr, "a"); got != 3 {
 		t.Errorf("prefill finished the request in round %d, want 3", got)
@@ -163,6 +168,9 @@ func TestRequestLifecycleRounds(t *testing.T) {
 	// max_new_tokens 3: the prefill's token, then one decoded in each of rounds 3 and 4.
 	if got := finishedAt(g.dr, "a"); got != 4 {
 		t.Errorf("decode finished the request in round %d, want 4", got)
+	}
+	if st := g.p.State(); st.Protected != 0 {
+		t.Errorf("prefill holds %d protected tokens at the end: a finished request must unlock its prefix", st.Protected)
 	}
 	if st := g.p.State(); st.AvailableTokens+st.Evictable != 400 {
 		t.Errorf("prefill pool holds %d tokens at the end", st.AvailableTokens+st.Evictable)
@@ -250,7 +258,11 @@ func TestNonLastSendEndsOnPageAndWithinProtectedPrefix(t *testing.T) {
 // When the metadata rows run out a request that has bootstrapped waits for one, and the waiting
 // requests get rows in queue order as rows are freed.
 func TestMetadataRowsAreGivenInQueueOrder(t *testing.T) {
-	g := newRig(t, nil, func(side string, c *Config) { c.PD.MetadataBufferSize = 1 })
+	g := newRig(t, nil, func(side string, c *Config) {
+		if side == "prefill" {
+			c.PD.MetadataBufferSize = 1
+		}
+	})
 	pa := map[int][]Arrival{0: {arrival("a", 1, 8, 1, 1000), arrival("b", 2, 8, 1, 1001), arrival("c", 3, 8, 1, 1002)}}
 	g.run(14, pa, pa)
 	fa, fb, fc := finishedAt(g.pr, "a"), finishedAt(g.pr, "b"), finishedAt(g.pr, "c")
@@ -361,14 +373,14 @@ func TestDecodePreallocationStopsAtTheFirstRefusal(t *testing.T) {
 
 // Two requests that both fit are admitted in one pass, each reserving room for the other: with 100
 // tokens and 16 reserved per active request, prompts of 30 and 30 fit (30+16, then 30+16+16... ) but
-// a third of 30 does not.
+// a third of 6 does not (6+16 against the 8 left).
 func TestDecodeAdmissionReservesForEachAdmittedRequest(t *testing.T) {
 	g := newRig(t, nil, func(side string, c *Config) {
 		if side == "decode" {
 			c.MaxTotalNumTokens, c.MaxReqLen, c.MaxReqInputLen = 100, 99, 95
 		}
 	})
-	all := map[int][]Arrival{0: {arrival("a", 1, 30, 1, 1000), arrival("b", 2, 30, 1, 1001), arrival("c", 3, 30, 1, 1002)}}
+	all := map[int][]Arrival{0: {arrival("a", 1, 30, 1, 1000), arrival("b", 2, 30, 1, 1001), arrival("c", 3, 6, 1, 1002)}}
 	g.run(2, all, all)
 	var rids []string
 	for _, m := range g.dr[1].Metadata {
@@ -594,5 +606,157 @@ func TestPDRefusalsAreNamed(t *testing.T) {
 		if _, err := New(cfg, tree, alloc, pool, 1, WithBackend(disagg.NewFabric(nil).Prefill())); err != nil {
 			t.Errorf("%s node: %v", mode, err)
 		}
+	}
+}
+
+// A sender that fails while its request waits for admission aborts the request, which frees its
+// metadata row (resolve_waiting_queue_bootstrap, prefill.py:737-764).
+func TestWaitingRequestWhoseSenderFailsIsAborted(t *testing.T) {
+	fab := disagg.NewFabric(map[int64]disagg.Delays{1000: {Connect: 1, Dest: 1, Transfer: 9}, 1001: {Connect: 1, Dest: 1, Transfer: 9}})
+	cfg := pdBase("prefill")
+	cfg.ReqPoolSize, cfg.PPMaxMicroBatchSize = 1, 1
+	p := newNode(t, cfg, fab.Prefill())
+	d := newNode(t, pdBase("decode"), fab.Decode())
+	arr := []Arrival{arrival("a", 1, 8, 1, 1000), arrival("b", 2, 8, 1, 1001)}
+	var waiting []string
+	for round := 0; round < 4; round++ {
+		var pa []Arrival
+		if round == 0 {
+			pa = arr
+		}
+		if _, err := p.StepPrefill(pa, round); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.StepDecode(pa, round); err != nil {
+			t.Fatal(err)
+		}
+		waiting = p.State().Waiting
+	}
+	if !slices.Equal(waiting, []string{"b"}) {
+		t.Fatalf("waiting %v, want [b] behind the one request row", waiting)
+	}
+	p.pd.pf.waitBySeqFor(t, "b").pd.sender.Abort()
+	rec, err := p.StepPrefill(nil, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(rec.Finished, "b") || len(rec.After.Waiting) != 0 {
+		t.Fatalf("finished %v waiting %v, want b aborted and gone", rec.Finished, rec.After.Waiting)
+	}
+}
+
+func (p *pdPrefill) waitBySeqFor(t *testing.T, rid string) *Req {
+	t.Helper()
+	for _, r := range p.waitBySeq {
+		if r.RID() == rid {
+			return r
+		}
+	}
+	t.Fatalf("%s is not waiting", rid)
+	return nil
+}
+
+// A decode node with one request row and no spare rows admits the next request only when the
+// first has left.
+func TestDecodePreallocationWaitsForARequestRow(t *testing.T) {
+	g := newRig(t, nil, func(side string, c *Config) {
+		if side == "decode" {
+			c.ReqPoolSize, c.PD.ExtraSlots, c.MaxRunningRequests, c.PPMaxMicroBatchSize = 1, 0, 1, 1
+		}
+	})
+	pa := map[int][]Arrival{0: {arrival("a", 1, 8, 2, 1000), arrival("b", 2, 8, 2, 1001)}}
+	g.run(14, pa, pa)
+	fa, fb := finishedAt(g.dr, "a"), finishedAt(g.dr, "b")
+	if !(fa > 0 && fb > fa) {
+		t.Fatalf("decode finished a,b in rounds %d,%d, want a first", fa, fb)
+	}
+	for i, r := range g.dr {
+		if len(r.After.Running) > 1 {
+			t.Errorf("round %d: %d running with one row", i, len(r.After.Running))
+		}
+	}
+}
+
+// Requests whose KV has landed run only as far as the running batch has room: three transferred
+// requests with room for two leave one waiting.
+func TestPrebuiltBatchRespectsTheRunningLimit(t *testing.T) {
+	g := newRig(t, nil, func(side string, c *Config) {
+		if side == "decode" {
+			c.MaxRunningRequests = 2
+		}
+	})
+	pa := map[int][]Arrival{0: {arrival("a", 1, 8, 6, 1000), arrival("b", 2, 8, 6, 1001), arrival("c", 3, 8, 6, 1002)}}
+	g.run(5, pa, pa)
+	if got := g.dr[4].After.Running; len(got) != 2 {
+		t.Fatalf("%d running, want 2", len(got))
+	}
+	if got := g.dr[4].After.Waiting; !slices.Equal(got, []string{"c"}) {
+		t.Fatalf("waiting %v, want [c]", got)
+	}
+}
+
+// The counters the oracle records: the tokens of the requests waiting to be preallocated, and those
+// of the requests being received.
+func TestDecodeQueueTokenCounters(t *testing.T) {
+	g := newRig(t, nil, nil)
+	a := arrival("a", 1, 10, 2, 1000)
+	g.run(4, g.both(a), g.both(a))
+	if got := g.dr[0].After.PD; got.PreallocTokens != 10 || got.PreAllocatedTokens != 0 {
+		t.Errorf("round 0: %+v, want 10 tokens waiting to be preallocated", got)
+	}
+	if got := g.dr[1].After.PD; got.PreallocTokens != 0 || got.PreAllocatedTokens != 10 {
+		t.Errorf("round 1: %+v, want 10 tokens preallocated", got)
+	}
+	if got := g.dr[3].After.PD; got.PreallocTokens != 0 || got.PreAllocatedTokens != 0 {
+		t.Errorf("round 3: %+v, want none once received", got)
+	}
+}
+
+// A preallocation takes whole pages (decode.py:2928-2938).
+func TestRequiredAllocTokensIsWholePages(t *testing.T) {
+	cfg := pdBase("decode")
+	cfg.PageSize = 4
+	s := newNode(t, cfg, disagg.NewFabric(nil).Decode())
+	for _, tc := range []struct{ fill, prefix, want int }{{10, 0, 12}, {12, 0, 12}, {13, 0, 16}, {10, 4, 8}} {
+		if got := s.requiredAllocTokens(tc.fill, tc.prefix); got != tc.want {
+			t.Errorf("fill %d prefix %d: %d, want %d", tc.fill, tc.prefix, got, tc.want)
+		}
+	}
+	s1 := newNode(t, pdBase("decode"), disagg.NewFabric(nil).Decode())
+	if got := s1.requiredAllocTokens(10, 3); got != 7 {
+		t.Errorf("page size 1: %d, want 7", got)
+	}
+}
+
+// A request without a room, in a decode node, is rejected at the door as in the prefill node.
+func TestDecodeRejectsARequestWithoutARoom(t *testing.T) {
+	s := newNode(t, pdBase("decode"), disagg.NewFabric(nil).Decode())
+	rec, err := s.StepDecode([]Arrival{{RID: "x", Prompt: pdPrompt(1, 5), MaxNewTokens: 2, IgnoreEOS: true}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(rec.Finished, []string{"x"}) || len(rec.After.PD.PreallocQueue) != 0 {
+		t.Fatalf("finished %v queue %v, want the request rejected", rec.Finished, rec.After.PD.PreallocQueue)
+	}
+}
+
+// A decode node with one metadata row sends one destination at a time: the next goes out in the
+// round after the first request's KV landed and freed the row.
+func TestDecodeDestinationsWaitForAMetadataRow(t *testing.T) {
+	g := newRig(t, nil, func(side string, c *Config) {
+		if side == "decode" {
+			c.PD.MetadataBufferSize = 1
+		}
+	})
+	pa := map[int][]Arrival{0: {arrival("a", 1, 8, 1, 1000), arrival("b", 2, 8, 1, 1001)}}
+	g.run(10, pa, pa)
+	var rounds []int
+	for i, r := range g.dr {
+		for range r.Metadata {
+			rounds = append(rounds, i)
+		}
+	}
+	if !slices.Equal(rounds, []int{1, 4}) {
+		t.Fatalf("destinations sent in rounds %v, want [1 4]", rounds)
 	}
 }

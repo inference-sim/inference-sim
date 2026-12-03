@@ -394,6 +394,375 @@
       "old": "        if isinstance(n, ast.If) and is_type_checking(n.test):\n            skip.update",
       "new": "        if False:\n            skip.update",
       "suite": "platform-reads"
+    },
+    {
+      "id": "PD1",
+      "guards": "the prefill bootstrap limit is inclusive (prefill.py:586-594)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "if len(r.C.OriginInputIDs) > p.maxInputLen {",
+      "new": "if len(r.C.OriginInputIDs) >= p.maxInputLen {",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD2",
+      "guards": "max_bootstrap_input_len reserves shard*page + 3 tokens (prefill.py:213-220)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "floorDiv(capacity-shardSize*pageSize-3, pageSize)",
+      "new": "floorDiv(capacity-shardSize*pageSize-2, pageSize)",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD3",
+      "guards": "a waiting request whose sender failed is aborted (prefill.py:737-764)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "\t\tif poll == disagg.Failed {\n\t\t\ts.handleBootstrapFailure(r)\n\t\t\tcontinue\n\t\t}\n\t\tp.waitWatch",
+      "new": "\t\tif poll == disagg.Success {\n\t\t\ts.handleBootstrapFailure(r)\n\t\t\tcontinue\n\t\t}\n\t\tp.waitWatch",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD4",
+      "guards": "a send that is not the last drops the partial last page (prefill.py:1790-1800)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "end -= end % ps",
+      "new": "_ = ps",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD5",
+      "guards": "a send that is not the last stays within the protected prefix (prefill.py:150-163)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "return min(end, r.C.KV.CacheProtectedLen)",
+      "new": "return end",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD6",
+      "guards": "the metadata row carries the bootstrap room (utils.py:917-1000)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "Room: *r.BootstrapRoom})\n\t}\n\tsender",
+      "new": "Room: 0})\n\t}\n\tsender",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD7",
+      "guards": "the last segment is sent once prefill is complete (prefill.py:1330-1340)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "if !r.PendingBootstrap {\n\t\t\ts.sendKVChunk(r, true, nil)",
+      "new": "if r.PendingBootstrap {\n\t\t\ts.sendKVChunk(r, true, nil)",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD8",
+      "guards": "each chunk's KV is sent before the next is admitted (prefill.py:1690-1711)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "s.sendKVChunk(r, false, nil)",
+      "new": "_ = r",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD9",
+      "guards": "a finished transfer finishes the request and frees its KV (prefill.py:1493-1500)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "r.FinishedReason, r.C.Finished = \"length\", true",
+      "new": "_ = r",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD10",
+      "guards": "a bootstrapped request without a metadata row retries when one is free (prefill.py:652-668)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "if len(p.blocked) > 0 && s.pd.meta.AvailableSize() > 0 {",
+      "new": "if len(p.blocked) > 0 && s.pd.meta.AvailableSize() > 1 {",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD11",
+      "guards": "a finished request frees its metadata row (prefill.py:222-234)",
+      "file": "core/sched/disagg_prefill.go",
+      "old": "s.pd.meta.Free(r.MetadataBufferIndex)",
+      "new": "_ = r",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD12",
+      "guards": "a request without a bootstrap room is rejected (scheduler.py:3469-3482)",
+      "file": "core/sched/scheduler.go",
+      "old": "if s.pd != nil && r.BootstrapRoom == nil &&",
+      "new": "if s.pd != nil && false &&",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD13",
+      "guards": "admission stops at the first request that does not fit (decode.py:1900-1930)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "if admission > allocatable {\n\t\t\tbreak",
+      "new": "if admission > allocatable {\n\t\t\tcontinue",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD14",
+      "guards": "admission is inclusive of the free tokens (decode.py:1895-1930)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "if admission > allocatable {",
+      "new": "if admission >= allocatable {",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD15",
+      "guards": "the budget reserves the larger of the active reservation and the single-request need (decode.py:2785-2843)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "s.alloc.AvailableSize() - max(reserved, need)",
+      "new": "s.alloc.AvailableSize() - max(reserved, need-need)",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD16",
+      "guards": "admission keeps num_reserved_decode_tokens beside the allocation (decode.py:632-642)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "max(allocated+s.cfg.PD.NumReservedDecodeTokens,",
+      "new": "max(allocated,",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD17",
+      "guards": "running requests give back their tokens at admission (decode.py:632-642)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "+min(r.MaxNewTokens, s.cfg.ClipMaxNewTokens)-retractable)",
+      "new": "+min(r.MaxNewTokens, s.cfg.ClipMaxNewTokens))",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD18",
+      "guards": "the reservation counts the requests being admitted (decode.py:2720-2735)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "len(s.waiting) + extraReserved",
+      "new": "len(s.waiting)",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD19",
+      "guards": "the budget is refreshed after each admission (decode.py:1990-2000)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "s.allocatableTokenBudgets(retractable, len(admitted)+1)",
+      "new": "s.allocatableTokenBudgets(retractable, len(admitted))",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD20",
+      "guards": "the reservation is num_reserved_decode_tokens per active request (decode.py:2754-2759)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "return s.cfg.PD.NumReservedDecodeTokens * s.activeReqCount(extraReserved)",
+      "new": "return s.activeReqCount(extraReserved)",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD21",
+      "guards": "admission needs a free metadata row (decode.py:1790-1795)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "if s.pd.meta.AvailableSize() <= 0 {",
+      "new": "if s.pd.meta.AvailableSize() < 0 {",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD22",
+      "guards": "admission needs a free request row (decode.py:1822-1824)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "if s.pool.AvailableSize() <= 0 {",
+      "new": "if s.pool.AvailableSize() < 0 {",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD23",
+      "guards": "the decode loop polls every polling-interval iterations (decode.py:4569-4597)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "d.pollingCount = (d.pollingCount + 1) % s.cfg.PD.DecodePollingInterval",
+      "new": "d.pollingCount = d.pollingCount % s.cfg.PD.DecodePollingInterval",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD24",
+      "guards": "the running batch holds at most min(pool size, max_running_requests) (decode.py:4396-4402)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "batchSize := min(s.pool.Size(), s.cfg.MaxRunningRequests)",
+      "new": "batchSize := s.pool.Size() + 4",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD25",
+      "guards": "the metadata row's room is validated on commit (decode.py:3436-3470)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "if row.Room != *r.BootstrapRoom {",
+      "new": "if row.Room == *r.BootstrapRoom {",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD26",
+      "guards": "the prefill's first token is the request's first output (decode.py:3484-3519)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "r.C.OutputIDs = append(r.C.OutputIDs, row.OutputID)",
+      "new": "_ = row",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD27",
+      "guards": "a preallocated request's extend_end is its committed length (decode.py:3103)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "r.ExtendEnd = r.C.KV.KVCommittedLen\n\treturn kv",
+      "new": "r.ExtendEnd = 0\n\treturn kv",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD28",
+      "guards": "a request leaving the preallocation queue stops counting its tokens (decode.py:2670-2674)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "d.preallocTokens -= dr.preFill",
+      "new": "_ = dr",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD29",
+      "guards": "the destination covers the whole prompt (decode.py:2095-2115)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "kvToPageIndices(row[0:fill], s.cfg.PageSize)",
+      "new": "kvToPageIndices(row[0:fill-1], s.cfg.PageSize)",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD30",
+      "guards": "a preallocation takes whole pages (decode.py:2928-2938)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "return (kvToPageNum(fillLen, ps) - kvToPageNum(prefixLen, ps)) * ps",
+      "new": "return kvToPageNum(fillLen, ps) - kvToPageNum(prefixLen, ps)",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD31",
+      "guards": "a request finished by the prefill's token frees its KV (batch_result_processor.py:190-210)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "if r.Finished() {\n\t\t\ts.releaseKVCache(r, true)\n\t\t}",
+      "new": "if r.Finished() {\n\t\t\t_ = r\n\t\t}",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD32",
+      "guards": "a preallocated request's KV is committed (decode.py:2979)",
+      "file": "core/sched/disagg_decode.go",
+      "old": "r.C.KV.KVCommittedLen = fill\n",
+      "new": "_ = fill\n",
+      "suite": "go",
+      "package": "./core/sched"
+    },
+    {
+      "id": "PD33",
+      "guards": "the metadata gate holds a Success whose row is not written (utils.py:347-361)",
+      "file": "core/disagg/metadata.go",
+      "old": "if poll == Success && row.Room == 0 {",
+      "new": "if poll == Success && row.Room == 99 {",
+      "suite": "go",
+      "package": "./core/disagg"
+    },
+    {
+      "id": "PD34",
+      "guards": "metadata rows return to the back of the queue (utils.py:639-640)",
+      "file": "core/disagg/metadata.go",
+      "old": "a.free = append(a.free, i)",
+      "new": "a.free = append([]int{i}, a.free...)",
+      "suite": "go",
+      "package": "./core/disagg"
+    },
+    {
+      "id": "PD35",
+      "guards": "request rows return to the back of the decode pool's free list (decode.py:318-321)",
+      "file": "core/disagg/decodepool.go",
+      "old": "p.free = append(p.free, *req.KV.ReqPoolIdx)",
+      "new": "p.free = append([]int{*req.KV.ReqPoolIdx}, p.free...)",
+      "suite": "go",
+      "package": "./core/disagg"
+    },
+    {
+      "id": "PD36",
+      "guards": "the scenario sender is Transferring until the delay has passed",
+      "file": "core/disagg/scenario.go",
+      "old": "case now < s.r.lastSendRound+d.Transfer:\n\t\treturn Transferring",
+      "new": "case now <= s.r.lastSendRound+d.Transfer:\n\t\treturn Transferring",
+      "suite": "go",
+      "package": "./core/disagg"
+    },
+    {
+      "id": "PD37",
+      "guards": "the scenario receiver is Bootstrapping until the connect delay has passed",
+      "file": "core/disagg/scenario.go",
+      "old": "case !c.booted || now < c.created+d.Connect:",
+      "new": "case !c.booted || now <= c.created+d.Connect:",
+      "suite": "go",
+      "package": "./core/disagg"
+    },
+    {
+      "id": "PD38",
+      "guards": "a segment with no pages goes only as the last (oracle/run_pd.py)",
+      "file": "core/disagg/scenario.go",
+      "old": "return numPages > 0 || lastChunk",
+      "new": "return numPages > 0",
+      "suite": "go",
+      "package": "./core/disagg"
+    },
+    {
+      "id": "PD39",
+      "guards": "a request nothing happened to is not polled again (gate 7)",
+      "file": "core/disagg/watch.go",
+      "old": "\tcase next == Never:\n\tcase next == Unknown",
+      "new": "\tcase next == Never:\n\t\tw.Dirty(seq)\n\tcase next == Unknown",
+      "suite": "go",
+      "package": "./core/disagg"
+    },
+    {
+      "id": "PD40",
+      "guards": "a delay's timer fires at its round (gate 7)",
+      "file": "core/disagg/watch.go",
+      "old": "for len(w.timers) > 0 && w.timers[0].round <= now {",
+      "new": "for len(w.timers) > 0 && w.timers[0].round < now {",
+      "suite": "go",
+      "package": "./core/disagg"
+    },
+    {
+      "id": "PD41",
+      "guards": "the watch names requests in queue order",
+      "file": "core/disagg/watch.go",
+      "old": "slices.Sort(out)",
+      "new": "_ = out",
+      "suite": "go",
+      "package": "./core/disagg"
     }
   ],
   "known_gaps": {
