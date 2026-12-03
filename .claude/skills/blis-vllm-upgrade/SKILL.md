@@ -32,8 +32,9 @@ The upgrade is done only when ALL of these are true. Never defer one to a follow
 
 - Resolve the input to a full commit. Read the old pin from `stack.json`. One build runs one vLLM commit (LIF-6, `cmd/engine_select.go`), and a scenario states no engine version. So a model that needs a newer vLLM needs this skill, a full upgrade for every model. Older releases stay available through older inference-sim tags, so there is no compat engine to keep.
 - Write the metric manifest for the new commit. Run it from `engines/vllm/`, because its default paths are relative to that directory: `go run ./cmd/metricsmanifest -vllm <vllm@new> -out <manifest>`. It fails on a metric family that `engines/vllm/cmd/metricsmanifest/classes.json` does not classify; classify it first.
+- Write the kernel implementations table for the new commit, from `engines/vllm/`: `python3 -I kernels/regen.py <new tag or commit> --out <kernel_impls.json>`. Without it the report compares the committed table with itself, and the kernel and coefficient parts come out empty.
 - Run the upgrade report against a vLLM checkout at the new commit (Python 3.10 or newer, because vLLM's source uses `match`):
-  `python3 -I engines/upgrade/upgrade_report.py --engine vllm --repo . --source <vllm@new> --old-source <vllm@old> --manifest <manifest> --demand <demand.json>`.
+  `python3 -I engines/upgrade/upgrade_report.py --engine vllm --repo . --source <vllm@new> --old-source <vllm@old> --manifest <manifest> --new-kernel-impls <kernel_impls.json> --demand <demand.json>`.
   The `--source` checkout must also hold the old pin. The report derives the new field list from `--source`; `--new-fields` is optional. The generators fail closed on a new upstream structure (for example a new loader, or new config base classes). Fixing them is stage 0 of the upgrade.
   It lists:
   - the surface items added, removed or changed, with "unstatused" for the undecided ones;
@@ -48,6 +49,7 @@ The upgrade is done only when ALL of these are true. Never defer one to a follow
 ### 1. Move the pin (mechanical, one commit)
 
 - The vLLM entry in `stack.json`; `engines/vllm/oracle/requirements.lock`, then `engines/vllm/oracle/lock.sh`; the Upstream record in `engines/vllm/internal/upstream/upstream.go`.
+- Copy the new kernel implementations table over `engines/vllm/kernel_impls.json` (CI checks it: "kernel_impls.json is current for the modelled release").
 - Version strings and provenance headers: `python3 -I tools/reversion/reversion.py <old> <new> --header <old commit> <new commit> --write <files>`.
 - Re-record the oracle goldens at the new commit with the runners (`BLIS_VLLM_ALLOW_GOLDEN_UPDATE=1`, see `engines/vllm/oracle/README.md`). Refresh their provenance from CI's environment with `.github/workflows/oracle-traces-vllm.yml` (`workflow_dispatch`).
 - Run a canary immediately: one `blis run` and one `blis replay` on the new release. If they do not run, that is the first thing to fix, not a follow-up.
