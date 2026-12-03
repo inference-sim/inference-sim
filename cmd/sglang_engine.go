@@ -138,9 +138,9 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	}, nil
 }
 
-// newSGLangEngine builds one SGLang engine from spec over the run's opened data.
-func newSGLangEngine(spec engine.Spec, data *load.Data) (engine.Engine, error) {
-	return sglangengine.FactoryFor(sglangHost{data: data}).New(spec)
+// sglangFactory is the SGLang engine's factory over the run's opened data.
+func sglangFactory(data *load.Data) engine.Factory {
+	return sglangengine.FactoryFor(sglangHost{data: data})
 }
 
 // sglangEngineRelease is the SGLang release this binary runs, as the SGLang engine records it.

@@ -172,7 +172,7 @@ func roleRefusal(r deployment.Role, served []engine.Role) string {
 // neutralShape is the deployment's shape as the scenario states it, with no engine block read.
 func neutralShape(modelName string, sc *scenario.Scenario, dep *deployment.Deployment, release string) scenarioShapeT {
 	sh := scenarioShapeT{Roles: make([]deployment.Role, len(dep.Pools)), StatesOffload: dep.StatesOffload(),
-		Model: modelName, Acceptance: sc.Acceptance, WorkloadBinding: sc.Workload, EngineVersion: release,
+		Model: modelName, Acceptance: sc.Acceptance, WorkloadBinding: scenarioWorkloadBinding(sc), EngineVersion: release,
 		Router: dep.Router, Labels: make([]map[string]string, len(dep.Pools)), Dir: kernelScenarioDir}
 	if dep.PDTransfer != nil {
 		sh.PDConnector = dep.PDTransfer.Connector

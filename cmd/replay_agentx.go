@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
 
 	sim "github.com/inference-sim/inference-sim/sim"
@@ -422,3 +423,8 @@ func fmtUs(us int64) string { return strconv.FormatFloat(float64(us)/1e6, 'f', 3
 // generatorWorkload is the workload binding a Result's frame states for its run (result.Generator.Workload): the scenario's, or the one that replaced it. It is read here, with the other reads
 // of a catalog workload binding, so that the Workload field name stays out of the rest of cmd/ (TestCatalogPresets_DuplicateSourceIsGone).
 func generatorWorkload(g result.Generator) *workload.Binding { return g.Workload }
+
+// scenarioWorkloadBinding is the workload a scenario binds itself to, which an acceptance lookup reads
+// for the thinking mode and category the workload states. It is here with the other reader of the
+// scenario's workload field.
+func scenarioWorkloadBinding(sc *scenario.Scenario) *workload.Binding { return sc.Workload }

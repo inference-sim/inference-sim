@@ -8,7 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/inference-sim/inference-sim/engines/vllm/core/kernelmodel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
@@ -113,15 +112,59 @@ func TestSGLangHostBatchBoundIsMaxRunningRequests(t *testing.T) {
 	}
 }
 
-// No rule of vLLM runs on an SGLang scenario: adopting it opens no pool through vLLM's lowering.
-func TestNoVLLMRuleRunsOnAnSGLangRun(t *testing.T) {
-	dir := sglangGateScenarios(t, nil, "sglang-llama-default", "sglang-llama-stated", "sglang-glm-eagle", "sglang-dsr1-h200-tp8")
-	before := kernelmodel.OpensForTest()
-	for _, s := range []string{"sglang-llama-default", "sglang-llama-stated", "sglang-dsr1-h200-tp8"} {
-		adoptedSizing(t, dir, s)
+// Every call from the host into engine code crosses the registry handle of the pool's engine kind,
+// where it is attributed (design X30, rule 4). Adopting an SGLang scenario attributes its calls to
+// SGLang and to no other engine; building a vLLM pool attributes its calls to vLLM.
+func TestEveryCallIntoAnEngineIsAttributedToTheEngineOfThePoolItServed(t *testing.T) {
+	scenarios, _, _ := kernelRepos(t)
+	sgDir := sglangGateScenarios(t, nil, "sglang-llama-default", "sglang-llama-stated", "sglang-glm-eagle")
+	for _, s := range []string{"sglang-llama-default", "sglang-llama-stated"} {
+		engineCalls.Reset()
+		adoptedSizing(t, sgDir, s)
+		calls := engineCalls.Calls()
+		if len(calls) == 0 {
+			t.Fatalf("%s: adopting the pool made no call through the handle", s)
+		}
+		for _, c := range calls {
+			if c.Kind != engineKindSGLang || c.Pool != 0 || !strings.HasSuffix(c.Scenario, s+".yaml") {
+				t.Errorf("%s: call %+v is not an SGLang call for pool 0 of this scenario", s, c)
+			}
+		}
 	}
-	if n := kernelmodel.OpensForTest() - before; n != 0 {
-		t.Errorf("adopting SGLang scenarios opened %d pool(s) through vLLM's lowering and rules", n)
+	// A vLLM pool built through the same host: attributed to vLLM.
+	const vl = "llama-3.1-70b-instruct-h200-fp8-vllm-tp4"
+	adoptedSizing(t, scenarios, vl)
+	engineCalls.Reset()
+	ref, err := selectEngine(filepath.Join(scenarios, vl+".yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := engine.Spec{Kind: ref.Kind, UpstreamVersion: ref.Version, Roots: contractRoots(filepath.Join(scenarios, vl+".yaml")), Pool: 0, Seed: 1}
+	if _, err := newContractEngine(spec, mustRunData()); err != nil {
+		t.Fatal(err)
+	}
+	if k := engineCalls.Kinds(); len(k) != 1 || k[0] != "vllm" {
+		t.Errorf("building a vLLM pool attributed calls to %v", k)
+	}
+}
+
+// Engines of different kinds do not affect each other: what the host adopts of a vLLM pool, and of
+// an SGLang pool, is the same whichever is adopted first and however often the other was adopted
+// between. (Pools in separate deployments, SIM-16, are not yet a thing a run can hold; this checks
+// what a single process can: no state one engine's adoption leaves is read by the other's.)
+func TestAdoptingOneEnginesPoolLeavesAnothersAdoptionUnchanged(t *testing.T) {
+	scenarios, _, _ := kernelRepos(t)
+	sgDir := sglangGateScenarios(t, nil, "sglang-llama-default")
+	const vl = "llama-3.1-70b-instruct-h200-fp8-vllm-tp4"
+	vAlone := adoptedSizing(t, scenarios, vl)
+	sAlone := adoptedSizing(t, sgDir, "sglang-llama-default")
+	for round := 0; round < 2; round++ {
+		if got := adoptedSizing(t, scenarios, vl); got != vAlone {
+			t.Errorf("round %d: the vLLM pool adopts as %+v after an SGLang pool, %+v alone", round, got, vAlone)
+		}
+		if got := adoptedSizing(t, sgDir, "sglang-llama-default"); got != sAlone {
+			t.Errorf("round %d: the SGLang pool adopts as %+v after a vLLM pool, %+v alone", round, got, sAlone)
+		}
 	}
 }
 

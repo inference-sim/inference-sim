@@ -379,7 +379,6 @@ func Open(scenario string, r Repos) (*Model, error) {
 // from. One answer to "which files does this scenario imply", in the repository that owns
 // the question.
 func OpenPool(scenario string, r Repos, poolIndex int) (*Model, error) {
-	opens.Add(1)
 	r = withEngineRules(r)
 	in, err := latencykernel.OpenInputs(scenario, r, poolIndex)
 	if err != nil {
