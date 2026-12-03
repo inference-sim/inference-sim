@@ -292,7 +292,6 @@
           "hardware": [
             "a100-80",
             "a100-sxm",
-            "b200",
             "b300",
             "gb200-nvl72",
             "gb300",
@@ -308,7 +307,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -604,96 +603,6 @@
       },
       {
         "set": "cost-model-primitives",
-        "name": "gemm_eps_max_fp8_grouped_triton",
-        "method": "transferred",
-        "scope": {
-          "hardware": [
-            "h200"
-          ]
-        },
-        "file": "coefficients/cost-model-primitives.yaml",
-        "kernel_impls": [
-          {
-            "library": "vllm-csrc",
-            "variant": "fused_moe_kernel",
-            "code_hash": "c2b40c697c5e7ac386dab1c076891fef2ce0052f76040ef36fcd4c7b30a1c7dc"
-          }
-        ],
-        "primitive": "moe.grouped_gemm",
-        "priced": [
-          {
-            "library": "vllm-csrc",
-            "variant": "fused_moe_kernel",
-            "code_hash": "c2b40c697c5e7ac386dab1c076891fef2ce0052f76040ef36fcd4c7b30a1c7dc"
-          }
-        ],
-        "kernel_match": "exact",
-        "measured_on": [
-          {
-            "library": "vllm-csrc",
-            "variant": "fused_moe_kernel",
-            "code_hash": "017848ff74e19726827750a0da4c155925b699fdda56ac79066383f1ad9d2945"
-          }
-        ],
-        "fit_range": [
-          {
-            "dim": "tokens",
-            "low": 1,
-            "high": 16384
-          }
-        ],
-        "ci95": [
-          0.305,
-          0.335
-        ]
-      },
-      {
-        "set": "cost-model-primitives",
-        "name": "gemm_floor_fp8_grouped_triton",
-        "method": "transferred",
-        "scope": {
-          "hardware": [
-            "h200"
-          ]
-        },
-        "file": "coefficients/cost-model-primitives.yaml",
-        "kernel_impls": [
-          {
-            "library": "vllm-csrc",
-            "variant": "fused_moe_kernel",
-            "code_hash": "c2b40c697c5e7ac386dab1c076891fef2ce0052f76040ef36fcd4c7b30a1c7dc"
-          }
-        ],
-        "primitive": "moe.grouped_gemm",
-        "priced": [
-          {
-            "library": "vllm-csrc",
-            "variant": "fused_moe_kernel",
-            "code_hash": "c2b40c697c5e7ac386dab1c076891fef2ce0052f76040ef36fcd4c7b30a1c7dc"
-          }
-        ],
-        "kernel_match": "exact",
-        "measured_on": [
-          {
-            "library": "vllm-csrc",
-            "variant": "fused_moe_kernel",
-            "code_hash": "017848ff74e19726827750a0da4c155925b699fdda56ac79066383f1ad9d2945"
-          }
-        ],
-        "fit_range": [
-          {
-            "dim": "tokens",
-            "low": 1,
-            "high": 16384
-          }
-        ],
-        "ci95": [
-          28.5,
-          33.5
-        ]
-      },
-      {
-        "set": "cost-model-primitives",
         "name": "gemm_m_half_bf16",
         "method": "measured",
         "scope": {
@@ -730,51 +639,6 @@
         "file": "coefficients/cost-model-primitives.yaml",
         "primitive": "gemm",
         "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-primitives",
-        "name": "gemm_m_half_fp8_grouped_triton",
-        "method": "transferred",
-        "scope": {
-          "hardware": [
-            "h200"
-          ]
-        },
-        "file": "coefficients/cost-model-primitives.yaml",
-        "kernel_impls": [
-          {
-            "library": "vllm-csrc",
-            "variant": "fused_moe_kernel",
-            "code_hash": "c2b40c697c5e7ac386dab1c076891fef2ce0052f76040ef36fcd4c7b30a1c7dc"
-          }
-        ],
-        "primitive": "moe.grouped_gemm",
-        "priced": [
-          {
-            "library": "vllm-csrc",
-            "variant": "fused_moe_kernel",
-            "code_hash": "c2b40c697c5e7ac386dab1c076891fef2ce0052f76040ef36fcd4c7b30a1c7dc"
-          }
-        ],
-        "kernel_match": "exact",
-        "measured_on": [
-          {
-            "library": "vllm-csrc",
-            "variant": "fused_moe_kernel",
-            "code_hash": "017848ff74e19726827750a0da4c155925b699fdda56ac79066383f1ad9d2945"
-          }
-        ],
-        "fit_range": [
-          {
-            "dim": "tokens",
-            "low": 1,
-            "high": 16384
-          }
-        ],
-        "ci95": [
-          1,
-          1
-        ]
       },
       {
         "set": "cost-model-primitives",
@@ -916,15 +780,6 @@
         "kernel_match": "unkeyed"
       }
     ],
-    "implementations": {
-      "moe.grouped_gemm": [
-        {
-          "library": "vllm-csrc",
-          "variant": "fused_moe_kernel",
-          "code_hash": "c2b40c697c5e7ac386dab1c076891fef2ce0052f76040ef36fcd4c7b30a1c7dc"
-        }
-      ]
-    },
     "unread_files": [
       "acceptance/inferencex-golden-al.yaml",
       "acceptance/internal-deployment-measurements.yaml",
@@ -2014,18 +1869,6 @@
         "skipped_rule_findings": [],
         "skipped_rules": [],
         "substitutions": [
-          {
-            "priced": "a vLLM-form twin of the scenario",
-            "reason": "the host takes the model, hardware, parallelism and request-bounding facts through the vLLM engine's adapter, which decodes only a vLLM engine block; the engine itself, its KV pool and its step pricing are SGLang's (inference-sim/inference-sim#2344)",
-            "setting": "host_side_facts",
-            "stated": "the SGLang engine block"
-          },
-          {
-            "priced": "the registry's engine-independent host-overhead coefficients",
-            "reason": "post_decode_fixed_overhead and output_token_processing_time are read from the registry's cost-model-host-overheads set, measured under vLLM's server; no SGLang-specific measurement exists (inference-sim/inference-sim#2344)",
-            "setting": "host_overheads",
-            "stated": "SGLang's API-server and detokenizer path"
-          },
           {
             "priced": "the part-wide sparse-MLA attention pair",
             "reason": "flashmla_sparse, flashmla_kv, trtllm and fa3 are different kernels; the plan has no attention-backend slot and the substrate prices DSA attention from the graph's sparse-MLA lane with the registry's part-wide attention pair, so the backend the engine runs is not what is priced; that price is a transfer from the vLLM-measured kernel, not a measurement of SGLang's (attention_backend nsa is the deprecated alias of dsa: layers/attention/attention_registry.py:166-176@297e54fd)",

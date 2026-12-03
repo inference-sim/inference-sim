@@ -260,7 +260,7 @@ func (g *Gateway) Start(host cluster.GatewayHost) (err error) {
 	if g.canonCapacity > 0 {
 		capacity = g.canonCapacity
 	}
-	g.canon = newPromptCanon(g.rt.seed, int(host.BlockSizeTokens()), capacity)
+	g.canon = newPromptCanon(g.rt.seed, promptBlockSize(router.WantsKVEvents(), int(host.BlockSizeTokens())), capacity)
 	g.kvHeld = map[cluster.InstanceID]map[string]int{}
 	g.kvChains = map[cluster.InstanceID]map[string]*engineChain{}
 	g.echoed = map[string]map[string]string{}
@@ -1237,4 +1237,20 @@ func (g *Gateway) checkPreciseLoRA(inst *cluster.InstanceSimulator) error {
 		}
 	}
 	return nil
+}
+
+// routerDefaultBlockSizeTokens is the token block size llm-d's own prefix plugins cut a prompt at when
+// their configuration states none (approximateprefix defaultBlockSizeTokens).
+const routerDefaultBlockSizeTokens = 64
+
+// promptBlockSize is the granularity at which the router's view of a prompt is hashed (SIM-22). It
+// is the router's own, llm-d's default, unless a plugin indexes the engines' KV events: its keys
+// must be the engine's blocks, so then it is the engine's page (the plugin's block size is checked
+// against it, checkEngineSignals). The engine's page never sets the router's granularity otherwise:
+// an engine paged at one token would make the router hash every token on its own.
+func promptBlockSize(wantsKVEvents bool, enginePage int) int {
+	if wantsKVEvents {
+		return enginePage
+	}
+	return routerDefaultBlockSizeTokens
 }

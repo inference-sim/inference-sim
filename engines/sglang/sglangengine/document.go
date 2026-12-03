@@ -4,10 +4,14 @@ package sglangengine
 
 import (
 	"fmt"
+	"path"
+	"strconv"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
+	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 
 	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
 	"github.com/inference-sim/inference-sim/engines/sglang/config"
@@ -161,7 +165,97 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 		return nil, err
 	}
 	eng.SetHost(lower.HostPlan(&a))
+	eng.SetHostFacts(hostFactsOf(&a, cfg))
+	if sa.SpeculativeNumDraftTokens > 0 {
+		eng.SetDrafting(draftingOf(&a, pool.Graph))
+	}
 	return eng, nil
+}
+
+// hostFactsOf states what the host adopts of the pool beside its plan, from the settings SGLang
+// resolved: the request bound and where it is enforced (validate_input_length runs in the
+// tokenizer manager and again in the scheduler), the stream interval (SGLang has no per-request
+// value), the series the pool publishes, the roles, and the values recorded and not interpreted.
+func hostFactsOf(a *config.ServerArgs, cfg sched.Config) engine.HostFacts {
+	over := engine.OverBoundRefuse
+	if cfg.AllowAutoTruncate {
+		over = engine.OverBoundTruncate
+	}
+	// With priority scheduling every series carries the priority label, "" for the total.
+	var labels []engine.Label
+	if cfg.EnablePriorityScheduling {
+		labels = []engine.Label{{Name: "priority", Value: ""}}
+	}
+	sel := func(name string) engine.Selector { return engine.Selector{Series: name, Labels: labels} }
+	kvEvents := engine.None[engine.SeriesFormat]()
+	if cfg.EnableKVEvents {
+		kvEvents = engine.Some(engine.SeriesFormat("sglang"))
+		if cfg.KVEventsDynamo {
+			kvEvents = engine.Some(engine.SeriesFormat("dynamo"))
+		}
+	}
+	spec := "none"
+	if a.SpeculativeAlgorithm != nil && *a.SpeculativeAlgorithm != "" {
+		spec = *a.SpeculativeAlgorithm
+	}
+	chunk := "off"
+	if cfg.ChunkedPrefillSize != nil {
+		chunk = strconv.Itoa(*cfg.ChunkedPrefillSize)
+	}
+	st := engine.Some(engine.Stated{})
+	return engine.HostFacts{
+		Plan: engine.PlanStatement{Page: st, Batch: st, Context: st},
+		Admission: engine.Admission{
+			MaxInput:           engine.Some(units.Tokens(cfg.MaxReqInputLen - 1)),
+			MaxTotal:           engine.Some(units.Tokens(cfg.MaxReqLen)),
+			SpeculationReserve: engine.None[units.Tokens](),
+			OverBound:          over,
+			Layers:             []engine.Layer{engine.LayerTokenizerManager, engine.LayerScheduler},
+		},
+		Stream: engine.Some(engine.Stream{Interval: max(a.StreamInterval, 1), Layer: engine.LayerScheduler, PerRequest: engine.PerRequestIgnore}),
+		Series: engine.SeriesSet{
+			Queued: sel("sglang:num_queue_reqs"), Running: sel("sglang:num_running_reqs"), KVUsage: sel("sglang:token_usage"),
+			PageSize: engine.Some(sel("sglang:page_size")), BlockCount: engine.Some(sel("sglang:num_pages")),
+			KVEvents: kvEvents,
+		},
+		Roles: engineRoles(),
+		Recorded: []engine.Labelled{
+			{Name: "draft_method", Value: spec},
+			{Name: "long_prefill_chunk", Value: chunk},
+			{Name: "preemption", Value: "retract"},
+			{Name: "prefix_cache", Value: strconv.FormatBool(!cfg.Disable)},
+			{Name: "queue_order", Value: cfg.Policy},
+		},
+	}
+}
+
+// draftingOf states how a speculating pool drafts, in the acceptance registry's words. EAGLE and
+// the other algorithms the model's own speculator serves take the method its graph states for it
+// ("mtp" when it states none); DSPARK and DFLASH name a separate drafter checkpoint, the catalog
+// drafter named for the repository its speculative_draft_model_path ends in. SGLang's EAGLE chain
+// drafts greedily (top-k 1) and verifies token by token, which is also what it does unstated.
+func draftingOf(a *config.ServerArgs, g *model.Graph) engine.DraftSpec {
+	d := engine.DraftSpec{Engine: Kind, Method: "mtp",
+		DraftSampler: "greedy", DefaultDraftSampler: "greedy", Verifier: "standard", DefaultVerifier: "standard"}
+	alg := ""
+	if a.SpeculativeAlgorithm != nil {
+		alg = strings.ToUpper(*a.SpeculativeAlgorithm)
+	}
+	switch alg {
+	case "DSPARK":
+		d.Method = "dspark"
+	case "DFLASH", "DFLASH2":
+		d.Method = "dflash"
+	default:
+		if g != nil && g.Speculator != nil && g.Speculator.Method != "" {
+			d.Method = g.Speculator.Method
+		}
+		return d
+	}
+	if a.SpeculativeDraftModelPath != nil && *a.SpeculativeDraftModelPath != "" {
+		d.Drafter = strings.ToLower(path.Base(*a.SpeculativeDraftModelPath))
+	}
+	return d
 }
 
 type factory struct{ host Host }
@@ -286,4 +380,13 @@ func (p *pricer) shape(b engine.Batch) kernel.Batch {
 		}
 	}
 	return kb
+}
+
+// engineRoles are the roles the engine serves, in the engine contract's words.
+func engineRoles() []engine.Role {
+	out := make([]engine.Role, 0, 1)
+	for _, r := range Roles() {
+		out = append(out, engine.Role(r))
+	}
+	return out
 }

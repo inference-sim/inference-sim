@@ -212,6 +212,9 @@ func vllmAcceptanceRequest(req acceptance.Request, draftSample, rejectionSample 
 // defaults (build.AcceptanceInputs.VLLMInputs). A pool that names no drafter drafts with the
 // target's own speculator.
 func poolAcceptanceInputs(m *engineModel, in build.AcceptanceInputs) build.AcceptanceInputs {
+	if m == nil && adoptedSGLang != nil {
+		return adoptedSGLang.acceptanceInputs(in)
+	}
 	if m == nil {
 		return in.VLLMInputs(nil)
 	}
@@ -891,6 +894,7 @@ type (
 	batchConfig       = cengine.BatchConfig
 	speculativeConfig = cengine.SpeculativeConfig
 	latencyModel      = cengine.LatencyModel
+	latencyRequest    = cengine.Request
 	stepOverheadTier  = cengine.StepOverheadTier
 )
 
@@ -1047,6 +1051,9 @@ func hostOverheads(dcfg *sim.EngineDriverConfig, m latencyModel) {
 // gets here: the scenario's validation refuses it. A model that is not the engine's own reports
 // none.
 func streamIntervalOf(m latencyModel) (int, error) {
+	if hc, ok := m.(hostCosts); ok {
+		return hc.stream, nil
+	}
 	km, ok := m.(*engineModel)
 	if !ok {
 		return 0, nil
@@ -1378,10 +1385,30 @@ func dpRankViews(eng engine.Engine) ([]engine.Engine, bool) {
 // the data is opened once, not once for each build. A variable so a test can count the builds
 // and the Data each was handed.
 var newContractEngine = func(spec engine.Spec, data *load.Data) (engine.Engine, error) {
-	if spec.Kind == engineKindSGLang {
-		return newSGLangEngine(spec, data)
+	// An engine the host built to adopt a pool and has not handed out is the first built for that
+	// spec: the same engine, so the pool is built, and its kernel held, once.
+	if e, ok := takeAdoptedEngine(spec); ok {
+		return e, nil
 	}
-	return coreengine.New(coreengine.Input{Spec: spec, Data: data})
+	var f engine.Factory = vllmFactory{data: data}
+	if spec.Kind == engineKindSGLang {
+		f = sglangFactory(data)
+	}
+	// The handle is bound to its kind and records every crossing (design X30, rule 4).
+	return engine.Recording(f, &engineCalls).New(spec)
+}
+
+// engineCalls is the record of the engines this process built, by the kind of the handle that
+// built each: the attribution of the calls the host made into engine code.
+var engineCalls engine.CallLog
+
+// vllmFactory is the vLLM engine's factory over the run's opened data.
+type vllmFactory struct{ data *load.Data }
+
+func (vllmFactory) Kind() string { return blisvllm.Kind }
+
+func (f vllmFactory) New(spec engine.Spec) (engine.Engine, error) {
+	return coreengine.New(coreengine.Input{Spec: spec, Data: f.data})
 }
 
 // engineFieldList is the field list of the engine the scenario at scenarioPath names, as that
@@ -1916,6 +1943,9 @@ func weightLoadTime(k kernel.Kernel, gpusPerNode int, tier string, tpDegree int)
 // its pool's chip, the variant for a chip other than the scenario's own (withPoolChips) and the
 // scenario's opened kernel otherwise.
 func weightLoader(def *engineModel, variants map[string]*poolChip) func(gpu, tier string, tpDegree int) (time.Duration, error) {
+	if def == nil && adoptedSGLang != nil {
+		return adoptedSGLang.weightLoader(variants)
+	}
 	return func(gpu, tier string, tpDegree int) (time.Duration, error) {
 		m := def
 		if v, ok := variants[strings.ToLower(gpu)]; ok {
@@ -1930,6 +1960,10 @@ func weightLoader(def *engineModel, variants map[string]*poolChip) func(gpu, tie
 // entries the tier needs (the TierTime of a tier with no entry is unbounded, never zero).
 func requireWeightSource(tier string, def *engineModel, variants map[string]*poolChip) {
 	if tier == "" {
+		return
+	}
+	if def == nil && adoptedSGLang != nil {
+		adoptedSGLang.requireWeightSource(tier, variants)
 		return
 	}
 	chips := map[string]*engineModel{gpu: def}
@@ -2012,4 +2046,14 @@ func kernelPoolIndices() (map[deployment.Role]int, error) {
 // overrides are range-checked where the policy bundle is read.
 func sloPriorityOf(overrides map[string]int) func(string) int {
 	return cengine.NewSLOPriorityMap(overrides).InvertForVLLM
+}
+
+// sglangAcceptanceInputs states the engine's part of an acceptance lookup from what the engine
+// declared (engine.Drafting), under the engine's own key.
+func (s *adoptedSGLangRun) acceptanceInputs(in build.AcceptanceInputs) build.AcceptanceInputs {
+	d := s.drafting
+	in.Engine, in.Drafter = d.Engine, d.Drafter
+	in.DraftSampler, in.Verifier = acceptance.DraftSampler(d.DraftSampler), acceptance.Verifier(d.Verifier)
+	in.DefaultDraftSampler, in.DefaultVerifier = acceptance.DraftSampler(d.DefaultDraftSampler), acceptance.Verifier(d.DefaultVerifier)
+	return in
 }

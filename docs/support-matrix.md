@@ -10,19 +10,19 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 |---|---|
 | cells | 4800 |
 | simulate | 2580 |
-| refused, a limit (capacity or upstream) | 104 |
-| refused, a defect | 2116 |
+| refused, a limit (capacity or upstream) | 8 |
+| refused, a defect | 2212 |
 
 ## By engine and chip
 
 | engine | chip | simulate | limit | defect |
 |---|---|---|---|---|
-| sglang | b200 | 46 | 16 | 338 |
-| sglang | b300 | 46 | 16 | 338 |
-| sglang | gb200-nvl72 | 46 | 16 | 338 |
-| sglang | gb300 | 46 | 16 | 338 |
-| sglang | h100 | 26 | 20 | 354 |
-| sglang | h200 | 26 | 12 | 362 |
+| sglang | b200 | 46 | 0 | 354 |
+| sglang | b300 | 46 | 0 | 354 |
+| sglang | gb200-nvl72 | 46 | 0 | 354 |
+| sglang | gb300 | 46 | 0 | 354 |
+| sglang | h100 | 26 | 0 | 374 |
+| sglang | h200 | 26 | 0 | 374 |
 | vllm | b200 | 392 | 0 | 8 |
 | vllm | b300 | 392 | 0 | 8 |
 | vllm | gb200-nvl72 | 392 | 0 | 8 |
@@ -34,7 +34,7 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 
 | issue | cause | cells | models |
 |---|---|---|---|
-| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1736 | 82 |
+| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1832 | 85 |
 | inference-sim/inference-sim#2346 | the SGLang engine does not lower this architecture, chip or setting | 24 | 2 |
 | inference-sim/inference-sim#2351 | the SGLang engine does not model prefill/decode disaggregation | 260 | 25 |
 | inference-sim/inference-sim#2650 | the SGLang engine does not lower this architecture, chip or setting | 96 | 8 |

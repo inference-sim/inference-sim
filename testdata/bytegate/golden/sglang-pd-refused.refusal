@@ -1,0 +1,1 @@
+scenario "sglang-llama-pd.yaml": engine sglang 1.0.0+c4af57ff93f3: prefill/decode disaggregation is not modelled yet (inference-sim/inference-sim#2351): the scenario states a prefill pool and the engine serves only colocated

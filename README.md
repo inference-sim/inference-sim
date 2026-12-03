@@ -91,10 +91,10 @@ issue that holds it; [docs/support-matrix.md](./docs/support-matrix.md) lists ev
 serving mode that runs or is refused, and [docs/deferred.md](./docs/deferred.md) lists what M3.2
 leaves out on purpose.
 
-One named substitution stands on every SGLang point: the host-side facts (model, hardware, parallelism,
-KV store, host overheads) are read through the vLLM engine's adapter from a copy of the scenario in vLLM form,
-so the Result lists `host_side_facts` and `host_overheads` in its kernel substitutions; SGLang's own
-scheduler, KV pool and step pricing decide every step (`adoptSGLangTwin`, `cmd/sglang_engine.go`).
+The host adopts an SGLang run from the SGLang engine itself: the scenario's model, hardware, parallel widths
+and nodes come from the substrate's documents, and the KV page, the batch bounds, the context length and the
+stream interval are what the built engine states (`engine.Adopt`, `cmd/host_sglang.go`). No rule of another
+engine runs on an SGLang scenario, and a prefill/decode pool is refused when the run starts (inference-sim#2351).
 
 ## Build, test and run
 

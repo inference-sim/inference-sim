@@ -229,10 +229,15 @@ func emitRunResult(p postRun) {
 // packaging when any value came from the chip's catalog entry, nil when the scenario stated
 // every value (input.scenario then records each as stated) or no kernel is open.
 func resultPackaging(m *engineModel) *scenario.Packaging {
-	if m == nil {
+	var pk scenario.Packaging
+	switch {
+	case m != nil:
+		pk = m.Packaging()
+	case adoptedSGLang != nil:
+		pk = adoptedSGLang.packaging
+	default:
 		return nil
 	}
-	pk := m.Packaging()
 	if pk.GPUsPerNodeSource == scenario.SourceStated && pk.GPUsPerRack == 0 {
 		return nil
 	}
