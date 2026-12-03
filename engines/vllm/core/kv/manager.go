@@ -168,6 +168,42 @@ type Options struct {
 	// PrefixMatchUnit is cache_config.prefix_match_unit: the hash block size when set
 	// (resolve_kv_cache_block_sizes, vllm/v1/core/kv_cache_utils.py:890-893@4ba787ec), 0 unset.
 	PrefixMatchUnit int
+	// DCP is parallel_config.decode_context_parallel_size, the ranks that shard a full-attention
+	// group's token positions (vllm/config/parallel.py:385-389@4ba787ec); 0 and 1 are off. A
+	// sharded group's block spans block_size x DCP tokens (resolve_dcp_kv_block_size,
+	// vllm/v1/core/kv_cache_utils.py:740-742@4ba787ec; SingleTypeKVCacheManager.__init__,
+	// single_type_kv_cache_manager.py:107-109), and the scheduler and hash block sizes follow
+	// (resolve_kv_cache_block_sizes, :816-916). See CheckDCP for the groups it models.
+	DCP int
+}
+
+// dcpSharded is the group spec's dcp_sharded: whether decode context parallelism shards the
+// group's token positions across the DCP ranks (AttentionSpec.dcp_sharded, default True;
+// vllm/v1/kv_cache_interface.py:553@4ba787ec). Of the groups this port models, only full attention
+// is one a DCP model supports: a sliding window asserts "DCP not support sliding window attn now"
+// (single_type_kv_cache_manager.py:984), and a Mamba group keeps its full per-rank state
+// (kv_cache_utils.py:826-829 comment) behind a copy-on-write path this port lacks
+// (mamba_manager_align.go).
+func (g Group) dcpSharded() bool { return g.Kind == FullAttention }
+
+// CheckDCP refuses a DCP width above one over groups this port does not model beside it: every
+// group must be full attention (one group, or several, as the scenario states them). It is the
+// single full-attention path of #2599; sliding windows, rings and Mamba groups under DCP are
+// refused by name until they are ported and checked against the oracle.
+func CheckDCP(groups []Group, dcp int) error {
+	if dcp <= 1 {
+		return nil
+	}
+	for i, g := range groups {
+		if g.Kind != FullAttention {
+			return fmt.Errorf("kv: KV cache group %d is not full attention and decode_context_parallel_size is %d: "+
+				"vLLM refuses a sliding window under DCP (\"DCP not support sliding window attn now\", "+
+				"single_type_kv_cache_manager.py:984@4ba787ec) and this port models DCP only over full-attention groups "+
+				"(a Mamba group needs the copy-on-write path mamba_manager_align.go lists as unported): "+
+				"https://github.com/inference-sim/inference-sim/issues/2599", i, dcp)
+		}
+	}
+	return nil
 }
 
 // NewManager builds a manager over a fresh pool of numBlocks blocks. watermarkBlocks is the
@@ -185,6 +221,10 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 	if err := CheckGroups(specs, enableCaching); err != nil {
 		panic(err)
 	}
+	dcp := max(o.DCP, 1)
+	if err := CheckDCP(specs, dcp); err != nil {
+		panic(err)
+	}
 	m := &Manager{
 		Pool: NewPool(numBlocks, enableCaching), blockSize: blockSize, maxModelLen: maxModelLen,
 		caching: enableCaching, watermark: watermarkBlocks, eagle: o.EagleBlockDrop,
@@ -196,13 +236,16 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 		if bs == 0 {
 			bs = blockSize
 		}
+		if dcp > 1 && g.dcpSharded() {
+			bs *= dcp
+		}
 		gr := &group{id: uint32(i), spec: g, blockSize: bs, reqBlocks: map[string][]*Block{}, numCached: map[string]int{}}
 		if g.Kind == SlidingWindow || g.Kind == SlidingWindowMLA {
 			gr.extraRetained = m.reprefillable
 		}
 		m.groups = append(m.groups, gr)
 	}
-	m.blockSize, m.hashBlockSize = blockSizes(specs, blockSize, enableCaching)
+	m.blockSize, m.hashBlockSize = blockSizes(specs, blockSize, enableCaching, dcp)
 	if o.PrefixMatchUnit > 0 && enableCaching {
 		m.hashBlockSize = o.PrefixMatchUnit
 	}
@@ -245,11 +288,18 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 }
 
 // blockSizes is resolve_kv_cache_block_sizes (vllm/v1/core/kv_cache_utils.py:816-916@4ba787ec)
-// without DCP or a connector: one group runs at the engine's block size; several at the LCM of
-// their block sizes, with hashes at the GCD of the prefix-cacheable ones' when prefix caching
-// is on, at the LCM when it is off (:868-873).
-func blockSizes(groups []Group, engine int, caching bool) (scheduler, hash int) {
+// without a connector: one group runs at the engine's block size, times dcp when the group is
+// DCP-sharded (:840-843); several at the LCM of their block sizes (each times dcp when sharded,
+// resolve_dcp_kv_block_size :740-742), with hashes at the GCD of the prefix-cacheable ones' when
+// prefix caching is on, at the LCM when it is off (:868-873). The connector branch (:861-866) keeps
+// hashing at the GCD with prefix caching off when a KV connector is configured; this port does not
+// take it (several groups with a connector and no prefix caching only).
+func blockSizes(groups []Group, engine int, caching bool, dcp int) (scheduler, hash int) {
 	if len(groups) <= 1 {
+		if len(groups) == 1 && dcp > 1 && groups[0].dcpSharded() {
+			// cache_config.block_size * dcp (:840-843).
+			return engine * dcp, engine * dcp
+		}
 		return engine, engine
 	}
 	scheduler, hash = 1, 0
@@ -257,6 +307,9 @@ func blockSizes(groups []Group, engine int, caching bool) (scheduler, hash int) 
 		bs := g.BlockSize
 		if bs == 0 {
 			bs = engine
+		}
+		if dcp > 1 && g.dcpSharded() {
+			bs *= dcp
 		}
 		scheduler = scheduler / gcd(scheduler, bs) * bs
 		if g.cacheable() {
@@ -349,6 +402,9 @@ func (m *Manager) GroupBlocks(g int, id string) []*Block { return m.groups[g].re
 
 // GroupBlockSize is group g's own block size, in tokens.
 func (m *Manager) GroupBlockSize(g int) int { return m.groups[g].blockSize }
+
+// GroupKind is KV cache group g's attention type.
+func (m *Manager) GroupKind(g int) GroupKind { return m.groups[g].spec.Kind }
 
 // PrefixCacheable is whether group g is prefix-cacheable (KVCacheSpec.prefix_cacheable): a ring and a
 // bounded-replay window are not. A KV connector's hash-addressed stores take only these groups

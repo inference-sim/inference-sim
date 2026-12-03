@@ -38,7 +38,7 @@ func KVCapacity(layers []Layer, o GroupOptions, blockSize int, limits RequestLim
 		if blockSize <= 0 {
 			return Capacity{}, fmt.Errorf("kv: capacity of a pool of block size %d", blockSize)
 		}
-		per = int64(cdiv(limits.MaxModelLen, blockSize))
+		per = int64(groupRequestPages(Group{Kind: FullAttention}, blockSize, limits))
 	} else {
 		var err error
 		if per, err = MaxRequestBlocks(layers, o, blockSize, limits); err != nil {

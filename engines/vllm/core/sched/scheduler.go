@@ -68,6 +68,11 @@ type Config struct {
 	// KVGroups are a hybrid model's KV cache groups (full attention, sliding windows); none
 	// means one full-attention group.
 	KVGroups []kv.Group
+	// DCP is decode_context_parallel_size (vllm/config/parallel.py:385-389@4ba787ec): the ranks that
+	// shard a full-attention group's token positions. Above 1 each such group's block spans
+	// BlockSize x DCP tokens, and the scheduler and hash block sizes follow (kv.Options.DCP). 0 and
+	// 1 are off.
+	DCP int
 	// MaxConcurrentBatches is max_concurrent_batches (vllm/config/vllm.py:577-588@5df63a72);
 	// 0 means 1, this scheduler's synchronous case.
 	MaxConcurrentBatches int
@@ -341,6 +346,13 @@ func New(cfg Config) (*Scheduler, error) {
 		}
 	}
 	wm := int(cfg.Watermark * float64(cfg.NumBlocks))
+	groups := cfg.KVGroups
+	if len(groups) == 0 {
+		groups = []kv.Group{{Kind: kv.FullAttention}}
+	}
+	if err := kv.CheckDCP(groups, cfg.DCP); err != nil {
+		return nil, err
+	}
 	// num_hash_lookahead_tokens (vllm/config/vllm.py:678-692@4ba787ec): with the EAGLE block drop
 	// called for, prefix caching on and no KV connector, each block's hash covers the
 	// num_prefill_lookahead_tokens tokens after it, and the scheduler then turns the drop off
@@ -366,7 +378,7 @@ func New(cfg Config) (*Scheduler, error) {
 		cfg: cfg, hashLookahead: lookahead,
 		KV: kv.NewManagerWith(cfg.NumBlocks, cfg.BlockSize, cfg.MaxModelLen, cfg.EnablePrefixCaching, wm,
 			kv.Options{RetentionInterval: cfg.RetentionInterval, PrefixMatchUnit: cfg.PrefixMatchUnit, EagleBlockDrop: drop, PrefillLookahead: cfg.Spec.PrefillLookahead, HashLookahead: lookahead,
-				Groups: cfg.KVGroups, MaxInFlightTokens: max(cfg.MaxConcurrentBatches, 1) * cfg.MaxNumBatchedTokens}),
+				Groups: cfg.KVGroups, DCP: cfg.DCP, MaxInFlightTokens: max(cfg.MaxConcurrentBatches, 1) * cfg.MaxNumBatchedTokens}),
 		requests:        map[string]*Request{},
 		waiting:         queue{priority: cfg.Policy == Priority},
 		holding:         queue{priority: cfg.Policy == Priority},

@@ -98,3 +98,23 @@ func TestKVCapacityOfOneFullAttentionGroup(t *testing.T) {
 		t.Errorf("capacity %+v, want 7 blocks a request, 100x, 10000 tokens", got)
 	}
 }
+
+// Under decode context parallelism a block spans block_size x dcp tokens, so the start-up figure of a
+// pool is its block count times the span. A GLM-5.3 prefill engine run with DCP 8 on 64-token
+// blocks logged 4,695 blocks and a KV cache of 2,403,840 tokens (vllm:cache_config_info, #2599):
+// 4,695 x 64 x 8 (a model of the pool at the block size alone puts it 8 times lower).
+func TestKVCapacityUnderDecodeContextParallelismIsBlocksTimesSpan(t *testing.T) {
+	limits := RequestLimits{MaxModelLen: 1048576, DCP: 8}
+	got, err := KVCapacity(nil, GroupOptions{}, 64, limits, 4695)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// cdiv(cdiv(1048576, 8), 64) = 2048 blocks a request; 4695 / 2048 requests of 1048576 tokens.
+	if got.BlocksPerRequest != 2048 || got.Tokens != 2403840 {
+		t.Errorf("capacity %+v, want 2048 blocks a request and 2,403,840 tokens", got)
+	}
+	limits.DCP = 1
+	if one, _ := KVCapacity(nil, GroupOptions{}, 64, limits, 4695); one.Tokens != 4695*64 {
+		t.Errorf("without DCP the figure is %d tokens, want %d", one.Tokens, 4695*64)
+	}
+}
