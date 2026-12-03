@@ -54,6 +54,12 @@ build for the MoE grouped GEMM, and no SGLang table exists, so these entries can
 the fit's interval recorded, and are regraded `measured` and keyed when a release lists the build. The
 kernel reads them only where the plan states the experts kernel (plan.ExpertsFlashInferTRTLLMMXFP4).
 
+KNOWN LIMITS, measured against the kernel rows (S1 SGLang 0.5.21, V4-Pro geometry, predicted / measured signed median).
+The kernel's time steps up between 512 and 768 tokens (a tile change: 311 to 452 us at tp 8 on B200) and then climbs to
+880 us at 12,288 tokens, which no smooth ramp carries. The fit is within 1.05 of the rows at 257-1024 tokens, under-predicts
+at 513-8192 tokens (tp 8: 0.73 and 0.85) and over-predicts tp 1 above 4096 tokens (1.5). Extending the M_half grid to 65,536
+gives the same optimum, and a max composition fits worse (held-out 1.303x), so the sum form with one saturating ramp stands.
+
 INTERVALS (VAL-10). `ci95` is the 2.5 and 97.5 percentiles of 200 bootstrap refits that resample WHOLE
 SWEEPS (one geometry at one tp, all token counts), each refit searched on a local grid around the full
 fit, widened by half a step either side.
