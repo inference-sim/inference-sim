@@ -109,16 +109,52 @@ func moeGroup(a *config.ServerArgs) (width int, dispatches bool) {
 	return 1, false
 }
 
-// windowHolds states the pages a request holds in each window ring of the model: none. SGLang's
-// sliding-window caches are SWA pools, which this lowering does not model
-// (inference-sim/inference-sim#2359), so no page is stated for them, and the cost model refuses a
-// graph that states a window cache and prices an inferred ring at nothing.
-func windowHolds(g *model.Graph) []plan.WindowHold {
+// swaEvictionInterval is SGLANG_SWA_EVICTION_INTERVAL's default (environ.py:820@c4af57ff), the decode steps
+// between two retirements of the window rows that fell out of a request's window.
+const swaEvictionInterval = 128
+
+// windowHolds states the pages a request holds in each window ring of the model.
+//
+// A DeepSeek-V4 model's sliding-window cache is the SWA pool of DeepSeekV4TokenToKVPool, sized in cap mode
+// whenever max_running_requests and a chunk size are set and no --swa-full-tokens-ratio is stated
+// (DSV4PoolConfigurator._resolve_swa_cap_tokens, model_executor/pool_configurator.py:1500-1523@c4af57ff):
+// SGLang reserves for each running request the worst case the scheduler holds live
+// (compute_swa_request_cap, :1068-1102): the window, the rows retired once per eviction interval of
+// draft-token steps, and the page that aligns the eviction point, plus what one decode allocation reaches
+// (one page, or get_decode_reach(page) under speculation). That many tokens, in pages, is what a decoding
+// request holds; it is also the most the engine admits one to, since the pool is sized to exactly that.
+// Every other model SGLang serves here has no window ring (the cost model refuses a graph that states one
+// and prices an inferred ring at nothing), so it states none.
+func windowHolds(a *config.ServerArgs, g *model.Graph) []plan.WindowHold {
 	var out []plan.WindowHold
+	page := 1
+	if a.PageSize != nil {
+		page = max(*a.PageSize, 1)
+	}
 	for _, r := range model.WindowRings(g) {
-		out = append(out, plan.WindowHold{Window: r.Window, Block: r.Block})
+		h := plan.WindowHold{Window: r.Window, Block: r.Block}
+		if isDeepseekV4(g) {
+			draft := 1
+			decodeAlloc := page
+			if a.SpeculativeNumDraftTokens != nil && a.SpeculativeAlgorithm != nil {
+				draft = max(*a.SpeculativeNumDraftTokens, 1)
+				steps := 0
+				if a.SpeculativeNumSteps != nil {
+					steps = *a.SpeculativeNumSteps
+				}
+				decodeAlloc = 2*max(steps, draft) + page - 1
+			}
+			perRequest := r.Window + swaEvictionInterval*draft + page + decodeAlloc
+			pages := (perRequest + page - 1) / page
+			h.Steady, h.Admission, h.AdmissionRetained = pages, pages, pages
+		}
+		out = append(out, h)
 	}
 	return out
+}
+
+func isDeepseekV4(g *model.Graph) bool {
+	return g.Global.Architecture == "DeepseekV4ForCausalLM" || g.Global.Architecture == "DeepseekV41ForCausalLM"
 }
 
 // nodeLayouts states how the engine divides each node of the model across the tensor-parallel

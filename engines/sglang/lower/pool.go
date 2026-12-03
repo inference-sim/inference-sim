@@ -375,7 +375,7 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	p.Collectives.Runs = runs
 	p.Sharding = nodeLayouts(g)
 	p.Collectives.MoEGroupWidth, p.Collectives.MoEDispatches = moeGroup(a)
-	p.Cache.WindowHolds = windowHolds(g)
+	p.Cache.WindowHolds = windowHolds(a, g)
 	return out, nil
 }
 
@@ -425,6 +425,22 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 			return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend + " on " + string(g.Global.WeightDType) + " experts", Issue: issueLower}
 		}
 		return plan.ExpertsTriton, plan.RoutingSeparate, nil
+	case "flashinfer_mxfp4", "flashinfer_trtllm_routed":
+		// DeepSeek-V4's 4-bit routed experts. Both run FlashInfer's fused MoE on the top-k SGLang's own TopK
+		// computed: flashinfer_mxfp4 on MXFP4 experts (fp8.py:461-481@c4af57ff: SM90 takes
+		// Mxfp4FlashinferCutlassMoEMethod, W4A16, SM100 Mxfp4FlashinferTrtllmMoEMethod), and
+		// flashinfer_trtllm_routed on a hybrid FP8 + NVFP4 checkpoint (model_overrides/deepseek_v4.py:84-86). The
+		// TRT-LLM kernel bypasses TopK only for sigmoid scoring with a correction bias and grouped top-k
+		// (configure_bypassed_topk, mxfp4_flashinfer_trtllm_moe.py:121-134); V4 scores with sqrtsoftplus, so
+		// TopK runs as its own launch and the kernel takes topk_ids (:416-426).
+		want := model.DTypeMXFP4
+		if a.MoeRunnerBackend == "flashinfer_trtllm_routed" {
+			want = model.DTypeNVFP4
+		}
+		if g.Global.Architecture != "DeepseekV4ForCausalLM" && g.Global.Architecture != "DeepseekV41ForCausalLM" || routedExpertsDType(g) != want {
+			return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend + " on " + g.Global.Architecture + " with " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
+		}
+		return plan.KernelImpl{}, plan.RoutingSeparate, nil
 	case "flashinfer_trtllm":
 		// FlashInfer's TRT-LLM monolithic MoE (layers/moe/moe_runner/flashinfer_trtllm.py): router logits
 		// in, expert selection inside the kernel. The substrate prices it where the plan names no experts
