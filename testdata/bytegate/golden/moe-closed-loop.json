@@ -3061,6 +3061,8 @@
           "dbo-thresholds-stated-when-enabled",
           "dcp-comm-backend-known",
           "dcp-divides-tp",
+          "dcp-gqa-heads",
+          "dcp-nvfp4-latent-cache",
           "engram-config-valid",
           "engram-excludes-dbo",
           "engram-residency-default",
