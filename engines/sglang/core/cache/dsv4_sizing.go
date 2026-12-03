@@ -381,12 +381,12 @@ func NewDSV4Configurator(in DSV4SizingInput) (*DSV4Configurator, error) {
 	// Online c128 keeps one in-progress (max, sum, kv) state per index and assumes forward-only.
 	if in.Env.OnlineCompress {
 		allow := in.Env.ExperimentalOnlineC128MTP && c.algo.eagle
-		if !(c.algo.none || allow) {
+		if !c.algo.none && !allow {
 			return nil, pyErr("AssertionError", "SGLANG_OPT_USE_ONLINE_COMPRESS does not support speculative decode "+
 				"(MTP) yet, except the experimental EAGLE topk=1 path gated by "+
 				"SGLANG_EXPERIMENTAL_ONLINE_C128_MTP=1")
 		}
-		if allow && !(c.maxDraftTokens > 0) {
+		if allow && c.maxDraftTokens <= 0 {
 			return nil, pyErr("AssertionError", "SGLANG_EXPERIMENTAL_ONLINE_C128_MTP requires "+
 				"speculative_num_draft_tokens to be set.")
 		}
@@ -494,7 +494,7 @@ func (c *DSV4Configurator) assertRingServesDraftTokens(numDraft int) error {
 		}
 		ring := c.ringSizes[ratio]
 		most := compressStateWritePad(ratio, ring)
-		if !(numDraft <= most) {
+		if numDraft > most {
 			return pyErr("AssertionError", "speculative_num_draft_tokens=%d exceeds what the c%d "+
 				"compress state ring can keep resident (ring_size=%d serves at most "+
 				"%d draft tokens). Lower the draft count, or grow the ring in "+
