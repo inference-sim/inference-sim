@@ -186,11 +186,19 @@ func (v Value) Expert() float64 {
 	return *v.ExpertImbalance
 }
 
+// EstimateBallsInBins is the one named estimate a pin may ask for: the expected busiest
+// expert-parallel rank of uniform independent routing of a step's tokens x top-k over the
+// ranks that hold whole experts (inference-sim#2309). It is assumed, not measured.
+const EstimateBallsInBins = "balls_in_bins"
+
 // Pin is a scenario's routing slot: a named profile set (a sensitivity set is usable only
-// this way), or an inline value.
+// this way), an inline value, or a named estimate.
 type Pin struct {
 	Profiles string `yaml:"profiles,omitempty"`
 	Value    *Value `yaml:"value,omitempty"`
+	// Estimate prices the busiest rank by a stated estimate instead of a measured profile or
+	// value. It is a pin, so it outranks the workload's value and the registry's profile.
+	Estimate string `yaml:"estimate,omitempty"`
 	// FallbackCategory, with Profiles, names the category whose curves to use when the
 	// workload's has none. The substitution is recorded.
 	FallbackCategory string `yaml:"fallback_category,omitempty"`

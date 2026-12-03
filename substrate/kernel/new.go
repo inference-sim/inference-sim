@@ -2672,9 +2672,9 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 		return
 	}
 	const name = "routing_imbalance"
-	if (r == nil || r.Layer == routing.LayerDefault) && ballsInBinsOn() {
+	if r != nil && r.Estimate == routing.EstimateBallsInBins {
 		k.ballsInBins = true
-		k.assume(name, "balls-in-bins expectation", "no routing resolution was supplied, so the busiest expert-parallel rank is "+
+		k.assume(name, "balls-in-bins expectation", "the scenario pins the estimate: the busiest expert-parallel rank is "+
 			"priced at the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks "+
 			"(inference-sim#2309): assumed, not measured")
 		return

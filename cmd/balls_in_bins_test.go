@@ -1,23 +1,36 @@
 package cmd
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-// With BLIS_ROUTING_IMBALANCE=balls-in-bins, an expert-parallel group that has no routing profile
-// prices its busiest rank at the expectation of uniform routing (inference-sim#2309), so the
-// expert-parallel run is slower; the same model at tensor parallel (no expert ranks) is unchanged,
-// and with the switch off the expert-parallel run is the release's.
-func TestBallsInBinsImbalanceSlowsExpertParallelOnly(t *testing.T) {
-	tput := func(scenario string, on bool) float64 {
-		if on {
-			t.Setenv("BLIS_ROUTING_IMBALANCE", "balls-in-bins")
-		} else {
-			t.Setenv("BLIS_ROUTING_IMBALANCE", "")
+// A scenario that pins routing.estimate: balls_in_bins prices an expert-parallel group that has no
+// routing profile at the expectation of uniform routing (inference-sim#2309), so the expert-parallel
+// run is slower; the same pin on a tensor-parallel scenario (no expert ranks) changes nothing, and
+// without the pin the expert-parallel run is the release's.
+func TestBallsInBinsPinSlowsExpertParallelOnly(t *testing.T) {
+	src, _ := filepath.Abs(filepath.Join("..", "testdata", "kernel"))
+	dir := t.TempDir()
+	pinned := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(src, name))
+		if err != nil {
+			t.Fatal(err)
 		}
-		dir, _ := filepath.Abs(filepath.Join("..", "testdata", "kernel"))
-		stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", scenario, "--rate", "40", "--num-requests", "40",
+		out := strings.Replace(string(b), "\nmodel: ", "\nrouting:\n  estimate: balls_in_bins\nmodel: ", 1)
+		if out == string(b) {
+			t.Fatalf("%s has no model line to put the pin before", name)
+		}
+		pin := "pinned-" + name
+		if err := os.WriteFile(filepath.Join(dir, pin), []byte(out), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return pin
+	}
+	tput := func(root, scenario string) float64 {
+		stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", root, "--scenario", scenario, "--rate", "40", "--num-requests", "40",
 			"--prompt-tokens", "256", "--output-tokens", "64", "--seed", "3", "--horizon", dpParityHorizon)
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", scenario, err, lastLines(stderr, 3))
@@ -31,12 +44,12 @@ func TestBallsInBinsImbalanceSlowsExpertParallelOnly(t *testing.T) {
 		return v
 	}
 	const ep, tp = "minimax-m25-h200-ep8.yaml", "minimax-m25-h200-tp8.yaml"
-	epOff, epOn := tput(ep, false), tput(ep, true)
-	tpOff, tpOn := tput(tp, false), tput(tp, true)
+	epOff, epOn := tput(src, ep), tput(dir, pinned(ep))
+	tpOff, tpOn := tput(src, tp), tput(dir, pinned(tp))
 	if !(epOn < epOff) {
-		t.Errorf("expert-parallel throughput with the imbalance %.2f, without %.2f: want lower", epOn, epOff)
+		t.Errorf("expert-parallel throughput with the pin %.2f, without %.2f: want lower", epOn, epOff)
 	}
 	if tpOn != tpOff {
-		t.Errorf("tensor-parallel throughput changed with the switch: %.4f vs %.4f", tpOn, tpOff)
+		t.Errorf("tensor-parallel throughput changed with the pin: %.4f vs %.4f", tpOn, tpOff)
 	}
 }
