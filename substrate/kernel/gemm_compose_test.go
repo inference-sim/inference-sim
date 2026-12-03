@@ -84,10 +84,33 @@ func TestOnlyDenseModelsHideTheirGEMMComputeUnderTheStream(t *testing.T) {
 	if got := change("llama-3.1-70b-instruct", "b200", "tp: 4, pp: 1, dp: 1"); got < 0.10 {
 		t.Errorf("a bf16 dense model's decode step on a Blackwell part fell %.1f%%; its table agrees with the max too", 100*got)
 	}
-	if got := change("llama-3.3-70b-instruct-fp8", "h100", "tp: 4, pp: 1, dp: 1"); got > 1e-9 {
-		t.Errorf("an FP8 dense model's decode step fell %.1f%%: the FP8 tables sit between max and sum, so the sum stays", 100*got)
+	if got := change("llama-3.3-70b-instruct-fp8", "b200", "tp: 4, pp: 1, dp: 1"); got > 1e-9 {
+		t.Errorf("an FP8 dense model's decode step on B200 fell %.1f%%: the part has no gemm_floor_fp8_dense, so the sum stays until its launch term is refitted", 100*got)
 	}
 	if got := change("kimi-k2.5", "b200", "tp: 8, pp: 1, dp: 1"); got > 1e-9 {
 		t.Errorf("a mixture-of-experts model's decode step fell %.1f%%: its layers, its first dense layers and its drafter must keep the summed edge (drafter and first dense layers included)", 100*got)
+	}
+}
+
+// An FP8 GEMM is a roofline plus a per-kernel floor: AISimulate's FP8 sweep for Llama-3.3-70B's four projections at tp 4 over 80 layers reads 7.64, 8.21, 8.63 and 9.47 ms
+// on H100 (1, 8, 64, 128 tokens), which max(compute, stream) alone puts 16% to 33% under and the old sum 33% over. The step's dense-GEMM class (lm_head and the rest included, so a little above the table) must sit within 20% above to 8% below the table.
+func TestFP8DenseStepPricesItsGEMMsOnTheKernelTable(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		chip  string
+		table map[int]float64 // ms
+	}{
+		{"h100", map[int]float64{1: 7.64, 8: 8.21, 64: 8.63, 128: 9.47}},
+	} {
+		k := mustKernel(t, planCase(t, d, "llama-3.3-70b-instruct-fp8", c.chip, 1, "tp: 4, pp: 1, dp: 1", nil))
+		for rows, want := range c.table {
+			got := float64(k.StepTime(decodeBatchOf(rows, 128)).PerClass[kernel.ClassDenseGEMM]) / float64(time.Millisecond)
+			if got < 0.92*want || got > 1.20*want {
+				t.Errorf("%s, %d decode rows: dense GEMM class %.2f ms, the kernel table puts the GEMMs at %.2f ms (-8%% to +20%%)", c.chip, rows, got, want)
+			}
+		}
 	}
 }

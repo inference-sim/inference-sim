@@ -426,6 +426,8 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		var denseShapedSeconds float64
 		// notBF16 is whether any dense GEMM of the layer is not an unquantised bf16 one: the kernel tables favour the max composition for bf16 only (see below).
 		notBF16 := false
+		// gemmFloor is the dense FP8 GEMMs' own per-kernel time beyond max(compute, stream), charged where the max composition applies.
+		var gemmFloor float64
 		// The routed-expert term is kept apart from the dense terms because it does NOT
 		// compose with its own compute the way the dense primitives do. See the composition
 		// below.
@@ -491,7 +493,11 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			}
 			weightBytes += g.WeightReadBytes / div
 			if g.Format.DType != model.DTypeBF16 || g.Format.ScaleElements != 0 {
-				notBF16 = true
+				if fit.denseFloor > 0 {
+					gemmFloor += fit.denseFloor
+				} else {
+					notBF16 = true
+				}
 			}
 			eff := price.Efficiency(rows, fit.epsMax, fit.mHalf)
 			if fit.shapeAware {
@@ -1094,11 +1100,15 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		//
 		// Scope: max where the GEMM terms are from first principles or tables, sum where coefficients were fitted under the sum, until they are refitted.
 		// bf16 GEMMs: AISimulate's tables agree with the max on every part checked (Llama-3.1-70B tp 4, 80 layers, 1 to 128 tokens: H100 12.7-13.9 ms against max 12.8 and sum 18.8-23.2;
-		// H200 9.1-10.1 against 8.9 and 12.7-17.2; B200 6.2-7.2 against 5.6 and 8.4-10.4). FP8 GEMMs: the tables sit between the two (same shapes: H100 7.6-9.5 ms, max 6.4-6.9, sum 9.9-13.3;
-		// H200 6.3-7.7, 4.5-5.6, 7.1-10.1; B200 5.3-6.0, 2.8-3.1, 4.6-5.8) because each small FP8 kernel costs more than the roofline, so the sum is the nearer and stays until a per-GEMM
-		// floor is fitted. Layers of models with routed experts stay summed: their step edge was chosen on whole-forward MoE measurements, and host_launch_per_kernel (3.2 us on Hopper from
-		// two MoE runs; 2.6 on B200, 2.25 on B300 from the committed kernel's TPOT on MoE fit units) and the V4 eager entries were fitted end to end under the sum. Refits: L18b.
+		// H200 9.1-10.1 against 8.9 and 12.7-17.2; B200 6.2-7.2 against 5.6 and 8.4-10.4). Dense FP8 GEMMs: the tables sit above the max by a roughly constant time per kernel, the
+		// gemm_floor_fp8_dense of the registry (7.25 us H100, 7.76 us H200; held-out |ln| of the table 0.54 and 0.74 for the max alone, 0.10 and 0.13 with the floor), and max + floor agrees with them (H100 7.6-9.5 ms against 6.4-6.9 for the max alone). The floor is carried only by parts whose launch term was not calibrated on their own fit units under the sum: B200 and B300 keep the sum for FP8 until host_launch_per_kernel is refitted there (their tables agree with max + floor too, but end to end the dense B200 points get 7% worse). Layers of models with
+		// routed experts stay summed: their step edge was chosen on whole-forward MoE measurements, and host_launch_per_kernel (3.2 us on Hopper from two MoE runs; 2.6 on B200, 2.25 on B300
+		// from the committed kernel's TPOT on MoE fit units) and the V4 eager entries were fitted end to end under the sum.
 		smNo, hbmNo := sm, hbm
+		if hide := k.hideGEMMCompute && !notBF16 && !k.gemmComputeNotHidden; hide && gemmFloor > 0 {
+			sm += gemmFloor
+			smNo += gemmFloor
+		}
 		if gemmSM, gemmHBM := denseShapedSeconds*smDerate, weightBytes/k.hbmBytesPerSecond; k.hideGEMMCompute && !notBF16 && !k.gemmComputeNotHidden && gemmSM > 0 && gemmHBM > 0 {
 			if gemmSM <= gemmHBM {
 				smNo -= gemmSM

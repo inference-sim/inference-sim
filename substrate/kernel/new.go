@@ -1856,6 +1856,8 @@ type gemmFit struct {
 	// floor is the grouped kernel's own per-layer device time below which no step goes, in
 	// seconds (gemm_floor_<suffix>), 0 where the registry carries none.
 	floor float64
+	// denseFloor is a dense FP8 GEMM's own device time beyond max(compute, weight stream), in seconds (gemm_floor_fp8_dense), 0 where the registry carries none.
+	denseFloor float64
 	// smallRows and smallPeak: at most smallRows rows, a GEMM runs on a kernel with its own compute
 	// ceiling (an fp32 router gate's specialised kernel, up to 32 tokens). Zero means none.
 	smallRows, smallPeak float64
@@ -2032,6 +2034,13 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 			}
 			fit.floor = us * 1e-6
 		}
+	}
+	if spec.suffix == "fp8" && !grouped && c.Has("gemm_floor_fp8_dense") {
+		us, err := c.Value("gemm_floor_fp8_dense")
+		if err != nil || us < 0 {
+			return fmt.Errorf("weights in %s: gemm_floor_fp8_dense is %g us (%v); a floor is not negative", f.DType, us, err)
+		}
+		fit.denseFloor = us * 1e-6
 	}
 	fit.smallRows, fit.smallPeak = spec.smallRows, spec.smallPeak
 	k.fits[key] = fit

@@ -3,7 +3,7 @@
 # WRITTEN by per-family writers, each with --check: relane_gemm_envelope.py (the dense
 # gemm_*_{bf16,fp8,fp8_block,nvfp4} ramps), relane_moe_imbalance.py
 # (moe_routing_imbalance_median), fit_marlin_grouped_ramp.py (gemm_*_w4a16_mxfp4_grouped),
-# fit_deepseek_v41_h200.py (the assumed gemm_*_w8a16_mxfp8 and host_gather_rate_uva), and
+# fit_deepseek_v41_h200.py (the assumed gemm_*_w8a16_mxfp8 and host_gather_rate_uva), fit_gemm_dense_floor.py (gemm_floor_fp8_dense), and
 # emit_primitives.py (the descriptor entries and A100's MoE median).
 # registry/scripts/rederive.sh lists every writer.
 # Re-run the owner and commit the diff rather than editing values here.
@@ -763,6 +763,20 @@ coefficients:
         - {kind: model, cite: "NVIDIA AISimulate systems/data/h100_sxm/gemm/vllm/0.31.0/gemm_perf.parquet (NVIDIA H100 80GB HBM3), 36,629 fp8 rows over 74 token counts, kernel CutlassFP8ScaledMMLinearKernel", role: primary}
       rationale: >
         The token count at which the ramp reaches half its asymptote, so it sets how fast a widening batch approaches peak. Fitted jointly with gemm_eps_max_fp8 on the same envelope; residual 0.0709.
+  - gemm_floor_fp8_dense:
+      value: 7.25
+      units: us_per_transfer
+      method: measured
+      fitted: true
+      scope: {hardware: [h100]}
+      ci95: [7.11, 7.47]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h100_sxm/gemm/vllm/0.31.0/gemm_perf.parquet, 8639 fp8 rows of at most 128 tokens over 288 (n, k) shapes with a weight of at least 4 MB", role: primary}
+      rationale: >
+        The device time of one dense FP8 GEMM beyond max(compute ramp, weight stream at hbm_derate x datasheet): the scale and quantise work and the launch of a small kernel, which the
+        roofline does not carry. Median of latency - max(...) over the fitted shapes (the even-indexed half); on the held-out odd shapes the median |ln(model / table)| falls from 0.541
+        (max only) to 0.097 (max + floor). Charged once per dense FP8 GEMM by the kernel, only where its max composition applies (a model with no routed experts); it is the term whose
+        absence made the sum the nearer composition on FP8 tables. Reproduce with scripts/fit_gemm_dense_floor.py.
   - gemm_eps_max_fp8_block:
       value: 0.763
       units: dimensionless
@@ -1189,6 +1203,20 @@ coefficients:
         - {kind: model, cite: "NVIDIA AISimulate systems/data/h200_sxm/gemm/vllm/0.31.0/gemm_perf.parquet (NVIDIA H200), 36,630 fp8 rows over 74 token counts, kernel CutlassFP8ScaledMMLinearKernel", role: primary}
       rationale: >
         The token count at which the ramp reaches half its asymptote, so it sets how fast a widening batch approaches peak. Fitted jointly with gemm_eps_max_fp8 on the same envelope; residual 0.0910.
+  - gemm_floor_fp8_dense:
+      value: 7.76
+      units: us_per_transfer
+      method: measured
+      fitted: true
+      scope: {hardware: [h200]}
+      ci95: [7.60, 7.95]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h200_sxm/gemm/vllm/0.31.0/gemm_perf.parquet, 8640 fp8 rows of at most 128 tokens over 288 (n, k) shapes with a weight of at least 4 MB", role: primary}
+      rationale: >
+        The device time of one dense FP8 GEMM beyond max(compute ramp, weight stream at hbm_derate x datasheet): the scale and quantise work and the launch of a small kernel, which the
+        roofline does not carry. Median of latency - max(...) over the fitted shapes (the even-indexed half); on the held-out odd shapes the median |ln(model / table)| falls from 0.744
+        (max only) to 0.131 (max + floor). Charged once per dense FP8 GEMM by the kernel, only where its max composition applies (a model with no routed experts); it is the term whose
+        absence made the sum the nearer composition on FP8 tables. Reproduce with scripts/fit_gemm_dense_floor.py.
   - gemm_eps_max_fp8_block:
       value: 0.743
       units: dimensionless
@@ -1888,7 +1916,6 @@ coefficients:
       rationale: >
         The fraction of datasheet HBM bandwidth a real access stream achieves. NVIDIA ships this in its own system descriptor, annotated there as a correction based on observation. Applied to the catalog's BwPeakTBs. vendor_spec rather than measured: NVIDIA observed it, this project did not, and the sweep behind it is not published.
 
-
   - host_link_bandwidth:
       value: 141663.0
       units: bytes_per_us
@@ -1900,7 +1927,6 @@ coefficients:
       rationale: >
         The payload rate a GPU<->host copy sustains over this part's host link, as the kernel caps a CPU tier's transfer with it. Median payload rate of vLLM swap_blocks over contiguous points of at least 64 MiB (1 MiB blocks): host-to-device 141,663 bytes/us (n 7), device-to-host 140,127 (n 7); the larger is committed, so the cap never binds below either direction's measured rate. The same rows give the offload_tier_cpu_dram rates (h100), so tier and cap are one fit, not two. Only the large-payload rate transfers to v0.31.0's swap_blocks_batch (one cuMemcpyBatchAsync over the same copy engines); the per-call floor does not. Replaces the descriptor's nominal PCIe rate. Reproduce with scripts/fit_host_link.py.
 
-
   - nccl_communicator_bytes_2rank:
       value: 358612992
       units: bytes_per_rank
@@ -1911,7 +1937,6 @@ coefficients:
         - {kind: model, cite: "NVIDIA AISimulate systems/gb300.yaml", role: primary}
       rationale: >
         Bytes a rank reserves for NCCL communicator buffers at 2 ranks, from NVIDIA's descriptor. It enters the memory breakdown's CommBuffers term, and it is a real per-rank-count figure rather than the order-of-magnitude constant this model previously carried. It is the WHOLE of a rank's collective-buffer reservation in NVIDIA's composition: engine_workspace_bytes is a separate allowance that adds to it, not part of it (AISimulate sdk/backends/base_backend.py sums nccl_mem and other_mem; cost-model-memory.yaml states the full sum). The descriptor declares 0 at one rank, which is why no 1-rank entry exists, and AISimulate takes the 8-rank figure for any wider group, clamping at min(tp, 8).
-
   - nccl_communicator_bytes_4rank:
       value: 411041792
       units: bytes_per_rank
@@ -1922,7 +1947,6 @@ coefficients:
         - {kind: model, cite: "NVIDIA AISimulate systems/gb300.yaml", role: primary}
       rationale: >
         Bytes a rank reserves for NCCL communicator buffers at 4 ranks, from NVIDIA's descriptor. It enters the memory breakdown's CommBuffers term, and it is a real per-rank-count figure rather than the order-of-magnitude constant this model previously carried. It is the WHOLE of a rank's collective-buffer reservation in NVIDIA's composition: engine_workspace_bytes is a separate allowance that adds to it, not part of it (AISimulate sdk/backends/base_backend.py sums nccl_mem and other_mem; cost-model-memory.yaml states the full sum). The descriptor declares 0 at one rank, which is why no 1-rank entry exists, and AISimulate takes the 8-rank figure for any wider group, clamping at min(tp, 8).
-
   - nccl_communicator_bytes_8rank:
       value: 411041792
       units: bytes_per_rank
@@ -1933,7 +1957,6 @@ coefficients:
         - {kind: model, cite: "NVIDIA AISimulate systems/gb300.yaml", role: primary}
       rationale: >
         Bytes a rank reserves for NCCL communicator buffers at 8 ranks, from NVIDIA's descriptor. It enters the memory breakdown's CommBuffers term, and it is a real per-rank-count figure rather than the order-of-magnitude constant this model previously carried. It is the WHOLE of a rank's collective-buffer reservation in NVIDIA's composition: engine_workspace_bytes is a separate allowance that adds to it, not part of it (AISimulate sdk/backends/base_backend.py sums nccl_mem and other_mem; cost-model-memory.yaml states the full sum). The descriptor declares 0 at one rank, which is why no 1-rank entry exists, and AISimulate takes the 8-rank figure for any wider group, clamping at min(tp, 8).
-
   - engine_workspace_bytes:
       value: 3758096384
       units: bytes_per_rank
