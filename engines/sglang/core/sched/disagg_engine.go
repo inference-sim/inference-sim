@@ -46,7 +46,7 @@ func (s *Scheduler) trackPD(r *Req) {
 // lists a request moves between and what its moves allocate. An iteration that leaves it as it was
 // found nothing more to do, and the next one would find the same.
 func (s *Scheduler) pdSignature() [7]int {
-	sig := [7]int{len(s.waiting), s.pd.meta.AvailableSize(), s.alloc.AvailableSize(), s.running.Size(), len(s.pdFinished)}
+	sig := [7]int{len(s.waiting) + len(s.recvPending)<<20, s.pd.meta.AvailableSize(), s.alloc.AvailableSize(), s.running.Size(), len(s.pdFinished)}
 	if p := s.pd.pf; p != nil {
 		sig[5], sig[6] = p.bootstrap.Len(), p.transfer.Len()
 		return sig
@@ -95,6 +95,7 @@ func (s *Scheduler) LaunchPD() (out PDStep, err error) {
 // launchPDOnce is one iteration up to the forward pass.
 func (s *Scheduler) launchPDOnce() (l *Launched) {
 	var batch *Batch
+	s.recvRequests()
 	if p := s.pd.pf; p != nil {
 		s.pdMoveBootstrapped()
 		batch = s.getNextDisaggPrefillBatchToRun()
@@ -199,6 +200,12 @@ func inBatch(b *Batch, rid string) bool {
 // running batch at once and frees what it holds; FinishPD returns true. An unknown or finished
 // request is a no-op that returns true.
 func (s *Scheduler) FinishPD(id string) bool {
+	for i, r := range s.recvPending {
+		if r.RID() == id {
+			s.recvPending = slices.Delete(s.recvPending, i, i+1)
+			return true
+		}
+	}
 	r := s.pdByRID[id]
 	if r == nil {
 		return true

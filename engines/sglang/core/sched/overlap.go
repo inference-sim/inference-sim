@@ -44,11 +44,13 @@ func (s *Scheduler) popAndProcess() {
 // arrive. It returns the batch it launched, which becomes last_batch.
 func (s *Scheduler) overlapIteration(rec *StepRecord) *Batch {
 	// The last batch's result is processed first when it is a prefill's and the environment says so.
+	// The loop's first act is to ingest (scheduler.py:2227-2228, 2384@c4af57ff), before the last batch's early processing.
+	s.recvRequests()
 	early := s.shouldProcessLastBatchEarly(s.last)
 	if early {
 		s.popAndProcess()
 	}
-	batch := s.getNextBatchToRun()
+	batch := s.batchAfterPoll()
 	// Launch the current batch.
 	if batch != nil {
 		rec.Forwards = append(rec.Forwards, s.runBatch(batch))
