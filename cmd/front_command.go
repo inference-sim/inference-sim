@@ -60,7 +60,11 @@ var frontCmd = &cobra.Command{
 		"A point's model and chip figures (m_tot, m_act, c_hbm, c_bw, c_fp8) come from the artifact's case_context, the " +
 		"training data's own figures, and its request lengths (lisl, losl) from the Result's workload; a figure that " +
 		"cannot be filled is an error naming it. --context names a JSON file that overrides them: " +
-		"{\"<result name or *>\": {\"m_tot\", \"m_act\", \"c_hbm\", \"c_bw\", \"c_fp8\", \"lisl\", \"losl\"}}.",
+		"{\"<result name or *>\": {\"m_tot\", \"m_act\", \"c_hbm\", \"c_bw\", \"c_fp8\", \"lisl\", \"losl\"}}. " +
+		"When the artifact records its training support, each dimension along which the points differ is reported in a class: (a) varied in " +
+		"training; (b) not varied, but modelled with the upstream's code (router, scheduler), and then every pair that differs only along such " +
+		"dimensions carries the simulator's own verdict beside the stage's, disagreements marked (class_b_pairs); (c) neither, marked extrapolated. " +
+		"The command never refuses on a class.",
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runFront(cmd.OutOrStdout(), frontOptions{
@@ -111,6 +115,13 @@ type frontReport struct {
 	Pairs         []frontPairProb   `json:"pairs,omitempty"`
 	// Certification says whether the artifact can certify pairs, with what bound, and how many pairs it did.
 	Certification frontCertification `json:"certification"`
+	// Dimensions are the dimensions along which the case's points differ, each in a class (design §15.1), when the artifact records its
+	// training support and some dimension is not one that training varied. Extrapolated is true when one is class (c).
+	Dimensions   []frontDimension `json:"dimensions,omitempty"`
+	Extrapolated bool             `json:"extrapolated,omitempty"`
+	// ClassBPairs gives, for each front and each pair of points that differ only along class (b) dimensions, the stage's verdict and the
+	// simulator's own, and marks the pair where they disagree.
+	ClassBPairs []frontVerdictPair `json:"class_b_pairs,omitempty"`
 }
 
 // frontCertification is the certification of the report's pairs. A pair is certified when the margin of
@@ -195,6 +206,9 @@ type frontPairProb struct {
 	Estimated bool   `json:"estimated,omitempty"`
 	// Certified: the artifact's bound is exceeded by the margin of the predicted relation, and both points are simulated.
 	Certified bool `json:"certified"`
+	// Extrapolated: the pair differs along a class (c) dimension, one that training did not vary and the simulator does not model with
+	// upstream code.
+	Extrapolated bool `json:"extrapolated,omitempty"`
 }
 
 // refusal is the document of a point the simulator refused to simulate.
@@ -284,6 +298,8 @@ func runFront(w io.Writer, o frontOptions) error {
 	var report []frontPoint
 	var placed []int // index into report of each point the stage places, parallel to points
 	byName := map[string]int{}
+	var configured []string
+	dims := map[string]map[string]string{}
 	for _, file := range o.Files {
 		c, err := readFrontPoint(file, ctx, art.CaseContext)
 		if err != nil {
@@ -293,6 +309,10 @@ func runFront(w io.Writer, o frontOptions) error {
 			return fmt.Errorf("front: two documents name the point %q", c.Name)
 		}
 		byName[c.Name] = len(report)
+		if c.Dims != nil {
+			configured = append(configured, c.Name)
+			dims[c.Name] = c.Dims
+		}
 		row := frontPoint{Name: c.Name, Basis: basisSimulated}
 		switch {
 		case c.Simulated:
@@ -327,6 +347,10 @@ func runFront(w io.Writer, o frontOptions) error {
 	out := frontReport{Kind: "FrontReport", SchemaVersion: 2, Epsilon: stage.Epsilon, Points: report,
 		Artifact: frontArtifactInfo{Dir: artifactName, TrainingDataHash: art.TrainingDataHash,
 			RoleCounts: art.RoleCounts, WriterCommit: art.WriterCommit, Features: len(art.Features)}}
+	support := classifyCase(art.TrainingSupport, configured, dims)
+	if support != nil {
+		out.Dimensions, out.Extrapolated = support.Dimensions, support.Extrapolated
+	}
 	local := map[string]int{} // point name -> index in points
 	for k, ri := range placed {
 		local[report[ri].Name] = k
@@ -349,9 +373,13 @@ func runFront(w io.Writer, o frontOptions) error {
 				continue
 			}
 			basis := stage.PairBasis(f, points[a], points[b])
+			_, _, anyC := support.pairClass(pr[0], pr[1])
 			out.Pairs = append(out.Pairs, frontPairProb{Front: string(f), A: pr[0], B: pr[1], ADominatesB: pi[a][b], BDominatesA: pi[b][a],
-				Basis: string(basis), Estimated: basis == decision.BasisFallback,
+				Basis: string(basis), Estimated: basis == decision.BasisFallback, Extrapolated: anyC,
 				Certified: pairCertified(stage, f, report[placed[a]], report[placed[b]], points[a], points[b])})
+		}
+		if support != nil {
+			out.ClassBPairs = append(out.ClassBPairs, classBPairs(stage, f, support, report, placed, points, mem, pi)...)
 		}
 	}
 	out.Certification = certificationReport(stage, art, fronts, report, placed, points)
@@ -450,6 +478,8 @@ type frontCandidate struct {
 	Reason    string
 	// Configured: the document states the deployment, so the stage can estimate the point from its configuration.
 	Configured bool
+	// Dims is the point's value of each dimension that `blis front` compares, when it states a configuration.
+	Dims map[string]string
 }
 
 // refusalConfiguration is what a refusal document may carry beyond its name and reason: the
@@ -474,6 +504,7 @@ func readFrontPoint(path string, ctx map[string]caseContext, cc *decision.CaseCo
 	var c frontCandidate
 	var in *result.Input
 	var fr *result.Frame
+	var engine result.Engine
 	if head.Kind == "Refusal" {
 		if head.Name == "" || head.Reason == "" {
 			return c, fmt.Errorf("a refusal document states the point's name and the reason")
@@ -487,6 +518,7 @@ func readFrontPoint(path string, ctx map[string]caseContext, cc *decision.CaseCo
 		c.Point, _ = frontPointOf(&r)
 		c.Configured = len(cfg.Input.Deployment.Pools) > 0
 		in, fr = &cfg.Input, &cfg.Frame
+		engine = cfg.Engine
 	} else {
 		var r result.Result
 		if err := result.Unmarshal(raw, &r); err != nil {
@@ -500,11 +532,13 @@ func readFrontPoint(path string, ctx map[string]caseContext, cc *decision.CaseCo
 		c.Simulated = c.Reason == ""
 		c.Configured = len(r.Input.Deployment.Pools) > 0
 		in, fr = &r.Input, &r.Frame
+		engine = r.Engine
 	}
 	if c.Configured {
 		if err := fillCaseFigures(&c.Point, c.Name, in, fr, cc, ctx); err != nil {
 			return c, err
 		}
+		c.Dims = frontDimensionValues(engine, in, c.Point)
 	}
 	return c, nil
 }
@@ -686,4 +720,34 @@ func engineInt(n *yaml.Node, key string) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// classBPairs gives, on front f, the stage's verdict and the simulator's own for every pair of simulated points that differ only along
+// class (b) dimensions. Every such pair is given, whether or not --pair or --all-pairs asked for it. A pair with a point the simulator
+// did not simulate has no verdict of the simulator's to give, and is left out.
+func classBPairs(stage *decision.Stage, f decision.Front, support *frontSupportReport, report []frontPoint, placed []int,
+	points []decision.Point, mem []decision.Membership, pi [][]float64) []frontVerdictPair {
+	var ks []int
+	for k, ri := range placed {
+		if report[ri].Basis == basisSimulated && mem[k].Answered {
+			ks = append(ks, k)
+		}
+	}
+	sort.Slice(ks, func(x, y int) bool { return report[placed[ks[x]]].Name < report[placed[ks[y]]].Name })
+	var out []frontVerdictPair
+	for x := range ks {
+		for y := x + 1; y < len(ks); y++ {
+			a, b := ks[x], ks[y]
+			na, nb := report[placed[a]].Name, report[placed[b]].Name
+			dims, onlyB, _ := support.pairClass(na, nb)
+			if !onlyB {
+				continue
+			}
+			v := frontVerdictPair{Front: string(f), A: na, B: nb, Dimensions: dims,
+				Stage: stageVerdict(pi[a][b], pi[b][a]), Simulator: simulatorVerdict(stage, f, points[a], points[b])}
+			v.Disagree = v.Stage != v.Simulator
+			out = append(out, v)
+		}
+	}
+	return out
 }

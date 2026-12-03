@@ -251,6 +251,56 @@
    }
   }
  },
+ "training_support": {
+  "dimensions": {
+   "concurrency": {
+    "min": 1.0,
+    "max": 8192.0
+   },
+   "dp": {
+    "min": 1.0,
+    "max": 16.0
+   },
+   "engine": {
+    "values": [
+     "vllm",
+     "sglang"
+    ]
+   },
+   "ep": {
+    "min": 1.0,
+    "max": 32.0
+   },
+   "layout_kind": {
+    "values": [
+     "tp",
+     "ep",
+     "dpa",
+     "pd"
+    ]
+   },
+   "max_num_batched_tokens": {
+    "min": 512.0,
+    "max": 16384.0
+   },
+   "max_num_seqs": {
+    "min": 1.0,
+    "max": 512.0
+   },
+   "pd": {
+    "min": 0.0,
+    "max": 1.0
+   },
+   "speculative": {
+    "min": 0.0,
+    "max": 1.0
+   },
+   "tp": {
+    "min": 1.0,
+    "max": 16.0
+   }
+  }
+ },
  "chosen": {
   "learner": "gradient-boosted trees, binary logistic, monotone in the simulator differences (simulator model only)",
   "hyper_parameters_simulator_model": {

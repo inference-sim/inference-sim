@@ -52,8 +52,63 @@ type Artifact struct {
 	// c_bw, c_fp8), so that `blis front` gives a candidate exactly the figures its model and chip had in training. Nil in an artifact that
 	// does not state them: the figures must then come from --context.
 	CaseContext *CaseContext `json:"case_context,omitempty"`
+	// TrainingSupport records each configuration dimension that varied within the training cases, with its range (DEC-5). Nil in an
+	// artifact that does not record it: `blis front` then classifies no dimension. An empty set is a record that nothing varied.
+	TrainingSupport *TrainingSupport `json:"training_support,omitempty"`
 	// Chosen records the forms and settings the select units chose; free-form.
 	Chosen map[string]any `json:"chosen,omitempty"`
+}
+
+// SupportDimensions are the configuration dimensions a training support may name, and that `blis front` compares between the points of
+// a case: the engine, the layout kind, the parallel degrees of the main pool, prefill-decode disaggregation, speculative decoding, the
+// engine's batch limits, the concurrency, the instance counts, the router configuration and the scheduler settings.
+var SupportDimensions = []string{"engine", "layout_kind", "tp", "ep", "dp", "pd", "speculative", "max_num_seqs", "max_num_batched_tokens",
+	"concurrency", "instances", "router", "scheduler"}
+
+// TrainingSupport is the set of configuration dimensions that varied within the training cases. A dimension that is a key varied; one that
+// is not did not.
+type TrainingSupport struct {
+	Dimensions map[string]DimSupport `json:"dimensions"`
+}
+
+// DimSupport is the range a varied dimension took in training: Min and Max for a numeric one, Values for a categorical one.
+type DimSupport struct {
+	Min    *float64 `json:"min,omitempty"`
+	Max    *float64 `json:"max,omitempty"`
+	Values []string `json:"values,omitempty"`
+}
+
+// Varied reports whether the dimension varied in training. It is false for every dimension of an artifact that records no support.
+func (t *TrainingSupport) Varied(dim string) bool {
+	if t == nil {
+		return false
+	}
+	_, ok := t.Dimensions[dim]
+	return ok
+}
+
+func (t *TrainingSupport) validate() []string {
+	if t == nil {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, n := range SupportDimensions {
+		known[n] = true
+	}
+	var bad []string
+	for k, d := range t.Dimensions {
+		switch {
+		case !known[k]:
+			bad = append(bad, fmt.Sprintf("training_support names %q, which is not a dimension blis front compares", k))
+		case d.Min == nil && d.Max == nil && len(d.Values) == 0:
+			bad = append(bad, fmt.Sprintf("training_support dimension %q states no range: a dimension that varied has a min and max or its values", k))
+		case (d.Min == nil) != (d.Max == nil):
+			bad = append(bad, fmt.Sprintf("training_support dimension %q states one end of its range", k))
+		case d.Min != nil && (math.IsNaN(*d.Min) || math.IsNaN(*d.Max) || *d.Min > *d.Max):
+			bad = append(bad, fmt.Sprintf("training_support dimension %q has the range %v to %v", k, *d.Min, *d.Max))
+		}
+	}
+	return bad
 }
 
 // Certification is what makes a pair certifiable: a pair is certified when the margin of its predicted
@@ -263,6 +318,7 @@ func (a *Artifact) Validate() error {
 	}
 	bad = append(bad, a.validateCertification()...)
 	bad = append(bad, a.CaseContext.validate()...)
+	bad = append(bad, a.TrainingSupport.validate()...)
 	for _, n := range a.FallbackMasked {
 		if !seen[n] {
 			bad = append(bad, fmt.Sprintf("fallback_masked_features names %q, which is not a feature", n))

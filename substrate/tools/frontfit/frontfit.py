@@ -723,6 +723,39 @@ def case_context(P, names=None):
     return dict(models=out_models, chips=out_chips)
 
 
+# The configuration dimensions `blis front` compares (decision.SupportDimensions) that are columns of the training table, with the column, how its
+# value is read (a logarithm is exponentiated; a code is named) and how it is recorded. A dimension that is not a column of the table (the
+# instance count, the router configuration, the scheduler settings) cannot have been learned, so it is never listed: it did not vary in training.
+KIND_NAMES = {0: "tp", 1: "ep", 2: "dpa", 3: "pd"}
+ENGINE_NAMES = {0: "vllm", 1: "sglang"}
+SUPPORT_COLUMNS = {"layout_kind": ("kind", KIND_NAMES), "concurrency": ("lconc", "log"), "tp": ("tp", "log"), "ep": ("ep", "log"),
+                   "dp": ("dp", "log"), "pd": ("pd", None), "speculative": ("spec", None), "max_num_seqs": ("seqs", "log"),
+                   "max_num_batched_tokens": ("btok", "log"), "engine": ("engine", ENGINE_NAMES)}
+
+
+def training_support(P, used):
+    """The training support of the stage (DEC-5): each dimension that is a column of the table and that varied within a training case, with its
+    range. `used` marks the points that trained a model. A dimension varied when some case has two values of it among its used points (a missing
+    value is not a value)."""
+    out = {}
+    for dim, (col, how) in sorted(SUPPORT_COLUMNS.items()):
+        v = getattr(P, col)
+        ok = used & ~np.isnan(v)
+        cases = {}
+        for k in np.where(ok)[0]:
+            cases.setdefault(P.case[k], set()).add(round(float(v[k]), 9))
+        if not any(len(x) > 1 for x in cases.values()):
+            continue
+        vals = v[ok]
+        if isinstance(how, dict):
+            out[dim] = dict(values=[how.get(int(x), str(int(x))) for x in sorted(set(vals.tolist()))])
+        else:
+            if how == "log":
+                vals = np.exp(vals)
+            out[dim] = dict(min=float(f"{vals.min():.6g}"), max=float(f"{vals.max():.6g}"))
+    return dict(dimensions=out)
+
+
 def excluded_points(P):
     """DEC-2: the points left out of every fit, those whose row the ledger does not place in a training role. The pairs are still formed over
     every point, so the rows keep the order they have in the shipped writer. -> mask of points left out."""
@@ -973,7 +1006,7 @@ def writer_commit(override):
     return sha
 
 
-def write_artifact(out, models, fallbacks, digest, role_counts, eps, commit, chosen, grades, certification, context=None):
+def write_artifact(out, models, fallbacks, digest, role_counts, eps, commit, chosen, grades, certification, context=None, support=None):
     """Write the models and artifact.json. DEC-5: an artifact is written only with the held-out grades of every front."""
     if not grades or "decision_stage" not in grades or any(grades["decision_stage"].get(f, {}).get("front_f1") is None for f in FRONTS):
         raise Refusal("DEC-5: no held-out grade for every front, so no artifact is written")
@@ -983,7 +1016,7 @@ def write_artifact(out, models, fallbacks, digest, role_counts, eps, commit, cho
         fallbacks[f].save_model(os.path.join(out, f"fallback-{f}.json"))
     art = dict(kind="DecisionArtifact", schema_version=3, epsilon=eps, training_data_hash=digest, role_counts=role_counts,
                writer_commit=commit, features=list(FEATS), fallback_masked_features=list(MASKED), certification=certification,
-               **({"case_context": context} if context else {}), chosen=dict(chosen, grades=grades))
+               **({"case_context": context} if context else {}), **({"training_support": support} if support is not None else {}), chosen=dict(chosen, grades=grades))
     with open(os.path.join(out, "artifact.json"), "w") as f:
         json.dump(art, f, indent=1)
         f.write("\n")
@@ -1039,7 +1072,8 @@ def run(a):
         chosen["inner_fold_mean_f1_by_hyper_parameters"] = {f: [float(v) for v in votes[f]] for f in FRONTS}
     art = write_artifact(a.out, models, fallbacks, digest, dict(fit=counts.get("fit", 0), select=counts.get("select", 0),
                          validate=counts.get("validate", 0)), eps, commit, chosen, grades, certification,
-                         case_context(P, (base_rec["pointer"].get("case_names") if base_rec else None)))
+                         case_context(P, (base_rec["pointer"].get("case_names") if base_rec else None)),
+                         training_support(P, np.isin(np.arange(P.n), used)))
     return art
 
 
@@ -1053,6 +1087,7 @@ def parser():
     ap.add_argument("--ledger", default=DEFAULT_LEDGER, help="the catalog/ledger directory every base row is checked against (default: this checkout's)")
     ap.add_argument("--out", help="directory to write the artifact into")
     ap.add_argument("--add-certification", metavar="DIR", help="add the certification bounds to the artifact in DIR from the training data named by --base, and change nothing else (version 2 becomes 3)")
+    ap.add_argument("--add-training-support", metavar="DIR", help="add the training support to the artifact in DIR from the training data named by --base, and change nothing else")
     ap.add_argument("--replaces", default=None, help="the artifact this one would replace, graded beside it (default: the shipped one; none)")
     ap.add_argument("--cv-by", choices=("group", "case"), default="group", help="hold out whole model-chip groups (default) or whole cases")
     ap.add_argument("--folds", type=int, default=0, help="number of hold-out parts; 0 holds out one unit at a time")
@@ -1085,8 +1120,34 @@ def add_certification(a):
     return art
 
 
+def add_training_support(a):
+    """Give an artifact written without a training support the support of its own training data, and change nothing else: the models, the
+    certification and every other field are left as they are. The rows that trained it are the rows of the table that form a pair."""
+    if not a.base:
+        raise Refusal("--add-training-support reads the training data the artifact was fitted on: give --base")
+    path = os.path.join(a.add_training_support, "artifact.json")
+    art = json.load(open(path))
+    if "training_support" in art:
+        raise Refusal(f"{path}: the artifact already records its training support")
+    rows, rec = read_base(a.base, Ledger(a.ledger))
+    P = Points(rows)
+    include = ~excluded_points(P)
+    pairs = Pairs(P, art["epsilon"])
+    sel = pairs.rows(include, "fallback")
+    used = np.isin(np.arange(P.n), sorted(set(pairs.ia[sel].tolist()) | set(pairs.ib[sel].tolist())))
+    art["training_support"] = training_support(P, used)
+    with open(path, "w") as f:
+        json.dump(art, f, indent=1)
+        f.write("\n")
+    return art
+
+
 def main(argv=None):
     a = parser().parse_args(argv)
+    if a.add_training_support:
+        art = add_training_support(a)
+        print(f"wrote {a.add_training_support}/artifact.json: training support {json.dumps(art['training_support'])}")
+        return
     if a.add_certification:
         art = add_certification(a)
         print(f"wrote {a.add_certification}/artifact.json: certification {json.dumps(art['certification'])}")
