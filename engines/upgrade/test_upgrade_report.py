@@ -377,6 +377,19 @@ class TestSGLang(unittest.TestCase):
         self.assertEqual(d["cited_files_changed"],
                          [{"upstream": "python/sglang/srt/managers/overlap_utils.py", "files": ["core/sched/overlap.go"]}])
 
+    # Smoke of the SGLang upgrade skill: comments also cite a file by a path relative to a subdirectory
+    # (kv/alloc/demand.py) or by its bare name (static_kv_storage.py). Each resolves to the one upstream
+    # file it can name; a name two files share stays as written.
+    def test_a_subdirectory_or_bare_citation_resolves_when_one_upstream_file_matches(self):
+        texts = {"core/cache/iface.go": "package cache\n// KVDemand (kv/alloc/demand.py@c4af57ff)\n",
+                 "core/cache/store.go": "package cache\n// see static_kv_storage.py and helpers.py\n"}
+        tree = ["python/sglang/srt/mem_cache/kv/alloc/demand.py", "python/sglang/srt/mem_cache/static_kv_storage.py",
+                "python/sglang/srt/managers/helpers.py", "python/sglang/srt/mem_cache/helpers.py"]
+        cited = ur.resolve_cited(ur.cited_files(texts), ur.CITE_ROOTS["sglang"], set(tree).__contains__, tree)
+        self.assertEqual(cited["python/sglang/srt/mem_cache/kv/alloc/demand.py"], ["core/cache/iface.go"])
+        self.assertEqual(cited["python/sglang/srt/mem_cache/static_kv_storage.py"], ["core/cache/store.go"])
+        self.assertEqual(cited["helpers.py"], ["core/cache/store.go"])
+
     # item 11: config/serverargs_gen.go carries 13 headers.
     def test_every_derived_from_line_of_the_header_counts(self):
         h = "// Derived from python/sglang/srt/arg_groups/fields/%s.py at SGLang v1.0.0+c4af57ff93f3 (c4af).\n"

@@ -51,7 +51,7 @@ import sys
 FALLBACK = "transformers_fallback"
 DERIVED = re.compile(r"^// Derived from (\S+) at ", re.M)
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
-PY_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*/[A-Za-z0-9_.-]+\.py\b")
+PY_PATH = re.compile(r"(?:[A-Za-z0-9_][A-Za-z0-9_./-]*/)?[A-Za-z0-9_][A-Za-z0-9_.-]*\.py\b")
 CODE_IDS = re.compile(r"\bcode_ids:\s*\[([^\]]*)\]")
 IMPLS = re.compile(r"\bkernel_impls:\s*\[(.*)\]\s*$", re.M)
 HASH = re.compile(r"\bcode_hash:\s*([0-9a-f]{64})")
@@ -270,13 +270,18 @@ def cited_files(texts):
     return {k: sorted(v) for k, v in sorted(out.items())}
 
 
-def resolve_cited(cited, roots, exists):
+def resolve_cited(cited, roots, exists, tree=()):
     """cited (the cited_files) keyed by the upstream path each citation names: a path that does not
     exist as written (exists(path) is false) is tried under each of roots in order, and the first
-    that exists names it. A path found nowhere stays as written."""
+    that exists names it. Failing that, a citation relative to a subdirectory (kv/alloc/demand.py) or
+    a bare file name names the one file of tree (the upstream files under roots) that ends with it; a
+    name that several files share, or none, stays as written."""
     out = {}
     for u, files in cited.items():
-        full = u if exists(u) else next((r + u for r in roots if exists(r + u)), u)
+        full = u if exists(u) else next((r + u for r in roots if exists(r + u)), None)
+        if full is None:
+            hits = [t for t in tree if t.endswith("/" + u)]
+            full = hits[0] if len(hits) == 1 else u
         out.setdefault(full, set()).update(files)
     return {k: sorted(v) for k, v in sorted(out.items())}
 
@@ -526,8 +531,11 @@ def build_report(a):
     changed, renames = upstream_changes(a.source, pin, commit) if pin != commit else ([], {})
     texts = go_sources(base)
     changed_set = set(changed) | set(renames.values())
-    cited = resolve_cited(cited_files(texts), CITE_ROOTS[a.engine],
-                          lambda p: p in changed_set or os.path.isfile(os.path.join(a.source, p)))
+    roots = CITE_ROOTS[a.engine]
+    tree = [p for p in git(a.source, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
+            if p.endswith(".py") and any(p.startswith(r) for r in roots)] if roots else []
+    cited = resolve_cited(cited_files(texts), roots,
+                          lambda p: p in changed_set or os.path.isfile(os.path.join(a.source, p)), tree)
     report["source"] = source_diff(derived_files(texts), changed, paths, impls, renames, cited)
     report["source"]["code_path_moves"] = moves
 
