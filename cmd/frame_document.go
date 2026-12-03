@@ -180,7 +180,7 @@ func applyFrameDocument(command string, cmd *cobra.Command) {
 		return
 	}
 	if fromResultPath != "" {
-		logrus.Fatalf("--frame cannot be combined with --from-result: the Result records its own frame document")
+		logrus.Fatalf("--frame cannot be combined with --from-result: the Result records its own frame document, and a run is reproduced by taking its documents out of its Result whole (SIM-19)")
 	}
 	doc, err := contracts.LoadFrame(framePath)
 	if err != nil {
@@ -630,4 +630,17 @@ func resolutionInputs(rs []result.Resolution) []result.ResolvedInput {
 		out = append(out, result.ResolvedInput{Field: field, Value: r.Engine, Source: src})
 	}
 	return out
+}
+
+// workloadSpecStatesSeed reports whether the workload spec file states a seed, a stated 0 included:
+// WorkloadSpec.Seed is a plain number, and a seed of 0 left out reads the same as one written.
+func workloadSpecStatesSeed(path string) bool {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var doc struct {
+		Seed *int64 `yaml:"seed"`
+	}
+	return yaml.Unmarshal(raw, &doc) == nil && doc.Seed != nil
 }

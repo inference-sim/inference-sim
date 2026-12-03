@@ -678,10 +678,12 @@ var runCmd = &cobra.Command{
 			}
 			// A frame document's seed and the workload spec's own seed: one home (SIM-19), the
 			// frame's. The frame's value is set through --seed, which would overwrite the spec's
-			// silently.
-			if frameDoc != nil && frameDoc.Seed != nil && spec.Seed != 0 {
-				logrus.Fatalf("the workload spec states seed %d and the frame document states seed %d (--frame %s): "+
-					"the seed has one home, the frame document; remove seed from the workload spec", spec.Seed, *frameDoc.Seed, framePath)
+			// silently. A field is stated when its key is written, a 0 included (SIM-19 states fields,
+			// and the Go value cannot tell a written 0 from none), so the file is read for the key.
+			if frameDoc != nil && frameDoc.Seed != nil && workloadSpecStatesSeed(workloadSpecPath) {
+				logrus.Fatalf("SIM-19: the seed is a field of the frame document, and the workload spec states it too: the workload "+
+					"spec states seed %d and the frame document states seed %d (--frame %s); the seed has one home, the frame "+
+					"document: remove seed from the workload spec", spec.Seed, *frameDoc.Seed, framePath)
 			}
 			// Apply CLI --seed override (R18: CLI flag precedence)
 			if cmd.Flags().Changed("seed") {

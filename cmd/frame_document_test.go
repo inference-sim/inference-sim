@@ -499,3 +499,26 @@ func TestFrame_ASeedStatedByTheWorkloadSpecAndTheFrameIsRefused(t *testing.T) {
 		t.Errorf("a frame with no seed beside a spec with one: %v\n%s", err, lastLines(stderr, 3))
 	}
 }
+
+// A seed of 0 written in the workload spec is a stated seed: the frame's seed beside it is refused,
+// as for any other value. The spec's Go value cannot tell a written 0 from none, so the file is read.
+func TestFrame_ASeedOfZeroStatedByTheWorkloadSpecAndTheFrameIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, seedLine string) string {
+		p := filepath.Join(dir, name)
+		body := "version: \"2\"\n" + seedLine + "aggregate_rate: 10\nnum_requests: 20\nclients:\n" + capClient("c", "standard", 1, 128, 16, "")
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	frame := writeFrameDoc(t, "seed: 3\n"+frameWorkloadEnd)
+	_, stderr, err := runKernelCLI(t, "run", "--scenario", kernelTestScenario, "--workload-spec", write("zero.yaml", "seed: 0\n"), "--frame", frame)
+	if err == nil || !strings.Contains(stderr, "seed 0") || !strings.Contains(stderr, "one home") {
+		t.Errorf("a seed of 0 beside the frame's seed was accepted or not named: %v\n%s", err, lastLines(stderr, 3))
+	}
+	// A spec that states no seed beside a frame that does is not a conflict.
+	if _, stderr, err := runKernelCLI(t, "run", "--scenario", kernelTestScenario, "--workload-spec", write("none.yaml", ""), "--frame", frame); err != nil {
+		t.Errorf("a workload spec with no seed was refused: %v\n%s", err, lastLines(stderr, 3))
+	}
+}
