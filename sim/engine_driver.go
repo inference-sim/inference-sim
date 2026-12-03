@@ -1035,6 +1035,8 @@ func (d *EngineDriver) notePreempted(b engine.Batch, now int64) {
 
 // rearmWake follows the contract's wake protocol: an earlier instant than the pending wake
 // supersedes it, a later one or none replaces it, and a wake already due at now is left alone.
+// The guard reads at <= now: events run in time order, so a pending wake before now does not
+// arise, and the < side only keeps such a wake rather than lose it.
 func (d *EngineDriver) rearmWake(now int64) {
 	at, ok := d.eng.NextWake(now)
 	d.wakePastHorizon = ok && at > d.Horizon

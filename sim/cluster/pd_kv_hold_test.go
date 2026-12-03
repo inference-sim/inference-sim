@@ -431,7 +431,8 @@ func TestPrefillKVHold_NeverLeaksAndNeverExceedsCapacity(t *testing.T) {
 				full.PrefillKVHeld(), usedBlocks(full.Instances()[0]))
 		}
 		// A served request held its prefill KV for its pull; a run the engine refused whole (a
-		// prompt the pool cannot hold beside the engine's null block) holds nothing.
+		// prompt longer than the engine's maximum model length, which 13 blocks cap at 192
+		// tokens) holds nothing (TestPrefillKVHold_ARefusedRunHoldsNothing).
 		served := full.AggregatedMetrics().CompletedRequests > 0
 		if peak := full.PrefillKVHoldPeakTokens(); peak > capTokens || (served && peak <= 0) {
 			rt.Fatalf("peak held %d tokens, capacity %d (served: %v)", peak, capTokens, served)
@@ -440,4 +441,22 @@ func TestPrefillKVHold_NeverLeaksAndNeverExceedsCapacity(t *testing.T) {
 			rt.Fatalf("INV-1: injected %d != accounted %d [%s]", n, l.accounted(), l)
 		}
 	})
+}
+
+// The premise of the property's served branch: a prompt longer than the prefill engine's maximum
+// model length (192 tokens at 13 blocks) is refused whole, so the run serves nothing and the
+// prefill KV hold never holds a token.
+func TestPrefillKVHold_ARefusedRunHoldsNothing(t *testing.T) {
+	cfg := holdConfig(true, 1)
+	editPrefill(&cfg, func(c *simConfig) { c.TotalKVBlocks = 13 })
+	cs := runHold(t, cfg, holdTestRequest("a", 0, 0, 200, 1))
+	if got := cs.AggregatedMetrics().CompletedRequests; got != 0 {
+		t.Fatalf("completed %d, want the over-long prompt refused", got)
+	}
+	if peak := cs.PrefillKVHoldPeakTokens(); peak != 0 {
+		t.Errorf("peak held %d tokens, want 0", peak)
+	}
+	if l := newClusterLedger(cs); l.accounted() != 1 {
+		t.Errorf("INV-1: injected 1 != accounted %d [%s]", l.accounted(), l)
+	}
 }
