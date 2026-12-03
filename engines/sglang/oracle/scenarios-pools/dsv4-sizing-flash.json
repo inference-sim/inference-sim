@@ -1,602 +1,5 @@
 {
- "dsv4_helpers": {
-  "ring_size": [
-   [
-    2,
-    0,
-    false
-   ],
-   [
-    2,
-    0,
-    true
-   ],
-   [
-    2,
-    1,
-    false
-   ],
-   [
-    2,
-    1,
-    true
-   ],
-   [
-    2,
-    2,
-    false
-   ],
-   [
-    2,
-    2,
-    true
-   ],
-   [
-    2,
-    3,
-    false
-   ],
-   [
-    2,
-    3,
-    true
-   ],
-   [
-    2,
-    4,
-    false
-   ],
-   [
-    2,
-    4,
-    true
-   ],
-   [
-    2,
-    5,
-    false
-   ],
-   [
-    2,
-    5,
-    true
-   ],
-   [
-    2,
-    6,
-    false
-   ],
-   [
-    2,
-    6,
-    true
-   ],
-   [
-    2,
-    7,
-    false
-   ],
-   [
-    2,
-    7,
-    true
-   ],
-   [
-    2,
-    8,
-    false
-   ],
-   [
-    2,
-    8,
-    true
-   ],
-   [
-    2,
-    15,
-    false
-   ],
-   [
-    2,
-    15,
-    true
-   ],
-   [
-    2,
-    16,
-    false
-   ],
-   [
-    2,
-    16,
-    true
-   ],
-   [
-    2,
-    17,
-    false
-   ],
-   [
-    2,
-    17,
-    true
-   ],
-   [
-    4,
-    0,
-    false
-   ],
-   [
-    4,
-    0,
-    true
-   ],
-   [
-    4,
-    1,
-    false
-   ],
-   [
-    4,
-    1,
-    true
-   ],
-   [
-    4,
-    2,
-    false
-   ],
-   [
-    4,
-    2,
-    true
-   ],
-   [
-    4,
-    3,
-    false
-   ],
-   [
-    4,
-    3,
-    true
-   ],
-   [
-    4,
-    4,
-    false
-   ],
-   [
-    4,
-    4,
-    true
-   ],
-   [
-    4,
-    5,
-    false
-   ],
-   [
-    4,
-    5,
-    true
-   ],
-   [
-    4,
-    6,
-    false
-   ],
-   [
-    4,
-    6,
-    true
-   ],
-   [
-    4,
-    7,
-    false
-   ],
-   [
-    4,
-    7,
-    true
-   ],
-   [
-    4,
-    8,
-    false
-   ],
-   [
-    4,
-    8,
-    true
-   ],
-   [
-    4,
-    15,
-    false
-   ],
-   [
-    4,
-    15,
-    true
-   ],
-   [
-    4,
-    16,
-    false
-   ],
-   [
-    4,
-    16,
-    true
-   ],
-   [
-    4,
-    17,
-    false
-   ],
-   [
-    4,
-    17,
-    true
-   ],
-   [
-    128,
-    0,
-    false
-   ],
-   [
-    128,
-    0,
-    true
-   ],
-   [
-    128,
-    1,
-    false
-   ],
-   [
-    128,
-    1,
-    true
-   ],
-   [
-    128,
-    2,
-    false
-   ],
-   [
-    128,
-    2,
-    true
-   ],
-   [
-    128,
-    3,
-    false
-   ],
-   [
-    128,
-    3,
-    true
-   ],
-   [
-    128,
-    4,
-    false
-   ],
-   [
-    128,
-    4,
-    true
-   ],
-   [
-    128,
-    5,
-    false
-   ],
-   [
-    128,
-    5,
-    true
-   ],
-   [
-    128,
-    6,
-    false
-   ],
-   [
-    128,
-    6,
-    true
-   ],
-   [
-    128,
-    7,
-    false
-   ],
-   [
-    128,
-    7,
-    true
-   ],
-   [
-    128,
-    8,
-    false
-   ],
-   [
-    128,
-    8,
-    true
-   ],
-   [
-    128,
-    15,
-    false
-   ],
-   [
-    128,
-    15,
-    true
-   ],
-   [
-    128,
-    16,
-    false
-   ],
-   [
-    128,
-    16,
-    true
-   ],
-   [
-    128,
-    17,
-    false
-   ],
-   [
-    128,
-    17,
-    true
-   ],
-   [
-    8,
-    0,
-    false
-   ]
-  ],
-  "write_pad": [
-   [
-    2,
-    1
-   ],
-   [
-    2,
-    2
-   ],
-   [
-    2,
-    4
-   ],
-   [
-    2,
-    7
-   ],
-   [
-    2,
-    8
-   ],
-   [
-    2,
-    9
-   ],
-   [
-    2,
-    10
-   ],
-   [
-    2,
-    15
-   ],
-   [
-    2,
-    16
-   ],
-   [
-    2,
-    128
-   ],
-   [
-    2,
-    129
-   ],
-   [
-    2,
-    130
-   ],
-   [
-    2,
-    255
-   ],
-   [
-    2,
-    256
-   ],
-   [
-    4,
-    1
-   ],
-   [
-    4,
-    2
-   ],
-   [
-    4,
-    4
-   ],
-   [
-    4,
-    7
-   ],
-   [
-    4,
-    8
-   ],
-   [
-    4,
-    9
-   ],
-   [
-    4,
-    10
-   ],
-   [
-    4,
-    15
-   ],
-   [
-    4,
-    16
-   ],
-   [
-    4,
-    128
-   ],
-   [
-    4,
-    129
-   ],
-   [
-    4,
-    130
-   ],
-   [
-    4,
-    255
-   ],
-   [
-    4,
-    256
-   ],
-   [
-    128,
-    1
-   ],
-   [
-    128,
-    2
-   ],
-   [
-    128,
-    4
-   ],
-   [
-    128,
-    7
-   ],
-   [
-    128,
-    8
-   ],
-   [
-    128,
-    9
-   ],
-   [
-    128,
-    10
-   ],
-   [
-    128,
-    15
-   ],
-   [
-    128,
-    16
-   ],
-   [
-    128,
-    128
-   ],
-   [
-    128,
-    129
-   ],
-   [
-    128,
-    130
-   ],
-   [
-    128,
-    255
-   ],
-   [
-    128,
-    256
-   ]
-  ],
-  "page_bytes": [
-   1,
-   2,
-   3,
-   4,
-   8,
-   16,
-   32,
-   64,
-   128,
-   192,
-   256,
-   512,
-   576,
-   577,
-   1024
-  ],
-  "indexer_bytes": [
-   [
-    32,
-    false
-   ],
-   [
-    32,
-    true
-   ],
-   [
-    64,
-    false
-   ],
-   [
-    64,
-    true
-   ],
-   [
-    128,
-    false
-   ],
-   [
-    128,
-    true
-   ],
-   [
-    256,
-    false
-   ],
-   [
-    256,
-    true
-   ],
-   [
-    127,
-    false
-   ],
-   [
-    129,
-    true
-   ]
-  ]
- },
+ "dsv4_helpers": {},
  "description": "The same on DeepSeek-V4.1-Flash's shape (40 layers of ratios 0, 2 and 1, with kv_source layers 2, 8, 14 and 20) and on a synthetic shape that has every ratio and kv_source layers of ratios 1 and 2, with the online c128 state off.",
  "model": "none: the driver builds SGLang's DSV4PoolConfigurator from the entries' model shapes",
  "seed": 0,
@@ -734,11 +137,11 @@
    ]
   },
   "mixed-ratios": {
-   "qk_nope_head_dim": 448,
-   "qk_rope_head_dim": 64,
-   "index_head_dim": 128,
+   "qk_nope_head_dim": 256,
+   "qk_rope_head_dim": 32,
+   "index_head_dim": 256,
    "context_len": 262144,
-   "window_size": 128,
+   "window_size": 256,
    "compress_ratios": [
     0,
     2,
@@ -844,6 +247,69 @@
     1
    ],
    "kv_source_layer_ids": []
+  },
+  "one-layer": {
+   "qk_nope_head_dim": 448,
+   "qk_rope_head_dim": 64,
+   "index_head_dim": 128,
+   "context_len": 1048576,
+   "window_size": 128,
+   "compress_ratios": [
+    4
+   ],
+   "kv_source_layer_ids": []
+  },
+  "one-layer-128": {
+   "qk_nope_head_dim": 448,
+   "qk_rope_head_dim": 64,
+   "index_head_dim": 128,
+   "context_len": 1048576,
+   "window_size": 128,
+   "compress_ratios": [
+    128
+   ],
+   "kv_source_layer_ids": []
+  },
+  "c128-only": {
+   "qk_nope_head_dim": 448,
+   "qk_rope_head_dim": 64,
+   "index_head_dim": 128,
+   "context_len": 1048576,
+   "window_size": 128,
+   "compress_ratios": [
+    128,
+    128,
+    128,
+    128,
+    128,
+    128
+   ],
+   "kv_source_layer_ids": []
+  },
+  "c4-only": {
+   "qk_nope_head_dim": 448,
+   "qk_rope_head_dim": 64,
+   "index_head_dim": 128,
+   "context_len": 1048576,
+   "window_size": 128,
+   "compress_ratios": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "kv_source_layer_ids": []
+  },
+  "empty": {
+   "qk_nope_head_dim": 448,
+   "qk_rope_head_dim": 64,
+   "index_head_dim": 128,
+   "context_len": 1048576,
+   "window_size": 128,
+   "compress_ratios": [],
+   "kv_source_layer_ids": []
   }
  },
  "dsv4_sizing": [
@@ -852,6 +318,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -862,6 +333,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 4096
    },
@@ -872,6 +348,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 8192
    },
@@ -882,6 +363,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 2048
    },
@@ -892,6 +378,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -902,6 +393,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 8192
    },
@@ -912,6 +408,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 2048
    },
@@ -922,6 +423,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096
    },
@@ -932,6 +438,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 8192
    },
@@ -942,6 +453,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -952,6 +468,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 4096
    },
@@ -962,6 +483,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 8192
    },
@@ -972,6 +498,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 2048
    },
@@ -982,6 +513,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -992,6 +528,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 8192
    },
@@ -1002,6 +543,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 2048
    },
@@ -1012,6 +558,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096
    },
@@ -1022,6 +573,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 8192
    },
@@ -1032,6 +588,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -1042,6 +603,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 4096
    },
@@ -1052,6 +618,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 8192
    },
@@ -1062,6 +633,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 2048
    },
@@ -1072,6 +648,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -1082,6 +663,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 8192
    },
@@ -1092,6 +678,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 2048
    },
@@ -1102,6 +693,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096
    },
@@ -1112,6 +708,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 8192
    },
@@ -1122,9 +723,13 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": true,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "disable_radix_cache": true
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 64424509440
   },
@@ -1133,9 +738,13 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": true,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
-    "chunked_prefill_size": 4096,
-    "disable_radix_cache": true
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -1144,9 +753,13 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": true,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "disable_radix_cache": true
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -1155,9 +768,13 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": true,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
-    "chunked_prefill_size": 4096,
-    "disable_radix_cache": true
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -1166,9 +783,13 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": true,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "disable_radix_cache": true
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 214748364800
   },
@@ -1177,6 +798,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1191,6 +817,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1205,6 +836,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1219,6 +855,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1233,6 +874,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1247,6 +893,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1261,6 +912,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1275,6 +931,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1289,6 +950,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1303,6 +969,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 2048,
     "speculative_algorithm": "EAGLE",
@@ -1317,6 +988,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 8192,
     "speculative_algorithm": "EAGLE",
@@ -1331,9 +1007,13 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": true,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
-    "disable_radix_cache": true,
     "speculative_algorithm": "EAGLE",
     "speculative_num_steps": 3,
     "speculative_eagle_topk": 1,
@@ -1346,9 +1026,13 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": true,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
-    "disable_overlap_schedule": true,
     "speculative_algorithm": "EAGLE",
     "speculative_num_steps": 3,
     "speculative_eagle_topk": 1,
@@ -1361,9 +1045,13 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": true,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "disable_overlap_schedule": true
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -1372,6 +1060,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.05
@@ -1383,6 +1076,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.1
@@ -1394,6 +1092,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.25
@@ -1405,6 +1108,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.5
@@ -1416,6 +1124,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.3,
@@ -1431,6 +1144,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.0005
@@ -1442,6 +1160,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "chunked_prefill_size": 4096
    },
    "available_bytes": 64424509440
@@ -1451,6 +1174,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
@@ -1460,6 +1188,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "chunked_prefill_size": 4096
    },
    "available_bytes": 214748364800
@@ -1469,6 +1202,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
     "speculative_num_steps": 3,
@@ -1482,6 +1220,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256
    },
    "available_bytes": 128849018880
@@ -1491,6 +1234,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 0
    },
@@ -1501,6 +1249,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_prefix_tails": 0
@@ -1512,6 +1265,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_prefix_tails": 100
@@ -1523,9 +1281,29 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_prefix_tails": 5000
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "flash-sliding-window-192",
+   "model": "deepseek-v4.1-flash",
+   "runtime": {
+    "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 192,
+    "stage_start": 0,
+    "stage_end": 40,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -1534,9 +1312,13 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": null,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "sliding_window_size": null
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -1545,6 +1327,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "attn_dp_size": 2
@@ -1556,6 +1343,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4,
     "chunked_prefill_size": 4096,
     "attn_dp_size": 8
@@ -1567,6 +1359,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096
    },
@@ -1577,6 +1374,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.1
@@ -1588,6 +1390,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "chunked_prefill_size": 4096
    },
    "available_bytes": 53687091
@@ -1597,6 +1404,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -1607,6 +1419,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048,
     "swa_full_tokens_ratio": 0.5
@@ -1618,6 +1435,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -1628,6 +1450,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048,
     "swa_full_tokens_ratio": 0.5
@@ -1639,6 +1466,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -1649,6 +1481,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048,
     "swa_full_tokens_ratio": 0.5
@@ -1660,6 +1497,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -1670,6 +1512,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048,
     "swa_full_tokens_ratio": 0.5
@@ -1681,6 +1528,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 128,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.1
@@ -1692,6 +1544,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 128,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.1
@@ -1703,6 +1560,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 128,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -1713,6 +1575,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 512,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -1723,6 +1590,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 64,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -1733,6 +1605,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 192,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -1743,6 +1620,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "disaggregation_mode": "decode",
@@ -1755,6 +1637,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "disaggregation_mode": "decode",
     "disaggregation_decode_extra_slots": 64
@@ -1766,6 +1653,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "disaggregation_mode": "decode"
@@ -1777,6 +1669,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "disaggregation_mode": "decode",
     "disaggregation_decode_extra_slots": 512,
@@ -1789,6 +1686,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 8192,
     "disaggregation_mode": "prefill"
@@ -1800,6 +1702,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1814,6 +1721,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1828,6 +1740,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE3",
@@ -1842,6 +1759,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "STANDALONE",
@@ -1856,6 +1778,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "NGRAM",
@@ -1870,6 +1797,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1882,6 +1814,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1896,6 +1833,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1910,6 +1852,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1924,6 +1871,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1938,6 +1890,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1952,6 +1909,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1966,6 +1928,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1980,6 +1947,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -1994,6 +1966,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -2007,6 +1984,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "DSPARK",
@@ -2021,6 +2003,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "DFLASH",
@@ -2035,6 +2022,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "UNO",
@@ -2049,6 +2041,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "NEXTN",
@@ -2063,6 +2060,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 128,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "UNO",
@@ -2077,6 +2079,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "dsv4_attn_backend": "trtllm"
@@ -2088,6 +2095,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "dsv4_attn_backend": "trtllm",
@@ -2103,6 +2115,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "dsv4_attn_backend": "auto"
@@ -2114,6 +2131,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "dsv4_attn_backend": "flashmla_mega"
@@ -2125,6 +2147,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2138,6 +2165,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2151,6 +2183,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2164,6 +2201,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2177,6 +2219,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2190,6 +2237,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2203,6 +2255,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2216,6 +2273,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2229,6 +2291,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2242,6 +2309,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2255,6 +2327,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2268,6 +2345,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -2285,6 +2367,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2295,6 +2382,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2305,6 +2397,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2315,6 +2412,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2325,6 +2427,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.2
@@ -2336,6 +2443,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 100,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2346,6 +2458,11 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 100,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2356,12 +2473,13 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 20,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "stage": [
-     0,
-     20
-    ]
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -2370,12 +2488,13 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 20,
+    "stage_end": 40,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "stage": [
-     20,
-     40
-    ]
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -2384,12 +2503,13 @@
    "model": "deepseek-v4.1-flash",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 45,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "stage": [
-     0,
-     45
-    ]
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -2398,6 +2518,11 @@
    "model": "flash-no-src",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 128,
+    "stage_start": 0,
+    "stage_end": 40,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2408,6 +2533,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -2418,6 +2548,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 4096
    },
@@ -2428,6 +2563,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 8192
    },
@@ -2438,6 +2578,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 2048
    },
@@ -2448,6 +2593,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2458,6 +2608,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 8192
    },
@@ -2468,6 +2623,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 2048
    },
@@ -2478,6 +2638,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096
    },
@@ -2488,6 +2653,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 8192
    },
@@ -2498,6 +2668,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -2508,6 +2683,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 4096
    },
@@ -2518,6 +2698,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 8192
    },
@@ -2528,6 +2713,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 2048
    },
@@ -2538,6 +2728,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2548,6 +2743,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 8192
    },
@@ -2558,6 +2758,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 2048
    },
@@ -2568,6 +2773,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096
    },
@@ -2578,6 +2788,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 8192
    },
@@ -2588,6 +2803,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -2598,6 +2818,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 4096
    },
@@ -2608,6 +2833,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 8192
    },
@@ -2618,6 +2848,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 2048
    },
@@ -2628,6 +2863,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -2638,6 +2878,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 8192
    },
@@ -2648,6 +2893,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 2048
    },
@@ -2658,6 +2908,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096
    },
@@ -2668,6 +2923,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 8192
    },
@@ -2678,9 +2938,13 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": true,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "disable_radix_cache": true
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 64424509440
   },
@@ -2689,9 +2953,13 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": true,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
-    "chunked_prefill_size": 4096,
-    "disable_radix_cache": true
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -2700,9 +2968,13 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": true,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "disable_radix_cache": true
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -2711,9 +2983,13 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": true,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
-    "chunked_prefill_size": 4096,
-    "disable_radix_cache": true
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -2722,9 +2998,13 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": true,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "disable_radix_cache": true
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 214748364800
   },
@@ -2733,6 +3013,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -2747,6 +3032,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -2761,6 +3051,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -2775,6 +3070,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -2789,6 +3089,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -2803,6 +3108,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -2817,6 +3127,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -2831,6 +3146,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -2845,6 +3165,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -2859,6 +3184,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 2048,
     "speculative_algorithm": "EAGLE",
@@ -2873,6 +3203,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 8192,
     "speculative_algorithm": "EAGLE",
@@ -2887,9 +3222,13 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": true,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
-    "disable_radix_cache": true,
     "speculative_algorithm": "EAGLE",
     "speculative_num_steps": 3,
     "speculative_eagle_topk": 1,
@@ -2902,9 +3241,13 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": true,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
-    "disable_overlap_schedule": true,
     "speculative_algorithm": "EAGLE",
     "speculative_num_steps": 3,
     "speculative_eagle_topk": 1,
@@ -2917,9 +3260,13 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": true,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "disable_overlap_schedule": true
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -2928,6 +3275,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.05
@@ -2939,6 +3291,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.1
@@ -2950,6 +3307,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.25
@@ -2961,6 +3323,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.5
@@ -2972,6 +3339,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.3,
@@ -2987,6 +3359,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.0005
@@ -2998,6 +3375,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "chunked_prefill_size": 4096
    },
    "available_bytes": 64424509440
@@ -3007,6 +3389,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
@@ -3016,6 +3403,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "chunked_prefill_size": 4096
    },
    "available_bytes": 214748364800
@@ -3025,6 +3417,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
     "speculative_num_steps": 3,
@@ -3038,6 +3435,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256
    },
    "available_bytes": 128849018880
@@ -3047,6 +3449,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 0
    },
@@ -3057,6 +3464,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_prefix_tails": 0
@@ -3068,6 +3480,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_prefix_tails": 100
@@ -3079,9 +3496,29 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_prefix_tails": 5000
+   },
+   "available_bytes": 128849018880
+  },
+  {
+   "name": "mixed-sliding-window-192",
+   "model": "mixed-ratios",
+   "runtime": {
+    "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 192,
+    "stage_start": 0,
+    "stage_end": 24,
+    "max_running_requests": 256,
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -3090,9 +3527,13 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": null,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "sliding_window_size": null
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -3101,6 +3542,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "attn_dp_size": 2
@@ -3112,6 +3558,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4,
     "chunked_prefill_size": 4096,
     "attn_dp_size": 8
@@ -3123,6 +3574,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 4352,
     "chunked_prefill_size": 4096
    },
@@ -3133,6 +3589,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.1
@@ -3144,6 +3605,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "chunked_prefill_size": 4096
    },
    "available_bytes": 53687091
@@ -3153,6 +3619,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -3163,6 +3634,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048,
     "swa_full_tokens_ratio": 0.5
@@ -3174,6 +3650,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -3184,6 +3665,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048,
     "swa_full_tokens_ratio": 0.5
@@ -3195,6 +3681,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -3205,6 +3696,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048,
     "swa_full_tokens_ratio": 0.5
@@ -3216,6 +3712,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048
    },
@@ -3226,6 +3727,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 8,
     "chunked_prefill_size": 2048,
     "swa_full_tokens_ratio": 0.5
@@ -3237,6 +3743,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 128,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.1
@@ -3248,6 +3759,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 128,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.1
@@ -3259,6 +3775,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 128,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3269,6 +3790,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 512,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3279,6 +3805,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 64,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3289,6 +3820,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 192,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3299,6 +3835,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "disaggregation_mode": "decode",
@@ -3311,6 +3852,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "disaggregation_mode": "decode",
     "disaggregation_decode_extra_slots": 64
@@ -3322,6 +3868,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "disaggregation_mode": "decode"
@@ -3333,6 +3884,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "disaggregation_mode": "decode",
     "disaggregation_decode_extra_slots": 512,
@@ -3345,6 +3901,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 8192,
     "disaggregation_mode": "prefill"
@@ -3356,6 +3917,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3370,6 +3936,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3384,6 +3955,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE3",
@@ -3398,6 +3974,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "STANDALONE",
@@ -3412,6 +3993,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "NGRAM",
@@ -3426,6 +4012,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3438,6 +4029,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3452,6 +4048,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3466,6 +4067,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3480,6 +4086,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3494,6 +4105,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3508,6 +4124,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3522,6 +4143,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3536,6 +4162,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3550,6 +4181,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3563,6 +4199,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "DSPARK",
@@ -3577,6 +4218,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "DFLASH",
@@ -3591,6 +4237,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "UNO",
@@ -3605,6 +4256,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "NEXTN",
@@ -3619,6 +4275,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 128,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "UNO",
@@ -3633,6 +4294,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "dsv4_attn_backend": "trtllm"
@@ -3644,6 +4310,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "dsv4_attn_backend": "trtllm",
@@ -3659,6 +4330,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "dsv4_attn_backend": "auto"
@@ -3670,6 +4346,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "dsv4_attn_backend": "flashmla_mega"
@@ -3681,6 +4362,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3694,6 +4380,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3707,6 +4398,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3720,6 +4416,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3733,6 +4434,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3746,6 +4452,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3759,6 +4470,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3772,6 +4488,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3785,6 +4506,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3798,6 +4524,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3811,6 +4542,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3824,6 +4560,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "speculative_algorithm": "EAGLE",
@@ -3841,6 +4582,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3851,6 +4597,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3861,6 +4612,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3871,6 +4627,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3881,6 +4642,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096,
     "swa_full_tokens_ratio": 0.2
@@ -3892,6 +4658,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 100,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3902,6 +4673,11 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 100,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 24,
     "max_running_requests": 256,
     "chunked_prefill_size": 4096
    },
@@ -3912,12 +4688,13 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 12,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "stage": [
-     0,
-     12
-    ]
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -3926,12 +4703,13 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 12,
+    "stage_end": 24,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "stage": [
-     12,
-     24
-    ]
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   },
@@ -3940,12 +4718,13 @@
    "model": "mixed-ratios",
    "runtime": {
     "page_size": 256,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "sliding_window_size": 256,
+    "stage_start": 0,
+    "stage_end": 29,
     "max_running_requests": 256,
-    "chunked_prefill_size": 4096,
-    "stage": [
-     0,
-     29
-    ]
+    "chunked_prefill_size": 4096
    },
    "available_bytes": 128849018880
   }

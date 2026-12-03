@@ -40,7 +40,7 @@ calculate_pool_sizes, calculate_pool_sizes_from_max_tokens and finalize_with_max
                                   "disable_radix_cache", "speculative_algorithm", "speculative_num_steps",
                                   "speculative_eagle_topk", "speculative_num_draft_tokens",
                                   "disaggregation_mode", "disaggregation_decode_extra_slots",
-                                  "dsv4_attn_backend", "sliding_window_size", "stage": [start, end]}}]}
+                                  "dsv4_attn_backend", "sliding_window_size", "stage_start", "stage_end"}}]}
 The configurator reads the process-wide runtime context (get_schedule(), get_spec(), get_memory(),
 get_disagg(), get_exec()). The runner fills a ServerArgs with the entry's fields and installs it with
 RuntimeContext.set_server_args, which projects the bags with SGLang's own code; nothing in SGLang is
@@ -128,6 +128,13 @@ def refusal(exc: BaseException) -> dict:
     return {"type": type(exc).__name__, "message": str(exc)}
 
 
+def dsv4_index_page_size() -> int:
+    """DSV41_INDEX_PAGE_SIZE as this platform's import computed it (deepseek_v4_memory_pool.py:539-549)."""
+    from sglang.srt.mem_cache import deepseek_v4_memory_pool as pool
+
+    return pool.DSV41_INDEX_PAGE_SIZE
+
+
 def dsv4_helpers(spec: dict) -> dict:
     """The pure helpers the configurator calls, over the grids the scenario lists, so that each
     constant and bound in them is observed: the ring a request keeps for a ratio and a draft count,
@@ -136,13 +143,16 @@ def dsv4_helpers(spec: dict) -> dict:
     from sglang.srt.mem_cache import deepseek_v4_memory_pool as pool
 
     out = {"ring_size": [], "write_pad": [], "page_bytes": [], "indexer_bytes": []}
+    # An answer holds `refused` as the exception's message, empty when SGLang answered; every
+    # exception of these helpers is an AssertionError.
     for ratio, drafts, experimental in spec.get("ring_size", []):
         saved = os.environ.get("SGLANG_EXPERIMENTAL_ONLINE_C128_MTP")
         os.environ.update({"SGLANG_EXPERIMENTAL_ONLINE_C128_MTP": "1" if experimental else "0"})
         try:
             got = {"ring": pool.get_compress_state_ring_size(ratio, drafts)}
+            got["refused"] = ""
         except Exception as exc:
-            got = {"refused": refusal(exc)}
+            got = {"ring": 0, "refused": str(exc)}
         finally:
             os.environ.pop("SGLANG_EXPERIMENTAL_ONLINE_C128_MTP", None)
             if saved is not None:
@@ -201,7 +211,7 @@ def dsv4_case(entry: dict, models: dict, file_env: dict) -> dict:
         spec = runtime_context.get_spec()
         out["published"] = {"max_speculative_num_draft_tokens": spec.max_speculative_num_draft_tokens,
                             "speculative_num_draft_tokens": spec.speculative_num_draft_tokens}
-        stage = r.get("stage", [0, len(m["compress_ratios"])])
+        stage = [r.get("stage_start", 0), r.get("stage_end", len(m["compress_ratios"]))]
         kvc = types.SimpleNamespace(
             kv_cache_dtype_str=r.get("kv_cache_dtype_str", "auto"),
             model_config=types.SimpleNamespace(
@@ -218,9 +228,9 @@ def dsv4_case(entry: dict, models: dict, file_env: dict) -> dict:
         try:
             c = DSV4PoolConfigurator(kvc)
         except Exception as exc:  # the constructor's own refusal
-            out["init"] = refusal(exc)
+            out.update({"init_refused_type": type(exc).__name__, "init_refused_message": str(exc)})
             return out
-        out["init"] = None
+        out.update({"init_refused_type": "", "init_refused_message": ""})
         out["internals"] = {
             "kv_bytes": c.kv_bytes, "indexer_bytes_per_token": c.indexer_bytes_per_token,
             "low_ratio_index_bytes": c.low_ratio_index_bytes,
@@ -291,6 +301,7 @@ def drive(sglang_root: str, path: str) -> dict:
         # load the cache framework the Monitor observes.
         return {"provenance": traces.provenance(TIER, sglang_root, path, sq, INPUTS), "kind": "direct",
                 "calls": [], "sizing": [], "cells": [], "dsv4_models": sq["models"], "dsv4_env": sq.get("env", {}),
+                "dsv4_index_page_size": dsv4_index_page_size(),
                 "dsv4_helpers": dsv4_helpers(sq.get("dsv4_helpers", {})),
                 "dsv4_sizing": [dsv4_case(e, sq["models"], sq.get("env", {})) for e in sq["dsv4_sizing"]]}
     from cache_interfaces import Monitor

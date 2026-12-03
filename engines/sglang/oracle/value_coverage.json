@@ -1,7 +1,8 @@
 {
  "description": "oracle/value_coverage.py's configuration (FID-10): the maps whose keys are ids, and each compared field of the goldens that takes one value in the scenario set, with why.",
  "maps": [
-  "finished"
+  "finished",
+  "dsv4_models"
  ],
  "held": {
   "budgets[].message": {
@@ -259,6 +260,26 @@
   "truncated": {
    "kind": "fixed",
    "reason": "A run that did not finish within max_steps writes no trace."
+  },
+  "dsv4_sizing[].calculate_pool_sizes.config.c128_state_pool_size": {
+   "kind": "fixed",
+   "reason": "SGLang's calculate_pool_sizes and calculate_pool_sizes_from_max_tokens leave c128_state_pool_size unset; finalize_with_max_running_requests fills it (pool_configurator.py:1778-1812@c4af57ff), and dsv4_sizing[].finalize_with_max_running_requests.config records that."
+  },
+  "dsv4_sizing[].calculate_pool_sizes.config.max_running_requests": {
+   "kind": "fixed",
+   "reason": "SGLang's calculate_pool_sizes and calculate_pool_sizes_from_max_tokens leave max_running_requests unset; finalize_with_max_running_requests fills it (pool_configurator.py:1778-1812@c4af57ff), and dsv4_sizing[].finalize_with_max_running_requests.config records that."
+  },
+  "dsv4_sizing[].calculate_pool_sizes_from_max_tokens.config.c128_state_pool_size": {
+   "kind": "fixed",
+   "reason": "SGLang's calculate_pool_sizes and calculate_pool_sizes_from_max_tokens leave c128_state_pool_size unset; finalize_with_max_running_requests fills it (pool_configurator.py:1778-1812@c4af57ff), and dsv4_sizing[].finalize_with_max_running_requests.config records that."
+  },
+  "dsv4_sizing[].calculate_pool_sizes_from_max_tokens.config.max_running_requests": {
+   "kind": "fixed",
+   "reason": "SGLang's calculate_pool_sizes and calculate_pool_sizes_from_max_tokens leave max_running_requests unset; finalize_with_max_running_requests fills it (pool_configurator.py:1778-1812@c4af57ff), and dsv4_sizing[].finalize_with_max_running_requests.config records that."
+  },
+  "dsv4_sizing": {
+   "kind": "fixed",
+   "reason": "run_pools.py writes the key only for a dsv4_sizing scenario, which always lists entries."
   }
  }
 }
