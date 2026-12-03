@@ -660,6 +660,8 @@ var runCmd = &cobra.Command{
 		// from workload.GenerateWorkloadLazy (BC-10).
 		var spec *workload.WorkloadSpec
 		var sessionMgr *workload.SessionManager
+		var presetUsed *presetWorkload
+		refuseSilentWorkloadFlags(cmd)
 
 		if workloadSpecPath != "" {
 			if concurrency > 0 {
@@ -740,6 +742,7 @@ var runCmd = &cobra.Command{
 				logrus.Fatalf("--workload %q could not be resolved: %v\n"+
 					"  (or supply the workload directly with --workload-spec)", workloadType, presetErr)
 			}
+			presetUsed = wl
 			spec = workload.SynthesizeFromPreset(workloadType, wl.toPresetConfig(), rate, numRequests)
 			spec.Seed = seed
 			// The preset is the simulated workload, so its acceptance terms are the workload
@@ -840,6 +843,7 @@ var runCmd = &cobra.Command{
 			}
 			requestSource = lazy
 		}
+		recordWorkloadInputs(cmd, spec, maxRequests, presetUsed)
 		wl := &workload.GeneratedWorkload{Sessions: sessions, FollowUpBudget: followUpBudget}
 		// Apply the timeout to the session blueprints, which expansion inside the generator may
 		// have populated after applyTimeoutToSpec ran.

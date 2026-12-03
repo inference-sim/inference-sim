@@ -922,6 +922,110 @@
           "document": "frame",
           "field": "warmup"
         }
+      },
+      {
+        "field": "workload.num_requests",
+        "value": "30",
+        "source": {
+          "kind": "command_line",
+          "flag": "num-requests"
+        }
+      },
+      {
+        "field": "workload.output.tokens",
+        "value": "512",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens"
+        }
+      },
+      {
+        "field": "workload.output.tokens_max",
+        "value": "7000",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-max"
+        }
+      },
+      {
+        "field": "workload.output.tokens_min",
+        "value": "2",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-min"
+        }
+      },
+      {
+        "field": "workload.output.tokens_stdev",
+        "value": "256",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-stdev"
+        }
+      },
+      {
+        "field": "workload.prefix_tokens",
+        "value": "1024",
+        "source": {
+          "kind": "command_line",
+          "flag": "prefix-tokens"
+        }
+      },
+      {
+        "field": "workload.preset",
+        "value": "distribution",
+        "source": {
+          "kind": "flag_default",
+          "flag": "workload"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens",
+        "value": "512",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_max",
+        "value": "7000",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-max"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_min",
+        "value": "2",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-min"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_stdev",
+        "value": "256",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-stdev"
+        }
+      },
+      {
+        "field": "workload.rate",
+        "value": "20",
+        "source": {
+          "kind": "command_line",
+          "flag": "rate"
+        }
+      },
+      {
+        "field": "workload.timeout_s",
+        "value": "300",
+        "source": {
+          "kind": "flag_default",
+          "flag": "timeout"
+        }
       }
     ]
   },

@@ -174,7 +174,7 @@ func goodputFlagValue(targets map[string]float64) string {
 // its option also states, and sets the options the document states. It runs first, before any
 // code reads an option. Without --frame it does nothing.
 func applyFrameDocument(command string, cmd *cobra.Command) {
-	frameDoc, frameSet = nil, map[string]string{}
+	frameDoc, frameSet, workloadResolved = nil, map[string]string{}, nil
 	flagGiven = func(name string) bool { f := cmd.Flags().Lookup(name); return f != nil && f.Changed }
 	if framePath == "" {
 		return
@@ -431,6 +431,7 @@ func buildFrameRecord(f frameFacts) frameRecord {
 		add(fmt.Sprintf("frame.data.registry_overlays.%02d", i), "named", dataSource(result.SourcePath, "data.registry_overlays"))
 	}
 
+	rec.resolved = append(rec.resolved, workloadResolved...)
 	sort.Slice(rec.resolved, func(i, j int) bool { return rec.resolved[i].Field < rec.resolved[j].Field })
 	return rec
 }
