@@ -140,12 +140,27 @@ func (m *Model) settings(reservedBytes int64, startupCheck bool) (Settings, erro
 // 2474-2528 at v0.31.0): every group claims its own blocks from the shared pool.
 func (m *Model) requestBlocks(st sim.KVSequenceState, perBlock int64) func(tokens int) int64 {
 	return func(tokens int) int64 {
-		n := (m.k.SequenceVariableBytes(tokens) + perBlock - 1) / perBlock
+		n := (m.sequenceVariableBytes(tokens) + perBlock - 1) / perBlock
 		if st.Gate != nil {
 			n += st.Gate(int64(tokens))
 		}
 		return n
 	}
+}
+
+// sequenceVariableBytes is the KV bytes one sequence of tokens tokens takes from this pool. The
+// pool does not yet divide a sequence across decode-context-parallel ranks: its blocks are
+// block_size tokens, not block_size x dcp, and its scheduler counts them so (#2599, step B3).
+// vLLM's own start-up check divides max_model_len by DCP first, and the kernel's step pricing
+// shards likewise, but a window sized by that division would start an engine whose pool cannot
+// hold one request of it, and the request would wait for ever. So the check reads the unsharded
+// figure, which is the engine core's too (core/vllm cdiv(max_model_len, block_size)), and the two
+// start-up checks agree. When the pool shards, this reads the sharded figure again.
+func (m *Model) sequenceVariableBytes(tokens int) int64 {
+	if u, ok := m.k.(interface{ SequenceVariableBytesUnsharded(int) int64 }); ok {
+		return u.SequenceVariableBytesUnsharded(tokens)
+	}
+	return m.k.SequenceVariableBytes(tokens)
 }
 
 // checkBlocks is the pool blocks the start-up check plans against: the rank's pool less the

@@ -509,6 +509,7 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 		m.assumed = append(m.assumed, m.resolved.mamba.assumptions...)
 	}
 	m.assumed = append(m.assumed, rackHandoffAssumptions(m.id)...)
+	m.assumed = append(m.assumed, dcpAssumptions(pool.Parallel.DCP, engine.CPKVCacheInterleaveSize)...)
 	if s := languageModelOnlySubstitution(in.Model, engine, pool.Parallel.PP); s != nil {
 		m.substitutions = append(m.substitutions, *s)
 	}
@@ -1477,6 +1478,26 @@ func allLatent(g *model.Graph) bool {
 
 // envMNNVL is the UCX variable that lets NIXL's cuda_ipc transport cross nodes over multi-node NVLink.
 const envMNNVL = "UCX_CUDA_IPC_ENABLE_MNNVL"
+
+// dcpAssumptions disclose decode context parallelism the pool states and the scheduler and KV
+// pool do not model (#2599): a stated dcp above 1, and a stated cp_kv_cache_interleave_size, are
+// recorded in the run report as not modelled rather than carried silently. They are not refused:
+// the kernel does price DCP's sharded decode, and a refusal would block a deployment that runs
+// (a GLM-5.3 prefill pool at dcp 8) whose other results are still of use.
+func dcpAssumptions(dcp, interleave int) []string {
+	var out []string
+	if dcp > 1 {
+		out = append(out, fmt.Sprintf("decode_context_parallel_size = %d: not modelled by the scheduler and the KV pool (inference-sim#2599). "+
+			"The pool is sized, hashed and scheduled as for dcp 1, with blocks of block_size tokens where vLLM's span is block_size x dcp, "+
+			"so KV capacity and the prefix-cache hit rate are those of an unsharded pool; the kernel prices decode steps as sharded. "+
+			"The max_model_len start-up checks read the unsharded pool, so a window that only a sharded pool holds is refused", dcp))
+	}
+	if interleave > 1 {
+		out = append(out, fmt.Sprintf("cp_kv_cache_interleave_size = %d: not modelled (inference-sim#2599); it changes how a sharded pool "+
+			"lays tokens over DCP ranks, and the pool here is not sharded", interleave))
+	}
+	return out
+}
 
 // rackHandoffAssumptions discloses how a handoff between two nodes of one NVLink rack is priced.
 // It speaks only for a part whose rack is one NVLink domain (gpus_per_rack above one node).
