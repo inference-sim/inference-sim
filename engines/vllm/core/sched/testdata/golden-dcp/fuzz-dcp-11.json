@@ -1,0 +1,563 @@
+{
+ "finished": {
+  "q00": {
+   "output_tokens": 3,
+   "reason": "stop",
+   "step": 13
+  },
+  "q01": {
+   "output_tokens": 4,
+   "reason": "length",
+   "step": 10
+  }
+ },
+ "parallel": {
+  "cp_kv_cache_interleave_size": 2,
+  "decode_context_parallel_size": 8,
+  "effective_attention_block_size": 64,
+  "hash_block_size": 64,
+  "manager_block_sizes": [
+   64
+  ],
+  "num_blocks": 10,
+  "scheduler_block_size": 64,
+  "tensor_parallel_size": 16
+ },
+ "provenance": {
+  "blis_vllm_commit": "75c60d4b4b3427f0f6955d86a182f7d524155f41",
+  "lockfile_sha256": "b506453042a0cc429fbcc68423217b73f3facb3894490cd7178930b4760a260b",
+  "mock_version": "gpu-mock/10+e852b1959401",
+  "mocks": [
+   "vllm.v1.outputs.ModelRunnerOutput",
+   "tests.v1.core.utils.create_scheduler",
+   "sampled token stream",
+   "vllm.v1.core.sched.scheduler.time",
+   "vllm.v1.metrics.stats.time",
+   "vllm.v1.engine.time",
+   "vllm.v1.outputs.DraftTokenIds",
+   "spec-decode acceptance",
+   "tests.v1.core.utils.VllmConfig",
+   "tests.v1.core.utils.SchedulerConfig",
+   "vllm.config.vllm.HAS_TRITON",
+   "KV event publisher",
+   "tests.v1.core.utils.KVCacheConfig",
+   "tests.v1.core.utils.CacheConfig",
+   "tests.v1.core.utils.ParallelConfig",
+   "vllm.v1.executor.abstract.Executor",
+   "EngineCore construction",
+   "vllm.platforms.cpu async override",
+   "use_v2_model_runner (CPU wheel without Triton)",
+   "vllm.config.ParallelConfig.sync_dp_state",
+   "DP coordinator stats transport",
+   "DPLBAsyncMPClient construction",
+   "DPEngineCoreProc construction",
+   "DP wave loop (harness copy of DPEngineCoreProc.run_busy_loop)",
+   "NIXL connector scheduler config",
+   "KV-transfer parameters on a request",
+   "OffloadingConnector scheduler config",
+   "OffloadingConnector worker (OffloadingWorkerMetadata transport)",
+   "finished_req_ids iteration order (per-process hash seed)",
+   "nixl._api.nixl_agent (OBJ and UCX backends)",
+   "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
+   "time.monotonic",
+   "vLLM environment variables of a tiering sequence"
+  ],
+  "model": "oracle/models/dcp-mqa-16",
+  "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
+  "oracle_inputs": {
+   "oracle/mocks.json": "4126183cd3b79f9b0e65edf9bc83ea57ed622d27dcfed30c3e0da3fb283afa50",
+   "oracle/requirements.lock": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
+   "oracle/run_scheduler.py": "2ff07b88baf6950be94bb78bda03c5915cfe49ca06a58be0d8b1828101557b6a",
+   "oracle/scenarios/dcp/fuzz-dcp-11.json": "bd830abaf188536458fb8404c0d3a6740aaa4af3062e1370abf12234dc4f25d3"
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
+  "scenario_sha256": "bd830abaf188536458fb8404c0d3a6740aaa4af3062e1370abf12234dc4f25d3",
+  "seed": 11,
+  "tier": 2,
+  "vllm_commit": "4ba787ec9959e566d3b587a796dff07673324da5",
+  "vllm_distribution": "0.33.0+cpu",
+  "vllm_version": "0.33.0"
+ },
+ "steps": [
+  {
+   "blocks": {
+    "q01": [
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 8,
+   "kv_usage": 0.11111111111111116,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q01"
+   ],
+   "scheduled": {
+    "q01": 32
+   },
+   "step": 0
+  },
+  {
+   "blocks": {
+    "q01": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 8,
+   "kv_usage": 0.11111111111111116,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q01"
+   ],
+   "scheduled": {
+    "q01": 32
+   },
+   "step": 1
+  },
+  {
+   "blocks": {
+    "q01": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 7,
+   "kv_usage": 0.2222222222222222,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q01"
+   ],
+   "scheduled": {
+    "q01": 32
+   },
+   "step": 2
+  },
+  {
+   "blocks": {
+    "q01": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      1
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 7,
+   "kv_usage": 0.2222222222222222,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q01"
+   ],
+   "scheduled": {
+    "q01": 32
+   },
+   "step": 3
+  },
+  {
+   "blocks": {
+    "q01": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      1
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q01"
+   ],
+   "scheduled": {
+    "q01": 32
+   },
+   "step": 4
+  },
+  {
+   "blocks": {
+    "q01": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      1
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      1
+     ],
+     [
+      "db0462a725a27710c2e31406a28da8415435551da90a6aa6cf17442f3e7f3d5800000000",
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q01"
+   ],
+   "scheduled": {
+    "q01": 32
+   },
+   "step": 5
+  },
+  {
+   "blocks": {
+    "q01": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      1
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      1
+     ],
+     [
+      "db0462a725a27710c2e31406a28da8415435551da90a6aa6cf17442f3e7f3d5800000000",
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 5,
+   "kv_usage": 0.4444444444444444,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q01"
+   ],
+   "scheduled": {
+    "q01": 32
+   },
+   "step": 6
+  },
+  {
+   "blocks": {
+    "q00": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      2
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      2
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "q01": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      2
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      2
+     ],
+     [
+      "db0462a725a27710c2e31406a28da8415435551da90a6aa6cf17442f3e7f3d5800000000",
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 4,
+   "kv_usage": 0.5555555555555556,
+   "num_running": 2,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q00",
+    "q01"
+   ],
+   "scheduled": {
+    "q00": 7,
+    "q01": 25
+   },
+   "step": 7
+  },
+  {
+   "blocks": {
+    "q00": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      2
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      2
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "q01": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      2
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      2
+     ],
+     [
+      "db0462a725a27710c2e31406a28da8415435551da90a6aa6cf17442f3e7f3d5800000000",
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 4,
+   "kv_usage": 0.5555555555555556,
+   "num_running": 2,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q00",
+    "q01"
+   ],
+   "scheduled": {
+    "q00": 31,
+    "q01": 1
+   },
+   "step": 8
+  },
+  {
+   "blocks": {
+    "q00": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      2
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      2
+     ],
+     [
+      "0e85418d46ed2b47c9bda14a8c882506196b17907acd9a4fa8f26e0e1ca8b23b00000000",
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "q01": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      2
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      2
+     ],
+     [
+      "db0462a725a27710c2e31406a28da8415435551da90a6aa6cf17442f3e7f3d5800000000",
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 3,
+   "kv_usage": 0.6666666666666667,
+   "num_running": 2,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q00",
+    "q01"
+   ],
+   "scheduled": {
+    "q00": 31,
+    "q01": 1
+   },
+   "step": 9
+  },
+  {
+   "blocks": {
+    "q00": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      1
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      1
+     ],
+     [
+      "0e85418d46ed2b47c9bda14a8c882506196b17907acd9a4fa8f26e0e1ca8b23b00000000",
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [
+    "q01"
+   ],
+   "free_blocks": 5,
+   "kv_usage": 0.4444444444444444,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q00"
+   ],
+   "scheduled": {
+    "q00": 31,
+    "q01": 1
+   },
+   "step": 10
+  },
+  {
+   "blocks": {
+    "q00": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      1
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      1
+     ],
+     [
+      "0e85418d46ed2b47c9bda14a8c882506196b17907acd9a4fa8f26e0e1ca8b23b00000000",
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 5,
+   "kv_usage": 0.4444444444444444,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q00"
+   ],
+   "scheduled": {
+    "q00": 19
+   },
+   "step": 11
+  },
+  {
+   "blocks": {
+    "q00": [
+     [
+      "f75a1ab83f1007b66801c9edefe1a2f967c1d85691636c3b84921f10e7471f3f00000000",
+      1
+     ],
+     [
+      "66ed6b04979cf16d718bfd46a6bb875b0b0aa57c8896fb0ee9f7b9a4e561bcf800000000",
+      1
+     ],
+     [
+      "0e85418d46ed2b47c9bda14a8c882506196b17907acd9a4fa8f26e0e1ca8b23b00000000",
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 5,
+   "kv_usage": 0.4444444444444444,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q00"
+   ],
+   "scheduled": {
+    "q00": 1
+   },
+   "step": 12
+  },
+  {
+   "blocks": {},
+   "finished": [
+    "q00"
+   ],
+   "free_blocks": 9,
+   "kv_usage": 0.0,
+   "num_running": 0,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [],
+   "scheduled": {
+    "q00": 1
+   },
+   "step": 13
+  }
+ ]
+}
