@@ -3,89 +3,75 @@ package cmd
 import (
 	"fmt"
 	"math"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/trace"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
 	"github.com/inference-sim/inference-sim/substrate/decision"
+	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
 // The decision stage's models were fitted with seven case figures for every point whose model had them:
 // the log total and active parameters of the model, the HBM, bandwidth and FP8 rate of the chip, and the
-// log input and output lengths of the workload. `blis front` gives a candidate the same figures, in the
-// same units, so that its trees take the branches the training rows took:
+// log input and output lengths of the workload. Every figure is derived from a document that already states
+// it (#2776, design SIM-19), by one function, caseFiguresOf, which `blis front` and the training table's
+// writer (`blis front figures`) both call, so training and use cannot diverge:
 //
-//   - the model's and the chip's figures come from the artifact's case_context, which is the training
-//     data's own table, found by the Result's scenario model and cluster hardware;
-//   - the lengths come from the workload the Result states: its --prompt-tokens and --output-tokens, the
-//     catalog preset it ran, or the flags' defaults when it ran a distribution without stating them;
-//   - --context overrides any of them.
+//   - the model's figures are counted from the catalog's graph of the model the Result names, and the
+//     chip's are the catalog's chip entry (decision.ParametersOfGraph, decision.ChipFiguresOf);
+//   - the lengths come from the Result's workload: the catalog preset it ran, its --prompt-tokens and
+//     --output-tokens (or their defaults), or, for a replayed trace, the request records the Result holds, and
+//     when it holds none the trace's own records;
+//   - nothing overrides them: the artifact's case_context is a record of what the stage was fitted on and never an
+//     input, and the former --context flag is refused.
 //
-// A figure that none of these gives is an error that names it, never a silent NaN. Two cases are
-// missing on purpose, because the training rows were missing there too: a model the training data
-// holds without a size (its case_context entry has null), and the lengths of a replayed trace or an
-// agentic workload, which have no fixed length (the agentic training rows have none).
+// A figure that cannot be derived is an error that names it, never a silent NaN. One case is missing on
+// purpose, because the training rows were missing there too: the lengths of an agentic replay, which has no
+// fixed length (the agentic training rows have none).
 
-// caseFigureNames are the figures, in the order errors name them.
-var caseFigureNames = []string{"m_tot", "m_act", "c_hbm", "c_bw", "c_fp8", "lisl", "losl"}
-
-func fillCaseFigures(p *decision.Point, name string, in *result.Input, fr *result.Frame, cc *decision.CaseContext, ctx map[string]caseContext) error {
+// caseFiguresOf is the one function that computes the seven case figures of a point.
+func caseFiguresOf(data *load.Data, in *result.Input, fr *result.Frame, rows []result.RequestRow) (decision.CaseFigures, error) {
 	nan := math.NaN()
-	p.MTot, p.MAct, p.CHBM, p.CBW, p.CFP8, p.LISL, p.LOSL = nan, nan, nan, nan, nan, nan, nan
-	model, chip := in.Scenario.Model, in.Scenario.Cluster.Hardware
-	allowed := map[string]bool{}
+	f := decision.CaseFigures{MTot: nan, MAct: nan, CHBM: nan, CBW: nan, CFP8: nan, LISL: nan, LOSL: nan}
+	modelName, chipName := in.Scenario.Model, in.Scenario.Cluster.Hardware
 	var why []string
-	if mf, ok := cc.Model(model); ok {
-		if mf.LogTotalB != nil {
-			p.MTot = *mf.LogTotalB
-		} else {
-			allowed["m_tot"] = true
-		}
-		if mf.LogActiveB != nil {
-			p.MAct = *mf.LogActiveB
-		} else {
-			allowed["m_act"] = true
-		}
-	} else {
-		why = append(why, fmt.Sprintf("model %q is not in the artifact's case context", model))
+	if g, err := data.Model(modelName); err != nil {
+		why = append(why, fmt.Sprintf("model %q is not in the catalog (%v)", modelName, err))
+	} else if f.MTot, f.MAct, err = decision.LogParameters(g); err != nil {
+		why = append(why, fmt.Sprintf("model %q: %v", modelName, err))
 	}
-	if cf, ok := cc.Chip(chip); ok {
-		p.CHBM, p.CBW, p.CFP8 = cf.HBMGB, cf.BWTBs, cf.FP8PFlops
+	if c, err := data.Chip(chipName); err != nil {
+		why = append(why, fmt.Sprintf("chip %q is not in the catalog (%v)", chipName, err))
+	} else if cf, err := decision.ChipFiguresOf(c); err != nil {
+		why = append(why, err.Error())
 	} else {
-		why = append(why, fmt.Sprintf("chip %q is not in the artifact's case context", chip))
+		f.CHBM, f.CBW, f.CFP8 = cf.HBMGB, cf.BWTBs, cf.FP8PFlops
 	}
-	isl, osl, fixed, lenWhy := workloadLengths(in, fr)
+	isl, osl, fixed, lenWhy := workloadLengths(data, in, fr, rows)
 	switch {
 	case fixed:
-		p.LISL, p.LOSL = isl, osl
-	case lenWhy == "":
-		allowed["lisl"], allowed["losl"] = true, true
-	default:
+		f.LISL, f.LOSL = isl, osl
+	case lenWhy != "":
 		why = append(why, lenWhy)
 	}
-	for _, key := range []string{"*", name} {
-		if x, ok := ctx[key]; ok {
-			x.apply(p)
-		}
-	}
-	var missing []string
-	for i, v := range []float64{p.MTot, p.MAct, p.CHBM, p.CBW, p.CFP8, p.LISL, p.LOSL} {
-		if math.IsNaN(v) && !allowed[caseFigureNames[i]] {
-			missing = append(missing, caseFigureNames[i])
-		}
+	missing := f.Missing()
+	if lenWhy == "" && !fixed { // an agentic replay: no fixed length, missing as in the training rows
+		missing = slices.DeleteFunc(missing, func(s string) bool { return s == "lisl" || s == "losl" })
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("the case figures %s cannot be filled for point %q (%s); the stage was fitted with them, so give them with --context "+
-			`({"<name or *>": {"m_tot": ..., "c_hbm": ...}}: logs of billions of parameters for the model, GB, TB/s and PFLOP/s for the chip, logs of tokens for the lengths)`,
-			strings.Join(missing, ", "), name, strings.Join(why, "; "))
+		return f, fmt.Errorf("the case figures %s cannot be derived (%s); they come from the catalog's model and chip and from the Result's workload, and `blis front` takes no --context", strings.Join(missing, ", "), strings.Join(why, "; "))
 	}
-	return nil
+	return f, nil
 }
 
 // workloadLengths is the log input and output length of the workload a Result states. fixed is false
-// with an empty reason for a workload that has no fixed length (a replayed trace, an agentic replay),
-// and with a reason when the lengths cannot be read from the Result.
-func workloadLengths(in *result.Input, fr *result.Frame) (isl, osl float64, fixed bool, why string) {
+// with an empty reason for a workload that has no fixed length (an agentic replay), and with a reason when the
+// lengths cannot be read from the Result.
+func workloadLengths(data *load.Data, in *result.Input, fr *result.Frame, rows []result.RequestRow) (isl, osl float64, fixed bool, why string) {
 	opt := func(name string) (float64, bool) {
 		for _, o := range in.Options {
 			if o.Name == name {
@@ -98,19 +84,27 @@ func workloadLengths(in *result.Input, fr *result.Frame) (isl, osl float64, fixe
 	}
 	if b := generatorWorkload(fr.Generator); b != nil {
 		switch {
-		case b.Trace != nil || b.Replay != nil:
+		case b.Replay != nil:
 			return 0, 0, false, ""
+		case b.Trace != nil:
+			return lengthsOfTrace(b.Trace, rows)
 		case b.Shape != "":
-			wl, err := loadPresetWorkload(b.Shape)
+			wl, err := readCatalogPresetWorkload(b.Shape, data)
 			if err != nil || wl.PromptTokensMean <= 0 || wl.OutputTokensMean <= 0 {
-				return 0, 0, false, fmt.Sprintf("the workload shape %q states no input and output length; run with --prompt-tokens and --output-tokens, or give lisl and losl", b.Shape)
+				return 0, 0, false, fmt.Sprintf("the workload shape %q states no input and output length", b.Shape)
 			}
 			return math.Log(float64(wl.PromptTokensMean)), math.Log(float64(wl.OutputTokensMean)), true, ""
 		}
 	}
 	for _, o := range in.Options {
-		if o.Name == "workload-spec" || o.Name == "trace-data" || o.Name == "agentic-scenario" {
-			return 0, 0, false, fmt.Sprintf("the run read its workload from --%s, which states no single input and output length", o.Name)
+		switch o.Name {
+		case "agentic-scenario":
+			return 0, 0, false, ""
+		case "workload-spec", "trace-data":
+			if isl, osl, ok := lengthsOfRows(rows); ok {
+				return isl, osl, true, ""
+			}
+			return 0, 0, false, fmt.Sprintf("the run read its workload from --%s, which states no single input and output length, and the Result holds no request records to take them from", o.Name)
 		}
 	}
 	// A run that gave no token-length flag used the flags' defaults: those are its stated workload.
@@ -124,3 +118,59 @@ func workloadLengths(in *result.Input, fr *result.Frame) (isl, osl float64, fixe
 	}
 	return math.Log(p), math.Log(o), true, ""
 }
+
+// lengthsOfRows is the log of the mean prompt length and of the mean output length of the Result's request rows outside the warm-up,
+// and false when there are none with both.
+func lengthsOfRows(rows []result.RequestRow) (isl, osl float64, ok bool) {
+	var p, o float64
+	n := 0
+	for _, r := range rows {
+		if r.Phase == result.PhaseWarmup || r.PromptTokens <= 0 || r.OutputTokens <= 0 {
+			continue
+		}
+		p += float64(r.PromptTokens)
+		o += float64(r.OutputTokens)
+		n++
+	}
+	if n == 0 {
+		return 0, 0, false
+	}
+	return math.Log(p / float64(n)), math.Log(o / float64(n)), true
+}
+
+// lengthsOfTrace is the lengths of a replayed trace: the request records the Result holds, or, when it holds none, the records of
+// the trace file it names. Neither is a guess: when neither is readable the figures are refused by name.
+func lengthsOfTrace(ref *workload.TraceRef, rows []result.RequestRow) (isl, osl float64, fixed bool, why string) {
+	if isl, osl, ok := lengthsOfRows(rows); ok {
+		return isl, osl, true, ""
+	}
+	f, err := os.Open(ref.Data)
+	if err != nil {
+		return 0, 0, false, fmt.Sprintf("the workload is the trace %q, whose request records the Result does not hold and the file cannot be read (%v)", ref.Data, err)
+	}
+	defer f.Close()
+	recs, err := trace.ReadRecords(f)
+	if err != nil {
+		return 0, 0, false, fmt.Sprintf("the workload is the trace %q, which cannot be read (%v)", ref.Data, err)
+	}
+	var p, o float64
+	n := 0
+	for _, r := range recs {
+		if r.Phase == string(result.PhaseWarmup) || r.InputTokens+r.PrefixLength <= 0 || r.OutputTokens <= 0 {
+			continue
+		}
+		p += float64(r.PrefixLength + r.InputTokens)
+		o += float64(r.OutputTokens)
+		n++
+	}
+	if n == 0 {
+		return 0, 0, false, fmt.Sprintf("the workload is the trace %q, which holds no measured request with an input and an output length", ref.Data)
+	}
+	return math.Log(p / float64(n)), math.Log(o / float64(n)), true, ""
+}
+
+// contextRemoved is the message of the removed --context flag, for one release: where each figure now comes from.
+const contextRemoved = "The model's m_tot and m_act are counted from the catalog's graph of the Result's scenario model; the chip's c_hbm, c_bw and " +
+	"c_fp8 are the catalog's entry for its cluster hardware; lisl and losl come from the Result's workload (a catalog shape, its " +
+	"--prompt-tokens and --output-tokens, or the request records of a replayed trace). A model or chip the catalog does not hold is " +
+	"refused by name, as `blis run` does; add it to the catalog, or point --catalog at yours. `blis front figures RESULT...` prints the figures."

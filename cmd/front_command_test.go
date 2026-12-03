@@ -66,17 +66,6 @@ func variant(t *testing.T, base *result.Result, name string, x, itl, ttft float6
 	return &r
 }
 
-// llamaSizes is a --context file that gives Llama 3.1 70B its sizes, which the shipped artifact's case context does not hold (the model is not
-// in its training data); every other case figure comes from the artifact and the Result.
-func llamaSizes(t *testing.T) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "context.json")
-	if err := os.WriteFile(p, []byte(`{"*": {"m_tot": 4.257, "m_act": 4.257}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
 func frontOut(t *testing.T, o frontOptions) frontReport {
 	t.Helper()
 	var buf bytes.Buffer
@@ -384,10 +373,10 @@ func TestARunIsByteIdenticalWhetherOrNotTheStageWasUsedOnItsResult(t *testing.T)
 
 	shipped := filepath.Join("..", "substrate", "decision", "artifact")
 	for _, o := range []frontOptions{
-		{Epsilon: decision.DefaultEpsilon, Files: files, Context: llamaSizes(t)},
-		{Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files, Context: llamaSizes(t)},
+		{Epsilon: decision.DefaultEpsilon, Files: files},
+		{Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files},
 		{Artifact: frontArtifactFixture, Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files},
-		{Artifact: shipped, Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files, Context: llamaSizes(t)},
+		{Artifact: shipped, Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files},
 	} {
 		rep := frontOut(t, o)
 		if len(rep.Points) != len(files) {
@@ -446,7 +435,7 @@ func TestFrontEstimatesEveryCandidateThatStatesItsConfigurationAndLabelsThem(t *
 		t.Fatal(err)
 	}
 	all := append(append([]string(nil), files...), writeFrontResult(t, dir, noTTFT), refusedConfigured, bare)
-	rep := frontOut(t, frontOptions{Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: all, Context: llamaSizes(t)})
+	rep := frontOut(t, frontOptions{Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: all})
 	if rep.Artifact.Dir != "the shipped artifact" || rep.Artifact.Features != len(decision.PairFeatureNames) {
 		t.Errorf("artifact %+v", rep.Artifact)
 	}
@@ -507,10 +496,10 @@ func TestFrontEstimatesEveryCandidateThatStatesItsConfigurationAndLabelsThem(t *
 	}
 	// A pair with the unplaced point is refused, as an unplaceable point is not in any pair.
 	var buf bytes.Buffer
-	if err := runFront(&buf, frontOptions{Epsilon: decision.DefaultEpsilon, Pairs: []string{"p1:bare"}, Files: all, Context: llamaSizes(t)}); err == nil || !strings.Contains(err.Error(), "was not simulated") {
+	if err := runFront(&buf, frontOptions{Epsilon: decision.DefaultEpsilon, Pairs: []string{"p1:bare"}, Files: all}); err == nil || !strings.Contains(err.Error(), "was not simulated") {
 		t.Errorf("a pair with a point no model can place: %v", err)
 	}
-	if err := runFront(&buf, frontOptions{Epsilon: decision.DefaultEpsilon, Pairs: []string{"p1:tp16-ep16"}, Fronts: []string{"xi"}, Files: all, Context: llamaSizes(t)}); err != nil {
+	if err := runFront(&buf, frontOptions{Epsilon: decision.DefaultEpsilon, Pairs: []string{"p1:tp16-ep16"}, Fronts: []string{"xi"}, Files: all}); err != nil {
 		t.Errorf("a pair with an estimated point: %v", err)
 	}
 }
@@ -521,9 +510,8 @@ func TestFrontsPairsAmongSimulatedPointsAreTheSameWithAnEstimatedPointPresent(t 
 	base, _ := aRealResult(t, "4")
 	dir := t.TempDir()
 	files := aCase(t, base, dir, 1, 1, 1)
-	ctx := llamaSizes(t)
-	plain := frontOut(t, frontOptions{Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files, Context: ctx})
-	with := frontOut(t, frontOptions{Epsilon: decision.DefaultEpsilon, AllPairs: true, Context: ctx, Files: append(append([]string(nil), files...), refusalWithConfiguration(t, dir, "tp16-ep16", "no engine module models this layout", base))})
+	plain := frontOut(t, frontOptions{Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files})
+	with := frontOut(t, frontOptions{Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: append(append([]string(nil), files...), refusalWithConfiguration(t, dir, "tp16-ep16", "no engine module models this layout", base))})
 	key := func(p frontPairProb) string { return p.Front + "|" + p.A + "|" + p.B }
 	got := map[string]frontPairProb{}
 	for _, p := range with.Pairs {
@@ -672,7 +660,7 @@ func TestFrontMarksCertifiedPairsAndStatesTheCoverage(t *testing.T) {
 	delete(noTTFT.Metrics, frontMetricT)
 	files = append(files, writeFrontResult(t, dir, noTTFT))
 	opts := func(artifact string) frontOptions {
-		return frontOptions{Artifact: artifact, Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files, Context: llamaSizes(t)}
+		return frontOptions{Artifact: artifact, Epsilon: decision.DefaultEpsilon, AllPairs: true, Files: files}
 	}
 	pairs := func(rep frontReport, front string) map[string]frontPairProb {
 		m := map[string]frontPairProb{}

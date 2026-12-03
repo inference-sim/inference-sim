@@ -1,8 +1,6 @@
 package cmd
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"math"
@@ -19,6 +17,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	"github.com/inference-sim/inference-sim/substrate/decision"
+	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
 // `blis front` (design §15.5) takes the Result documents of the candidates of one decision case
@@ -31,7 +30,7 @@ import (
 var (
 	frontArtifact string
 	frontEpsilon  float64
-	frontContext  string
+	frontContext  string // the removed --context, kept one release to refuse by name
 	frontPairs    []string
 	frontAllPairs bool
 	frontFronts   []string
@@ -57,18 +56,21 @@ var frontCmd = &cobra.Command{
 		"A point that states no configuration cannot be estimated: it is listed with basis not_simulated and the " +
 		"reason, and is on no front. " +
 		"--epsilon is the dominance tolerance of this command; an artifact fitted with another is refused (DEC-5). " +
-		"A point's model and chip figures (m_tot, m_act, c_hbm, c_bw, c_fp8) come from the artifact's case_context, the " +
-		"training data's own figures, and its request lengths (lisl, losl) from the Result's workload; a figure that " +
-		"cannot be filled is an error naming it. --context names a JSON file that overrides them: " +
-		"{\"<result name or *>\": {\"m_tot\", \"m_act\", \"c_hbm\", \"c_bw\", \"c_fp8\", \"lisl\", \"losl\"}}. " +
+		"A point's seven case figures are derived, never given: the model's log total and active parameters from the catalog's graph " +
+		"of the model the Result names, the chip's HBM, bandwidth and FP8 rate from the catalog's chip entry, and the request lengths " +
+		"from the Result's workload (for a replayed trace, its request records); a figure that cannot be derived is an error naming " +
+		"it. `blis front figures RESULT...` prints them. The artifact's case_context records what the stage was fitted on and is not read as input. " +
 		"When the artifact records its training support, each dimension along which the points differ is reported in a class: (a) varied in " +
 		"training; (b) not varied, but modelled with the upstream's code (router, scheduler), and then every pair that differs only along such " +
 		"dimensions carries the simulator's own verdict beside the stage's, disagreements marked (class_b_pairs); (c) neither, marked extrapolated. " +
 		"The command never refuses on a class.",
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("context") {
+			return fmt.Errorf("front: --context is removed (SIM-19): an input that changes what is computed has one home. " + contextRemoved)
+		}
 		return runFront(cmd.OutOrStdout(), frontOptions{
-			Artifact: frontArtifact, Epsilon: frontEpsilon, Context: frontContext, Pairs: frontPairs,
+			Artifact: frontArtifact, Epsilon: frontEpsilon, Pairs: frontPairs,
 			AllPairs: frontAllPairs, Fronts: frontFronts, Files: args,
 		})
 	},
@@ -77,7 +79,9 @@ var frontCmd = &cobra.Command{
 func init() {
 	frontCmd.Flags().StringVar(&frontArtifact, "artifact", "", "the decision stage's artifact directory (default: the artifact shipped with this build)")
 	frontCmd.Flags().Float64Var(&frontEpsilon, "epsilon", decision.DefaultEpsilon, "dominance tolerance; the artifact must record the same")
-	frontCmd.Flags().StringVar(&frontContext, "context", "", "JSON file of case properties a Result does not hold")
+	frontCmd.Flags().StringVar(&frontContext, "context", "", "removed: the case figures are derived from the catalog and the Result")
+	_ = frontCmd.Flags().MarkHidden("context")
+	registerCatalogFlag(frontCmd)
 	frontCmd.Flags().StringArrayVar(&frontPairs, "pair", nil, "report the probabilities for the pair a:b of point names (repeatable)")
 	frontCmd.Flags().BoolVar(&frontAllPairs, "all-pairs", false, "report the probabilities of every pair of simulated points")
 	frontCmd.Flags().StringSliceVar(&frontFronts, "front", nil, "limit the output to these fronts of XI, XT, IT, XIT (default all four)")
@@ -87,12 +91,15 @@ func init() {
 type frontOptions struct {
 	Artifact string
 	Epsilon  float64
-	Context  string
 	Pairs    []string
 	AllPairs bool
 	Fronts   []string
 	Files    []string
 }
+
+// msPerSecond is the one conversion between a time in milliseconds and a rate per second (DEV-8): interactivity is
+// msPerSecond over the P90 time per output token in milliseconds, which is 1 over its P90 in seconds (design v6.0.0 §15.1).
+const msPerSecond = 1000.0
 
 // The metrics a point's objectives are read from.
 const (
@@ -218,49 +225,6 @@ type refusal struct {
 	Reason string `yaml:"reason"`
 }
 
-// caseContext holds case properties, as logs, for one point; a nil value is missing.
-type caseContext struct {
-	MTot *float64 `json:"m_tot"`
-	MAct *float64 `json:"m_act"`
-	CHBM *float64 `json:"c_hbm"`
-	CBW  *float64 `json:"c_bw"`
-	CFP8 *float64 `json:"c_fp8"`
-	LISL *float64 `json:"lisl"`
-	LOSL *float64 `json:"losl"`
-}
-
-func readContext(path string) (map[string]caseContext, error) {
-	if path == "" {
-		return nil, nil
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var m map[string]caseContext
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil {
-		return nil, fmt.Errorf("--context %s: %w", path, err)
-	}
-	return m, nil
-}
-
-func (c caseContext) apply(p *decision.Point) {
-	set := func(dst *float64, v *float64) {
-		if v != nil {
-			*dst = *v
-		}
-	}
-	set(&p.MTot, c.MTot)
-	set(&p.MAct, c.MAct)
-	set(&p.CHBM, c.CHBM)
-	set(&p.CBW, c.CBW)
-	set(&p.CFP8, c.CFP8)
-	set(&p.LISL, c.LISL)
-	set(&p.LOSL, c.LOSL)
-}
-
 func runFront(w io.Writer, o frontOptions) error {
 	if len(o.Files) == 0 {
 		return fmt.Errorf("front: give at least one Result file")
@@ -289,7 +253,7 @@ func runFront(w io.Writer, o frontOptions) error {
 	if err != nil {
 		return fmt.Errorf("front: %w", err)
 	}
-	ctx, err := readContext(o.Context)
+	data, err := runData()
 	if err != nil {
 		return fmt.Errorf("front: %w", err)
 	}
@@ -301,7 +265,7 @@ func runFront(w io.Writer, o frontOptions) error {
 	var configured []string
 	dims := map[string]map[string]string{}
 	for _, file := range o.Files {
-		c, err := readFrontPoint(file, ctx, art.CaseContext)
+		c, err := readFrontPoint(file, data)
 		if err != nil {
 			return fmt.Errorf("front: %s: %w", file, err)
 		}
@@ -492,7 +456,7 @@ type refusalConfiguration struct {
 }
 
 // readFrontPoint reads one candidate: a Result, or a refusal document.
-func readFrontPoint(path string, ctx map[string]caseContext, cc *decision.CaseContext) (frontCandidate, error) {
+func readFrontPoint(path string, data *load.Data) (frontCandidate, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return frontCandidate{}, err
@@ -505,6 +469,7 @@ func readFrontPoint(path string, ctx map[string]caseContext, cc *decision.CaseCo
 	var in *result.Input
 	var fr *result.Frame
 	var engine result.Engine
+	var rows []result.RequestRow
 	if head.Kind == "Refusal" {
 		if head.Name == "" || head.Reason == "" {
 			return c, fmt.Errorf("a refusal document states the point's name and the reason")
@@ -531,13 +496,15 @@ func readFrontPoint(path string, ctx map[string]caseContext, cc *decision.CaseCo
 		c.Point, c.Reason = frontPointOf(&r)
 		c.Simulated = c.Reason == ""
 		c.Configured = len(r.Input.Deployment.Pools) > 0
-		in, fr = &r.Input, &r.Frame
+		in, fr, rows = &r.Input, &r.Frame, r.RequestRows
 		engine = r.Engine
 	}
 	if c.Configured {
-		if err := fillCaseFigures(&c.Point, c.Name, in, fr, cc, ctx); err != nil {
-			return c, err
+		fig, err := caseFiguresOf(data, in, fr, rows)
+		if err != nil {
+			return c, fmt.Errorf("point %q: %w", c.Name, err)
 		}
+		fig.Apply(&c.Point)
 		c.Dims = frontDimensionValues(engine, in, c.Point)
 	}
 	return c, nil
@@ -576,7 +543,7 @@ func frontPointOf(r *result.Result) (decision.Point, string) {
 		return v
 	}
 	x, tpot, ttft := get(frontMetricX), get(frontMetricI), get(frontMetricT)
-	p := decision.Point{LogX: math.Log(x), LogI: math.Log(1000 / tpot), LogT: math.Log(ttft)}
+	p := decision.Point{LogX: math.Log(x), LogI: math.Log(msPerSecond / tpot), LogT: math.Log(ttft)}
 	nan := math.NaN()
 	p.Engine = 0
 	if r.Engine.Kind == "sglang" {

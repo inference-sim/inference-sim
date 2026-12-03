@@ -48,9 +48,10 @@ type Artifact struct {
 	FallbackMasked []string `json:"fallback_masked_features,omitempty"`
 	// Certification holds the bound of each front (version 3). A version 1 or 2 artifact has none and certifies nothing.
 	Certification *Certification `json:"certification,omitempty"`
-	// CaseContext holds, for the models and chips of the training data, the case figures the models were fitted on (m_tot, m_act, c_hbm,
-	// c_bw, c_fp8), so that `blis front` gives a candidate exactly the figures its model and chip had in training. Nil in an artifact that
-	// does not state them: the figures must then come from --context.
+	// CaseContext records, for the models and chips of the training data, the case figures the models were fitted on (m_tot, m_act, c_hbm,
+	// c_bw, c_fp8). It is a record and never an input: `blis front` derives every figure from the catalog and the Result (CaseFigures),
+	// the function the writer holds the table's figures to, so the record equals what the function derives for each of these models
+	// and chips. Nil in an artifact that does not state them.
 	CaseContext *CaseContext `json:"case_context,omitempty"`
 	// TrainingSupport records each configuration dimension that varied within the training cases, with its range (DEC-5). Nil in an
 	// artifact that does not record it: `blis front` then classifies no dimension. An empty set is a record that nothing varied.

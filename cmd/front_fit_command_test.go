@@ -133,9 +133,10 @@ func TestFrontFitFixturesAreReadAsTheToolReadsThem(t *testing.T) {
 		t.Fatalf("no fixtures in %s: %v", frontFitFixtures, err)
 	}
 	got := map[string]fitFixturePoint{}
+	data, err := runData()
+	must(t, err)
 	for _, f := range files {
-		fig := func(v float64) *float64 { return &v }
-		c, err := readFrontPoint(f, map[string]caseContext{"*": {MTot: fig(4), MAct: fig(3), CHBM: fig(141), CBW: fig(4.8), CFP8: fig(1.98), LISL: fig(6.9), LOSL: fig(6.9)}}, nil)
+		c, err := readFrontPoint(f, data)
 		if err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
