@@ -49,6 +49,7 @@ def main() -> int:
         f.write(git("diff", mb, head).stdout)
 
     rebase_only = False
+    same_code = False  # the new commits are the old ones replayed unchanged
     old = (ctx.get("state") or {}).get("head")
     if ctx["mode"] == "step" and old and old != head:
         if not has_commit(old):
@@ -61,7 +62,8 @@ def main() -> int:
             rd = git("range-diff", "--no-color", f"{old_mb}..{old}", f"{mb}..{head}").stdout
             with open(os.path.join(a.ar, "range-diff.txt"), "w") as f:
                 f.write(rd)
-            rebase_only = state.range_diff_identical(rd) and not ctx.get("new_comments")
+            same_code = state.range_diff_identical(rd)
+            rebase_only = same_code and not ctx.get("new_comments")
         with open(os.path.join(a.ar, "context.json"), "w") as f:
             json.dump(ctx, f, indent=1)
 
@@ -71,7 +73,7 @@ def main() -> int:
     lines = state.review_lines(full)
     with open(os.path.join(a.ar, "qa.diff"), "w") as f:
         f.write(state.reviewable_diff(full))
-    new_code = ctx["mode"] == "start" or (old is not None and old != head and not rebase_only)
+    new_code = ctx["mode"] == "start" or (old is not None and old != head and not same_code)
     qa, why = state.qa_wanted(ctx["mode"], new_code, lines, ctx.get("requests") or [])
     print(f"rebase_only={'true' if rebase_only else 'false'}")
     print(f"qa={'true' if qa else 'false'}")

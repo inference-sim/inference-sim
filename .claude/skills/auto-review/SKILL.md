@@ -70,7 +70,7 @@ Every finding has a severity:
   - a failing or vacuous test (one that passes without the fix);
   - a false claim in docs, comments or the PR body that a reader would likely act on wrongly, with nothing to catch the mistake (a false claim in the PR body about what the change does is always high);
   - something the closed issue asks for that the PR doesn't do;
-  - a step the change requires that cannot run on the base: a file, skill, workflow, flag or command it names that is not on the base branch (`git cat-file -e origin/<base>:<path>` in `pr-head/`), or a PR it says it depends on that is not merged. It stays open until the base holds what is needed; the author's promise of a merge order does not fix it. Give it `waits_on` (see Output), so the loop re-checks it when that arrives.
+  - a step the change requires that cannot run once it merges: a file, skill, workflow, flag or command it names that is neither on the base branch nor added by this PR (`git cat-file -e origin/<base>:<path>` or `git cat-file -e HEAD:<path>` in `pr-head/`), or a PR it says it depends on that is not merged. It stays open until the base holds what is needed; the author's promise of a merge order does not fix it. Give it `waits_on` (see Output), so the loop re-checks it when that arrives.
 - **medium** (important): a real weakness that is not wrong today. Examples: a missing test for a case the code handles, an edge case that is unguarded but not reachable from the CLI, an unclear error message, a misleading comment, or a false claim in docs where the main docs are right or a check refuses the wrong use.
 - **low** (nice to have): clearer code, a smaller change, better naming, a cheap simplification.
 
@@ -181,7 +181,7 @@ Apply the ones the diff touches. The linked documents are the source; read them,
 - **The substrate's invariant registry** (`substrate/contracts/invariants/*.yaml`): every ID a changed file, the PR or its issue names, and the families whose scope the change touches (DEV, D, X, VAL, VLM, FID and the rest).
 - **Accuracy claims and evaluation:**
   - the same quantity is compared on the same points;
-  - the gates were declared before the data (X8);
+  - the gates were declared before the data (X13), and no data point both fits and judges (X8);
   - the held-out evidence comes from a script, and held-out data is reached only through the gated jobs (D7);
   - a change that is both verification and validation is split, and each is judged as such (DEV-12);
   - a fidelity fix is never rejected for exposing an error elsewhere (X13, VAL-11);

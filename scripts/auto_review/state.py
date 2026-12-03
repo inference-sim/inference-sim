@@ -345,8 +345,8 @@ QA_MIN_LINES = 150
 # Files that are generated or bulk data: large, with little to question.
 QA_SKIP_RE = re.compile(r"(^|/)(testdata|vendor|node_modules)/|(^|/)golden|\.golden$|(^|/)go\.sum$|\.lock$"
                         r"|(^|/)package-lock\.json$|\.(csv|tsv|txt|jsonl|parquet|png|jpg|svg|pdf)$", re.IGNORECASE)
-QA_ON_RE = re.compile(r"\b(everything|thorough|nits?|qa-review)\b", re.IGNORECASE)
-QA_OFF_RE = re.compile(r"\b(critical only|deal-breakers only|no qa-review|skip qa-review)\b", re.IGNORECASE)
+QA_ON_RE = re.compile(r"\b(everything|thorough|qa-review)\b", re.IGNORECASE)
+QA_OFF_RE = re.compile(r"\b(critical only|deal-breakers only|(no|skip|without|don'?t run)\s+qa-review)\b", re.IGNORECASE)
 
 
 def review_lines(diff: str) -> int:
@@ -379,7 +379,7 @@ def qa_wanted(mode: str, new_code: bool, lines: int, requests: list[dict[str, An
     """Whether this round asks the cross-vendor questions, and why. They run on a first review and
     on a re-check of new commits (never on a round that only answers comments), over the whole PR,
     when it has QA_MIN_LINES or more. The latest request that says so overrides the size: "everything",
-    "thorough", "nits" or "qa-review" turn them on; "critical only" or "no qa-review" turn them off."""
+    "thorough" or "qa-review" turn them on; "critical only" or "no qa-review" turn them off."""
     if mode not in ("start", "step") or (mode == "step" and not new_code):
         return False, "no new code"
     for r in reversed(requests or []):

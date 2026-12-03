@@ -1084,6 +1084,9 @@ func TestAutoReview_CrossVendorQuestionsWhen(t *testing.T) {
 		{"a comment-only round", map[string]any{"mode": "step", "new_code": false, "diff": big}, false, 0},
 		{"a small PR asked to be thorough", map[string]any{"mode": "start", "diff": small, "requests": ask("@claude /auto-review everything")}, true, 0},
 		{"a large PR asked for critical only", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review critical only")}, false, 0},
+		{"don't run is off", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review but don't run qa-review")}, false, 0},
+		{"without is off", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review without qa-review")}, false, 0},
+		{"no nits does not turn it on", map[string]any{"mode": "start", "diff": small, "requests": ask("/auto-review no nits please")}, false, 0},
 		{"the latest request decides", map[string]any{"mode": "start", "diff": small,
 			"requests": append(ask("/auto-review no qa-review"), ask("/auto-review thorough")...)}, true, 0},
 	}
@@ -1213,6 +1216,31 @@ func TestAutoReview_PrepareReportsTheQuestions(t *testing.T) {
 	}
 	if out := run("step", head); !strings.Contains(out, "qa=false") {
 		t.Errorf("a re-check whose head did not move asks the questions:\n%s", out)
+	}
+	// The same commit replayed on a newer base, with a new comment: no new code, so no questions.
+	if err := os.WriteFile(filepath.Join(work, "b.go"), []byte("other\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(work, "checkout", "-q", "-b", "newbase", "HEAD~1")
+	git(work, "add", "b.go")
+	git(work, "commit", "-q", "-m", "base moves")
+	git(work, "push", "-q", "origin", "HEAD:main")
+	git(work, "cherry-pick", head)
+	rebased := git(work, "rev-parse", "HEAD")
+	ar := t.TempDir()
+	ctx, _ := json.Marshal(map[string]any{"mode": "step", "pr": map[string]any{"head": rebased},
+		"state": map[string]any{"head": head}, "requests": []any{}, "new_comments": []any{map[string]any{"id": "1"}}})
+	if err := os.WriteFile(filepath.Join(ar, "context.json"), ctx, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("python3", scripts, "--ar", ar, "--base", "main")
+	cmd.Dir = work
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("prepare.py: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "qa=false") || !strings.Contains(string(out), "rebase_only=false") {
+		t.Errorf("an unchanged rebase with a new comment must reach the agent without the questions:\n%s", out)
 	}
 }
 
