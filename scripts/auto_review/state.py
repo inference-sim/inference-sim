@@ -191,15 +191,18 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
 
     if pr["state"] != "OPEN":
         return out("stop", f"PR is {pr['state'].lower()}")
-    approved = approved_now(snap.get("my_reviews", []))
-    claims = [c for c in newer if wakes_agent(c, st, pr.get("author") or "", approved)]
-    plan["new_comments"] = claims
     action = approval_action(st, {"head": pr["head"], "ci": snap.get("ci"), "mergeable": pr.get("mergeable"),
                                   "my_reviews": snap.get("my_reviews", [])})
+    # Another review is read before an approval is given, and while one stands.
+    approving = action == "approve" or approved_now(snap.get("my_reviews", []))
+    claims = [c for c in newer if wakes_agent(c, st, pr.get("author") or "", approving)]
+    plan["new_comments"] = claims
     if st.get("paused"):
         if commands:
             plan["resume"] = True
             return out("step", "resumed by " + ", ".join(asked_by))
+        if action == "approve" and claims:
+            return out("none", f"paused; {len(claims)} unread review(s) hold the approval")
         return out("check", action) if action != "none" else out("none", "paused")
     moved = pr["head"] != st.get("head")
     # No CI run will come for a base CI does not cover, so there is nothing to wait for.
@@ -226,13 +229,14 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
 MENTION_RE = re.compile(r"(^|\W)@claude\b", re.IGNORECASE)
 
 
-def wakes_agent(c: dict[str, Any], st: dict[str, Any], author: str, approved: bool = False) -> bool:
+def wakes_agent(c: dict[str, Any], st: dict[str, Any], author: str, approving: bool = False) -> bool:
     """Whether a new comment needs the agent now.
 
     Always: a request with more than the command (a depth change), a reply in a finding's thread,
     a mention of @claude, or the PR author's comment once there are findings. Another review (a
-    review with a body, an inline comment, a report by claude[bot]) only while the bot's approval
-    stands, since it may hold a point that withdraws it; otherwise the next round reads it anyway.
+    review with a body, an inline comment, a report by claude[bot]) only when the bot would approve
+    now or its approval stands, since the review may hold a point against it; otherwise the next
+    round reads it anyway.
     "Thanks" or a question to someone else in the conversation never does."""
     body = c.get("body") or ""
     if is_command(c):
@@ -247,7 +251,7 @@ def wakes_agent(c: dict[str, Any], st: dict[str, Any], author: str, approved: bo
     if trusted and bool(author) and login == author and bool(st.get("findings")):
         return True
     review = (c.get("source") == "review" and body.strip()) or c.get("source") == "inline" or login == "claude[bot]"
-    return bool(review) and approved
+    return bool(review) and approving
 
 
 # ── Approval ─────────────────────────────────────────────────────────────────────────────────

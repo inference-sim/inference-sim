@@ -584,6 +584,21 @@ func TestAutoReview_OtherReviewsWakeTheAgent(t *testing.T) {
 			if got, _, out := arState(t, "decide", snap); got["mode"] != "none" {
 				t.Errorf("not approved: mode %v (%v), want none: another review waits for the next round\n%s", got["mode"], got["reason"], out)
 			}
+			// About to approve: CI passes and the branch merges, so the review must be read first.
+			ready := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h", "mergeable": "MERGEABLE"}, "state": activeState("h"),
+				"ci": "pass", "comments": []any{c.comment}, "my_reviews": []any{}}
+			want := map[string]string{"step": "step", "none": "check"}[c.want]
+			if got, _, out := arState(t, "decide", ready); got["mode"] != want {
+				t.Errorf("about to approve: mode %v (%v), want %s\n%s", got["mode"], got["reason"], want, out)
+			}
+			if c.want == "step" {
+				paused := activeState("h")
+				paused["paused"] = true
+				ready["state"] = paused
+				if got, _, out := arState(t, "decide", ready); got["mode"] != "none" {
+					t.Errorf("paused: mode %v (%v), want none: a paused loop must not approve past an unread review\n%s", got["mode"], got["reason"], out)
+				}
+			}
 		})
 	}
 	// A reply in a finding's thread wakes the agent whether or not it has approved.
