@@ -676,6 +676,13 @@ var runCmd = &cobra.Command{
 			if err != nil {
 				logrus.Fatalf("Failed to load workload spec: %v", err)
 			}
+			// A frame document's seed and the workload spec's own seed: one home (SIM-19), the
+			// frame's. The frame's value is set through --seed, which would overwrite the spec's
+			// silently.
+			if frameDoc != nil && frameDoc.Seed != nil && spec.Seed != 0 {
+				logrus.Fatalf("the workload spec states seed %d and the frame document states seed %d (--frame %s): "+
+					"the seed has one home, the frame document; remove seed from the workload spec", spec.Seed, *frameDoc.Seed, framePath)
+			}
 			// Apply CLI --seed override (R18: CLI flag precedence)
 			if cmd.Flags().Changed("seed") {
 				logrus.Infof("CLI --seed %d overrides workload-spec seed %d", seed, spec.Seed)

@@ -470,3 +470,32 @@ func TestEveryOptionHasAHome(t *testing.T) {
 		t.Fatalf("non-vacuity: only %d options move", n)
 	}
 }
+
+// SIM-19, one home: the seed is the frame document's. A workload spec that states its own seed
+// beside a frame that states one used to lose it silently (the frame's value is set through
+// --seed, which overwrites the spec's), so a run kept a seed the spec's author never chose. It is
+// refused naming both, as the horizon and the warm-up are.
+func TestFrame_ASeedStatedByTheWorkloadSpecAndTheFrameIsRefused(t *testing.T) {
+	spec := filepath.Join(t.TempDir(), "spec.yaml")
+	body := "version: \"2\"\nseed: 9\naggregate_rate: 10\nnum_requests: 20\nclients:\n" + capClient("c", "standard", 1, 128, 16, "")
+	if err := os.WriteFile(spec, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(frame string) (string, error) {
+		_, stderr, err := runKernelCLI(t, "run", "--scenario", kernelTestScenario, "--workload-spec", spec, "--frame", writeFrameDoc(t, frame))
+		return stderr, err
+	}
+	stderr, err := run("seed: 3\n" + frameWorkloadEnd)
+	if err == nil {
+		t.Fatal("a seed stated in both documents was accepted")
+	}
+	for _, w := range []string{"seed 9", "seed 3", "one home"} {
+		if !strings.Contains(stderr, w) {
+			t.Errorf("the refusal does not say %q:\n%s", w, lastLines(stderr, 4))
+		}
+	}
+	// The closest runs are accepted: the spec's seed alone, or the frame's seed beside a spec with none.
+	if stderr, err := run(frameWorkloadEnd); err != nil {
+		t.Errorf("a frame with no seed beside a spec with one: %v\n%s", err, lastLines(stderr, 3))
+	}
+}

@@ -29,6 +29,8 @@ func TestWorkloadInputs_AnOptionThatWouldBeIgnoredIsRefusedByName(t *testing.T) 
 			[]string{"--output-tokens", "--prompt-tokens", "--rate"}},
 		{"a preset beside a spec", []string{"--workload-spec", spec, "--workload", "chatbot"}, []string{"--workload chatbot", "--workload-spec", "one home"}},
 		{"a preset and a length", []string{"--workload", "chatbot", "--output-tokens", "64"}, []string{"--output-tokens", "chatbot", "ignored"}},
+		{"think time in an open-loop run", []string{"--rate", "8", "--think-time-ms", "5000"}, []string{"--think-time-ms", "open-loop", "ignored"}},
+		{"think time beside a preset", []string{"--workload", "chatbot", "--rate", "5", "--think-time-ms", "5000"}, []string{"--think-time-ms", "open-loop", "ignored"}},
 		{"a preset in closed loop", []string{"--workload", "chatbot", "--concurrency", "4"}, []string{"--workload chatbot", "--concurrency", "ignored"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -51,6 +53,7 @@ func TestWorkloadInputs_TheClosestRunsAreAccepted(t *testing.T) {
 	for name, args := range map[string][]string{
 		"lengths in the distribution":   {"--output-tokens", "32", "--prompt-tokens", "64", "--prompt-tokens-stdev", "0", "--prompt-tokens-min", "64", "--prompt-tokens-max", "64"},
 		"a preset with its open fields": {"--workload", "chatbot", "--rate", "5"},
+		"closed loop with think time":   {"--concurrency", "4", "--think-time-ms", "50"},
 		"closed loop with lengths":      {"--concurrency", "4", "--output-tokens", "32", "--output-tokens-stdev", "0", "--output-tokens-min", "32", "--output-tokens-max", "32"},
 	} {
 		if _, stderr, err := runKernelCLI(t, append([]string{"run", "--scenario", kernelTestScenario, "--num-requests", "20"}, args...)...); err != nil {
