@@ -130,6 +130,7 @@ var listedRefusedButAccepted = map[string]string{
 	"moe_a2a_backend:none":       "moe_a2a_backend none is the default",
 	"moe_a2a_backend:deepep":     "Resolve models deepep",
 	"pd_allocation_policy:early": "disaggregation_decode_allocation_policy early is the default",
+	"transfer_backend:nixl":      "the pair's transfers run through the peer backend; its staging buffer, chunked push and attention-TP mismatch stay refused with #2353",
 }
 
 // Every refused surface item that one setting or environment variable selects is refused at

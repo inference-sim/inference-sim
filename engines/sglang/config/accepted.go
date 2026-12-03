@@ -33,7 +33,20 @@ var acceptedFields = map[string][]any{
 	"hicache_ratio":                   nil,
 	"disaggregation_mode":             {"null", "prefill", "decode"},
 	"disaggregation_transfer_backend": {"nixl"},
-	"mem_fraction_static":             nil,
+	// The settings of the prefill and decode nodes' normal loops, which the scheduler reads
+	// (core/sched/disagg*.go, replayed against oracle/scenarios-pd): the reservation, the poll
+	// cadence, the decode rows beyond the running set, the early allocation policy (the only
+	// one), no optimistic prefill, and the bootstrap port, which only names the address.
+	// A P/D node runs the overlap loops (event_loop_overlap_disagg_*, the default) or, with
+	// disable_overlap_schedule, the normal ones; the scheduler reads the setting.
+	"disable_overlap_schedule":                {nil, true, false},
+	"disaggregation_decode_allocation_policy": {"early"},
+	"disaggregation_decode_polling_interval":  nil,
+	"disaggregation_decode_extra_slots":       nil,
+	"disaggregation_bootstrap_port":           nil,
+	"num_reserved_decode_tokens":              nil,
+	"optimistic_prefill_attempts":             {0},
+	"mem_fraction_static":                     nil,
 	// EAGLE3 resolves as EAGLE does: both are is_eagle() and run _handle_eagle_family
 	// (speculative_spec_info.py:104-118, :255-266@297e54fd); NEXTN is renamed EAGLE first. The flag
 	// enable_multi_layer_eagle is read by no resolution step modelled here (it selects the worker,

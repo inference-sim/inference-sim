@@ -1,0 +1,10 @@
+{
+  "description": "The decode KV pool (64 tokens) admits two requests (each 16 prompt tokens, the admission check sees room for one request's 24 new tokens) but cannot hold both as their outputs grow: SGLang's decode server retracts one (the retract_decode of the decode loop), backs its KV up to the host pool that the default decode configuration reserves (disaggregation_decode_retraction_backup resolves to host_pool for this MHA model), and resumes it from the retracted queue (move_resumed) once the other finishes.",
+  "model": "Qwen/Qwen2.5-0.5B-Instruct", "seed": 0, "vocab_size": 151936, "sampled_token": 13, "device_memory_gib": 80, "step_seconds": 0.01, "overlap": false, "max_steps": 200,
+  "prefill": {"page_size": 1, "max_total_tokens": 256, "max_running_requests": 8, "chunked_prefill_size": 64, "schedule_policy": "fcfs", "disable_radix_cache": false},
+  "decode": {"page_size": 1, "max_total_tokens": 64, "max_running_requests": 8, "schedule_policy": "fcfs", "server_args": {"num_reserved_decode_tokens": 2}},
+  "requests": [
+    {"rid": "a", "arrival_step": 0, "prompt": [101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116], "max_new_tokens": 24, "bootstrap_room": 101, "backend": {"connect_delay": 1, "dest_delay": 1, "transfer_delay": 1}},
+    {"rid": "b", "arrival_step": 0, "prompt": [201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216], "max_new_tokens": 24, "bootstrap_room": 102, "backend": {"connect_delay": 1, "dest_delay": 1, "transfer_delay": 1}}
+  ]
+}

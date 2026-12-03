@@ -199,10 +199,13 @@ type EngineDriver struct {
 	// disaggregated handoff over the p2p tier, the kv_request_id the orchestrator allocated. Unset,
 	// a WRITE takes its demand alone (TierTicks).
 	OnPeerWritePriced func(id engine.TransferID, request string, demand kernel.TransferDemand, at int64)
-	// peerRouter carries the engine's peer messages (engine.Peered); peerWrites are the WRITEs in
-	// flight through OnPeerWritePriced.
+	// peerRouter carries the engine's peer messages (engine.Peered).
 	peerRouter PeerRouter
-	peerWrites map[engine.TransferID]bool
+	// peerWrites are the WRITEs in flight, each with the request it serves; a WRITE whose request
+	// was aborted keeps its entry with "" so that its landing is not reported to the engine.
+	peerWrites map[engine.TransferID]string
+	// legs are the push-model legs (engine_driver_push.go) injected and not yet handed to the engine.
+	legs map[string]*pushLeg
 
 	// stalledSteps counts the steps since one last emitted a token or finished a request, and
 	// stallErr is the watchdog's error once the count passes the limit (SIM-7).
@@ -235,6 +238,7 @@ type driverReq struct {
 	acceptCarry  float64 // the fraction of an accepted draft the request is owed
 	resumed      bool    // preempted after its first token, not yet emitting again
 	lookedUp     bool    // its first admission's prefix-cache lookup is recorded
+	prefillLeg   bool    // the prefill leg of a push-model pair: it ends with its transfer, not as a client response
 	remote       bool    // a decode sub-request whose prompt a peer's prefill computed (LandRemote)
 }
 
@@ -313,7 +317,7 @@ func (d *EngineDriver) inPipeline() int {
 		case *driverQueuedEvent:
 			req = ev.req
 		}
-		if req != nil && req.State != StateTimedOut {
+		if req != nil && req.State != StateTimedOut && !d.legAborted(req.ID) {
 			n++
 		}
 	}
@@ -508,6 +512,10 @@ func (e *driverQueuedEvent) Timestamp() int64 { return e.at }
 func (e *driverQueuedEvent) Priority() int    { return PriorityQueued }
 func (e *driverQueuedEvent) run(d *EngineDriver) {
 	req := e.req
+	leg := d.takeLeg(req.ID)
+	if leg != nil && leg.aborted {
+		return
+	}
 	if req.State == StateTimedOut {
 		return
 	}
@@ -521,6 +529,7 @@ func (e *driverQueuedEvent) run(d *EngineDriver) {
 	er := d.engineRequest(req)
 	// A disaggregated prefill keeps its KV for the decode side's pull (Result.Handoffs).
 	er.RemoteDecode = req.RetainKVOnFinish
+	leg.apply(&er)
 	if err := d.eng.Add(er, e.at); err != nil {
 		logrus.Warnf("dropping request %s: the engine refused it: %v", req.ID, err)
 		d.Metrics.DroppedUnservable++
@@ -529,10 +538,16 @@ func (e *driverQueuedEvent) run(d *EngineDriver) {
 		d.done(req, e.at)
 		return
 	}
-	d.Metrics.TotalInputTokens += len(req.InputTokens)
-	d.Metrics.EngineAccepted++
+	// A push-model decode leg's prompt is counted where its prefill leg ran, as a pulled one's is.
+	if !leg.isDecode() {
+		d.Metrics.TotalInputTokens += len(req.InputTokens)
+		d.Metrics.EngineAccepted++
+	}
 	req.State = StateQueued
-	dr := &driverReq{req: req}
+	dr := &driverReq{req: req, prefillLeg: leg != nil && leg.prefill}
+	if leg.isDecode() {
+		dr.remote, dr.lookedUp = true, true
+	}
 	d.reqs[req.ID] = dr
 	if req.Deadline > 0 && req.Deadline <= d.Horizon {
 		dr.timeout = &driverTimeoutEvent{at: req.Deadline, req: req}
@@ -693,6 +708,7 @@ func (e *driverTimeoutEvent) run(d *EngineDriver) {
 		panic(fmt.Sprintf("engine driver: Finish(%s): %v", req.ID, err))
 	}
 	d.noteFreed(req.ID)
+	d.abandonWrites(req.ID, e.at)
 	req.State = StateTimedOut
 	d.Metrics.TimedOutRequests++
 	d.Metrics.RecordTimeout(req)
@@ -1271,7 +1287,9 @@ func (d *EngineDriver) complete(r *driverReq, f engine.Finished, end int64) {
 	// produced (ProgressIndex - InputLen), as the compatibility engine leaves it: the prompt plus
 	// every sampled token but the last, which is never fed back.
 	req.ProgressIndex = req.InputLen() + int64(max(f.OutputTokens-1, 0))
-	if f.Reason == engine.FinishLength {
+	// A push-model prefill leg ends by length (FINISH_LENGTH(0)) when its transfer is done; it is not a
+	// client response capped at a budget, so it is not a length cap of the run.
+	if f.Reason == engine.FinishLength && !r.prefillLeg {
 		req.LengthCapped = true
 		d.Metrics.RecordLengthCapped(req)
 	}
@@ -1325,6 +1343,7 @@ func (d *EngineDriver) Evict(req *Request, now int64) bool {
 		panic(fmt.Sprintf("engine driver: Finish(%s, abort): %v", req.ID, err))
 	}
 	d.noteFreed(req.ID)
+	d.abandonWrites(req.ID, now)
 	req.State = StateCompleted
 	d.dropReq(req.ID)
 	d.kick(now)

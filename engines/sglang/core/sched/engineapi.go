@@ -37,11 +37,12 @@ type Launched struct {
 // refuses is returned as an error wrapping ErrRefused, and leaves the request unqueued.
 func (s *Scheduler) Enqueue(a Arrival) (err error) {
 	defer s.recoverRefusal(&err)
-	n := len(s.finishedThisStep)
+	n, nPD := len(s.finishedThisStep), len(s.pdFinished)
 	s.handleGenerateRequest(a)
 	// What finished while the request was ingested finished without a pass.
 	s.abortedSinceTake = append(s.abortedSinceTake, s.finishedThisStep[n:]...)
 	s.finishedThisStep = s.finishedThisStep[:n]
+	s.pdFinished = s.pdFinished[:min(nPD, len(s.pdFinished))]
 	return nil
 }
 

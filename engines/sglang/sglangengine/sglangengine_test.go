@@ -5,6 +5,7 @@ package sglangengine
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"os"
 	"strings"
 	"testing"
@@ -42,6 +43,9 @@ type fakeHost struct {
 	// arch, when set, replaces the opened model's architecture: the model a scenario names selects a
 	// class by it (an architecture SGLang's config translation yields), and the allowlist reads it.
 	arch string
+	// nodes and fabric are the pool's, when set.
+	nodes  int
+	fabric string
 }
 
 func (h fakeHost) Open(engine.Spec) (Pool, error) {
@@ -69,7 +73,7 @@ func (h fakeHost) Open(engine.Spec) (Pool, error) {
 				c.Model.Architecture = h.arch
 			}
 			return Pool{Kernel: h.k, Chip: c.Chip, Model: c.Model, PreModelLoadGiB: 78, ContextLen: 32768,
-				EOSTokenIDs: []int64{151643, 151645}, VocabSize: 151936}, nil
+				EOSTokenIDs: []int64{151643, 151645}, VocabSize: 151936, Nodes: h.nodes, Fabric: h.fabric}, nil
 		}
 	}
 	return Pool{}, os.ErrNotExist
@@ -236,7 +240,6 @@ func TestEachUnmodelledSettingIsRefusedOnItsOwn(t *testing.T) {
 		{"DP attention", func(a *config.ServerArgs) { a.AttnDpSize = 2 }, "#2356"},
 		{"a data-parallel size above one", func(a *config.ServerArgs) { a.DpSize = 2 }, "#2356"},
 		{"pipeline parallelism", func(a *config.ServerArgs) { a.PpSize = 2 }, "#2358"},
-		{"P/D disaggregation", func(a *config.ServerArgs) { a.DisaggregationMode = "prefill" }, "#2351"},
 		{"HiCache", func(a *config.ServerArgs) { a.EnableHierarchicalCache = true }, "#2719"},
 		{"the replay-SSM ring on a hybrid model", func(a *config.ServerArgs) { a.UsesMambaRadixCache = true; a.EnableLinearReplayssmSpec = true }, "#2355"},
 	} {
@@ -477,4 +480,57 @@ func (h tierHost) Open(s engine.Spec) (Pool, error) {
 	p, err := h.fakeHost.Open(s)
 	p.HostKVTier = h.tier
 	return p, err
+}
+
+// A document block that names disaggregation_mode builds a prefill or decode node whose pools and
+// P/D settings are SGLang's resolution of the block: the decode node's request rows beyond the running
+// set are disaggregation_decode_extra_slots (default twice the running requests up to 32), its radix
+// cache is off, and its address is the host and port of the server it stands for.
+func TestTheFactoryBuildsPrefillAndDecodeNodesAndRefusesWhatTheSchedulersRefuse(t *testing.T) {
+	h := newHost()
+	const off = "disable_overlap_schedule: true\n"
+	for mode, addr := range map[string]string{"prefill": "127.0.0.1:8998", "decode": "127.0.0.1:30000"} {
+		e, err := FactoryFor(h).New(specOf(t, "model_path: m\nmax_running_requests: 8\ndisaggregation_mode: "+mode+"\ndisaggregation_transfer_backend: nixl\n"+off+
+			"num_reserved_decode_tokens: 64\ndisaggregation_decode_polling_interval: 2\n"))
+		if err != nil {
+			t.Fatalf("%s: %v", mode, err)
+		}
+		p, ok := e.(engine.Peered)
+		if !ok || p.PeerAddr() != addr {
+			t.Errorf("%s node: peer address %q, want %q", mode, p.PeerAddr(), addr)
+		}
+	}
+	for block, want := range map[string]string{
+		"disaggregation_mode: prefill\ndisaggregation_transfer_backend: mooncake\n" + off:                                                       "#2446",
+		"disaggregation_mode: prefill\ndisaggregation_transfer_backend: mooncake_tcp\n" + off:                                                   "#2446",
+		"disaggregation_mode: decode\ndisaggregation_transfer_backend: nixl\ndisaggregation_decode_allocation_policy: prefill_complete\n" + off: "#2351",
+		"disaggregation_mode: decode\ndisaggregation_transfer_backend: nixl\ndisaggregation_decode_enable_radix_cache: true\n" + off:            "#2352",
+		"disaggregation_mode: prefill\ndisaggregation_transfer_backend: nixl\noptimistic_prefill_attempts: 2\n" + off:                           "#2344",
+	} {
+		_, err := FactoryFor(h).New(specOf(t, "model_path: m\n"+block))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want a refusal naming %s", block, err, want)
+		}
+	}
+}
+
+// A pool of several nodes states them, and the network between them, in the plan of its nodes' transfers,
+// and a node of the pool beyond the first is a place the instance can run: the host prices a push from
+// node 3 of a four-node pool, which a plan that states one node would refuse.
+func TestAPDNodeStatesItsPoolsNodesInThePlanOfItsTransfers(t *testing.T) {
+	h := newHost()
+	h.nodes, h.fabric = 4, "ib-400g"
+	e, err := FactoryFor(h).New(specOf(t, "model_path: m\ndisaggregation_mode: prefill\ndisaggregation_transfer_backend: nixl\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.(engine.Planned).Plan(); got.Layout.Nodes != 4 || got.Fabric != "ib-400g" {
+		t.Errorf("plan states %d nodes on %q, want 4 on ib-400g", got.Layout.Nodes, got.Fabric)
+	}
+	if err := e.(engine.Placeable).PlaceAt(plan.Endpoint{Node: 3}); err != nil {
+		t.Errorf("a node of a four-node pool: %v", err)
+	}
+	if err := e.(engine.Placeable).PlaceAt(plan.Endpoint{Node: 4}); err == nil {
+		t.Error("node 4 of a four-node pool was accepted")
+	}
 }

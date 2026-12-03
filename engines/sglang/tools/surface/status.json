@@ -206,8 +206,11 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2460"
   },
   "engine_setting:disable_overlap_schedule": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2451"
+   "status": "modelled",
+   "evidence": [
+    "config/testdata/serverargs.json",
+    "core/sched/testdata/golden-sched/chunked-retract.trace.json"
+   ]
   },
   "engine_setting:kv_events_config": {
    "status": "refused",
@@ -1820,28 +1823,38 @@
    ]
   },
   "scheduler_loop:event_loop_normal": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2451"
+   "status": "modelled",
+   "evidence": [
+    "core/sched/testdata/golden-sched/chunked-retract.trace.json"
+   ]
   },
   "scheduler_loop:event_loop_normal_disagg_decode": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2352"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/whole-path.trace.json"
+   ]
   },
   "scheduler_loop:event_loop_normal_disagg_prefill": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/whole-path.trace.json"
+   ]
   },
   "scheduler_loop:event_loop_overlap": {
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2451"
   },
   "scheduler_loop:event_loop_overlap_disagg_decode": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2352"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+   ]
   },
   "scheduler_loop:event_loop_overlap_disagg_prefill": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+   ]
   },
   "scheduler_loop:event_loop_overlap_mlx": {
    "status": "refused",

@@ -214,6 +214,11 @@ func matrixScenario(c matrixCell) (name, doc string) {
 		engine = fmt.Sprintf("    engine:\n      block_size: %d\n      max_num_batched_tokens: 8192\n      max_num_seqs: 256\n      max_model_len: %d\n      gpu_memory_utilization: 0.9\n      compilation_config: {cudagraph_mode: PIECEWISE}\n", c.BlockSize, matrixMaxModelLen)
 	default:
 		engine = fmt.Sprintf("    engine:\n      mem_fraction_static: 0.85\n      context_length: %d\n", matrixMaxModelLen)
+		if c.Mode != "agg" {
+			// llm-d runs SGLang's P/D over NIXL (its guide's --disaggregation-transfer-backend nixl); SGLang's own
+			// default, mooncake, is refused until inference-sim/inference-sim#2446.
+			engine += "      disaggregation_transfer_backend: nixl\n"
+		}
 	}
 	parallel := fmt.Sprintf("    parallel: {tp: %d, pp: 1, dp: 1, enable_expert_parallel: false}\n", c.TP)
 	var pools, tail string

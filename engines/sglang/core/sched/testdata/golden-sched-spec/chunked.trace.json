@@ -79,20 +79,20 @@
   "max_total_num_tokens": 4096
  },
  "provenance": {
-  "blis_sglang_commit": "a9c01f910e6be4d7cab705c8bf722df860132276",
+  "blis_sglang_commit": "61822ac427c6720085a14b390f1cf215ef8e6c9d",
   "lockfile_sha256": "ba0da9abbcc9995d4e1bf52f830bd8a7796b0b7be1f4f88edfb65d8830ecc0da",
-  "mock_version": "gpu-mock/13+157ab4c8fb9f",
+  "mock_version": "gpu-mock/14+f57e296a2c55",
   "model": "Qwen/Qwen2.5-0.5B-Instruct",
   "model_revision": "7ae557604adf67be50417f59c2c2f167def9a775",
   "oracle_inputs": {
-   "oracle/harness.json": "a616a3a535dc670cba483de6102f925d9d45054931c49e0561abe765b71ab2d8",
-   "oracle/harness.py": "cdba51e7883c1837f9e9eee4231b32104d54d6e3e1213917eba18549df0c5e16",
-   "oracle/mocks.json": "887fcdfabf6bbb283fa1d3860bee90056c25739cd11952cd224c4b4635edcb9e",
+   "oracle/harness.json": "aaaefb50f9f2c41b066176dd361f92c6d460c73d7ec05ecf9b9ee21b917fdeb9",
+   "oracle/harness.py": "7d57f31c7eb464719402f9f05f096ed0d2d822df502f1e873717b039b1975a81",
+   "oracle/mocks.json": "34c91316ccb5eb0b530e7a63061fff7f6e52111a7b31696cae624c6899d17239",
    "oracle/requirements.lock": "800ae40c627115119e8e011de073df8005a70924979f4a1597411c7768d9f807",
-   "oracle/run_sched.py": "9077a301ded53ba7d0e4aa92d8573e6b14d73cbd46df36e4b1068b21ace61024",
+   "oracle/run_sched.py": "38345db22a6c2651d5775021cf8c1a4384be6b1c3dac51e3ff3dce539b0ec2d5",
    "oracle/run_sched_mamba.py": "7755db109b89c55ee11a904c8d0e8dd5d7b379320e51c7e6295cd5ae15dfe9d4",
    "oracle/run_sched_spec.py": "c616edf8af9f94a7a959a207aa39c51845abad693b987b1cbb0107e197a23ae2",
-   "oracle/run_scheduler.py": "f5504d3253fc4b4e2b7596d7017a6f8075b071f4530e41e989cfdb2d2dff6450",
+   "oracle/run_scheduler.py": "1e6d293d75e46237897711d89b0adee308f819dca1fbdc9a8e8a7e75cabd6709",
    "oracle/scenarios-sched-spec/chunked.json": "c281a97e15f57e4410935a1961997892b5df8b9cd02a95a040a719ab00b5ec0a",
    "oracle/stubs.py": "e30a3a770e3a4f91008449145089328ba8fbb83b35bda7082e1c77e323eb1692",
    "oracle/traces.py": "66d1818a2eb1b3d8bbfa3c5988bc088a8741798e46e536152ab368961bbd28a6"

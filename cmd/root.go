@@ -1007,6 +1007,7 @@ var runCmd = &cobra.Command{
 		// The instance counts are final: every instance must fit
 		// its pool, and the P/D handoff pricer places instances by these counts.
 		requireKernelCapacity(kernelPD)
+		sglangPD.requireCapacity()
 		requirePullPricing(kernelPD, pdTransferContention)
 		scenarioTopology, topologyErr := scenarioEndpointTopology(kernelOpened, kernelPD, numInstances, prefillInstances, decodeInstances)
 		if topologyErr != nil {
@@ -1028,11 +1029,12 @@ var runCmd = &cobra.Command{
 			DecodeInstances:                decodeInstances,
 			SharedInstances:                prefillDecodeInstances,
 			EncodeInstances:                encodeInstances,
-			InstanceEndpoint:               kernelPD.instanceEndpoint(),
-			PeerEndpoint:                   peerEndpoint(kernelPD, kernelOpened),
+			InstanceEndpoint:               instanceEndpointOf(kernelPD),
+			PeerEndpoint:                   peerEndpointOf(kernelPD, kernelOpened),
 			PeerMessageLatency:             peerMessageLatencyUs,
 			PDTransferContention:           pdTransferContention,
 			PDPrefillKVHold:                kernelPD.holdsPrefillKV(),
+			PDPush:                         pdPushProtocol(),
 			PDPrefillSamplesFirstToken:     true,
 			Roles:                          rolesOf(runEngine, prefillOverrides, decodeOverrides),
 			ModelAutoscalerIntervalUs:      bundleAutoscalerIntervalUs,

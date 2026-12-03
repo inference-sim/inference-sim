@@ -135,6 +135,7 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 		// it at the script's end (engine.Request.Output), so the end-of-sequence id is one no script
 		// holds: the first id past the vocabulary.
 		EOSTokenIDs: []int64{int64(in.Model.Global.VocabSize)},
+		Nodes:       in.Deployment.Pools[in.PoolIndex].Nodes, Fabric: fabricName(in.Fabric),
 	}, nil
 }
 
@@ -279,7 +280,8 @@ func hostKVTier(o *deployment.Offload) bool { return o != nil && len(o.Tiers) > 
 // own pool's kernel (sglangHost) and starts no transfer at this release, so no other question is
 // asked of the host; one that is says so.
 type sglangHostDemand struct {
-	k *latencykernel.Kernel
+	k    *latencykernel.Kernel
+	pool int
 }
 
 var _ env.Environment = sglangHostDemand{}
@@ -326,10 +328,38 @@ func sglangHostEnvironment(_ env.Environment, pool int) env.Environment {
 	if k == nil {
 		return nil
 	}
-	return sglangHostDemand{k: k}
+	return sglangHostDemand{k: k, pool: pool}
 }
 
 // engineScenarioPath is the scenario file the engine factory reads: the run's own scenario.
 func engineScenarioPath() string {
 	return filepath.Join(kernelScenarioDir, kernelScenario)
+}
+
+// sglangDeclaresPDRoles reports whether the SGLang engine declares both the prefill and the decode role
+// (its own Roles): the condition for running its P/D pairs as the push model (pdPushProtocol).
+func sglangDeclaresPDRoles() bool {
+	var prefill, decode bool
+	for _, r := range sglangengine.Roles() {
+		prefill = prefill || r == deployment.RolePrefill
+		decode = decode || r == deployment.RoleDecode
+	}
+	return prefill && decode
+}
+
+// fabricName is the catalog name of the network between a pool's nodes, "" when the scenario names none.
+func fabricName(f *hardware.Fabric) string {
+	if f == nil {
+		return ""
+	}
+	return f.Name
+}
+
+// PeerWriteDemand prices a push of a P/D node's KV to its peer (sim.PeerWritePricer), from the placement of the run's
+// two pools (sglangPD).
+func (e sglangHostDemand) PeerWriteDemand(p plan.PoolPlan, t engine.Transfer, bytes int64) (kernel.TransferDemand, error) {
+	if sglangPD == nil {
+		return kernel.TransferDemand{}, errHostEnvironment("a peer WRITE outside a disaggregated run")
+	}
+	return sglangPD.peerWriteDemand(e.pool, p, t, bytes)
 }

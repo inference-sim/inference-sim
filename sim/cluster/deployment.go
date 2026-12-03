@@ -134,6 +134,13 @@ type DeploymentConfig struct {
 	// llm-d's CapSingleToken), for an engine that samples it (the vLLM engine's v0.33.0 engine). The
 	// compatibility engines model the leg without output.
 	PDPrefillSamplesFirstToken bool
+	// PDPush makes a P/D pair run as SGLang's disaggregation does (pd_push.go): the pools' engines
+	// are SGLang's and declare the prefill and decode roles, so the gateway sends both sub-requests
+	// to their engines when it dispatches the request and the engines move the KV by peer messages
+	// and WRITEs, and nothing waits for the prefill to finish. A pair whose instances are not both
+	// engines of that kind is refused by name. False: the vLLM pair, whose decode request is handed
+	// to its engine when the prefill ends (the pull model).
+	PDPush bool `json:"-" yaml:"-"`
 	// PDKVLeaseUs is the handoff's kv_lease_duration in microseconds: how long a prefill
 	// engine keeps a finished request's blocks for a decode side that neither pulls them nor
 	// renews the lease. 0 takes the engine's default (NIXLLease).

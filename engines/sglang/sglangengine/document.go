@@ -34,7 +34,11 @@ type Pool struct {
 	// Graph is the pool's model graph: a hybrid model's state per request is read from its dimensions.
 	Graph *model.Graph
 	// HostKVTier is a host KV tier (offload tiers) in the pool's deployment: HiCache's host tier.
-	HostKVTier  bool
+	HostKVTier bool
+	// Nodes is the nodes of the pool the engine's instance belongs to and Fabric the network between them
+	// (a pool of several nodes names it): the plan of a P/D node's transfers states them.
+	Nodes       int
+	Fabric      string
 	EOSTokenIDs []int64
 	VocabSize   int
 	// Args are the pool's ServerArgs fields by SGLang's names, as the host lowered the pool with
@@ -169,6 +173,24 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 	if sa.SpeculativeNumDraftTokens > 0 {
 		eng.SetDrafting(draftingOf(&a, pool.Graph))
 	}
+	if a.DisaggregationMode == "prefill" || a.DisaggregationMode == "decode" {
+		// The address the peer reaches the node at: SGLang's bootstrap server of a prefill node
+		// (host and disaggregation_bootstrap_port), the server of a decode node (host and port). Every
+		// instance of a pool is built from one engine block, so a host that runs several assigns each
+		// its own (Engine.SetPeerAddr).
+		port := a.Port
+		if a.DisaggregationMode == "prefill" {
+			port = a.DisaggregationBootstrapPort
+		}
+		if err := eng.SetPeerAddr(fmt.Sprintf("%s:%d", a.Host, port)); err != nil {
+			return nil, err
+		}
+		eng.SetKVBytesPerToken(sglang.KVCellBytes(pool.Kernel))
+		// The pool's nodes and the network between them, which its transfers' plan names.
+		if err := eng.SetPoolPlacement(pool.Nodes, pool.Fabric); err != nil {
+			return nil, err
+		}
+	}
 	return eng, nil
 }
 
@@ -273,8 +295,6 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 		return fmt.Errorf("sglangengine: DP attention is not modelled by the engine (inference-sim/inference-sim#2356)")
 	case a.PpSize > 1:
 		return fmt.Errorf("sglangengine: pipeline parallelism is not modelled by the engine (inference-sim/inference-sim#2358)")
-	case a.DisaggregationMode != "null":
-		return fmt.Errorf("sglangengine: P/D disaggregation is not modelled by the engine (inference-sim/inference-sim#2351)")
 	case a.UsesMambaRadixCache && (a.EnableLinearReplayssm || a.EnableLinearReplayssmSpec):
 		return fmt.Errorf("sglangengine: the replay-SSM state ring (enable_linear_replayssm, enable_linear_replayssm_spec) is not modelled by the engine (inference-sim/inference-sim#2355)")
 	case a.UsesMambaRadixCache && a.EnableInt8MambaCheckpoint:
@@ -304,6 +324,7 @@ func schedArgs(a *config.ServerArgs, seed int64) (sglang.SchedArgs, error) {
 		AbortOnPriorityWhenDisabled: a.AbortOnPriorityWhenDisabled, MaxQueuedRequests: a.MaxQueuedRequests,
 		HiCache:            a.EnableHierarchicalCache,
 		PrefillMaxRequests: a.PrefillMaxRequests, RetractionPolicy: a.RetractionPolicy, AllowAutoTruncate: a.AllowAutoTruncate,
+		PD:         pdArgs(a),
 		RandomSeed: rs, DisaggregationMode: a.DisaggregationMode, PPSize: a.PpSize, PPMaxMicroBatchSize: a.PpMaxMicroBatchSize,
 		RadixEvictionPolicy: a.RadixEvictionPolicy, EnableMetrics: a.EnableMetrics, DecodeLogInterval: a.DecodeLogInterval,
 		HybridCacheCheckpointsLevel: a.HybridCacheCheckpointsLevel, MambaTrackInterval: a.MambaTrackInterval,
@@ -389,4 +410,22 @@ func engineRoles() []engine.Role {
 		out = append(out, engine.Role(r))
 	}
 	return out
+}
+
+// pdArgs is the disaggregation settings of a prefill or decode node, as Resolve left them; nil for a
+// colocated engine. The settings Resolve refuses (a decode radix cache, KV offload, an allocation policy
+// other than early, optimistic prefill) never reach here set; they are carried so the scheduler states
+// its own refusal if one does.
+func pdArgs(a *config.ServerArgs) *sglang.PDArgs {
+	if a.DisaggregationMode != "prefill" && a.DisaggregationMode != "decode" {
+		return nil
+	}
+	extra := 0
+	if a.DisaggregationDecodeExtraSlots != nil {
+		extra = *a.DisaggregationDecodeExtraSlots
+	}
+	return &sglang.PDArgs{NumReservedDecodeTokens: a.NumReservedDecodeTokens, DecodePollingInterval: a.DisaggregationDecodePollingInterval,
+		DecodeExtraSlots: extra, TransferBackend: a.DisaggregationTransferBackend, AllocationPolicy: a.DisaggregationDecodeAllocationPolicy,
+		OptimisticPrefillAttempts: a.OptimisticPrefillAttempts, KVChecksum: a.DisaggregationEnableKvChecksum,
+		DecodeRadixCache: a.DisaggregationDecodeEnableRadixCache, DecodeOffload: a.DisaggregationDecodeEnableOffloadKvcache}
 }

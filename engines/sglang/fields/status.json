@@ -1027,12 +1027,17 @@
    }
   },
   "config:disable_overlap_schedule": {
-   "status": "not_modelled",
+   "status": "modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2451"
+    "traces": [
+     "config/testdata/serverargs.json",
+     "core/sched/testdata/golden-sched/chunked-retract.trace.json",
+     "core/disagg/testdata/golden-pd/whole-path.trace.json",
+     "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+    ]
    },
    "estimation": {
-    "rule": "none"
+    "rule": "leave_unset"
    }
   },
   "config:disable_prefill_cuda_graph": {
@@ -1142,12 +1147,15 @@
    }
   },
   "config:disaggregation_decode_polling_interval": {
-   "status": "not_modelled",
+   "status": "modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2351"
+    "traces": [
+     "core/disagg/testdata/golden-pd/whole-path.trace.json",
+     "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+    ]
    },
    "estimation": {
-    "rule": "none"
+    "rule": "leave_unset"
    }
   },
   "config:disaggregation_decode_retraction_backup": {
@@ -1178,12 +1186,15 @@
    }
   },
   "config:disaggregation_mode": {
-   "status": "not_modelled",
+   "status": "modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2351"
+    "traces": [
+     "core/disagg/testdata/golden-pd/whole-path.trace.json",
+     "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+    ]
    },
    "estimation": {
-    "rule": "none"
+    "rule": "leave_unset"
    }
   },
   "config:disaggregation_transfer_backend": {
@@ -3862,12 +3873,15 @@
    }
   },
   "config:num_reserved_decode_tokens": {
-   "status": "not_modelled",
+   "status": "modelled",
    "evidence": {
-    "issue": "inference-sim/inference-sim#2455"
+    "traces": [
+     "core/disagg/testdata/golden-pd/whole-path.trace.json",
+     "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+    ]
    },
    "estimation": {
-    "rule": "none"
+    "rule": "leave_unset"
    }
   },
   "config:numa_node": {

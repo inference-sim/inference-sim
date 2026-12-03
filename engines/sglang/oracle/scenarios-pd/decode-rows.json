@@ -1,0 +1,12 @@
+{
+  "description": "The decode request-row pool has 2 rows (max_running_requests 2, no extra slots): the third and fourth requests wait for a row although the KV pool has room.",
+  "model": "Qwen/Qwen2.5-0.5B-Instruct", "seed": 0, "vocab_size": 151936, "sampled_token": 13, "device_memory_gib": 80, "step_seconds": 0.01, "overlap": false, "max_steps": 200,
+  "prefill": {"page_size": 1, "max_total_tokens": 256, "max_running_requests": 8, "chunked_prefill_size": 64, "schedule_policy": "fcfs", "disable_radix_cache": false},
+  "decode": {"page_size": 1, "max_total_tokens": 256, "max_running_requests": 2, "schedule_policy": "fcfs", "server_args": {"num_reserved_decode_tokens": 4, "disaggregation_decode_extra_slots": 0}},
+  "requests": [
+    {"rid": "a", "arrival_step": 0, "prompt": [101, 102, 103, 104, 105, 106, 107, 108, 109, 110], "max_new_tokens": 8, "bootstrap_room": 61, "backend": {"connect_delay": 1, "dest_delay": 1, "transfer_delay": 1}},
+    {"rid": "b", "arrival_step": 0, "prompt": [201, 202, 203, 204, 205, 206, 207, 208, 209, 210], "max_new_tokens": 8, "bootstrap_room": 62, "backend": {"connect_delay": 1, "dest_delay": 1, "transfer_delay": 1}},
+    {"rid": "c", "arrival_step": 0, "prompt": [301, 302, 303, 304, 305, 306, 307, 308, 309, 310], "max_new_tokens": 8, "bootstrap_room": 63, "backend": {"connect_delay": 1, "dest_delay": 1, "transfer_delay": 1}},
+    {"rid": "d", "arrival_step": 0, "prompt": [401, 402, 403, 404, 405, 406, 407, 408, 409, 410], "max_new_tokens": 8, "bootstrap_room": 64, "backend": {"connect_delay": 1, "dest_delay": 1, "transfer_delay": 1}}
+  ]
+}

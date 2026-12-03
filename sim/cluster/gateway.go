@@ -304,6 +304,9 @@ func (cs *ClusterSimulator) evictParent(parent *ParentRequest) bool {
 	if parent.gatewayDone {
 		return false
 	}
+	if parent.Push {
+		return cs.evictPush(parent)
+	}
 	prefill, decode := parent.PrefillSubReq, parent.DecodeSubReq
 	switch _, prefilling := cs.pendingPrefillCompletions[parent.PrefillSubReqID]; {
 	case prefilling:
@@ -400,6 +403,7 @@ func (cs *ClusterSimulator) dispatchDisaggregated(req *sim.Request, p Placement)
 	parent.DecodeInstanceID = p.Decode
 	parent.PrefillInstanceID = p.Prefill
 	parent.EncodeInstanceIDs = p.Encode
+	parent.Push = cs.config.PDPush
 	cs.parentRequests[parent.ID] = parent
 
 	// The prefill sub-request computes the prompt and completes without output. InputTokens is
@@ -418,7 +422,8 @@ func (cs *ClusterSimulator) dispatchDisaggregated(req *sim.Request, p Placement)
 		Adapter:      req.Adapter, // the router may have rewritten it (InferenceModelRewrite)
 		Phase:        req.Phase,
 		// A NIXL prefill engine keeps the finished prefill KV for the decode pull (INV-PD-7).
-		RetainKVOnFinish: cs.config.PDPrefillKVHold,
+		// (A push pair's prefill engine frees its KV when its transfer ends: nothing to hold.)
+		RetainKVOnFinish: cs.config.PDPrefillKVHold && !parent.Push,
 	}
 	if cs.config.PDPrefillSamplesFirstToken && len(req.OutputTokens) > 0 {
 		// The P/D proxy's prefill leg is max_tokens 1 (vLLM's toy_proxy_server.py:167-169; llm-d's
@@ -455,6 +460,11 @@ func (cs *ClusterSimulator) parentDone(parent *ParentRequest, at int64, outcome 
 		return
 	}
 	parent.gatewayDone = true
+	if parent.Push {
+		// One fate for the pair: the leg that did not end it is taken off its engine.
+		cs.abortPushLegs(parent, at)
+		delete(cs.pushRooms, parent.Room)
+	}
 	if parent.DecodeSubReq != nil {
 		// The tokens the client received are the decode child's (INV-9: what was generated, never
 		// the oracle OutputTokens).

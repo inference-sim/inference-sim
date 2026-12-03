@@ -484,6 +484,7 @@ Example:
 		// Under external DP load balancing every rank is its own instance (as on run).
 		scaleInstanceCountsForExternalDP()
 		requireKernelCapacity(kernelPD)
+		sglangPD.requireCapacity()
 		requirePullPricing(kernelPD, pdTransferContention)
 		scenarioTopology, topologyErr := scenarioEndpointTopology(kernelOpened, kernelPD, numInstances, prefillInstances, decodeInstances)
 		if topologyErr != nil {
@@ -505,11 +506,12 @@ Example:
 			DecodeInstances:            decodeInstances,
 			SharedInstances:            prefillDecodeInstances,
 			EncodeInstances:            encodeInstances,
-			InstanceEndpoint:           kernelPD.instanceEndpoint(),
-			PeerEndpoint:               peerEndpoint(kernelPD, kernelOpened),
+			InstanceEndpoint:           instanceEndpointOf(kernelPD),
+			PeerEndpoint:               peerEndpointOf(kernelPD, kernelOpened),
 			PeerMessageLatency:         peerMessageLatencyUs,
 			PDTransferContention:       pdTransferContention,
 			PDPrefillKVHold:            kernelPD.holdsPrefillKV(),
+			PDPush:                     pdPushProtocol(),
 			PDPrefillSamplesFirstToken: true,
 			Roles:                      rolesOf(runEngine, prefillOverrides, decodeOverrides),
 			InstanceLifecycle:          bundleInstanceLifecycle,

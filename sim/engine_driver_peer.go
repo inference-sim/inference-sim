@@ -146,9 +146,9 @@ func (d *EngineDriver) priceWrite(t engine.Transfer) kernel.TransferDemand {
 func (d *EngineDriver) startPeerWrite(t engine.Transfer, demand kernel.TransferDemand, now int64) {
 	if d.OnPeerWritePriced != nil {
 		if d.peerWrites == nil {
-			d.peerWrites = map[engine.TransferID]bool{}
+			d.peerWrites = map[engine.TransferID]string{}
 		}
-		d.peerWrites[t.ID] = true
+		d.peerWrites[t.ID] = t.Request
 		d.OnPeerWritePriced(t.ID, t.Request, demand, now)
 		return
 	}
@@ -157,10 +157,15 @@ func (d *EngineDriver) startPeerWrite(t engine.Transfer, demand kernel.TransferD
 
 // PeerWriteLanded reports at now that the WRITE id (OnPeerWritePriced) has landed.
 func (d *EngineDriver) PeerWriteLanded(id engine.TransferID, now int64) {
-	if !d.peerWrites[id] {
+	req, ok := d.peerWrites[id]
+	if !ok {
 		panic(fmt.Sprintf("engine driver: PeerWriteLanded(%d): no peer WRITE by that id is in flight", id))
 	}
 	delete(d.peerWrites, id)
+	if req == "" {
+		// Its request was aborted (AbortLeg) and the engine told the WRITE is over.
+		return
+	}
 	if err := d.eng.TransferDone(id, true, now); err != nil {
 		panic(fmt.Sprintf("engine driver: TransferDone(%d) of a peer WRITE: %v", id, err))
 	}

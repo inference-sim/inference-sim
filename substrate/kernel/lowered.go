@@ -131,6 +131,11 @@ func captureSetName(decode, other graphMode) (string, error) {
 		return "full_decode_only", nil
 	case decode == graphModeEager && other == graphModeEager:
 		return "none", nil
+	case decode == graphModeEager && other == graphModePiecewise:
+		// A prefill server of a disaggregated pair disables its decode graphs (SGLang
+		// cuda_graph_hook.py:655-663@c4af57ff) and keeps the piecewise prefill ones. No measured
+		// figure exists for that set alone; New records the substitution (the piecewise set's).
+		return "piecewise", nil
 	}
 	return "", fmt.Errorf("the plan launches a uniform decode step as %s and any other step as %s, "+
 		"a pair of captures the registry states no memory figure for (Plan.Graphs.Decode, Other)",

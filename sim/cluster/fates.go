@@ -137,7 +137,10 @@ func (c *ClusterSimulator) advanceRequest(req *sim.Request, to sim.LifecycleStat
 func (c *ClusterSimulator) noteRunState(req *sim.Request, running bool) {
 	target := req
 	to := sim.LifecycleRunning
-	if parent := c.parentOf(req); parent != nil {
+	if parent := c.parentOf(req); parent != nil && parent.Push {
+		c.pushRunState(parent, req.IsDecodeSubRequest, running)
+		return
+	} else if parent != nil {
 		target = parent.OriginalRequest
 		if req.IsDecodeSubRequest {
 			to = sim.LifecycleDecoding

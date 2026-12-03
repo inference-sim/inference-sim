@@ -134,10 +134,16 @@ func adoptSGLangRun(cmd *cobra.Command, ref engineRef) {
 	sglangKernels.reset()
 	adoptedSGLang = nil
 	adoptedEngines = map[adoptedKey]engine.Engine{}
-	kernelOpened, kernelPDOpened = nil, nil
+	kernelOpened, kernelPDOpened, sglangPD = nil, nil, nil
 	o, err := openSGLangPool(kernelScenario, kernelScenarioDir, ref)
 	if err != nil {
 		logrus.Fatalf("scenario %q: %v", kernelScenario, err)
+	}
+	if slices.Contains(o.shape.Roles, deployment.RolePrefill) {
+		if sglangPD, err = openSGLangPDPools(kernelScenario, kernelScenarioDir, ref, o); err != nil {
+			logrus.Fatalf("scenario %q: %v", kernelScenario, err)
+		}
+		takeSGLangPDTopology(cmd)
 	}
 	s, sc, dep, shape, eng := o.run, o.sc, o.dep, o.shape, o.eng
 	a, in := s.adopted, s.inputs

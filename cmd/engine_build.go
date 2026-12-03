@@ -2017,6 +2017,15 @@ func peerEndpoint(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.In
 	}
 }
 
+// peerEndpointOf is peerEndpoint for a run of either engine: a disaggregated SGLang run's instances sit where
+// instanceEndpointOf puts them.
+func peerEndpointOf(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.InstanceID) plan.Endpoint {
+	if sglangPD != nil {
+		return sglangPD.instanceEndpoint()
+	}
+	return peerEndpoint(pd, colocated)
+}
+
 // placePeerInstance states where a colocated run's instance sits when its engine exchanges KV with
 // peers (engine.Peered with an address): such an engine states its WRITEs from its own endpoint, so
 // left as built every instance would state the pool's first node. Other colocated engines are left as
