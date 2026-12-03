@@ -221,21 +221,53 @@ func TestSGLangResultCarriesNoTwinSubstitution(t *testing.T) {
 	}
 }
 
-// A prefill/decode pair is a deployment SGLang does not serve at this release: it is refused when
-// the run starts, naming the role and the issue, and no request is made to be dropped (SIM-7).
-func TestSGLangDisaggregatedPairIsRefusedBeforeAnyRequest(t *testing.T) {
+// A prefill/decode pair is answered: each request's two legs run on SGLang's own prefill and decode nodes, the
+// decode node's first token is the client's, and every request reaches a fate (SIM-7).
+func TestSGLangDisaggregatedPairIsAnswered(t *testing.T) {
 	dir := sglangGateScenarios(t, nil, "sglang-llama-pd")
 	copyRouterFragment(t, dir)
 	out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-llama-pd.yaml", "--num-instances", "2",
 		"--prefill-instances", "1", "--decode-instances", "1", "--rate", "4", "--num-requests", "6", "--seed", "1")
-	if err == nil {
-		t.Fatalf("the run was not refused; it answered:\n%s", out)
+	if err != nil {
+		t.Fatalf("the pair was refused: %v\n%s", err, lastLines(stderr, 3))
 	}
-	if !strings.Contains(stderr, "prefill/decode disaggregation is not modelled yet") || !strings.Contains(stderr, "inference-sim#2351") && !strings.Contains(stderr, "inference-sim/inference-sim#2351") {
-		t.Errorf("the refusal does not name the role and the open issue:\n%s", lastLines(stderr, 3))
+	if !completedIs(out, 6) {
+		t.Errorf("not every request completed:\n%s", lastLines(stderr, 3))
 	}
 	if strings.Contains(stderr, "dropping request") {
-		t.Errorf("requests were made and dropped instead of the run being refused")
+		t.Errorf("requests were dropped:\n%s", lastLines(stderr, 3))
+	}
+}
+
+// A decider that sends some requests to the decode pool alone cannot work with SGLang: its decode node serves no
+// request without a prefill leg (llm-d's SGLang guide). The run is answered and each such request reaches a fate:
+// dropped, named by the engine's refusal, and none is completed as if it had been prefilled.
+func TestSGLangDecodeOnlyRequestIsDroppedByName(t *testing.T) {
+	dir := sglangGateScenarios(t, nil, "sglang-llama-pd")
+	copyRouterFragment(t, dir)
+	raw, err := os.ReadFile(filepath.Join(dir, "router", "pd-always.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := strings.NewReplacer("- type: always-disagg-pd-decider", "- type: prefix-based-pd-decider\n  parameters:\n    nonCachedTokens: 100000",
+		"prefill: always-disagg-pd-decider", "prefill: prefix-based-pd-decider").Replace(string(raw))
+	if err := os.WriteFile(filepath.Join(dir, "router", "pd-prefix.yaml"), []byte(prefix), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sc, err := os.ReadFile(filepath.Join(dir, "sglang-llama-pd.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sglang-llama-pd.yaml"), []byte(strings.Replace(string(sc), "router/pd-always.yaml", "router/pd-prefix.yaml", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-llama-pd.yaml", "--num-instances", "2",
+		"--prefill-instances", "1", "--decode-instances", "1", "--rate", "4", "--num-requests", "6", "--seed", "1")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, lastLines(stderr, 3))
+	}
+	if !strings.Contains(stderr, "a decode node cannot serve a request alone") || completedIs(out, 6) {
+		t.Errorf("decode-only requests were not dropped by name:\n%s", lastLines(stderr, 3))
 	}
 }
 

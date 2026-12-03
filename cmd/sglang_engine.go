@@ -280,7 +280,8 @@ func hostKVTier(o *deployment.Offload) bool { return o != nil && len(o.Tiers) > 
 // own pool's kernel (sglangHost) and starts no transfer at this release, so no other question is
 // asked of the host; one that is says so.
 type sglangHostDemand struct {
-	k *latencykernel.Kernel
+	k    *latencykernel.Kernel
+	pool int
 }
 
 var _ env.Environment = sglangHostDemand{}
@@ -327,7 +328,7 @@ func sglangHostEnvironment(_ env.Environment, pool int) env.Environment {
 	if k == nil {
 		return nil
 	}
-	return sglangHostDemand{k: k}
+	return sglangHostDemand{k: k, pool: pool}
 }
 
 // engineScenarioPath is the scenario file the engine factory reads: the run's own scenario.
@@ -352,4 +353,13 @@ func fabricName(f *hardware.Fabric) string {
 		return ""
 	}
 	return f.Name
+}
+
+// PeerWriteDemand prices a push of a P/D node's KV to its peer (sim.PeerWritePricer), from the placement of the run's
+// two pools (sglangPD).
+func (e sglangHostDemand) PeerWriteDemand(p plan.PoolPlan, t engine.Transfer, bytes int64) (kernel.TransferDemand, error) {
+	if sglangPD == nil {
+		return kernel.TransferDemand{}, errHostEnvironment("a peer WRITE outside a disaggregated run")
+	}
+	return sglangPD.peerWriteDemand(e.pool, p, t, bytes)
 }

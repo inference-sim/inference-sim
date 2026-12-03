@@ -1,6 +1,9 @@
 package cmd
 
-import ()
+import (
+	"github.com/inference-sim/inference-sim/sim/cluster"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+)
 
 // peerMessageLatencyUs is the time a peer message takes from sender to receiver, in microseconds: the
 // named substitution peer_message_delivery_latency. vLLM's p2p tier sends them over ZMQ between
@@ -14,9 +17,15 @@ const peerMessageLatencyUs = 100
 // and the engine declares both the prefill and the decode role. A vLLM run, a colocated run and an
 // engine that declares only colocated take the pull model. The cluster refuses a pair whose
 // instances are not both engines that can take part (mixed-kind P/D).
-func pdPushProtocol(pd *kernelPools) bool {
-	if pd == nil || scenarioEngine.Kind != engineKindSGLang {
-		return false
+func pdPushProtocol() bool {
+	return sglangPD != nil && scenarioEngine.Kind == engineKindSGLang && sglangDeclaresPDRoles()
+}
+
+// instanceEndpointOf is where each instance sits in its own pool: a disaggregated SGLang run's placement, else the
+// vLLM pools' (nil for a colocated run).
+func instanceEndpointOf(pd *kernelPools) func(cluster.InstanceID) plan.Endpoint {
+	if sglangPD != nil {
+		return sglangPD.instanceEndpoint()
 	}
-	return sglangDeclaresPDRoles()
+	return pd.instanceEndpoint()
 }
