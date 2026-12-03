@@ -32,21 +32,22 @@ geometries (DeepSeek-V4-Pro's 7168 / 3072 / top-6 of 384 among them). Balanced r
 applies the routing imbalance (moe_routing_imbalance_median) on top of the ramp. The collector times the
 MoE module's forward by CUDA events over CUDA-graph replays on the autotuned tactic (device time).
 
-SPLIT, declared before the fit. Geometries sorted by (hidden, inter, top_k, experts); every second one (odd
-index) is held out and the rest are fitted. Also held out, never fitted: (a) the same kernel in SGLang's
-0.5.14 collection (an earlier build); (b) vLLM's TrtLlmMxfp4ExpertsModular (the same FlashInfer function
-through vLLM's wrapper) in its 0.30.0 collection; (c) InferenceX OperatorX rows of vLLM's
-TrtLlmMxfp4ExpertsModular on DeepSeek-V4-Pro (7168 / 3072 / 384 / 6, tp 1, 4 and 8) and DeepSeek-V4.1-Flash
-(5120 / 2304 / 384 / 6, tp 1 and 4), a different harness (the whole MoE block with the router and the shared
-expert, priced here by the dense FP8 GEMM ramp) when --operatorx is given; (d) expert-parallel rows
-(moe_ep 2 to 16), which the composition prices by dividing the rank's tokens, not fitted.
+PROTOCOL AS IT HAPPENED. The fit is on SGLang 0.5.21 rows of the even geometries (sorted by (hidden, inter, top_k,
+experts); every second one, odd index, is left out of the fit). The split and the landing rule below were written in the
+same commit as the fitted values and the results, and every source named here was read while the fit was developed. So
+none of it is held-out validation in the sense of design X8; each is reported as a FIT-QUALITY CHECK: the odd geometries
+of the same table; the same kernel in SGLang's 0.5.14 collection; vLLM's TrtLlmMxfp4ExpertsModular (the same FlashInfer
+function through vLLM's wrapper) in its 0.30.0 collection; InferenceX OperatorX rows of that wrapper on DeepSeek-V4-Pro
+(7168 / 3072 / 384 / 6, tp 1, 4 and 8) and DeepSeek-V4.1-Flash (5120 / 2304 / 384 / 6, tp 1 and 4), a different harness
+(the whole MoE block with the router and the shared expert, priced here by the dense FP8 GEMM ramp) when --operatorx is
+given; and the expert-parallel rows (moe_ep 2 to 16), which the composition prices by dividing the rank's tokens and
+which are not fitted. The holdout protocol for the next fit, naming rows not yet read, is inference-sim/inference-sim#2816.
 
-LANDING RULE, declared before the fit. A part's entries are written only if (1) on the held-out geometries
-the fit's geometric error is below the dense NVFP4 ramp's under the same composition (the price today), (2)
-the same holds on collections (a) and (b), and (3) the fit is interior to the grid (the knee M_half sits at
-the grid's lower edge, as Blackwell's block-FP8 one does: the rows identify no knee above one token and the
-floor carries the low-token time). tp above 8 is outside the fit (the engines do not run it on one
-node): not fitted, reported.
+LANDING RULE, as applied. A part's entries are written only if (1) on the odd geometries the fit's geometric error is
+below the dense NVFP4 ramp's under the same composition (the price today), (2) the same holds on SGLang 0.5.14 and vLLM
+0.30.0, and (3) the fit is interior to the grid (the knee M_half sits at the grid's lower edge, as Blackwell's block-FP8
+one does: the rows identify no knee above one token and the floor carries the low-token time). tp above 8 is outside the
+fit (the engines do not run it on one node): not fitted, reported.
 
 GRADED ASSUMED, STATED. kernel_impls.json of the engine release (vLLM 0fda86a24) lists no sm_100a or sm_103a
 build for the MoE grouped GEMM, and no SGLang table exists, so these entries cannot name a code hash
@@ -127,7 +128,7 @@ def sub(r: dict, m: np.ndarray) -> dict:
 
 
 def geometry_split(r: dict) -> np.ndarray:
-    """True for rows of a held-out geometry: every second one in sorted order."""
+    """True for rows of a geometry left out of the fit: every second one in sorted order."""
     key = list(zip(r["hidden_size"], r["inter_size"], r["topk"], r["num_experts"]))
     held = {g for j, g in enumerate(sorted(set(key))) if j % 2 == 1}
     return np.array([g in held for g in key])
@@ -280,11 +281,11 @@ def entry_lines(name: str, f: dict) -> list[str]:
               f"gemm_floor_{SUFFIX}) under the kernel's routed-expert composition: the floor plus the rank's OWN "
               f"routed FLOPs (tokens x top_k x 6 x hidden x inter / tp) at the dense FP8 peak ({f['peak_tf']:g} "
               f"TFLOPS; MXFP4 x MXFP8 issues at the FP8 rate) times the ramp, summed with the distinct experts' "
-              f"stored bytes (0.53125 B/weight) at BwPeak x hbm_derate. Held-out geometries (every second one, "
+              f"stored bytes (0.53125 B/weight) at BwPeak x hbm_derate. Fit-quality check on the odd geometries (left out of the fit, but read during development: not held-out validation; "
               f"{', '.join('/'.join(map(str, g)) for g in f['held_geoms'])}): geometric error "
               f"{held['new'][0]:.3f}x (signed {held['new'][1]:.3f}) against the dense NVFP4 ramp's "
               f"{held['old'][0]:.3f}x (signed {held['old'][1]:.3f}) under the same composition. "
-              + "".join(f"{lab} (not fitted, n={v['n']}): {v['new'][0]:.3f}x against {v['old'][0]:.3f}x. "
+              + "".join(f"{lab} (not fitted, fit-quality check, n={v['n']}): {v['new'][0]:.3f}x against {v['old'][0]:.3f}x. "
                         for lab, v in f["extra"].items() if "moe_ep" not in lab)
               + "Outside the fit: moe_tp above 8, moe_ep above 1 (priced by the composition's division of the "
                 "rank's tokens, not fitted; reported in the fit script), and geometries far from "
@@ -294,7 +295,8 @@ def entry_lines(name: str, f: dict) -> list[str]:
                 "It applies to every implementation without having been shown to match; the kernel reads it "
                 "only where the plan states the TRT-LLM MXFP4 experts kernel. A change to the composition "
                 "(the floor's place, sum versus max, the ramp's argument, the tensor-parallel division) needs a "
-                "refit. Reproduce with scripts/fit_trtllm_mxfp4_grouped_ramp.py.")
+                "refit. Reproduce with scripts/fit_trtllm_mxfp4_grouped_ramp.py. The holdout protocol for the next fit, naming rows not yet "
+                "read, is inference-sim/inference-sim#2816.")
     key = {"gemm_eps_max": "eps", "gemm_m_half": "mh", "gemm_floor": "floor"}[name.rsplit("_" + SUFFIX, 1)[0]]
     if key == "eps":
         value, units, rat = f"{f['eps']:.2f}", "dimensionless", f"Asymptotic fraction of the part's dense FP8 peak that {common}"
@@ -344,8 +346,8 @@ def report(f: dict) -> None:
     print(f"{f['chip']:12} eps_max={f['eps']:.2f} m_half={f['mh']:3d} floor={f['floor_us']:5.1f}us "
           f"ci95 eps {f['ci']['eps']} mh {f['ci']['mh']} floor {f['ci']['floor']}us; train {f['err']:.3f}x "
           f"(n={f['n']}, {f['geoms']} geometries)")
-    for lab, v in [("train (fit rows)", f["train"]), ("held-out geometries", f["held"])] + list(f["extra"].items()) \
-            + [("operatorx " + k, v) for k, v in f.get("operatorx", {}).items()]:
+    for lab, v in [("train (fit rows)", f["train"]), ("odd geometries (check)", f["held"])] + list(f["extra"].items()) \
+            + [("operatorx (check) " + k, v) for k, v in f.get("operatorx", {}).items()]:
         print(f"    {lab:46} n={v['n']:5d} new {v['new'][0]:.3f}x (signed {v['new'][1]:.3f})  "
               f"today {v['old'][0]:.3f}x (signed {v['old'][1]:.3f})")
     if not f["ok"]:
