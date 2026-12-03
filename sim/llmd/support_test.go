@@ -381,6 +381,49 @@ func TestUtilizationFilterRemovesEndpoints(t *testing.T) {
 	}
 }
 
+// TestLowQueueFilterRemovesEndpoints: the llm-d "default" decision tree is hosted (it was refused with "plugin type 'low-queue-filter' is
+// not registered"), serves every request, and its low-queue filter acts on the engines' waiting queue: a threshold no queue can meet
+// (below zero) leaves no endpoint, so every request is a routing rejection, and a threshold of 128 rejects none.
+func TestLowQueueFilterRemovesEndpoints(t *testing.T) {
+	scrape := "- type: metrics-data-source\n- type: core-metrics-extractor\n"
+	layer := "dataLayer:\n  sources:\n  - pluginRef: metrics-data-source\n    extractors:\n    - pluginRef: core-metrics-extractor\n"
+	run := func(t *testing.T, config string) *cluster.ClusterSimulator {
+		t.Helper()
+		cs := newCluster(testDeployment(2), cluster.NewSliceRequestSource(testRequests(40, 7, 1500, 0)), nil)
+		cs.SetGateway(New(Options{Model: "test-model", EPPFlags: append(DefaultEPPFlags(), "--allow-experimental-plugins", "--config-text="+config)}))
+		if err := cs.Run(); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		return cs
+	}
+	lowQueue := func(threshold int) string {
+		return fmt.Sprintf("apiVersion: llm-d.ai/v1\nkind: EndpointPickerConfig\nplugins:\n"+scrape+
+			"- type: low-queue-filter\n  parameters:\n    threshold: %d\n- type: max-score-picker\n- type: single-profile-handler\n"+layer+
+			"schedulingProfiles:\n- name: default\n  plugins:\n  - pluginRef: low-queue-filter\n  - pluginRef: max-score-picker\n", threshold)
+	}
+	if cs := run(t, lowQueue(-1)); cs.RoutingRejections() != 40 {
+		t.Errorf("threshold -1: want all 40 requests rejected for want of an endpoint, got %d rejections", cs.RoutingRejections())
+	}
+	if cs := run(t, lowQueue(128)); cs.RoutingRejections() != 0 || cs.AggregatedMetrics().CompletedRequests != 40 {
+		t.Errorf("threshold 128: want 40 served and none rejected, got %d completed, %d rejected", cs.AggregatedMetrics().CompletedRequests, cs.RoutingRejections())
+	}
+	// the benchmark's whole tree
+	tree := "apiVersion: llm-d.ai/v1\nkind: EndpointPickerConfig\nplugins:\n" + scrape +
+		"- type: low-queue-filter\n  parameters:\n    threshold: 128\n- type: lora-affinity-filter\n  parameters:\n    threshold: 0.999\n" +
+		"- type: least-queue-filter\n- type: least-kv-cache-filter\n- type: decision-tree-filter\n  name: low-latency-filter\n  parameters:\n" +
+		"    current:\n      pluginRef: low-queue-filter\n    nextOnSuccess:\n      decisionTree:\n        current:\n          pluginRef: lora-affinity-filter\n" +
+		"        nextOnSuccessOrFailure:\n          decisionTree:\n            current:\n              pluginRef: least-queue-filter\n" +
+		"            nextOnSuccessOrFailure:\n              decisionTree:\n                current:\n                  pluginRef: least-kv-cache-filter\n" +
+		"    nextOnFailure:\n      decisionTree:\n        current:\n          pluginRef: least-queue-filter\n" +
+		"        nextOnSuccessOrFailure:\n          decisionTree:\n            current:\n              pluginRef: lora-affinity-filter\n" +
+		"            nextOnSuccessOrFailure:\n              decisionTree:\n                current:\n                  pluginRef: least-kv-cache-filter\n" +
+		"- type: random-picker\n  parameters:\n    maxNumOfEndpoints: 1\n- type: single-profile-handler\n" + layer +
+		"schedulingProfiles:\n- name: default\n  plugins:\n  - pluginRef: low-latency-filter\n  - pluginRef: random-picker\n"
+	if cs := run(t, tree); cs.RoutingRejections() != 0 || cs.AggregatedMetrics().CompletedRequests != 40 {
+		t.Errorf("the default decision tree: want 40 served, got %d completed, %d rejected", cs.AggregatedMetrics().CompletedRequests, cs.RoutingRejections())
+	}
+}
+
 // TestAllow: BLIS's policy allows exactly its supported types, and gives each refused type its
 // recorded reason or the generic one.
 func TestAllow(t *testing.T) {

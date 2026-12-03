@@ -42,6 +42,16 @@ var supported = map[string]bool{
 	// predicted latency or other signal BLIS cannot produce (#2205). StabilityAlpha in the fork,
 	// so a scenario using it states --allow-experimental-plugins in router.epp_flags.
 	"utilization-filter": true,
+	// The llm-d "default" decision tree of the llm-d-benchmark sweeps (GAIE filters upstream removed in #1305, ported by the fork). They
+	// read the engine's waiting queue and KV-cache utilization, which server.go publishes. The LoRA filter reads adapter metrics the
+	// simulated engines do not publish (no LoRA is simulated here): every endpoint then has no adapter group, the filter leaves none, and
+	// the tree passes its input on, as it does against a vLLM server that serves no adapter. StabilityAlpha in the fork, so a scenario
+	// using them states --allow-experimental-plugins in router.epp_flags.
+	"low-queue-filter":      true,
+	"least-queue-filter":    true,
+	"least-kv-cache-filter": true,
+	"lora-affinity-filter":  true,
+	"decision-tree-filter":  true,
 	// scorers
 	"queue-scorer":                 true,
 	"kv-cache-utilization-scorer":  true,
