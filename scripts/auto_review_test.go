@@ -1085,6 +1085,7 @@ func TestAutoReview_CrossVendorQuestionsWhen(t *testing.T) {
 		{"a small PR asked to be thorough", map[string]any{"mode": "start", "diff": small, "requests": ask("@claude /auto-review everything")}, true, 0},
 		{"a large PR asked for critical only", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review critical only")}, false, 0},
 		{"don't run is off", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review but don't run qa-review")}, false, 0},
+		{"a typographic apostrophe is off", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review but don’t run qa-review")}, false, 0},
 		{"without is off", map[string]any{"mode": "start", "diff": big, "requests": ask("/auto-review without qa-review")}, false, 0},
 		{"no nits does not turn it on", map[string]any{"mode": "start", "diff": small, "requests": ask("/auto-review no nits please")}, false, 0},
 		{"the latest request decides", map[string]any{"mode": "start", "diff": small,
@@ -1255,9 +1256,14 @@ func TestAutoReview_ArrivalOnTheBaseWakesOnce(t *testing.T) {
 	if got, _, out := arState(t, "decide", snap); got["mode"] != "step" {
 		t.Errorf("what #1 waits for arrived, but the agent was not woken:\n%s", out)
 	}
-	st["waits_seen"] = []int{1}
+	st["waits_seen"] = []string{`1:{"prs": [5]}`}
 	if got, _, out := arState(t, "decide", snap); got["mode"] == "step" {
 		t.Errorf("an arrival the last round saw woke the agent again:\n%s", out)
+	}
+	// The agent kept #1 open, now waiting on #6: its arrival wakes the agent again.
+	f["waits_on"] = map[string]any{"prs": []int{6}}
+	if got, _, out := arState(t, "decide", snap); got["mode"] != "step" {
+		t.Errorf("#1 now waits on #6, which arrived, but the agent was not woken:\n%s", out)
 	}
 	delete(snap, "waits_met")
 	st["waits_seen"] = []int{}
@@ -1414,14 +1420,43 @@ esac
 
 // A review round records the arrivals it saw, so each wakes the agent once, and keeps each
 // finding's waits_on in the state.
+// A round that posts counts toward the limit and records the arrivals it saw; a round whose PR
+// moved while the agent worked posts nothing and records neither.
 func TestAutoReview_PostRecordsWhatArrived(t *testing.T) {
-	dir, env := fakeGh(t, "h1", 0)
+	for _, tc := range []struct {
+		head   string
+		rounds float64
+		seen   []any
+	}{
+		{"h1", 4, []any{`1:{"paths": [], "prs": [9]}`}},
+		{"h2", 3, nil},
+	} {
+		st := postAfterArrival(t, tc.head)
+		if st["rounds"] != tc.rounds {
+			t.Errorf("head %s: rounds = %v, want %v", tc.head, st["rounds"], tc.rounds)
+		}
+		if seen, _ := st["waits_seen"].([]any); fmt.Sprint(seen) != fmt.Sprint(tc.seen) {
+			t.Errorf("head %s: waits_seen = %v, want %v", tc.head, st["waits_seen"], tc.seen)
+		}
+		if w, _ := st["findings"].([]any)[0].(map[string]any)["waits_on"].(map[string]any); w == nil {
+			t.Errorf("head %s: the finding's waits_on was not kept: %v", tc.head, st["findings"])
+		}
+	}
+}
+
+// postAfterArrival runs post.py on a round that reviewed h1 after what #1 waits for arrived, with
+// the PR's live head at `head`, and returns the state it saved.
+func postAfterArrival(t *testing.T, head string) map[string]any {
+	t.Helper()
+	dir, env := fakeGh(t, head, 0)
 	ar := t.TempDir()
 	f := finding(1, "open")
 	f["waits_on"] = map[string]any{"prs": []int{9}, "paths": []string{}}
+	st0 := activeState("h1", f)
+	st0["rounds"] = 3
 	plan := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
-		"state": activeState("h1", f), "new_comments": []any{}, "others": []any{}, "waits_met": []int{1},
-		"status_comment_id": nil, "base": "main"}
+		"state": st0, "new_comments": []any{}, "others": []any{}, "waits_met": []int{1},
+		"waits_keys": []string{`1:{"paths": [], "prs": [9]}`}, "status_comment_id": nil, "base": "main"}
 	result := map[string]any{"summary": "", "findings": []any{map[string]any{"id": 1, "status": "open", "severity": "high"}}}
 	for name, v := range map[string]any{"plan.json": plan, "result.json": result} {
 		b, _ := json.Marshal(v)
@@ -1441,10 +1476,5 @@ func TestAutoReview_PostRecordsWhatArrived(t *testing.T) {
 	if rc != 0 || json.Unmarshal([]byte(strings.TrimSpace(out)), &st) != nil || st == nil {
 		t.Fatalf("no state in the posted status: %s", out)
 	}
-	if seen, _ := st["waits_seen"].([]any); len(seen) != 1 || seen[0] != float64(1) {
-		t.Errorf("waits_seen = %v, want [1]", st["waits_seen"])
-	}
-	if w, _ := st["findings"].([]any)[0].(map[string]any)["waits_on"].(map[string]any); w == nil {
-		t.Errorf("the finding's waits_on was not kept: %v", st["findings"])
-	}
+	return st
 }

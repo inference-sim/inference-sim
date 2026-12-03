@@ -198,9 +198,13 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     claims = [c for c in newer if wakes_agent(c, st, pr.get("author") or "", approving)]
     plan["new_comments"] = claims
     # A finding that waits for a change on the base (a PR to merge, a file to land) is re-checked
-    # once when it arrives; triage reports which have (waits_met), post records them (waits_seen).
+    # once when it arrives; triage reports which have (waits_met), post records them (waits_seen),
+    # keyed by what each waited for, so a finding whose waits_on changes wakes again when the new
+    # one arrives.
     plan["waits_met"] = sorted(int(i) for i in snap.get("waits_met") or [])
-    arrived = sorted(set(plan["waits_met"]) - {int(i) for i in st.get("waits_seen") or []})
+    plan["waits_keys"] = sorted(wait_key(f) for f in waiting(st) if int(f["id"]) in plan["waits_met"])
+    seen = {str(k) for k in st.get("waits_seen") or []}
+    arrived = sorted({int(k.split(":")[0]) for k in plan["waits_keys"] if k not in seen})
     if st.get("paused"):
         if commands:
             plan["resume"] = True
@@ -346,7 +350,7 @@ QA_MIN_LINES = 150
 QA_SKIP_RE = re.compile(r"(^|/)(testdata|vendor|node_modules)/|(^|/)golden|\.golden$|(^|/)go\.sum$|\.lock$"
                         r"|(^|/)package-lock\.json$|\.(csv|tsv|txt|jsonl|parquet|png|jpg|svg|pdf)$", re.IGNORECASE)
 QA_ON_RE = re.compile(r"\b(everything|thorough|qa-review)\b", re.IGNORECASE)
-QA_OFF_RE = re.compile(r"\b(critical only|deal-breakers only|(no|skip|without|don'?t run)\s+qa-review)\b", re.IGNORECASE)
+QA_OFF_RE = re.compile(r"\b(critical only|deal-breakers only|(no|skip|without|don['’]?t run)\s+qa-review)\b", re.IGNORECASE)
 
 
 def review_lines(diff: str) -> int:
@@ -462,6 +466,11 @@ def check_waits(fid: int, w: Any) -> dict[str, list] | None:
 def waiting(st: dict[str, Any]) -> list[dict[str, Any]]:
     """The open blocking findings that wait for a change on the base."""
     return [f for f in st.get("findings", []) if blocking_open(f) and f.get("waits_on")]
+
+
+def wait_key(f: dict[str, Any]) -> str:
+    """One arrival: the finding and what it waited for."""
+    return f"{f['id']}:" + json.dumps(f.get("waits_on"), sort_keys=True)
 
 
 def validate_result(st: dict[str, Any], result: Any, reply_ids: list[str],
