@@ -34,7 +34,14 @@ func TestThePlanStatesTheExpertsKernelVLLMRuns(t *testing.T) {
 		// moe_backend names another kernel.
 		{"deepseek-v4-pro", "b200", tp4, "", plan.ExpertsFlashInferTRTLLMMXFP4},
 		{"deepseek-v4-pro", "b300", tp4, "flashinfer_trtllm", plan.ExpertsFlashInferTRTLLMMXFP4},
-		{"deepseek-v4-pro", "b300", tp4, "marlin", plan.KernelImpl{}},
+		{"deepseek-v4-pro", "b300", tp4, "marlin", plan.KernelImpl{Library: "marlin"}},
+		// MiniMax-M3's MXFP8 experts on a Blackwell part with a stated backend the registry has no ramp for:
+		// carried by name, so the Result says the routed term is priced by its weight format.
+		{"minimax-m3-mxfp8", "b200", tp4, "marlin", plan.KernelImpl{Library: "marlin"}},
+		{"minimax-m3-mxfp8", "b300", tp4, "deep_gemm", plan.KernelImpl{Library: "deep_gemm"}},
+		{"minimax-m3-mxfp8", "b200", tp4, "", plan.KernelImpl{}},
+		{"minimax-m3-mxfp8", "b200", tp4, "flashinfer_trtllm", plan.KernelImpl{}},
+		{"minimax-m3-mxfp8", "h200", tp4, "marlin", plan.KernelImpl{}},
 		{"deepseek-v4-pro", "h200", tp4, "", plan.KernelImpl{}},
 		{"gpt-oss-120b", "b200", tp4, "", plan.KernelImpl{}},
 	} {
