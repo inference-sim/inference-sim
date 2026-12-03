@@ -266,6 +266,7 @@ func TestSGLangDecodeKVExhaustionEndsTheRunByNameNotByPanic(t *testing.T) {
 			Pool    string `json:"pool"`
 			AtUs    int64  `json:"at_us"`
 			Cause   string `json:"cause"`
+			Held    int    `json:"held_requests"`
 			Dropped int    `json:"dropped_requests"`
 		} `json:"engine_refusals"`
 	}
@@ -289,8 +290,13 @@ func TestSGLangDecodeKVExhaustionEndsTheRunByNameNotByPanic(t *testing.T) {
 	if strings.Contains(ref.Cause, "#2352") || strings.Contains(ref.Cause, "refused:") {
 		t.Errorf("the cause names an issue number or carries the sentinel's prefix: %q", ref.Cause)
 	}
-	if ref.Dropped > res.Requests.Dropped.Unservable {
-		t.Errorf("the refusal counts %d dropped requests but the Result's unservable drops are %d", ref.Dropped, res.Requests.Dropped.Unservable)
+	// The run's only unservable drops are this refusal's, so its count of dropped requests (held and later
+	// arrivals) is the number of requests whose fate in the Result is dropped as unservable.
+	if ref.Dropped != res.Requests.Dropped.Unservable {
+		t.Errorf("the refusal counts %d dropped requests but the Result's fates drop %d as unservable", ref.Dropped, res.Requests.Dropped.Unservable)
+	}
+	if ref.Held == 0 || ref.Held > ref.Dropped {
+		t.Errorf("the refusal held %d requests and dropped %d: it drops each it held", ref.Held, ref.Dropped)
 	}
 	if got := res.Requests.Completed + res.Requests.Dropped.Unservable; got != res.Requests.Generated || res.Requests.Dropped.Unservable == 0 {
 		t.Errorf("%d generated, %d completed, %d dropped: every request must reach a fate and the refused ones are dropped as unservable",

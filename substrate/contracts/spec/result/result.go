@@ -110,7 +110,7 @@ type Result struct {
 	// EngineRefusals are the engines whose run ended in a refusal: the engine met, mid-run, a state its
 	// model refuses by name (a behaviour it does not model and will not run as something else) and the
 	// simulator stopped scheduling on it. Each names the member, its pool, the simulated time and the cause,
-	// and counts the requests it held, which are dropped as unservable (SIM-7). A run with none ran every
+	// and counts the requests it held and the requests it dropped (those, and every later arrival). A run with none ran every
 	// engine to its horizon. The run's exit status is unchanged: it ends cleanly with this Result.
 	EngineRefusals []EngineRefusal `yaml:"engine_refusals,omitempty"`
 	// Artifacts are bulk outputs, by reference.
@@ -1056,7 +1056,11 @@ type EngineRefusal struct {
 	AtUs int64 `yaml:"at_us"`
 	// Cause is the engine's own statement of what it refuses, by name.
 	Cause string `yaml:"cause"`
-	// Dropped is how many requests the engine held at the refusal, each dropped as unservable.
+	// Held is how many requests the engine held when it refused.
+	Held int `yaml:"held_requests"`
+	// Dropped is how many requests the refusal dropped, each as unservable with this cause: those held, and every
+	// request that reached the engine after the refusal, in the same microsecond or later. It is counted by
+	// request, so it equals the requests in the Result whose fate this refusal gave.
 	Dropped int `yaml:"dropped_requests"`
 }
 

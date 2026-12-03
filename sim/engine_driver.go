@@ -216,7 +216,7 @@ type EngineDriver struct {
 	stallErr     error
 	// refused is the engine's refusal that ended its run (engineRefused): nothing is scheduled after it.
 	refused error
-	// refusal is what engineRefused recorded for the Result: when, the cause and how many requests it dropped.
+	// refusal is what engineRefused recorded for the Result: when, the cause and how many it held and how many it dropped.
 	refusal *EngineRefusal
 
 	// A data-parallel group with one instance per rank (engine_driver_group.go): leader is rank
@@ -1611,7 +1611,7 @@ func (d *EngineDriver) engineRefused(err error, now int64) bool {
 			d.dropRefused(req, err, now)
 		}
 	}
-	d.refusal.Dropped = len(ids)
+	d.refusal.Held = len(ids)
 	d.inFlight = nil
 	return true
 }
@@ -1626,8 +1626,8 @@ func markUnserved(m map[string]bool, id string) map[string]bool {
 
 // dropRefused records req as dropped unservable because the engine refused (engineRefused), and reports it done.
 func (d *EngineDriver) dropRefused(req *Request, err error, at int64) {
-	if d.refusal != nil && d.refusal.AtUs != at {
-		d.refusal.Dropped++ // an arrival after the refusal
+	if d.refusal != nil {
+		d.refusal.Dropped++ // by request: those held at the refusal and every arrival after it, in the same microsecond or later
 	}
 	d.Metrics.DroppedUnservable++
 	d.Metrics.RecordUnserved(req, false)
@@ -1639,8 +1639,11 @@ func (d *EngineDriver) dropRefused(req *Request, err error, at int64) {
 
 // EngineRefusal is the engine's mid-run refusal as the driver recorded it (engineRefused).
 type EngineRefusal struct {
-	AtUs    int64
-	Cause   string
+	AtUs  int64
+	Cause string
+	// Held is the requests the engine held when it refused; Dropped is every request the refusal dropped: those
+	// held and each that arrived after, in the same microsecond or later.
+	Held    int
 	Dropped int
 }
 
