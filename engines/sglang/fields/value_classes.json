@@ -4071,6 +4071,772 @@
     ]
    }
   },
+  "disable_overlap_schedule": {
+   "value_classes": {
+    "type": "boolean",
+    "covered": [
+     "false"
+    ]
+   },
+   "basis": {
+    "name": "disable_overlap_schedule",
+    "kind": "boolean",
+    "sites": [
+     {
+      "at": "python/sglang/srt/arg_groups/mamba_hook.py:163",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "view.disable_overlap_schedule"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/glm5_next.py:28",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.disable_overlap_schedule"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:496",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "view.disable_overlap_schedule"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:2034",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "view.disable_overlap_schedule"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:78",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.disable_overlap_schedule"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:223",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.disable_overlap_schedule"
+     },
+     {
+      "at": "python/sglang/srt/speculative/spec_registry.py:165",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.disable_overlap_schedule"
+     }
+    ],
+    "stated": [
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": false,
+      "trace": "config/testdata/serverargs.json"
+     }
+    ],
+    "classes": [
+     {
+      "values": [
+       false
+      ],
+      "compared_at": [
+       "python/sglang/srt/arg_groups/mamba_hook.py:163",
+       "python/sglang/srt/arg_groups/model_overrides/glm5_next.py:28",
+       "python/sglang/srt/arg_groups/overrides.py:496",
+       "python/sglang/srt/arg_groups/overrides.py:2034",
+       "python/sglang/srt/arg_groups/speculative_hook.py:78",
+       "python/sglang/srt/arg_groups/validation_hook.py:223",
+       "python/sglang/srt/speculative/spec_registry.py:165"
+      ],
+      "covered_by": [
+       "config/testdata/serverargs.json"
+      ]
+     },
+     {
+      "values": [
+       true
+      ],
+      "compared_at": [
+       "python/sglang/srt/arg_groups/mamba_hook.py:163",
+       "python/sglang/srt/arg_groups/model_overrides/glm5_next.py:28",
+       "python/sglang/srt/arg_groups/overrides.py:496",
+       "python/sglang/srt/arg_groups/overrides.py:2034",
+       "python/sglang/srt/arg_groups/speculative_hook.py:78",
+       "python/sglang/srt/arg_groups/validation_hook.py:223",
+       "python/sglang/srt/speculative/spec_registry.py:165"
+      ],
+      "covered_by": []
+     }
+    ]
+   }
+  },
   "disable_priority_preemption": {
    "value_classes": {
     "type": "boolean",
@@ -5057,6 +5823,1050 @@
       "covered_by": [
        "config/testdata/serverargs.json",
        "oracle/scenarios-sched/nocache-fcfs.json"
+      ]
+     }
+    ]
+   }
+  },
+  "disaggregation_decode_polling_interval": {
+   "value_classes": {
+    "type": "numeric",
+    "covered_classes": [
+     0
+    ]
+   },
+   "basis": {
+    "name": "disaggregation_decode_polling_interval",
+    "kind": "numeric",
+    "sites": [],
+    "stated": [
+     {
+      "value": 1,
+      "trace": "core/disagg/testdata/golden-pd/whole-path.trace.json"
+     },
+     {
+      "value": 1,
+      "trace": "core/disagg/testdata/golden-pd/whole-path.trace.json"
+     },
+     {
+      "value": 1,
+      "trace": "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+     },
+     {
+      "value": 1,
+      "trace": "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+     }
+    ],
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": null,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [],
+      "uncut": true,
+      "covered_by": [
+       "core/disagg/testdata/golden-pd/ov-whole-path.trace.json",
+       "core/disagg/testdata/golden-pd/whole-path.trace.json"
+      ]
+     }
+    ]
+   }
+  },
+  "disaggregation_mode": {
+   "value_classes": {
+    "type": "enumerated",
+    "covered": [
+     "decode",
+     "prefill"
+    ],
+    "values": [
+     "null",
+     "prefill",
+     "decode"
+    ]
+   },
+   "basis": {
+    "name": "disaggregation_mode",
+    "kind": "enumerated",
+    "sites": [
+     {
+      "at": "python/sglang/srt/arg_groups/attention_hook.py:434",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/attention_hook.py:510",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:101",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:106",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:109",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:113",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:123",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:129",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/cuda_graph_hook.py:655",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/cuda_graph_hook.py:664",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:62",
+      "op": "Eq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode == 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:177",
+      "op": "Eq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode == 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:361",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:365",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:399",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:407",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:470",
+      "op": "Eq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode == 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/dllm_hook.py:105",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/hicache_hook.py:81",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/hicache_hook.py:136",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/hicache_hook.py:387",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/hicache_hook.py:415",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/hisparse_hook.py:107",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:139",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:293",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:430",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:516",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:524",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:602",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:620",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:820",
+      "op": "Eq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode == 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:904",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_shard_hook.py:142",
+      "op": "NotEq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode != 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/mamba_hook.py:130",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "view.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/mega_moe_hook.py:136",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/mega_moe_hook.py:169",
+      "op": "NotEq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode != 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/mega_moe_hook.py:197",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/memory_hook.py:300",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/memory_hook.py:311",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/memory_hook.py:378",
+      "op": "NotEq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode != 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/memory_hook.py:385",
+      "op": "NotEq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode != 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/memory_hook.py:394",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/memory_hook.py:422",
+      "op": "NotEq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode != 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_hook.py:363",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_hook.py:368",
+      "op": "NotEq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode != 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_hook.py:370",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_hook.py:1027",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_override_base.py:276",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "getattr(cfg, 'disaggregation_mode', None) == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/deepseek_v2.py:26",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/deepseek_v2.py:55",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/ernie55.py:100",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/glm5_next.py:27",
+      "op": "Eq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode == 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:191",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/minicpm.py:53",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:82",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/qwen4_exp.py:29",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/unlimited_ocr_v2.py:27",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/moe_hook.py:657",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/moe_hook.py:705",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/moe_hook.py:770",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "view.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/moe_hook.py:794",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "view.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/moe_hook.py:849",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "view.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/moe_hook.py:863",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "view.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/muse_spark_hook.py:105",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:194",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:1726",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "view.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:2133",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:2148",
+      "op": "NotEq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode != 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:2153",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/parallel_hook.py:246",
+      "op": "NotEq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode != 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/parallel_hook.py:507",
+      "op": "In",
+      "values": [
+       "null",
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode in ('null', 'prefill')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/parallel_hook.py:522",
+      "op": "Eq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode == 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:50",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:57",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:82",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:98",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:145",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:153",
+      "op": "In",
+      "values": [
+       "prefill",
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode in ('prefill', 'decode')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:212",
+      "op": "NotIn",
+      "values": [
+       "prefill",
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode not in ('prefill', 'decode')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:230",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:235",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:325",
+      "op": "Eq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode == 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:340",
+      "op": "In",
+      "values": [
+       "prefill",
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode in ('prefill', 'decode')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/serving_hook.py:231",
+      "op": "NotIn",
+      "values": [
+       "null",
+       "prefill",
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode not in ('null', 'prefill', 'decode')"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/serving_hook.py:244",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/serving_hook.py:416",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/serving_hook.py:447",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/serving_hook.py:713",
+      "op": "Eq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode == 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:175",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:330",
+      "op": "NotEq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode != 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:732",
+      "op": "NotEq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode != 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:80",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:209",
+      "op": "NotEq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode != 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:227",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:249",
+      "op": "Eq",
+      "values": [
+       "null"
+      ],
+      "expr": "cfg.disaggregation_mode == 'null'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:269",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:347",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:403",
+      "op": "NotEq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode != 'decode'"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/validation_hook.py:420",
+      "op": "Eq",
+      "values": [
+       "prefill"
+      ],
+      "expr": "cfg.disaggregation_mode == 'prefill'"
+     },
+     {
+      "at": "python/sglang/srt/hardware_backend/npu/utils.py:205",
+      "op": "Eq",
+      "values": [
+       "decode"
+      ],
+      "expr": "cfg.disaggregation_mode == 'decode'"
+     }
+    ],
+    "stated": [
+     {
+      "value": "prefill",
+      "trace": "core/disagg/testdata/golden-pd/whole-path.trace.json"
+     },
+     {
+      "value": "prefill",
+      "trace": "core/disagg/testdata/golden-pd/whole-path.trace.json"
+     },
+     {
+      "value": "decode",
+      "trace": "core/disagg/testdata/golden-pd/whole-path.trace.json"
+     },
+     {
+      "value": "decode",
+      "trace": "core/disagg/testdata/golden-pd/whole-path.trace.json"
+     },
+     {
+      "value": "prefill",
+      "trace": "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+     },
+     {
+      "value": "prefill",
+      "trace": "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+     },
+     {
+      "value": "decode",
+      "trace": "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+     },
+     {
+      "value": "decode",
+      "trace": "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+     }
+    ],
+    "classes": [
+     {
+      "values": [
+       "null"
+      ],
+      "compared_at": [
+       "python/sglang/srt/arg_groups/attention_hook.py:434",
+       "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:106",
+       "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:109",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:62",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:177",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:399",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:470",
+       "python/sglang/srt/arg_groups/dllm_hook.py:105",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:139",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:293",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:516",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:602",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:620",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:820",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:904",
+       "python/sglang/srt/arg_groups/model_hook.py:1027",
+       "python/sglang/srt/arg_groups/model_overrides/deepseek_v2.py:26",
+       "python/sglang/srt/arg_groups/model_overrides/deepseek_v2.py:55",
+       "python/sglang/srt/arg_groups/model_overrides/ernie55.py:100",
+       "python/sglang/srt/arg_groups/model_overrides/glm5_next.py:27",
+       "python/sglang/srt/arg_groups/model_overrides/kimi_k3.py:191",
+       "python/sglang/srt/arg_groups/model_overrides/minicpm.py:53",
+       "python/sglang/srt/arg_groups/model_overrides/minimax_m3.py:82",
+       "python/sglang/srt/arg_groups/model_overrides/qwen4_exp.py:29",
+       "python/sglang/srt/arg_groups/model_overrides/unlimited_ocr_v2.py:27",
+       "python/sglang/srt/arg_groups/overrides.py:2133",
+       "python/sglang/srt/arg_groups/parallel_hook.py:507",
+       "python/sglang/srt/arg_groups/parallel_hook.py:522",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:325",
+       "python/sglang/srt/arg_groups/serving_hook.py:231",
+       "python/sglang/srt/arg_groups/serving_hook.py:713",
+       "python/sglang/srt/arg_groups/validation_hook.py:80",
+       "python/sglang/srt/arg_groups/validation_hook.py:209",
+       "python/sglang/srt/arg_groups/validation_hook.py:249"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "prefill"
+      ],
+      "compared_at": [
+       "python/sglang/srt/arg_groups/attention_hook.py:510",
+       "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:129",
+       "python/sglang/srt/arg_groups/cuda_graph_hook.py:655",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:365",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:407",
+       "python/sglang/srt/arg_groups/kv_shard_hook.py:142",
+       "python/sglang/srt/arg_groups/mega_moe_hook.py:136",
+       "python/sglang/srt/arg_groups/mega_moe_hook.py:169",
+       "python/sglang/srt/arg_groups/memory_hook.py:378",
+       "python/sglang/srt/arg_groups/memory_hook.py:385",
+       "python/sglang/srt/arg_groups/memory_hook.py:422",
+       "python/sglang/srt/arg_groups/model_hook.py:368",
+       "python/sglang/srt/arg_groups/moe_hook.py:770",
+       "python/sglang/srt/arg_groups/overrides.py:2148",
+       "python/sglang/srt/arg_groups/parallel_hook.py:246",
+       "python/sglang/srt/arg_groups/parallel_hook.py:507",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:50",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:57",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:145",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:153",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:212",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:235",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:340",
+       "python/sglang/srt/arg_groups/serving_hook.py:231",
+       "python/sglang/srt/arg_groups/serving_hook.py:244",
+       "python/sglang/srt/arg_groups/serving_hook.py:416",
+       "python/sglang/srt/arg_groups/serving_hook.py:447",
+       "python/sglang/srt/arg_groups/speculative_hook.py:330",
+       "python/sglang/srt/arg_groups/speculative_hook.py:732",
+       "python/sglang/srt/arg_groups/validation_hook.py:227",
+       "python/sglang/srt/arg_groups/validation_hook.py:269",
+       "python/sglang/srt/arg_groups/validation_hook.py:347",
+       "python/sglang/srt/arg_groups/validation_hook.py:420"
+      ],
+      "covered_by": [
+       "core/disagg/testdata/golden-pd/ov-whole-path.trace.json",
+       "core/disagg/testdata/golden-pd/whole-path.trace.json"
+      ]
+     },
+     {
+      "values": [
+       "decode"
+      ],
+      "compared_at": [
+       "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:101",
+       "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:113",
+       "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:123",
+       "python/sglang/srt/arg_groups/cuda_graph_hook.py:664",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:361",
+       "python/sglang/srt/arg_groups/hicache_hook.py:81",
+       "python/sglang/srt/arg_groups/hicache_hook.py:136",
+       "python/sglang/srt/arg_groups/hicache_hook.py:387",
+       "python/sglang/srt/arg_groups/hicache_hook.py:415",
+       "python/sglang/srt/arg_groups/hisparse_hook.py:107",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:430",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:524",
+       "python/sglang/srt/arg_groups/mamba_hook.py:130",
+       "python/sglang/srt/arg_groups/mega_moe_hook.py:197",
+       "python/sglang/srt/arg_groups/memory_hook.py:300",
+       "python/sglang/srt/arg_groups/memory_hook.py:311",
+       "python/sglang/srt/arg_groups/memory_hook.py:394",
+       "python/sglang/srt/arg_groups/model_hook.py:363",
+       "python/sglang/srt/arg_groups/model_hook.py:370",
+       "python/sglang/srt/arg_groups/model_override_base.py:276",
+       "python/sglang/srt/arg_groups/moe_hook.py:657",
+       "python/sglang/srt/arg_groups/moe_hook.py:705",
+       "python/sglang/srt/arg_groups/moe_hook.py:794",
+       "python/sglang/srt/arg_groups/moe_hook.py:849",
+       "python/sglang/srt/arg_groups/moe_hook.py:863",
+       "python/sglang/srt/arg_groups/muse_spark_hook.py:105",
+       "python/sglang/srt/arg_groups/overrides.py:194",
+       "python/sglang/srt/arg_groups/overrides.py:1726",
+       "python/sglang/srt/arg_groups/overrides.py:2153",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:82",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:98",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:153",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:212",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:230",
+       "python/sglang/srt/arg_groups/pd_disaggregation_hook.py:340",
+       "python/sglang/srt/arg_groups/serving_hook.py:231",
+       "python/sglang/srt/arg_groups/speculative_hook.py:175",
+       "python/sglang/srt/arg_groups/validation_hook.py:403",
+       "python/sglang/srt/hardware_backend/npu/utils.py:205"
+      ],
+      "covered_by": [
+       "core/disagg/testdata/golden-pd/ov-whole-path.trace.json",
+       "core/disagg/testdata/golden-pd/whole-path.trace.json"
       ]
      }
     ]
@@ -11704,6 +13514,52 @@
       "compared_at": [],
       "covered_by": [
        "config/testdata/serverargs.json"
+      ]
+     }
+    ]
+   }
+  },
+  "num_reserved_decode_tokens": {
+   "value_classes": {
+    "type": "numeric",
+    "covered_classes": [
+     0
+    ]
+   },
+   "basis": {
+    "name": "num_reserved_decode_tokens",
+    "kind": "numeric",
+    "sites": [],
+    "stated": [
+     {
+      "value": 512,
+      "trace": "core/disagg/testdata/golden-pd/whole-path.trace.json"
+     },
+     {
+      "value": 8,
+      "trace": "core/disagg/testdata/golden-pd/whole-path.trace.json"
+     },
+     {
+      "value": 512,
+      "trace": "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+     },
+     {
+      "value": 8,
+      "trace": "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+     }
+    ],
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": null,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [],
+      "uncut": true,
+      "covered_by": [
+       "core/disagg/testdata/golden-pd/ov-whole-path.trace.json",
+       "core/disagg/testdata/golden-pd/whole-path.trace.json"
       ]
      }
     ]

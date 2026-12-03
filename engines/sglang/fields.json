@@ -15357,12 +15357,23 @@
     {
       "name": "disable_overlap_schedule",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2451"
+        "traces": [
+          "config/testdata/serverargs.json",
+          "core/sched/testdata/golden-sched/chunked-retract.trace.json",
+          "core/disagg/testdata/golden-pd/whole-path.trace.json",
+          "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "false"
+        ]
       },
       "estimation": {
-        "rule": "none"
+        "rule": "leave_unset"
       }
     },
     {
@@ -15509,12 +15520,21 @@
     {
       "name": "disaggregation_decode_polling_interval",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2351"
+        "traces": [
+          "core/disagg/testdata/golden-pd/whole-path.trace.json",
+          "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "covered_classes": [
+          0
+        ]
       },
       "estimation": {
-        "rule": "none"
+        "rule": "leave_unset"
       }
     },
     {
@@ -15564,12 +15584,27 @@
     {
       "name": "disaggregation_mode",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2351"
+        "traces": [
+          "core/disagg/testdata/golden-pd/whole-path.trace.json",
+          "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "null",
+          "prefill",
+          "decode"
+        ],
+        "covered": [
+          "decode",
+          "prefill"
+        ]
       },
       "estimation": {
-        "rule": "none"
+        "rule": "leave_unset"
       }
     },
     {
@@ -19160,12 +19195,21 @@
     {
       "name": "num_reserved_decode_tokens",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2455"
+        "traces": [
+          "core/disagg/testdata/golden-pd/whole-path.trace.json",
+          "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "covered_classes": [
+          0
+        ]
       },
       "estimation": {
-        "rule": "none"
+        "rule": "leave_unset"
       }
     },
     {

@@ -27,13 +27,15 @@ class RunPD(unittest.TestCase):
     def test_accepts_the_default_path(self):
         self.assertEqual(run_pd.refused(SCENARIO), [])
 
-    def test_refuses_overlap_and_unmodelled_server_args(self):
+    def test_refuses_unmodelled_server_args_and_takes_the_overlap_loops(self):
         sc = {**SCENARIO, "overlap": True, "prefill": {"server_args": {"disaggregation_decode_enable_radix_cache": True, "bogus": 1}}}
         bad = run_pd.refused(sc)
-        self.assertEqual(len(bad), 3)
-        self.assertTrue(any("overlap" in b for b in bad))
+        self.assertEqual(len(bad), 2)
         self.assertTrue(any("radix" in b for b in bad))
         self.assertTrue(any("bogus" in b for b in bad))
+        self.assertFalse(any("overlap" in b for b in bad))
+        self.assertTrue(run_pd.side_scenario({**SCENARIO, "overlap": True}, "decode")["overlap"])
+        self.assertFalse(run_pd.side_scenario(SCENARIO, "decode")["overlap"])
 
     def test_legs(self):
         pre, dec = run_pd.side_scenario(SCENARIO, "prefill"), run_pd.side_scenario(SCENARIO, "decode")

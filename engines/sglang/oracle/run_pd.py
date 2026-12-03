@@ -635,7 +635,7 @@ def child(scenario: dict, sglang_root: str, out_path: str) -> None:
         steps.append(row)
     result = {
         "steps": steps,
-        "finished": {side: pair.subs[side].finished for side in SIDES},
+        "finished_by_side": {side: pair.subs[side].finished for side in SIDES},
         "shutdown_sent": {side: pair.subs[side].shutdown_sent for side in SIDES},
         "truncated": any(pair.subs[side].truncated for side in SIDES),
         "pool": {side: {"max_total_num_tokens": inits[side].get("max_total_num_tokens"),
@@ -698,8 +698,8 @@ def trace_problems(result: dict, scenario: dict) -> list:
     if result["truncated"]:
         problems.append(f"the scenario did not finish within max_steps {scenario['max_steps']}")
     for side in SIDES:
-        if set(result["finished"][side]) != expected_of[side]:
-            problems.append(f"{side}: finished {sorted(result['finished'][side])}, expected {sorted(expected_of[side])}")
+        if set(result["finished_by_side"][side]) != expected_of[side]:
+            problems.append(f"{side}: finished {sorted(result['finished_by_side'][side])}, expected {sorted(expected_of[side])}")
         if not result["shutdown_sent"][side]:
             problems.append(f"{side}: the event loop returned before the harness sent its ShutdownReq")
     kind = "overlap" if scenario.get("overlap") else "normal"
