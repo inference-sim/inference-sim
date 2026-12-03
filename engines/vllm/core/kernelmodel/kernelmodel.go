@@ -56,6 +56,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -248,6 +249,7 @@ type identity struct {
 	gpusPerNode   int
 	gpusPerRack   int
 	gpuPlacements []deployment.GPUPlacement
+	explicitNodes []int
 	// rackHandoff is whether a KV handoff between two nodes of one NVLink rack runs over NVLink.
 	// NIXL moves KV over multi-node NVLink only when UCX_CUDA_IPC_ENABLE_MNNVL=y and the KV cache is
 	// registered as VMM; otherwise it can only use RDMA or TCP across nodes
@@ -300,6 +302,7 @@ func identityOf(in latencykernel.Inputs, engine engineconfig.Engine, pk scenario
 		gpusPerNode:     pk.GPUsPerNode,
 		gpusPerRack:     pk.GPUsPerRack,
 		gpuPlacements:   append([]deployment.GPUPlacement(nil), pool.GPUPlacements...),
+		explicitNodes:   explicitNodes(pool.GPUPlacements),
 		rackHandoff:     engine.Env[envMNNVL] == "y",
 		packaging:       pk,
 		rankGPUs:        max(1, pl.PP) * max(1, pl.TP) * max(1, pl.PCP),
@@ -792,26 +795,53 @@ func (m *Model) EngineGroupPlacementOf(g int) placement.Placement {
 	return m.enginePlacement(m.GroupPlacementOf(g))
 }
 
+func explicitNodes(devices []deployment.GPUPlacement) []int {
+	var nodes []int
+	seen := make(map[int]bool)
+	for _, device := range devices {
+		if !seen[device.Node] {
+			seen[device.Node] = true
+			nodes = append(nodes, device.Node)
+		}
+	}
+	return nodes
+}
+
+// PoolNode maps a physical node to the pool's endpoint numbering.
+func (m *Model) PoolNode(physical int) (int, bool) {
+	if len(m.id.explicitNodes) > 0 {
+		index := slices.Index(m.id.explicitNodes, physical)
+		return index, index >= 0
+	}
+	return physical - m.id.firstNode, physical >= m.id.firstNode
+}
+
+// PhysicalNode maps a pool endpoint node back to the cluster.
+func (m *Model) PhysicalNode(local int) (int, bool) {
+	if nodes := m.id.explicitNodes; len(nodes) > 0 {
+		if local < 0 || local >= len(nodes) {
+			return 0, false
+		}
+		return nodes[local], true
+	}
+	return m.id.firstNode + local, local >= 0
+}
+
 func (m *Model) enginePlacement(at kernel.Placement) placement.Placement {
 	r := m.k.Resolved()
 	p := placement.Placement{Hardware: m.id.hardware, Fabric: m.id.fabric, Tensor: m.id.tpRanks,
 		Pipeline: m.PipelineStages(), Data: r.DataParallel(), Expert: r.ExpertParallel(),
 		RanksPerNode: m.id.gpusPerNode, Nodes: m.id.poolNodes}
-	if len(m.id.gpuPlacements) > 0 {
-		nodeIndex := make(map[int]int)
-		for _, device := range m.id.gpuPlacements {
-			if _, ok := nodeIndex[device.Node]; ok {
-				continue
-			}
-			nodeIndex[device.Node] = len(p.NodeRacks)
-			rack := device.Node
+	p.Node, _ = m.PoolNode(at.Node)
+	if nodes := m.id.explicitNodes; len(nodes) > 0 {
+		for _, node := range nodes {
+			rack := node
 			if m.id.gpusPerRack > 0 && m.id.gpusPerNode > 0 {
-				rack = device.Node * m.id.gpusPerNode / m.id.gpusPerRack
+				rack = node * m.id.gpusPerNode / m.id.gpusPerRack
 			}
 			p.NodeRacks = append(p.NodeRacks, rack)
 		}
-		p.Nodes = len(nodeIndex)
-		p.Node = nodeIndex[at.Node]
+		p.Nodes = len(nodes)
 		return p
 	}
 	for n := 0; n < m.id.poolNodes; n++ {
@@ -821,7 +851,6 @@ func (m *Model) enginePlacement(at kernel.Placement) placement.Placement {
 		}
 		p.NodeRacks = append(p.NodeRacks, rack)
 	}
-	p.Node = at.Node - m.id.firstNode
 	return p
 }
 

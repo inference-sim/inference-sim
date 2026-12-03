@@ -78,6 +78,14 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	if err != nil {
 		return sglangengine.Pool{}, err
 	}
+	pool := in.Deployment.Pools[in.PoolIndex]
+	if len(pool.GPUPlacements) > 0 {
+		capacity := len(pool.GPUPlacements) / pool.Parallel.TP
+		if s.Replica < 0 || s.Replica >= capacity {
+			return sglangengine.Pool{}, fmt.Errorf("sglang engine: replica %d is outside the %s pool's %d explicitly placed replicas", s.Replica, pool.Role, capacity)
+		}
+		in.PoolFirstNode = &pool.GPUPlacements[s.Replica*pool.Parallel.TP].Node
+	}
 	k, err := latencykernel.New(in)
 	if err != nil {
 		return sglangengine.Pool{}, err

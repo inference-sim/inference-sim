@@ -26,6 +26,8 @@ Go doc comments, the CLI output and the JSON Schemas under `contracts/schema`.
 
 Deployment pools may optionally state ordered `gpu_placements` with zero-based `node` and `gpu` indices. When used, every pool must state a nonempty, disjoint allocation and each complete TP group must fit one physical node. PP and DP must be 1; PCP and local DP are unset or 1. `nodes` counts distinct allocated nodes; unused GPUs are allowed. Without explicit allocations, pools retain the disjoint whole-node, exact-fill placement contract. The field is documented in `contracts/spec/deployment` and published in `contracts/schema/deployment.schema.json`.
 
+Explicit allocations are supported by vLLM and by colocated SGLang runs. SGLang prefill/decode disaggregation remains unsupported.
+
 ## Connections
 
 - **Imports nothing from the rest of the module.** It depends only on the Go standard library, the YAML parser and its own packages (`internal/repocheck` enforces the direction: substrate, then the engines, then `sim/` and `cmd/`).

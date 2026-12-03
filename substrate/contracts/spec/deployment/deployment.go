@@ -152,23 +152,17 @@ func (p *GPUPlacement) UnmarshalYAML(node *yaml.Node) error {
 	if err := validate.RejectUnknownKeys(node, GPUPlacement{}, nil); err != nil {
 		return fmt.Errorf("line %d: GPU placement: %w", node.Line, err)
 	}
-	if node.Kind == yaml.MappingNode {
-		stated := map[string]bool{}
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			stated[node.Content[i].Value] = true
-		}
-		for _, key := range []string{"node", "gpu"} {
-			if !stated[key] {
-				return fmt.Errorf("line %d: a GPU placement must state %q", node.Line, key)
-			}
-		}
+	var raw struct {
+		Node *int `yaml:"node"`
+		GPU  *int `yaml:"gpu"`
 	}
-	type shape GPUPlacement
-	var raw shape
 	if err := validate.DecodeNode(node, &raw); err != nil {
 		return err
 	}
-	*p = GPUPlacement(raw)
+	if raw.Node == nil || raw.GPU == nil {
+		return fmt.Errorf("line %d: a GPU placement must state integer node and gpu coordinates", node.Line)
+	}
+	*p = GPUPlacement{Node: *raw.Node, GPU: *raw.GPU}
 	return nil
 }
 

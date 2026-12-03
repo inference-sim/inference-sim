@@ -171,6 +171,8 @@ func TestGPUPlacementRequiresCoordinates(t *testing.T) {
 		{"missing node", "gpu: 0\n"},
 		{"missing gpu", "node: 0\n"},
 		{"both missing", "{}\n"},
+		{"null node", "node: null\ngpu: 0\n"},
+		{"null gpu", "node: 0\ngpu: null\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got GPUPlacement
