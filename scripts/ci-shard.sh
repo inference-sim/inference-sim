@@ -28,7 +28,9 @@
 #   CI_SHARD_DURATIONS  a file of "name<TAB>seconds" lines (# starts a comment). The tests it
 #                       names are dealt longest first, each to the shard with the least recorded
 #                       time so far (ties: by name, then the lower shard); a test it does not
-#                       name is hashed as above. A stale entry (no such test) is ignored.
+#                       name is hashed as above. A stale entry (no such test) is ignored; a
+#                       malformed or negative duration is a fatal error, naming the file and line
+#                       (a bad hand edit would otherwise only skew the shard balance, silently).
 # CI_SHARD_LIST_FLAGS, when set, is added to the `go test -list` call (for example -race, so the
 # listing builds the binary the run then reuses).
 #
@@ -102,8 +104,17 @@ fi
 while IFS= read -r name; do
   printf '%s\t%s\n' "$name" "$(printf '%s' "${CI_SHARD_SALT:-}$name" | cksum | cut -d' ' -f1)"
 done < "$out/list.txt" > "$out/sums.txt"
-awk -F'\t' -v index_="$index" -v hashed="$hashed" -v solo="${solo[*]:-}" '
-  FILENAME == ARGV[1] { if ($0 !~ /^#/ && NF >= 2) dur[$1] = $2 + 0; next }
+awk -F'\t' -v index_="$index" -v hashed="$hashed" -v solo="${solo[*]:-}" -v durfile="$durations" '
+  FILENAME == ARGV[1] {
+    if ($0 ~ /^#/ || NF == 0) next
+    if (NF < 2 || $2 !~ /^[0-9]+(\.[0-9]+)?$/) {
+      bad = ($2 == "") ? "(missing)" : $2
+      print "ci-shard: " durfile " line " FNR " has a bad duration for " $1 ": " bad > "/dev/stderr"
+      exit 1
+    }
+    dur[$1] = $2 + 0
+    next
+  }
   { names[++n] = $1; sum[$1] = $2 }
   END {
     k = split(solo, s, " ")

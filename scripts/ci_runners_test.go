@@ -80,7 +80,7 @@ func TestCIRunnersForEachKindOfRun(t *testing.T) {
 		{"a push to main, with the variables", with(vars, "EVENT", "push", "FORK", "false"), scaleSets},
 		{"a listed author's fork, without the variables", map[string]string{"EVENT": "pull_request", "FORK": "true", "AUTHOR": "kalantar"}, scaleSets},
 		{"another listed author's fork", map[string]string{"EVENT": "pull_request", "FORK": "true", "AUTHOR": "toslali-ibm"}, scaleSets},
-		{"an unlisted author's fork stays hosted", map[string]string{"EVENT": "pull_request", "FORK": "true", "AUTHOR": "natoscott"}, hosted},
+		{"an unlisted author's fork stays hosted", map[string]string{"EVENT": "pull_request", "FORK": "true", "AUTHOR": "someone-unlisted"}, hosted},
 		{"a listed name must match whole", map[string]string{"EVENT": "pull_request", "FORK": "true", "AUTHOR": "kalantar2"}, hosted},
 		{"a listed author's branch of this repository with the variables deleted stays hosted",
 			map[string]string{"EVENT": "pull_request", "FORK": "false", "AUTHOR": "kalantar"}, hosted},

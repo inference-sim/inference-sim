@@ -221,6 +221,36 @@ func TestCIShardSoloAndDurationRulesPartitionTheTests(t *testing.T) {
 	}
 }
 
+// A malformed or negative duration in CI_SHARD_DURATIONS fails the shard and names the file, line
+// and test, instead of awk's "+0" reading it as zero and only skewing the shard balance, silently.
+func TestCIShardRejectsABadDuration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs go test on a generated module")
+	}
+	dir := shardFixture(t, fixtureNames(3))
+	for _, c := range []struct {
+		name string
+		body string
+	}{
+		{"malformed", "TestCase00\tNaN\n"},
+		{"negative", "TestCase00\t-1\n"},
+		{"missing field", "TestCase00\n"},
+	} {
+		durations := filepath.Join(t.TempDir(), "durations.tsv")
+		if err := os.WriteFile(durations, []byte(c.body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("CI_SHARD_DURATIONS", durations)
+		code, out := runShard(t, dir, filepath.Join(t.TempDir(), "e"), 1, 2)
+		if code == 0 {
+			t.Errorf("%s: a %s duration passed\n%s", c.name, c.name, out)
+		}
+		if !strings.Contains(out, "bad duration") || !strings.Contains(out, "TestCase00") {
+			t.Errorf("%s: the error does not call out the bad duration and the test it names\n%s", c.name, out)
+		}
+	}
+}
+
 // A failing test fails its shard, and a package without tests is not a pass.
 func TestCIShardFailsWhenATestFailsOrThereAreNone(t *testing.T) {
 	if testing.Short() {
