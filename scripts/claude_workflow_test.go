@@ -332,3 +332,42 @@ func TestClaudeWorkflow_VerdictIsBoundToTheJudgedCommit(t *testing.T) {
 		t.Error("report-status does not read reviewed_sha from both agent jobs")
 	}
 }
+
+// claude.yml leaves `/auto-review` to auto-review.yml, refusal included: its author gate does not
+// run on one, so an override request is not answered by a refusal from the other workflow.
+func TestClaudeWorkflow_AutoReviewSkipsTheAuthorGate(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "claude.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				ID   string `yaml:"id"`
+				Uses string `yaml:"uses"`
+				If   string `yaml:"if"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &wf); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, j := range wf.Jobs {
+		for i, s := range j.Steps {
+			if s.ID != "author_gate" {
+				continue
+			}
+			found = true
+			if !strings.Contains(s.If, "steps.check.outputs.is_review != 'auto'") {
+				t.Errorf("the author gate runs on /auto-review: if: %q", s.If)
+			}
+			if i == 0 || !strings.Contains(j.Steps[i-1].If, "is_review != 'auto'") {
+				t.Errorf("the gate's checkout runs on /auto-review")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("claude.yml has no author_gate step")
+	}
+}

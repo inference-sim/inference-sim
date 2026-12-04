@@ -81,7 +81,9 @@ class Poster:
         if mode == "refuse":
             gate = self.plan.get("author_gate")
             self.st["active"] = False
-            self.st["refused"] = ("the PR's author does not hold write access, so no agent reads it (#1813)."
+            self.st["refused"] = ("the PR's author does not hold write access, so no agent reads it (#1813). "
+                                  "A maintainer who takes responsibility for it can comment "
+                                  "`@claude /auto-review override author restriction`."
                                   if gate == "blocked" else
                                   "the PR author's write access could not be checked. Ask again to retry.")
             self.save_status(ghio.live(self.repo, self.pr))
@@ -109,7 +111,7 @@ class Poster:
             return 0
         if mode == "start":
             self.st.update({"active": True, "refused": "", "rounds": 0, "paused": False, "superseded": None,
-                            "stopped_by": ""})
+                            "stopped_by": "", "author_override": self.plan.get("author_override") or ""})
         self.label(True)
         if self.plan.get("resume"):
             self.st.update({"paused": False, "rounds": 0})
