@@ -15,10 +15,10 @@ import os
 import re
 import sys
 
-# Secrets the review job holds, by env var name: each value is redacted verbatim wherever it
+# Secrets a review job holds, by env var name: each value is redacted verbatim wherever it
 # appears, whatever its shape (the litellm-proxy's caller token is bare hex, which no pattern
-# below matches).
-_SECRET_ENV = ("LLM_PROXY_TOKEN",)
+# below matches). LITELLM_* are the agent credentials auto-review.yml's review job holds.
+_SECRET_ENV = ("LLM_PROXY_TOKEN", "LITELLM_API_KEY", "LITELLM_BASE_URL")
 
 # Each pattern replaces the secret-looking run with [REDACTED], keeping any
 # surrounding label so the comment still reads sensibly.

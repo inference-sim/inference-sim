@@ -269,6 +269,7 @@ if [[ "$MODE" == pr ]]; then
                location: ((.path // "?") + ":"
                           + (((.line // .original_line) // "?") | tostring)
                           + (if (.side // "") == "LEFT" then " (pre-image)" else "" end)),
+               inReplyTo: ((.in_reply_to_id // "") | tostring),
                state: "",
                isMinimized: false } ]' \
     "$TMP/inline.json" > "$TMP/n-inline.json" \

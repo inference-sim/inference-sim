@@ -2,7 +2,7 @@
 # It holds the LiteLLM key, from the secret blis-litellm (keys base-url and api-key), and adds it
 # to each request it relays; a pr-review job holds only a caller token, so the key never enters the
 # reviewer's session. The proxy relays a request only when it carries that token (the secret
-# blis-litellm-proxy-token, which pr-review.yml's review job gets as LITELLM_PROXY_TOKEN), so a
+# blis-litellm-proxy-token, which the review jobs of pr-review.yml and auto-review.yml get as LITELLM_PROXY_TOKEN), so a
 # fork run that names the pr-review pool, and so gets no secrets, gets a 401. The proxy is its own
 # pod, not a sidecar, so the runner's egress can stay narrower than the proxy's (network.yaml).
 # Only blis-ci-pr-review pods may reach it.
