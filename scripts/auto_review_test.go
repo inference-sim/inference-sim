@@ -88,9 +88,10 @@ func TestAutoReview_Decide(t *testing.T) {
 		{"a new head waits while CI on it runs",
 			map[string]any{"pr": open, "state": activeState("h1"), "ci": "pending"},
 			"none"},
-		{"a new head waits when CI on it was cancelled",
+		// Actions reports a job past its timeout-minutes as cancelled: a head that hangs a test is still reviewed.
+		{"a cancelled or timed-out CI run still gets a review",
 			map[string]any{"pr": open, "state": activeState("h1"), "ci": "cancelled"},
-			"none"},
+			"step"},
 		{"a new head waits until CI on it has started",
 			map[string]any{"pr": open, "state": activeState("h1"), "ci": "none"},
 			"none"},
@@ -295,7 +296,7 @@ func TestAutoReview_CIStatus(t *testing.T) {
 		{"one running", []any{done("build", "CI", "SUCCESS"), map[string]any{"__typename": "CheckRun", "workflowName": "CI", "status": "IN_PROGRESS"}}, "pending"},
 		{"its own checks do not count", []any{done("build", "CI", "SUCCESS"), done("post", "Auto Review", "FAILURE")}, "pass"},
 		{"a failed commit status", []any{map[string]any{"__typename": "StatusContext", "context": "x", "state": "FAILURE"}}, "fail"},
-		// A cancelled run gave no result: it neither passes nor fails, and a real failure still wins.
+		// A cancelled (or timed-out) run is no pass and no failure, and a real failure still wins.
 		{"a cancelled check", []any{done("build", "CI", "SUCCESS"), done("test", "CI", "CANCELLED")}, "cancelled"},
 		{"a cancelled check beside a failure", []any{done("test", "CI", "CANCELLED"), done("lint", "CI", "FAILURE")}, "fail"},
 		{"a cancelled check beside a running one", []any{done("test", "CI", "CANCELLED"), map[string]any{"__typename": "CheckRun", "workflowName": "CI", "status": "IN_PROGRESS"}}, "pending"},
@@ -851,7 +852,7 @@ func TestAutoReview_ReviewSaysWhyItDoesNotApprove(t *testing.T) {
 		{"ready: the approval follows, nothing to say", activeState("h"), ready, nil, []string{"Approval"}},
 		{"CI still running", activeState("h"), with("ci", "pending"), []string{"not yet", "CI on this commit is still running"}, nil},
 		{"CI fails, by name", activeState("h"), with("ci", "fail", "failing", []string{"lint"}), []string{"CI fails: `lint`"}, nil},
-		{"CI cancelled", activeState("h"), with("ci", "cancelled", "cancelled", []string{"test"}), []string{"cancelled before it finished: `test`", "re-run"}, nil},
+		{"CI cancelled", activeState("h"), with("ci", "cancelled", "cancelled", []string{"test"}), []string{"cancelled or timed out before it finished: `test`", "re-run it, or look for a test that hangs"}, nil},
 		{"a conflict, with the base", activeState("h"), with("mergeable", "CONFLICTING"), []string{"conflicts with `main`"}, nil},
 		{"the PR moved", activeState("h"), with("head", "h2xxxxxx"), []string{"moved to `h2xxxxx`"}, nil},
 		{"a confirmed point and what it waits for", activeState("h", f), ready,

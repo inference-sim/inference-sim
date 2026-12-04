@@ -66,10 +66,9 @@ BLOCKING = ("critical", "high")
 # scripts/auto_review_test.go). A new head is reviewed once CI on it finishes; on any other base
 # no CI run will come, so a new head is reviewed at the next event on the PR.
 CI_BASES = ("main", "feature/**", "llm-d-r")
-# Posted text is for the author: lines that name the loop's own inputs are dropped, and paths in
-# the agent's checkout are made relative to the repository.
-# Lines naming the loop's own input files are dropped. Words alone are not: a PR can be about a
-# skill, and a line that names one is content.
+# Posted text is for the author: lines naming the loop's own input files are dropped (words alone
+# are not: a PR can be about a skill), and paths in the agent's checkout are made relative to the
+# repository.
 INTERNAL_RE = re.compile(r"\b(result|context|others|qa)\.json\b|\bqa-note\.txt\b|\b(full|delta|qa)\.diff\b"
                          r"|\b(range-diff|base-files)\.txt\b", re.IGNORECASE)
 CHECKOUT_RE = re.compile(r"[^\s`'\"(]*/pr-head/")
@@ -226,8 +225,10 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     plan["edited"] = [k for k in ("base", "text") if seen.get(k) != seen_now[k]]
     # On a new head the review after CI covers the edit too.
     edited = bool(plan["edited"]) and not moved
-    # No CI run will come for a base CI does not cover, so there is nothing to wait for.
-    settled = (snap.get("ci") in ("pass", "fail") or bool(snap.get("force"))
+    # No CI run will come for a base CI does not cover, so there is nothing to wait for. A cancelled
+    # run settles a new head too: Actions reports a job past its timeout-minutes as cancelled, and a
+    # head whose change hangs a test must still be reviewed. Approval still waits for "pass".
+    settled = (snap.get("ci") in ("pass", "fail", "cancelled") or bool(snap.get("force"))
                or not ci_covers(pr.get("base") or "main"))
     if (moved and settled) or claims or arrived or edited:
         if int(st.get("rounds") or 0) >= int(snap.get("max_rounds") or MAX_ROUNDS):
@@ -344,9 +345,8 @@ def ci_cancelled(rollup: list[dict[str, Any]]) -> list[str]:
 def ci_status(rollup: list[dict[str, Any]]) -> str:
     """pass, fail, pending, cancelled or none, over every check on the head except this workflow's own.
 
-    cancelled: no check failed or is running, and one was cancelled. That run gave no result, so a new
-    head waits for the next one (a re-run, a push, or a manual run), and nothing is approved on it."""
-    bad = CI_BAD
+    cancelled: no check failed or is running, and one was cancelled or ran past its timeout (Actions
+    reports both as cancelled). It is no pass, so nothing is approved on it, and no failure either."""
     good = {"SUCCESS", "NEUTRAL", "SKIPPED"}
     seen = False
     pending = False
@@ -366,7 +366,7 @@ def ci_status(rollup: list[dict[str, Any]]) -> str:
             pending = True
             continue
         concl = c.get("conclusion") or ""
-        if concl in bad:
+        if concl in CI_BAD:
             return "fail"
         if concl == "CANCELLED":
             cancelled = True
@@ -409,7 +409,8 @@ def approval_note(st: dict[str, Any], live: dict[str, Any], people: list[str] | 
     elif ci == "fail":
         why.append("CI fails" + names("failing"))
     elif ci == "cancelled":
-        why.append("CI was cancelled before it finished" + names("cancelled") + ", so it needs a re-run")
+        why.append("CI was cancelled or timed out before it finished" + names("cancelled")
+                       + ": re-run it, or look for a test that hangs")
     elif ci != "pass":
         why.append("no CI has reported on this commit")
     if live.get("mergeable") == "CONFLICTING":
