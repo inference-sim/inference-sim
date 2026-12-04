@@ -147,7 +147,43 @@ func Pool(in PoolInput) (*plan.Lowered, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Lower(&res.Args, in.Model, in.Chip)
+	out, err := Lower(&res.Args, in.Model, in.Chip)
+	if err != nil {
+		return nil, err
+	}
+	// A TRT-LLM attention backend the block states is a substitution the pool names (X19). The
+	// resolved value is not enough: Resolve picks trtllm_mla and trtllm_mha by default on SM100
+	// (models.go, attention.go), so a pool that never named one prices the same way and states nothing.
+	args, err := Args(in)
+	if err != nil {
+		return nil, err
+	}
+	if v, ok := args["attention_backend"].(string); ok {
+		if reason, ok := trtllmReason[v]; ok {
+			out.Overrides = append(out.Overrides, plan.Override{
+				Field: "attention_backend", Requested: v, Resolved: trtllmPricedAs, Reason: reason})
+		}
+	}
+	return out, nil
+}
+
+// trtllmPricedAs and trtllmReason are the substitution a pool states for a stated TRT-LLM attention
+// backend. The plan has no attention-backend slot, so the substrate prices attention from the graph's
+// own attention lanes with the registry's part-wide attention pair, whatever kernel the backend names.
+// What the backend changes in scheduling and in the KV layout is not priced here: it is resolved, by
+// Resolve, from SGLang's own code (the page sizes of _mla_backend_page_constraints, the prefill CUDA
+// graph that trtllm_mla turns off for DeepSeek, the topk and page limits of _handle_eagle_family).
+const trtllmPricedAs = "the part-wide attention pair of the graph's attention lanes"
+
+var trtllmReason = map[string]string{
+	"trtllm_mla": "trtllm_mla runs FlashInfer's TRT-LLM generation kernels for MLA " +
+		"(layers/attention/trtllm_mla_backend.py, TRTLLMMLABackend@c4af57ff93f3). The registry's trtllm-gen rows are " +
+		"measured on vLLM's image and keyed to a build this pin does not identify, so none is read; the plan has no " +
+		"attention-backend slot, and the price is the part-wide pair, not a measurement of this backend",
+	"trtllm_mha": "trtllm_mha runs FlashInfer's TRT-LLM generation kernels for MHA and GQA " +
+		"(layers/attention/trtllm_mha_backend.py@c4af57ff93f3). The registry's trtllm-gen rows are " +
+		"measured on vLLM's image and keyed to a build this pin does not identify, so none is read; the plan has no " +
+		"attention-backend slot, and the price is the part-wide pair, not a measurement of this backend",
 }
 
 // Lower is Pool over arguments already resolved.

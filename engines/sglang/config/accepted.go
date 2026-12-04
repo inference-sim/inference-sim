@@ -70,7 +70,7 @@ var acceptedFields = map[string][]any{
 	"dsa_prefill_backend":                 {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
 	"dsa_decode_backend":                  {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
 	"cuda_graph_max_bs_decode":            nil,
-	"attention_backend":                   {nil, "flashinfer", "fa3", "dsa"},
+	"attention_backend":                   {nil, "flashinfer", "fa3", "dsa", "trtllm_mla", "trtllm_mha"},
 	"stream_interval":                     nil,
 	"decode_log_interval":                 nil,
 	"flashinfer_allreduce_fusion_backend": {nil, "auto"},

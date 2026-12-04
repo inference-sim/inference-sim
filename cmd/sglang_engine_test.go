@@ -172,6 +172,83 @@ func TestSGLangRunAndReplayAreOneResult(t *testing.T) {
 	}
 }
 
+// sglangB200DeepSeek is a DeepSeek-R1 (nvfp4) scenario on a b200 under SGLang, tp 8, with the engine lines a recipe states
+// and the given extra engine lines: the setting SGLang picks for itself on this chip (trtllm_mla) is the one a recipe may state.
+func sglangB200DeepSeek(extra string) string {
+	return `kind: Scenario
+name: deepseek-r1-b200-fp4-sglang-tp8
+engine:
+  kind: sglang
+model: deepseek-r1-0528-fp4-v2
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory]
+cluster:
+  hardware: b200
+  nodes: 1
+  gpus_per_node: 8
+---
+kind: Deployment
+name: deepseek-r1-b200-fp4-sglang-tp8
+pools:
+- role: colocated
+  nodes: 1
+  parallel: {dp: 1, enable_expert_parallel: true, pp: 1, tp: 8}
+  engine:
+    chunked_prefill_size: 16384
+    context_length: 163840
+    cuda_graph_max_bs_decode: 256
+    disable_radix_cache: true
+    kv_cache_dtype: fp8_e4m3
+    max_running_requests: 256
+    mem_fraction_static: 0.85
+    quantization: modelopt_fp4
+` + extra
+}
+
+// A recipe on Blackwell states attention_backend trtllm_mla, which SGLang resolves for DeepSeek on this chip when none is
+// stated. The run answers (it was refused as a value the engine did not model), gives the answer the unstated run gives,
+// since the backend is the same one, and names that the price is the part-wide attention pair and not the backend's own
+// kernel. The run that states nothing names no such substitution.
+func TestSGLangStatedTRTLLMBackendRunsAndNamesItsSubstitution(t *testing.T) {
+	run := func(extra string) map[string]any {
+		const name = "deepseek-r1-b200-fp4-sglang-tp8.yaml"
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(sglangB200DeepSeek(extra)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name, "--rate", "4", "--num-requests", "4", "--seed", "1")
+		if err != nil {
+			t.Fatalf("run with %q: %v\n%s", extra, err, lastLines(stderr, 5))
+		}
+		if !completedIs(out, 4) {
+			t.Errorf("run with %q: want 4 completed requests", extra)
+		}
+		return sglangResult(t, out)
+	}
+	substitutions := func(doc map[string]any) []string {
+		reports, _ := doc["reports"].(map[string]any)
+		kern, _ := reports["kernel"].(map[string]any)
+		pool, _ := kern["colocated"].(map[string]any)
+		subs, _ := pool["substitutions"].([]any)
+		var named []string
+		for _, s := range subs {
+			named = append(named, fmt.Sprint(s.(map[string]any)["setting"]))
+		}
+		return named
+	}
+	stated, unstated := run("    attention_backend: trtllm_mla\n"), run("")
+	if !slices.Contains(substitutions(stated), "attention_backend") {
+		t.Errorf("a pool that states trtllm_mla names no attention_backend substitution; it names %v", substitutions(stated))
+	}
+	if slices.Contains(substitutions(unstated), "attention_backend") {
+		t.Errorf("a pool that states no backend names an attention_backend substitution: %v", substitutions(unstated))
+	}
+	a, _ := json.Marshal(stated["metrics"])
+	b, _ := json.Marshal(unstated["metrics"])
+	if string(a) != string(b) {
+		t.Errorf("stating the backend SGLang picks changed the metrics:\n%s\n%s", a, b)
+	}
+}
+
 // An SGLang pool's engine setting that SGLang's rules do not model is refused by name, and the
 // run does not start.
 func TestSGLangUnsupportedFlagIsRefusedByName(t *testing.T) {

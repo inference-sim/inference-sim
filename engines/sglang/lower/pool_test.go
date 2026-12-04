@@ -361,3 +361,68 @@ func TestPoolRefusesNSAAndLowersDSAAsTheDefaultDSABackend(t *testing.T) {
 		}
 	}
 }
+
+func b200(t *testing.T) *hardware.Chip {
+	t.Helper()
+	var c hardware.Chip
+	readYAML(t, "testdata/b200.yaml", &c)
+	c.Name = "b200"
+	return &c
+}
+
+func lowerPoolOn(t *testing.T, chip *hardware.Chip, g string, tp int, block string) *plan.Lowered {
+	t.Helper()
+	l, err := Pool(PoolInput{Deployment: pool(t, tp, block), Model: graph(t, g), Chip: chip})
+	if err != nil {
+		t.Fatalf("%s on %s: %v", g, chip.Name, err)
+	}
+	return l
+}
+
+func attentionOverride(l *plan.Lowered) (plan.Override, bool) {
+	for _, o := range l.Overrides {
+		if o.Field == "attention_backend" {
+			return o, true
+		}
+	}
+	return plan.Override{}, false
+}
+
+// A TRT-LLM attention backend a pool states is served, and the pool names what the cost model prices in its place (the
+// plan has no attention-backend slot). SGLang picks trtllm_mla for DeepSeek and trtllm_mha for a dense or hybrid model
+// on SM100 when none is stated, so a pool that states nothing runs the same backend and states no substitution: its
+// Result does not change.
+func TestAStatedTRTLLMBackendIsNamedAsASubstitution(t *testing.T) {
+	for _, c := range []struct{ graph, backend string }{
+		{"deepseek-r1-0528-fp4-v2", "trtllm_mla"},
+		{"qwen3.5-397b-a17b-fp8", "trtllm_mha"},
+	} {
+		stated := lowerPoolOn(t, b200(t), c.graph, 8, "mem_fraction_static: 0.85\nattention_backend: "+c.backend+"\n")
+		o, ok := attentionOverride(stated)
+		if !ok || o.Requested != c.backend || o.Resolved != trtllmPricedAs || o.Reason == "" {
+			t.Errorf("%s stating %s: override %+v (found %t), want requested %q, resolved %q and a reason", c.graph, c.backend, o, ok, c.backend, trtllmPricedAs)
+		}
+		unstated := lowerPoolOn(t, b200(t), c.graph, 8, "mem_fraction_static: 0.85\n")
+		if o, ok := attentionOverride(unstated); ok {
+			t.Errorf("%s stating nothing: override %+v, want none (SGLang resolves %s itself)", c.graph, o, c.backend)
+		}
+		in := PoolInput{Deployment: pool(t, 8, "mem_fraction_static: 0.85\n"), Model: graph(t, c.graph), Chip: b200(t)}
+		res, err := Resolve(in)
+		if err != nil || res.Args.AttentionBackend == nil || *res.Args.AttentionBackend != c.backend {
+			t.Errorf("%s: the default backend on b200 is %v (%v), want %s: the premise of the unstated case", c.graph, res.Args.AttentionBackend, err, c.backend)
+		}
+	}
+}
+
+// The backend a pool states sets the page the KV cache is laid out in (_mla_backend_page_constraints): trtllm_mla
+// takes 32 or 64 tokens, and SGLang moves any other page to 64. The lowering states the page SGLang resolved.
+func TestAStatedTRTLLMMLABackendSetsThePageTheCacheIsLaidOutIn(t *testing.T) {
+	l := lowerPoolOn(t, b200(t), "deepseek-r1-0528-fp4-v2", 8, "mem_fraction_static: 0.85\nattention_backend: trtllm_mla\npage_size: 16\n")
+	if l.Plan.PageTokens != 64 {
+		t.Errorf("page of a trtllm_mla pool that asked for 16: %d tokens, want 64", l.Plan.PageTokens)
+	}
+	l = lowerPoolOn(t, b200(t), "deepseek-r1-0528-fp4-v2", 8, "mem_fraction_static: 0.85\nattention_backend: trtllm_mla\npage_size: 32\n")
+	if l.Plan.PageTokens != 32 {
+		t.Errorf("page of a trtllm_mla pool that asked for 32: %d tokens, want 32", l.Plan.PageTokens)
+	}
+}
