@@ -39,7 +39,8 @@ func EnginePolicyOf(scenario string, m *kernelmodel.Model) (EnginePolicy, error)
 	}[policy]
 	if !ok {
 		return EnginePolicy{}, fmt.Errorf("scenario %q states engine.scheduling_policy %q; BLIS simulates vLLM's "+
-			"fcfs and priority", scenario, eng.SchedulingPolicy)
+			"fcfs and priority, and refuses a policy vLLM does not accept (inference-sim/inference-sim#2158)",
+			scenario, eng.SchedulingPolicy)
 	}
 	return p, nil
 }

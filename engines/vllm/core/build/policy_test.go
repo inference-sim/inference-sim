@@ -81,6 +81,20 @@ func TestEnginePolicyOf_EachPoolMapsItsOwnPolicy(t *testing.T) {
 	}
 }
 
+// BLIS's older host schedulers sjf and reverse-priority have no vLLM counterpart: a pool
+// stating one is refused, naming the scenario and the policy and citing the issue (X28).
+func TestEnginePolicyOf_RefusesPoliciesVLLMDoesNotAccept(t *testing.T) {
+	for _, policy := range []string{"sjf", "reverse-priority"} {
+		repos := pdVariant(t, "      scheduling_policy: "+policy+"\n", "")
+		_, err := EnginePolicyOf("variant.yaml", openRole(t, repos, deployment.RolePrefill))
+		for _, frag := range []string{`"variant.yaml"`, `engine.scheduling_policy "` + policy + `"`, "inference-sim/inference-sim#2158"} {
+			if err == nil || !strings.Contains(err.Error(), frag) {
+				t.Errorf("%s: err %v, want a refusal naming %q", policy, err, frag)
+			}
+		}
+	}
+}
+
 // A pool's knobs are the flag's when one is given, else what the pool states, else vLLM's
 // defaults (no threshold, the internal balancer).
 func TestPoolEngineKnobs_FlagElsePoolElseDefault(t *testing.T) {

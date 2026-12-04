@@ -331,6 +331,16 @@ func TestFactoryRefuses(t *testing.T) {
 			t.Errorf("%s: err %v, want one naming %q", c.name, err, c.want)
 		}
 	}
+	// BLIS's older host schedulers have no vLLM counterpart: the refusal names the policy and
+	// cites the issue that tracks it (X28).
+	for _, policy := range []string{"sjf", "reverse-priority"} {
+		_, err := f.New(spec(t, "scheduling_policy: "+policy+"\n"))
+		for _, want := range []string{fmt.Sprintf("scheduling_policy %q", policy), "inference-sim/inference-sim#2158"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("scheduling_policy %s: err %v, want one naming %q", policy, err, want)
+			}
+		}
+	}
 	// Settings vLLM resolves from facts the deployment cannot state must be stated.
 	// max_num_seqs and max_num_batched_tokens: vllm serve sizes them from the GPU, and
 	// SchedulerConfig's own values are test defaults (review I7). An unstated async_scheduling
