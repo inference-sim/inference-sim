@@ -151,6 +151,10 @@ func (r *resolver) supportsMambaCacheExtraBuffer() bool {
 	return false
 }
 
+// HoldsMambaStates reports whether a model architecture is a hybrid that keeps a recurrent state
+// per request (the architectures of _MAMBA_RADIX_CACHE_ARCHS), whatever the radix cache setting.
+func HoldsMambaStates(architecture string) bool { return mambaRadixCacheArchs[architecture] }
+
 // handleMambaRadixCache is handle_mamba_radix_cache (model_hook.py:1048-1076): the resolution pass
 // and, for a model that uses the Mamba radix cache, the validation of the strategy it chose.
 func (r *resolver) handleMambaRadixCache() {

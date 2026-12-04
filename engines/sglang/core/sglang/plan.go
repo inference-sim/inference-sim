@@ -268,8 +268,10 @@ type PoolInput struct {
 // kv_cache_configurator.py): the strategy, the two settings that bound the pool, and the cost
 // model's bytes for the state a request holds.
 type MambaPoolInput struct {
-	Strategy       cache.MambaStrategy
-	DisableOverlap bool
+	Strategy cache.MambaStrategy
+	// DisableRadixCache is --disable-radix-cache: the pool holds one state slot per running request.
+	DisableRadixCache bool
+	DisableOverlap    bool
 	// MaxMambaCacheSize is --max-mamba-cache-size, nil when unset; FullMemoryRatio is
 	// --mamba-full-memory-ratio resolved (0.9 unset).
 	MaxMambaCacheSize *int
@@ -368,7 +370,7 @@ func hybridPoolPlan(k kernel.Kernel, in PoolInput, m MambaPoolInput, budget int6
 	size, restGiB, err := cache.MambaCacheSize(cache.MambaBudget{TotalRestGiB: float64(budget) / gib, PerReqBytes: perReq,
 		MaxRunningRequests: in.MaxRunningRequests, MaxMambaCacheSize: m.MaxMambaCacheSize, AttnDPSize: 1,
 		FullMemoryRatio: m.FullMemoryRatio, Strategy: m.Strategy, DisableOverlap: m.DisableOverlap,
-		SpecDraftTokens: m.SpecDraftTokens})
+		SpecDraftTokens: m.SpecDraftTokens, DisableRadixCache: m.DisableRadixCache})
 	if err != nil {
 		return Runtime{}, err
 	}
@@ -376,7 +378,7 @@ func hybridPoolPlan(k kernel.Kernel, in PoolInput, m MambaPoolInput, budget int6
 	if err != nil {
 		return Runtime{}, err
 	}
-	ratio, err := cache.MambaRatio(false, m.Strategy, m.DisableOverlap)
+	ratio, err := cache.MambaRatio(m.DisableRadixCache, m.Strategy, m.DisableOverlap)
 	if err != nil {
 		return Runtime{}, err
 	}

@@ -471,6 +471,30 @@ func TestTheFactoryBuildsAHybridEngineWhoseStatePoolBoundsTheBatch(t *testing.T)
 	}
 }
 
+// A hybrid model with its radix cache disabled still holds a state slot for every running request,
+// so its state pool bounds the batch: 8 slots admit 8 requests (the ratio is 1, no cached-prefix slots).
+func TestAHybridEngineWithTheRadixCacheDisabledIsBoundedByItsStatePool(t *testing.T) {
+	h := fakeHost{k: fakeKernel{lastPad: new(int)}, arch: "Qwen3_5MoeForConditionalGeneration"}
+	hk := hybridHost{fakeHost: h}
+	e, err := FactoryFor(hk).New(specOf(t, "model_path: m\ndisable_radix_cache: true\nmax_mamba_cache_size: 8\nmax_running_requests: 64\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		id := fmt.Sprintf("r%d", i)
+		if err := e.Add(engine.Request{ID: id, Prompt: make([]int32, 100+i), Output: []int32{5, 6, 7, 8}}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := e.Schedule(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(b.Reqs); got != 8 {
+		t.Fatalf("the first pass holds %d requests, want 8 (8 state slots, one per running request)", got)
+	}
+}
+
 // hybridHost is a host whose pool's cost model states a recurrent state.
 type hybridHost struct{ fakeHost }
 

@@ -157,23 +157,30 @@ func resolveFromPool(pool Pool, s engine.Spec) (resolution, error) {
 	in := sglang.PoolInput{PreModelLoadGiB: pool.PreModelLoadGiB, MemFractionStatic: *a.MemFractionStatic,
 		PageSize: sa.PageSize, MaxTotalTokens: a.MaxTotalTokens, MaxRunningRequests: a.MaxRunningRequests,
 		ContextLen: pool.ContextLen, AttnDPSize: max(a.AttnDpSize, 1)}
-	if a.UsesMambaRadixCache {
-		// A hybrid model that keeps the states of cached prefixes: its state pool shares the cache
-		// budget (mamba_full_memory_ratio, 0.9 unset: arg_groups/fields/schedule.py:261-268).
+	// A hybrid model holds a state slot per running request whether or not its radix cache keeps the
+	// states of cached prefixes: with the radix cache disabled the pool is still allocated, one slot per
+	// running request (MambaRatio is 1; kv_cache_configurator.py:3119-3229@297e54fd). The pool is
+	// planned from the state a request holds, which the graph states when there is one and the cost
+	// model's per-sequence bytes otherwise.
+	var perReq int64
+	if pool.Graph != nil {
+		if perReq, err = lower.StatePerRequestBytes(pool.Graph, max(a.TpSize, 1), a.MambaSsmDtype); err != nil {
+			return resolution{}, err
+		}
+	}
+	if a.UsesMambaRadixCache || (a.DisableRadixCache && config.HoldsMambaStates(pool.Model.Architecture)) {
+		// Its state pool shares the cache budget (mamba_full_memory_ratio, 0.9 unset:
+		// arg_groups/fields/schedule.py:261-268).
 		ratio := 0.9
 		if a.MambaFullMemoryRatio != nil {
 			ratio = *a.MambaFullMemoryRatio
 		}
-		var perReq int64
-		if pool.Graph != nil {
-			if perReq, err = lower.StatePerRequestBytes(pool.Graph, max(a.TpSize, 1), a.MambaSsmDtype); err != nil {
-				return resolution{}, err
-			}
-		}
 		in.Mamba = &sglang.MambaPoolInput{StatePerReqBytes: perReq, Strategy: cache.MambaStrategy(a.MambaRadixCacheStrategy),
 			DisableOverlap: a.DisableOverlapSchedule, MaxMambaCacheSize: a.MaxMambaCacheSize, FullMemoryRatio: ratio,
-			SpecDraftTokens: sa.SpeculativeNumDraftTokens}
-		sa.MambaStrategy = a.MambaRadixCacheStrategy
+			SpecDraftTokens: sa.SpeculativeNumDraftTokens, DisableRadixCache: a.DisableRadixCache}
+		if a.UsesMambaRadixCache {
+			sa.MambaStrategy = a.MambaRadixCacheStrategy
+		}
 	}
 	rt, err := sglang.PoolPlan(pool.Kernel, in)
 	if err != nil {
