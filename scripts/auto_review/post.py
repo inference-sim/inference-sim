@@ -9,7 +9,8 @@ The agent never posts, labels or approves: this script does, as github-actions[b
 <dir>/plan.json (triage) and <dir>/result.json (the agent). It checks the result against the
 state the agent was given (state.validate_result) and strips anything that could forge a marker.
 Approval follows from the findings, CI and the merge state alone (state.approval_action), never
-from the agent's prose. Every failure is recorded in the status comment and fails the job (R1).
+from the agent's prose. Every failure fails the job (R1) and is recorded in the status comment,
+unless the status comment may have changed since triage read it.
 """
 
 from __future__ import annotations
