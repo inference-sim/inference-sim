@@ -152,10 +152,15 @@ model: there's no partial support to fall back to, so it ends onboarding for thi
 engine entirely (other engines or hardware targets still in scope from Step 0 are unaffected
 unless they hit the same gap). This skill doesn't perform that upgrade itself, not even by
 invoking the upgrade skill unprompted: tell the user plainly that a pin upgrade is needed and to
-which version/commit, and go no further on this engine for this model. Only if the user
-explicitly says to proceed, invoke the engine's own upgrade skill once it exists
-(`blis-vllm-upgrade` for vLLM, `blis-sglang-upgrade` for SGLang) rather than attempting any part
-of the upgrade here — then resume this skill's Phase 1 at the new pin once that upgrade lands.
+which version/commit, and go no further on this engine for this model.
+
+**The upgrade-skill invocation rule, stated once here and referenced everywhere else it comes
+up (Step F, Step H, Common mistakes):** only if the user explicitly says to proceed, check
+whether `.claude/skills/<engine>-upgrade/` (`blis-vllm-upgrade` for vLLM, `blis-sglang-upgrade`
+for SGLang) actually exists. If it does, invoke it rather than attempting any part of the
+upgrade here — then resume this skill's Phase 1 at the new pin once that upgrade lands. **If it
+doesn't**, tell the user plainly that the upgrade workflow isn't available yet and stop — don't
+attempt the upgrade by hand as a substitute.
 
 **Step E — If native: diff against what's already generically priced.**
 - Any `(op, role)` string Phase 2's deriver newly emits (not already in `engines/vllm/core/lowering/sharding_tables.go`'s
@@ -211,9 +216,8 @@ Step D's unsupported case — not yours to resolve here, and not something to br
 (same SIM-1/VLM-2/LIF-5 reasoning as Step D: BLIS models one release at a time, so a feature
 outside it needs a full upgrade, not a selective port). Tell the user plainly and go no further
 on that feature — unlike Step D's case, this is one feature of an otherwise-working model, so
-the rest of the onboarding continues (see below); only on
-their explicit go-ahead does this invoke the engine's upgrade skill once it exists
-(`blis-vllm-upgrade`/`blis-sglang-upgrade`) — never on its own. Always state the exact version or
+the rest of the onboarding continues (see below); only on their explicit go-ahead does this
+follow Step D's upgrade-skill invocation rule — never on its own. Always state the exact version or
 commit that *does* have it, even if that's an unreleased/nightly commit, not just "needs a newer
 version" — whoever reads the gap report needs to know precisely what's being asked for. Onboard
 the model against the subset of the recipe realizable at the current pin, note which recipe
@@ -244,11 +248,10 @@ invent oracle/surface/code-path work that isn't needed.**
   if it's Step D's architecture-level gap (there's no partial support to fall back to), or just
   that one feature, if it's Step F's (the rest of the onboarding continues against the current
   pin). Not the entire onboarding across every target either way — other engines or hardware
-  targets in scope are unaffected unless they hit the same gap. This skill does not perform that
-  upgrade itself, and does not invoke the upgrade skill on its own — only on the user's explicit
-  go-ahead does it invoke `blis-vllm-upgrade` or `blis-sglang-upgrade` once that skill exists.
-  This is a hard
-  rule, not a judgment call: BLIS models exactly one vLLM release at a time, and every ported
+  targets in scope are unaffected unless they hit the same gap. This skill does not perform
+  that upgrade itself, and does not invoke the upgrade skill on its own — only on the user's
+  explicit go-ahead does it follow Step D's upgrade-skill invocation rule. This is a hard rule,
+  not a judgment call: BLIS models exactly one vLLM release at a time, and every ported
   file must name that release and commit (SIM-1, VLM-2, LIF-5), so a feature from a newer
   release cannot be pulled in piecemeal no matter how small it looks.
 
@@ -518,9 +521,9 @@ the end.
   BLIS models exactly one release at a time (SIM-1, VLM-2, LIF-5), so this always routes to a
   full upgrade, never a selective port. The size-based build-vs-ask rule (Step H) only applies
   to work within the current pin.
-- Invoking `blis-vllm-upgrade` or `blis-sglang-upgrade` unprompted when a pin upgrade is
-  needed — tell the user and stop; only invoke it (once that skill exists) on their explicit
-  go-ahead.
+- Invoking the upgrade skill unprompted, or assuming it exists without checking — follow
+  Step D's invocation rule: explicit go-ahead first, then check it's actually installed before
+  invoking it, and say so plainly and stop if it isn't.
 - Writing Phase 1 guidance as if only vLLM scenarios exist — SGLang is an equally valid target
   (`engine: {kind: sglang}`); use the engine-equivalence table at the top of Phase 1 rather than
   assuming vLLM's file paths apply.
