@@ -84,6 +84,61 @@ func TestARefusedOptionalCoefficientIsRecordedAsRefusedNotAbsent(t *testing.T) {
 	}
 }
 
+// An optional engine-path coefficient the sets carry for the deployment, and the lookup refuses
+// for the CodeID the engine states for its path, is recorded as refused, naming the set, the
+// CodeID the entry lists and the CodeID that runs. The Rust frontend's admission rate, read
+// outside optional, is recorded the same way.
+func TestACodeRefusedOptionalCoefficientIsRecordedAsRefusedNotAbsent(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		name = "host_admission_per_token"
+		rust = "host_admission_per_token_rust_frontend"
+	)
+	at := func(host string) *Kernel {
+		in := planCase(t, d, "llama-3.1-70b-instruct", "h100", 1, "tp: 4, pp: 1, dp: 1",
+			func(l *plan.Lowered) { l.Plan.Host.CodeID, l.Plan.Host.NativeFrontend = host, true })
+		in.Coefficients = withEntries(in.Coefficients, name, func(e coefficient.Entry) []coefficient.Entry {
+			if len(e.Scope.Model) > 0 {
+				return []coefficient.Entry{e}
+			}
+			r := e
+			r.Name, r.CI95 = rust, nil
+			return []coefficient.Entry{e, r}
+		})
+		return mustKernel(t, keyedByCode(in))
+	}
+	set := ""
+	for _, sel := range at(testHostCode).selected {
+		if sel.Entry.Name == name {
+			set = sel.Set
+		}
+	}
+	if set == "" {
+		t.Fatalf("no set prices %s under the CodeID its entries list", name)
+	}
+	k := at(otherCode)
+	for _, n := range []string{name, rust} {
+		got := ""
+		for _, o := range k.Provenance() {
+			if o.Name == n && o.Set == KernelAssumptionSet {
+				got = o.Scope
+			}
+		}
+		if !strings.HasPrefix(got, "refused: ") {
+			t.Errorf("%s under a different host CodeID is recorded as %q, want the value refused", n, got)
+		}
+		for _, want := range []string{set + "'s entry is valid for CodeID " + testHostCode,
+			"the host path runs CodeID " + otherCode} {
+			if !strings.Contains(got, want) {
+				t.Errorf("refused %s is recorded as %q, want it to contain %q", n, got, want)
+			}
+		}
+	}
+}
+
 // withEntries returns copies of the sets with every entry of the name replaced by what edit
 // returns for it.
 func withEntries(sets []*coefficient.Set, name string, edit func(coefficient.Entry) []coefficient.Entry) []*coefficient.Set {

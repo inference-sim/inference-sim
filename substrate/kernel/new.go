@@ -1020,6 +1020,9 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 		const rust = "host_admission_per_token_rust_frontend"
 		if c.Has(rust) {
 			k.admissionPerToken = time.Duration(c.ValueOr(rust, 0) * float64(time.Microsecond))
+		} else if why := refusalOf(c, rust); why != "" {
+			k.assume(rust, "refused", why+": the Rust frontend's admission is charged at "+
+				"the Python frontend's per-token rate")
 		} else {
 			k.assume(rust, "absent", "not in the scenario's coefficient sets: the Rust "+
 				"frontend's admission is charged at the Python frontend's per-token rate")
