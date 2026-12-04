@@ -173,9 +173,10 @@ type PrefixHitResolution struct {
 
 // PrefixHit is how the pool's KV cache groups cut a prefix-cache hit in vLLM v0.31.0.
 // DeepSeek-V4.1's SWA bounded replay (cache.py:242, on by default) is kept only under the V2
-// model runner and without prefill context parallelism (deepseek_v41/attention.py:519-546).
+// model runner, and under prefill context parallelism only with prefix caching on
+// (deepseek_v41/attention.py:538-561@4ba787ec).
 // The pool's engine.swa_bounded_replay, when stated, is CacheConfig.swa_bounded_replay:
-// false turns it off, and true still yields to those two conditions, as in vLLM. override
+// false turns it off, and true still yields to those conditions, as in vLLM. override
 // (the --swa-bounded-replay flag), when non-nil, replaces the whole resolution (an engine
 // build before the feature runs as false).
 func (m *Model) PrefixHit(override *bool) PrefixHitResolution {
@@ -212,8 +213,8 @@ func (m *Model) PrefixHit(override *bool) PrefixHitResolution {
 	case !bounded:
 	case r.Runner != "v2":
 		bounded, from = false, "V1 model runner (attention.py:520-526)"
-	case l.pcp > 1:
-		bounded, from = false, "prefill context parallelism (attention.py:528-537)"
+	case l.pcp > 1 && m.engine.EnablePrefixCaching != nil && !*m.engine.EnablePrefixCaching:
+		bounded, from = false, "prefill context parallelism without prefix caching (attention.py:546-551@4ba787ec)"
 	}
 	r.BoundedReplay, r.BoundedReplayFrom = &bounded, from
 	// The groups holding the drafter's caches drop the EAGLE block; every window group shares one
