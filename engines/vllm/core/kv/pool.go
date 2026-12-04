@@ -147,7 +147,11 @@ func (p *Pool) Cached(h BlockHash) *Block { return p.CachedIn(h, 0) }
 
 // CachedIn returns the first block caching hash in KV cache group g, or nil.
 func (p *Pool) CachedIn(h BlockHash, g uint32) *Block {
-	if bs := p.cached[string(WithGroup(h, g))]; len(bs) > 0 {
+	// The key is built in a stack buffer when it fits: a map lookup by string(bytes) copies
+	// nothing, so a lookup allocates nothing (WithGroup would allocate the key every call).
+	var buf [64]byte
+	key := append(append(buf[:0], h...), byte(g>>24), byte(g>>16), byte(g>>8), byte(g))
+	if bs := p.cached[string(key)]; len(bs) > 0 {
 		return bs[0]
 	}
 	return nil
@@ -320,15 +324,24 @@ func WithGroup(h BlockHash, group uint32) []byte {
 // takes is its primary one, with the prefix length it covers; a later one is an extra key to
 // the same block.
 func (p *Pool) insert(h []byte, b *Block, tokens int) {
-	if bytes.Equal(b.Hash, h) || p.holds(h, b) {
+	if bytes.Equal(b.Hash, h) {
 		return
+	}
+	// One lookup serves the check that b does not hold h and the append; the entry is then stored
+	// once. (Looking the key up for the check, again for the append and storing it were three
+	// hashings of a key in a map of millions.)
+	bs := p.cached[string(h)]
+	for _, x := range bs {
+		if x == b {
+			return
+		}
 	}
 	if b.Hash == nil {
 		b.Hash, b.HashTokens = h, tokens
 	} else {
 		b.extra = append(b.extra, h)
 	}
-	p.cached[string(h)] = append(p.cached[string(h)], b)
+	p.cached[string(h)] = append(bs, b)
 }
 
 func (p *Pool) holds(h []byte, b *Block) bool {
@@ -348,21 +361,26 @@ func (p *Pool) evict(b *Block) bool {
 	if b.Hash == nil {
 		return false
 	}
-	for _, h := range append([][]byte{b.Hash}, b.extra...) {
-		k := string(h)
-		bs := p.cached[k]
+	// The hashes that reach b are its primary one, then its extras; each is taken out of the map
+	// by one lookup, and its key string is made only when the entry is stored back.
+	for i := -1; i < len(b.extra); i++ {
+		h := b.Hash
+		if i >= 0 {
+			h = b.extra[i]
+		}
+		bs := p.cached[string(h)]
 		found := false
-		for i, x := range bs {
+		for j, x := range bs {
 			if x == b {
-				bs = append(bs[:i], bs[i+1:]...)
+				bs = append(bs[:j], bs[j+1:]...)
 				found = true
 				break
 			}
 		}
 		if len(bs) == 0 {
-			delete(p.cached, k)
+			delete(p.cached, string(h))
 		} else {
-			p.cached[k] = bs
+			p.cached[string(h)] = bs
 		}
 		if found && p.events != nil {
 			n := len(h) - 4
