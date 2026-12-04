@@ -20,6 +20,8 @@ type lazyLRU struct {
 	numEvictable int
 	next         int
 	generation   int
+	// counters for the benchmarks: heap pops made by evict, those dropped as stale, the most entries held
+	pops, stale, peak int
 }
 
 type lazyChunk struct {
@@ -71,7 +73,11 @@ func (h *lazyLRU) down(i0, n int) {
 		i = j
 	}
 }
-func (h *lazyLRU) push(e lazyEntry) { h.items = append(h.items, e); h.up(len(h.items) - 1) }
+func (h *lazyLRU) push(e lazyEntry) {
+	h.items = append(h.items, e)
+	h.peak = max(h.peak, len(h.items))
+	h.up(len(h.items) - 1)
+}
 func (h *lazyLRU) pop() lazyEntry {
 	n := len(h.items) - 1
 	h.items[0], h.items[n] = h.items[n], h.items[0]
@@ -207,8 +213,10 @@ func (h *lazyLRU) evict(n int, protected map[Key]bool) []Key {
 	var chosen []*lazyChunk
 	for len(h.items) > 0 && len(selected) < n {
 		e := h.pop()
+		h.pops++
 		c := h.m[e.key]
 		if c == nil || !c.evictable || c.rank != e.rank || c.picked {
+			h.stale++
 			continue
 		}
 		if protected[e.key] {
