@@ -66,6 +66,7 @@ func TestExamplesConformToTheSchemas(t *testing.T) {
 		{"result", ex("result.json")},
 		{"point-record", ex("point-record.json")},
 		{"workload", ex("workload-spec.yaml")},
+		{"frame", ex("frame.yaml")},
 		{"trace", ex("trace-header.yaml")},
 		{"scenario", ex("scenario.yaml")},
 		{"scenario", ex("trace-binding.yaml")},

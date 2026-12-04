@@ -18,7 +18,7 @@ import (
 )
 
 // modelledTiers are the secondary tier types TieringOffloadingSpec registers
-// (SecondaryTierFactory.register_tier, vllm/v1/kv_offload/tiering/factory.py:146-174@4ba787ec)
+// (SecondaryTierFactory.register_tier, vllm/v1/kv_offload/tiering/factory.py:146-174@0fda86a3)
 // that the engine builds beside the CPU tier, each run by the connector's TieringOffloadingManager
 // (offloading.Config.Manager). buildOffload refuses every other registered type by name; a type
 // vLLM does not register is refused first, as code_not_visible. surface.json marks exactly these
@@ -31,10 +31,10 @@ var modelledTiers = map[string]bool{"fs": true, "obj": true, "p2p": true}
 // it moves no bytes and reads no clock. Each job between the CPU tier and a secondary tier is
 // reported as a Transfer among the next batch's TransfersStarted: a cascade as a store to the
 // tier's catalog device, a promotion as a load from it, both on the node that holds the CPU tier.
-// Its Tier is vLLM's tier label ("<index>:<type>", tiering/metrics.py:64-66@4ba787ec), its Move.Tier
+// Its Tier is vLLM's tier label ("<index>:<type>", tiering/metrics.py:65-67@0fda86a3), its Move.Tier
 // the device_class the tier block names, and its bytes the job's chunks at the CPU tier's chunk
 // size over every worker's copy (the fs tier reads and writes the primary view's chunks whole,
-// fs/manager.py:168-172). When the simulator reports the transfer done, the job runs (FSTier.Run),
+// fs/manager.py:169-173). When the simulator reports the transfer done, the job runs (FSTier.Run),
 // and the manager collects it at its next call, as vLLM's get_finished_jobs does.
 //
 // Two of the tier's threads are timed by named substitution (inference-sim/inference-sim#2437): a lookup batch
@@ -139,7 +139,7 @@ type peerHost interface {
 type tierFiles struct{ kvtier.FileStore }
 
 // fsKeys are the fs tier's keys in secondary_tiers (FileSystemTierManager.__init__,
-// fs/manager.py:109-120@4ba787ec), and device_class, the simulator's: the catalog device the tier's
+// fs/manager.py:108-119@0fda86a3), and device_class, the simulator's: the catalog device the tier's
 // moves are priced on. type and module_path are the factory's (tiering/factory.py:59-63).
 var fsKeys = map[string]bool{"type": true, "root_dir": true, "n_read_threads": true, "n_write_threads": true,
 	"enable_kv_events": true, "locality": true, "device_class": true}
@@ -196,12 +196,12 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 		if !fsKeys[k] {
 			// vLLM passes every other key to FileSystemTierManager, which takes no such argument
 			// (create_secondary_tier, tiering/factory.py:59-96).
-			return nil, at("%q is not a key of the fs tier (fs/manager.py:109-120@4ba787ec)", k)
+			return nil, at("%q is not a key of the fs tier (fs/manager.py:108-119@0fda86a3)", k)
 		}
 	}
 	root, ok := raw["root_dir"].(string)
 	if !ok || root == "" {
-		return nil, at("root_dir must be stated: FileSystemTierManager requires it (fs/manager.py:113@4ba787ec)")
+		return nil, at("root_dir must be stated: FileSystemTierManager requires it (fs/manager.py:112@0fda86a3)")
 	}
 	for _, k := range []string{"n_read_threads", "n_write_threads"} {
 		if v, stated := raw[k]; stated {
@@ -211,7 +211,7 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 		}
 	}
 	if threads(raw, "n_read_threads")+threads(raw, "n_write_threads") == 0 {
-		// DualQueueThreadPool with no thread runs no job (fs/thread_pool.py:60-112@4ba787ec).
+		// DualQueueThreadPool with no thread runs no job (fs/thread_pool.py:60-112@0fda86a3).
 		return nil, at("n_read_threads and n_write_threads are both 0: no thread would run a job")
 	}
 	var loc kvtier.Locality
@@ -248,7 +248,7 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 }
 
 // tierBackpressure is the tier's detector: the top-level backpressure block and the tier's own merged
-// field by field, the tier's winning (TieringOffloadingSpec.__init__, tiering/spec.py:329-351@4ba787ec),
+// field by field, the tier's winning (TieringOffloadingSpec.__init__, tiering/spec.py:360-382@0fda86a3),
 // then built as the factory builds it. nil when neither states one; a tier that states
 // "backpressure: {}" has a block of defaults, which still names no class and is refused as vLLM
 // refuses it.
@@ -277,7 +277,7 @@ func tierBackpressure(raw, top map[string]any, locality string, clock func() flo
 	return d, nil
 }
 
-// threads is a thread count key, vLLM's default 16 unstated (fs/manager.py:114-115@4ba787ec).
+// threads is a thread count key, vLLM's default 16 unstated (fs/manager.py:113-114@0fda86a3).
 func threads(raw map[string]any, k string) int {
 	if v, ok := raw[k].(int); ok {
 		return v

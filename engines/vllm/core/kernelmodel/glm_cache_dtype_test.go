@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/substratedata"
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
@@ -96,7 +97,7 @@ func TestGLMConfigHashesNameTheArchitecture(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, "models", name, "config.json"))
+		raw, err := testgz.ReadFile(filepath.Join(dir, "models", name, "config.json"))
 		if err != nil {
 			continue
 		}

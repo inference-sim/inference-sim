@@ -467,16 +467,19 @@ type sparseMLABackendRequest struct {
 // cell rather than the 576 bytes "fp8" would hold.
 //
 // FLASHMLA-SPARSE'S OWN DCP CHECKS run after it is chosen, so they refuse the layout rather
-// than pass it to another backend. Its implementation refuses a 16-bit cache under DCP ("DCP
-// for FlashMLA sparse requires an fp8_ds_mla kv-cache", FlashMLASparseImpl.__init__,
-// flashmla_sparse.py:745-751). Its metadata builder (:409-460) refuses four more:
+// than pass it to another backend. They are those of vLLM v0.34.0+0fda86a35419's metadata builder
+// (FlashMLASparseMetadataBuilder.__init__, flashmla_sparse.py:372-496), read from the source (no oracle
+// runs the builder: it allocates device tensors), and bind only where the cache is quantized,
+// since the 16-bit kernel returns the log-sum-exp for every token and pads the gathered heads
+// itself (:462-464); v0.31.0 refused a 16-bit cache and a combine other than ag_rs, which the
+// head no longer does (nothing in the file reads dcp_comm_backend). Three remain:
 //
-//   - a combine other than ag_rs;
-//   - PCP with DCP on a cache that is not fp8_ds_mla, the format its gather upconverts;
-//   - DCP without PCP at 32 or more heads a rank (MIN_HEADS_FOR_BF16_PREFILL, :73), where
-//     the mixed-batch path that returns a log-sum-exp for every row is not taken;
-//   - a layout whose local and DCP-gathered head counts pad to different fp8 decode sizes,
-//     64 up to 64 heads and 128 above (:684-687). Without PCP the gathered count is
+//   - PCP with DCP on a cache that is not fp8_ds_mla, the format its gather upconverts (:457-461);
+//   - DCP without PCP at 32 or more heads a rank (MIN_HEADS_FOR_BF16_PREFILL, :75), on a
+//     quantized cache, where the mixed-batch path that returns a log-sum-exp for every row is
+//     not taken (:465-475);
+//   - a quantized cache whose local and DCP-gathered head counts pad to different fp8 decode
+//     sizes, 64 up to 64 heads and 128 above (:476-496, :733-736). Without PCP the gathered count is
 //     heads x dcp; with PCP it is heads x tp where dcp exceeds pcp, else heads.
 //
 // COVERAGE LIMITS: an "auto" cache is taken as 16-bit, which it is unless the checkpoint
@@ -557,24 +560,18 @@ func sparseMLABackend(r sparseMLABackendRequest) (backend, layout string, err er
 				gathered = r.headsPerRank * r.tp
 			}
 		}
+		// QUANTIZED_DS_MLA_CACHE_FORMATS (flashmla_sparse.py:135-137): what the builder calls an fp8 cache.
+		fp8 := layout == "fp8_ds_mla" || layout == "nvfp4_ds_mla"
 		switch {
-		case !quantized:
-			return "", "", fmt.Errorf("%s runs decode-context parallelism only on a "+
-				"quantized cache, and %q is 16-bit: the engine refuses this layout at startup",
-				backend, cache)
-		case r.dcpComm != DCPAllGatherReduceScatter:
-			return "", "", fmt.Errorf("%s runs decode-context parallelism only with the %q "+
-				"combine, and %q is resolved: the engine refuses this layout at startup",
-				backend, DCPAllGatherReduceScatter, r.dcpComm)
 		case r.pcp > 1 && layout != "fp8_ds_mla":
 			return "", "", fmt.Errorf("%s runs prefill- with decode-context parallelism "+
 				"only on an fp8_ds_mla cache, and this one is %q: the engine refuses this "+
 				"layout at startup", backend, layout)
-		case r.pcp <= 1 && r.headsPerRank >= 32:
-			return "", "", fmt.Errorf("%s runs decode-context parallelism only with fewer "+
+		case fp8 && r.pcp <= 1 && r.headsPerRank >= 32:
+			return "", "", fmt.Errorf("%s runs decode-context parallelism on a quantized cache only with fewer "+
 				"than 32 heads a rank, and this layout puts %d on each: the engine refuses "+
 				"this layout at startup", backend, r.headsPerRank)
-		case padded(r.headsPerRank) != padded(gathered):
+		case fp8 && padded(r.headsPerRank) != padded(gathered):
 			return "", "", fmt.Errorf("%s runs decode-context parallelism only where the "+
 				"local and gathered head counts pad alike, and %d heads a rank pad to %d "+
 				"while the %d gathered pad to %d: the engine refuses this layout at startup",

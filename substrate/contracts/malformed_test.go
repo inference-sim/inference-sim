@@ -17,6 +17,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/connector"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/evaluation"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/kernelimpls"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/measurement"
@@ -69,6 +70,7 @@ func TestEveryLoaderRefusesTheMalformedSet(t *testing.T) {
 		{"LoadMeasurementSources", ex("measurement-sources.yaml"), &measurement.Registry{}, func(p string) error { return ignore(LoadMeasurementSources(p)) }},
 		{"LoadResult (YAML)", ex("result.json"), &result.Result{}, func(p string) error { return ignore(LoadResult(p)) }},
 		{"LoadWorkloadSpec", ex("workload-spec.yaml"), &workload.Spec{}, func(p string) error { return ignore(LoadWorkloadSpec(p)) }},
+		{"LoadFrame", ex("frame.yaml"), &frame.Document{}, func(p string) error { return ignore(LoadFrame(p)) }},
 		{"LoadPointRecord", ex("point-record.json"), &pointrecord.Record{}, func(p string) error { return ignore(LoadPointRecord(p)) }},
 		{"LoadKernelImplTable", ex("kernel-impl-table.json"), &kernelimpls.Table{}, func(p string) error { return ignore(LoadKernelImplTable(p)) }},
 	}
@@ -178,6 +180,7 @@ func TestEveryLoaderReadsEveryFieldItsExampleStates(t *testing.T) {
 		{"LoadMeasurementSources", ex("measurement-sources.yaml"), func(p string) (any, error) { return LoadMeasurementSources(p) }},
 		{"LoadResult", ex("result.json"), func(p string) (any, error) { return LoadResult(p) }},
 		{"LoadWorkloadSpec", ex("workload-spec.yaml"), func(p string) (any, error) { return LoadWorkloadSpec(p) }},
+		{"LoadFrame", ex("frame.yaml"), func(p string) (any, error) { return LoadFrame(p) }},
 		{"LoadPointRecord", ex("point-record.json"), func(p string) (any, error) { return LoadPointRecord(p) }},
 		{"LoadKernelImplTable", ex("kernel-impl-table.json"), func(p string) (any, error) { return LoadKernelImplTable(p) }},
 	}

@@ -1,0 +1,10 @@
+{
+  "description": "Chunked prefill: a 50-token prompt with chunked_prefill_size 16 is prefilled in four chunks, and each chunk's KV is sent as it completes (send_kv_chunk, not last), then the last chunk carries the metadata. A short request shares the batch.",
+  "model": "Qwen/Qwen2.5-0.5B-Instruct", "seed": 0, "vocab_size": 151936, "sampled_token": 13, "device_memory_gib": 80, "step_seconds": 0.01, "overlap": false, "max_steps": 200,
+  "prefill": {"page_size": 1, "max_total_tokens": 256, "max_running_requests": 8, "chunked_prefill_size": 16, "schedule_policy": "fcfs", "disable_radix_cache": false},
+  "decode": {"page_size": 1, "max_total_tokens": 256, "max_running_requests": 8, "schedule_policy": "fcfs", "server_args": {"num_reserved_decode_tokens": 8}},
+  "requests": [
+    {"rid": "a", "arrival_step": 0, "prompt": [101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150], "max_new_tokens": 5, "bootstrap_room": 31, "backend": {"connect_delay": 1, "dest_delay": 1, "transfer_delay": 1}},
+    {"rid": "b", "arrival_step": 0, "prompt": [201, 202, 203, 204, 205, 206, 207, 208, 209], "max_new_tokens": 5, "bootstrap_room": 32, "backend": {"connect_delay": 1, "dest_delay": 1, "transfer_delay": 1}}
+  ]
+}

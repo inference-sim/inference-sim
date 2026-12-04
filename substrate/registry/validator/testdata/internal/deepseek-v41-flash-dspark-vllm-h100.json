@@ -1,0 +1,24 @@
+{
+ "description": "Derived values of an internal deployment measurement: tokens per verify step (1 + spec_decode_num_accepted_tokens / spec_decode_num_drafts, counters summed over the vLLM pods) at each client count. The report gives the five ratios; it does not give the draft counts, so the levels are pooled with equal weight.",
+ "model": "deepseek-v4.1-flash",
+ "speculative_method": "dspark",
+ "num_spec_tokens": 3,
+ "engine": "vllm",
+ "engine_image": "unrecorded: the report names vLLM 0.32.0 and no image",
+ "hardware": "h100",
+ "settings": {
+  "draft_sample_method": "probabilistic",
+  "rejection_sample_method": "standard"
+ },
+ "workload": "agentic coding replay",
+ "levels": [
+  {"clients": 8, "tokens_per_step": 2.19},
+  {"clients": 16, "tokens_per_step": 2.18},
+  {"clients": 32, "tokens_per_step": 2.16},
+  {"clients": 64, "tokens_per_step": 2.22},
+  {"clients": 128, "tokens_per_step": 2.18}
+ ],
+ "disaggregated_check": {"decode_pod_tokens_per_step": [2.15, 2.25], "note": "a prefill/decode variant of the same deployment; recorded, not pooled"},
+ "thinking": "on",
+ "category": "coding"
+}

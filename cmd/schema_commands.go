@@ -112,6 +112,13 @@ var validators = map[string]func(path string) (findings []string, err error){
 		}
 		return problemLines(r.Validate().Errors()), nil
 	},
+	"frame": func(path string) ([]string, error) {
+		f, err := contracts.LoadFrame(path)
+		if err != nil {
+			return nil, err
+		}
+		return problemLines(f.Validate().Errors()), nil
+	},
 	"workload": func(path string) ([]string, error) {
 		w, err := contracts.LoadWorkloadSpec(path)
 		if err != nil {

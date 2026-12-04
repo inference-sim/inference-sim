@@ -70,7 +70,7 @@ func decodeStep(m *Model) time.Duration {
 
 // The resolution reaches the kernel and the results file: a command-line imbalance slows an
 // expert-parallel step, and the record names the layer that supplied it. With nothing
-// stated the step is the evenly loaded one and the record says why.
+// stated the step is priced by the balls-in-bins default and the record says why.
 func TestRoutingResolvesPerPoolAndIsRecorded(t *testing.T) {
 	reg := registryWith(t, "sensitivity")
 	even := openWith(t, reg, RoutingOverrides{})

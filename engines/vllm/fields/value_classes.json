@@ -6,6 +6,42 @@
  },
  "limits": "Comparisons are found where the field, or a name the same function assigned from it, is compared with a literal: ==, !=, <, <=, >, >=, in, not in, is None, is not None, and a bare truth test. A value passed to another function, stored in a container or computed before the comparison is not followed. A comparison with another field is listed under relations and is not a class edge. The classes under-approximate what the engine does with the field: a field read by name through a helper that takes the name as a string (for example _scheduler_config_int(vllm_config, \"max_num_batched_tokens\", 0)), and a threshold produced by min, range or arithmetic, are not found, so a field with one class is one that no scanned comparison singles out, not one the engine treats alike at every value.",
  "fields": {
+  "CUDA_LAUNCH_BLOCKING": {
+   "value_classes": {
+    "type": "enumerated",
+    "covered": [
+     "0",
+     "1"
+    ]
+   },
+   "basis": {
+    "kind": "open",
+    "classes": [
+     {
+      "other": true,
+      "compared_at": [],
+      "covered_by": [
+       "kerneltests/launch_blocking_test.go"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": "0",
+      "trace": "kerneltests/launch_blocking_test.go",
+      "reviewed": true
+     },
+     {
+      "value": "1",
+      "trace": "kerneltests/launch_blocking_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "CUDA_LAUNCH_BLOCKING"
+   }
+  },
   "HF_HUB_CACHE": {
    "value_classes": {
     "type": "enumerated",
@@ -2768,6 +2804,167 @@
     "name": "compilation_config.max_cudagraph_capture_size"
    }
   },
+  "cp_kv_cache_interleave_size": {
+   "value_classes": {
+    "type": "numeric",
+    "thresholds": [
+     {
+      "value": 1,
+      "closed": "above"
+     },
+     {
+      "value": 2,
+      "closed": "above"
+     }
+    ],
+    "covered_classes": [
+     1,
+     2
+    ]
+   },
+   "basis": {
+    "kind": "numeric",
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": 1,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [
+       "vllm/v1/attention/backends/mla/flashattn_mla.py:145",
+       "vllm/v1/attention/backends/mla/flashinfer_mla.py:156",
+       "vllm/v1/attention/backends/mla/flashmla_sparse.py:389",
+       "vllm/v1/attention/backends/mla/rocm_aiter_mla.py:708"
+      ],
+      "covered_by": []
+     },
+     {
+      "lo": 1,
+      "hi": 2,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [
+       "vllm/v1/attention/backends/mla/flashattn_mla.py:145",
+       "vllm/v1/attention/backends/mla/flashinfer_mla.py:156",
+       "vllm/v1/attention/backends/mla/flashmla_sparse.py:389",
+       "vllm/v1/attention/backends/mla/rocm_aiter_mla.py:708",
+       "vllm/v1/worker/cp_utils.py:45"
+      ],
+      "covered_by": [
+       "core/sched/testdata/golden-dcp/fuzz-dcp-0.json",
+       "core/sched/testdata/golden-dcp/fuzz-dcp-1.json"
+      ]
+     },
+     {
+      "lo": 2,
+      "hi": null,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [
+       "vllm/v1/attention/backends/mla/flashattn_mla.py:145",
+       "vllm/v1/attention/backends/mla/flashinfer_mla.py:156",
+       "vllm/v1/attention/backends/mla/flashmla_sparse.py:389",
+       "vllm/v1/attention/backends/mla/rocm_aiter_mla.py:708",
+       "vllm/v1/worker/cp_utils.py:45"
+      ],
+      "covered_by": [
+       "core/sched/testdata/golden-dcp/fuzz-dcp-3.json"
+      ]
+     }
+    ],
+    "relations": [
+     {
+      "at": "vllm/config/vllm.py:3673",
+      "expr": "self.parallel_config.cp_kv_cache_interleave_size != self.parallel_config.dcp_kv_cache_interleave_size",
+      "with": "self.parallel_config.dcp_kv_cache_interleave_size"
+     },
+     {
+      "at": "vllm/config/vllm.py:3693",
+      "expr": "self.parallel_config.cp_kv_cache_interleave_size != local_block_size",
+      "with": "local_block_size"
+     },
+     {
+      "at": "vllm/config/vllm.py:3718",
+      "expr": "self.parallel_config.cp_kv_cache_interleave_size <= block_size",
+      "with": "block_size"
+     }
+    ],
+    "sites": [
+     {
+      "at": "vllm/engine/arg_utils.py:2629",
+      "expr": "self.cp_kv_cache_interleave_size is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/engine/arg_utils.py:2633",
+      "expr": "self.cp_kv_cache_interleave_size is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/flashattn_mla.py:145",
+      "expr": "interleave_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/flashinfer_mla.py:156",
+      "expr": "interleave_size != 1",
+      "op": "NotEq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/flashmla_sparse.py:389",
+      "expr": "parallel_config.cp_kv_cache_interleave_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/rocm_aiter_mla.py:708",
+      "expr": "cp_interleave != 1",
+      "op": "NotEq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/cp_utils.py:45",
+      "expr": "interleave_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": 1,
+      "trace": "core/sched/testdata/golden-dcp/fuzz-dcp-0.json"
+     },
+     {
+      "value": 1,
+      "trace": "core/sched/testdata/golden-dcp/fuzz-dcp-1.json"
+     },
+     {
+      "value": 2,
+      "trace": "core/sched/testdata/golden-dcp/fuzz-dcp-3.json"
+     }
+    ],
+    "name": "cp_kv_cache_interleave_size"
+   }
+  },
   "cpu_offload_gb": {
    "value_classes": {
     "type": "numeric",
@@ -5002,6 +5199,1550 @@
      }
     ],
     "name": "data_parallel_size_local"
+   }
+  },
+  "dcp_comm_backend": {
+   "value_classes": {
+    "type": "enumerated",
+    "values": [
+     "ag_rs",
+     "a2a"
+    ],
+    "covered": [
+     "a2a",
+     "ag_rs"
+    ]
+   },
+   "basis": {
+    "kind": "enumerated",
+    "classes": [
+     {
+      "values": [
+       "a2a"
+      ],
+      "compared_at": [
+       "vllm/model_executor/layers/sparse_attn_indexer.py:1379",
+       "vllm/v1/attention/backends/flash_attn.py:1253",
+       "vllm/v1/attention/backends/flashinfer.py:1029",
+       "vllm/v1/attention/backends/flashinfer.py:2335",
+       "vllm/v1/attention/ops/dcp.py:1649"
+      ],
+      "covered_by": [
+       "core/lowering/testdata/vllm_dcp.json"
+      ]
+     },
+     {
+      "values": [
+       "ag_rs"
+      ],
+      "compared_at": [
+       "vllm/v1/worker/gpu/pcp_manager.py:211"
+      ],
+      "covered_by": [
+       "core/lowering/testdata/vllm_dcp.json"
+      ]
+     },
+     {
+      "unset": true,
+      "compared_at": [
+       "vllm/config/parallel.py:817"
+      ],
+      "covered_by": []
+     }
+    ],
+    "enumeration": [
+     "ag_rs",
+     "a2a"
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/config/parallel.py:817",
+      "expr": "self.dcp_comm_backend is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/sparse_attn_indexer.py:1379",
+      "expr": "parallel_config.dcp_comm_backend == \"a2a\"",
+      "op": "Eq",
+      "values": [
+       "a2a"
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/flash_attn.py:1253",
+      "expr": "vllm_config.parallel_config.dcp_comm_backend == \"a2a\"",
+      "op": "Eq",
+      "values": [
+       "a2a"
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/flashinfer.py:1029",
+      "expr": "vllm_config.parallel_config.dcp_comm_backend == \"a2a\"",
+      "op": "Eq",
+      "values": [
+       "a2a"
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/flashinfer.py:2335",
+      "expr": "vllm_config.parallel_config.dcp_comm_backend == \"a2a\"",
+      "op": "Eq",
+      "values": [
+       "a2a"
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/ops/dcp.py:1649",
+      "expr": "parallel_config.dcp_comm_backend == \"a2a\"",
+      "op": "Eq",
+      "values": [
+       "a2a"
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/pcp_manager.py:211",
+      "expr": "parallel_config.dcp_comm_backend != \"ag_rs\"",
+      "op": "NotEq",
+      "values": [
+       "ag_rs"
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": "ag_rs",
+      "trace": "core/lowering/testdata/vllm_dcp.json",
+      "reviewed": true
+     },
+     {
+      "value": "a2a",
+      "trace": "core/lowering/testdata/vllm_dcp.json",
+      "reviewed": true
+     }
+    ],
+    "name": "dcp_comm_backend"
+   }
+  },
+  "dcp_kv_cache_interleave_size": {
+   "value_classes": {
+    "type": "numeric",
+    "thresholds": [
+     {
+      "value": 2,
+      "closed": "above"
+     }
+    ],
+    "covered_classes": [
+     0,
+     1
+    ]
+   },
+   "basis": {
+    "kind": "numeric",
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": 2,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [
+       "vllm/config/vllm.py:3672"
+      ],
+      "covered_by": [
+       "core/lowering/testdata/vllm_dcp.json"
+      ]
+     },
+     {
+      "lo": 2,
+      "hi": null,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [
+       "vllm/config/vllm.py:3672"
+      ],
+      "covered_by": [
+       "core/lowering/testdata/vllm_dcp.json"
+      ]
+     }
+    ],
+    "relations": [
+     {
+      "at": "vllm/config/vllm.py:3673",
+      "expr": "self.parallel_config.cp_kv_cache_interleave_size != self.parallel_config.dcp_kv_cache_interleave_size",
+      "with": "self.parallel_config.cp_kv_cache_interleave_size"
+     }
+    ],
+    "sites": [
+     {
+      "at": "vllm/config/vllm.py:3672",
+      "expr": "self.parallel_config.dcp_kv_cache_interleave_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": 1,
+      "trace": "core/lowering/testdata/vllm_dcp.json",
+      "reviewed": true
+     },
+     {
+      "value": 4,
+      "trace": "core/lowering/testdata/vllm_dcp.json",
+      "reviewed": true
+     }
+    ],
+    "name": "dcp_kv_cache_interleave_size"
+   }
+  },
+  "dcp_q_replicate": {
+   "value_classes": {
+    "type": "boolean",
+    "covered": [
+     "false",
+     "true"
+    ]
+   },
+   "basis": {
+    "kind": "boolean",
+    "classes": [
+     {
+      "values": [
+       false,
+       true
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/lowering/testdata/vllm_dcp.json"
+      ]
+     },
+     {
+      "unset": true,
+      "compared_at": [
+       "vllm/config/parallel.py:819"
+      ],
+      "covered_by": []
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/config/parallel.py:819",
+      "expr": "self.dcp_q_replicate is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": true,
+      "trace": "core/lowering/testdata/vllm_dcp.json",
+      "reviewed": true
+     },
+     {
+      "value": false,
+      "trace": "core/lowering/testdata/vllm_dcp.json",
+      "reviewed": true
+     }
+    ],
+    "name": "dcp_q_replicate"
+   }
+  },
+  "decode_context_parallel_size": {
+   "value_classes": {
+    "type": "numeric",
+    "thresholds": [
+     {
+      "value": 2,
+      "closed": "above"
+     },
+     {
+      "value": 8,
+      "closed": "above"
+     },
+     {
+      "value": 9,
+      "closed": "above"
+     },
+     {
+      "value": 17,
+      "closed": "above"
+     }
+    ],
+    "covered_classes": [
+     1,
+     2,
+     3
+    ]
+   },
+   "basis": {
+    "kind": "numeric",
+    "numeric_type": "int",
+    "domain": {
+     "lo": 1,
+     "lo_closed": true,
+     "hi": null,
+     "hi_closed": false
+    },
+    "classes": [
+     {
+      "lo": 1,
+      "hi": 2,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [
+       "vllm/config/model.py:1670",
+       "vllm/config/parallel.py:837",
+       "vllm/config/vllm.py:1314",
+       "vllm/config/vllm.py:1667",
+       "vllm/config/vllm.py:1962",
+       "vllm/config/vllm.py:3321",
+       "vllm/config/vllm.py:3670",
+       "vllm/config/vllm.py:3716",
+       "vllm/config/vllm.py:3741",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:1214",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:1215",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2906",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2949",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2979",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2993",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:3008",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:937",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/connector.py:126",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/connector.py:425",
+       "vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:183",
+       "vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:234",
+       "vllm/model_executor/kernels/attention/dsa/dcp_indexer_cutedsl.py:219",
+       "vllm/model_executor/kernels/attention/dsa/dcp_indexer_cutedsl.py:616",
+       "vllm/model_executor/layers/attention/mla_attention.py:2202",
+       "vllm/model_executor/layers/attention/mla_attention.py:2491",
+       "vllm/model_executor/layers/attention/sparse_mla_attention.py:445",
+       "vllm/model_executor/layers/attention/sparse_mla_attention.py:959",
+       "vllm/model_executor/layers/sparse_attn_indexer.py:1372",
+       "vllm/model_executor/layers/sparse_attn_indexer.py:1377",
+       "vllm/model_executor/layers/sparse_attn_indexer.py:1412",
+       "vllm/model_executor/layers/sparse_attn_indexer.py:1431",
+       "vllm/model_executor/layers/sparse_attn_indexer.py:1577",
+       "vllm/model_executor/models/config.py:1779",
+       "vllm/model_executor/models/config.py:518",
+       "vllm/model_executor/models/config.py:788",
+       "vllm/model_executor/models/deepseek_v2.py:1014",
+       "vllm/models/deepseek_v41/amd/model.py:207",
+       "vllm/models/deepseek_v41/nvidia/model.py:839",
+       "vllm/models/deepseek_v41/nvidia/model.py:863",
+       "vllm/models/deepseek_v41/nvidia/specialized_decode/__init__.py:191",
+       "vllm/models/deepseek_v41/nvidia/specialized_decode/__init__.py:97",
+       "vllm/models/dots3_note/nvidia/model.py:398",
+       "vllm/models/glm5next/amd/sparse_indexer.py:785",
+       "vllm/models/hy_v4/nvidia/model.py:293",
+       "vllm/models/kimi_k3/amd/dsa.py:477",
+       "vllm/models/kimi_k3/amd/specialized_decode/runtime/__init__.py:273",
+       "vllm/models/kimi_k3/nvidia/dsa.py:589",
+       "vllm/models/kimi_k3/nvidia/mla.py:1110",
+       "vllm/models/kimi_k3/nvidia/mla.py:382",
+       "vllm/models/kimi_k3/nvidia/mla.py:720",
+       "vllm/models/kimi_k3/nvidia/mla.py:727",
+       "vllm/models/kimi_k3/nvidia/model.py:1033",
+       "vllm/models/kimi_k3/nvidia/ops/dcp_topk_merge/__init__.py:57",
+       "vllm/models/kimi_k3/nvidia/specialized_decode/drafter/model.py:201",
+       "vllm/models/minimax_m3/amd/specialized_decode/runtime/spec.py:33",
+       "vllm/models/minimax_m3/nvidia/indexer_nvfp4_decode_cp.py:489",
+       "vllm/models/minimax_m3/nvidia/specialized_decode/__init__.py:175",
+       "vllm/models/mistral/mistral_large4/amd/specialized_decode/runtime/spec.py:47",
+       "vllm/models/muse_spark/amd/model.py:126",
+       "vllm/models/muse_spark/common/ops/fused_qk_norm_rope_kv.py:30",
+       "vllm/models/qwen4_exp/amd/qsa.py:412",
+       "vllm/models/qwen4_exp/nvidia/qsa.py:515",
+       "vllm/models/step5/nvidia/sparse_attention.py:410",
+       "vllm/platforms/rocm.py:412",
+       "vllm/v1/attention/backend.py:691",
+       "vllm/v1/attention/backend.py:857",
+       "vllm/v1/attention/backends/flash_attn.py:1252",
+       "vllm/v1/attention/backends/flash_attn.py:178",
+       "vllm/v1/attention/backends/flashinfer.py:1317",
+       "vllm/v1/attention/backends/flashinfer.py:1376",
+       "vllm/v1/attention/backends/flashinfer.py:138",
+       "vllm/v1/attention/backends/flashinfer.py:2334",
+       "vllm/v1/attention/backends/flashinfer.py:695",
+       "vllm/v1/attention/backends/mla/flashattn_mla_sparse.py:114",
+       "vllm/v1/attention/backends/mla/flashattn_mla_sparse.py:340",
+       "vllm/v1/attention/backends/mla/flashinfer_mla.py:156",
+       "vllm/v1/attention/backends/mla/flashinfer_mla_sparse.py:143",
+       "vllm/v1/attention/backends/mla/flashinfer_mla_sparse.py:519",
+       "vllm/v1/attention/backends/mla/flashmla_sparse.py:464",
+       "vllm/v1/attention/backends/mla/flashmla_sparse.py:826",
+       "vllm/v1/attention/backends/mla/indexer.py:1053",
+       "vllm/v1/attention/backends/mla/indexer.py:1139",
+       "vllm/v1/attention/backends/mla/indexer.py:1158",
+       "vllm/v1/attention/backends/mla/indexer.py:1178",
+       "vllm/v1/attention/backends/mla/indexer.py:1629",
+       "vllm/v1/attention/backends/mla/indexer.py:1921",
+       "vllm/v1/attention/backends/mla/indexer.py:568",
+       "vllm/v1/attention/backends/mla/indexer.py:570",
+       "vllm/v1/attention/backends/mla/indexer.py:997",
+       "vllm/v1/attention/backends/mla/rocm_aiter_mla.py:705",
+       "vllm/v1/attention/backends/mla/rocm_aiter_mla_sparse.py:837",
+       "vllm/v1/attention/backends/mla/sparse_utils.py:298",
+       "vllm/v1/attention/backends/mla/sparse_utils.py:322",
+       "vllm/v1/attention/backends/mla/sparse_utils.py:378",
+       "vllm/v1/attention/ops/dcp.py:288",
+       "vllm/v1/attention/selector.py:177",
+       "vllm/v1/core/single_type_kv_cache_manager.py:1137",
+       "vllm/v1/core/single_type_kv_cache_manager.py:134",
+       "vllm/v1/executor/cuda_checkpoint_executor.py:86",
+       "vllm/v1/hisparse/runtime.py:301",
+       "vllm/v1/worker/cp_utils.py:50",
+       "vllm/v1/worker/gpu/model_runner.py:2027",
+       "vllm/v1/worker/gpu/model_runner.py:277",
+       "vllm/v1/worker/gpu/model_runner.py:676",
+       "vllm/v1/worker/gpu/pcp_manager.py:186",
+       "vllm/v1/worker/gpu/pcp_manager.py:192",
+       "vllm/v1/worker/gpu/pcp_manager.py:210",
+       "vllm/v1/worker/gpu/pcp_manager.py:917",
+       "vllm/v1/worker/gpu/spec_decode/speculator.py:537",
+       "vllm/v1/worker/gpu/ubatch_utils.py:330",
+       "vllm/v1/worker/gpu/ubatch_utils.py:349",
+       "vllm/v1/worker/gpu_worker.py:915"
+      ],
+      "covered_by": []
+     },
+     {
+      "lo": 2,
+      "hi": 8,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [
+       "vllm/config/model.py:1670",
+       "vllm/config/parallel.py:837",
+       "vllm/config/vllm.py:1314",
+       "vllm/config/vllm.py:1667",
+       "vllm/config/vllm.py:1962",
+       "vllm/config/vllm.py:3321",
+       "vllm/config/vllm.py:3670",
+       "vllm/config/vllm.py:3716",
+       "vllm/config/vllm.py:3741",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:1214",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:1215",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2906",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2949",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2979",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2993",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:3008",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:937",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/connector.py:126",
+       "vllm/distributed/kv_transfer/kv_connector/v1/nixl/connector.py:425",
+       "vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:183",
+       "vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:234",
+       "vllm/model_executor/kernels/attention/dsa/dcp_indexer_cutedsl.py:219",
+       "vllm/model_executor/kernels/attention/dsa/dcp_indexer_cutedsl.py:616",
+       "vllm/model_executor/layers/attention/mla_attention.py:2202",
+       "vllm/model_executor/layers/attention/mla_attention.py:2491",
+       "vllm/model_executor/layers/attention/sparse_mla_attention.py:445",
+       "vllm/model_executor/layers/attention/sparse_mla_attention.py:959",
+       "vllm/model_executor/layers/sparse_attn_indexer.py:1372",
+       "vllm/model_executor/layers/sparse_attn_indexer.py:1377",
+       "vllm/model_executor/layers/sparse_attn_indexer.py:1412",
+       "vllm/model_executor/layers/sparse_attn_indexer.py:1431",
+       "vllm/model_executor/layers/sparse_attn_indexer.py:1577",
+       "vllm/model_executor/models/config.py:1779",
+       "vllm/model_executor/models/config.py:518",
+       "vllm/model_executor/models/config.py:788",
+       "vllm/model_executor/models/deepseek_v2.py:1014",
+       "vllm/models/deepseek_v41/amd/model.py:207",
+       "vllm/models/deepseek_v41/nvidia/model.py:839",
+       "vllm/models/deepseek_v41/nvidia/model.py:863",
+       "vllm/models/deepseek_v41/nvidia/specialized_decode/__init__.py:191",
+       "vllm/models/deepseek_v41/nvidia/specialized_decode/__init__.py:97",
+       "vllm/models/dots3_note/nvidia/model.py:398",
+       "vllm/models/glm5next/amd/sparse_indexer.py:785",
+       "vllm/models/hy_v4/nvidia/model.py:293",
+       "vllm/models/kimi_k3/amd/dsa.py:477",
+       "vllm/models/kimi_k3/amd/linear.py:178",
+       "vllm/models/kimi_k3/amd/specialized_decode/runtime/__init__.py:273",
+       "vllm/models/kimi_k3/nvidia/dsa.py:589",
+       "vllm/models/kimi_k3/nvidia/mla.py:1110",
+       "vllm/models/kimi_k3/nvidia/mla.py:382",
+       "vllm/models/kimi_k3/nvidia/mla.py:720",
+       "vllm/models/kimi_k3/nvidia/mla.py:727",
+       "vllm/models/kimi_k3/nvidia/model.py:1033",
+       "vllm/models/kimi_k3/nvidia/ops/dcp_topk_merge/__init__.py:57",
+       "vllm/models/kimi_k3/nvidia/specialized_decode/drafter/model.py:201",
+       "vllm/models/minimax_m3/amd/specialized_decode/runtime/spec.py:33",
+       "vllm/models/minimax_m3/nvidia/indexer_nvfp4_decode_cp.py:489",
+       "vllm/models/minimax_m3/nvidia/specialized_decode/__init__.py:175",
+       "vllm/models/mistral/mistral_large4/amd/specialized_decode/runtime/spec.py:47",
+       "vllm/models/muse_spark/amd/model.py:126",
+       "vllm/models/muse_spark/common/ops/fused_qk_norm_rope_kv.py:30",
+       "vllm/models/qwen4_exp/amd/qsa.py:412",
+       "vllm/models/qwen4_exp/nvidia/qsa.py:515",
+       "vllm/models/step5/nvidia/sparse_attention.py:410",
+       "vllm/platforms/rocm.py:412",
+       "vllm/v1/attention/backend.py:691",
+       "vllm/v1/attention/backend.py:857",
+       "vllm/v1/attention/backends/flash_attn.py:1252",
+       "vllm/v1/attention/backends/flash_attn.py:178",
+       "vllm/v1/attention/backends/flashinfer.py:1317",
+       "vllm/v1/attention/backends/flashinfer.py:1376",
+       "vllm/v1/attention/backends/flashinfer.py:138",
+       "vllm/v1/attention/backends/flashinfer.py:2334",
+       "vllm/v1/attention/backends/flashinfer.py:695",
+       "vllm/v1/attention/backends/mla/flashattn_mla_sparse.py:114",
+       "vllm/v1/attention/backends/mla/flashattn_mla_sparse.py:340",
+       "vllm/v1/attention/backends/mla/flashinfer_mla.py:156",
+       "vllm/v1/attention/backends/mla/flashinfer_mla_sparse.py:143",
+       "vllm/v1/attention/backends/mla/flashinfer_mla_sparse.py:519",
+       "vllm/v1/attention/backends/mla/flashmla_sparse.py:464",
+       "vllm/v1/attention/backends/mla/flashmla_sparse.py:826",
+       "vllm/v1/attention/backends/mla/indexer.py:1053",
+       "vllm/v1/attention/backends/mla/indexer.py:1139",
+       "vllm/v1/attention/backends/mla/indexer.py:1158",
+       "vllm/v1/attention/backends/mla/indexer.py:1178",
+       "vllm/v1/attention/backends/mla/indexer.py:1629",
+       "vllm/v1/attention/backends/mla/indexer.py:1921",
+       "vllm/v1/attention/backends/mla/indexer.py:568",
+       "vllm/v1/attention/backends/mla/indexer.py:570",
+       "vllm/v1/attention/backends/mla/indexer.py:997",
+       "vllm/v1/attention/backends/mla/rocm_aiter_mla.py:705",
+       "vllm/v1/attention/backends/mla/rocm_aiter_mla_sparse.py:837",
+       "vllm/v1/attention/backends/mla/sparse_utils.py:298",
+       "vllm/v1/attention/backends/mla/sparse_utils.py:322",
+       "vllm/v1/attention/backends/mla/sparse_utils.py:378",
+       "vllm/v1/attention/ops/dcp.py:288",
+       "vllm/v1/attention/selector.py:177",
+       "vllm/v1/core/single_type_kv_cache_manager.py:1137",
+       "vllm/v1/core/single_type_kv_cache_manager.py:134",
+       "vllm/v1/executor/cuda_checkpoint_executor.py:86",
+       "vllm/v1/hisparse/runtime.py:301",
+       "vllm/v1/worker/cp_utils.py:50",
+       "vllm/v1/worker/gpu/model_runner.py:2027",
+       "vllm/v1/worker/gpu/model_runner.py:277",
+       "vllm/v1/worker/gpu/model_runner.py:676",
+       "vllm/v1/worker/gpu/pcp_manager.py:186",
+       "vllm/v1/worker/gpu/pcp_manager.py:192",
+       "vllm/v1/worker/gpu/pcp_manager.py:210",
+       "vllm/v1/worker/gpu/pcp_manager.py:917",
+       "vllm/v1/worker/gpu/spec_decode/speculator.py:537",
+       "vllm/v1/worker/gpu/ubatch_utils.py:330",
+       "vllm/v1/worker/gpu/ubatch_utils.py:349",
+       "vllm/v1/worker/gpu_worker.py:915"
+      ],
+      "covered_by": [
+       "core/sched/testdata/golden-dcp/dcp-2-tp2-startup-fits.json"
+      ]
+     },
+     {
+      "lo": 8,
+      "hi": 9,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [
+       "vllm/models/kimi_k3/amd/linear.py:178"
+      ],
+      "covered_by": [
+       "core/sched/testdata/golden-dcp/dcp-8-tp8-startup-fits.json"
+      ]
+     },
+     {
+      "lo": 9,
+      "hi": 17,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [
+       "vllm/models/kimi_k3/amd/linear.py:178",
+       "vllm/models/kimi_k3/nvidia/ops/dcp_topk_merge/__init__.py:58"
+      ],
+      "covered_by": [
+       "core/sched/testdata/golden-dcp/dcp-16-tp16-startup-fits.json"
+      ]
+     },
+     {
+      "lo": 17,
+      "hi": null,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [
+       "vllm/models/kimi_k3/nvidia/ops/dcp_topk_merge/__init__.py:58"
+      ],
+      "covered_by": []
+     }
+    ],
+    "relations": [
+     {
+      "at": "vllm/config/model.py:1682",
+      "expr": "decode_context_parallel_size > max_dcp_size",
+      "with": "max_dcp_size"
+     },
+     {
+      "at": "vllm/config/parallel.py:763",
+      "expr": "dcp not in (1, pcp, tp * pcp)",
+      "with": "(1, pcp, tp * pcp)"
+     },
+     {
+      "at": "vllm/config/vllm.py:1662",
+      "expr": "dcp_size in (1, transfer_tp_size)",
+      "with": "(1, transfer_tp_size)"
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2943",
+      "expr": "self.dcp_size != remote_dcp_size",
+      "with": "remote_dcp_size"
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/connector.py:127",
+      "expr": "dcp_size != pcp_size",
+      "with": "pcp_size"
+     },
+     {
+      "at": "vllm/v1/worker/gpu/spec_decode/dspark/config.py:161",
+      "expr": "dcp_size not in (1, pcp_size)",
+      "with": "(1, pcp_size)"
+     },
+     {
+      "at": "vllm/v1/worker/gpu/spec_decode/speculator.py:174",
+      "expr": "dcp != parallel_config.decode_context_parallel_size",
+      "with": "dcp"
+     }
+    ],
+    "sites": [
+     {
+      "at": "vllm/config/model.py:1670",
+      "expr": "decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/config/parallel.py:837",
+      "expr": "self.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/config/vllm.py:1314",
+      "expr": "self.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/config/vllm.py:1667",
+      "expr": "dcp_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/config/vllm.py:1962",
+      "expr": "self.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/config/vllm.py:3321",
+      "expr": "self.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/config/vllm.py:3670",
+      "expr": "dcp_size <= 1",
+      "op": "LtE",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/config/vllm.py:3716",
+      "expr": "self.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/config/vllm.py:3741",
+      "expr": "self.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:937",
+      "expr": "self.dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:1214",
+      "expr": "local_dcp_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:1215",
+      "expr": "local_dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2906",
+      "expr": "self.dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2949",
+      "expr": "self.dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2979",
+      "expr": "self.dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:2993",
+      "expr": "self.dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:3008",
+      "expr": "self.dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/connector.py:126",
+      "expr": "dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/connector.py:425",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:183",
+      "expr": "parallel_config.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:234",
+      "expr": "parallel_config.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/kernels/attention/dsa/dcp_indexer_cutedsl.py:219",
+      "expr": "dcp_world_size <= 1",
+      "op": "LtE",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/kernels/attention/dsa/dcp_indexer_cutedsl.py:616",
+      "expr": "dcp_world_size <= 1",
+      "op": "LtE",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/attention/mla_attention.py:2202",
+      "expr": "parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/attention/mla_attention.py:2491",
+      "expr": "parallel_config.decode_context_parallel_size <= 1",
+      "op": "LtE",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/attention/sparse_mla_attention.py:445",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/attention/sparse_mla_attention.py:959",
+      "expr": "parallel_config.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/sparse_attn_indexer.py:1372",
+      "expr": "self.dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/sparse_attn_indexer.py:1377",
+      "expr": "self.dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/sparse_attn_indexer.py:1412",
+      "expr": "self.dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/sparse_attn_indexer.py:1431",
+      "expr": "self.dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/sparse_attn_indexer.py:1577",
+      "expr": "self.dcp_world_size <= 1",
+      "op": "LtE",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:518",
+      "expr": "parallel.decode_context_parallel_size != 1",
+      "op": "NotEq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:788",
+      "expr": "parallel.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:1779",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/deepseek_v2.py:1014",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/amd/model.py:207",
+      "expr": "parallel_config.decode_context_parallel_size != 1",
+      "op": "NotEq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/model.py:839",
+      "expr": "self.parallel_config.decode_context_parallel_size != 1",
+      "op": "NotEq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/model.py:863",
+      "expr": "self.parallel_config.decode_context_parallel_size != 1",
+      "op": "NotEq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/specialized_decode/__init__.py:97",
+      "expr": "parallel.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/specialized_decode/__init__.py:191",
+      "expr": "parallel.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/dots3_note/nvidia/model.py:398",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/glm5next/amd/sparse_indexer.py:785",
+      "expr": "cfg.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/hy_v4/nvidia/model.py:293",
+      "expr": "parallel_config.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/amd/dsa.py:477",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/amd/linear.py:178",
+      "expr": "parallel.decode_context_parallel_size != 8",
+      "op": "NotEq",
+      "values": [
+       8
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/amd/specialized_decode/runtime/__init__.py:273",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size != 1",
+      "op": "NotEq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/dsa.py:589",
+      "expr": "dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/mla.py:382",
+      "expr": "self.dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/mla.py:720",
+      "expr": "self.dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/mla.py:727",
+      "expr": "self.dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/mla.py:1110",
+      "expr": "self.dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/model.py:1033",
+      "expr": "parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/ops/dcp_topk_merge/__init__.py:57",
+      "expr": "world_size <= 1",
+      "op": "LtE",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/ops/dcp_topk_merge/__init__.py:58",
+      "expr": "world_size > MAX_WORLD_SIZE",
+      "op": "Gt",
+      "values": [
+       16
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/specialized_decode/drafter/model.py:201",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/minimax_m3/amd/specialized_decode/runtime/spec.py:33",
+      "expr": "pc.decode_context_parallel_size != 1",
+      "op": "NotEq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/minimax_m3/nvidia/indexer_nvfp4_decode_cp.py:489",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/minimax_m3/nvidia/specialized_decode/__init__.py:175",
+      "expr": "parallel.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/mistral/mistral_large4/amd/specialized_decode/runtime/spec.py:47",
+      "expr": "pc.decode_context_parallel_size != 1",
+      "op": "NotEq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/muse_spark/amd/model.py:126",
+      "expr": "pc.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/muse_spark/common/ops/fused_qk_norm_rope_kv.py:30",
+      "expr": "parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/qwen4_exp/amd/qsa.py:412",
+      "expr": "parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/qwen4_exp/nvidia/qsa.py:515",
+      "expr": "parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/models/step5/nvidia/sparse_attention.py:410",
+      "expr": "config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/platforms/rocm.py:412",
+      "expr": "parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backend.py:691",
+      "expr": "self.vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backend.py:857",
+      "expr": "config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/flash_attn.py:178",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size != 1",
+      "op": "NotEq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/flash_attn.py:1252",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/flashinfer.py:138",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/flashinfer.py:695",
+      "expr": "pc.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/flashinfer.py:1317",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/flashinfer.py:1376",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/flashinfer.py:2334",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/flashattn_mla_sparse.py:114",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/flashattn_mla_sparse.py:340",
+      "expr": "dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/flashinfer_mla.py:156",
+      "expr": "dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/flashinfer_mla_sparse.py:143",
+      "expr": "parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/flashinfer_mla_sparse.py:519",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size <= 1",
+      "op": "LtE",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/flashmla_sparse.py:464",
+      "expr": "parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/flashmla_sparse.py:826",
+      "expr": "parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/indexer.py:568",
+      "expr": "dcp_world > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/indexer.py:570",
+      "expr": "dcp_world > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/indexer.py:997",
+      "expr": "self.dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/indexer.py:1053",
+      "expr": "self.dcp_world_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/indexer.py:1139",
+      "expr": "self.dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/indexer.py:1158",
+      "expr": "self.dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/indexer.py:1178",
+      "expr": "self.dcp_world_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/indexer.py:1629",
+      "expr": "self.dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/indexer.py:1921",
+      "expr": "self.dcp_world_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/rocm_aiter_mla.py:705",
+      "expr": "dcp_world_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/rocm_aiter_mla_sparse.py:837",
+      "expr": "self.vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/sparse_utils.py:298",
+      "expr": "dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/sparse_utils.py:322",
+      "expr": "dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/mla/sparse_utils.py:378",
+      "expr": "dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/ops/dcp.py:288",
+      "expr": "dcp_world_size <= 1",
+      "op": "LtE",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/selector.py:177",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/core/single_type_kv_cache_manager.py:134",
+      "expr": "dcp_world_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/core/single_type_kv_cache_manager.py:1137",
+      "expr": "vllm_config.parallel_config.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/executor/cuda_checkpoint_executor.py:86",
+      "expr": "parallel.decode_context_parallel_size != 1",
+      "op": "NotEq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/hisparse/runtime.py:301",
+      "expr": "parallel.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/cp_utils.py:50",
+      "expr": "dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/model_runner.py:277",
+      "expr": "self.dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/model_runner.py:676",
+      "expr": "self.dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/model_runner.py:2027",
+      "expr": "self.dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/pcp_manager.py:186",
+      "expr": "parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/pcp_manager.py:192",
+      "expr": "parallel_config.decode_context_parallel_size == 1",
+      "op": "Eq",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/pcp_manager.py:210",
+      "expr": "parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/pcp_manager.py:917",
+      "expr": "dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/spec_decode/speculator.py:537",
+      "expr": "self.dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/ubatch_utils.py:330",
+      "expr": "self.dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/ubatch_utils.py:349",
+      "expr": "self.dcp_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu_worker.py:915",
+      "expr": "parallel_config.decode_context_parallel_size > 1",
+      "op": "Gt",
+      "values": [
+       1
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": 16,
+      "trace": "core/sched/testdata/golden-dcp/dcp-16-tp16-startup-fits.json"
+     },
+     {
+      "value": 2,
+      "trace": "core/sched/testdata/golden-dcp/dcp-2-tp2-startup-fits.json"
+     },
+     {
+      "value": 8,
+      "trace": "core/sched/testdata/golden-dcp/dcp-8-tp8-startup-fits.json"
+     }
+    ],
+    "name": "decode_context_parallel_size"
    }
   },
   "disable_custom_all_reduce": {

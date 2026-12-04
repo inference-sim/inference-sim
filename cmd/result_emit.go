@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -128,7 +129,12 @@ func emitRunResult(p postRun) {
 		logrus.Fatalf("%v", err)
 	}
 	data := mustRunData()
+	// The frame document as the run resolved it, and every resolved input with its source
+	// (SIM-19, SIM-20). The data is recorded by its hash.
+	rec := buildFrameRecord(frameFacts{g: p.frame, horizonUs: cs.Horizon(), goodput: p.goodputTargets, data: resultData(data)})
 	in := resultInputs{
+		FrameDocument:  rec.doc,
+		Resolved:       withRecordedSources(rec.resolved),
 		Scenario:       docs.Scenario,
 		Deployment:     docs.Deployment,
 		Packaging:      resultPackaging(kernelOpened),
@@ -188,6 +194,12 @@ func emitRunResult(p postRun) {
 		logrus.Fatalf("the engine's resolutions: %v", err)
 	}
 	r.Resolutions = res
+	for _, ir := range cs.EngineRefusals() {
+		r.EngineRefusals = append(r.EngineRefusals, result.EngineRefusal{Member: ir.Member, Pool: ir.Pool,
+			AtUs: ir.Refusal.AtUs, Cause: ir.Refusal.Cause, Held: ir.Refusal.Held, Dropped: ir.Refusal.Dropped})
+	}
+	r.Input.Resolved = withRecordedSources(append(r.Input.Resolved, resolutionInputs(res)...))
+	sort.Slice(r.Input.Resolved, func(i, j int) bool { return r.Input.Resolved[i].Field < r.Input.Resolved[j].Field })
 	markRerun(r)
 	r.Runtime = resultRuntime(p.started)
 
@@ -229,10 +241,15 @@ func emitRunResult(p postRun) {
 // packaging when any value came from the chip's catalog entry, nil when the scenario stated
 // every value (input.scenario then records each as stated) or no kernel is open.
 func resultPackaging(m *engineModel) *scenario.Packaging {
-	if m == nil {
+	var pk scenario.Packaging
+	switch {
+	case m != nil:
+		pk = m.Packaging()
+	case adoptedSGLang != nil:
+		pk = adoptedSGLang.packaging
+	default:
 		return nil
 	}
-	pk := m.Packaging()
 	if pk.GPUsPerNodeSource == scenario.SourceStated && pk.GPUsPerRack == 0 {
 		return nil
 	}

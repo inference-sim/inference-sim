@@ -771,6 +771,11 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	if err != nil {
 		return err
 	}
+	routed := false
+	for _, l := range k.plan.Layers {
+		routed = routed || l.ExpertFLOPsPerTokenPerExpert > 0
+	}
+	k.hideGEMMCompute = !routed
 	k.hbmBytesPerSecond = k.chip.MemoryBandwidthTBs * 1e12 * derate
 	if err := mustPositive("HBM bandwidth", k.hbmBytesPerSecond); err != nil {
 		return err
@@ -1058,6 +1063,22 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	// carries the host set is what a scored deployment needs, and its absence is recorded.
 	k.launchPerKernel = time.Duration(k.optional(c, "host_launch_per_kernel", true,
 		hostWithout("per-kernel launch cost")) * float64(time.Microsecond))
+	// CUDA_LAUNCH_BLOCKING=1 (plan.Host.BlockingLaunch): each host-side launch waits for its work.
+	// The cost is a registry coefficient; a run that states the variable with no coefficient is
+	// priced as if it did not, and says so.
+	if k.low.Host.BlockingLaunch {
+		if c.Has("host_launch_blocking_per_kernel") {
+			k.launchBlocking = time.Duration(c.ValueOr("host_launch_blocking_per_kernel", 0) *
+				float64(time.Microsecond))
+			k.assume("cuda_launch_blocking", "priced", "the run states CUDA_LAUNCH_BLOCKING=1, so every host-side "+
+				"launch pays host_launch_blocking_per_kernel; that coefficient is calibrated on one deployment and "+
+				"not held out (see its entry), and it also absorbs whatever else that deployment's slow step carried")
+		} else {
+			k.assume("cuda_launch_blocking", "not modelled", "the run states CUDA_LAUNCH_BLOCKING=1 and the "+
+				"registry carries no host_launch_blocking_per_kernel: the step is priced as an asynchronous one, "+
+				"faster than the run (https://github.com/inference-sim/inference-sim/issues/2811)")
+		}
+	}
 	k.replayPerStep = time.Duration(k.optional(c, "host_replay_graph_per_step", true,
 		hostWithout("graph replay cost")) * float64(time.Microsecond))
 	// How much of a step a captured graph covers, which sets the launch count rather
@@ -1083,6 +1104,11 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 		return err
 	}
 	k.graphModeName = name
+	if k.graphDecode == graphModeEager && k.graphOther == graphModePiecewise {
+		k.assume("cudagraph_capture_bytes_set", "piecewise",
+			"a prefill server with its decode graphs disabled captures piecewise prefill graphs only; no figure is "+
+				"measured for that set, so the piecewise set's assumed capture memory stands in for it")
+	}
 	// A uniform decode batch verifies 1 + the draft length tokens per request.
 	k.uniformDecodeWidth = 1 + k.numSpecTokens()
 	k.maxNumSeqs = k.low.Batch.Requests
@@ -1959,7 +1985,7 @@ func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router 
 // Block-FP8 routed experts on SM90 run the grouped kernel the engine's MoE backend selects, not
 // the dense FP8 linear the fp8 ramp measures: vLLM v0.33.0 runs Triton's fused experts at
 // expert-parallel width 1 and FlashInfer's CUTLASS experts above it unless moe_backend says
-// otherwise (fused_moe/oracle/fp8.py:79-130@4ba787ec). Each has its own measured ramp and floor
+// otherwise (fused_moe/oracle/fp8.py:90-141@0fda86a3). Each has its own measured ramp and floor
 // (gemm_*_fp8_grouped_<backend>, scripts/fit_hopper_fp8_grouped_ramp.py), read where the
 // registry carries one; the fp8 ramp otherwise, which is recorded.
 func expertsFit(f price.Format, chip hardware.Chip, hopper bool, experts string) (fitSpec, bool) {
@@ -1980,7 +2006,8 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 		hopper = k.hopper()
 	}
 	experts := k.groupedExperts(grouped)
-	if e := k.low.MoE.Experts; grouped && experts == "" && e != (plan.KernelImpl{}) {
+	trtllmFP4 := trtllmMXFP4Experts(f, grouped, k.family, k.low.MoE.Experts)
+	if e := k.low.MoE.Experts; grouped && experts == "" && !trtllmFP4 && e != (plan.KernelImpl{}) {
 		k.assume("moe_experts_kernel", e.Library+" "+e.Variant,
 			"the registry has no grouped ramp for this experts kernel, so the routed term is "+
 				"priced by its weight format")
@@ -1991,6 +2018,18 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 	}
 	if blackwellBlockFP8Experts(f, grouped, k.family, k.low.MoE.Experts) {
 		spec = fitSpec{suffix: "fp8_grouped_trtllm", fallback: spec.suffix, peak: k.chip.FP8Peak * 1e12}
+	}
+	if trtllmFP4 {
+		// The ramp is a fraction of the FP8 peak (MXFP4 x MXFP8 issues at the FP8 rate), so it cannot
+		// stand in for the dense NVFP4 ramp's peak: where the registry lacks it for this part the format's
+		// own spec is kept, and the Result says the kernel is not fitted.
+		if c.Has("gemm_eps_max_" + trtllmMXFP4Suffix) {
+			spec = fitSpec{suffix: trtllmMXFP4Suffix, peak: k.chip.FP8Peak * 1e12}
+		} else {
+			k.assume("gemm_eps_max_"+trtllmMXFP4Suffix, spec.suffix,
+				"priced on the "+spec.suffix+" ramp: the TRT-LLM MXFP4 routed MoE kernel is not fitted on "+
+					k.chip.Name)
+		}
 	}
 	if spec.fallback != "" && !c.Has("gemm_eps_max_"+spec.suffix) {
 		k.assume("gemm_eps_max_"+spec.suffix, spec.fallback,
@@ -2015,7 +2054,7 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 	}
 	fit.weightOnly = strings.HasPrefix(spec.suffix, "w8a16_") ||
 		strings.HasPrefix(spec.suffix, "w4a16_")
-	if strings.HasPrefix(spec.suffix, "fp8_grouped_") {
+	if strings.HasPrefix(spec.suffix, "fp8_grouped_") || spec.suffix == trtllmMXFP4Suffix {
 		fit.rankOwn = true
 		if c.Has("gemm_floor_" + spec.suffix) {
 			us, err := c.Value("gemm_floor_" + spec.suffix)
@@ -2044,6 +2083,20 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 func blackwellBlockFP8Experts(f price.Format, grouped bool, family int, stated plan.KernelImpl) bool {
 	return grouped && family == 10 && f.DType == model.DTypeFP8 && !f.MX() &&
 		f.ScaleElements == fp8BlockScaleElements && stated == (plan.KernelImpl{})
+}
+
+// trtllmMXFP4Suffix is the coefficient suffix of FlashInfer's TRT-LLM MXFP4 routed MoE ramp, floor included
+// (gemm_*_mxfp4_grouped_trtllm, scripts/fit_trtllm_mxfp4_grouped_ramp.py).
+const trtllmMXFP4Suffix = "mxfp4_grouped_trtllm"
+
+// trtllmMXFP4Experts reports whether the routed experts are MXFP4 grouped GEMMs on a data-center Blackwell
+// part (compute capability 10) that the plan states run FlashInfer's TRT-LLM routed MoE
+// (plan.ExpertsFlashInferTRTLLMMXFP4). The ramp is measured for that kernel only: a plan that states none
+// is priced as before, by the weight format.
+func trtllmMXFP4Experts(f price.Format, grouped bool, family int, stated plan.KernelImpl) bool {
+	return grouped && family == 10 && f.DType == model.DTypeMXFP4 &&
+		stated.Library == plan.ExpertsFlashInferTRTLLMMXFP4.Library &&
+		stated.Variant == plan.ExpertsFlashInferTRTLLMMXFP4.Variant
 }
 
 // groupedExperts is the registry's word for the grouped-expert kernel the plan states the engine
@@ -2672,11 +2725,30 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 		return
 	}
 	const name = "routing_imbalance"
-	if (r == nil || r.Layer == routing.LayerDefault) && ballsInBinsOn() {
+	// The default is not validated for data-parallel attention, so it applies only without it. It was
+	// validated on tensor-parallel plus expert-parallel units (235 fit-role points). BLIS already prices
+	// data-parallel-attention expert-parallel groups with errors of both signs (7 of 30 sample points
+	// over-predicted by more than 10%, 9 under-predicted), and the estimate moved the over-predicted
+	// ones further off (TPOT +23.0% to +31.4%). That pricing error is tracked in inference-sim#2786;
+	// until it is fixed and the default re-validated, an unresolved routing stays evenly loaded there.
+	// This says nothing about how real routing loads the experts. A scenario pin applies to either.
+	pinned := r != nil && r.Estimate == routing.EstimateBallsInBins
+	if pinned || ((r == nil || r.Layer == routing.LayerDefault) && k.layout.DP <= 1) {
+		// No measured profile or stated value applies: the busiest expert-parallel rank is priced at
+		// the expected maximum of uniform independent routing of a step's tokens x top-k over the
+		// ranks (inference-sim#2801). It is the default, assumed and not measured; a scenario that
+		// wants even loading states routing.value with token_imbalance 1.
+		reason := "no routing resolution was supplied"
+		if r != nil && r.Layer == routing.LayerDefault && r.Reason != "" {
+			reason = r.Reason
+		}
+		if r != nil && r.Estimate != "" {
+			reason = "the scenario pins the estimate"
+		}
 		k.ballsInBins = true
-		k.assume(name, "balls-in-bins expectation", "no routing resolution was supplied, so the busiest expert-parallel rank is "+
-			"priced at the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks "+
-			"(inference-sim#2309): assumed, not measured")
+		k.assume(name, "balls-in-bins expectation", reason+": the busiest expert-parallel rank is priced by the balls-in-bins expectation, the "+
+			"expected maximum of uniform independent routing of a step's tokens x top-k over the ranks "+
+			"(inference-sim#2801): assumed, not measured")
 		return
 	}
 	if r == nil || r.Layer == routing.LayerDefault {
@@ -2685,7 +2757,8 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 			reason = r.Reason
 		}
 		k.assume(name, "1 (evenly loaded)", reason+": every expert-parallel rank is priced "+
-			"at the mean rank's routed tokens and experts")
+			"at the mean rank's routed tokens and experts; the balls-in-bins default is not validated "+
+			"for data-parallel attention, where BLIS's pricing error is tracked in inference-sim#2786")
 		return
 	}
 	k.routing = r
@@ -2719,7 +2792,7 @@ func (k *Kernel) routingAt(s *stepShape, tokens float64, topK int) (tok, exp flo
 	if k.routing == nil {
 		if k.ballsInBins && k.layout.ExpertWidth > 1 && topK > 0 {
 			// No routing resolution: the expected busiest rank of uniform independent routing
-			// (ballsInBins), a stated assumption (inference-sim#2309).
+			// (ballsInBins), a stated assumption (inference-sim#2801).
 			return ballsInBins(int(tokens+0.5)*topK, k.layout.ExpertWidth), 1
 		}
 		return 1, 1

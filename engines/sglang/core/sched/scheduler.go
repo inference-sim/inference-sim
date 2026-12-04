@@ -5,12 +5,12 @@
 package sched
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"slices"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
 // NewTokenRatioConfig is NewTokenRatioTracker.from_config's result (scheduler_components/
@@ -107,6 +107,12 @@ type Config struct {
 	// lands on, 1 to leave the cut alone. Only 1 is modelled.
 	MambaChunkGrid     int `json:"mamba_chunk_grid,omitempty"`
 	SpecNumDraftTokens int `json:"speculative_num_draft_tokens,omitempty"`
+	// PD is the disaggregation settings ("pd" of the oracle's configuration); a node of mode
+	// prefill or decode needs it.
+	PD *PDConfig `json:"pd,omitempty"`
+	// SchedulerRecvInterval is --scheduler-recv-interval: above 1 the scheduler polls for new requests
+	// only when the recv skipper lets an iteration through (recvSkipper). 0 and 1 poll every iteration.
+	SchedulerRecvInterval int `json:"scheduler_recv_interval,omitempty"`
 }
 
 // HiCacheRefusal is the open issue that ports HiCache (the hierarchical cache and a host KV tier) to the
@@ -142,11 +148,14 @@ const RetractionRefusal = "inference-sim/inference-sim#2363"
 func refusedAt(what, issue string) refusal { return refusal{what, issue} }
 
 func (r refusal) Error() string {
+	if r.issue == "" {
+		return fmt.Sprintf("sched: %s", r.what)
+	}
 	return fmt.Sprintf("sched: %s is not modelled (%s)", r.what, r.issue)
 }
 
 // ErrRefused is wrapped by every error that names a feature the port refuses.
-var ErrRefused = errors.New("refused")
+var ErrRefused = engine.ErrRefused
 
 // Scheduler is the state of Scheduler (managers/scheduler.py@297e54fd) the normal loop keeps
 // between iterations.
@@ -159,7 +168,11 @@ type Scheduler struct {
 	// hybrid is pool when it is the hybrid model's request pool, which holds the state slots.
 	hybrid *cache.HybridRequestPool
 
-	waiting       []*Req
+	waiting []*Req
+	// recvPending are the requests the scheduler has been sent and not yet polled; recvCounter is the recv
+	// skipper's running sum (SchedulerRecvInterval above 1).
+	recvPending   []*Req
+	recvCounter   int
 	running       *Batch
 	last          *Batch
 	chunkedReq    *Req
@@ -195,6 +208,8 @@ type Scheduler struct {
 
 	// accepted is the drafts the verify of the result being processed accepted, by request.
 	accepted map[string]int
+	// pd is the P/D machinery of a node whose disaggregation mode is prefill or decode.
+	pd *pdState
 	// AcceptedFor, when set, gives the drafts the verify of the result being processed accepted for a
 	// request that accepted gives none for: the replay test supplies the oracle scenario's counts.
 	AcceptedFor func(rid string) int
@@ -204,17 +219,25 @@ type Scheduler struct {
 	step             int
 	sampledToken     int64
 	finishedThisStep []string
+	// pdFinished are the requests a P/D node finished since the engine last took them, with the
+	// reason and the output each had (disagg_engine.go); pdByRID are its live requests by id.
+	pdFinished []FinishedReq
+	pdByRID    map[string]*Req
 }
 
 // New builds the scheduler over a tree cache, an allocator and a request pool (Scheduler.__init__,
 // scheduler.py:470-735@297e54fd, with the cache pieces made by the caller). It refuses, by name,
 // what the normal loop does not model.
-func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.ReqToTokenPool, sampledToken int64) (*Scheduler, error) {
+func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.ReqToTokenPool, sampledToken int64, opts ...Option) (*Scheduler, error) {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
 	switch {
 	case cfg.RetractionPolicy != "" && cfg.RetractionPolicy != "length" && cfg.RetractionPolicy != "priority":
 		return nil, fmt.Errorf("sched: the %s retraction policy does not exist in SGLang v0.5.23 (choices: length, priority)", cfg.RetractionPolicy)
-	case cfg.DisaggregationMode != "null" && cfg.DisaggregationMode != "":
-		return nil, fmt.Errorf("sched: disaggregation mode %q belongs to S25 (%s)", cfg.DisaggregationMode, Refusal)
+	case cfg.DisaggregationMode != "null" && cfg.DisaggregationMode != "" && cfg.pdMode() == "":
+		return nil, fmt.Errorf("sched: disaggregation mode %q does not exist in SGLang (choices: null, prefill, decode)", cfg.DisaggregationMode)
 	case cfg.PPSize > 1:
 		return nil, fmt.Errorf("sched: pipeline parallelism belongs to S37 (%s)", Refusal)
 	case cfg.TreeCache != "UnifiedRadixCache":
@@ -223,6 +246,11 @@ func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.R
 		return nil, refused("allocator " + cfg.Allocator)
 	case cfg.ChunkedPrefillSize != nil && *cfg.ChunkedPrefillSize <= 0:
 		return nil, fmt.Errorf("sched: a non-positive chunked prefill size is chunked prefill off, which SGLang spells None")
+	}
+	if cfg.pdMode() != "" {
+		if err := validatePD(cfg); err != nil {
+			return nil, err
+		}
 	}
 	if err := validateSpec(cfg); err != nil {
 		return nil, err
@@ -253,6 +281,11 @@ func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.R
 		return nil, refused("a mamba prefill chunk grid above 1")
 	}
 	s.stream = NewStream(int64(cfg.RandomSeed), "sched/random-policy/waiting-queue")
+	if cfg.pdMode() != "" {
+		if err := s.initPD(o.backend); err != nil {
+			return nil, err
+		}
+	}
 	return s, nil
 }
 
@@ -326,7 +359,8 @@ func (s *Scheduler) handleGenerateRequest(a Arrival) {
 			panic(refused("a prompt token outside the vocabulary"))
 		}
 	}
-	r := &Req{MaxNewTokens: a.MaxNewTokens, IgnoreEOS: a.IgnoreEOS, RoutingKey: a.RoutingKey, Script: a.Script}
+	r := &Req{MaxNewTokens: a.MaxNewTokens, IgnoreEOS: a.IgnoreEOS, RoutingKey: a.RoutingKey, Script: a.Script,
+		BootstrapRoom: a.BootstrapRoom, MetadataBufferIndex: -1}
 	if a.Priority != nil {
 		r.Priority = *a.Priority
 		r.HasPriority = true
@@ -335,6 +369,12 @@ func (s *Scheduler) handleGenerateRequest(a Arrival) {
 	if a.CacheSalt != "" {
 		salt := a.CacheSalt
 		r.C.CacheSalt = &salt
+	}
+	if s.pd != nil && r.BootstrapRoom == nil && s.cfg.PD.TransferBackend != "fake" {
+		// Invalid request for disaggregated mode (scheduler.py:3469-3482@c4af57ff): rejected at the door.
+		prepareAbort(r)
+		s.retireUnadmitted(r)
+		return
 	}
 	s.initReqMaxNewTokens(r)
 	// validate_input_length (managers/utils.py:259-289@297e54fd): an input at or past the limit is cut
@@ -361,6 +401,12 @@ func (r *Req) setFinishWithAbort() {
 // tokens one request can forward; the last token generated is sampled and never forwarded, so a
 // request may generate max_req_len - input_len + 1 of them.
 func (s *Scheduler) initReqMaxNewTokens(r *Req) {
+	if s.pd != nil && s.pd.mode == "prefill" {
+		// PD prefill never decodes: budget the single handoff token and return before the clamps
+		// (scheduler.py:3079-3089@c4af57ff).
+		r.MaxNewTokens = 1
+		return
+	}
 	inputLen := len(r.C.OriginInputIDs)
 	maxNew := max(0, min(r.MaxNewTokens, s.cfg.MaxReqLen-inputLen+1))
 	capacity := s.cfg.MaxTotalNumTokens
@@ -416,9 +462,30 @@ func (s *Scheduler) abortOnQueuedLimit(in *Req) bool {
 	return victim == in
 }
 
-// addRequestToQueue is _add_request_to_queue (:3480-3502) outside disaggregation.
+// addRequestToQueue is the request's arrival at _add_request_to_queue (:3480-3502, by mode :3956-3983@c4af57ff). With
+// --scheduler-recv-interval above 1 the request sits in the scheduler's inbound socket until a poll the recv skipper
+// lets through (request_receiver.py:114-116@c4af57ff), and everything _add_request_to_queue does (the priority
+// check, the queue limit, the mode's own queue) happens at that poll.
 func (s *Scheduler) addRequestToQueue(r *Req) {
+	if s.cfg.SchedulerRecvInterval > 1 {
+		s.recvPending = append(s.recvPending, r)
+		return
+	}
+	s.admitReceived(r)
+}
+
+// admitReceived is _add_request_to_queue for a request the scheduler has received.
+func (s *Scheduler) admitReceived(r *Req) {
 	if !s.setOrValidatePriority(r) {
+		return
+	}
+	if s.pd != nil {
+		// _add_request_to_queue by mode (scheduler.py:3956-3983@c4af57ff): a P/D node's requests join its own queue.
+		if s.pd.mode == "prefill" {
+			s.pdPrefillAdd(r)
+		} else {
+			s.pdDecodeAdd(r)
+		}
 		return
 	}
 	if s.abortOnQueuedLimit(r) {
@@ -426,9 +493,92 @@ func (s *Scheduler) addRequestToQueue(r *Req) {
 	}
 	// The tree records the request's priority on the nodes it inserts (unified_radix_cache.py:1186@297e54fd).
 	r.C.Priority = r.Priority
+	s.enterWaitingQueue(r)
+}
+
+// enterWaitingQueue puts a received request in the waiting queue.
+func (s *Scheduler) enterWaitingQueue(r *Req) {
 	s.waiting = append(s.waiting, r)
 	r.WaitQueueEntryStep = s.step
 	r.ArrivalProcessedTokens = s.processedTokens
+}
+
+// The recv skipper (scheduler_components/recv_skipper.py@c4af57ff, used by the request receiver at
+// request_receiver.py:114-116). With --scheduler-recv-interval N above 1 each loop iteration adds a
+// weight that depends on the batch the last iteration ran, and the scheduler polls for requests only when the
+// sum reaches N, then resets it. The environment's weights are the defaults (environ.py:741-744): 1000 for any
+// batch that is not a decode, a target-verify or no batch (so the poll follows every extend at once), and 1 for
+// those three (so a decode-only stretch polls every N-th iteration).
+const (
+	recvWeightDefault = 1000
+	recvWeightDecode  = 1
+	recvWeightNone    = 1
+)
+
+// recvSkipperHandle is SchedulerRecvSkipper.handle: whether this iteration polls.
+func (s *Scheduler) recvSkipperHandle() bool {
+	w := recvWeightDefault
+	switch {
+	case s.last == nil:
+		w = recvWeightNone
+	case s.last.Mode == Decode:
+		w = recvWeightDecode
+	}
+	s.recvCounter += w
+	if s.recvCounter >= s.cfg.SchedulerRecvInterval {
+		s.recvCounter = 0
+		return true
+	}
+	return false
+}
+
+// recvRequests is the poll of one loop iteration: the pending requests enter the waiting queue when
+// the skipper lets the iteration through.
+func (s *Scheduler) recvRequests() {
+	if s.cfg.SchedulerRecvInterval <= 1 {
+		return
+	}
+	if s.recvSkipperHandle() {
+		s.flushRecv()
+	}
+}
+
+func (s *Scheduler) flushRecv() {
+	s.recvCounter = 0
+	pending := s.recvPending
+	s.recvPending = nil
+	for _, r := range pending {
+		s.admitReceived(r)
+	}
+}
+
+// nextBatch is one iteration's poll and batch. A loop with nothing to run spins: the SGLang scheduler
+// iterates in microseconds when idle, so a request waiting for a poll is received within N such
+// iterations, which the port takes as at once (the iteration that finds nothing to run flushes).
+func (s *Scheduler) nextBatch() *Batch {
+	s.recvRequests()
+	return s.batchAfterPoll()
+}
+
+// batchAfterPoll is nextBatch after the iteration's poll.
+func (s *Scheduler) batchAfterPoll() *Batch {
+	b := s.getNextBatchToRun()
+	if b == nil && len(s.recvPending) > 0 {
+		s.flushRecv()
+		b = s.getNextBatchToRun()
+	}
+	return b
+}
+
+// pdSpin is the spin of a P/D node's loop after an iteration that ran no batch. SGLang's disaggregation loops are
+// busy loops: with nothing to run (a node waiting for a transfer or for a destination, or with nothing at all) the next
+// iteration follows at once, and each adds the recv skipper's weight for no last batch (recv_skipper.py:50-61; the
+// default weight 1, environ.py:741-744), so the poll comes within N iterations, microseconds later. The port takes it as
+// at once, as the plain loop's batchAfterPoll does: the pending requests are received before the next iteration.
+func (s *Scheduler) pdSpin(batch *Batch) {
+	if batch == nil && len(s.recvPending) > 0 {
+		s.flushRecv()
+	}
 }
 
 // isFullyIdle is is_fully_idle (:5337-5365) outside pipeline parallelism and disaggregation.
@@ -694,6 +844,11 @@ func (s *Scheduler) updateRunningBatch(b *Batch) *Batch {
 		b.BatchIsFull = false
 		return nil
 	}
+	if retract && s.pd != nil {
+		// Decode retraction restores the KV from a backup backend (retraction_backup, arg_groups/fields/disagg.py:92-108@c4af57ff).
+		panic(refusedAt("decode KV exhaustion needs retraction, which is not modelled: the decode node's KV pool cannot take "+
+			"the next decode step of its running requests, and SGLang would retract one to its retraction backup", ""))
+	}
 	if retract {
 		retracted, ratio := b.RetractDecode(s)
 		s.numRetracted = len(retracted)
@@ -757,6 +912,8 @@ type State struct {
 	ProcessedTokens int          `json:"processed_tokens"`
 	// Mamba is the recurrent state held, under a hybrid model.
 	Mamba *MambaState `json:"mamba,omitempty"`
+	// PD is the P/D state of a prefill or decode node.
+	PD *PDState `json:"pd,omitempty"`
 }
 
 // StepRecord is one loop iteration.
@@ -766,6 +923,10 @@ type StepRecord struct {
 	After    State     `json:"after"`
 	// Reports are the calls the metrics reporter received this step, in order (EnableMetrics).
 	Reports []Report `json:"reports,omitempty"`
+	// Sends, Metadata and Polls are the calls a P/D node's backend saw, in call order.
+	Sends    []SendRecord     `json:"sends,omitempty"`
+	Metadata []MetadataRecord `json:"metadata,omitempty"`
+	Polls    []PollRecord     `json:"polls,omitempty"`
 }
 
 func ridOrNil(r *Req) *string {
@@ -825,7 +986,14 @@ func (s *Scheduler) processBatchResult(b *Batch) {
 	}
 }
 
-func (s *Scheduler) noteFinished(r *Req) { s.finishedThisStep = append(s.finishedThisStep, r.RID()) }
+func (s *Scheduler) noteFinished(r *Req) {
+	s.finishedThisStep = append(s.finishedThisStep, r.RID())
+	if s.pd != nil {
+		s.pdFinished = append(s.pdFinished, FinishedReq{ID: r.RID(), Reason: r.FinishedReason, Output: len(r.C.OutputIDs),
+			ScriptEnded: len(r.Script) > 0 && len(r.C.OutputIDs) >= len(r.Script)})
+		delete(s.pdByRID, r.RID())
+	}
+}
 
 // processPrefill is process_batch_result_prefill (batch_result_processor.py:258-515).
 func (s *Scheduler) processPrefill(b *Batch) {
@@ -927,6 +1095,9 @@ func (s *Scheduler) onIdle() {
 // (:2061-2134) when overlap scheduling is on, with the given arrivals.
 // A refused feature is returned as an error wrapping ErrRefused.
 func (s *Scheduler) Step(arrivals []Arrival) (rec StepRecord, err error) {
+	if s.pd != nil {
+		return rec, fmt.Errorf("sched: a %s node runs StepPrefill or StepDecode", s.pd.mode)
+	}
 	defer func() {
 		if p := recover(); p != nil {
 			if rf, ok := p.(refusal); ok {
@@ -945,7 +1116,7 @@ func (s *Scheduler) Step(arrivals []Arrival) (rec StepRecord, err error) {
 	if s.cfg.EnableOverlap {
 		batch = s.overlapIteration(&rec)
 	} else {
-		batch = s.getNextBatchToRun()
+		batch = s.nextBatch()
 		if batch != nil {
 			rec.Forwards = append(rec.Forwards, s.runBatch(batch))
 			s.processBatchResult(batch)
@@ -978,6 +1149,7 @@ func (s *Scheduler) State() State {
 	if s.hybrid != nil {
 		st.Mamba = s.mambaState()
 	}
+	st.PD = s.pdStateOf()
 	return st
 }
 

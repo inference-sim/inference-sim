@@ -161,6 +161,15 @@ func (i *InstanceSimulator) ProcessNextEvent() sim.Event {
 // progress (sim.EngineDriver.StallErr, SIM-7).
 func (i *InstanceSimulator) StallErr() error { return i.drv.StallErr() }
 
+// Refusal is the refusal that ended this instance's engine mid-run, nil while it ran to the horizon
+// (sim.EngineDriver.Refusal).
+func (i *InstanceSimulator) Refusal() *sim.EngineRefusal {
+	if i.drv == nil {
+		return nil
+	}
+	return i.drv.Refusal()
+}
+
 // Finalize sets SimEndedTime, captures KV metrics, and logs completion.
 func (i *InstanceSimulator) Finalize() {
 	i.drv.Finalize()
@@ -329,7 +338,7 @@ func (i *InstanceSimulator) LatencyStats() InstanceLatencyStats {
 	}
 	sort.Strings(reqIDs)
 	// TTFT is derived from the same per-request samples (DEV-9): each completed request's
-	// entry in RequestTTFTs, which has no separate accumulator to drift from it (#2093 states P/D preemption as a machine state).
+	// entry in RequestTTFTs, which has no separate accumulator to drift from it (P/D preemption is a state of the request machine, sim/fate.go, ae551d14).
 	var itlSum, ttftSum float64
 	itlCount := 0
 	for _, id := range reqIDs {

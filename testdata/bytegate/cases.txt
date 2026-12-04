@@ -22,3 +22,23 @@ moe-closed-loop: run --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --num-instan
 moe-prefix: run --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --num-instances 2 --rate 20 --num-requests 80 --prefix-tokens 2048 --seed 21 --epp-scrape-jitter 50000
 spec-ep: run --scenario muse-h200-ib-tep8-dspark.yaml --rate 4 --num-requests 30 --seed 2
 pd: run --scenario glm-5-h200-3p1d-ib.yaml --num-instances 4 --prefill-instances 3 --decode-instances 1 --rate 4 --num-requests 30 --seed 2
+
+# The SGLang cases. An SGLang scenario is adopted by the host today by rewriting it into a vLLM
+# scenario (inference-sim#2587), so every Result below is the host's reading of SGLang's own
+# resolution, and the gate holds it. sglang-agg-stated states every field the rewrite copies, so
+# it is the case the rewrite does not distort; the others leave a field to SGLang's default (the
+# KV page, the request bound, the context length) or run SGLang paths that touch the host
+# (several instances through the router, speculation, a disaggregated pair, a host KV tier).
+# A refused case ("!") holds the reason the run is refused, the text of its fatal message.
+sglang-agg-stated: run --scenario sglang-llama-stated.yaml --rate 8 --num-requests 12 --seed 3
+sglang-agg-default: run --scenario sglang-llama-default.yaml --rate 8 --num-requests 12 --seed 3
+sglang-agg-max-running: run --scenario sglang-llama-max-running.yaml --rate 40 --num-requests 40 --seed 7
+sglang-mla-tp8: run --scenario sglang-dsr1-h200-tp8.yaml --rate 4 --num-requests 10 --seed 2
+sglang-dsa-tp8: run --scenario sglang-glm5-h200-tp8.yaml --rate 4 --num-requests 10 --seed 2
+sglang-cluster-prefix: run --scenario sglang-llama-default.yaml --num-instances 3 --rate 20 --num-requests 30 --prefix-tokens 1024 --seed 21 --epp-scrape-jitter 50000
+sglang-spec: run --scenario sglang-glm-eagle.yaml --speculative-thinking on --speculative-category coding --rate 4 --num-requests 10 --seed 2
+sglang-pd: run --scenario sglang-llama-pd.yaml --num-instances 2 --prefill-instances 1 --decode-instances 1 --rate 4 --num-requests 6 --seed 2
+sglang-offload-refused: ! run --scenario sglang-llama-offload.yaml --rate 4 --num-requests 20 --seed 2
+sglang-deepseek-refused: ! run --scenario sglang-dsv41-flash-b200.yaml --rate 4 --num-requests 20 --seed 2
+sglang-no-context-refused: ! run --scenario sglang-llama-no-context.yaml --rate 4 --num-requests 20 --seed 2
+sglang-pd-2p2d: run --scenario sglang-llama-pd-2p2d.yaml --num-instances 4 --prefill-instances 2 --decode-instances 2 --rate 8 --num-requests 24 --seed 3

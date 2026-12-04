@@ -176,6 +176,11 @@ var (
 var (
 	ExpertsTriton            = KernelImpl{Variant: "fused_moe_kernel"}
 	ExpertsFlashInferCutlass = KernelImpl{Library: "flashinfer", Variant: "cutlass_fused_moe"}
+	// ExpertsFlashInferTRTLLMMXFP4 is FlashInfer's TRT-LLM routed MoE on MXFP4 weights with MXFP8
+	// activations (trtllm_fp4_block_scale_routed_moe), which SGLang's flashinfer_mxfp4 runner and vLLM's
+	// TrtLlmMxfp4ExpertsModular both call on a compute-capability-10 part. The registry measures its
+	// ramp and floor on those parts (gemm_*_mxfp4_grouped_trtllm).
+	ExpertsFlashInferTRTLLMMXFP4 = KernelImpl{Library: "flashinfer", Variant: "trtllm_fp4_block_scale_routed_moe"}
 )
 
 // CollectivePlan says which collectives a layer runs, where the engine decides it.

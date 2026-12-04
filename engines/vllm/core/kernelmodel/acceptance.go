@@ -36,8 +36,8 @@ type AcceptanceOverrides struct {
 const Engine = "vllm"
 
 // vLLM's defaults for the drafting and verification settings: SpeculativeConfig.draft_sample_method
-// "greedy" (vllm/config/speculative.py:634@4ba787ec) and rejection_sample_method "standard"
-// (vllm/config/speculative.py:562@4ba787ec), at v0.33.0.
+// "greedy" (vllm/config/speculative.py:726@0fda86a3) and rejection_sample_method "standard"
+// (vllm/config/speculative.py:645@0fda86a3), at v0.33.0.
 const (
 	DefaultDraftSampler = acceptance.DraftGreedy
 	DefaultVerifier     = acceptance.VerifierStandard
@@ -137,8 +137,8 @@ var acceptanceOverrides AcceptanceOverrides
 func SetAcceptanceOverrides(o AcceptanceOverrides) { acceptanceOverrides = o }
 
 // adaptiveVerification reports whether the pool's engine block turns DSpark adaptive
-// verification on (speculative.enable_adaptive_verification, vllm/config/speculative.py:551
-// @5df63a72; unstated is false).
+// verification on (speculative.enable_adaptive_verification, vllm/config/speculative.py:668
+// @0fda86a3; unstated is false).
 func adaptiveVerification(e engineconfig.Engine) bool {
 	sp := e.Speculative
 	return sp != nil && sp.EnableAdaptiveVerification != nil && *sp.EnableAdaptiveVerification

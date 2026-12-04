@@ -58,10 +58,10 @@ type Finish struct {
 	// Preemptions is how many times the request was preempted.
 	Preemptions int
 	// MaxTokens is the request's max_tokens as the engine received it (SamplingParams
-	// .max_tokens, observed when non-zero, loggers.py:1325-1328@4ba787ec).
+	// .max_tokens, observed when non-zero, loggers.py:1339-1342@0fda86a3).
 	MaxTokens int
 	// CachedTokens is the request's cached prompt tokens as its first output reported them
-	// (RequestState.num_cached_tokens, output_processor.py:790-794@4ba787ec); Model fills it.
+	// (RequestState.num_cached_tokens, output_processor.py:793-797@0fda86a3); Model fills it.
 	CachedTokens int
 }
 
@@ -142,11 +142,11 @@ type histogram struct {
 }
 
 // finishReasons are FinishReason's strings, every one of which vLLM pre-registers at zero
-// (loggers.py:819-826@4ba787ec; vllm/v1/engine/__init__.py:49-71@4ba787ec).
+// (loggers.py:833-840@0fda86a3; vllm/v1/engine/__init__.py:69-91@0fda86a3).
 var finishReasons = []string{"stop", "length", "abort", "error", "repetition"}
 
 // promptSources and hitSources are PromptTokenStats.ALL_SOURCES and CacheHitSource
-// (vllm/v1/metrics/stats.py; vllm/v1/metrics/cache_hit_source.py:18-24@4ba787ec).
+// (vllm/v1/metrics/stats.py; vllm/v1/metrics/cache_hit_source.py:18-24@0fda86a3).
 var (
 	promptSources = []string{"local_compute", "local_cache_hit", "external_kv_transfer"}
 	hitSources    = []string{"device", "host", "p2p", "disk", "external_unspecified"}

@@ -33,6 +33,10 @@ REPO = Path(__file__).resolve().parent.parent
 TARGET = REPO / "acceptance" / "internal-deployment-measurements.yaml"
 SET_NAME = "internal-deployment-measurements"
 INPUT = REPO / "validator" / "testdata" / "internal" / "muse-dspark-vllm-gb200.json"
+# The second input states tokens per verify step at each client count, not counters: the report it
+# transcribes gives no draft counts, so it has no per-position rates and its levels are pooled with
+# equal weight.
+INPUT_LEVELS = REPO / "validator" / "testdata" / "internal" / "deepseek-v41-flash-dspark-vllm-h100.json"
 CATALOG = Path(os.environ.get("BLIS_CATALOG") or REPO.parent / "catalog")
 SOURCE = "internal deployment measurements"
 
@@ -78,7 +82,67 @@ def check_catalog(d: dict, catalog: Path) -> str:
     return graph["global"]["architecture"]
 
 
-def generate(input_path: Path = INPUT, catalog: Path = CATALOG) -> str:
+def check_model(d: dict, catalog: Path) -> str:
+    names = {p.parent.name for p in (catalog / "models").glob("*/model.yaml")}
+    if d["model"] not in names:
+        raise SystemExit(f"model {d['model']!r} is not in the catalog at {catalog}")
+    graph = yaml.safe_load((catalog / "models" / d["model"] / "graph.yaml").read_text())
+    return graph["global"]["architecture"]
+
+
+def levels_profile(input_path: Path, catalog: Path) -> tuple[dict, list[str]]:
+    """The profile of a measurement that states tokens per verify step at each client count."""
+    d = json.loads(input_path.read_text())
+    arch = check_model(d, catalog)
+    if (d["thinking"], d["category"]) != (THINKING, CATEGORY):
+        raise SystemExit("the levels file and the emitter disagree on thinking mode or category")
+    tps = [lv["tokens_per_step"] for lv in d["levels"]]
+    al = round(sum(tps) / len(tps), 2)
+    lo, hi = min(tps), max(tps)
+    k = d["num_spec_tokens"]
+    if not 1 <= al <= k + 1:
+        raise SystemExit(f"acceptance length {al} is outside [1, {k + 1}] at K {k}")
+    clients = [lv["clients"] for lv in d["levels"]]
+    caveats = [
+        f"Internal deployment measurements of one deployment: {d['model']} with its own drafter "
+        f"on vLLM, {d['hardware']}. One value, at K {k}, under the standard verifier (vLLM's "
+        "default) and the probabilistic draft sampler; it has no per-position rates.",
+        f"Covers K {k}, thinking {THINKING} and category {CATEGORY} only: a run at another K "
+        "borrows from it by the registry's same-drafter step and takes the value at K "
+        f"{k} (above it) or 1 + K(AL-1)/{k} (below it), neither of which was measured.",
+        f"The levels (clients {clients[0]} to {clients[-1]}) give tokens per verify step "
+        f"{lo:.2f} to {hi:.2f}; the profile is their unweighted mean, {al}. The report gives "
+        "no draft counts, so the levels cannot be weighted.",
+        "A prefill/decode variant of the same deployment measured "
+        f"{d['disaggregated_check']['decode_pod_tokens_per_step'][0]} to "
+        f"{d['disaggregated_check']['decode_pod_tokens_per_step'][1]} on its decode pod; it is not pooled.",
+        f"Thinking {THINKING} is the server's default reasoning, not a recorded switch.",
+        "The workload is an agentic coding replay, which is a coding workload but not "
+        "SPEED-Bench's coding prompts that InferenceX's profiles use; the two are not "
+        "interchangeable. InferenceX's profile for this model (block verifier, SPEED-Bench) "
+        "stays the value of a run that states the block verifier.",
+        f"Sampling temperature {TEMPERATURE} is the engine's default for a request that states "
+        "none; the checkpoint's own generation configuration was not inspected.",
+    ]
+    profile = {
+        "model": d["model"], "draft_sampler": d["settings"]["draft_sample_method"],
+        "verifier": d["settings"]["rejection_sample_method"],
+        "engine": d["engine"], "architecture": arch,
+        "speculative_method": d["speculative_method"], "num_spec_tokens": k,
+        "thinking": THINKING, "category": CATEGORY,
+        "acceptance_length": al, "method": "measured",
+        "provenance": {
+            "source": SOURCE, "benchmark": d["workload"], "hardware": d["hardware"],
+            "engine_image": d["engine_image"],
+            "settings": {"engine": d["engine"], "draft_sample_method": d["settings"]["draft_sample_method"],
+                         "rejection_sample_method": d["settings"]["rejection_sample_method"]},
+            "sampling": {"temperature": TEMPERATURE},
+        },
+    }
+    return profile, caveats
+
+
+def generate(input_path: Path = INPUT, catalog: Path = CATALOG, levels_path: Path = INPUT_LEVELS) -> str:
     d = json.loads(input_path.read_text())
     k = d["num_spec_tokens"]
     arch = check_catalog(d, catalog)
@@ -130,13 +194,19 @@ def generate(input_path: Path = INPUT, catalog: Path = CATALOG) -> str:
             "sampling": {"temperature": TEMPERATURE},
         },
     }
+    lvl_profile, lvl_caveats = levels_profile(levels_path, catalog)
+    caveats = [c.replace("Internal deployment measurements of one deployment:",
+                         "Internal deployment measurements, first of two deployments:", 1)
+               if i == 0 else c for i, c in enumerate(caveats)]
+    caveats += ["The second deployment: " + lvl_caveats[0].split(": ", 1)[1]] + lvl_caveats[1:]
     doc = {"kind": "AcceptanceProfileSet", "name": SET_NAME, "caveats": caveats,
-           "profiles": [profile]}
+           "profiles": [profile, lvl_profile]}
     header = (
         "# Speculative acceptance, from internal deployment measurements.\n"
         "#\n"
         "# GENERATED by scripts/emit_internal_acceptance_profiles.py from\n"
-        "# validator/testdata/internal/muse-dspark-vllm-gb200.json.\n"
+        "# validator/testdata/internal/muse-dspark-vllm-gb200.json and\n"
+        "# validator/testdata/internal/deepseek-v41-flash-dspark-vllm-h100.json.\n"
         "# Re-run it and commit the diff rather than editing values here;\n"
         "# `emit_internal_acceptance_profiles.py --check` is the drift gate.\n")
     return header + yaml.dump(doc, sort_keys=False, width=88, allow_unicode=True,

@@ -1,0 +1,866 @@
+{
+ "finished": {
+  "q00": {
+   "output_tokens": 2,
+   "reason": "stop",
+   "step": 6
+  },
+  "q01": {
+   "output_tokens": 4,
+   "reason": "stop",
+   "step": 4
+  },
+  "q02": {
+   "output_tokens": 14,
+   "reason": "stop",
+   "step": 20
+  },
+  "q03": {
+   "output_tokens": 2,
+   "reason": "stop",
+   "step": 7
+  }
+ },
+ "kv_blocks": {
+  "groups": [
+   {
+    "block_size": 8,
+    "layers": 2,
+    "page_size_bytes": 256,
+    "type": "FullAttentionSpec"
+   },
+   {
+    "block_size": 16,
+    "layers": 2,
+    "page_size_bytes": 256,
+    "type": "MLAAttentionSpec"
+   }
+  ],
+  "hash_block_size": 16,
+  "num_blocks": 10,
+  "scheduler_block_size": 32
+ },
+ "parallel": {
+  "cp_kv_cache_interleave_size": 8,
+  "decode_context_parallel_size": 2,
+  "effective_attention_block_size": null,
+  "hash_block_size": 16,
+  "manager_block_sizes": [
+   16,
+   32
+  ],
+  "num_blocks": 10,
+  "scheduler_block_size": 32,
+  "tensor_parallel_size": 2
+ },
+ "provenance": {
+  "blis_vllm_commit": "5270e7b277ef3b1b777c0bdf01579f51071dd644",
+  "lockfile_sha256": "b506453042a0cc429fbcc68423217b73f3facb3894490cd7178930b4760a260b",
+  "mock_version": "gpu-mock/10+e852b1959401",
+  "mocks": [
+   "vllm.v1.outputs.ModelRunnerOutput",
+   "tests.v1.core.utils.create_scheduler",
+   "sampled token stream",
+   "vllm.v1.core.sched.scheduler.time",
+   "vllm.v1.metrics.stats.time",
+   "vllm.v1.engine.time",
+   "vllm.v1.outputs.DraftTokenIds",
+   "spec-decode acceptance",
+   "tests.v1.core.utils.VllmConfig",
+   "tests.v1.core.utils.SchedulerConfig",
+   "vllm.config.vllm.HAS_TRITON",
+   "KV event publisher",
+   "tests.v1.core.utils.KVCacheConfig",
+   "tests.v1.core.utils.CacheConfig",
+   "tests.v1.core.utils.ParallelConfig",
+   "vllm.v1.executor.abstract.Executor",
+   "EngineCore construction",
+   "vllm.platforms.cpu async override",
+   "use_v2_model_runner (CPU wheel without Triton)",
+   "vllm.config.ParallelConfig.sync_dp_state",
+   "DP coordinator stats transport",
+   "DPLBAsyncMPClient construction",
+   "DPEngineCoreProc construction",
+   "DP wave loop (harness copy of DPEngineCoreProc.run_busy_loop)",
+   "NIXL connector scheduler config",
+   "KV-transfer parameters on a request",
+   "OffloadingConnector scheduler config",
+   "OffloadingConnector worker (OffloadingWorkerMetadata transport)",
+   "finished_req_ids iteration order (per-process hash seed)",
+   "nixl._api.nixl_agent (OBJ and UCX backends)",
+   "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
+   "time.monotonic",
+   "vLLM environment variables of a tiering sequence"
+  ],
+  "model": "oracle/models/dcp-mqa-16",
+  "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
+  "oracle_inputs": {
+   "oracle/mocks.json": "4126183cd3b79f9b0e65edf9bc83ea57ed622d27dcfed30c3e0da3fb283afa50",
+   "oracle/requirements.lock": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
+   "oracle/run_scheduler.py": "2ff07b88baf6950be94bb78bda03c5915cfe49ca06a58be0d8b1828101557b6a",
+   "oracle/scenarios/dcp/dcp-groups-4.json": "f776ba5bd7a7e153402527d5831f01cd956dae0f2b3bed02964324af579df4bd"
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
+  "scenario_sha256": "f776ba5bd7a7e153402527d5831f01cd956dae0f2b3bed02964324af579df4bd",
+  "seed": 4,
+  "tier": 2,
+  "vllm_commit": "4ba787ec9959e566d3b587a796dff07673324da5",
+  "vllm_distribution": "0.33.0+cpu",
+  "vllm_version": "0.33.0"
+ },
+ "steps": [
+  {
+   "blocks": {
+    "q01": [
+     [
+      [
+       "c978d97ded899af4f88e10a1d6aa958860b1a4f872a75c1f4844605dfe5b77e600000000",
+       1
+      ],
+      [
+       "7110f14f4da3a34b2bd9f4513c395d3f3562e051525c9ad1661c40a824b2cf0c00000000",
+       1
+      ]
+     ],
+     [
+      [
+       "7110f14f4da3a34b2bd9f4513c395d3f3562e051525c9ad1661c40a824b2cf0c00000001",
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q01"
+   ],
+   "scheduled": {
+    "q01": 32
+   },
+   "step": 0
+  },
+  {
+   "blocks": {
+    "q01": [
+     [
+      [
+       "c978d97ded899af4f88e10a1d6aa958860b1a4f872a75c1f4844605dfe5b77e600000000",
+       1
+      ],
+      [
+       "7110f14f4da3a34b2bd9f4513c395d3f3562e051525c9ad1661c40a824b2cf0c00000000",
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       "7110f14f4da3a34b2bd9f4513c395d3f3562e051525c9ad1661c40a824b2cf0c00000001",
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 4,
+   "kv_usage": 0.5555555555555556,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q01"
+   ],
+   "scheduled": {
+    "q01": 5
+   },
+   "step": 1
+  },
+  {
+   "blocks": {
+    "q01": [
+     [
+      [
+       "c978d97ded899af4f88e10a1d6aa958860b1a4f872a75c1f4844605dfe5b77e600000000",
+       1
+      ],
+      [
+       "7110f14f4da3a34b2bd9f4513c395d3f3562e051525c9ad1661c40a824b2cf0c00000000",
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       "7110f14f4da3a34b2bd9f4513c395d3f3562e051525c9ad1661c40a824b2cf0c00000001",
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 4,
+   "kv_usage": 0.5555555555555556,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q01"
+   ],
+   "scheduled": {
+    "q01": 1
+   },
+   "step": 2
+  },
+  {
+   "blocks": {
+    "q01": [
+     [
+      [
+       "c978d97ded899af4f88e10a1d6aa958860b1a4f872a75c1f4844605dfe5b77e600000000",
+       1
+      ],
+      [
+       "7110f14f4da3a34b2bd9f4513c395d3f3562e051525c9ad1661c40a824b2cf0c00000000",
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       "7110f14f4da3a34b2bd9f4513c395d3f3562e051525c9ad1661c40a824b2cf0c00000001",
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 4,
+   "kv_usage": 0.5555555555555556,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q01"
+   ],
+   "scheduled": {
+    "q01": 1
+   },
+   "step": 3
+  },
+  {
+   "blocks": {},
+   "finished": [
+    "q01"
+   ],
+   "free_blocks": 9,
+   "kv_usage": 0.0,
+   "num_running": 0,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [],
+   "scheduled": {
+    "q01": 1
+   },
+   "step": 4
+  },
+  {
+   "blocks": {
+    "q00": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ],
+    "q03": [
+     [
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 4,
+   "kv_usage": 0.5555555555555556,
+   "num_running": 2,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q00",
+    "q03"
+   ],
+   "scheduled": {
+    "q00": 26,
+    "q03": 6
+   },
+   "step": 5
+  },
+  {
+   "blocks": {
+    "q03": [
+     [
+      [
+       "86bd70fcad83d28b0035a8789774a518772cd0ddbc8d9d62bba1f81bb281279a00000000",
+       1
+      ],
+      [
+       "02c0e7eec5f3d77272ed34c31445769497c9e3a4cf5d7f5a791faca96b46d7ff00000000",
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       "02c0e7eec5f3d77272ed34c31445769497c9e3a4cf5d7f5a791faca96b46d7ff00000001",
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [
+    "q00"
+   ],
+   "free_blocks": 4,
+   "kv_usage": 0.5555555555555556,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q03"
+   ],
+   "scheduled": {
+    "q00": 1,
+    "q03": 28
+   },
+   "step": 6
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [
+    "q03"
+   ],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 20,
+    "q03": 1
+   },
+   "step": 7
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 8
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 9
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 10
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 11
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 12
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 13
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 14
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 15
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 16
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 17
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       null,
+       1
+      ],
+      [
+       null,
+       1
+      ]
+     ],
+     [
+      [
+       null,
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 18
+  },
+  {
+   "blocks": {
+    "q02": [
+     [
+      [
+       "bb277f1f6676d830f664e853917e658d055af0754a2415afe2d12c52b1b2547000000000",
+       1
+      ],
+      [
+       "bb29aa258a45c1813ab9c4b93bd28925f4aad46cb6c5360d9cacb8061f21261800000000",
+       1
+      ]
+     ],
+     [
+      [
+       "bb29aa258a45c1813ab9c4b93bd28925f4aad46cb6c5360d9cacb8061f21261800000001",
+       1
+      ]
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 6,
+   "kv_usage": 0.33333333333333337,
+   "num_running": 1,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 19
+  },
+  {
+   "blocks": {},
+   "finished": [
+    "q02"
+   ],
+   "free_blocks": 9,
+   "kv_usage": 0.0,
+   "num_running": 0,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 20
+  }
+ ]
+}

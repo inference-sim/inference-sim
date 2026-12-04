@@ -63,9 +63,13 @@ type Settings struct {
 	DCPCommBackend          string
 	DCPQReplicate           *bool
 	CPKVCacheInterleaveSize int
+	// DCPKVCacheInterleaveSize is dcp_kv_cache_interleave_size, the deprecated name of the same setting.
+	DCPKVCacheInterleaveSize int
 
 	// Frontend is the API server: "" or "python" (the default), or "rust".
 	Frontend string
+	// LaunchBlocking is the engine environment's CUDA_LAUNCH_BLOCKING=1: every launch waits for its work.
+	LaunchBlocking bool
 
 	DBO         *DBO
 	EPLB        *EPLB
@@ -103,7 +107,7 @@ type Speculative struct {
 	DraftModel string
 	// EnableAdaptiveVerification is vLLM's speculative_config.enable_adaptive_verification: the
 	// verifier runs a confidence-chosen draft budget rather than every scheduled draft
-	// (vllm/config/speculative.py:551-553@5df63a72). A plain bool, so a copy of the struct is a
+	// (vllm/config/speculative.py:668-670@0fda86a3). A plain bool, so a copy of the struct is a
 	// deep copy (Clone).
 	EnableAdaptiveVerification bool
 }
@@ -180,32 +184,34 @@ func (s Settings) Clone() Settings {
 // Of is the settings of a vLLM engine block, as blis-vllm decodes it (engineconfig.Decode).
 func Of(e engineconfig.Engine) Settings {
 	s := Settings{
-		Quantization:            e.Quantization,
-		CacheDType:              e.CacheDType,
-		MambaCacheDType:         e.MambaCacheDType,
-		MambaCacheMode:          e.MambaCacheMode,
-		MoEBackend:              e.MoEBackend,
-		BlockSize:               e.BlockSize,
-		MaxNumSeqs:              e.MaxNumSeqs,
-		MaxNumBatchedTokens:     e.MaxNumBatchedTokens,
-		GPUMemoryUtilization:    e.GPUMemoryUtilization,
-		CPUOffloadGB:            e.CPUOffloadGB,
-		MaxModelLen:             MaxModelLen(e.MaxModelLen),
-		EnablePrefixCaching:     e.EnablePrefixCaching,
-		AsyncScheduling:         e.AsyncScheduling,
-		DisableCascadeAttn:      e.DisableCascadeAttn,
-		LanguageModelOnly:       e.LanguageModelOnly,
-		All2AllBackend:          e.All2AllBackend,
-		AllReduceBackend:        e.AllReduceBackend,
-		DisableCustomAllReduce:  e.DisableCustomAllReduce,
-		CUDAGraphMode:           e.CUDAGraphMode,
-		EnforceEager:            e.EnforceEager,
-		MaxCUDAGraphCaptureSize: e.MaxCUDAGraphCaptureSize,
-		CUDAGraphCaptureSizes:   e.CUDAGraphCaptureSizes,
-		DCPCommBackend:          e.DCPCommBackend,
-		DCPQReplicate:           e.DCPQReplicate,
-		CPKVCacheInterleaveSize: e.CPKVCacheInterleaveSize,
-		Frontend:                string(e.Frontend),
+		Quantization:             e.Quantization,
+		CacheDType:               e.CacheDType,
+		MambaCacheDType:          e.MambaCacheDType,
+		MambaCacheMode:           e.MambaCacheMode,
+		MoEBackend:               e.MoEBackend,
+		BlockSize:                e.BlockSize,
+		MaxNumSeqs:               e.MaxNumSeqs,
+		MaxNumBatchedTokens:      e.MaxNumBatchedTokens,
+		GPUMemoryUtilization:     e.GPUMemoryUtilization,
+		CPUOffloadGB:             e.CPUOffloadGB,
+		MaxModelLen:              MaxModelLen(e.MaxModelLen),
+		EnablePrefixCaching:      e.EnablePrefixCaching,
+		AsyncScheduling:          e.AsyncScheduling,
+		DisableCascadeAttn:       e.DisableCascadeAttn,
+		LanguageModelOnly:        e.LanguageModelOnly,
+		All2AllBackend:           e.All2AllBackend,
+		AllReduceBackend:         e.AllReduceBackend,
+		DisableCustomAllReduce:   e.DisableCustomAllReduce,
+		CUDAGraphMode:            e.CUDAGraphMode,
+		EnforceEager:             e.EnforceEager,
+		MaxCUDAGraphCaptureSize:  e.MaxCUDAGraphCaptureSize,
+		CUDAGraphCaptureSizes:    e.CUDAGraphCaptureSizes,
+		DCPCommBackend:           e.DCPCommBackend,
+		DCPQReplicate:            e.DCPQReplicate,
+		CPKVCacheInterleaveSize:  e.CPKVCacheInterleaveSize,
+		DCPKVCacheInterleaveSize: e.DCPKVCacheInterleaveSize,
+		Frontend:                 string(e.Frontend),
+		LaunchBlocking:           e.Env["CUDA_LAUNCH_BLOCKING"] == "1",
 	}
 	if e.DBO != nil {
 		s.DBO = &DBO{Enabled: e.DBO.Enabled}
@@ -217,7 +223,7 @@ func Of(e engineconfig.Engine) Settings {
 		s.Speculative = &Speculative{Method: e.Speculative.Method,
 			NumSpecTokens: e.Speculative.NumSpecTokens, DraftModel: e.Speculative.DraftModel,
 			// Tri-state in the engine block, nil being vLLM's default false
-			// (vllm/config/speculative.py:551@5df63a72).
+			// (vllm/config/speculative.py:668@0fda86a3).
 			EnableAdaptiveVerification: e.Speculative.EnableAdaptiveVerification != nil &&
 				*e.Speculative.EnableAdaptiveVerification}
 	}

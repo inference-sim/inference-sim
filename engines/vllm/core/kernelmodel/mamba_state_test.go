@@ -3,6 +3,7 @@
 package kernelmodel
 
 import (
+	"github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 	"os"
 	"path/filepath"
 	"strings"
@@ -267,10 +268,11 @@ func TestRecurrentLayersRefuseWhatTheyDoNotMap(t *testing.T) {
 // no FlashAttention version chooses a kernel block for it: get_supported_kernel_block_sizes is
 // MultipleOf(16) (flash_attn.py:454-461@0fda86a3), as FlashInfer's and Triton's smallest are
 // (flashinfer.py:596-613, triton_attn.py:339-340), so whichever backend the install selects the
-// smallest kernel block is 16 and the unstated block_size stays 16 before the hybrid alignment.
+// smallest kernel block is 16 and the platform keeps CacheConfig.DEFAULT_BLOCK_SIZE for an unstated
+// block_size, 64 at the pin, so the hybrid alignment starts from 64 (#2678; it took 16 before).
 // Laws, for every head size up to 256 and both stated and unstated block: the kernel block is 16, the
 // aligned block is a multiple of it, its attention page holds the Mamba page, and no smaller multiple
-// of the kernel block does.
+// of the block the alignment starts from does.
 func TestWideHeadBesideRecurrentLayersIsSizedByTheAlignment(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -281,7 +283,7 @@ func TestWideHeadBesideRecurrentLayersIsSizedByTheAlignment(t *testing.T) {
 		block int // 0 when only the laws are checked
 	}{
 		{"gdn head 256 stated 16", gdn, 256, engineconfig.Engine{BlockSize: 16}, 8, 528},
-		{"gdn head 256 unstated", gdn, 256, engineconfig.Engine{}, 8, 528},
+		{"gdn head 256 unstated", gdn, 256, engineconfig.Engine{}, 8, 576},
 		{"gdn head 256 fp8", gdn, 256, engineconfig.Engine{BlockSize: 16, CacheDType: "fp8_e4m3"}, 8, 1056},
 		{"gdn head 256 stated above", gdn, 256, engineconfig.Engine{BlockSize: 1024}, 8, 1024},
 		{"mamba2 head 256", mamba2, 256, engineconfig.Engine{BlockSize: 16}, 8, 0},
@@ -302,8 +304,12 @@ func TestWideHeadBesideRecurrentLayersIsSizedByTheAlignment(t *testing.T) {
 			t.Errorf("%s: block %d, attention page %d B a token: not a multiple of 16 or its page does not hold the %d B Mamba page",
 				c.name, p.blockSize, facts.page1Token, state)
 		}
-		if p.blockSize > max(c.e.BlockSize, 16) && (bs-16)*facts.page1Token >= state {
-			t.Errorf("%s: block %d is not the smallest multiple of 16 whose page holds the %d B Mamba page", c.name, p.blockSize, state)
+		start := int64(max(c.e.BlockSize, 16))
+		if c.e.BlockSize <= 0 {
+			start = int64(vllm.DefaultBlockSize())
+		}
+		if bs%start != 0 || bs > start && (bs-start)*facts.page1Token >= state {
+			t.Errorf("%s: block %d is not the smallest multiple of the starting block %d whose page holds the %d B Mamba page", c.name, p.blockSize, start, state)
 		}
 		if c.block != 0 && p.blockSize != c.block {
 			t.Errorf("%s: block %d, want %d", c.name, p.blockSize, c.block)
@@ -413,8 +419,11 @@ func TestKimiK3KVLayersAreVLLMs(t *testing.T) {
 }
 
 // Nemotron-3-Ultra on H200 at tp 8: its Mamba-2 layers' state is 1062400 bytes a rank (13824 conv bf16 + 1048576
-// ssm fp32), and a block size of 16 stated by the deployment, or none, aligns to the 2080 tokens whose GQA page
-// (2 x 1 x 128 x 2 = 512 bytes a token) holds it.
+// ssm fp32), and a block size of 16 stated by the deployment aligns to the 2080 tokens whose GQA page
+// (2 x 1 x 128 x 2 = 512 bytes a token) holds it. An unstated one starts the alignment from
+// CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin (Platform.update_block_size_for_backend phase 1 keeps it,
+// and _align_hybrid_block_size takes max(smallest kernel block, block_size), interface.py:1139-1145@0fda86a3),
+// so it aligns to the next multiple of 64, 2112 tokens (#2678).
 func TestNemotronUltraKVLayersAreVLLMs(t *testing.T) {
 	for _, stated := range []bool{true, false} {
 		m := ownScenario(t, "nemotron3-ultra-h100-agg.yaml", func(s string) string {
@@ -429,12 +438,16 @@ func TestNemotronUltraKVLayersAreVLLMs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("block_size stated %t: %v", stated, err)
 		}
+		wantBlock, wantPadded := 2080, 1064960
+		if !stated {
+			wantBlock, wantPadded = 2112, 1081344
+		}
 		mamba, attn := 0, 0
 		for _, r := range runs {
 			switch r.Spec {
 			case "mamba":
 				mamba += r.Count
-				w := KVLayerRun{Count: r.Count, Spec: "mamba", StateBytes: 1062400, BlockSize: 2080, PageSizePadded: 1064960,
+				w := KVLayerRun{Count: r.Count, Spec: "mamba", StateBytes: 1062400, BlockSize: wantBlock, PageSizePadded: wantPadded,
 					MambaCacheMode: "align", NumPrefillCheckpointBlocks: 1, PrefillCheckpointAlignment: 1}
 				if r != w {
 					t.Errorf("block_size stated %t: mamba run %+v, want %+v", stated, r, w)
@@ -451,8 +464,8 @@ func TestNemotronUltraKVLayersAreVLLMs(t *testing.T) {
 		if mamba == 0 || attn == 0 {
 			t.Errorf("block_size stated %t: %d mamba and %d attention layers", stated, mamba, attn)
 		}
-		if e, err := m.Engine(); err != nil || e.BlockSize != 2080 {
-			t.Errorf("block_size stated %t: engine block size %d (%v), want 2080", stated, e.BlockSize, err)
+		if e, err := m.Engine(); err != nil || e.BlockSize != wantBlock {
+			t.Errorf("block_size stated %t: engine block size %d (%v), want %d", stated, e.BlockSize, err, wantBlock)
 		}
 	}
 }

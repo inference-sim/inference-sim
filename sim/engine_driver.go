@@ -75,11 +75,11 @@ type EngineDriverConfig struct {
 	// steps in a row emit no token and finish no request while the engine holds work. Zero
 	// means DefaultStallSteps.
 	StallSteps int
-	// StreamInterval is the API server's stream_interval (vllm/config/scheduler.py:213@5df63a72):
+	// StreamInterval is the API server's stream_interval (vllm/config/scheduler.py:284@0fda86a3):
 	// the client is sent a request's tokens in groups, not at every step. Zero and one deliver
 	// at every step. Above one, the client sees the first output at once, then a group each time
 	// StreamInterval tokens have accumulated since the last, and what is left when the request
-	// finishes (RequestState.make_request_output, vllm/v1/engine/output_processor.py:324-343@5df63a72,
+	// finishes (RequestState.make_request_output, vllm/v1/engine/output_processor.py:382-401@0fda86a3,
 	// streaming in delta mode). What the client is sent is Request.ClientFirstTokens,
 	// ClientITL and ClientChunk at every value, and the Result's itl_* series is read from them. The
 	// engine's steps, sampling, TTFT, end-to-end latency and per-step ITL entries (Request.ITL)
@@ -202,15 +202,22 @@ type EngineDriver struct {
 	// disaggregated handoff over the p2p tier, the kv_request_id the orchestrator allocated. Unset,
 	// a WRITE takes its demand alone (TierTicks).
 	OnPeerWritePriced func(id engine.TransferID, request string, demand kernel.TransferDemand, at int64)
-	// peerRouter carries the engine's peer messages (engine.Peered); peerWrites are the WRITEs in
-	// flight through OnPeerWritePriced.
+	// peerRouter carries the engine's peer messages (engine.Peered).
 	peerRouter PeerRouter
-	peerWrites map[engine.TransferID]bool
+	// peerWrites are the WRITEs in flight, each with the request it serves; a WRITE whose request
+	// was aborted keeps its entry with "" so that its landing is not reported to the engine.
+	peerWrites map[engine.TransferID]string
+	// legs are the push-model legs (engine_driver_push.go) injected and not yet handed to the engine.
+	legs map[string]*pushLeg
 
 	// stalledSteps counts the steps since one last emitted a token or finished a request, and
 	// stallErr is the watchdog's error once the count passes the limit (SIM-7).
 	stalledSteps int
 	stallErr     error
+	// refused is the engine's refusal that ended its run (engineRefused): nothing is scheduled after it.
+	refused error
+	// refusal is what engineRefused recorded for the Result: when, the cause and how many it held and how many it dropped.
+	refusal *EngineRefusal
 
 	// A data-parallel group with one instance per rank (engine_driver_group.go): leader is rank
 	// 0's driver for a member, nil for the leader or an engine of its own; members are the
@@ -228,7 +235,7 @@ type driverReq struct {
 	// timeout is the request's pending client-deadline event, nil without one (dropReq).
 	timeout *driverTimeoutEvent
 	// prefillLen is the runner's prefill_len for the request, its prompt plus the outputs before
-	// its last admission (states.py:104-110@5df63a72); 0 until the driver times a batch for it.
+	// its last admission (states.py:104-110@0fda86a3); 0 until the driver times a batch for it.
 	prefillLen   int
 	scheduledIdx int
 	lastEnd      int64 // the end of the last step that emitted a token for the request
@@ -238,6 +245,7 @@ type driverReq struct {
 	acceptCarry  float64 // the fraction of an accepted draft the request is owed
 	resumed      bool    // preempted after its first token, not yet emitting again
 	lookedUp     bool    // its first admission's prefix-cache lookup is recorded
+	prefillLeg   bool    // the prefill leg of a push-model pair: it ends with its transfer, not as a client response
 	remote       bool    // a decode sub-request whose prompt a peer's prefill computed (LandRemote)
 }
 
@@ -316,7 +324,7 @@ func (d *EngineDriver) inPipeline() int {
 		case *driverQueuedEvent:
 			req = ev.req
 		}
-		if req != nil && req.State != StateTimedOut {
+		if req != nil && req.State != StateTimedOut && !d.legAborted(req.ID) {
 			n++
 		}
 	}
@@ -517,6 +525,10 @@ func (e *driverQueuedEvent) Timestamp() int64 { return e.at }
 func (e *driverQueuedEvent) Priority() int    { return PriorityQueued }
 func (e *driverQueuedEvent) run(d *EngineDriver) {
 	req := e.req
+	leg := d.takeLeg(req.ID)
+	if leg != nil && leg.aborted {
+		return
+	}
 	if req.State == StateTimedOut {
 		return
 	}
@@ -527,9 +539,14 @@ func (e *driverQueuedEvent) run(d *EngineDriver) {
 		d.done(req, e.at)
 		return
 	}
+	if d.refused != nil {
+		d.dropRefused(req, d.refused, e.at)
+		return
+	}
 	er := d.engineRequest(req)
 	// A disaggregated prefill keeps its KV for the decode side's pull (Result.Handoffs).
 	er.RemoteDecode = req.RetainKVOnFinish
+	leg.apply(&er)
 	if err := d.eng.Add(er, e.at); err != nil {
 		logrus.Warnf("dropping request %s: the engine refused it: %v", req.ID, err)
 		d.Metrics.DroppedUnservable++
@@ -538,10 +555,16 @@ func (e *driverQueuedEvent) run(d *EngineDriver) {
 		d.done(req, e.at)
 		return
 	}
-	d.Metrics.TotalInputTokens += len(req.InputTokens)
-	d.Metrics.EngineAccepted++
+	// A push-model decode leg's prompt is counted where its prefill leg ran, as a pulled one's is.
+	if !leg.isDecode() {
+		d.Metrics.TotalInputTokens += len(req.InputTokens)
+		d.Metrics.EngineAccepted++
+	}
 	req.State = StateQueued
-	dr := &driverReq{req: req}
+	dr := &driverReq{req: req, prefillLeg: leg != nil && leg.prefill}
+	if leg.isDecode() {
+		dr.remote, dr.lookedUp = true, true
+	}
 	d.reqs[req.ID] = dr
 	if req.Deadline > 0 && req.Deadline <= d.Horizon {
 		dr.timeout = &driverTimeoutEvent{at: req.Deadline, req: req}
@@ -626,6 +649,10 @@ type driverStepEnd struct {
 func (e *driverStepEnd) Timestamp() int64 { return e.at }
 func (e *driverStepEnd) Priority() int    { return PriorityStep }
 func (e *driverStepEnd) run(d *EngineDriver) {
+	if d.refused != nil {
+		// The engine's run ended in a refusal (engineRefused); the steps it had in flight are not completed.
+		return
+	}
 	if e.applied {
 		d.kick(e.at)
 		return
@@ -637,6 +664,9 @@ func (e *driverStepEnd) run(d *EngineDriver) {
 	d.inFlight = d.inFlight[1:]
 	res, err := d.eng.Complete(fb.b.ID, d.outcome(fb.b), e.at)
 	if err != nil {
+		if d.engineRefused(err, e.at) {
+			return
+		}
 		panic(fmt.Sprintf("engine driver: Complete(%d) at %d: %v", fb.b.ID, e.at, err))
 	}
 	d.apply(fb.b, res, e.at)
@@ -702,6 +732,7 @@ func (e *driverTimeoutEvent) run(d *EngineDriver) {
 		panic(fmt.Sprintf("engine driver: Finish(%s): %v", req.ID, err))
 	}
 	d.noteFreed(req.ID)
+	d.abandonWrites(req.ID, e.at)
 	req.State = StateTimedOut
 	d.Metrics.TimedOutRequests++
 	d.Metrics.RecordTimeout(req)
@@ -733,6 +764,9 @@ func (d *EngineDriver) dropReq(id string) {
 // free, then asks the engine when to wake. Batches are scheduled only when the GPU has a free
 // in-flight slot: Schedule returns ErrNoCapacity at the engine's limit.
 func (d *EngineDriver) kick(now int64) {
+	if d.refused != nil {
+		return
+	}
 	if d.leader != nil {
 		d.kickMember(now)
 		return
@@ -747,6 +781,9 @@ func (d *EngineDriver) kick(now int64) {
 			break
 		}
 		if err != nil {
+			if d.engineRefused(err, now) {
+				return
+			}
 			panic(fmt.Sprintf("engine driver: Schedule at %d: %v", now, err))
 		}
 		d.notePreempted(b, now)
@@ -768,6 +805,9 @@ func (d *EngineDriver) kick(now int64) {
 		if d.cfg.ApplyAtStepStart {
 			res, err := d.eng.Complete(b.ID, d.outcome(b), end)
 			if err != nil {
+				if d.engineRefused(err, now) {
+					return
+				}
 				panic(fmt.Sprintf("engine driver: Complete(%d) at %d: %v", b.ID, now, err))
 			}
 			d.apply(b, res, end)
@@ -1004,7 +1044,7 @@ func (d *EngineDriver) admit(b engine.Batch, now, start int64) {
 				// offload tier says how much it supplied: OffloadCachedTokens). The report's
 				// hit rate is vLLM's prefix-cache stat over first admissions: a preempted
 				// request's lookup again is not counted (PrefixCacheStats.record,
-				// vllm/v1/metrics/stats.py:138-155@5df63a72).
+				// vllm/v1/metrics/stats.py:138-155@0fda86a3).
 				r.lookedUp = true
 				var offload int
 				if o, ok := d.eng.(interface{ OffloadCachedTokens(id string) int }); ok {
@@ -1174,7 +1214,7 @@ func (d *EngineDriver) apply(b engine.Batch, res engine.Result, end int64) {
 }
 
 // deliver is the client's view of a request's tokens under StreamInterval (vLLM's output
-// processor, output_processor.py:324-343@5df63a72): the first output is sent at once, then a
+// processor, output_processor.py:382-401@0fda86a3): the first output is sent at once, then a
 // group each time StreamInterval tokens have accumulated since the last send, and the finish
 // sends what is left (flushUndelivered). Each send after the first is one entry of the request's
 // ClientITL, the gap since the previous send plus the group's output processing, with its
@@ -1209,7 +1249,7 @@ func (d *EngineDriver) deliver(r *driverReq, emittedNow int, end int64, firstSte
 
 // flushUndelivered sends the client the tokens a finishing request still holds under
 // StreamInterval: those emitted and not yet delivered, including the finishing step's own
-// (output_processor.py:331-336@5df63a72).
+// (output_processor.py:389-394@0fda86a3).
 func (d *EngineDriver) flushUndelivered(r *driverReq, f engine.Finished, end int64) {
 	if d.cfg.StreamInterval <= 1 || f.Reason == engine.FinishError || r.sent >= r.emitted || !r.req.TTFTSet {
 		return
@@ -1293,7 +1333,9 @@ func (d *EngineDriver) complete(r *driverReq, f engine.Finished, end int64) {
 	// produced (ProgressIndex - InputLen), as the compatibility engine leaves it: the prompt plus
 	// every sampled token but the last, which is never fed back.
 	req.ProgressIndex = req.InputLen() + int64(max(f.OutputTokens-1, 0))
-	if f.Reason == engine.FinishLength {
+	// A push-model prefill leg ends by length (FINISH_LENGTH(0)) when its transfer is done; it is not a
+	// client response capped at a budget, so it is not a length cap of the run.
+	if f.Reason == engine.FinishLength && !r.prefillLeg {
 		req.LengthCapped = true
 		d.Metrics.RecordLengthCapped(req)
 	}
@@ -1347,6 +1389,7 @@ func (d *EngineDriver) Evict(req *Request, now int64) bool {
 		panic(fmt.Sprintf("engine driver: Finish(%s, abort): %v", req.ID, err))
 	}
 	d.noteFreed(req.ID)
+	d.abandonWrites(req.ID, now)
 	req.State = StateCompleted
 	d.dropReq(req.ID)
 	d.kick(now)
@@ -1539,4 +1582,75 @@ func int32s(ts []TokenID) []int32 {
 		out[i] = int32(t)
 	}
 	return out
+}
+
+// engineRefused ends the run of an engine whose Schedule or Complete returned an error wrapping engine.ErrRefused,
+// at now: the engine met a state its model refuses by name. The driver stops scheduling on it and gives every
+// request it holds a fate, dropped as unservable, naming the cause (SIM-7); a request that arrives later is
+// dropped the same way. It reports whether err was such a refusal; any other error is a failure of the run.
+func (d *EngineDriver) engineRefused(err error, now int64) bool {
+	if !errors.Is(err, engine.ErrRefused) {
+		return false
+	}
+	if d.refused != nil {
+		return true
+	}
+	d.refused = err
+	d.refusal = &EngineRefusal{AtUs: now, Cause: refusalCause(err)}
+	ids := make([]string, 0, len(d.reqs))
+	for id := range d.reqs {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	logrus.Warnf("engine refused at %d µs, ending its run: %v; its %d request(s) are dropped as unservable", now, err, len(ids))
+	for _, id := range ids {
+		if r := d.reqs[id]; r != nil {
+			req := r.req
+			d.dropReq(id)
+			d.unserved = markUnserved(d.unserved, id)
+			d.dropRefused(req, err, now)
+		}
+	}
+	d.refusal.Held = len(ids)
+	d.inFlight = nil
+	return true
+}
+
+func markUnserved(m map[string]bool, id string) map[string]bool {
+	if m == nil {
+		m = map[string]bool{}
+	}
+	m[id] = true
+	return m
+}
+
+// dropRefused records req as dropped unservable because the engine refused (engineRefused), and reports it done.
+func (d *EngineDriver) dropRefused(req *Request, err error, at int64) {
+	if d.refusal != nil {
+		d.refusal.Dropped++ // by request: those held at the refusal and every arrival after it, in the same microsecond or later
+	}
+	d.Metrics.DroppedUnservable++
+	d.Metrics.RecordUnserved(req, false)
+	delete(d.Metrics.Requests, req.ID)
+	// A drop reaches the done callback as StateQueued, as a request the engine refuses at Add does.
+	req.State = StateQueued
+	d.done(req, at)
+}
+
+// EngineRefusal is the engine's mid-run refusal as the driver recorded it (engineRefused).
+type EngineRefusal struct {
+	AtUs  int64
+	Cause string
+	// Held is the requests the engine held when it refused; Dropped is every request the refusal dropped: those
+	// held and each that arrived after, in the same microsecond or later.
+	Held    int
+	Dropped int
+}
+
+// Refusal is the refusal that ended the engine's run, nil when it ran on.
+func (d *EngineDriver) Refusal() *EngineRefusal { return d.refusal }
+
+// refusalCause is the engine's statement of what it refuses, without the sentinel's own word in front.
+func refusalCause(err error) string {
+	return strings.TrimPrefix(err.Error(), engine.ErrRefused.Error()+": ")
 }

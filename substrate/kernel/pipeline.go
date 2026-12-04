@@ -357,8 +357,8 @@ func (k *Kernel) pipelineSendSeconds(st *pipelineStage, tokens float64) float64 
 // pipelineRecvGatherSeconds prices the receiving stage's reassembly of the previous stage's
 // slices: an all-gather over its TP group of the whole intermediate tensors
 // (irecv_tensor_dict's _postprocess, all_gather_group.all_gather(slice_tensor, dim=0),
-// vllm/distributed/parallel_state.py:1332-1356@5df63a72, run when the stage waits on its
-// inputs, gpu_worker.py:1316, AsyncIntermediateTensors.wait_for_comm :174-183). It returns the
+// vllm/distributed/parallel_state.py:1353-1377@0fda86a3, run when the stage waits on its
+// inputs, gpu_worker.py:1529, AsyncIntermediateTensors.wait_for_comm :210-219). It returns the
 // on-node and cross-node seconds, as a TP collective is booked.
 func (k *Kernel) pipelineRecvGatherSeconds(st *pipelineStage, tokens float64) (onNode, crossNode float64) {
 	if st.recvBytesPerToken <= 0 || tokens <= 0 || k.layout.TP <= 1 {
@@ -484,9 +484,9 @@ func (k *Kernel) stageHost(b kernel.Batch, st *pipelineStage, draftKernels int) 
 		}
 		return time.Duration(float64(k.launchEager) * float64(modeKernels))
 	}
-	host := replay(mode)
+	host := replay(mode) + k.blockingHost(mode, modeKernels)
 	if b.PaddedTokens() > k.captureTokens && mode != graphModeEager {
-		if eager := replay(graphModeEager); eager > host {
+		if eager := replay(graphModeEager) + k.blockingHost(graphModeEager, modeKernels); eager > host {
 			host = eager
 		}
 	}

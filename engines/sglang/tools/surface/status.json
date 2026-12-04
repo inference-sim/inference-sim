@@ -206,8 +206,11 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2460"
   },
   "engine_setting:disable_overlap_schedule": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2451"
+   "status": "modelled",
+   "evidence": [
+    "config/testdata/serverargs.json",
+    "core/sched/testdata/golden-sched/chunked-retract.trace.json"
+   ]
   },
   "engine_setting:kv_events_config": {
    "status": "refused",
@@ -386,19 +389,19 @@
   },
   "framework:BaseKVBootstrapServer": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "framework:BaseKVManager": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "framework:BaseKVReceiver": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "framework:BaseKVSender": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "framework:BasePrefixCache": {
    "status": "refused",
@@ -1703,12 +1706,15 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2451"
   },
   "pd_allocation_policy:early": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/whole-path.trace.json",
+    "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+   ]
   },
   "pd_allocation_policy:prefill_complete": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "req_pool:DSV4NPUReqToTokenPool": {
    "status": "out_of_scope",
@@ -1820,28 +1826,38 @@
    ]
   },
   "scheduler_loop:event_loop_normal": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2451"
+   "status": "modelled",
+   "evidence": [
+    "core/sched/testdata/golden-sched/chunked-retract.trace.json"
+   ]
   },
   "scheduler_loop:event_loop_normal_disagg_decode": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2352"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/whole-path.trace.json"
+   ]
   },
   "scheduler_loop:event_loop_normal_disagg_prefill": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/whole-path.trace.json"
+   ]
   },
   "scheduler_loop:event_loop_overlap": {
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2451"
   },
   "scheduler_loop:event_loop_overlap_disagg_decode": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2352"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+   ]
   },
   "scheduler_loop:event_loop_overlap_disagg_prefill": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+   ]
   },
   "scheduler_loop:event_loop_overlap_mlx": {
    "status": "refused",
@@ -2039,7 +2055,7 @@
   },
   "transfer_backend:fake": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2351"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "transfer_backend:mooncake": {
    "status": "refused",

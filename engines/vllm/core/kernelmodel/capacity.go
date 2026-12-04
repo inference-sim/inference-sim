@@ -104,7 +104,7 @@ func (m *Model) KVBudgetReserving(reservedBytes int64) (KVBudget, error) {
 // KV cache groups (SettingsCheckedByGroups): there a model whose every layer is bounded -- whose
 // growing-context page is zero -- still has pool blocks, each one block of every KV layer
 // (KVLayerPageBytes, window rings included), which is the page vLLM's pool of one such group is
-// cut from (get_kv_cache_config_from_groups, vllm/v1/core/kv_cache_utils.py:1622-1628@5df63a72).
+// cut from (get_kv_cache_config_from_groups, vllm/v1/core/kv_cache_planning.py:669-675@0fda86a3).
 // The engine sizes the pool itself, over every group (vllmengine poolBlocks); this is the
 // simulator's figure for it.
 func (m *Model) kvBudget(reservedBytes int64, grouped bool) (KVBudget, error) {

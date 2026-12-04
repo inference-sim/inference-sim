@@ -30,7 +30,7 @@ type scheduled struct {
 }
 
 // lookupInfo is a request's admission lookup: what the local prefix cache and the KV connector
-// supplied of its prompt (PrefillStats, scheduler.py:1251-1257@4ba787ec).
+// supplied of its prompt (PrefillStats, scheduler.py:1275-1281@0fda86a3).
 type lookupInfo struct {
 	set, reported bool
 	// local and external are num_new_local_computed_tokens and num_external_computed_tokens.
@@ -48,7 +48,7 @@ type lookupInfo struct {
 
 // noteLookups notes the lookup of every request whose admission took one in a schedule: one
 // admitted to run and one parked on an asynchronous KV load, which runs in a later schedule with
-// no lookup in it (PrefillStats is set at the admission, scheduler.py:1251-1257@4ba787ec, before
+// no lookup in it (PrefillStats is set at the admission, scheduler.py:1275-1281@0fda86a3, before
 // the load parks the request).
 func (e *Engine) noteLookups(b core.Batch) {
 	for _, id := range sortedKeys(b.Out.PrefixHit) {

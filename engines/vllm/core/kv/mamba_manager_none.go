@@ -31,7 +31,7 @@ func (g *group) noneSpeculativeBlocks() int {
 
 // slotBlocks is the blocks a group needs for numTokens tokens that need a slot:
 // cdiv(num_tokens, block_size) (SingleTypeKVCacheManager.get_num_blocks_to_allocate,
-// single_type_kv_cache_manager.py:213 and allocate_new_blocks, :488-489@4ba787ec), and a
+// single_type_kv_cache_manager.py:321 and allocate_new_blocks, :618-619@0fda86a3), and a
 // Mamba group's speculative blocks besides.
 func (g *group) slotBlocks(numTokens int) int {
 	return cdiv(numTokens, g.blockSize) + g.noneSpeculativeBlocks()

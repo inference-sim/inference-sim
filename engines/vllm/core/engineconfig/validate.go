@@ -31,6 +31,7 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 		"max_num_seqs":                 e.MaxNumSeqs,
 		"long_prefill_token_threshold": e.LongPrefillTokenThreshold,
 		"cp_kv_cache_interleave_size":  e.CPKVCacheInterleaveSize,
+		"dcp_kv_cache_interleave_size": e.DCPKVCacheInterleaveSize,
 	} {
 		if v < 0 {
 			p.Field(at+".engine."+field, "must not be negative")
@@ -112,7 +113,7 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 		}
 		if l := sp.SyntheticAcceptanceLength; l != nil {
 			// SpeculativeConfig._resolve_synthetic_acceptance_rates and the check that follows it
-			// (vllm/config/speculative.py:600-632, 1973-1988@4ba787ec).
+			// (vllm/config/speculative.py:692-724, 2003-2018@0fda86a3).
 			switch {
 			case sp.RejectionSampleMethod != "synthetic":
 				p.Field(at+".engine.speculative.synthetic_acceptance_length",

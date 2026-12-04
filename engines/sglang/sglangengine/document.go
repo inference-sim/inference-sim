@@ -4,10 +4,14 @@ package sglangengine
 
 import (
 	"fmt"
+	"path"
+	"strconv"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
+	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 
 	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
 	"github.com/inference-sim/inference-sim/engines/sglang/config"
@@ -30,7 +34,11 @@ type Pool struct {
 	// Graph is the pool's model graph: a hybrid model's state per request is read from its dimensions.
 	Graph *model.Graph
 	// HostKVTier is a host KV tier (offload tiers) in the pool's deployment: HiCache's host tier.
-	HostKVTier  bool
+	HostKVTier bool
+	// Nodes is the nodes of the pool the engine's instance belongs to and Fabric the network between them
+	// (a pool of several nodes names it): the plan of a P/D node's transfers states them.
+	Nodes       int
+	Fabric      string
 	EOSTokenIDs []int64
 	VocabSize   int
 	// Args are the pool's ServerArgs fields by SGLang's names, as the host lowered the pool with
@@ -206,7 +214,115 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 		return nil, err
 	}
 	eng.SetHost(lower.HostPlan(&a))
+	eng.SetHostFacts(hostFactsOf(&a, cfg))
+	if r.sa.SpeculativeNumDraftTokens > 0 {
+		eng.SetDrafting(draftingOf(&a, r.pool.Graph))
+	}
+	if a.DisaggregationMode == "prefill" || a.DisaggregationMode == "decode" {
+		// The address the peer reaches the node at: SGLang's bootstrap server of a prefill node
+		// (host and disaggregation_bootstrap_port), the server of a decode node (host and port). Every
+		// instance of a pool is built from one engine block, so a host that runs several assigns each
+		// its own (Engine.SetPeerAddr).
+		port := a.Port
+		if a.DisaggregationMode == "prefill" {
+			port = a.DisaggregationBootstrapPort
+		}
+		if err := eng.SetPeerAddr(fmt.Sprintf("%s:%d", a.Host, port)); err != nil {
+			return nil, err
+		}
+		eng.SetKVBytesPerToken(sglang.KVCellBytes(r.pool.Kernel))
+		// The pool's nodes and the network between them, which its transfers' plan names.
+		if err := eng.SetPoolPlacement(r.pool.Nodes, r.pool.Fabric); err != nil {
+			return nil, err
+		}
+	}
 	return eng, nil
+}
+
+// hostFactsOf states what the host adopts of the pool beside its plan, from the settings SGLang
+// resolved: the request bound and where it is enforced (validate_input_length runs in the
+// tokenizer manager and again in the scheduler), the stream interval (SGLang has no per-request
+// value), the series the pool publishes, the roles, and the values recorded and not interpreted.
+func hostFactsOf(a *config.ServerArgs, cfg sched.Config) engine.HostFacts {
+	over := engine.OverBoundRefuse
+	if cfg.AllowAutoTruncate {
+		over = engine.OverBoundTruncate
+	}
+	// With priority scheduling every series carries the priority label, "" for the total.
+	var labels []engine.Label
+	if cfg.EnablePriorityScheduling {
+		labels = []engine.Label{{Name: "priority", Value: ""}}
+	}
+	sel := func(name string) engine.Selector { return engine.Selector{Series: name, Labels: labels} }
+	kvEvents := engine.None[engine.SeriesFormat]()
+	if cfg.EnableKVEvents {
+		kvEvents = engine.Some(engine.SeriesFormat("sglang"))
+		if cfg.KVEventsDynamo {
+			kvEvents = engine.Some(engine.SeriesFormat("dynamo"))
+		}
+	}
+	spec := "none"
+	if a.SpeculativeAlgorithm != nil && *a.SpeculativeAlgorithm != "" {
+		spec = *a.SpeculativeAlgorithm
+	}
+	chunk := "off"
+	if cfg.ChunkedPrefillSize != nil {
+		chunk = strconv.Itoa(*cfg.ChunkedPrefillSize)
+	}
+	st := engine.Some(engine.Stated{})
+	return engine.HostFacts{
+		Plan: engine.PlanStatement{Page: st, Batch: st, Context: st},
+		Admission: engine.Admission{
+			MaxInput:           engine.Some(units.Tokens(cfg.MaxReqInputLen - 1)),
+			MaxTotal:           engine.Some(units.Tokens(cfg.MaxReqLen)),
+			SpeculationReserve: engine.None[units.Tokens](),
+			OverBound:          over,
+			Layers:             []engine.Layer{engine.LayerTokenizerManager, engine.LayerScheduler},
+		},
+		Stream: engine.Some(engine.Stream{Interval: max(a.StreamInterval, 1), Layer: engine.LayerScheduler, PerRequest: engine.PerRequestIgnore}),
+		Series: engine.SeriesSet{
+			Queued: sel("sglang:num_queue_reqs"), Running: sel("sglang:num_running_reqs"), KVUsage: sel("sglang:token_usage"),
+			PageSize: engine.Some(sel("sglang:page_size")), BlockCount: engine.Some(sel("sglang:num_pages")),
+			KVEvents: kvEvents,
+		},
+		Roles: engineRoles(),
+		Recorded: []engine.Labelled{
+			{Name: "draft_method", Value: spec},
+			{Name: "long_prefill_chunk", Value: chunk},
+			{Name: "preemption", Value: "retract"},
+			{Name: "prefix_cache", Value: strconv.FormatBool(!cfg.Disable)},
+			{Name: "queue_order", Value: cfg.Policy},
+		},
+	}
+}
+
+// draftingOf states how a speculating pool drafts, in the acceptance registry's words. EAGLE and
+// the other algorithms the model's own speculator serves take the method its graph states for it
+// ("mtp" when it states none); DSPARK and DFLASH name a separate drafter checkpoint, the catalog
+// drafter named for the repository its speculative_draft_model_path ends in. SGLang's EAGLE chain
+// drafts greedily (top-k 1) and verifies token by token, which is also what it does unstated.
+func draftingOf(a *config.ServerArgs, g *model.Graph) engine.DraftSpec {
+	d := engine.DraftSpec{Engine: Kind, Method: "mtp",
+		DraftSampler: "greedy", DefaultDraftSampler: "greedy", Verifier: "standard", DefaultVerifier: "standard"}
+	alg := ""
+	if a.SpeculativeAlgorithm != nil {
+		alg = strings.ToUpper(*a.SpeculativeAlgorithm)
+	}
+	switch alg {
+	case "DSPARK":
+		d.Method = "dspark"
+	case "DFLASH", "DFLASH2":
+		d.Method = "dflash"
+	default:
+		if g != nil && g.Speculator != nil && g.Speculator.Method != "" {
+			d.Method = g.Speculator.Method
+		}
+		return d
+	}
+	if a.SpeculativeDraftModelPath != nil && *a.SpeculativeDraftModelPath != "" {
+		d.Drafter = strings.ToLower(path.Base(*a.SpeculativeDraftModelPath))
+	}
+	return d
 }
 
 type factory struct{ host Host }
@@ -224,8 +340,6 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 		return fmt.Errorf("sglangengine: DP attention is not modelled by the engine (inference-sim/inference-sim#2356)")
 	case a.PpSize > 1:
 		return fmt.Errorf("sglangengine: pipeline parallelism is not modelled by the engine (inference-sim/inference-sim#2358)")
-	case a.DisaggregationMode != "null":
-		return fmt.Errorf("sglangengine: P/D disaggregation is not modelled by the engine (inference-sim/inference-sim#2351)")
 	case a.UsesMambaRadixCache && (a.EnableLinearReplayssm || a.EnableLinearReplayssmSpec):
 		return fmt.Errorf("sglangengine: the replay-SSM state ring (enable_linear_replayssm, enable_linear_replayssm_spec) is not modelled by the engine (inference-sim/inference-sim#2355)")
 	case a.UsesMambaRadixCache && a.EnableInt8MambaCheckpoint:
@@ -255,12 +369,14 @@ func schedArgs(a *config.ServerArgs, seed int64) (sglang.SchedArgs, error) {
 		AbortOnPriorityWhenDisabled: a.AbortOnPriorityWhenDisabled, MaxQueuedRequests: a.MaxQueuedRequests,
 		HiCache:            a.EnableHierarchicalCache,
 		PrefillMaxRequests: a.PrefillMaxRequests, RetractionPolicy: a.RetractionPolicy, AllowAutoTruncate: a.AllowAutoTruncate,
+		PD:         pdArgs(a),
 		RandomSeed: rs, DisaggregationMode: a.DisaggregationMode, PPSize: a.PpSize, PPMaxMicroBatchSize: a.PpMaxMicroBatchSize,
 		RadixEvictionPolicy: a.RadixEvictionPolicy, EnableMetrics: a.EnableMetrics, DecodeLogInterval: a.DecodeLogInterval,
 		HybridCacheCheckpointsLevel: a.HybridCacheCheckpointsLevel, MambaTrackInterval: a.MambaTrackInterval,
 		MambaMaxStatesPerPath:     a.MambaMaxStatesPerPath,
 		SpeculativeNumSteps:       specValue(a.SpeculativeAlgorithm, a.SpeculativeNumSteps),
 		SpeculativeNumDraftTokens: specValue(a.SpeculativeAlgorithm, a.SpeculativeNumDraftTokens),
+		SchedulerRecvInterval:     a.SchedulerRecvInterval,
 	}, nil
 }
 
@@ -331,4 +447,31 @@ func (p *pricer) shape(b engine.Batch) kernel.Batch {
 		}
 	}
 	return kb
+}
+
+// engineRoles are the roles the engine serves, in the engine contract's words.
+func engineRoles() []engine.Role {
+	out := make([]engine.Role, 0, 1)
+	for _, r := range Roles() {
+		out = append(out, engine.Role(r))
+	}
+	return out
+}
+
+// pdArgs is the disaggregation settings of a prefill or decode node, as Resolve left them; nil for a
+// colocated engine. The settings Resolve refuses (a decode radix cache, KV offload, an allocation policy
+// other than early, optimistic prefill) never reach here set; they are carried so the scheduler states
+// its own refusal if one does.
+func pdArgs(a *config.ServerArgs) *sglang.PDArgs {
+	if a.DisaggregationMode != "prefill" && a.DisaggregationMode != "decode" {
+		return nil
+	}
+	extra := 0
+	if a.DisaggregationDecodeExtraSlots != nil {
+		extra = *a.DisaggregationDecodeExtraSlots
+	}
+	return &sglang.PDArgs{NumReservedDecodeTokens: a.NumReservedDecodeTokens, DecodePollingInterval: a.DisaggregationDecodePollingInterval,
+		DecodeExtraSlots: extra, TransferBackend: a.DisaggregationTransferBackend, AllocationPolicy: a.DisaggregationDecodeAllocationPolicy,
+		OptimisticPrefillAttempts: a.OptimisticPrefillAttempts, KVChecksum: a.DisaggregationEnableKvChecksum,
+		DecodeRadixCache: a.DisaggregationDecodeEnableRadixCache, DecodeOffload: a.DisaggregationDecodeEnableOffloadKvcache}
 }

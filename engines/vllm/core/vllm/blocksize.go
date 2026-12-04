@@ -16,6 +16,10 @@ import (
 // BlockSizeIssue is the open issue an unresolved block_size cites (design X28).
 const BlockSizeIssue = "https://github.com/inference-sim/inference-sim/issues/2425"
 
+// DefaultBlockSize is CacheConfig.DEFAULT_BLOCK_SIZE at the pin (64): the size the platform's selection
+// starts from, and the one it keeps when the attention backends accept it and prefer no other.
+func DefaultBlockSize() int { return blockSizes.DefaultBlockSize }
+
 // MaxBlockSizeTP is the widest tensor-parallel width the block-size oracle ran (its TP_WIDTHS are
 // every width from 1 to 16). The per-rank head counts it feeds vLLM's selection shrink with the width, and
 // a backend may accept a head count at one width and not at another, so a wider pool is refused.

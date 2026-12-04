@@ -19,6 +19,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/cataloglist"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/pointrecord"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
@@ -59,6 +60,8 @@ var documents = []document{
 		description: "The scoring harness's per-point record: identity, grade, substitutions, builds and paired figures."},
 	{name: "workload", file: "workload.schema.json", root: reflect.TypeOf(workload.Spec{}),
 		description: "The workload generator specification blis run --workload-spec reads and blis convert writes."},
+	{name: "frame", file: "frame.schema.json", root: reflect.TypeOf(frame.Document{}),
+		description: "A BLIS frame document: how a run is measured, its seed, stop rule, warm-up, metric definitions, replications, observations and data (design §8.6)."},
 	{name: "trace", file: "trace.schema.json", root: reflect.TypeOf(trace.Header{}),
 		extra:       []reflect.Type{reflect.TypeOf(trace.Record{})},
 		description: "A BLIS trace header. The data CSV's row is defined as $defs.Record; its columns are the record's keys."},
@@ -90,6 +93,8 @@ var fieldOverrides = map[string]func(any) any{
 	"pointrecord.Record.schema_version": constant(pointrecord.SchemaVersion),
 	"trace.Header.trace_version":        constant(trace.Version),
 	"workload.Spec.version":             constant(workload.SpecVersion),
+	"frame.Document.kind":               constant(frame.Kind),
+	"frame.Document.schema_version":     constant(frame.SchemaVersion),
 	"scenario.Scenario.kind":            constant("Scenario"),
 	"deployment.Deployment.kind":        constant("Deployment"),
 	"result.Result.metrics":             func(s any) any { return withKeys(s, metrics.IDs()) },

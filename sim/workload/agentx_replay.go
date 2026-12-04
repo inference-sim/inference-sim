@@ -111,6 +111,11 @@ type AgentXReplayConfig struct {
 	MaxModelLen int64
 	// HorizonCapUs is a user --horizon; 0 = none. The run never extends past it.
 	HorizonCapUs int64
+	// OutputLengthRatio is the run's recorded mean actual output length over its mean expected one (the
+	// trace's recorded length, which the client sent as max_tokens). The server stops a request at its own
+	// end-of-sequence, so it generates fewer tokens than the cap asked; the replay generates the cap scaled by
+	// this ratio (at least one token). 0 or 1 = the cap, as before. Warm-up requests are one token either way.
+	OutputLengthRatio float64
 }
 
 // AgentXStats are the replay's own counts, reported in the results file's agentic block.
@@ -1654,11 +1659,15 @@ func (x *AgentXReplay) fillRequest(d *agxDispatch, req *sim.Request, now int64) 
 	if d.warmup {
 		out = 1
 	}
+	capTokens := out
+	if r := x.cfg.OutputLengthRatio; r > 0 && r < 1 && !d.warmup {
+		out = max(1, int(math.Round(float64(out)*r)))
+	}
 	req.ID = fmt.Sprintf("agentx_%d", x.nextReqID)
 	req.ArrivalTime = now
 	req.InputTokens = x.promptTokens(in, s, d.turn)
 	req.OutputTokens = agxOutputTokens(out)
-	req.MaxOutputLen = out
+	req.MaxOutputLen = capTokens
 	req.State = sim.StateQueued
 	req.Streaming = true
 	req.SessionID = fmt.Sprintf("%s#%d", tr.convs[s.conv].sessionID, in.id)

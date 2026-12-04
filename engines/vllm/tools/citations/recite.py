@@ -54,6 +54,17 @@ MOVED = {
     "vllm/v1/core/kv_cache_utils.py": ["vllm/v1/core/kv_cache_planning.py"],
 }
 
+# A basename that names several files at the old commit, and the one this repository's comments mean
+# by it when nothing in the paragraph or the file's header says otherwise (the V1 scheduler, the V2
+# runner and its states, the worker, the data-parallel helper). It is the last resort of context_path.
+DEFAULT_FILE = {
+    "scheduler.py": "vllm/v1/core/sched/scheduler.py",
+    "model_runner.py": "vllm/v1/worker/gpu/model_runner.py",
+    "states.py": "vllm/v1/worker/gpu/states.py",
+    "gpu_worker.py": "vllm/v1/worker/gpu_worker.py",
+    "dp_utils.py": "vllm/v1/worker/dp_utils.py",
+}
+
 SPEC = r"\d+(?:-\d+)?(?:,\s?\d+(?:-\d+)?)*"
 PATH = r"(?:(?:vllm|tests|csrc|rust|requirements|benchmarks|examples|docs|tools)/)?[A-Za-z0-9_./-]*?[A-Za-z0-9_-]+\.(?:py|rs|cu|cuh|cpp|cc|h|hpp|txt|toml|yaml|json|md|sh)"
 # <path>:<spec> or a bare :<spec>, optionally followed by @tag.
@@ -225,11 +236,16 @@ def context_path(raw, para_paths, header, file_paths, old, all_paths=()):
         for p in group:
             if p == raw or p.endswith("/" + raw):
                 return p if p in old.files else None
-    return old.resolve(raw)
+    found = old.resolve(raw)
+    if found is None and DEFAULT_FILE.get(raw) in old.files:
+        return DEFAULT_FILE[raw]
+    return found
 
 
-def process(fname, text, old, new, old8, new8, report):
-    """The file's text with every verified paragraph rewritten, and how many were."""
+def process(fname, text, olds, new, new8, report):
+    """The file's text with every verified paragraph rewritten, and how many were. olds maps the
+    first eight digits of each commit being left to its Tree: a paragraph may cite several of them
+    (a cite takes its own tag, or else the next tag in the paragraph, or else the last before it)."""
     lines = text.split("\n")
     changed = 0
     header = DERIVED.findall("\n".join(lines[:12]))
@@ -241,12 +257,17 @@ def process(fname, text, old, new, old8, new8, report):
     for start, para in paragraphs(text):
         joined = "\n".join(para)
         tags = {t for t in TAG.findall(joined)}
-        if not any(t.startswith(old8) or old8.startswith(t) for t in tags if not t.startswith("v")):
+        if not any(t[:8] in olds for t in tags if not t.startswith("v")):
             continue
-        if any(not (t.startswith(old8) or old8.startswith(t)) for t in tags):
-            for t in sorted(tags):
+        if any(t[:8] not in olds for t in tags):
+            for t in sorted(t for t in tags if t[:8] not in olds):
                 report.append((fname, start, "", "", "review: the paragraph also cites @" + t, ""))
             continue
+        # Where each tag stands in the paragraph, as (line index, column, first eight digits).
+        tag_at = [(k, m.start(), m.group(1)[:8]) for k, line in enumerate(para) for m in TAG.finditer(line)]
+        def tag_for(k, col):
+            after = [t for t in tag_at if (t[0], t[1]) >= (k, col)]
+            return (after or tag_at)[0 if after else -1][2]
         before = [p for o, p in offset_paths if o < line_offsets[start - 1]]
         edits, ok, last, last_new, para_paths = [], True, None, None, []
         rows = []
@@ -254,6 +275,8 @@ def process(fname, text, old, new, old8, new8, report):
             for m in list(CITE.finditer(line)) + [mm for mm in BARE_TAGGED.finditer(line)
                                                    if not any(c.start() <= mm.start() < c.end() for c in CITE.finditer(line))]:
                 raw = m.groupdict().get("path")
+                tg = m.groupdict().get("tag")
+                old = olds[tg[1:9] if tg and tg[1:2] != "v" else tag_for(k, m.start())]
                 if raw:
                     path = raw if raw.startswith(("vllm/", "tests/", "csrc/", "rust/")) else \
                         context_path(raw, para_paths, header, before, old, all_paths)
@@ -316,7 +339,8 @@ def process(fname, text, old, new, old8, new8, report):
         # Any remaining old tag in the paragraph (a file-level "path@old8") moves too.
         for k in range(len(para)):
             i = start - 1 + k
-            lines[i] = re.sub(r"@" + old8 + r"[0-9a-f]*\b", "@" + new8, lines[i])
+            for old8 in olds:
+                lines[i] = re.sub(r"@" + old8 + r"[0-9a-f]*\b", "@" + new8, lines[i])
         changed += 1
     return "\n".join(lines), changed
 
@@ -324,15 +348,16 @@ def process(fname, text, old, new, old8, new8, report):
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("vllm")
-    ap.add_argument("old")
+    ap.add_argument("old", help="the commit to leave, or several separated by commas")
     ap.add_argument("new")
     ap.add_argument("files", nargs="+")
     ap.add_argument("--skip", action="append", default=[], help="a path prefix another change holds; left as it is")
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--report")
     a = ap.parse_intermixed_args(argv)
-    old, new = Tree(a.vllm, a.old), Tree(a.vllm, a.new)
-    old8, new8 = a.old[:8], a.new[:8]
+    olds = {c[:8]: Tree(a.vllm, c) for c in a.old.split(",")}
+    new = Tree(a.vllm, a.new)
+    new8 = a.new[:8]
     report, total = [], 0
     for f in a.files:
         if any(f == p or f.startswith(p.rstrip("/") + "/") or f.startswith(p) and p.endswith("/") for p in a.skip):
@@ -340,9 +365,9 @@ def main(argv):
             continue
         with open(f, encoding="utf-8") as fh:
             text = fh.read()
-        if "@" + old8 not in text:
+        if not any("@" + o in text for o in olds):
             continue
-        out, n = process(f, text, old, new, old8, new8, report)
+        out, n = process(f, text, olds, new, new8, report)
         total += n
         if a.write and out != text:
             with open(f, "w", encoding="utf-8") as fh:

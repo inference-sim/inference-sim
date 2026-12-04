@@ -27,13 +27,27 @@ var acceptedFields = map[string][]any{
 	"max_running_requests":            nil,
 	"page_size":                       nil,
 	"schedule_policy":                 nil,
+	"scheduler_recv_interval":         nil,
 	"disable_radix_cache":             nil,
 	"enable_hierarchical_cache":       nil,
 	"hicache_storage_backend":         {nil, "file"},
 	"hicache_ratio":                   nil,
 	"disaggregation_mode":             {"null", "prefill", "decode"},
 	"disaggregation_transfer_backend": {"nixl"},
-	"mem_fraction_static":             nil,
+	// The settings of the prefill and decode nodes' normal loops, which the scheduler reads
+	// (core/sched/disagg*.go, replayed against oracle/scenarios-pd): the reservation, the poll
+	// cadence, the decode rows beyond the running set, the early allocation policy (the only
+	// one), no optimistic prefill, and the bootstrap port, which only names the address.
+	// A P/D node runs the overlap loops (event_loop_overlap_disagg_*, the default) or, with
+	// disable_overlap_schedule, the normal ones; the scheduler reads the setting.
+	"disable_overlap_schedule":                {nil, true, false},
+	"disaggregation_decode_allocation_policy": {"early"},
+	"disaggregation_decode_polling_interval":  nil,
+	"disaggregation_decode_extra_slots":       nil,
+	"disaggregation_bootstrap_port":           nil,
+	"num_reserved_decode_tokens":              nil,
+	"optimistic_prefill_attempts":             {0},
+	"mem_fraction_static":                     nil,
 	// EAGLE3 resolves as EAGLE does: both are is_eagle() and run _handle_eagle_family
 	// (speculative_spec_info.py:104-118, :255-266@297e54fd); NEXTN is renamed EAGLE first. The flag
 	// enable_multi_layer_eagle is read by no resolution step modelled here (it selects the worker,
@@ -105,7 +119,7 @@ var refusedFieldIssue = func() map[string]string {
 		}
 	}
 	put("2448", "attn_cp_size", "dcp_size", "enable_prefill_cp", "cp_strategy", "dcp_comm_backend")
-	put("2351", "disaggregation_mode", "disaggregation_bootstrap_port", "disaggregation_decode_allocation_policy",
+	put("2805", "disaggregation_mode", "disaggregation_bootstrap_port", "disaggregation_decode_allocation_policy",
 		"disaggregation_decode_extra_slots", "disaggregation_decode_polling_interval", "disaggregation_enable_kv_checksum")
 	put("2352", "disaggregation_decode_enable_offload_kvcache", "disaggregation_decode_enable_radix_cache",
 		"disaggregation_decode_host_receive_threshold", "disaggregation_decode_retraction_backup")
@@ -155,8 +169,8 @@ var refusedValueIssue = map[string]map[string]string{
 	},
 	"disaggregation_transfer_backend": {
 		"mooncake": "inference-sim/inference-sim#2446", "mooncake_tcp": "inference-sim/inference-sim#2446",
-		// The fake backend completes a transfer at the step a scenario names; the P/D queues that use it are S25.
-		"fake": "inference-sim/inference-sim#2351",
+		// The fake backend completes a transfer at the step a scenario names; the default P/D path runs on the oracle's scenario backend (v0.22.0), and the fake one as a user setting remains.
+		"fake": "inference-sim/inference-sim#2805",
 	},
 }
 

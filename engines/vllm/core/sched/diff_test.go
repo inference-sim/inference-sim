@@ -47,6 +47,16 @@ type scenario struct {
 		SchedulerConfig struct {
 			PrefillScheduleInterval int `json:"prefill_schedule_interval"`
 		} `json:"scheduler_config"`
+		// ModelCheckpoint and Parallel are a scenario that states tensor and decode context
+		// parallel sizes (oracle/run_scheduler.py build_scheduler, oracle/mocks.json
+		// tests.v1.core.utils.ParallelConfig): the sizes vLLM's ParallelConfig holds, on a
+		// configuration-only checkpoint (oracle/models).
+		ModelCheckpoint string `json:"model_checkpoint"`
+		Parallel        struct {
+			TensorParallelSize        int `json:"tensor_parallel_size"`
+			DecodeContextParallelSize int `json:"decode_context_parallel_size"`
+			CPKVCacheInterleaveSize   int `json:"cp_kv_cache_interleave_size"`
+		} `json:"parallel"`
 		MaxNumActiveSeqs      int  `json:"max_num_active_seqs"`
 		MaxNumScheduledTokens int  `json:"max_num_scheduled_tokens"`
 		LongPrefillAdaptive   bool `json:"long_prefill_token_threshold_adaptive"`
@@ -152,6 +162,9 @@ type trace struct {
 		Message string `json:"message"`
 	} `json:"groups_error"`
 	Steps []step `json:"steps"`
+	// ParallelRecord is what the Scheduler resolved from a scenario's parallel sizes
+	// (parallel_record in oracle/run_scheduler.py).
+	ParallelRecord *parallelResolved `json:"parallel"`
 	// KVConfig is what the Scheduler resolved for a hybrid Mamba model (mamba_config in
 	// oracle/run_scheduler.py): block sizes, the aligned-split switches and each group's spec.
 	KVConfig *struct {
@@ -212,7 +225,7 @@ func run(t *testing.T, sc scenario) trace {
 		EnableChunkedPrefill: c.EnableChunkedPrefill == nil || *c.EnableChunkedPrefill, Policy: Policy(c.SchedulingPolicy), EnablePrefixCaching: c.EnablePrefixCaching,
 		ReserveFullSequence: true, Watermark: c.Watermark, MaxNumActiveSeqs: c.MaxNumActiveSeqs,
 		MaxNumScheduledTokens: c.MaxNumScheduledTokens, LongPrefillAdaptive: c.LongPrefillAdaptive,
-		Spec: spec, MaxLoRAs: c.MaxLoRAs, KVEvents: c.KVEvents,
+		Spec: spec, MaxLoRAs: c.MaxLoRAs, KVEvents: c.KVEvents, DCP: c.Parallel.DecodeContextParallelSize,
 		LocalPrefillInterval: c.SchedulerConfig.PrefillScheduleInterval,
 		KVGroups: kvGroups(t, c.KVGroups, c.KVLayers, kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager,
 			TagDraftGroups: c.Speculative != nil && trailingDrafter(c.Speculative.Method), BlockSize: c.BlockSize}),
@@ -378,6 +391,10 @@ func run(t *testing.T, sc scenario) trace {
 			st.Blocks[id] = rows
 		}
 		tr.Steps = append(tr.Steps, st)
+	}
+	if c.Parallel.DecodeContextParallelSize > 0 {
+		tr.ParallelRecord = parallelRecord(c.Parallel.TensorParallelSize, c.Parallel.DecodeContextParallelSize,
+			c.Parallel.CPKVCacheInterleaveSize, s)
 	}
 	return tr
 }

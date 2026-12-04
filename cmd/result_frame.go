@@ -50,6 +50,10 @@ type frameGenerator struct {
 	WarmupRequests   int
 	// Protocol is the benchmark client's protocol a run followed (--protocol); nil for none.
 	Protocol *result.Protocol
+	// SeedFrom, HorizonFrom and WarmupFrom say where the seed, the horizon and the warm-up came
+	// from when it was not an option or the frame document (the workload's own, a preset's).
+	// The zero value says none of those: the record then names the option or the default.
+	SeedFrom, HorizonFrom, WarmupFrom result.InputSource
 }
 
 // frameUnfinishedThreshold is the acceptance condition every run states: the fraction of

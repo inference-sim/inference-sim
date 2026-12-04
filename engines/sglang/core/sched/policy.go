@@ -186,7 +186,13 @@ const waitingPrefixRefreshInterval = 32
 // reverse admission order. SGLANG_ENABLE_WAITING_PREFIX_REFRESH is on by default and the oracle
 // leaves it so.
 func (s *Scheduler) touchWaitingPrefixes(policy Policy, queue []*Req) {
-	if policy.cacheAware() || len(queue) == 0 || !strings.EqualFold(s.cfg.radixEvictionPolicy(), "lru") ||
+	// A P/D prefill node also keeps the prefixes of the requests still bootstrapping, which run after the
+	// waiting queue (schedule_policy.py:505-538@c4af57ff).
+	bootstrapped := 0
+	if s.pd != nil && s.pd.pf != nil {
+		bootstrapped = s.pd.pf.bootstrap.Len()
+	}
+	if policy.cacheAware() || (len(queue) == 0 && bootstrapped == 0) || !strings.EqualFold(s.cfg.radixEvictionPolicy(), "lru") ||
 		s.tree.SupportsFastMatchPrefix() || !s.tree.SupportsPrefixSharing() {
 		return
 	}
@@ -195,12 +201,25 @@ func (s *Scheduler) touchWaitingPrefixes(policy Policy, queue []*Req) {
 	if !refresh {
 		return
 	}
+	if bootstrapped > 0 {
+		// Bootstrap-queued requests run after the waiting queue, so touch them first.
+		bq := s.pd.pf.bootstrap.Slice()
+		head := bq[:min(len(bq), waitingPrefixRefreshBootstrapMax)]
+		for i := len(head) - 1; i >= 0; i-- {
+			r := head[i]
+			s.tree.TouchPrefix(cache.Key{Tokens: r.allIDs(), ExtraKey: r.C.ExtraKey, CacheSalt: r.C.CacheSalt})
+		}
+	}
 	head := queue[:min(len(queue), waitingQueuePrefixMatchMax)]
 	for i := len(head) - 1; i >= 0; i-- {
 		r := head[i]
 		s.tree.TouchPrefix(cache.Key{Tokens: r.allIDs(), ExtraKey: r.C.ExtraKey, CacheSalt: r.C.CacheSalt})
 	}
 }
+
+// waitingPrefixRefreshBootstrapMax is SGLANG_WAITING_PREFIX_REFRESH_BOOTSTRAP_MAX (environ.py:716@c4af57ff),
+// 512 unless the environment sets it, which the oracle does not.
+const waitingPrefixRefreshBootstrapMax = 512
 
 // prioritySign is priority_sign (:204): 1 when low values go first, else -1.
 func (s *Scheduler) prioritySign() int {

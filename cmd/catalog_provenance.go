@@ -13,12 +13,7 @@ import (
 // kernel was opened.
 func kernelProvenance(colocated *engineModel, pd *kernelPools) map[string]sim.KernelPoolProvenance {
 	if scenarioEngine.Kind == engineKindSGLang {
-		out := sglangProvenanceByRole()
-		for role, p := range out {
-			p.EngineAssumptions = assumptionsOfPool(0)
-			out[role] = p
-		}
-		return out
+		return sglangProvenanceByRole()
 	}
 	out := map[string]sim.KernelPoolProvenance{}
 	withAssumed := func(m *engineModel, index int) sim.KernelPoolProvenance {

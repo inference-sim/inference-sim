@@ -377,3 +377,48 @@ func (s *Stage) PredictedDominance(f Front, p, q Point) bool {
 	}
 	return true
 }
+
+// SimulatorFront places the points of one case on front f by the simulator's own predictions alone: pi[p][q] is 1 when p dominates q by
+// more than the tolerance on every objective of the front, 0 when q dominates p, and 0.5 when neither does. The front is formed from it as
+// Front forms it from the stage's probabilities. ok is false, and nothing else is returned, unless the simulator answered every point
+// on the front: the simulator has no verdict on a point it did not answer.
+func (s *Stage) SimulatorFront(f Front, pts []Point) (m []Membership, pi [][]float64, ok bool) {
+	n := len(pts)
+	for _, p := range pts {
+		if !p.Answered(f) {
+			return nil, nil, false
+		}
+	}
+	pi = make([][]float64, n)
+	placed := make([]bool, n)
+	for i := range pi {
+		pi[i] = make([]float64, n)
+		for j := range pi[i] {
+			pi[i][j] = math.NaN()
+		}
+		placed[i] = true
+	}
+	for i := 0; i < n; i++ {
+		for j := i + 1; j < n; j++ {
+			switch {
+			case s.PredictedDominance(f, pts[i], pts[j]):
+				pi[i][j], pi[j][i] = 1, 0
+			case s.PredictedDominance(f, pts[j], pts[i]):
+				pi[i][j], pi[j][i] = 0, 1
+			default:
+				pi[i][j], pi[j][i] = 0.5, 0.5
+			}
+		}
+	}
+	on := OnFrontSet(pi, placed)
+	m = make([]Membership, n)
+	for j := range m {
+		m[j] = Membership{Answered: true, OnFront: on[j], FrontScore: 1}
+		for i := 0; i < n; i++ {
+			if i != j {
+				m[j].FrontScore *= 1 - pi[i][j]
+			}
+		}
+	}
+	return m, pi, true
+}

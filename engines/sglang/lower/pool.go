@@ -52,6 +52,15 @@ func Args(in PoolInput) (map[string]any, error) {
 	if args == nil {
 		args = map[string]any{}
 	}
+	// The pool's role is the server's disaggregation_mode: llm-d launches a prefill pool with
+	// --disaggregation-mode prefill and a decode pool with decode. A block that states another mode
+	// disagrees with its pool and is refused.
+	if mode := string(pool.Role); mode == "prefill" || mode == "decode" {
+		if got, ok := args["disaggregation_mode"]; ok && got != mode {
+			return nil, fmt.Errorf("pool %d has the role %s and its engine block states disaggregation_mode %v", in.PoolIndex, mode, got)
+		}
+		args["disaggregation_mode"] = mode
+	}
 	pl := pool.Parallel
 	if pl.PP > 1 || pl.DCP > 1 || pl.PCP > 1 {
 		return nil, &NotLowered{Name: "pool parallelism beyond tensor and data (pp, dcp, pcp)", Issue: issueLower}
@@ -286,7 +295,9 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	case p.Graphs.Decode == plan.LaunchGraph && p.Graphs.Other == plan.LaunchEager,
 		p.Graphs.Decode == plan.LaunchGraph && p.Graphs.Other == plan.LaunchPiecewise,
 		p.Graphs.Decode == plan.LaunchGraph && p.Graphs.Other == plan.LaunchGraph,
-		p.Graphs.Decode == plan.LaunchEager && p.Graphs.Other == plan.LaunchEager:
+		p.Graphs.Decode == plan.LaunchEager && p.Graphs.Other == plan.LaunchEager,
+		// A prefill server disables its decode graphs (cuda_graph_hook.py:655-663@c4af57ff, disaggregation_mode prefill).
+		p.Graphs.Decode == plan.LaunchEager && p.Graphs.Other == plan.LaunchPiecewise:
 	default:
 		return nil, &NotLowered{Name: fmt.Sprintf("decode graphs %s with prefill graphs %s", p.Graphs.Decode, p.Graphs.Other), Issue: issueLower}
 	}

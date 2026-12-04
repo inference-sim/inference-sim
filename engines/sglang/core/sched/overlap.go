@@ -44,11 +44,13 @@ func (s *Scheduler) popAndProcess() {
 // arrive. It returns the batch it launched, which becomes last_batch.
 func (s *Scheduler) overlapIteration(rec *StepRecord) *Batch {
 	// The last batch's result is processed first when it is a prefill's and the environment says so.
+	// The loop's first act is to ingest (scheduler.py:2227-2228, 2384@c4af57ff), before the last batch's early processing.
+	s.recvRequests()
 	early := s.shouldProcessLastBatchEarly(s.last)
 	if early {
 		s.popAndProcess()
 	}
-	batch := s.getNextBatchToRun()
+	batch := s.batchAfterPoll()
 	// Launch the current batch.
 	if batch != nil {
 		rec.Forwards = append(rec.Forwards, s.runBatch(batch))
@@ -69,7 +71,9 @@ func (s *Scheduler) overlapIteration(rec *StepRecord) *Batch {
 // queued result commits their last output by length. The decode batch leaves them out, so the
 // step does not decode a token no one will read.
 func (s *Scheduler) reqsFinishingInflight(b *Batch) map[*Req]bool {
-	if !s.cfg.EnableOverlap || len(s.resultQueue) == 0 {
+	// enable_skip_finishing_decode is set by event_loop_overlap only (scheduler.py:2257) and cleared for
+	// every other loop (:7114): a P/D node's overlap loops decode the extra token.
+	if !s.cfg.EnableOverlap || s.pd != nil || len(s.resultQueue) == 0 {
 		return nil
 	}
 	if len(s.resultQueue) != 1 {

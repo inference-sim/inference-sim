@@ -26,7 +26,7 @@ CURRENT = yaml.safe_load((REG / "coefficients" / "cost-model-host-overheads.yaml
 HOST = {"host_admission_per_request", "host_admission_per_token", "host_admission_per_token_rust_frontend",
         "host_output_token", "host_completion", "host_step_per_request"}
 GRAPHS = {"host_launch_eager_per_layer", "host_launch_eager_per_kernel", "host_launch_per_kernel",
-          "host_replay_graph_per_step"}
+          "host_launch_blocking_per_kernel", "host_replay_graph_per_step"}
 
 
 # Entries the file gained after the snapshot was taken. Each is checked by the other tests here (keyed,
@@ -38,6 +38,8 @@ ADDED_AFTER_SNAPSHOT = {
         "SGLang's admission delay on B200, fitted on fit-role concurrency-1 units only",
     ("host_launch_eager_per_kernel", ("h200",), ("deepseek-v4-pro",), "calibrated"):
         "row 29: DeepSeek-V4-Pro's uncompiled prefill dispatch on H200, fitted on fit-role units only",
+    ("host_launch_blocking_per_kernel", ("h200",), ("kimi-k3",), "calibrated"):
+        "the launch round trip of a run that states CUDA_LAUNCH_BLOCKING=1, calibrated on one Kimi-K3 H200 deployment, not held out",
 }
 
 

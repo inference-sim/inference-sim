@@ -800,6 +800,8 @@ git grep -o 'INV-L4' -- 'sim/**' 'cmd/**' | wc -l
 
 **Evidence:** Both `TransferCompleteTime` and `DecodeEnqueueTime` are set in `KVTransferCompletedEvent.Execute()` at the same simulation tick (`e.time`), so the invariant holds by construction.
 
+**Push-model pairs (`DeploymentConfig.PDPush`, SGLang).** Both sub-requests are on their engines from dispatch, so the decode sub-request is enqueued before the transfer ends. INV-PD-1 then reads: the decode sub-request first runs no earlier than `transfer_complete_time` (the decode engine's first token follows the last WRITE's landing); INV-PD-4 reads `arrival <= prefill_enqueue = decode_enqueue <= transfer_start <= transfer_complete <= prefill_complete`. INV-PD-3 holds with a transfer started at the first WRITE and completed when the prefill leg ends or the pair is aborted. Verification: `sim/cluster/pd_push_test.go`.
+
 #### INV-PD-2: Pool Exclusivity
 
 **Statement:** Prefill sub-requests route only to prefill pool instances; decode sub-requests route only to decode pool instances. The llm-d router decides both placements, so the invariant holds for router configurations that filter by role (`prefill-filter` and `decode-filter` in the `prefill` and `decode` profiles, as in llm-d's P/D configurations); a configuration without them may place work on any pod, as it would in a deployment.
