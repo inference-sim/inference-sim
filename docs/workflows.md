@@ -254,9 +254,10 @@ Rules: SUB-3 (the catalog holds declared facts, and a graph is generated, never 
 graph holds what the checkpoint states; lowering is the engine's).
 
 1. Add `substrate/catalog/models/<name>/model.yaml`. Pin the Hugging Face repository at an exact
-   revision. Commit `config.json` only when its licence is on the allow-list; otherwise commit its
-   SHA-256, and pin each safetensors shard header (and the shard index) by hash, as the existing
-   entries do (X12).
+   revision. Commit `config.json` only when its licence is on the allow-list; otherwise commit only
+   its SHA-256 (X12). Separately, when `config.json` does not state the checkpoint's quantization,
+   pin each safetensors shard header and the shard index by hash (`headers` and `shard_index`,
+   `substrate/contracts/spec/model/identity.go:54-65`), so the deriver can read stored widths.
 2. Derive the graph, then check it. From `substrate/catalog/`:
 
 ```sh
