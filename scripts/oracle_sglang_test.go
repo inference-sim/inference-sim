@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"testing"
 )
@@ -121,15 +122,7 @@ func TestOracleSglangCacheMambaSchedMambaSpecAreOneJobWhenParallel(t *testing.T)
 	parallel, _ := oracleSglangMatrices(t)
 	var bundling []string
 	for _, e := range parallel {
-		has := func(name string) bool {
-			for _, r := range e.Runs {
-				if r == name {
-					return true
-				}
-			}
-			return false
-		}
-		if has("cache") && has("mamba") && has("sched-mamba-spec") {
+		if slices.Contains(e.Runs, "cache") && slices.Contains(e.Runs, "mamba") && slices.Contains(e.Runs, "sched-mamba-spec") {
 			bundling = append(bundling, e.Name)
 		}
 	}
