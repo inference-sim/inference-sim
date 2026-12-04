@@ -43,7 +43,9 @@ func TestSWALayoutScenariosAgainstVLLM(t *testing.T) {
 			var sc scenario
 			readJSON(t, path, &sc)
 			golden := filepath.Join("testdata", "golden-swa", name+".json")
-			if !testgz.Exists(golden) {
+			// Only the scenarios whose goldens oracle-traces-vllm has not recorded yet may skip; any
+			// other missing golden fails.
+			if (name == "swa-pcp2-prefix-caching-on" || name == "swa-pcp2-prefix-caching-off") && !testgz.Exists(golden) {
 				t.Skipf("%s is not recorded yet (oracle-traces-vllm records it at OracleCommit)", golden)
 			}
 			var want trace

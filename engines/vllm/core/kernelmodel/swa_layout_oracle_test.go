@@ -14,6 +14,13 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
+// pendingSWAGoldens names the scenarios whose goldens oracle-traces-vllm has not recorded yet; any
+// other scenario without a golden fails.
+var pendingSWAGoldens = map[string]bool{
+	"swa-pcp2-prefix-caching-on":  true,
+	"swa-pcp2-prefix-caching-off": true,
+}
+
 // The scenarios under oracle/scenarios/swa state swa_bounded_replay (and the model runner) and
 // leave vLLM to resolve the DeepSeek-V4.1 sliding-window caches' layout; core/sched/testdata/
 // golden-swa/<name>.json records what vLLM's own statements resolved it to. The pool of the same
@@ -44,7 +51,7 @@ func TestSWALayoutFollowsTheStatedFieldAsVLLMResolvesIt(t *testing.T) {
 			}
 			readOracleJSON(t, path, &sc)
 			goldenPath := filepath.Join("../../core/sched/testdata/golden-swa", name+".json")
-			if !testgz.Exists(goldenPath) {
+			if pendingSWAGoldens[name] && !testgz.Exists(goldenPath) {
 				t.Skipf("%s is not recorded yet (oracle-traces-vllm records it at OracleCommit)", goldenPath)
 			}
 			readOracleJSON(t, goldenPath, &golden)
@@ -58,8 +65,9 @@ func TestSWALayoutFollowsTheStatedFieldAsVLLMResolvesIt(t *testing.T) {
 			editPoolEngine(t, &in.Deployment.Pools[0], func(e *engineconfig.Engine) {
 				e.Speculative = nil
 				e.SWABoundedReplay = sc.Config.Stated
-				// run_swa_layout.py builds the CacheConfig with the scenario's enable_prefix_caching.
-				e.EnablePrefixCaching = sc.Config.PrefixCaching
+				// run_swa_layout.py builds the CacheConfig with the scenario's enable_prefix_caching
+				// (absent: false, run_scheduler.py's default).
+				e.EnablePrefixCaching = boolPtr(sc.Config.PrefixCaching != nil && *sc.Config.PrefixCaching)
 			})
 			m, err := fromInputs(in)
 			if err != nil {
