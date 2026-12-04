@@ -3250,6 +3250,17 @@ qwen3.8-flash-next-nvfp4-radixark	layer:mtp_moe	GEMM	shared_expert_gate	0	replic
 qwen3.8-flash-next-nvfp4-radixark	layer:mtp_moe	GEMM	shared_gate_up	0	column	
 qwen3.8-flash-next-nvfp4-radixark	layer:mtp_moe	ReduceScatter	mlp_out	0		sequence_parallel
 qwen3.8-flash-next-nvfp4-radixark	layer:mtp_moe	ReduceScatter	o_proj	0		sequence_parallel
+sarvam-105b	layer:attn_dense	AllReduce	attn_out	0		tensor_parallel
+sarvam-105b	layer:attn_dense	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
+sarvam-105b	layer:attn_dense	GEMM	kv_a_proj	0	replicated	
+sarvam-105b	layer:attn_moe	All2All	moe_dispatch_combine	0		expert_parallel
+sarvam-105b	layer:attn_moe	AllReduce	attn_out	0		tensor_parallel
+sarvam-105b	layer:attn_moe	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
+sarvam-105b	layer:attn_moe	Elementwise	shared_act	0	sharded	
+sarvam-105b	layer:attn_moe	GEMM	kv_a_proj	0	replicated	
+sarvam-105b	layer:attn_moe	GEMM	router	0	replicated	
+sarvam-105b	layer:attn_moe	GEMM	shared_down	0	row	
+sarvam-105b	layer:attn_moe	GEMM	shared_gate_up	0	column	
 yi-34b	layer:dense	AllReduce	attn_out	0		tensor_parallel
 yi-34b	layer:dense	AllReduce	mlp_out	0		tensor_parallel
 gemma-4-31b-it-fp8-dynamic	embedding	AllReduce	embed_out	0		tensor_parallel

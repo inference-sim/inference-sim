@@ -1499,7 +1499,7 @@ def block_fp8_scale(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> dic
 
 
 def base_dtype(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> str:
-    """The declared parameter dtype, ignoring any quantization block."""
+    """The parameter dtype the engines serve under dtype=auto, ignoring any quantization block."""
     declared = pick(cfg, "dtype") or pick(raw, "dtype")
     if declared is None:
         known = UNQUANTIZED_BASE.get(model)
@@ -1509,6 +1509,13 @@ def base_dtype(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> str:
     name = DTYPES.get(str(declared).lower())
     if name is None:
         raise DeriveError(f"{model}: unrecognized dtype {declared!r}")
+    # A float32 checkpoint is served at 2 bytes under dtype=auto: vLLM downcasts it to the
+    # platform's preferred dtype, bf16 on CUDA (_resolve_auto_dtype,
+    # vllm/config/model.py:2642-2644@0fda86a35419), SGLang to fp16, the same width
+    # (_get_and_verify_dtype, python/sglang/srt/configs/model_config.py:2566-2582@c4af57ff).
+    # The bf16 label is vLLM's; an SGLang lowering of an fp32 checkpoint would need fp16.
+    if name == "fp32":
+        return "bf16"
     return name
 
 
@@ -1621,7 +1628,6 @@ def attention(cfg: dict[str, Any], model: str, *, kind: str | None = None,
     reads are the union of its sliding window and its compressed stream, so `window`
     is not an alternative to either."""
     nq = int(require(cfg, "num_q_heads", model))
-    nkv = int(require(cfg, "num_kv_heads", model))
     lora = pick(cfg, "kv_lora_rank")
 
     if kind is None:
@@ -1699,7 +1705,9 @@ def attention(cfg: dict[str, Any], model: str, *, kind: str | None = None,
             node["prefill_qk_head_dim"] = nope + rope
             node["prefill_v_head_dim"] = int(pick(cfg, "v_head_dim") or nope)
     else:
-        node["n_kv"] = nkv
+        # Read only here: a latent cache pins the head count to one above, and a latent config
+        # may state none (Sarvam-105B's declares no num_key_value_heads).
+        node["n_kv"] = int(require(cfg, "num_kv_heads", model))
         node["d_h"] = head_dim(cfg, model)
         if kind == "swa":
             if not window:
@@ -1840,6 +1848,10 @@ MOE_FAMILIES: dict[str, dict[str, Any]] = {
     # (vllm/models/deepseek_v32/nvidia/model.py:98-104).
     "DeepseekV2ForCausalLM": {"router": "base", "shared": "gated"},
     "DeepseekV3ForCausalLM": {"router": "base", "shared": "gated"},
+    # SarvamMLAMoE (sarvam.py:314-365@0fda86a35419): a GateLinear with no params_dtype, so its
+    # weight is at the model dtype (out_dtype only sets the logits' width), and num_shared_experts
+    # gated SiLU MLPs of moe_intermediate_size, folded into one MLP of their summed width.
+    "SarvamMLAForCausalLM": {"router": "base", "shared": "gated"},
     "KimiK25ForConditionalGeneration": {"router": "base", "shared": "gated"},
     "GlmMoeDsaForCausalLM": {"router": "base", "shared": "gated"},
     # Glm5NextMoE (vllm/models/glm5next/common/model.py:250-255, 283-297).
@@ -2409,6 +2421,11 @@ def chain(nodes: list[dict[str, Any]]) -> list[list[int]]:
 MLA_LAYOUTS = {
     "DeepseekV2ForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     "DeepseekV3ForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
+    # SarvamMLAAttention builds the KV A-projection as a ReplicatedLinear and, with no
+    # q_lora_rank, a column-parallel q_proj; it passes fused_qkv_a_proj=None to the MLA wrapper
+    # (sarvam.py:137-221@0fda86a35419), as DeepSeek-V2-Lite's attention does. Documentation
+    # only for now: with no q_lora_rank the default layout derives the same graph.
+    "SarvamMLAForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     # MistralLarge3ForCausalLM subclasses DeepseekV3ForCausalLM and adds only a weight-name
     # mapper (models/mistral_large_3.py@4ba787ec9959), so it builds DeepseekV2MLAAttention.
     "MistralLarge3ForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
@@ -2521,7 +2538,6 @@ def attention_block(cfg: dict[str, Any], model: str, hidden: int, *,
                     indexed: bool = True) -> list[dict[str, Any]]:
     """The nodes common to every attention layer: norm, QKV, attention, output, reduce."""
     nq = int(require(cfg, "num_q_heads", model))
-    nkv = int(require(cfg, "num_kv_heads", model))
     attn = attention(cfg, model, kind=kind, window=window,
                      compress_ratio=compress_ratio, index_topk=index_topk,
                      latent_width=latent_width)
@@ -2695,7 +2711,7 @@ def attention_block(cfg: dict[str, Any], model: str, hidden: int, *,
         ]
     else:
         dh = attn["d_h"]
-        qkv_out = (nq + 2 * nkv) * dh
+        qkv_out = (nq + 2 * attn["n_kv"]) * dh
         o_in = nq * dh
     # A config that states attn_output_gate (Qwen3-Next, Qwen3.5 and 3.6 state it true) has
     # Qwen3NextAttention project a gate beside the query: qkv_proj holds twice the query rows,
@@ -9484,6 +9500,13 @@ HANDLERS = {
     "Llama4ForConditionalGeneration": handler_moe,
     "GraniteMoeForCausalLM": handler_moe,
     "DeepseekV2ForCausalLM": handler_moe,
+    # Sarvam-105B is DeepSeek-V2-Lite's shape at another size: MLA with no q_lora_rank (a direct
+    # q_proj beside the replicated KV A-projection), a dense first layer (first_k_dense_replace)
+    # and sparse layers with one gated shared expert (SarvamMLABlock, SarvamMLAAttention,
+    # SarvamMLAMoE, vllm/model_executor/models/sarvam.py:108-447@0fda86a35419). Its sigmoid
+    # scoring with an expert-score bias is routing selection, which is no node (MOE_FAMILIES).
+    # The config's use_qk_norm is read by neither engine's model class.
+    "SarvamMLAForCausalLM": handler_moe,
     # V3 is the same shape family as V2: MLA attention keyed by kv_lora_rank, a routed
     # expert layer, and a dense prologue named by first_k_dense_replace. Every difference
     # between the committed V2-Lite config and V3 is a VALUE -- depth, hidden size, expert
