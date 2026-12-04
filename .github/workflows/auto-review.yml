@@ -18,8 +18,8 @@ name: Auto Review
 #             findings, CI and merge state alone.
 #
 # STATE LIVES ON THE PR, in one status comment by github-actions[bot] (scripts/auto_review/state.py).
-# Each run decides from the PR as it is now, never from the event that woke it, so a run that
-# GitHub drops from the concurrency queue loses nothing.
+# Each run decides from the PR as it is now, never from the event that woke it, so a run whose
+# review is cancelled or whose post GitHub drops from the concurrency queue loses nothing.
 #
 # TRUST. Only maintainers start it: a request counts only from a commenter with write access, and
 # only on a PR whose author has write access (scripts/deliver-author-gate.sh, #1813), unless the
@@ -67,21 +67,14 @@ on:
         type: boolean
         default: false
 
-# One run at a time per PR, never cancelled midway. A newer run replaces a waiting one, which is
-# safe because each run rebuilds its state from the PR. An event that cannot concern a followed PR
-# (the triage `if:` below, repeated here) gets a key of its own, so it cannot evict a waiting run.
-concurrency:
-  group: >-
-    auto-review-${{
-      ((github.event_name == 'workflow_dispatch')
-        || (github.event_name == 'issue_comment' && github.event.issue.pull_request
-            && (contains(github.event.comment.body, '/auto-review') || contains(github.event.issue.labels.*.name, 'auto-review')))
-        || (startsWith(github.event_name, 'pull_request') && contains(github.event.pull_request.labels.*.name, 'auto-review'))
-        || (github.event_name == 'workflow_run' && github.event.workflow_run.pull_requests[0] != null
-            && github.event.workflow_run.conclusion != 'skipped'))
-      && (inputs.pr || github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number)
-      || format('unrelated-{0}', github.run_id) }}
-  cancel-in-progress: false
+# CONCURRENCY is per job, keyed by PR. Triage only reads, so it never waits. A newer review cancels
+# a running one: triage reads the status comment that the older run's post has not written yet, so
+# the newer run's inputs cover everything the older run's did. Posts run one at a time and are never
+# cancelled midway. Each post writes nothing if another run's post changed the status comment
+# since its triage read it (post.py), so no run writes back a stale copy over another's findings.
+# A cancelled review's post, or a review of a head the PR has left, also writes nothing and leaves
+# the round to the newer run. A newer post replaces a waiting one, which then writes nothing: that
+# loses its run's review, never state, because the next run rebuilds the round from the PR.
 
 jobs:
   # GitHub leaves workflow_run.pull_requests empty when the PR's branch is in a fork, so such a CI
@@ -205,6 +198,9 @@ jobs:
     # The untrusted pool behind the litellm-proxy, never the agent runners (k8s/agents/README.md).
     runs-on: blis-ci-pr-review
     timeout-minutes: 60
+    concurrency:
+      group: auto-review-review-${{ needs.triage.outputs.pr }}
+      cancel-in-progress: true
     permissions:
       contents: read
       pull-requests: read
@@ -374,6 +370,9 @@ jobs:
     if: always() && needs.triage.result == 'success' && needs.triage.outputs.mode != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: auto-review-post-${{ needs.triage.outputs.pr }}
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write

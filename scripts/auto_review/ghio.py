@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -81,15 +82,18 @@ def waits_met(repo: str, base: str, st: dict[str, Any] | None) -> list[int]:
     return met
 
 
-def status_comment(repo: str, pr: int) -> tuple[int | None, dict[str, Any] | None]:
-    """The loop's status comment (id, state): the newest comment by the bot that carries a marker."""
-    found: tuple[int | None, dict[str, Any] | None] = (None, None)
+def status_comment(repo: str, pr: int) -> tuple[int | None, dict[str, Any] | None, str]:
+    """The loop's status comment (id, state, digest): the newest comment by the bot that carries a
+    marker. The digest covers its id and body ("" when there is none), so post can tell whether
+    another run wrote it since triage read it."""
+    found: tuple[int | None, dict[str, Any] | None, str] = (None, None, "")
     for c in paginate(f"repos/{repo}/issues/{pr}/comments"):
         if (c.get("user") or {}).get("login") != state.BOT:
             continue
-        st = state.decode_marker(c.get("body") or "")
+        body = c.get("body") or ""
+        st = state.decode_marker(body)
         if st is not None:
-            found = (c["id"], st)
+            found = (c["id"], st, hashlib.sha256(f"{c['id']}\n{body}".encode()).hexdigest())
     return found
 
 

@@ -33,7 +33,7 @@ def main() -> int:
     os.makedirs(os.path.join(a.out, "issues"), exist_ok=True)
 
     view = ghio.pr_view(a.repo, a.pr)
-    comment_id, st = ghio.status_comment(a.repo, a.pr)
+    comment_id, st, digest = ghio.status_comment(a.repo, a.pr)
     author = (view.get("author") or {}).get("login") or ""
     snap = {
         "pr": {"state": view["state"], "head": view["headRefOid"], "mergeable": view.get("mergeable"),
@@ -49,7 +49,8 @@ def main() -> int:
         "waits_met": ghio.waits_met(a.repo, view.get("baseRefName") or "", st),
     }
     plan = state.decide(snap)
-    plan.update({"status_comment_id": comment_id, "state": st or state.empty_state(),
+    # The status comment as read here: post writes nothing if another run's post changed it since.
+    plan.update({"status_comment_id": comment_id, "status_digest": digest, "state": st or state.empty_state(),
                  "head": view["headRefOid"], "author_gate": snap["author_gate"],
                  "base": view.get("baseRefName") or "", "author": author})
     with open(os.path.join(a.out, "plan.json"), "w") as f:
