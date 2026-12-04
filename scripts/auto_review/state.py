@@ -53,12 +53,23 @@ COMMAND_RE = re.compile(r"(^|\s)/auto-review(\s|$)")
 PURE_COMMAND_RE = re.compile(r"^\s*(@claude\s+)?/auto-review\s*$", re.IGNORECASE)
 # `/auto-review stop` hands the PR back to people: the loop stops following it until asked again.
 STOP_RE = re.compile(r"(^|\s)/auto-review\s+stop\b", re.IGNORECASE)
-# A request that asks to override the author restriction (#1813), in any words: a verb such as
-# override, bypass or ignore, then within a few words the author, write access or an outside
-# contributor ("override author restriction", "ignore the write-access check", "bypass the gate
-# for this outside contributor"). Only a person with write access can make a request.
-OVERRIDE_RE = re.compile(r"\b(override|overrule|bypass|ignore|skip|lift|waive|disable)\b[^\n.;]{0,40}?"
-                         r"\b(author|write[- ]access|outside|external|contributor|gate)", re.IGNORECASE)
+# A request that asks to override the author restriction (#1813). The wording is free, but narrow,
+# because an override can end in an approval that counts toward merge: the verb is override or
+# overrule, and within a few words it names the author or write access ("override author
+# restriction", "please override the write-access check"). Other verbs (ignore, skip, bypass) do
+# not, so "ignore changes outside sim/" lifts nothing, and a negated request
+# ("do not override the author restriction") is no override. Only people with write access make requests.
+OVERRIDE_RE = re.compile(r"\b(override|overrule)\b[^\n.;,]{0,30}?\b(author|write[- ]access)\b", re.IGNORECASE)
+NEGATED_RE = re.compile(r"\b(don['’]?t|do\s+not|never|not|no\s+need\s+to)\s+(\w+\s+){0,2}$", re.IGNORECASE)
+
+
+def wants_override(body: str) -> bool:
+    """Whether a request asks to override the author restriction (OVERRIDE_RE, not negated)."""
+    for m in OVERRIDE_RE.finditer(body or ""):
+        line = body[:m.start()].rsplit("\n", 1)[-1]
+        if not NEGATED_RE.search(line):
+            return True
+    return False
 
 STATUSES = ("open", "fixed", "dropped")
 # Review rounds that post (a superseded or failed run does not count) before the loop pauses and
@@ -202,7 +213,7 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
         if snap.get("author_gate") != "allowed":
             # A maintainer may take responsibility for an outside author's PR by saying so in the
             # request; the loop then runs, and approves, as for any other PR.
-            by = [c["author"]["login"] for c in commands if OVERRIDE_RE.search(c.get("body") or "")]
+            by = [c["author"]["login"] for c in commands if wants_override(c.get("body") or "")]
             if not by:
                 return out("refuse", f"author gate: {snap.get('author_gate')}")
             plan["author_override"] = by[-1]

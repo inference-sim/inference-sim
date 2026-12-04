@@ -1779,8 +1779,8 @@ func postAfterArrival(t *testing.T, head string) map[string]any {
 	return st
 }
 
-// A maintainer can take responsibility for an outside author's PR by saying so, in any words, in
-// the request; the loop then starts and records who overrode the restriction. Any other request on
+// A maintainer can take responsibility for an outside author's PR by asking to override the
+// restriction, in free but narrow words, in the request; the loop then starts and records who overrode the restriction. Any other request on
 // such a PR is still refused, and so is a request from someone without write access.
 func TestAutoReview_AuthorRestrictionOverride(t *testing.T) {
 	open := map[string]any{"state": "OPEN", "head": "h2", "mergeable": "MERGEABLE"}
@@ -1788,13 +1788,24 @@ func TestAutoReview_AuthorRestrictionOverride(t *testing.T) {
 		gate, body, mode, by string
 	}{
 		{"blocked", "@claude /auto-review override author restriction", "start", "alice"},
-		{"blocked", "@claude /auto-review ignore the write-access check", "start", "alice"},
-		{"blocked", "/auto-review please bypass the gate: an outside contributor I vouch for", "start", "alice"},
+		{"blocked", "@claude /auto-review please override the write-access check", "start", "alice"},
+		{"blocked", "@claude /auto-review overrule the author restriction", "start", "alice"},
 		{"blocked", "@claude /auto-review Override the author restriction, critical only", "start", "alice"},
 		{"failed", "@claude /auto-review override author restriction", "start", "alice"},
 		{"blocked", "@claude /auto-review", "refuse", ""},
 		{"blocked", "@claude /auto-review do not run qa-review", "refuse", ""},
 		{"blocked", "@claude /auto-review skip qa-review", "refuse", ""},
+		// Other instructions that happen to share words with an override lift nothing.
+		{"blocked", "@claude /auto-review ignore changes outside sim/", "refuse", ""},
+		{"blocked", "@claude /auto-review skip the lint gate", "refuse", ""},
+		{"blocked", "@claude /auto-review ignore the external CI flake", "refuse", ""},
+		{"blocked", "@claude /auto-review ignore the write-access check", "refuse", ""},
+		{"blocked", "/auto-review bypass the gate: an outside contributor I vouch for", "refuse", ""},
+		{"blocked", "@claude /auto-review override the default depth, include nits", "refuse", ""},
+		// A negated request is no override.
+		{"blocked", "@claude /auto-review do not override the author restriction", "refuse", ""},
+		{"blocked", "@claude /auto-review don't override author restriction", "refuse", ""},
+		{"blocked", "@claude /auto-review never override the author check", "refuse", ""},
 		{"blocked", "@claude /auto-review the author asked us to override nothing", "refuse", ""},
 		{"allowed", "@claude /auto-review override author restriction", "start", ""},
 	} {
