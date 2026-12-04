@@ -27,6 +27,12 @@ type resolvedEngine struct {
 	// blockSizeErr is why an unstated block_size is not resolved, naming inference-sim/inference-sim#2425; nil when
 	// it is stated or resolved.
 	blockSizeErr error
+	// recordedBlockSize is the size an unstated block_size resolves to in the table recorded at the
+	// release the committed run logs come from (core/vllm.ResolveBlockSizeAsRecorded; default 16
+	// where the pin's is 64), and zero where the pool states one, the model has recurrent layers,
+	// or that table does not resolve the combination (recordedBlockSizeErr says why).
+	recordedBlockSize    int
+	recordedBlockSizeErr error
 	// mamba is the spec the model's recurrent layers build, and the block size vLLM aligns a
 	// hybrid model to (planMamba); nil for a model with no recurrent layer. mambaErr is why they
 	// are not mapped.
@@ -129,6 +135,11 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		return r
 	}
 	if e.BlockSize <= 0 {
+		if rbs, rerr := resolveBlockSizeWith(vllm.ResolveBlockSizeAsRecorded, in, e, pool); rerr != nil {
+			r.recordedBlockSizeErr = rerr
+		} else {
+			r.recordedBlockSize = rbs.Size
+		}
 		bs, err := resolveBlockSize(in, e, pool)
 		if err != nil {
 			r.blockSizeErr = err
@@ -148,6 +159,11 @@ var blockSizeResolver = vllm.ResolveBlockSize
 // resolveBlockSize resolves an unstated block_size as vLLM v0.32.0 does, for the models, GPUs
 // and KV dtypes the block-size oracle resolves (core/vllm.ResolveBlockSize).
 func resolveBlockSize(in latencykernel.Inputs, e engineconfig.Engine, pool deployment.Pool) (vllm.BlockSize, error) {
+	return resolveBlockSizeWith(blockSizeResolver, in, e, pool)
+}
+
+// resolveBlockSizeWith is resolveBlockSize through the given table's resolver.
+func resolveBlockSizeWith(resolve func(vllm.BlockSizeInput) (vllm.BlockSize, error), in latencykernel.Inputs, e engineconfig.Engine, pool deployment.Pool) (vllm.BlockSize, error) {
 	kv := e.CacheDType
 	if kv == "" {
 		kv = "auto"
@@ -158,7 +174,7 @@ func resolveBlockSize(in latencykernel.Inputs, e engineconfig.Engine, pool deplo
 		fam, _ := in.Chip.CapabilityMajor()
 		kv = in.Rules.ResolveCacheDType(architectureOf(in.Model), fam, max(pool.Parallel.TP, 1), kv)
 	}
-	return blockSizeResolver(vllm.BlockSizeInput{
+	return resolve(vllm.BlockSizeInput{
 		Model:        in.Scenario.Model,
 		Capability:   in.Chip.ComputeCapability,
 		TP:           max(pool.Parallel.TP, 1),
@@ -207,6 +223,20 @@ func (m *Model) Engine() (engineconfig.Engine, error) {
 		return e, fmt.Errorf("kernelmodel: deployment states no max_num_batched_tokens")
 	}
 	return e, nil
+}
+
+// BlockSizeAsRecorded is the block size an unstated block_size resolves to on the vLLM releases
+// whose default was 16, as the oracle recorded it at v0.33.0 (core/vllm.ResolveBlockSizeAsRecorded).
+// It returns zero when the pool states a block_size (nothing is resolved), when the model has
+// recurrent layers (their alignment is not re-derived for that release), or when the recorded
+// table does not resolve the combination; the error then says why, and is nil for a stated one.
+// A harness scoring a run of such a release restates the point with this size instead of the
+// pin's (#2678).
+func (m *Model) BlockSizeAsRecorded() (int, error) {
+	if m.resolved.recordedBlockSize > 0 {
+		return m.resolved.recordedBlockSize, nil
+	}
+	return 0, m.resolved.recordedBlockSizeErr
 }
 
 // EngineSources reports where each setting Engine resolves came from: "stated", or the rule

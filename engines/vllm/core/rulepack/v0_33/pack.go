@@ -41,6 +41,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/inference-sim/inference-sim/substrate/contracts/check"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,7 +57,7 @@ import (
 
 // ArchGlmMoeDsa is the architecture name of GLM-5, 5.2, 5.2-fp8 and 5.3, the architectures[0] of
 // their configuration: the key the cache-dtype hook is registered under
-// (vllm/model_executor/models/config.py:1078@5df63a72).
+// (vllm/model_executor/models/config.py:1896@0fda86a3).
 const ArchGlmMoeDsa = "GlmMoeDsaForCausalLM"
 
 // ArchPixtral is the architecture string Mistral-Large-4's checkpoints declare
@@ -104,7 +105,7 @@ var mlaPrefillBackends = []string{"FLASH_ATTN", "FLASHINFER", "TRTLLM_RAGGED", "
 
 // pythonIdentifier reports whether name could be a Python identifier, which
 // MLAPrefillBackendEnum.register requires of a backend a plugin adds
-// (vllm/v1/attention/backends/mla/prefill/registry.py:85-86@5df63a72). It is str.isidentifier for
+// (vllm/v1/attention/backends/mla/prefill/registry.py:89-90@0fda86a3). It is str.isidentifier for
 // ASCII: a letter or an underscore, then letters, digits or underscores. A name with any non-ASCII
 // character is taken to be one, since Python admits Unicode letters this check does not classify;
 // that errs toward the warning, never refusing a name vLLM could serve.
@@ -155,10 +156,10 @@ func Pack() *pack.Pack {
 		CUDAGraphModes: set("NONE", "PIECEWISE", "FULL", "FULL_DECODE_ONLY",
 			"FULL_AND_PIECEWISE"),
 
-		// Transcribed from the CacheDType literal (vllm/config/cache.py:44-66@4ba787ec):
+		// Transcribed from the CacheDType literal (vllm/config/cache.py:44-66@0fda86a3):
 		// twenty-two members, v0.32.0's nineteen and the ROCm octave dtypes octave_k3v4,
 		// octave_k3v3 and octave_k3v3_compact. cache_dtype is now CacheDType | str, a
-		// name a plugin registers with register_kv_cache_dtype (:129); this pack accepts
+		// name a plugin registers with register_kv_cache_dtype (:130); this pack accepts
 		// the in-tree names only, so a registered one is refused by name.
 		CacheDTypes: set("auto", "float16", "bfloat16", "fp8", "fp8_e4m3",
 			"fp8_e5m2", "fp8_inc", "fp8_ds_mla", "nvfp4_ds_mla", "turboquant_k8v4",
@@ -190,6 +191,23 @@ func Pack() *pack.Pack {
 		// DeepSeek-V4's (vllm/models/deepseek_v4/nvidia/model.py) keeps pipeline parallelism one
 		// for the data-parallel route only: (use_mega_moe or (data_parallel_size > 1 and
 		// pipeline_parallel_size == 1)).
+		// The pages the attention backends of DeepSeek-V4 and V4.1 give the caches they own. V4.1's
+		// sparse MLA, mega-attention and indexer backends accept only 64-token pages on SM90 and 128 on
+		// SM100 (deepseek_v41/sparse_mla.py:117 and :312, v1/attention/backends/mla/indexer.py:281-325
+		// at 0fda86a3), and the engine gives every group the one page all of them accept, so the
+		// compressed and indexer caches take 64 tokens on SM90 and 128 on SM100; the window ring takes
+		// 32-token blocks on both (attention.py:554). Every packed record pads its page to the decode
+		// kernel's 576 B TMA stride on SM90 (attention.py:512, 1174-1176) and to 512 B on SM100
+		// (attention.py:125-126). V4's compressed and indexer caches take 256-token pages, FlashMLA's and
+		// the V4 indexer's, and its window ring 64-token ones (attention.py:345-352; sparse_swa.py:82-84),
+		// padded to 576 B on both.
+		CachePagingRules: map[string]pack.ArchPaging{
+			enginefacts.ArchDeepseekV41: {Blocks: map[string]int{"compressed": 64, "index": 64, "swa": 32},
+				BlocksByFamily: map[int]map[string]int{10: {"compressed": 128, "index": 128}},
+				Alignment:      map[int]int{9: 576, 10: 512}},
+			enginefacts.ArchDeepseekV4: {Blocks: map[string]int{"compressed": 256, "index": 256, "swa": 64},
+				Alignment: map[int]int{9: 576, 10: 576}},
+		},
 		ModelSequenceParallelRules: map[string]pack.SequenceParallelCondition{
 			enginefacts.ArchDeepseekV41: pack.SequenceParallelCondition{ExpertParallel: true,
 				TensorParallelAboveOne: true, MegaMoEOrDataParallelAboveOne: true},
@@ -333,7 +351,7 @@ func Pack() *pack.Pack {
 		All2AllBackendRenames: map[string]string{
 			"pplx": "allgather_reducescatter", "naive": "allgather_reducescatter",
 			// A deprecated alias: the CUDA communicator runs it as flashinfer_nvlink_two_sided
-			// (vllm/distributed/device_communicators/cuda_communicator.py:253-262@4ba787ec).
+			// (vllm/distributed/device_communicators/cuda_communicator.py:275-284@0fda86a3).
 			"flashinfer_all2allv": "flashinfer_nvlink_two_sided"},
 		SelfCommunicatingMoEBackends: set("flashinfer_moe_ep_cutedsl", "flashinfer_moe_ep_mega_deep_gemm"),
 
@@ -509,6 +527,99 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			},
 		},
 		{
+			Name: "dcp-nvfp4-latent-cache",
+			Because: "an NVFP4 latent KV cache (nvfp4_ds_mla) is refused under decode-context parallelism: the chunked-context " +
+				"prefill gather is not validated under DCP (VllmConfig.validate_nvfp4_kv_cache_with_mla, " +
+				"vllm/config/vllm.py:3737-3750@0fda86a35419)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					if pool.Parallel.DCP > 1 && pool.Engine.CacheDType == "nvfp4_ds_mla" {
+						out.RuleErrorf("dcp-nvfp4-latent-cache",
+							"%s.engine.cache_dtype nvfp4_ds_mla is not supported with decode context parallelism "+
+								"(dcp %d): the chunked-context prefill gather is not validated under DCP; engine %s refuses it at startup",
+							at, pool.Parallel.DCP, Version)
+					}
+				})
+			},
+		},
+		{
+			Name: "dcp-gqa-heads",
+			Because: "for a model whose attention is not latent, decode-context parallelism needs the tensor width to exceed the " +
+				"model's KV heads, the decode-context width not to exceed the tensor width over the KV heads, and the query heads " +
+				"per KV head to divide by it; the engine refuses a layout that breaks any at startup " +
+				"(ModelConfig.verify_with_parallel_config, vllm/config/model.py:1669-1698@0fda86a35419)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				q, kv, ok := nonLatentHeads(in)
+				if !ok {
+					return
+				}
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					tp, dcp := pool.Parallel.TP, pool.Parallel.DCP
+					if dcp <= 1 || tp < 1 {
+						return
+					}
+					switch {
+					case tp <= kv:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: decode context parallelism for GQA/MQA requires tp (%d) to be greater than the model's "+
+								"total number of KV heads (%d); engine %s refuses it at startup: increase tp or set dcp to 1",
+							at, tp, kv, Version)
+					case dcp > tp/kv:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: dcp (%d) exceeds the maximum supported value (%d) for tp (%d) and %d model KV heads; "+
+								"engine %s refuses it at startup", at, dcp, tp/kv, tp, kv, Version)
+					case (q/kv)%dcp != 0:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: the model's number of query heads per KV head (%d) must be divisible by dcp (%d) for GQA/MQA; "+
+								"engine %s refuses it at startup", at, q/kv, dcp, Version)
+					}
+				})
+			},
+		},
+		{
+			Name: "dcp-window-groups",
+			Because: "decode-context parallelism beside a sliding-window, chunked-local or circular-buffer KV group is not modelled: " +
+				"v0.33.0 asserts \"DCP not support sliding window attn now\" (single_type_kv_cache_manager.py:984@4ba787ec), and the " +
+				"modelled commit runs such a group with dcp_sharded false, which no scheduler oracle scenario at either commit exercises " +
+				"(oracle/scenarios/dcp holds full-attention and latent-attention groups only); the engine refuses it until it is " +
+				"modelled (https://github.com/inference-sim/inference-sim/issues/2799)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				kinds := windowedGroupKinds(in)
+				if len(kinds) == 0 {
+					return
+				}
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					if pool.Parallel.DCP > 1 {
+						out.RuleErrorf("dcp-window-groups",
+							"%s.parallel: decode_context_parallel_size %d beside the model's %s KV cache group is not modelled: no scheduler "+
+								"oracle scenario runs a DCP width over such a group at engine %s, and the engine before it asserts "+
+								"\"DCP not support sliding window attn now\"; set dcp to 1 "+
+								"(https://github.com/inference-sim/inference-sim/issues/2799)",
+							at, pool.Parallel.DCP, strings.Join(kinds, " and "), Version)
+					}
+				})
+			},
+		},
+		{
+			Name: "dcp-speculation",
+			Because: "decode-context parallelism beside speculative decoding is not modelled: the modelled commit moved the " +
+				"EAGLE and multi-token-prediction last-block drop from the managers into the KV cache coordinators " +
+				"(use_eagle, num_prefill_lookahead, eagle_group_ids), and no scheduler oracle scenario at either commit " +
+				"runs speculation under a DCP width; the engine refuses it until it is modelled " +
+				"(https://github.com/inference-sim/inference-sim/issues/2290)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					if pool.Parallel.DCP > 1 && pool.Engine.Speculative != nil && pool.Engine.Speculative.Method != "" {
+						out.RuleErrorf("dcp-speculation",
+							"%s: decode_context_parallel_size %d beside speculative_config method %q is not modelled: no scheduler oracle "+
+								"scenario runs speculation under a DCP width at engine %s; set dcp to 1 or remove speculative_config "+
+								"(https://github.com/inference-sim/inference-sim/issues/2290)",
+							at, pool.Parallel.DCP, pool.Engine.Speculative.Method, Version)
+					}
+				})
+			},
+		},
+		{
 			Name:    "cp-kv-cache-interleave-fits-block",
 			Because: "with decode-context parallelism on and a stated cp_kv_cache_interleave_size, this release asserts at startup that block_size is at least, and divisible by, the size (vllm/config/vllm.py validate_block_size), so a layout breaking it does not start. A NIXL pull connector resolves the size to the block size itself only where the size is left unstated (adjust_dcp_kv_cache_interleave_size, _allow_auto_resolve_cp_interleave_size), so a stated size meets the assert under every connector; v0.29.0 skipped it under NIXL. The block size it checks is the smallest prefix-cacheable KV cache group's, which can be a model's own window-cache page size rather than the stated one",
 			Check: func(in pack.Input, out *validate.Problems) {
@@ -534,7 +645,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 					// which a cache with its own page size lowers. One test covers both
 					// halves of the assert: a size above the block leaves the block itself
 					// as the remainder.
-					blocks := effectiveBlocks(in.Model, stated, pool.Parallel.PCP)
+					blocks := effectiveBlocks(p, in.Model, stated, pool.Parallel.PCP)
 					failing := 0
 					for _, b := range blocks {
 						if b%size != 0 {
@@ -991,59 +1102,6 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			},
 		},
 		{
-			Name:    "sequence-parallel-architecture-known",
-			Because: "a graph's sequence_parallel emit conditions are decided by its architecture's own code, so on an architecture this release has no such rule for they never apply and the graph prices tensor parallelism alone",
-			Check: func(in pack.Input, out *validate.Problems) {
-				if in.Model == nil {
-					return
-				}
-				if _, ok := p.ModelSequenceParallelRules[in.Model.Global.Architecture]; ok {
-					return
-				}
-				reported := false
-				in.Model.EachNode(func(at string, n model.Node) {
-					field := n.SequenceParallelField()
-					if reported || field == "" {
-						return
-					}
-					reported = true
-					out.RuleWarnf("sequence-parallel-architecture-known",
-						"model %s.%s: %q, but engine %s has no sequence-parallelism rule for architecture %q; architectures with one are %v (their CUDA path; on ROCm it is always off)",
-						at, field, n.Emit, p.Version, in.Model.Global.Architecture, ruleArchitectures(p))
-				})
-			},
-		},
-		{
-			Name:    "model-sequence-parallel-collectives",
-			Because: "an architecture that decides its own sequence parallelism never consults the engine-wide sequence-parallel-MoE rule -- DeepSeek-V4.1 passes its own _use_sequence_parallel to its MoE and shared expert, and FusedMoE then skips the final tensor-parallel all-reduce (vllm/model_executor/layers/fused_moe/runner/moe_runner.py, \"Skipped when sequence-parallel is active\") -- so a decoder-layer reduction conditioned on that rule fires or not on the wrong layouts; and a plain tensor-parallel all-reduce inside a decoder layer is replaced under the model's sequence parallelism, which shards the residual stream by token",
-			Check: func(in pack.Input, out *validate.Problems) {
-				if in.Model == nil {
-					return
-				}
-				arch := in.Model.Global.Architecture
-				if _, ok := p.ModelSequenceParallelRules[arch]; !ok {
-					return
-				}
-				// Only decoder layers run on the sharded stream: the embedding reduces before
-				// the stream is sharded and the head after it is gathered back.
-				for i, lk := range in.Model.LayerKinds {
-					for j, n := range lk.Nodes {
-						at := fmt.Sprintf("model layer_kinds[%d].nodes[%d]", i, j)
-						switch {
-						case n.Emit == model.EmitTensorParallelUnlessSequenceParallelMoE:
-							out.RuleErrorf("model-sequence-parallel-collectives",
-								"%s.emit: %q, but %s decides sequence parallelism itself and never consults that rule in engine %s; use %q (on ROCm its sequence parallelism is always off)",
-								at, n.Emit, arch, p.Version, model.EmitTensorParallelUnlessSequenceParallel)
-						case n.Op == model.OpAllReduce && n.Emit == model.EmitTensorParallel:
-							out.RuleWarnf("model-sequence-parallel-collectives",
-								"%s: a tensor-parallel all-reduce in a decoder layer of %s, which engine %s replaces under the model's sequence parallelism; emit it %q, with its replacement under %q",
-								at, arch, p.Version, model.EmitTensorParallelUnlessSequenceParallel, model.EmitSequenceParallel)
-						}
-					}
-				}
-			},
-		},
-		{
 			Name:    "moe-ep-backend-binds-passthrough",
 			Because: "this release binds all2all_backend passthrough (no framework all-to-all) to the MoE backends that dispatch and combine themselves, the FlashInfer MoE-EP megakernels, and refuses at startup any other explicit all2all_backend beside one and passthrough beside any other MoE backend (vllm/config/kernel.py:194-227@5df63a72), so such a pool does not run; left at the default, the backend is rebound to passthrough, which prices no all-to-all",
 			Check: func(in pack.Input, out *validate.Problems) {
@@ -1335,15 +1393,6 @@ func sortedIntKeys(m map[string]int) []string {
 	return out
 }
 
-func ruleArchitectures(p *pack.Pack) []string {
-	out := make([]string, 0, len(p.ModelSequenceParallelRules))
-	for a := range p.ModelSequenceParallelRules {
-		out = append(out, a)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // modelHasEngram reports whether the graph carries an Engram lookup: a gather whose
 // residency the engine's Engram config controls. With the architecture, it is the
 // schema's statement of the engine's test for the DBO refusal (a DeepseekV41ForCausalLM
@@ -1381,6 +1430,65 @@ func modelQuantizedDType(in pack.Input) (model.DType, bool) {
 	return found, found != ""
 }
 
+// nonLatentHeads is the model's total query and KV head counts when every attention layer that reads
+// the engine's KV cache is not latent (ModelConfig.use_mla false), the case the engine's
+// grouped-query head rules under decode-context parallelism govern. ok is false for a model with a
+// latent layer or none, or one that states no head counts.
+func nonLatentHeads(in pack.Input) (q, kv int, ok bool) {
+	if in.Model == nil {
+		return 0, 0, false
+	}
+	for _, lk := range in.Model.LayerKinds {
+		for _, n := range lk.Nodes {
+			if !n.ReadsEngineKV() {
+				continue
+			}
+			if n.AttentionKind == model.AttentionMLA || n.AttentionKind == model.AttentionSparseMLA {
+				return 0, 0, false
+			}
+			q, kv = max(q, n.NumQHeads), max(kv, n.NumKVHeads)
+		}
+	}
+	return q, kv, q > 0 && kv > 0
+}
+
+// windowedGroupKinds names the KV cache group kinds of the model that are not full or latent
+// attention: a sliding-window attention layer or window cache, and a state ring (the circular
+// buffer). A chunked-local group has no graph form in the catalog today, so none is named here. An
+// unknown model names none: a rule that reads the model is silent where it is absent.
+func windowedGroupKinds(in pack.Input) []string {
+	if in.Model == nil {
+		return nil
+	}
+	var window, ring bool
+	for _, lk := range in.Model.LayerKinds {
+		for _, n := range lk.Nodes {
+			if n.Op != model.OpAttention {
+				continue
+			}
+			if n.AttentionKind == model.AttentionSWA {
+				window = true
+			}
+			for _, c := range n.Caches {
+				switch c.Kind {
+				case model.CacheWindow:
+					window = true
+				case model.CacheState:
+					ring = true
+				}
+			}
+		}
+	}
+	var out []string
+	if window {
+		out = append(out, "sliding-window")
+	}
+	if ring {
+		out = append(out, "circular-buffer")
+	}
+	return out
+}
+
 func modelHasRecurrent(in pack.Input) bool {
 	if in.Model == nil {
 		return false
@@ -1408,10 +1516,35 @@ func modelHasRecurrent(in pack.Input) bool {
 // answer is possible. When no group participates the engine takes the minimum over all groups,
 // which a model with only non-participating caches does not reach here (its KV and index
 // caches participate).
-func effectiveBlocks(g *model.Graph, stated, pcp int) []int {
+func effectiveBlocks(p *pack.Pack, g *model.Graph, stated, pcp int) []int {
+	// The rules see no chip, so the block is taken on every capability family the architecture's
+	// paging states a page for (the base family 9 when it states none); a check that must hold fails
+	// only if it fails on each of them.
+	families := []int{9}
+	if r, ok := p.CachePagingRules[g.Global.Architecture]; ok {
+		if fs := r.Families(); len(fs) > 0 {
+			families = fs
+		}
+	}
+	var out []int
+	for _, family := range families {
+		for _, b := range effectiveBlocksOn(p, g, family, stated, pcp) {
+			if !slices.Contains(out, b) {
+				out = append(out, b)
+			}
+		}
+	}
+	return out
+}
+
+func effectiveBlocksOn(p *pack.Pack, g *model.Graph, family, stated, pcp int) []int {
 	sure, window := stated, stated
 	g.EachNode(func(_ string, n model.Node) {
 		for _, c := range n.Caches {
+			// The page a cache has is the backends' (CachePagingRules), which a graph does not state.
+			if b, _, ok := p.Paging(g.Global.Architecture, family, c.Name); ok && c.Owned {
+				c.BlockSize = b
+			}
 			if c.BlockSize < 1 {
 				continue
 			}

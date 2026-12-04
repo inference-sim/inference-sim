@@ -1,17 +1,10 @@
 {
  "description": "oracle/value_coverage.py's configuration (FID-10): the maps whose keys are ids, and each compared field of the goldens that takes one value in the scenario set, with why.",
  "maps": [
-  "finished"
+  "finished",
+  "finished_by_side.*"
  ],
  "held": {
-  "bodies_run[]": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "boundary_at": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
   "budgets[].message": {
    "kind": "gap",
    "reason": "Every hybrid mamba pool scenario runs one configuration; a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."
@@ -136,6 +129,14 @@
    "kind": "gap",
    "reason": "Every scheduler scenario runs one configuration and one model (or one ending of this kind); a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."
   },
+  "finished.*.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "SGLang main records the stop position a finished reason ignores (ignored_stop); no scenario of the set sets a stop string or a stop token that is ignored, so it stays null (inference-sim/inference-sim#2340)."
+  },
+  "finished.*.reason.ignored_stop.position": {
+   "kind": "gap",
+   "reason": "SGLang main records the stop position a finished reason ignores (ignored_stop); no scenario of the set sets a stop string or a stop token that is ignored, so it stays null (inference-sim/inference-sim#2340)."
+  },
   "finished.*.reason.matched": {
    "kind": "gap",
    "reason": "Every scheduler scenario runs one configuration and one model (or one ending of this kind); a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."
@@ -143,14 +144,6 @@
   "harness_problems": {
    "kind": "fixed",
    "reason": "A run with a harness problem writes no trace, so a golden always records none."
-  },
-  "hosts": {
-   "kind": "gap",
-   "reason": "Every HiCache host-pool scenario runs one configuration; a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."
-  },
-  "hosts[].raises": {
-   "kind": "gap",
-   "reason": "Every HiCache host-pool scenario runs one configuration; a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."
   },
   "receive.max_recv_per_poll": {
    "kind": "fixed",
@@ -168,7 +161,7 @@
    "kind": "fixed",
    "reason": "The oracle's base platform is the CPU device (oracle/mocks.json, \"the base platform\")."
   },
-  "sglang_env.SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP": {
+  "sglang_env.SGLANG_DISABLE_OVERLAP_AFTER_PREFILL": {
    "kind": "gap",
    "reason": "Every scheduler scenario runs one configuration and one model (or one ending of this kind); a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."
   },
@@ -179,42 +172,6 @@
   "shutdown_sent": {
    "kind": "fixed",
    "reason": "A run whose loop returned before the harness's ShutdownReq writes no trace."
-  },
-  "states": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.ack_load_queue[].node_ids": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.ack_write_queue[].node_ids": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.layer_counter.consumer_index": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.layer_counter.finished": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.load_queue[].node_ids": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.write_queue[].device_indices": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.write_queue[].host_indices": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
-  },
-  "states[].controller.write_queue[].node_ids": {
-   "kind": "gap",
-   "reason": "The HiCache controller goldens run one flow of each queue; a scenario that leaves the queue empty or moves the layer counter moves it (inference-sim/blis-sglang#37)."
   },
   "steps": {
    "kind": "fixed",
@@ -303,6 +260,694 @@
   "truncated": {
    "kind": "fixed",
    "reason": "A run that did not finish within max_steps writes no trace."
+  },
+  "classes.decode.tree_cache": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "classes.decode.tree_core": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "classes.prefill.tree_cache": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "classes.prefill.tree_core": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.decode.abort_on_priority_when_disabled": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.allow_auto_truncate": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.chunked_prefill_size": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.clip_max_new_tokens": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.context_len": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.disable_overlap_after_prefill": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.disaggregation_mode": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.decode.enable_priority_preemption": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.enable_priority_scheduling": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.eos_token_ids": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.in_batch_prefix_check_threshold": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.in_batch_prefix_deprioritize_threshold": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.is_mixed_chunk": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.max_context_len": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.max_prefill_tokens": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.max_queued_requests": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.need_sort": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.new_token_ratio.decay": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.new_token_ratio.init": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.new_token_ratio.min": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.pd.allocation_policy": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.decode.pd.disaggregation_decode_polling_interval": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.pd.disaggregation_mode": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.decode.pd.optimistic_prefill_attempts": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.decode.pd.transfer_backend": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.decode.policy": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.pp_size": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.prefill_decode_interval": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.prefill_max_requests": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.priority_scheduling_preemption_threshold": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.radix_cache_disabled": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.radix_eviction_policy": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.random_seed": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.retract_decode_steps": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.retraction_policy": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.schedule_low_priority_values_first": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.decode.tree_cache": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.decode.vocab_size": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.abort_on_priority_when_disabled": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.allow_auto_truncate": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.clip_max_new_tokens": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.context_len": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.disable_overlap_after_prefill": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.disaggregation_mode": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.prefill.enable_priority_preemption": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.enable_priority_scheduling": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.eos_token_ids": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.in_batch_prefix_check_threshold": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.in_batch_prefix_deprioritize_threshold": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.is_mixed_chunk": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.max_context_len": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.max_prefill_tokens": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.max_queued_requests": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.need_sort": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.new_token_ratio.decay": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.new_token_ratio.init": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.new_token_ratio.min": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.pd.allocation_policy": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.prefill.pd.disaggregation_decode_polling_interval": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.pd.disaggregation_mode": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.prefill.pd.num_reserved_decode_tokens": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.pd.optimistic_prefill_attempts": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.prefill.pd.transfer_backend": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.prefill.policy": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.pp_size": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.prefill_decode_interval": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.prefill_max_requests": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.priority_scheduling_preemption_threshold": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.radix_cache_disabled": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.radix_eviction_policy": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.random_seed": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.retract_decode_steps": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.retraction_policy": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.schedule_low_priority_values_first": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "config.prefill.tree_cache": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "config.prefill.vocab_size": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.decode.a.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.decode.a.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.decode.b.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.decode.b.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.decode.c.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.decode.c.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.decode.d.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.decode.d.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.decode.e.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.decode.e.reason.length": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.decode.e.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.decode.f.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.decode.f.reason.length": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.decode.f.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.decode.z.reason.err_type": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.decode.z.reason.message": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.decode.z.reason.status_code": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.decode.z.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.decode.z.step": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.a.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.a.reason.length": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.a.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.prefill.b.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.b.reason.length": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.b.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.prefill.c.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.c.reason.length": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.c.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.prefill.d.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.d.reason.length": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.d.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.prefill.e.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.e.reason.length": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.e.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.prefill.f.reason.ignored_stop": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.f.reason.length": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.f.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.prefill.g.reason.err_type": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.g.reason.message": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.g.reason.status_code": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.g.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.prefill.g.step": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.z.reason.err_type": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.z.reason.message": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.z.reason.status_code": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "finished_by_side.prefill.z.reason.type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "finished_by_side.prefill.z.step": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "shutdown_sent.decode": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "shutdown_sent.prefill": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].decode.after.batch_is_full": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "steps[].decode.after.chunked": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "steps[].decode.after.evictable": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "steps[].decode.after.processed_tokens": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "steps[].decode.after.protected": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "steps[].decode.after.retracted_queue[]": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "steps[].decode.after.waiting": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "steps[].decode.forwards[].chunked": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].decode.forwards[].decoding": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].decode.forwards[].loop.file": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].decode.forwards[].loop.upstream_code": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].decode.forwards[].mode": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].decode.forwards[].req_pool_indices": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].decode.forwards[].rids": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].decode.forwards[].seq_lens": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].decode.metadata[].prefix_len": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "steps[].decode.metadata[].side": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].decode.outputs[].finished": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].decode.outputs[].output_lens": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].decode.outputs[].rids": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].decode.outputs[].type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].decode.polls[].side": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].decode.sends": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "steps[].decode.shutdown": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].prefill.after.new_token_ratio": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "steps[].prefill.after.running": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "steps[].prefill.forwards[].decoding": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].prefill.forwards[].extend_prefix_lens": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].prefill.forwards[].extend_seq_lens": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].prefill.forwards[].loop.file": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].prefill.forwards[].loop.upstream_code": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].prefill.forwards[].mode": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].prefill.forwards[].req_pool_indices": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].prefill.forwards[].rids": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].prefill.forwards[].seq_lens": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].prefill.metadata": {
+   "kind": "gap",
+   "reason": "the P/D scenarios run one configuration per node (a scenario that moves it is added with the P/D stages: inference-sim/inference-sim#2805)"
+  },
+  "steps[].prefill.outputs[].finished": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].prefill.outputs[].output_lens": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].prefill.outputs[].rids": {
+   "kind": "no_neutral",
+   "reason": "a forward pass or an output record has at least one request, so the neutral (empty) value cannot occur"
+  },
+  "steps[].prefill.outputs[].type": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].prefill.polls[].side": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].prefill.sends[].side": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "steps[].prefill.shutdown": {
+   "kind": "fixed",
+   "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
   }
  }
 }

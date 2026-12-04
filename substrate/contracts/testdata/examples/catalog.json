@@ -1,0 +1,64 @@
+{
+  "models": [
+    {
+      "name": "deepseek-r1-0528",
+      "source": {
+        "provider": "huggingface",
+        "repo": "deepseek-ai/DeepSeek-R1-0528",
+        "revision": "4236a6af538feda4548eca9ab308586007567f52"
+      },
+      "architecture": "DeepseekV3ForCausalLM",
+      "layers": 61,
+      "hidden_size": 7168,
+      "vocab_size": 129280,
+      "weight_dtype": "fp8",
+      "attention": {
+        "kind": "mla",
+        "heads": 128,
+        "kv_heads": 1,
+        "head_dim": 576
+      },
+      "experts": {
+        "count": 256,
+        "top_k": 8
+      },
+      "drafters": [
+        {
+          "name": "speculator",
+          "method": "mtp",
+          "num_spec_tokens": 1
+        }
+      ]
+    }
+  ],
+  "chips": [
+    {
+      "name": "a100-80",
+      "provenance": "vendor_spec",
+      "field_provenance": {
+        "sm_count": "published"
+      },
+      "bf16_tflops": 312,
+      "fp8_tflops": 0,
+      "tdp_watts": 400,
+      "memory_gib": 80,
+      "memory_bandwidth_tbs": 2.039,
+      "intra_node_bw_gbps": 300,
+      "sm_count": 108,
+      "compute_capability": "8.0",
+      "host_cpu": "x86",
+      "packaging": {
+        "gpus_per_node": null,
+        "gpus_per_rack": null
+      }
+    }
+  ],
+  "fabrics": [
+    {
+      "name": "ethernet-100gbe",
+      "provenance": "vendor_spec",
+      "inter_node_bw_gbps": 12.5,
+      "rdma": false
+    }
+  ]
+}

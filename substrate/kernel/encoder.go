@@ -60,12 +60,12 @@ func (k *Kernel) imageTowerRun() (model.Tower, plan.EncoderMode, bool) {
 }
 
 // tensorShards is how many ways a node's weight divides on a rank.
-func (k *Kernel) towerShards(t model.Tower, mode plan.EncoderMode, n model.EncoderNode) float64 {
+func (k *Kernel) towerShards(t model.Tower, mode plan.EncoderMode, n towerNode) float64 {
 	if t.Parallel == model.EncoderReplicated || mode != plan.EncoderWeightsSharded {
 		return 1
 	}
-	switch n.TP {
-	case model.TPColumn, model.TPRow, model.TPSharded:
+	switch n.tp {
+	case plan.TPColumn, plan.TPRow, plan.TPSharded:
 		return math.Max(k.tp, 1)
 	}
 	return 1
@@ -78,26 +78,23 @@ func (k *Kernel) towerResidentBytes() float64 {
 		return 0
 	}
 	var total float64
-	each := func(n model.EncoderNode) {
+	lt := k.laidTower(t)
+	each := func(n towerNode) {
 		d := n.WeightDType
 		if d == "" {
 			d = t.WeightDType
 		}
 		total += float64(n.ParamCount()) * d.Bytes() / k.towerShards(t, mode, n)
 	}
-	for _, n := range t.Embedding {
+	for _, n := range lt.embedding {
 		each(n)
 	}
-	byID := map[string]model.EncoderLayerKind{}
-	for _, lk := range t.LayerKinds {
-		byID[lk.ID] = lk
-	}
 	for _, id := range t.Stack.Expand() {
-		for _, n := range byID[id].Nodes {
+		for _, n := range lt.kinds[id] {
 			each(n)
 		}
 	}
-	for _, n := range t.Projector {
+	for _, n := range lt.projector {
 		each(n)
 	}
 	return total
@@ -186,20 +183,17 @@ func (k *Kernel) towerSeconds(t model.Tower, mode plan.EncoderMode, images []Enc
 		return patches
 	}
 	var total float64
-	run := func(nodes []model.EncoderNode, times float64) {
+	lt := k.laidTower(t)
+	run := func(nodes []towerNode, times float64) {
 		for _, n := range nodes {
-			total += times * k.towerNodeSeconds(t, mode, n, rowsOf(n), segs)
+			total += times * k.towerNodeSeconds(t, mode, n, rowsOf(n.EncoderNode), segs)
 		}
 	}
-	run(t.Embedding, 1)
-	byID := map[string]model.EncoderLayerKind{}
-	for _, lk := range t.LayerKinds {
-		byID[lk.ID] = lk
-	}
+	run(lt.embedding, 1)
 	for _, id := range t.Stack.Expand() {
-		run(byID[id].Nodes, 1)
+		run(lt.kinds[id], 1)
 	}
-	run(t.Projector, 1)
+	run(lt.projector, 1)
 	return total
 }
 
@@ -236,7 +230,7 @@ func busiestShare(t model.Tower, images []EncodeImage, ranks int) []EncodeImage 
 }
 
 // towerNodeSeconds prices one node over rows rows (and, for attention, the given sequences).
-func (k *Kernel) towerNodeSeconds(t model.Tower, mode plan.EncoderMode, n model.EncoderNode, rows float64, segs []int) float64 {
+func (k *Kernel) towerNodeSeconds(t model.Tower, mode plan.EncoderMode, n towerNode, rows float64, segs []int) float64 {
 	if rows <= 0 {
 		return 0
 	}
@@ -246,7 +240,7 @@ func (k *Kernel) towerNodeSeconds(t model.Tower, mode plan.EncoderMode, n model.
 		fit := k.encoderFit
 		nn, kk := float64(n.N), float64(n.K)
 		if div > 1 {
-			if n.TP == model.TPColumn {
+			if n.tp == plan.TPColumn {
 				nn /= div
 			} else {
 				kk /= div
@@ -299,4 +293,42 @@ func (k *Kernel) towerNodeSeconds(t model.Tower, mode plan.EncoderMode, n model.
 		return rows * float64(n.BytesPerRow) / div / k.hbmBytesPerSecond
 	}
 	return 0
+}
+
+// towerNode is a node of the tower with the layout the engine states for it (EncoderRun.Sharding):
+// the graph states none, and a node with no entry is replicated.
+type towerNode struct {
+	model.EncoderNode
+	tp plan.TPLayout
+}
+
+// laidTower is the tower's nodes with their layouts, by part.
+type laidTower struct {
+	embedding, projector []towerNode
+	kinds                map[string][]towerNode
+}
+
+// laidTower puts the engine's layouts on the tower's nodes.
+func (k *Kernel) laidTower(t model.Tower) laidTower {
+	type key struct {
+		section, op string
+		position    int
+	}
+	by := make(map[key]plan.TPLayout, len(k.encoder.Sharding))
+	for _, l := range k.encoder.Sharding {
+		by[key{l.Section, l.Op, l.Position}] = l.TP
+	}
+	apply := func(section string, in []model.EncoderNode) []towerNode {
+		out := make([]towerNode, len(in))
+		for i, n := range in {
+			out[i] = towerNode{EncoderNode: n, tp: by[key{section, string(n.Op), i}]}
+		}
+		return out
+	}
+	lt := laidTower{embedding: apply("embedding", t.Embedding), projector: apply("projector", t.Projector),
+		kinds: make(map[string][]towerNode, len(t.LayerKinds))}
+	for _, lk := range t.LayerKinds {
+		lt.kinds[lk.ID] = apply("layer:"+lk.ID, lk.Nodes)
+	}
+	return lt
 }

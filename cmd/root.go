@@ -19,7 +19,9 @@ import (
 	"github.com/inference-sim/inference-sim/sim/trace"
 	"github.com/inference-sim/inference-sim/sim/workload"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/measurement"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	tracespec "github.com/inference-sim/inference-sim/substrate/contracts/spec/trace"
 	schemaworkload "github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
 )
@@ -64,6 +66,7 @@ var (
 	numRequests               int                    // Number of requests
 	concurrency               int                    // Number of concurrent virtual users (closed-loop)
 	thinkTimeMs               int                    // Think time between response and next request (ms)
+	runProto                  runProtocol            // the closed-loop measurement protocol the run resolved (run_protocol.go)
 	prefixTokens              int                    // Prefix Token Count
 	promptTokensMean          int                    // Average Prompt Token Count
 	promptTokensStdev         int                    // Stdev Prompt Token Count
@@ -80,7 +83,6 @@ var (
 	kernelOpened              *engineModel           // the kernel adoptKernelDeployment opened; nil until it runs
 	scenarioEngine            engineRef              // the engine the scenario selects (selectEngine); set by adoptKernelDeployment
 	kernelPDOpened            *kernelPools           // the per-role kernels openKernelPools opened; nil for a colocated run
-	scenarioScheduler         string                 // the scheduler the scenario's engine states ("" = none)
 	scenarioOffload           *deployment.Offload    // the offload block of the run's first-served pool (prefill under P/D, else the colocated pool), the deployment's applied; nil when it states none (#1910)
 	scenarioDecodeOffload     *deployment.Offload    // the decode pool's, under P/D (pool offload, else the deployment's)
 	scenarioOverrides         []sim.ScenarioOverride // what the run took from other than its scenario (results file)
@@ -245,7 +247,6 @@ func refuseDPAutoscaler(isMoE bool, dp int, autoscalerActive bool) error {
 // first, then by arrival -- BLIS's priority-fcfs). The scenario is the only source (#2037).
 func adoptSchedulingPolicy(m *engineModel) {
 	stated := enginePolicyOf(m)
-	scenarioScheduler = stated.scheduler
 	scheduler, preemptionPolicy = stated.scheduler, stated.preemption
 }
 
@@ -275,7 +276,7 @@ type enginePolicy struct{ scheduler, preemption string }
 // who chose it. The gates still execute, on these values.
 func adoptKernelDeployment(cmd *cobra.Command) {
 	// A fresh adoption starts with no scenario facts recorded (tests adopt more than once).
-	scenarioScheduler, scenarioOverrides = "", nil
+	scenarioOverrides = nil
 	scenarioRouter, scenarioStatesRouter = routerInputs{}, false
 	// The engine is selected, and a release this build does not run refused (LIF-6), before the
 	// deployment is read: no other check runs on a scenario this build cannot run.
@@ -286,11 +287,11 @@ func adoptKernelDeployment(cmd *cobra.Command) {
 		}
 		scenarioEngine = ref
 		if ref.Kind == engineKindSGLang {
-			sglangKernels.reset()
-			if err := adoptSGLangTwin(); err != nil {
-				logrus.Fatalf("%v", err)
-			}
+			// The engine states what the host adopts; no vLLM adoption runs on the scenario.
+			adoptSGLangRun(cmd, ref)
+			return
 		}
+		adoptedSGLang = nil
 	}
 	in := adoptInputs(cmd)
 	a, err := adoptScenario(in)
@@ -335,11 +336,6 @@ func adoptKernelDeployment(cmd *cobra.Command) {
 	// The engine the kernel priced, so the simulated scheduler admits against the same caps,
 	// pages and pool (the build site, adoptFirstPoolEngine).
 	adoptFirstPoolEngine(m, settings)
-	if scenarioEngine.Kind == engineKindSGLang {
-		// The prefix-cache record is the host adapter's reading of vLLM's model runner and cache
-		// layout; SGLang's radix cache is the engine's own and reports through its metrics.
-		prefixCacheRecords = nil
-	}
 }
 
 // resolveLatencyConfig builds the latency model for a run or a replay: the blis-latency-kernel
@@ -357,6 +353,9 @@ func adoptKernelDeployment(cmd *cobra.Command) {
 // Side effects: model (lowercased).
 func resolveLatencyConfig(cmd *cobra.Command) latencyResolution {
 	model = strings.ToLower(model)
+	if adoptedSGLang != nil {
+		return latencyResolution{KernelModel: adoptedSGLang.latency(), ModelConfig: expertModelConfig()}
+	}
 	m := kernelOpened
 	if m == nil {
 		// adoptKernelDeployment has not run (a caller that resolves the latency model
@@ -443,6 +442,7 @@ func registerSimConfigFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&logLevel, "log", "warn", "Log level for diagnostic messages (trace, debug, info, warn, error, fatal, panic). Simulation results always print to stdout regardless of this setting.")
 	cmd.Flags().StringVar(&defaultsFilePath, "defaults-filepath", defaultDefaultsPath, "Path to default constants: the LoRA cost coefficients (the copy compiled into the binary is used when this is unset and no defaults.yaml is in the working directory)")
 	registerDataFlags(cmd)
+	registerFrameFlag(cmd)
 
 	// Engine settings are the scenario's (#2021 B6, #2037): block size, sequence and token caps,
 	// max_model_len, long_prefill_token_threshold, prefix caching, cache dtype, speculation, the
@@ -589,6 +589,7 @@ var runCmd = &cobra.Command{
 			logrus.Fatalf("Invalid log level: %s", logLevel)
 		}
 		logrus.SetLevel(level)
+		applyFrameDocument("run", cmd)
 		validateRouterFlags()
 		checkResultFlags()
 		checkReplicationFlags(cmd)
@@ -598,6 +599,8 @@ var runCmd = &cobra.Command{
 		}
 		defer applyFromResult("run", cmd)()
 		snapshotResultFlags("run", cmd)
+		defer applyScenarioHomes(cmd)()
+		validateRouterFlags()
 
 		// The deployment comes from the scenario, so that resolution runs BEFORE the
 		// gates below: those refuse a run whose deployment nobody chose, and the scenario
@@ -659,6 +662,8 @@ var runCmd = &cobra.Command{
 		// from workload.GenerateWorkloadLazy (BC-10).
 		var spec *workload.WorkloadSpec
 		var sessionMgr *workload.SessionManager
+		var presetUsed *presetWorkload
+		refuseSilentWorkloadFlags(cmd)
 
 		if workloadSpecPath != "" {
 			if concurrency > 0 {
@@ -671,12 +676,25 @@ var runCmd = &cobra.Command{
 			if err != nil {
 				logrus.Fatalf("Failed to load workload spec: %v", err)
 			}
+			// A frame document's seed and the workload spec's own seed: one home (SIM-19), the
+			// frame's. The frame's value is set through --seed, which would overwrite the spec's
+			// silently. A field is stated when its key is written, a 0 included (SIM-19 states fields,
+			// and the Go value cannot tell a written 0 from none), so the file is read for the key.
+			if frameDoc != nil && frameDoc.Seed != nil && workloadSpecStatesSeed(workloadSpecPath) {
+				logrus.Fatalf("SIM-19: the seed is a field of the frame document, and the workload spec states it too: the workload "+
+					"spec states seed %d and the frame document states seed %d (--frame %s); the seed has one home, the frame "+
+					"document: remove seed from the workload spec", spec.Seed, *frameDoc.Seed, framePath)
+			}
 			// Apply CLI --seed override (R18: CLI flag precedence)
 			if cmd.Flags().Changed("seed") {
 				logrus.Infof("CLI --seed %d overrides workload-spec seed %d", seed, spec.Seed)
 				spec.Seed = seed
 			} else {
 				logrus.Infof("Using workload-spec seed %d (CLI --seed not specified)", spec.Seed)
+			}
+			if frameDoc != nil && spec.Horizon > 0 {
+				logrus.Fatalf("the workload spec states horizon %d and the frame document states the stop rule (--frame %s): "+
+					"when the run ends has one home, the frame document's stop; remove horizon from the workload spec", spec.Horizon, framePath)
 			}
 			if spec.Horizon > 0 && !cmd.Flags().Changed("horizon") {
 				simulationHorizon = spec.Horizon
@@ -735,6 +753,7 @@ var runCmd = &cobra.Command{
 				logrus.Fatalf("--workload %q could not be resolved: %v\n"+
 					"  (or supply the workload directly with --workload-spec)", workloadType, presetErr)
 			}
+			presetUsed = wl
 			spec = workload.SynthesizeFromPreset(workloadType, wl.toPresetConfig(), rate, numRequests)
 			spec.Seed = seed
 			// The preset is the simulated workload, so its acceptance terms are the workload
@@ -759,6 +778,21 @@ var runCmd = &cobra.Command{
 		// both branches guard on len(spec.Clients) == 0 (#1441).
 		if err := workload.ExpandClientsAndCohorts(spec); err != nil {
 			logrus.Fatalf("Failed to expand workload spec: %v", err)
+		}
+		// The closed-loop measurement protocol: the specification's ramp_up_us, duration_us, warm-up
+		// and the catalog protocol it names (run_protocol.go).
+		var protoErr error
+		if err := frameWarmupApply(spec, catalogProtocol); err != nil {
+			logrus.Fatalf("%v", err)
+		}
+		runProto, simulationHorizon, protoErr = resolveProtocol(spec, catalogProtocol, simulationHorizon,
+			cmd.Flags().Changed("horizon"), cmd.Flags().Changed("num-requests"))
+		if protoErr != nil {
+			logrus.Fatalf("%v", protoErr)
+		}
+		if frameDoc != nil && frameDoc.Stop.Rule == frame.StopWorkloadEnd && runProto.durationUs > 0 {
+			logrus.Fatalf("the workload states duration_us %d, which ends the run, and the frame document's stop rule is %q (--frame %s): "+
+				"state rule %q with the horizon, or remove the duration from the workload", runProto.durationUs, frame.StopWorkloadEnd, framePath, frame.StopHorizon)
 		}
 		if workloadSpecPath == "" || cmd.Flags().Changed("timeout") {
 			applyTimeoutToSpec(spec, requestTimeoutSecs)
@@ -820,6 +854,7 @@ var runCmd = &cobra.Command{
 			}
 			requestSource = lazy
 		}
+		recordWorkloadInputs(cmd, spec, maxRequests, presetUsed)
 		wl := &workload.GeneratedWorkload{Sessions: sessions, FollowUpBudget: followUpBudget}
 		// Apply the timeout to the session blueprints, which expansion inside the generator may
 		// have populated after applyTimeoutToSpec ran.
@@ -1002,6 +1037,7 @@ var runCmd = &cobra.Command{
 		// The instance counts are final: every instance must fit
 		// its pool, and the P/D handoff pricer places instances by these counts.
 		requireKernelCapacity(kernelPD)
+		sglangPD.requireCapacity()
 		requirePullPricing(kernelPD, pdTransferContention)
 		scenarioTopology, topologyErr := scenarioEndpointTopology(kernelOpened, kernelPD, numInstances, prefillInstances, decodeInstances)
 		if topologyErr != nil {
@@ -1023,11 +1059,12 @@ var runCmd = &cobra.Command{
 			DecodeInstances:                decodeInstances,
 			SharedInstances:                prefillDecodeInstances,
 			EncodeInstances:                encodeInstances,
-			InstanceEndpoint:               kernelPD.instanceEndpoint(),
-			PeerEndpoint:                   peerEndpoint(kernelPD, kernelOpened),
+			InstanceEndpoint:               instanceEndpointOf(kernelPD),
+			PeerEndpoint:                   peerEndpointOf(kernelPD, kernelOpened),
 			PeerMessageLatency:             peerMessageLatencyUs,
 			PDTransferContention:           pdTransferContention,
 			PDPrefillKVHold:                kernelPD.holdsPrefillKV(),
+			PDPush:                         pdPushProtocol(),
 			PDPrefillSamplesFirstToken:     true,
 			Roles:                          rolesOf(runEngine, prefillOverrides, decodeOverrides),
 			ModelAutoscalerIntervalUs:      bundleAutoscalerIntervalUs,
@@ -1145,6 +1182,7 @@ var runCmd = &cobra.Command{
 		if err := cs.Run(); err != nil {
 			logrus.Fatalf("Simulation failed: %v", err)
 		}
+		applyMeasurementWindow(cs, runProto)
 
 		// Surface any terminal sampler / generator error the source recorded on a per-client
 		// state during the run; without this check the run would exit 0 with reduced traffic
@@ -1282,10 +1320,11 @@ var runCmd = &cobra.Command{
 // runFrameGenerator is what a run tells the experimental frame about its requests: the
 // generator that made them, the workload's identity, and the seed its draws used.
 func runFrameGenerator(spec *workload.WorkloadSpec) frameGenerator {
-	g := frameGenerator{Seed: seed}
+	g := frameGenerator{Seed: seed, WarmupDurationUs: runProto.warmupUs, WarmupRequests: runProto.warmupRequests, Protocol: runProto.frameRecord()}
 	if spec != nil {
 		g.Seed = spec.Seed
 	}
+	g.SeedFrom, g.HorizonFrom, g.WarmupFrom = runFrameSources(spec)
 	switch {
 	case workloadSpecPath != "":
 		g.Kind = generatorWorkloadSpec
@@ -1302,6 +1341,44 @@ func runFrameGenerator(spec *workload.WorkloadSpec) frameGenerator {
 		g.Kind, g.Source = generatorPreset, workloadType
 	}
 	return g
+}
+
+// runFrameSources says where the seed, the horizon and the warm-up of a run came from when the
+// frame document and the command line did not state them: the workload specification's own
+// fields, or the catalog protocol it names (SIM-20). The zero value means the document or the
+// option states it, or a default applies.
+func runFrameSources(spec *workload.WorkloadSpec) (seedFrom, horizonFrom, warmupFrom result.InputSource) {
+	stated := func(flag string) bool { _, ok := frameSet[flag]; return ok || flagGiven(flag) }
+	fromWorkload := func(field string) result.InputSource {
+		return result.InputSource{Kind: result.SourceDocument, Document: "workload", Field: field}
+	}
+	if spec != nil && workloadSpecPath != "" && !stated("seed") {
+		seedFrom = fromWorkload("seed")
+	}
+	switch {
+	case spec == nil || stated("horizon"):
+	case spec.DurationUs > 0:
+		horizonFrom = fromWorkload("duration_us")
+	case runProto.durationUs > 0 && runProto.def != nil:
+		horizonFrom = result.InputSource{Kind: result.SourcePreset, Preset: runProto.name}
+	case spec.Horizon > 0:
+		horizonFrom = fromWorkload("horizon")
+	}
+	switch {
+	case frameDoc != nil && frameDoc.Warmup != nil:
+		field := "warmup.duration_s"
+		if frameDoc.Warmup.Requests != nil {
+			field = "warmup.requests"
+		}
+		warmupFrom = result.InputSource{Kind: result.SourceDocument, Document: "frame", Field: field}
+	case spec != nil && spec.WarmupRequests > 0:
+		warmupFrom = fromWorkload("warmup_requests")
+	case spec != nil && spec.WarmupUs > 0:
+		warmupFrom = fromWorkload("warmup_us")
+	case runProto.def != nil:
+		warmupFrom = result.InputSource{Kind: result.SourcePreset, Preset: runProto.name}
+	}
+	return seedFrom, horizonFrom, warmupFrom
 }
 
 // runLoadOf is the offered load a run generated: --concurrency, a workload spec's own clients

@@ -1,8 +1,8 @@
 // Package schema publishes the JSON Schema of every document BLIS reads and writes across
-// a repository boundary (SUB-19): scenario, deployment, result, point-record, workload
-// and trace. Each is generated from its Go type in contracts/spec by Generate, committed
-// under this directory, and embedded, so `blis schema <document>` prints the schema the
-// build's substrate release carries.
+// a repository boundary (SUB-19): scenario, deployment, result, point-record, workload,
+// frame, trace, version and catalog. Each is generated from its Go type in contracts/spec by Generate,
+// committed under this directory, and embedded, so `blis schema <document>` prints the schema
+// the build's substrate release carries.
 //
 // A published schema serves editors and structural checks: types, required keys, closed
 // vocabularies and the refusal of unknown keys. The Go validators remain the definition;
@@ -30,7 +30,10 @@ var Documents = map[string]string{
 	"result":       "result.schema.json",
 	"point-record": "point-record.schema.json",
 	"workload":     "workload.schema.json",
+	"frame":        "frame.schema.json",
 	"trace":        "trace.schema.json",
+	"version":      "version.schema.json",
+	"catalog":      "catalog.schema.json",
 }
 
 // Names returns the document names, sorted.

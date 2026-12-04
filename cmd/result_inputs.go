@@ -98,7 +98,7 @@ func resultData(d *load.Data) result.Data {
 // resultScenarioDocs reads the scenario and deployment the run used, through blis-schemas' own
 // strict bundle loader (the same decoding the kernel applies).
 func resultScenarioDocs() (resultDocs, error) {
-	path := engineScenarioPath() // the SGLang scenario itself, not its host-side twin
+	path := engineScenarioPath() // the scenario the engine was built from
 	sc, dep, err := blisschemas.LoadBundle(path)
 	if err != nil {
 		return resultDocs{}, fmt.Errorf("re-reading the scenario for the Result document: %w", err)
@@ -478,21 +478,22 @@ func instanceMeasuredWindow(cs *cluster.ClusterSimulator, inst *cluster.Instance
 	id := string(inst.ID())
 	// The cluster's inter-token figures keep a request only when it completes by an explicit window's
 	// end; a derived window ends at the last completion and cuts nothing.
-	var gapEnd int64
+	win := sim.MeasuredWindow{StartUs: sum.WindowStartUs, EndUs: sum.WindowEndUs, CompletedFromStart: sum.WindowCompletedFromStart}
+	var gapWin sim.MeasuredWindow
 	if sum.MeasuredWindowSource == sim.WindowSourceExplicit {
-		gapEnd = sum.WindowEndUs
+		gapWin = sim.MeasuredWindow{StartUs: win.StartUs, EndUs: win.EndUs, CompletedFromStart: win.CompletedFromStart}
 	}
 	if roles == nil {
-		w := inst.Metrics().SummaryOver(func(sim.RequestMetrics) bool { return true }, sum.WindowStartUs, sum.WindowEndUs)
+		w := inst.Metrics().SummaryOverWindow(func(sim.RequestMetrics) bool { return true }, win)
 		mw := measuredWindowFigures(sum, w)
-		addClientITL(mw, inst.Metrics().ClientITLOver(gapEnd))
+		addClientITL(mw, inst.Metrics().ClientITLOverWindow(gapWin))
 		return mw
 	}
 	agg := cs.AggregatedMetrics()
 	role := roles[id]
 	if role.Has(cluster.PoolRolePrefill) && !role.Has(cluster.PoolRoleDecode) {
 		mine := prefilled[id]
-		w := agg.SummaryOver(func(rm sim.RequestMetrics) bool { return mine[rm.ID] }, sum.WindowStartUs, sum.WindowEndUs)
+		w := agg.SummaryOverWindow(func(rm sim.RequestMetrics) bool { return mine[rm.ID] }, win)
 		mw := measuredWindowFigures(sum, w)
 		mw["role"] = "prefill"
 		mw["measured_user_requests"] = w.MeasuredCompletedRequests
@@ -500,11 +501,11 @@ func instanceMeasuredWindow(cs *cluster.ClusterSimulator, inst *cluster.Instance
 		mw["output_tok_s"] = 0.0
 		return mw
 	}
-	w := agg.SummaryOver(func(rm sim.RequestMetrics) bool { return rm.HandledBy == id }, sum.WindowStartUs, sum.WindowEndUs)
+	w := agg.SummaryOverWindow(func(rm sim.RequestMetrics) bool { return rm.HandledBy == id }, win)
 	mw := measuredWindowFigures(sum, w)
 	mw["role"] = role.String()
 	mw["measured_user_requests"] = w.MeasuredCompletedRequests
-	addClientITL(mw, inst.Metrics().ClientITLOver(gapEnd))
+	addClientITL(mw, inst.Metrics().ClientITLOverWindow(gapWin))
 	return mw
 }
 

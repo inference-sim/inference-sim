@@ -14,6 +14,8 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
 
 	sim "github.com/inference-sim/inference-sim/sim"
@@ -35,6 +37,7 @@ var (
 	agxGracePeriod      string
 	agxMaxContextLength string
 	agxCorpusCache      string
+	agxOutputRatio      float64
 )
 
 func registerAgentXReplayFlags(c *cobra.Command) {
@@ -46,6 +49,7 @@ func registerAgentXReplayFlags(c *cobra.Command) {
 	c.Flags().DurationVar(&agxBenchmarkDur, "benchmark-duration", 0, "With --agentic-scenario: the profiling sending window (inferencex-agentx-mvp: at least 900s, default 1800s; aiperf-constant-load: required, no floor)")
 	c.Flags().StringVar(&agxGracePeriod, "grace-period", "", `With --agentic-scenario: how long requests in flight at the end of the window may finish before they are cancelled without a record (a duration or "inf"; default 30s)`)
 	c.Flags().StringVar(&agxCorpusCache, "corpus-cache", "", "With --agentic-scenario: a directory for parsed-corpus snapshots, keyed by the corpus sha256, the max-context filter, chain splitting and the snapshot schema (any build reuses a snapshot another wrote). A run that finds a valid snapshot skips the JSON parse; a missing, damaged or mismatched one is ignored (and logged) and rewritten. Output is identical with or without it")
+	c.Flags().Float64Var(&agxOutputRatio, "output-length-ratio", 0, `With --agentic-scenario: the run's mean actual output length over its mean expected one (InferenceX records both for an agentic run), in (0, 1]. The client sends the corpus's recorded length as max_tokens and the server stops at its own end of sequence, so it generates fewer tokens; the replay generates each request's recorded length times this ratio (at least one token). Default: the recorded length`)
 	c.Flags().StringVar(&agxMaxContextLength, "max-context-length", "", `With --agentic-scenario: drop every trace whose peak prompt + max(output, 1) exceeds this ("max_model_len" = the deployment's resolved max_model_len, or a token count; default no filter)`)
 }
 
@@ -323,6 +327,10 @@ func buildAgentXRun(cmd *cobra.Command) (*agentXRun, []*sim.Request) {
 		RequestTimeoutUs:      agxRequestTimeoutUs(cmd),
 		MaxModelLen:           maxModelLen,
 		HorizonCapUs:          horizonCap(cmd),
+		OutputLengthRatio:     agxOutputRatio,
+	}
+	if cmd.Flags().Changed("output-length-ratio") && (agxOutputRatio <= 0 || agxOutputRatio > 1) {
+		logrus.Fatalf("--output-length-ratio %v: the ratio of actual to expected output length is in (0, 1]", agxOutputRatio)
 	}
 	if spec.Scenario == workload.ScenarioAIPerfConstantLoad {
 		cfg.Constant = agxConstantLoad(spec)
@@ -417,3 +425,12 @@ func (a *agentXRun) summary() simworkload.AgentXSummary {
 
 // fmtUs renders microseconds as seconds for logs.
 func fmtUs(us int64) string { return strconv.FormatFloat(float64(us)/1e6, 'f', 3, 64) + "s" }
+
+// generatorWorkload is the workload binding a Result's frame states for its run (result.Generator.Workload): the scenario's, or the one that replaced it. It is read here, with the other reads
+// of a catalog workload binding, so that the Workload field name stays out of the rest of cmd/ (TestCatalogPresets_DuplicateSourceIsGone).
+func generatorWorkload(g result.Generator) *workload.Binding { return g.Workload }
+
+// scenarioWorkloadBinding is the workload a scenario binds itself to, which an acceptance lookup reads
+// for the thinking mode and category the workload states. It is here with the other reader of the
+// scenario's workload field.
+func scenarioWorkloadBinding(sc *scenario.Scenario) *workload.Binding { return sc.Workload }

@@ -63,7 +63,12 @@ func startUpArch(t *testing.T, arch string, args map[string]any, env map[string]
 	}
 	h := newHost()
 	h.arch = arch
-	_, err = FactoryFor(h).New(specOf(t, string(b)))
+	var host Host = h
+	if arch == "Qwen3_5MoeForConditionalGeneration" {
+		// A hybrid model's cost model states its recurrent state.
+		host = hybridHost{fakeHost: h}
+	}
+	_, err = FactoryFor(host).New(specOf(t, string(b)))
 	return err
 }
 
@@ -121,10 +126,10 @@ func stateItem(it surfaceItem) (args map[string]any, env map[string]any, ok bool
 // generated (inference-sim/inference-sim#2348); until then this list is the ratchet: an item that starts being
 // refused must leave it, and an item that joins it is a regression.
 var listedRefusedButAccepted = map[string]string{
-	"eviction_policy:lru":        "radix_eviction_policy lru is the default",
-	"moe_a2a_backend:none":       "moe_a2a_backend none is the default",
-	"moe_a2a_backend:deepep":     "Resolve models deepep",
-	"pd_allocation_policy:early": "disaggregation_decode_allocation_policy early is the default",
+	"eviction_policy:lru":    "radix_eviction_policy lru is the default",
+	"moe_a2a_backend:none":   "moe_a2a_backend none is the default",
+	"moe_a2a_backend:deepep": "Resolve models deepep",
+	"transfer_backend:nixl":  "the pair's transfers run through the peer backend; its staging buffer, chunked push and attention-TP mismatch stay refused with #2353",
 }
 
 // Every refused surface item that one setting or environment variable selects is refused at

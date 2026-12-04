@@ -69,6 +69,27 @@ func glm53ModuleProbe(t *testing.T, g *model.Graph, n int) *model.Graph {
 	return &p
 }
 
+// glm53ProbeLayouts states the engine's layouts for the probe: its one layer kind is the first nodes of
+// mla_moe, by place, so each layout the engine states for those nodes is stated for the same place.
+func glm53ProbeLayouts(probe, full Inputs) Inputs {
+	cut := -1
+	for _, k := range full.Model.LayerKinds {
+		if k.ID == "mla_moe" {
+			cut = slices.IndexFunc(k.Nodes, func(nd model.Node) bool { return nd.Role == "attn_out" })
+		}
+	}
+	low := cloneLowered(*probe.Lowered)
+	low.Plan.Sharding = nil
+	for _, l := range full.Lowered.Plan.Sharding {
+		if l.Section == plan.LayerSection("mla_moe") && l.Position < cut {
+			l.Section = plan.LayerSection("mla_attn")
+			low.Plan.Sharding = append(low.Plan.Sharding, l)
+		}
+	}
+	probe.Lowered = &low
+	return probe
+}
+
 // withoutSparsePrefillCost is in with the sparse-MLA prefill form for glm-5.3-flash on h200
 // charging nothing measurable, every other entry of those names removed: the step then prices
 // everything in the layer except that form.
@@ -182,7 +203,10 @@ func TestGLM53AttentionRestIsCurrent(t *testing.T) {
 	price := func(n int) func(r glm53RestRow) float64 {
 		probe := in
 		probe.Model = glm53ModuleProbe(t, in.Model, n)
+		probe = glm53ProbeLayouts(probe, in)
 		k := mustKernel(t, probe)
+		// The probe is a layer cut from a mixture-of-experts layer and is priced as that layer is: its dense GEMMs keep compute and stream summed.
+		k.gemmComputeNotHidden = true
 		return func(r glm53RestRow) float64 {
 			reqs := make([]kernel.ReqShape, r.batch)
 			for i := range reqs {
@@ -331,7 +355,10 @@ func testGLM53DecodeRestIsCurrent(t *testing.T) {
 	price := func(in Inputs, n int) func(b, x int) float64 {
 		probe := in
 		probe.Model = glm53ModuleProbe(t, in.Model, n)
+		probe = glm53ProbeLayouts(probe, in)
 		k := mustKernel(t, probe)
+		// The probe is a layer cut from a mixture-of-experts layer and is priced as that layer is: its dense GEMMs keep compute and stream summed.
+		k.gemmComputeNotHidden = true
 		return func(b, x int) float64 {
 			reqs := make([]kernel.ReqShape, b)
 			for i := range reqs {

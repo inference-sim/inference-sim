@@ -74,6 +74,9 @@
     "routing.Pin": {
       "additionalProperties": false,
       "properties": {
+        "estimate": {
+          "type": "string"
+        },
         "fallback_category": {
           "type": "string"
         },
@@ -118,6 +121,9 @@
         },
         "hardware": {
           "type": "string"
+        },
+        "host_memory_gib": {
+          "type": "number"
         },
         "nodes": {
           "type": "integer"

@@ -97,14 +97,14 @@
    "why": "prefill/decode disaggregation transfers, stages S25-S27"
   },
   {
-   "match": "^sglang:(max_total_num_tokens_swa|swa_)",
+   "match": "^sglang:(max_total_num_tokens_swa|max_total_num_tokens_window|prealloc_window|window_|swa_)",
    "class": "later",
-   "why": "hybrid sliding-window pools, S40"
+   "why": "hybrid sliding-window pools and the unified pool's window sub-pools, S40"
   },
   {
    "match": "^sglang:(mamba_|hicache_host_mamba)",
-   "class": "unavailable",
-   "why": "state-space (Mamba) pools are refused by name (core/cache)"
+   "class": "later",
+   "why": "the state pool's gauges: the scheduler refuses metrics on a hybrid model's state pool by name, inference-sim/inference-sim#2451"
   },
   {
    "match": "^sglang:spec_",
@@ -120,9 +120,20 @@
    "match": "^sglang:(num_requests|num_aborted|prompt_tokens|generation_tokens|cached_tokens|uncached_prompt|decode_deferred_kv_release_total)",
    "class": "later",
    "why": "TokenizerManager-side request counters: the engine front end, S16"
+  },
+  {
+   "match": "^sglang:linker_",
+   "class": "later",
+   "why": "the unified cache's external linker: not modelled; HiCache's host tier and storage follow in inference-sim/inference-sim#2719"
+  },
+  {
+   "match": "^sglang:scheduler_iterations",
+   "class": "derived",
+   "why": "loop iterations, the idle ones included, which depend on the time between arrivals: the simulator supplies the time"
   }
  ],
  "not_families": {
-  "sglang:num_retracted_requests_total": "a name the collector mentions in a comment or message, not a family it defines"
+  "sglang:num_retracted_requests_total": "a name the collector mentions in a comment or message, not a family it defines",
+  "sglang:uocr": "a name the custom logit processor of the page guard uses (uocr-page-guard), not a family"
  }
 }

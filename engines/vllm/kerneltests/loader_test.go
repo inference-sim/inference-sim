@@ -130,7 +130,7 @@ func fixtureInputsAt(t testing.TB, path string) Inputs {
 	in := Inputs{
 		Scenario: sc, Deployment: dep, PoolIndex: 0,
 		Model: graph, Draft: draft, Chip: chip, Fabric: fabric,
-		Devices: devices, Coefficients: sets, Rules: rulesFor(sc.EngineRelease()),
+		Devices: devices, Coefficients: sets, Rules: rulesFor(sc.EngineRelease()), Check: rulesFor(sc.EngineRelease()),
 	}
 	in.DraftFirstPassRows, in.DraftPassRequests = draftPasses(dep, 0)
 	return in
@@ -208,7 +208,7 @@ func newKernelEditing(in Inputs, edit func(*plan.Lowered)) (*Kernel, error) {
 			in.DraftFirstPassRows, in.DraftPassRequests = rows, reqs
 		}
 	}
-	return New(in)
+	return NewGrouped(in, GroupWith(in.Rules))
 }
 
 // buildEditingPlan is build with the lowered plan edited before it is priced.

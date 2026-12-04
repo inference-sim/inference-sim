@@ -42,10 +42,41 @@ type SchedArgs struct {
 	RadixEvictionPolicy            string
 	EnableMetrics                  bool
 	DecodeLogInterval              int
+	// SchedulerRecvInterval is --scheduler-recv-interval.
+	SchedulerRecvInterval int
 	// SpeculativeNumSteps and SpeculativeNumDraftTokens are speculative_num_steps and
 	// speculative_num_draft_tokens of an EAGLE-family algorithm at top-k 1; zero is no speculation.
 	SpeculativeNumSteps       int
 	SpeculativeNumDraftTokens int
+	// PD is the resolved disaggregation settings of a prefill or decode node; nil on a colocated one.
+	PD *PDArgs
+	// MambaStrategy is the resolved mamba radix cache strategy (no_buffer, extra_buffer or
+	// extra_buffer_lazy) of a hybrid model that keeps its states in the radix cache; empty for any
+	// other model, whose state (if any) is the one latest state a request holds.
+	MambaStrategy string
+	// HiCache is --enable-hierarchical-cache or a host KV tier in the pool's deployment.
+	HiCache bool
+	// HybridCacheCheckpointsLevel, MambaTrackInterval and MambaMaxStatesPerPath are the settings of the
+	// same names. MambaStateChunkSize is the model's mamba_chunk_size, 0 for the kernel's default (64).
+	HybridCacheCheckpointsLevel int
+	MambaTrackInterval          int
+	MambaMaxStatesPerPath       *int
+	MambaStateChunkSize         int
+}
+
+// PDArgs are the resolved ServerArgs of a P/D node by SGLang's names (arg_groups/fields/disagg.py@c4af57ff):
+// what sched.PDConfig reads. The pool sizes (the decode node's rows, the metadata buffer, the
+// bootstrap length) follow from the pools and are derived by the scheduler as SGLang derives them.
+type PDArgs struct {
+	NumReservedDecodeTokens   int
+	DecodePollingInterval     int
+	DecodeExtraSlots          int
+	TransferBackend           string
+	AllocationPolicy          string
+	OptimisticPrefillAttempts int
+	KVChecksum                bool
+	DecodeRadixCache          bool
+	DecodeOffload             bool
 }
 
 // Env is the environment variables the scheduler's settings read (environ.py@297e54fd).
@@ -54,8 +85,8 @@ type Env struct {
 	NewTokenRatioDecaySteps                   float64
 	RetractDecodeSteps                        int
 	// ClipMaxNewTokens is SGLANG_CLIP_MAX_NEW_TOKENS_ESTIMATION (schedule_policy.py:89).
-	ClipMaxNewTokens                 int
-	DisableConsecutivePrefillOverlap bool
+	ClipMaxNewTokens           int
+	DisableOverlapAfterPrefill bool
 }
 
 // DefaultEnv is the environment of a process that sets none of them.
@@ -74,25 +105,29 @@ type Runtime struct {
 	ContextLen         int
 	EOSTokenIDs        []int64
 	VocabSize          int
+	// MambaSize is the state slots of a hybrid model's pool (max_mamba_cache_size after the solve of
+	// _handle_max_mamba_cache); 0 is a model with none.
+	MambaSize int
+	// BudgetBytes is the memory the KV pool may take: _profile_available_bytes, the device's free
+	// memory after the weights less the static memory fraction's slack
+	// (kv_cache_configurator.py:2990-3060@297e54fd). CellBytes is the pool's per-token cost, the
+	// figure TokenCapacity divides the budget by. They are the sizing's own terms, so a report of
+	// the pool states what this sizing used rather than recomputing it.
+	BudgetBytes int64
+	CellBytes   int64
 }
 
-// extraMaxContextLen is the request pool's row slack beyond the context length for a model with
-// no speculative decoding (kv_cache_configurator.py, extra_max_context_len).
-const extraMaxContextLen = 4
-
 // requestRowLen is the request pool's row length: the context length plus the headroom of
-// get_req_to_token_extra_context_len (allocation_sizing.py:96-116@297e54fd), 4 plus the draft tokens, and
-// at a page size above one at least the double-buffered decode reserve plus the page's rounding.
+// get_req_to_token_headroom (mem_cache/allocation_sizing.py:150-160@c4af57ff). A step without
+// speculation writes one slot past the context, whatever the page size. A speculative step runs
+// get_decode_reserve() ahead of the committed length, twice the larger of the steps and the draft
+// tokens (a chain, top-k 1), and a paged allocator rounds that up by the page size less one.
 func requestRowLen(a SchedArgs, contextLen int) int {
-	extra := extraMaxContextLen
-	if a.SpeculativeNumDraftTokens > 0 {
-		alloc := max(a.SpeculativeNumSteps, a.SpeculativeNumDraftTokens)
-		extra = extraMaxContextLen + a.SpeculativeNumDraftTokens
-		if a.PageSize > 1 {
-			extra = max(extra, 2*alloc+a.PageSize-1)
-		}
+	if a.SpeculativeNumDraftTokens <= 0 {
+		return contextLen + 1
 	}
-	return contextLen + extra
+	reserve := 2 * max(a.SpeculativeNumSteps, a.SpeculativeNumDraftTokens)
+	return contextLen + reserve + a.PageSize - 1
 }
 
 // SchedConfig is the settings SGLang's Scheduler.__init__ derives from resolved ServerArgs, the
@@ -144,7 +179,22 @@ func SchedConfig(a SchedArgs, rt Runtime, env Env) (sched.Config, error) {
 	if mode == "" {
 		mode = "null"
 	}
+	mamba, err := mambaConfig(a, rt)
+	if err != nil {
+		return sched.Config{}, err
+	}
+	var pd *sched.PDConfig
+	if (mode == "prefill" || mode == "decode") && a.PD != nil {
+		pd = &sched.PDConfig{DisaggregationMode: mode, NumReservedDecodeTokens: a.PD.NumReservedDecodeTokens,
+			DecodePollingInterval: a.PD.DecodePollingInterval, ReqPoolSize: rt.ReqPoolSize,
+			TransferBackend: a.PD.TransferBackend, AllocationPolicy: a.PD.AllocationPolicy,
+			OptimisticPrefillAttempts: a.PD.OptimisticPrefillAttempts, ExtraSlots: a.PD.DecodeExtraSlots,
+			KVChecksum: a.PD.KVChecksum, DecodeRadixCache: a.PD.DecodeRadixCache, DecodeOffload: a.PD.DecodeOffload}
+	}
 	return sched.Config{
+		PD:                  pd,
+		Mamba:               mamba,
+		HiCache:             a.HiCache,
 		PageSize:            a.PageSize,
 		Policy:              policy,
 		MaxTotalNumTokens:   rt.MaxTotalNumTokens,
@@ -176,7 +226,7 @@ func SchedConfig(a SchedArgs, rt Runtime, env Env) (sched.Config, error) {
 		TreeCache:                          "UnifiedRadixCache",
 		DisaggregationMode:                 mode,
 		EnableOverlap:                      !a.DisableOverlapSchedule,
-		DisableConsecutivePrefillOverlap:   env.DisableConsecutivePrefillOverlap,
+		DisableOverlapAfterPrefill:         env.DisableOverlapAfterPrefill,
 		EnableMetrics:                      a.EnableMetrics,
 		AllowAutoTruncate:                  a.AllowAutoTruncate,
 		ContextLen:                         rt.ContextLen,
@@ -193,6 +243,7 @@ func SchedConfig(a SchedArgs, rt Runtime, env Env) (sched.Config, error) {
 		PrefillMaxRequests:          a.PrefillMaxRequests,
 		SpecNumSteps:                a.SpeculativeNumSteps,
 		SpecNumDraftTokens:          a.SpeculativeNumDraftTokens,
+		SchedulerRecvInterval:       a.SchedulerRecvInterval,
 	}, nil
 }
 
@@ -209,6 +260,27 @@ type PoolInput struct {
 	ContextLen         int
 	// AttnDPSize above one (DP attention) is refused until S35.
 	AttnDPSize int
+	// Mamba is a hybrid model whose states live in the radix cache; nil is any other model.
+	Mamba *MambaPoolInput
+}
+
+// MambaPoolInput is what sizes the state pool of a hybrid model (_handle_max_mamba_cache,
+// kv_cache_configurator.py): the strategy, the two settings that bound the pool, and the cost
+// model's bytes for the state a request holds.
+type MambaPoolInput struct {
+	Strategy       cache.MambaStrategy
+	DisableOverlap bool
+	// MaxMambaCacheSize is --max-mamba-cache-size, nil when unset; FullMemoryRatio is
+	// --mamba-full-memory-ratio resolved (0.9 unset).
+	MaxMambaCacheSize *int
+	FullMemoryRatio   float64
+	// StatePerReqBytes is mamba_cache_per_req on a rank: the convolution and the temporal state of every
+	// recurrent layer. Zero takes it from the cost model's per-sequence bytes, which count the temporal
+	// state alone.
+	StatePerReqBytes int64
+	// SpecDraftTokens is speculative_num_draft_tokens, zero without speculation: each slot of the pool
+	// then holds a state per draft token, which the budget reserves (kv_cache_configurator.py:3229-3411).
+	SpecDraftTokens int
 }
 
 // PoolPlan sizes the pools as SGLang's KV cache configurator does from the memory the kernel's
@@ -230,12 +302,95 @@ func PoolPlan(k kernel.Kernel, in PoolInput) (Runtime, error) {
 	}
 	// The per-token cell: the kernel's variable bytes over a page-aligned span, so a model whose
 	// bytes come in pages is not rounded to zero.
-	const span = 4096
-	cell := (k.SequenceVariableBytes(span) + span - 1) / span
+	cell := KVCellBytes(k)
+	if m := in.Mamba; m != nil {
+		return hybridPoolPlan(k, in, *m, budget, cell)
+	}
 	tokens, err := cache.TokenCapacity(budget, cell, in.PageSize, in.MaxTotalTokens, in.ContextLen)
 	if err != nil {
 		return Runtime{}, err
 	}
 	reqs := cache.MaxNumReqs(tokens, in.ContextLen, in.MaxRunningRequests, 1)
-	return Runtime{MaxTotalNumTokens: tokens, ReqPoolSize: reqs, MaxRunningRequests: reqs, ContextLen: in.ContextLen}, nil
+	return Runtime{MaxTotalNumTokens: tokens, ReqPoolSize: reqs, MaxRunningRequests: reqs, ContextLen: in.ContextLen,
+		BudgetBytes: budget, CellBytes: cell}, nil
+}
+
+// mambaConfig is the recurrent-state settings the scheduler reads for a hybrid model whose states
+// live in the radix cache (get_exec().mamba, HybridReqToTokenPool.__init__, memory_pool.py:1380-1425,
+// and mamba_path_state_cap_of, arg_groups/overrides.py:274-278@c4af57ff); nil for any other model.
+func mambaConfig(a SchedArgs, rt Runtime) (*sched.MambaConfig, error) {
+	if a.MambaStrategy == "" {
+		return nil, nil
+	}
+	extra := a.MambaStrategy == string(cache.MambaExtraBuffer) || a.MambaStrategy == string(cache.MambaExtraBufferLazy)
+	lazy := a.MambaStrategy == string(cache.MambaExtraBufferLazy)
+	overlap := !a.DisableOverlapSchedule
+	level := a.HybridCacheCheckpointsLevel
+	if level == 0 {
+		level = 2
+	}
+	cap := 1
+	if level >= 3 {
+		cap = -1
+	}
+	if a.MambaMaxStatesPerPath != nil && *a.MambaMaxStatesPerPath != cap {
+		return nil, fmt.Errorf("sglang: mamba_max_states_per_path=%d is not modelled: the tree's cap is checked at 1 (checkpoint level 2) and none (level 3) (inference-sim/inference-sim#2366)", *a.MambaMaxStatesPerPath)
+	}
+	chunk := a.MambaStateChunkSize
+	if chunk == 0 {
+		chunk = 64
+	}
+	if hi, lo := max(chunk, a.PageSize), min(chunk, a.PageSize); hi%lo != 0 {
+		return nil, fmt.Errorf("sglang: for SSM models, either chunk_size or page_size must be divisible by the other, got chunk_size=%d, page_size=%d", chunk, a.PageSize)
+	}
+	return &sched.MambaConfig{ExtraBuffer: extra, Lazy: lazy, PathStateCap: cap, CheckpointsLevel: level,
+		MambaSize: rt.MambaSize, PingPongSize: cache.MambaTrackingSlots(true, overlap, false),
+		InitialTrackingSlots: cache.MambaTrackingSlots(extra, overlap, lazy), TrackInterval: a.MambaTrackInterval,
+		StateChunkSize: chunk, TreeSlotInterval: max(chunk, a.PageSize)}, nil
+}
+
+// hybridPoolPlan sizes the pools of a hybrid model that keeps its states in the radix cache: the
+// state pool takes its share of the budget (MambaCacheSize), the full-attention KV pool the rest, and
+// the request pool is capped by the state slots a running request is charged (MaxNumReqsMamba,
+// resolve_max_num_reqs; kv_cache_configurator.py:3119-3175, 3229-3411@297e54fd). One state a request
+// holds is the cost model's per-sequence fixed bytes over the states the plan keeps it in (its working
+// state and the tracking slots).
+func hybridPoolPlan(k kernel.Kernel, in PoolInput, m MambaPoolInput, budget int64, cell int64) (Runtime, error) {
+	const gib = float64(1 << 30)
+	held := int64(1)
+	if m.Strategy == cache.MambaExtraBuffer || m.Strategy == cache.MambaExtraBufferLazy {
+		held += int64(cache.MambaTrackingSlots(true, !m.DisableOverlap, m.Strategy == cache.MambaExtraBufferLazy))
+	}
+	perReq := m.StatePerReqBytes
+	if perReq <= 0 {
+		perReq = k.SequenceFixedBytes() / held
+	}
+	size, restGiB, err := cache.MambaCacheSize(cache.MambaBudget{TotalRestGiB: float64(budget) / gib, PerReqBytes: perReq,
+		MaxRunningRequests: in.MaxRunningRequests, MaxMambaCacheSize: m.MaxMambaCacheSize, AttnDPSize: 1,
+		FullMemoryRatio: m.FullMemoryRatio, Strategy: m.Strategy, DisableOverlap: m.DisableOverlap,
+		SpecDraftTokens: m.SpecDraftTokens})
+	if err != nil {
+		return Runtime{}, err
+	}
+	tokens, err := cache.TokenCapacity(int64(restGiB*gib), cell, in.PageSize, in.MaxTotalTokens, in.ContextLen)
+	if err != nil {
+		return Runtime{}, err
+	}
+	ratio, err := cache.MambaRatio(false, m.Strategy, m.DisableOverlap)
+	if err != nil {
+		return Runtime{}, err
+	}
+	reqs, err := cache.MaxNumReqsMamba(tokens, in.ContextLen, in.MaxRunningRequests, 1, size, ratio)
+	if err != nil {
+		return Runtime{}, err
+	}
+	return Runtime{MaxTotalNumTokens: tokens, ReqPoolSize: reqs, MaxRunningRequests: reqs, ContextLen: in.ContextLen, MambaSize: size}, nil
+}
+
+// KVCellBytes is the KV bytes of one token on a rank: the kernel's variable bytes over a page-aligned
+// span, so a model whose bytes come in pages is not rounded to zero. The pool is sized from it, and a
+// P/D node's WRITE is priced from it.
+func KVCellBytes(k kernel.Kernel) int64 {
+	const span = 4096
+	return (k.SequenceVariableBytes(span) + span - 1) / span
 }

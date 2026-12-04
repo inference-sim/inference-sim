@@ -65,7 +65,7 @@ func (p *CPUPrimary) PrepareRead(keys []Key) []int {
 	m := p.m
 	ids := make([]int, len(keys))
 	for i, k := range keys {
-		c := m.lru.chunks[k]
+		c := m.lru.chunks.get(k)
 		if c == nil || !c.ready() {
 			panic(fmt.Sprintf("offloading: chunk %x is not ready for reading", []byte(k)))
 		}
@@ -115,7 +115,7 @@ func (a *Access) Params() map[string]any { return a.params }
 // newAccess is a request's access state, for the request id.
 func newAccess(id string) *Access { return &Access{a: newReqAccess(), id: id} }
 
-// CPUStats are the CPU tier's get_stats values (cpu/manager.py:486-519@4ba787ec): its cache usage
+// CPUStats are the CPU tier's get_stats values (cpu/manager.py:512-545@0fda86a3): its cache usage
 // and the shares of it in writes and reads, and the chunk counts of the prepare_store calls since the
 // last Stats.
 type CPUStats struct {

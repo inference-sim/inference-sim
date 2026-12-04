@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -79,12 +80,15 @@ type Kernel struct {
 	// scenario's --quantization is applied over the checkpoint's own format.
 	servedDType model.DType
 
-	// rules is the engine release's rules, kept for the per-request window sizing, the
-	// effective MoE dispatch backend and the Engram defaults.
 	// family is the chip's compute-capability major version (zero when the catalog states
 	// none), and architecture the model class the graph names.
-	rules  resolve.EngineRules
-	family int
+	// groupingAnswers are the engine's answers to the requests to group KV cache layers
+	// (Inputs.KVGrouping), groupingCalls how many requests have been made, and groupingSink where
+	// the unanswered ones go.
+	groupingAnswers []KVGrouping
+	groupingCalls   int
+	groupingSink    *[]enginefacts.KVCacheGroupsInput
+	family          int
 	// kvConnector is a deployment that runs a KV connector, for offload or a P/D handoff.
 	kvConnector bool
 	// familyAssumed is that an unstated compute capability's inference has been recorded.
@@ -152,6 +156,11 @@ type Kernel struct {
 	// padFlashMLA is a DeepSeek-V4-family model on SM90 under tensor parallelism, whose
 	// FlashMLA kernels pad each rank's query heads to 64 or 128 (attentionHeads).
 	padFlashMLA bool
+	// offloadFrac is, for each layer kind of the plan, the share of its layers whose weights the
+	// engine keeps in host memory (cpu_offload_gb), and offloadedBytes the bytes a rank keeps there.
+	// Empty and zero when nothing is offloaded.
+	offloadFrac    []float64
+	offloadedBytes float64
 	// hostGatherBytesPerSecond is the rate a host-resident table's rows are read at.
 	hostGatherBytesPerSecond float64
 	// engramOnHost is where an engram_cpu_offload table resolves to, and engramShards how
@@ -169,6 +178,11 @@ type Kernel struct {
 	// rather than hashing strings.
 	hbmBytesPerSecond     float64
 	computeFLOPsPerSecond float64
+	// gemmComputeNotHidden keeps the dense GEMMs' compute and weight stream summed in the NoOverlap edge, as before they were composed as a max (priceLayers). Only a
+	// test sets it: the GLM-5.3 attention-module probe is a layer cut from a mixture-of-experts layer, so it must be priced as that layer is, which keeps the sum.
+	gemmComputeNotHidden bool
+	// hideGEMMCompute is whether a layer's dense GEMMs take the longer of their compute and weight stream in the NoOverlap edge (priceLayers): a model with no routed experts, for the layers whose GEMMs are unquantised bf16.
+	hideGEMMCompute bool
 	// nHalf and kHalf extend the efficiency ramp to the GEMM's own shape. Zero means the
 	// registry carries no shape-aware entry for this part and dtype, and the kernel keeps
 	// the token-count ramp -- so a partially migrated registry prices as it did before
@@ -195,6 +209,9 @@ type Kernel struct {
 	// routing is the run's cross-rank routing imbalance; nil prices the expert-parallel
 	// group as evenly loaded (adoptRouting).
 	routing *routing.Resolution
+	// ballsInBins prices an expert-parallel group with no routing resolution at the balls-in-bins
+	// expectation (bib.go); set when the scenario pins routing.estimate: balls_in_bins.
+	ballsInBins bool
 
 	// Per-operation collective floors and peak rates, resolved once. Keyed by op
 	// because an all-reduce floor and an all-to-all floor differ by more than 2x on
@@ -309,7 +326,10 @@ type Kernel struct {
 	// launchEager is one kernel's launch with no graph captured.
 	launchEager     time.Duration
 	launchPerKernel time.Duration
-	replayPerStep   time.Duration
+	// launchBlocking is the synchronisation round trip one host-side launch pays when the run
+	// states CUDA_LAUNCH_BLOCKING=1 (plan.Host.BlockingLaunch); zero otherwise.
+	launchBlocking time.Duration
+	replayPerStep  time.Duration
 	// graphDecode is the graph mode a uniform decode batch runs under, graphOther the
 	// mode every other batch does; they differ under FULL_AND_PIECEWISE and
 	// FULL_DECODE_ONLY. graphModeName is the resolved mode in vLLM's lowercase spelling,
@@ -448,46 +468,13 @@ func (k *Kernel) SequenceAdmissionBytes() int64 {
 	return k.sequenceBoundedBytes(k.cacheAdmissionBytes())
 }
 
-// SequenceBoundedBytes returns the per-sequence bytes of a request's bounded state with
-// inFlightTokens scheduled but not yet settled: each window ring at
-// cdiv(window - 1 + extra_retained + inFlightTokens, block) + 1 pages in whole pool blocks
-// (SlidingWindowSpec.max_admission_blocks_per_request, vllm/v1/kv_cache_interface.py:840-866
-// at v0.31.0), the state caches and the recurrent state as SequenceFixedBytes holds them.
-// At 1 + num_spec_tokens it is SequenceFixedBytes, the steady decode hold, wherever the
-// drafter retains no extra tokens (all but multi-module MTP); at the engine's
-// max_in_flight_tokens it is SequenceAdmissionBytes. A simulator that grows a sequence's
-// window reservation with the tokens it actually has in flight, as vLLM's scheduler does,
-// charges this per step instead of holding the admission cap for the sequence's life.
-func (k *Kernel) SequenceBoundedBytes(inFlightTokens int) int64 {
-	return k.sequenceBoundedBytes(k.cacheBoundedBytes(max(inFlightTokens, 0),
-		k.extraRetainedTokens()))
-}
+// RetainedTokens is the KV tokens a request keeps beyond its context for the drafter to read
+// ahead while the deployment speculates, as the engine states them (Plan.Drafts.RetainedTokens);
+// none otherwise. It is one input of the pages an engine lets a request hold in a window ring.
+func (k *Kernel) RetainedTokens() int { return k.extraRetainedTokens() }
 
-// SequenceBoundedBytesAt is SequenceBoundedBytes for a request that has computed only
-// computedTokens: a window ring holds no page for a token it has not seen, so each ring
-// pages min(computedTokens + inFlightTokens, window - 1 + extra_retained +
-// inFlightTokens) tokens, plus the rules pack's page for a window that does not start on a
-// page edge. That is the hold vLLM's allocate_slots reaches after remove_skipped_blocks:
-// blocks wholly before the window's trailing edge are freed (get_num_skipped_tokens,
-// SlidingWindowManager, vllm/v1/core/single_type_kv_cache_manager.py:1153-1175, applied by
-// remove_skipped_blocks, :687-725), and new ones are allocated only for the tokens
-// scheduled (get_num_blocks_to_allocate, :178-238). Past the window it equals
-// SequenceBoundedBytes.
-//
-// KNOWN over-charge: a ring that has not yet outgrown its window starts on a page edge,
-// so its trailing page is charged though vLLM holds none, at most one page a ring.
-func (k *Kernel) SequenceBoundedBytesAt(computedTokens, inFlightTokens int) int64 {
-	inFlight := max(inFlightTokens, 0)
-	seen := max(computedTokens, 0) + inFlight
-	if k.maxModelLen > 0 {
-		seen = min(seen, k.maxModelLen)
-	}
-	if seen == 0 {
-		seen = -1
-	}
-	return k.sequenceBoundedBytes(k.cacheBoundedBytesUpTo(inFlight, k.extraRetainedTokens(),
-		seen))
-}
+// MaxModelLen is the longest sequence the engine admits, as the plan states it.
+func (k *Kernel) MaxModelLen() int { return k.maxModelLen }
 
 // sequenceBoundedBytes adds the recurrent state a request holds whatever its length to the
 // stated bounded caches' bytes.
@@ -825,21 +812,11 @@ func (k *Kernel) agrsDispatchSeconds(bytes, funnel float64) float64 {
 // to point, rather than dense per-token bytes in two ring phases. The distinction changes
 // both the volume and the cross-node scaling, and it is a property of the backend rather
 // than of the primitive's name.
+//
+// The engine states it (Plan.Collectives.MoERoutedAll2All): whether expert parallelism is on,
+// whether any dispatch runs, and whether the kernel it runs moves routed bytes are its rules.
 func (k *Kernel) routedAll2All() bool {
-	if !k.pool.Parallel.EnableExpertParallel {
-		// With expert parallelism off, a data-parallel MoE always falls back to the
-		// all-gather/reduce-scatter dispatch, whatever backend is named
-		// (vllm/model_executor/layers/fused_moe/all2all_utils.py:202-214 at v0.31.0).
-		return false
-	}
-	if !k.layout.MoEDispatches() {
-		// use_all2all_kernels is false, so no backend's kernels run
-		// (vllm/model_executor/layers/fused_moe/config.py:1024-1027).
-		return false
-	}
-	// The dispatch kernel the engine runs, if any: none is the gather-and-scatter dispatch,
-	// which moves dense per-token bytes (Plan.MoE.Dispatch).
-	return k.low.MoE.Dispatch != (plan.KernelImpl{})
+	return k.layout.MoERoutedAll2All
 }
 
 // chunk is one prefill request's shape within a step: `sched` new tokens resuming on a
@@ -1651,17 +1628,44 @@ func (k *Kernel) targetHost(b kernel.Batch, draftKernels int) time.Duration {
 		mode = k.graphDecode
 	}
 	kernels := k.stepKernels(b) + draftKernels
-	captured := k.modeHost(mode, kernels)
+	captured := k.modeHost(mode, kernels) + k.blockingHost(mode, kernels)
 	// The graph is dispatched at the padded count (gpu_model_runner.py:4407-4413).
 	if b.PaddedTokens() > k.captureTokens && mode != graphModeEager {
 		// Past every captured size: the engine runs this step with no graph.
-		eager := k.modeHost(graphModeEager, kernels)
+		eager := k.modeHost(graphModeEager, kernels) + k.blockingHost(graphModeEager, kernels)
 		if eager < captured {
 			eager = captured
 		}
 		return eager
 	}
 	return captured
+}
+
+// blockingHost is what CUDA_LAUNCH_BLOCKING=1 adds to a step's host time: one synchronisation
+// round trip for every host-side launch. With blocking launches the CUDA runtime does not return
+// from a launch until its work has finished (CUDA C++ Programming Guide, "Environment variables":
+// CUDA_LAUNCH_BLOCKING=1 disables asynchronous kernel launches), so the host cannot queue the
+// next launch while the device runs. The kernel already composes a step as host plus device,
+// without overlap (launchSeconds), so the no-overlap form is not what changes; the added term is
+// the per-launch round trip. A graph replay is one launch, a piecewise one a launch a piece, an
+// eager step a launch a kernel. Zero when the run does not state the variable, or the registry
+// carries no host_launch_blocking_per_kernel (recorded as an assumption at construction).
+func (k *Kernel) blockingHost(mode graphMode, kernels int) time.Duration {
+	if k.launchBlocking == 0 {
+		return 0
+	}
+	n := kernels
+	switch mode {
+	case graphModeFull:
+		n = 1
+	case graphModePiecewise:
+		if k.captureBreaks > 0 {
+			n = 1 + k.captureBreaks
+		} else {
+			n = k.plan.PiecewiseSegments()
+		}
+	}
+	return time.Duration(float64(k.launchBlocking) * float64(n))
 }
 
 // modeHost is one step's launch-and-replay host cost under a graph mode, for a step that
@@ -2078,15 +2082,65 @@ const (
 	numResources
 )
 
+// The kernel classes a step's time is reported in (design section 9.5): the accounts that follow the resources in a step's accumulator. The uncovered host is the host
+// resource itself (idxHost), so it is not repeated here; KV transfer is priced outside a step and stays 0 in one.
+const (
+	clsDense = numResources + iota
+	clsMoE
+	clsMLA
+	clsOtherAttention
+	clsElementwise
+	clsCollectives
+	clsKVTransfer
+	numAcct
+)
+
+// acct is a step's accumulator: its time on each resource, then its time in each class. Both sets sum to the step's serialised time (the class accounts and the host).
+type acct [numAcct]float64
+
+// classOf names the class an accumulator slot reports, and false for a resource slot other than the host.
+func classOf(i int) (kernel.Class, bool) {
+	switch i {
+	case idxHost:
+		return kernel.ClassUncoveredHost, true
+	case clsDense:
+		return kernel.ClassDenseGEMM, true
+	case clsMoE:
+		return kernel.ClassGroupedMoE, true
+	case clsMLA:
+		return kernel.ClassMLAAttention, true
+	case clsOtherAttention:
+		return kernel.ClassOtherAttention, true
+	case clsElementwise:
+		return kernel.ClassElementwise, true
+	case clsCollectives:
+		return kernel.ClassCollectives, true
+	case clsKVTransfer:
+		return kernel.ClassKVTransfer, true
+	}
+	return "", false
+}
+
+// classTimes is the step's time in each class, from its accumulator: the device classes and the host, at the accumulator's own rounding (nanoseconds).
+func classTimes(a *acct) map[kernel.Class]time.Duration {
+	out := make(map[kernel.Class]time.Duration, 8)
+	for i := range a {
+		if c, ok := classOf(i); ok && a[i] > 0 {
+			out[c] = seconds(a[i])
+		}
+	}
+	return out
+}
+
 // summarize fills per from the positional totals and returns the serialized total and the
 // busiest resource. Separated from StepTime so both the allocating and the caller-supplied
 // forms share one definition of what the summary means.
-func summarize(totals *[numResources]float64,
+func summarize(totals *acct,
 	per map[kernel.Resource]time.Duration) (time.Duration, kernel.Resource) {
 	var noOverlap time.Duration
 	var largest float64
 	bottleneck := kernel.ResourceSM
-	for i, elapsed := range totals {
+	for i, elapsed := range totals[:numResources] {
 		if elapsed <= 0 {
 			continue
 		}

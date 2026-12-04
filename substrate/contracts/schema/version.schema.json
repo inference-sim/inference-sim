@@ -1,0 +1,98 @@
+{
+  "$defs": {
+    "version.Document": {
+      "additionalProperties": false,
+      "properties": {
+        "engines": {
+          "items": {
+            "$ref": "#/$defs/version.Engine"
+          },
+          "type": "array"
+        },
+        "inference_sim": {
+          "type": "string"
+        },
+        "llm_d": {
+          "$ref": "#/$defs/version.LLMD"
+        },
+        "substrate": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "engines",
+        "inference_sim",
+        "substrate"
+      ],
+      "type": "object"
+    },
+    "version.Engine": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "pattern": "^[0-9a-f]{40}$",
+          "type": "string"
+        },
+        "kernel_behaviour_commit": {
+          "pattern": "^[0-9a-f]{40}$",
+          "type": "string"
+        },
+        "kernel_behaviour_version": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "roles": {
+          "items": {
+            "enum": [
+              "colocated",
+              "prefill",
+              "decode"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commit",
+        "kernel_behaviour_commit",
+        "kernel_behaviour_version",
+        "kind",
+        "roles",
+        "version"
+      ],
+      "type": "object"
+    },
+    "version.LLMD": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "pattern": "^[0-9a-f]{40}$",
+          "type": "string"
+        },
+        "router_fork": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commit",
+        "router_fork",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://inference-sim.github.io/blis-substrate/schema/version.schema.json",
+  "$ref": "#/$defs/version.Document",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The document blis version --json writes: a build's identity, the engines it runs with each one's pins and roles, and the router fork it hosts. Generated from the Go types by tools/schemagen; the Go validators are the definition.",
+  "title": "version"
+}

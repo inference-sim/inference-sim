@@ -63,6 +63,9 @@ type lowerContext struct {
 	grafted []model.LayerKind
 	// speculatorKinds are the layer kinds the running speculator's stacks name.
 	speculatorKinds []model.LayerKind
+	// shard answers the engine's sharding rules for the target graph, and draftShard for the graph
+	// the speculator belongs to: the drafter checkpoint's where one is grafted on, else the target's.
+	shard, draftShard sharding
 }
 
 // hopper reports whether the chip is the SM90 family: the stated compute capability, or for a
@@ -124,6 +127,9 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 		return nil, fmt.Errorf("resolving the model graph for %s: %w", in.Chip.Name, err)
 	}
 	sp := g.Speculator
+	var draftGraph *model.Graph
+	c.shard = shardingOf(in.Rules, g)
+	c.draftShard = c.shard
 	c.speculatorKinds = g.LayerKinds
 	c.grafted = g.LayerKinds
 	if in.Draft != nil {
@@ -131,7 +137,8 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolving the drafter graph for %s: %w", in.Chip.Name, err)
 		}
-		sp, c.speculatorKinds = d.Speculator, d.LayerKinds
+		sp, c.speculatorKinds, draftGraph = d.Speculator, d.LayerKinds, d
+		c.draftShard = shardingOf(in.Rules, d)
 		c.grafted = append(withoutSpeculatorKinds(g), d.LayerKinds...)
 	}
 	pk, err := in.Scenario.Cluster.Packaging(in.Chip)
@@ -142,7 +149,19 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 	if c.lay, err = geometry(pk, c.pool); err != nil {
 		return nil, fmt.Errorf("resolving the layout: %w", err)
 	}
-	return lower(in, in.Settings.Clone(), g, sp, c)
+	if low, err = lower(in, in.Settings.Clone(), g, sp, c); err != nil {
+		return nil, err
+	}
+	// The pages a request holds in each window ring, which the cost model reads and derives none
+	// of (SUB-6, X3). Stated here, after the plan's batch, page and context settings are final.
+	paging, err := cachePaging(in.Rules, c.family, g, draftGraph)
+	if err != nil {
+		return nil, err
+	}
+	low.Plan.Cache.Paging = paging
+	low.Plan.Cache.WindowHolds = windowHolds(in, &low.Plan, c.pool.Parallel.PP, paging, g, draftGraph)
+	low.Plan.Stages = ppStages(len(g.Stack.Expand()), c.pool.Parallel.PP)
+	return low, nil
 }
 
 // rulesAnswer asks a rules value the one question every value answers, its release, and reports
@@ -232,13 +251,19 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if in.Draft != nil {
 		targetKinds, draftKinds = withoutSpeculatorKinds(g), c.speculatorKinds
 	}
-	runs, err := collectiveRuns(lay, g, sp, draftKinds, targetKinds)
+	runs, err := collectiveRuns(lay, c.shard, c.draftShard, g, sp, draftKinds, targetKinds)
 	if err != nil {
 		return nil, err
 	}
 	p.Collectives.Runs = runs
+	// The method the deployment states; a shard with none stated falls back to its checkpoint's own.
+	c.shard.quantization, c.draftShard.quantization = strings.ToLower(eng.Quantization), strings.ToLower(eng.Quantization)
+	p.Sharding = nodeLayouts(c.shard, c.draftShard, g, sp, draftKinds, targetKinds)
 	out.Reported.SMAllReduce = lay.CustomAllReduce
 	out.Encoder = encoderRun(eng, g, pl.TP, pl.PP)
+	if out.Encoder != nil && out.Encoder.Resident {
+		out.Encoder.Sharding = c.shard.towerLayouts(g)
+	}
 
 	// The served weight format.
 	quantization := eng.Quantization
@@ -370,18 +395,21 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	}
 	p.PageTokens = units.Tokens(block)
 
-	// Decode-context parallelism. A replicated query projection is not priced, so it is
-	// refused where it would take effect (dcp > 1, pcp <= 1, on a latent layer).
-	if q := eng.DCPQReplicate; q != nil && *q && pl.DCP > 1 && pl.PCP <= 1 {
-		for _, a := range stackPrimaryAttentions(g) {
-			if a.NumQHeads > 0 && latentAttention(a.AttentionKind) {
-				return nil, fmt.Errorf("resolving decode-context parallelism: "+
-					"dcp_q_replicate is requested with dcp %d on a latent-attention model; "+
-					"the replicated query projection it costs is not priced by this "+
-					"kernel, so the knob is refused rather than credited for the "+
-					"collective it saves", pl.DCP)
-			}
+	// Decode-context parallelism, as vLLM v0.34.0+0fda86a35419 resolves it (dcp.go). A replicated
+	// query projection is not priced, so it is refused where a stated value would take effect
+	// (dcp > 1, pcp <= 1, on a latent layer).
+	latent := false
+	for _, a := range stackPrimaryAttentions(g) {
+		if a.NumQHeads > 0 && latentAttention(a.AttentionKind) {
+			latent = true
 		}
+	}
+	if q := eng.DCPQReplicate; q != nil && *q && pl.DCP > 1 && pl.PCP <= 1 && latent {
+		return nil, fmt.Errorf("resolving decode-context parallelism: "+
+			"dcp_q_replicate is requested with dcp %d on a latent-attention model; "+
+			"the replicated query projection it costs is not priced by this "+
+			"kernel, so the knob is refused rather than credited for the "+
+			"collective it saves", pl.DCP)
 	}
 	accepted := in.Rules.DCPCommBackendNames()
 	if b := eng.DCPCommBackend; b != "" && accepted == nil {
@@ -389,8 +417,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			"stated, and checked against the backends this kernel prices, but not against "+
 				"the names the engine release accepts: the rules value carries no list")
 	}
-	dc, dcOverrides, err := resolveDecodeContext(c.pool, eng, in.Deployment, block,
-		blockFinal, accepted)
+	dc, dcOverrides, err := resolveDecodeContext(decodeContextInput{pool: c.pool, settings: eng,
+		dep: in.Deployment, poolIndex: in.PoolIndex, blockSize: block, blockFinal: blockFinal,
+		accepted: accepted, architecture: arch, latentText: latent})
 	if err != nil {
 		return nil, fmt.Errorf("resolving decode-context parallelism: %w", err)
 	}
@@ -403,15 +432,18 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.DecodeContext.Interleave = units.Tokens(dc.Interleave)
 	if pl.DCP > 1 && eng.DCPCommBackend == "" {
 		note("dcp_comm_backend", dc.CommBackend,
-			"the engine's stock default (ParallelConfig.set_dcp_defaults, "+
-				"vllm/config/parallel.py:581-594 at v0.31.0), with the query projection not "+
-				"replicated; a model's configuration hook runs first and may choose "+
-				"otherwise -- GlmMoeDsaForCausalLM selects a2a with dcp_q_replicate "+
-				"(vllm/model_executor/models/config.py:43-50) -- and the kernel cannot see "+
-				"which model class serves this graph, so state both to price it exactly. On "+
-				"that model, where FlashMLA-sparse serves the layout, the difference "+
-				"decides whether it starts: that backend runs DCP only with ag_rs "+
-				"(flashmla_sparse.py:416-422)")
+			"the combine the engine runs when none is stated: the model's configuration hook "+
+				"chooses first (ParallelConfig.set_dcp_defaults, called from "+
+				"vllm/model_executor/models/config.py for GlmMoeDsaForCausalLM and "+
+				"MistralLarge4ForCausalLM), then the stock default ag_rs "+
+				"(vllm/config/vllm.py:1620-1626 at v0.34.0+0fda86a35419)")
+	}
+	if dc.QReplicate && pl.DCP > 1 && pl.PCP <= 1 && latent && (eng.DCPQReplicate == nil || !*eng.DCPQReplicate) {
+		note("dcp_q_replicate", "true",
+			"the model's configuration hook turns the query replication on when none is stated "+
+				"(GlmMoeDsaForCausalLM, vllm/model_executor/models/config.py:188-206); the replicated "+
+				"projection and the query gather it skips are not priced, so the step is priced "+
+				"with the query gathered")
 	}
 
 	// Asynchronous scheduling (vllm/config/vllm.py:1544-1635 at v0.31.0).
@@ -446,6 +478,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	}
 
 	p.Host.NativeFrontend = eng.RustFrontend()
+	// CUDA_LAUNCH_BLOCKING is read by the CUDA runtime, not by vLLM; the cost model prices what
+	// it does to a step (the kernel's host_launch_blocking_per_kernel).
+	p.Host.BlockingLaunch = eng.LaunchBlocking
 
 	// The identity of the code that does the host and the launch work (Table DC): the engine-path
 	// coefficients are keyed by it, so a release that changes that code is priced by its own.
@@ -587,6 +622,14 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		p.MoE.RedundantExperts = e.NumRedundantExperts
 	}
 	p.MoE.Dispatch = dispatchKernel(backend)
+	// The MoE's dispatch is the engine's to state (X3, SUB-6): the width of the group it spans,
+	// whether it runs, and whether it moves the routed bytes point to point. With expert
+	// parallelism off, a data-parallel MoE always falls back to the all-gather and
+	// reduce-scatter dispatch, whatever backend is named (all2all_utils.py:202-214).
+	p.Collectives.MoEGroupWidth = lay.MoEGroupWidth
+	p.Collectives.MoEDispatches = lay.moeDispatches()
+	p.Collectives.MoERoutedAll2All = pl.EnableExpertParallel && p.Collectives.MoEDispatches &&
+		p.MoE.Dispatch != (plan.KernelImpl{})
 	if stackRoutedExperts(g) > 0 && backend != eng.All2AllBackend && (eng.All2AllBackend != "" || backend != in.Rules.EffectiveAll2AllBackend("")) {
 		// The plan states the backend the engine runs, which is not the one stated: a deprecated
 		// alias or the binding to passthrough beside a self-communicating MoE backend.
@@ -695,6 +738,19 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	// Where an Engram table lives (blis-schemas deployment.EngramConfig).
 	onHost, shards := lowerEngram(in, c.pool, eng, lay)
 	p.Engram = plan.EngramPlacement{Host: onHost, Shards: shards}
+
+	// Weight offload: cpu_offload_gb keeps that many GiB of each rank's weights in pinned host
+	// memory, read through UVA on every forward pass (UVAOffloader, offloader/uva.py; "auto" picks
+	// it when cpu_offload_gb is set and no prefetch group is, config/offload.py:116-134). Each
+	// pipeline stage would offload its own modules' parameters in turn, which the plan does not
+	// describe, so pipeline parallelism is refused by name.
+	if gb := eng.CPUOffloadGB; gb > 0 {
+		if pl.PP > 1 {
+			return nil, fmt.Errorf("cpu_offload_gb %g beside pipeline_parallel_size %d: each stage offloads the parameters of its own "+
+				"modules in turn, which is not modelled", gb, pl.PP)
+		}
+		p.WeightOffload = plan.WeightOffload{Bytes: units.Bytes(gb * (1 << 30)), Backend: "uva"}
+	}
 	if graphRunsEngram(g, sp, c.speculatorKinds, spec > 0) {
 		ec := eng.EngramConfig
 		if ec == nil || ec.CPUOffload == nil {
@@ -798,6 +854,12 @@ func lowerEngram(in Input, pool deployment.Pool, eng vllmsettings.Settings, lay 
 // the cost model prices it by weight format and records that. Any other format or part states
 // none.
 func expertsKernel(g *model.Graph, c *lowerContext, stated string) (plan.KernelImpl, error) {
+	if trtllmMXFP4Experts(g, c, stated) {
+		return plan.ExpertsFlashInferTRTLLMMXFP4, nil
+	}
+	if name, ok := statedMXExperts(g, c, stated); ok {
+		return plan.KernelImpl{Library: name}, nil
+	}
 	if !c.hopper() || stackRoutedExperts(g) == 0 || !blockFP8Experts(g) {
 		return plan.KernelImpl{}, nil
 	}
@@ -826,11 +888,84 @@ func expertsKernel(g *model.Graph, c *lowerContext, stated string) (plan.KernelI
 	return blisvllm.Implementation(plan.PrimMoEGroupedGEMM, blisvllm.MoESelection("fp8", member), library, variant, major, minor)
 }
 
+// statedMXExperts names the experts kernel a run states with moe_backend for microscaled (MXFP8 or MXFP4)
+// routed experts on a compute-capability-10 part, where the registry has no grouped ramp for it: Marlin,
+// DeepGEMM and the rest. The plan carries the name, so the cost model records that the routed term is priced
+// by its weight format and not by the kernel the engine runs; unstated, the Result priced a Marlin or
+// DeepGEMM run as FlashInfer TRT-LLM without saying so. A TRT-LLM backend is left unstated: its class is what
+// the weight format's ramp prices (and the MXFP4 form is stated by trtllmMXFP4Experts).
+func statedMXExperts(g *model.Graph, c *lowerContext, stated string) (string, bool) {
+	backend := strings.ReplaceAll(strings.ToLower(stated), "-", "_")
+	if backend == "" || backend == "auto" || strings.Contains(backend, "trtllm") {
+		return "", false
+	}
+	if major, _ := capability(c.chip); major != 10 || stackRoutedExperts(g) == 0 {
+		return "", false
+	}
+	found := false
+	for _, lk := range stackKinds(g.LayerKinds, g.Stack) {
+		for _, n := range lk.Nodes {
+			if n.Op != model.OpGroupedGEMM || n.TopK <= 0 || n.IsSharedExpert() {
+				continue
+			}
+			d := n.WeightDType
+			if d == "" {
+				d = g.Global.WeightDType
+			}
+			mxfp8 := d == model.DTypeFP8 && g.Global.WeightScale != nil && g.Global.WeightScale.Elements == 32
+			if !mxfp8 && d != model.DTypeMXFP4 {
+				return "", false
+			}
+			found = true
+		}
+	}
+	return backend, found
+}
+
+// trtllmMXFP4Experts reports whether vLLM runs the routed experts of this model on FlashInfer's TRT-LLM
+// routed MoE with MXFP4 weights and MXFP8 activations (TrtLlmMxfp4ExpertsModular, which wraps
+// trtllm_fp4_block_scale_routed_moe: experts/trtllm_mxfp4_moe.py:287-488@0fda86a3). A DeepSeek-V4 family
+// checkpoint with MXFP4 experts is served by Mxfp4MoEMethod, whose backend selection
+// (select_deepseek_v4_mxfp4_moe_backend, oracle/mxfp4.py:795-865@0fda86a3) takes the first of
+// FLASHINFER_TRTLLM_MXFP4_MXFP8, DEEPGEMM_MXFP4, MARLIN, BATCHED_MARLIN, HUMMING
+// (_get_priority_backends, :468-492) the part supports; the TRT-LLM one supports a compute-capability-10
+// family part with FlashInfer (_supports_current_device, trtllm_mxfp4_moe.py:127-129). A stated moe_backend
+// is honoured as stated (:810-835): "flashinfer_trtllm" and "flashinfer_trtllm_afp8" name it (the BF16
+// variant is gated to SM90), any other names another kernel, which the plan then leaves unstated. gpt-oss
+// has its own method and priority list (GptOssMxfp4MoEMethod, BF16 activations first) and is not stated here.
+func trtllmMXFP4Experts(g *model.Graph, c *lowerContext, stated string) bool {
+	if major, _ := capability(c.chip); major != 10 || !deepseekV4Family(g) || stackRoutedExperts(g) == 0 {
+		return false
+	}
+	switch strings.ReplaceAll(strings.ToLower(stated), "-", "_") {
+	case "", "auto", "flashinfer_trtllm", "flashinfer_trtllm_afp8":
+	default:
+		return false
+	}
+	found := false
+	for _, lk := range stackKinds(g.LayerKinds, g.Stack) {
+		for _, n := range lk.Nodes {
+			if n.Op != model.OpGroupedGEMM || n.TopK <= 0 || n.IsSharedExpert() {
+				continue
+			}
+			d := n.WeightDType
+			if d == "" {
+				d = g.Global.WeightDType
+			}
+			if d != model.DTypeMXFP4 {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}
+
 // sparseMLAKernels states, for each layer whose primary attention is a sparse MLA run by
 // FLASHINFER_MLA_SPARSE_SM90, the kernel that backend runs for the prefill and for the decode: its
 // FlashInferMLASparseSM90Impl builds a BatchMLAPagedAttentionWrapper with backend="fa3"
-// (v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:257-288@4ba787ec) and is supported on
-// compute capability 9.x (:189-190). The registry keys the GLM-5.3 sparse-MLA family to that build
+// (v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:259-290@0fda86a3) and is supported on
+// compute capability 9.x (:191-192). The registry keys the GLM-5.3 sparse-MLA family to that build
 // (VAL-8), so without the statement the cost model reads no entry of it. The stage of a layer is
 // the pipeline partition's, which the lowering does not compute: at pipeline width above 1 nothing is
 // stated (the family is then not read, as before), and the lowering says so. No other sparse-MLA
@@ -951,7 +1086,7 @@ func dispatchKernel(backend string) plan.KernelImpl {
 	switch backend {
 	case "", "naive", "allgather_reducescatter", "passthrough":
 		// passthrough runs no framework all-to-all: the MoE backend dispatches and combines
-		// itself (vllm/config/parallel.py:232-234@4ba787ec).
+		// itself (vllm/config/parallel.py:357-359@0fda86a3).
 		return plan.KernelImpl{}
 	case "deepep_high_throughput":
 		return plan.DispatchDeepEPHighThroughput

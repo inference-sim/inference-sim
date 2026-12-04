@@ -57,14 +57,20 @@ jobs:
       # OracleCommit, so it is checked against vllm-engine-source.
       - name: the block-size table is vLLM's own selection
         run: |
-          catalog="$GITHUB_WORKSPACE/substrate/catalog/models"
+          # A config.json over 1 MB is committed as config.json.gz (SUB-13); the oracle reads the plain name.
+          catalog="$RUNNER_TEMP/catalog-models"
+          rm -rf "$catalog"; cp -R "$GITHUB_WORKSPACE/substrate/catalog/models" "$catalog"
+          find "$catalog" -name config.json.gz -exec gunzip {} +
           BLIS_ORACLE_CATALOG="$catalog" python -I oracle/blocksize/oracle.py vllm-engine-source check core/vllm/blocksize_table.json oracle/blocksize/TABLE.tsv
       # The quantization vLLM serves the DeepSeek-V4 FP8 and MiniMax-M3 MXFP8 and NVFP4 checkpoints
       # with, for each value a deployment can state, from vLLM's own ModelConfig over the catalog's
       # config.json, and the layout of each class of MiniMax-M3 layers from vLLM's quantization config.
       - name: the quantization resolutions are vLLM's own
         run: |
-          catalog="$GITHUB_WORKSPACE/substrate/catalog/models"
+          # A config.json over 1 MB is committed as config.json.gz (SUB-13); the oracle reads the plain name.
+          catalog="$RUNNER_TEMP/catalog-models"
+          rm -rf "$catalog"; cp -R "$GITHUB_WORKSPACE/substrate/catalog/models" "$catalog"
+          find "$catalog" -name config.json.gz -exec gunzip {} +
           BLIS_ORACLE_CATALOG="$catalog" python -I oracle/quantization/oracle.py vllm-source check core/quantization/resolved.json
       # speculative_config.synthetic_acceptance_length, resolved to per-position rates by vLLM's own
       # function over a grid of lengths, valid and not (the sampler that consumes the rates needs a GPU).
@@ -79,14 +85,35 @@ jobs:
         run: |
           python3 -I oracle/goldengz.py cat core/lower/testdata/vllm_lower.json > "$RUNNER_TEMP/vllm_lower.json"
           python -I oracle/lower/extract.py vllm-source check "$RUNNER_TEMP/vllm_lower.json"
+      # Decode context parallelism's start-up resolution (core/lowering dcp.go): the models' configuration
+      # hooks and set_dcp_defaults, the NIXL interleave resolution, validate_block_size and the DCP
+      # refusals, from vLLM's own code at the commit the engine models, taken out by ast and run as
+      # written (#2599 B4).
+      - name: the decode-context-parallel resolution is vLLM's own
+        run: |
+          python3 -I oracle/goldengz.py cat core/lowering/testdata/vllm_dcp.json > "$RUNNER_TEMP/vllm_dcp.json"
+          python -I oracle/dcp/oracle.py vllm-engine-source check "$RUNNER_TEMP/vllm_dcp.json"
+          python3 -I oracle/lower/check_replacements.py oracle/dcp/oracle.py oracle/dcp/replacements.json
       # Which of Muse Spark's three fused kernels vLLM builds for a layout, and at which step sizes
       # (core/lower MuseSparkFusionsFor), from the release's own gating code run on this CPU with
       # the GPU, FlashInfer's MNNVL workspaces and the process group replaced.
       - name: the Muse Spark fusion decisions are vLLM's own
         run: |
-          catalog="$GITHUB_WORKSPACE/substrate/catalog/models"
+          # A config.json over 1 MB is committed as config.json.gz (SUB-13); the oracle reads the plain name.
+          catalog="$RUNNER_TEMP/catalog-models"
+          rm -rf "$catalog"; cp -R "$GITHUB_WORKSPACE/substrate/catalog/models" "$catalog"
+          find "$catalog" -name config.json.gz -exec gunzip {} +
           python3 -I oracle/goldengz.py cat core/lower/testdata/muse_fusions.json > "$RUNNER_TEMP/muse_fusions.json"
           BLIS_ORACLE_CATALOG="$catalog" python -I oracle/musefusion/oracle.py vllm-source check "$RUNNER_TEMP/muse_fusions.json"
+      # Kimi-K3.1's packed block size (core/vllm PackedDSABlockSize): a model that packs every layer's
+      # page into one block row sizes the row itself (Platform._align_hybrid_block_size), from vLLM's
+      # own packed_dsa_block_size and indexer_cache_entry_bytes, taken out of their module by ast, from the
+      # source the engine models (vllm-engine-source), as the block-size table is.
+      - name: the Kimi-K3.1 packed block size is vLLM's own
+        run: |
+          python3 -I oracle/goldengz.py cat core/vllm/testdata/vllm_kimik3_packed.json > "$RUNNER_TEMP/vllm_kimik3_packed.json"
+          python -I oracle/kimik3/oracle.py vllm-engine-source check "$RUNNER_TEMP/vllm_kimik3_packed.json"
+          python3 -I oracle/lower/check_replacements.py oracle/kimik3/oracle.py oracle/kimik3/replacements.json
       - name: every replacement the lowering oracle makes is listed
         run: |
           python3 -I oracle/lower/check_replacements.py oracle/lower/extract.py oracle/lower/replacements.json
@@ -135,6 +162,21 @@ jobs:
           python -I oracle/run_swa_layout.py vllm-source oracle/scenarios/swa oracle/out/scenarios-swa
       - name: the swa_bounded_replay goldens are vLLM's own output
         run: python3 -I oracle/compare_goldens.py core/sched/testdata/golden-swa oracle/out/scenarios-swa
+      # Decode context parallelism, one full-attention group: vLLM's Scheduler on a configuration-only
+      # multi-query checkpoint with its tensor and decode-context parallel sizes stated (#2599;
+      # oracle/mocks.json tests.v1.core.utils.ParallelConfig).
+      - name: run the decode-context-parallel scenarios
+        env:
+          ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
+          ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
+          ORACLE_MODEL_REVISION: 27dcfa74d334bc871f3234de431e71c6eeba5dd6
+          HF_HUB_OFFLINE: "1"
+          VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+        run: |
+          mkdir -p oracle/out/scenarios-dcp
+          python -I oracle/run_scheduler.py vllm-source oracle/scenarios/dcp oracle/out/scenarios-dcp
+      - name: the decode-context-parallel goldens are vLLM's own output
+        run: python3 -I oracle/compare_goldens.py core/sched/testdata/golden-dcp oracle/out/scenarios-dcp
       # The worker's LoRA adapter cache (max_cpu_loras): vLLM's own LRUCacheWorkerLoRAManager driven
       # through the dummy LoRA model of its test suite (oracle/run_lora_cache.py).
       - name: run the LoRA adapter-cache scenarios
@@ -437,7 +479,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        corpora: ["t2 mamba multi", "t3 connector offloading"]
+        corpora: ["t2 mamba multi", "t3 connector offloading dcp"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -465,6 +507,15 @@ jobs:
         run: |
           set -o pipefail
           go test -v -count=1 -run 'TestDifferentialAgainstVLLM|TestFuzzCorpusAgainstVLLM' ./core/sched/ | tee oracle/out/diff-results.txt
+      # Decode context parallelism: the Go scheduler on the fuzz seeds (one full-attention group, and two
+      # of unequal pages) against vLLM's, at DCP 2, 8 and 16 (#2599).
+      - name: blis-vllm against vLLM (decode context parallelism fuzz)
+        if: ${{ !cancelled() && contains(matrix.corpora, 'dcp') }}
+        env:
+          BLIS_VLLM_DCP_FUZZ_DIR: ${{ github.workspace }}/engines/vllm/oracle/out/fuzz-dcp
+        run: |
+          set -o pipefail
+          go test -v -count=1 -run 'TestDecodeContextParallelismFuzzCorpusAgainstVLLM' ./core/sched/ | tee oracle/out/diff-results-dcp.txt
       - name: blis-vllm against vLLM (hybrid Mamba fuzz)
         if: ${{ !cancelled() && contains(matrix.corpora, 'mamba') }}
         env:

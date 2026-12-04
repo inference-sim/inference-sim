@@ -1,0 +1,27 @@
+{
+  "inference_sim": "v0.16.0-0.20261104120000-0123456789ab",
+  "substrate": "v0.11.0-0.20261104110000-ba9876543210",
+  "engines": [
+    {
+      "kind": "sglang",
+      "version": "0.5.23",
+      "commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+      "kernel_behaviour_version": "0.5.23",
+      "kernel_behaviour_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+      "roles": ["colocated"]
+    },
+    {
+      "kind": "vllm",
+      "version": "0.34.0+0fda86a35419",
+      "commit": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+      "kernel_behaviour_version": "0.31.0",
+      "kernel_behaviour_commit": "db9527a46873454610df6dbedf79a36d6bf1a7f6",
+      "roles": ["colocated", "prefill", "decode"]
+    }
+  ],
+  "llm_d": {
+    "version": "1.0.0",
+    "commit": "b9393d1a9f1d5a72ecd86f8d2b643ab54c2a9b92",
+    "router_fork": "v1.0.0-blis.6"
+  }
+}

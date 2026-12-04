@@ -16,6 +16,7 @@
 package main
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/check"
@@ -175,6 +177,30 @@ func validateModelGraphs(r *reporter, dirs []string) {
 	}
 }
 
+// committedGzipped reports whether the config.json at path is committed as path + ".gz".
+func committedGzipped(path string) bool {
+	_, err := os.Stat(path + ".gz")
+	return err == nil
+}
+
+// readConfigFile reads path, gunzipping it when it names a .gz file.
+func readConfigFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	if !strings.HasSuffix(path, ".gz") {
+		return io.ReadAll(f)
+	}
+	z, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = z.Close() }()
+	return io.ReadAll(z)
+}
+
 func validateModelConfigs(r *reporter, dirs []string, ids map[string]*model.Identity) {
 	if len(dirs) == 0 {
 		return
@@ -188,7 +214,7 @@ func validateModelConfigs(r *reporter, dirs []string, ids map[string]*model.Iden
 		// revision (X12): model.yaml's config.sha256 stands in for the file, which the
 		// nightly fetch job retrieves with the access token.
 		if id := ids[name]; id != nil && id.Config != nil {
-			if _, err := os.Stat(path); err == nil {
+			if _, err := os.Stat(path); err == nil || committedGzipped(path) {
 				r.loadFail(label, "committed although model.yaml pins it by hash (config.sha256); commit one or the other (X12)")
 			} else {
 				r.pass(fmt.Sprintf("%-46s not committed; pinned by sha256 %s", label, id.Config.SHA256[:12]))
@@ -199,6 +225,15 @@ func validateModelConfigs(r *reporter, dirs []string, ids map[string]*model.Iden
 		// model.yaml, and it is REQUIRED: this is the structural half of blis-catalog's
 		// validate_models — present, parseable, a non-empty JSON object — reproduced so the
 		// binary can stand in for that gate without a schema type reading the config's keys.
+		// A config.json over 1 MB is committed as config.json.gz, the same bytes gzipped (SUB-13:
+		// the module zip stays under 100 MB); it is checked as the file it stands for.
+		if committedGzipped(path) {
+			if _, err := os.Stat(path); err == nil {
+				r.loadFail(label, "committed both plain and as config.json.gz; commit one or the other")
+				continue
+			}
+			path += ".gz"
+		}
 		switch info, err := os.Stat(path); {
 		case errors.Is(err, fs.ErrNotExist):
 			r.loadFail(label, "missing (a model entry needs config.json)")
@@ -210,7 +245,7 @@ func validateModelConfigs(r *reporter, dirs []string, ids map[string]*model.Iden
 			r.loadFail(label, "config.json is a directory, not a file")
 			continue
 		}
-		raw, err := os.ReadFile(path)
+		raw, err := readConfigFile(path)
 		if err != nil {
 			r.loadFail(label, "%v", err)
 			continue
@@ -375,6 +410,10 @@ func validateWorkloads(r *reporter, root string) {
 			continue
 		}
 		if r.record(w.Name(), p) {
+			continue
+		}
+		if pr := w.Protocol; pr != nil {
+			r.pass(fmt.Sprintf("%-46s protocol of %s", pr.Name, pr.Client))
 			continue
 		}
 		if rp := w.Replay; rp != nil {

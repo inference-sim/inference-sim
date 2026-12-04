@@ -57,11 +57,11 @@ type DP struct {
 
 // Front is one front end of a group under hybrid or external balancing: an API server whose
 // engine-core client manages only its own ranks, First to First+N-1 (parallel.local_engines_only,
-// vllm/config/parallel.py:652-657@4ba787ec; DPAsyncMPClient.engine_ranks_managed,
-// core_client.py:740-746@4ba787ec). Under external balancing N is 1 and the client is a
+// vllm/config/parallel.py:848-853@0fda86a3; DPAsyncMPClient.engine_ranks_managed,
+// core_client.py:772-778@0fda86a3). Under external balancing N is 1 and the client is a
 // DPAsyncMPClient, which sends every request to its rank and balances nothing; under hybrid N is
 // the node's ranks and the client is a DPLBAsyncMPClient over them, with LB's counts the
-// coordinator's, sliced to the managed ranks (core_client.py:1588-1600@4ba787ec). Which front end
+// coordinator's, sliced to the managed ranks (core_client.py:1660-1672@0fda86a3). Which front end
 // takes a request is the router's choice, outside the engine.
 type Front struct {
 	First int

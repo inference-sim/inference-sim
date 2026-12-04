@@ -1,0 +1,15 @@
+{
+  "description": "Everything oracle/kimik3/oracle.py replaces (design FID-1). Its answers are core/vllm/testdata/vllm_kimik3_packed.json, regenerated and compared in CI.",
+  "replacements": [
+    {
+      "symbol": "_case, kimi_k3_indexer_uses_fp4, dense_mla_draft_bytes_per_token",
+      "kind": "environment",
+      "how": "packed_dsa_block_size reads a live engine in two places: whether the indexer keeps MXFP4 keys (kimi_k3_indexer_uses_fp4, which asks the platform and the attention configuration) and a dense MLA draft's bytes a token (dense_mla_draft_bytes_per_token, which builds an MLAAttentionSpec). Each is answered from the case. The decision they feed, packed_dsa_block_size, and indexer_cache_entry_bytes, run as written."
+    },
+    {
+      "symbol": "vllm_config (a namespace of the fields packed_dsa_block_size reads)",
+      "kind": "environment",
+      "how": "model_config.hf_text_config holds dsa_config.index_head_dim and linear_attn_config's full_attn_layers and kda_layers, and parallel_config holds tensor_parallel_size, each built from the case; the functions' torch and CUDA imports are not executed, since the definitions are taken out of their modules by ast."
+    }
+  ]
+}

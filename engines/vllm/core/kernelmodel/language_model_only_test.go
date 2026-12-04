@@ -10,6 +10,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/substratedata"
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
 // languageModelOnlyFixtures are one committed 0.32.0 deployment of each model class the rule
@@ -209,6 +210,7 @@ func TestPricedAndTowerlessConfigsFollowTheCatalogGraphs(t *testing.T) {
 		t.Fatal(err)
 	}
 	listed := map[string]bool{}
+	listedDigest := map[string]bool{}
 	for _, table := range []struct {
 		lists  map[string]string
 		priced bool
@@ -218,6 +220,7 @@ func TestPricedAndTowerlessConfigsFollowTheCatalogGraphs(t *testing.T) {
 				t.Errorf("%s is in both lists", name)
 			}
 			listed[name] = true
+			listedDigest[sha] = true
 			g, err := data.Model(name)
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
@@ -256,12 +259,14 @@ func TestPricedAndTowerlessConfigsFollowTheCatalogGraphs(t *testing.T) {
 		if err != nil || g.Encoder == nil {
 			continue
 		}
-		if !listed[e.Name()] {
+		// The lists are keyed by the digest of the vendor config, so a quantised repack that ships
+		// the same config (inkling-nvfp4 beside inkling) is covered by its sibling's entry.
+		if !listed[e.Name()] && !listedDigest[g.DerivedFrom.SHA256] {
 			t.Errorf("%s has an encoder section and is in neither towerlessMultimodalConfigs nor pricedTowerConfigs", e.Name())
 		}
 	}
 	for _, e := range entries {
-		cfg, err := os.ReadFile(filepath.Join(dir, "models", e.Name(), "config.json"))
+		cfg, err := testgz.ReadFile(filepath.Join(dir, "models", e.Name(), "config.json"))
 		if err != nil || !strings.Contains(string(cfg), `"vision_config"`) {
 			continue
 		}

@@ -1,4 +1,15 @@
 {
+ "cpu_offload_gb": {
+  "stated": [
+   {
+    "trace": "core/kernelmodel/weight_offload_test.go",
+    "values": [
+     26.0
+    ],
+    "why": "the tests set 26.0 on MiniMax-M3 MXFP8 at TP8 on H100, the value the InferenceX server logs state, and find the KV pool within 2% of the engine's logged pool and a decode step that reads the offloaded weights over the host link"
+   }
+  ]
+ },
  "data_parallel_hybrid_lb": {
   "stated": [
    {
@@ -118,6 +129,18 @@
      "a-string-seed"
     ],
     "why": "the fixture's cases state these PYTHONHASHSEED values (and the empty string and unset, which a value class does not hold)"
+   }
+  ]
+ },
+ "CUDA_LAUNCH_BLOCKING": {
+  "stated": [
+   {
+    "trace": "kerneltests/launch_blocking_test.go",
+    "values": [
+     "0",
+     "1"
+    ],
+    "why": "TestBlockingLaunchesAreNeverFasterAndEagerPaysMost states 1 beside the unstated default and asserts a blocking step is never faster and an eager one pays most; TestBlockingLaunchIsDisclosedWhenStated states 0, which prices as unset, and 1 with and without a registry value; the engine refuses any other value (core/vllm/readenv_test.go)"
    }
   ]
  },
@@ -509,6 +532,33 @@
      true
     ],
     "why": "the test states false and true beside the unstated default and asserts true moves the reduction off the custom kernel and false keeps it where the layout supports it"
+   }
+  ]
+ },
+ "dcp_comm_backend": {
+  "stated": [
+   {
+    "trace": "core/lowering/testdata/vllm_dcp.json",
+    "values": ["ag_rs", "a2a"],
+    "why": "oracle/dcp/oracle.py runs vLLM's set_dcp_defaults and the models' configuration hooks at the engine's commit and states, for each combination of stated and unstated combine, architecture and PCP width, the backend the engine runs; core/lowering resolves every case the same (TestDecodeContextDefaultsAreVLLMs)"
+   }
+  ]
+ },
+ "dcp_q_replicate": {
+  "stated": [
+   {
+    "trace": "core/lowering/testdata/vllm_dcp.json",
+    "values": [true, false],
+    "why": "the same table states the query replication each combination of hook and stated value resolves to (GlmMoeDsaForCausalLM turns it on when unstated); core/lowering holds it (TestDecodeContextDefaultsAreVLLMs)"
+   }
+  ]
+ },
+ "dcp_kv_cache_interleave_size": {
+  "stated": [
+   {
+    "trace": "core/lowering/testdata/vllm_dcp.json",
+    "values": [1, 4],
+    "why": "the deprecated name's override of cp_kv_cache_interleave_size on a KV-transfer instance, run by vLLM's adjust_dcp_kv_cache_interleave_size over the table's connector cases; core/lowering holds it (TestDecodeContextInterleaveIsVLLMs)"
    }
   ]
  }

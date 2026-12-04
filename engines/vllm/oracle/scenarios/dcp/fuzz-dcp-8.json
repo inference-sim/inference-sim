@@ -1,0 +1,44 @@
+{
+ "name": "fuzz-dcp-8",
+ "seed": 8,
+ "config": {
+  "model_checkpoint": "dcp-mqa-16",
+  "parallel": {
+   "tensor_parallel_size": 2,
+   "decode_context_parallel_size": 2,
+   "cp_kv_cache_interleave_size": 2
+  },
+  "max_num_seqs": 1,
+  "max_num_batched_tokens": 32,
+  "block_size": 8,
+  "num_blocks": 2,
+  "max_model_len": 128,
+  "long_prefill_token_threshold": 14,
+  "enable_prefix_caching": true,
+  "scheduling_policy": "fcfs"
+ },
+ "requests": [
+  {
+   "id": "q00",
+   "arrival_step": 2,
+   "prompt": [
+    3713,
+    3199,
+    4055,
+    4696,
+    1575
+   ],
+   "output": [
+    37943,
+    29902,
+    47772,
+    38298,
+    29173,
+    18721,
+    36525
+   ],
+   "priority": 0
+  }
+ ],
+ "max_steps": 4000
+}

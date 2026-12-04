@@ -1289,9 +1289,14 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2599"
+    "traces": [
+     "core/sched/testdata/golden-dcp/fuzz-dcp-0.json",
+     "core/sched/testdata/golden-dcp/fuzz-dcp-1.json",
+     "core/sched/testdata/golden-dcp/fuzz-dcp-3.json",
+     "core/lowering/testdata/vllm_dcp.json"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:cpu_distributed_timeout_seconds": {
    "estimation": {
@@ -1307,9 +1312,11 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2622"
+    "traces": [
+     "core/kernelmodel/weight_offload_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:cpu_offload_params": {
    "estimation": {
@@ -1497,36 +1504,46 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2483"
+    "traces": [
+     "core/lowering/testdata/vllm_dcp.json"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:dcp_kv_cache_interleave_size": {
    "estimation": {
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2599"
+    "traces": [
+     "core/lowering/testdata/vllm_dcp.json"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:dcp_q_replicate": {
    "estimation": {
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2599"
+    "traces": [
+     "core/lowering/testdata/vllm_dcp.json"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:decode_context_parallel_size": {
    "estimation": {
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2483"
+    "traces": [
+     "core/sched/testdata/golden-dcp/dcp-16-tp16-startup-fits.json",
+     "core/sched/testdata/golden-dcp/dcp-2-tp2-startup-fits.json",
+     "core/sched/testdata/golden-dcp/dcp-8-tp8-startup-fits.json"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:default_chat_template_kwargs": {
    "estimation": {
@@ -5942,26 +5959,15 @@
   },
   "env:CUDA_LAUNCH_BLOCKING": {
    "estimation": {
-    "rule": "none",
-    "approximates": {
-     "mode": {
-      "env.CUDA_LAUNCH_BLOCKING": null
-     },
-     "evidence": "vLLM names CUDA_LAUNCH_BLOCKING nowhere (no file under vllm/, csrc/ or rust/ of the pinned release, searched 2026-11-21): the CUDA runtime reads it. The engine prices a step from the registry's per-kernel rates, fitted on AISimulate kernel timings of single operators, which are device times taken with ordinary asynchronous launches",
-     "differs": "a stated 1 makes the CUDA runtime wait for each kernel to finish before the host launches the next, so the launch latency and host gaps that overlap with device work in a normal run add to the step; the step is priced faster than a run that states it, most where a step is launch-bound (an eager step; a replayed CUDA graph is one launch)",
-     "when": [
-      {
-       "value_in": [
-        "1"
-       ]
-      }
-     ]
-    }
+    "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "traces": [
+     "core/vllm/readenv_test.go",
+     "kerneltests/launch_blocking_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "env:CUDA_PATH": {
    "estimation": {
@@ -6030,7 +6036,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2810"
    },
    "status": "not_modelled"
   },
@@ -6191,7 +6197,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6596,7 +6602,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6605,7 +6611,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6614,7 +6620,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6631,7 +6637,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6658,7 +6664,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6667,7 +6673,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6676,7 +6682,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6685,7 +6691,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6694,7 +6700,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6703,7 +6709,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6728,7 +6734,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6737,7 +6743,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6746,7 +6752,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6764,7 +6770,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6794,7 +6800,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6803,7 +6809,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6812,7 +6818,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6821,7 +6827,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6847,7 +6853,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6856,7 +6862,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -6873,7 +6879,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -7227,7 +7233,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2810"
    },
    "status": "not_modelled"
   },
@@ -7282,7 +7288,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2810"
    },
    "status": "not_modelled"
   },
@@ -7299,7 +7305,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -7400,7 +7406,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -7417,7 +7423,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -7434,7 +7440,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -7451,7 +7457,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -7460,7 +7466,7 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -7477,7 +7483,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -7494,7 +7500,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -7527,7 +7533,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2809"
    },
    "status": "not_modelled"
   },
@@ -8807,7 +8813,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2810"
    },
    "status": "not_modelled"
   },
@@ -9348,7 +9354,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2658"
+    "issue": "inference-sim/inference-sim#2394"
    },
    "status": "not_modelled"
   },
@@ -10103,7 +10109,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2620"
+    "issue": "inference-sim/inference-sim#2810"
    },
    "status": "not_modelled"
   },
@@ -10472,7 +10478,7 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2658"
+    "issue": "inference-sim/inference-sim#2394"
    },
    "status": "not_modelled"
   },

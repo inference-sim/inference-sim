@@ -245,7 +245,7 @@ func TestGptOssBiasesAreResidentWithTheWeights(t *testing.T) {
 					if n.Op == model.OpGroupedGEMM {
 						// gate and up split over the ranks; the down projection's bias is whole on each.
 						elems = float64(n.Experts) * (float64(2*n.N)/float64(tp) + float64(n.K))
-					} else if n.Role != "router" && n.TP != model.TPRow {
+					} else if n.Role != "router" && statedLayout(in, k.ID, k.Nodes, j) != plan.TPRow {
 						elems /= float64(tp)
 					}
 					want += float64(count[k.ID]) * elems * 2 // bf16

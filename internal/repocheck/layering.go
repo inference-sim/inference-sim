@@ -66,6 +66,8 @@ var Table1 = []Component{
 	// The calibration pre-registrations read the ledger and the contracts' check vocabulary and
 	// nothing else; no other component may import them (their row is the only one naming them).
 	{"pre-registrations", []string{"substrate/prereg/..."}, []string{"substrate/contracts/...", "substrate/ledger/..."}},
+	// The decision stage reads a Result's contracts and nothing else; the simulator's command reads it.
+	{"decision stage", []string{"substrate/decision/..."}, []string{"substrate/contracts/..."}},
 	{"substrate tools", []string{"substrate/tools/..."}, []string{"substrate/..."}},
 }
 
@@ -182,4 +184,29 @@ func ruleOf(from, to string) string {
 		return "Table 1: an engine module imports no other engine module"
 	}
 	return "X7, Table 1"
+}
+
+// HostPricerPackage is the package that holds the simulator's HostPricer (design §6.3). It is
+// the simulator's alone: an engine states the identity of its host code in its plan and the
+// simulator prices it, so no engine module may hold or import the interface.
+const HostPricerPackage = "substrate/contracts/engine/host"
+
+// CheckNoEngineImportsHostPricer returns the packages under engines/ that import HostPricerPackage,
+// tests included, sorted.
+func CheckNoEngineImportsHostPricer(module string, pkgs []Package) []Violation {
+	var out []Violation
+	for _, p := range pkgs {
+		dir, ok := strings.CutPrefix(p.ImportPath, module+"/")
+		if !ok || (dir != "engines" && !strings.HasPrefix(dir, "engines/")) {
+			continue
+		}
+		for _, imp := range append(append(append([]string{}, p.Imports...), p.TestImports...), p.XTestImports...) {
+			if to, ok := strings.CutPrefix(imp, module+"/"); ok && (to == HostPricerPackage || strings.HasPrefix(to, HostPricerPackage+"/")) {
+				out = append(out, Violation{dir, "imports " + to + ", the simulator's HostPricer", "X30, SIM-21"})
+				break
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Where < out[j].Where })
+	return out
 }

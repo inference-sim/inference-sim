@@ -47,7 +47,7 @@ const offloadChild = "OffloadingConnector"
 
 // multiExtraConfig is a MultiConnector's kv_connector_extra_config.
 type multiExtraConfig struct {
-	// Connectors are the children, first tried first (multi_connector.py:230-249@5df63a72).
+	// Connectors are the children, first tried first (multi_connector.py:289-308@0fda86a3).
 	Connectors []childConfig `yaml:"connectors"`
 }
 
@@ -148,12 +148,12 @@ func childOrder(c *connectorConfig) (pair, error) {
 				"beside the offloading connector (modelled: NixlConnector, NixlPullConnector, %s; registry/connectors.yaml)",
 				k.KVConnector, offloadChild)
 		}
-		// KVTransferConfig refuses a kv_connector without a kv_role (kv_transfer.py:120-124@5df63a72).
+		// KVTransferConfig refuses a kv_connector without a kv_role (kv_transfer.py:141-145@0fda86a3).
 		switch k.KVRole {
 		case roleProducer, roleConsumer, roleBoth:
 		default:
 			return p, fmt.Errorf("vllm: kv_transfer.kv_connector_extra_config.connectors: child %q kv_role %q: want kv_producer, "+
-				"kv_consumer or kv_both (vLLM requires a kv_role beside a kv_connector, vllm/config/kv_transfer.py:120-124@5df63a72)",
+				"kv_consumer or kv_both (vLLM requires a kv_role beside a kv_connector, vllm/config/kv_transfer.py:141-145@0fda86a3)",
 				k.KVConnector, k.KVRole)
 		}
 	}
@@ -184,7 +184,7 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 		if off != nil {
 			return nil, fmt.Errorf("vllm: kv_transfer connector %q beside kv_offload: vLLM runs a NIXL connector and an "+
 				"offload tier together only as a %s (kv_offloading_size replaces kv_connector with the "+
-				"OffloadingConnector, vllm/config/vllm.py:1105-1130@5df63a72); state kv_transfer.connector: %s "+
+				"OffloadingConnector, vllm/config/vllm.py:1260-1285@0fda86a3); state kv_transfer.connector: %s "+
 				"with kv_connector_extra_config.connectors: [NixlConnector, %s]", c.Connector, multiConnector, multiConnector, offloadChild)
 		}
 		return nil, nil
@@ -220,7 +220,7 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 	}
 	if x.CPUBytesToUse <= 0 {
 		return nil, fmt.Errorf("vllm: the %s child's kv_connector_extra_config.cpu_bytes_to_use must be stated: vLLM requires it "+
-			"(vllm/v1/kv_offload/cpu/spec.py:97-101@5df63a72)", offloadChild)
+			"(vllm/v1/kv_offload/cpu/spec.py:119-123@0fda86a3)", offloadChild)
 	}
 	merged.Spec, merged.CPUBytes, merged.BlockSize = x.SpecName, x.CPUBytesToUse, x.BlockSize
 	merged.BlocksPerChunk = x.BlocksPerChunk

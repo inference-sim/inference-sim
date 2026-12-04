@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "c98acfe18ed814295eb4fa7330c2da14579f48b90074024a98d973465e738b3c",
-      "combined_hash": "c98acfe18ed814295eb4fa7330c2da14579f48b90074024a98d973465e738b3c"
+      "hash": "e7ea7d42ae10f5b55e57c2c67fcbedd06034a11711e765b4908968e9de73f0ac",
+      "combined_hash": "e7ea7d42ae10f5b55e57c2c67fcbedd06034a11711e765b4908968e9de73f0ac"
     },
     "registry": {
       "source": "path",
-      "hash": "316e7969a3e6fef0b68b5b6fb617b951977f7044e8844a06deb1db4dec9c39d7",
-      "combined_hash": "316e7969a3e6fef0b68b5b6fb617b951977f7044e8844a06deb1db4dec9c39d7"
+      "hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e",
+      "combined_hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e"
     },
     "released_data": false,
     "build": "unreleased"
@@ -308,8 +308,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096"
+          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521"
         ],
         "kernel_match": "unkeyed"
       },
@@ -338,7 +337,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -367,7 +366,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -396,7 +395,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
-          "e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074"
+          "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
       },
@@ -423,7 +422,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
-          "e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074"
+          "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed",
         "ci95": [
@@ -456,7 +455,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed"
       },
@@ -485,7 +484,7 @@
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
           "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
-          "e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074"
+          "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
       },
@@ -1039,11 +1038,6 @@
         "name": "rate",
         "value": "4",
         "source": "command_line"
-      },
-      {
-        "name": "seed",
-        "value": "2",
-        "source": "command_line"
       }
     ],
     "files": [
@@ -1051,6 +1045,371 @@
         "path": "router/pd-always.yaml",
         "sha256": "ab9168212bb2fac7077e57349fb8b480941142ba562211450c512c84762e7091",
         "content": "# llm-d's deploy/config/pd-epp-config.yaml with the always-disagg-pd-decider in place of the\n# prefix-based one: every request is disaggregated (prefill on a prefill-role pod, decode on a\n# decode-role pod). The P/D scenarios here name it in their router block.\napiVersion: llm-d.ai/v1\nkind: EndpointPickerConfig\nplugins:\n- type: approx-prefix-cache-producer\n  parameters:\n    maxPrefixTokensToMatch: 16384\n    lruCapacityPerServer: 31250\n- type: prefix-cache-scorer\n- type: queue-scorer\n- type: prefill-filter\n- type: decode-filter\n- type: max-score-picker\n- type: always-disagg-pd-decider\n- type: disagg-profile-handler\n  parameters:\n    deciders:\n      prefill: always-disagg-pd-decider\nschedulingProfiles:\n- name: prefill\n  plugins:\n  - pluginRef: prefill-filter\n  - pluginRef: max-score-picker\n  - pluginRef: prefix-cache-scorer\n    weight: 2\n  - pluginRef: queue-scorer\n    weight: 1\n- name: decode\n  plugins:\n  - pluginRef: decode-filter\n  - pluginRef: max-score-picker\n  - pluginRef: prefix-cache-scorer\n    weight: 2\n  - pluginRef: queue-scorer\n    weight: 1\n"
+      }
+    ],
+    "frame_document": {
+      "kind": "Frame",
+      "schema_version": 1,
+      "seed": 2,
+      "stop": {
+        "rule": "workload_end"
+      },
+      "replications": {
+        "count": 1
+      },
+      "observations": {
+        "trace_level": "none",
+        "counterfactual_k": 0,
+        "summarize_trace": false,
+        "server_series_interval_s": 0,
+        "detectors": ""
+      }
+    },
+    "resolved": [
+      {
+        "field": "frame.data.catalog",
+        "value": "path",
+        "source": {
+          "kind": "document",
+          "document": "frame",
+          "field": "data.catalog"
+        }
+      },
+      {
+        "field": "frame.data.registry",
+        "value": "path",
+        "source": {
+          "kind": "document",
+          "document": "frame",
+          "field": "data.registry"
+        }
+      },
+      {
+        "field": "frame.observations.counterfactual_k",
+        "value": "0",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.counterfactual_k"
+        }
+      },
+      {
+        "field": "frame.observations.detectors",
+        "value": "",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.detectors"
+        }
+      },
+      {
+        "field": "frame.observations.server_series_interval_s",
+        "value": "0",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.server_series_interval_s"
+        }
+      },
+      {
+        "field": "frame.observations.summarize_trace",
+        "value": "false",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.summarize_trace"
+        }
+      },
+      {
+        "field": "frame.observations.trace_level",
+        "value": "none",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.trace_level"
+        }
+      },
+      {
+        "field": "frame.replications.count",
+        "value": "1",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "replications.count"
+        }
+      },
+      {
+        "field": "frame.seed",
+        "value": "2",
+        "source": {
+          "kind": "command_line",
+          "flag": "seed"
+        }
+      },
+      {
+        "field": "frame.stop.rule",
+        "value": "workload_end",
+        "source": {
+          "kind": "flag_default",
+          "flag": "horizon"
+        }
+      },
+      {
+        "field": "frame.warmup",
+        "value": "none",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "warmup"
+        }
+      },
+      {
+        "field": "scenario.pools.decode.engine.all_reduce_backend",
+        "value": "custom",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.all_reduce_backend"
+        }
+      },
+      {
+        "field": "scenario.pools.decode.engine.async_scheduling",
+        "value": "true",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.async_scheduling"
+        }
+      },
+      {
+        "field": "scenario.pools.decode.engine.cascade_attention",
+        "value": "false",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.cascade_attention"
+        }
+      },
+      {
+        "field": "scenario.pools.decode.engine.data_parallel_width",
+        "value": "1",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.data_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.decode.engine.expert_parallel_width",
+        "value": "1",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.expert_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.decode.engine.kv_cache_dtype",
+        "value": "fp8_ds_mla",
+        "source": {
+          "kind": "document",
+          "document": "scenario",
+          "field": "engine.kv_cache_dtype"
+        }
+      },
+      {
+        "field": "scenario.pools.decode.engine.sequence_parallel_moe",
+        "value": "false",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.sequence_parallel_moe"
+        }
+      },
+      {
+        "field": "scenario.pools.decode.engine.tensor_parallel_width",
+        "value": "8",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.tensor_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.prefill.engine.all_reduce_backend",
+        "value": "custom",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.all_reduce_backend"
+        }
+      },
+      {
+        "field": "scenario.pools.prefill.engine.async_scheduling",
+        "value": "true",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.async_scheduling"
+        }
+      },
+      {
+        "field": "scenario.pools.prefill.engine.cascade_attention",
+        "value": "false",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.cascade_attention"
+        }
+      },
+      {
+        "field": "scenario.pools.prefill.engine.data_parallel_width",
+        "value": "1",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.data_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.prefill.engine.expert_parallel_width",
+        "value": "1",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.expert_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.prefill.engine.kv_cache_dtype",
+        "value": "fp8_ds_mla",
+        "source": {
+          "kind": "document",
+          "document": "scenario",
+          "field": "engine.kv_cache_dtype"
+        }
+      },
+      {
+        "field": "scenario.pools.prefill.engine.sequence_parallel_moe",
+        "value": "false",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.sequence_parallel_moe"
+        }
+      },
+      {
+        "field": "scenario.pools.prefill.engine.tensor_parallel_width",
+        "value": "8",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.tensor_parallel_width"
+        }
+      },
+      {
+        "field": "workload.num_requests",
+        "value": "30",
+        "source": {
+          "kind": "command_line",
+          "flag": "num-requests"
+        }
+      },
+      {
+        "field": "workload.output.tokens",
+        "value": "512",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens"
+        }
+      },
+      {
+        "field": "workload.output.tokens_max",
+        "value": "7000",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-max"
+        }
+      },
+      {
+        "field": "workload.output.tokens_min",
+        "value": "2",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-min"
+        }
+      },
+      {
+        "field": "workload.output.tokens_stdev",
+        "value": "256",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-stdev"
+        }
+      },
+      {
+        "field": "workload.prefix_tokens",
+        "value": "0",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prefix-tokens"
+        }
+      },
+      {
+        "field": "workload.preset",
+        "value": "distribution",
+        "source": {
+          "kind": "flag_default",
+          "flag": "workload"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens",
+        "value": "512",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_max",
+        "value": "7000",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-max"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_min",
+        "value": "2",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-min"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_stdev",
+        "value": "256",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-stdev"
+        }
+      },
+      {
+        "field": "workload.rate",
+        "value": "4",
+        "source": {
+          "kind": "command_line",
+          "flag": "rate"
+        }
+      },
+      {
+        "field": "workload.timeout_s",
+        "value": "300",
+        "source": {
+          "kind": "flag_default",
+          "flag": "timeout"
+        }
       }
     ]
   },
@@ -1833,6 +2192,44 @@
         "busy_share": 0.265480695941263,
         "cache_hit_rate": 0,
         "cache_hit_rate_whole_run": 0,
+        "class_shares": {
+          "decode": {
+            "seconds": 27.068664000000105,
+            "shares": {
+              "collectives": 0.033669,
+              "dense_gemm": 0.09416,
+              "elementwise": 8.6e-05,
+              "grouped_moe": 0.400124,
+              "mla_attention": 0.116498,
+              "uncovered_host": 0.355463
+            },
+            "steps": 1369
+          },
+          "mixed": {
+            "seconds": 0.654733,
+            "shares": {
+              "collectives": 0.033565,
+              "dense_gemm": 0.083705,
+              "elementwise": 0.000115,
+              "grouped_moe": 0.467367,
+              "mla_attention": 0.103939,
+              "uncovered_host": 0.31131
+            },
+            "steps": 29
+          },
+          "prefill": {
+            "seconds": 1.8907580000000002,
+            "shares": {
+              "collectives": 0.157223,
+              "dense_gemm": 0.078431,
+              "elementwise": 0.001595,
+              "grouped_moe": 0.476348,
+              "mla_attention": 0.058145,
+              "uncovered_host": 0.228257
+            },
+            "steps": 31
+          }
+        },
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.24795938128154246,
         "engine_admissions": 30,
@@ -1900,6 +2297,20 @@
           "length_capped_requests": 0,
           "measured_window": {
             "busy_share": 0.012722674869589364,
+            "class_shares": {
+              "prefill": {
+                "seconds": 0.35480100000000003,
+                "shares": {
+                  "collectives": 0.138392,
+                  "dense_gemm": 0.077765,
+                  "elementwise": 0.001376,
+                  "grouped_moe": 0.51328,
+                  "mla_attention": 0.063598,
+                  "uncovered_host": 0.20559
+                },
+                "steps": 7
+              }
+            },
             "decode_busy_share": 0,
             "e2e_mean_ms": 11652.745428571428,
             "e2e_p50_ms": 12950.167,
@@ -1957,6 +2368,20 @@
           "length_capped_requests": 0,
           "measured_window": {
             "busy_share": 0.02460772819279431,
+            "class_shares": {
+              "prefill": {
+                "seconds": 0.686243,
+                "shares": {
+                  "collectives": 0.156357,
+                  "dense_gemm": 0.077544,
+                  "elementwise": 0.001587,
+                  "grouped_moe": 0.490364,
+                  "mla_attention": 0.057686,
+                  "uncovered_host": 0.216462
+                },
+                "steps": 11
+              }
+            },
             "decode_busy_share": 0,
             "e2e_mean_ms": 7799.355454545454,
             "e2e_p50_ms": 5944.581,
@@ -2014,6 +2439,20 @@
           "length_capped_requests": 0,
           "measured_window": {
             "busy_share": 0.029950734556695637,
+            "class_shares": {
+              "prefill": {
+                "seconds": 0.835245,
+                "shares": {
+                  "collectives": 0.168054,
+                  "dense_gemm": 0.07863,
+                  "elementwise": 0.001721,
+                  "grouped_moe": 0.453799,
+                  "mla_attention": 0.054679,
+                  "uncovered_host": 0.243117
+                },
+                "steps": 12
+              }
+            },
             "decode_busy_share": 0,
             "e2e_mean_ms": 12527.466416666666,
             "e2e_p50_ms": 11962.795,
@@ -2071,6 +2510,44 @@
           "length_capped_requests": 0,
           "measured_window": {
             "busy_share": 0.9946416461459727,
+            "class_shares": {
+              "decode": {
+                "seconds": 27.068664000000105,
+                "shares": {
+                  "collectives": 0.033669,
+                  "dense_gemm": 0.09416,
+                  "elementwise": 8.6e-05,
+                  "grouped_moe": 0.400124,
+                  "mla_attention": 0.116498,
+                  "uncovered_host": 0.355463
+                },
+                "steps": 1369
+              },
+              "mixed": {
+                "seconds": 0.654733,
+                "shares": {
+                  "collectives": 0.033565,
+                  "dense_gemm": 0.083705,
+                  "elementwise": 0.000115,
+                  "grouped_moe": 0.467367,
+                  "mla_attention": 0.103939,
+                  "uncovered_host": 0.31131
+                },
+                "steps": 29
+              },
+              "prefill": {
+                "seconds": 0.014469,
+                "shares": {
+                  "collectives": 0.034918,
+                  "dense_gemm": 0.125303,
+                  "elementwise": 1.3e-05,
+                  "grouped_moe": 0.207676,
+                  "mla_attention": 0.146325,
+                  "uncovered_host": 0.485766
+                },
+                "steps": 1
+              }
+            },
             "decode_busy_share": 0.9918375251261698,
             "e2e_mean_ms": 10589.724166666667,
             "e2e_p50_ms": 10189.234,
@@ -2236,6 +2713,18 @@
             "Set": "blis-latency-kernel"
           }
         ],
+        "engine_assumptions": [
+          "all_reduce_message_limit = the custom lane for every message size: the engine runs a message above the custom kernel's size limit on NCCL; the pool's tensor-parallel all-reduce is priced from the custom lane at every size (inference-sim/inference-sim#2478)",
+          "attention_decode_rate_block_index_scores = absent: not in the scenario's coefficient sets: no measured decode form for the block_index_scores kernel, so it is priced with its attention kind's pair",
+          "attention_decode_rate_sparse_mla = absent: not in the scenario's coefficient sets: no per-kind decode rate for sparse_mla attention, so it is priced with the part-wide attention pair and any per-kind floor is not used",
+          "attention_prefill_rate_block_index_scores = absent: not in the scenario's coefficient sets: no measured prefill form for the block_index_scores kernel, so its prefill is priced with the part-wide prefill pair on its scoring FLOPs",
+          "attention_prefill_rate_sparse_mla = absent: not in the scenario's coefficient sets: no measured prefill form for sparse_mla attention, so its prefill is priced with the part-wide prefill pair on the attention FLOPs",
+          "compilation_config.cudagraph_mode = PIECEWISE: priced under the kernel's vLLM 0.31.0 policy (inference-sim/inference-sim#2626); vLLM 0.32.0 resolves the mode against the attention backend's cudagraph support and may run a lower mode or refuse this one, which the kernel does not see; the default mode and the capture sizes agree with 0.32.0",
+          "engine_version = 0.31.0: the scenario declares vLLM 0.34.0+0fda86a35419 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
+          "fabric_bandwidth_efficiency = 1: the scenario's coefficient sets carry no fabric_bandwidth_efficiency scoped to fabric ib-400g, so every byte that crosses it is priced at the catalog's nominal line rate",
+          "max_cudagraph_capture_size = 512: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the interface default: one shared token ladder up to 512 (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
+          "nontorch_in_budget_bytes_8rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it"
+        ],
         "evidence_source": "kernel",
         "evidenced": 124,
         "fallback_or_assumed": [
@@ -2633,8 +3122,11 @@
           }
         ],
         "memory": {
+          "aggregate_blocks": 11586,
           "block_size_tokens": 64,
           "cuda_graph_in_budget": true,
+          "data_parallel": 1,
+          "engine": "vllm",
           "gpus_per_replica": 8,
           "kv_blocks": 11586,
           "kv_bytes_per_block": 3274752,
@@ -2650,6 +3142,7 @@
             "kv_pool_bytes": 37945988539,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 0,
             "weights_bytes": 95287487040
           },
           "per_replica": {
@@ -2663,6 +3156,7 @@
             "kv_pool_bytes": 303567908312,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 0,
             "weights_bytes": 762299896320
           }
         },
@@ -2691,6 +3185,10 @@
           "dbo-thresholds-stated-when-enabled",
           "dcp-comm-backend-known",
           "dcp-divides-tp",
+          "dcp-gqa-heads",
+          "dcp-nvfp4-latent-cache",
+          "dcp-speculation",
+          "dcp-window-groups",
           "engram-config-valid",
           "engram-excludes-dbo",
           "engram-residency-default",
@@ -2704,13 +3202,11 @@
           "mamba-cache-mode-matches-model",
           "max-model-len-within-context-window",
           "mla-prefill-backend-known",
-          "model-sequence-parallel-collectives",
           "moe-ep-backend-binds-passthrough",
           "moonep-requirements",
           "offload-spec-known",
           "quantization-known",
           "qwen4-exp-qsa-backend",
-          "sequence-parallel-architecture-known",
           "sequence-parallel-moe-implied"
         ],
         "total": 176
@@ -2799,6 +3295,18 @@
             "Set": "blis-latency-kernel"
           }
         ],
+        "engine_assumptions": [
+          "all_reduce_message_limit = the custom lane for every message size: the engine runs a message above the custom kernel's size limit on NCCL; the pool's tensor-parallel all-reduce is priced from the custom lane at every size (inference-sim/inference-sim#2478)",
+          "attention_decode_rate_block_index_scores = absent: not in the scenario's coefficient sets: no measured decode form for the block_index_scores kernel, so it is priced with its attention kind's pair",
+          "attention_decode_rate_sparse_mla = absent: not in the scenario's coefficient sets: no per-kind decode rate for sparse_mla attention, so it is priced with the part-wide attention pair and any per-kind floor is not used",
+          "attention_prefill_rate_block_index_scores = absent: not in the scenario's coefficient sets: no measured prefill form for the block_index_scores kernel, so its prefill is priced with the part-wide prefill pair on its scoring FLOPs",
+          "attention_prefill_rate_sparse_mla = absent: not in the scenario's coefficient sets: no measured prefill form for sparse_mla attention, so its prefill is priced with the part-wide prefill pair on the attention FLOPs",
+          "compilation_config.cudagraph_mode = PIECEWISE: priced under the kernel's vLLM 0.31.0 policy (inference-sim/inference-sim#2626); vLLM 0.32.0 resolves the mode against the attention backend's cudagraph support and may run a lower mode or refuse this one, which the kernel does not see; the default mode and the capture sizes agree with 0.32.0",
+          "engine_version = 0.31.0: the scenario declares vLLM 0.34.0+0fda86a35419 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
+          "fabric_bandwidth_efficiency = 1: the scenario's coefficient sets carry no fabric_bandwidth_efficiency scoped to fabric ib-400g, so every byte that crosses it is priced at the catalog's nominal line rate",
+          "max_cudagraph_capture_size = 512: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the interface default: one shared token ladder up to 512 (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
+          "nontorch_in_budget_bytes_8rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it"
+        ],
         "evidence_source": "kernel",
         "evidenced": 124,
         "fallback_or_assumed": [
@@ -3196,8 +3704,11 @@
           }
         ],
         "memory": {
+          "aggregate_blocks": 11586,
           "block_size_tokens": 64,
           "cuda_graph_in_budget": true,
+          "data_parallel": 1,
+          "engine": "vllm",
           "gpus_per_replica": 8,
           "kv_blocks": 11586,
           "kv_bytes_per_block": 3274752,
@@ -3213,6 +3724,7 @@
             "kv_pool_bytes": 37945988539,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 0,
             "weights_bytes": 95287487040
           },
           "per_replica": {
@@ -3226,6 +3738,7 @@
             "kv_pool_bytes": 303567908312,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 0,
             "weights_bytes": 762299896320
           }
         },
@@ -3254,6 +3767,10 @@
           "dbo-thresholds-stated-when-enabled",
           "dcp-comm-backend-known",
           "dcp-divides-tp",
+          "dcp-gqa-heads",
+          "dcp-nvfp4-latent-cache",
+          "dcp-speculation",
+          "dcp-window-groups",
           "engram-config-valid",
           "engram-excludes-dbo",
           "engram-residency-default",
@@ -3267,13 +3784,11 @@
           "mamba-cache-mode-matches-model",
           "max-model-len-within-context-window",
           "mla-prefill-backend-known",
-          "model-sequence-parallel-collectives",
           "moe-ep-backend-binds-passthrough",
           "moonep-requirements",
           "offload-spec-known",
           "quantization-known",
           "qwen4-exp-qsa-backend",
-          "sequence-parallel-architecture-known",
           "sequence-parallel-moe-implied"
         ],
         "total": 176

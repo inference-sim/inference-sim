@@ -70,7 +70,6 @@ func TestEachParallelismBeyondTensorAndDataIsRefusedOnItsOwn(t *testing.T) {
 		"pp":  func(p *deployment.Parallelism) { p.PP = 2 },
 		"dcp": func(p *deployment.Parallelism) { p.DCP = 2 },
 		"pcp": func(p *deployment.Parallelism) { p.PCP = 2 },
-		"ep":  func(p *deployment.Parallelism) { p.EnableExpertParallel = true },
 	} {
 		d := pool(t, 8, "mem_fraction_static: 0.82\n")
 		mutate(&d.Pools[0].Parallel)
@@ -123,7 +122,7 @@ func TestTheGraphDecidesWhetherTheExpertsAndTheRecurrentLayersAreLowered(t *test
 	for i := range dense.LayerKinds {
 		// Dropping nodes would break the edge indices, so replace them by an op the lowering ignores.
 		for j, n := range dense.LayerKinds[i].Nodes {
-			if n.Op == model.OpGroupedGEMM {
+			if n.Op == model.OpGroupedGEMM || n.Op == model.OpAll2All {
 				dense.LayerKinds[i].Nodes[j].Op = model.OpGEMM
 			}
 		}
@@ -241,7 +240,8 @@ func TestCudaGraphBackendsAreLoweredToThePlansWords(t *testing.T) {
 		{"full decode, full prefill", cudaGraphs("full", "full", []int{1, 8}, []int{16}), want{plan.LaunchGraph, plan.LaunchGraph, []int{1, 8}, 16}, false, false},
 		{"no graphs", cudaGraphs("none", "none", nil, nil), want{plan.LaunchEager, plan.LaunchEager, nil, 0}, false, false},
 		{"no decode graph, a prefill graph", cudaGraphs("none", "full", nil, []int{16}), want{}, true, false},
-		{"no decode graph, a breakable prefill graph", cudaGraphs("none", "breakable", nil, []int{16}), want{}, true, false},
+		// A prefill server of a P/D pair disables its decode graphs and keeps its breakable prefill ones (cuda_graph_hook.py:655-663@c4af57ff).
+		{"no decode graph, a breakable prefill graph", cudaGraphs("none", "breakable", nil, []int{16}), want{plan.LaunchEager, plan.LaunchPiecewise, nil, 16}, false, false},
 		{"a breakable decode graph", cudaGraphs("breakable", "none", []int{1}, nil), want{}, true, false},
 		{"a decode graph that captures no size", cudaGraphs("full", "none", []int{128}, nil), want{}, false, true},
 		{"a prefill graph that captures no size", cudaGraphs("full", "full", []int{1}, nil), want{plan.LaunchGraph, plan.LaunchGraph, []int{1}, 1}, false, false},

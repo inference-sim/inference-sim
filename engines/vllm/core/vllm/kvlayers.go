@@ -34,6 +34,8 @@ type KVLayerRun struct {
 	Alignment       int    `yaml:"alignment,omitempty"`
 	StrideAlignment int    `yaml:"stride_alignment,omitempty"`
 	BoundedReplay   bool   `yaml:"bounded_replay,omitempty"`
+	// BlockOutermost marks a layer whose backend supports block-outermost layouts only (kv.Layer).
+	BlockOutermost bool `yaml:"block_outermost,omitempty"`
 	// Draft marks a drafter's layers (KVCacheSpec.is_draft, vllm/v1/kv_cache_interface.py:215
 	// @4ba787ec): the groups holding them are the drafter's (kv.GroupOptions.TagDraftGroups).
 	Draft bool `yaml:"draft,omitempty"`
@@ -73,7 +75,7 @@ func KVGroupsWith(runs []KVLayerRun, o kv.GroupOptions) ([]kv.Group, error) {
 }
 
 // KVPoolBlocks is the KV pool's block count over the layers' KV cache groups, as
-// get_kv_cache_config_from_groups sizes it (vllm/v1/core/kv_cache_planning.py:676-682@4ba787ec):
+// get_kv_cache_config_from_groups sizes it (vllm/v1/core/kv_cache_planning.py:669-675@0fda86a3):
 // availableBytes, the memory the KV cache may take, over the widest group's bytes per block
 // (kv.PoolBytesPerBlock).
 //
@@ -82,7 +84,7 @@ func KVGroupsWith(runs []KVLayerRun, o kv.GroupOptions) ([]kv.Group, error) {
 // every layer's page, block_size x the layers' elements a token x each layer's dtype bytes. A
 // layer that states its element size keeps it -- MiniMax-M3's indexer key cache, whose dtype is
 // attention_config.indexer_kv_dtype rather than the cache dtype (bf16 unless stated,
-// vllm/models/minimax_m3/nvidia/model.py:505-509@4ba787ec) -- and the others share what remains
+// vllm/models/minimax_m3/nvidia/model.py:960-964@0fda86a3) -- and the others share what remains
 // of kernelPerBlock. One group of every layer is then kernelPerBlock exactly, so it keeps the
 // memory model's count. A remainder that is not a whole number of bytes for each of the other
 // layers' elements is refused, naming both, rather than sized from a guessed dtype. Layers that
@@ -99,7 +101,7 @@ func KVPoolBlocks(runs []KVLayerRun, disableHybrid bool, blockSize int, kernelPe
 // KV cache group's (kv.PoolBytesPerBlock), with the layers' element sizes resolved from
 // kernelPerBlock as KVPoolBlocks resolves them. It is the worker_kv_bytes_per_block an
 // OffloadingConnector sizes its CPU tier from (the KV tensor's bytes over its blocks,
-// vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:174-185@4ba787ec).
+// vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:158-169@0fda86a3).
 func KVPoolBytesPerBlock(runs []KVLayerRun, disableHybrid bool, blockSize int, kernelPerBlock int64) (int64, error) {
 	layers, err := KVLayers(runs)
 	if err != nil {
@@ -280,7 +282,7 @@ func KVLayers(runs []KVLayerRun) ([]kv.Layer, error) {
 			layers = append(layers, kv.Layer{Spec: spec, Window: r.SlidingWindow, KVHeads: r.NumKVHeads,
 				HeadSize: r.HeadSize, BlockSize: r.BlockSize, TokensPerState: r.TokensPerState,
 				StateBytes: r.StateBytes, ElemBytes: r.ElemBytes, Alignment: r.Alignment,
-				StrideAlignment: r.StrideAlignment, BoundedReplay: r.BoundedReplay, Draft: r.Draft,
+				StrideAlignment: r.StrideAlignment, BoundedReplay: r.BoundedReplay, Draft: r.Draft, BlockOutermost: r.BlockOutermost,
 				PageSizePadded: r.PageSizePadded, MambaCacheMode: r.MambaCacheMode,
 				NumSpeculativeBlocks: r.NumSpeculativeBlocks, NumPrefillCheckpointBlocks: r.NumPrefillCheckpointBlocks,
 				PrefillCheckpointAlignment: r.PrefillCheckpointAlignment})
@@ -335,7 +337,7 @@ func checkKVLayersFit(c Config, blockSize, maxModelLen, inFlight, prefillLookahe
 		perBlock = c.KVAvailableBytes / int64(c.NumGPUBlocks)
 	}
 	limits := kv.RequestLimits{MaxModelLen: maxModelLen, MaxInFlightTokens: inFlight,
-		ExtraRetained: max(0, prefillLookahead-1)}
+		ExtraRetained: max(0, prefillLookahead-1), DCP: c.DecodeContextParallelSize}
 	if err := kv.CheckEnoughKVCacheMemory(layers, o, blockSize, limits, int64(c.NumGPUBlocks), perBlock,
 		c.KVAvailableBytes); err != nil {
 		return fmt.Errorf("vllm: %w", err)
@@ -360,7 +362,7 @@ func kvCapacityOf(c Config, blockSize, maxModelLen, inFlight, prefillLookahead i
 	o := kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager != nil && *c.DisableHybridKVCacheManager,
 		TagDraftGroups: TagsDraftGroups(method)}
 	limits := kv.RequestLimits{MaxModelLen: maxModelLen, MaxInFlightTokens: inFlight,
-		ExtraRetained: max(0, prefillLookahead-1)}
+		ExtraRetained: max(0, prefillLookahead-1), DCP: c.DecodeContextParallelSize}
 	cp, err := kv.KVCapacity(layers, o, blockSize, limits, int64(c.NumGPUBlocks))
 	if err != nil {
 		return kv.Capacity{}, fmt.Errorf("vllm: kv_layers: %w", err)

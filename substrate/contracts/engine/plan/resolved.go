@@ -60,6 +60,38 @@ type CacheFormat struct {
 	// TrackingSlots is, under RecurrentTracked, how many slots beside its working slot a request
 	// holds to snapshot its state for the prefix cache; it is 0 under every other word.
 	TrackingSlots int
+	// WindowHolds states, for each window ring the pool's graph names (model.WindowRings), how many
+	// pages one request holds in it, in the cases the cost model reads without a request in hand.
+	// How many pages an engine lets a request hold is its KV manager's rule (X3), so the cost model
+	// reads the count and derives none (SUB-6). A ring with no entry is refused.
+	WindowHolds []WindowHold
+	// Paging states the page the engine's attention backends give each cache the model's graph names
+	// that they fix the page of, by the cache's name: its tokens and the alignment its page's bytes
+	// round up to (SUB-15). A cache with no entry takes the engine's block size and no padding.
+	Paging []CachePaging
+}
+
+// CachePaging is the page of one owned cache of the pool's model graph.
+type CachePaging struct {
+	// Cache is the cache's name in the graph.
+	Cache string
+	// BlockSize is the tokens one page holds, and PageAlignment the byte multiple a page's size
+	// rounds up to; zero is the engine's block size, and no padding.
+	BlockSize, PageAlignment int
+}
+
+// WindowHold is the pages one request holds in one window ring (a window of Window tokens in
+// pages of Block tokens, zero for the engine's block), where the request's context reaches the
+// engine's maximum model length.
+type WindowHold struct {
+	Window, Block int
+	// Steady is the pages of a decoding request: one token plus every drafted token in flight. A
+	// ring that holds none is refused, because its bytes would be free.
+	Steady int
+	// Admission is the pages the engine reserves at admission, for the most tokens in flight at
+	// once, with no tokens retained for a drafter. AdmissionRetained is the same where the
+	// deployment speculates and the drafter retains tokens.
+	Admission, AdmissionRetained int
 }
 
 // RecurrentStates is how many states a recurrent layer keeps for one request.
@@ -144,6 +176,11 @@ var (
 var (
 	ExpertsTriton            = KernelImpl{Variant: "fused_moe_kernel"}
 	ExpertsFlashInferCutlass = KernelImpl{Library: "flashinfer", Variant: "cutlass_fused_moe"}
+	// ExpertsFlashInferTRTLLMMXFP4 is FlashInfer's TRT-LLM routed MoE on MXFP4 weights with MXFP8
+	// activations (trtllm_fp4_block_scale_routed_moe), which SGLang's flashinfer_mxfp4 runner and vLLM's
+	// TrtLlmMxfp4ExpertsModular both call on a compute-capability-10 part. The registry measures its
+	// ramp and floor on those parts (gemm_*_mxfp4_grouped_trtllm).
+	ExpertsFlashInferTRTLLMMXFP4 = KernelImpl{Library: "flashinfer", Variant: "trtllm_fp4_block_scale_routed_moe"}
 )
 
 // CollectivePlan says which collectives a layer runs, where the engine decides it.
@@ -161,6 +198,20 @@ type CollectivePlan struct {
 	// Unstated is read from ReportedSettings.SMAllReduce: true is AllReduceCustom, false is
 	// AllReduceNCCL, which is what an engine that predates this field states.
 	AllReduce AllReduceBackend
+	// MoEGroupWidth is how many ranks an MoE layer's dispatch and combine span, where the engine
+	// runs the MoE over a group wider than the expert-parallel group (a data-parallel MoE with
+	// expert parallelism off shares its experts across the data-parallel ranks). Zero, or a width
+	// below the expert-parallel width, is the expert-parallel width. Which ranks an engine's MoE
+	// spans is the engine's lowering of the layout (X3), so the cost model reads the width and
+	// derives none (SUB-6).
+	MoEGroupWidth int
+	// MoEDispatches is true when an MoE layer runs a dispatch and combine at all. False is the
+	// layer whose experts see every token already, so the tensor-parallel all-reduce is the only
+	// collective it runs.
+	MoEDispatches bool
+	// MoERoutedAll2All is true when the dispatch moves each token's top-k-selected bytes point to
+	// point, rather than gathering every rank's tokens. It is false whenever MoEDispatches is.
+	MoERoutedAll2All bool
 	// Runs states, for each collective node of the pool's model graph, whether the engine
 	// runs it under this layout. Which collectives an engine's layers launch -- an all-reduce
 	// where the layout is tensor-parallel, an all-gather and reduce-scatter where its
@@ -352,6 +403,32 @@ func (p PoolPlan) ValidateResolved() error {
 			}
 		}
 	}
+	for i, c := range p.Cache.Paging {
+		switch {
+		case c.Cache == "":
+			bad = append(bad, fmt.Sprintf("Cache.Paging[%d] names no cache", i))
+		case c.BlockSize < 0 || c.PageAlignment < 0:
+			bad = append(bad, fmt.Sprintf("Cache.Paging[%d] (%s) states a negative size", i, c.Cache))
+		}
+		for j := range i {
+			if p.Cache.Paging[j].Cache == c.Cache {
+				bad = append(bad, fmt.Sprintf("Cache.Paging[%d] names cache %q, which Cache.Paging[%d] already does", i, c.Cache, j))
+			}
+		}
+	}
+	for i, l := range p.Sharding {
+		switch {
+		case l.Section == "" || l.Op == "" || l.Position < 0:
+			bad = append(bad, fmt.Sprintf("Sharding[%d] names no section or no op, or a negative position", i))
+		case l.TP == TPDefault || !l.TP.ValidFor(l.Op):
+			bad = append(bad, fmt.Sprintf("Sharding[%d] states the layout %q for a %s node, which is not a layout it accepts", i, l.TP, l.Op))
+		}
+		for j := range i {
+			if o := p.Sharding[j]; o.Section == l.Section && o.Position == l.Position {
+				bad = append(bad, fmt.Sprintf("Sharding[%d] names position %d of %q, which Sharding[%d] already does", i, l.Position, l.Section, j))
+			}
+		}
+	}
 	for i, r := range p.Collectives.Runs {
 		switch {
 		case r.Section == "" || r.Op == "":
@@ -414,6 +491,10 @@ type EncoderRun struct {
 	Resident bool
 	// Mode is how a resident tower divides over the pool's tensor-parallel ranks.
 	Mode EncoderMode
+	// Sharding is how the engine divides each node of the priced tower across the ranks, for the
+	// nodes it states a layout for, by the tower's part: Section is "embedding", "layer:<kind id>"
+	// or "projector". An absent entry is replicated.
+	Sharding []NodeLayout
 }
 
 // EncoderMode is how the engine divides a tower over the tensor-parallel ranks.

@@ -49,8 +49,8 @@ import (
 )
 
 // eosToken is the token the engine samples for a request's last assigned output token, which
-// stops it as vLLM's check_stop does (vllm/v1/core/sched/utils.py:104-107@4ba787ec). It is the
-// shared GPU mock's (tests/v1/core/utils.py:49@4ba787ec) and outside every prompt's
+// stops it as vLLM's check_stop does (vllm/v1/core/sched/utils.py:104-107@0fda86a3). It is the
+// shared GPU mock's (tests/v1/core/utils.py:54@0fda86a3) and outside every prompt's
 // vocabulary an engine.Request can carry, so a prompt token can never stop a request.
 const eosToken = int64(1) << 40
 
@@ -326,7 +326,7 @@ func histogramBounds(maxModelLen int) []metrics.Bucketed {
 	return out
 }
 
-// build125 is build_1_2_5_buckets (vllm/v1/metrics/buckets.py:172-203@4ba787ec).
+// build125 is build_1_2_5_buckets (vllm/v1/metrics/buckets.py:172-203@0fda86a3).
 func build125(maxValue int) []float64 {
 	var out []float64
 	for scale := 1; ; scale *= 10 {
@@ -355,7 +355,7 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 	}
 	maxLen := e.maxModelLen()
 	// The input processor refuses an empty prompt, and one that leaves no room for an output
-	// token (vllm/v1/engine/input_processor.py:565-602@4ba787ec).
+	// token (vllm/v1/engine/input_processor.py:579-616@0fda86a3).
 	if len(r.Prompt) == 0 {
 		return fmt.Errorf("vllm: request %s: the prompt cannot be empty", r.ID)
 	}
@@ -373,7 +373,7 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 	if len(r.Output) == 0 {
 		return fmt.Errorf("vllm: request %s has no assigned output: a generating request samples at least one token", r.ID)
 	}
-	// An unset max_tokens generates up to max_model_len (input_processor.py:476-480@4ba787ec).
+	// An unset max_tokens generates up to max_model_len (input_processor.py:490-494@0fda86a3).
 	maxTokens := r.MaxOutputTokens
 	if maxTokens <= 0 {
 		maxTokens = maxLen - len(r.Prompt)
@@ -400,7 +400,7 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 	if r.Adapter != "" {
 		if e.maxLoRAs == 0 {
 			// The input processor refuses an adapter when LoRA is off
-			// (vllm/v1/engine/input_processor.py:278-286@4ba787ec).
+			// (vllm/v1/engine/input_processor.py:267-275@0fda86a3).
 			return fmt.Errorf("vllm: request %s names adapter %q but LoRA is not enabled (max_loras unset)", r.ID, r.Adapter)
 		}
 		// The LoRA block key keys the hash on the adapter's name and path (loraExtraKey).
@@ -418,11 +418,11 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 }
 
 // loraExtraKey is the LoRA component of a block's hash key: ("lora", lora_name, lora_path), what
-// _gen_lora_extra_hash_keys returns (vllm/v1/core/kv_cache_utils.py:590-607@4ba787ec, the key added
-// to a block's extras at :658). vLLM keys on the name and the path, not on lora_int_id, so
+// _gen_lora_extra_hash_keys returns (vllm/v1/core/kv_cache_utils.py:580-597@0fda86a3, the key added
+// to a block's extras at :648). vLLM keys on the name and the path, not on lora_int_id, so
 // re-pointing a name at another adapter does not hit the blocks computed with the first.
 //
-// A LoRARequest always has a path (vllm/lora/request.py:41-42@4ba787ec). An engine.Request from a
+// A LoRARequest always has a path (vllm/lora/request.py:41-42@0fda86a3). An engine.Request from a
 // host that supplies none gets the name in its place: which blocks hit is then unchanged (the key
 // is per adapter either way), but the hash a KV event publishes differs from vLLM's, and
 // docs/feature-matrix.md ("KV events") says so for that case.
@@ -434,7 +434,7 @@ func loraExtraKey(name, path string) []kv.ExtraKey {
 }
 
 // loraID is a stable positive lora_int_id per adapter name, in order of first use
-// (vllm/lora/request.py:25, 38-39@4ba787ec requires one above zero).
+// (vllm/lora/request.py:25, 38-39@0fda86a3 requires one above zero).
 func (e *Engine) loraID(name string) int {
 	if e.adapters == nil {
 		e.adapters = map[string]int{}
@@ -1063,7 +1063,7 @@ func (e *Engine) TransferDone(id engine.TransferID, ok bool, now engine.Time) er
 // not keep the engine polling (the wake protocol's "with no new input").
 //
 // Offload jobs in flight do not keep it polling either: vLLM's loop steps every millisecond while
-// has_pending_push_work holds has_requests true (core.py:1688-1693@4ba787ec), but those steps
+// has_pending_push_work holds has_requests true (core.py:1892-1897@0fda86a3), but those steps
 // change nothing until a job's completion is reported, and the simulator steps the engine at the
 // TransferDone that reports it. A schedule's flushed jobs and the completions reported before it
 // are taken by its own applied output, so none waits for a poll.
@@ -1109,7 +1109,7 @@ func (e *Engine) inFlight(id string) bool {
 // request wait for an instant; the one wake is its engine loop's poll after a schedule that ran
 // nothing while requests remain and no batch is in flight (idlePollUs), such as a schedule whose
 // only running request preempted itself, which skips the WAITING phase
-// (vllm/v1/core/sched/scheduler.py:1050@4ba787ec) that the next schedule then runs.
+// (vllm/v1/core/sched/scheduler.py:1041@0fda86a3) that the next schedule then runs.
 func (e *Engine) NextWake(now engine.Time) (engine.Time, bool) {
 	at, ok := engine.Time(0), false
 	if e.idleWake > now && len(e.pending) == 0 {
@@ -1155,7 +1155,7 @@ func (e *Engine) Snapshot() engine.State {
 
 // KVCacheCapacity is the KV cache size this engine core logs at start-up, "GPU KV cache size: N
 // tokens, Maximum concurrency for M tokens per request: Cx" (update_kv_cache_capacity,
-// vllm/v1/core/kv_cache_utils.py:1136-1154@4ba787ec). It is not the pool's blocks times the block
+// vllm/v1/core/kv_cache_utils.py:1112-1130@0fda86a3). It is not the pool's blocks times the block
 // size (Snapshot): a request holds blocks in every KV cache group of a hybrid model, so the pool
 // holds that many requests' worth of max_model_len tokens, which the log prints. It is the zero
 // Capacity when the pool's size is not stated. It is not part of the engine contract: a simulator
@@ -1211,7 +1211,7 @@ func (e *Engine) indexable(evs []kv.Event) []kv.Event {
 }
 
 // kvEvents is the scheduler's KV events in the contract's form: a hash is vLLM's published
-// 64-bit integer (maybe_convert_block_hash, vllm/v1/core/kv_cache_utils.py:82-85@4ba787ec),
+// 64-bit integer (maybe_convert_block_hash, vllm/v1/core/kv_cache_utils.py:80-83@0fda86a3),
 // written in decimal, one event per block. Each stored block carries what vLLM's BlockStored
 // reports about it: the adapter's name and id, the extra keys that keyed its hash (the adapter's
 // ("lora", name, path) on every block, the cache salt, a plain string, on the request's first), and

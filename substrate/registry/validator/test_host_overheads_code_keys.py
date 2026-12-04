@@ -26,14 +26,30 @@ CURRENT = yaml.safe_load((REG / "coefficients" / "cost-model-host-overheads.yaml
 HOST = {"host_admission_per_request", "host_admission_per_token", "host_admission_per_token_rust_frontend",
         "host_output_token", "host_completion", "host_step_per_request"}
 GRAPHS = {"host_launch_eager_per_layer", "host_launch_eager_per_kernel", "host_launch_per_kernel",
-          "host_replay_graph_per_step"}
+          "host_launch_blocking_per_kernel", "host_replay_graph_per_step"}
 
 
 # Entries the file gained after the snapshot was taken. Each is checked by the other tests here (keyed,
 # scoped to its chips' host CPU) but has no snapshot value to be carried unchanged from.
 ADDED_AFTER_SNAPSHOT = {
+    ("host_admission_per_request", ("a100-80", "a100-sxm", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), (), "assumed"):
+        "SGLang's 40 ms on every part but B200, split from vLLM's entry when SGLang's B200 value was measured",
+    ("host_admission_per_request", ("b200",), (), "calibrated"):
+        "SGLang's admission delay on B200, fitted on fit-role concurrency-1 units only",
     ("host_launch_eager_per_kernel", ("h200",), ("deepseek-v4-pro",), "calibrated"):
         "row 29: DeepSeek-V4-Pro's uncompiled prefill dispatch on H200, fitted on fit-role units only",
+    ("host_launch_blocking_per_kernel", ("h200",), ("kimi-k3",), "calibrated"):
+        "the launch round trip of a run that states CUDA_LAUNCH_BLOCKING=1, calibrated on one Kimi-K3 H200 deployment, not held out",
+}
+
+
+# Entries measured on one engine's code state that engine's CodeID alone (a `# engine:` line in the
+# entry; scripts/emit_host_overheads_scope.py writes the key from it).
+ALL_PARTS = ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server")
+ENGINE_SCOPED = {
+    ("host_admission_per_request", ALL_PARTS, "assumed"): ["vllm"],
+    ("host_admission_per_request", tuple(p for p in ALL_PARTS if p != "b200"), "assumed"): ["sglang"],
+    ("host_admission_per_request", ("b200",), "calibrated"): ["sglang"],
 }
 
 
@@ -89,7 +105,8 @@ def test_every_entry_is_keyed_by_the_code_path_its_name_prices():
         name, body = _split(e)
         path = "host" if name in HOST else "graphs"
         assert name in HOST | GRAPHS, f"{name} is bound to no code path; bind it in coefficient.CodePathOf"
-        want = sorted(_code_id(eng, path) for eng in INPUT["engines"])
+        engines = ENGINE_SCOPED.get((name, tuple(body["scope"]["hardware"]), body["method"]), list(INPUT["engines"]))
+        want = sorted(_code_id(eng, path) for eng in engines)
         assert sorted(body["code_ids"]) == want, name
         seen.add(name)
     assert seen <= HOST | GRAPHS

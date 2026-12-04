@@ -341,6 +341,15 @@ func loadCatalogWorkloadEntries(root string) (int, []string) {
 		}
 		// A replay workload (https://github.com/inference-sim/blis-catalog/issues/34, e.g. agentx-mvp) is not a preset: blis-schemas'
 		// strict reader and its validator decide it, and `blis replay --workload-spec` reads it.
+		// A protocol (a benchmark client's rules) is read and checked by the same loader.
+		if w, err := blisschemas.LoadCatalogWorkload(path); err == nil && w.Protocol != nil {
+			if p := w.Protocol.Validate(); !p.OK() {
+				problems = append(problems, fmt.Sprintf("%s: protocol is not valid: %s", path, p.Error()))
+				continue
+			}
+			loaded++
+			continue
+		}
 		if w, err := blisschemas.LoadCatalogWorkload(path); err == nil && w.Replay != nil {
 			if p := w.Replay.Validate(); !p.OK() {
 				problems = append(problems, fmt.Sprintf("%s: replay workload is not valid: %s", path, p.Error()))

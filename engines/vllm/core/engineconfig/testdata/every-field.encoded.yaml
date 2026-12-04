@@ -37,6 +37,7 @@ prefill_schedule_interval: 2
 stream_interval: 4
 disable_hybrid_kv_cache_manager: false
 language_model_only: true
+cpu_offload_gb: 4
 max_model_len: auto
 kv_cache_memory_bytes: 123456789
 prefix_match_unit: 16
@@ -79,6 +80,7 @@ engram_config:
 dcp_comm_backend: ag_rs
 dcp_q_replicate: true
 cp_kv_cache_interleave_size: 2
+dcp_kv_cache_interleave_size: 2
 env:
     A_B: two
     VLLM_X: "1"

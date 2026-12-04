@@ -304,6 +304,7 @@
      9,
      35
     ],
+    "req_to_token_write": null,
     "seq_lens": [
      5,
      10,
@@ -313,7 +314,8 @@
      5,
      10,
      9
-    ]
+    ],
+    "swa": null
    },
    "cls": "PagedTokenToKVPoolAllocator",
    "i": "allocator",
@@ -404,9 +406,14 @@
   },
   {
    "args": {
+    "checkpoint_interval": 0,
+    "chunk_align": null,
     "chunk_size": 64,
+    "decode_retire_lag": 0,
+    "eviction_interval": 1,
     "input_tokens": 9,
     "max_new_tokens": 30,
+    "prefill_retire_lag": 0,
     "sliding_window_size": null,
     "token_capacity": 32
    },
@@ -461,26 +468,26 @@
  "cells": [],
  "kind": "direct",
  "provenance": {
-  "blis_sglang_commit": "9531e8d4266a63187092d17b18e8d02611188c3b",
-  "lockfile_sha256": "a3fb4e4773230faee4ffdd89437a96b2f3bfb3082e4be4cef4f44d44c66ed569",
-  "mock_version": "gpu-mock/9+f7e50518d4b2",
+  "blis_sglang_commit": "1be2d6dfdf06e8b71ec6b5d7c4794c5c0e6fb449",
+  "lockfile_sha256": "3570943ac9f0b37892b221b0017474b83b6ef55566e8efa0e59e3fc3ee07078f",
+  "mock_version": "gpu-mock/14+f57e296a2c55",
   "model": "none: the driver builds SGLang's pools and allocators from the sequence's pools block",
   "model_revision": "7ae557604adf67be50417f59c2c2f167def9a775",
   "oracle_inputs": {
-   "oracle/cache_interfaces.py": "eaa605e74915b2804a0a56dd1c30c7cfddf0f644f8771fd36418e53cdaf919e3",
-   "oracle/harness.json": "dad4a88c3b69c528ce64aea735f7de22c97eaf086b72a3876fc72fa853d4b268",
-   "oracle/mocks.json": "9782b21a0b9428d105a51cde9983b1554f456ef4e7f7ac11c73992f202104173",
-   "oracle/requirements.lock": "78509af9c3645c91d113a20795301a34f702394c83898a03b2f96bd28e0d19b9",
-   "oracle/run_pools.py": "b6694ebcb141874ffc8ee2d78636a47295724e3dbdd9ded7b89f6232c674bc1e",
-   "oracle/scenarios-pools/paged-allocator-sorted.json": "9e573358a2db4d47d31990286722a2c8c537d6cc3d07d3997e13e3d90e960857",
+   "oracle/cache_interfaces.py": "0097f2293d6c695b096deb387483c52a3b21c2e80077e7650bad726c543437a7",
+   "oracle/harness.json": "aaaefb50f9f2c41b066176dd361f92c6d460c73d7ec05ecf9b9ee21b917fdeb9",
+   "oracle/mocks.json": "34c91316ccb5eb0b530e7a63061fff7f6e52111a7b31696cae624c6899d17239",
+   "oracle/requirements.lock": "800ae40c627115119e8e011de073df8005a70924979f4a1597411c7768d9f807",
+   "oracle/run_pools.py": "8b3359802166abcbe77aa54cfb44f95168209c1621621c27dde20d5c518f42b5",
+   "oracle/scenarios-pools/paged-allocator-sorted.json": "b9e0465646086873d3fddb34968fcee5b2b394bce283b4dd604d7d0ed1f684db",
    "oracle/traces.py": "66d1818a2eb1b3d8bbfa3c5988bc088a8741798e46e536152ab368961bbd28a6"
   },
-  "platform": "linux-x86_64",
+  "platform": "darwin-x86_64",
   "python": "3.12.16",
-  "requirements_lock_sha256": "78509af9c3645c91d113a20795301a34f702394c83898a03b2f96bd28e0d19b9",
-  "scenario_sha256": "9e573358a2db4d47d31990286722a2c8c537d6cc3d07d3997e13e3d90e960857",
+  "requirements_lock_sha256": "800ae40c627115119e8e011de073df8005a70924979f4a1597411c7768d9f807",
+  "scenario_sha256": "b9e0465646086873d3fddb34968fcee5b2b394bce283b4dd604d7d0ed1f684db",
   "seed": 0,
-  "sglang_commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+  "sglang_commit": "c4af57ff93f301846fa1da4c31f8523c08c7510d",
   "tier": 2
  },
  "sizing": [

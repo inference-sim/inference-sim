@@ -19,7 +19,9 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/connector"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/evaluation"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/homes"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/kernelimpls"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/measurement"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
@@ -95,7 +97,7 @@ func LoadBundle(path string) (*scenario.Scenario, *deployment.Deployment, error)
 			return nil, nil, fmt.Errorf("%s is empty: a kernel needs a scenario and the "+
 				"deployment applied to it", path)
 		}
-		return nil, nil, fmt.Errorf("decoding the scenario in %s: %w", path, err)
+		return nil, nil, fmt.Errorf("decoding the scenario in %s: %w", path, homes.Annotate(err, homes.Scenario))
 	}
 
 	var dep deployment.Deployment
@@ -104,7 +106,7 @@ func LoadBundle(path string) (*scenario.Scenario, *deployment.Deployment, error)
 			return nil, nil, fmt.Errorf("%s holds a scenario but no deployment: the pools "+
 				"a kernel prices live in a second YAML document, separated by `---`", path)
 		}
-		return nil, nil, fmt.Errorf("decoding the deployment in %s: %w", path, err)
+		return nil, nil, fmt.Errorf("decoding the deployment in %s: %w", path, homes.Annotate(err, homes.Deployment))
 	}
 	if err := dec.Decode(&yaml.Node{}); !errors.Is(err, io.EOF) {
 		return nil, nil, fmt.Errorf("%s holds more than a scenario and a deployment: a third "+
@@ -277,7 +279,7 @@ func LoadWorkload(path string) (*workload.Shape, error) {
 		return nil, err
 	}
 	if w.Shape == nil {
-		return nil, fmt.Errorf("%s is a replay workload, not a shape; load it with LoadCatalogWorkload", path)
+		return nil, fmt.Errorf("%s is a replay or protocol workload, not a shape; load it with LoadCatalogWorkload", path)
 	}
 	return w.Shape, nil
 }
@@ -294,6 +296,12 @@ func LoadWorkloadSpec(path string) (*workload.Spec, error) {
 	return &s, nil
 }
 
+// LoadFrame reads a frame document (design §8.6). It does not validate; call Validate.
+func LoadFrame(path string) (*frame.Document, error) {
+	f, err := loadFile(path, frame.Parse)
+	return f, homes.Annotate(err, homes.Frame)
+}
+
 // LoadCatalogWorkload reads one catalog workloads/<name>.yaml in either form: a traffic
 // shape, or a replay workload when the file's top-level key is replay:. Both are named
 // from the path stem, and both decode strictly. A replay file may carry the catalog's
@@ -308,6 +316,9 @@ func ParseCatalogWorkload(path string, b []byte) (*workload.CatalogWorkload, err
 	var doc yaml.Node
 	if err := yaml.Unmarshal(b, &doc); err != nil {
 		return nil, fmt.Errorf("decoding %s: %w", path, err)
+	}
+	if topLevelKey(&doc, "protocol") {
+		return parseCatalogProtocol(path, &doc)
 	}
 	if err := validate.CheckNode(&doc, reflect.TypeOf(&catalogReplayFile{})); err != nil && topLevelKey(&doc, "replay") {
 		return nil, fmt.Errorf("decoding %s: %w", path, err)
@@ -342,6 +353,37 @@ func ParseCatalogWorkload(path string, b []byte) (*workload.CatalogWorkload, err
 	}
 	return &workload.CatalogWorkload{Replay: &workload.CatalogReplay{
 		Name: stem(path), ReplayDefinition: *f.Replay}}, nil
+}
+
+// parseCatalogProtocol decodes a workloads/<name>.yaml whose top-level key is protocol:, a
+// benchmark client's protocol. It decodes strictly, as a replay does, and accepts the catalog's
+// `_comment` provenance keys at the top level.
+func parseCatalogProtocol(path string, doc *yaml.Node) (*workload.CatalogWorkload, error) {
+	top := doc.Content[0]
+	if err := validate.RejectUnknownKeys(top, catalogProtocolFile{}, validate.IgnoreCatalogComments); err != nil {
+		return nil, fmt.Errorf("decoding %s: %w", path, err)
+	}
+	validate.StripCatalogComments(top)
+	clean, err := yaml.Marshal(top)
+	if err != nil {
+		return nil, fmt.Errorf("decoding %s: %w", path, err)
+	}
+	var f catalogProtocolFile
+	dec := yaml.NewDecoder(bytes.NewReader(clean))
+	dec.KnownFields(true)
+	if err := dec.Decode(&f); err != nil {
+		return nil, fmt.Errorf("decoding %s: %w", path, err)
+	}
+	if f.Protocol == nil {
+		return nil, fmt.Errorf("decoding %s: protocol: is empty", path)
+	}
+	return &workload.CatalogWorkload{Protocol: &workload.CatalogProtocol{
+		Name: stem(path), ProtocolDefinition: *f.Protocol}}, nil
+}
+
+// catalogProtocolFile is the catalog protocol file form.
+type catalogProtocolFile struct {
+	Protocol *workload.ProtocolDefinition `yaml:"protocol"`
 }
 
 // catalogReplayFile is the catalog replay file form.
@@ -491,7 +533,11 @@ func decodeStrict(path string, dst any) error {
 // convert exactly to its field, a non-finite number, a repeated key and a recursive alias
 // (validate.CheckNode).
 func decodeStrictBytes(path string, data []byte, dst any) error {
-	return validate.DecodeStrict(path, data, dst)
+	err := validate.DecodeStrict(path, data, dst)
+	if d, ok := homes.DocumentOf(dst); ok {
+		err = homes.Annotate(err, d)
+	}
+	return err
 }
 
 // loadFile reads path and decodes it with parse.

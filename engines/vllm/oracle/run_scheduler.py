@@ -28,6 +28,40 @@ import sys
 import traceback
 
 
+def at_pin() -> bool:
+    """Whether vLLM is read at a commit that has the per-layer manager configuration
+    (KVCacheLayerConfig) instead of the per-class KV specs (FullAttentionSpec and the others)."""
+    import vllm.v1.kv_cache_interface as kvi  # noqa: E402
+    return not hasattr(kvi, "FullAttentionSpec")
+
+
+def layer_configs_at_pin(cfg: dict) -> dict:
+    """The layers of a scenario as the pin states them: a KVCacheLayerConfig each (the manager's
+    configuration and the layer's spec), for the full-attention and latent-attention runs the DCP
+    scenarios use. The MLA layer states max_tp_shards 1 as the model's MLAAttention does."""
+    import torch  # noqa: E402
+    from vllm.v1.core.single_type_kv_cache_manager import FullAttentionManager  # noqa: E402
+    from vllm.v1.kv_cache_interface import AttentionSpec, MLAAttentionSpec  # noqa: E402
+
+    dtypes = {1: torch.uint8, 2: torch.bfloat16, 4: torch.float32}
+    out = {}
+    for r, run in enumerate(cfg["kv_layers"]):
+        for i in range(run["count"]):
+            kind = run["spec"]
+            if kind == "full":
+                spec = AttentionSpec(block_size=cfg["block_size"], num_kv_heads=run.get("num_kv_heads", 1),
+                                     head_size=run.get("head_size", 1), dtype=dtypes[run.get("elem_bytes", 4)])
+            elif kind == "mla":
+                spec = MLAAttentionSpec(block_size=run.get("block_size", cfg["block_size"]), num_kv_heads=1,
+                                        max_tp_shards=1, head_size=run["head_size"] if "head_size" in run else 1,
+                                        dtype=dtypes[run.get("elem_bytes", 1)],
+                                        tokens_per_state=run.get("tokens_per_state", 1))
+            else:
+                raise ValueError(f"KV layer spec {kind!r} is not ported to the pin's runner")
+            out[f"run{r}.layer{i}"] = FullAttentionManager.layer_config(spec)
+    return out
+
+
 def layer_specs(cfg: dict) -> dict:
     """A model's KV cache layers as its attention modules build them, from the scenario's
     "kv_layers": runs of {"count", "spec", ...}. "full" is Attention's FullAttentionSpec and
@@ -53,6 +87,8 @@ def layer_specs(cfg: dict) -> dict:
 
     A run stating "draft": true is the drafter's layers, whose specs are is_draft."""
     import torch  # noqa: E402
+    if at_pin():
+        return layer_configs_at_pin(cfg)
     from vllm.v1.kv_cache_interface import (  # noqa: E402
         CircularBufferSpec,
         FullAttentionSpec,
@@ -113,6 +149,15 @@ def layer_specs(cfg: dict) -> dict:
     return out
 
 
+def checkpoint_dir(name: str) -> str:
+    """The configuration-only checkpoint a scenario names in "model_checkpoint"
+    (oracle/models/<name>/config.json)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", name)
+    if not os.path.isfile(os.path.join(path, "config.json")):
+        sys.exit(f"no configuration-only checkpoint oracle/models/{name}/config.json")
+    return path
+
+
 def has_mamba(cfg: dict) -> bool:
     """Whether the scenario's kv_layers hold a Mamba run."""
     return any(run["spec"] == "mamba" for run in cfg.get("kv_layers", []))
@@ -129,8 +174,6 @@ def layer_groups(cfg: dict, vllm_config) -> list:
     starts with the model's first layer's spec (gpt-oss's layer 0 is windowed) groups as the
     model does."""
     from vllm.v1.core.kv_cache_planning import get_global_kv_cache_groups  # noqa: E402
-    from vllm.v1.core.single_type_kv_cache_manager import register_all_kvcache_specs  # noqa: E402
-
     from vllm.v1.attention.backends.utils import (  # noqa: E402
         _DEFAULT_LAYOUT_PREFERENCE,
         resolve_kv_cache_layout,
@@ -138,7 +181,10 @@ def layer_groups(cfg: dict, vllm_config) -> list:
     from vllm.v1.core.kv_cache_utils import generate_scheduler_kv_cache_config  # noqa: E402
     from vllm.v1.kv_cache_interface import KVCacheConfig  # noqa: E402
 
-    register_all_kvcache_specs(vllm_config)
+    if not at_pin():
+        from vllm.v1.core.single_type_kv_cache_manager import register_all_kvcache_specs  # noqa: E402
+
+        register_all_kvcache_specs(vllm_config)
     layers = layer_specs(cfg)
     # The engine core resolves the KV cache layout from the backends' supported layouts before
     # it groups (vllm/v1/engine/core.py:292-301@5df63a72), and resolve_kv_cache_layout records it
@@ -205,11 +251,19 @@ pool_sizes: list = []
 groups_outcome: dict = {}
 
 
+def group_spec(g):
+    """The one layout every layer of a group shares (the pin's KVCacheGroup holds a spec per layer)."""
+    if hasattr(g, "kv_cache_spec"):
+        return g.kv_cache_spec
+    (spec,) = set(g.kv_cache_specs.values())
+    return spec
+
+
 def group_record(g) -> dict:
     """One KV cache group as the scheduler sees it: the spec class, its block size and page size
     in bytes, and how many layers share it."""
-    return {"spec": type(g.kv_cache_spec).__name__, "block_size": g.kv_cache_spec.block_size,
-            "page_size_bytes": g.kv_cache_spec.page_size_bytes, "layers": len(g.layer_names)}
+    return {"spec": type(group_spec(g)).__name__, "block_size": group_spec(g).block_size,
+            "page_size_bytes": group_spec(g).page_size_bytes, "layers": len(g.layer_names)}
 
 
 def main() -> None:
@@ -257,6 +311,14 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     # oracle/README.md); its configuration does not reach any scheduling decision, which the
     # scenario's fixed num_blocks and block_size govern.
     model = os.environ.get("ORACLE_MODEL", "facebook/opt-125m")
+    with open(scenario_path) as f:
+        checkpoint = json.load(f)["config"].get("model_checkpoint")
+    if checkpoint:
+        # A scenario that needs a model the helper's default is not (decode context parallelism
+        # needs a multi-query model with 16 heads, which opt-125m is not): a configuration-only
+        # checkpoint of this directory (oracle/models/<name>/config.json, architecture and sizes,
+        # no weights), as oracle/drafts holds the drafters'.
+        model = checkpoint_dir(checkpoint)
 
     import tests.v1.core.utils as helpers  # noqa: E402
     from tests.v1.core.utils import EOS_TOKEN_ID, create_scheduler  # noqa: E402
@@ -405,9 +467,11 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
                 sampled.append([])
         if not record["spec_scheduled"]:
             del record["spec_scheduled"]
+        # The pin's ModelRunnerOutput carries no req_id_to_index.
+        index = {} if at_pin() else {"req_id_to_index": {rid: i for i, rid in enumerate(req_ids)}}
         mro = ModelRunnerOutput(
             req_ids=req_ids,
-            req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
+            **index,
             sampled_token_ids=sampled,
             logprobs=None,
             prompt_logprobs_dict={},
@@ -449,6 +513,8 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         out["kv_config"] = mamba_config(scheduler)
     if cfg.get("engine_core_block_sizes"):
         out["kv_blocks"] = block_config(scheduler)
+    if cfg.get("parallel"):
+        out["parallel"] = parallel_record(scheduler)
     if pool_sizes:
         out["kv_pool"] = pool_sizes[-1]
         pool_sizes.clear()
@@ -485,6 +551,17 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
         sched_extra["disable_hybrid_kv_cache_manager"] = cfg["disable_hybrid_kv_cache_manager"]
     real_vllm_config, real_scheduler_config = helpers.VllmConfig, helpers.SchedulerConfig
     real_cache_config = helpers.CacheConfig
+    real_parallel_config = helpers.ParallelConfig
+    parallel = cfg.get("parallel")
+
+    def parallel_config(**kw):
+        # The scenario's tensor and decode-context parallel sizes (and the DCP interleave), which
+        # the helper's ParallelConfig call does not expose. They go to vLLM's own ParallelConfig,
+        # whose validators (tensor_parallel_size % decode_context_parallel_size, the interleave)
+        # and ModelConfig.verify_with_parallel_config (heads and KV heads per rank) run on them as
+        # at launch. No worker is started: the Scheduler reads these sizes and nothing else.
+        kw.update(parallel)
+        return real_parallel_config(**kw)
 
     built = {}
     groups_outcome.clear()
@@ -620,10 +697,12 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
     helpers.VllmConfig, helpers.SchedulerConfig = vllm_config, scheduler_config
     helpers.CacheConfig = cache_config
     helpers.KVCacheConfig = kv_cache_config
+    if parallel:
+        helpers.ParallelConfig = parallel_config
     real_scheduler_cls = (extra or {}).get("scheduler_cls")
-    if cfg.get("kv_layers") and (cfg.get("engine_core_block_sizes") or
-                                 any(r["spec"] in ("mla", "sliding_window_mla", "circular_buffer", "mamba")
-                                     for r in cfg["kv_layers"])):
+    if parallel or (cfg.get("kv_layers") and (cfg.get("engine_core_block_sizes") or
+                                              any(r["spec"] in ("mla", "sliding_window_mla", "circular_buffer", "mamba")
+                                                  for r in cfg["kv_layers"]))):
         # Groups of several block sizes (the layers' own, or, for "engine_core_block_sizes", the block sizes
         # unify_kv_cache_spec_page_size gives layers of unequal pages): the engine core hands the Scheduler the block sizes
         # vLLM's own resolve_kv_cache_block_sizes resolves from the groups, the scheduler block
@@ -653,12 +732,18 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
             block_size=cfg["block_size"],
             max_model_len=cfg.get("max_model_len"),
             scheduling_policy=cfg.get("scheduling_policy", "fcfs"),
-            **{"use_v2_model_runner": v2 or None, **(extra or {})},
+            # The helper's own switch: a configuration-only checkpoint has no tokenizer files, and
+            # the Scheduler reads none (it takes token ids).
+            **({"skip_tokenizer_init": True} if cfg.get("model_checkpoint") else {}),
+            # The pin has one model runner and no use_v2_model_runner setting.
+            **({k: v for k, v in (extra or {}).items() if k != "use_v2_model_runner"} if at_pin()
+               else {"use_v2_model_runner": v2 or None, **(extra or {})}),
         )
     finally:
         helpers.VllmConfig, helpers.SchedulerConfig = real_vllm_config, real_scheduler_config
         helpers.CacheConfig = real_cache_config
         helpers.KVCacheConfig = real_kv_cache_config
+        helpers.ParallelConfig = real_parallel_config
         restore_env()
 
 
@@ -668,9 +753,12 @@ def v2_runner_env(v2: bool):
     v2, HAS_TRITON is set True and VLLM_USE_V2_MODEL_RUNNER=1 (oracle/mocks.json). The scheduler
     is the same class either way; selecting the V2 runner is the environment, not a decision
     (docs/testing.md). Returns the function that restores both. oracle/run_connector.py's
-    drafter scenarios use it too."""
+    drafter scenarios use it too. At the pin vLLM has one model runner and neither setting, so
+    there is nothing to set or restore."""
     import vllm.config.vllm as vllm_config_module  # noqa: E402
 
+    if not hasattr(vllm_config_module, "HAS_TRITON"):
+        return lambda: None
     saved_triton, saved_env = vllm_config_module.HAS_TRITON, os.environ.get("VLLM_USE_V2_MODEL_RUNNER")
     if v2:
         vllm_config_module.HAS_TRITON = True
@@ -791,7 +879,7 @@ def mamba_config(scheduler) -> dict:
     counts). Group order is the order of the "blocks" lists."""
     groups = []
     for g in scheduler.kv_cache_manager.kv_cache_config.kv_cache_groups:
-        s = g.kv_cache_spec
+        s = group_spec(g)
         row = {"type": type(s).__name__, "block_size": s.block_size, "page_size_bytes": s.page_size_bytes}
         if type(s).__name__ == "MambaSpec":
             row.update({"mamba_cache_mode": s.mamba_cache_mode,
@@ -816,11 +904,43 @@ def block_config(scheduler) -> dict:
     order of the "blocks" lists. Recorded for scenarios that ask for it ("engine_core_block_sizes")."""
     groups = []
     for g in scheduler.kv_cache_manager.kv_cache_config.kv_cache_groups:
-        s = g.kv_cache_spec
+        s = group_spec(g)
         groups.append({"type": type(s).__name__, "block_size": s.block_size, "page_size_bytes": s.page_size_bytes,
                        "layers": len(g.layer_names)})
     return {"scheduler_block_size": scheduler.block_size, "hash_block_size": scheduler.hash_block_size,
             "num_blocks": scheduler.kv_cache_manager.block_pool.num_gpu_blocks, "groups": groups}
+
+
+def parallel_record(scheduler) -> dict:
+    """What the Scheduler resolved from the scenario's tensor and decode-context parallel sizes,
+    which the Go side must resolve to the same values: the sizes vLLM's ParallelConfig holds, the
+    scheduler and hash block sizes the engine core hands the Scheduler
+    (resolve_kv_cache_block_sizes, vllm/v1/core/kv_cache_utils.py:816-916@4ba787ec), each KV
+    cache group's manager block size (SingleTypeKVCacheManager.block_size,
+    single_type_kv_cache_manager.py:107-109), and the engine core's effective_attention_block_size
+    (vllm/v1/engine/core.py:418-431@4ba787ec), the figure a deployment's cache_config_info reports."""
+    par = scheduler.vllm_config.parallel_config
+    managers = scheduler.kv_cache_manager.coordinator.single_type_managers
+    if at_pin():
+        # The pin's groups carry no spec class: a full-attention or latent group is the one the
+        # FullAttentionManager allocates.
+        from vllm.v1.core.single_type_kv_cache_manager import FullAttentionManager  # noqa: E402
+
+        full = {m.block_size for m in managers if type(m) is FullAttentionManager}
+    else:
+        from vllm.v1.kv_cache_interface import is_full_attention_spec  # noqa: E402
+
+        full = {m.block_size for m in managers if is_full_attention_spec(m.kv_cache_spec)}
+    return {
+        "tensor_parallel_size": par.tensor_parallel_size,
+        "decode_context_parallel_size": par.decode_context_parallel_size,
+        "cp_kv_cache_interleave_size": par.cp_kv_cache_interleave_size,
+        "scheduler_block_size": scheduler.block_size,
+        "hash_block_size": scheduler.hash_block_size,
+        "manager_block_sizes": [m.block_size for m in managers],
+        "effective_attention_block_size": full.pop() if len(full) == 1 else None,
+        "num_blocks": scheduler.kv_cache_manager.block_pool.num_gpu_blocks,
+    }
 
 
 def blis_vllm_commit() -> str:
@@ -872,6 +992,14 @@ def oracle_inputs(scenario_path) -> dict:
     return out
 
 
+def scenario_model(scenario_path: str) -> str:
+    """The model a scenario runs on: the helper's default, or the configuration-only checkpoint
+    it names in "model_checkpoint"."""
+    with open(scenario_path) as f:
+        checkpoint = json.load(f).get("config", {}).get("model_checkpoint")
+    return f"oracle/models/{checkpoint}" if checkpoint else "facebook/opt-125m"
+
+
 def scenario_seed(scenario_path: str):
     """The seed a generated (fuzz) scenario was made from, or None for a hand-written one."""
     with open(scenario_path) as f:
@@ -907,8 +1035,9 @@ def provenance(vllm_root: str, scenario_path: str) -> dict:
         "vllm_commit": git("rev-parse", "HEAD"),
         "scenario_sha256": digest,
         "mock_version": mocks["version"],
-        # The model's identity, never the local path ORACLE_MODEL points at.
-        "model": "facebook/opt-125m",
+        # The model's identity, never the local path ORACLE_MODEL points at; a scenario that names
+        # a configuration-only checkpoint (oracle/models) names it here.
+        "model": scenario_model(scenario_path),
         "model_revision": os.environ.get("ORACLE_MODEL_REVISION", "unpinned"),
         "mocks": [m["symbol"] for m in mocks["mocks"]],
         "python": sys.version.split()[0],

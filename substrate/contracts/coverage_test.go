@@ -31,11 +31,11 @@ func graniteMoE() *model.Graph {
 			{Op: model.OpAttention, HoldsEngineKV: model.Bool(true), AttentionKind: model.AttentionGQA,
 				NumQHeads: 48, NumKVHeads: 8, HeadDim: 64},
 			{Op: model.OpGEMM, Role: "o_proj", N: 3072, K: 3072},
-			{Op: model.OpAllReduce, Role: "attn_out", Emit: model.EmitTensorParallel},
+			{Op: model.OpAllReduce, Role: "attn_out"},
 			{Op: model.OpGroupedGEMM, Shared: model.Bool(false), Role: "experts", N: 1536, K: 3072,
 				Experts: 224, TopK: 8},
-			{Op: model.OpAll2All, Role: "moe", Emit: model.EmitExpertParallel},
-			{Op: model.OpAllReduce, Role: "mlp_out", Emit: model.EmitTensorParallelUnlessSequenceParallelMoE},
+			{Op: model.OpAll2All, Role: "moe"},
+			{Op: model.OpAllReduce, Role: "mlp_out"},
 		}, Edges: [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}, {6, 7}}}},
 		Stack: model.Stack{Pattern: []string{"attn_moe"}, Repeat: 72},
 	}
@@ -51,7 +51,7 @@ func hybridMLAKDA() *model.Graph {
 			KVLoRARank: 512, QKRopeHeadDim: 64},
 		{Op: model.OpGroupedGEMM, Shared: model.Bool(false), Role: "experts", N: 2048, K: 7168,
 			Experts: 256, TopK: 8},
-		{Op: model.OpAll2All, Role: "moe", Emit: model.EmitExpertParallel},
+		{Op: model.OpAll2All, Role: "moe"},
 	}, Edges: [][2]int{{0, 1}, {1, 2}, {2, 3}}}
 	kda := model.LayerKind{ID: "kda_moe", Nodes: []model.Node{
 		{Op: model.OpElementwise, Role: "input_norm"},
@@ -59,7 +59,7 @@ func hybridMLAKDA() *model.Graph {
 			NumHeads: 64, StateSize: 128, StateDType: model.DTypeFP32},
 		{Op: model.OpGroupedGEMM, Shared: model.Bool(false), Role: "experts", N: 2048, K: 7168,
 			Experts: 256, TopK: 8},
-		{Op: model.OpAll2All, Role: "moe", Emit: model.EmitExpertParallel},
+		{Op: model.OpAll2All, Role: "moe"},
 	}, Edges: [][2]int{{0, 1}, {1, 2}, {2, 3}}}
 	return &model.Graph{
 		Kind: "ModelGraph", Name: "kimi-k3",
@@ -89,7 +89,7 @@ func mambaHybrid() *model.Graph {
 				IntermediateSize: 8192, StateDType: model.DTypeFP32},
 			{Op: model.OpGroupedGEMM, Shared: model.Bool(false), Role: "experts", N: 1536, K: 3072,
 				Experts: 224, TopK: 8},
-			{Op: model.OpAll2All, Role: "moe", Emit: model.EmitExpertParallel},
+			{Op: model.OpAll2All, Role: "moe"},
 		}, Edges: [][2]int{{0, 1}, {1, 2}, {2, 3}}})
 	g.Stack = model.Stack{
 		Pattern: []string{"mamba_moe", "mamba_moe", "mamba_moe", "attn_moe"},

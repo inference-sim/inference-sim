@@ -73,15 +73,13 @@ func envVar(why, name, v string) selector {
 // (scheduler.py:6225-6247, the conditions the surface list records); overlap is on unless
 // disable_overlap_schedule is set (scheduler.py:500).
 var schedulerLoopSelectors = map[string]selector{
-	"event_loop_pdmux":                  setting("scheduler.py:6225", "enable_pdmux", true),
-	"event_loop_pp":                     setting("scheduler.py:6227", "pp_size", 2),
-	"event_loop_normal":                 setting("scheduler.py:6233: not enable_overlap", "disable_overlap_schedule", true),
-	"event_loop_pp_disagg_prefill":      disagg("prefill", map[string]any{"pp_size": 2}, "pp_size"),
-	"event_loop_overlap_disagg_prefill": disagg("prefill", nil, "disaggregation"),
-	"event_loop_normal_disagg_prefill":  disagg("prefill", map[string]any{"disable_overlap_schedule": true}, "disable_overlap_schedule"),
-	"event_loop_pp_disagg_decode":       disagg("decode", map[string]any{"pp_size": 2}, "pp_size"),
-	"event_loop_overlap_disagg_decode":  disagg("decode", nil, "disaggregation"),
-	"event_loop_normal_disagg_decode":   disagg("decode", map[string]any{"disable_overlap_schedule": true}, "disable_overlap_schedule"),
+	"event_loop_pdmux":                 setting("scheduler.py:6225", "enable_pdmux", true),
+	"event_loop_pp":                    setting("scheduler.py:6227", "pp_size", 2),
+	"event_loop_normal":                setting("scheduler.py:6233: not enable_overlap", "disable_overlap_schedule", true),
+	"event_loop_pp_disagg_prefill":     disagg("prefill", map[string]any{"pp_size": 2}, "pp_size"),
+	"event_loop_normal_disagg_prefill": disagg("prefill", map[string]any{"disable_overlap_schedule": true}, "disable_overlap_schedule"),
+	"event_loop_pp_disagg_decode":      disagg("decode", map[string]any{"pp_size": 2}, "pp_size"),
+	"event_loop_normal_disagg_decode":  disagg("decode", map[string]any{"disable_overlap_schedule": true}, "disable_overlap_schedule"),
 }
 
 func disagg(mode string, more map[string]any, names ...string) selector {
@@ -228,14 +226,14 @@ func selectedBy(it surfaceItem) (selector, bool) {
 			return kvEvents(`{"publisher":"zmq"}`), true
 		case "SGLANG_MAX_NEW_TOKENS_LIMIT":
 			return envVar("the variable itself", it.Name, "100"), true
-		case "SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP":
-			return envVar("scheduler.py:2152: the condition's variable", it.Name, "1"), true
+		case "SGLANG_DISABLE_OVERLAP_AFTER_PREFILL":
+			return envVar("scheduler.py:2327: the condition's variable", it.Name, "1"), true
 		case "SGLANG_HICACHE_NIXL_BACKEND_PLUGIN":
 			return envVar("the variable itself", it.Name, "UCX"), true
 		}
 	case "overlap_disabler":
-		if it.Name == "disable_overlap_for_batch" {
-			return envVar("scheduler.py:2152: the condition's variable", "SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP", "1"), true
+		if it.Name == "process_after_prefill_early" {
+			return envVar("scheduler.py:2327: the condition's variable", "SGLANG_DISABLE_OVERLAP_AFTER_PREFILL", "1"), true
 		}
 	case "kv_pool":
 		switch it.Name {
@@ -277,6 +275,9 @@ func selectedBy(it surfaceItem) (selector, bool) {
 var runDrafters = map[string]string{
 	"DeepseekV3ForCausalLMNextN": "DeepseekV3ForCausalLM",
 	"GlmMoeDsaForCausalLMNextN":  "GlmMoeDsaForCausalLM",
+	// Qwen3.5's NextN draft layer ships in the target checkpoint and the draft path stays unset
+	// (config/speculative.go eagleDraftPathless); a pool that runs it states disable_radix_cache.
+	"Qwen3_5ForCausalLMMTP": "Qwen3_5MoeForConditionalGeneration",
 }
 
 // deferral records a refused surface item that cannot be refused at start-up by a one-setting
@@ -299,8 +300,12 @@ func deferredBy(it surfaceItem) (deferral, bool) {
 	switch it.Category {
 	case "drafter_arch":
 		if arch, ok := runDrafters[it.Name]; ok {
+			args := map[string]any{}
+			for k, v := range specAlgo("NEXTN", nil).args {
+				args[k] = v
+			}
 			return deferral{"accepted", arch + " is an accepted architecture whose MTP draft ships in its own checkpoint (config/speculative.go eagleDraftInTarget): Resolve models its speculative decoding",
-				&selector{arch: arch, args: specAlgo("NEXTN", nil).args}}, true
+				&selector{arch: arch, args: args}}, true
 		}
 		return deferral{"unselected", "selected by a list of architectures (MIMO_V2_MODEL_ARCHS), not one the allowlist names", nil}, true
 	case "scheduler_loop", "overlap_switch", "overlap_depth":

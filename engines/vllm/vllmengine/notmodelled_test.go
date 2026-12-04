@@ -73,6 +73,7 @@ var engineKeys = map[string][]string{
 	"stream_interval":                          {"stream_interval"},
 	"disable_hybrid_kv_cache_manager":          {"disable_hybrid_kv_cache_manager"},
 	"language_model_only":                      {"language_model_only"},
+	"cpu_offload_gb":                           {"cpu_offload_gb"},
 	"max_model_len":                            {"max_model_len"},
 	"kv_cache_memory_bytes":                    {"kv_cache_memory_bytes"},
 	"prefix_match_unit":                        {"prefix_match_unit"},
@@ -111,6 +112,7 @@ var engineKeys = map[string][]string{
 	"dcp_comm_backend":                         {"dcp_comm_backend"},
 	"dcp_q_replicate":                          {"dcp_q_replicate"},
 	"cp_kv_cache_interleave_size":              {"cp_kv_cache_interleave_size"},
+	"dcp_kv_cache_interleave_size":             {"dcp_kv_cache_interleave_size"},
 }
 
 // refused sets each refused field in the engine block, as YAML under pools[0].engine.
@@ -181,9 +183,6 @@ var pricedByTheKernel = map[string]string{
 	"engram_config.cpu_offload":         "engram_config: {cpu_offload: false}\n#2626",
 	"engram_config.dp_shared_memory":    "engram_config: {dp_shared_memory: true}\n#2626",
 	"engram_config.use_thp":             "engram_config: {use_thp: true}\n#2626",
-	"dcp_comm_backend":                  "dcp_comm_backend: a2a\n#2483",
-	"dcp_q_replicate":                   "dcp_q_replicate: true\n#2599",
-	"cp_kv_cache_interleave_size":       "cp_kv_cache_interleave_size: 4\n#2599",
 	// Reachable only through Spec.Config: a deployment cannot state them, because
 	// deployment.PDTransfer has the connector alone and offload.connector_options refuses all but
 	// blocks_per_chunk (offloadOf). inference-sim/inference-sim#2633.

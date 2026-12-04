@@ -35,9 +35,26 @@ type Spec struct {
 	// Horizon bounds generation in microseconds; zero leaves it to the run.
 	Horizon int64 `yaml:"horizon,omitempty"`
 	// NumRequests caps the requests generated; zero is no cap.
-	NumRequests   int64              `yaml:"num_requests,omitempty"`
-	ServeGenData  *ServeGenDataSpec  `yaml:"servegen_data,omitempty"`
-	InferencePerf *InferencePerfSpec `yaml:"inference_perf,omitempty"`
+	NumRequests int64 `yaml:"num_requests,omitempty"`
+	// Protocol names a catalog protocol (workloads/<name>.yaml with a protocol: body): a
+	// benchmark client's rules. The values below, and each client's ramp_up_us, are the run's own;
+	// the protocol refuses one it does not take and supplies its defaults for those left unstated.
+	Protocol string `yaml:"protocol,omitempty"`
+	// DurationUs ends a closed-loop run at this simulated time: no request starts after it, and a
+	// request in flight at it is cancelled or awaited as the protocol says. Zero leaves the end
+	// to num_requests or the run's horizon.
+	DurationUs int64 `yaml:"duration_us,omitempty"`
+	// WarmupUs leaves the first WarmupUs of the run out of the measured window, or WarmupRequests
+	// leaves out the window until the request after that many starts. A request counts when it
+	// completes inside the window. At most one is set.
+	WarmupUs       int64 `yaml:"warmup_us,omitempty"`
+	WarmupRequests int   `yaml:"warmup_requests,omitempty"`
+	// RandomRangeRatio is the benchmark client's length range in [0, 1]: how it draws each
+	// request's lengths around the clients' constant nominal lengths. The protocol states the
+	// rule (ProtocolDefinition.LengthDraw); zero takes its default.
+	RandomRangeRatio float64            `yaml:"random_range_ratio,omitempty"`
+	ServeGenData     *ServeGenDataSpec  `yaml:"servegen_data,omitempty"`
+	InferencePerf    *InferencePerfSpec `yaml:"inference_perf,omitempty"`
 	// GoodputSLOTargets are per-class latency targets for goodput.
 	GoodputSLOTargets map[string]SLODimTargets `yaml:"goodput_slo_targets,omitempty"`
 }
@@ -85,7 +102,11 @@ type ClientSpec struct {
 	// Concurrency is the number of requests the client keeps in flight.
 	Concurrency int `yaml:"concurrency,omitempty"`
 	// ThinkTimeUs is a concurrency client's pause between a response and its next request.
-	ThinkTimeUs int64       `yaml:"think_time_us,omitempty"`
+	ThinkTimeUs int64 `yaml:"think_time_us,omitempty"`
+	// RampUpUs is the time over which a concurrency client's users start: user k of C sends its
+	// first request at k * RampUpUs / C (GuideLLM's concurrent profile with a ramp-up). Zero
+	// starts every user together, or spread over the think time when one is stated.
+	RampUpUs    int64       `yaml:"ramp_up_us,omitempty"`
 	Arrival     ArrivalSpec `yaml:"arrival"`
 	InputDist   DistSpec    `yaml:"input_distribution"`
 	OutputDist  DistSpec    `yaml:"output_distribution"`
@@ -211,6 +232,8 @@ const (
 	DistLognormal       DistType = "lognormal"
 	DistEmpirical       DistType = "empirical"
 	DistConstant        DistType = "constant"
+	// DistUniform draws an integer uniformly over [min, max], both included.
+	DistUniform DistType = "uniform"
 )
 
 // distParams are each family's required parameters, as inference-sim's NewLengthSampler
@@ -221,6 +244,7 @@ var distParams = map[DistType][]string{
 	DistParetoLognormal: {"alpha", "xm", "mu", "sigma", "mix_weight"},
 	DistLognormal:       {"mu", "sigma"},
 	DistConstant:        {"value"},
+	DistUniform:         {"min", "max"},
 	DistEmpirical:       nil,
 }
 
@@ -327,8 +351,23 @@ func (s *Spec) Validate() *validate.Problems {
 		p.Errorf("at least one client, cohort, servegen_data or inference_perf is required")
 	}
 	rateBased := len(s.Cohorts) > 0
+	closedLoop := false
 	for _, c := range s.Clients {
 		rateBased = rateBased || c.Concurrency == 0
+		closedLoop = closedLoop || c.Concurrency > 0
+	}
+	p.Merge("", ProtocolValues{DurationUs: s.DurationUs, WarmupUs: s.WarmupUs, WarmupRequests: s.WarmupRequests}.validate())
+	if (s.Protocol != "" || s.DurationUs > 0 || s.WarmupUs > 0 || s.WarmupRequests > 0) && !closedLoop {
+		p.Field("protocol", "protocol, duration_us and the warm-up apply to a closed-loop run; no client states a concurrency")
+	}
+	if math.IsNaN(s.RandomRangeRatio) || s.RandomRangeRatio < 0 || s.RandomRangeRatio > 1 {
+		p.Field("random_range_ratio", "must lie in [0, 1], got %v", s.RandomRangeRatio)
+	}
+	if s.RandomRangeRatio > 0 && s.Protocol == "" {
+		p.Field("random_range_ratio", "is a protocol's value: name the protocol, or state each client's distribution")
+	}
+	if s.Horizon > 0 && s.DurationUs > 0 {
+		p.Field("duration_us", "and horizon both end the run; state one")
 	}
 	if rateBased {
 		if s.AggregateRate == 0 {
@@ -438,6 +477,12 @@ func (c *ClientSpec) validate(p *validate.Problems, at string) {
 	}
 	if c.ThinkTimeUs < 0 {
 		p.Field(at+".think_time_us", "must not be negative")
+	}
+	if c.RampUpUs < 0 {
+		p.Field(at+".ramp_up_us", "must not be negative")
+	}
+	if c.RampUpUs > 0 && c.Concurrency == 0 {
+		p.Field(at+".ramp_up_us", "applies to a concurrency client; this client states none")
 	}
 	switch {
 	case c.Concurrency > 0 && c.RateFraction > 0:
@@ -573,7 +618,7 @@ func (a ArrivalSpec) validate(p *validate.Problems, at string) {
 func (d DistSpec) validate(p *validate.Problems, at string) {
 	req, ok := distParams[d.Type]
 	if !ok {
-		p.Field(at+".type", "%q is not gaussian, exponential, pareto_lognormal, lognormal, empirical or constant", d.Type)
+		p.Field(at+".type", "%q is not gaussian, exponential, pareto_lognormal, lognormal, empirical, constant or uniform", d.Type)
 		return
 	}
 	for _, k := range sortedKeys(d.Params) {
@@ -593,6 +638,11 @@ func (d DistSpec) validate(p *validate.Problems, at string) {
 			if _, err := strconv.Atoi(k); err != nil {
 				p.Field(at+".params."+k, "an empirical key is a token count, an integer")
 			}
+		}
+	case DistUniform:
+		lo, hi := d.Params["min"], d.Params["max"]
+		if lo < 1 || lo > hi {
+			p.Field(at+".params", "uniform needs 1 <= min <= max, got min %v, max %v", lo, hi)
 		}
 	case DistExponential, DistLognormal:
 		lo, hasLo := d.Params["min"]

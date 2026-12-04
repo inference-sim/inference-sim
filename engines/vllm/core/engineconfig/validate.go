@@ -31,6 +31,7 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 		"max_num_seqs":                 e.MaxNumSeqs,
 		"long_prefill_token_threshold": e.LongPrefillTokenThreshold,
 		"cp_kv_cache_interleave_size":  e.CPKVCacheInterleaveSize,
+		"dcp_kv_cache_interleave_size": e.DCPKVCacheInterleaveSize,
 	} {
 		if v < 0 {
 			p.Field(at+".engine."+field, "must not be negative")
@@ -112,7 +113,7 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 		}
 		if l := sp.SyntheticAcceptanceLength; l != nil {
 			// SpeculativeConfig._resolve_synthetic_acceptance_rates and the check that follows it
-			// (vllm/config/speculative.py:600-632, 1973-1988@4ba787ec).
+			// (vllm/config/speculative.py:692-724, 2003-2018@0fda86a3).
 			switch {
 			case sp.RejectionSampleMethod != "synthetic":
 				p.Field(at+".engine.speculative.synthetic_acceptance_length",
@@ -161,6 +162,10 @@ func validateSchedulerKnobs(p *validate.Problems, at string, e Engine) {
 	// gpu_memory_utilization: a NaN passes both comparisons.
 	if w := e.Watermark; w != nil && p.FiniteField(at+".engine.watermark", *w) && (*w < 0 || *w >= 1) {
 		p.Field(at+".engine.watermark", "must lie in [0, 1), got %v", *w)
+	}
+	// Field(default=0, ge=0), vllm/config/offload.py:23@0fda86a3.
+	if p.FiniteField(at+".engine.cpu_offload_gb", e.CPUOffloadGB) && e.CPUOffloadGB < 0 {
+		p.Field(at+".engine.cpu_offload_gb", "must not be negative, got %v", e.CPUOffloadGB)
 	}
 	if b := e.KVCacheMemoryBytes; b != nil && *b < 1 {
 		p.Field(at+".engine.kv_cache_memory_bytes", "must be positive, got %d; omit it to size the cache from gpu_memory_utilization", *b)

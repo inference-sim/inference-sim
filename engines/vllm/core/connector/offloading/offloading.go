@@ -25,9 +25,11 @@
 package offloading
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -51,6 +53,12 @@ type Group struct {
 	BlockSize     int
 	Window        int // 0 is full attention
 	ExtraRetained int
+	// Mamba is a MambaSpec group with prefix caching (is_mamba_prefix_caching_group,
+	// offloading/scheduler.py:86-93, 265-267@v0.34.0). Its state is one chunk wide
+	// (get_sliding_window_size_in_chunks, offloading/config.py), so the lookup treats it as a window
+	// of one chunk, and its chunks are stored only from the KV cache manager's boundary-state
+	// hand-offs (requires_cow_source), never from the request's block table.
+	Mamba bool
 }
 
 // Config is the connector's configuration (SchedulerOffloadConfig.from_spec,
@@ -83,6 +91,10 @@ type Config struct {
 	// config/speculative.py:2122-2149): its trailing chunk is volatile while
 	// decoding and a hit on it peeks one chunk past the boundary. nil is none.
 	EagleGroups []bool
+	// RetentionInterval is prefix_cache_retention_interval: nil is dense retention, 0 vLLM's default
+	// for a model with Mamba groups. Only the shared-prefix junction reads it here; New refuses a
+	// value beside a sliding-window group, whose store mask it changes (reachable_block_mask).
+	RetentionInterval *int
 	// Manager builds the OffloadingManager over the CPU tier: TieringOffloadingSpec's
 	// TieringOffloadingManager with its secondary tiers (vllm/v1/kv_offload/tiering/spec.py@4ba787ec).
 	// nil is the CPU tier alone (CPUOffloadingSpec, or TieringOffloadingSpec with no secondary tier).
@@ -112,12 +124,16 @@ type groupCfg struct {
 	windowChunks int
 }
 
-func (g groupCfg) sliding() bool { return g.Window > 0 }
+func (g groupCfg) sliding() bool { return g.Window > 0 || g.Mamba }
 
 // loadWindowChunks is load_window_size_in_chunks (scheduler.py:109-126).
 func (g groupCfg) loadWindowChunks(numTokens int) int {
 	if !g.sliding() {
 		return 0
+	}
+	if g.Mamba {
+		// Only a SlidingWindowSpec widens the window (GroupOffloadConfig.load_window_size_in_chunks).
+		return g.windowChunks
 	}
 	right := mod(-numTokens, g.tokensPerChunk)
 	return max(g.windowChunks, cdiv(g.Window-1+g.ExtraRetained+right, g.tokensPerChunk))
@@ -178,6 +194,23 @@ type reqState struct {
 	maxLoad, maxOffload int
 	// loadRanges are load_key_ranges: each loaded key with the token range it covers.
 	loadRanges []loadRange
+	// memo is the last answer of lookupComplete and the inputs it was computed from.
+	memo lookupMemo
+}
+
+// lookupMemo is a request's last lookupComplete answer with everything the answer depends on:
+// the request's tokens and local hit, the length of each group's keys (which only grow), the CPU
+// tier's chunks and their readiness (chunkSet.epoch), and the chunks being loaded (keySet.epoch).
+// While all of these are unchanged the scan would give the same answer, so it is reused. A
+// request waiting on a store is asked again every step, and with many KV cache groups each scan
+// reads tens of thousands of keys.
+type lookupMemo struct {
+	valid            bool
+	numTokens, local int
+	keyLens          []int
+	epoch, loadEpoch uint64
+	hit, faBoundary  int
+	deferred         bool
 }
 
 // loadRange is one entry of load_key_ranges (scheduler.py:1440-1458@4ba787ec).
@@ -186,7 +219,7 @@ type loadRange struct {
 	key    Key
 }
 
-// LookupResult is LookupResult (vllm/v1/kv_offload/base.py:121-127@4ba787ec).
+// LookupResult is LookupResult (vllm/v1/kv_offload/base.py:155-161@0fda86a3).
 type LookupResult int
 
 const (
@@ -199,7 +232,7 @@ const (
 	Retry
 )
 
-// Policy is OffloadPolicy (base.py:130-137@4ba787ec).
+// Policy is OffloadPolicy (base.py:174-181@0fda86a3).
 type Policy int
 
 const (
@@ -209,7 +242,7 @@ const (
 	RequestLevel
 )
 
-// ScheduleEnd is ScheduleEndContext (base.py:144-150@4ba787ec): the requests a step scheduled
+// ScheduleEnd is ScheduleEndContext (base.py:188-194@0fda86a3): the requests a step scheduled
 // for the first time, and those it preempted.
 type ScheduleEnd struct {
 	NewReqIDs, PreemptedReqIDs []string
@@ -278,7 +311,9 @@ type Scheduler struct {
 	groups    []groupCfg
 	full, swa []int // _full_attention_groups, _sliding_window_groups (largest window first)
 	alignment int   // alignment_tokens
-	manager   Manager
+	// mambaAlign is resolve_mamba_align_size: the Mamba groups' chunk size, 0 with none.
+	mambaAlign int
+	manager    Manager
 	// params are the kv_transfer_params of requests not yet started (SetRequestParams).
 	params     map[string]map[string]any
 	cpu        *cpuManager // the CPU tier, which manager is or fronts
@@ -286,7 +321,8 @@ type Scheduler struct {
 	loadJobs   []Job
 	flush      map[int]bool
 	allocated  map[int]bool // _current_batch_allocated_block_ids
-	loading    map[Key]bool // _chunks_being_loaded; nil without prefix caching
+	loading    *keySet      // _chunks_being_loaded; nil without prefix caching
+	memoReused int          // lookups answered from a request's lookupMemo
 	jobCounter int
 	jobs       map[int]*jobStatus
 	pendingOf  map[int]map[int]bool // _block_id_to_pending_jobs
@@ -314,17 +350,37 @@ func New(cfg Config) (*Scheduler, error) {
 	s := &Scheduler{cfg: cfg, manager: mgr, cpu: cpu, reqs: map[string]*reqState{},
 		flush: map[int]bool{}, allocated: map[int]bool{}, jobs: map[int]*jobStatus{}, pendingOf: map[int]map[int]bool{}}
 	if cfg.PrefixCaching {
-		s.loading = map[Key]bool{}
+		s.loading = &keySet{m: map[Key]bool{}}
+	}
+	if cfg.RetentionInterval != nil {
+		for _, g := range cfg.Groups {
+			if g.Window > 0 {
+				return nil, fmt.Errorf("offloading: prefix_cache_retention_interval %d beside a sliding-window group is not "+
+					"modelled: it changes which window blocks are stored (reachable_block_mask, %s)", *cfg.RetentionInterval, GroupIssue)
+			}
+		}
 	}
 	if cfg.KVGroups != nil && len(cfg.KVGroups) != len(cfg.Groups) {
 		return nil, fmt.Errorf("offloading: %d KV group ids for %d offloaded groups", len(cfg.KVGroups), len(cfg.Groups))
 	}
 	fullChunk := map[int]bool{}
+	mambaChunks := map[int]bool{}
 	for _, g := range cfg.Groups {
-		if g.BlockSize != cfg.Groups[0].BlockSize {
-			// Groups of several block sizes reach the partial-tail and mamba-alignment paths
-			// (scheduler.py:155-173, 295-315) the oracle has not run.
-			return nil, fmt.Errorf("offloading: KV cache groups of several block sizes are not modelled (%s)", GroupIssue)
+		// Groups of several block sizes are accepted. The paths the earlier refusal named, the
+		// partial-tail hand-off and the Mamba alignment, are reached only through a Mamba group in
+		// align mode (supports_partial_tail needs has_partial_recurrent_group, scheduler.py:288-307
+		// and resolve_mamba_align_size, :148-165, @4ba787ec), and this port has neither. A connector
+		// whose groups are attention and sliding-window groups of their own block sizes (DeepSeek V4,
+		// MiniMax-M3.1-Flash) runs the same code each group already runs alone: tokens_per_chunk,
+		// hashes_per_chunk and the window are per group, and alignment_tokens is the full-attention
+		// groups' single chunk size, taken below. Not diff-tested against vLLM's oracle.
+		if g.Mamba && g.BlockSize > cfg.TokensPerHash && cfg.BlocksPerChunk == 1 {
+			// supports_partial_tail (offloading/scheduler.py:273-292@v0.34.0): a Mamba block larger than the
+			// hash block makes the connector look up and store a state inside a block, which needs the
+			// KV cache manager's fine-grained partial hash hits and copy-on-write hand-off
+			// (kv/mamba_manager_align.go refuses a group whose block exceeds the hash block).
+			return nil, fmt.Errorf("offloading: a Mamba group of block size %d beside hash block size %d needs the partial-tail "+
+				"lookup and copy-on-write hand-off, which are not modelled (%s)", g.BlockSize, cfg.TokensPerHash, GroupIssue)
 		}
 		if g.BlockSize%cfg.TokensPerHash != 0 {
 			// Whether vLLM accepts a group whose block is smaller than the hash block, and how it sizes
@@ -335,7 +391,14 @@ func New(cfg Config) (*Scheduler, error) {
 		gc := groupCfg{Group: g, tokensPerChunk: g.BlockSize * cfg.BlocksPerChunk}
 		gc.eagle = len(s.groups) < len(cfg.EagleGroups) && cfg.EagleGroups[len(s.groups)]
 		gc.hashesPerChunk = gc.tokensPerChunk / cfg.TokensPerHash
-		if g.Window > 0 {
+		if g.Mamba {
+			// get_sliding_window_size_in_chunks: a Mamba state is one chunk.
+			gc.windowChunks = 1
+			mambaChunks[gc.tokensPerChunk] = true
+			if g.Window > 0 {
+				return nil, errors.New("offloading: a Mamba group states no window")
+			}
+		} else if g.Window > 0 {
 			// get_sliding_window_size_in_chunks (scheduler.py:129-140).
 			gc.windowChunks = max(cdiv(g.Window, gc.tokensPerChunk), cdiv(g.Window-1+g.ExtraRetained, gc.tokensPerChunk))
 		} else {
@@ -352,6 +415,15 @@ func New(cfg Config) (*Scheduler, error) {
 		for _, g := range s.groups {
 			s.alignment = max(s.alignment, g.tokensPerChunk)
 		}
+	}
+	// resolve_mamba_align_size (scheduler.py:138-156): the Mamba groups agree on one chunk size,
+	// which the hit window is rounded down to.
+	if len(mambaChunks) > 1 {
+		return nil, fmt.Errorf("offloading: Mamba groups of several chunk sizes (%v) are not modelled: vLLM asserts they agree "+
+			"(resolve_mamba_align_size, scheduler.py:154)", mambaChunks)
+	}
+	for t := range mambaChunks {
+		s.mambaAlign = t
 	}
 	for i, g := range s.groups {
 		if g.sliding() {
@@ -419,7 +491,19 @@ func Check(o Options) error {
 // KV cache groups (it is SupportsHMA, offloading_connector.py:53), the batch queue and drafters
 // (oracle/run_offloading.py run_queued; fuzz seeds 60000+).
 func (s *Scheduler) ConnectorModels() sched.Capabilities {
-	return sched.Capabilities{HybridGroups: true, ConcurrentBatches: true, Drafters: true, PackedGroups: true}
+	return sched.Capabilities{HybridGroups: true, ConcurrentBatches: true, Drafters: true, PackedGroups: true,
+		MambaGroups: true}
+}
+
+// ReadsBoundaryStates implements sched.BoundaryStateReader: the connector stores the Mamba boundary
+// states the KV cache manager hands off, so it asks for them when a group needs them.
+func (s *Scheduler) ReadsBoundaryStates() bool {
+	for _, g := range s.groups {
+		if g.Mamba {
+			return true
+		}
+	}
+	return false
 }
 
 // LoadedGroups implements sched.GroupLoader: the offloading connector states no
@@ -525,14 +609,15 @@ func (s *Scheduler) MatchedTokensOrDefer(r *sched.Request, local int) (int, bool
 	}
 	s.updateKeys(st)
 	st.localHit = local
-	n, deferred := s.lookupComplete(st)
+	n, deferred, boundary := s.lookupComplete(st)
 	if deferred {
 		return 0, false, true
 	}
+	s.registerSharedPrefixJunction(st, boundary, n)
 	return n, n > 0, false
 }
 
-// prefixLookup is _maximal_prefix_lookup (scheduler.py:773-803@4ba787ec): the leading run of
+// prefixLookup is _maximal_prefix_lookup (scheduler.py:435-465@0fda86a3): the leading run of
 // hits; deferred if one is still being stored (HIT_PENDING) or the manager has not resolved one
 // (RETRY). A RETRY is not a hit, and the scan goes on past it, so the manager is asked about
 // every key up to the first miss and can start each one's lookup.
@@ -554,7 +639,7 @@ func (s *Scheduler) prefixLookup(keys []Key, a *Access) (int, bool) {
 	return n, deferred
 }
 
-// windowLookup is _sliding_window_lookup (scheduler.py:805-847@4ba787ec): scanning from the
+// windowLookup is _sliding_window_lookup (scheduler.py:467-509@0fda86a3): scanning from the
 // end, the end index of the last run of window consecutive hits, the first run allowed a larger
 // window; deferred when a pending chunk is in the run found, or when the manager answered RETRY
 // for any key scanned. A RETRY breaks the run as a miss does, and the scan goes on past it.
@@ -590,8 +675,81 @@ func (s *Scheduler) windowLookup(keys []Key, window, initial int, a *Access) (in
 }
 
 // lookupComplete is _lookup_complete_chunks (scheduler.py:752-952) without an external bound
-// (max_num_new_tokens); max_load_tokens bounds the hit (:866-871, 915-920).
-func (s *Scheduler) lookupComplete(st *reqState) (int, bool) {
+// (max_num_new_tokens); max_load_tokens bounds the hit (:866-871, 915-920). With the CPU tier as
+// the manager, whose lookups read only its chunks, an answer is reused while its inputs are
+// unchanged (lookupMemo). Any other manager is asked every time, since its lookups can start work.
+func (s *Scheduler) lookupComplete(st *reqState) (hit int, deferred bool, faBoundary int) {
+	if _, pure := s.manager.(cpuTier); !pure || !reuseLookups {
+		return s.scanComplete(st)
+	}
+	m := &st.memo
+	if m.valid && m.numTokens == st.req.NumTokens() && m.local == st.localHit && m.epoch == s.cpu.lru.chunks.epoch &&
+		m.loadEpoch == s.loading.version() && sameKeyLens(m.keyLens, st.groups) {
+		s.memoReused++
+		return m.hit, m.deferred, m.faBoundary
+	}
+	hit, deferred, faBoundary = s.scanComplete(st)
+	m.valid, m.numTokens, m.local, m.epoch, m.loadEpoch = true, st.req.NumTokens(), st.localHit, s.cpu.lru.chunks.epoch, s.loading.version()
+	m.keyLens = m.keyLens[:0]
+	for _, gs := range st.groups {
+		m.keyLens = append(m.keyLens, len(gs.keys))
+	}
+	m.hit, m.deferred, m.faBoundary = hit, deferred, faBoundary
+	return hit, deferred, faBoundary
+}
+
+// keySet is _chunks_being_loaded: the keys of loads in flight. Every change is made by add and
+// del, and each advances epoch, which lookupMemo compares. A nil keySet (no prefix caching) holds
+// nothing and ignores both.
+type keySet struct {
+	m     map[Key]bool
+	epoch uint64
+}
+
+func (s *keySet) add(keys []Key) {
+	if s == nil {
+		return
+	}
+	for _, k := range keys {
+		s.m[k] = true
+	}
+	s.epoch++
+}
+
+func (s *keySet) del(keys []Key) {
+	if s == nil {
+		return
+	}
+	for _, k := range keys {
+		delete(s.m, k)
+	}
+	s.epoch++
+}
+
+func (s *keySet) version() uint64 {
+	if s == nil {
+		return 0
+	}
+	return s.epoch
+}
+
+// reuseLookups is whether lookupComplete reuses answers; a test turns it off to compare.
+var reuseLookups = true
+
+func sameKeyLens(lens []int, groups []*groupState) bool {
+	if len(lens) != len(groups) {
+		return false
+	}
+	for i, gs := range groups {
+		if lens[i] != len(gs.keys) {
+			return false
+		}
+	}
+	return true
+}
+
+// scanComplete is lookupComplete's scan.
+func (s *Scheduler) scanComplete(st *reqState) (hit int, deferred bool, faBoundary int) {
 	local := st.localHit
 	maxHit := st.req.NumTokens()
 	if st.maxLoad >= 0 {
@@ -600,8 +758,14 @@ func (s *Scheduler) lookupComplete(st *reqState) (int, bool) {
 	if len(s.swa) > 0 {
 		maxHit--
 	}
+	if len(s.swa) > 0 && s.mambaAlign > 0 {
+		// Constrain the hit window to the Mamba chunk (scheduler.py:937-941@v0.34.0).
+		maxHit -= maxHit % s.mambaAlign
+	}
 	hitTokens := 0
-	deferred := false
+	// faBoundary is the hit boundary the full-attention groups proved before the first window or
+	// Mamba group narrowed it, -1 until one is reached (full_attention_hit_boundary, :955-972).
+	faBoundary = -1
 	order := append(append([]int(nil), s.full...), s.swa...)
 	// eagleVerified are the drafter groups whose volatile trailing chunk this iteration has
 	// already popped (:790-793).
@@ -619,7 +783,14 @@ func (s *Scheduler) lookupComplete(st *reqState) (int, bool) {
 				maxHit -= maxHit % g.tokensPerChunk
 			}
 			if maxHit-local < g.tokensPerChunk {
-				return 0, false
+				return 0, false, faBoundary
+			}
+			if g.sliding() && faBoundary < 0 {
+				// Groups before the first sparse group are full attention.
+				faBoundary = 0
+				if len(s.full) > 0 && !deferred {
+					faBoundary = maxHit
+				}
 			}
 			// A drafter group queries one extra chunk, which it pops (:830-842).
 			queryMax := maxHit
@@ -643,7 +814,7 @@ func (s *Scheduler) lookupComplete(st *reqState) (int, bool) {
 				n, pend = s.windowLookup(ks, window, g.loadWindowChunks(end)+drop, st.access)
 			}
 			if n == 0 && !pend {
-				return 0, false
+				return 0, false, faBoundary
 			}
 			if pend {
 				deferred = true
@@ -656,7 +827,7 @@ func (s *Scheduler) lookupComplete(st *reqState) (int, bool) {
 			}
 			newHit := maxHit - local
 			if newHit < g.tokensPerChunk {
-				return 0, false
+				return 0, false, faBoundary
 			}
 			if newHit < hitTokens {
 				if !g.eagle {
@@ -674,9 +845,9 @@ func (s *Scheduler) lookupComplete(st *reqState) (int, bool) {
 		}
 	}
 	if deferred {
-		return 0, true
+		return 0, true, faBoundary
 	}
-	if len(s.loading) > 0 {
+	if s.loading != nil && len(s.loading.m) > 0 {
 		for gi, g := range s.groups {
 			keys := st.groups[gi].keys
 			end := cdiv(local+hitTokens, g.tokensPerChunk)
@@ -685,13 +856,24 @@ func (s *Scheduler) lookupComplete(st *reqState) (int, bool) {
 				ks = ks[len(ks)-w:]
 			}
 			for _, k := range ks {
-				if s.loading[k] {
-					return 0, true
+				if s.loading.m[k] {
+					return 0, true, faBoundary
 				}
 			}
 		}
 	}
-	return hitTokens, false
+	return hitTokens, false, faBoundary
+}
+
+// registerSharedPrefixJunction is _maybe_register_shared_prefix_junction (scheduler.py:1329-1342
+// @v0.34.0): where a sparse group (a window or a Mamba state) cut the hit below what the
+// full-attention groups proved, the request pins that boundary as its shared-prefix junction, as
+// get_computed_blocks does for a local hit, so the recompute retains the state there.
+func (s *Scheduler) registerSharedPrefixJunction(st *reqState, boundary, hit int) {
+	if s.cfg.RetentionInterval == nil || boundary < 0 || boundary <= st.localHit+hit {
+		return
+	}
+	st.req.SetSharedPrefixBoundary(boundary)
 }
 
 // recordAllocations tracks reuse across the GPU block pool shared by all groups.
@@ -745,6 +927,11 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 			// load_key_ranges (:1440-1459@4ba787ec): each key's tokens, from the load's first block.
 			for i, k := range gk {
 				c := start/bpc + i
+				if g.Mamba {
+					// A recurrent state supports the whole reused prefix (:1596-1600).
+					st.loadRanges = append(st.loadRanges, loadRange{lo: local, hi: cached, key: k})
+					continue
+				}
 				st.loadRanges = append(st.loadRanges, loadRange{lo: max(start*g.BlockSize, c*g.tokensPerChunk),
 					hi: min(cached, (c+1)*g.tokensPerChunk), key: k})
 			}
@@ -763,11 +950,7 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 	s.loadJobs = append(s.loadJobs, job)
 	st.jobs[job.ID] = true
 	s.jobs[job.ID] = &jobStatus{req: r.ID, pending: s.cfg.Workers, keys: keys}
-	if s.loading != nil {
-		for _, k := range keys {
-			s.loading[k] = true
-		}
-	}
+	s.loading.add(keys)
 }
 
 // Finished is request_finished for one group (sched.Connector).
@@ -977,7 +1160,7 @@ func (s *Scheduler) buildStores(step sched.StepOutput) []Job {
 			start := gs.nextStored
 			horizon := prompt / g.tokensPerChunk
 			finalAlign := 0
-			if g.sliding() && !g.eagle && s.alignment > 0 && s.alignment%g.BlockSize == 0 {
+			if g.sliding() && !g.Mamba && !g.eagle && s.alignment > 0 && s.alignment%g.BlockSize == 0 {
 				finalAlign = s.alignment / g.BlockSize
 			}
 			reconsider := r.IsFinished() && n != horizon && finalAlign > 0
@@ -994,6 +1177,11 @@ func (s *Scheduler) buildStores(step sched.StepOutput) []Job {
 				start = min(start, (hb-hb%finalAlign)/bpc)
 			}
 			ranges[gi] = storeRange{start, n}
+			if g.Mamba {
+				// requires_cow_source: the state comes from the KV cache manager's hand-off, not the
+				// block table (:1992-1993).
+				continue
+			}
 			if n <= start {
 				continue
 			}
@@ -1134,7 +1322,10 @@ func (s *Scheduler) BuildMeta(step sched.StepOutput) any {
 			s.flush[j] = true
 		}
 	}
-	m := Meta{Loads: s.loadJobs, Stores: s.buildStores(step)}
+	// _build_partial_tail_store_jobs first, then _build_store_jobs (scheduler.py:2341-2342): the
+	// hand-offs' jobs take the lower ids.
+	stores := s.buildBoundaryStores(step)
+	m := Meta{Loads: s.loadJobs, Stores: append(stores, s.buildStores(step)...)}
 	for j := range s.flush {
 		m.Flush = append(m.Flush, j)
 	}
@@ -1187,9 +1378,7 @@ func (s *Scheduler) Completed(done []Completion) {
 			s.manager.CompleteStore(js.keys, st.access, true)
 		} else {
 			s.manager.CompleteLoad(js.keys, st.access)
-			for _, k := range js.keys {
-				delete(s.loading, k)
-			}
+			s.loading.del(js.keys)
 		}
 		if len(s.pendingOf) > 0 {
 			s.unwatch(j, js.fenced)
@@ -1276,16 +1465,10 @@ func (s *Scheduler) ExternalHitSources(r *sched.Request, external int) map[strin
 		src := s.manager.LoadSource(lr.key, st.access)
 		edges = append(edges, edge{lo, 1, src}, edge{hi, -1, src})
 	}
-	sort.SliceStable(edges, func(i, j int) bool {
-		a, b := edges[i], edges[j]
-		if a.at != b.at {
-			return a.at < b.at
-		}
-		if a.delta != b.delta {
-			return a.delta < b.delta
-		}
-		return sourceRank(a.src) < sourceRank(b.src)
-	})
+	// The sweep below reads the active sources only at the first edge of a new position, before
+	// that position's edges are applied, and their sum there does not depend on their order, so
+	// the edges need ordering by position alone.
+	slices.SortFunc(edges, func(a, b edge) int { return cmp.Compare(a.at, b.at) })
 	active := map[string]int{}
 	pos := start
 	for _, e := range edges {
@@ -1327,7 +1510,7 @@ func sourceRank(src string) int {
 // CPU is the CPU tier, least recent first, with its free and evictable chunk counts.
 func (s *Scheduler) CPU() (chunks []CPUChunk, free, evictable int) {
 	for _, k := range s.cpu.lru.inRankOrder() {
-		c := s.cpu.lru.chunks[k]
+		c := s.cpu.lru.chunks.get(k)
 		chunks = append(chunks, CPUChunk{Key: k, ID: c.id, RefCnt: c.refCnt})
 	}
 	return chunks, s.cpu.numFree(), s.cpu.numEvictable
@@ -1348,3 +1531,53 @@ var _ sched.Deferrer = (*Scheduler)(nil)
 func cdiv(a, b int) int { return (a + b - 1) / b }
 
 func mod(a, b int) int { return ((a % b) + b) % b }
+
+// buildBoundaryStores is _build_aligned_boundary_store_jobs (scheduler.py:1779-1830, reached through
+// _build_partial_tail_store_jobs :1832-1846@v0.34.0): each Mamba boundary state the KV cache manager
+// handed off at a chunk boundary the request may offload is offered to the manager as one chunk and
+// stored from its exact block. The partial-tail jobs that follow in vLLM are not modelled (New).
+func (s *Scheduler) buildBoundaryStores(step sched.StepOutput) []Job {
+	var out []Job
+	byKV := map[int]int{}
+	for i, kvg := range s.cfg.KVGroups {
+		byKV[kvg] = i
+	}
+	for _, br := range step.BoundaryStates {
+		st := s.reqs[br.Req]
+		if st == nil {
+			continue
+		}
+		r := st.req
+		maxBoundary := s.offloadable(r, r.NumTokens())
+		for _, e := range br.Entries {
+			gi, ok := e.Group, true
+			if s.cfg.KVGroups != nil {
+				gi, ok = byKV[e.Group]
+			}
+			if !ok || gi >= len(s.groups) {
+				continue
+			}
+			g := s.groups[gi]
+			if e.Block == 0 || e.Boundary > maxBoundary || e.Boundary%g.tokensPerChunk != 0 {
+				continue
+			}
+			key := makeKey(r.BlockHashes()[e.Boundary/s.cfg.TokensPerHash-1], gi)
+			st.access.a.positions[key] = e.Boundary
+			stored, chunkIDs, _, ok := s.manager.PrepareStore([]Key{key}, st.access)
+			if !ok || len(stored) == 0 {
+				continue
+			}
+			job := Job{Req: br.Req, Store: true, CPU: chunkIDs, GPU: []int{e.Block}}
+			job.GroupSizes = make([]int, len(s.groups))
+			job.BlockIndices = make([]int, len(s.groups))
+			job.GroupSizes[gi] = 1
+			job.BlockIndices[gi] = e.Boundary/g.BlockSize - 1
+			job.ID = s.newJob()
+			st.jobs[job.ID] = true
+			s.watch(e.Block, job.ID)
+			s.jobs[job.ID] = &jobStatus{req: br.Req, pending: s.cfg.Workers, keys: stored, store: true, fenced: []int{e.Block}}
+			out = append(out, job)
+		}
+	}
+	return out
+}

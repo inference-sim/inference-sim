@@ -45,7 +45,7 @@ type ConnectorOptions struct {
 	SecondaryTiers []map[string]any `yaml:"secondary_tiers,omitempty"`
 }
 
-// kvLoadFailurePolicies is vLLM v0.32.0's closed literal (vllm/config/kv_transfer.py:88@4ba787ec).
+// kvLoadFailurePolicies is vLLM v0.32.0's closed literal (vllm/config/kv_transfer.py:117@0fda86a3).
 var kvLoadFailurePolicies = map[string]bool{"recompute": true, "fail": true}
 
 // DecodeConnectorOptions opens an offload's connector options strictly, as Decode opens an

@@ -80,9 +80,13 @@ func generateConcurrencySeedsAndBlueprints(
 			session := SessionStreams(specSeed, sessionID)
 			r0 := roundStreams(session, 0)
 
-			// BC-3: Stagger seed arrivals within [0, think_time)
+			// A ramp-up starts user u at u * ramp_up / concurrency, as GuideLLM's concurrent profile
+			// does (scheduler/strategies.py ConcurrentStrategy.next_request_time, 0.8.1). Without one,
+			// BC-3: stagger seed arrivals within [0, think_time).
 			var arrivalTime int64
-			if client.ThinkTimeUs > 0 && client.Concurrency > 1 {
+			if client.RampUpUs > 0 {
+				arrivalTime = int64(u) * client.RampUpUs / int64(client.Concurrency)
+			} else if client.ThinkTimeUs > 0 && client.Concurrency > 1 {
 				arrivalTime = int64(u) * client.ThinkTimeUs / int64(client.Concurrency)
 			}
 
@@ -603,7 +607,7 @@ func generateRequestsForWindow(
 			Adapter:      client.Adapter,
 			ClientID:     client.ID,
 			Streaming:    client.Streaming,
-			Deadline:     0, // Set by caller if needed.
+			Deadline:     computeDeadline(currentTime, client.Timeout, isClosedLoop(&client)), // #2291: same rule as the always-on single-shot path (stream.go)
 			SLOTargetUs:  derefInt64(client.SLOTargetUs),
 		}
 		requests = append(requests, req)

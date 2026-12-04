@@ -10,9 +10,11 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/cataloglist"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/trace"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/version"
 )
 
 // fixture returns a loaded document, panicking on a load error: every path here is committed,
@@ -144,10 +146,26 @@ func TestDocExamplesValidate(t *testing.T) {
 			t.Errorf("workload-spec.yaml: %s", p)
 		}
 	})
+	t.Run("frame document", func(t *testing.T) {
+		f := fixture(LoadFrame(ex("frame.yaml")))
+		for _, p := range f.Validate().All() {
+			t.Errorf("frame.yaml: %s", p)
+		}
+	})
 	t.Run("point record", func(t *testing.T) {
 		r := fixture(LoadPointRecord(ex("point-record.json")))
 		for _, p := range r.Validate().All() {
 			t.Errorf("point-record.json: %s", p)
+		}
+	})
+	t.Run("version", func(t *testing.T) {
+		if _, err := version.Load(ex("version.json")); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("catalog listing", func(t *testing.T) {
+		if _, err := cataloglist.Load(ex("catalog.json")); err != nil {
+			t.Error(err)
 		}
 	})
 	t.Run("trace file", func(t *testing.T) {
@@ -188,6 +206,9 @@ func TestDocExamplesValidate(t *testing.T) {
 		"field-list.json":         true,
 		"kernel-impl-table.json":  true,
 		"trace-header.yaml":       true, "trace-data.csv": true, "workload-spec.yaml": true, "point-record.json": true,
+		"version.json": true,
+		"frame.yaml":   true,
+		"catalog.json": true,
 	}
 	all, err := filepath.Glob(ex("*"))
 	if err != nil {

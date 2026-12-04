@@ -32,7 +32,6 @@ layer_kinds:
     k: 8192
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
@@ -45,7 +44,6 @@ layer_kinds:
     k: 12288
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
@@ -100,14 +98,12 @@ layer_kinds:
     k: 8192
   - op: AllReduce
     role: attn_out
-    emit: tensor_parallel
   - op: Elementwise
     role: post_attn_norm
   - op: GEMM
     role: router
     n: 128
     k: 6144
-    tp: replicated
     weight_dtype: fp32
   - op: GroupedGEMM
     shared: false
@@ -120,22 +116,17 @@ layer_kinds:
     role: shared_gate_up
     n: 6144
     k: 6144
-    tp: column
   - op: Elementwise
     role: shared_act
-    tp: sharded
     bytes_per_token: 18432
   - op: GEMM
     role: shared_down
     n: 6144
     k: 3072
-    tp: row
   - op: All2All
     role: moe_dispatch_combine
-    emit: expert_parallel
   - op: AllReduce
     role: mlp_out
-    emit: tensor_parallel_unless_sp_moe
   edges:
   - - 0
     - 1
@@ -190,12 +181,10 @@ encoder:
       role: patch_embed
       n: 1280
       k: 1176
-      tp: replicated
     - op: elementwise
       role: pre_norm
       bytes_per_row: 5120
       params: 2560
-      tp: replicated
     layer_kinds:
     - id: vit_block
       nodes:
@@ -203,40 +192,33 @@ encoder:
         role: norms
         bytes_per_row: 10240
         params: 5120
-        tp: replicated
       - op: gemm
         role: qkv
         n: 3840
         k: 1280
         bias: true
-        tp: column
       - op: attention
         role: attention
         n_heads: 16
         d_h: 80
-        tp: sharded
       - op: gemm
         role: o_proj
         n: 1280
         k: 1280
         bias: true
-        tp: row
       - op: gemm
         role: fc1
         n: 5120
         k: 1280
         bias: true
-        tp: column
       - op: elementwise
         role: act
         bytes_per_row: 20480
-        tp: sharded
       - op: gemm
         role: fc2
         n: 1280
         k: 5120
         bias: true
-        tp: row
     stack:
       pattern:
       - vit_block
@@ -247,35 +229,29 @@ encoder:
       n: 6144
       k: 1280
       bias: true
-      tp: column
     - op: elementwise
       role: projector_act
       bytes_per_row: 24576
-      tp: sharded
     - op: gemm
       role: projector_fc2
       n: 6144
       k: 6144
       bias: true
-      tp: row
     - op: gemm
       role: merger_fc1
       n: 6144
       k: 24576
       bias: true
-      tp: column
       rows: output_tokens
     - op: elementwise
       role: merger_act
       bytes_per_row: 24576
       rows: output_tokens
-      tp: sharded
     - op: gemm
       role: merger_fc2
       n: 6144
       k: 6144
       bias: true
-      tp: row
       rows: output_tokens
 embedding:
 - op: Gather
@@ -287,7 +263,6 @@ embedding:
   shard: rows
 - op: AllReduce
   role: embed_out
-  emit: tensor_parallel
 head:
 - op: Elementwise
   role: final_norm

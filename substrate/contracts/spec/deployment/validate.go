@@ -35,7 +35,26 @@ func (d *Deployment) Validate() *validate.Problems {
 	d.validateOffload(p)
 	d.validatePoolKV(p)
 	d.validateRouter(p)
+	for i, pool := range d.Pools {
+		if pool.Instances != nil && *pool.Instances < 1 {
+			p.Field(fmt.Sprintf("pools[%d].instances", i), "must be at least 1, got %d", *pool.Instances)
+		}
+	}
+	if e := d.routerEnvironment(); e != nil {
+		for name, v := range map[string]*int64{"gateway_latency_us": e.GatewayLatencyUs, "scrape_jitter_us": e.ScrapeJitterUs, "kv_event_delay_us": e.KVEventDelayUs} {
+			if v != nil && *v < 0 {
+				p.Field("router.environment."+name, "must not be negative, got %d", *v)
+			}
+		}
+	}
 	return p
+}
+
+func (d *Deployment) routerEnvironment() *RouterEnvironment {
+	if d.Router == nil {
+		return nil
+	}
+	return d.Router.Environment
 }
 
 // validateRouter checks that the router inputs are well formed: named files are non-empty

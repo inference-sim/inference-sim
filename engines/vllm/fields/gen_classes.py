@@ -751,6 +751,8 @@ def place(entry, v):
 SCENARIO_ALIASES = {
     "kv_events": "kv_events_config.enable_kv_cache_events",
     "use_v2_model_runner": "VLLM_USE_V2_MODEL_RUNNER",
+    "parallel.decode_context_parallel_size": "decode_context_parallel_size",
+    "parallel.cp_kv_cache_interleave_size": "cp_kv_cache_interleave_size",
     "speculative.method": "speculative_config.method",
     "speculative.num_speculative_tokens": "speculative_config.num_speculative_tokens",
     "speculative.model": "speculative_config.model",

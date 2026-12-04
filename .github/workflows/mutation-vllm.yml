@@ -44,6 +44,9 @@ jobs:
           python3 -I oracle/mutate_t3.py . oracle/out/fuzz-t3 "$RUNNER_TEMP/mutants-t3" | tee oracle/out/mutation-results-t3.txt
           python3 -I oracle/mutate_t4.py . oracle/out/fuzz-connector "$RUNNER_TEMP/mutants-t4" | tee oracle/out/mutation-results-t4.txt
           python3 -I oracle/mutate_e24.py . "$RUNNER_TEMP/mutants-e24" | tee oracle/out/mutation-results-e24.txt
+          # Decode context parallelism copies the repository root (the engine is a package of its one module),
+          # so unlike the sweeps above it runs here.
+          python3 -I oracle/mutate_dcp.py .. "$RUNNER_TEMP/mutants-dcp" | tee oracle/out/mutation-results-dcp.txt
           python3 -I oracle/mutate_sched_alloc.py . "$RUNNER_TEMP/mutants-sched-alloc" | tee oracle/out/mutation-results-sched-alloc.txt
           python3 -I oracle/mutate_engineargs.py . "$RUNNER_TEMP/mutants-engineargs" | tee oracle/out/mutation-results-engineargs.txt
           python3 -I oracle/mutate_metrics.py . oracle/out/fuzz "$RUNNER_TEMP/mutants-metrics" | tee oracle/out/mutation-results-metrics.txt

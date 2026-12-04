@@ -15,8 +15,8 @@ import (
 // heap entries, lru.py:16, 70-74@4ba787ec). nil when fewer than n qualify.
 func refEvict(p *lruPolicy, n int, protected map[Key]bool) []Key {
 	var cands []Key
-	for k := range p.evictable {
-		if !protected[k] {
+	for k, c := range p.chunks.m {
+		if c.evictable && !protected[k] {
 			cands = append(cands, k)
 		}
 	}
@@ -24,7 +24,7 @@ func refEvict(p *lruPolicy, n int, protected map[Key]bool) []Key {
 		return nil
 	}
 	slices.SortFunc(cands, func(a, b Key) int {
-		ra, rb := p.ranks[a], p.ranks[b]
+		ra, rb := p.chunks.m[a].rank, p.chunks.m[b].rank
 		switch {
 		case ra.less(rb):
 			return -1
@@ -93,7 +93,7 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 					stores = slices.Delete(stores, i, i+1)
 				case op == 5: // a load of ready chunks
 					var keys []Key
-					for k, c := range m.lru.chunks {
+					for k, c := range m.lru.chunks.m {
 						if c.ready() && len(keys) < 1+rng.Intn(3) && !r.a.finished {
 							keys = append(keys, k)
 						}
@@ -116,7 +116,7 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 					}
 				case op == 8: // a recency touch of cached keys
 					var keys []Key
-					for k := range m.lru.chunks {
+					for k := range m.lru.chunks.m {
 						if rng.Intn(4) == 0 {
 							keys = append(keys, k)
 						}
@@ -130,7 +130,7 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 				default: // an eviction probe
 					n := rng.Intn(6)
 					protected := map[Key]bool{}
-					for k := range m.lru.chunks {
+					for k := range m.lru.chunks.m {
 						if rng.Intn(5) == 0 {
 							protected[k] = true
 						}
@@ -160,8 +160,8 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 						m.freeList = append(m.freeList, e.chunk.id)
 					}
 				}
-				for k := range m.lru.evictable {
-					if c := m.lru.chunks[k]; c == nil || c.refCnt != 0 {
+				for k, c := range m.lru.chunks.m {
+					if c.evictable && c.refCnt != 0 {
 						t.Fatalf("step %d: %x is evictable but not an unpinned cached chunk", step, []byte(k))
 					}
 				}

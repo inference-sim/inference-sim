@@ -7,6 +7,7 @@
     "core/cache/testdata/golden-pools/",
     "core/hicache/testdata/golden-fid5/",
     "core/sched/testdata/golden-sched/",
+    "core/disagg/testdata/golden-pd/",
     "core/metrics/testdata/golden-metrics/"
   ],
   "golden_files": [],
@@ -31,6 +32,12 @@
     "sglang.srt.managers.scheduler_components.pool_stats_observer.",
     "sglang.srt.managers.scheduler_components.recv_skipper.",
     "sglang.srt.managers.scheduler_components.request_receiver.",
+    "sglang.srt.managers.req_types.",
+    "sglang.srt.managers.shortest_prefill_load.",
+    "sglang.srt.managers.scheduler_components.deferred_responses.",
+    "sglang.srt.managers.scheduler_components.pause_state.",
+    "sglang.srt.managers.scheduler_components.request_list.",
+    "sglang.srt.managers.scheduler_components.request_retirer.",
     "sglang.srt.managers.schedule_policy.",
     "sglang.srt.managers.schedule_batch.",
     "sglang.srt.managers.cache_controller.",
@@ -54,7 +61,6 @@
     "sglang.srt.constrained.",
     "sglang.srt.dllm.",
     "sglang.srt.lora.",
-    "sglang.srt.multiplex.",
     "sglang.srt.sampling.",
     "sglang.srt.session.",
     "sglang.srt.layers.dp_attention."

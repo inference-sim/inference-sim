@@ -73,6 +73,22 @@ FILES = {
                 module = importlib.import_module(module_path)
         SecondaryTierFactory.register_tier("fs", "vllm.conn.store", "StoreConnector")
     """,
+    # The FS offloading spec's worker factory (vllm/v1/kv_offload/fs/factory.py, absent at the pin):
+    # a registered backend, or the class fs_backend names in the module fs_backend_module_path names.
+    "vllm/v1/kv_offload/fs/factory.py": LOADER.format(owner="FSWorkerFactory", method="register_backend") + """
+            @classmethod
+            def get_worker_cls(cls, extra_config):
+                name = extra_config.get("fs_backend", "gds")
+                if name in cls._registry:
+                    worker_cls = cls._registry[name]()
+                else:
+                    module_path = extra_config.get("fs_backend_module_path")
+                    if module_path is None:
+                        raise ValueError(name)
+                    module = importlib.import_module(module_path)
+                    worker_cls = getattr(module, name)
+                return worker_cls
+    """,
     "vllm/v1/kv_offload/cpu/policies/factory.py": LOADER.format(owner="CachePolicyFactory", method="register_cache_policy") + """
             @classmethod
             def get_cache_policy_cls(cls, name, module_path=None):
@@ -637,6 +653,36 @@ class GenSurfaceTest(unittest.TestCase):
         s = good_status()
         del s["items"]["path_loader:speculative_config.speculator_config.speculator_class (qualified name)"]
         self.assertFalse([k for k in self.items(s) if "speculator_class" in k])
+
+    def test_the_fs_offloading_backend_module_path_is_a_path_loader(self):
+        # #2779: vLLM v0.35.0rc0 loads an out-of-tree FS backend from fs_backend_module_path.
+        got = self.items()["path_loader:kv_connector_extra_config.fs_backend_module_path (fs_backend names the class)"]
+        lines = textwrap.dedent(FILES["vllm/v1/kv_offload/fs/factory.py"]).splitlines()
+        last = max(i for i, l in enumerate(lines, 1) if "import_module(module_path)" in l)
+        self.assertEqual(got["site"], "vllm/v1/kv_offload/fs/factory.py:%d" % last)
+
+    def test_an_engine_default_declared_in_a_base_class_of_the_same_file_is_read(self):
+        # #2779: vLLM v0.35.0rc0 declares KVEventsConfig(PublisherConfig, _KVEventsToggle) with no
+        # field of its own (vllm/config/kv_events.py:72).
+        toggle, publisher = KVEV_FIELDS[:1], KVEV_FIELDS[1:]
+        self.tree.write(self.tree.src, "vllm/config/kv_events.py", config_class("PublisherConfig", publisher)
+                        + config_class("_KVEventsToggle", toggle)
+                        + "class KVEventsConfig(PublisherConfig, _KVEventsToggle):\n    pass\n")
+        got = self.items()
+        self.assertEqual(got["engine_default:KVEventsConfig.enable_kv_cache_events"]["site"],
+                         "vllm/config/kv_events.py:%d" % (len(publisher) + 3))
+        self.assertEqual(got["engine_default:KVEventsConfig.buffer_steps"]["value"], 10000)
+        self.assertEqual(got["engine_default:KVEventsConfig.buffer_steps"]["site"], "vllm/config/kv_events.py:5")
+
+    def test_same_file_bases_reads_every_level_and_refuses_a_cycle(self):
+        # Review of #2780: a grandparent comes first (furthest first), and a textual cycle is a GenError.
+        tree = ast.parse("class G:\n    pass\nclass P(G):\n    pass\nclass C(P):\n    pass\n")
+        c = [k for k in tree.body if isinstance(k, ast.ClassDef) and k.name == "C"][0]
+        self.assertEqual([k.name for k in gen_surface.same_file_bases(tree, c)], ["G", "P"])
+        cyc = ast.parse("class A(B):\n    pass\nclass B(A):\n    pass\n")
+        a = [k for k in cyc.body if isinstance(k, ast.ClassDef) and k.name == "A"][0]
+        with self.assertRaises(gen_surface.GenError):
+            gen_surface.same_file_bases(cyc, a)
 
     def test_a_new_path_loaded_component_must_be_accounted_for(self):
         self.tree.append("vllm/v1/kv_offload/base.py", """

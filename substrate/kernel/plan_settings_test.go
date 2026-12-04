@@ -199,6 +199,9 @@ func TestEachResolvedPlanSettingMovesAPrice(t *testing.T) {
 		{"PoolPlan.MemoryFraction", piped, func(l *plan.Lowered) { l.Plan.MemoryFraction = 0.95 },
 			func(l *plan.Lowered) { l.Plan.MemoryFraction = 0.3 }},
 		{"PoolPlan.WeightFormat", dense, nil, func(l *plan.Lowered) { l.Plan.WeightFormat = "fp8" }},
+		{"WeightOffload.Bytes", dense, nil, func(l *plan.Lowered) {
+			l.Plan.WeightOffload = plan.WeightOffload{Bytes: 8 << 30, Backend: "uva"}
+		}},
 		{"CacheFormat.Record", v41, nil, func(l *plan.Lowered) { l.Plan.Cache.Record = "nvfp4_ds_mla" }},
 		{"CacheFormat.ElementBytes", dense, nil, func(l *plan.Lowered) { l.Plan.Cache.ElementBytes = 1 }},
 		{"CacheFormat.LatentCellBytes", latent, nil, func(l *plan.Lowered) { l.Plan.Cache.LatentCellBytes = 656 }},
@@ -402,6 +405,37 @@ func TestTheCacheRecordAssumptionFollowsTheEnginesDefaultRecord(t *testing.T) {
 		if got := assumed(c.record, c.def); got != c.want {
 			t.Errorf("record %q, engine default %q: cache_record assumed %v, want %v",
 				c.record, c.def, got, c.want)
+		}
+	}
+}
+
+// A plan whose run states CUDA_LAUNCH_BLOCKING=1 is never priced faster than the same plan without
+// it, for decode, prefill and mixed steps, and slower where the registry prices the launch round
+// trip: with blocking launches the host cannot run ahead of the device (the engine-level proof over
+// graph modes is the vLLM kernel tests' TestBlockingLaunchesAreNeverFasterAndEagerPaysMost).
+func TestABlockingLaunchIsNeverPricedFasterThanAnAsynchronousOne(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	withRoundTrip := func(in Inputs) Inputs {
+		in.Coefficients = append(append([]*coefficient.Set{}, in.Coefficients...), &coefficient.Set{
+			Kind: "CoefficientSet", Name: "test-blocking", Coefficients: []coefficient.Entry{{
+				Name: "host_launch_blocking_per_kernel", Value: 40, Units: "us_per_transfer", Method: "assumed",
+				Rationale: "test", Scope: coefficient.Scope{Hardware: []string{"h100"}}}}})
+		return in
+	}
+	at := func(blocking bool) *Kernel {
+		return mustKernel(t, withRoundTrip(planCase(t, d, "llama-3.1-70b-instruct", "h100", 1, "tp: 4, pp: 1, dp: 1",
+			func(l *plan.Lowered) { l.Plan.Host.BlockingLaunch = blocking })))
+	}
+	async, blocked := at(false), at(true)
+	for name, b := range map[string]kernel.Batch{
+		"decode":  {Reqs: []kernel.ReqShape{{Scheduled: 1, Computed: 2048, PromptLen: 1024}}, DecodeThreshold: 1},
+		"prefill": {Reqs: []kernel.ReqShape{{Scheduled: 2048, PromptLen: 2048}}, DecodeThreshold: 1},
+	} {
+		if was, now := async.StepTime(b).NoOverlap, blocked.StepTime(b).NoOverlap; now <= was {
+			t.Errorf("%s: a blocking step prices %v, an asynchronous one %v", name, now, was)
 		}
 	}
 }

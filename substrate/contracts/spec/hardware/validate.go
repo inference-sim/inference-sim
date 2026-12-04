@@ -30,6 +30,9 @@ func (c *Chip) Validate() *validate.Problems {
 	if c.HostCPU != "" && c.HostCPU != HostCPUx86 && c.HostCPU != HostCPUGrace {
 		p.Field("HostCPU", "%q is not a host CPU architecture; use %s", c.HostCPU, strings.Join(HostCPUs(), " or "))
 	}
+	if hostFinite := p.FiniteField("HostMemoryGiBPerNode", c.HostMemoryGiBPerNode); hostFinite && c.HostMemoryGiBPerNode < 0 {
+		p.Field("HostMemoryGiBPerNode", "must not be negative, got %g", c.HostMemoryGiBPerNode)
+	}
 	if c.ComputeCapability != "" {
 		if _, ok := c.CapabilityMajor(); !ok {
 			p.Field("ComputeCapability", "%q must be major.minor, such as 9.0 or 10.3", c.ComputeCapability)
@@ -49,6 +52,7 @@ func (c *Chip) Validate() *validate.Problems {
 	memFinite := p.FiniteField("MemoryGiB", c.MemoryGiB)
 	intraNodeFinite := p.FiniteField("IntraNodeBwGBps", c.IntraNodeBwGBps)
 	intraRackFinite := p.FiniteField("IntraRackBwGBps", c.IntraRackBwGBps)
+	tdpFinite := p.FiniteField("TDPWatts", c.TDPWatts)
 	if bf16Finite && c.BF16Peak <= 0 {
 		p.Field("TFlopsPeak", "must be positive")
 	}
@@ -66,6 +70,12 @@ func (c *Chip) Validate() *validate.Problems {
 	}
 	if nvfp4Finite && c.NVFP4Peak < 0 {
 		p.Field("TFlopsNVFP4", "must not be negative; omit it where the format is emulated")
+	}
+	// Board power is zero when unstated (the key is omitempty), so a stated one only has to
+	// avoid a negative or non-finite value. No part draws negative power, so a negative figure
+	// is a sign slip.
+	if tdpFinite && c.TDPWatts < 0 {
+		p.Field("TDPWatts", "must not be negative; omit it where the board power is unstated")
 	}
 	// FP8 at or below BF16 would mean the narrower format buys nothing, which is not
 	// a property any shipped part has. It is far more likely a transcription slip. Only

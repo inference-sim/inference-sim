@@ -40,7 +40,9 @@ release pins, and the build selects exactly those versions.
 
 The reference is printed from the data and the code, not written: `blis schema`, `blis fields`,
 `blis metrics`, `blis catalog` and `blis router-configs`, with `--help` on
-every command, the JSON Schemas and the Go doc comments.
+every command, the JSON Schemas and the Go doc comments. `blis schema catalog` prints the
+schema of the listing `blis catalog list --json` writes, the document ConfigIQ reads through
+AISimulators.
 
 ## Layout
 
@@ -77,7 +79,12 @@ running every cell; never edit either by hand.
 
 A scenario names its engine kind: `engine: {kind: vllm}` or `engine: {kind: sglang}`, and states no
 release (a `version` field is refused as unknown). `stack.json` names the engine commits this build runs,
-`blis version` prints them, and every Result records them under `engine`. An SGLang
+`blis version` prints them (`--json` for a caller that parses), and every Result records them under
+`engine`. Per engine kind, `blis version` reports the engine's own `version`/`commit` — the pair
+`stack.json` records and every Result's `engine` record repeats, and the tree its rules were ported
+from — beside the release whose engine behaviour the cost model runs
+(`kernel_behaviour_version`/`kernel_behaviour_commit`) and the deployment roles the build can run it
+in. An engine whose rules encode its own release reports the same pair twice. An SGLang
 pool's `engine:` block states SGLang's own `ServerArgs` field names (`mem_fraction_static`,
 `chunked_prefill_size`, ...) and a name that is not one is refused naming it; `blis fields` prints each
 engine's field list. Two SGLang scenarios run in CI, `testdata/kernel/sglang/glm-5-h200-fp8-sglang-tp8.yaml`
@@ -86,10 +93,10 @@ issue that holds it; [docs/support-matrix.md](./docs/support-matrix.md) lists ev
 serving mode that runs or is refused, and [docs/deferred.md](./docs/deferred.md) lists what M3.2
 leaves out on purpose.
 
-One named substitution stands on every SGLang point: the host-side facts (model, hardware, parallelism,
-KV store, host overheads) are read through the vLLM engine's adapter from a copy of the scenario in vLLM form,
-so the Result lists `host_side_facts` and `host_overheads` in its kernel substitutions; SGLang's own
-scheduler, KV pool and step pricing decide every step (`adoptSGLangTwin`, `cmd/sglang_engine.go`).
+The host adopts an SGLang run from the SGLang engine itself: the scenario's model, hardware, parallel widths
+and nodes come from the substrate's documents, and the KV page, the batch bounds, the context length and the
+stream interval are what the built engine states (`engine.Adopt`, `cmd/host_sglang.go`). No rule of another
+engine runs on an SGLang scenario. A prefill/decode pair runs on the default path (inference-sim#2351, delivered in v0.22.0); the prefill-side options it refuses are named in inference-sim#2805.
 
 ## Build, test and run
 
@@ -112,7 +119,23 @@ of scenario YAMLs; `examplescenarios/` ships ready-to-run ones) and a scenario (
 within it). The catalog and the coefficient registry default to the copies embedded from
 `substrate/catalog` and `substrate/registry`; `--catalog`/`BLIS_CATALOG` and
 `--registry`/`BLIS_REGISTRY` replace them whole (the flag wins). The Result records which data the
-run read under `data`. To read a catalog of your own:
+run read under `data`.
+
+Every Result carries each opened pool's memory under `reports.kernel.<role>.memory`: the device,
+the engine whose sizing it states, the memory the pool may use (`budget_bytes`), the kernel's
+request-independent occupancy decomposed, and the KV pool the remainder was cut into (the block
+size, bytes a block, `num_gpu_blocks`, the usable `kv_blocks` of one data-parallel rank,
+`data_parallel` and the instance's `aggregate_blocks`). The terms are the engine's sizing, not a
+second derivation: `kv_pool_bytes` is the memory the engine's rules left for KV, and `slack_bytes`
+is the part of the budget neither an occupancy term nor the KV pool claims. vLLM charges every
+admitted term to the budget, so it leaves no slack; SGLang subtracts the weights and a flat
+memory-fraction slack instead, and states what that leaves. The block size and byte figures are
+the ones the run admits against, and `per_replica` holds the same figures summed over the GPUs of
+one replica. The block is a component report, not a typed part of the Result schema: `blis schema
+result` does not describe its fields yet, and its shape is unstable until SUB-19 types it in
+`substrate/contracts/spec/result` (inference-sim/inference-sim#2761).
+
+To read a catalog of your own:
 
 <!-- BEGIN GENERATED from stack.json: data-checkout -->
 ```bash
@@ -125,8 +148,8 @@ request workflow; [CLAUDE.md](./CLAUDE.md) is the operating context for agents.
 
 ## Citation
 
-If you use BLIS in your research, please cite our paper (accepted at ACM SIGMETRICS,
-to appear). Preprint: [arXiv:2610.14255](https://arxiv.org/abs/2610.14255).
+If you use BLIS in your research, please cite our paper, published in Proc. ACM Meas.
+Anal. Comput. Syst. (to appear at ACM SIGMETRICS): [doi.org/10.1145/3857382](https://doi.org/10.1145/3857382).
 
 ```bibtex
 @article{guhathakurta2026blis,
@@ -135,10 +158,8 @@ to appear). Preprint: [arXiv:2610.14255](https://arxiv.org/abs/2610.14255).
   journal   = {Proc. ACM Meas. Anal. Comput. Syst.},
   publisher = {Association for Computing Machinery},
   year      = {2026},
-  note      = {To appear},
-  eprint    = {2610.14255},
-  archivePrefix = {arXiv},
-  primaryClass  = {cs.PF}
+  doi       = {10.1145/3857382},
+  url       = {https://doi.org/10.1145/3857382}
 }
 ```
 

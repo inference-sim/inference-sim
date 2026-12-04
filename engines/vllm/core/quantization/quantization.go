@@ -149,7 +149,7 @@ func lower(by map[string]checkpoint, configSHA256, stated string) (*Lowered, err
 		}
 		return nil, &Refusal{Stated: stated, Message: fmt.Sprintf(
 			"quantization %q is refused: vLLM v0.32.0 raises, ModelConfig._verify_quantization "+
-				"(vllm/config/model.py:1440-1448@5df63a72): %s", stated, msg)}
+				"(vllm/config/model.py:1522-1530@0fda86a3): %s", stated, msg)}
 	}
 	method := *r.Resolved
 	if method != cp.OwnMethod {
@@ -242,7 +242,7 @@ func (l layout) served() (plan.WeightLayout, error) {
 
 // format is the dtype word of a ModelOpt algorithm and the number of weights that share one scale
 // byte where the format keeps a block scale (0 for none): MXFP8 is e4m3 with one e8m0 scale per 32
-// (MXFP8_BLOCK_SIZE, vllm/model_executor/layers/quantization/utils/mxfp8_utils.py:11@5df63a72).
+// (MXFP8_BLOCK_SIZE, vllm/model_executor/layers/quantization/utils/mxfp8_utils.py:13@0fda86a3).
 func (l layout) format(algo, modelDType string) (string, int, error) {
 	switch algo {
 	case "MXFP8":

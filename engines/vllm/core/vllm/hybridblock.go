@@ -35,6 +35,11 @@ type HybridBlockInput struct {
 	// MambaModelConfig set, MambaBlockSize (max_model_len).
 	MambaCacheMode string
 	MambaBlockSize int
+	// Packed is the block size the model class answers with when it packs every layer's page into
+	// one block row (get_packed_hybrid_block_size, interface.py:1170-1189@0fda86a3), or zero for a
+	// model that does not (the method is absent, or answers None). A packed block is taken as the
+	// attention block size and no page is padded.
+	Packed int64
 }
 
 // HybridBlock is the engine settings _align_hybrid_block_size leaves.
@@ -79,11 +84,17 @@ func AlignHybridBlockSize(in HybridBlockInput) (HybridBlock, error) {
 	attn := align * hybridCeilDiv(in.MambaPage, align*in.AttnPage1Token)
 	lcm := int64(in.BackendBlockLCM)
 	attn = lcm * hybridCeilDiv(attn, lcm)
+	if in.Packed > 0 {
+		attn = in.Packed
+	}
 	if int64(in.Block) < attn {
 		out.BlockSize = int(attn)
 	}
 	if in.MambaCacheMode == "align" {
 		out.MambaBlockSize = out.BlockSize
+	}
+	if in.Packed > 0 {
+		return out, nil // a packed row sizes itself: no Mamba page is padded (interface.py:1196-1197)
 	}
 	if page := int64(out.BlockSize) * in.AttnPage1Token; page != in.MambaPage {
 		out.PageSizePadded = page

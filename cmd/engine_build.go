@@ -39,6 +39,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	specmodel "github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
+	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 )
 
 // The one place inference-sim builds the vLLM engine (#2021 B2). The engine's configuration -- the
@@ -165,13 +166,6 @@ func resolveAcceptanceFor(cmd *cobra.Command, m *engineModel, k int, method stri
 	if err := checkRealisationFlag(fl); err != nil {
 		logrus.Fatalf("%v", err)
 	}
-	if sglangSpeculation.Algorithm != "" {
-		for _, f := range []string{build.AcceptanceRateFlag, build.AcceptanceLengthFlag} {
-			if fl.Changed(f) {
-				logrus.Fatalf("%v", sglangSpeculationRefusal(f))
-			}
-		}
-	}
 	a, speculating, err := build.ResolveAcceptance(poolAcceptanceInputs(m, build.AcceptanceInputs{
 		Scenario: kernelScenario, Shape: scenarioShape, Data: mustRunData(), Hardware: gpu,
 		Workload: workloadAcceptance,
@@ -218,6 +212,9 @@ func vllmAcceptanceRequest(req acceptance.Request, draftSample, rejectionSample 
 // defaults (build.AcceptanceInputs.VLLMInputs). A pool that names no drafter drafts with the
 // target's own speculator.
 func poolAcceptanceInputs(m *engineModel, in build.AcceptanceInputs) build.AcceptanceInputs {
+	if m == nil && adoptedSGLang != nil {
+		return adoptedSGLang.acceptanceInputs(in)
+	}
 	if m == nil {
 		return in.VLLMInputs(nil)
 	}
@@ -897,6 +894,7 @@ type (
 	batchConfig       = cengine.BatchConfig
 	speculativeConfig = cengine.SpeculativeConfig
 	latencyModel      = cengine.LatencyModel
+	latencyRequest    = cengine.Request
 	stepOverheadTier  = cengine.StepOverheadTier
 )
 
@@ -1048,11 +1046,14 @@ func hostOverheads(dcfg *sim.EngineDriverConfig, m latencyModel) {
 }
 
 // streamIntervalOf is the pool's engine.stream_interval, how many tokens the API server holds
-// before streaming them to the client (vllm/config/scheduler.py:213@5df63a72), which the driver
+// before streaming them to the client (vllm/config/scheduler.py:284@0fda86a3), which the driver
 // applies to the delivery of tokens. Zero, unstated, is vLLM's default of 1. A negative value never
 // gets here: the scenario's validation refuses it. A model that is not the engine's own reports
 // none.
 func streamIntervalOf(m latencyModel) (int, error) {
+	if hc, ok := m.(hostCosts); ok {
+		return hc.stream, nil
+	}
 	km, ok := m.(*engineModel)
 	if !ok {
 		return 0, nil
@@ -1108,7 +1109,16 @@ func poolMemoryOf(m *engineModel, loraReserved, kvBlocks int64) (poolMemory, err
 	if engErr != nil || e.KVCacheMemoryBytes == nil {
 		loraPerGPU = loraReserved / int64(m.Kernel().Resolved().TensorParallel())
 	}
+	// The engine takes the whole fixed occupancy from the budget, or all of it but the graphs
+	// when vLLM's profiler does not estimate them; the bytes it left say which.
+	graphInBudget := mem.BudgetBytes-mem.AllocatableBytes == mem.FixedBytes
+	admitted := fixed.Total()
+	if !graphInBudget {
+		admitted -= fixed.CUDAGraph
+	}
+	kvPool := mem.AllocatableBytes - loraPerGPU
 	out := poolMemory{
+		Engine: engineKindVLLM,
 		PerGPU: memoryBytes{
 			DeviceTotal:      mem.DeviceBytes,
 			Budget:           mem.BudgetBytes,
@@ -1120,20 +1130,33 @@ func poolMemoryOf(m *engineModel, loraReserved, kvBlocks int64) (poolMemory, err
 			NonTorchInBudget: fixed.NonTorchInBudget,
 			EngineBuffers:    fixed.EngineBuffers,
 			LoRAReserved:     loraPerGPU,
-			KVPool:           mem.AllocatableBytes - loraPerGPU,
+			KVPool:           kvPool,
+			// vLLM charges every admitted term to the budget, so nothing is left over. It is
+			// stated so a reader can re-add the parts to the budget without assuming that.
+			SlackBytes: mem.BudgetBytes - admitted - loraPerGPU - kvPool,
 		},
-		// The engine takes the whole fixed occupancy from the budget, or all of it but the
-		// graphs when vLLM's profiler does not estimate them; the bytes it left say which.
-		CUDAGraphInBudget: mem.BudgetBytes-mem.AllocatableBytes == mem.FixedBytes,
+		CUDAGraphInBudget: graphInBudget,
 		GPUsPerReplica:    m.WorldSize(),
+		DataParallel:      m.DataParallelWidth(),
 		KVBlocks:          kvBlocks,
 	}
 	if engErr == nil {
 		out.BlockSizeTokens = int64(e.BlockSize)
 	}
-	if b, err := m.KVBudgetReserving(loraReserved); err == nil {
-		out.KVBytesPerBlock = b.PerBlockBytes
-		out.NumGPUBlocks = b.PerRankBlocks
+	// The settings the pool admits against: the same call its engine reads, so the blocks and
+	// per-block bytes are the ones the run uses. Aggregate blocks are one instance's usable
+	// count: DP-scaled for a model with experts, whose DP cores share one pool, and per rank for
+	// a dense model. Its size is known from the settings' own DP scaling, since kvBlocks is one
+	// rank's usable count.
+	if s, err := m.SettingsCheckedByGroupsReserving(loraReserved); err == nil {
+		out.KVBytesPerBlock = s.KVBytesPerBlock
+		out.NumGPUBlocks = s.KVBlocks
+		if kvBlocks > 0 {
+			out.AggregateBlocks = kvBlocks
+			if s.AggregateKVBlocks > s.KVBlocks {
+				out.AggregateBlocks = kvBlocks * int64(m.DataParallelWidth())
+			}
+		}
 	}
 	if m.PipelineStages() == 1 {
 		r := out.PerGPU.scaled(int64(out.GPUsPerReplica))
@@ -1332,6 +1355,34 @@ func EngineReleases() []stack.Upstream {
 	}
 }
 
+// vllmEngineModel is the vLLM engine as this build runs it, for `blis version`. The record states
+// two pins, and they are different facts:
+//
+//   - Version and Commit are the upstream tree the build runs (blisvllm.Upstream): the pair
+//     stack.json records and every Result's engine record states, and the tree the engine's rules
+//     were ported from.
+//   - KernelBehaviourVersion and KernelBehaviourCommit are the release whose engine behaviour the
+//     cost model runs (the substrate's EngineBehaviourVersion). They are a separate pin from the
+//     engine tree the rules came from, and need not name the same release.
+//
+// Roles are the engine's own declaration (core/vllm.Roles), not a list held here. A vLLM pool can
+// take any deployment role: colocated, or one side of a prefill/decode deployment. Whether a
+// particular model can disaggregate (its attention backend may have no KV connector) is a
+// per-model fact the run itself refuses, not a fact about the kind.
+func vllmEngineModel() engineReport {
+	// The upstream tree the rules came from is the build's own pin, read where stack.json and
+	// `blis version` read it, so the two reports cannot drift.
+	upstream := builtEngines()[blisvllm.Kind]
+	return engineReport{
+		Kind:                   upstream.Kind,
+		Version:                upstream.Version,
+		Commit:                 upstream.Commit,
+		KernelBehaviourVersion: latencykernel.EngineBehaviourVersion,
+		KernelBehaviourCommit:  latencykernel.EngineBehaviourCommit,
+		Roles:                  coreengine.Roles(),
+	}
+}
+
 // contractRoots are the roots the engine factory reads beside the run's Data: the scenario
 // file's path, which it opens itself. The catalog, registry and overlay roots are absent on
 // purpose: the engine reads the run's opened Data as it is and refuses a root that names other
@@ -1356,10 +1407,30 @@ func dpRankViews(eng engine.Engine) ([]engine.Engine, bool) {
 // the data is opened once, not once for each build. A variable so a test can count the builds
 // and the Data each was handed.
 var newContractEngine = func(spec engine.Spec, data *load.Data) (engine.Engine, error) {
-	if spec.Kind == engineKindSGLang {
-		return newSGLangEngine(spec, data)
+	// An engine the host built to adopt a pool and has not handed out is the first built for that
+	// spec: the same engine, so the pool is built, and its kernel held, once.
+	if e, ok := takeAdoptedEngine(spec); ok {
+		return e, nil
 	}
-	return coreengine.New(coreengine.Input{Spec: spec, Data: data})
+	var f engine.Factory = vllmFactory{data: data}
+	if spec.Kind == engineKindSGLang {
+		f = sglangFactory(data)
+	}
+	// The handle is bound to its kind and records every crossing (design X30, rule 4).
+	return engine.Recording(f, &engineCalls).New(spec)
+}
+
+// engineCalls is the record of the engines this process built, by the kind of the handle that
+// built each: the attribution of the calls the host made into engine code.
+var engineCalls engine.CallLog
+
+// vllmFactory is the vLLM engine's factory over the run's opened data.
+type vllmFactory struct{ data *load.Data }
+
+func (vllmFactory) Kind() string { return blisvllm.Kind }
+
+func (f vllmFactory) New(spec engine.Spec) (engine.Engine, error) {
+	return coreengine.New(coreengine.Input{Spec: spec, Data: f.data})
 }
 
 // engineFieldList is the field list of the engine the scenario at scenarioPath names, as that
@@ -1920,6 +1991,9 @@ func weightLoadTime(k kernel.Kernel, gpusPerNode int, tier string, tpDegree int)
 // its pool's chip, the variant for a chip other than the scenario's own (withPoolChips) and the
 // scenario's opened kernel otherwise.
 func weightLoader(def *engineModel, variants map[string]*poolChip) func(gpu, tier string, tpDegree int) (time.Duration, error) {
+	if def == nil && adoptedSGLang != nil {
+		return adoptedSGLang.weightLoader(variants)
+	}
 	return func(gpu, tier string, tpDegree int) (time.Duration, error) {
 		m := def
 		if v, ok := variants[strings.ToLower(gpu)]; ok {
@@ -1934,6 +2008,10 @@ func weightLoader(def *engineModel, variants map[string]*poolChip) func(gpu, tie
 // entries the tier needs (the TierTime of a tier with no entry is unbounded, never zero).
 func requireWeightSource(tier string, def *engineModel, variants map[string]*poolChip) {
 	if tier == "" {
+		return
+	}
+	if def == nil && adoptedSGLang != nil {
+		adoptedSGLang.requireWeightSource(tier, variants)
 		return
 	}
 	chips := map[string]*engineModel{gpu: def}
@@ -1986,6 +2064,15 @@ func peerEndpoint(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.In
 	}
 }
 
+// peerEndpointOf is peerEndpoint for a run of either engine: a disaggregated SGLang run's instances sit where
+// instanceEndpointOf puts them.
+func peerEndpointOf(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.InstanceID) plan.Endpoint {
+	if sglangPD != nil {
+		return sglangPD.instanceEndpoint()
+	}
+	return peerEndpoint(pd, colocated)
+}
+
 // placePeerInstance states where a colocated run's instance sits when its engine exchanges KV with
 // peers (engine.Peered with an address): such an engine states its WRITEs from its own endpoint, so
 // left as built every instance would state the pool's first node. Other colocated engines are left as
@@ -2000,4 +2087,29 @@ func placePeerInstance(eng engine.Engine, colocated *kernelmodel.Model, index in
 		return fmt.Errorf("instance_%d: %w", index, err)
 	}
 	return nil
+}
+
+// kernelPoolIndices is each engine pool's index in the scenario, by role: the engine module's own
+// numbering, asked of it here because this file is the build site (X7).
+func kernelPoolIndices() (map[deployment.Role]int, error) {
+	return build.PoolIndices(kernelScenario, kernelmodel.Repos{Scenarios: kernelScenarioDir, Data: mustRunData()})
+}
+
+// sloPriorityOf is the engine priority of an SLO class: the host's class map (critical 4,
+// standard 3, batch -1, sheddable -2, background -3; an unknown or empty class is standard) with
+// the run's --policy-config priority.slo_priorities overrides applied, inverted into the engine
+// contract's convention, where a lower value is more urgent (SLOPriorityMap.InvertForVLLM). The
+// overrides are range-checked where the policy bundle is read.
+func sloPriorityOf(overrides map[string]int) func(string) int {
+	return cengine.NewSLOPriorityMap(overrides).InvertForVLLM
+}
+
+// sglangAcceptanceInputs states the engine's part of an acceptance lookup from what the engine
+// declared (engine.Drafting), under the engine's own key.
+func (s *adoptedSGLangRun) acceptanceInputs(in build.AcceptanceInputs) build.AcceptanceInputs {
+	d := s.drafting
+	in.Engine, in.Drafter = d.Engine, d.Drafter
+	in.DraftSampler, in.Verifier = acceptance.DraftSampler(d.DraftSampler), acceptance.Verifier(d.Verifier)
+	in.DefaultDraftSampler, in.DefaultVerifier = acceptance.DraftSampler(d.DefaultDraftSampler), acceptance.Verifier(d.DefaultVerifier)
+	return in
 }

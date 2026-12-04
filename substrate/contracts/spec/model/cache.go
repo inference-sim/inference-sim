@@ -103,16 +103,14 @@ type Cache struct {
 	// graph's speculator can need a larger ring.
 	Entries int `yaml:"entries,omitempty"`
 
-	// BlockSize is the cache's page size in tokens where the model fixes it rather than
-	// taking the engine's block_size -- V4.1's sliding-window cache is always 32-token
-	// pages (attention.py:547-558). Zero means the engine's block_size.
-	BlockSize int `yaml:"block_size,omitempty"`
-
-	// PageAlignment rounds each page's byte size up to a multiple of itself, where the
-	// layout requires it: V4.1's records pad each page to the decode kernel's 576 B TMA
-	// stride on SM90 (attention.py:512), so a 32-token page of 584 B entries occupies
-	// 19,008 B rather than 18,688. Zero means no padding.
-	PageAlignment int `yaml:"page_alignment,omitempty"`
+	// BlockSize and PageAlignment are the page the engine's attention backends give the cache, in
+	// tokens and in the bytes a page's size rounds up to: how an engine pages a cache is its lowering
+	// of the model (SUB-15), so a graph states neither. The engine states them in its plan
+	// (plan.CacheFormat.Paging) and a consumer sets them on the cache it prices; they are never read
+	// from or written to a document. Zero BlockSize is the engine's block_size, and zero PageAlignment
+	// no padding.
+	BlockSize     int `yaml:"-"`
+	PageAlignment int `yaml:"-"`
 }
 
 // CacheKind is what a cache holds, which decides how it grows.

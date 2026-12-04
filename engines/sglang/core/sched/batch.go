@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/managers/schedule_batch.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
+// Derived from python/sglang/srt/managers/schedule_batch.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
 
 package sched
 
@@ -20,6 +20,13 @@ const (
 	Extend Mode = "EXTEND"
 	Decode Mode = "DECODE"
 	Mixed  Mode = "MIXED"
+	// TargetVerify is the forward mode of a decode step under speculation (ForwardMode.TARGET_VERIFY):
+	// the pass feeds the pending token and the drafts after it over the committed context. It names the
+	// pass in the record; the batch stays a decode batch.
+	TargetVerify Mode = "TARGET_VERIFY"
+	// Prebuilt is ForwardMode.PREBUILT: a batch of completed prefills a decode node builds from the
+	// requests whose KV has landed. It is never launched.
+	Prebuilt Mode = "PREBUILT"
 )
 
 // Batch is ScheduleBatch (schedule_batch.py:2456-4130@297e54fd): the requests of one forward pass
@@ -40,6 +47,8 @@ type Batch struct {
 	ContainsLastPrefillChunk bool
 	// Prefill is the adder's accounting, for the metrics reporter (nil for a decode batch).
 	Prefill *PrefillStats
+	// Mamba is the batch's recurrent-state tracking arrays (a hybrid model).
+	Mamba mambaTrack
 }
 
 func (b *Batch) Size() int     { return len(b.Reqs) }
@@ -81,6 +90,8 @@ func (b *Batch) keepIndices(keep []int) {
 	}
 	b.ReqPoolIndices = pick(b.ReqPoolIndices)
 	b.SeqLens = pick(b.SeqLens)
+	// A filter that keeps some but not all of the requests drops every mamba field (:3435-3447).
+	b.Mamba = mambaTrack{}
 }
 
 // MergeBatch is merge_batch (:3922-3990): other's requests follow this batch's.
@@ -88,6 +99,7 @@ func (b *Batch) MergeBatch(other *Batch) {
 	b.ReqPoolIndices = append(b.ReqPoolIndices, other.ReqPoolIndices...)
 	b.SeqLens = append(b.SeqLens, other.SeqLens...)
 	b.Reqs = append(b.Reqs, other.Reqs...)
+	b.Mamba.dropTracks()
 }
 
 // allocator-facing helpers (mem_cache/allocation.py@297e54fd) -----------------------------------
@@ -131,6 +143,7 @@ func (s *Scheduler) allocForExtend(b *Batch) {
 	for i, r := range b.Reqs {
 		creqs[i] = &r.C
 	}
+	s.ensureMambaCapacity(reqsOf(b))
 	rows, ok := s.pool.Alloc(creqs)
 	if !ok {
 		panic("alloc_req_slots runs out of memory. Please set a smaller number for `--max-running-requests`.")
@@ -187,7 +200,10 @@ func (b *Batch) PrepareForExtend(s *Scheduler) {
 		}
 		r.IsRetracted = false
 	}
+	b.prepareMambaForExtend(s)
 }
+
+func reqsOf(b *Batch) []*Req { return b.Reqs }
 
 // newTokensRequiredNextDecode is new_tokens_required_next_decode (:3403-3419) without
 // speculation: a page for each request about to start one.
@@ -261,15 +277,21 @@ func (b *Batch) PrepareForDecode(s *Scheduler) {
 		r.C.KV.KVCommittedLen++
 		b.SeqLens[i]++
 	}
+	for _, r := range b.Reqs {
+		r.DecodeBatchIdx++
+	}
+	b.prepareMambaForDecode(s)
 }
 
 // prepareForSpecDecode is eagle_prepare_for_decode (speculative/eagle_utils.py@297e54fd) with
 // page_aligned_decode_alloc_lens and alloc_for_spec_decode (speculative/allocation_sizing.py:73-93,
 // mem_cache/allocation.py:780@297e54fd): each request's allocation grows to its committed length
 // plus the reserve, rounded up to a page, and never shrinks. Neither the committed length nor the
-// sequence moves: the verify pass's result commits the accepted tokens. The sequence length the
-// pass is priced at is the committed context and the one pending token.
+// sequence moves: the verify pass's result commits the accepted tokens. The pass's sequence length is
+// the committed context, as SGLang's batch.seq_lens holds it under the speculative scheduler (the
+// pending token is the first of the verify's tokens, not part of the context).
 func (b *Batch) prepareForSpecDecode(s *Scheduler) {
+	b.prepareMambaForSpecDecode(s)
 	ps, reserve := s.cfg.PageSize, s.cfg.specAllocReserve()
 	bs := len(b.Reqs)
 	cur, nxt, need := make([]int, bs), make([]int, bs), 0
@@ -303,13 +325,13 @@ func (b *Batch) prepareForSpecDecode(s *Scheduler) {
 	}
 	for i, r := range b.Reqs {
 		r.C.KV.KVAllocatedLen = nxt[i]
-		b.SeqLens[i] = r.C.KV.KVCommittedLen + 1
+		b.SeqLens[i] = r.C.KV.KVCommittedLen
 	}
 }
 
 // MixWithRunning is mix_with_running (:3267-3365): the running requests decode in the prefill
 // pass, each as an extend of one token after the sequence it has.
-func (b *Batch) MixWithRunning(running *Batch) {
+func (b *Batch) MixWithRunning(s *Scheduler, running *Batch) {
 	b.Mode = Mixed
 	prefixes := make([]int, len(running.Reqs))
 	for i, r := range running.Reqs {
@@ -318,7 +340,7 @@ func (b *Batch) MixWithRunning(running *Batch) {
 		r.ExtendEnd = prefixes[i] + 1
 	}
 	n := len(running.Reqs)
-	b.MergeBatch(running)
+	b.mixMamba(s, running, func() { b.MergeBatch(running) })
 	b.PrefixLens = append(b.PrefixLens, prefixes...)
 	for range n {
 		b.ExtendLens = append(b.ExtendLens, 1)
@@ -372,6 +394,10 @@ func retractionOrder(reqs []*Req, policy string, lowFirst bool) []int {
 // releaseKVCache is release_kv_cache (mem_cache/common.py:400-444) for a request in no session.
 func (s *Scheduler) releaseKVCache(r *Req, checkpoint bool) {
 	if r.C.KV.ReqPoolIdx == nil {
+		// A mamba-capable cache may take the state slot before the KV (release_kv_cache, common.py:381-393).
+		if s.hybrid != nil && r.C.KV.Mamba.HoldsMamba() {
+			s.hybrid.ReleaseStateSlot(&r.C)
+		}
 		return
 	}
 	owned := r.OwnedKVLen()

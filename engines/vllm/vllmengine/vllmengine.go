@@ -140,6 +140,9 @@ type pool struct {
 	maxModelLen int
 	engine      yaml.Node
 	pp, dp      int
+	// dcp is the pool's parallel.dcp (decode_context_parallel_size), 1 when unstated: the engine
+	// block does not carry it, so complete() restates it for the scheduler's block span.
+	dcp int
 	// externalLB is whether the pool's parallel.data_parallel_load_balancing resolves to external
 	// (inference-sim#2699): the deployment states the mode under parallel, which the engine block
 	// does not carry, so complete() translates it into the engine's data_parallel_external_lb. A
@@ -251,7 +254,7 @@ func open(s engine.Spec, given *load.Data) (pool, error) {
 	if err != nil {
 		return pool{}, fmt.Errorf("vllmengine: %s: %w", filepath.Base(path), err)
 	}
-	return pool{model: m, resolved: resolved, blocks: blocks, kvBytes: kvBytes, maxModelLen: st.MaxModelLen, engine: node, pp: max(par.PP, 1), dp: max(par.DP, 1),
+	return pool{model: m, resolved: resolved, blocks: blocks, kvBytes: kvBytes, maxModelLen: st.MaxModelLen, engine: node, pp: max(par.PP, 1), dp: max(par.DP, 1), dcp: max(par.DCP, 1),
 		externalLB: max(par.DP, 1) > 1 && m.ResolveDPLoadBalancing(par) == deployment.DPLBExternal,
 		role:       m.Role(), connector: poolConnector, offload: off}, nil
 }
@@ -560,7 +563,7 @@ func stagePoolsOf(m *kernelmodel.Model, runs []kernelmodel.KVLayerRun) (stagePoo
 
 // poolBlocks is the KV pool's block count. vLLM sizes the pool over its KV cache groups: the
 // memory left for KV over the widest group's bytes per block (get_kv_cache_config_from_groups,
-// vllm/v1/core/kv_cache_planning.py:676-682@4ba787ec), because every group draws its blocks from
+// vllm/v1/core/kv_cache_planning.py:669-675@0fda86a3), because every group draws its blocks from
 // one shared pool. A model of one full-attention group is the compatibility engine's count, the
 // kernel's allocatable bytes over its bytes for one block of every layer; a hybrid model's
 // groups each hold a share of the layers, so its pool holds more blocks than that
@@ -677,6 +680,10 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 		setIfAbsent(&block, "kv_available_bytes", fmt.Sprint(p.kvBytes))
 	}
 	setIfAbsent(&block, "pipeline_parallel_size", fmt.Sprint(p.pp))
+	if p.dcp > 1 {
+		// The pool's parallel.dcp: each full-attention block spans block_size x dcp tokens (#2599).
+		setIfAbsent(&block, "decode_context_parallel_size", fmt.Sprint(p.dcp))
+	}
 	if p.dp > 1 {
 		// The pool's parallel.dp: the factory builds the data-parallel group behind one endpoint.
 		setIfAbsent(&block, "data_parallel_size", fmt.Sprint(p.dp))
@@ -769,7 +776,7 @@ func vllmRuns(runs []kernelmodel.KVLayerRun) []vllm.KVLayerRun {
 			NumKVHeads: r.NumKVHeads, HeadSize: r.HeadSize, BlockSize: r.BlockSize, TokensPerState: r.TokensPerState,
 			StateBytes: r.StateBytes, ElemBytes: r.ElemBytes, Alignment: r.Alignment,
 			StrideAlignment: r.StrideAlignment, BoundedReplay: r.BoundedReplay, Draft: r.Draft,
-			PageSizePadded: r.PageSizePadded, MambaCacheMode: r.MambaCacheMode,
+			BlockOutermost: r.BlockOutermost, PageSizePadded: r.PageSizePadded, MambaCacheMode: r.MambaCacheMode,
 			NumSpeculativeBlocks: r.NumSpeculativeBlocks, NumPrefillCheckpointBlocks: r.NumPrefillCheckpointBlocks,
 			PrefillCheckpointAlignment: r.PrefillCheckpointAlignment}
 	}
@@ -985,7 +992,7 @@ const (
 // states pd_transfer.connector: MultiConnector and an offload block: a NIXL child in the pool's
 // kv_role, then the OffloadingConnector as kv_both. The schema does not state the children or their
 // order (the startup warning says so), so llm-d's composition is assumed, NIXL first, the first
-// connector that reports tokens loading them (multi_connector.py:451-473@4ba787ec). A pool that
+// connector that reports tokens loading them (multi_connector.py:505-527@0fda86a3). A pool that
 // states its own kv_transfer in its engine block states the order itself.
 func multiChildren(role string) *yaml.Node {
 	var n yaml.Node

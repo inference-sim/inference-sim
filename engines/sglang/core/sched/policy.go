@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/managers/schedule_policy.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
+// Derived from python/sglang/srt/managers/schedule_policy.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
 
 package sched
 
@@ -95,6 +95,9 @@ func (t *simTree) insert(ids []int64) { t.keys = append(t.keys, ids) }
 // tree and sorts it in place (a stable sort, as Python's). running is the running batch, which the
 // routing-key policy counts keys in.
 func (s *Scheduler) calcPriority(queue []*Req, running *Batch) {
+	if s.calcBoundedPriority(queue) {
+		return
+	}
 	policy := s.policy
 	if policy == LPM || policy == HRRN {
 		if len(queue) > waitingQueuePrefixMatchMax {
@@ -104,7 +107,7 @@ func (s *Scheduler) calcPriority(queue []*Req, running *Batch) {
 	}
 	if !policy.cacheAware() && s.tree.SupportsFastMatchPrefix() {
 		for _, r := range queue {
-			s.matchKVCache(r, r.allIDs(), nil)
+			s.matchKVCache(r, r.allIDs(), nil, false)
 		}
 	}
 	switch {
@@ -183,7 +186,13 @@ const waitingPrefixRefreshInterval = 32
 // reverse admission order. SGLANG_ENABLE_WAITING_PREFIX_REFRESH is on by default and the oracle
 // leaves it so.
 func (s *Scheduler) touchWaitingPrefixes(policy Policy, queue []*Req) {
-	if policy.cacheAware() || len(queue) == 0 || !strings.EqualFold(s.cfg.radixEvictionPolicy(), "lru") ||
+	// A P/D prefill node also keeps the prefixes of the requests still bootstrapping, which run after the
+	// waiting queue (schedule_policy.py:505-538@c4af57ff).
+	bootstrapped := 0
+	if s.pd != nil && s.pd.pf != nil {
+		bootstrapped = s.pd.pf.bootstrap.Len()
+	}
+	if policy.cacheAware() || (len(queue) == 0 && bootstrapped == 0) || !strings.EqualFold(s.cfg.radixEvictionPolicy(), "lru") ||
 		s.tree.SupportsFastMatchPrefix() || !s.tree.SupportsPrefixSharing() {
 		return
 	}
@@ -192,12 +201,25 @@ func (s *Scheduler) touchWaitingPrefixes(policy Policy, queue []*Req) {
 	if !refresh {
 		return
 	}
+	if bootstrapped > 0 {
+		// Bootstrap-queued requests run after the waiting queue, so touch them first.
+		bq := s.pd.pf.bootstrap.Slice()
+		head := bq[:min(len(bq), waitingPrefixRefreshBootstrapMax)]
+		for i := len(head) - 1; i >= 0; i-- {
+			r := head[i]
+			s.tree.TouchPrefix(cache.Key{Tokens: r.allIDs(), ExtraKey: r.C.ExtraKey, CacheSalt: r.C.CacheSalt})
+		}
+	}
 	head := queue[:min(len(queue), waitingQueuePrefixMatchMax)]
 	for i := len(head) - 1; i >= 0; i-- {
 		r := head[i]
 		s.tree.TouchPrefix(cache.Key{Tokens: r.allIDs(), ExtraKey: r.C.ExtraKey, CacheSalt: r.C.CacheSalt})
 	}
 }
+
+// waitingPrefixRefreshBootstrapMax is SGLANG_WAITING_PREFIX_REFRESH_BOOTSTRAP_MAX (environ.py:716@c4af57ff),
+// 512 unless the environment sets it, which the oracle does not.
+const waitingPrefixRefreshBootstrapMax = 512
 
 // prioritySign is priority_sign (:204): 1 when low values go first, else -1.
 func (s *Scheduler) prioritySign() int {
@@ -345,23 +367,49 @@ func (s *Scheduler) shortestPrefillChunkLimit(chunked *Req, queue []*Req, budget
 	return &v
 }
 
-// computePrefixMatches is _compute_prefix_matches (:346-397): the match against the tree for each
-// request, and the in-batch prefix check that defers a request whose prefix a queued one shares.
+// computePrefixMatches is _compute_prefix_matches (:589-651@c4af57ff): the match against the tree
+// for each request, and the in-batch prefix check that defers a request whose prefix a queued
+// one shares. Of the requests with almost nothing cached that share a prefix only one runs, so
+// the shared prefix is computed once: under shortest-prefill-first the checked requests are
+// visited shortest uncached work first, so the leader that runs is the shortest of its group and
+// not the first of it in queue order. Only the first InBatchPrefixDeprioritizeThreshold tokens
+// can decide a match, so the check keys on them.
 func (s *Scheduler) computePrefixMatches(queue []*Req) map[string]bool {
 	deprioritized := map[string]bool{}
 	s.waitTree.reset()
+	type candidate struct {
+		r   *Req
+		key []int64
+	}
+	var candidates []candidate
 	for _, r := range queue {
 		ids := r.allIDs()
-		s.matchKVCache(r, ids, nil)
+		s.matchKVCache(r, ids, nil, false)
 		if r.C.PrefixLen <= s.cfg.InBatchPrefixCheckThreshold {
-			if s.waitTree.match(ids) >= s.cfg.InBatchPrefixDeprioritizeThreshold {
-				deprioritized[r.RID()] = true
-			} else {
-				s.waitTree.insert(ids)
-			}
+			candidates = append(candidates, candidate{r, ids[:pySliceEnd(len(ids), s.cfg.InBatchPrefixDeprioritizeThreshold)]})
+		}
+	}
+	if s.policy == ShortestPrefillFirst {
+		sort.SliceStable(candidates, func(i, j int) bool {
+			return shortestPrefillWork(candidates[i].r) < shortestPrefillWork(candidates[j].r)
+		})
+	}
+	for _, c := range candidates {
+		if s.waitTree.match(c.key) >= s.cfg.InBatchPrefixDeprioritizeThreshold {
+			deprioritized[c.r.RID()] = true
+		} else {
+			s.waitTree.insert(c.key)
 		}
 	}
 	return deprioritized
+}
+
+// pySliceEnd is the end index of Python's seq[:n] for a sequence of length size.
+func pySliceEnd(size, n int) int {
+	if n < 0 {
+		return max(size+n, 0)
+	}
+	return min(size, n)
 }
 
 var _ = cache.FullComponentType

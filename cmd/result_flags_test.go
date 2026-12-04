@@ -227,7 +227,15 @@ func TestResultFlags_ReportOnlyFlagsAreRecordedAndExemptFlagsChangeNothing(t *te
 		if jsonEqual(t, was, now) {
 			t.Fatalf("non-vacuity: %v left the %s section unchanged", tc.flags, tc.section)
 		}
-		if jsonEqual(t, r.Overrides, b.Overrides) || r.Name == b.Name {
+		// The frame document records it (the observations are its fields), with the option as
+		// the source, and the name tells the run apart from the baseline.
+		if tc.flags[0] != "--fitness-weights" {
+			if jsonEqual(t, r.Input.FrameDocument, b.Input.FrameDocument) || r.Name == b.Name ||
+				!resolvedFromOption(r, tc.flags[0]) {
+				t.Errorf("%v changed the %s section but not the frame record (%+v) or the name (%q): SIM-10",
+					tc.flags, tc.section, r.Input.FrameDocument, r.Name)
+			}
+		} else if jsonEqual(t, r.Overrides, b.Overrides) || r.Name == b.Name {
 			t.Errorf("%v changed the %s section but not the overrides (%+v) and name (%q): SIM-10",
 				tc.flags, tc.section, r.Overrides, r.Name)
 		}
@@ -249,7 +257,9 @@ func TestResultFlags_ReportOnlyFlagsAreRecordedAndExemptFlagsChangeNothing(t *te
 		if err != nil {
 			t.Fatalf("%v: %v\n%s", tc.flags, err, lastLines(stderr, 3))
 		}
-		if a, c := withoutRuntime(t, tc.base), withoutRuntime(t, out); a != c {
+		// --counterfactual-k is a frame observation: the frame record states it, and nothing
+		// else in the document moves.
+		if a, c := withoutFrameRecord(t, tc.base), withoutFrameRecord(t, out); a != c {
 			t.Errorf("exempt %v changed the Result: %s", tc.flags, firstDiff(a, c))
 		}
 	}
@@ -295,4 +305,29 @@ func TestResultFlags_EveryFlagIsAnInputOptionOrExcluded(t *testing.T) {
 			t.Errorf("--%s is excluded but no command has it (stale entry)", name)
 		}
 	}
+}
+
+// resolvedFromOption reports whether the Result's resolved inputs name the option as the source
+// of some field.
+func resolvedFromOption(r *result.Result, option string) bool {
+	for _, in := range r.Input.Resolved {
+		if in.Source.Kind == result.SourceCommandLine && "--"+in.Source.Flag == option {
+			return true
+		}
+	}
+	return false
+}
+
+// withoutFrameRecord is stdout without the runtime block and without the frame record
+// (input.frame_document and input.resolved): the parts of the document that say how the run was
+// stated, which a flag that simulates and reports nothing still changes.
+func withoutFrameRecord(t *testing.T, stdout string) string {
+	t.Helper()
+	r := parseResult(t, stdout)
+	r.Runtime, r.Input.FrameDocument, r.Input.Resolved = nil, nil, nil
+	data, err := result.Marshal(r, result.FormatJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

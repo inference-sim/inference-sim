@@ -50,8 +50,22 @@ type Inputs struct {
 	Fabric       *hardware.Fabric
 	Devices      []*hardware.StorageDevice
 	Coefficients []*coefficient.Set
-	// Rules carry the engine-version behaviour the resolver needs.
+	// Rules are the engine release's rules, carried for the engine's adapter, which reads them to
+	// answer the kernel's requests (KVGrouping) and for its own purposes. The cost model reads
+	// none of them: a lint fails if a non-test file under this package reads the field (SUB-6).
 	Rules resolve.EngineRules
+	// Check is what the engine release accepts of the documents, which validation asks of the
+	// scenario's engine block and offload connector options (contracts.EngineChecker). It is the
+	// release's declaration of what is valid, not a rule the cost model applies.
+	Check contracts.EngineChecker
+	// group is the engine's function for the requests to group KV cache layers, set by OpenInputs
+	// from the rules it was given; a caller that builds Inputs itself answers them with NewGrouped.
+	group func(enginefacts.KVCacheGroupsInput) (enginefacts.KVCacheGrouping, error)
+	// KVGrouping are the engine's answers to the requests to group KV cache layers (see
+	// GroupingNeeded), in the order the kernel makes them.
+	KVGrouping []KVGrouping
+	// groupingSink collects the requests the kernel could not answer from KVGrouping.
+	groupingSink *[]enginefacts.KVCacheGroupsInput
 	// Lowered is the pool's plan as the engine's lowering resolved it: every engine setting
 	// the kernel prices, in the plan's neutral words, with the record of how each was resolved
 	// (plan.Lowered). The kernel applies no default to any of it and reads no engine setting
@@ -124,6 +138,15 @@ type Inputs struct {
 // produce a step time that looks plausible and is wrong by whatever the term contributes.
 // validateDocuments extends that strictness to the documents themselves.
 func New(in Inputs) (*Kernel, error) {
+	if in.group == nil {
+		return newOnce(in)
+	}
+	return NewGrouped(in, in.group)
+}
+
+// newOnce is one build of the kernel from the answers Inputs.KVGrouping holds. It returns a
+// *GroupingNeeded where the build asked the engine to group KV cache layers and had no answer.
+func newOnce(in Inputs) (*Kernel, error) {
 	if in.Scenario == nil || in.Deployment == nil || in.Model == nil || in.Chip == nil {
 		return nil, fmt.Errorf(
 			"a kernel needs a scenario, a deployment, a model graph and a chip")
@@ -132,7 +155,7 @@ func New(in Inputs) (*Kernel, error) {
 		return nil, fmt.Errorf("pool index %d is outside the deployment's %d pool(s)",
 			in.PoolIndex, len(in.Deployment.Pools))
 	}
-	if isNil(in.Rules) {
+	if isNil(in.Check) {
 		return nil, fmt.Errorf("a kernel needs engine rules for version %q",
 			in.Scenario.EngineRelease())
 	}
@@ -140,11 +163,19 @@ func New(in Inputs) (*Kernel, error) {
 		return nil, fmt.Errorf("a kernel needs the pool's lowered plan, the settings the " +
 			"engine's lowering resolved (Inputs.Lowered)")
 	}
-	if err := rulesAnswer(in.Rules); err != nil {
+	if err := rulesAnswer(in.Check); err != nil {
 		return nil, fmt.Errorf("the engine rules for version %q cannot answer: %w",
 			in.Scenario.EngineRelease(), err)
 	}
-	return buildGuarded(in)
+	// The requests to group KV cache layers the engine has not answered: collected here, and the
+	// caller told (GroupingNeeded), whatever else the build did without the answer.
+	var needed []enginefacts.KVCacheGroupsInput
+	in.groupingSink = &needed
+	k, err := buildGuarded(in)
+	if len(needed) > 0 {
+		return nil, &GroupingNeeded{Inputs: needed}
+	}
+	return k, err
 }
 
 // buildGuarded is New past its nil checks. The rules value is the caller's code, so a rules method
@@ -162,12 +193,8 @@ func buildGuarded(in Inputs) (k *Kernel, err error) {
 				in.Scenario.EngineRelease(), p.(rulesPanic).v)
 		}
 	}()
-	in.Rules = panicTagged{in.Rules}
-	k, err = construct(in)
-	if k != nil {
-		k.rules = k.rules.(panicTagged).EngineRules
-	}
-	return k, err
+	in.Check = checkerTagged{in.Check}
+	return construct(in)
 }
 
 // construct builds the kernel. It runs only under buildGuarded, whose rules are tagged so a panic
@@ -268,7 +295,7 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 	in.Model = g
 
-	layout, err := resolve.ResolveGeometry(pk, pool, fab)
+	layout, err := resolve.ResolveGeometry(pk, pool, fab, in.Lowered.Plan.Collectives.MoEGroupWidth)
 	if err != nil {
 		return nil, fmt.Errorf("resolving the layout: %w", err)
 	}
@@ -301,7 +328,8 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 	fab.InterNodeEfficiency = fabricEfficiency
 
-	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip, rules: in.Rules,
+	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip,
+		groupingAnswers: in.KVGrouping, groupingSink: in.groupingSink,
 		multiHeadMLAPrefill: in.Scenario == nil || in.Scenario.Engine == nil ||
 			in.Scenario.Engine.Kind == "" || in.Scenario.Engine.Kind == legacyRulesKind,
 		family: family, architecture: g.Global.Architecture, graph: g,
@@ -397,7 +425,7 @@ func construct(in Inputs) (*Kernel, error) {
 	for _, r := range k.low.TokenShardedRoles {
 		tokenShardedRoles[r] = true
 	}
-	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs), price.PlanOptions{
+	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs, k.low.Sharding), price.PlanOptions{
 		WeightBytesPerParam: func(n model.Node) float64 {
 			return weightBytesPerParam(in.Model, n, served)
 		},
@@ -495,6 +523,9 @@ func construct(in Inputs) (*Kernel, error) {
 	k.selected = coeffs.Selected()
 	k.running = coeffs.Implementations()
 	k.trust = buildTrust(k.selected)
+	if err := k.liftWeightOffload(); err != nil {
+		return nil, err
+	}
 	k.fixed = k.computeFixedBytes(in.Model)
 	if err := k.refuseUnallocatableDeepEP(); err != nil {
 		return nil, err
@@ -689,22 +720,39 @@ func clonePool(p deployment.Pool) deployment.Pool {
 
 // emitter answers the plan builder from what the engine stated: whether each collective node of
 // the graph runs (Plan.Collectives.Runs). The cost model evaluates no condition of its own.
-type emitter struct{ runs map[collectiveKey]bool }
+type emitter struct {
+	runs    map[collectiveKey]bool
+	layouts map[layoutKey]plan.TPLayout
+}
 
 type collectiveKey struct{ section, op, role string }
 
-func newEmitter(runs []plan.CollectiveRun) emitter {
-	e := emitter{runs: make(map[collectiveKey]bool, len(runs))}
+type layoutKey struct {
+	section, op string
+	position    int
+}
+
+func newEmitter(runs []plan.CollectiveRun, layouts []plan.NodeLayout) emitter {
+	e := emitter{runs: make(map[collectiveKey]bool, len(runs)), layouts: make(map[layoutKey]plan.TPLayout, len(layouts))}
 	for _, r := range runs {
 		e.runs[collectiveKey{r.Section, r.Op, r.Role}] = r.Runs
+	}
+	for _, l := range layouts {
+		e.layouts[layoutKey{l.Section, l.Op, l.Position}] = l.TP
 	}
 	return e
 }
 
+// Layout is how the engine divides the node across the tensor-parallel ranks, "" where it states
+// no layout (Plan.Sharding).
+func (e emitter) Layout(section string, n model.Node, position int) plan.TPLayout {
+	return e.layouts[layoutKey{section, string(n.Op), position}]
+}
+
 func (e emitter) Runs(section string, n model.Node) (bool, error) {
 	if !n.Op.Collective() {
-		return false, fmt.Errorf("a %s node (role %q) in %s carries the condition %q, and no engine "+
-			"decides whether work that is not a collective runs", n.Op, n.Role, section, n.Emit)
+		return false, fmt.Errorf("a %s node (role %q) in %s is asked whether it runs, and no engine "+
+			"decides whether work that is not a collective runs", n.Op, n.Role, section)
 	}
 	r, ok := e.runs[collectiveKey{section, string(n.Op), n.Role}]
 	if !ok {
@@ -723,6 +771,11 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	if err != nil {
 		return err
 	}
+	routed := false
+	for _, l := range k.plan.Layers {
+		routed = routed || l.ExpertFLOPsPerTokenPerExpert > 0
+	}
+	k.hideGEMMCompute = !routed
 	k.hbmBytesPerSecond = k.chip.MemoryBandwidthTBs * 1e12 * derate
 	if err := mustPositive("HBM bandwidth", k.hbmBytesPerSecond); err != nil {
 		return err
@@ -1010,6 +1063,22 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	// carries the host set is what a scored deployment needs, and its absence is recorded.
 	k.launchPerKernel = time.Duration(k.optional(c, "host_launch_per_kernel", true,
 		hostWithout("per-kernel launch cost")) * float64(time.Microsecond))
+	// CUDA_LAUNCH_BLOCKING=1 (plan.Host.BlockingLaunch): each host-side launch waits for its work.
+	// The cost is a registry coefficient; a run that states the variable with no coefficient is
+	// priced as if it did not, and says so.
+	if k.low.Host.BlockingLaunch {
+		if c.Has("host_launch_blocking_per_kernel") {
+			k.launchBlocking = time.Duration(c.ValueOr("host_launch_blocking_per_kernel", 0) *
+				float64(time.Microsecond))
+			k.assume("cuda_launch_blocking", "priced", "the run states CUDA_LAUNCH_BLOCKING=1, so every host-side "+
+				"launch pays host_launch_blocking_per_kernel; that coefficient is calibrated on one deployment and "+
+				"not held out (see its entry), and it also absorbs whatever else that deployment's slow step carried")
+		} else {
+			k.assume("cuda_launch_blocking", "not modelled", "the run states CUDA_LAUNCH_BLOCKING=1 and the "+
+				"registry carries no host_launch_blocking_per_kernel: the step is priced as an asynchronous one, "+
+				"faster than the run (https://github.com/inference-sim/inference-sim/issues/2811)")
+		}
+	}
 	k.replayPerStep = time.Duration(k.optional(c, "host_replay_graph_per_step", true,
 		hostWithout("graph replay cost")) * float64(time.Microsecond))
 	// How much of a step a captured graph covers, which sets the launch count rather
@@ -1035,6 +1104,11 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 		return err
 	}
 	k.graphModeName = name
+	if k.graphDecode == graphModeEager && k.graphOther == graphModePiecewise {
+		k.assume("cudagraph_capture_bytes_set", "piecewise",
+			"a prefill server with its decode graphs disabled captures piecewise prefill graphs only; no figure is "+
+				"measured for that set, so the piecewise set's assumed capture memory stands in for it")
+	}
 	// A uniform decode batch verifies 1 + the draft length tokens per request.
 	k.uniformDecodeWidth = 1 + k.numSpecTokens()
 	k.maxNumSeqs = k.low.Batch.Requests
@@ -1911,7 +1985,7 @@ func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router 
 // Block-FP8 routed experts on SM90 run the grouped kernel the engine's MoE backend selects, not
 // the dense FP8 linear the fp8 ramp measures: vLLM v0.33.0 runs Triton's fused experts at
 // expert-parallel width 1 and FlashInfer's CUTLASS experts above it unless moe_backend says
-// otherwise (fused_moe/oracle/fp8.py:79-130@4ba787ec). Each has its own measured ramp and floor
+// otherwise (fused_moe/oracle/fp8.py:90-141@0fda86a3). Each has its own measured ramp and floor
 // (gemm_*_fp8_grouped_<backend>, scripts/fit_hopper_fp8_grouped_ramp.py), read where the
 // registry carries one; the fp8 ramp otherwise, which is recorded.
 func expertsFit(f price.Format, chip hardware.Chip, hopper bool, experts string) (fitSpec, bool) {
@@ -1932,7 +2006,8 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 		hopper = k.hopper()
 	}
 	experts := k.groupedExperts(grouped)
-	if e := k.low.MoE.Experts; grouped && experts == "" && e != (plan.KernelImpl{}) {
+	trtllmFP4 := trtllmMXFP4Experts(f, grouped, k.family, k.low.MoE.Experts)
+	if e := k.low.MoE.Experts; grouped && experts == "" && !trtllmFP4 && e != (plan.KernelImpl{}) {
 		k.assume("moe_experts_kernel", e.Library+" "+e.Variant,
 			"the registry has no grouped ramp for this experts kernel, so the routed term is "+
 				"priced by its weight format")
@@ -1943,6 +2018,18 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 	}
 	if blackwellBlockFP8Experts(f, grouped, k.family, k.low.MoE.Experts) {
 		spec = fitSpec{suffix: "fp8_grouped_trtllm", fallback: spec.suffix, peak: k.chip.FP8Peak * 1e12}
+	}
+	if trtllmFP4 {
+		// The ramp is a fraction of the FP8 peak (MXFP4 x MXFP8 issues at the FP8 rate), so it cannot
+		// stand in for the dense NVFP4 ramp's peak: where the registry lacks it for this part the format's
+		// own spec is kept, and the Result says the kernel is not fitted.
+		if c.Has("gemm_eps_max_" + trtllmMXFP4Suffix) {
+			spec = fitSpec{suffix: trtllmMXFP4Suffix, peak: k.chip.FP8Peak * 1e12}
+		} else {
+			k.assume("gemm_eps_max_"+trtllmMXFP4Suffix, spec.suffix,
+				"priced on the "+spec.suffix+" ramp: the TRT-LLM MXFP4 routed MoE kernel is not fitted on "+
+					k.chip.Name)
+		}
 	}
 	if spec.fallback != "" && !c.Has("gemm_eps_max_"+spec.suffix) {
 		k.assume("gemm_eps_max_"+spec.suffix, spec.fallback,
@@ -1967,7 +2054,7 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 	}
 	fit.weightOnly = strings.HasPrefix(spec.suffix, "w8a16_") ||
 		strings.HasPrefix(spec.suffix, "w4a16_")
-	if strings.HasPrefix(spec.suffix, "fp8_grouped_") {
+	if strings.HasPrefix(spec.suffix, "fp8_grouped_") || spec.suffix == trtllmMXFP4Suffix {
 		fit.rankOwn = true
 		if c.Has("gemm_floor_" + spec.suffix) {
 			us, err := c.Value("gemm_floor_" + spec.suffix)
@@ -1996,6 +2083,20 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 func blackwellBlockFP8Experts(f price.Format, grouped bool, family int, stated plan.KernelImpl) bool {
 	return grouped && family == 10 && f.DType == model.DTypeFP8 && !f.MX() &&
 		f.ScaleElements == fp8BlockScaleElements && stated == (plan.KernelImpl{})
+}
+
+// trtllmMXFP4Suffix is the coefficient suffix of FlashInfer's TRT-LLM MXFP4 routed MoE ramp, floor included
+// (gemm_*_mxfp4_grouped_trtllm, scripts/fit_trtllm_mxfp4_grouped_ramp.py).
+const trtllmMXFP4Suffix = "mxfp4_grouped_trtllm"
+
+// trtllmMXFP4Experts reports whether the routed experts are MXFP4 grouped GEMMs on a data-center Blackwell
+// part (compute capability 10) that the plan states run FlashInfer's TRT-LLM routed MoE
+// (plan.ExpertsFlashInferTRTLLMMXFP4). The ramp is measured for that kernel only: a plan that states none
+// is priced as before, by the weight format.
+func trtllmMXFP4Experts(f price.Format, grouped bool, family int, stated plan.KernelImpl) bool {
+	return grouped && family == 10 && f.DType == model.DTypeMXFP4 &&
+		stated.Library == plan.ExpertsFlashInferTRTLLMMXFP4.Library &&
+		stated.Variant == plan.ExpertsFlashInferTRTLLMMXFP4.Variant
 }
 
 // groupedExperts is the registry's word for the grouped-expert kernel the plan states the engine
@@ -2089,7 +2190,7 @@ func validateDocuments(in Inputs) error {
 		Scenario: in.Scenario, Deployment: in.Deployment, Model: in.Model,
 		Chip: in.Chip, Fabric: in.Fabric, Devices: in.Devices,
 		Coefficients: in.Coefficients,
-		Engine:       func(string) contracts.EngineChecker { return in.Rules },
+		Engine:       func(string) contracts.EngineChecker { return in.Check },
 	})
 	enforced := &validate.Problems{}
 	for _, p := range rep.Field.Errors() {
@@ -2137,6 +2238,7 @@ func (k *Kernel) computeFixedBytes(g *model.Graph) kernel.MemoryBreakdown {
 		weights += float64(l.Count) * k.residentBytes(l)
 	}
 	weights += k.residentBytes(k.plan.Head)
+	weights -= k.offloadedBytes // the weights the engine keeps in host memory are not in HBM
 	weights += k.embeddingResidentBytes(g)
 	// The drafter's weights, while the deployment speculates.
 	weights += k.draftResidentBytes()
@@ -2623,13 +2725,40 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 		return
 	}
 	const name = "routing_imbalance"
+	// The default is not validated for data-parallel attention, so it applies only without it. It was
+	// validated on tensor-parallel plus expert-parallel units (235 fit-role points). BLIS already prices
+	// data-parallel-attention expert-parallel groups with errors of both signs (7 of 30 sample points
+	// over-predicted by more than 10%, 9 under-predicted), and the estimate moved the over-predicted
+	// ones further off (TPOT +23.0% to +31.4%). That pricing error is tracked in inference-sim#2786;
+	// until it is fixed and the default re-validated, an unresolved routing stays evenly loaded there.
+	// This says nothing about how real routing loads the experts. A scenario pin applies to either.
+	pinned := r != nil && r.Estimate == routing.EstimateBallsInBins
+	if pinned || ((r == nil || r.Layer == routing.LayerDefault) && k.layout.DP <= 1) {
+		// No measured profile or stated value applies: the busiest expert-parallel rank is priced at
+		// the expected maximum of uniform independent routing of a step's tokens x top-k over the
+		// ranks (inference-sim#2801). It is the default, assumed and not measured; a scenario that
+		// wants even loading states routing.value with token_imbalance 1.
+		reason := "no routing resolution was supplied"
+		if r != nil && r.Layer == routing.LayerDefault && r.Reason != "" {
+			reason = r.Reason
+		}
+		if r != nil && r.Estimate != "" {
+			reason = "the scenario pins the estimate"
+		}
+		k.ballsInBins = true
+		k.assume(name, "balls-in-bins expectation", reason+": the busiest expert-parallel rank is priced by the balls-in-bins expectation, the "+
+			"expected maximum of uniform independent routing of a step's tokens x top-k over the ranks "+
+			"(inference-sim#2801): assumed, not measured")
+		return
+	}
 	if r == nil || r.Layer == routing.LayerDefault {
 		reason := "no routing resolution was supplied"
 		if r != nil && r.Reason != "" {
 			reason = r.Reason
 		}
 		k.assume(name, "1 (evenly loaded)", reason+": every expert-parallel rank is priced "+
-			"at the mean rank's routed tokens and experts")
+			"at the mean rank's routed tokens and experts; the balls-in-bins default is not validated "+
+			"for data-parallel attention, where BLIS's pricing error is tracked in inference-sim#2786")
 		return
 	}
 	k.routing = r
@@ -2659,8 +2788,13 @@ func (k *Kernel) adoptRouting(r *routing.Resolution, moe bool) {
 // routingAt is the busiest-rank factors for a step routing tokens through the expert
 // group: decode and prefill tokens read their own curves, weighted by their share of
 // the step. Evenly loaded without a resolution.
-func (k *Kernel) routingAt(s *stepShape, tokens float64) (tok, exp float64) {
+func (k *Kernel) routingAt(s *stepShape, tokens float64, topK int) (tok, exp float64) {
 	if k.routing == nil {
+		if k.ballsInBins && k.layout.ExpertWidth > 1 && topK > 0 {
+			// No routing resolution: the expected busiest rank of uniform independent routing
+			// (ballsInBins), a stated assumption (inference-sim#2801).
+			return ballsInBins(int(tokens+0.5)*topK, k.layout.ExpertWidth), 1
+		}
 		return 1, 1
 	}
 	b := max(int(tokens+0.5), 1)

@@ -16,12 +16,15 @@ import (
 
 	validate "github.com/inference-sim/inference-sim/substrate/contracts/check"
 	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/cataloglist"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/pointrecord"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/trace"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/version"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
 )
 
@@ -57,9 +60,15 @@ var documents = []document{
 		description: "The scoring harness's per-point record: identity, grade, substitutions, builds and paired figures."},
 	{name: "workload", file: "workload.schema.json", root: reflect.TypeOf(workload.Spec{}),
 		description: "The workload generator specification blis run --workload-spec reads and blis convert writes."},
+	{name: "frame", file: "frame.schema.json", root: reflect.TypeOf(frame.Document{}),
+		description: "A BLIS frame document: how a run is measured, its seed, stop rule, warm-up, metric definitions, replications, observations and data (design §8.6)."},
 	{name: "trace", file: "trace.schema.json", root: reflect.TypeOf(trace.Header{}),
 		extra:       []reflect.Type{reflect.TypeOf(trace.Record{})},
 		description: "A BLIS trace header. The data CSV's row is defined as $defs.Record; its columns are the record's keys."},
+	{name: "version", file: "version.schema.json", root: reflect.TypeOf(version.Document{}),
+		description: "The document blis version --json writes: a build's identity, the engines it runs with each one's pins and roles, and the router fork it hosts."},
+	{name: "catalog", file: "catalog.schema.json", root: reflect.TypeOf(cataloglist.Listing{}),
+		description: "The document blis catalog list --json writes: the models this build can price, and the chips and inter-node fabrics of the catalog it reads."},
 }
 
 // special are types whose wire form is not their Go structure: each has its own
@@ -84,6 +93,8 @@ var fieldOverrides = map[string]func(any) any{
 	"pointrecord.Record.schema_version": constant(pointrecord.SchemaVersion),
 	"trace.Header.trace_version":        constant(trace.Version),
 	"workload.Spec.version":             constant(workload.SpecVersion),
+	"frame.Document.kind":               constant(frame.Kind),
+	"frame.Document.schema_version":     constant(frame.SchemaVersion),
 	"scenario.Scenario.kind":            constant("Scenario"),
 	"deployment.Deployment.kind":        constant("Deployment"),
 	"result.Result.metrics":             func(s any) any { return withKeys(s, metrics.IDs()) },
@@ -92,9 +103,36 @@ var fieldOverrides = map[string]func(any) any{
 	"result.Breakdowns.per_model":       nested(metrics.IDs()),
 	"result.Breakdowns.per_tenant":      nested(metrics.IDs()),
 	"result.Breakdowns.per_adapter":     nested(metrics.IDs()),
+	// A commit is a full upstream commit: 40 lowercase hex digits, the form stack.json
+	// records and a Result's engine record states. The Go validator enforces the same rule;
+	// the pattern states it in the published schema so a non-Go client can check it too.
+	"version.Engine.commit":                  pattern(`^[0-9a-f]{40}$`),
+	"version.Engine.kernel_behaviour_commit": pattern(`^[0-9a-f]{40}$`),
+	"version.LLMD.commit":                    pattern(`^[0-9a-f]{40}$`),
+	// A chip's packaging always writes both counts: a null states that the catalog entry leaves
+	// the count to the scenario, which is a different fact from zero. The generator drops a
+	// pointer's nullability, so the two fields state it here.
+	"cataloglist.Packaging.gpus_per_node": nullOr,
+	"cataloglist.Packaging.gpus_per_rack": nullOr,
+}
+
+// nullOr widens a field's schema to also accept JSON null: a pointer field a document writes even
+// when it is unset, where null and an absent key state different facts.
+func nullOr(s any) any {
+	return map[string]any{"anyOf": []any{s, map[string]any{"type": "null"}}}
 }
 
 func constant(v any) func(any) any { return func(any) any { return map[string]any{"const": v} } }
+
+// pattern constrains a string field to a regular expression: a rule the Go validator states,
+// published so a client that reads only the schema can apply it.
+func pattern(p string) func(any) any {
+	return func(s any) any {
+		m := s.(map[string]any)
+		m["pattern"] = p
+		return m
+	}
+}
 
 // withKeys limits an object schema's keys to ids.
 func withKeys(s any, ids []string) any {

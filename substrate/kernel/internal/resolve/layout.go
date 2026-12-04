@@ -17,16 +17,15 @@ type Layout struct {
 	TP, PP, DP  int
 	PCP, DCP    int
 	ExpertWidth int
-	// MoEGroupWidth is how many ranks an MoE layer's dispatch and combine span: the
-	// expert-parallel width with expert parallelism on, and with it off, tp x pcp x dp
-	// when dp exceeds one -- vLLM v0.31.0 then still shares the MoE across the data-parallel
-	// ranks, sharding every expert over them and gathering their tokens to it
-	// ("Detected DP deployment with no --enable-expert-parallel. Falling back to
-	// AllGather+ReduceScatter dispatch/combine", vllm/model_executor/layers/fused_moe/
-	// all2all_utils.py:202-214; the group is the EP group, distributed/parallel_state.py:
-	// 2212-2220). One otherwise: a tensor-parallel MoE with no data parallelism dispatches
-	// nothing.
+	// MoEGroupWidth is how many ranks an MoE layer's dispatch and combine span, as the engine's
+	// plan states it (plan.CollectivePlan.MoEGroupWidth); zero reads as the expert width.
 	MoEGroupWidth int
+	// MoEDispatch is whether an MoE layer runs a dispatch and combine at all, as the plan states
+	// it (plan.CollectivePlan.MoEDispatches). No rule of an engine decides it here (SUB-6).
+	MoEDispatch bool
+	// MoERoutedAll2All is whether the dispatch moves routed bytes point to point, as the plan
+	// states it (plan.CollectivePlan.MoERoutedAll2All).
+	MoERoutedAll2All bool
 
 	GPUsPerNode int
 	GPUsPerRack int
@@ -64,29 +63,9 @@ func (l Layout) MoEGroup() int {
 	return l.ExpertWidth
 }
 
-// MoEDispatches reports whether an MoE layer runs a dispatch and combine at all.
-//
-// With expert parallelism on, vLLM v0.31.0 runs its all-to-all kernels only when
-// use_all2all_kernels holds: use_ep and (dp > 1, pcp > 1, or a sequence-parallel MoE input)
-// (vllm/model_executor/layers/fused_moe/config.py:1024-1027). Otherwise
-// maybe_make_prepare_finalize builds the no-DP prepare/finalize, which moves nothing
-// (all2all_utils.py:188-214), the experts run on the replicated tokens, and the runner's
-// tensor-parallel all-reduce combines them (fused_moe/runner/moe_runner.py:506-512) -- the
-// graphs' mlp_out reduction. The input is sequence-parallel under the engine's rule
-// (SequenceParallelMoE, which needs dp > 1) or the model's own (DeepSeek-V4.1 passes its
-// _use_sequence_parallel to FusedMoE as is_sequence_parallel, so sp_size = tp,
-// vllm/models/deepseek_v4/nvidia/model.py:912 and fused_moe/layer.py:55). With expert
-// parallelism on, ExpertWidth is tp x pcp x dp, so dp or pcp above one is ExpertWidth
-// above TP, which keeps a Layout built field by field, as a test does, answering the same.
-//
-// With it off, the naive all-gather/reduce-scatter dispatch runs when dp exceeds one
-// (do_naive_dispatch_combine, moe_runner.py:797-800; MoEGroupWidth).
-func (l Layout) MoEDispatches() bool {
-	if l.ExpertWidth > 1 {
-		return l.ExpertWidth > max(l.TP, 1) || l.SequenceParallelMoE || l.ModelSequenceParallel
-	}
-	return l.MoEGroupWidth > 1
-}
+// MoEDispatches reports whether an MoE layer runs a dispatch and combine at all, as the engine's
+// plan states it. Whether it does is the engine's rule, not the cost model's.
+func (l Layout) MoEDispatches() bool { return l.MoEDispatch }
 
 // Fabric is the hardware facts a layout needs. They come from the catalog rather than from
 // an engine rules pack, because whether a rack is one NVLink domain is a property of the
@@ -130,9 +109,11 @@ func (f Fabric) Ratio() float64 {
 // ResolveGeometry is the part of a pool's layout that follows from its parallel widths, the
 // cluster's packaging and the fabric alone: the widths, the MoE group, and the nodes the widest
 // group spans. The engine decisions that follow from them (SequenceParallelMoE,
-// ModelSequenceParallel, CustomAllReduce) are the engine's lowering's to state, and the result
-// leaves them false.
-func ResolveGeometry(pk scenario.Packaging, pool deployment.Pool, fab Fabric) (Layout, error) {
+// ModelSequenceParallel, CustomAllReduce, the MoE dispatch) are the engine's lowering's to state,
+// and the result leaves them false. The width the MoE group spans is stated by the engine
+// (moeGroupWidth, plan.CollectivePlan.MoEGroupWidth) and read here only to count the nodes the
+// widest group covers.
+func ResolveGeometry(pk scenario.Packaging, pool deployment.Pool, fab Fabric, moeGroupWidth int) (Layout, error) {
 	pl := pool.Parallel
 	if pl.TP < 1 || pl.DP < 1 {
 		return Layout{}, fmt.Errorf("tensor- and data-parallel widths must be at least 1")
@@ -153,10 +134,7 @@ func ResolveGeometry(pk scenario.Packaging, pool deployment.Pool, fab Fabric) (L
 	// the whole tp x pcp block. At tp=8 and pcp=2 that is two nodes for a two-rank group,
 	// which counting its width alone would call one. The decode-context group never
 	// covers more than that block either (parallel.py:563-578), so the block bounds both.
-	l.MoEGroupWidth = l.ExpertWidth
-	if !pl.EnableExpertParallel && pl.DP > 1 {
-		l.MoEGroupWidth = pl.TP * max(pl.PCP, 1) * pl.DP
-	}
+	l.MoEGroupWidth = max(moeGroupWidth, l.ExpertWidth)
 	widest := max(l.TP, l.MoEGroupWidth, l.TP*max(l.PCP, 1))
 	if l.GPUsPerNode > 0 {
 		l.NodesSpanned = (widest + l.GPUsPerNode - 1) / l.GPUsPerNode

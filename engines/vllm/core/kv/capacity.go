@@ -9,7 +9,7 @@ import "fmt"
 
 // Capacity is the KV cache size an engine core logs at start-up: "GPU KV cache size: N tokens,
 // Maximum concurrency for M tokens per request: Cx" (update_kv_cache_capacity,
-// vllm/v1/core/kv_cache_utils.py:1136-1154@4ba787ec).
+// vllm/v1/core/kv_cache_utils.py:1112-1130@0fda86a3).
 type Capacity struct {
 	// Tokens is int(Concurrency x max_model_len), the figure the log prints as the cache's size.
 	// It is not NumBlocks x block size: the groups of a hybrid model draw blocks from one pool
@@ -38,7 +38,7 @@ func KVCapacity(layers []Layer, o GroupOptions, blockSize int, limits RequestLim
 		if blockSize <= 0 {
 			return Capacity{}, fmt.Errorf("kv: capacity of a pool of block size %d", blockSize)
 		}
-		per = int64(cdiv(limits.MaxModelLen, blockSize))
+		per = int64(groupRequestPages(Group{Kind: FullAttention}, blockSize, limits))
 	} else {
 		var err error
 		if per, err = MaxRequestBlocks(layers, o, blockSize, limits); err != nil {

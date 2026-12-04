@@ -91,3 +91,29 @@ func TestValidateResolvedRefusesEachMeaninglessSettingByName(t *testing.T) {
 		}
 	}
 }
+
+func TestTPLayoutByOp(t *testing.T) {
+	for _, c := range []struct {
+		l    TPLayout
+		o    string
+		want bool
+	}{
+		{TPDefault, "AllReduce", true}, {TPColumn, "GEMM", true}, {TPRow, "GEMM", true},
+		{TPReplicated, "GEMM", true}, {TPSharded, "GEMM", false},
+		{TPSharded, "Elementwise", true}, {TPReplicated, "Attention", true},
+		{TPColumn, "Attention", false}, {TPReplicated, "GroupedGEMM", false},
+		{TPReplicated, "AllGather", false},
+	} {
+		if got := c.l.ValidFor(c.o); got != c.want {
+			t.Errorf("%q on %s: %v, want %v", c.l, c.o, got, c.want)
+		}
+	}
+}
+
+// The engine's layouts are refused where the op does not accept them, as the graph's were.
+func TestAPlanThatStatesALayoutItsNodeDoesNotAcceptIsRefused(t *testing.T) {
+	p := PoolPlan{Sharding: []NodeLayout{{Section: "layer:a", Op: "GEMM", TP: TPSharded}}}
+	if err := p.ValidateResolved(); err == nil || !strings.Contains(err.Error(), "Sharding[0]") {
+		t.Errorf("a sharded GEMM was accepted: %v", err)
+	}
+}

@@ -20,9 +20,12 @@ import (
 	"strconv"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
+	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
+	"github.com/inference-sim/inference-sim/engines/sglang/core/disagg"
 	"github.com/inference-sim/inference-sim/engines/sglang/core/metrics"
 	"github.com/inference-sim/inference-sim/engines/sglang/core/sched"
 )
@@ -44,12 +47,25 @@ type Engine struct {
 	list   fields.FieldList
 	col    *metrics.Collector
 
+	// host is the host work the engine states in its plan (SetHost): the queue requests wait in
+	// before the scheduler sees them, and the identity of the code that does that work.
+	host plan.HostPlan
+	// facts are the host facts the engine states (SetHostFacts); the host reads them once, at Adopt.
+	facts engine.HostFacts
+	// drafting is how the engine drafts and verifies (SetDrafting); the zero value for an engine that
+	// does not speculate.
+	drafting engine.DraftSpec
+
 	nextBatch engine.BatchID
 	inFlight  []*flight
 	seen      map[string]bool // requests whose first admission was already reported
 	scripts   map[string]*scripted
 	pendingEv []engine.KVEvent
 	now       engine.Time
+
+	// pd is the peer machinery of a node whose disaggregation_mode is prefill or decode (engine_pd.go);
+	// nil for a colocated engine.
+	pd *peerNode
 }
 
 type scripted struct {
@@ -60,6 +76,8 @@ type scripted struct {
 type flight struct {
 	id engine.BatchID
 	l  *sched.Launched
+	// step is the launch of a P/D node's pass (engine_pd.go); the zero value for a colocated engine.
+	step sched.PDStep
 }
 
 // New builds the engine over a scheduler configuration. The scheduler's pool, request rows and
@@ -68,40 +86,63 @@ func New(cfg sched.Config, pricer Pricer, list fields.FieldList) (*Engine, error
 	if pricer == nil {
 		return nil, errors.New("sglang: an engine needs a pricer")
 	}
-	if cfg.DisableConsecutivePrefillOverlap {
-		return nil, errors.New("sglang: SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP is not modelled by the engine: SGLang processes the last result between forming a batch and launching it, which the contract's Schedule and Complete cannot express (inference-sim/inference-sim#2451)")
+	if cfg.DisableOverlapAfterPrefill {
+		return nil, errors.New("sglang: SGLANG_DISABLE_OVERLAP_AFTER_PREFILL is not modelled by the engine: SGLang processes the last result before forming the next batch, which the contract's Schedule and Complete cannot express (inference-sim/inference-sim#2451)")
 	}
 	if len(cfg.EOSTokenIDs) == 0 {
 		return nil, errors.New("sglang: the model has no end-of-sequence token, which the engine ends a request with")
 	}
-	sc, err := Build(cfg, 0)
+	var opts []sched.Option
+	var pd *peerNode
+	if m := cfg.DisaggregationMode; m == "prefill" || m == "decode" {
+		pd = newPeerNode(m)
+		opts = append(opts, sched.WithBackend(pd.be))
+	}
+	sc, err := Build(cfg, 0, opts...)
 	if err != nil {
 		return nil, err
 	}
 	return &Engine{sc: sc, cfg: cfg, pricer: pricer, list: list, col: metrics.New(cfg),
-		seen: map[string]bool{}, scripts: map[string]*scripted{}}, nil
+		seen: map[string]bool{}, scripts: map[string]*scripted{}, pd: pd}, nil
 }
 
 // Build is the scheduler a configuration describes, over the cache framework's own allocator,
 // request pool and radix cache.
-func Build(cfg sched.Config, sampled int64) (*sched.Scheduler, error) {
+//
+// A decode node's request pool is the decode pool, whose rows beyond the running set are
+// disaggregation_decode_extra_slots (kv_cache_configurator.py:1628-1760@c4af57ff). A P/D node
+// takes its transfer backend as an option (sched.WithBackend).
+func Build(cfg sched.Config, sampled int64, opts ...sched.Option) (*sched.Scheduler, error) {
 	var alloc cache.Allocator
 	if cfg.PageSize == 1 {
 		alloc = cache.NewTokenAllocator(cfg.MaxTotalNumTokens, nil, cfg.NeedSort)
 	} else {
 		alloc = cache.NewPagedAllocator(cfg.MaxTotalNumTokens, cfg.PageSize, nil, cfg.NeedSort)
 	}
-	pool := cache.NewRequestPool(cfg.ReqPoolSize, cfg.MaxContextLen)
+	var pool cache.ReqToTokenPool = cache.NewRequestPool(cfg.ReqPoolSize, cfg.MaxContextLen)
+	if cfg.DisaggregationMode == "decode" && cfg.PD != nil {
+		pool = disagg.NewDecodeRequestPool(cfg.ReqPoolSize, cfg.MaxContextLen, cfg.PD.ExtraSlots)
+	}
 	policy := cfg.RadixEvictionPolicy
 	if policy == "" {
 		policy = "lru"
 	}
-	tree, err := cache.NewRadixCache(cache.RadixConfig{PageSize: cfg.PageSize, Disable: cfg.Disable, EvictionPolicy: policy,
-		KVCacheEvents: cfg.EnableKVEvents, DynamoFormat: cfg.KVEventsDynamo}, alloc, pool)
+	rc := cache.RadixConfig{PageSize: cfg.PageSize, Disable: cfg.Disable, EvictionPolicy: policy, IsEagle: cfg.SpecNumDraftTokens > 0,
+		KVCacheEvents: cfg.EnableKVEvents, DynamoFormat: cfg.KVEventsDynamo}
+	treePool := pool
+	if m := cfg.Mamba; m != nil {
+		// A hybrid model's request pool holds the state slots, and the radix cache keeps states in the
+		// same slots (HybridReqToTokenPool, memory_pool.py:1355-1880; the state component of the tree).
+		hp := cache.NewHybridRequestPool(cfg.ReqPoolSize, m.MambaSize, cfg.MaxContextLen, m.ExtraBuffer, m.Lazy, cfg.EnableOverlap)
+		pool, treePool = hp, hp.RequestPool
+		rc.Mamba = &cache.MambaTreeConfig{CheckpointInterval: m.TreeSlotInterval, PathStateCap: m.PathStateCap,
+			CheckpointsLevel: m.CheckpointsLevel, Pool: hp}
+	}
+	tree, err := cache.NewRadixCache(rc, alloc, treePool)
 	if err != nil {
 		return nil, err
 	}
-	return sched.New(cfg, tree, alloc, pool, sampled)
+	return sched.New(cfg, tree, alloc, pool, sampled, opts...)
 }
 
 func (e *Engine) clock(now engine.Time) {
@@ -117,10 +158,12 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 	switch {
 	case r.Adapter != "":
 		return fmt.Errorf("sglang: LoRA adapters are not modelled (inference-sim/inference-sim#2457): request %s names %q", r.ID, r.Adapter)
-	case r.RemoteDecode || r.RemotePrefill:
-		return fmt.Errorf("sglang: prefill/decode disaggregation is not modelled yet (inference-sim/inference-sim#2351): request %s", r.ID)
 	case len(r.Output) == 0:
 		return fmt.Errorf("sglang: request %s has no assigned output", r.ID)
+	}
+	leg, err := e.checkLeg(r)
+	if err != nil {
+		return err
 	}
 	if _, dup := e.scripts[r.ID]; dup {
 		return fmt.Errorf("sglang: request %s is already in the engine", r.ID)
@@ -170,7 +213,8 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 	script := widen(r.Output[:n])
 	if ignoreEOS {
 		maxNew = min(maxNew, n)
-	} else if !budgetEnds {
+	} else if !budgetEnds && !r.RemoteDecode {
+		// A prefill leg's one token is the request's first, not its last: the decode leg decides where the output ends.
 		script[n-1] = e.cfg.EOSTokenIDs[0]
 	}
 	a := sched.Arrival{RID: r.ID, Prompt: widen(prompt), MaxNewTokens: maxNew, IgnoreEOS: ignoreEOS, Script: script, CacheSalt: r.CacheSalt}
@@ -181,10 +225,19 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 		}
 		a.Priority = &p
 	}
-	if err := e.sc.Enqueue(a); err != nil {
+	if leg != nil {
+		a.BootstrapRoom = &leg.room
+		leg.expect()
+	}
+	err = e.sc.Enqueue(a)
+	if leg != nil {
+		leg.done()
+	}
+	if err != nil {
 		return err
 	}
 	e.scripts[r.ID] = &scripted{budgetEnds: budgetEnds, promptLen: len(prompt)}
+	e.collect()
 	return nil
 }
 
@@ -216,6 +269,9 @@ func (e *Engine) Schedule(now engine.Time) (engine.Batch, error) {
 	if len(e.inFlight) >= e.InFlightLimit() {
 		return engine.Batch{}, engine.ErrNoCapacity
 	}
+	if e.pd != nil {
+		return e.schedulePD()
+	}
 	l, err := e.sc.Launch()
 	if err != nil {
 		return engine.Batch{}, err
@@ -233,7 +289,14 @@ func (e *Engine) Schedule(now engine.Time) (engine.Batch, error) {
 	}
 	e.nextBatch++
 	b.ID = e.nextBatch
-	f := l.Forward
+	b.Reqs = e.scheduled(l.Forward)
+	e.inFlight = append(e.inFlight, &flight{id: b.ID, l: l})
+	return b, nil
+}
+
+// scheduled is the requests a forward pass runs, as the contract states them.
+func (e *Engine) scheduled(f sched.Forward) []engine.Scheduled {
+	var out []engine.Scheduled
 	for i, rid := range f.RIDs {
 		s := engine.Scheduled{ID: rid}
 		switch {
@@ -243,6 +306,9 @@ func (e *Engine) Schedule(now engine.Time) (engine.Batch, error) {
 			// A verify pass feeds the pending token and the drafts after it, over the committed
 			// context.
 			s.Tokens, s.Computed = max(e.cfg.SpecNumDraftTokens, 1), f.SeqLens[i]-1
+			if e.cfg.SpecNumDraftTokens > 0 {
+				s.Computed = f.SeqLens[i]
+			}
 			s.Drafts = max(e.cfg.SpecNumDraftTokens-1, 0)
 		}
 		s.PromptLen = e.scripts[rid].promptLen
@@ -251,10 +317,9 @@ func (e *Engine) Schedule(now engine.Time) (engine.Batch, error) {
 			s.PrefixLookup = !e.cfg.Disable
 			s.CachedTokens = s.Computed
 		}
-		b.Reqs = append(b.Reqs, s)
+		out = append(out, s)
 	}
-	e.inFlight = append(e.inFlight, &flight{id: b.ID, l: l})
-	return b, nil
+	return out
 }
 
 // StepTime prices a batch that runs requests.
@@ -278,6 +343,9 @@ func (e *Engine) Complete(id engine.BatchID, o engine.Outcome, end engine.Time) 
 		return engine.Result{}, engine.ErrUnknownBatch
 	}
 	f := e.inFlight[0]
+	if e.pd != nil {
+		return e.completePD(f)
+	}
 	c, err := e.sc.Complete(f.l, o.Accepted)
 	if err != nil {
 		return engine.Result{}, err
@@ -338,9 +406,77 @@ func kvEvents(reports []sched.Report) []engine.KVEvent {
 	return out
 }
 
-// TransferDone: the engine starts no transfer yet.
-func (e *Engine) TransferDone(id engine.TransferID, _ bool, now engine.Time) error {
+// SetHost states the host work the engine's plan reports: the code identity that keys the host
+// coefficients, and the queue requests wait in before the scheduler sees them. The host that builds the engine states it from the pool's lowering
+// (lower.HostPlan).
+func (e *Engine) SetHost(h plan.HostPlan) { e.host = h }
+
+// SetHostFacts states the facts the plan has no field for: the request bound, the stream interval,
+// the series the engine publishes, the roles it serves and the values it records. The host that
+// builds the engine resolves them from the pool's ServerArgs (sglangengine).
+func (e *Engine) SetHostFacts(h engine.HostFacts) { e.facts = h }
+
+// HostFacts implements engine.Hosted.
+func (e *Engine) HostFacts() engine.HostFacts { return e.facts }
+
+var _ engine.Hosted = (*Engine)(nil)
+
+// SetDrafting states how the engine drafts and verifies, in the acceptance registry's words.
+func (e *Engine) SetDrafting(d engine.DraftSpec) { e.drafting = d }
+
+// Drafting implements engine.Drafting. It states nothing for an engine that does not speculate
+// (its plan drafts no tokens).
+func (e *Engine) Drafting() engine.DraftSpec { return e.drafting }
+
+var _ engine.Drafting = (*Engine)(nil)
+
+// Plan implements engine.Planned. It states what the engine resolved of the pool that the host
+// adopts: the most requests and tokens a step schedules, the longest sequence it admits and the KV
+// page, all as the scheduler runs them, beside its host work (plan.HostPlan). A colocated engine starts no
+// transfer, so it states no layers or transfer links.
+func (e *Engine) Plan() plan.PoolPlan {
+	c := e.cfg
+	// The tokens one step schedules: a prefill chunk (chunked_prefill_size) or, with chunking off,
+	// the prefill budget (max_prefill_tokens); a decode step schedules one token per request.
+	budget := c.MaxPrefillTokens
+	if c.ChunkedPrefillSize != nil && *c.ChunkedPrefillSize > 0 {
+		budget = min(budget, *c.ChunkedPrefillSize)
+		if budget <= 0 {
+			budget = *c.ChunkedPrefillSize
+		}
+	}
+	// The tokens drafted a step: the verify width less the verified token, else the chain's steps.
+	drafted := c.SpecNumSteps
+	if c.SpecNumDraftTokens > 1 {
+		drafted = c.SpecNumDraftTokens - 1
+	}
+	if c.SpecNumDraftTokens == 0 {
+		drafted = 0
+	}
+	p := plan.PoolPlan{
+		Drafts:     plan.DraftPolicy{Chain: drafted},
+		Host:       e.host,
+		Batch:      plan.BatchLimits{Requests: c.MaxRunningRequests, Tokens: units.Tokens(max(budget, c.MaxRunningRequests))},
+		MaxContext: units.Tokens(c.ContextLen),
+		PageTokens: units.Tokens(c.PageSize),
+	}
+	// A P/D node also states the nodes of its pool and their network, once the host gave them
+	// (SetPoolPlacement): the plan its transfers are priced against.
+	if e.pd != nil {
+		p.Layout.Nodes, p.Fabric = e.pd.nodes, e.pd.fabric
+	}
+	return p
+}
+
+var _ engine.Planned = (*Engine)(nil)
+
+// TransferDone reports a KV write of a P/D node landed (engine_pd.go); a colocated engine starts no
+// transfer.
+func (e *Engine) TransferDone(id engine.TransferID, ok bool, now engine.Time) error {
 	e.clock(now)
+	if e.pd != nil {
+		return e.transferDonePD(id, ok)
+	}
 	return fmt.Errorf("sglang: unknown transfer %d: the engine starts none", id)
 }
 
@@ -348,6 +484,10 @@ func (e *Engine) TransferDone(id engine.TransferID, _ bool, now engine.Time) err
 func (e *Engine) Finish(id string, _ engine.FinishReason, now engine.Time) error {
 	e.clock(now)
 	if _, ok := e.scripts[id]; !ok {
+		return nil
+	}
+	if e.pd != nil {
+		e.finishPD(id)
 		return nil
 	}
 	e.sc.Finish(id)
@@ -385,7 +525,7 @@ func (e *Engine) Metrics(now engine.Time) engine.Metrics {
 func (e *Engine) Snapshot() engine.State {
 	total, used := e.sc.Pool()
 	ps := e.cfg.PageSize
-	return engine.State{Waiting: e.sc.Waiting(), Running: e.sc.Running(), InFlight: len(e.inFlight),
+	return engine.State{Waiting: e.sc.Waiting() + e.sc.PDQueued(), Running: e.sc.Running(), InFlight: len(e.inFlight),
 		KVBlocksTotal: int64(total / ps), KVBlocksUsed: int64((used + ps - 1) / ps), KVBlockSize: ps}
 }
 

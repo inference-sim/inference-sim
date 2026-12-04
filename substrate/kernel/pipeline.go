@@ -180,27 +180,6 @@ func (k *Kernel) rankMemory() rankMemoryView {
 		caches: statedCaches{terms: k.caches, pool: k.kvPool}}
 }
 
-// ppIndices is get_pp_indices (vllm/distributed/utils.py:126-169@5df63a72) without
-// VLLM_PP_LAYER_PARTITION, which a deployment cannot state: each stage's [start, end).
-func ppIndices(layers, pp int) [][2]int {
-	parts := make([]int, pp)
-	for i := range parts {
-		parts[i] = layers / pp
-	}
-	if rem := layers % pp; rem > 0 {
-		for i := 2; i < rem+2; i++ {
-			parts[pp-i]++
-		}
-	}
-	out := make([][2]int, pp)
-	start := 0
-	for i, n := range parts {
-		out[i] = [2]int{start, start + n}
-		start += n
-	}
-	return out
-}
-
 // liftPipeline splits the plan into stages, once. Called after lift, so every layer kind's
 // fits and KV are resolved.
 func (k *Kernel) liftPipeline(g *model.Graph) error {
@@ -247,7 +226,10 @@ func (k *Kernel) liftPipeline(g *model.Graph) error {
 		return false
 	}
 	k.stages = make([]pipelineStage, pp)
-	spans := ppIndices(len(seq), pp)
+	spans, err := k.stageSpans(len(seq), pp)
+	if err != nil {
+		return err
+	}
 	for s, span := range spans {
 		counts := map[string]int{}
 		for _, id := range seq[span[0]:span[1]] {
@@ -375,8 +357,8 @@ func (k *Kernel) pipelineSendSeconds(st *pipelineStage, tokens float64) float64 
 // pipelineRecvGatherSeconds prices the receiving stage's reassembly of the previous stage's
 // slices: an all-gather over its TP group of the whole intermediate tensors
 // (irecv_tensor_dict's _postprocess, all_gather_group.all_gather(slice_tensor, dim=0),
-// vllm/distributed/parallel_state.py:1332-1356@5df63a72, run when the stage waits on its
-// inputs, gpu_worker.py:1316, AsyncIntermediateTensors.wait_for_comm :174-183). It returns the
+// vllm/distributed/parallel_state.py:1353-1377@0fda86a3, run when the stage waits on its
+// inputs, gpu_worker.py:1529, AsyncIntermediateTensors.wait_for_comm :210-219). It returns the
 // on-node and cross-node seconds, as a TP collective is booked.
 func (k *Kernel) pipelineRecvGatherSeconds(st *pipelineStage, tokens float64) (onNode, crossNode float64) {
 	if st.recvBytesPerToken <= 0 || tokens <= 0 || k.layout.TP <= 1 {
@@ -405,12 +387,12 @@ func (k *Kernel) sameRack() bool {
 func (k *Kernel) stagedStepTime(b kernel.Batch,
 	into map[kernel.Resource]time.Duration) kernel.StepEstimate {
 	s := k.shapeOf(b)
-	var total [numResources]float64
+	var total acct
 	stages := make([]kernel.StageEstimate, len(k.stages))
 	var overlap, noOverlap time.Duration
 	for i := range k.stages {
 		st := &k.stages[i]
-		var per [numResources]float64
+		var per acct
 		o := k.priceStage(st, b, &s, &per)
 		if st.first && k.plan.Embedding.Count > 0 {
 			o += k.priceLayers([]price.PlannedLayer{k.plan.Embedding}, nil, []layerKV{{}}, &s, &per)
@@ -430,10 +412,12 @@ func (k *Kernel) stagedStepTime(b kernel.Batch,
 		} else {
 			per[idxNVLink] += send
 		}
+		per[clsCollectives] += send
 		o += send
 		on, cross := k.pipelineRecvGatherSeconds(st, s.tokensF)
 		per[idxNVLink] += on
 		per[idxNIC] += cross
+		per[clsCollectives] += on + cross
 		o += on + cross
 		host := k.stageHost(b, st, draftKernels)
 		per[idxHost] = host.Seconds()
@@ -462,7 +446,7 @@ func (k *Kernel) stagedStepTime(b kernel.Batch,
 	}
 	_, bottleneck := summarize(&total, per)
 	return kernel.StepEstimate{Overlap: overlap, NoOverlap: noOverlap, Bottleneck: bottleneck,
-		PerResource: per, Stages: stages, Trust: trustOf(k.trust, s.inputs())}
+		PerResource: per, PerClass: classTimes(&total), Stages: stages, Trust: trustOf(k.trust, s.inputs())}
 }
 
 // stageHost is one stage's launch-and-replay cost, which every stage's worker pays for its
@@ -500,9 +484,9 @@ func (k *Kernel) stageHost(b kernel.Batch, st *pipelineStage, draftKernels int) 
 		}
 		return time.Duration(float64(k.launchEager) * float64(modeKernels))
 	}
-	host := replay(mode)
+	host := replay(mode) + k.blockingHost(mode, modeKernels)
 	if b.PaddedTokens() > k.captureTokens && mode != graphModeEager {
-		if eager := replay(graphModeEager); eager > host {
+		if eager := replay(graphModeEager) + k.blockingHost(graphModeEager, modeKernels); eager > host {
 			host = eager
 		}
 	}
@@ -827,11 +811,36 @@ func (k *Kernel) PipelineStageMemory() []StageMemory {
 // priceStage prices a stage's layers for a step: on the step's shape, or where the step states a
 // tail (Batch.TailFrom), the stage's layers before it on that shape and the rest on the tail's.
 func (k *Kernel) priceStage(st *pipelineStage, b kernel.Batch, s *stepShape,
-	per *[numResources]float64) float64 {
+	per *acct) float64 {
 	tb, ok := k.tailBatchOf(b)
 	if !ok {
 		return k.priceLayers(st.layers, st.fits, st.kv, s, per)
 	}
 	ts := k.shapeOf(tb)
 	return k.priceSplit(st.lo, st.hi, b.TailFrom, s, &ts, per)
+}
+
+// stageSpans are the layers [start, end) each pipeline stage holds, as the plan states them
+// (Plan.Stages): the engine partitions the layers, and the cost model refuses a plan whose stages
+// are not pp consecutive ranges that cover the stack (SUB-6).
+func (k *Kernel) stageSpans(layers, pp int) ([][2]int, error) {
+	st := k.low.Stages
+	if len(st) != pp {
+		return nil, fmt.Errorf("pipeline parallelism %d needs the plan to state %d stages "+
+			"(Plan.Stages) and it states %d; the engine partitions the layers (SUB-6)", pp, pp, len(st))
+	}
+	out := make([][2]int, pp)
+	next := 0
+	for i, s := range st {
+		if s.Start != next || s.End < s.Start {
+			return nil, fmt.Errorf("Plan.Stages[%d] holds layers [%d, %d), where the stages must "+
+				"be consecutive ranges and this one starts at %d", i, s.Start, s.End, next)
+		}
+		out[i] = [2]int{s.Start, s.End}
+		next = s.End
+	}
+	if next != layers {
+		return nil, fmt.Errorf("Plan.Stages cover %d layers and the model's stack has %d", next, layers)
+	}
+	return out, nil
 }

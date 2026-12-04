@@ -1,0 +1,28 @@
+kind: Frame
+schema_version: 1
+seed: 42
+stop:
+  rule: horizon
+  horizon_s: 600
+warmup:
+  duration_s: 30
+metrics:
+  goodput:
+    ttft_s:
+      critical: 0.1
+      standard: 0.5
+    e2e_s:
+      standard: 30
+replications:
+  count: 5
+  max: 20
+  interval_width: 0.1
+observations:
+  trace_level: decisions
+  counterfactual_k: 3
+  summarize_trace: true
+  server_series_interval_s: 1
+  detectors: settle
+data:
+  catalog: /srv/blis/catalog
+  catalog_overlays: [/srv/blis/overlay-a]

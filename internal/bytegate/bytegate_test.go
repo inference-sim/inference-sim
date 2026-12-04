@@ -23,7 +23,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -42,6 +44,10 @@ const minCases = 6
 type gateCase struct {
 	name string
 	args []string
+	// refused marks a case whose run must end in a refusal (a fatal message on standard error and
+	// a non-zero exit). Its record is golden/<name>.refusal, the message with the scenarios
+	// directory replaced by <scenarios>: a refusal's text is output too (SIM-4).
+	refused bool
 }
 
 func repoRoot(t *testing.T) string {
@@ -78,7 +84,12 @@ func readCases(path string) ([]gateCase, error) {
 			return nil, fmt.Errorf("%s:%d: case %q appears twice", path, n, name)
 		}
 		seen[name] = true
-		out = append(out, gateCase{name: name, args: strings.Fields(args)})
+		fields := strings.Fields(args)
+		refused := len(fields) > 0 && fields[0] == "!"
+		if refused {
+			fields = fields[1:]
+		}
+		out = append(out, gateCase{name: name, args: fields, refused: refused})
 	}
 	return out, sc.Err()
 }
@@ -185,8 +196,16 @@ func TestByteGate(t *testing.T) {
 	golden := filepath.Join(gate, "golden")
 	want := map[string]bool{}
 	for _, c := range cases {
-		want[c.name+".json"] = true
+		if c.refused {
+			want[c.name+".refusal"] = true
+		} else {
+			want[c.name+".json"] = true
+		}
 		t.Run(c.name, func(t *testing.T) {
+			if c.refused {
+				checkRefusal(t, bin, gate, golden, c, catalog, registry)
+				return
+			}
 			var first []byte
 			for _, procs := range []string{"1", "4"} {
 				args := append([]string{}, c.args...)
@@ -232,7 +251,7 @@ func TestByteGate(t *testing.T) {
 	if *update {
 		return
 	}
-	files, err := filepath.Glob(filepath.Join(golden, "*.json"))
+	files, err := filepath.Glob(filepath.Join(golden, "*"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,6 +259,57 @@ func TestByteGate(t *testing.T) {
 		if !want[filepath.Base(f)] {
 			t.Errorf("%s has no case in cases.txt; delete it or add the case", f)
 		}
+	}
+}
+
+var fatalMessage = regexp.MustCompile(`level=fatal msg="((?:[^"\\]|\\.)*)"`)
+
+// checkRefusal runs a refused case at GOMAXPROCS 1 and 4 and compares the refusal's text with
+// golden/<name>.refusal. A run that succeeds, or that fails without a fatal message, fails the
+// case: the gate holds the reason an engine gives, not only that it refuses.
+func checkRefusal(t *testing.T, bin, gate, golden string, c gateCase, catalog, registry string) {
+	t.Helper()
+	scenarios := filepath.Join(gate, "scenarios")
+	var first string
+	for _, procs := range []string{"1", "4"} {
+		args := append(append([]string{}, c.args...), "--scenarios", scenarios, "--catalog", catalog, "--registry", registry)
+		cmd := exec.Command(bin, args...)
+		cmd.Dir = t.TempDir()
+		cmd.Env = []string{"GOMAXPROCS=" + procs, "HOME=" + cmd.Dir, "PATH=" + os.Getenv("PATH")}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err == nil {
+			t.Fatalf("GOMAXPROCS=%s blis %s: the run succeeded, and the case states it is refused", procs, strings.Join(c.args, " "))
+		}
+		m := fatalMessage.FindStringSubmatch(stderr.String())
+		if m == nil {
+			t.Fatalf("GOMAXPROCS=%s: the run failed without a fatal message:\n%s", procs, tail(stderr.String()))
+		}
+		msg, err := strconv.Unquote(`"` + m[1] + `"`)
+		if err != nil {
+			msg = m[1]
+		}
+		msg = strings.ReplaceAll(msg, scenarios, "<scenarios>") + "\n"
+		if first == "" {
+			first = msg
+		} else if first != msg {
+			t.Fatalf("the refusal differs between GOMAXPROCS 1 and %s (X6)", procs)
+		}
+	}
+	path := filepath.Join(golden, c.name+".refusal")
+	if *update {
+		if err := os.WriteFile(path, []byte(first), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	old, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run go test ./internal/bytegate -update to create it)", err)
+	}
+	if string(old) != first {
+		t.Errorf("the refusal differs from %s:\n  was: %s  now: %s"+
+			"If the change is meant, regenerate with -update and report it.", path, old, first)
 	}
 }
 

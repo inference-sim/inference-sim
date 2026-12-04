@@ -57,6 +57,12 @@ type Config struct {
 	PipelineParallelSize  *int  `yaml:"pipeline_parallel_size"`
 	UseV2ModelRunner      *bool `yaml:"use_v2_model_runner,omitempty"`
 	MTPNextnPredictLayers int   `yaml:"mtp_nextn_predict_layers,omitempty"`
+	// DecodeContextParallelSize is the pool's parallel.dcp, restated as pipeline_parallel_size is
+	// (the parallel block is not part of the engine block): the ranks that shard a full-attention
+	// group's token positions (vllm/config/parallel.py:385-389@4ba787ec). Above 1 each such
+	// group's block spans block_size x dcp tokens, which the scheduler's block sizes, the pool's
+	// capacity and the start-up check follow (#2599). Unstated or 1 is no sharding.
+	DecodeContextParallelSize int `yaml:"decode_context_parallel_size,omitempty"`
 	// DataParallelSize is the pool's parallel.dp, restated as pipeline_parallel_size is: above 1
 	// the factory builds a data-parallel group of that many ranks behind one endpoint (DPGroup).
 	// Unstated or 1 is one engine.
@@ -197,8 +203,8 @@ type settings struct {
 	// coordinator's publish interval and the prefill throttle interval.
 	dp dpSettings
 	// hashSeed is PYTHONHASHSEED when the deployment sets it (nil: unset), which roots every
-	// request's block-hash chain (resolve_none_hash_seed, vllm/v1/core/kv_cache_utils.py:131-146
-	// @5df63a72). It changes the hashes a KV-event stream publishes, never which blocks hit.
+	// request's block-hash chain (resolve_none_hash_seed, vllm/v1/core/kv_cache_utils.py:115-130
+	// @0fda86a3). It changes the hashes a KV-event stream publishes, never which blocks hit.
 	hashSeed *string
 	// maxCPULoRAs is the capacity of the worker's adapter cache (max_cpu_loras, resolved); 0 when LoRA is off.
 	maxCPULoRAs int
@@ -225,7 +231,7 @@ type dpSettings struct {
 	local     int
 }
 
-// The data-parallel balancing modes the engine runs (vllm/v1/engine/core_client.py:155-166@4ba787ec
+// The data-parallel balancing modes the engine runs (vllm/v1/engine/core_client.py:168-179@0fda86a3
 // for the client each makes).
 const (
 	dpInternal = "internal"
@@ -234,7 +240,7 @@ const (
 )
 
 // resolveDPBalancing is EngineArgs.create_engine_config's resolution of the load-balancing flags
-// for a group of dp ranks (vllm/engine/arg_utils.py:2383-2392, 2447-2538@4ba787ec) and
+// for a group of dp ranks (vllm/engine/arg_utils.py:2392-2401, 2456-2547@0fda86a3) and
 // make_async_mp_client's choice of client. The group is the whole data-parallel deployment: a
 // rank's own --data-parallel-rank or --data-parallel-start-rank only says which pod runs it.
 //   - hybrid and external together are refused;
@@ -250,7 +256,7 @@ func resolveDPBalancing(c Config, dp int) (mode string, local int, err error) {
 	}
 	if c.DataParallelHybridLB && external {
 		return "", 0, fmt.Errorf("vllm: data_parallel_hybrid_lb and data_parallel_external_lb cannot be enabled together; " +
-			"vLLM refuses the pair (arg_utils.py:2383-2390@4ba787ec)")
+			"vLLM refuses the pair (arg_utils.py:2392-2399@0fda86a3)")
 	}
 	if dp <= 1 {
 		return dpInternal, 1, nil
@@ -260,12 +266,12 @@ func resolveDPBalancing(c Config, dp int) (mode string, local int, err error) {
 	case external:
 		if local != 0 && local != 1 {
 			return "", 0, fmt.Errorf("vllm: an external data-parallel rank requires data_parallel_size_local 1; got %d "+
-				"(arg_utils.py:2476-2482@4ba787ec)", local)
+				"(arg_utils.py:2485-2491@0fda86a3)", local)
 		}
 		return dpExternal, 1, nil
 	case c.DataParallelHybridLB && local == 0:
 		return "", 0, fmt.Errorf("vllm: data_parallel_hybrid_lb requires data_parallel_size_local, the ranks on each node " +
-			"(arg_utils.py:2527-2532@4ba787ec)")
+			"(arg_utils.py:2536-2541@0fda86a3)")
 	case c.DataParallelHybridLB && local == 1:
 		return dpExternal, 1, nil // not eligible with one rank per node: vLLM switches to external
 	case c.DataParallelHybridLB && local < dp:
@@ -341,10 +347,16 @@ func resolve(c Config) (settings, error) {
 	// A model stating its KV layers is checked over its KV cache groups instead, with vLLM's own
 	// message (checkKVLayersFit, check_enough_kv_cache_memory): a hybrid model's groups share the
 	// pool, so one full-attention group's need is not the whole of it.
-	if need := (maxLen + blockSize - 1) / blockSize; len(c.KVLayers) == 0 && need > c.NumGPUBlocks-1 {
+	// Under decode context parallelism the block spans block_size x dcp tokens: the spec divides
+	// max_model_len by dcp first (FullAttentionSpec.max_memory_usage_bytes,
+	// vllm/v1/kv_cache_interface.py:643-648@4ba787ec), cdiv(cdiv(L, dcp), block_size) =
+	// cdiv(L, block_size x dcp). The scheduler's pool holds the same spans (kv.Options.DCP), so a
+	// request this check lets through fits.
+	span := blockSize * max(c.DecodeContextParallelSize, 1)
+	if need := (maxLen + span - 1) / span; len(c.KVLayers) == 0 && need > c.NumGPUBlocks-1 {
 		return s, fmt.Errorf("vllm: num_gpu_blocks %d cannot hold one max_model_len %d sequence (%d blocks of %d "+
 			"beside the null block), which vLLM refuses at startup (vllm/v1/core/kv_cache_utils.py:2638-2647@5df63a72)",
-			c.NumGPUBlocks, maxLen, need, blockSize)
+			c.NumGPUBlocks, maxLen, need, span)
 	}
 	seqs, budget := e.MaxNumSeqs, e.MaxNumBatchedTokens
 	if len(c.statedZero) > 0 {
@@ -527,6 +539,7 @@ func resolve(c Config) (settings, error) {
 		DecodeStagger:        pp,
 		UseV2ModelRunner:     v2,
 		KVGroups:             groups,
+		DCP:                  c.DecodeContextParallelSize,
 		// An engine that is not DP-coordinated applies prefill_schedule_interval itself
 		// (vllm/v1/core/sched/scheduler.py:395-425@4ba787ec); a data-parallel group's engine core
 		// throttles instead (DPGroup, core.Wave), so its ranks' Schedulers keep the interval at 1.
@@ -578,7 +591,8 @@ func resolve(c Config) (settings, error) {
 		// pipeline stage (oracle/run_dp.py, core/engine/testdata/golden-dp-async); pipeline
 		// parallelism inside a DP rank is not.
 		return settings{}, fmt.Errorf("vllm: data parallelism with pipeline parallelism (dp %d, pp %d) is not built "+
-			"yet: the DP group is diff-tested on one pipeline stage per rank (oracle/run_dp.py)", s.dp.ranks, pp)
+			"yet: the DP group is diff-tested on one pipeline stage per rank (oracle/run_dp.py; "+
+			"https://github.com/inference-sim/inference-sim/issues/2605)", s.dp.ranks, pp)
 	}
 	if pp > 1 && !async {
 		// Synchronous pipeline parallelism runs vLLM's batch queue at max_concurrent_batches = pp
@@ -747,20 +761,26 @@ func refuseUnmodelled(e engineconfig.Engine) error {
 			"change step time are the latency kernel's to price (https://github.com/inference-sim/inference-sim/issues/2627)",
 			strings.Join(keys, ", "), strings.Join(readEnv, ", "))
 	}
+	if v, ok := e.Env["CUDA_LAUNCH_BLOCKING"]; ok && v != "0" && v != "1" {
+		// The CUDA runtime reads the variable as 0 (asynchronous launches) or 1 (each launch
+		// waits for its work); another value is not a mode this engine prices.
+		return fmt.Errorf("vllm: env CUDA_LAUNCH_BLOCKING=%q is not 0 or 1, the two launch modes the CUDA runtime documents "+
+			"(CUDA_LAUNCH_BLOCKING is modelled for those two, e3be6cda)", v)
+	}
 	switch {
 	case e.PrefixMatchUnit != 0:
 		return fmt.Errorf("vllm: prefix_match_unit is not modelled (https://github.com/inference-sim/inference-sim/issues/2483)")
 	case e.PrefixCacheRetentionInterval != nil && *e.PrefixCacheRetentionInterval != 0:
-		// CacheConfig.prefix_cache_retention_interval: 0 (vllm/config/cache.py:159@5df63a72); a stated 0
+		// CacheConfig.prefix_cache_retention_interval: 0 (vllm/config/cache.py:285@0fda86a3); a stated 0
 		// is the default and keeps only the semantic checkpoints, which this engine builds.
 		return fmt.Errorf("vllm: prefix_cache_retention_interval is not modelled (https://github.com/inference-sim/inference-sim/issues/2483)")
 	case e.PrefillScheduleInterval < 0:
 		// SchedulerConfig.prefill_schedule_interval: Field(default=1, ge=1)
-		// (vllm/config/scheduler.py:203@4ba787ec); 0 is the block's unstated.
+		// (vllm/config/scheduler.py:239@0fda86a3); 0 is the block's unstated.
 		return fmt.Errorf("vllm: prefill_schedule_interval %d is below 1, which vLLM refuses "+
-			"(vllm/config/scheduler.py:203@4ba787ec)", e.PrefillScheduleInterval)
+			"(vllm/config/scheduler.py:239@0fda86a3)", e.PrefillScheduleInterval)
 	case e.MaxCPULoRAs > 0 && e.MaxCPULoRAs < max(e.MaxLoRAs, 1):
-		// LoRAConfig._validate_lora_config (vllm/config/lora.py:123-126@4ba787ec).
+		// LoRAConfig._validate_lora_config (vllm/config/lora.py:116-119@0fda86a3).
 		return fmt.Errorf("vllm: max_cpu_loras (%d) must be >= max_loras (%d)", e.MaxCPULoRAs, max(e.MaxLoRAs, 1))
 	case e.MaxCPULoRAs > 1 && e.MaxLoRAs == 0:
 		// LoRAConfig exists only when LoRA is on (max_loras stated); without it the cache the field
@@ -882,7 +902,7 @@ func refuseUnreadSettings(e engineconfig.Engine) error {
 
 // readEnv are the engine environment variables this engine reads (resolveV2Runner).
 var readEnv = append([]string{"PYTHONHASHSEED", "VLLM_USE_V2_MODEL_RUNNER", "UCX_CUDA_IPC_ENABLE_MNNVL", "VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS",
-	"PYTORCH_CUDA_ALLOC_CONF"}, p2pEnvNames...)
+	"PYTORCH_CUDA_ALLOC_CONF", "CUDA_LAUNCH_BLOCKING"}, p2pEnvNames...)
 
 // checkAllocatorWithConnector refuses PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True beside a KV
 // connector, as VllmConfig._verify_kv_transfer_compat does (vllm/config/vllm.py:1337-1389@0fda86a3):
@@ -970,11 +990,11 @@ func checkAdaptiveVerification(e engineconfig.Engine, pp int, v2 bool) error {
 }
 
 // fullCUDAGraphs is CUDAGraphMode.has_full_cudagraphs for a stated mode: FULL, FULL_DECODE_ONLY
-// and FULL_AND_PIECEWISE capture full graphs (vllm/config/compilation.py:59-91@5df63a72). An
-// unstated mode is vLLM's default, FULL_AND_PIECEWISE (vllm/config/vllm.py:303@5df63a72).
+// and FULL_AND_PIECEWISE capture full graphs (vllm/config/compilation.py:171-203@0fda86a3). An
+// unstated mode is vLLM's default, FULL_AND_PIECEWISE (vllm/config/vllm.py:356@0fda86a3).
 func fullCUDAGraphs(mode string) bool {
 	// CompilationConfig upper-cases a string before it parses the mode
-	// (vllm/config/compilation.py:873-879@5df63a72).
+	// (vllm/config/compilation.py:1061-1067@0fda86a3).
 	switch strings.ToUpper(mode) {
 	case "", "FULL", "FULL_DECODE_ONLY", "FULL_AND_PIECEWISE":
 		return true

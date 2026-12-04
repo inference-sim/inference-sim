@@ -13,6 +13,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
 	schemaworkload "github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
@@ -27,6 +28,10 @@ type resultInputs struct {
 	// Scenario and Deployment are the documents the run read, as decoded.
 	Scenario   *scenario.Scenario
 	Deployment *deployment.Deployment
+	// FrameDocument and Resolved are the frame document as the run resolved it and every
+	// resolved input of it with its source (SIM-19, SIM-20).
+	FrameDocument *frame.Document
+	Resolved      []result.ResolvedInput
 	// Options are the command-line options that set the run, sorted by name (SIM-10).
 	Options []result.Option
 	// Files are the small input files the run read, whole, sorted by path (resultFiles).
@@ -122,6 +127,7 @@ func buildResult(in resultInputs, out resultMetrics) *result.Result {
 	r.Input.Packaging = in.Packaging
 	r.Input.Policy = in.Policy
 	r.Input.Options = in.Options
+	r.Input.FrameDocument, r.Input.Resolved = in.FrameDocument, in.Resolved
 	r.Input.Files = in.Files
 	r.Frame.Generator = in.Generator // buildFrame sets the seed and RNG from the same generator
 	for _, o := range in.Overrides {
@@ -309,7 +315,8 @@ func breakdownsOf(m *sim.Metrics, sum sim.MeasuredSummary, defs map[string]resul
 		}
 		out := map[string]map[string]float64{}
 		for k := range keys {
-			s := m.SummaryOver(func(rm sim.RequestMetrics) bool { return key(rm) == k }, sum.WindowStartUs, sum.WindowEndUs)
+			s := m.SummaryOverWindow(func(rm sim.RequestMetrics) bool { return key(rm) == k },
+				sim.MeasuredWindow{StartUs: sum.WindowStartUs, EndUs: sum.WindowEndUs, CompletedFromStart: sum.WindowCompletedFromStart})
 			if v := splitMetrics(s, defs); len(v) > 0 {
 				out[k] = v
 			}
@@ -515,6 +522,28 @@ func resultName(r *result.Result) string {
 			fmt.Fprintf(&b, "%s\x1f%s\x1f%s\x1f%s\x1e", o.Setting, o.Input, o.Run, o.Source)
 		}
 		name += "-o" + bytesDigest([]byte(b.String()))[:8]
+	}
+	// The frame's observations that write a section of the document (the saturation detector,
+	// the server series, the router's decision trace and its summary) change it, so two runs that
+	// differ only in them get different names. --counterfactual-k changes no byte outside the
+	// frame record, and the name leaves it out.
+	if o := r.Input.FrameDocument; o != nil && o.Observations != nil {
+		var b strings.Builder
+		if v := o.Observations.Detectors; v != nil && *v != "" {
+			fmt.Fprintf(&b, "detectors\x1f%s\x1e", *v)
+		}
+		if v := o.Observations.ServerSeriesIntervalS; v != nil && *v != 0 {
+			fmt.Fprintf(&b, "server_series_interval_s\x1f%g\x1e", *v)
+		}
+		if v := o.Observations.TraceLevel; v != nil && *v != frame.TraceNone {
+			fmt.Fprintf(&b, "trace_level\x1f%s\x1e", *v)
+		}
+		if v := o.Observations.SummarizeTrace; v != nil && *v {
+			b.WriteString("summarize_trace\x1ftrue\x1e")
+		}
+		if b.Len() > 0 {
+			name += "-f" + bytesDigest([]byte(b.String()))[:8]
+		}
 	}
 	return slugPart(name)
 }

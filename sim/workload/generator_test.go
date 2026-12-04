@@ -1682,6 +1682,44 @@ func TestGenerateWorkload_ConcurrencyClient_StaggeredArrivals(t *testing.T) {
 	}
 }
 
+// A ramp-up starts user k of C at k*R/C, and replaces the think-time stagger; a ramp-up of zero
+// leaves the stagger as it was.
+func TestGenerateWorkload_ConcurrencyClient_RampUp(t *testing.T) {
+	spec := func(rampUpUs, thinkUs int64) *WorkloadSpec {
+		return &WorkloadSpec{Version: "2", Seed: 42, Category: "language",
+			Clients: []ClientSpec{{ID: "conc", Concurrency: 7, ThinkTimeUs: thinkUs, RampUpUs: rampUpUs,
+				Arrival:    ArrivalSpec{Process: "constant"},
+				InputDist:  DistSpec{Type: "constant", Params: map[string]float64{"value": 100}},
+				OutputDist: DistSpec{Type: "constant", Params: map[string]float64{"value": 50}}}}}
+	}
+	arrivals := func(s *WorkloadSpec) []int64 {
+		wl, err := generateWorkload(s, 100_000_000, 0)
+		if err != nil {
+			t.Fatalf("GenerateWorkload failed: %v", err)
+		}
+		out := make([]int64, len(wl.Requests))
+		for i, r := range wl.Requests {
+			out[i] = r.ArrivalTime
+		}
+		return out
+	}
+	for k, got := range arrivals(spec(1_000_000, 0)) {
+		if want := int64(k) * 1_000_000 / 7; got != want {
+			t.Errorf("ramp-up: user %d arrives at %d, want k*R/C = %d", k, got, want)
+		}
+	}
+	for k, got := range arrivals(spec(1_000_000, 700_000)) {
+		if want := int64(k) * 1_000_000 / 7; got != want {
+			t.Errorf("ramp-up beats think-time stagger: user %d arrives at %d, want %d", k, got, want)
+		}
+	}
+	for k, got := range arrivals(spec(0, 700_000)) {
+		if want := int64(k) * 700_000 / 7; got != want {
+			t.Errorf("no ramp-up: user %d arrives at %d, want the think-time stagger %d", k, got, want)
+		}
+	}
+}
+
 func TestGenerateWorkload_ConcurrencyClient_ZeroThinkTime_AllAtZero(t *testing.T) {
 	spec := &WorkloadSpec{
 		Version:  "2",
@@ -3367,3 +3405,57 @@ func TestGenerateWorkload_TimeVaryingClosedLoopReasoning(t *testing.T) {
 		}
 	}
 }
+
+// TestGenerateWorkload_Deadline_WindowedSingleShotHonoursTimeout pins #2291: a single-shot
+// client with lifecycle windows must carry its client timeout on every request, exactly as
+// the same client does without windows. Observable behaviour: every generated request has a
+// deadline of arrival + timeout (so the engine can give it a fate), and a client with no
+// timeout keeps Deadline 0 (as in the non-windowed case).
+func TestGenerateWorkload_Deadline_WindowedSingleShotHonoursTimeout(t *testing.T) {
+	const timeoutUs = int64(30_000_000)
+	mk := func(timeout *int64) *WorkloadSpec {
+		return &WorkloadSpec{
+			Version: "2", Seed: 7, Category: "language", AggregateRate: 0,
+			Clients: []ClientSpec{{
+				ID: "a", TenantID: "t", SLOClass: "standard", RateFraction: 1.0,
+				Arrival:    ArrivalSpec{Process: "poisson"},
+				InputDist:  DistSpec{Type: "constant", Params: map[string]float64{"value": 64}},
+				OutputDist: DistSpec{Type: "constant", Params: map[string]float64{"value": 16}},
+				Timeout:    timeout,
+				Lifecycle: &LifecycleSpec{Windows: []ActiveWindow{
+					{StartUs: 0, EndUs: 4_000_000, TraceRate: fptr(2)},
+					{StartUs: 4_000_000, EndUs: 8_000_000, TraceRate: fptr(10)},
+				}},
+			}},
+		}
+	}
+
+	t.Run("timeout set", func(t *testing.T) {
+		to := timeoutUs
+		wl, err := generateWorkload(mk(&to), 8_000_000, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(wl.Requests) == 0 {
+			t.Fatal("no requests generated")
+		}
+		for _, req := range wl.Requests {
+			if want := req.ArrivalTime + timeoutUs; req.Deadline != want {
+				t.Fatalf("request %s: Deadline=%d, want arrival+timeout=%d", req.ID, req.Deadline, want)
+			}
+		}
+	})
+	t.Run("no timeout stays unbounded", func(t *testing.T) {
+		wl, err := generateWorkload(mk(nil), 8_000_000, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, req := range wl.Requests {
+			if req.Deadline != 0 {
+				t.Fatalf("request %s: Deadline=%d, want 0 without a timeout", req.ID, req.Deadline)
+			}
+		}
+	})
+}
+
+func fptr(v float64) *float64 { return &v }

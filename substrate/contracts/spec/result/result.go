@@ -26,6 +26,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/measurement"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
@@ -106,6 +107,12 @@ type Result struct {
 	// value (design §11.2, which grades a point G2 where a resolved value that a benchmark
 	// run logged differs from the engine's resolution of the value passed).
 	Resolutions []Resolution `yaml:"resolutions,omitempty"`
+	// EngineRefusals are the engines whose run ended in a refusal: the engine met, mid-run, a state its
+	// model refuses by name (a behaviour it does not model and will not run as something else) and the
+	// simulator stopped scheduling on it. Each names the member, its pool, the simulated time and the cause,
+	// and counts the requests it held and the requests it dropped (those, and every later arrival). A run with none ran every
+	// engine to its horizon. The run's exit status is unchanged: it ends cleanly with this Result.
+	EngineRefusals []EngineRefusal `yaml:"engine_refusals,omitempty"`
 	// Artifacts are bulk outputs, by reference.
 	Artifacts map[string]Artifact `yaml:"artifacts,omitempty"`
 
@@ -380,7 +387,71 @@ type Input struct {
 	// Files are the small input files the run read, whole (File), sorted by path: what a
 	// reproduction needs that the scenario, deployment, policy and options do not hold.
 	Files []File `yaml:"files,omitempty"`
+	// FrameDocument is the frame document (design §8.6, SIM-19) as the run resolved it, whole:
+	// the seed, the stop rule, the replications and the observations are stated, whether the run
+	// was given them by a document, by a command-line option or by the schema's default; the
+	// warm-up and the goodput targets are stated when the run has them. It states no host
+	// path: the data the run read is under the Result's data. A run is reproduced by taking
+	// this out of its Result.
+	FrameDocument *frame.Document `yaml:"frame_document,omitempty"`
+	// Resolved is every resolved input of the run with where its value came from (SIM-20),
+	// sorted by field. It covers the fields of the frame document and, where the run holds
+	// them, the workload's; the scenario is recorded whole under Scenario and Deployment.
+	Resolved []ResolvedInput `yaml:"resolved,omitempty"`
 }
+
+// ResolvedInput is one resolved input of a run and its source (SIM-20).
+type ResolvedInput struct {
+	// Field is the input, as the document that owns it and the field's path in it, for
+	// example "frame.seed" or "frame.stop.horizon_s".
+	Field string `yaml:"field"`
+	// Value is the value the run used, as text. A host path is never a value: a data
+	// directory is recorded as "path" (its content hash is under data).
+	Value string `yaml:"value"`
+	// Source says where the value came from.
+	Source InputSource `yaml:"source"`
+}
+
+// InputSource is where a resolved input's value came from.
+type InputSource struct {
+	Kind SourceKind `yaml:"kind"`
+	// Document and Field name the document and the field that stated the value
+	// (SourceDocument), or whose schema or upstream states the default (SourceSchemaDefault,
+	// SourceUpstreamDefault).
+	Document string `yaml:"document,omitempty"`
+	Field    string `yaml:"field,omitempty"`
+	// Preset names the catalog preset that fixed the value (SourcePreset).
+	Preset string `yaml:"preset,omitempty"`
+	// Flag names the command-line option (SourceCommandLine, SourceFlagDefault) or the environment
+	// variable (SourceEnvironment), without its dashes.
+	Flag string `yaml:"flag,omitempty"`
+}
+
+// SourceKind says where a resolved input's value came from (SIM-20).
+type SourceKind string
+
+const (
+	// SourceDocument: a document the run was given stated the field.
+	SourceDocument SourceKind = "document"
+	// SourcePreset: a catalog preset fixed the field.
+	SourcePreset SourceKind = "preset"
+	// SourceUpstreamDefault: the field was left unset and the upstream's default applies, as
+	// the upstream would apply it (X1).
+	SourceUpstreamDefault SourceKind = "upstream_default"
+	// SourceSchemaDefault: the document left the field out and its schema names a default.
+	SourceSchemaDefault SourceKind = "schema_default"
+	// SourceCommandLine: a command-line option stated the value. A document field has one
+	// home (SIM-19); this source exists until the options that duplicate a document field
+	// are refused.
+	SourceCommandLine SourceKind = "command_line"
+	// SourceEnvironment: an environment variable stated the value (Flag names the variable).
+	SourceEnvironment SourceKind = "environment"
+	// SourceFlagDefault: no document and no option stated the field, and the command line's
+	// own built-in value applies. The schema names no default for these fields (the stop
+	// rule, the workload's lengths and rate): the source marks each place a run still falls
+	// back on a built-in value, which SIM-20 refuses once the options are gone.
+	SourceFlagDefault SourceKind = "flag_default"
+)
 
 // Option is one option that changes the Result.
 type Option struct {
@@ -483,7 +554,43 @@ type Frame struct {
 	// Metrics are the registry identifiers the frame measures, sorted. Every key of
 	// Result.Metrics is one of them.
 	Metrics []string `yaml:"metrics"`
+	// Protocol names the benchmark client's protocol the run followed, with the values the
+	// run gave it. Absent for a run that follows none.
+	Protocol *Protocol `yaml:"protocol,omitempty"`
 }
+
+// Protocol is a benchmark client's protocol: the rules that make a closed-loop run follow the
+// client, and the values the run supplied for them. The warm-up is in Phases.Warmup, the horizon
+// in Stop.
+type Protocol struct {
+	// Name is the preset's name, such as guidellm-concurrent.
+	Name string `yaml:"name"`
+	// Source is the client release and file its rules are read from.
+	Source string `yaml:"source"`
+	// RampUpS is the time over which the users started, in seconds; absent when they started
+	// together.
+	RampUpS *float64 `yaml:"ramp_up_s,omitempty"`
+	// DurationS is the time at which the run ended, in seconds; absent for a run by request count.
+	DurationS *float64 `yaml:"duration_s,omitempty"`
+	// RandomRangeRatio is the range ratio the run drew its request lengths with, and LengthDraw
+	// the client's rule for the draw (lower_fraction or symmetric); absent when the lengths were
+	// the nominal ones.
+	RandomRangeRatio *float64 `yaml:"random_range_ratio,omitempty"`
+	LengthDraw       string   `yaml:"length_draw,omitempty"`
+	// InFlightAtEnd is what the client does with requests in flight when the run ends:
+	// cancelled (they are not successful) or awaited (the client waits for every request).
+	InFlightAtEnd string `yaml:"in_flight_at_end"`
+	// Statistics names the statistic family the client reports.
+	Statistics string `yaml:"statistics"`
+	// Unmodelled lists rules of the client the run did not simulate.
+	Unmodelled []string `yaml:"unmodelled,omitempty"`
+}
+
+// Values of Protocol.InFlightAtEnd.
+const (
+	InFlightCancelled = "cancelled"
+	InFlightAwaited   = "awaited"
+)
 
 // FrameKind is terminating or steady-state.
 type FrameKind string
@@ -915,8 +1022,11 @@ type Breakdowns struct {
 // Reports are the components' own reports, keyed as each component keys them. The
 // document carries them as reported; their contents are not figures under the registry.
 type Reports struct {
-	Engine     map[string]any `yaml:"engine,omitempty"`
-	Router     map[string]any `yaml:"router,omitempty"`
+	Engine map[string]any `yaml:"engine,omitempty"`
+	Router map[string]any `yaml:"router,omitempty"`
+	// Kernel holds each pool's kernel report. A pool's memory block under it is not yet typed, so
+	// blis schema result does not describe its fields, and its shape is unstable until SUB-19
+	// defines it (inference-sim/inference-sim#2761).
 	Kernel     map[string]any `yaml:"kernel,omitempty"`
 	Saturation map[string]any `yaml:"saturation,omitempty"`
 }
@@ -934,6 +1044,24 @@ type Override struct {
 	Run   string `yaml:"run"`
 	// Source is what chose Run, for example a command-line flag.
 	Source string `yaml:"source"`
+}
+
+// EngineRefusal is one engine's mid-run refusal (Result.EngineRefusals).
+type EngineRefusal struct {
+	// Member is the instance whose engine refused, and Pool the pool it belongs to (a disaggregated run's
+	// prefill or decode pool, else empty).
+	Member string `yaml:"member"`
+	Pool   string `yaml:"pool,omitempty"`
+	// AtUs is the simulated time of the refusal in microseconds.
+	AtUs int64 `yaml:"at_us"`
+	// Cause is the engine's own statement of what it refuses, by name.
+	Cause string `yaml:"cause"`
+	// Held is how many requests the engine held when it refused.
+	Held int `yaml:"held_requests"`
+	// Dropped is how many requests the refusal dropped, each as unservable with this cause: those held, and every
+	// request that reached the engine after the refusal, in the same microsecond or later. It is counted by
+	// request, so it equals the requests in the Result whose fate this refusal gave.
+	Dropped int `yaml:"dropped_requests"`
 }
 
 // Resolution is the engine's resolution of one setting, beside the value the host gave it.

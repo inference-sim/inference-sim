@@ -265,6 +265,17 @@ func perturbationScenariosFor(t *testing.T, d *load.Data, m, c, offload, sets st
 					}
 				}
 			}
+			// And the TRT-LLM MXFP4 routed MoE stated on a data-center Blackwell part, for a model whose routed
+			// experts store MXFP4 (the kernel reads gemm_*_mxfp4_grouped_trtllm only for that plan).
+			if (c == "b200" || c == "b300" || c == "gb200-nvl72" || c == "gb300") && hasMXFP4RoutedExperts(in) {
+				ex := *in.Lowered
+				ex.Plan.MoE.Experts = plan.ExpertsFlashInferTRTLLMMXFP4
+				exIn := in
+				exIn.Lowered = &ex
+				if _, err := New(exIn); err == nil {
+					out = append(out, perturbationCase{label + "/trtllm-mxfp4", exIn})
+				}
+			}
 			built = true
 			break
 		}
@@ -323,6 +334,18 @@ func hasGroupedExperts(in Inputs) bool {
 	for _, lk := range in.Model.LayerKinds {
 		for _, n := range lk.Nodes {
 			if n.Op == model.OpGroupedGEMM && !n.IsSharedExpert() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasMXFP4RoutedExperts reports whether the scenario's model stores its routed experts in MXFP4.
+func hasMXFP4RoutedExperts(in Inputs) bool {
+	for _, lk := range in.Model.LayerKinds {
+		for _, n := range lk.Nodes {
+			if n.Op == model.OpGroupedGEMM && !n.IsSharedExpert() && n.WeightDType == model.DTypeMXFP4 {
 				return true
 			}
 		}
@@ -595,11 +618,12 @@ func TestChangingALabelChangesNoPriceOrIsListed(t *testing.T) {
 				in := c.in
 				in.Model = &g
 				// The plan names a collective by its role, so the decisions are stated again for the
-				// renamed graph: the engine would state them for it, by the same conditions.
+				// renamed graph: the engine states a collective's decision for the node where it is,
+				// by the same conditions.
 				low := cloneLowered(*in.Lowered)
-				low.Plan.Collectives.Runs = nil
+				low.Plan.Collectives.Runs = renamedRuns(c.in, in)
 				in.Lowered = &low
-				k, err := New(completeRuns(in))
+				k, err := New(in)
 				if err != nil {
 					failed[i] = fmt.Sprintf("%s with every role renamed: %v", c.label, err)
 					continue

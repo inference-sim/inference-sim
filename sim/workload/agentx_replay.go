@@ -111,6 +111,11 @@ type AgentXReplayConfig struct {
 	MaxModelLen int64
 	// HorizonCapUs is a user --horizon; 0 = none. The run never extends past it.
 	HorizonCapUs int64
+	// OutputLengthRatio is the run's recorded mean actual output length over its mean expected one (the
+	// trace's recorded length, which the client sent as max_tokens). The server stops a request at its own
+	// end-of-sequence, so it generates fewer tokens than the cap asked; the replay generates the cap scaled by
+	// this ratio (at least one token). 0 or 1 = the cap, as before. Warm-up requests are one token either way.
+	OutputLengthRatio float64
 }
 
 // AgentXStats are the replay's own counts, reported in the results file's agentic block.
@@ -1654,11 +1659,15 @@ func (x *AgentXReplay) fillRequest(d *agxDispatch, req *sim.Request, now int64) 
 	if d.warmup {
 		out = 1
 	}
+	capTokens := out
+	if r := x.cfg.OutputLengthRatio; r > 0 && r < 1 && !d.warmup {
+		out = max(1, int(math.Round(float64(out)*r)))
+	}
 	req.ID = fmt.Sprintf("agentx_%d", x.nextReqID)
 	req.ArrivalTime = now
 	req.InputTokens = x.promptTokens(in, s, d.turn)
 	req.OutputTokens = agxOutputTokens(out)
-	req.MaxOutputLen = out
+	req.MaxOutputLen = capTokens
 	req.State = sim.StateQueued
 	req.Streaming = true
 	req.SessionID = fmt.Sprintf("%s#%d", tr.convs[s.conv].sessionID, in.id)
@@ -1791,9 +1800,16 @@ func agxMix(a, b uint64) uint64 {
 	return z ^ (z >> 31)
 }
 
-// agxToken is a content token: above the reserved template ids.
+// agxContentSpan is the number of distinct content token ids: they run from agxContentBase up
+// to sim.MaxTokenID, the range every generated request draws from. A prompt token is an index
+// into the model's embedding table, so an engine that checks it (SGLang's scheduler refuses an
+// id at or past the model's vocabulary) must see ids a real tokenizer could have produced.
+var agxContentSpan uint64 = sim.MaxTokenID - agxContentBase
+
+// agxToken is a content token: above the reserved template ids, below sim.MaxTokenID. Equal
+// blocks still map to equal tokens; two distinct 64-token blocks do not collide.
 func agxToken(base, i uint64) sim.TokenID {
-	return sim.TokenID(agxContentBase + agxMix(base, i)>>34)
+	return sim.TokenID(agxContentBase + agxMix(base, i)%agxContentSpan)
 }
 
 // AgentXRequestTimeoutUs is aiperf's --request-timeout-seconds default, 6 h

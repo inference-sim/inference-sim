@@ -11,13 +11,15 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 )
 
-// A proven_inert field names a proof file, oracle/inertness/<field>.json, of kind observed_reads: runs
-// of SGLang's own scheduler with the field at its default and at each probe, with a record of which
+// A proven_inert field names a proof file, oracle/inertness/<field>.json. A configuration field's is of kind
+// observed_reads: runs of SGLang's own scheduler with the field at its default and at each probe, with a record of which
 // of the field's reads (oracle/inertness.py; the scan follows the resolved-config bags) each run
 // executed. The field is inert when the runs agree and every read, and every line that uses what a
 // read stored, was executed (design 7.4, VLM-3; inference-sim/inference-sim#2350). The file is
 // written by `oracle/inertness.py --write` and held to the source by `--check`; this holds the field
-// list to the file.
+// list to the file. An environment variable no code of the serving process reads (one only the interpreter does)
+// has a proof of kind unread instead: a scan of the source for its name, which oracle/inertness.py writes and checks
+// the same way.
 type observedProof struct {
 	Field  string `json:"field"`
 	Kind   string `json:"kind"`
@@ -34,6 +36,13 @@ type observedProof struct {
 		At string `json:"at"`
 		To int    `json:"to"`
 	} `json:"reads"`
+	// Names and Result are an "unread" proof's: the variables the scan looked for, and what it found.
+	Names  []string `json:"names"`
+	Result struct {
+		Verdict      string   `json:"verdict"`
+		Problems     []string `json:"problems"`
+		FilesScanned int      `json:"files_scanned"`
+	} `json:"result"`
 	Observed struct {
 		Golden  map[string]string `json:"golden"`
 		Runs    []observedRun     `json:"runs"`
@@ -62,8 +71,11 @@ func contains(xs []string, x string) bool {
 // proofProblems is why p does not prove field inert: empty when it does.
 func proofProblems(field string, p observedProof) []string {
 	var out []string
-	if p.Field != field || p.Kind != "observed_reads" {
+	if p.Field != field || (p.Kind != "observed_reads" && p.Kind != "unread") {
 		out = append(out, fmt.Sprintf("the proof file is of kind %q for %q", p.Kind, p.Field))
+	}
+	if p.Kind == "unread" {
+		return append(out, unreadProblems(p)...)
 	}
 	if p.Observed.Verdict != "inert" {
 		out = append(out, "the verdict is "+p.Observed.Verdict)
@@ -127,6 +139,24 @@ func proofProblems(field string, p observedProof) []string {
 		if !ran {
 			out = append(out, "no streaming run executed the consumer at "+c.At)
 		}
+	}
+	return out
+}
+
+// unreadProblems is why an "unread" proof (oracle/inertness.py evaluate_unread) does not show that no code of
+// SGLang's serving process reads the variable: the scan's verdict is not inert, it names a problem, or it read
+// too few files to have been a scan of SGLang's tree. A static fact has no runs, so the run checks do not apply.
+func unreadProblems(p observedProof) []string {
+	var out []string
+	if p.Result.Verdict != "inert" {
+		out = append(out, "the verdict is "+p.Result.Verdict)
+	}
+	out = append(out, p.Result.Problems...)
+	if p.Result.FilesScanned < 1000 {
+		out = append(out, fmt.Sprintf("only %d files were scanned: not an SGLang tree", p.Result.FilesScanned))
+	}
+	if len(p.Probes) == 0 || len(p.Names) == 0 {
+		out = append(out, "the proof lists no probe or name")
 	}
 	return out
 }

@@ -69,10 +69,11 @@ coefficients:
   - host_admission_per_request:
       value: 40000.0
       units: us_per_request
+      # engine: vllm
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096]
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
       sources:
         - kind: discussion
           cite: "SemiAnalysis InferenceX concurrency-1 absolutes, used for the MAGNITUDE only; see the provenance caveat below"
@@ -124,12 +125,66 @@ coefficients:
         evaluation data involved. Until that exists this entry is `method: assumed` and
         carries the dimension's justification, not the magnitude's.
   - host_admission_per_request:
+      value: 40000.0
+      units: us_per_request
+      # engine: sglang
+      method: assumed
+      fitted: false
+      scope: {hardware: [a100-80, a100-sxm, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      sources:
+        - kind: discussion
+          cite: "SemiAnalysis InferenceX concurrency-1 absolutes (vLLM), carried to SGLang's host code where SGLang has no measurement of its own; the B300 measurement below agrees"
+          role: supporting
+      rationale: >
+        The part-wide value above, stated for SGLang's host code on every part but B200, which has its own
+        measured entry below. Until SGLang's request path was measured the two engines shared one entry; they
+        are separate entries now because SGLang's B200 value differs and each engine's lookup finds exactly one
+        entry for each part (VAL-4). On B300 the same measurement as the B200 entry gives 33.7 and 42.4 ms at
+        concurrency 1 (fit-role points 415362 and 415392), which this 40 ms matches. No other part has an SGLang
+        fit-role point at concurrency 1 that BLIS answers, so this value is carried, not measured, there.
+  - host_admission_per_request:
+      value: 106500.0
+      units: us_per_request
+      # engine: sglang
+      method: calibrated
+      fitted: true
+      scope: {hardware: [b200], host_cpu: [x86]}
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      measures:
+        time: device_and_host
+        execution: eager
+        harness: "client-observed TTFT of InferenceX fit-role SGLang points at concurrency 1 on B200, minus the BLIS prediction with this entry's value taken as zero (the prefill step and first decode step the cost model prices); the median of the residuals (scripts/fit_sglang_admission.py)"
+      fit_range:
+        - {dim: requests, low: 1.0, high: 1.0}
+        - {dim: context_tokens, low: 0.0, high: 8192.0}
+      validated:
+        - "fit-role SGLang points not used by the fit (n=68; the 75 answerable fit-role points less the 7 used): TTFT median ratio 0.33 to 0.44, TTFT median absolute error 67.2 to 63.3 percent; DeepSeek-R1 0.38 to 0.66 (18 of 21 paired points closer, p=0.001), GLM-5 0.51 to 0.63 (7 of 7), Qwen3.5 0.27 to 0.33 (20 of 20); in no group do more points get worse than better"
+        - "same points, 60 fit-role vLLM points as control: bit-identical in TTFT, interactivity and throughput; interactivity and throughput error of the SGLang groups move by at most 0.5 points on the 75 points (DeepSeek-R1 8.3 to 8.1 and 10.4 to 10.2, GLM-5 8.3 to 8.4 and 3.7 to 3.3, Qwen3.5 16.9 to 16.9 and 15.6 to 15.9), and DeepSeek-R1 throughput by 0.7 points on the 23 points not used by the fit. Local before/after on BLIS's own grade harness, not the VAL-6 gate"
+      ci95: [80900, 117700]
+      sources:
+        - {kind: measured_case, cite: "InferenceX fit-role DeepSeek-R1 SGLang points on b200 at concurrency 1 (7 points: ids 427928, 427929, 431498, 431561, 415393, 415394, 438718), median TTFT less BLIS's priced TTFT with no admission delay: 123.7, 109.4, 106.5, 117.7, 80.9, 85.2 and -129.4 ms; median 106.5 ms", role: primary}
+        - {kind: discussion, cite: "the same measurement on b300 (fit-role points 415362 and 415392, concurrency 1) gives 33.7 and 42.4 ms, which is the part-wide 40 ms: the shortfall is on the B200 host and not in SGLang's code alone", role: supporting}
+      rationale: >
+        CALIBRATED (design section 9.2): SGLang's request path before the first token on B200 hosts. At
+        concurrency 1 nothing queues, so what the client sees beyond the priced prefill step and first decode step
+        is this cost. It is 106.5 ms on B200, against 40 ms for vLLM on the same part (InferenceX vLLM TTFT at
+        concurrency 1, 1k and 8k prompts) and 38 ms for the same SGLang image on B300 (a different host CPU: the
+        catalog's HostCPU states only the architecture, x86 for both, so the entry is scoped to the part). Fitted
+        on fit-role units only (D1, D5). No per-token term: the residuals at 8k (80.9, 85.2) are not larger than
+        at 1k (106.5 to 123.7), so the prompt-length part of the shortfall is not admission; it belongs to the
+        prefill price (BLIS prices an 8k DeepSeek-R1 FP4 prefill 130 ms above the measurement at tp4, point
+        438718). The load-dependent part of the shortfall (about 3.2 ms per concurrent client at 1k) is not in
+        this entry and is a recorded defect: it needs server-side per-request time stats from a closed-loop
+        run on both hosts, with the SGLang release and the host CPU. Reproduce with
+        scripts/fit_sglang_admission.py.
+  - host_admission_per_request:
       value: 0.0
       units: us_per_request
       method: not_charged
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [deepseek-v4.1-flash], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096]
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
       sources:
         - {kind: discussion, cite: "validator/testdata/anchors/v41_frontend_bench.json: diagnosis/frontend/bench_frontend.py (sha256 338a7feffa10): median of 5 timings per step of json.loads of the chat request body, vLLM v0.31.0 deepseek_v41_encoding.encode_messages (verbatim, thinking_mode=thinking), HF tokenizers encode with the DeepSeek-V4.1 tokenizer.json @5254448, sha256 over pickled (parent, 64-token block); synthetic conversations of random vocabulary ids (seed 42)", role: primary}
       rationale: >
@@ -140,7 +195,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096]
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
       sources:
         - kind: discussion
           cite: "BLIS trained-physics (removed; git 2dcf24014edd) queueing (alpha_1 = a per-input-token term in a fitted queueing form), used as an order-of-magnitude anchor only"
@@ -169,7 +224,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [deepseek-v4.1-flash], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096]
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
       sources:
         - {kind: discussion, cite: "validator/testdata/anchors/v41_frontend_bench.json: diagnosis/frontend/bench_frontend.py (sha256 338a7feffa10): median of 5 timings per step of json.loads of the chat request body, vLLM v0.31.0 deepseek_v41_encoding.encode_messages (verbatim, thinking_mode=thinking), HF tokenizers encode with the DeepSeek-V4.1 tokenizer.json @5254448, sha256 over pickled (parent, 64-token block); synthetic conversations of random vocabulary ids (seed 42)", role: primary}
       rationale: >
@@ -180,7 +235,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [deepseek-v4.1-flash], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096]
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
       sources:
         - {kind: discussion, cite: "crusoecloud/fastokens 7923de6c76753347d4090c444e22f6c95a15f01b README.md (blob e0bb3b7811029d8c7d7f97823ad179c87cc9a715): 'on average achieves a 10x+ faster tokenization compared to the tokenizers library'", role: primary}
         - {kind: discussion, cite: "vllm-project/vllm#47583 benchmark: DeepSeek-V3 tokenizer cold encode 35.66 ms at 32K, 160.40 ms at 128K tokens", role: supporting}
@@ -193,7 +248,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096]
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
       sources:
         - kind: discussion
           cite: "BLIS trained-physics (removed; git 2dcf24014edd) output_token_processing = 45.907545 (fitted on H100 against a different step-time form), used as an order-of-magnitude anchor only"
@@ -218,7 +273,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 6771194bbf4376753254d570aa150303edd8b438a726a5e55b59ba56f234e096]
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
       sources:
         - kind: discussion
           cite: "BLIS trained-physics (removed; git 2dcf24014edd) post_decode_fixed = 777.3455 (fitted on H100 against a different step-time form), used as an order-of-magnitude anchor only"
@@ -240,7 +295,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074]
+      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       sources:
         - kind: vendor_doc
           cite: "CUDA kernel launch overhead is conventionally quoted at 5-10 us for an eager launch; no measurement of vLLM's per-layer launch count is published"
@@ -261,7 +316,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [h200], model: [deepseek-v4.1-flash], host_cpu: [x86]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074]
+      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       sources:
         - {kind: discussion, cite: "an internal DeepSeek-V4.1-Flash H200 enforce-eager serving run's report (not redistributed), sha256 f250d35ee0fb; derived inputs in validator/testdata/anchors/v41_h200_enforce_eager_anchor.json: mean ITL c1-c64", role: primary}
         - {kind: discussion, cite: "validator/testdata/anchors/v41_kernel_eager_basis.json: the kernel's own device time and launch count for the anchor's step, blis-latency-kernel 07ed4245beb80e1597393a629adf9adbbb4bf55a", role: supporting}
@@ -275,7 +330,7 @@ coefficients:
       transfer_rule: "the value derived on the H200 nodes is carried unchanged to the other parts, on the assumption that their host CPU and CUDA driver dispatch an op and launch a kernel as fast as the H200 nodes behind the anchor"
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, l40s, rtx6000pro-server], model: [deepseek-v4.1-flash], host_cpu: [x86, grace]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074]
+      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       sources:
         - {kind: discussion, cite: "an internal DeepSeek-V4.1-Flash H200 enforce-eager serving run's report (not redistributed), sha256 f250d35ee0fb; derived inputs in validator/testdata/anchors/v41_h200_enforce_eager_anchor.json: mean ITL c1-c64", role: primary}
         - {kind: discussion, cite: "validator/testdata/anchors/v41_kernel_eager_basis.json: the kernel's own device time and launch count for the anchor's step, blis-latency-kernel 07ed4245beb80e1597393a629adf9adbbb4bf55a", role: supporting}
@@ -287,7 +342,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074]
+      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       sources:
         - kind: vendor_doc
           cite: "CUDA graph replay is conventionally quoted at 5-10 us for the whole graph; no vLLM-specific measurement is published"
@@ -306,7 +361,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074]
+      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       ci95: [3.1, 3.3]
       sources:
         - {kind: discussion, cite: "Residual of two published Granite-5 capacity runs against this cost model: H200 8x TP=8 at 8257-token context (measured ITL 6.02 ms) and H100 8x TP=8 at 707-token context (measured ITL 6.13 ms), both at one concurrent request", role: primary}
@@ -362,7 +417,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [b200], host_cpu: [x86]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074]
+      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       ci95: [2.2, 2.95]
       sources:
         - {kind: discussion, cite: "InferenceX concurrency 1-4 fit-role units on b200 (119 units, Kimi-K2.5, MiniMax-M2.5 and MiniMax-M3): the per-launch value that minimises the mean absolute TPOT error of the committed kernel on those units; scripts/fit_host_launch_per_chip.py", role: primary}
@@ -395,7 +450,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [b300], host_cpu: [x86]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074]
+      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       ci95: [1.9, 2.5]
       sources:
         - {kind: discussion, cite: "InferenceX concurrency 1-4 fit-role units on b300 (113 units, DeepSeek-V4-Pro, Kimi-K2.5, MiniMax-M2.5 and MiniMax-M3): the per-launch value that minimises the mean absolute TPOT error of the committed kernel on those units; scripts/fit_host_launch_per_chip.py", role: primary}
@@ -428,7 +483,7 @@ coefficients:
       method: calibrated
       fitted: true
       scope: {hardware: [h200], model: [deepseek-v4-pro], host_cpu: [x86]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, e0368a9b8797515769f8c5dc0910a3713afaeb4e63fa9dd4440311424eba1074]
+      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       measures:
         time: device_and_host
         execution: eager
@@ -461,3 +516,38 @@ coefficients:
         is a defect in another term of the ConfigIQ path, not in this value, and a maintainer accepted it on 2026-11-21.
         The preregistered held-out whole-run gate (VAL-6) has not been run for this value; it is the first evaluation after
         the release.
+
+  - host_launch_blocking_per_kernel:
+      value: 179
+      units: us_per_transfer
+      method: calibrated
+      fitted: true
+      scope: {hardware: [h200], model: [kimi-k3], host_cpu: [x86]}
+      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
+      measures:
+        time: device_and_host
+        execution: eager
+        harness: "the dashboard scorer's end-to-end TPOT over the InferenceX Kimi-K3 H200 agentic run of 2026-09-13 at concurrency 1 (tp16 dp2 ep32, enforce-eager, DSpark, CUDA_LAUNCH_BLOCKING=1), through the kernel cost model; one degree of freedom, this value"
+      fit_range:
+        - {dim: requests, low: 1.0, high: 1.0}
+        - {dim: context_tokens, low: 0.0, high: 400000.0}
+      validated:
+        - "NOT HELD OUT: the same run's concurrency 4 and 12 points, which share the deployment, are the only check (TPOT 188 ms at c1 fitted; c4 193 against 224 measured, c12 208 against 349)"
+      ci95: [150, 210]
+      sources:
+        - {kind: measured_case, cite: "InferenceX run 34744300699 (Kimi-K3 H200, 4 nodes, tp16 dp2 ep32, enforce-eager, DSpark K=2, launch environment CUDA_LAUNCH_BLOCKING=1): measured mean ITL 0.1865 s and mean TPOT 0.1852 s at concurrency 1, mean input 329,520 tokens", role: primary}
+      rationale: >
+        CALIBRATED ON ONE DEPLOYMENT, NOT HELD OUT. The synchronisation round trip one host-side
+        launch pays when the run states CUDA_LAUNCH_BLOCKING=1: the CUDA runtime does not return
+        from a launch until its work is done, so the host cannot queue the next launch behind
+        the running one. The kernel already composes a step as host plus device without
+        overlap, so the no-overlap form is not what this term adds; it adds the per-launch round
+        trip, charged on every launch of an eager step (one on a graph replay, one a piece
+        under piecewise). No measured launch-and-synchronise latency exists in the benchmark tables or registry, so
+        the value is the one that takes the kernel's concurrency-1 TPOT for this run to the measured 185 ms
+        (BLIS before: 16 ms; the value added to the part-wide 7 us eager launch). It is NOT a physical
+        sync latency: a launch-and-wait is tens of microseconds, and this value also absorbs
+        whatever else that deployment's eager step carried (Python dispatch per op, which the registry
+        derives at 70 to 93 us per launch for DeepSeek's eager runs and states for no Kimi-K3 run; the
+        interconnect's socket transport, which NCCL_SOCKET_IFNAME=eth0 in the recipe suggests). With one deployment the
+        two cannot be told apart. Applied only where the run states CUDA_LAUNCH_BLOCKING=1, scoped to the deployment it was fitted on, and named in the Result's assumptions.
