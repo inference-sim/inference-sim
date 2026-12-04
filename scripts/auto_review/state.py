@@ -53,24 +53,17 @@ COMMAND_RE = re.compile(r"(^|\s)/auto-review(\s|$)")
 PURE_COMMAND_RE = re.compile(r"^\s*(@claude\s+)?/auto-review\s*$", re.IGNORECASE)
 # `/auto-review stop` hands the PR back to people: the loop stops following it until asked again.
 STOP_RE = re.compile(r"(^|\s)/auto-review\s+stop\b", re.IGNORECASE)
-# A request that asks to override the author restriction (#1813). The wording is free, but narrow,
-# because an override can end in an approval that counts toward merge: the verb override or
-# overrule, then the author or write access, with at most "the" between ("override author
-# restriction", "please override the write-access check"). Other verbs (ignore, skip, bypass) do
-# not, so "ignore changes outside sim/" lifts nothing. Any negation earlier on the line refuses
-# ("I would not want you to override the author restriction"): refusing is the safe default.
-# Only people with write access make requests.
-OVERRIDE_RE = re.compile(r"\b(override|overrule)\s+(the\s+)?(author|write[- ]access)\b", re.IGNORECASE)
-NEGATED_RE = re.compile(r"\b(don['’]?t|not|never|no)\b", re.IGNORECASE)
+# `/auto-review override author restriction` lifts the author restriction (#1813): the maintainer
+# who writes it takes responsibility for the outside author's body and diff. The phrase is exact
+# (any case), because an override can end in an approval that counts toward merge: no other
+# instruction ("ignore changes outside sim/") or negation ("I won't override the author
+# restriction") lifts it by accident. Only people with write access make requests.
+OVERRIDE_RE = re.compile(r"(^|\s)/auto-review\s+override\s+author\s+restriction\b", re.IGNORECASE)
 
 
 def wants_override(body: str) -> bool:
-    """Whether a request asks to override the author restriction (OVERRIDE_RE, not negated)."""
-    for m in OVERRIDE_RE.finditer(body or ""):
-        line = body[:m.start()].rsplit("\n", 1)[-1]
-        if not NEGATED_RE.search(line):
-            return True
-    return False
+    """Whether a request is the author-restriction override (OVERRIDE_RE)."""
+    return bool(OVERRIDE_RE.search(body or ""))
 
 
 STATUSES = ("open", "fixed", "dropped")
