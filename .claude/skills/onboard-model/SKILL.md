@@ -156,7 +156,7 @@ which version/commit, and go no further on this engine for this model.
 
 **The upgrade-skill invocation rule, stated once here and referenced everywhere else it comes
 up (Step F, Step H, Common mistakes):** only if the user explicitly says to proceed, check
-whether `.claude/skills/<engine>-upgrade/` (`blis-vllm-upgrade` for vLLM, `blis-sglang-upgrade`
+whether `.claude/skills/blis-<engine>-upgrade/` (`blis-vllm-upgrade` for vLLM, `blis-sglang-upgrade`
 for SGLang) actually exists. If it does, invoke it rather than attempting any part of the
 upgrade here — then resume this skill's Phase 1 at the new pin once that upgrade lands. **If it
 doesn't**, tell the user plainly that the upgrade workflow isn't available yet and stop — don't
