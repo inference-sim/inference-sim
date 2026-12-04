@@ -28,7 +28,7 @@ def main() -> int:
                         "--base", a.branch, "--limit", "200", "--json", "number"])
     for pr in prs or []:
         n = int(pr["number"])
-        _, st = ghio.status_comment(a.repo, n)
+        _, st, _ = ghio.status_comment(a.repo, n)
         waits = state.waiting(st or {}) if (st or {}).get("active") else []
         if not waits:
             continue

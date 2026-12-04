@@ -6,6 +6,8 @@ package scripts_test
 // parsing it, since Actions cannot run here.
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -348,7 +350,11 @@ type arJob struct {
 	If          string            `yaml:"if"`
 	RunsOn      string            `yaml:"runs-on"`
 	Permissions map[string]string `yaml:"permissions"`
-	Steps       []yaml.Node       `yaml:"steps"`
+	Concurrency struct {
+		Group            string `yaml:"group"`
+		CancelInProgress *bool  `yaml:"cancel-in-progress"`
+	} `yaml:"concurrency"`
+	Steps []yaml.Node `yaml:"steps"`
 }
 
 func loadAutoReview(t *testing.T) (map[string]any, map[string]arJob, string) {
@@ -465,17 +471,27 @@ func TestAutoReview_ScriptsComeFromTheDefaultBranch(t *testing.T) {
 	}
 }
 
-// The concurrency key and the triage gate must agree: an event that joins a PR's group but is
-// then skipped could evict that PR's waiting run and leave nothing to run in its place.
-func TestAutoReview_ConcurrencyKeyMatchesTheTriageGate(t *testing.T) {
+// Concurrency is per job, keyed by PR: a newer review cancels a running one, and posts run one at a
+// time, never cancelled midway (a post cancelled midway writes half a round). A run-level group
+// would make a new head wait for the old review again.
+func TestAutoReview_ConcurrencyIsPerJob(t *testing.T) {
 	wf, jobs, _ := loadAutoReview(t)
-	group := wf["concurrency"].(map[string]any)["group"].(string)
-	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	if !strings.Contains(norm(group), "("+norm(jobs["triage"].If)+")") {
-		t.Errorf("the concurrency group does not repeat the triage gate verbatim:\ngroup: %s\ngate:  %s", norm(group), norm(jobs["triage"].If))
+	if _, ok := wf["concurrency"]; ok {
+		t.Errorf("auto-review.yml has a run-level concurrency group; a new head would wait for the running review")
 	}
-	if wf["concurrency"].(map[string]any)["cancel-in-progress"] != false {
-		t.Errorf("a run cancelled midway posts half a round; cancel-in-progress must be false")
+	for name, want := range map[string]bool{"review": true, "post": false} {
+		c := jobs[name].Concurrency
+		if c.Group != "auto-review-"+name+"-${{ needs.triage.outputs.pr }}" {
+			t.Errorf("job %s has concurrency group %q, want one of its own keyed by the PR", name, c.Group)
+		}
+		if c.CancelInProgress == nil || *c.CancelInProgress != want {
+			t.Errorf("job %s: cancel-in-progress must be %v", name, want)
+		}
+	}
+	for name, j := range jobs {
+		if name != "review" && name != "post" && j.Concurrency.Group != "" {
+			t.Errorf("job %s has a concurrency group; only review and post need one", name)
+		}
 	}
 }
 
@@ -1034,6 +1050,7 @@ case "$*" in
     m=MERGEABLE; if [ "$n" -le "$FAKE_UNKNOWN" ]; then m=UNKNOWN; fi
     echo "{\"state\":\"OPEN\",\"headRefOid\":\"$FAKE_HEAD\",\"mergeable\":\"$m\",\"statusCheckRollup\":${FAKE_CI:-[]}}";;
   *"-X POST"*"/reviews"*) echo '{"id": 9}';;
+  *"/issues/"*--paginate*) echo "${FAKE_COMMENTS:-[[]]}";;
   *--paginate*) echo '[[]]';;
   *"/comments"*) echo '{"id": 5}';;
   *) echo '{}';;
@@ -1085,6 +1102,69 @@ func TestAutoReview_StaleReviewIsNotPosted(t *testing.T) {
 		calls := readFileOrFail(t, filepath.Join(dir, "calls"))
 		if posted := strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews"); posted != c.posts {
 			t.Errorf("live head %s: review posted=%v, want %v\n%s", c.live, posted, c.posts, calls)
+		}
+		// The run for the new head may already have read the status comment: writing it here
+		// would make that run's post refuse.
+		if saved := strings.Contains(calls, "issues/1/comments -F"); saved != c.posts {
+			t.Errorf("live head %s: status comment written=%v, want %v\n%s", c.live, saved, c.posts, calls)
+		}
+	}
+}
+
+// statusWrites are the calls by which post.py writes anything to the PR.
+var statusWrites = regexp.MustCompile(`(?m)^(api -X (POST|PATCH)|pr (comment|review|edit)|label create)`)
+
+// post.py writes nothing when another run's post changed the status comment since this run's
+// triage read it, or when the review was cancelled (a newer run's review replaced it): saving this
+// run's copy would erase what the other run recorded. It exits cleanly as superseded.
+func TestAutoReview_PostWritesNothingOverAChangedStatus(t *testing.T) {
+	marker := func(head string) string {
+		raw, _ := json.Marshal(activeState(head))
+		return "## Auto-review\n\n<!-- auto-review-state:v1 " + base64.StdEncoding.EncodeToString(raw) + " -->"
+	}
+	digest := func(id int, body string) string {
+		return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d\n%s", id, body))))
+	}
+	comments := func(id int, body string) string {
+		b, _ := json.Marshal([][]any{{map[string]any{"id": id, "user": map[string]any{"login": "github-actions[bot]"}, "body": body}}})
+		return string(b)
+	}
+	read := marker("h0")
+	for _, c := range []struct {
+		name, digest, comments, outcome string
+		writes                          bool
+	}{
+		{"unchanged", digest(7, read), comments(7, read), "success", true},
+		{"rewritten by another post", digest(7, read), comments(7, marker("h1")), "success", false},
+		{"created by another post", "", comments(8, marker("h1")), "success", false},
+		{"none before or now", "", "[[]]", "success", true},
+		{"review cancelled", digest(7, read), comments(7, read), "cancelled", false},
+	} {
+		dir, env := fakeGh(t, "h1", 0)
+		env = append(env, "FAKE_COMMENTS="+c.comments)
+		ar := t.TempDir()
+		plan := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
+			"state": activeState("h0"), "new_comments": []any{}, "others": []any{}, "status_comment_id": 7,
+			"status_digest": c.digest, "base": "main"}
+		result := map[string]any{"summary": "Checked `h1`.", "findings": []any{map[string]any{"id": 1, "status": "open",
+			"severity": "high", "title": "t", "path": "a.go", "line": 3, "body": "why"}}}
+		for name, v := range map[string]any{"plan.json": plan, "result.json": result} {
+			b, _ := json.Marshal(v)
+			if err := os.WriteFile(filepath.Join(ar, name), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u",
+			"--reviewed-head", "h1", "--reviewed-tree", "t", "--review-outcome", c.outcome)
+		if code != 0 {
+			t.Errorf("%s: post.py exit %d, want 0: %s", c.name, code, out)
+		}
+		calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+		if wrote := statusWrites.Match(calls); wrote != c.writes {
+			t.Errorf("%s: wrote=%v, want %v\n%s", c.name, wrote, c.writes, calls)
+		}
+		if !c.writes && !strings.Contains(out, "superseded") {
+			t.Errorf("%s: post.py does not say the run was superseded:\n%s", c.name, out)
 		}
 	}
 }
@@ -1717,34 +1797,31 @@ esac
 
 // A round that posts counts toward the limit, records the arrivals it saw (so each wakes the agent
 // once) and what it reviewed (`seen`), and keeps each finding's waits_on; a round whose PR moved
-// while the agent worked posts nothing and records none of these.
+// while the agent worked writes no status at all, so the next run sees the arrival again.
 func TestAutoReview_PostRecordsWhatArrived(t *testing.T) {
-	for _, tc := range []struct {
-		head   string
-		rounds float64
-		seen   []any
-	}{
-		{"h1", 4, []any{`1:{"paths": [], "prs": [9]}`}},
-		{"h2", 3, nil},
-	} {
-		st := postAfterArrival(t, tc.head)
-		if st["rounds"] != tc.rounds {
-			t.Errorf("head %s: rounds = %v, want %v", tc.head, st["rounds"], tc.rounds)
-		}
-		if posted := tc.head == "h1"; (st["seen"] != nil) != posted {
-			t.Errorf("head %s: seen = %v; only a round that posts records what it reviewed", tc.head, st["seen"])
-		}
-		if seen, _ := st["waits_seen"].([]any); fmt.Sprint(seen) != fmt.Sprint(tc.seen) {
-			t.Errorf("head %s: waits_seen = %v, want %v", tc.head, st["waits_seen"], tc.seen)
-		}
-		if w, _ := st["findings"].([]any)[0].(map[string]any)["waits_on"].(map[string]any); w == nil {
-			t.Errorf("head %s: the finding's waits_on was not kept: %v", tc.head, st["findings"])
-		}
+	st := postAfterArrival(t, "h1")
+	if st == nil {
+		t.Fatalf("a round that posts saved no status")
+	}
+	if st["rounds"] != 4.0 {
+		t.Errorf("rounds = %v, want 4", st["rounds"])
+	}
+	if st["seen"] == nil {
+		t.Errorf("seen = %v; a round that posts records what it reviewed", st["seen"])
+	}
+	if seen, _ := st["waits_seen"].([]any); fmt.Sprint(seen) != fmt.Sprint([]any{`1:{"paths": [], "prs": [9]}`}) {
+		t.Errorf("waits_seen = %v, want the arrival", st["waits_seen"])
+	}
+	if w, _ := st["findings"].([]any)[0].(map[string]any)["waits_on"].(map[string]any); w == nil {
+		t.Errorf("the finding's waits_on was not kept: %v", st["findings"])
+	}
+	if st := postAfterArrival(t, "h2"); st != nil {
+		t.Errorf("a round whose PR moved saved a status: %v", st)
 	}
 }
 
 // postAfterArrival runs post.py on a round that reviewed h1 after what #1 waits for arrived, with
-// the PR's live head at `head`, and returns the state it saved.
+// the PR's live head at `head`, and returns the state it saved (nil when it saved none).
 func postAfterArrival(t *testing.T, head string) map[string]any {
 	t.Helper()
 	dir, env := fakeGh(t, head, 0)
@@ -1768,7 +1845,13 @@ func postAfterArrival(t *testing.T, head string) map[string]any {
 		"--reviewed-head", "h1", "--reviewed-tree", "t", "--review-outcome", "success"); code != 0 {
 		t.Fatalf("post.py exit %d: %s", code, out)
 	}
-	bodies := readFileOrFail(t, filepath.Join(dir, "bodies"))
+	raw, err := os.ReadFile(filepath.Join(dir, "bodies"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	bodies := string(raw)
 	dec := "import json,sys; sys.path.insert(0,'auto_review'); import state\n" +
 		"print(json.dumps(state.decode_marker(sys.stdin.read())))"
 	out, rc := runPy(t, bodies, "-c", dec)

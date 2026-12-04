@@ -21,7 +21,8 @@ as github-actions[bot]: a visible summary plus a hidden marker holding this JSON
                    "ref" (the other reviewer's comment it records, or null)}],
      "handled_up_to": iso-time, "approve_blocked": {"head", "reason"}|null,
      "refused": str, "last_error": str, "run": url, "rounds": int, "paused": bool,
-     "superseded": {"reviewed", "by"}|null, "base": the PR's base branch,
+     "superseded": {"reviewed", "by"}|null (no longer written: a superseded run writes nothing; the
+                   next posted round clears an old one), "base": the PR's base branch,
      "stopped_by": login of the `/auto-review stop` that stopped it, or "",
      "waits_seen": [wait_key], "seen": {"base", "text"} the base and text_key the last posted
      round reviewed}

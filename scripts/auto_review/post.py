@@ -33,6 +33,8 @@ class Poster:
             self.plan = json.load(f)
         self.st: dict[str, Any] = self.plan["state"]
         self.cid = self.plan.get("status_comment_id")
+        # Set once the status comment is known to be as triage read it; nothing is written before.
+        self.checked = False
 
     # ── GitHub writes ──
 
@@ -75,6 +77,16 @@ class Poster:
 
     def run(self) -> int:
         mode = self.plan["mode"]
+        if mode in ("start", "step") and self.a.review_outcome == "cancelled":
+            # A newer run's review replaced this one (the review job's concurrency group), or it ran
+            # past its time limit; either way the next run reviews again.
+            return self.superseded("the review was cancelled")
+        # Post jobs run one at a time per PR, but triage does not wait for them: another run's post
+        # may have written the status comment since this run's triage read it. Saving this run's copy
+        # would erase what that post recorded, so this run writes nothing.
+        if ghio.status_comment(self.repo, self.pr)[2] != (self.plan.get("status_digest") or ""):
+            return self.superseded("the status comment changed since triage read it")
+        self.checked = True
         self.st["requesters"] = self.plan["requesters"]
         self.st["handled_up_to"] = self.plan["handled_up_to"]
         self.st["base"] = self.plan.get("base") or ""
@@ -135,12 +147,9 @@ class Poster:
             return self.fail(f"the review result was invalid ({str(e)[:200]})")
         now = ghio.pr_view(self.repo, self.pr)["headRefOid"]
         if now != self.a.reviewed_head:
-            # The PR moved while the agent worked: findings at old lines would mislead. Post
-            # nothing, keep the old head and comment mark, and let the next run review `now`.
-            print(f"superseded: reviewed {self.a.reviewed_head[:7]}, head is now {now[:7]}; not posting")
-            self.st["superseded"] = {"reviewed": self.a.reviewed_head, "by": now}
-            self.st["handled_up_to"] = self.plan["state"].get("handled_up_to", "")
-            return self.finish()
+            # The PR moved while the agent worked: findings at old lines would mislead. The run for
+            # `now` may already have read the status comment, so this run leaves it to that run.
+            return self.superseded(f"reviewed {self.a.reviewed_head[:7]}, head is now {now[:7]}")
         # Only a round that posts counts toward the limit.
         self.st["rounds"] = int(self.st.get("rounds") or 0) + 1
         # The arrivals this round has seen: each wakes the agent once.
@@ -263,8 +272,16 @@ class Poster:
         print(f"post: #{self.pr} {self.plan['mode']}, approval: {action}")
         return 0
 
+    def superseded(self, why: str) -> int:
+        """Write nothing and leave the round to the next run, which rebuilds it from the PR."""
+        print(f"superseded: {why}; not posting")
+        return 0
+
     def fail(self, reason: str) -> int:
         print(f"::error::auto-review: {reason}")
+        if not self.checked:
+            # The status comment may be newer than this run's copy: leave it as it is.
+            return 1
         self.st["last_error"] = reason
         # Keep the old head and comment mark, so the next change runs this round again.
         self.st["handled_up_to"] = self.plan["state"].get("handled_up_to", "")
