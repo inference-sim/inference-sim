@@ -6,11 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
 // swaLayout is what oracle/run_swa_layout.py records beside the trace: vLLM's own resolution of the
 // scenario's stated swa_bounded_replay (the statements of DeepseekV4Attention.__init__,
-// vllm/models/deepseek_v41/attention.py:529-556@5df63a72) and the layout its SlidingWindowMLASpec
+// vllm/models/deepseek_v41/attention.py:538-561@4ba787ec) and the layout its SlidingWindowMLASpec
 // reports for it.
 type swaLayout struct {
 	SWALayout struct {
@@ -41,6 +43,11 @@ func TestSWALayoutScenariosAgainstVLLM(t *testing.T) {
 			var sc scenario
 			readJSON(t, path, &sc)
 			golden := filepath.Join("testdata", "golden-swa", name+".json")
+			// Only the scenarios whose goldens oracle-traces-vllm has not recorded yet may skip; any
+			// other missing golden fails.
+			if (name == "swa-pcp2-prefix-caching-on" || name == "swa-pcp2-prefix-caching-off") && !testgz.Exists(golden) {
+				t.Skipf("%s is not recorded yet (oracle-traces-vllm records it at OracleCommit)", golden)
+			}
 			var want trace
 			readJSON(t, golden, &want)
 			var layout swaLayout
