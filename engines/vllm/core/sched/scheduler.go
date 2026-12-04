@@ -259,6 +259,9 @@ type Finished struct {
 
 // Scheduler is vLLM's Scheduler.
 type Scheduler struct {
+	// reuse is the hashes of recently finished requests, for a new request to start its chain from (hash_reuse.go).
+	reuse prefixReuse
+
 	cfg Config
 	// hashLookahead is num_hash_lookahead_tokens: the tokens after each block its hash covers.
 	hashLookahead int
@@ -408,6 +411,7 @@ func (s *Scheduler) Add(r *Request) error {
 	r.Status = Waiting
 	s.seq++
 	r.seq = s.seq
+	s.reuse.seed(r, s.KV.HashBlockSize(), s.hashLookahead)
 	r.updateHashes(s.KV.HashBlockSize(), s.hashLookahead)
 	// A new request holds no blocks, so _enqueue_waiting_request queues it in waiting
 	// (scheduler.py:2457-2462, 2633).
