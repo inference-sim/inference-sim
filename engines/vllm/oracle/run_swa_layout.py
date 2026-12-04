@@ -86,7 +86,6 @@ def resolve(vllm_root: str, cfg: dict) -> dict:
     return {"stated": stated, "field_default": CacheConfig().swa_bounded_replay,
             "use_v2_model_runner": ns["vllm_config"].use_v2_model_runner,
             "prefill_context_parallel_size": ns["vllm_config"].parallel_config.prefill_context_parallel_size,
-            "enable_prefix_caching": cache_config.enable_prefix_caching,
             "resolved_bounded_replay": ns["swa_bounded_replay"]}
 
 
