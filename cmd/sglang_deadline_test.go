@@ -36,7 +36,7 @@ func (e *recordingEngine) Complete(id engine.BatchID, o engine.Outcome, end engi
 	return res, err
 }
 
-// sglangDeadlineRun drives two requests through an EngineDriver over the real SGLang engine: "late",
+// sglangDeadlineRun drives two requests through an EngineDriver over the real SGLang engine: "peer",
 // which has no deadline, and, when deadline > 0, "doomed" with that deadline. Both arrive at 0 and
 // share the first pass.
 func sglangDeadlineRun(t *testing.T, deadline int64) (*sim.EngineDriver, *recordingEngine, map[string]*sim.Request, map[string]int, map[string]int) {
@@ -55,7 +55,7 @@ func sglangDeadlineRun(t *testing.T, deadline int64) (*sim.EngineDriver, *record
 		return nil
 	}
 	reqs := map[string]*sim.Request{}
-	ids := []string{"late"}
+	ids := []string{"peer"}
 	if deadline > 0 {
 		ids = append(ids, "doomed")
 	}
@@ -101,7 +101,7 @@ func TestSGLangDeadlineBetweenScheduleAndCompleteEmitsNothing(t *testing.T) {
 	for _, s := range first.Reqs {
 		scheduled[s.ID] = s.Tokens
 	}
-	if scheduled["doomed"] != 1000 || scheduled["late"] != 1000 {
+	if scheduled["doomed"] != 1000 || scheduled["peer"] != 1000 {
 		t.Fatalf("the first pass is %+v, want both 1000-token prompts", first.Reqs)
 	}
 	// The pass was scheduled at 0, before the deadline, and completes after it: the deadline is
@@ -134,7 +134,7 @@ func TestSGLangDeadlineBetweenScheduleAndCompleteEmitsNothing(t *testing.T) {
 	}
 	// The first pass's completion still emits for the request beside it, so the checks above are not
 	// vacuous.
-	if !slices.Contains(rec.results[0].FirstTokens, "late") {
+	if !slices.Contains(rec.results[0].FirstTokens, "peer") {
 		t.Errorf("the first pass's completion reports no first token for the request sharing it: %+v", rec.results[0])
 	}
 
@@ -152,7 +152,7 @@ func TestSGLangDeadlineBetweenScheduleAndCompleteEmitsNothing(t *testing.T) {
 	if _, ok := m.RequestE2Es["doomed"]; ok {
 		t.Errorf("the report holds an end-to-end latency for the timed-out request")
 	}
-	if dones["doomed"] != 1 || dones["late"] != 1 || firsts["late"] != 1 {
+	if dones["doomed"] != 1 || dones["peer"] != 1 || firsts["peer"] != 1 {
 		t.Errorf("done callbacks %v and first tokens %v, want each request done once and one first token for the other", dones, firsts)
 	}
 	if m.TimedOutRequests != 1 || m.CompletedRequests != 1 {
