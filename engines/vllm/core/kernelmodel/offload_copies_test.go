@@ -47,7 +47,7 @@ func TestOffloadLayoutFollowsVLLMsUseMLA(t *testing.T) {
 			LayerKinds: []model.LayerKind{{ID: "attn", Nodes: []model.Node{latent}}},
 			Stack:      model.Stack{Pattern: []string{"attn"}, Repeat: 4},
 		}
-		m := &Model{graph: g, id: identity{latentKV: allLatent(g) && vllmUsesMLA(g), rankGPUs: 8, tpRanks: 8, gpusPerNode: 8}}
+		m := &Model{graph: g, id: identity{latentKV: latentKVOf(g), rankGPUs: 8, tpRanks: 8, gpusPerNode: 8}}
 		if got := m.UsesMLA(); got != c.mla {
 			t.Errorf("%s: UsesMLA %v, want %v", c.arch, got, c.mla)
 		}

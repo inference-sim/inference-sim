@@ -308,7 +308,7 @@ func identityOf(in latencykernel.Inputs, engine engineconfig.Engine, pk scenario
 		packaging:       pk,
 		rankGPUs:        max(1, pl.PP) * max(1, pl.TP) * max(1, pl.PCP),
 		tpRanks:         max(1, pl.TP),
-		latentKV:        allLatent(in.Model) && vllmUsesMLA(in.Model),
+		latentKV:        latentKVOf(in.Model),
 		prefillBackoff:  prefillBackoffOf(in.Model, engine.Speculative),
 		prefix:          prefixLayoutOf(in.Model, in.Deployment, in.PoolIndex, pool, engine, func() int { f, _ := in.Chip.CapabilityMajor(); return f }(), pagingOf(in.Rules)),
 		capabilityMajor: func() int { f, _ := in.Chip.CapabilityMajor(); return f }(),
@@ -651,6 +651,10 @@ func vllmUsesMLA(g *model.Graph) bool {
 	}
 	return false
 }
+
+// latentKVOf is identity.latentKV for graph g: vLLM uses MLA and every attention layer stores
+// one latent vector per token.
+func latentKVOf(g *model.Graph) bool { return allLatent(g) && vllmUsesMLA(g) }
 
 // notDeepseekMLA names each architecture whose graph has latent attention but whose model type
 // is not on is_deepseek_mla's list, so vLLM runs it with use_mla false; the value is that model
