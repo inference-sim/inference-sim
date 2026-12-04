@@ -81,7 +81,7 @@ cd .worktrees/h-<hypothesis-name>
 This creates `.worktrees/h-<name>/` with a new branch. All subsequent steps happen in the worktree.
 
 !!! tip "Automation"
-    `/superpowers:using-git-worktrees h-<name>` creates the worktree and switches your shell into it. 
+    `/superpowers:using-git-worktrees h-<name>` creates the worktree and switches your shell into it.
 
 ---
 
@@ -413,7 +413,7 @@ The PR description should include:
 
 
 
-All three review gates (Design Review, Code Review, FINDINGS Review) use the same convergence protocol: run all N perspectives in parallel, fix any CRITICAL/IMPORTANT findings, re-run until zero CRITICAL and zero IMPORTANT in a round. Max 10 rounds per gate. 
+All three review gates (Design Review, Code Review, FINDINGS Review) use the same convergence protocol: run all N perspectives in parallel, fix any CRITICAL/IMPORTANT findings, re-run until zero CRITICAL and zero IMPORTANT in a round. Max 10 rounds per gate.
 
 !!! tip "Automation"
     Run all perspectives in parallel, fix CRITICAL/IMPORTANT findings, re-run until zero findings. See [perspectives.md](perspectives.md) for the perspective checklists.
