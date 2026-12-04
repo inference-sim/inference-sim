@@ -84,6 +84,37 @@ func TestRunCmd_ASGLangScenarioRuns(t *testing.T) {
 	}
 }
 
+func TestSGLangExplicitGPUPlacement(t *testing.T) {
+	const name = "glm-5-h200-fp8-sglang-tp8.yaml"
+	dir := sglangScenarioCopy(t, name, func(body string) string {
+		var devices []string
+		for _, node := range []int{2, 0} {
+			for gpu := range 8 {
+				devices = append(devices, fmt.Sprintf("{node: %d, gpu: %d}", node, gpu))
+			}
+		}
+		return strings.NewReplacer(
+			"  nodes: 1\n", "  nodes: 3\n  fabric: ib-400g\n",
+			"    nodes: 1\n", "    nodes: 2\n    gpu_placements: ["+strings.Join(devices, ", ")+"]\n",
+		).Replace(body)
+	})
+	spec, data := sglangTestSpec(t, name)
+	spec.Roots = contractRoots(filepath.Join(dir, name))
+	spec.Replica = 1
+	if _, err := newContractEngine(spec, data); err != nil {
+		t.Fatalf("building the second explicitly placed SGLang replica: %v", err)
+	}
+	spec.Replica = 2
+	if _, err := newContractEngine(spec, data); err == nil || !strings.Contains(err.Error(), "2 explicitly placed replicas") {
+		t.Fatalf("building an unallocated SGLang replica: got %v, want explicit capacity refusal", err)
+	}
+	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name,
+		"--num-instances", "2", "--rate", "4", "--num-requests", "4", "--seed", "1")
+	if err != nil || !completedIs(stdout, 4) {
+		t.Fatalf("explicit SGLang CLI run: want 4 completed requests, got %v\n%s\n%s", err, lastLines(stderr, 5), lastLines(stdout, 5))
+	}
+}
+
 func runSGLangScenario(t *testing.T, name string) {
 	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
 	if err != nil {

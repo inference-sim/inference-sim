@@ -86,6 +86,14 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	if err != nil {
 		return sglangengine.Pool{}, err
 	}
+	placementPool := in.Deployment.Pools[in.PoolIndex]
+	if len(placementPool.GPUPlacements) > 0 {
+		capacity := len(placementPool.GPUPlacements) / placementPool.Parallel.TP
+		if s.Replica < 0 || s.Replica >= capacity {
+			return sglangengine.Pool{}, fmt.Errorf("sglang engine: replica %d is outside the %s pool's %d explicitly placed replicas", s.Replica, placementPool.Role, capacity)
+		}
+		in.PoolFirstNode = &placementPool.GPUPlacements[s.Replica*placementPool.Parallel.TP].Node
+	}
 	pin := sglanglower.PoolInput{Deployment: in.Deployment, PoolIndex: in.PoolIndex, Model: in.Model, Chip: in.Chip}
 	// How a drafter's passes run is the engine's statement, not the catalog's: the pool's lowering
 	// states it in its plan (Drafts.FirstPassRows, PassRequests) and the kernel is told it here, as

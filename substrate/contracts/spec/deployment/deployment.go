@@ -33,6 +33,10 @@ package deployment
 import (
 	"fmt"
 	"math"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/inference-sim/inference-sim/substrate/contracts/check"
 )
 
 // Deployment is the tunable configuration applied to a Scenario: the pools that lay
@@ -127,8 +131,9 @@ func (r Role) RoleLabelValue() string {
 // Pool is the nodes serving one role: a role, a node count, a parallelism layout, and
 // settings. It may hold more than one engine, each running that layout with those
 // settings — llm-d runs a LeaderWorkerSet of `replicas` groups, each group one engine
-// over `size` nodes, so a 36-node prefill pool of dp 8 is 36 one-node engines. Nodes is
-// therefore the pool's whole extent, which one engine's layout may occupy only part of.
+// over `size` nodes, so a 36-node prefill pool of dp 8 is 36 one-node engines. Without
+// GPUPlacements, Nodes is the pool's whole extent, which one engine's layout may occupy
+// only part of. With GPUPlacements, it counts the distinct physical nodes allocated.
 type Pool struct {
 	Role  Role `yaml:"role"`
 	Nodes int  `yaml:"nodes"`
@@ -157,6 +162,36 @@ type Pool struct {
 	// tiers and no other setting (Offload.StatesNone), which also overrides a default.
 	Offload    *Offload    `yaml:"offload,omitempty"`
 	PDTransfer *PDTransfer `yaml:"pd_transfer,omitempty"`
+	// GPUPlacements lists the pool's physical GPUs in engine order. When any pool
+	// supplies it, every pool must supply a nonempty, disjoint allocation. Each TP
+	// group stays on one node; PP and DP must be 1, and PCP and DPLocal unset or 1.
+	// Nodes counts distinct allocated nodes; unallocated GPUs may remain idle.
+	GPUPlacements []GPUPlacement `yaml:"gpu_placements,omitempty" nonnull:"sequence"`
+}
+
+// GPUPlacement identifies one physical GPU in the scenario's cluster. Node and
+// GPU are zero-based indices; pools may share a node but never the same GPU.
+type GPUPlacement struct {
+	Node int `yaml:"node"`
+	GPU  int `yaml:"gpu"`
+}
+
+func (p *GPUPlacement) UnmarshalYAML(node *yaml.Node) error {
+	if err := validate.RejectUnknownKeys(node, GPUPlacement{}, nil); err != nil {
+		return fmt.Errorf("line %d: GPU placement: %w", node.Line, err)
+	}
+	var raw struct {
+		Node *int `yaml:"node"`
+		GPU  *int `yaml:"gpu"`
+	}
+	if err := validate.DecodeNode(node, &raw); err != nil {
+		return err
+	}
+	if raw.Node == nil || raw.GPU == nil {
+		return fmt.Errorf("line %d: a GPU placement must state integer node and gpu coordinates", node.Line)
+	}
+	*p = GPUPlacement{Node: *raw.Node, GPU: *raw.GPU}
+	return nil
 }
 
 // Parallelism is the layout. EP is absent: see the package comment.

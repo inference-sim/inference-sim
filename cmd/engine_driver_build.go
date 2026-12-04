@@ -100,13 +100,17 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 		}
 		// The Spec carries no configuration: the factory reads the pool's engine block from the
 		// scenario file itself, so this binary opens no engine configuration.
-		eng, err := newContractEngine(engine.Spec{
+		spec := engine.Spec{
 			Kind:            ref.Kind,
 			UpstreamVersion: ref.Version,
 			Roots:           contractRoots(scenarioPath),
 			Pool:            poolOf(index, ic),
 			Seed:            seed,
-		}, data)
+		}
+		if ref.Kind == engineKindSGLang && kernelPDOpened == nil {
+			spec.Replica = index
+		}
+		eng, err := newContractEngine(spec, data)
 		if err != nil {
 			return nil, sim.EngineDriverConfig{}, fmt.Errorf("scenario %q: engine %s: %w", kernelScenario, version, err)
 		}

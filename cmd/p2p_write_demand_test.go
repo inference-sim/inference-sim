@@ -71,7 +71,8 @@ func TestPeerWriteDemand_AcrossNodesNamesTheNICsAndCarriesTheStatedBytes(t *test
 	if len(d.Links) == 0 || strings.Contains(linksOf(d), "host/") {
 		t.Errorf("a cross-node WRITE names links %q, want the nodes' NICs", linksOf(d))
 	}
-	from, to := placement(e.own, plan.Endpoint{Node: 0}), placement(e.peer, plan.Endpoint{Node: 1})
+	from := e.own.GroupPlacementOf(0)
+	to := e.peer.GroupPlacementOf(1)
 	want := e.own.Kernel().PDTransferDemand(int(e.blocksOf(96)*e.blockSize), from, to)
 	if linksOf(d) != linksOf(want) || d.Floor != want.Floor {
 		t.Errorf("links %q floor %v, the kernel's pair demand is %q floor %v", linksOf(d), d.Floor, linksOf(want), want.Floor)
@@ -140,7 +141,7 @@ func TestPeerWriteDemand_ADisaggregatedWriteReadsToInTheOtherPool(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	from, to := placement(pools.prefill, plan.Endpoint{}), placement(pools.decode, plan.Endpoint{})
+	from, to := pools.prefill.GroupPlacementOf(0), pools.decode.GroupPlacementOf(0)
 	if from.Node == to.Node {
 		t.Fatal("fixture: the ends are one node")
 	}
