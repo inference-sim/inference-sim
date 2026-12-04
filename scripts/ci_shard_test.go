@@ -229,14 +229,15 @@ func TestCIShardRejectsABadDuration(t *testing.T) {
 	}
 	dir := shardFixture(t, fixtureNames(3))
 	for _, c := range []struct {
-		name  string
-		value string
+		name string
+		body string
 	}{
-		{"malformed", "NaN"},
-		{"negative", "-1"},
+		{"malformed", "TestCase00\tNaN\n"},
+		{"negative", "TestCase00\t-1\n"},
+		{"missing field", "TestCase00\n"},
 	} {
 		durations := filepath.Join(t.TempDir(), "durations.tsv")
-		if err := os.WriteFile(durations, []byte("TestCase00\t"+c.value+"\n"), 0o644); err != nil {
+		if err := os.WriteFile(durations, []byte(c.body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		t.Setenv("CI_SHARD_DURATIONS", durations)

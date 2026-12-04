@@ -106,9 +106,10 @@ while IFS= read -r name; do
 done < "$out/list.txt" > "$out/sums.txt"
 awk -F'\t' -v index_="$index" -v hashed="$hashed" -v solo="${solo[*]:-}" -v durfile="$durations" '
   FILENAME == ARGV[1] {
-    if ($0 ~ /^#/ || NF < 2) next
-    if ($2 !~ /^[0-9]+(\.[0-9]+)?$/) {
-      print "ci-shard: " durfile " line " FNR " has a bad duration for " $1 ": " $2 > "/dev/stderr"
+    if ($0 ~ /^#/ || NF == 0) next
+    if (NF < 2 || $2 !~ /^[0-9]+(\.[0-9]+)?$/) {
+      bad = ($2 == "") ? "(missing)" : $2
+      print "ci-shard: " durfile " line " FNR " has a bad duration for " $1 ": " bad > "/dev/stderr"
       exit 1
     }
     dur[$1] = $2 + 0
