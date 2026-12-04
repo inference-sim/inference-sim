@@ -166,7 +166,7 @@ type Pool struct {
 	// supplies it, every pool must supply a nonempty, disjoint allocation. Each TP
 	// group stays on one node; PP and DP must be 1, and PCP and DPLocal unset or 1.
 	// Nodes counts distinct allocated nodes; unallocated GPUs may remain idle.
-	GPUPlacements []GPUPlacement `yaml:"gpu_placements,omitempty"`
+	GPUPlacements []GPUPlacement `yaml:"gpu_placements,omitempty" nonnull:"sequence"`
 }
 
 // GPUPlacement identifies one physical GPU in the scenario's cluster. Node and

@@ -163,6 +163,37 @@ func TestValidateAgainstCluster(t *testing.T) {
 	}
 }
 
+func TestGPUPlacementsRejectNull(t *testing.T) {
+	const base = "kind: Deployment\nname: explicit\npools:\n- role: colocated\n  nodes: 1\n  parallel: {tp: 1, dp: 1, pp: 1}\n"
+	for _, tc := range []struct {
+		name, fields, wantError string
+		wantCount               int
+	}{
+		{name: "omitted"},
+		{name: "valid", fields: "  gpu_placements: [{node: 0, gpu: 0}]\n", wantCount: 1},
+		{name: "null field", fields: "  gpu_placements: null\n", wantError: "pools[0].gpu_placements must not be null"},
+		{name: "null item", fields: "  gpu_placements: [{node: 0, gpu: 0}, null]\n", wantError: "pools[0].gpu_placements[1] must not be null"},
+		{name: "null alias", fields: "  offload: &none null\n  gpu_placements: *none\n", wantError: "pools[0].gpu_placements must not be null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got Deployment
+			err := validate.DecodeStrict("deployment.yaml", []byte(base+tc.fields), &got)
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("decode error = %v, want %q", err, tc.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if count := len(got.Pools[0].GPUPlacements); count != tc.wantCount {
+				t.Fatalf("decoded %d placements, want %d", count, tc.wantCount)
+			}
+		})
+	}
+}
+
 func TestGPUPlacementRequiresCoordinates(t *testing.T) {
 	for _, tc := range []struct {
 		name string
