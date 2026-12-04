@@ -1821,7 +1821,7 @@ def moe(cfg: dict[str, Any], model: str, hidden: int) -> dict[str, Any]:
 # launch depends on the experts backend vLLM resolves (MoERunner hands router_logits to a
 # monolithic TRT-LLM kernel and runs router.select_experts first for a modular one,
 # runner/moe_runner.py:620-643), which is lowering (SUB-15, X3) and stays in the GroupedGEMM
-# primitive's launch count; inference-sim/inference-sim#2649 lowers it per backend.
+# primitive's launch count; the vLLM engine's lowering states it per backend.
 MOE_FAMILIES: dict[str, dict[str, Any]] = {
     # Inkling2MoE: a GateLinear-style router at the model dtype, no shared expert (n_shared_experts 0).
     "Inkling2ForConditionalGeneration": {"router": "base", "shared": "gated"},
