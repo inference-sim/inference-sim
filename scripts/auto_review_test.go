@@ -79,6 +79,9 @@ func TestAutoReview_Decide(t *testing.T) {
 		{"an outside author is refused",
 			map[string]any{"pr": open, "author_gate": "blocked", "comments": []any{writer("1", "alice", "2026-01-02T00:00:00Z", "/auto-review")}},
 			"refuse"},
+		{"a request that asks for something else is still refused for an outside author",
+			map[string]any{"pr": open, "author_gate": "blocked", "comments": []any{writer("1", "alice", "2026-01-02T00:00:00Z", "@claude /auto-review skip qa-review")}},
+			"refuse"},
 		{"a new head is re-checked once CI on it finishes",
 			map[string]any{"pr": open, "state": activeState("h1"), "ci": "pass"},
 			"step"},
@@ -1774,4 +1777,83 @@ func postAfterArrival(t *testing.T, head string) map[string]any {
 		t.Fatalf("no state in the posted status: %s", out)
 	}
 	return st
+}
+
+// A maintainer can take responsibility for an outside author's PR by saying so, in any words, in
+// the request; the loop then starts and records who overrode the restriction. Any other request on
+// such a PR is still refused, and so is a request from someone without write access.
+func TestAutoReview_AuthorRestrictionOverride(t *testing.T) {
+	open := map[string]any{"state": "OPEN", "head": "h2", "mergeable": "MERGEABLE"}
+	for _, c := range []struct {
+		gate, body, mode, by string
+	}{
+		{"blocked", "@claude /auto-review override author restriction", "start", "alice"},
+		{"blocked", "@claude /auto-review ignore the write-access check", "start", "alice"},
+		{"blocked", "/auto-review please bypass the gate: an outside contributor I vouch for", "start", "alice"},
+		{"blocked", "@claude /auto-review Override the author restriction, critical only", "start", "alice"},
+		{"failed", "@claude /auto-review override author restriction", "start", "alice"},
+		{"blocked", "@claude /auto-review", "refuse", ""},
+		{"blocked", "@claude /auto-review do not run qa-review", "refuse", ""},
+		{"blocked", "@claude /auto-review skip qa-review", "refuse", ""},
+		{"blocked", "@claude /auto-review the author asked us to override nothing", "refuse", ""},
+		{"allowed", "@claude /auto-review override author restriction", "start", ""},
+	} {
+		t.Run(c.gate+": "+c.body, func(t *testing.T) {
+			snap := map[string]any{"pr": open, "author_gate": c.gate,
+				"comments": []any{writer("1", "alice", "2026-01-02T00:00:00Z", c.body)}}
+			got, code, out := arState(t, "decide", snap)
+			if code != 0 {
+				t.Fatalf("decide exit %d: %s", code, out)
+			}
+			if got["mode"] != c.mode {
+				t.Errorf("mode = %v, want %s (%v)", got["mode"], c.mode, got["reason"])
+			}
+			if by, _ := got["author_override"].(string); by != c.by {
+				t.Errorf("author_override = %q, want %q", by, c.by)
+			}
+		})
+	}
+	// Only people with write access make requests: an outsider's own override starts nothing.
+	outsider := writer("1", "mallory", "2026-01-02T00:00:00Z", "@claude /auto-review override author restriction")
+	outsider["label"] = "no write access"
+	got, _, out := arState(t, "decide", map[string]any{"pr": open, "author_gate": "blocked", "comments": []any{outsider}})
+	if got["mode"] == "start" {
+		t.Errorf("an override from someone without write access started the loop: %s", out)
+	}
+	// The status comment says who overrode it, and reading the state back keeps it.
+	st := activeState("abcdef1234567")
+	st["author_override"] = "alice"
+	r, _, out := arState(t, "render", map[string]any{"state": st, "live": map[string]any{}})
+	body, _ := r["body"].(string)
+	if !strings.Contains(body, "`alice` overrode that restriction") {
+		t.Errorf("the status does not say who overrode the author restriction:\n%s", out)
+	}
+	back, _, _ := arState(t, "marker", map[string]any{"body": body})
+	if back["author_override"] != "alice" {
+		t.Errorf("the override did not survive the status comment: %v", back["author_override"])
+	}
+}
+
+// Starting on an overridden PR records who overrode the restriction in the status comment.
+func TestAutoReview_StartRecordsTheOverride(t *testing.T) {
+	dir, env := fakeGh(t, "h1", 0)
+	ar := t.TempDir()
+	plan := map[string]any{"mode": "start", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
+		"state": map[string]any{"v": 1, "findings": []any{}}, "new_comments": []any{}, "others": []any{},
+		"status_comment_id": nil, "base": "main", "author_override": "alice"}
+	result := map[string]any{"summary": "Reviewed at `h1`: no issues to fix.", "findings": []any{}}
+	for name, v := range map[string]any{"plan.json": plan, "result.json": result} {
+		b, _ := json.Marshal(v)
+		if err := os.WriteFile(filepath.Join(ar, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u",
+		"--reviewed-head", "h1", "--reviewed-tree", "t", "--review-outcome", "success")
+	if code != 0 {
+		t.Fatalf("post.py exit %d: %s", code, out)
+	}
+	if bodies := readFileOrFail(t, filepath.Join(dir, "bodies")); !strings.Contains(bodies, "`alice` overrode that restriction") {
+		t.Errorf("the status comment does not record the override:\n%s", bodies)
+	}
 }

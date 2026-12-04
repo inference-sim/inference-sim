@@ -22,7 +22,9 @@ name: Auto Review
 # GitHub drops from the concurrency queue loses nothing.
 #
 # TRUST. Only maintainers start it: a request counts only from a commenter with write access, and
-# only on a PR whose author has write access (scripts/deliver-author-gate.sh, #1813). The agent
+# only on a PR whose author has write access (scripts/deliver-author-gate.sh, #1813), unless the
+# request says to override that restriction ("override author restriction"); the maintainer then
+# takes responsibility for the outside author's body and diff, which the agent reads. The agent
 # reads only text by people with write access (scripts/deliver-trusted-comments.sh, #1806). No job
 # runs PR code: the agent's evidence is the code and CI's results. The scripts and the skill always
 # come from the default branch, never from the PR. Comments posted with
