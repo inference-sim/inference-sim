@@ -81,11 +81,14 @@ func (h *entryHeap) init() {
 	}
 }
 
-// reset empties the heap.
+// reset empties the heap. The slots are cleared before the slice is shortened: a pointer left
+// in the backing array past the length would keep every chunk of the old tier reachable until
+// later pushes overwrote the slots.
 func (h *entryHeap) reset() {
 	for _, c := range h.items {
 		c.hidx = 0
 	}
+	clear(h.items)
 	h.items = h.items[:0]
 }
 

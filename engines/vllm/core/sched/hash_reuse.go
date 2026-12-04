@@ -161,6 +161,10 @@ func (p *prefixReuse) seed(r *Request, blockSize, lookahead int) {
 	// When most of it was matched it is replaced by its successor rather than kept beside it.
 	if 2*bestBlocks*blockSize >= c.nPrompt {
 		p.bytes -= c.size()
-		p.ring = append(p.ring[:best], p.ring[best+1:]...)
+		// shift the later entries down and clear the vacated last slot: left in place it would keep
+		// the dropped entry's tokens reachable until a later append overwrote it
+		copy(p.ring[best:], p.ring[best+1:])
+		p.ring[len(p.ring)-1] = reused{}
+		p.ring = p.ring[:len(p.ring)-1]
 	}
 }
