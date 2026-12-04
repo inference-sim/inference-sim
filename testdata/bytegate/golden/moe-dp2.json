@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271",
-      "combined_hash": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271"
+      "hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e",
+      "combined_hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e"
     },
     "released_data": false,
     "build": "unreleased"
@@ -872,11 +872,290 @@
         "name": "rate",
         "value": "4",
         "source": "command_line"
+      }
+    ],
+    "frame_document": {
+      "kind": "Frame",
+      "schema_version": 1,
+      "seed": 2,
+      "stop": {
+        "rule": "workload_end"
+      },
+      "replications": {
+        "count": 1
+      },
+      "observations": {
+        "trace_level": "none",
+        "counterfactual_k": 0,
+        "summarize_trace": false,
+        "server_series_interval_s": 0,
+        "detectors": ""
+      }
+    },
+    "resolved": [
+      {
+        "field": "frame.data.catalog",
+        "value": "path",
+        "source": {
+          "kind": "document",
+          "document": "frame",
+          "field": "data.catalog"
+        }
       },
       {
-        "name": "seed",
+        "field": "frame.data.registry",
+        "value": "path",
+        "source": {
+          "kind": "document",
+          "document": "frame",
+          "field": "data.registry"
+        }
+      },
+      {
+        "field": "frame.observations.counterfactual_k",
+        "value": "0",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.counterfactual_k"
+        }
+      },
+      {
+        "field": "frame.observations.detectors",
+        "value": "",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.detectors"
+        }
+      },
+      {
+        "field": "frame.observations.server_series_interval_s",
+        "value": "0",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.server_series_interval_s"
+        }
+      },
+      {
+        "field": "frame.observations.summarize_trace",
+        "value": "false",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.summarize_trace"
+        }
+      },
+      {
+        "field": "frame.observations.trace_level",
+        "value": "none",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.trace_level"
+        }
+      },
+      {
+        "field": "frame.replications.count",
+        "value": "1",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "replications.count"
+        }
+      },
+      {
+        "field": "frame.seed",
         "value": "2",
-        "source": "command_line"
+        "source": {
+          "kind": "command_line",
+          "flag": "seed"
+        }
+      },
+      {
+        "field": "frame.stop.rule",
+        "value": "workload_end",
+        "source": {
+          "kind": "flag_default",
+          "flag": "horizon"
+        }
+      },
+      {
+        "field": "frame.warmup",
+        "value": "none",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "warmup"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.all_reduce_backend",
+        "value": "custom",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.all_reduce_backend"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.async_scheduling",
+        "value": "true",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.async_scheduling"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.cascade_attention",
+        "value": "false",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.cascade_attention"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.data_parallel_width",
+        "value": "2",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.data_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.expert_parallel_width",
+        "value": "4",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.expert_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.sequence_parallel_moe",
+        "value": "true",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.sequence_parallel_moe"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.tensor_parallel_width",
+        "value": "2",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.tensor_parallel_width"
+        }
+      },
+      {
+        "field": "workload.num_requests",
+        "value": "30",
+        "source": {
+          "kind": "command_line",
+          "flag": "num-requests"
+        }
+      },
+      {
+        "field": "workload.output.tokens",
+        "value": "512",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens"
+        }
+      },
+      {
+        "field": "workload.output.tokens_max",
+        "value": "7000",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-max"
+        }
+      },
+      {
+        "field": "workload.output.tokens_min",
+        "value": "2",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-min"
+        }
+      },
+      {
+        "field": "workload.output.tokens_stdev",
+        "value": "256",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-stdev"
+        }
+      },
+      {
+        "field": "workload.prefix_tokens",
+        "value": "0",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prefix-tokens"
+        }
+      },
+      {
+        "field": "workload.preset",
+        "value": "distribution",
+        "source": {
+          "kind": "flag_default",
+          "flag": "workload"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens",
+        "value": "512",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_max",
+        "value": "7000",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-max"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_min",
+        "value": "2",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-min"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_stdev",
+        "value": "256",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-stdev"
+        }
+      },
+      {
+        "field": "workload.rate",
+        "value": "4",
+        "source": {
+          "kind": "command_line",
+          "flag": "rate"
+        }
+      },
+      {
+        "field": "workload.timeout_s",
+        "value": "300",
+        "source": {
+          "kind": "flag_default",
+          "flag": "timeout"
+        }
       }
     ]
   },
@@ -1827,7 +2106,7 @@
             "Name": "routing_imbalance",
             "Primitive": "",
             "Running": "",
-            "Scope": "1 (evenly loaded): no default-role routing profile for minimax-m2.5//decode/linear/ep4: every expert-parallel rank is priced at the mean rank's routed tokens and experts",
+            "Scope": "1 (evenly loaded): no default-role routing profile for minimax-m2.5//decode/linear/ep4: every expert-parallel rank is priced at the mean rank's routed tokens and experts; the balls-in-bins default is not validated for data-parallel attention, where BLIS's pricing error is tracked in inference-sim#2786",
             "Set": "blis-latency-kernel"
           },
           {
@@ -1849,7 +2128,7 @@
           "max_cudagraph_capture_size = 8192: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the SM100 split defaults: a prefill token grid up to 8192 and a decode request grid up to max_num_seqs (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
           "moe_routing = fused: the TRT-LLM monolithic experts are first in the oracle's order and take router logits; the model's routing method is taken to be one they support (DeepSeekV3, Renormalize, Sigmoid or MiniMax2), as every catalog MoE family's is",
           "nontorch_in_budget_bytes_2rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
-          "routing_imbalance = 1 (evenly loaded): no default-role routing profile for minimax-m2.5//decode/linear/ep4: every expert-parallel rank is priced at the mean rank's routed tokens and experts",
+          "routing_imbalance = 1 (evenly loaded): no default-role routing profile for minimax-m2.5//decode/linear/ep4: every expert-parallel rank is priced at the mean rank's routed tokens and experts; the balls-in-bins default is not validated for data-parallel attention, where BLIS's pricing error is tracked in inference-sim#2786",
           "trtllm_gen_prefill_lane = pooled: the trtllm-gen prefill pair cannot be shown valid for the prefill implementation reported (no implementation reported for attention.prefill): attention_prefill_floor_trtllm_gen_kv_bf16 states no kernel implementation it is valid for (kernel_impls), so it applies to every build of the kernel and nothing shows it was measured on, or moved to, the one the engine runs; attention_prefill_floor_trtllm_gen_kv_fp8 states no kernel implementation it is valid for (kernel_impls), so it applies to every build of the kernel and nothing shows it was measured on, or moved to, the one the engine runs. Needed: the code hash of the trtllm-gen prefill kernel of the engine's FlashInfer pin, which an engine release's kernel_impls.json would publish (inference-sim/inference-sim#2466), stated on the entries and reported by the engine as the implementation of attention.prefill. The part's pooled pair prices the prefill."
         ],
         "evidence_source": "kernel",
@@ -2164,6 +2443,15 @@
           {
             "KernelMatch": "unkeyed",
             "Method": "assumed",
+            "Name": "gemm_eps_max_mxfp4_grouped_trtllm",
+            "Primitive": "moe.grouped_gemm",
+            "Running": "",
+            "Scope": "hardware: b200",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
             "Name": "gemm_floor_fp8_grouped_trtllm",
             "Primitive": "moe.grouped_gemm",
             "Running": "",
@@ -2173,7 +2461,25 @@
           {
             "KernelMatch": "unkeyed",
             "Method": "assumed",
+            "Name": "gemm_floor_mxfp4_grouped_trtllm",
+            "Primitive": "moe.grouped_gemm",
+            "Running": "",
+            "Scope": "hardware: b200",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
             "Name": "gemm_m_half_fp8_grouped_trtllm",
+            "Primitive": "moe.grouped_gemm",
+            "Running": "",
+            "Scope": "hardware: b200",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "gemm_m_half_mxfp4_grouped_trtllm",
             "Primitive": "moe.grouped_gemm",
             "Running": "",
             "Scope": "hardware: b200",
@@ -2297,7 +2603,7 @@
           }
         },
         "method_counts": {
-          "assumed": 49,
+          "assumed": 52,
           "measured": 110,
           "not_charged": 1,
           "transferred": 4,
@@ -2332,6 +2638,10 @@
           "dbo-thresholds-stated-when-enabled",
           "dcp-comm-backend-known",
           "dcp-divides-tp",
+          "dcp-gqa-heads",
+          "dcp-nvfp4-latent-cache",
+          "dcp-speculation",
+          "dcp-window-groups",
           "engram-config-valid",
           "engram-excludes-dbo",
           "engram-residency-default",
@@ -2352,7 +2662,7 @@
           "qwen4-exp-qsa-backend",
           "sequence-parallel-moe-implied"
         ],
-        "total": 178
+        "total": 181
       }
     }
   },

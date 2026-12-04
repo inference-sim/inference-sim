@@ -1,5 +1,5 @@
 {
-  "version": "gpu-mock/9+2ee0b3b47a9c",
+  "version": "gpu-mock/10+e852b1959401",
   "description": "Everything the oracle replaces. Only the GPU, the clock, transports and external services may be replaced; check_mocks.py fails if an entry names decision code.",
   "mocks": [
     {
@@ -98,6 +98,14 @@
       "how": "hybrid Mamba scenarios only (kv_layers with a mamba run): the helper's CacheConfig is called with vLLM's own mamba_cache_mode and mamba_block_size from the scenario's mamba runs, and the CacheConfig fields the scenario names in cache_config (prefix_cache_retention_interval, prefix_match_unit, enable_mamba_shared_prefix_checkpoint), so the Scheduler reads them as a launch sets them and VllmConfig's validators (validate_mamba_block_size, validate_block_size) run on them; the helper's other arguments are passed through and nothing is set on a built object",
       "sites": [
         "run_scheduler.py:helpers.CacheConfig"
+      ]
+    },
+    {
+      "symbol": "tests.v1.core.utils.ParallelConfig",
+      "kind": "environment",
+      "how": "the helper's ParallelConfig is called with the scenario's tensor_parallel_size, decode_context_parallel_size and cp_kv_cache_interleave_size, which the helper does not expose, on a configuration-only checkpoint (oracle/models: architecture and sizes, no weights; at least 16 heads, since vLLM needs the head counts to divide by the sizes); vLLM's own ParallelConfig and ModelConfig.verify_with_parallel_config validate them as at launch, and no worker is started and no tokenizer is loaded (the helper's skip_tokenizer_init): the Scheduler reads the sizes and nothing else",
+      "sites": [
+        "run_scheduler.py:helpers.ParallelConfig"
       ]
     },
     {

@@ -24,6 +24,9 @@ const (
 	// the pass feeds the pending token and the drafts after it over the committed context. It names the
 	// pass in the record; the batch stays a decode batch.
 	TargetVerify Mode = "TARGET_VERIFY"
+	// Prebuilt is ForwardMode.PREBUILT: a batch of completed prefills a decode node builds from the
+	// requests whose KV has landed. It is never launched.
+	Prebuilt Mode = "PREBUILT"
 )
 
 // Batch is ScheduleBatch (schedule_batch.py:2456-4130@297e54fd): the requests of one forward pass

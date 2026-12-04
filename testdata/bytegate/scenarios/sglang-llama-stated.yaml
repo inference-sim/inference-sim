@@ -1,0 +1,22 @@
+# SGLang byte-gate scenario: page_size and context_length stated, so the twin's four fields equal SGLang's own: the undistorted aggregated case.
+kind: Scenario
+name: sglang-llama-stated
+engine: {kind: sglang}
+model: llama-3.1-8b-instruct
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]
+cluster:
+  hardware: h100
+  fabric: ib-400g
+  nodes: 1
+  gpus_per_node: 8
+---
+kind: Deployment
+name: sglang-llama-stated
+pools:
+  - role: colocated
+    nodes: 1
+    parallel: {tp: 1, pp: 1, dp: 1, enable_expert_parallel: false}
+    engine:
+      mem_fraction_static: 0.85
+      context_length: 8192
+      page_size: 1

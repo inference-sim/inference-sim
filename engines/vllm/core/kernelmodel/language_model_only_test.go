@@ -10,6 +10,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/substratedata"
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
 // languageModelOnlyFixtures are one committed 0.32.0 deployment of each model class the rule
@@ -265,7 +266,7 @@ func TestPricedAndTowerlessConfigsFollowTheCatalogGraphs(t *testing.T) {
 		}
 	}
 	for _, e := range entries {
-		cfg, err := os.ReadFile(filepath.Join(dir, "models", e.Name(), "config.json"))
+		cfg, err := testgz.ReadFile(filepath.Join(dir, "models", e.Name(), "config.json"))
 		if err != nil || !strings.Contains(string(cfg), `"vision_config"`) {
 			continue
 		}

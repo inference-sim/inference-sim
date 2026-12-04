@@ -237,7 +237,6 @@ func (e *pdHandoffDropAt) Execute(cs *ClusterSimulator) {
 // (pull_scheduler.py:219-232). The cluster's own drops at transfer start run at the prefill's
 // completion, where the first two coincide (TestPrefillKVHold_UnroutableDecodeAtStartWaitsOutTheFirstLease).
 func TestPrefillKVHold_DropReleasesAsTheConnectorRuleSays(t *testing.T) {
-	skipRetiredEngine(t, "the prefill KV hold stalls the run")
 	const (
 		lease    = 3_000_000
 		transfer = 4_000_000 // the pull is still running at the drop
@@ -294,6 +293,60 @@ func TestPrefillKVHold_DropReleasesAsTheConnectorRuleSays(t *testing.T) {
 	}
 }
 
+// Regression for #2788 (SIM-7): a decode engine schedules an idle wake for a future tick W (its
+// NextWake reports only wakes strictly after the current instant). When the next handoff's pull
+// starts at exactly W — its KVTransferStartedEvent runs AddRemote at W, a cluster event that
+// precedes the instance's own wake event at that tick (BC-4) — AddRemote on a busy engine used to
+// re-arm the wake, read NextWake(W)=false (W is no longer > W), and cancel the still-due wake. The
+// engine was then never stepped, so its queued decodes never finished and later handoffs' pulls
+// never started: the run drained before its horizon with requests held and no event to move them.
+//
+// This is the smallest arrival pattern (from the rapid seed that first caught it) that lands a
+// handoff's pull on a decode engine's own pending wake: three requests arrive together and two
+// more land their prefills on a shared tick, so a 1P1D cluster serialises their handoffs onto the
+// single decode engine until one collides with its idle wake. It is deterministic on purpose — it
+// pins the collision, not a rapid seed. Both hold settings must complete cleanly; before the fix
+// the hold=true leg (and the hold=false leg alike, the bug being in the shared wake path) stalled.
+func TestPrefillKVHold_PullOnDecodeWakeDoesNotStall(t *testing.T) {
+	// a@0, b@0, d@0, f@3115, c@3116, e@3116 — the arrivals the seed drew (arrival = i*gap_i).
+	arrivals := []int64{0, 0, 3116, 0, 3116, 3115}
+	reqs := func() []*sim.Request {
+		out := make([]*sim.Request, len(arrivals))
+		for i := range out {
+			r := holdTestRequest(string(rune('a'+i)), i, arrivals[i], 64+16*(i%4), 1+i%5)
+			copy(r.InputTokens[:32], make([]sim.TokenID, 32)) // a shared head, as the property test uses
+			out[i] = r
+		}
+		return out
+	}
+	clone := func(in []*sim.Request) []*sim.Request {
+		out := make([]*sim.Request, len(in))
+		for i, r := range in {
+			c := *r
+			out[i] = &c
+		}
+		return out
+	}
+	base := reqs()
+	on := runHold(t, holdConfig(true, 15), clone(base)...).AggregatedMetrics()
+	off := runHold(t, holdConfig(false, 15), clone(base)...).AggregatedMetrics()
+	// runHold already fails the test on a SIM-7 stall (mustRun); assert the metamorphic property
+	// too, so the test still bites if the run completes but the hold changes an outcome. Same
+	// fields as TestPrefillKVHold_AmpleCapacityChangesNoLatency, the property test this pins.
+	if a, b := on.CompletedRequests, off.CompletedRequests; a != len(arrivals) || b != len(arrivals) {
+		t.Fatalf("completed: hold=%d free=%d, want %d each", a, b, len(arrivals))
+	}
+	for _, m := range []struct {
+		name   string
+		on, of any
+	}{{"TTFT", on.RequestTTFTs, off.RequestTTFTs}, {"E2E", on.RequestE2Es, off.RequestE2Es},
+		{"ITL", on.AllITLs.Flatten(), off.AllITLs.Flatten()}} {
+		if !reflect.DeepEqual(m.on, m.of) {
+			t.Errorf("%s differs with ample capacity:\nhold %v\nfree %v", m.name, m.on, m.of)
+		}
+	}
+}
+
 // Metamorphic: when the prefill pool's KV never runs short, holding blocks changes nothing a
 // client sees. The hold only removes capacity; it does not move a step or a prefix hit, since a
 // released block keeps its hash on the free list just as a held one keeps it in use.
@@ -338,7 +391,6 @@ func TestPrefillKVHold_AmpleCapacityChangesNoLatency(t *testing.T) {
 // never exceeds its capacity, and is all released by the end of an unbounded run, leaving
 // every request conserved (INV-1) and no prefill block in use (INV-4).
 func TestPrefillKVHold_NeverLeaksAndNeverExceedsCapacity(t *testing.T) {
-	skipRetiredEngine(t, "the prefill KV hold stalls the run")
 	rapid.Check(t, func(rt *rapid.T) {
 		n := rapid.IntRange(1, 12).Draw(rt, "n")
 		cfg := holdConfig(true, rapid.Int64Range(1, 400_000).Draw(rt, "transfer"))
@@ -378,11 +430,33 @@ func TestPrefillKVHold_NeverLeaksAndNeverExceedsCapacity(t *testing.T) {
 			rt.Fatalf("after the run %d holds remain and the prefill instance uses %d blocks",
 				full.PrefillKVHeld(), usedBlocks(full.Instances()[0]))
 		}
-		if peak := full.PrefillKVHoldPeakTokens(); peak > capTokens || peak <= 0 {
-			rt.Fatalf("peak held %d tokens, capacity %d", peak, capTokens)
+		// A served request held its prefill KV for its pull; a run the engine refused whole (a
+		// prompt longer than the engine's maximum model length, which 13 blocks cap at 192
+		// tokens) holds nothing (TestPrefillKVHold_ARefusedRunHoldsNothing).
+		served := full.AggregatedMetrics().CompletedRequests > 0
+		if peak := full.PrefillKVHoldPeakTokens(); peak > capTokens || (served && peak <= 0) {
+			rt.Fatalf("peak held %d tokens, capacity %d (served: %v)", peak, capTokens, served)
 		}
 		if l := newClusterLedger(full); l.accounted() != n {
 			rt.Fatalf("INV-1: injected %d != accounted %d [%s]", n, l.accounted(), l)
 		}
 	})
+}
+
+// The premise of the property's served branch: a prompt longer than the prefill engine's maximum
+// model length (192 tokens at 13 blocks) is refused whole, so the run serves nothing and the
+// prefill KV hold never holds a token.
+func TestPrefillKVHold_ARefusedRunHoldsNothing(t *testing.T) {
+	cfg := holdConfig(true, 1)
+	editPrefill(&cfg, func(c *simConfig) { c.TotalKVBlocks = 13 })
+	cs := runHold(t, cfg, holdTestRequest("a", 0, 0, 200, 1))
+	if got := cs.AggregatedMetrics().CompletedRequests; got != 0 {
+		t.Fatalf("completed %d, want the over-long prompt refused", got)
+	}
+	if peak := cs.PrefillKVHoldPeakTokens(); peak != 0 {
+		t.Errorf("peak held %d tokens, want 0", peak)
+	}
+	if l := newClusterLedger(cs); l.accounted() != 1 {
+		t.Errorf("INV-1: injected 1 != accounted %d [%s]", l.accounted(), l)
+	}
 }

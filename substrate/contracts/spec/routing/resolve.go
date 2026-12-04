@@ -54,7 +54,10 @@ type Resolution struct {
 	Decode  *Profile
 	Prefill *Profile
 	Value   *Value
-	Source  string
+	// Estimate names the estimate that prices the busiest rank when neither curves nor a value
+	// do (EstimateBallsInBins); the kernel computes it from each step's batch.
+	Estimate string
+	Source   string
 	// Reason explains the default layer: why no profile applied.
 	Reason string
 	// MeasuredOn is the hardware the profile was captured on when it differs from the run's.
@@ -143,6 +146,10 @@ func Resolve(req Request) (Resolution, error) {
 		}
 		if pin.Value != nil {
 			return fromValue(LayerScenario, pin.Value)
+		}
+		if pin.Estimate != "" {
+			return Resolution{Layer: LayerScenario, Estimate: pin.Estimate,
+				Source: "balls-in-bins expectation of uniform independent routing (inference-sim#2801): assumed, not measured"}, nil
 		}
 		if req.ScenarioSet == nil || req.ScenarioSet.Name != pin.Profiles {
 			return Resolution{}, fmt.Errorf("the scenario names routing profile set %q, which was not supplied", pin.Profiles)

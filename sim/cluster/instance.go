@@ -133,6 +133,12 @@ func (i *InstanceSimulator) HasPendingEvents() bool {
 	return i.drv.HasPendingEvents()
 }
 
+// WakesPastHorizon reports whether the instance's engine next asks to be woken after the
+// horizon (sim.EngineDriver.WakesPastHorizon).
+func (i *InstanceSimulator) WakesPastHorizon() bool {
+	return i.drv != nil && i.drv.WakesPastHorizon()
+}
+
 // PeekNextEventTime returns the timestamp of the earliest pending event.
 // Caller MUST check HasPendingEvents() first; panics on empty queue.
 func (i *InstanceSimulator) PeekNextEventTime() int64 {
@@ -154,6 +160,15 @@ func (i *InstanceSimulator) ProcessNextEvent() sim.Event {
 // StallErr is the progress watchdog's error for this instance's engine, nil while it makes
 // progress (sim.EngineDriver.StallErr, SIM-7).
 func (i *InstanceSimulator) StallErr() error { return i.drv.StallErr() }
+
+// Refusal is the refusal that ended this instance's engine mid-run, nil while it ran to the horizon
+// (sim.EngineDriver.Refusal).
+func (i *InstanceSimulator) Refusal() *sim.EngineRefusal {
+	if i.drv == nil {
+		return nil
+	}
+	return i.drv.Refusal()
+}
 
 // Finalize sets SimEndedTime, captures KV metrics, and logs completion.
 func (i *InstanceSimulator) Finalize() {
@@ -323,7 +338,7 @@ func (i *InstanceSimulator) LatencyStats() InstanceLatencyStats {
 	}
 	sort.Strings(reqIDs)
 	// TTFT is derived from the same per-request samples (DEV-9): each completed request's
-	// entry in RequestTTFTs, which has no separate accumulator to drift from it (#2093 states P/D preemption as a machine state).
+	// entry in RequestTTFTs, which has no separate accumulator to drift from it (P/D preemption is a state of the request machine, sim/fate.go, ae551d14).
 	var itlSum, ttftSum float64
 	itlCount := 0
 	for _, id := range reqIDs {

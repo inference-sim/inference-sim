@@ -56,21 +56,21 @@ type connectorConfig struct {
 	// Role is kv_role.
 	Role kvRole `yaml:"kv_role"`
 	// LoadFailurePolicy is kv_load_failure_policy, "fail" unstated
-	// (vllm/config/kv_transfer.py:88@5df63a72).
+	// (vllm/config/kv_transfer.py:117@0fda86a3).
 	LoadFailurePolicy string `yaml:"kv_load_failure_policy,omitempty"`
 	// ExtraConfig is kv_connector_extra_config. Only MultiConnector reads one here: its "connectors"
 	// list of child KVTransferConfig objects, in the order vLLM tries them
-	// (multi_connector.py:226-249@5df63a72). multiconnector.go models the pair llm-d's P/D with
+	// (multi_connector.py:285-308@0fda86a3). multiconnector.go models the pair llm-d's P/D with
 	// offload runs, a NIXL child and the OffloadingConnector.
 	ExtraConfig *multiExtraConfig `yaml:"kv_connector_extra_config,omitempty"`
 	// ModulePath is kv_connector_module_path, the module vLLM imports the connector class from ahead
-	// of its registry (vllm/distributed/kv_transfer/kv_connector/factory.py:103-124@5df63a72). A
+	// of its registry (vllm/distributed/kv_transfer/kv_connector/factory.py:112-133@0fda86a3). A
 	// stated one is refused as code BLIS does not have (refuseNotVisible).
 	ModulePath *string `yaml:"kv_connector_module_path,omitempty"`
 }
 
 // nixlNames are the names vLLM's connector factory resolves to the NIXL pull scheduler
-// (vllm/distributed/kv_transfer/kv_connector/factory.py:177-189@5df63a72), as registry/connectors.yaml
+// (vllm/distributed/kv_transfer/kv_connector/factory.py:209-221@0fda86a3), as registry/connectors.yaml
 // lists them.
 var nixlNames = map[string]bool{"NixlConnector": true, "NixlPullConnector": true}
 
@@ -316,10 +316,10 @@ func (p *pd) handoffs(s *sched.Scheduler, fins []sched.Finished) []engine.Handof
 
 // done records a transfer's end for the next applied output: a hold read (finished_sending) or a
 // load landed (finished_recving). A failed load is reported as vLLM's NIXL worker reports one, in
-// finished_recving and failed_recving both (nixl/base_worker.py:2880-2889, 2991@5df63a72), and the
+// finished_recving and failed_recving both (nixl/base_worker.py:3467-3476, 3584@0fda86a3), and the
 // scheduler's kv_load_failure_policy decides what follows: "fail" (the default) finishes the
 // request as an error, which the simulator sees in a result; "recompute" recomputes its prompt here
-// (scheduler.py:2057-2061, 3132-3153, 3341-3354@5df63a72).
+// (scheduler.py:2370-2374, 3684-3705, 3898-3911@0fda86a3).
 func (p *pd) done(id engine.TransferID, ok bool) error {
 	if p == nil {
 		return engine.ErrUnknownTransfer

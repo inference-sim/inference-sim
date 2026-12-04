@@ -183,8 +183,8 @@ func TestResolveRefusalsNameTheIssueOfTheFeature(t *testing.T) {
 		value any
 		issue string
 	}{
-		{"disaggregation_decode_allocation_policy", "prefill_complete", "2351"},
-		{"disaggregation_decode_polling_interval", 4, "2351"},
+		{"disaggregation_decode_allocation_policy", "prefill_complete", "2805"},
+		{"optimistic_prefill_attempts", 2, "2344"},
 		{"disaggregation_decode_retraction_backup", "host_pool", "2352"},
 		{"disaggregation_decode_enable_offload_kvcache", true, "2352"},
 		{"disaggregation_ib_device", "mlx5_0", "2353"},

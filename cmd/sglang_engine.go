@@ -1,12 +1,12 @@
 package cmd
 
 import (
-	"bytes"
 	"fmt"
-	"os"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
+	specmodel "github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/sirupsen/logrus"
@@ -20,7 +20,6 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
 	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 	"github.com/inference-sim/inference-sim/substrate/load"
-	"gopkg.in/yaml.v3"
 
 	sim "github.com/inference-sim/inference-sim/sim"
 
@@ -100,6 +99,9 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	if err != nil {
 		return sglangengine.Pool{}, err
 	}
+	// The kernel registers the coefficients it priced with the run's Data, so the Result's
+	// selected-entry report covers this pool as it covers every engine's (VAL-6).
+	k.RecordSelected(h.data)
 	args, err := sglanglower.Args(pin)
 	if err != nil {
 		return sglangengine.Pool{}, err
@@ -123,7 +125,7 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 		}
 	}
 	if ctx <= 0 {
-		return sglangengine.Pool{}, fmt.Errorf("sglang engine: the model graph states no context window and the engine block no context_length")
+		return sglangengine.Pool{}, fmt.Errorf("sglang engine: the model graph states no context window and the engine block no context_length (inference-sim/inference-sim#2344)")
 	}
 	pool := sglangengine.Pool{
 		Kernel: k, Chip: chip, Model: facts, Args: args,
@@ -134,14 +136,15 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 		// it at the script's end (engine.Request.Output), so the end-of-sequence id is one no script
 		// holds: the first id past the vocabulary.
 		EOSTokenIDs: []int64{int64(in.Model.Global.VocabSize)},
+		Nodes:       in.Deployment.Pools[in.PoolIndex].Nodes, Fabric: fabricName(in.Fabric),
 	}
 	sglangKernels.put(s.Pool, k, pool)
 	return pool, nil
 }
 
-// newSGLangEngine builds one SGLang engine from spec over the run's opened data.
-func newSGLangEngine(spec engine.Spec, data *load.Data) (engine.Engine, error) {
-	return sglangengine.FactoryFor(sglangHost{data: data}).New(spec)
+// sglangFactory is the SGLang engine's factory over the run's opened data.
+func sglangFactory(data *load.Data) engine.Factory {
+	return sglangengine.FactoryFor(sglangHost{data: data})
 }
 
 // sglangEngineRelease is the SGLang release this binary runs, as the SGLang engine records it.
@@ -153,9 +156,9 @@ func sglangEngineRelease() (kind, version, commit string) {
 // rules encode its own release, so the engine's own pin and the kernel-behaviour pin are the same
 // pair (blissglang.Upstream): the release it prices and the tree its rules were ported from.
 //
-// An SGLang pool is colocated only: the engine refuses prefill/decode disaggregation
-// (engines/sglang/core/sglang, Engine.Add, names inference-sim/inference-sim#2351), and Roles is
-// the engine's own declaration of that.
+// An SGLang pool runs colocated or as a prefill/decode pair (inference-sim#2351, v0.22.0); the
+// options of a P/D node that the engine refuses name inference-sim/inference-sim#2805, and Roles
+// is the engine's own declaration of the roles it serves.
 func sglangEngineModel() engineReport {
 	upstream := builtEngines()[engineKindSGLang]
 	return engineReport{
@@ -165,159 +168,6 @@ func sglangEngineModel() engineReport {
 		KernelBehaviourVersion: upstream.Version,
 		KernelBehaviourCommit:  upstream.Commit,
 		Roles:                  sglangengine.Roles(),
-	}
-}
-
-// sglangRealScenario is the SGLang scenario file a run reads its engine from, set once the run's
-// host-side state has been adopted from the scenario's vLLM-form twin (adoptSGLangTwin).
-var sglangRealScenario string
-
-// sglangSpeculation is what the first pool of the run's SGLang scenario states of speculative
-// decoding, read by adoptSGLangTwin: the algorithm, and the draft width (speculative_num_draft_tokens
-// less the verified token, else speculative_num_steps; zero when the block states neither).
-var sglangSpeculation struct {
-	Algorithm string
-	Drafts    int
-}
-
-// engineScenarioPath is the scenario file the engine factory reads: the SGLang scenario when the
-// run adopted one, else the run's scenario.
-func engineScenarioPath() string {
-	if sglangRealScenario != "" {
-		return sglangRealScenario
-	}
-	return filepath.Join(kernelScenarioDir, kernelScenario)
-}
-
-// adoptSGLangTwin points the run's host-side adoption at a twin of the SGLang scenario. The host
-// still takes a deployment's model, hardware, parallelism, the simulated KV store and the host
-// overheads from the vLLM engine's adapter, which decodes only a vLLM engine block. The twin is the same
-// scenario with engine {kind: vllm, version: 0.33.0} and an engine block holding what the adapter
-// requires, max_model_len (the SGLang block's context_length). The engine itself is built from the
-// SGLang scenario (engineScenarioPath), so SGLang's scheduler, KV pool and step pricing decide every
-// step; the twin supplies only the host-side facts and the host overheads' coefficients, which are
-// the registry's and engine-independent. This is a named substitution: any host-side setting the
-// twin resolves by vLLM's rules is vLLM's, not SGLang's.
-func adoptSGLangTwin() error {
-	if sglangRealScenario != "" {
-		return nil
-	}
-	real := filepath.Join(kernelScenarioDir, kernelScenario)
-	sglangSpeculation.Algorithm, sglangSpeculation.Drafts = "", 0
-	raw, err := os.ReadFile(real)
-	if err != nil {
-		return err
-	}
-	var modelName string
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	var out bytes.Buffer
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(2)
-	for {
-		var doc map[string]any
-		if err := dec.Decode(&doc); err != nil {
-			if err.Error() == "EOF" {
-				break
-			}
-			return fmt.Errorf("scenario %s: %w", real, err)
-		}
-		switch doc["kind"] {
-		case "Scenario":
-			doc["engine"] = map[string]any{"kind": "vllm"}
-			modelName, _ = doc["model"].(string)
-		case "Deployment":
-			pools, _ := doc["pools"].([]any)
-			for i, p := range pools {
-				pm, _ := p.(map[string]any)
-				blk, _ := pm["engine"].(map[string]any)
-				if i == 0 {
-					recordSGLangSpeculation(blk)
-				}
-				ctx, ok := blk["context_length"]
-				if !ok {
-					return fmt.Errorf("scenario %s: the SGLang engine block must state context_length: the catalog graph carries no context window (inference-sim/inference-sim#2344)", real)
-				}
-				// The adapter needs a block size for a sparse-MLA model; the twin states SGLang's
-				// page_size when the block does, else 64, the page SGLang resolves for DSA models.
-				page := blk["page_size"]
-				if page == nil {
-					page = 64
-				}
-				twin := map[string]any{"max_model_len": ctx, "block_size": page}
-				// stream_interval is the one engine setting the host itself reads (how many tokens
-				// the API server holds before streaming them); vLLM's and SGLang's field mean the
-				// same, so the twin carries the pool's value.
-				if v, ok := blk["stream_interval"]; ok {
-					twin["stream_interval"] = v
-				}
-				// The vLLM-form twin carries the pool's speculation so the host resolves the run's
-				// acceptance as it does for a deployment that drafts: K is the drafted tokens a step,
-				// speculative_num_steps at top-k 1 (the verify width, speculative_num_draft_tokens, is K+1).
-				// Without it the host sees a pool that drafts nothing and cannot resolve an acceptance.
-				if k := sglangDraftedTokens(blk); k > 0 {
-					sc := sglangTwinSpeculation(blk, k)
-					if sc["method"] == "mtp" {
-						// No drafter checkpoint named by the block: the method is the one the model's
-						// graph states for its own speculator.
-						method, err := sglangTwinSpeculativeMethod(modelName)
-						if err != nil {
-							return fmt.Errorf("scenario %s: %w", real, err)
-						}
-						sc["method"] = method
-					}
-					twin["speculative_config"] = sc
-				}
-				pm["engine"] = twin
-			}
-		}
-		if err := enc.Encode(doc); err != nil {
-			return err
-		}
-	}
-	if err := enc.Close(); err != nil {
-		return err
-	}
-	dir, err := os.MkdirTemp("", "blis-sglang-twin-")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(dir, kernelScenario), out.Bytes(), 0o644); err != nil {
-		return err
-	}
-	// The scenario's companion files (the router's endpoint-picker configuration, the offload
-	// tiers' files) are named relative to its directory, so the twin's directory holds each
-	// of them too, as a link to the file beside the scenario.
-	siblings, err := os.ReadDir(kernelScenarioDir)
-	if err != nil {
-		return err
-	}
-	for _, e := range siblings {
-		if e.Name() == kernelScenario {
-			continue
-		}
-		src, err := filepath.Abs(filepath.Join(kernelScenarioDir, e.Name()))
-		if err != nil {
-			return err
-		}
-		if err := os.Symlink(src, filepath.Join(dir, e.Name())); err != nil {
-			return err
-		}
-	}
-	sglangRealScenario, kernelScenarioDir = real, dir
-	return nil
-}
-
-// recordSGLangSpeculation records the speculative settings of the first pool's SGLang engine block.
-func recordSGLangSpeculation(blk map[string]any) {
-	alg, _ := blk["speculative_algorithm"].(string)
-	if alg == "" {
-		return
-	}
-	sglangSpeculation.Algorithm = alg
-	if n, ok := blk["speculative_num_draft_tokens"].(int); ok && n > 1 {
-		sglangSpeculation.Drafts = n - 1
-	} else if n, ok := blk["speculative_num_steps"].(int); ok {
-		sglangSpeculation.Drafts = n
 	}
 }
 
@@ -427,41 +277,39 @@ func poolMemoryOfSGLang(m sglangengine.PoolMemory) poolMemory {
 	return out
 }
 
-// sglangMemorySection is the open SGLang pool's memory, keyed by the role the Result states it
-// under. The engine refuses P/D disaggregation, so the only pool is the colocated one, and a run
-// reports the first pool it opened. A pool whose memory cannot be split is left out with a
-// warning: the run already sized its engines from the same figures, so this does not happen for a
-// run that started.
-func sglangMemorySection() map[string]poolMemory {
-	indices := sglangKernels.pools()
-	if len(indices) == 0 {
-		return nil
+// sglangRoleOf is the role the Result states the scenario's pool at index i under: the pool's own
+// role, so a prefill pool and a decode pool report apart, and "colocated" for an aggregated pool.
+func sglangRoleOf(i int) string {
+	if i >= 0 && i < len(scenarioShape.Roles) {
+		return string(scenarioShape.Roles[i])
 	}
-	i := indices[0]
-	opened, ok := sglangKernels.pool(i)
-	if !ok {
-		logrus.Warnf("reports.kernel.colocated.memory omitted: sglang pool %d has a kernel but no opened pool", i)
-		return nil
-	}
-	m, err := sglangengine.MemoryOfPool(opened, sglangMemorySpec(i))
-	if err != nil {
-		logrus.Warnf("reports.kernel.colocated.memory omitted: %v", err)
-		return nil
-	}
-	return map[string]poolMemory{string(deployment.RoleColocated): poolMemoryOfSGLang(m)}
+	return string(deployment.RoleColocated)
 }
 
-// sglangTwinSubstitutions are the named gaps between an SGLang run and its scenario that remain
-// while the host adopts its side of the deployment through the vLLM engine's adapter (adoptSGLangTwin).
-// They are stated in the Result beside the pool's kernel evidence, so a point that carries them is
-// not read as priced end to end by SGLang's host.
-func sglangTwinSubstitutions() []sim.Substitution {
-	return []sim.Substitution{
-		{Setting: "host_side_facts", Stated: "the SGLang engine block", Priced: "a vLLM-form twin of the scenario",
-			Reason: "the host takes the model, hardware, parallelism and request-bounding facts through the vLLM engine's adapter, which decodes only a vLLM engine block; the engine itself, its KV pool and its step pricing are SGLang's (inference-sim/inference-sim#2344)"},
-		{Setting: "host_overheads", Stated: "SGLang's API-server and detokenizer path", Priced: "the registry's engine-independent host-overhead coefficients",
-			Reason: "post_decode_fixed_overhead and output_token_processing_time are read from the registry's cost-model-host-overheads set, measured under vLLM's server; no SGLang-specific measurement exists (inference-sim/inference-sim#2344)"},
+// sglangMemorySection is the memory of each SGLang pool the run opened, keyed by the pool's role
+// as the vLLM path keys its pools (prefill and decode for a disaggregated deployment, colocated for
+// an aggregated one). A pool whose memory cannot be split is left out with a warning: the run
+// already sized its engines from the same figures, so this does not happen for a run that started.
+func sglangMemorySection() map[string]poolMemory {
+	out := map[string]poolMemory{}
+	for _, i := range sglangKernels.pools() {
+		role := sglangRoleOf(i)
+		opened, ok := sglangKernels.pool(i)
+		if !ok {
+			logrus.Warnf("reports.kernel.%s.memory omitted: sglang pool %d has a kernel but no opened pool", role, i)
+			continue
+		}
+		m, err := sglangengine.MemoryOfPool(opened, sglangMemorySpec(i))
+		if err != nil {
+			logrus.Warnf("reports.kernel.%s.memory omitted: %v", role, err)
+			continue
+		}
+		out[role] = poolMemoryOfSGLang(m)
 	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // planSubstitutions are the overrides the engine's lowering stated, as machine-readable substitutions on the
@@ -485,7 +333,7 @@ func sglangProvenance(k *latencykernel.Kernel) sim.KernelPoolProvenance {
 		Assumptions:         []kernel.CoefficientOrigin{},
 		SkippedRules:        []string{},
 		SkippedRuleFindings: []sim.RuleFinding{},
-		Substitutions:       append(sglangTwinSubstitutions(), planSubstitutions(k.Resolved().Overrides)...),
+		Substitutions:       planSubstitutions(k.Resolved().Overrides),
 	}
 	origins := k.Provenance()
 	for _, o := range origins {
@@ -503,12 +351,14 @@ func sglangProvenance(k *latencykernel.Kernel) sim.KernelPoolProvenance {
 	return p
 }
 
-// sglangProvenanceByRole is the Result's kernel section for an SGLang run: the colocated pool's
-// SGLang kernel. An SGLang run has one colocated pool (a disaggregated deployment is refused).
+// sglangProvenanceByRole is the Result's kernel section for an SGLang run: each opened pool's own
+// SGLang kernel, under the role of the pool it priced.
 func sglangProvenanceByRole() map[string]sim.KernelPoolProvenance {
 	out := map[string]sim.KernelPoolProvenance{}
 	for _, i := range sglangKernels.pools() {
-		out[string(deployment.RoleColocated)] = sglangProvenance(sglangKernels.get(i))
+		p := sglangProvenance(sglangKernels.get(i))
+		p.EngineAssumptions = assumptionsOfPool(i)
+		out[sglangRoleOf(i)] = p
 	}
 	return out
 }
@@ -525,99 +375,96 @@ func sglangResolutions(dep deployment.Deployment) []result.Resolution {
 	return out
 }
 
-// sglangDraftedTokens is the tokens an SGLang pool drafts a step: speculative_num_draft_tokens - 1
-// (the verify width holds the sampled token and the drafts), else speculative_num_steps, and 0 when
-// the block states no speculation.
-func sglangDraftedTokens(blk map[string]any) int {
-	if _, ok := blk["speculative_algorithm"]; !ok {
-		return 0
-	}
-	asInt := func(v any) int {
-		switch n := v.(type) {
-		case int:
-			return n
-		case int64:
-			return int(n)
-		case float64:
-			return int(n)
-		}
-		return 0
-	}
-	if n := asInt(blk["speculative_num_draft_tokens"]); n > 1 {
-		return n - 1
-	}
-	return asInt(blk["speculative_num_steps"])
-}
-
 // hostKVTier reports whether a pool's offload block names a tier below HBM: HiCache's host tier, which
 // the SGLang engine does not model at this release and refuses by name.
 func hostKVTier(o *deployment.Offload) bool { return o != nil && len(o.Tiers) > 0 }
 
-// sglangTwinSpeculativeMethod is the method the vLLM-form twin names for an SGLang pool that drafts. The
-// twin exists to give the host an acceptance to resolve and the host facts of a drafting deployment, so
-// the method is the one the model's graph states for its drafter ("mtp" when the graph states none).
-// Naming "mtp" for a model whose drafter is DSpark made the vLLM lowering of the twin refuse a V4.1
-// pool by vLLM v0.31.0's rule that V4.1 refuses MTP: a rule of another engine judging an SGLang
-// scenario, which SGLang's own lowering and the kernel are the ones to decide.
-func sglangTwinSpeculativeMethod(modelName string) (string, error) {
-	g, err := mustRunData().Model(modelName)
-	if err != nil {
-		return "", err
-	}
-	if g.Speculator != nil && g.Speculator.Method != "" {
-		return g.Speculator.Method, nil
-	}
-	return "mtp", nil
-}
-
-// sglangTwinSpeculation is the vLLM-form speculative_config the twin states for an SGLang block
-// that drafts k tokens a step. EAGLE and the other algorithms the model's own speculator serves are
-// "mtp", as before. A DSpark or DFlash block names a drafter that is a separate checkpoint, and
-// the drafter's KV layers beside the target's come from that drafter's graph, so the twin states
-// the method and the drafter the block's speculative_draft_model_path names: without it the twin
-// asks the target's graph for a speculator it does not state, and the host refuses the scenario
-// with "a mtp drafter's KV layers ... are not mapped" (#2489).
-func sglangTwinSpeculation(blk map[string]any, k int) map[string]any {
-	sc := map[string]any{"method": "mtp", "num_speculative_tokens": k}
-	alg, _ := blk["speculative_algorithm"].(string)
-	switch strings.ToUpper(alg) {
-	case "DSPARK":
-		sc["method"] = "dspark"
-	case "DFLASH", "DFLASH2":
-		sc["method"] = "dflash"
-	default:
-		return sc
-	}
-	// The drafter is the catalog model whose repository's basename, lower-cased, is the path's
-	// (a catalog drafter is named after its repository; drafter_links.py).
-	if path, _ := blk["speculative_draft_model_path"].(string); path != "" {
-		sc["model"] = strings.ToLower(filepath.Base(path))
-	}
-	return sc
-}
-
-// sglangHostDemand is an Environment that answers what a request asks of the admission queue from the
-// SGLang kernel of the pool, and every other question as the Environment it wraps does. The host
-// still adopts the other host overheads (the per-token output cost and the completion cost) through the
-// vLLM twin (adoptSGLangTwin); the registry states the same value for both engines' code, so they agree.
+// sglangHostDemand is the Environment of an SGLang engine in the host: it answers what a request
+// asks of the admission queue from the pool's SGLang kernel, whose host coefficients are keyed by
+// SGLang's host code (engines/sglang/code_paths.json), and nothing else. The engine opens its
+// own pool's kernel (sglangHost) and starts no transfer at this release, so no other question is
+// asked of the host; one that is says so.
 type sglangHostDemand struct {
-	env.Environment
-	k *latencykernel.Kernel
+	k    *latencykernel.Kernel
+	pool int
 }
+
+var _ env.Environment = sglangHostDemand{}
 
 // HostDemand implements env.Environment.
 func (e sglangHostDemand) HostDemand(_ plan.PoolPlan, promptTokens int) (kernel.HostDemand, error) {
 	return e.k.AdmissionDemand(promptTokens), nil
 }
 
-// sglangHostEnvironment wraps the Environment the host built for an SGLang pool so that the admission
-// demand is priced by the pool's SGLang kernel, whose host coefficients are keyed by SGLang's host
-// code (engines/sglang/code_paths.json), not by the twin's vLLM code. A pool whose kernel the run did
-// not open keeps the Environment it has.
-func sglangHostEnvironment(e env.Environment, pool int) env.Environment {
+// Graph implements env.Environment; it is not answered here.
+func (sglangHostDemand) Graph(string) (*specmodel.Graph, error) {
+	return nil, errHostEnvironment("the model graph")
+}
+
+// Chip implements env.Environment; it is not answered here.
+func (sglangHostDemand) Chip(string) (*hardware.Chip, error) {
+	return nil, errHostEnvironment("the chip")
+}
+
+// Memory implements env.Environment; it is not answered here.
+func (sglangHostDemand) Memory(plan.PoolPlan) (kernel.MemoryBreakdown, error) {
+	return kernel.MemoryBreakdown{}, errHostEnvironment("memory")
+}
+
+// Price implements env.Environment; it is not answered here.
+func (sglangHostDemand) Price(plan.PoolPlan, plan.StepShape) (kernel.StepEstimate, error) {
+	return kernel.StepEstimate{}, errHostEnvironment("a step's price")
+}
+
+// TransferDemand implements env.Environment; it is not answered here.
+func (sglangHostDemand) TransferDemand(plan.PoolPlan, plan.Transfer) (kernel.TransferDemand, error) {
+	return kernel.TransferDemand{}, errHostEnvironment("a transfer")
+}
+
+// Acceptance implements env.Environment; it is not answered here.
+func (sglangHostDemand) Acceptance(string, string, string) (acceptance.Profile, error) {
+	return acceptance.Profile{}, errHostEnvironment("an acceptance profile")
+}
+
+// sglangHostEnvironment is the Environment the host builds for an SGLang pool: its admission
+// demand is priced by the pool's kernel. A pool whose kernel the run did not open has none.
+func sglangHostEnvironment(_ env.Environment, pool int) env.Environment {
 	k := sglangKernels.get(pool)
 	if k == nil {
-		return e
+		return nil
 	}
-	return sglangHostDemand{Environment: e, k: k}
+	return sglangHostDemand{k: k, pool: pool}
+}
+
+// engineScenarioPath is the scenario file the engine factory reads: the run's own scenario.
+func engineScenarioPath() string {
+	return filepath.Join(kernelScenarioDir, kernelScenario)
+}
+
+// sglangDeclaresPDRoles reports whether the SGLang engine declares both the prefill and the decode role
+// (its own Roles): the condition for running its P/D pairs as the push model (pdPushProtocol).
+func sglangDeclaresPDRoles() bool {
+	var prefill, decode bool
+	for _, r := range sglangengine.Roles() {
+		prefill = prefill || r == deployment.RolePrefill
+		decode = decode || r == deployment.RoleDecode
+	}
+	return prefill && decode
+}
+
+// fabricName is the catalog name of the network between a pool's nodes, "" when the scenario names none.
+func fabricName(f *hardware.Fabric) string {
+	if f == nil {
+		return ""
+	}
+	return f.Name
+}
+
+// PeerWriteDemand prices a push of a P/D node's KV to its peer (sim.PeerWritePricer), from the placement of the run's
+// two pools (sglangPD).
+func (e sglangHostDemand) PeerWriteDemand(p plan.PoolPlan, t engine.Transfer, bytes int64) (kernel.TransferDemand, error) {
+	if sglangPD == nil {
+		return kernel.TransferDemand{}, errHostEnvironment("a peer WRITE outside a disaggregated run")
+	}
+	return sglangPD.peerWriteDemand(e.pool, p, t, bytes)
 }

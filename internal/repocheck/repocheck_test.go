@@ -292,3 +292,24 @@ func TestModuleZipIsUnder100MB(t *testing.T) {
 		t.Fatalf("SUB-13: module zip is %d bytes uncompressed, limit %d", size, ModuleZipLimit)
 	}
 }
+
+func TestAnEngineThatImportsTheHostPricerIsFound(t *testing.T) {
+	got := CheckNoEngineImportsHostPricer(mod, []Package{
+		pkg("engines/sglang/sglangengine", "substrate/contracts/engine/host"),
+		pkg("engines/vllm/core", "substrate/contracts/engine"),
+		pkg("sim/cluster", "substrate/contracts/engine/host"),
+	})
+	if len(got) != 1 || got[0].Where != "engines/sglang/sglangengine" {
+		t.Fatalf("want exactly the sglang engine package, got %v", got)
+	}
+}
+
+func TestNoEngineModuleImportsTheHostPricer(t *testing.T) {
+	module, pkgs, err := ListPackages(repoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range CheckNoEngineImportsHostPricer(module, pkgs) {
+		t.Error(v)
+	}
+}

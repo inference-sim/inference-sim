@@ -478,6 +478,30 @@ func TestTheSmallestPoolVLLMStartsServesAFullWindow(t *testing.T) {
 	}
 }
 
+// Under decode context parallelism a block spans block_size x dcp tokens, so the smallest pool vLLM
+// starts with holds a window dcp times longer, and the engine-core start-up check and the scheduler's
+// pool agree on it: the check admits exactly the pools whose spans hold one max_model_len request
+// (FullAttentionSpec.max_memory_usage_bytes divides the length by dcp,
+// vllm/v1/kv_cache_interface.py:643-648@4ba787ec), and a request that fills the window on such a pool
+// is served, where a check that ignored dcp refused the pool and one that divided without the pool
+// holding spans would start an engine a long request waits behind for ever (#2599).
+func TestUnderDecodeContextParallelismTheSmallestPoolHoldsADCPTimesLongerWindow(t *testing.T) {
+	// max_model_len 1024 in 16-token blocks at dcp 8 needs 1024 / 128 = 8 spans, plus the null block.
+	tr := enginetest.TestEngine(t, build(t, "num_gpu_blocks: 9\nmax_model_len: 1024\ndecode_context_parallel_size: 8\n"),
+		arrivals(req("full", 1000, 24)), enginetest.Options{})
+	if f := tr.Finished["full"]; f.Reason != engine.FinishStop || f.OutputTokens != 24 {
+		t.Errorf("full-window request finished %+v, want stop after 24 tokens", f)
+	}
+	if _, err := build(t, "num_gpu_blocks: 8\nmax_model_len: 1024\ndecode_context_parallel_size: 8\n")(); err == nil ||
+		!strings.Contains(err.Error(), "cannot hold one max_model_len") || !strings.Contains(err.Error(), "blocks of 128") {
+		t.Errorf("one span fewer: err %v, want the startup refusal at the 128-token span", err)
+	}
+	// Without DCP the same pool is far too small for the same window.
+	if _, err := build(t, "num_gpu_blocks: 9\nmax_model_len: 1024\n")(); err == nil {
+		t.Error("nine 16-token blocks started a 1024-token window without DCP")
+	}
+}
+
 // One build models one release: any other the spec states is refused, naming both.
 func TestAnotherReleaseIsRefused(t *testing.T) {
 	for _, v := range []string{"0.29.0", "0.31.0", "0.32.0", "0.34.0", ""} {

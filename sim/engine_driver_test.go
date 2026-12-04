@@ -936,3 +936,55 @@ func TestEngineDriver_NotePreemptedRecordsEachTimeAgainstItsRequest(t *testing.T
 		t.Errorf("RequestPreemptions = %v, want %v", d.Metrics.RequestPreemptions, want)
 	}
 }
+
+// refusingEngine is an engine that refuses by name, in the middle of a run, from the first Schedule at or
+// after refuseAt: the state a model refuses, such as SGLang's decode KV exhaustion needing retraction.
+type refusingEngine struct {
+	engine.Engine
+	refuseAt int64
+}
+
+func (r refusingEngine) Schedule(now engine.Time) (engine.Batch, error) {
+	if int64(now) >= r.refuseAt {
+		return engine.Batch{}, fmt.Errorf("%w: decode KV exhaustion needs retraction, which is not modelled", engine.ErrRefused)
+	}
+	return r.Engine.Schedule(now)
+}
+
+// A mid-run refusal records two counts with exact meanings (SIM-23): Held, the requests the engine held when it
+// refused, and Dropped, every request the refusal dropped: those held, and those that arrive after, including
+// one arriving in the same microsecond as the refusal. Each is counted by request, never by timestamp, so
+// Dropped equals the requests dropped as unservable.
+func TestEngineDriver_RefusalCountsHeldAndEveryDroppedRequest(t *testing.T) {
+	eng, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 4, TokenBudget: 64, StepBaseUs: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := NewEngineDriver(refusingEngine{eng, 100}, EngineDriverConfig{Horizon: 1 << 40})
+	sameInstant := false
+	d.OnRequestDone = func(r *Request, at int64) []*Request {
+		// The first request the refusal drops frees its client, whose next request arrives at once: in the
+		// refusal's own microsecond, after the refusal.
+		if sameInstant || r.ID == "late" {
+			return nil
+		}
+		sameInstant = true
+		return []*Request{{ID: "same-instant", InputTokens: tokens(8), OutputTokens: tokens(4), ArrivalTime: at}}
+	}
+	for _, id := range []string{"held-1", "held-2"} {
+		d.InjectArrival(&Request{ID: id, InputTokens: tokens(8), OutputTokens: tokens(4), ArrivalTime: 0})
+	}
+	d.InjectArrival(&Request{ID: "late", InputTokens: tokens(8), OutputTokens: tokens(4), ArrivalTime: 5000})
+	d.Run()
+
+	ref := d.Refusal()
+	if ref == nil {
+		t.Fatal("the engine refused mid-run and the driver recorded no refusal")
+	}
+	if ref.AtUs != 100 || ref.Held != 2 || ref.Dropped != 4 {
+		t.Errorf("refusal = %+v, want AtUs 100, Held 2 (the requests held at the refusal), Dropped 4 (those two, the arrival in the same microsecond and the later one)", *ref)
+	}
+	if d.Metrics.DroppedUnservable != ref.Dropped {
+		t.Errorf("the refusal counts %d dropped requests but %d were dropped as unservable", ref.Dropped, d.Metrics.DroppedUnservable)
+	}
+}

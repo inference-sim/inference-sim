@@ -26,7 +26,7 @@ func withRouting(t *testing.T, scenario string, r *routing.Resolution) *Kernel {
 }
 
 // Without expert parallelism there is no cross-rank term, whatever is supplied, and an
-// expert-parallel run given nothing says in its provenance that it priced the ranks evenly.
+// expert-parallel run given nothing says in its provenance that it priced the busiest rank by the balls-in-bins expectation.
 func TestRoutingImbalanceAppliesOnlyUnderExpertParallelism(t *testing.T) {
 	if k := withRouting(t, "minimax-m25-h200-tp8.yaml", routingValue(2, 2)); k.routing != nil ||
 		k.layout.ExpertWidth > 1 {
@@ -38,8 +38,8 @@ func TestRoutingImbalanceAppliesOnlyUnderExpertParallelism(t *testing.T) {
 	for _, o := range even.Provenance() {
 		if o.Name == "routing_imbalance" {
 			found = true
-			if o.Method != "assumed" || !strings.Contains(o.Scope, "evenly loaded") {
-				t.Errorf("the default is not recorded as an even-load assumption: %+v", o)
+			if o.Method != "assumed" || !strings.Contains(o.Scope, "balls-in-bins") {
+				t.Errorf("the default is not recorded as the balls-in-bins assumption: %+v", o)
 			}
 		}
 	}

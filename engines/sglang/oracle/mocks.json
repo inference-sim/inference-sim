@@ -1,5 +1,5 @@
 {
-  "version": "gpu-mock/13+157ab4c8fb9f",
+  "version": "gpu-mock/14+f57e296a2c55",
   "description": "Every replacement the oracle harness makes in SGLang's code, by kind (gpu, clock, transport, environment, platform, external-service, transcription), with the sites oracle/check_mocks.py finds, and in `covers` the platform reads, clock reads and thread starts each accounts for (oracle/gen_platform_reads.py lists them, FID-1). No entry is a transcription: the event loops run as released.",
   "mocks": [
     {
@@ -94,7 +94,10 @@
         "harness.py:ipc_channels.get_zmq_socket",
         "run_sched.py:req.sampling_params.ignore_eos",
         "run_sched.py:req.priority",
-        "run_sched.py:req.routing_key"
+        "run_sched.py:req.routing_key",
+        "run_pd.py:req.bootstrap_host",
+        "run_pd.py:req.bootstrap_port",
+        "run_pd.py:req.bootstrap_room"
       ]
     },
     {
@@ -136,7 +139,8 @@
       "how": "every SGLANG_* variable of the caller's environment is removed; SGLANG_UNIFIED_RADIX_TREE_CORE_BACKEND=python is set, so the unified radix cache runs its Python tree core (SGL-1; SGLang's default is Rust, python/sglang/srt/environ.py:741@297e54fd). The trace records the variables and the tree-core class, and the runner fails on any other core",
       "sites": [
         "run_scheduler.py:os.environ[]",
-        "run_sched.py:os.environ[]"
+        "run_sched.py:os.environ[]",
+        "run_pd.py:os.environ[]"
       ]
     },
     {
@@ -719,6 +723,38 @@
       "how": "on a CPU SGLang turns the overlap schedule off under speculation (arg_groups/speculative_hook.py:76-86@c4af57ff). The oracle is a CPU only because it has no GPU; the GPU the scenarios stand for runs the speculative overlap loop, which is what a scenario with overlap tests, so oracle/run_sched_spec.py leaves the setting as the scenario gives it.",
       "sites": [
         "run_sched_spec.py:speculative_hook._disable_overlap_schedule_for_cpu"
+      ]
+    },
+    {
+      "symbol": "the scenario KV transport, which stands for the Mooncake backend's classes that get_kv_class imports (python/sglang/srt/disaggregation/utils.py:1061-1073@c4af57ff)",
+      "kind": "transport",
+      "how": "oracle/run_pd.py registers a module of that name whose MooncakeKVManager, MooncakeKVSender, MooncakeKVReceiver and MooncakeKVBootstrapServer are the scenario backend's: subclasses of BaseKVManager, BaseKVSender and BaseKVReceiver (disaggregation/base/conn.py) whose poll() follows the scenario's per-request connect, destination and transfer delays in lock-step rounds, and which record every init, send, send_metadata and poll call. ServerArgs resolves disaggregation_transfer_backend to its default, mooncake, as for a real run; get_kv_class runs unmodified. The backend moves one thing: the prefill metadata-buffer row (the first output token and its companions) into the decode row through the buffer pointers the two managers registered, as the engines write it; KV pages are not moved (the oracle has no KV values). PrefillBootstrapQueue, DecodePreallocQueue, DecodeTransferQueue and every other P/D class are SGLang's own",
+      "sites": [
+        "run_pd.py:sys.modules[]"
+      ]
+    },
+    {
+      "symbol": "sglang.srt.distributed.bootstrap.maybe_init_shared_mooncake_transfer_engine",
+      "kind": "transport",
+      "how": "a PD server on the mooncake backend starts a shared Mooncake transfer engine in Scheduler.__init__ (distributed/bootstrap.py:150); the oracle has no Mooncake library and moves no data, so the start does nothing",
+      "sites": [
+        "run_pd.py:bootstrap.maybe_init_shared_mooncake_transfer_engine"
+      ]
+    },
+    {
+      "symbol": "sglang.srt.distributed.bootstrap.init_parallel_runtime (second Scheduler of a P/D run)",
+      "kind": "environment",
+      "how": "the process builds its torch.distributed WORLD and model-parallel groups once (the guard at distributed/bootstrap.py:99). The first Scheduler's own init_parallel_runtime runs unmodified; the second Scheduler is the same single rank of the same single-rank world (tp=dp=pp=1), so its context takes the group handles the first one recorded instead of building them again",
+      "sites": [
+        "run_pd.py:bootstrap.init_parallel_runtime"
+      ]
+    },
+    {
+      "symbol": "sgl_kernel.kvcacheio whole-layer transfer kernels, as mem_cache/pool_host/mha.py:62-76@c4af57ff imports them",
+      "kind": "gpu",
+      "how": "the decode server's default retraction backup is a HiCache host pool; backing a request up to it and restoring it call these kernels, which copy KV values between device and host. The oracle runs no forward pass and compares no KV value, so each copies nothing (oracle/run_hicache.py does the same for transfer_kv_direct)",
+      "sites": [
+        "run_pd.py:host_mha.?"
       ]
     }
   ]

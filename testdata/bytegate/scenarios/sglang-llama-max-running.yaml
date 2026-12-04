@@ -1,0 +1,23 @@
+# SGLang byte-gate scenario: max_running_requests stated: the router and autoscaler read the batch bound, which the twin takes from vLLM's chip default.
+kind: Scenario
+name: sglang-llama-max-running
+engine: {kind: sglang}
+model: llama-3.1-8b-instruct
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]
+cluster:
+  hardware: h100
+  fabric: ib-400g
+  nodes: 1
+  gpus_per_node: 8
+---
+kind: Deployment
+name: sglang-llama-max-running
+pools:
+  - role: colocated
+    nodes: 1
+    parallel: {tp: 1, pp: 1, dp: 1, enable_expert_parallel: false}
+    engine:
+      mem_fraction_static: 0.85
+      context_length: 8192
+      page_size: 1
+      max_running_requests: 48

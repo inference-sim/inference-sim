@@ -90,16 +90,18 @@ func TestSettingsProvenanceAndPassedSettingsAreGaps(t *testing.T) {
 		t.Errorf("%d no-log and %d not-measured gaps, want %d and 6 settings x %d points",
 			noLog, absent, len(sw.Points), len(sw.Points))
 	}
-	// The listing of what keeps a sweep out of STRICT counts the resolved settings per point:
-	// the four admission settings, resolved by vLLM's rules on every point.
+	// The listing of what keeps a sweep out of STRICT counts the resolved settings per point: the
+	// admission settings vLLM's rules resolve on every point. block_size is not among them with no
+	// log: the engine release is unknown, and the release's default is what the run used (16 before
+	// v0.34, 64 after), so the pin's value stands as a named approximation (reading the size from each run's log is inference-sim/accuracy-dashboard#224).
 	rs := AssessCoverage(&Corpus{Sweeps: []Sweep{sw}}, Config{Repos: testRepos()}).ResolvedSettings(sw)
-	for _, k := range []string{"max_num_seqs", "max_num_batched_tokens", "block_size", "enable_prefix_caching"} {
+	for _, k := range []string{"max_num_seqs", "max_num_batched_tokens", "enable_prefix_caching"} {
 		if rs[k] != len(sw.Points) {
 			t.Errorf("ResolvedSettings[%s] = %d, want %d: %v", k, rs[k], len(sw.Points), rs)
 		}
 	}
-	if len(rs) != 4 {
-		t.Errorf("ResolvedSettings lists %v; only the four admission settings resolve here", rs)
+	if len(rs) != 3 {
+		t.Errorf("ResolvedSettings lists %v; only the three admission settings resolve here", rs)
 	}
 
 	var ps PointSettings

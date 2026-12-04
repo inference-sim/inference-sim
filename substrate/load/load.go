@@ -235,11 +235,12 @@ func refuse(source string, problems []dataset.Problem) error {
 }
 
 // catalogRules are the catalog's data patterns. Inside the data directories, each model's
-// config.json is ignored by name, and so is everything under ledger/, which names no data
+// config.json (or config.json.gz) is ignored by name, and so is everything under ledger/, which names no data
 // directory (design §3.3, §10.2).
 func catalogRules() rules {
 	return rules{patterns: substrate.CatalogPatterns, ignored: func(rel string) bool {
-		if path.Base(rel) == "config.json" && path.Dir(path.Dir(rel)) == "models" {
+		// A config.json over 1 MB is committed as config.json.gz (SUB-13); it is no more data than the plain file.
+		if (path.Base(rel) == "config.json" || path.Base(rel) == "config.json.gz") && path.Dir(path.Dir(rel)) == "models" {
 			return true
 		}
 		return rel == "ledger" || strings.HasPrefix(rel, "ledger/")

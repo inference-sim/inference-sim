@@ -80,6 +80,7 @@ engram_config:
 dcp_comm_backend: ag_rs
 dcp_q_replicate: true
 cp_kv_cache_interleave_size: 2
+dcp_kv_cache_interleave_size: 2
 env:
     A_B: two
     VLLM_X: "1"

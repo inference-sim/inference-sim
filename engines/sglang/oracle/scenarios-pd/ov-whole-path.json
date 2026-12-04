@@ -1,0 +1,63 @@
+{
+ "description": "Overlap scheduling (event_loop_overlap_disagg_*): One request through the whole default path with every delay on: the bootstrap handshake takes 1 round, the decode destination reaches prefill after 1 round and the KV transfer takes 2 rounds.",
+ "model": "Qwen/Qwen2.5-0.5B-Instruct",
+ "seed": 0,
+ "vocab_size": 151936,
+ "sampled_token": 13,
+ "device_memory_gib": 80,
+ "step_seconds": 0.01,
+ "overlap": true,
+ "max_steps": 200,
+ "prefill": {
+  "page_size": 1,
+  "max_total_tokens": 256,
+  "max_running_requests": 8,
+  "chunked_prefill_size": 64,
+  "schedule_policy": "fcfs",
+  "disable_radix_cache": false
+ },
+ "decode": {
+  "page_size": 1,
+  "max_total_tokens": 256,
+  "max_running_requests": 8,
+  "schedule_policy": "fcfs",
+  "server_args": {
+   "num_reserved_decode_tokens": 8
+  }
+ },
+ "requests": [
+  {
+   "rid": "a",
+   "arrival_step": 0,
+   "prompt": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112,
+    113,
+    114,
+    115,
+    116,
+    117,
+    118,
+    119,
+    120
+   ],
+   "max_new_tokens": 6,
+   "bootstrap_room": 11,
+   "backend": {
+    "connect_delay": 1,
+    "dest_delay": 1,
+    "transfer_delay": 2
+   }
+  }
+ ]
+}

@@ -127,7 +127,7 @@ var matrixClasses = []matrixClass{
 		why: "the tensor-parallel size does not divide the head count"},
 	{id: "sglang_pd_not_modelled", re: regexp.MustCompile(`prefill/decode disaggregation is not modelled yet \(inference-sim/(?:blis-sglang|inference-sim)#\d+\)`), defect: true,
 		why: "the SGLang engine does not model prefill/decode disaggregation"},
-	{id: "sglang_pd_not_placeable", re: regexp.MustCompile(`the engine does not implement engine\.Placeable`), defect: true, issue: "inference-sim/inference-sim#2351",
+	{id: "sglang_pd_not_placeable", re: regexp.MustCompile(`the engine does not implement engine\.Placeable`), defect: true, issue: "inference-sim/inference-sim#2805",
 		why: "the SGLang engine does not model prefill/decode disaggregation, so a pool of several nodes is refused at placement before a request is"},
 	{id: "sglang_not_lowered", re: regexp.MustCompile(`\(inference-sim/(?:blis-sglang|inference-sim)#\d+\)`), defect: true,
 		why: "the SGLang engine does not lower this architecture, chip or setting"},
@@ -214,6 +214,11 @@ func matrixScenario(c matrixCell) (name, doc string) {
 		engine = fmt.Sprintf("    engine:\n      block_size: %d\n      max_num_batched_tokens: 8192\n      max_num_seqs: 256\n      max_model_len: %d\n      gpu_memory_utilization: 0.9\n      compilation_config: {cudagraph_mode: PIECEWISE}\n", c.BlockSize, matrixMaxModelLen)
 	default:
 		engine = fmt.Sprintf("    engine:\n      mem_fraction_static: 0.85\n      context_length: %d\n", matrixMaxModelLen)
+		if c.Mode != "agg" {
+			// llm-d runs SGLang's P/D over NIXL (its guide's --disaggregation-transfer-backend nixl); SGLang's own
+			// default, mooncake, is refused until inference-sim/inference-sim#2446.
+			engine += "      disaggregation_transfer_backend: nixl\n"
+		}
 	}
 	parallel := fmt.Sprintf("    parallel: {tp: %d, pp: 1, dp: 1, enable_expert_parallel: false}\n", c.TP)
 	var pools, tail string
@@ -879,8 +884,8 @@ func TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason(t *testing.T) 
 
 func TestClusterMatrix_ReadsAnEngineRefusalOfARequest(t *testing.T) {
 	for _, tc := range []struct{ line, reason, issue string }{
-		{`time="2026-11-20T16:12:07-05:00" level=warning msg="dropping request request_1_prefill: the engine refused it: sglang: prefill/decode disaggregation is not modelled yet (inference-sim/inference-sim#2351): request request_1_prefill"` + "\n",
-			"sglang: prefill/decode disaggregation is not modelled yet (inference-sim/inference-sim#2351)", "inference-sim/inference-sim#2351"},
+		{`time="2026-11-20T16:12:07-05:00" level=warning msg="dropping request request_1_prefill: the engine refused it: sglang: prefill/decode disaggregation is not modelled yet (inference-sim/inference-sim#2805): request request_1_prefill"` + "\n",
+			"sglang: prefill/decode disaggregation is not modelled yet (inference-sim/inference-sim#2805)", "inference-sim/inference-sim#2805"},
 		{`time="2026-11-20T18:20:38-05:00" level=warning msg="dropping request request_0: the engine refused it: refused: sched: a prompt token outside the vocabulary is not modelled (inference-sim/inference-sim#2346)"` + "\n",
 			"refused: sched: a prompt token outside the vocabulary is not modelled (inference-sim/inference-sim#2346)", "inference-sim/inference-sim#2346"},
 	} {

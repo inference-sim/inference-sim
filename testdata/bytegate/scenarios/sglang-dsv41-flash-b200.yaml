@@ -1,0 +1,19 @@
+# DeepSeek-V4.1-Flash under SGLang on a b200, tp 8: a DeepSeek-family cell that is refused. Today vLLM's block rule refuses it (block_size 64 is not a multiple of 256); SGLang's own reason is that the architecture is not lowered (inference-sim/inference-sim#2344).
+kind: Scenario
+name: sglang-dsv41-flash-b200
+engine: {kind: sglang}
+model: deepseek-v4.1-flash
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]
+cluster:
+  hardware: b200
+  fabric: ib-400g
+  nodes: 1
+  gpus_per_node: 8
+---
+kind: Deployment
+name: sglang-dsv41-flash-b200
+pools:
+  - role: colocated
+    nodes: 1
+    parallel: {tp: 8, pp: 1, dp: 1, enable_expert_parallel: false}
+    engine: {mem_fraction_static: 0.85, context_length: 4096}

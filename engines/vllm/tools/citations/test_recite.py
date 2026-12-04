@@ -119,6 +119,8 @@ class ReciteTest(unittest.TestCase):
         cls.repo = cls.tmp.name
         git(cls.repo, "init", "-q")
         cls.old = commit(cls.repo, OLD)
+        # A middle release: OLD's sched.py under one more leading line, so every line of it is one later.
+        cls.mid = commit(cls.repo, dict(OLD, **{"vllm/core/sched.py": "# a leading line\n" + textwrap.dedent(OLD["vllm/core/sched.py"])}))
         cls.new = commit(cls.repo, NEW)
         recite.MOVED["vllm/core/utils.py"] = ["vllm/core/planning.py"]
 
@@ -127,9 +129,10 @@ class ReciteTest(unittest.TestCase):
         cls.tmp.cleanup()
 
     def run_on(self, text):
-        old, new = recite.Tree(self.repo, self.old), recite.Tree(self.repo, self.new)
+        olds = {c[:8]: recite.Tree(self.repo, c) for c in (self.old, self.mid)}
+        new = recite.Tree(self.repo, self.new)
         report = []
-        out, n = recite.process("x.go", text, old, new, self.old[:8], self.new[:8], report)
+        out, n = recite.process("x.go", text, olds, new, self.new[:8], report)
         return out, n, report
 
     def test_a_citation_whose_lines_shifted_is_moved_to_the_new_lines(self):
@@ -166,6 +169,33 @@ class ReciteTest(unittest.TestCase):
         out, n, report = self.run_on(text)
         self.assertEqual((out, n), (text, 0))
         self.assertTrue(any("bare citation moved" in r[4] for r in report), report)
+
+    def test_a_paragraph_citing_two_old_commits_moves_each_citation_from_its_own(self):
+        # The same two lines are 6-7 at the older commit and 7-8 at the middle one; both are 10-11 at the new.
+        text = "// the loop (vllm/core/sched.py:7-8@%s; again sched.py:6-7@%s).\n" % (self.mid[:8], self.old[:8])
+        out, n, _ = self.run_on(text)
+        self.assertEqual(n, 1)
+        self.assertEqual(out, "// the loop (vllm/core/sched.py:10-11@%s; again sched.py:10-11@%s).\n" % (self.new[:8], self.new[:8]))
+
+    def test_an_untagged_citation_takes_the_next_tag_in_its_paragraph(self):
+        text = "// the loop (vllm/core/sched.py:7-8, then :8@%s).\n" % self.mid[:8]
+        out, n, _ = self.run_on(text)
+        self.assertEqual(n, 1)
+        self.assertEqual(out, "// the loop (vllm/core/sched.py:10-11, then :11@%s).\n" % self.new[:8])
+
+    def test_a_basename_naming_two_files_takes_the_default_file(self):
+        # sched.py exists twice at the old commit; with no full path near it, the default decides.
+        saved = dict(recite.DEFAULT_FILE)
+        try:
+            recite.DEFAULT_FILE["sched.py"] = "vllm/core/sched.py"
+            tree = recite.Tree(self.repo, self.old)
+            tree.files = tree.files | {"vllm/other/sched.py"}
+            self.assertEqual(recite.context_path("sched.py", [], [], [], tree), "vllm/core/sched.py")
+            recite.DEFAULT_FILE.pop("sched.py")
+            self.assertIsNone(recite.context_path("sched.py", [], [], [], tree))
+        finally:
+            recite.DEFAULT_FILE.clear()
+            recite.DEFAULT_FILE.update(saved)
 
     def test_a_paragraph_that_also_cites_another_release_is_left_for_review(self):
         text = "// (vllm/core/sched.py:6@%s; compare sched.py:6@v0.31.0).\n" % self.old[:8]

@@ -8,12 +8,12 @@ package tiering
 import "fmt"
 
 // Bucket is the object store an obj tier's store_config names (bucket and endpoint_override,
-// obj/config.py:18-25@4ba787ec). Two instances whose obj tiers name the same bucket share one
+// obj/config.py:42-49@0fda86a3). Two instances whose obj tiers name the same bucket share one
 // Bucket, which is how vLLM shares KV between them through an object store. An object exists once
 // a WRITE that put it has finished.
 //
 // The tier reaches the bucket only through NIXL's OBJ backend, which reports each transfer as a
-// whole (obj/manager.py:393-398): Write puts every object of one transfer or none, and Read is
+// whole (obj/manager.py:432-437): Write puts every object of one transfer or none, and Read is
 // whether every object of one transfer is present.
 type Bucket interface {
 	Exists(key string) bool

@@ -17,9 +17,9 @@
   }
  },
  "provenance": {
-  "blis_vllm_commit": "e299646714d8134a0eea8409fa6ebeafd9e1af37",
+  "blis_vllm_commit": "75c60d4b4b3427f0f6955d86a182f7d524155f41",
   "lockfile_sha256": "b506453042a0cc429fbcc68423217b73f3facb3894490cd7178930b4760a260b",
-  "mock_version": "gpu-mock/9+2ee0b3b47a9c",
+  "mock_version": "gpu-mock/10+e852b1959401",
   "mocks": [
    "vllm.v1.outputs.ModelRunnerOutput",
    "tests.v1.core.utils.create_scheduler",
@@ -35,6 +35,7 @@
    "KV event publisher",
    "tests.v1.core.utils.KVCacheConfig",
    "tests.v1.core.utils.CacheConfig",
+   "tests.v1.core.utils.ParallelConfig",
    "vllm.v1.executor.abstract.Executor",
    "EngineCore construction",
    "vllm.platforms.cpu async override",
@@ -57,9 +58,9 @@
   "model": "facebook/opt-125m",
   "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
   "oracle_inputs": {
-   "oracle/mocks.json": "9521f9f69e212f249e79b33614003c43dea5642e45499afa48b893737fc49f9b",
+   "oracle/mocks.json": "4126183cd3b79f9b0e65edf9bc83ea57ed622d27dcfed30c3e0da3fb283afa50",
    "oracle/requirements.lock": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
-   "oracle/run_scheduler.py": "8aeea68a1dce3a32b9b8458ce710812c7851769e67bc3cc28414750054916b3a",
+   "oracle/run_scheduler.py": "2ff07b88baf6950be94bb78bda03c5915cfe49ca06a58be0d8b1828101557b6a",
    "oracle/scenarios/spec-mtp-multi.json": "92221ab4f7989687dfffed870b0994bb467890c9f494a628e3662a46ad5c7515"
   },
   "platform": "linux-x86_64",

@@ -115,11 +115,21 @@ func (v *Value) Validate() *validate.Problems {
 // Validate checks a scenario pin: exactly one of a set name and a value.
 func (pin *Pin) Validate() *validate.Problems {
 	p := &validate.Problems{}
+	stated := 0
+	for _, s := range []bool{pin.Profiles != "", pin.Value != nil, pin.Estimate != ""} {
+		if s {
+			stated++
+		}
+	}
 	switch {
-	case pin.Profiles == "" && pin.Value == nil:
-		p.Errorf("a pin names a profile set or states a value")
-	case pin.Profiles != "" && pin.Value != nil:
-		p.Errorf("a pin names a profile set or states a value, not both")
+	case stated == 0:
+		p.Errorf("a pin names a profile set, states a value or names an estimate")
+	case stated > 1:
+		p.Errorf("a pin names a profile set, states a value or names an estimate, only one of them")
+	case pin.Estimate != "" && pin.Estimate != EstimateBallsInBins:
+		p.Field("estimate", "%q is not an estimate; the only one is %q", pin.Estimate, EstimateBallsInBins)
+	case pin.Estimate != "" && pin.FallbackCategory != "":
+		p.Field("fallback_category", "applies to a named set, not to an estimate")
 	case pin.Value != nil && pin.FallbackCategory != "":
 		p.Field("fallback_category", "applies to a named set, not to a value")
 	case pin.Value != nil:

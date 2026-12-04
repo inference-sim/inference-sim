@@ -25,9 +25,11 @@
 package offloading
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -217,7 +219,7 @@ type loadRange struct {
 	key    Key
 }
 
-// LookupResult is LookupResult (vllm/v1/kv_offload/base.py:121-127@4ba787ec).
+// LookupResult is LookupResult (vllm/v1/kv_offload/base.py:155-161@0fda86a3).
 type LookupResult int
 
 const (
@@ -230,7 +232,7 @@ const (
 	Retry
 )
 
-// Policy is OffloadPolicy (base.py:130-137@4ba787ec).
+// Policy is OffloadPolicy (base.py:174-181@0fda86a3).
 type Policy int
 
 const (
@@ -240,7 +242,7 @@ const (
 	RequestLevel
 )
 
-// ScheduleEnd is ScheduleEndContext (base.py:144-150@4ba787ec): the requests a step scheduled
+// ScheduleEnd is ScheduleEndContext (base.py:188-194@0fda86a3): the requests a step scheduled
 // for the first time, and those it preempted.
 type ScheduleEnd struct {
 	NewReqIDs, PreemptedReqIDs []string
@@ -615,7 +617,7 @@ func (s *Scheduler) MatchedTokensOrDefer(r *sched.Request, local int) (int, bool
 	return n, n > 0, false
 }
 
-// prefixLookup is _maximal_prefix_lookup (scheduler.py:773-803@4ba787ec): the leading run of
+// prefixLookup is _maximal_prefix_lookup (scheduler.py:435-465@0fda86a3): the leading run of
 // hits; deferred if one is still being stored (HIT_PENDING) or the manager has not resolved one
 // (RETRY). A RETRY is not a hit, and the scan goes on past it, so the manager is asked about
 // every key up to the first miss and can start each one's lookup.
@@ -637,7 +639,7 @@ func (s *Scheduler) prefixLookup(keys []Key, a *Access) (int, bool) {
 	return n, deferred
 }
 
-// windowLookup is _sliding_window_lookup (scheduler.py:805-847@4ba787ec): scanning from the
+// windowLookup is _sliding_window_lookup (scheduler.py:467-509@0fda86a3): scanning from the
 // end, the end index of the last run of window consecutive hits, the first run allowed a larger
 // window; deferred when a pending chunk is in the run found, or when the manager answered RETRY
 // for any key scanned. A RETRY breaks the run as a miss does, and the scan goes on past it.
@@ -1463,16 +1465,10 @@ func (s *Scheduler) ExternalHitSources(r *sched.Request, external int) map[strin
 		src := s.manager.LoadSource(lr.key, st.access)
 		edges = append(edges, edge{lo, 1, src}, edge{hi, -1, src})
 	}
-	sort.SliceStable(edges, func(i, j int) bool {
-		a, b := edges[i], edges[j]
-		if a.at != b.at {
-			return a.at < b.at
-		}
-		if a.delta != b.delta {
-			return a.delta < b.delta
-		}
-		return sourceRank(a.src) < sourceRank(b.src)
-	})
+	// The sweep below reads the active sources only at the first edge of a new position, before
+	// that position's edges are applied, and their sum there does not depend on their order, so
+	// the edges need ordering by position alone.
+	slices.SortFunc(edges, func(a, b edge) int { return cmp.Compare(a.at, b.at) })
 	active := map[string]int{}
 	pos := start
 	for _, e := range edges {

@@ -120,28 +120,29 @@ jobs:
           cat groups.txt
           cat groups.txt >> "$GITHUB_OUTPUT"
 
-      # Where the heavy jobs run, decided once for every job that reads it. A job marked large (or an
-      # oracle job) runs on the self-hosted scale set CI_RUNS_ON_LARGE (CI_RUNS_ON_ORACLE) names
-      # (k8s/ci) whenever that variable is set, for a fork's pull request too: a maintainer approves
+      # Where the heavy jobs run, decided once for every job that reads it (scripts/ci-runners.sh).
+      # A job marked large (or an oracle job) runs on the self-hosted scale set CI_RUNS_ON_LARGE
+      # (CI_RUNS_ON_ORACLE) names (k8s/ci) whenever that variable is set. The worker counts only the
+      # large pods can afford come from the same decision, so a hosted job never gets them. Every
+      # other job but this one, required and cache-warm's arm64 entry runs on the scale set
+      # CI_RUNS_ON_SMALL names (a dispatch's runner_small input first), whose pods are the size of
+      # a hosted runner, so the jobs leave the account's limit of 20 hosted jobs at once; with it
+      # unset they run hosted. A fork's pull request does not see the variables (GitHub passes them
+      # to no fork's run, #2793), so it runs hosted unless its author is on the list in
+      # scripts/ci-runners.sh, which then names the scale sets itself. The list is a default, not a
+      # security boundary: the pull request runs its own copy of the script. A maintainer approves
       # every outside contributor's workflow run before it starts, and the pods' isolation (k8s/ci)
-      # protects the cluster. The worker counts only the large pods can afford come from the same
-      # decision, so a hosted job never gets them. Every other job but this one, required and
-      # cache-warm's arm64 entry runs on the scale set CI_RUNS_ON_SMALL names (a dispatch's
-      # runner_small input first), whose pods are the size of a hosted runner, so the jobs leave the
-      # account's limit of 20 hosted jobs at once; with it unset they run hosted.
+      # protects the cluster.
       - name: Runners the jobs use
         id: runners
         env:
           LARGE: ${{ vars.CI_RUNS_ON_LARGE }}
           ORACLE: ${{ vars.CI_RUNS_ON_ORACLE }}
           SMALL: ${{ inputs.runner_small || vars.CI_RUNS_ON_SMALL }}
-        run: |
-          set -euo pipefail
-          for v in "$LARGE" "$ORACLE" "$SMALL"; do
-            [[ "$v" =~ ^[A-Za-z0-9._-]*$ ]] || { echo "a CI_RUNS_ON_* variable is not a runner label: $v"; exit 1; }
-          done
-          { echo "large=$LARGE"; echo "oracle=$ORACLE"; echo "small=$SMALL"; echo "large-workers=${LARGE:+6}"; } >> "$GITHUB_OUTPUT"
-          echo "large jobs: ${LARGE:-ubuntu-latest}; oracle jobs: ${ORACLE:-ubuntu-latest}; other jobs: ${SMALL:-ubuntu-latest}"
+          EVENT: ${{ github.event_name }}
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: scripts/ci-runners.sh >> "$GITHUB_OUTPUT"
 
   build:
     name: "build"
@@ -399,8 +400,11 @@ jobs:
   # The salt in an entry (scripts/ci-shard.sh, CI_SHARD_SALT) only spreads the few slow tests of a
   # package over its shards; the partition is exact for any salt.
   # CI_SHARD_SOLO (an entry's solo) gives a test a shard of its own, the last; the other tests are
-  # hashed over the rest, so cmd's salt still spreads them over shards 1 to 4. A large entry runs
-  # on the self-hosted scale set, as in the test job.
+  # dealt over the rest. CI_SHARD_DURATIONS (an entry's durations) names a file of recorded test
+  # times: those tests are dealt longest first onto the least-loaded shard, and only the tests it
+  # does not name are hashed with the salt. cmd uses one (.github/ci-durations/cmd.tsv): hashed
+  # alone, its five slowest tests fell in shard 3/4, which ran 7.8 to 10.3 min while the others
+  # ran 4 to 7 (#2793). A large entry runs on the self-hosted scale set, as in the test job.
   test-shards:
     needs: changes
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
@@ -413,12 +417,12 @@ jobs:
         include:
           - { name: "workload shard 1/2", group: workload, packages: "./sim/workload", timeout: "10m", salt: "s5:", flag: workload, shard: 1, shards: 2 }
           - { name: "workload shard 2/2", group: workload, packages: "./sim/workload", timeout: "10m", salt: "s5:", flag: workload, shard: 2, shards: 2 }
-          - { name: "cmd shard 1/4", group: cmd, packages: "./cmd", timeout: "15m", salt: "s8:", flag: cmd, shard: 1, shards: 5, solo: TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason }
-          - { name: "cmd shard 2/4", group: cmd, packages: "./cmd", timeout: "15m", salt: "s8:", flag: cmd, shard: 2, shards: 5, solo: TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason }
-          - { name: "cmd shard 3/4", group: cmd, packages: "./cmd", timeout: "15m", salt: "s8:", flag: cmd, shard: 3, shards: 5, solo: TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason }
-          - { name: "cmd shard 4/4", group: cmd, packages: "./cmd", timeout: "15m", salt: "s8:", flag: cmd, shard: 4, shards: 5, solo: TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason }
+          - { name: "cmd shard 1/4", group: cmd, packages: "./cmd", timeout: "15m", salt: "s8:", durations: .github/ci-durations/cmd.tsv, flag: cmd, shard: 1, shards: 5, solo: TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason }
+          - { name: "cmd shard 2/4", group: cmd, packages: "./cmd", timeout: "15m", salt: "s8:", durations: .github/ci-durations/cmd.tsv, flag: cmd, shard: 2, shards: 5, solo: TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason }
+          - { name: "cmd shard 3/4", group: cmd, packages: "./cmd", timeout: "15m", salt: "s8:", durations: .github/ci-durations/cmd.tsv, flag: cmd, shard: 3, shards: 5, solo: TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason }
+          - { name: "cmd shard 4/4", group: cmd, packages: "./cmd", timeout: "15m", salt: "s8:", durations: .github/ci-durations/cmd.tsv, flag: cmd, shard: 4, shards: 5, solo: TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason }
           # The support-matrix test simulates every cell on BLIS_CLUSTER_MATRIX_WORKERS workers.
-          - { name: "cmd cluster matrix", group: cmd, packages: "./cmd", timeout: "15m", salt: "s8:", flag: cmd, shard: 5, shards: 5, solo: TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason, large: true }
+          - { name: "cmd cluster matrix", group: cmd, packages: "./cmd", timeout: "15m", salt: "s8:", durations: .github/ci-durations/cmd.tsv, flag: cmd, shard: 5, shards: 5, solo: TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason, large: true }
           # The kernel model's tests, by name (the salt spreads its slowest few over the three).
           - { name: "kernelmodel shard 1/3", group: kernelmodel, packages: "./engines/vllm/core/kernelmodel", timeout: "15m", salt: "s47:", flag: vllm, shard: 1, shards: 3 }
           - { name: "kernelmodel shard 2/3", group: kernelmodel, packages: "./engines/vllm/core/kernelmodel", timeout: "15m", salt: "s47:", flag: vllm, shard: 2, shards: 3 }
@@ -478,6 +482,8 @@ jobs:
         env:
           CI_SHARD_SALT: ${{ matrix.salt }}
           CI_SHARD_SOLO: ${{ matrix.solo }}
+          # Empty for an entry without durations, which ci-shard.sh reads as no recorded times.
+          CI_SHARD_DURATIONS: ${{ matrix.durations }}
           # Read only by cmd's support-matrix test; unset, it uses three workers.
           BLIS_CLUSTER_MATRIX_WORKERS: ${{ (matrix.large && needs.changes.outputs.large-workers) || '' }}
           # The heavy legs build and run a 120 MB test binary that re-executes itself; two
@@ -1337,7 +1343,10 @@ jobs:
       # The upgrade report (design 12.4) over synthetic trees. engines/upgrade is a path no class of
       # scripts/ci-changes.sh names, so a change there runs every group, this one included.
       - name: The upgrade report's tests
-        run: python3 -I engines/upgrade/test_upgrade_report.py
+        run: |
+          set -euo pipefail
+          python3 -I engines/upgrade/test_upgrade_report.py
+          python3 -I engines/vllm/tools/reversion/test_reversion.py
 
   # The race detector over the packages of the vLLM engine that start goroutines. The guard fails
   # when a package with a concurrency primitive is in neither the raced list nor EXCLUDED, so a

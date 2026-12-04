@@ -238,6 +238,22 @@ func vllmDefaultGPUMemUtil(version string) (float64, bool) {
 	return vllmGPUMemUtilBefore020, true
 }
 
+// vllmBlockDefault16 reports whether an engine of this version defaulted block_size from 16, as
+// every release through v0.33 did, rather than from the 64 the pin's commit has; false for a
+// release from v0.34. The second result is false when the version is unknown or unparseable.
+func vllmBlockDefault16(version string) (before, known bool) {
+	parts := strings.SplitN(version, ".", 3)
+	if len(parts) < 2 {
+		return false, false
+	}
+	major, err1 := strconv.Atoi(parts[0])
+	minor, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil {
+		return false, false
+	}
+	return major == 0 && minor < 34, true
+}
+
 // resolveAdmission picks each setting from the strongest source available for this point.
 //
 // Measured first, because that is what the engine ran. vLLM's own resolution second, for a
@@ -246,8 +262,9 @@ func vllmDefaultGPUMemUtil(version string) (float64, bool) {
 // practice means the non-vLLM sweeps where no log exists.
 //
 // stated is what the scenario's pool states (build.StatedRunSettings): the vLLM engine reads the
-// engine block, so this names none of its fields.
-func resolveAdmission(sw Sweep, concurrency int, stated build.RunSettings,
+// engine block, so this names none of its fields. block is what it says of block_size
+// (build.StatedBlockSize), which decides how an unpassed one resolves.
+func resolveAdmission(sw Sweep, concurrency int, stated build.RunSettings, block build.BlockSizeStatement,
 	dep kernelmodel.Deployment, set *EngineSettingSet) PointConfig {
 	a := PointConfig{
 		MaxNumSeqs:          stated.MaxNumSeqs,
@@ -279,6 +296,32 @@ func resolveAdmission(sw Sweep, concurrency int, stated build.RunSettings,
 		version = p.Resolved.EngineVersion
 	}
 
+	// An unpassed block_size is the default of the release the run ran, which changed from 16 to
+	// 64 after v0.33.0 (CacheConfig.DEFAULT_BLOCK_SIZE), so the pin's resolution is not the run's
+	// for an older release (#2678). A scenario that states the size keeps it. An unstated one takes
+	// the size the recorded release selects when the point's release predates the change; a
+	// release at or after it takes the pin's. Where the release is unknown, or the recorded
+	// selection is not resolved for this deployment (a hybrid model, a combination the oracle does
+	// not run), the pin's value stands and is named as the scenario's, a substitution a reader sees
+	// in the gaps, never presented as resolved.
+	resolveBlockSize := func() {
+		if block.Stated {
+			a.BlockFrom = SourceResolved
+			return
+		}
+		before, known := vllmBlockDefault16(version)
+		switch {
+		case !known:
+			a.BlockFrom = SourceScenario
+		case !before:
+			a.BlockFrom = SourceResolved
+		case block.AsRecorded > 0:
+			a.BlockSize, a.BlockFrom = block.AsRecorded, SourceResolved
+		default:
+			a.BlockFrom = SourceScenario
+		}
+	}
+
 	// What a setting falls back to when the run did not pass it. Factored out because it
 	// applies in two places that are easy to let drift: a point with a log that omits one
 	// field, and a point with no log at all.
@@ -292,10 +335,7 @@ func resolveAdmission(sw Sweep, concurrency int, stated build.RunSettings,
 		if fallback.MaxNumBatchedTokens > 0 {
 			a.MaxNumBatchedTokens, a.TokensFrom = fallback.MaxNumBatchedTokens, SourceResolved
 		}
-		// vLLM's CacheConfig.DEFAULT_BLOCK_SIZE is 16, which is what the scenarios already
-		// carry, so an unpassed block size needs no substitution. Recorded as resolved
-		// rather than scenario because the agreement is a fact about vLLM, not a coincidence.
-		a.BlockFrom = SourceResolved
+		resolveBlockSize()
 		// vLLM caches unless told not to.
 		a.PrefixCachingDisabled, a.PrefixFrom = false, SourceResolved
 		// ParallelConfig.enable_expert_parallel defaults to False (vllm/config/parallel.py,

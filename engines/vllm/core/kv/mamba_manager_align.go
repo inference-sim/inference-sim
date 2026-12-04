@@ -37,7 +37,7 @@ import (
 //     connector asks for them (Manager.OfferBoundaryStates): they feed the connector and change
 //     no block table. _producer_partial_tail_reqs and finalize_partial_tail_offload belong to the
 //     partial-tail path, which is not ported (see the next paragraph).
-//   - DCP = PCP = 1 (:1458-1459).
+//   - DCP = PCP = 1 (:1458-1459); a Mamba group beside DCP is refused (inference-sim#2799).
 //
 // Not ported, refused by name: fine-grained partial hash hits (the coordinator's
 // enable_partial_hash_hits, kv_cache_coordinator.py:684-706, which lowers
@@ -135,7 +135,7 @@ func newMambaAlign(pool *Pool, g *group, cfg mambaAlignConfig) (*mambaAlign, err
 	}
 	if g.blockSize > cfg.HashBlockSize {
 		return nil, fmt.Errorf("kv: enable_partial_hash_hits is not modelled: the mamba block size %d exceeds the hash block size %d "+
-			"(kv_cache_coordinator.py:694-716@4ba787ec)", g.blockSize, cfg.HashBlockSize)
+			"(kv_cache_coordinator.py:641-663@0fda86a3)", g.blockSize, cfg.HashBlockSize)
 	}
 	if g.blockSize != cfg.HashBlockSize || cfg.SchedulerBlockSize%g.blockSize != 0 {
 		return nil, fmt.Errorf("kv: mamba block size %d must equal the hash block size %d and divide the scheduler block size %d",
@@ -143,7 +143,7 @@ func newMambaAlign(pool *Pool, g *group, cfg mambaAlignConfig) (*mambaAlign, err
 	}
 	if r := cfg.RetentionInterval; r != nil && (*r < 0 || *r%cfg.SchedulerBlockSize != 0) {
 		return nil, fmt.Errorf("kv: prefix_cache_retention_interval (%d) must be non-negative and a multiple of scheduler_block_size (%d) "+
-			"(kv_cache_coordinator.py:57-62@4ba787ec)", *r, cfg.SchedulerBlockSize)
+			"(kv_cache_coordinator.py:54-59@0fda86a3)", *r, cfg.SchedulerBlockSize)
 	}
 	if cfg.NumSpeculativeBlocks < 0 || cfg.NumPrefillCheckpointBlocks < 0 || cfg.PrefillCheckpointAlignment < 0 {
 		return nil, fmt.Errorf("kv: mamba align counts must not be negative: %+v", cfg)

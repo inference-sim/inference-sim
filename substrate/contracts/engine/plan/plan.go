@@ -569,6 +569,11 @@ type HostPlan struct {
 	// NativeFrontend is true when request admission and detokenizing run in a compiled
 	// frontend, whose per-token cost differs from an interpreted one's.
 	NativeFrontend bool
+	// BlockingLaunch is true when the run states CUDA_LAUNCH_BLOCKING=1: the CUDA runtime then
+	// makes every host-side launch (a kernel when eager, a graph replay under a graph) wait for
+	// its work to finish before it returns, so the host cannot run ahead of the device and each
+	// launch pays a synchronisation round trip the asynchronous run hides.
+	BlockingLaunch bool
 	// Admission is the shape of the queue a request waits in before the engine admits it: the
 	// host work of tokenizing it, which only so many requests do at once. The engine states it
 	// from its own settings; what a request asks of it is the cost model's answer
@@ -779,7 +784,7 @@ type DraftShape struct {
 	Passes []DraftPass
 	// Skip says the drafter proposes no drafts in this step, because no request on any rank of
 	// the data-parallel group can use them; the engine decides it (vLLM v0.33.0's skip_drafts,
-	// vllm/v1/worker/gpu/model_runner.py:2117-2135@4ba787ec) and the cost model prices the step
+	// vllm/v1/worker/gpu/model_runner.py:2234-2252@0fda86a3) and the cost model prices the step
 	// without the passes that propose (kernel.Batch.SkipDrafts). The drafter still keeps its KV in
 	// step with the target, which the cost model prices from the requests. A skipped step states
 	// no drafted tokens and no drafter pass (Validate). False is a step that proposes as before.

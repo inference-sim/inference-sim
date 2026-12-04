@@ -35,10 +35,18 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 	// AddRemote, LandRemote and ReleaseHandoff). A shared prefill-decode pod has no pool of its
 	// own, which the vLLM engine's OpenPools refuses already. A data-parallel deployment is one
 	// instance whose engine is the whole DP group, its ranks, waves and balancer the engine's.
-	poolOf := kernelPDOpened.poolOfInstance()
+	poolOfVLLM := kernelPDOpened.poolOfInstance()
+	// poolOf is the engine.Spec pool index of instance index: a disaggregated SGLang run's by the instance's number
+	// (prefill first), every other run's by the instance's role configuration.
+	poolOf := func(index int, ic sim.InstanceConfig) int {
+		if sglangPD != nil {
+			return sglangPD.poolOf(index).index
+		}
+		return poolOfVLLM(ic)
+	}
 	engineAssumed = map[int]map[string]bool{}
 	// Under external DP load balancing each rank is its own router-visible endpoint and the router
-	// picks the rank (vllm/entrypoints/cli/serve.py:107-116@5df63a72). The host builds the shared
+	// picks the rank (vllm/entrypoints/cli/serve.py:107-116@0fda86a3). The host builds the shared
 	// group once per replica and exposes its ranks as per-rank endpoint views (dpRankViews over the
 	// engine's dprankview, engine_build.go), one InstanceSimulator per rank; the sim leader/member
 	// path (sim/cluster buildDPReplicas) steps the shared group and splits each step across the
@@ -96,7 +104,7 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 			Kind:            ref.Kind,
 			UpstreamVersion: ref.Version,
 			Roots:           contractRoots(scenarioPath),
-			Pool:            poolOf(ic),
+			Pool:            poolOf(index, ic),
 			Seed:            seed,
 		}, data)
 		if err != nil {
@@ -104,6 +112,9 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 		}
 		if err := placeInstance(eng, kernelPDOpened, index); err != nil {
 			return nil, sim.EngineDriverConfig{}, fmt.Errorf("scenario %q: instance_%d: %w", kernelScenario, index, err)
+		}
+		if err := placeSGLangInstance(eng, index); err != nil {
+			return nil, sim.EngineDriverConfig{}, fmt.Errorf("scenario %q: %w", kernelScenario, err)
 		}
 		if kernelPDOpened == nil {
 			if err := placePeerInstance(eng, kernelOpened, index); err != nil {
@@ -118,7 +129,7 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 			return nil, sim.EngineDriverConfig{}, fmt.Errorf("scenario %q: %w", kernelScenario, err)
 		}
 		reportAssumptions(eng)
-		recordAssumptions(poolOf(ic), eng)
+		recordAssumptions(poolOf(index, ic), eng)
 		if iv := serverSeriesIntervalUs(); iv > 0 {
 			// --server-series-interval-s: the engine bins its own vllm:* series on the simulation
 			// clock (the driver's ServerSeriesSpan and ServerSeriesBlock queries read it). An
@@ -134,7 +145,7 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 			Environment: kernelPDOpened.environmentOf(ic, kernelOpened)}
 		hostOverheads(&cfg, m)
 		if scenarioEngine.Kind == engineKindSGLang {
-			cfg.Environment = sglangHostEnvironment(cfg.Environment, poolOf(ic))
+			cfg.Environment = sglangHostEnvironment(cfg.Environment, poolOf(index, ic))
 		}
 		return eng, cfg, nil
 	}

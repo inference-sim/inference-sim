@@ -2131,9 +2131,15 @@
     {
       "name": "PYTHONUNBUFFERED",
       "source": "env",
-      "status": "not_modelled",
+      "status": "proven_inert",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2460"
+        "proof": "oracle/inertness/PYTHONUNBUFFERED.json"
+      },
+      "value_classes": {
+        "type": "numeric",
+        "covered_classes": [
+          0
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -15357,12 +15363,23 @@
     {
       "name": "disable_overlap_schedule",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2451"
+        "traces": [
+          "config/testdata/serverargs.json",
+          "core/sched/testdata/golden-sched/chunked-retract.trace.json",
+          "core/disagg/testdata/golden-pd/whole-path.trace.json",
+          "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "false"
+        ]
       },
       "estimation": {
-        "rule": "none"
+        "rule": "leave_unset"
       }
     },
     {
@@ -15445,7 +15462,7 @@
       "source": "config",
       "status": "not_modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2351"
+        "issue": "inference-sim/inference-sim#2805"
       },
       "estimation": {
         "rule": "none"
@@ -15456,7 +15473,7 @@
       "source": "config",
       "status": "not_modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2351"
+        "issue": "inference-sim/inference-sim#2805"
       },
       "estimation": {
         "rule": "none"
@@ -15489,7 +15506,7 @@
       "source": "config",
       "status": "not_modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2351"
+        "issue": "inference-sim/inference-sim#2805"
       },
       "estimation": {
         "rule": "none"
@@ -15509,12 +15526,21 @@
     {
       "name": "disaggregation_decode_polling_interval",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2351"
+        "traces": [
+          "core/disagg/testdata/golden-pd/whole-path.trace.json",
+          "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "covered_classes": [
+          0
+        ]
       },
       "estimation": {
-        "rule": "none"
+        "rule": "leave_unset"
       }
     },
     {
@@ -15533,7 +15559,7 @@
       "source": "config",
       "status": "not_modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2351"
+        "issue": "inference-sim/inference-sim#2805"
       },
       "estimation": {
         "rule": "none"
@@ -15564,12 +15590,27 @@
     {
       "name": "disaggregation_mode",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2351"
+        "traces": [
+          "core/disagg/testdata/golden-pd/whole-path.trace.json",
+          "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "null",
+          "prefill",
+          "decode"
+        ],
+        "covered": [
+          "decode",
+          "prefill"
+        ]
       },
       "estimation": {
-        "rule": "none"
+        "rule": "leave_unset"
       }
     },
     {
@@ -17212,9 +17253,29 @@
     {
       "name": "ep_size",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2456"
+        "traces": [
+          "config/testdata/serverargs.json",
+          "lower/testdata/sglang_lower.json"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "thresholds": [
+          {
+            "value": 1,
+            "closed": "above"
+          },
+          {
+            "value": 2,
+            "closed": "above"
+          }
+        ],
+        "covered_classes": [
+          1,
+          2
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -19160,12 +19221,21 @@
     {
       "name": "num_reserved_decode_tokens",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2455"
+        "traces": [
+          "core/disagg/testdata/golden-pd/whole-path.trace.json",
+          "core/disagg/testdata/golden-pd/ov-whole-path.trace.json"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "covered_classes": [
+          0
+        ]
       },
       "estimation": {
-        "rule": "none"
+        "rule": "leave_unset"
       }
     },
     {
@@ -20019,9 +20089,23 @@
     {
       "name": "scheduler_recv_interval",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2451"
+        "traces": [
+          "core/sched/testdata/golden-recv/recv-interval.trace.json"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "thresholds": [
+          {
+            "value": 2,
+            "closed": "above"
+          }
+        ],
+        "covered_classes": [
+          1
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -20228,9 +20312,21 @@
     {
       "name": "speculative_algorithm",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2355"
+        "traces": [
+          "core/sched/testdata/golden-sched-spec/basic.trace.json",
+          "core/sched/testdata/golden-sched-spec/one-step.trace.json",
+          "core/sched/testdata/golden-sched-spec/five-steps.trace.json",
+          "core/sched/testdata/golden-sched-spec/hybrid-basic.trace.json.gz",
+          "core/sched/testdata/golden-sched-spec/hybrid-lazy-dense.trace.json.gz"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "covered": [
+          "EAGLE"
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -20580,9 +20676,27 @@
     {
       "name": "speculative_num_draft_tokens",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2355"
+        "traces": [
+          "core/sched/testdata/golden-sched-spec/basic.trace.json",
+          "core/sched/testdata/golden-sched-spec/one-step.trace.json",
+          "core/sched/testdata/golden-sched-spec/five-steps.trace.json",
+          "core/sched/testdata/golden-sched-spec/hybrid-basic.trace.json.gz",
+          "core/sched/testdata/golden-sched-spec/hybrid-lazy-dense.trace.json.gz"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "thresholds": [
+          {
+            "value": 129,
+            "closed": "above"
+          }
+        ],
+        "covered_classes": [
+          0
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -20591,9 +20705,27 @@
     {
       "name": "speculative_num_steps",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2355"
+        "traces": [
+          "core/sched/testdata/golden-sched-spec/basic.trace.json",
+          "core/sched/testdata/golden-sched-spec/one-step.trace.json",
+          "core/sched/testdata/golden-sched-spec/five-steps.trace.json",
+          "core/sched/testdata/golden-sched-spec/hybrid-basic.trace.json.gz",
+          "core/sched/testdata/golden-sched-spec/hybrid-lazy-dense.trace.json.gz"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "thresholds": [
+          {
+            "value": 1,
+            "closed": "above"
+          }
+        ],
+        "covered_classes": [
+          1
+        ]
       },
       "estimation": {
         "rule": "none"

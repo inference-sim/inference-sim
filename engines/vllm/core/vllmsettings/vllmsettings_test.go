@@ -82,6 +82,11 @@ func zeroes(v reflect.Value, path string, out *[]string) {
 func TestOfFillsEverySetting(t *testing.T) {
 	var e engineconfig.Engine
 	populate(t, reflect.ValueOf(&e).Elem(), "Engine")
+	// CUDA_LAUNCH_BLOCKING is read from the environment map: only its stated value 1 sets the setting.
+	if e.Env == nil {
+		e.Env = map[string]string{}
+	}
+	e.Env["CUDA_LAUNCH_BLOCKING"] = "1"
 	var missing []string
 	zeroes(reflect.ValueOf(Of(e)), "Settings", &missing)
 	noKey := map[string]bool{
@@ -133,16 +138,17 @@ func TestOfCarriesEachValue(t *testing.T) {
 		}
 	}
 	for name, p := range map[string][2]any{
-		"BlockSize":               {s.BlockSize, e.BlockSize},
-		"MaxNumSeqs":              {s.MaxNumSeqs, e.MaxNumSeqs},
-		"MaxNumBatchedTokens":     {s.MaxNumBatchedTokens, e.MaxNumBatchedTokens},
-		"GPUMemoryUtilization":    {s.GPUMemoryUtilization, e.GPUMemoryUtilization},
-		"MaxModelLen":             {int(s.MaxModelLen), int(e.MaxModelLen)},
-		"CPKVCacheInterleaveSize": {s.CPKVCacheInterleaveSize, e.CPKVCacheInterleaveSize},
-		"NumSpecTokens":           {s.Speculative.NumSpecTokens, e.Speculative.NumSpecTokens},
-		"NumRedundantExperts":     {s.EPLB.NumRedundantExperts, e.EPLB.NumRedundantExperts},
-		"MaxCUDAGraphCaptureSize": {*s.MaxCUDAGraphCaptureSize, *e.MaxCUDAGraphCaptureSize},
-		"CUDAGraphCaptureSizes":   {s.CUDAGraphCaptureSizes[0], e.CUDAGraphCaptureSizes[0]},
+		"BlockSize":                {s.BlockSize, e.BlockSize},
+		"MaxNumSeqs":               {s.MaxNumSeqs, e.MaxNumSeqs},
+		"MaxNumBatchedTokens":      {s.MaxNumBatchedTokens, e.MaxNumBatchedTokens},
+		"GPUMemoryUtilization":     {s.GPUMemoryUtilization, e.GPUMemoryUtilization},
+		"MaxModelLen":              {int(s.MaxModelLen), int(e.MaxModelLen)},
+		"CPKVCacheInterleaveSize":  {s.CPKVCacheInterleaveSize, e.CPKVCacheInterleaveSize},
+		"DCPKVCacheInterleaveSize": {s.DCPKVCacheInterleaveSize, e.DCPKVCacheInterleaveSize},
+		"NumSpecTokens":            {s.Speculative.NumSpecTokens, e.Speculative.NumSpecTokens},
+		"NumRedundantExperts":      {s.EPLB.NumRedundantExperts, e.EPLB.NumRedundantExperts},
+		"MaxCUDAGraphCaptureSize":  {*s.MaxCUDAGraphCaptureSize, *e.MaxCUDAGraphCaptureSize},
+		"CUDAGraphCaptureSizes":    {s.CUDAGraphCaptureSizes[0], e.CUDAGraphCaptureSizes[0]},
 	} {
 		if p[0] != p[1] {
 			t.Errorf("%s = %v, want the block's %v", name, p[0], p[1])

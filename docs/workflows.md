@@ -307,14 +307,16 @@ model resolves nothing, so the lowering states every launch), VLM-1 and FID-3 (d
 upstream, and a golden changes only with a reviewed line). A move that changes prices or scheduling follows step 8 before it lands.
 
 1. State the target: one upstream commit, named in the engine's `Upstream` record
-   (`engines/vllm/provenance.go`). Code for another commit does not remain, except a model
-   backport the record lists.
+   (`engines/vllm/provenance.go` or `engines/sglang/provenance.go`). Code for another commit does
+   not remain, except a model backport the record lists.
 2. Preflight the move with the upgrade report:
 
 ```sh
 python3 -I engines/upgrade/upgrade_report.py --engine vllm --repo . \
   --source <engine checkout at the new commit> --old-source <checkout at the pin>
 ```
+
+   For SGLang, pass `--engine sglang` with SGLang checkouts.
 
    It lists the surface items added or removed, fields that changed, ported files whose upstream file
    changed or was renamed, changed upstream files a Go comment cites, models whose support changes, and

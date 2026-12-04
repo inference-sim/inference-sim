@@ -42,10 +42,14 @@ type SchedArgs struct {
 	RadixEvictionPolicy            string
 	EnableMetrics                  bool
 	DecodeLogInterval              int
+	// SchedulerRecvInterval is --scheduler-recv-interval.
+	SchedulerRecvInterval int
 	// SpeculativeNumSteps and SpeculativeNumDraftTokens are speculative_num_steps and
 	// speculative_num_draft_tokens of an EAGLE-family algorithm at top-k 1; zero is no speculation.
 	SpeculativeNumSteps       int
 	SpeculativeNumDraftTokens int
+	// PD is the resolved disaggregation settings of a prefill or decode node; nil on a colocated one.
+	PD *PDArgs
 	// MambaStrategy is the resolved mamba radix cache strategy (no_buffer, extra_buffer or
 	// extra_buffer_lazy) of a hybrid model that keeps its states in the radix cache; empty for any
 	// other model, whose state (if any) is the one latest state a request holds.
@@ -58,6 +62,21 @@ type SchedArgs struct {
 	MambaTrackInterval          int
 	MambaMaxStatesPerPath       *int
 	MambaStateChunkSize         int
+}
+
+// PDArgs are the resolved ServerArgs of a P/D node by SGLang's names (arg_groups/fields/disagg.py@c4af57ff):
+// what sched.PDConfig reads. The pool sizes (the decode node's rows, the metadata buffer, the
+// bootstrap length) follow from the pools and are derived by the scheduler as SGLang derives them.
+type PDArgs struct {
+	NumReservedDecodeTokens   int
+	DecodePollingInterval     int
+	DecodeExtraSlots          int
+	TransferBackend           string
+	AllocationPolicy          string
+	OptimisticPrefillAttempts int
+	KVChecksum                bool
+	DecodeRadixCache          bool
+	DecodeOffload             bool
 }
 
 // Env is the environment variables the scheduler's settings read (environ.py@297e54fd).
@@ -164,7 +183,16 @@ func SchedConfig(a SchedArgs, rt Runtime, env Env) (sched.Config, error) {
 	if err != nil {
 		return sched.Config{}, err
 	}
+	var pd *sched.PDConfig
+	if (mode == "prefill" || mode == "decode") && a.PD != nil {
+		pd = &sched.PDConfig{DisaggregationMode: mode, NumReservedDecodeTokens: a.PD.NumReservedDecodeTokens,
+			DecodePollingInterval: a.PD.DecodePollingInterval, ReqPoolSize: rt.ReqPoolSize,
+			TransferBackend: a.PD.TransferBackend, AllocationPolicy: a.PD.AllocationPolicy,
+			OptimisticPrefillAttempts: a.PD.OptimisticPrefillAttempts, ExtraSlots: a.PD.DecodeExtraSlots,
+			KVChecksum: a.PD.KVChecksum, DecodeRadixCache: a.PD.DecodeRadixCache, DecodeOffload: a.PD.DecodeOffload}
+	}
 	return sched.Config{
+		PD:                  pd,
 		Mamba:               mamba,
 		HiCache:             a.HiCache,
 		PageSize:            a.PageSize,
@@ -215,6 +243,7 @@ func SchedConfig(a SchedArgs, rt Runtime, env Env) (sched.Config, error) {
 		PrefillMaxRequests:          a.PrefillMaxRequests,
 		SpecNumSteps:                a.SpeculativeNumSteps,
 		SpecNumDraftTokens:          a.SpeculativeNumDraftTokens,
+		SchedulerRecvInterval:       a.SchedulerRecvInterval,
 	}, nil
 }
 
@@ -273,8 +302,7 @@ func PoolPlan(k kernel.Kernel, in PoolInput) (Runtime, error) {
 	}
 	// The per-token cell: the kernel's variable bytes over a page-aligned span, so a model whose
 	// bytes come in pages is not rounded to zero.
-	const span = 4096
-	cell := (k.SequenceVariableBytes(span) + span - 1) / span
+	cell := KVCellBytes(k)
 	if m := in.Mamba; m != nil {
 		return hybridPoolPlan(k, in, *m, budget, cell)
 	}
@@ -357,4 +385,12 @@ func hybridPoolPlan(k kernel.Kernel, in PoolInput, m MambaPoolInput, budget int6
 		return Runtime{}, err
 	}
 	return Runtime{MaxTotalNumTokens: tokens, ReqPoolSize: reqs, MaxRunningRequests: reqs, ContextLen: in.ContextLen, MambaSize: size}, nil
+}
+
+// KVCellBytes is the KV bytes of one token on a rank: the kernel's variable bytes over a page-aligned
+// span, so a model whose bytes come in pages is not rounded to zero. The pool is sized from it, and a
+// P/D node's WRITE is priced from it.
+func KVCellBytes(k kernel.Kernel) int64 {
+	const span = 4096
+	return (k.SequenceVariableBytes(span) + span - 1) / span
 }

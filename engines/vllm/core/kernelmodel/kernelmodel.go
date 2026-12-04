@@ -1421,7 +1421,7 @@ func checkMuseSparkParallel(arch string, chip *hardware.Chip, pl deployment.Para
 // checkDPLocal refuses a stated parallel.dp_local that places a replica's ranks on other nodes
 // than PlacementOf's packing does. vLLM puts local data-parallel rank i at devices
 // [i x world, i x world + local_world) of its node (get_physical_gpu_ids_for_local_dp_rank,
-// vllm/v1/engine/utils.py:433-470@5df63a72), dp_local ranks to a node, while PlacementOf packs
+// vllm/v1/engine/utils.py:454-491@0fda86a3), dp_local ranks to a node, while PlacementOf packs
 // the ranks onto the pool's nodes in order. The two agree when every rank of a replica lands on
 // the same node either way; otherwise endpoint hosts and P/D transfer prices would come from
 // another layout than the deployment's, so the setting is refused rather than dropped.

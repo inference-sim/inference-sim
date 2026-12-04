@@ -178,6 +178,11 @@ type Kernel struct {
 	// rather than hashing strings.
 	hbmBytesPerSecond     float64
 	computeFLOPsPerSecond float64
+	// gemmComputeNotHidden keeps the dense GEMMs' compute and weight stream summed in the NoOverlap edge, as before they were composed as a max (priceLayers). Only a
+	// test sets it: the GLM-5.3 attention-module probe is a layer cut from a mixture-of-experts layer, so it must be priced as that layer is, which keeps the sum.
+	gemmComputeNotHidden bool
+	// hideGEMMCompute is whether a layer's dense GEMMs take the longer of their compute and weight stream in the NoOverlap edge (priceLayers): a model with no routed experts, for the layers whose GEMMs are unquantised bf16.
+	hideGEMMCompute bool
 	// nHalf and kHalf extend the efficiency ramp to the GEMM's own shape. Zero means the
 	// registry carries no shape-aware entry for this part and dtype, and the kernel keeps
 	// the token-count ramp -- so a partially migrated registry prices as it did before
@@ -205,7 +210,7 @@ type Kernel struct {
 	// group as evenly loaded (adoptRouting).
 	routing *routing.Resolution
 	// ballsInBins prices an expert-parallel group with no routing resolution at the balls-in-bins
-	// expectation (bib.go); off unless BLIS_ROUTING_IMBALANCE=balls-in-bins.
+	// expectation (bib.go); set when the scenario pins routing.estimate: balls_in_bins.
 	ballsInBins bool
 
 	// Per-operation collective floors and peak rates, resolved once. Keyed by op
@@ -321,7 +326,10 @@ type Kernel struct {
 	// launchEager is one kernel's launch with no graph captured.
 	launchEager     time.Duration
 	launchPerKernel time.Duration
-	replayPerStep   time.Duration
+	// launchBlocking is the synchronisation round trip one host-side launch pays when the run
+	// states CUDA_LAUNCH_BLOCKING=1 (plan.Host.BlockingLaunch); zero otherwise.
+	launchBlocking time.Duration
+	replayPerStep  time.Duration
 	// graphDecode is the graph mode a uniform decode batch runs under, graphOther the
 	// mode every other batch does; they differ under FULL_AND_PIECEWISE and
 	// FULL_DECODE_ONLY. graphModeName is the resolved mode in vLLM's lowercase spelling,
@@ -1620,17 +1628,44 @@ func (k *Kernel) targetHost(b kernel.Batch, draftKernels int) time.Duration {
 		mode = k.graphDecode
 	}
 	kernels := k.stepKernels(b) + draftKernels
-	captured := k.modeHost(mode, kernels)
+	captured := k.modeHost(mode, kernels) + k.blockingHost(mode, kernels)
 	// The graph is dispatched at the padded count (gpu_model_runner.py:4407-4413).
 	if b.PaddedTokens() > k.captureTokens && mode != graphModeEager {
 		// Past every captured size: the engine runs this step with no graph.
-		eager := k.modeHost(graphModeEager, kernels)
+		eager := k.modeHost(graphModeEager, kernels) + k.blockingHost(graphModeEager, kernels)
 		if eager < captured {
 			eager = captured
 		}
 		return eager
 	}
 	return captured
+}
+
+// blockingHost is what CUDA_LAUNCH_BLOCKING=1 adds to a step's host time: one synchronisation
+// round trip for every host-side launch. With blocking launches the CUDA runtime does not return
+// from a launch until its work has finished (CUDA C++ Programming Guide, "Environment variables":
+// CUDA_LAUNCH_BLOCKING=1 disables asynchronous kernel launches), so the host cannot queue the
+// next launch while the device runs. The kernel already composes a step as host plus device,
+// without overlap (launchSeconds), so the no-overlap form is not what changes; the added term is
+// the per-launch round trip. A graph replay is one launch, a piecewise one a launch a piece, an
+// eager step a launch a kernel. Zero when the run does not state the variable, or the registry
+// carries no host_launch_blocking_per_kernel (recorded as an assumption at construction).
+func (k *Kernel) blockingHost(mode graphMode, kernels int) time.Duration {
+	if k.launchBlocking == 0 {
+		return 0
+	}
+	n := kernels
+	switch mode {
+	case graphModeFull:
+		n = 1
+	case graphModePiecewise:
+		if k.captureBreaks > 0 {
+			n = 1 + k.captureBreaks
+		} else {
+			n = k.plan.PiecewiseSegments()
+		}
+	}
+	return time.Duration(float64(k.launchBlocking) * float64(n))
 }
 
 // modeHost is one step's launch-and-replay host cost under a graph mode, for a step that

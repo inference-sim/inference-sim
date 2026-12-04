@@ -869,7 +869,10 @@ func TestLoadCatalogModels(t *testing.T) {
 		// so only its presence is checked; a missing one is a missing fixture and fails.
 		// A model that pins its config by hash (X12) commits no config.json.
 		if _, err := os.Stat(filepath.Join(dir, "config.json")); err != nil {
-			if b, rerr := os.ReadFile(filepath.Join(dir, "model.yaml")); rerr != nil || !strings.Contains(string(b), "\nconfig:\n") {
+			// A config.json over 1 MB is committed as config.json.gz (SUB-13), the same bytes gzipped.
+			if _, zerr := os.Stat(filepath.Join(dir, "config.json.gz")); zerr == nil {
+				// present in its compressed form
+			} else if b, rerr := os.ReadFile(filepath.Join(dir, "model.yaml")); rerr != nil || !strings.Contains(string(b), "\nconfig:\n") {
 				t.Errorf("%s: missing config.json: %v", name, err)
 			}
 		}

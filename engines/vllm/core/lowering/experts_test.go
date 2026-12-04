@@ -28,6 +28,22 @@ func TestThePlanStatesTheExpertsKernelVLLMRuns(t *testing.T) {
 		{"minimax-m2.5", "h200", tp4, "deep_gemm", plan.KernelImpl{Library: "deep_gemm"}},
 		{"minimax-m2.5", "b200", tp4, "triton", plan.KernelImpl{}},
 		{"gpt-oss-120b", "h200", tp4, "", plan.KernelImpl{}},
+		// MXFP4 experts of the DeepSeek-V4 family on a compute-capability-10 part: the first backend of
+		// select_deepseek_v4_mxfp4_moe_backend's priority list that part supports (oracle/mxfp4.py:468-492,
+		// 795-865@0fda86a3). Hopper runs Marlin or Humming there, gpt-oss its own method, and a stated
+		// moe_backend names another kernel.
+		{"deepseek-v4-pro", "b200", tp4, "", plan.ExpertsFlashInferTRTLLMMXFP4},
+		{"deepseek-v4-pro", "b300", tp4, "flashinfer_trtllm", plan.ExpertsFlashInferTRTLLMMXFP4},
+		{"deepseek-v4-pro", "b300", tp4, "marlin", plan.KernelImpl{Library: "marlin"}},
+		// MiniMax-M3's MXFP8 experts on a Blackwell part with a stated backend the registry has no ramp for:
+		// carried by name, so the Result says the routed term is priced by its weight format.
+		{"minimax-m3-mxfp8", "b200", tp4, "marlin", plan.KernelImpl{Library: "marlin"}},
+		{"minimax-m3-mxfp8", "b300", tp4, "deep_gemm", plan.KernelImpl{Library: "deep_gemm"}},
+		{"minimax-m3-mxfp8", "b200", tp4, "", plan.KernelImpl{}},
+		{"minimax-m3-mxfp8", "b200", tp4, "flashinfer_trtllm", plan.KernelImpl{}},
+		{"minimax-m3-mxfp8", "h200", tp4, "marlin", plan.KernelImpl{}},
+		{"deepseek-v4-pro", "h200", tp4, "", plan.KernelImpl{}},
+		{"gpt-oss-120b", "b200", tp4, "", plan.KernelImpl{}},
 	} {
 		l, err := tryLower(t, where{c.model, c.chip, c.parallel}, vllmsettings.Settings{MoEBackend: c.stated})
 		if err != nil {
@@ -40,6 +56,13 @@ func TestThePlanStatesTheExpertsKernelVLLMRuns(t *testing.T) {
 		}
 		// A kernel the release's table lists is stated with its build, the key its coefficients
 		// are bound to (VAL-8); the others name no build.
+		if c.want == plan.ExpertsFlashInferTRTLLMMXFP4 {
+			// kernel_impls.json lists no sm_100a MoE build, so the kernel is stated without one.
+			if got != c.want {
+				t.Errorf("%s %s moe_backend %q: experts %+v, want %+v", c.model, c.chip, c.stated, got, c.want)
+			}
+			continue
+		}
 		if listed := c.want.Variant != ""; listed != (got.CodeHash != "" && got.Toolkit != "") {
 			t.Errorf("%s %s moe_backend %q: experts %+v, want a build stated: %t", c.model, c.chip, c.stated, got, listed)
 		}

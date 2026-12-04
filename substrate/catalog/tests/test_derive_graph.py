@@ -25,8 +25,22 @@ MODELS = ROOT / "models"
 DERIVER = ROOT / "scripts" / "derive_graph.py"
 
 
+def has_config(d: Path) -> bool:
+    """Whether the entry commits its config.json, plain or, over 1 MB, as config.json.gz."""
+    return (d / "config.json").is_file() or (d / "config.json.gz").is_file()
+
+
+def config_bytes(d: Path) -> bytes:
+    """The bytes of the entry's config.json, gunzipped when it is committed as config.json.gz."""
+    import gzip
+    if (d / "config.json").is_file():
+        return (d / "config.json").read_bytes()
+    with gzip.open(d / "config.json.gz", "rb") as f:
+        return f.read()
+
+
 def model_dirs() -> list[Path]:
-    return sorted(p for p in MODELS.iterdir() if p.is_dir() and (p / "config.json").is_file())
+    return sorted(p for p in MODELS.iterdir() if p.is_dir() and has_config(p))
 
 
 def graph_of(d: Path) -> dict:
@@ -34,7 +48,7 @@ def graph_of(d: Path) -> dict:
 
 
 def config_of(d: Path) -> dict:
-    return json.loads((d / "config.json").read_text())
+    return json.loads(config_bytes(d))
 
 
 def text_config(raw: dict) -> dict:
@@ -89,7 +103,7 @@ def one_model_catalog(tmp_path: Path, name: str) -> Path:
     deriver reads. Built here, so the test depends on nothing else in the catalog."""
     import shutil
     src = MODELS / name
-    assert (src / "config.json").is_file() and (src / "graph.yaml").is_file(), \
+    assert has_config(src) and (src / "graph.yaml").is_file(), \
         f"{name} is not a catalog entry with a committed config.json"
     tree = tmp_path / "catalog"
     (tree / "models").mkdir(parents=True)
@@ -183,7 +197,7 @@ def test_the_committed_pinned_entries_are_counted_apart_from_the_current_ones():
     r = subprocess.run([sys.executable, str(DERIVER), str(ROOT), "--check"],
                        capture_output=True, text=True)
     pinned = [d.name for d in sorted(MODELS.iterdir())
-              if d.is_dir() and (not (d / "config.json").is_file() or _header_pinned(d))]
+              if d.is_dir() and (not has_config(d) or _header_pinned(d))]
     assert pinned, "the catalog holds hash-pinned entries"
     assert f"{len(pinned)} not re-derivable offline" in r.stdout, r.stdout
     assert r.stderr.strip().endswith(", ".join(pinned)), r.stderr
@@ -304,7 +318,7 @@ def test_digest_pins_the_config(d: Path):
     import hashlib
 
     g = graph_of(d)
-    actual = hashlib.sha256((d / "config.json").read_bytes()).hexdigest()
+    actual = hashlib.sha256(config_bytes(d)).hexdigest()
     assert g["derived_from"]["sha256"] == actual
 
 
@@ -8013,7 +8027,7 @@ def test_m3_nvfp4_committed_graph_is_the_derivation_of_the_committed_config(tmp_
     digest, which _derive_raw computes over its own re-serialisation and which the graph records
     for the file as committed."""
     committed, fresh = graph_of(M3_NVFP4), _derive_raw(config_of(M3_NVFP4), tmp_path, "minimax-m3-nvfp4")
-    sha = hashlib.sha256((M3_NVFP4 / "config.json").read_bytes()).hexdigest()
+    sha = hashlib.sha256(config_bytes(M3_NVFP4)).hexdigest()
     assert committed["derived_from"]["sha256"] == sha
     assert sha == "440d22038ffa0bcb93fa01e8d2d555e3840d939167c08eace81b9cce386fb117"
     committed["derived_from"].pop("sha256")
@@ -8082,7 +8096,7 @@ def test_a_mixed_precision_block_is_still_refused_where_the_handler_does_not_pla
     """Known-bad: MIXED_PRECISION on an architecture whose handler places only a uniform ModelOpt
     layout is refused, as it was; the new reading is MiniMax-M3's alone."""
     raw = json.loads(json.dumps(config_of(MODELS / "minimax-m2.5-nvfp4"))) \
-        if (MODELS / "minimax-m2.5-nvfp4" / "config.json").exists() else None
+        if has_config(MODELS / "minimax-m2.5-nvfp4") else None
     if raw is None:
         raw = _minimax_m25_nvfp4_raw()
     raw["quantization_config"]["quant_algo"] = "MIXED_PRECISION"
@@ -9997,9 +10011,9 @@ def test_an_mla_node_states_the_widths_vllm_prefills_it_in():
     seen = 0
     for d in sorted(MODELS.iterdir()):
         cfg_path = d / "config.json"
-        if not cfg_path.is_file() or not (d / "graph.yaml").is_file():
+        if not has_config(d) or not (d / "graph.yaml").is_file():
             continue
-        t = text_config(json.loads(cfg_path.read_text()))
+        t = text_config(json.loads(config_bytes(d)))
         for n in _attention_nodes(graph_of(d)):
             if n.get("kind") == "mla":
                 seen += 1

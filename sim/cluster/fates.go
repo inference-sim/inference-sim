@@ -137,7 +137,10 @@ func (c *ClusterSimulator) advanceRequest(req *sim.Request, to sim.LifecycleStat
 func (c *ClusterSimulator) noteRunState(req *sim.Request, running bool) {
 	target := req
 	to := sim.LifecycleRunning
-	if parent := c.parentOf(req); parent != nil {
+	if parent := c.parentOf(req); parent != nil && parent.Push {
+		c.pushRunState(parent, req.IsDecodeSubRequest, running)
+		return
+	} else if parent != nil {
 		target = parent.OriginalRequest
 		if req.IsDecodeSubRequest {
 			to = sim.LifecycleDecoding
@@ -249,6 +252,32 @@ func (c *ClusterSimulator) endAtHorizon() {
 		f, _ := sim.HorizonFate(st)
 		c.endRequest(req, f, "", at)
 	}
+}
+
+// waitsPastHorizon reports a run that drained before its horizon while it still holds requests,
+// and every engine that holds work next asks to be woken after the horizon: the engines' own
+// rules defer the held work past the end of the run, which the driver does not schedule. The
+// horizon ends that run, giving the held requests the fates their states give, as an event past
+// the horizon would (#2685); it is not a stall. An engine that holds work and names no wake past
+// the horizon has nothing that will move it, so the run is a stall (SIM-7) whatever the other
+// engines do. Requests held outside every engine (a gateway queue, say) wait on the engines'
+// capacity, so they wait past the horizon with that work; with no engine holding work, nothing
+// will move them, and the run is a stall.
+func (c *ClusterSimulator) waitsPastHorizon() bool {
+	if len(c.fates.Held()) == 0 {
+		return false
+	}
+	waits := false
+	for _, inst := range c.instances {
+		if !inst.HasSim() || !inst.HasWork() {
+			continue
+		}
+		if !inst.WakesPastHorizon() {
+			return false
+		}
+		waits = true
+	}
+	return waits
 }
 
 // stalled reports a run that ended before its horizon with requests the cluster still holds:

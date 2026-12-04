@@ -119,22 +119,23 @@ func overridden(l *plan.Lowered, field string) (plan.Override, bool) {
 func ptr[T any](v T) *T { return &v }
 
 var (
-	dense   = where{"llama-3.1-70b-instruct", "h100", "tp: 4, pp: 1, dp: 1"}
-	denseA  = where{"llama-3.1-70b-instruct", "a100-80", "tp: 4, pp: 1, dp: 1"}
-	denseB  = where{"llama-3.1-70b-instruct", "b200", "tp: 4, pp: 1, dp: 1"}
-	moe     = where{"qwen3-30b-a3b", "h200", "tp: 1, pp: 1, dp: 8, enable_expert_parallel: true"}
-	moeOne  = where{"qwen3-30b-a3b", "h200", "tp: 8, pp: 1, dp: 1, enable_expert_parallel: true"}
-	dsa     = where{"glm-5", "h200", "tp: 8, pp: 1, dp: 1"}
-	dsaDCP  = where{"glm-5", "h200", "tp: 8, pp: 1, dp: 1, dcp: 2"}
-	v41     = where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1"}
-	v41h    = where{"deepseek-v4.1-flash", "h200", "tp: 4, pp: 1, dp: 1"}
-	v41dp   = where{"deepseek-v4.1-flash", "b200", "tp: 1, pp: 1, dp: 4, enable_expert_parallel: true"}
-	hybrid  = where{"nemotron-3.5-lightning-30b-a3b-bf16", "h100", "tp: 2, pp: 1, dp: 1"}
-	latent  = where{"deepseek-v3", "h200", "tp: 8, pp: 1, dp: 1"}
-	wideTP  = where{"llama-3.1-70b-instruct", "h100", "tp: 16, pp: 1, dp: 1"}
-	v41sp   = where{"deepseek-v4.1-flash", "b200", "tp: 2, pp: 1, dp: 2, enable_expert_parallel: true"}
-	v4pro   = where{"deepseek-v4-pro", "b200", "tp: 8, pp: 1, dp: 1"}
-	minimax = where{"minimax-m3", "h200", "tp: 4, pp: 1, dp: 1"}
+	dense     = where{"llama-3.1-70b-instruct", "h100", "tp: 4, pp: 1, dp: 1"}
+	denseA    = where{"llama-3.1-70b-instruct", "a100-80", "tp: 4, pp: 1, dp: 1"}
+	denseB    = where{"llama-3.1-70b-instruct", "b200", "tp: 4, pp: 1, dp: 1"}
+	moe       = where{"qwen3-30b-a3b", "h200", "tp: 1, pp: 1, dp: 8, enable_expert_parallel: true"}
+	moeOne    = where{"qwen3-30b-a3b", "h200", "tp: 8, pp: 1, dp: 1, enable_expert_parallel: true"}
+	dsa       = where{"glm-5", "h200", "tp: 8, pp: 1, dp: 1"}
+	dsaDCP    = where{"glm-5", "h200", "tp: 8, pp: 1, dp: 1, dcp: 2"}
+	v41       = where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1"}
+	v41h      = where{"deepseek-v4.1-flash", "h200", "tp: 4, pp: 1, dp: 1"}
+	v41dp     = where{"deepseek-v4.1-flash", "b200", "tp: 1, pp: 1, dp: 4, enable_expert_parallel: true"}
+	hybrid    = where{"nemotron-3.5-lightning-30b-a3b-bf16", "h100", "tp: 2, pp: 1, dp: 1"}
+	latent    = where{"deepseek-v3", "h200", "tp: 8, pp: 1, dp: 1"}
+	latentDCP = where{"deepseek-v3", "h200", "tp: 8, pp: 1, dp: 1, dcp: 2"}
+	wideTP    = where{"llama-3.1-70b-instruct", "h100", "tp: 16, pp: 1, dp: 1"}
+	v41sp     = where{"deepseek-v4.1-flash", "b200", "tp: 2, pp: 1, dp: 2, enable_expert_parallel: true"}
+	v4pro     = where{"deepseek-v4-pro", "b200", "tp: 8, pp: 1, dp: 1"}
+	minimax   = where{"minimax-m3", "h200", "tp: 4, pp: 1, dp: 1"}
 )
 
 // TestTheLoweringResolvesEverySettingTheKernelPrices: one case per resolved value of the plan.
@@ -356,11 +357,37 @@ func TestTheLoweringResolvesEverySettingTheKernelPrices(t *testing.T) {
 					t.Errorf("WeightFormat %q, want the checkpoint's %q", l.Plan.WeightFormat, g.Global.WeightDType)
 				}
 			}},
-		{"an unstated decode-context combine is the all-gather and reduce-scatter", dsaDCP,
+		{"an unstated decode-context combine is the model's own: GlmMoeDsa's hook runs a2a with the query replicated", dsaDCP,
 			vllmsettings.Settings{CacheDType: "fp8"},
 			func(t *testing.T, l *plan.Lowered) {
-				if l.Plan.DecodeContext.Combine != plan.CombineGatherScatter || l.Plan.DecodeContext.Interleave != 1 {
-					t.Errorf("DecodeContext %+v, want the gather-scatter combine at interleave 1", l.Plan.DecodeContext)
+				dc := l.Plan.DecodeContext
+				if dc.Combine != plan.CombineAllToAll || dc.Interleave != 1 {
+					t.Errorf("DecodeContext %+v, want the all-to-all combine and interleave 1", dc)
+				}
+				if v, ok := noted(l, "dcp_comm_backend"); !ok || v != "a2a" {
+					t.Errorf("dcp_comm_backend note %q (%t), want a2a", v, ok)
+				}
+				if v, ok := noted(l, "dcp_q_replicate"); !ok || v != "true" {
+					t.Errorf("dcp_q_replicate note %q (%t), want true: resolved on, priced gathered", v, ok)
+				}
+			}},
+		{"a stated combine and replication stand over the model's hook", dsaDCP,
+			vllmsettings.Settings{CacheDType: "fp8", DCPCommBackend: "ag_rs", DCPQReplicate: ptr(false)},
+			func(t *testing.T, l *plan.Lowered) {
+				dc := l.Plan.DecodeContext
+				if dc.Combine != plan.CombineGatherScatter {
+					t.Errorf("DecodeContext %+v, want the stated gather-scatter combine", dc)
+				}
+				if v, ok := noted(l, "dcp_q_replicate"); ok {
+					t.Errorf("dcp_q_replicate note %q: a stated false is not a replication the kernel leaves unpriced", v)
+				}
+			}},
+		{"an unstated decode-context combine is the all-gather and reduce-scatter where the model's hook states none", latentDCP,
+			vllmsettings.Settings{CacheDType: "fp8"},
+			func(t *testing.T, l *plan.Lowered) {
+				dc := l.Plan.DecodeContext
+				if dc.Combine != plan.CombineGatherScatter || dc.Interleave != 1 {
+					t.Errorf("DecodeContext %+v, want the gather-scatter combine at interleave 1", dc)
 				}
 				if v, ok := noted(l, "dcp_comm_backend"); !ok || v != "ag_rs" {
 					t.Errorf("dcp_comm_backend note %q (%t), want ag_rs", v, ok)

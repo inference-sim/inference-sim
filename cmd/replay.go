@@ -14,6 +14,7 @@ import (
 	"github.com/inference-sim/inference-sim/sim/cluster"
 	"github.com/inference-sim/inference-sim/sim/workload"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/measurement"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/trace"
 	schemaworkload "github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
 )
@@ -61,10 +62,13 @@ Example:
 			logrus.Fatalf("Invalid log level: %s", logLevel)
 		}
 		logrus.SetLevel(level)
+		applyFrameDocument("replay", cmd)
 		validateRouterFlags()
 		checkResultFlags()
 		defer applyFromResult("replay", cmd)()
 		snapshotResultFlags("replay", cmd)
+		defer applyScenarioHomes(cmd)()
+		validateRouterFlags()
 
 		// Validate required inputs (BC-6, BC-8). An agentic replay (#1937) reads its
 		// corpus instead of a TraceV2 file.
@@ -484,6 +488,7 @@ Example:
 		// Under external DP load balancing every rank is its own instance (as on run).
 		scaleInstanceCountsForExternalDP()
 		requireKernelCapacity(kernelPD)
+		sglangPD.requireCapacity()
 		requirePullPricing(kernelPD, pdTransferContention)
 		scenarioTopology, topologyErr := scenarioEndpointTopology(kernelOpened, kernelPD, numInstances, prefillInstances, decodeInstances)
 		if topologyErr != nil {
@@ -505,11 +510,12 @@ Example:
 			DecodeInstances:            decodeInstances,
 			SharedInstances:            prefillDecodeInstances,
 			EncodeInstances:            encodeInstances,
-			InstanceEndpoint:           kernelPD.instanceEndpoint(),
-			PeerEndpoint:               peerEndpoint(kernelPD, kernelOpened),
+			InstanceEndpoint:           instanceEndpointOf(kernelPD),
+			PeerEndpoint:               peerEndpointOf(kernelPD, kernelOpened),
 			PeerMessageLatency:         peerMessageLatencyUs,
 			PDTransferContention:       pdTransferContention,
 			PDPrefillKVHold:            kernelPD.holdsPrefillKV(),
+			PDPush:                     pdPushProtocol(),
 			PDPrefillSamplesFirstToken: true,
 			Roles:                      rolesOf(runEngine, prefillOverrides, decodeOverrides),
 			InstanceLifecycle:          bundleInstanceLifecycle,
@@ -801,8 +807,12 @@ func replayHorizonFor(cmd *cobra.Command) int64 {
 // and warm-up rule.
 func replayFrameGenerator(agx *agentXRun) frameGenerator {
 	if agx != nil {
-		return frameGenerator{Kind: generatorAgenticReplay, Source: "sha256:" + agx.spec.Corpus.SHA256,
+		g := frameGenerator{Kind: generatorAgenticReplay, Source: "sha256:" + agx.spec.Corpus.SHA256,
 			Seed: agx.spec.Seed(), Warmup: string(agx.spec.WarmupMode())}
+		if _, ok := frameSet["seed"]; !ok && !flagGiven("seed") {
+			g.SeedFrom = result.InputSource{Kind: result.SourceDocument, Document: "workload", Field: "replay.seed"}
+		}
+		return g
 	}
 	g := frameGenerator{Kind: generatorTrace, Seed: seed, SessionMode: replaySessionMode}
 	if d, err := fileDigest(traceDataPath); err == nil {

@@ -188,7 +188,9 @@ func validateLicences(r *reporter, root string, dirs []string, ids map[string]*m
 		}
 		lic := id.Licence.ID
 		_, statErr := os.Stat(filepath.Join(dir, "config.json"))
-		committed := statErr == nil
+		// A config.json over 1 MB is committed gzipped, as config.json.gz (SUB-13); it is committed all the same.
+		_, gzErr := os.Stat(filepath.Join(dir, "config.json.gz"))
+		committed := statErr == nil || gzErr == nil
 		allowed := vocab.LicenceRedistributable(lic)
 		entry, listed := index[name]
 		var bad []string

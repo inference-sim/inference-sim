@@ -205,3 +205,36 @@ func TestValueUnknownKeyRejected(t *testing.T) {
 	}
 	_ = fp
 }
+
+// A scenario that names the balls-in-bins estimate pins it above the workload's value and the
+// registry's profile; an unknown estimate, or one stated with a set or a value, is refused.
+func TestEstimatePinOutranksAndIsValidated(t *testing.T) {
+	def := set("default", RoleDefault, dsv41().Profiles...)
+	req := Request{Model: "m", ExpertParallel: 8, Registry: []*ProfileSet{def}, Workload: Workload{Category: "chat"},
+		Scenario: &Pin{Estimate: EstimateBallsInBins}}
+	r, err := Resolve(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Layer != LayerScenario || r.Estimate != EstimateBallsInBins || r.Value != nil || r.Decode != nil {
+		t.Fatalf("the estimate pin did not outrank the registry profile: %+v", r)
+	}
+	if r.Source == "" {
+		t.Error("an estimate carries its source, so the Result says it is assumed")
+	}
+	for name, pin := range map[string]Pin{
+		"unknown estimate":   {Estimate: "uniform"},
+		"estimate and value": {Estimate: EstimateBallsInBins, Value: &Value{TokenImbalance: 1.2}},
+		"estimate and set":   {Estimate: EstimateBallsInBins, Profiles: "capture"},
+		"empty":              {},
+	} {
+		if p := pin.Validate(); p.OK() {
+			t.Errorf("%s: the pin was accepted", name)
+		}
+	}
+	// Without expert parallelism there is no cross-rank term, so the pin changes nothing.
+	req.ExpertParallel = 1
+	if r, _ := Resolve(req); r.Estimate != "" || r.Layer != LayerDefault {
+		t.Errorf("an estimate applied without expert parallelism: %+v", r)
+	}
+}

@@ -46,6 +46,7 @@ func TestRejects(t *testing.T) {
 		{"negative DBO prefill threshold with DBO on", Engine{DBO: &DBO{Enabled: true, PrefillTokenThreshold: &neg}}},
 		{"max_model_len below auto", Engine{MaxModelLen: -2}},
 		{"negative interleave size", Engine{CPKVCacheInterleaveSize: -1}},
+		{"negative deprecated interleave size", Engine{DCPKVCacheInterleaveSize: -1}},
 		{"speculative with zero drafts", Engine{Speculative: &Speculative{Method: "mtp", NumSpecTokens: 0}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

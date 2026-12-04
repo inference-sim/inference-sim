@@ -127,8 +127,8 @@ type TransferGPU interface {
 }
 
 // Abort queues client aborts for the next applied output: EngineCore drains its aborts queue
-// after it has a batch's output and before update_from_output (vllm/v1/engine/core.py:690,
-// 790-793, 824-832@4ba787ec).
+// after it has a batch's output and before update_from_output (vllm/v1/engine/core.py:737,
+// 847-850, 886-894@0fda86a3).
 func (c *Core) Abort(ids []string) { c.aborts = append(c.aborts, ids...) }
 
 func (c *Core) process(b Batch) []sched.Finished {

@@ -3405,3 +3405,57 @@ func TestGenerateWorkload_TimeVaryingClosedLoopReasoning(t *testing.T) {
 		}
 	}
 }
+
+// TestGenerateWorkload_Deadline_WindowedSingleShotHonoursTimeout pins #2291: a single-shot
+// client with lifecycle windows must carry its client timeout on every request, exactly as
+// the same client does without windows. Observable behaviour: every generated request has a
+// deadline of arrival + timeout (so the engine can give it a fate), and a client with no
+// timeout keeps Deadline 0 (as in the non-windowed case).
+func TestGenerateWorkload_Deadline_WindowedSingleShotHonoursTimeout(t *testing.T) {
+	const timeoutUs = int64(30_000_000)
+	mk := func(timeout *int64) *WorkloadSpec {
+		return &WorkloadSpec{
+			Version: "2", Seed: 7, Category: "language", AggregateRate: 0,
+			Clients: []ClientSpec{{
+				ID: "a", TenantID: "t", SLOClass: "standard", RateFraction: 1.0,
+				Arrival:    ArrivalSpec{Process: "poisson"},
+				InputDist:  DistSpec{Type: "constant", Params: map[string]float64{"value": 64}},
+				OutputDist: DistSpec{Type: "constant", Params: map[string]float64{"value": 16}},
+				Timeout:    timeout,
+				Lifecycle: &LifecycleSpec{Windows: []ActiveWindow{
+					{StartUs: 0, EndUs: 4_000_000, TraceRate: fptr(2)},
+					{StartUs: 4_000_000, EndUs: 8_000_000, TraceRate: fptr(10)},
+				}},
+			}},
+		}
+	}
+
+	t.Run("timeout set", func(t *testing.T) {
+		to := timeoutUs
+		wl, err := generateWorkload(mk(&to), 8_000_000, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(wl.Requests) == 0 {
+			t.Fatal("no requests generated")
+		}
+		for _, req := range wl.Requests {
+			if want := req.ArrivalTime + timeoutUs; req.Deadline != want {
+				t.Fatalf("request %s: Deadline=%d, want arrival+timeout=%d", req.ID, req.Deadline, want)
+			}
+		}
+	})
+	t.Run("no timeout stays unbounded", func(t *testing.T) {
+		wl, err := generateWorkload(mk(nil), 8_000_000, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, req := range wl.Requests {
+			if req.Deadline != 0 {
+				t.Fatalf("request %s: Deadline=%d, want 0 without a timeout", req.ID, req.Deadline)
+			}
+		}
+	})
+}
+
+func fptr(v float64) *float64 { return &v }

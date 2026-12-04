@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -199,6 +200,42 @@ func TestRunMissingConfigJson(t *testing.T) {
 	}
 	if !strings.Contains(errb, "config.json") || !strings.Contains(errb, "needs config.json") {
 		t.Errorf("stderr should report the missing config.json, got: %s", errb)
+	}
+}
+
+// gzipped is body, gzip-compressed, as a string a catalog fixture can hold.
+func gzipped(body string) string {
+	var b bytes.Buffer
+	w := gzip.NewWriter(&b)
+	_, _ = w.Write([]byte(body))
+	_ = w.Close()
+	return b.String()
+}
+
+// A config.json over 1 MB is committed as config.json.gz (SUB-13). The entry passes when the
+// gunzipped bytes are a valid config, fails when they are not, and fails when both forms are
+// committed, so a plain copy cannot sit beside the compressed one unnoticed.
+func TestRunConfigJsonCommittedGzipped(t *testing.T) {
+	gz := gzipped
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  int
+		msg   string
+	}{
+		{"valid", map[string]string{"models/tiny-llm/config.json.gz": gz(validConfigJSON)}, 0, ""},
+		{"empty object", map[string]string{"models/tiny-llm/config.json.gz": gz("{}")}, 1, "non-empty JSON object"},
+		{"not gzip", map[string]string{"models/tiny-llm/config.json.gz": "plain text"}, 1, "gzip"},
+		{"both forms", map[string]string{"models/tiny-llm/config.json.gz": gz(validConfigJSON),
+			"models/tiny-llm/config.json": validConfigJSON}, 1, "both plain and as config.json.gz"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			c.files["models/tiny-llm/model.yaml"] = validModelYAML
+			code, out, errb := exercise(t, catalogWith(t, c.files))
+			if code != c.want || !strings.Contains(out+errb, c.msg) {
+				t.Fatalf("exit %d, want %d with %q in:\n%s\n%s", code, c.want, c.msg, out, errb)
+			}
+		})
 	}
 }
 
@@ -583,6 +620,9 @@ func TestRunLicenceCheck(t *testing.T) {
 			delete(f, licences+"index.yaml")
 			delete(f, licences+"LicenseRef-llama2.txt")
 		}), 1, "has no entry in licences/index.yaml"},
+		// A config.json committed gzipped (SUB-13) is as committed as the plain file: the licence rule applies.
+		{"gzipped, not allowed", map[string]string{"models/tiny-llm/config.json.gz": gzipped(validConfigJSON), "models/tiny-llm/model.yaml": model("LicenseRef-proprietary", "")}, 1, "take the derived-only path"},
+		{"gzipped, MIT, no entry", map[string]string{"models/tiny-llm/config.json.gz": gzipped(validConfigJSON), "models/tiny-llm/model.yaml": model("MIT", "")}, 1, "has no entry in licences/index.yaml"},
 		{"MIT, no entry", map[string]string{"models/tiny-llm/config.json": validConfigJSON, "models/tiny-llm/model.yaml": model("MIT", "")}, 1, "has no entry in licences/index.yaml"},
 		{"entry under another licence", with(func(f map[string]string) {
 			f[licences+"index.yaml"] = index("tiny-llm", "LicenseRef-llama3.1", "LicenseRef-llama2.txt", source, sha, notice)

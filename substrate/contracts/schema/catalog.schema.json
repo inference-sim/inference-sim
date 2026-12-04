@@ -1,0 +1,283 @@
+{
+  "$defs": {
+    "cataloglist.Attention": {
+      "additionalProperties": false,
+      "properties": {
+        "head_dim": {
+          "type": "integer"
+        },
+        "heads": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "kv_heads": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "cataloglist.Chip": {
+      "additionalProperties": false,
+      "properties": {
+        "bf16_tflops": {
+          "type": "number"
+        },
+        "compute_capability": {
+          "type": "string"
+        },
+        "field_provenance": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "fp8_tflops": {
+          "type": "number"
+        },
+        "host_cpu": {
+          "type": "string"
+        },
+        "intra_node_bw_gbps": {
+          "type": "number"
+        },
+        "intra_rack_bw_gbps": {
+          "type": "number"
+        },
+        "memory_bandwidth_tbs": {
+          "type": "number"
+        },
+        "memory_gib": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nvfp4_tflops": {
+          "type": "number"
+        },
+        "packaging": {
+          "$ref": "#/$defs/cataloglist.Packaging"
+        },
+        "provenance": {
+          "type": "string"
+        },
+        "sm_count": {
+          "type": "integer"
+        },
+        "tdp_watts": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "bf16_tflops",
+        "fp8_tflops",
+        "intra_node_bw_gbps",
+        "memory_bandwidth_tbs",
+        "memory_gib",
+        "name",
+        "packaging",
+        "sm_count"
+      ],
+      "type": "object"
+    },
+    "cataloglist.Drafter": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "num_spec_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "cataloglist.Experts": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "shared": {
+          "type": "integer"
+        },
+        "top_k": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "count",
+        "top_k"
+      ],
+      "type": "object"
+    },
+    "cataloglist.Fabric": {
+      "additionalProperties": false,
+      "properties": {
+        "field_provenance": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "inter_node_bw_gbps": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "string"
+        },
+        "rdma": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "inter_node_bw_gbps",
+        "name",
+        "rdma"
+      ],
+      "type": "object"
+    },
+    "cataloglist.Listing": {
+      "additionalProperties": false,
+      "properties": {
+        "chips": {
+          "items": {
+            "$ref": "#/$defs/cataloglist.Chip"
+          },
+          "type": "array"
+        },
+        "fabrics": {
+          "items": {
+            "$ref": "#/$defs/cataloglist.Fabric"
+          },
+          "type": "array"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/$defs/cataloglist.Model"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "chips",
+        "fabrics",
+        "models"
+      ],
+      "type": "object"
+    },
+    "cataloglist.Model": {
+      "additionalProperties": false,
+      "properties": {
+        "architecture": {
+          "type": "string"
+        },
+        "attention": {
+          "$ref": "#/$defs/cataloglist.Attention"
+        },
+        "context_window": {
+          "type": "integer"
+        },
+        "drafters": {
+          "items": {
+            "$ref": "#/$defs/cataloglist.Drafter"
+          },
+          "type": "array"
+        },
+        "experts": {
+          "$ref": "#/$defs/cataloglist.Experts"
+        },
+        "hidden_size": {
+          "type": "integer"
+        },
+        "layers": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/cataloglist.ModelSource"
+        },
+        "vocab_size": {
+          "type": "integer"
+        },
+        "weight_dtype": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "hidden_size",
+        "layers",
+        "name",
+        "vocab_size"
+      ],
+      "type": "object"
+    },
+    "cataloglist.ModelSource": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "repo"
+      ],
+      "type": "object"
+    },
+    "cataloglist.Packaging": {
+      "additionalProperties": false,
+      "properties": {
+        "gpus_per_node": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gpus_per_rack": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "gpus_per_node",
+        "gpus_per_rack"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://inference-sim.github.io/blis-substrate/schema/catalog.schema.json",
+  "$ref": "#/$defs/cataloglist.Listing",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The document blis catalog list --json writes: the models this build can price, and the chips and inter-node fabrics of the catalog it reads. Generated from the Go types by tools/schemagen; the Go validators are the definition.",
+  "title": "catalog"
+}

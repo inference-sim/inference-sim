@@ -7,6 +7,7 @@
     "core/cache/testdata/golden-pools/",
     "core/hicache/testdata/golden-fid5/",
     "core/sched/testdata/golden-sched/",
+    "core/disagg/testdata/golden-pd/",
     "core/metrics/testdata/golden-metrics/"
   ],
   "golden_files": [],

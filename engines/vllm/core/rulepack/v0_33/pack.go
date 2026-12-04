@@ -57,7 +57,7 @@ import (
 
 // ArchGlmMoeDsa is the architecture name of GLM-5, 5.2, 5.2-fp8 and 5.3, the architectures[0] of
 // their configuration: the key the cache-dtype hook is registered under
-// (vllm/model_executor/models/config.py:1078@5df63a72).
+// (vllm/model_executor/models/config.py:1896@0fda86a3).
 const ArchGlmMoeDsa = "GlmMoeDsaForCausalLM"
 
 // ArchPixtral is the architecture string Mistral-Large-4's checkpoints declare
@@ -105,7 +105,7 @@ var mlaPrefillBackends = []string{"FLASH_ATTN", "FLASHINFER", "TRTLLM_RAGGED", "
 
 // pythonIdentifier reports whether name could be a Python identifier, which
 // MLAPrefillBackendEnum.register requires of a backend a plugin adds
-// (vllm/v1/attention/backends/mla/prefill/registry.py:85-86@5df63a72). It is str.isidentifier for
+// (vllm/v1/attention/backends/mla/prefill/registry.py:89-90@0fda86a3). It is str.isidentifier for
 // ASCII: a letter or an underscore, then letters, digits or underscores. A name with any non-ASCII
 // character is taken to be one, since Python admits Unicode letters this check does not classify;
 // that errs toward the warning, never refusing a name vLLM could serve.
@@ -156,10 +156,10 @@ func Pack() *pack.Pack {
 		CUDAGraphModes: set("NONE", "PIECEWISE", "FULL", "FULL_DECODE_ONLY",
 			"FULL_AND_PIECEWISE"),
 
-		// Transcribed from the CacheDType literal (vllm/config/cache.py:44-66@4ba787ec):
+		// Transcribed from the CacheDType literal (vllm/config/cache.py:44-66@0fda86a3):
 		// twenty-two members, v0.32.0's nineteen and the ROCm octave dtypes octave_k3v4,
 		// octave_k3v3 and octave_k3v3_compact. cache_dtype is now CacheDType | str, a
-		// name a plugin registers with register_kv_cache_dtype (:129); this pack accepts
+		// name a plugin registers with register_kv_cache_dtype (:130); this pack accepts
 		// the in-tree names only, so a registered one is refused by name.
 		CacheDTypes: set("auto", "float16", "bfloat16", "fp8", "fp8_e4m3",
 			"fp8_e5m2", "fp8_inc", "fp8_ds_mla", "nvfp4_ds_mla", "turboquant_k8v4",
@@ -351,7 +351,7 @@ func Pack() *pack.Pack {
 		All2AllBackendRenames: map[string]string{
 			"pplx": "allgather_reducescatter", "naive": "allgather_reducescatter",
 			// A deprecated alias: the CUDA communicator runs it as flashinfer_nvlink_two_sided
-			// (vllm/distributed/device_communicators/cuda_communicator.py:253-262@4ba787ec).
+			// (vllm/distributed/device_communicators/cuda_communicator.py:275-284@0fda86a3).
 			"flashinfer_all2allv": "flashinfer_nvlink_two_sided"},
 		SelfCommunicatingMoEBackends: set("flashinfer_moe_ep_cutedsl", "flashinfer_moe_ep_mega_deep_gemm"),
 
@@ -522,6 +522,99 @@ func ruleList(p *pack.Pack) []pack.Rule {
 						out.RuleErrorf("dcp-divides-tp",
 							"%s.parallel: with pcp %d, dcp %d must be 1, %d or %d; engine %s refuses it at startup",
 							at, pcp, dcp, pcp, tp*pcp, Version)
+					}
+				})
+			},
+		},
+		{
+			Name: "dcp-nvfp4-latent-cache",
+			Because: "an NVFP4 latent KV cache (nvfp4_ds_mla) is refused under decode-context parallelism: the chunked-context " +
+				"prefill gather is not validated under DCP (VllmConfig.validate_nvfp4_kv_cache_with_mla, " +
+				"vllm/config/vllm.py:3737-3750@0fda86a35419)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					if pool.Parallel.DCP > 1 && pool.Engine.CacheDType == "nvfp4_ds_mla" {
+						out.RuleErrorf("dcp-nvfp4-latent-cache",
+							"%s.engine.cache_dtype nvfp4_ds_mla is not supported with decode context parallelism "+
+								"(dcp %d): the chunked-context prefill gather is not validated under DCP; engine %s refuses it at startup",
+							at, pool.Parallel.DCP, Version)
+					}
+				})
+			},
+		},
+		{
+			Name: "dcp-gqa-heads",
+			Because: "for a model whose attention is not latent, decode-context parallelism needs the tensor width to exceed the " +
+				"model's KV heads, the decode-context width not to exceed the tensor width over the KV heads, and the query heads " +
+				"per KV head to divide by it; the engine refuses a layout that breaks any at startup " +
+				"(ModelConfig.verify_with_parallel_config, vllm/config/model.py:1669-1698@0fda86a35419)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				q, kv, ok := nonLatentHeads(in)
+				if !ok {
+					return
+				}
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					tp, dcp := pool.Parallel.TP, pool.Parallel.DCP
+					if dcp <= 1 || tp < 1 {
+						return
+					}
+					switch {
+					case tp <= kv:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: decode context parallelism for GQA/MQA requires tp (%d) to be greater than the model's "+
+								"total number of KV heads (%d); engine %s refuses it at startup: increase tp or set dcp to 1",
+							at, tp, kv, Version)
+					case dcp > tp/kv:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: dcp (%d) exceeds the maximum supported value (%d) for tp (%d) and %d model KV heads; "+
+								"engine %s refuses it at startup", at, dcp, tp/kv, tp, kv, Version)
+					case (q/kv)%dcp != 0:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: the model's number of query heads per KV head (%d) must be divisible by dcp (%d) for GQA/MQA; "+
+								"engine %s refuses it at startup", at, q/kv, dcp, Version)
+					}
+				})
+			},
+		},
+		{
+			Name: "dcp-window-groups",
+			Because: "decode-context parallelism beside a sliding-window, chunked-local or circular-buffer KV group is not modelled: " +
+				"v0.33.0 asserts \"DCP not support sliding window attn now\" (single_type_kv_cache_manager.py:984@4ba787ec), and the " +
+				"modelled commit runs such a group with dcp_sharded false, which no scheduler oracle scenario at either commit exercises " +
+				"(oracle/scenarios/dcp holds full-attention and latent-attention groups only); the engine refuses it until it is " +
+				"modelled (https://github.com/inference-sim/inference-sim/issues/2799)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				kinds := windowedGroupKinds(in)
+				if len(kinds) == 0 {
+					return
+				}
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					if pool.Parallel.DCP > 1 {
+						out.RuleErrorf("dcp-window-groups",
+							"%s.parallel: decode_context_parallel_size %d beside the model's %s KV cache group is not modelled: no scheduler "+
+								"oracle scenario runs a DCP width over such a group at engine %s, and the engine before it asserts "+
+								"\"DCP not support sliding window attn now\"; set dcp to 1 "+
+								"(https://github.com/inference-sim/inference-sim/issues/2799)",
+							at, pool.Parallel.DCP, strings.Join(kinds, " and "), Version)
+					}
+				})
+			},
+		},
+		{
+			Name: "dcp-speculation",
+			Because: "decode-context parallelism beside speculative decoding is not modelled: the modelled commit moved the " +
+				"EAGLE and multi-token-prediction last-block drop from the managers into the KV cache coordinators " +
+				"(use_eagle, num_prefill_lookahead, eagle_group_ids), and no scheduler oracle scenario at either commit " +
+				"runs speculation under a DCP width; the engine refuses it until it is modelled " +
+				"(https://github.com/inference-sim/inference-sim/issues/2290)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					if pool.Parallel.DCP > 1 && pool.Engine.Speculative != nil && pool.Engine.Speculative.Method != "" {
+						out.RuleErrorf("dcp-speculation",
+							"%s: decode_context_parallel_size %d beside speculative_config method %q is not modelled: no scheduler oracle "+
+								"scenario runs speculation under a DCP width at engine %s; set dcp to 1 or remove speculative_config "+
+								"(https://github.com/inference-sim/inference-sim/issues/2290)",
+							at, pool.Parallel.DCP, pool.Engine.Speculative.Method, Version)
 					}
 				})
 			},
@@ -1335,6 +1428,65 @@ func modelQuantizedDType(in pack.Input) (model.DType, bool) {
 		}
 	})
 	return found, found != ""
+}
+
+// nonLatentHeads is the model's total query and KV head counts when every attention layer that reads
+// the engine's KV cache is not latent (ModelConfig.use_mla false), the case the engine's
+// grouped-query head rules under decode-context parallelism govern. ok is false for a model with a
+// latent layer or none, or one that states no head counts.
+func nonLatentHeads(in pack.Input) (q, kv int, ok bool) {
+	if in.Model == nil {
+		return 0, 0, false
+	}
+	for _, lk := range in.Model.LayerKinds {
+		for _, n := range lk.Nodes {
+			if !n.ReadsEngineKV() {
+				continue
+			}
+			if n.AttentionKind == model.AttentionMLA || n.AttentionKind == model.AttentionSparseMLA {
+				return 0, 0, false
+			}
+			q, kv = max(q, n.NumQHeads), max(kv, n.NumKVHeads)
+		}
+	}
+	return q, kv, q > 0 && kv > 0
+}
+
+// windowedGroupKinds names the KV cache group kinds of the model that are not full or latent
+// attention: a sliding-window attention layer or window cache, and a state ring (the circular
+// buffer). A chunked-local group has no graph form in the catalog today, so none is named here. An
+// unknown model names none: a rule that reads the model is silent where it is absent.
+func windowedGroupKinds(in pack.Input) []string {
+	if in.Model == nil {
+		return nil
+	}
+	var window, ring bool
+	for _, lk := range in.Model.LayerKinds {
+		for _, n := range lk.Nodes {
+			if n.Op != model.OpAttention {
+				continue
+			}
+			if n.AttentionKind == model.AttentionSWA {
+				window = true
+			}
+			for _, c := range n.Caches {
+				switch c.Kind {
+				case model.CacheWindow:
+					window = true
+				case model.CacheState:
+					ring = true
+				}
+			}
+		}
+	}
+	var out []string
+	if window {
+		out = append(out, "sliding-window")
+	}
+	if ring {
+		out = append(out, "circular-buffer")
+	}
+	return out
 }
 
 func modelHasRecurrent(in pack.Input) bool {

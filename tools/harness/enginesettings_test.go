@@ -257,7 +257,7 @@ func TestTheWindowMemoryAndExpertParallelSettingsResolveLikeTheOthers(t *testing
 	at := func(ps *PointSettings) PointConfig {
 		set := &EngineSettingSet{Settings: []SweepSettings{{Scenario: sw.Scenario, Label: sw.Label,
 			ByConcurrency: map[string]*PointSettings{"4": ps}}}}
-		return resolveAdmission(sw, 4, eng, m.Deployment(), set)
+		return resolveAdmission(sw, 4, eng, build.StatedBlockSize(m), m.Deployment(), set)
 	}
 	ml, gmu, ep := 2304, 0.95, true
 	got := at(&PointSettings{Passed: PassedSettings{MaxModelLen: &ml, GPUMemoryUtilization: &gmu,

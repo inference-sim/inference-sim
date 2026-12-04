@@ -139,7 +139,7 @@ func (c Connector) OnScheduleEnd(e offloading.ScheduleEnd) {
 
 func (c Connector) HasPendingWork() bool { return c.M.HasPendingWork() }
 
-// Stats is the CPU tier's get_stats (cpu/manager.py:486-519@4ba787ec): its usage, the allocation sizes
+// Stats is the CPU tier's get_stats (cpu/manager.py:512-545@0fda86a3): its usage, the allocation sizes
 // since the last call, and the write and read shares of the usage.
 func (c cpuPrimary) Stats() *Stats {
 	st := c.p.Stats()

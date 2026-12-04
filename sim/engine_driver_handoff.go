@@ -141,8 +141,8 @@ func (d *EngineDriver) LandRemote(req *Request, now int64) {
 // request (its decode instance went unroutable): the engine ends the request as well (Finish,
 // abort) and is told the pull is over, so what the pull reserved is freed and nothing runs for
 // it. Failing the pull alone would leave the request to the engine's kv_load_failure_policy,
-// which under "recompute" prefills it locally (vllm/v1/core/sched/scheduler.py:3132-3153,
-// 3341-3354@5df63a72), a request the cluster no longer counts.
+// which under "recompute" prefills it locally (vllm/v1/core/sched/scheduler.py:3684-3705,
+// 3898-3911@0fda86a3), a request the cluster no longer counts.
 func (d *EngineDriver) FailRemote(req *Request, now int64) {
 	defer d.drainPeer(now)
 	if _, ok := d.pulls[req.ID]; !ok {
