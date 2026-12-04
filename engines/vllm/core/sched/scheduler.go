@@ -171,10 +171,6 @@ func (r *Request) NumTokens() int { return len(r.Prompt) + len(r.Output) }
 // numTokensWithSpec is num_tokens_with_spec (vllm/v1/request.py:298-300).
 func (r *Request) numTokensWithSpec() int { return r.NumTokens() + len(r.SpecTokens) }
 
-func (r *Request) allTokens() []int64 {
-	return append(append(make([]int64, 0, r.NumTokens()), r.Prompt...), r.Output...)
-}
-
 // updateHashes appends the hashes of newly full blocks (update_block_hashes), with each
 // block's extra keys from kv.BlockKeys.ExtraFor, as kv.BlockHashes keys them. It reads only
 // the new blocks' tokens, so a decode step costs one block, not the whole context.
