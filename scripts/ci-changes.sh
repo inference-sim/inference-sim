@@ -33,8 +33,8 @@
 # cmd for a Go file, which scan every Go source): no Markdown there is embedded, and only the
 # engine's own tests open one. engines/upgrade (the upgrade report, Python only) turns on `vllm`,
 # whose vllm-checks job runs its test. Any other path under engines/, even a .go file, is
-# unclassified and runs everything. `structure` is the cross-directory checks (import graph, path references, module
-# size): every change runs it, because it reads the whole tree.
+# unclassified and runs everything. `structure` is the cross-directory checks (import graph,
+# path references, module size): every change runs it, because it reads the whole tree.
 #
 # Groups: build lint core cluster kernel workload cmd root scripts llmd bytegate other stack
 #         selected actionlint claudemd structure substrate vllm sglang
