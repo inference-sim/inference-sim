@@ -34,7 +34,9 @@ func pageBytes(l Layer) int {
 	if l.Alignment > 0 {
 		p = (p + l.Alignment - 1) / l.Alignment * l.Alignment
 	}
-	return p
+	// AttentionSpec.page_size_padded, which unify_kv_cache_spec_page_size sets on an attention layer whose page the
+	// largest does not divide (kv_cache_planning.py:396-399@4ba787ec; unifyPageSizes).
+	return max(p, l.PageSizePadded)
 }
 
 // specType is the uniform type a layer's spec belongs to: the bucket key of
