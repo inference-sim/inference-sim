@@ -318,6 +318,10 @@ def resolve(inv: dict, log: dict | None, recon: dict | None, conc: int, catalog_
         if sp.get("rejection_sample_method") == "synthetic" and sp.get("synthetic_acceptance_length"):
             al = float(sp["synthetic_acceptance_length"])
             src["acceptance"] = "synthetic_acceptance_length (forced by the run)"
+        elif (log or {}).get("mean_al"):
+            logged = log["mean_al"]
+            al = sum(logged) / len(logged)
+            src["acceptance"] = f"the run's own server log: mean of {len(logged)} logged 'Mean acceptance length' intervals"
         else:
             src["acceptance"] = "registry inferencex-golden-al (model, method, K, coding)"
             mism.append(_mm("acceptance", "natural acceptance on the random/agentic prompts",
