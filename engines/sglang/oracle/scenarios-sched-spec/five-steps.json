@@ -22,6 +22,7 @@
   "page_size",
   "schedule_policy",
   "speculative_algorithm",
+  "speculative_eagle_topk",
   "speculative_num_steps",
   "speculative_num_draft_tokens"
  ],

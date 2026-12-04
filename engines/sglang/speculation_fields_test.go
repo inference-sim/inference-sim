@@ -3,7 +3,6 @@
 package blissglang
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
@@ -16,9 +15,10 @@ import (
 // (lower.DraftPasses). So speculative_algorithm, speculative_num_steps and speculative_num_draft_tokens are
 // modelled, for the values those traces set and no others: an algorithm outside the EAGLE family (STANDALONE, NGRAM,
 // DSPARK, DFLASH ...) is a value no trace covers, and a draft-token count past SGLang's own comparison edge is too.
-// speculative_eagle_topk stays not modelled, citing the issue that tracks tree drafting (#2355): no recorded trace
-// states it (the scenarios do, the golden traces echo only the fields their record_server_args list names), and the
-// engine refuses a value above one by name (sglangengine refuseUnmodelled).
+// speculative_eagle_topk is modelled for one, a chain: the same traces record it (their record_server_args list
+// names it), and no trace states a value above one, since the scripted worker drafts a chain. The engine refuses a
+// value above one by name, tree drafting and tree verification (sglangengine refuseUnmodelled), and the value classes
+// leave it uncovered.
 func TestSpeculationFieldsAreModelledForTheValuesTheTracesSet(t *testing.T) {
 	l, err := fields.Load("fields.json")
 	if err != nil {
@@ -42,6 +42,9 @@ func TestSpeculationFieldsAreModelledForTheValuesTheTracesSet(t *testing.T) {
 		{"speculative_num_draft_tokens", float64(4), true},
 		{"speculative_num_draft_tokens", float64(6), true},
 		{"speculative_num_draft_tokens", float64(1000), false},
+		{"speculative_eagle_topk", float64(1), true},
+		{"speculative_eagle_topk", float64(2), false},
+		{"speculative_eagle_topk", float64(8), false},
 	} {
 		f, ok := byName[c.field]
 		if !ok {
@@ -58,9 +61,5 @@ func TestSpeculationFieldsAreModelledForTheValuesTheTracesSet(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s=%v covered by the evidence: %t, want %t", c.field, c.value, got, c.want)
 		}
-	}
-	topk := byName["speculative_eagle_topk"]
-	if topk.Status != fields.StatusNotModelled || !strings.Contains(topk.Evidence.Issue, "#2355") {
-		t.Errorf("speculative_eagle_topk: status %q issue %q, want not_modelled citing #2355 until a trace states it", topk.Status, topk.Evidence.Issue)
 	}
 }

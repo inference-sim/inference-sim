@@ -161,6 +161,10 @@
    "kind": "fixed",
    "reason": "The oracle's base platform is the CPU device (oracle/mocks.json, \"the base platform\")."
   },
+  "resolved.speculative_eagle_topk": {
+   "kind": "fixed",
+   "reason": "The scripted EAGLE worker drafts a chain: its draft input is one column wide (oracle/run_sched_spec.py), so every scenario of the speculative scheduler runs speculative_eagle_topk 1. A tree draft is not scripted, and the engine refuses a value above one by name."
+  },
   "sglang_env.SGLANG_DISABLE_OVERLAP_AFTER_PREFILL": {
    "kind": "gap",
    "reason": "Every scheduler scenario runs one configuration and one model (or one ending of this kind); a scenario that moves it is added with the others (inference-sim/inference-sim#2340)."

@@ -18389,6 +18389,375 @@
     ]
    }
   },
+  "speculative_eagle_topk": {
+   "value_classes": {
+    "type": "numeric",
+    "covered_classes": [
+     1
+    ],
+    "thresholds": [
+     {
+      "value": 1,
+      "closed": "above"
+     },
+     {
+      "value": 2,
+      "closed": "above"
+     }
+    ]
+   },
+   "basis": {
+    "name": "speculative_eagle_topk",
+    "kind": "numeric",
+    "sites": [
+     {
+      "at": "python/sglang/srt/arg_groups/attention_hook.py:462",
+      "op": "NotIn",
+      "values": [
+       null,
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk not in (None, 1)"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:80",
+      "op": "NotIn",
+      "values": [
+       null,
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk not in (None, 1)"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/deepseek_v4_hook.py:210",
+      "op": "Eq",
+      "values": [
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk == 1"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/hisparse_hook.py:153",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_eagle_topk"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_cache_hook.py:693",
+      "op": "In",
+      "values": [
+       null,
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk in (None, 1)"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/kv_shard_hook.py:155",
+      "op": "NotEq",
+      "values": [
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk != 1"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/mega_moe_hook.py:123",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_eagle_topk"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_override_base.py:344",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_eagle_topk is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_override_base.py:412",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_eagle_topk is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_override_base.py:413",
+      "op": "Eq",
+      "values": [
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk == 1"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/deepseek_v2.py:28",
+      "op": "NotIn",
+      "values": [
+       null,
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk not in (None, 1)"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/ernie55.py:135",
+      "op": "NotIn",
+      "values": [
+       null,
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk not in (None, 1)"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/iquest_q1.py:31",
+      "op": "Gt",
+      "values": [
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk > 1"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/iquest_q1.py:31",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_eagle_topk is not None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/model_overrides/nemotron_h.py:137",
+      "op": "In",
+      "values": [
+       null,
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk in (None, 1)"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/overrides.py:1544",
+      "op": "Truth",
+      "values": [
+       null
+      ],
+      "expr": "view.speculative_eagle_topk"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:358",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_eagle_topk is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:487",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_eagle_topk is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:787",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_eagle_topk is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1197",
+      "op": "NotIn",
+      "values": [
+       null,
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk not in (None, 1)"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1356",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_eagle_topk is None"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1372",
+      "op": "Gt",
+      "values": [
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk > 1"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1416",
+      "op": "NotEq",
+      "values": [
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk != 1"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1438",
+      "op": "NotEq",
+      "values": [
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk != 1"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1451",
+      "op": "Eq",
+      "values": [
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk == 1"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1469",
+      "op": "Gt",
+      "values": [
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk > 1"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1552",
+      "op": "Gt",
+      "values": [
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk > 1"
+     },
+     {
+      "at": "python/sglang/srt/arg_groups/speculative_hook.py:1597",
+      "op": "Is",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_eagle_topk is None"
+     },
+     {
+      "at": "python/sglang/srt/speculative/adaptive_spec_params.py:72",
+      "op": "IsNot",
+      "values": [
+       null
+      ],
+      "expr": "cfg.speculative_eagle_topk is not None"
+     },
+     {
+      "at": "python/sglang/srt/speculative/adaptive_spec_params.py:72",
+      "op": "NotEq",
+      "values": [
+       1
+      ],
+      "expr": "cfg.speculative_eagle_topk != 1"
+     }
+    ],
+    "stated": [
+     {
+      "value": 1,
+      "trace": "core/sched/testdata/golden-sched-spec/basic.trace.json"
+     },
+     {
+      "value": 1,
+      "trace": "core/sched/testdata/golden-sched-spec/one-step.trace.json"
+     },
+     {
+      "value": 1,
+      "trace": "core/sched/testdata/golden-sched-spec/five-steps.trace.json"
+     }
+    ],
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": 1,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [
+       "python/sglang/srt/arg_groups/attention_hook.py:462",
+       "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:80",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:210",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:693",
+       "python/sglang/srt/arg_groups/kv_shard_hook.py:155",
+       "python/sglang/srt/arg_groups/model_override_base.py:413",
+       "python/sglang/srt/arg_groups/model_overrides/deepseek_v2.py:28",
+       "python/sglang/srt/arg_groups/model_overrides/ernie55.py:135",
+       "python/sglang/srt/arg_groups/model_overrides/nemotron_h.py:137",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1197",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1416",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1438",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1451",
+       "python/sglang/srt/speculative/adaptive_spec_params.py:72"
+      ],
+      "covered_by": []
+     },
+     {
+      "lo": 1,
+      "hi": 2,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [
+       "python/sglang/srt/arg_groups/attention_hook.py:462",
+       "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:80",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:210",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:693",
+       "python/sglang/srt/arg_groups/kv_shard_hook.py:155",
+       "python/sglang/srt/arg_groups/model_override_base.py:413",
+       "python/sglang/srt/arg_groups/model_overrides/deepseek_v2.py:28",
+       "python/sglang/srt/arg_groups/model_overrides/ernie55.py:135",
+       "python/sglang/srt/arg_groups/model_overrides/iquest_q1.py:31",
+       "python/sglang/srt/arg_groups/model_overrides/nemotron_h.py:137",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1197",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1372",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1416",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1438",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1451",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1469",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1552",
+       "python/sglang/srt/speculative/adaptive_spec_params.py:72"
+      ],
+      "covered_by": [
+       "core/sched/testdata/golden-sched-spec/basic.trace.json",
+       "core/sched/testdata/golden-sched-spec/five-steps.trace.json",
+       "core/sched/testdata/golden-sched-spec/one-step.trace.json"
+      ]
+     },
+     {
+      "lo": 2,
+      "hi": null,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [
+       "python/sglang/srt/arg_groups/attention_hook.py:462",
+       "python/sglang/srt/arg_groups/cp_tp_group_sharing_hook.py:80",
+       "python/sglang/srt/arg_groups/deepseek_v4_hook.py:210",
+       "python/sglang/srt/arg_groups/kv_cache_hook.py:693",
+       "python/sglang/srt/arg_groups/kv_shard_hook.py:155",
+       "python/sglang/srt/arg_groups/model_override_base.py:413",
+       "python/sglang/srt/arg_groups/model_overrides/deepseek_v2.py:28",
+       "python/sglang/srt/arg_groups/model_overrides/ernie55.py:135",
+       "python/sglang/srt/arg_groups/model_overrides/iquest_q1.py:31",
+       "python/sglang/srt/arg_groups/model_overrides/nemotron_h.py:137",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1197",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1372",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1416",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1438",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1451",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1469",
+       "python/sglang/srt/arg_groups/speculative_hook.py:1552",
+       "python/sglang/srt/speculative/adaptive_spec_params.py:72"
+      ],
+      "covered_by": []
+     }
+    ]
+   }
+  },
   "speculative_num_draft_tokens": {
    "value_classes": {
     "type": "numeric",
