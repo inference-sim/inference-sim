@@ -398,7 +398,7 @@ func resolve(c Config) (settings, error) {
 		policy = sched.Priority
 	default:
 		return s, fmt.Errorf("vllm: scheduling_policy %q; vLLM v0.32.0 accepts fcfs and priority "+
-			"(vllm/config/scheduler.py:21@5df63a72)", e.SchedulingPolicy)
+			"(vllm/config/scheduler.py:21@5df63a72), so BLIS refuses it (inference-sim/inference-sim#2158)", e.SchedulingPolicy)
 	}
 	watermark := 0.0
 	if e.Watermark != nil {
