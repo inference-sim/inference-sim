@@ -150,8 +150,8 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     pause (the round limit is reached), stop (closed, merged, or `/auto-review stop`), refuse
     (the PR's author lacks write access, or the probe failed).
 
-    A new head waits for CI on it to finish (pass or fail), so a burst of pushes, whose earlier
-    CI runs are cancelled, costs one review. Only comments addressed to the review start the
+    A new head waits for CI on it to finish (pass, fail, or cancelled), so a burst of pushes costs
+    one review: its cancelled runs are on heads that are no longer current. Only comments addressed to the review start the
     agent (wakes_agent); others just move handled_up_to.
     """
     pr = snap["pr"]
@@ -410,7 +410,7 @@ def approval_note(st: dict[str, Any], live: dict[str, Any], people: list[str] | 
         why.append("CI fails" + names("failing"))
     elif ci == "cancelled":
         why.append("CI was cancelled or timed out before it finished" + names("cancelled")
-                       + ": re-run it, or look for a test that hangs")
+                   + ": re-run it, or look for a test that hangs")
     elif ci != "pass":
         why.append("no CI has reported on this commit")
     if live.get("mergeable") == "CONFLICTING":
