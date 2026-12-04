@@ -1780,8 +1780,9 @@ func postAfterArrival(t *testing.T, head string) map[string]any {
 }
 
 // A maintainer can take responsibility for an outside author's PR by asking to override the
-// restriction, in free but narrow words, in the request; the loop then starts and records who overrode the restriction. Any other request on
-// such a PR is still refused, and so is a request from someone without write access.
+// restriction, in free but narrow words, in the request; the loop then starts and records who
+// overrode it. Any other request on such a PR is still refused, and so is a request from someone
+// without write access.
 func TestAutoReview_AuthorRestrictionOverride(t *testing.T) {
 	open := map[string]any{"state": "OPEN", "head": "h2", "mergeable": "MERGEABLE"}
 	for _, c := range []struct {
@@ -1806,6 +1807,10 @@ func TestAutoReview_AuthorRestrictionOverride(t *testing.T) {
 		{"blocked", "@claude /auto-review do not override the author restriction", "refuse", ""},
 		{"blocked", "@claude /auto-review don't override author restriction", "refuse", ""},
 		{"blocked", "@claude /auto-review never override the author check", "refuse", ""},
+		{"blocked", "@claude /auto-review I would not want you to override the author restriction", "refuse", ""},
+		// The verb must name the author or write access, not merely appear near the word.
+		{"blocked", "@claude /auto-review override the lint rule the author disabled", "refuse", ""},
+		{"blocked", "@claude /auto-review override the default depth for this author", "refuse", ""},
 		{"blocked", "@claude /auto-review the author asked us to override nothing", "refuse", ""},
 		{"allowed", "@claude /auto-review override author restriction", "start", ""},
 	} {
