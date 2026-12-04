@@ -5,6 +5,9 @@ package cmd
 import (
 	"math"
 	"testing"
+
+	"github.com/inference-sim/inference-sim/sim"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
 // The Result states where the executed steps' time went by kernel class (design section 9.5, VAL-16): for decode, prefill and mixed steps apart, each class's share of the steps' time, summing
@@ -55,5 +58,66 @@ func TestResultStatesClassSharesThatSumToOneAndMatchTheBusyTime(t *testing.T) {
 	c, _ := resultValue(resultDoc(t, string(stdout)), "reports.engine.cluster")
 	if _, ok := c.(map[string]any)["class_shares"].(map[string]any); !ok {
 		t.Errorf("the cluster block states no class shares")
+	}
+}
+
+// decodeBatch is a one-request decode step: four tokens past a fully computed prompt, so the
+// ledger files the step as decode (PhaseOf, BusyOf).
+func decodeBatch() engine.Batch {
+	return engine.Batch{Reqs: []engine.Scheduled{{ID: "r", Tokens: 4, PromptLen: 2, Computed: 2}}}
+}
+
+// testLedger records one decode step of classNanos nanoseconds over [startUs, endUs).
+func testLedger(startUs, endUs int64, classNanos map[string]int64) *sim.ClassLedger {
+	l := &sim.ClassLedger{}
+	l.RecordNanos(decodeBatch(), classNanos, startUs, endUs)
+	return l
+}
+
+// The cluster figure counts each data-parallel lockstep replica at its slowest rank -- the rank
+// whose measured class time over the window is the greatest -- and each independent instance on
+// its own (design section 9.5, VAL-16: a data-parallel group reports the slowest rank's classes),
+// so a replica's lockstep step is counted once, not once per rank (#2758).
+func TestClusterClassSharesCountEachDPReplicaAtItsSlowestRank(t *testing.T) {
+	// One replica of two ranks: rank 0's step is the slower (2s against 1s), so the replica
+	// counts at rank 0; an independent instance counts its own 1s.
+	rank0 := testLedger(0, 2_000_000, map[string]int64{"matmul": 1_500_000_000, "nccl": 500_000_000})
+	rank1 := testLedger(0, 1_000_000, map[string]int64{"matmul": 800_000_000, "nccl": 200_000_000})
+	solo := testLedger(0, 1_000_000, map[string]int64{"matmul": 1_000_000_000})
+
+	picked := slowestRanks([][]*sim.ClassLedger{{rank0, rank1}, {solo}}, 0, 10_000_000)
+	if len(picked) != 2 || picked[0] != rank0 || picked[1] != solo {
+		t.Fatalf("the cluster counts one engine per group, the slowest rank's: got %d", len(picked))
+	}
+	fig := classFigures(picked, 0, 10_000_000)
+	d, ok := fig[sim.PhaseDecode].(map[string]any)
+	if !ok {
+		t.Fatalf("the cluster figure states no decode phase: %v", fig)
+	}
+	if d["steps"].(float64) != 2 || d["seconds"].(float64) != 3 {
+		t.Errorf("the cluster's decode phase counts 2 steps and 3s (rank 0's 2s beside the solo's 1s), got %v", d)
+	}
+	sh := d["shares"].(map[string]float64)
+	if math.Abs(sh["matmul"]-2.5/3) > 1e-6 || math.Abs(sh["nccl"]-0.5/3) > 1e-6 {
+		t.Errorf("the cluster's decode shares are the slowest rank's beside the solo's: %v", sh)
+	}
+}
+
+// The slowest rank is measured over the report's window: a rank that ran longer outside it does
+// not take the replica's place, and an even race keeps the first rank (rank order is the tiebreak).
+func TestSlowestRanksWindowAndTiebreak(t *testing.T) {
+	// Rank 0 is the slower inside the window [0, 2s); rank 1 runs only after it.
+	rank0 := testLedger(0, 2_000_000, map[string]int64{"matmul": 2_000_000_000})
+	rank1 := testLedger(5_000_000, 5_500_000, map[string]int64{"matmul": 1_000_000_000})
+
+	if picked := slowestRanks([][]*sim.ClassLedger{{rank0, rank1}}, 0, 2_000_000); len(picked) != 1 || picked[0] != rank0 {
+		t.Fatalf("the window's slowest rank is rank 0, got %v", picked)
+	}
+
+	// An even race keeps the first rank.
+	even0 := testLedger(0, 1_000_000, map[string]int64{"matmul": 1_000_000_000})
+	even1 := testLedger(0, 1_000_000, map[string]int64{"matmul": 1_000_000_000})
+	if picked := slowestRanks([][]*sim.ClassLedger{{even0, even1}}, 0, 2_000_000); len(picked) != 1 || picked[0] != even0 {
+		t.Fatalf("an even race keeps the first rank, got %v", picked)
 	}
 }
