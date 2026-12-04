@@ -171,10 +171,11 @@ jobs:
   # every full run (46995026385, 46964629030, 46962086728, 47035361182, 47021078141, 47028744316)
   # and ended last, while the other parts took 10 min or less. Its steps took 2.8 to 3.5 min (the
   # cache interfaces), 0.6 to 0.8 min (the pools) and 9.1 to 11.6 min (the hybrid mamba pools,
-  # whose last two runners, the hybrid and speculative schedulers, took about half of it). The cache job keeps the
-  # first two steps; the third step is now two jobs, mamba and sched-mamba-spec. In run
-  # 47144213385 the three jobs took 4.7, 7.5 and 6.0 min. Each part writes its own directories, so the oracle job
-  # compares the same traces as before.
+  # whose last two runners, the hybrid and speculative schedulers, took about half of it). The
+  # cache job keeps the first two steps; the third step is now two jobs, mamba and sched-mamba-spec.
+  # In run 47144213385, on the blis-ci-oracle scale set while the pool was busy, the three jobs took
+  # 4.7, 7.5 and 6.0 min, not directly comparable to the hosted figures above. Each part writes its
+  # own directories, so the oracle job compares the same traces as before.
   # On a 4-CPU runner, hosted or a scale set's pod of that size, the parts side by side are slower
   # than one part a job, so each part is a job of its own (16 jobs). With the input parallel, four
   # jobs run every part:
