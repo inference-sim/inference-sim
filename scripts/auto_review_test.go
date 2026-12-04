@@ -1808,6 +1808,9 @@ func TestAutoReview_AuthorRestrictionOverride(t *testing.T) {
 		{"blocked", "@claude /auto-review I won't override the author restriction, just review", "refuse", ""},
 		{"blocked", "@claude /auto-review we cannot override the author restriction", "refuse", ""},
 		{"blocked", "@claude /auto-review no override of the author restriction", "refuse", ""},
+		{"blocked", "@claude /auto-review I am not asking you to override author restriction", "refuse", ""},
+		{"blocked", "@claude /auto-review I don't think we should override author restriction", "refuse", ""},
+		{"blocked", "@claude /auto-review do not ever again automatically override author restriction", "refuse", ""},
 		{"blocked", "@claude /auto-review the author asked us to override nothing", "refuse", ""},
 		{"allowed", "@claude /auto-review override author restriction", "start", ""},
 	} {
