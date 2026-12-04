@@ -5,8 +5,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 type onceInner struct {
@@ -34,9 +32,8 @@ ptr: {name: p, count: 4, rate: 3}
 limit: .inf
 `
 
-func twiceAndOnce(t *testing.T, doc string) (errOnce, errTwice error, gotOnce, gotTwice onceDoc, usedOnce bool) {
+func twiceAndOnce(doc string) (gotOnce, gotTwice onceDoc, errOnce, errTwice error) {
 	raw := []byte(doc)
-	usedOnce = decodedOnce(raw, &onceDoc{})
 	errOnce = DecodeStrict("doc", raw, &gotOnce)
 	errTwice = decodeStrictTwice("doc", raw, &gotTwice)
 	return
@@ -77,7 +74,7 @@ func TestDecodeStrictParsesOnceAndAgreesWithTheTwoPassVersion(t *testing.T) {
 		"sequence at root": "- 1\n- 2\n",
 	}
 	for name, doc := range cases {
-		eo, et, go1, go2, _ := twiceAndOnce(t, doc)
+		go1, go2, eo, et := twiceAndOnce(doc)
 		if !sameError(eo, et) {
 			t.Errorf("%s: error %v, the two-pass version %v", name, eo, et)
 			continue
@@ -136,10 +133,9 @@ func TestDecodeStrictAgreesOnRandomEdits(t *testing.T) {
 			}
 		}
 		doc := strings.Join(ls, "")
-		eo, et, a, b, _ := twiceAndOnce(t, doc)
+		a, b, eo, et := twiceAndOnce(doc)
 		if !sameError(eo, et) || (eo == nil && !reflect.DeepEqual(a, b)) {
 			t.Fatalf("edit %d: %v / %v differ on\n%s", i, eo, et, doc)
 		}
 	}
-	var _ yaml.Node
 }
