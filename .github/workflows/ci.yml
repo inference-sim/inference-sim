@@ -1340,8 +1340,8 @@ jobs:
           python3 -I tools/migrateengineblock/test_migrate.py
           python3 -I oracle/blocksize/test_modelconfig.py
 
-      # The upgrade report (design 12.4) over synthetic trees. engines/upgrade is a path no class of
-      # scripts/ci-changes.sh names, so a change there runs every group, this one included.
+      # The upgrade report (design 12.4) over synthetic trees. scripts/ci-changes.sh sends a change
+      # under engines/upgrade to the vllm group, so this job runs it.
       - name: The upgrade report's tests
         run: |
           set -euo pipefail
