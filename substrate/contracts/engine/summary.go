@@ -180,6 +180,13 @@ type ClosedFormSummary interface {
 type PrefillRule interface {
 	PrefillTokens(decoding int, waiting []int) (int, error)
 	MixesDecode() (bool, error)
+	// InFlight is how many batches the scheduler forms before the first one completes (one when it forms the
+	// next step only when the last has ended; two under asynchronous scheduling, which forms the step after
+	// the one in flight while it runs). A request that arrives during a step then joins the step after next.
+	InFlight() (int, error)
+	// ChunksPrompts is whether a step that cannot hold the whole of the next waiting prompt takes the part of
+	// it that fits (chunked prefill) and continues it in the next step, or leaves it for a step that holds it.
+	ChunksPrompts() (bool, error)
 }
 
 // StepPricer answers, from the engine's own pricing, how long the step it forms takes: the question a

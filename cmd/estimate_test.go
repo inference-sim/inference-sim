@@ -751,3 +751,30 @@ func TestEstimateHoldsARunningBoundBelowTheClients(t *testing.T) {
 		}
 	}
 }
+
+// The cohort recurrence holds no engine's rules of its own: it reads the engine's token budget, whether prompts ride with
+// decodes, how it packs and how many batches it forms ahead (engine.PrefillRule), and prices the steps through the shared
+// pricer. So the same recurrence answers an SGLang loop, whose prefill steps run alone and whose pool, scheduler and step
+// price are SGLang's, within 3 percent of run in time to first token, time per token and throughput.
+func TestTheCohortRecurrenceAnswersAnSGLangLoopNearRun(t *testing.T) {
+	dir := sglangScenarioCopy(t, "deepseek-r1-h200-fp8-sglang-tp8.yaml", func(s string) string {
+		if !strings.Contains(s, "stream_interval: 10") {
+			t.Fatal("the fixture no longer states stream_interval: 10")
+		}
+		return strings.Replace(s, "stream_interval: 10", "stream_interval: 1", 1) // the reduced form answers a server that streams every token
+	})
+	for _, tc := range []struct{ clients, requests, prompt, out string }{{"32", "192", "6000", "64"}, {"64", "256", "1000", "256"}} {
+		args := []string{"--scenarios", dir, "--scenario", "deepseek-r1-h200-fp8-sglang-tp8.yaml", "--concurrency", tc.clients, "--num-requests", tc.requests,
+			"--prompt-tokens=" + tc.prompt, "--prompt-tokens-stdev=0", "--prompt-tokens-min=" + tc.prompt, "--prompt-tokens-max=" + tc.prompt,
+			"--output-tokens=" + tc.out, "--output-tokens-stdev=0", "--output-tokens-min=" + tc.out, "--output-tokens-max=" + tc.out}
+		run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+		if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced || !strings.Contains(ev.Path, "cohort") {
+			t.Fatalf("%s clients, %s-token prompts: the cohort recurrence answers the SGLang loop: %+v", tc.clients, tc.prompt, est.Evaluator)
+		}
+		for _, id := range []string{"ttft_mean_ms", "tpot_mean_ms", "output_tok_s"} {
+			if a, b := estFigure(t, run, id), estFigure(t, est, id); math.Abs(b/a-1) > 0.03 {
+				t.Errorf("%s clients, %s-token prompts: %s estimate %.4g, run %.4g (%+.1f percent, more than 3 percent apart)", tc.clients, tc.prompt, id, b, a, 100*(b/a-1))
+			}
+		}
+	}
+}

@@ -248,7 +248,8 @@ func (p *EnginePricer) whole(s StepShape, n int) float64 {
 	if s.NPre > 0 && s.PreTokens > 0 {
 		prompts := max(int(math.Round(s.NPre)), 1)
 		ptoks := max(int(math.Round(s.PreTokens/s.NPre)), 1)
-		prior := int(math.Round(s.PreCtxSum / s.PreTokens))
+		// PreCtxSum / PreTokens is a prompt token's mean context: the context already computed plus half the chunk.
+		prior := max(int(math.Round(s.PreCtxSum/s.PreTokens-float64(ptoks)/2)), 0)
 		v += p.increment(n, ctx, prompts, ptoks, prior)
 	}
 	return v

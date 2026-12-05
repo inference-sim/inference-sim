@@ -58,6 +58,11 @@ type Load struct {
 	// set: the loop is deterministic, and the cohort form can run it step by step, including a running bound below
 	// the clients (the others wait in the engine's queue). Lockstep implies it.
 	Identical bool
+	// InFlight is the batches the engine's scheduler forms before the first completes, and ChunksPrompts whether a step
+	// that cannot hold the next prompt whole takes the part that fits: the engine's own answers (engine.PrefillRule),
+	// which the cohort form reads. Zero InFlight is one (a step is formed when the last has ended).
+	InFlight      int
+	ChunksPrompts bool
 	// Budget is the engine's own answer to how many prompt tokens a step carries when m requests
 	// decode (engine.PrefillRule, read from its scheduler); nil is the token budget less the decoding
 	// requests' tokens, which is vLLM's rule and what the engine states for it.

@@ -38,7 +38,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 	steps := math.Ceil(math.Max((l.OutputMean-1)/l.AcceptLen, 0) - 1e-9) // decode steps a request takes after its prefill
 	R := math.Max(st.Cap, 1)                                             // the requests the engine runs at once
 	budgetAt := func(m float64) float64 { return l.budget(m) }
-	lag := l.hostLag() > 0
+	lag := l.hostLag() > 0 && !l.NoMix
 
 	reqs := make([]*cohortRequest, 0, n)
 	var waiting []*cohortRequest // arrived or to arrive, in arrival order
@@ -93,10 +93,10 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 			}
 			t = waiting[0].arrive
 		}
-		// The engine forms the step after the one under way while it runs (vLLM's asynchronous scheduling:
-		// two batches in flight), so a request that arrives during a step joins the step after next.
+		// An engine that forms the step after the one under way while it runs (two batches in flight, the engine's
+		// own answer) takes a request that arrives during a step into the step after next.
 		admitBy := t
-		if lastEnd == t && !l.Ablate.NoHostLag {
+		if l.InFlight >= 2 && lastEnd == t {
 			admitBy = lastStart
 		}
 		var decoding, prefilling []*cohortRequest
@@ -109,12 +109,6 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		}
 		m := float64(len(decoding))
 		var shape StepShape
-		if !l.NoMix || len(prefilling) == 0 && (len(waiting) == 0 || waiting[0].arrive > t) {
-			shape.NDec, shape.DecTokens = m, m*(1+l.DraftTokens)
-			for _, r := range decoding {
-				shape.CtxDecSum += l.PromptMean + 1 + r.g*l.AcceptLen
-			}
-		}
 		left := budgetAt(m)
 		var chunks []struct {
 			r   *cohortRequest
@@ -139,9 +133,20 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		}
 		for len(waiting) > 0 && waiting[0].arrive <= admitBy && float64(len(running)) < R && left >= 1 {
 			r := waiting[0]
+			if !l.ChunksPrompts && l.PromptMean > left {
+				break // the engine leaves a prompt that does not fit whole for a step that holds it
+			}
 			waiting = waiting[1:]
 			running = append(running, r)
 			take(r)
+		}
+		// An engine that does not carry decoding requests in a step with prompt tokens runs the prompts alone
+		// when it has any to run, and the decoding requests otherwise.
+		if !l.NoMix || shape.NPre == 0 {
+			shape.NDec, shape.DecTokens = m, m*(1+l.DraftTokens)
+			for _, r := range decoding {
+				shape.CtxDecSum += l.PromptMean + 1 + r.g*l.AcceptLen
+			}
 		}
 		if shape.NDec == 0 && shape.NPre == 0 {
 			return Result{}, false
@@ -153,7 +158,9 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		end := t + dt
 		lastStart, lastEnd = t, end
 		stepsRun++
-		sumDec += m
+		if shape.NDec > 0 {
+			sumDec += m
+		}
 		if shape.NPre == 0 && shape.NDec > 0 {
 			decOnly += dt
 			decOnlySteps++
@@ -177,8 +184,10 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 			}
 		}
 		// Decoding requests advance; those with their output out finish and their clients send again.
-		for _, r := range decoding {
-			r.g++
+		if shape.NDec > 0 { // a prefill-only step of an engine that does not mix leaves the decoding requests where they were
+			for _, r := range decoding {
+				r.g++
+			}
 		}
 		var still []*cohortRequest
 		for _, r := range running {
