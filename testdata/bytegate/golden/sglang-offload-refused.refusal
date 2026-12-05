@@ -1,1 +1,0 @@
-scenario "sglang-llama-offload.yaml": engine sglang 1.0.0+c4af57ff93f3: sglangengine: a host KV tier (the deployment's offload tiers) is HiCache's host tier, which is not modelled at this release; refused until it is ported (inference-sim/inference-sim#2719)

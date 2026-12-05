@@ -13,7 +13,7 @@ or turns into an answer, moves a golden like any other change.
 The `sglang-*` cases cover the paths of an SGLang run the host reads: aggregated deployments
 whose KV page, request bound and context length are stated or left to SGLang's default, a
 multi-head-latent and a sparse-attention model, several instances behind the router, speculation,
-a disaggregated pair, and the refusals of a host KV tier, of a DeepSeek-V4 model and of a missing
+a disaggregated pair, a host KV tier (HiCache's L2, run by the engine), and the refusals of a DeepSeek-V4 model and of a missing
 `context_length`. They were recorded before the host stopped adopting SGLang runs through a
 rewrite into a vLLM scenario (inference-sim#2587), so a later change to one of them is listed with its cause.
 
