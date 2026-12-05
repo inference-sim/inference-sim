@@ -1,0 +1,271 @@
+{
+ "hosts": [
+  {
+   "as": "mha_layer_first",
+   "class": "MHATokenToKVPoolHost",
+   "layer_num": 3,
+   "layout": "layer_first",
+   "page_num": 13,
+   "page_size": 16,
+   "size": 208,
+   "size_per_token": 1536
+  },
+  {
+   "as": "mha_page_first",
+   "class": "MHATokenToKVPoolHost",
+   "layer_num": 3,
+   "layout": "page_first",
+   "page_num": 13,
+   "page_size": 16,
+   "size": 208,
+   "size_per_token": 1536
+  },
+  {
+   "as": "mha_page_first_direct",
+   "class": "MHATokenToKVPoolHost",
+   "layer_num": 3,
+   "layout": "page_first_direct",
+   "page_num": 13,
+   "page_size": 16,
+   "size": 208,
+   "size_per_token": 1536
+  },
+  {
+   "as": "mha_page_head",
+   "class": "MHATokenToKVPoolHost",
+   "layer_num": 3,
+   "layout": "page_head",
+   "page_num": 13,
+   "page_size": 16,
+   "size": 208,
+   "size_per_token": 1536
+  },
+  {
+   "as": "mha_page_unified",
+   "class": "MHATokenToKVPoolHost",
+   "layer_num": 3,
+   "layout": "page_unified",
+   "page_num": 13,
+   "page_size": 16,
+   "size": 208,
+   "size_per_token": 1536
+  },
+  {
+   "as": "mha_v32_layer_first",
+   "message": "Unsupported layout for models with head_dim != v_head_dim: layer_first; expected 'page_first' or 'page_first_direct'.",
+   "raises": "ValueError"
+  },
+  {
+   "as": "mha_v32_page_first",
+   "class": "AsymmetricMHATokenToKVPoolHost",
+   "layer_num": 2,
+   "layout": "page_first",
+   "page_num": 10,
+   "page_size": 16,
+   "size": 160,
+   "size_per_token": 768
+  },
+  {
+   "as": "mha_v32_page_first_direct",
+   "class": "AsymmetricMHATokenToKVPoolHost",
+   "layer_num": 2,
+   "layout": "page_first_direct",
+   "page_num": 10,
+   "page_size": 16,
+   "size": 160,
+   "size_per_token": 768
+  },
+  {
+   "as": "mla_layer_first",
+   "class": "MLATokenToKVPoolHost",
+   "layer_num": 3,
+   "layout": "layer_first",
+   "page_num": 5,
+   "page_size": 64,
+   "size": 320,
+   "size_per_token": 3456
+  },
+  {
+   "as": "mla_page_first",
+   "class": "MLATokenToKVPoolHost",
+   "layer_num": 3,
+   "layout": "page_first",
+   "page_num": 5,
+   "page_size": 64,
+   "size": 320,
+   "size_per_token": 3456
+  },
+  {
+   "as": "mla_page_first_direct",
+   "class": "MLATokenToKVPoolHost",
+   "layer_num": 3,
+   "layout": "page_first_direct",
+   "page_num": 5,
+   "page_size": 64,
+   "size": 320,
+   "size_per_token": 3456
+  },
+  {
+   "as": "mla_page_unified",
+   "class": "MLATokenToKVPoolHost",
+   "layer_num": 3,
+   "layout": "page_unified",
+   "page_num": 5,
+   "page_size": 64,
+   "size": 320,
+   "size_per_token": 3456
+  },
+  {
+   "as": "mla_fp8_layer_first",
+   "class": "MLATokenToKVPoolHost",
+   "layer_num": 2,
+   "layout": "layer_first",
+   "page_num": 7,
+   "page_size": 64,
+   "size": 448,
+   "size_per_token": 1152
+  },
+  {
+   "as": "dsa_fp8_host",
+   "class": "MLATokenToKVPoolHost",
+   "layer_num": 3,
+   "layout": "layer_first",
+   "page_num": 5,
+   "page_size": 64,
+   "size": 320,
+   "size_per_token": 1968
+  },
+  {
+   "as": "dsa_skip_host",
+   "class": "MLATokenToKVPoolHost",
+   "layer_num": 4,
+   "layout": "layer_first",
+   "page_num": 7,
+   "page_size": 64,
+   "size": 448,
+   "size_per_token": 4608
+  },
+  {
+   "as": "dsa_kpool2_host",
+   "class": "MLATokenToKVPoolHost",
+   "layer_num": 2,
+   "layout": "layer_first",
+   "page_num": 5,
+   "page_size": 128,
+   "size": 640,
+   "size_per_token": 1152
+  },
+  {
+   "as": "dsa_fp8_page_first",
+   "class": "MLATokenToKVPoolHost",
+   "layer_num": 3,
+   "layout": "page_first",
+   "page_num": 5,
+   "page_size": 64,
+   "size": 320,
+   "size_per_token": 1968
+  },
+  {
+   "as": "mla_page_head",
+   "message": "Unsupported layout: page_head",
+   "raises": "ValueError"
+  },
+  {
+   "as": "dsa_skip_page_unified",
+   "class": "MLATokenToKVPoolHost",
+   "layer_num": 4,
+   "layout": "page_unified",
+   "page_num": 7,
+   "page_size": 64,
+   "size": 448,
+   "size_per_token": 4608
+  },
+  {
+   "as": "mha_odd_layer_first",
+   "class": "MHATokenToKVPoolHost",
+   "layer_num": 2,
+   "layout": "layer_first",
+   "page_num": 13,
+   "page_size": 16,
+   "size": 208,
+   "size_per_token": 160
+  },
+  {
+   "as": "mha_odd_page_unified",
+   "message": "one head group's token row is 40 bytes, which the page_unified transfer kernels cannot move: they require a multiple of 16. Raise head_dim, lower head_group_num, or use another --hicache-mem-layout.",
+   "raises": "ValueError"
+  },
+  {
+   "as": "dsa_fp8_indexer",
+   "class": "DSAIndexerPoolHost",
+   "layer_num": 2,
+   "layout": "layer_first",
+   "page_num": 5,
+   "page_size": 64,
+   "size": 320,
+   "size_per_token": 264
+  },
+  {
+   "as": "dsa_skip_indexer",
+   "class": "DSAIndexerPoolHost",
+   "layer_num": 2,
+   "layout": "layer_first",
+   "page_num": 7,
+   "page_size": 64,
+   "size": 448,
+   "size_per_token": 264
+  },
+  {
+   "as": "dsa_kpool2_indexer",
+   "class": "DSAIndexerPoolHost",
+   "layer_num": 1,
+   "layout": "layer_first",
+   "page_num": 5,
+   "page_size": 128,
+   "size": 640,
+   "size_per_token": 66
+  },
+  {
+   "as": "dsa_fp8_indexer_page_first",
+   "class": "DSAIndexerPoolHost",
+   "layer_num": 2,
+   "layout": "page_first",
+   "page_num": 5,
+   "page_size": 64,
+   "size": 320,
+   "size_per_token": 264
+  },
+  {
+   "as": "dsa_skip_indexer_page_unified",
+   "message": "Unsupported layout: page_unified",
+   "raises": "ValueError"
+  }
+ ],
+ "kind": "direct",
+ "provenance": {
+  "blis_sglang_commit": "fb5349fd5eda5ba5d2f6fc43db545bdca161c3f1",
+  "lockfile_sha256": "ba0da9abbcc9995d4e1bf52f830bd8a7796b0b7be1f4f88edfb65d8830ecc0da",
+  "mock_version": "gpu-mock/14+f57e296a2c55",
+  "model": "none: the driver builds SGLang's device and host pools from the sequence's blocks",
+  "model_revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+  "oracle_inputs": {
+   "oracle/cache_interfaces.py": "0097f2293d6c695b096deb387483c52a3b21c2e80077e7650bad726c543437a7",
+   "oracle/harness.json": "aaaefb50f9f2c41b066176dd361f92c6d460c73d7ec05ecf9b9ee21b917fdeb9",
+   "oracle/hicache_interfaces.py": "20bbe10dd6c27183547f95a10edabe0f01974dc2808c0b0a775a3bbd26c8fb9b",
+   "oracle/mocks.json": "34c91316ccb5eb0b530e7a63061fff7f6e52111a7b31696cae624c6899d17239",
+   "oracle/requirements.lock": "800ae40c627115119e8e011de073df8005a70924979f4a1597411c7768d9f807",
+   "oracle/run_hicache.py": "0d6b322fe72772e06fc44547d04c1b5ef6c0980c8223124e73ba6188b94b494a",
+   "oracle/run_host_pools.py": "3eef7754bdbc14455f53644e771f98bfe647ff2259405ed5d979d5bd59a46182",
+   "oracle/run_scheduler.py": "1e6d293d75e46237897711d89b0adee308f819dca1fbdc9a8e8a7e75cabd6709",
+   "oracle/scenarios-host-pools/host-pool-sizing.json": "c3e06beb981ee164615071cee9fe430289206110b79b58f000194247935849b9",
+   "oracle/traces.py": "66d1818a2eb1b3d8bbfa3c5988bc088a8741798e46e536152ab368961bbd28a6"
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "800ae40c627115119e8e011de073df8005a70924979f4a1597411c7768d9f807",
+  "scenario_sha256": "c3e06beb981ee164615071cee9fe430289206110b79b58f000194247935849b9",
+  "seed": 0,
+  "sglang_commit": "c4af57ff93f301846fa1da4c31f8523c08c7510d",
+  "tier": 2
+ }
+}

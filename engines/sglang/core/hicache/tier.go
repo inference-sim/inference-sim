@@ -90,8 +90,5 @@ func NewTier(rc *cache.RadixCache, alloc cache.Allocator, c TierConfig) (*Tier, 
 	return &Tier{L2: l2, clock: clock}, nil
 }
 
-// deviceAlloc is the device allocator as the controller calls it: the transfer-done events the
-// allocator hands the forward pass are the port's own to track, so it keeps none.
+// deviceAlloc is the device allocator as the controller calls it.
 type deviceAlloc struct{ cache.Allocator }
-
-func (deviceAlloc) SetHicacheTransferDoneEvent(string, *Event) {}
