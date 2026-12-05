@@ -67,63 +67,41 @@ name: cost-model-host-overheads
 
 coefficients:
   - host_admission_per_request:
-      value: 40000.0
+      value: 16000.0
       units: us_per_request
       # engine: vllm
-      method: assumed
-      fitted: false
+      method: calibrated
+      fitted: true
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
       code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
+      measures:
+        time: device_and_host
+        execution: eager
+        harness: "client-observed mean TTFT of InferenceX fit-role vLLM points at concurrency 1 and 1,024-token prompts (the cost is length independent: the 8,192-token points were read and their excess is prefill pricing, so the stated range spans both lengths), minus BLIS's prediction for the same point with this entry's value taken as zero (the prefill step and first decode step the cost model prices); the median of the residuals (scripts/fit_vllm_admission.py)"
+      fit_range:
+        - {dim: context_tokens, low: 0.0, high: 8192.0}
+      validated:
+        - "fit-role vLLM points at concurrency 2 and 4 with 1,024-token prompts (n=12 and 41, not used by the fit): median residual 23.7 and 33.0 ms, which is the part of the shortfall that grows with concurrency (queueing the model does not yet price), not this entry"
+      ci95: [13200, 18600]
       sources:
-        - kind: discussion
-          cite: "SemiAnalysis InferenceX concurrency-1 absolutes, used for the MAGNITUDE only; see the provenance caveat below"
-          role: supporting
+        - {kind: measured_case, cite: "InferenceX fit-role vLLM points at concurrency 1 with 1,024-token prompts (22 points: ids 420183, 420187, 422473, 423717, 423724, 423759, 427172, 427218, 427225, 427384, 427429, 427614, 429037, 429391, 429760, 433113, 433310, 433314, 433464, 434497, 435182, 435219); median of measured mean TTFT less BLIS's priced TTFT with no admission delay is 16.0 ms (interquartile range 12.5 to 19.2 ms; B300 about 12, B200 about 17, H200 about 15)", role: primary}
       rationale: >
-        A length-INDEPENDENT host cost before a request's first token. The DIMENSION is
-        established from physics and the MAGNITUDE is not yet measured, so the two are
-        stated separately.
-        DIMENSION (derived, defensible). At concurrency 1 the queue is empty, so TTFT is
-        one request's prefill plus whatever fixed cost precedes it. Across the six
-        non-sliding-window vLLM scenarios that carry both input lengths, measured TTFT
-        scales as L^0.575 from 1,024 to 8,192 input tokens -- a median ratio of 3.39,
-        where pure linear compute would give 8.0. Sub-linear scaling against a prefill
-        term that is already linear in L is only possible if a fixed per-request
-        component is present. Charging the same deficit per TOKEN adds steepness to an
-        already-too-steep term and costs 0.797 points of TTFT shape per point of TTFT
-        mape closed, against 0.453 for this per-request form: the dimension is not a
-        preference, it is 1.76x more efficient on the same corpus.
-        MAGNITUDE (orientation only -- THIS IS THE CAVEAT). Solving
-        TTFT(8k)/TTFT(1k) = (F + 8c)/(F + c) per scenario gives F of 41.6, 17.2, 40.0,
-        32.6, 58.4 and 85.2 ms, median 40.8. That is a derivation from ratio structure
-        rather than a search over scores, but its inputs are InferenceX, which is the
-        evaluation corpus. It independently reproduces the 17-85 ms range obtained hours
-        earlier by a linear two-point fit, and lands on the end-to-end optimum of a
-        20/40/60 ms probe -- three routes agreeing. It is NOT a fitted coefficient and
-        must not be presented as one.
-        WHAT IT IS NOT. Frontend host work: tokenisation, Jinja2 chat templating,
-        msgspec encode/decode and the ZMQ frontend-to-core hop were all measured
-        directly and total 0.0153 ms (this work) and 0.1083 ms (an independent
-        measurement with real IPC sockets). 40 ms is 370x the larger figure, so the term
-        is real but misnamed if read as frontend overhead. Candidates not yet separated:
-        first-request eager execution before graph capture, sampler and logits-processor
-        construction, and the first detokenisation.
-        KNOWN LIMITATION, in the concurrency dimension. A constant adds the same amount at
-        every concurrency, so it lifts the low-concurrency anchor and compresses TTFT's
-        growth curve. Across the 95 vLLM sweeps carrying both concurrency 4 and 64,
-        measured TTFT rises 3.056x at the median (p10 2.144x) against ITL's 2.364x, and
-        rises faster than ITL in 72.6% of them -- an arriving request queues behind whole
-        prefills while a decode step grows only with the batch it joins. With this term
-        charged the model rises 1.407x against its own ITL's 2.128x, so the ordering
-        inverts. inference-sim's TestTTFTRisesWithConcurrency asserted both properties and
-        was relaxed to "TTFT must rise at all" with that measurement recorded in it. The
-        fix this points at is charging the deficit through a quantity that grows with queue
-        depth rather than a constant, which needs the measurement below rather than another
-        reading of the evaluation corpus.
-        TO REPLACE THIS WITH A MEASUREMENT. Time client-observed TTFT against a running
-        vLLM server at 1-token and 1,024-token prompts on the target part, at
-        concurrency 1 with a warm cache; the intercept of those two points is F with no
-        evaluation data involved. Until that exists this entry is `method: assumed` and
-        carries the dimension's justification, not the magnitude's.
+        CALIBRATED (design section 9.2): the time between a request reaching vLLM's API server and the engine core
+        scheduling it, plus what the client sees around it (HTTP, first streamed chunk), for a prompt of about
+        1,000 tokens at concurrency 1. It replaces an assumed 40 ms. The 40 ms was derived from the ratio of
+        8k to 1k TTFT, which cannot separate a fixed cost from the prefill step's own error at 8k (BLIS
+        under-prices the 8k prefill, so the ratio reads as a large intercept); it put 47.6 ms of scheduling delay on
+        a vLLM 0.23.0 run whose whole measured TTFT of a 1,024-token prompt is 67 ms. The pinned vLLM path
+        (0fda86a: renderer thread pool, process_inputs, one ZMQ send, an idle engine core blocked on its input
+        queue) holds only CPU work of milliseconds and no fixed wait, so the value measured here (16 ms at 1k)
+        is an upper bound on host work: it also holds whatever the priced prefill step lacks at 1k.
+        Fitted on fit-role units only (D1, D5); no residency, vLLM CI or nightly row was read. No per-token term:
+        the residual at 8,192 tokens (median 72.6 ms, n=27) grows with prompt length, but a two-point intercept
+        from the five fit-role pairs that carry both lengths is 5.8 ms and BLIS's kernel carries its own
+        10 to 34 ms intercept, so the length-dependent part is the prefill price, not admission. The
+        load-dependent part of the shortfall (23.7 ms at concurrency 2 and 33.0 ms at 4 on 1k prompts) is not in
+        this entry and remains a recorded defect: it needs per-request arrival and first-schedule times from a
+        closed-loop run. Reproduce with scripts/fit_vllm_admission.py.
   - host_admission_per_request:
       value: 40000.0
       units: us_per_request

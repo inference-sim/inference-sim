@@ -36,6 +36,8 @@ ADDED_AFTER_SNAPSHOT = {
         "SGLang's 40 ms on every part but B200, split from vLLM's entry when SGLang's B200 value was measured",
     ("host_admission_per_request", ("b200",), (), "calibrated"):
         "SGLang's admission delay on B200, fitted on fit-role concurrency-1 units only",
+    ("host_admission_per_request", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), (), "calibrated"):
+        "vLLM's admission delay, fitted on fit-role concurrency-1 units only; replaces the assumed 40 ms the snapshot holds",
     ("host_launch_eager_per_kernel", ("h200",), ("deepseek-v4-pro",), "calibrated"):
         "row 29: DeepSeek-V4-Pro's uncompiled prefill dispatch on H200, fitted on fit-role units only",
     ("host_launch_blocking_per_kernel", ("h200",), ("kimi-k3",), "calibrated"):
@@ -43,11 +45,18 @@ ADDED_AFTER_SNAPSHOT = {
 }
 
 
+# Snapshot entries a later change replaced by an entry of another method (listed in ADDED_AFTER_SNAPSHOT).
+REPLACED_AFTER_SNAPSHOT = {
+    ("host_admission_per_request", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), (), "assumed"):
+        "vLLM's assumed 40 ms, replaced by the measured entry",
+}
+
+
 # Entries measured on one engine's code state that engine's CodeID alone (a `# engine:` line in the
 # entry; scripts/emit_host_overheads_scope.py writes the key from it).
 ALL_PARTS = ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server")
 ENGINE_SCOPED = {
-    ("host_admission_per_request", ALL_PARTS, "assumed"): ["vllm"],
+    ("host_admission_per_request", ALL_PARTS, "calibrated"): ["vllm"],
     ("host_admission_per_request", tuple(p for p in ALL_PARTS if p != "b200"), "assumed"): ["sglang"],
     ("host_admission_per_request", ("b200",), "calibrated"): ["sglang"],
 }
@@ -73,6 +82,8 @@ def _identity(name: str, body: dict) -> tuple:
 
 def test_every_value_is_carried_to_its_new_key_unchanged():
     before = {_identity(e["name"], e): e for e in SNAPSHOT["entries"]}
+    assert set(REPLACED_AFTER_SNAPSHOT) <= set(before), "a listed replaced entry is not in the snapshot"
+    before = {k: v for k, v in before.items() if k not in REPLACED_AFTER_SNAPSHOT}
     after = {}
     for e in CURRENT:
         name, body = _split(e)
