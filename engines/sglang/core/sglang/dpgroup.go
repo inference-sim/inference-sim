@@ -31,12 +31,8 @@ const (
 // throttles on the wall clock; the port throttles on simulated time.
 const budgetRefreshUs = 20_000
 
-// DPPricer prices one lock-step iteration of a DP-attention group from its ranks' batches, returning
-// each rank's forward pass: the group's step takes the slowest. A rank with no batch runs the IDLE
-// batch, which the pricer may price or leave out.
-type DPPricer interface {
-	StepTimesAcrossDP(ranks []engine.Batch) []engine.Duration
-}
+// DPPricer is engine.DPPricer: it prices a lock-step iteration from every rank's batch.
+type DPPricer = engine.DPPricer
 
 // DPGroup is the attention-DP group of an SGLang server (attn_dp_size above one) behind one endpoint,
 // as an engine.Engine: one scheduler per DP rank, each with its own KV pool, request pool and radix
@@ -222,33 +218,10 @@ func (g *DPGroup) Schedule(now engine.Time) (engine.Batch, error) {
 	return out, nil
 }
 
-// rankBatches splits an iteration's batch into the ranks' own.
-func (g *DPGroup) rankBatches(b engine.Batch) []engine.Batch {
-	per := make([]engine.Batch, len(g.ranks))
-	for _, s := range b.Reqs {
-		k := g.rankOf[s.ID]
-		per[k].Reqs = append(per[k].Reqs, s)
-	}
-	return per
-}
-
-// StepTime prices the iteration: the slowest rank's forward pass. A DPPricer prices each rank's batch
-// with the group's padding and token total; another pricer prices each rank's batch alone.
+// StepTime prices the iteration: the slowest rank's forward pass (engine.SlowestRank).
 func (g *DPGroup) StepTime(b engine.Batch) engine.Duration {
-	per := g.rankBatches(b)
-	var worst engine.Duration
-	if p, ok := g.pricer.(DPPricer); ok {
-		for _, d := range p.StepTimesAcrossDP(per) {
-			worst = max(worst, d)
-		}
-		return max(worst, 1)
-	}
-	for _, rb := range per {
-		if len(rb.Reqs) > 0 {
-			worst = max(worst, g.pricer.StepTime(rb))
-		}
-	}
-	return max(worst, 1)
+	per := engine.SplitByRank(b, len(g.ranks), g.RankOf)
+	return engine.SlowestRank(per, g.pricer, g.pricer.StepTime)
 }
 
 // Complete applies the oldest iteration's results on every rank that ran in it.

@@ -13,7 +13,11 @@ func (s *Scheduler) Load() (reqs, tokens int) {
 		tokens += r.InputLen()
 	}
 	if r := s.chunkedReq; r != nil {
-		tokens += max(0, r.InputLen()-r.C.PrefixLen)
+		// The part of the prompt not yet held: its length less what is cached or allocated, whichever is more
+		// (held = max(prefix_len, kv_allocated_len), load_inquirer.py:146-149@c4af57ff). The pool's used
+		// tokens already count the chunk allocated.
+		held := max(r.C.PrefixLen, r.C.KV.KVAllocatedLen)
+		tokens += max(0, r.InputLen()-held)
 	}
 	return s.Running() + s.Waiting(), tokens
 }
