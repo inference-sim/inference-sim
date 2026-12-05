@@ -544,6 +544,42 @@ func TestSGLangDraftPathNamingTheTargetCheckpointIsTheDefault(t *testing.T) {
 	}
 }
 
+// The draft path is the default only when it is the target's path. A block that states its model_path is
+// compared by the path itself (SGLang's default is model_path, speculative_hook.py:1332-1342@c4af57ff): the
+// same base name in another directory is another checkpoint and stays refused; the same path is the default.
+// A block with no model_path (the catalog names the model) is compared by base name, the limit pinned here.
+func TestSGLangDraftPathIsComparedWithTheStatedModelPath(t *testing.T) {
+	const name = "glm-5.2-fp8-b200-sglang-draftpath.yaml"
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(edit func(string) string) error {
+		d := sglangScenarioCopyIn(t, dir, name, edit)
+		_, _, err := runKernelCLI(t, "run", "--scenarios", d, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1",
+			"--speculative-acceptance-length", "2.5")
+		return err
+	}
+	withModelPath := func(mp, dp string) func(string) string {
+		return func(s string) string {
+			s = strings.Replace(s, "zai-org/GLM-5.2-FP8", dp, 1)
+			return strings.Replace(s, "    engine:\n", "    engine:\n      model_path: \""+mp+"\"\n", 1)
+		}
+	}
+	if err := run(withModelPath("zai-org/GLM-5.2-FP8", "zai-org/GLM-5.2-FP8")); err != nil {
+		t.Errorf("a draft path equal to the stated model_path is the default and must run: %v", err)
+	}
+	if err := run(withModelPath("zai-org/GLM-5.2-FP8", "other-org/GLM-5.2-FP8")); err == nil {
+		t.Error("a draft path with the target's base name in another directory is another checkpoint: it must stay refused when model_path is stated")
+	}
+	if err := run(withModelPath("zai-org/GLM-5.2-FP8", "someone/an-eagle3-draft")); err == nil {
+		t.Error("a draft path with another name must stay refused")
+	}
+	if err := run(func(s string) string { return strings.Replace(s, "zai-org/GLM-5.2-FP8", "other-org/GLM-5.2-FP8", 1) }); err != nil {
+		t.Errorf("with no model_path stated the base name is compared (the limit of the lowering): %v", err)
+	}
+}
+
 // sglangScenarioCopyIn is sglangScenarioCopy for a scenario file in dir.
 func sglangScenarioCopyIn(t *testing.T, dir, name string, edit func(string) string) string {
 	t.Helper()
