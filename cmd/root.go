@@ -613,6 +613,8 @@ type inferenceSession struct {
 	bundleAutoscalerIntervalUs float64
 	cs                         *cluster.ClusterSimulator
 	gw                         *llmd.Gateway
+	model                      string
+	loraAdapters               []string
 	router                     routerInputs
 	satTracer                  *saturationTracer
 	traceArrivals              []*sim.Request
@@ -1180,8 +1182,13 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 		cs.SetGate(phaseGate)
 	}
 	router := resolveRouterInputs()
-	gw := newGateway(router, model, adapterIDsOf(loraCfg)...)
-	cs.SetGateway(gw)
+	var gw *llmd.Gateway
+	if lazyGateway(command, router) {
+		logrus.Debugf("the router is built when the evaluator needs it")
+	} else {
+		gw = newGateway(router, model, adapterIDsOf(loraCfg)...)
+		cs.SetGateway(gw)
+	}
 
 	// Arrival hook: capture trace-emission references at the cluster's
 	// single arrival boundary so the trace exporter no longer relies on
@@ -1226,6 +1233,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 	s.kvOffloadCfg, s.decodeOffload, s.config, s.bundle = kvOffloadCfg, decodeOffloadCfg, config, bundle
 	s.bundleAutoscalerIntervalUs, s.cs, s.gw, s.router = bundleAutoscalerIntervalUs, cs, gw, router
 	s.satTracer, s.thinkUsByReqID = satTracer, thinkUsByReqID
+	s.model, s.loraAdapters = model, adapterIDsOf(loraCfg)
 	evaluate(s)
 }
 
@@ -1237,7 +1245,9 @@ func (s *inferenceSession) runExact() { s.runLoop(nil) }
 // named (blis estimate's timed path) the Result states it and has no section for a request.
 func (s *inferenceSession) runLoop(ev *result.Evaluator) {
 	cmd, spec, sessionMgr, wl, requestSource, maxRequests := s.cmd, s.spec, s.sessionMgr, s.wl, s.requestSource, s.maxRequests
-	kvOffloadCfg, decodeOffloadCfg, cs, gw, router := s.kvOffloadCfg, s.decodeOffload, s.cs, s.gw, s.router
+	kvOffloadCfg, decodeOffloadCfg, cs, router := s.kvOffloadCfg, s.decodeOffload, s.cs, s.router
+	s.ensureGateway()
+	gw := s.gw
 	satTracer, thinkUsByReqID, startTime := s.satTracer, s.thinkUsByReqID, s.started
 	_, _, _, _ = cmd, decodeOffloadCfg, sessionMgr, wl
 	if err := cs.Run(); err != nil {
@@ -1733,3 +1743,21 @@ type phasedSource struct{ *cluster.SliceRequestSource }
 
 // Err is nil: a phased workload is generated whole before the run.
 func (phasedSource) Err() error { return nil }
+
+// lazyGateway says the start-up may leave the embedded router unbuilt for the evaluator to build when
+// it needs it: blis estimate over a pool whose scenario states no router, one instance behind it. The
+// default router is the same for every such input and refuses none of them, so a run of it and an
+// estimate of it refuse the same inputs (SIM-26); every other input builds the router at once, where
+// its refusals are.
+func lazyGateway(command string, router routerInputs) bool {
+	return command == "estimate" && !scenarioStatesRouter && numInstances == 1 && len(router.EPPFlags) == len(llmd.DefaultEPPFlags())
+}
+
+// ensureGateway builds the embedded router and hands it to the cluster, unless the start-up did.
+func (s *inferenceSession) ensureGateway() {
+	if s.gw != nil {
+		return
+	}
+	s.gw = newGateway(s.router, s.model, s.loraAdapters...)
+	s.cs.SetGateway(s.gw)
+}

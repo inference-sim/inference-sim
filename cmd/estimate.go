@@ -23,6 +23,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -44,6 +45,11 @@ var estimateCmd = &cobra.Command{
 	Use:   "estimate",
 	Short: "Estimate the aggregates of a scenario by the fast form (reduced where the regime has one, else timed)",
 	Run: func(cmd *cobra.Command, args []string) {
+		// The start-up allocates a few tens of megabytes once and the reduced form little more, so the
+		// collector does nothing useful there: it stays off, under a memory limit, until the timed
+		// form's event loop starts (restoreGC).
+		debug.SetGCPercent(-1)
+		debug.SetMemoryLimit(768 << 20)
 		// The kind of source the options name picks the start-up that builds it; a source that
 		// names none, or two, or a kind estimate does not take, goes to the generated start-up,
 		// whose one resolver refuses it with the cause every command gives (SIM-24).
@@ -162,6 +168,7 @@ func (s *inferenceSession) estimate() {
 		}
 	}
 	logrus.Infof("estimate: timed form (%s)", why)
+	restoreGC()
 	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why,
 		Path:       "the instances' event loop, as run drives it, with no section for a request",
 		PerRequest: result.NoPerRequestStatement})
@@ -186,6 +193,7 @@ func (s *replaySession) estimate() {
 		}
 	}
 	logrus.Infof("estimate: timed form (%s)", why)
+	restoreGC()
 	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why,
 		Path:       "the instances' event loop, as replay drives it, with no section for a request",
 		PerRequest: result.NoPerRequestStatement})
@@ -685,4 +693,11 @@ func interpolate(xs, ys []float64, x float64) float64 {
 	}
 	f := (x - xs[i-1]) / (xs[i] - xs[i-1])
 	return ys[i-1] + f*(ys[i]-ys[i-1])
+}
+
+// restoreGC puts the collector back as the process had it: a command that runs the event loop over
+// many requests (the timed form) allocates for as long as it runs.
+func restoreGC() {
+	debug.SetGCPercent(100)
+	debug.SetMemoryLimit(math.MaxInt64)
 }

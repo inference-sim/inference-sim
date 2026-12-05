@@ -81,6 +81,8 @@ type replaySession struct {
 	config         cluster.DeploymentConfig
 	cs             *cluster.ClusterSimulator
 	gw             *llmd.Gateway
+	model          string
+	loraAdapters   []string
 	router         routerInputs
 	satTracer      *saturationTracer
 	followUps      []*sim.Request
@@ -639,8 +641,11 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	}
 	// INV-13: the router the trace was recorded with, unless the command line names one.
 	router := reconcileReplayRouter(cmd, traceData.Header.Router)
-	gw := newGateway(router, model, adapterIDsOf(loraCfg)...)
-	cs.SetGateway(gw)
+	var gw *llmd.Gateway
+	if !lazyGateway(command, router) {
+		gw = newGateway(router, model, adapterIDsOf(loraCfg)...)
+		cs.SetGateway(gw)
+	}
 	if agx != nil {
 		cs.SetArrivalGate(agx.driver.Gate)
 		cs.SetUnservedHook(agx.driver.OnUnserved)
@@ -663,6 +668,7 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	s.requests, s.allRequests, s.sessionMgr, s.poolDriver = requests, allRequests, sessionMgr, poolDriver
 	s.kvOffloadCfg, s.loraCfg, s.config, s.cs, s.gw, s.router = kvOffloadCfg, loraCfg, config, cs, gw, router
 	s.satTracer, s.thinkUsByReqID = satTracer, thinkUsByReqID
+	s.model, s.loraAdapters = model, adapterIDsOf(loraCfg)
 	evaluate(s)
 }
 
@@ -674,7 +680,9 @@ func (s *replaySession) runExact() { s.runLoop(nil) }
 // form) the Result states it and has no section for a request.
 func (s *replaySession) runLoop(ev *result.Evaluator) {
 	cmd, traceData, agx, requests, allRequests := s.cmd, s.traceData, s.agx, s.requests, s.allRequests
-	sessionMgr, poolDriver, kvOffloadCfg, cs, gw, router := s.sessionMgr, s.poolDriver, s.kvOffloadCfg, s.cs, s.gw, s.router
+	s.ensureGateway()
+	gw := s.gw
+	sessionMgr, poolDriver, kvOffloadCfg, cs, router := s.sessionMgr, s.poolDriver, s.kvOffloadCfg, s.cs, s.router
 	satTracer, thinkUsByReqID, startTime := s.satTracer, s.thinkUsByReqID, s.started
 	_, _, _ = cmd, requests, thinkUsByReqID
 	if err := cs.Run(); err != nil {
@@ -915,4 +923,13 @@ func replayRunControls(agx *agentXRun, trace *workload.TraceV2, requests []*sim.
 	// its last arrival), or the end an agentic replay moved it to, so a rerun from the document
 	// stops where this one did (#1871 B2).
 	return runControls{Seed: seed, NumRequests: numRequests, Load: load, Binding: binding}
+}
+
+// ensureGateway builds the embedded router and hands it to the cluster, unless the start-up did.
+func (s *replaySession) ensureGateway() {
+	if s.gw != nil {
+		return
+	}
+	s.gw = newGateway(s.router, s.model, s.loraAdapters...)
+	s.cs.SetGateway(s.gw)
 }
