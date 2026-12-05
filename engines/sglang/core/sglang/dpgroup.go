@@ -34,6 +34,12 @@ const budgetRefreshUs = 20_000
 // DPPricer is engine.DPPricer: it prices a lock-step iteration from every rank's batch.
 type DPPricer = engine.DPPricer
 
+// DPClassPricer is a DPPricer that also states where each rank's time goes by kernel class, from the one
+// estimate of each rank's batch.
+type DPClassPricer interface {
+	StepTimesClassesAcrossDP(ranks []engine.Batch) ([]engine.Duration, []map[string]int64)
+}
+
 // DPGroup is the attention-DP group of an SGLang server (attn_dp_size above one) behind one endpoint,
 // as an engine.Engine: one scheduler per DP rank, each with its own KV pool, request pool and radix
 // cache, and the DataParallelController in front, which sends each request to one rank.
@@ -224,6 +230,32 @@ func (g *DPGroup) StepTime(b engine.Batch) engine.Duration {
 	return engine.SlowestRank(per, g.pricer, g.pricer.StepTime)
 }
 
+// StepTimeClasses implements engine.ClassPriced: the iteration's price and the class times of the rank
+// that sets it, the slowest (its time is what the step costs); nil when the pricer states none.
+func (g *DPGroup) StepTimeClasses(b engine.Batch) (engine.Duration, map[string]int64) {
+	p, ok := g.pricer.(DPClassPricer)
+	if !ok {
+		return g.StepTime(b), nil
+	}
+	times, classes := p.StepTimesClassesAcrossDP(engine.SplitByRank(b, len(g.ranks), g.RankOf))
+	slow, worst := -1, engine.Duration(0)
+	for i, d := range times {
+		if d > worst {
+			slow, worst = i, d
+		}
+	}
+	if slow < 0 {
+		return 1, nil
+	}
+	return max(worst, 1), classes[slow]
+}
+
+// StepClassNanos implements engine.ClassTimed.
+func (g *DPGroup) StepClassNanos(b engine.Batch) map[string]int64 {
+	_, c := g.StepTimeClasses(b)
+	return c
+}
+
 // Complete applies the oldest iteration's results on every rank that ran in it.
 func (g *DPGroup) Complete(id engine.BatchID, o engine.Outcome, end engine.Time) (engine.Result, error) {
 	if len(g.inflight) == 0 {
@@ -342,7 +374,9 @@ func (g *DPGroup) Plan() plan.PoolPlan {
 }
 
 var (
-	_ engine.Engine  = (*DPGroup)(nil)
-	_ engine.Planned = (*DPGroup)(nil)
-	_ engine.Hosted  = (*DPGroup)(nil)
+	_ engine.Engine      = (*DPGroup)(nil)
+	_ engine.Planned     = (*DPGroup)(nil)
+	_ engine.Hosted      = (*DPGroup)(nil)
+	_ engine.ClassPriced = (*DPGroup)(nil)
+	_ engine.ClassTimed  = (*DPGroup)(nil)
 )

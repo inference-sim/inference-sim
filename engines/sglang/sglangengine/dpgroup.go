@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/core/sched"
@@ -47,6 +48,34 @@ func newDPGroup(r resolution, cfg sched.Config, pr *pricer, list fields.FieldLis
 // @c4af57ff). Any other step runs at the ranks' real token counts (SUM_LEN), the experts over their
 // sum. A rank with no batch runs the IDLE batch, whose own time is no more than the others'.
 func (p *pricer) StepTimesAcrossDP(ranks []engine.Batch) []engine.Duration {
+	est, _ := p.dpEstimates(ranks)
+	out := make([]engine.Duration, len(ranks))
+	for i, e := range est {
+		if e != nil {
+			out[i] = max(engine.Duration(e.NoOverlap.Microseconds()), 1)
+		}
+	}
+	return out
+}
+
+// StepTimesClassesAcrossDP is StepTimesAcrossDP and each rank's time by kernel class, from one estimate
+// of each rank's batch (sglang.DPClassPricer); a rank that ran nothing states no classes.
+func (p *pricer) StepTimesClassesAcrossDP(ranks []engine.Batch) ([]engine.Duration, []map[string]int64) {
+	est, _ := p.dpEstimates(ranks)
+	times := make([]engine.Duration, len(ranks))
+	classes := make([]map[string]int64, len(ranks))
+	for i, e := range est {
+		if e != nil {
+			times[i] = max(engine.Duration(e.NoOverlap.Microseconds()), 1)
+			classes[i] = classNanos(*e)
+		}
+	}
+	return times, classes
+}
+
+// dpEstimates is each rank's estimate of the lock-step step (nil for a rank that ran no request) and the
+// batches priced.
+func (p *pricer) dpEstimates(ranks []engine.Batch) ([]*kernel.StepEstimate, []kernel.Batch) {
 	width := max(p.width, 1)
 	allDecode, largest := true, 0
 	for _, b := range ranks {
@@ -74,7 +103,8 @@ func (p *pricer) StepTimesAcrossDP(ranks []engine.Batch) []engine.Duration {
 		}
 		group += kbs[i].b.PaddedTokens()
 	}
-	out := make([]engine.Duration, len(ranks))
+	est := make([]*kernel.StepEstimate, len(ranks))
+	priced := make([]kernel.Batch, len(ranks))
 	for i := range kbs {
 		if !kbs[i].run {
 			continue
@@ -85,7 +115,8 @@ func (p *pricer) StepTimesAcrossDP(ranks []engine.Batch) []engine.Duration {
 		if err := kbs[i].b.Validate(); err != nil {
 			panic(fmt.Sprintf("sglangengine: the attention-DP step's batch on rank %d: %v", i, err))
 		}
-		out[i] = max(engine.Duration(p.k.StepTime(kbs[i].b).NoOverlap.Microseconds()), 1)
+		e := p.k.StepTime(kbs[i].b)
+		est[i], priced[i] = &e, kbs[i].b
 	}
-	return out
+	return est, priced
 }
