@@ -206,6 +206,46 @@
    "repo": "01-ai/Yi-34B",
    "revision": "e1fa7c83283f2e1d5a12cb4adea37c3f829e28f8",
    "licence": "apache-2.0"
+  },
+  "muse-spark-open-816b-a42b": {
+   "repo": "unsloth/Muse-Spark-Open-816B-A42B",
+   "revision": "49cade7b0c6ed297f0434229ac67eea5f9ae1220",
+   "licence": "model card (the provider's repository meta-models/Muse-Spark-Open-816B-A42B is gated; its config.json at revision 4c0e167c8b7a is byte-identical to this mirror's)"
+  },
+  "glm-5.3-flash": {
+   "repo": "zai-org/GLM-5.3-Flash",
+   "revision": "eb9eb208eb0d988989d07a6a12d0fdeb5f52574a",
+   "licence": "mit"
+  },
+  "qwen3.8-flash-next": {
+   "repo": "Qwen/Qwen3.8-Flash-Next",
+   "revision": "812d96e10a0dd82b69d749e68693698cf6c36daa",
+   "licence": "model card"
+  },
+  "minimax-m3": {
+   "repo": "MiniMaxAI/MiniMax-M3",
+   "revision": "f0e1c1e04d40177e4673a22097036854f536e9c0",
+   "licence": "model card"
+  },
+  "minimax-m3.1-flash": {
+   "repo": "MiniMaxAI/MiniMax-M3.1-Flash",
+   "revision": "ce7f4df87d2e05262f5775f373dac4772f134041",
+   "licence": "model card"
+  },
+  "kimi-k3": {
+   "repo": "moonshotai/Kimi-K3",
+   "revision": "f831ab66814297da540d832a5235f8e904f29d06",
+   "licence": "model card"
+  },
+  "kimi-k3.1-pro": {
+   "repo": "moonshotai/Kimi-K3.1-Pro",
+   "revision": "d9e99b0792a5e93b78ea9bea62a68167e36ddd9e",
+   "licence": "model card"
+  },
+  "kimi-k2.5": {
+   "repo": "moonshotai/Kimi-K2.5",
+   "revision": "4d01dfe0332d63057c186e0b262165819efb6611",
+   "licence": "model card"
   }
  },
  "cases": [
@@ -1933,6 +1973,270 @@
    "model": "yi-34b",
    "chip": "B200",
    "args": {}
+  },
+  {
+   "name": "muse-h200-tp8",
+   "model": "muse-spark-open-816b-a42b",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "muse-b200-tp8",
+   "model": "muse-spark-open-816b-a42b",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "muse-b200-tp8-dp8-attn",
+   "model": "muse-spark-open-816b-a42b",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "attn_dp_size": 8
+   }
+  },
+  {
+   "name": "muse-h100-tp8",
+   "model": "muse-spark-open-816b-a42b",
+   "chip": "H100",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "glm53flash-h200-tp8",
+   "model": "glm-5.3-flash",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "glm53flash-b200-tp8",
+   "model": "glm-5.3-flash",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "glm53flash-b200-tp8-dp8-attn",
+   "model": "glm-5.3-flash",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "attn_dp_size": 8
+   }
+  },
+  {
+   "name": "glm53flash-h100-tp8",
+   "model": "glm-5.3-flash",
+   "chip": "H100",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "qwen38next-h200-tp8",
+   "model": "qwen3.8-flash-next",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "qwen38next-b200-tp8",
+   "model": "qwen3.8-flash-next",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "qwen38next-b200-tp8-dp8-attn",
+   "model": "qwen3.8-flash-next",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "attn_dp_size": 8
+   }
+  },
+  {
+   "name": "qwen38next-h100-tp8",
+   "model": "qwen3.8-flash-next",
+   "chip": "H100",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm3-h200-tp8",
+   "model": "minimax-m3",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm3-b200-tp8",
+   "model": "minimax-m3",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm3-b200-tp8-dp8-attn",
+   "model": "minimax-m3",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "attn_dp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm3-h100-tp8",
+   "model": "minimax-m3",
+   "chip": "H100",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm31flash-h200-tp8",
+   "model": "minimax-m3.1-flash",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm31flash-b200-tp8",
+   "model": "minimax-m3.1-flash",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm31flash-b200-tp8-dp8-attn",
+   "model": "minimax-m3.1-flash",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "attn_dp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm31flash-h100-tp8",
+   "model": "minimax-m3.1-flash",
+   "chip": "H100",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "kimik3-h200-tp8",
+   "model": "kimi-k3",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "kimik3-b200-tp8",
+   "model": "kimi-k3",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "kimik3-b200-tp8-dp8-attn",
+   "model": "kimi-k3",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "attn_dp_size": 8
+   }
+  },
+  {
+   "name": "kimik3-h100-tp8",
+   "model": "kimi-k3",
+   "chip": "H100",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "kimik31-h200-tp8",
+   "model": "kimi-k3.1-pro",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "kimik31-b200-tp8",
+   "model": "kimi-k3.1-pro",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "kimik31-b200-tp8-dp8-attn",
+   "model": "kimi-k3.1-pro",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "attn_dp_size": 8
+   }
+  },
+  {
+   "name": "kimik31-h100-tp8",
+   "model": "kimi-k3.1-pro",
+   "chip": "H100",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "kimik25-h200-tp8",
+   "model": "kimi-k2.5",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "kimik25-b200-tp8",
+   "model": "kimi-k2.5",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "kimik25-b200-tp8-dp8-attn",
+   "model": "kimi-k2.5",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "attn_dp_size": 8
+   }
+  },
+  {
+   "name": "kimik25-h100-tp8",
+   "model": "kimi-k2.5",
+   "chip": "H100",
+   "args": {
+    "tp_size": 8
+   }
   }
  ]
 }
