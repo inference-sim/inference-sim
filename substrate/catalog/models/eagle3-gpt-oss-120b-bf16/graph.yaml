@@ -1,0 +1,133 @@
+kind: ModelGraph
+name: eagle3-gpt-oss-120b-bf16
+derived_from:
+  format: hf_config_json
+  path: config.json
+  sha256: 053e564556198d021cdbaa05e0536367230dcec583ba7eb9244d86b4ea8b48f5
+  deriver_version: 1
+global:
+  hidden_size: 2880
+  vocab_size: 201088
+  tie_word_embeddings: false
+  weight_dtype: bf16
+  architecture: LlamaForCausalLMEagle3
+layer_kinds:
+- id: eagle3_layer
+  nodes:
+  - op: Elementwise
+    role: input_norm
+    bytes_per_token: 11520
+  - op: Elementwise
+    role: hidden_norm
+    bytes_per_token: 11520
+  - op: GEMM
+    role: qkv_proj
+    n: 6144
+    k: 5760
+  - op: Attention
+    holds_engine_kv: true
+    kind: gqa
+    n_q: 32
+    n_kv: 8
+    d_h: 128
+  - op: GEMM
+    role: o_proj
+    n: 2880
+    k: 4096
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+    bytes_per_token: 11520
+  - op: GEMM
+    role: mlp_gate_up
+    n: 32768
+    k: 2880
+  - op: GEMM
+    role: mlp_down
+    n: 2880
+    k: 16384
+  - op: AllReduce
+    role: mlp_out
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+- id: eagle3_context
+  nodes:
+  - op: GEMM
+    role: eagle3_fc
+    n: 2880
+    k: 8640
+  edges: []
+stack:
+  pattern:
+  - eagle3_layer
+  repeat: 1
+embedding:
+- op: Gather
+  role: embed_tokens
+  rows: 201088
+  row_bytes: 5760
+  rows_per_token: 1
+  out_bytes_per_token: 5760
+  shard: rows
+- op: AllReduce
+  role: embed_out
+head:
+- op: Elementwise
+  role: final_norm
+  bytes_per_token: 11520
+- op: GEMM
+  role: lm_head
+  n: 32000
+  k: 2880
+speculator:
+  method: eagle3
+  num_spec_tokens: 1
+  embedding:
+  - op: Gather
+    role: eagle3_embed_tokens
+    rows: 201088
+    row_bytes: 5760
+    rows_per_token: 1
+    out_bytes_per_token: 5760
+    shard: rows
+    aliases: embedding.embed_tokens
+  - op: AllReduce
+    role: eagle3_embed_out
+  stack:
+    pattern:
+    - eagle3_layer
+    repeat: 1
+  context_stack:
+    pattern:
+    - eagle3_context
+    repeat: 1
+  head:
+  - op: Elementwise
+    role: eagle3_final_norm
+    bytes_per_token: 11520
+  - op: GEMM
+    role: eagle3_lm_head
+    n: 32000
+    k: 2880
+  aux_hidden_state_layers:
+  - 1
+  - 17
+  - 33
