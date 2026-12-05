@@ -235,15 +235,3 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 	res.State.Lambda = l.Requests / res.Duration
 	return res, true
 }
-
-func containsReq(chunks []struct {
-	r   *cohortRequest
-	tok float64
-}, r *cohortRequest) bool {
-	for _, c := range chunks {
-		if c.r == r {
-			return true
-		}
-	}
-	return false
-}
