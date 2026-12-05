@@ -138,6 +138,9 @@ type ScheduleSummary struct {
 	// rank was run: "one rank x ranks" is a summary of one rank with its share of the clients, replicated
 	// (RankReducer states why that is exact).
 	Reduction string
+	// Declined says why the engine's closed form declined, for a summary that ran the engine instead; empty
+	// for a closed form, or when the engine does not say (ClosedFormRefusal).
+	Declined string
 }
 
 // RankSummary is one rank of a data-parallel group in a ScheduleSummary.
@@ -206,4 +209,9 @@ type StepPricer interface {
 // or the group is not symmetric (and the whole group must be run). The argument is the implementation's.
 type RankReducer interface {
 	RankTwin(l ClosedLoad) (twin Engine, ranks int, err error)
+}
+
+// ClosedFormRefusal is implemented by an engine that can say why its ClosedFormSummary declined a load.
+type ClosedFormRefusal interface {
+	ClosedFormRefusal(l ClosedLoad) string
 }

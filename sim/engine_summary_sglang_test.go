@@ -177,3 +177,28 @@ func TestStepPricerPacksPromptsLongerThanTheContextLength(t *testing.T) {
 		}
 	}
 }
+
+// A static batch like the nightly runs (16 clients of 8,192-token prompts and 512 outputs, a pool of 403,328
+// tokens, a request bound of 4,096) is bound by nothing, and the closed form says so without a run; a
+// pool that cannot hold the clients' context declines and says what it declined on.
+func TestSGLangClosedFormOfAStaticBatchAndItsRefusals(t *testing.T) {
+	cfg := sglangConfig(403328, 4096)
+	cfg.PageSize, cfg.MaxContextLen, cfg.MaxReqLen, cfg.MaxReqInputLen, cfg.ReqPoolSize = 1, 32768, 32768, 32768, 4096
+	e := sglangEngineOf(t, cfg, 100)
+	l := engine.ClosedLoad{Clients: 16, Requests: 48, PromptTokens: []int{8192}, OutputTokens: []int{512}}
+	s, err := SummarizeEngine(e, l)
+	if err != nil || !s.ClosedForm || s.Running != 16 || s.Waiting != 0 || s.Declined != "" {
+		t.Fatalf("static batch: %+v (%v), want the closed form with 16 running", s, err)
+	}
+	cfg.MaxTotalNumTokens = 100000
+	small := sglangEngineOf(t, cfg, 100)
+	s, err = SummarizeEngine(small, l)
+	if err != nil || s.ClosedForm || s.Declined == "" || !strings.Contains(s.Declined, "pool of 100000 tokens") {
+		t.Fatalf("a pool that cannot hold the batch: %+v (%v), want a run that says what the closed form declined on", s, err)
+	}
+	cfg.MaxTotalNumTokens, cfg.MaxContextLen = 403328, 8192
+	short := sglangEngineOf(t, cfg, 100)
+	if why := short.ClosedFormRefusal(l); !strings.Contains(why, "context length 8192") {
+		t.Errorf("a request longer than the context length: declined on %q", why)
+	}
+}
