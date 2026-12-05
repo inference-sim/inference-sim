@@ -493,6 +493,24 @@ func TestAHybridEngineWithTheRadixCacheDisabledIsBoundedByItsStatePool(t *testin
 	if got := len(b.Reqs); got != 8 {
 		t.Fatalf("the first pass holds %d requests, want 8 (8 state slots, one per running request)", got)
 	}
+	// A model with no recurrent state holds no state slot, radix cache disabled or not: the same
+	// settings bound its batch by the requests and the KV pool only.
+	plain := fakeHost{k: fakeKernel{lastPad: new(int)}, arch: "LlamaForCausalLM"}
+	e, err = FactoryFor(plain).New(specOf(t, "model_path: m\ndisable_radix_cache: true\nmax_mamba_cache_size: 8\nmax_running_requests: 64\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		id := fmt.Sprintf("r%d", i)
+		if err := e.Add(engine.Request{ID: id, Prompt: make([]int32, 100+i), Output: []int32{5, 6, 7, 8}}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, err = e.Schedule(0); err != nil {
+		t.Fatal(err)
+	} else if got := len(b.Reqs); got <= 8 {
+		t.Fatalf("a model with no recurrent state holds %d requests in its first pass, want more than the 8 state slots it does not have", got)
+	}
 }
 
 // hybridHost is a host whose pool's cost model states a recurrent state.

@@ -97,12 +97,16 @@ type blockSizeWant struct {
 	size    int
 	assumes string // the assumed fact a resolved size rests on
 	refuses string // a fragment of the refusal
+	via     string // a fragment of how the size was reached: the backend a selector chose, or the layers' backends
 	stated  bool
 }
 
 func resolves(size int) blockSizeWant { return blockSizeWant{size: size, stated: true} }
 func resolvesAssuming(size int, fact string) blockSizeWant {
 	return blockSizeWant{size: size, assumes: fact, stated: true}
+}
+func resolvesVia(size int, via string) blockSizeWant {
+	return blockSizeWant{size: size, via: via, stated: true}
 }
 func refusedFor(why string) blockSizeWant { return blockSizeWant{refuses: why, stated: true} }
 
@@ -128,7 +132,7 @@ func TestResolveBlockSizeBothTables(t *testing.T) {
 		in       BlockSizeInput
 		rec, pin blockSizeWant
 	}{
-		{"dense on Hopper", llama, resolves(16), resolves(64)},
+		{"dense on Hopper, by the backend the selector chooses", llama, resolvesVia(16, "from the attention backend it selects"), resolvesVia(64, "from the attention backend it selects")},
 		{"dense on Blackwell", with(func(i *BlockSizeInput) { i.Capability = "10.0" }), resolves(16), none},
 		{"dense on Blackwell with fp8 KV", in("llama-3.1-70b-instruct", "10.0", "fp8"), none, resolves(64)},
 		{"gpt-oss, which has sinks", in("gpt-oss-120b", "10.3", "fp8"), resolves(16), resolves(64)},
@@ -154,7 +158,7 @@ func TestResolveBlockSizeBothTables(t *testing.T) {
 		{"Gemma-4 26B-A4B on Blackwell with fp8 KV", in("gemma-4-26b-a4b-it", "10.0", "fp8"), resolves(16), none},
 		// DeepSeek-V4 hands the platform its own backends: the sparse MLA and the indexer take 256, the
 		// sliding-window cache a multiple of 32, the compressor any size, so the smallest all accept is 256.
-		{"DeepSeek-V4 on Blackwell", in("deepseek-v4-pro", "10.0", "auto"), resolves(256), resolves(256)},
+		{"DeepSeek-V4 on Blackwell, by what its layers' backends all accept", in("deepseek-v4-pro", "10.0", "auto"), resolvesVia(256, "the attention backends of deepseek-v4-pro's layers all accept"), resolvesVia(256, "the attention backends of deepseek-v4-pro's layers all accept")},
 		{"DeepSeek-V4 on Hopper with fp8 KV", in("deepseek-v4-pro", "9.0", "fp8"), resolves(256), none},
 		{"DeepSeek-V4 NVFP4 on B300", in("deepseek-v4-pro-nvfp4", "10.3", "auto"), resolves(256), resolves(256)},
 		{"DeepSeek-V4.1 has its own backends", in("deepseek-v4.1-flash", "10.0", "auto"), refusedFor("deepseek_v41"), refusedFor("deepseek_v41")},
@@ -202,6 +206,9 @@ func checkBlockSize(t *testing.T, table string, got BlockSize, err error, want b
 		if !strings.Contains(got.Source, c) {
 			t.Errorf("%s: source %q does not cite %s", table, got.Source, c)
 		}
+	}
+	if want.via != "" && !strings.Contains(got.Source, want.via) {
+		t.Errorf("%s: source %q does not say how the size was reached (%q)", table, got.Source, want.via)
 	}
 	// A size that rests on an assumed fact says so, with its evidence; one that does not, does not.
 	if assumed := strings.Contains(got.Source, "assuming "); assumed != (want.assumes != "") {
@@ -338,5 +345,24 @@ func TestResolveBlockSizeRefusesATableFromAnotherCommit(t *testing.T) {
 	_, err := resolveAtCommit(recordedBlockSizes(), upstream.Commit, in)
 	if err == nil || !strings.Contains(err.Error(), recordedBlockSizes().VLLM) || !strings.Contains(err.Error(), BlockSizeIssue) {
 		t.Fatalf("resolveAtCommit = %v, want a refusal naming the table's commit %s and %s", err, recordedBlockSizes().VLLM, BlockSizeIssue)
+	}
+}
+
+// A speculating pool adds the drafter's attention layers to the selection exactly when its proposer
+// loads a model: no speculation and zero tokens add none, the n-gram and suffix proposers have no model,
+// and any other method is taken to add layers (a refusal rather than a guess).
+func TestSpeculationAddsAttentionLayersOnlyWhenTheProposerLoadsAModel(t *testing.T) {
+	for _, c := range []struct {
+		method string
+		tokens int
+		adds   bool
+	}{
+		{"", 0, false}, {"", 3, false}, {"eagle", 0, false}, {"eagle", -1, false},
+		{"ngram", 3, false}, {"ngram_gpu", 3, false}, {"suffix", 3, false},
+		{"eagle", 1, true}, {"mtp", 3, true}, {"draft_model", 2, true}, {"a-new-method", 1, true},
+	} {
+		if got := SpeculationAddsAttentionLayers(c.method, c.tokens); got != c.adds {
+			t.Errorf("method %q with %d tokens adds layers: %v, want %v", c.method, c.tokens, got, c.adds)
+		}
 	}
 }

@@ -67,6 +67,8 @@ func TestEachCommandResolvesTheKindsItAcceptsAndRefusesTheRest(t *testing.T) {
 		{name: "replay of a trace", command: "replay", flags: map[string]string{"trace-header": "t.yaml", "trace-data": "t.csv"}, kind: sourceTrace},
 		{name: "replay of an agentic descriptor", command: "replay",
 			docs: map[string]string{"workload-spec": "replay:\n  " + strings.ReplaceAll(replayDoc, "\n", "\n  ")}, kind: sourceAgentic},
+		{name: "replay reads a document that is neither generated nor a replay descriptor as agentic", command: "replay",
+			docs: map[string]string{"workload-spec": "something: else\n"}, kind: sourceAgentic},
 		{name: "run refuses an agentic workload naming replay", command: "run",
 			docs: map[string]string{"workload-spec": replayDoc}, names: []string{"blis run", "agentic", "blis replay"}},
 		{name: "replay refuses a generated workload naming run", command: "replay",

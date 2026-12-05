@@ -3,6 +3,9 @@
 package lower
 
 import (
+	"errors"
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts"
@@ -58,21 +61,39 @@ func TestDeepSeekV4AndV41LowerAndNameTheirExpertsKernelByThePart(t *testing.T) {
 
 // A model with a sliding-window cache holds a bounded ring of pages per request, not the whole
 // context: SGLang sizes a request's window slots for compute_swa_request_cap's worst case and the
-// scheduler evicts the rest periodically. The plan states that hold for every ring the graph names.
+// scheduler evicts the rest periodically. The plan states that hold for every ring the graph names,
+// and a pool that speculates holds the extra pages of its verify step (a chain of k drafts verifies
+// k+1 tokens).
 func TestDeepSeekV4RequestHoldsItsWindowRingInPages(t *testing.T) {
-	l := dsv4Pool(t, "deepseek-v4-pro", "b200")
-	if len(l.Plan.Cache.WindowHolds) == 0 {
-		t.Fatal("the plan states no window ring for a model with a sliding window")
-	}
-	page := int(l.Plan.PageTokens)
-	for _, h := range l.Plan.Cache.WindowHolds {
-		want := (h.Window + blissglang.SWAEvictionInterval + 2*page + page - 1) / page
-		if h.Steady != want || h.Admission != want {
-			t.Errorf("window %d: steady %d admission %d pages, want %d (window + eviction interval + 2 pages of %d tokens)", h.Window, h.Steady, h.Admission, want, page)
-		}
-		if h.Steady*page < h.Window {
-			t.Errorf("window %d: %d pages cannot hold the window", h.Window, h.Steady)
-		}
+	for _, tc := range []struct {
+		name      string
+		extra     string
+		verifying int // tokens one verify step carries
+	}{
+		{"no speculation", "", 1},
+		{"a chain of 3 drafts", "speculative_algorithm: EAGLE\nspeculative_num_steps: 3\nspeculative_eagle_topk: 1\nspeculative_num_draft_tokens: 4\n", 4},
+		{"a chain of 1 draft", "speculative_algorithm: EAGLE\nspeculative_num_steps: 1\nspeculative_eagle_topk: 1\nspeculative_num_draft_tokens: 2\n", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, err := Pool(PoolInput{Deployment: pool(t, 8, "mem_fraction_static: 0.82\ncontext_length: 4096\nattention_backend: dsv4\n"+tc.extra),
+				Model: catalogGraph(t, "deepseek-v4-pro"), Chip: chipFile(t, "b200")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(l.Plan.Cache.WindowHolds) == 0 {
+				t.Fatal("the plan states no window ring for a model with a sliding window")
+			}
+			page := int(l.Plan.PageTokens)
+			for _, h := range l.Plan.Cache.WindowHolds {
+				want := (h.Window + blissglang.SWAEvictionInterval*tc.verifying + 2*page + page - 1) / page
+				if h.Steady != want || h.Admission != want {
+					t.Errorf("window %d: steady %d admission %d pages, want %d (window + eviction interval x %d verified tokens + 2 pages of %d tokens)", h.Window, h.Steady, h.Admission, want, tc.verifying, page)
+				}
+				if h.Steady*page < h.Window+blissglang.SWAEvictionInterval*tc.verifying {
+					t.Errorf("window %d: %d pages cannot hold the window and the unevicted tokens of %d verified", h.Window, h.Steady, tc.verifying)
+				}
+			}
+		})
 	}
 }
 
@@ -88,6 +109,21 @@ func TestWindowPagesGrowWithWindowAndDraftTokens(t *testing.T) {
 	}
 	if blissglang.SWAPagesPerRequest(0, page, 1) != 0 {
 		t.Error("a cache with no window holds pages")
+	}
+	// The smallest window and the smallest page still hold pages, and a page of no tokens holds none.
+	if blissglang.SWAPagesPerRequest(1, page, 1) == 0 || blissglang.SWAPagesPerRequest(128, 1, 1) == 0 {
+		t.Error("a one-token window, or a one-token page, holds no pages")
+	}
+	if blissglang.SWAPagesPerRequest(128, 0, 1) != 0 {
+		t.Error("a page of no tokens holds pages")
+	}
+	// A step that verifies no extra tokens holds what a plain decode step does.
+	if blissglang.SWAPagesPerRequest(128, page, 0) != base {
+		t.Error("a verify step of no tokens holds other pages than a plain decode step")
+	}
+	// At one token a page the eviction lag is counted exactly, so the step's own token shows.
+	if blissglang.SWAPagesPerRequest(128, 1, 0) != blissglang.SWAPagesPerRequest(128, 1, 1) {
+		t.Error("a verify step of no tokens holds fewer tokens than a plain decode step")
 	}
 }
 
@@ -123,6 +159,43 @@ func TestEngramTablesSitOnTheDeviceSplitOverTheTensorParallelGroup(t *testing.T)
 	}
 	if p := dsv4Pool(t, "deepseek-v4-pro", "b200"); p.Plan.Engram != (plan.EngramPlacement{}) {
 		t.Errorf("a model with no Engram table states a placement: %+v", p.Plan.Engram)
+	}
+}
+
+// DeepSeek-V4's fp8 checkpoint is block-quantized at 128 x 128 with ue8m0 scales and stores its routed
+// experts as 4-bit floats; V4.1's is [32, 32] (the oracle's record of V4.1 is held by
+// TestBlackwellModelFactsMatchTheOracle). A graph of another weight format or block scale is refused,
+// not read as a different quantization.
+func TestDeepSeekV4FactsStateItsQuantization(t *testing.T) {
+	f, err := ModelFactsOf(catalogGraph(t, "deepseek-v4-pro"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.QuantMethod == nil || *f.QuantMethod != "fp8" || !slices.Equal(f.QuantWeightBlockSize, []int{128, 128}) ||
+		f.QuantScaleFmt == nil || *f.QuantScaleFmt != "ue8m0" || !f.IsFP4Experts || f.Architecture != "DeepseekV4ForCausalLM" {
+		t.Errorf("deepseek-v4-pro facts %+v, want fp8 with 128 x 128 blocks, ue8m0 scales and 4-bit experts", f)
+	}
+	// V4.1 is the facts SGLang derives for it (the oracle's case), whatever the catalog graph's width.
+	want, ok := readAnswersByCase(t)["dsv41-b200-tp8"]
+	if !ok {
+		t.Fatal("the oracle has no case dsv41-b200-tp8")
+	}
+	got, err := ModelFactsOf(catalogGraph(t, "deepseek-v4.1-flash"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.HiddenSize, want.HiddenSize = nil, nil
+	got.MixedPrecisionMoEQuantAlgos, want.MixedPrecisionMoEQuantAlgos = nil, nil
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("deepseek-v4.1-flash facts %+v, SGLang derives %+v", got, want)
+	}
+	for _, name := range []string{"deepseek-v4-pro", "deepseek-v4.1-flash"} {
+		g := catalogGraph(t, name)
+		g.Global.WeightScale = &model.WeightScale{Elements: 7, Bytes: 1}
+		var nl *NotLowered
+		if _, err := ModelFactsOf(g); !errors.As(err, &nl) {
+			t.Errorf("%s with a weight scale of 7 elements: %v, want a NotLowered", name, err)
+		}
 	}
 }
 
