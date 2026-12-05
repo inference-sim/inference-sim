@@ -96,3 +96,27 @@ func TestTheDPControllersBalancingMethodsAreAccepted(t *testing.T) {
 		t.Errorf("follow_bootstrap_room: got %v, want a refusal naming it", err)
 	}
 }
+
+// classKernel states a time by class that grows with the batch's requests.
+type classKernel struct{ fakeKernel }
+
+func (classKernel) StepTime(b kernel.Batch) kernel.StepEstimate {
+	n := time.Duration(len(b.Reqs))
+	return kernel.StepEstimate{NoOverlap: n * time.Millisecond, PerClass: map[kernel.Class]time.Duration{"dense_gemm": n * time.Millisecond}}
+}
+
+// The group's class times are the slowest rank's, whose time is the step's price; an idle rank states none.
+func TestAnAttentionDPStepStatesTheClassesOfTheRankThatSetsIt(t *testing.T) {
+	p := &pricer{k: classKernel{newHost().k}, width: 1}
+	times, classes := p.StepTimesClassesAcrossDP([]engine.Batch{decodes(1), {}, decodes(3)})
+	if times[2] != 3000 || times[1] != 0 || classes[1] != nil || classes[2]["dense_gemm"] != 3_000_000 {
+		t.Errorf("times %v classes %v", times, classes)
+	}
+	g, err := FactoryFor(newHost()).New(specOf(t, "model_path: m\ntp_size: 8\nattn_dp_size: 2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := g.(engine.ClassPriced); !ok {
+		t.Error("the attention-DP group does not state class times")
+	}
+}
