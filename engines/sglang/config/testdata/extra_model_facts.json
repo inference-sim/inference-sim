@@ -1,0 +1,7 @@
+{
+ "_comment": "Facts of a checkpoint's configuration that the oracle's recording of serverargs.json.gz predates (run_serverargs.py model_facts): the architecture's checkpoints all state them alike. model_dtype_bf16 is ModelConfig.dtype == bfloat16; has_qsa_profile is the compressed QSA indexer in the text configuration. The recorded resolutions (ple_offload_embedding, page_size) hold them to SGLang.",
+ "Qwen4ExpForConditionalGeneration": {
+  "model_dtype_bf16": true,
+  "has_qsa_profile": true
+ }
+}
