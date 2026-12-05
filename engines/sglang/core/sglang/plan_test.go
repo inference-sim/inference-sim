@@ -256,8 +256,16 @@ func TestPoolPlanSizesThePoolFromTheMemoryTheWeightsLeave(t *testing.T) {
 	if _, err = PoolPlan(memKernel{weights: 75 * gib, perToken: 1 << 20}, in); err == nil {
 		t.Error("weights that leave nothing for the KV cache must be refused")
 	}
+	// Under DP attention the pool is one group's, on one GPU: the same token capacity, and the request
+	// limit divided over the groups (resolve_max_num_reqs, kv_cache_configurator.py:2984@c4af57ff).
+	whole, _ := PoolPlan(k, in)
 	in.AttnDPSize = 8
-	if _, err = PoolPlan(k, in); err == nil {
-		t.Error("DP attention must be refused by name")
+	rt, err = PoolPlan(k, in)
+	if err != nil {
+		t.Fatalf("DP attention: %v", err)
+	}
+	if rt.MaxTotalNumTokens != whole.MaxTotalNumTokens || rt.ReqPoolSize != 2 || rt.MaxRunningRequests != 2 {
+		t.Errorf("8 attention groups: %d tokens and %d requests per group, want %d tokens and 2 (16 over 8)",
+			rt.MaxTotalNumTokens, rt.ReqPoolSize, whole.MaxTotalNumTokens)
 	}
 }
