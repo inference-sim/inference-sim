@@ -462,7 +462,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	var sum engine.ScheduleSummary
 	if !abl.noSummary {
 		sum, err = sim.SummarizeEngine(drv.Engine(), engine.ClosedLoad{
-			Clients: w.clients, Requests: max(w.requests, 3*w.clients), PromptTokens: w.promptQ, OutputTokens: w.outputQ, Acceptance: alpha,
+			Clients: w.clients, Requests: max(w.requests, 6*w.clients, 48), PromptTokens: w.promptQ, OutputTokens: w.outputQ, Acceptance: alpha,
 			Host: engine.HostDelays{QueueingUs: d.router.GatewayLatencyUs + h.Total().Microseconds(),
 				OutputTokenUs: hf.OutputTokenProcessingTime, PostDecodeUs: hf.PostDecodeFixedOverhead}})
 		if err != nil {
