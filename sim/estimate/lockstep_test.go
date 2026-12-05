@@ -128,3 +128,35 @@ func TestLockstepHoldsForAStaticBatchOfAnySize(t *testing.T) {
 		t.Fatal("ten generations of 64 clients are not (cohorts of a step return in bursts)")
 	}
 }
+
+// An engine that does not carry decoding requests in a prefill step stops the decode of the requests
+// already prefilled while the later prompts prefill. Request j loses the later prompts' prefill steps,
+// so the time per output token of a static batch is higher than a mixing engine's, by the lost time
+// over the output tokens: it falls as the output grows, it is nil for one client (no later prompt),
+// and the first request pays more than the last.
+func TestNonMixingEngineLosesTheLaterPrefillStepsInEachDecode(t *testing.T) {
+	batch := func(c, out float64, noMix bool) Result {
+		l := Load{Clients: c, Requests: c, PromptMean: 4096, OutputMean: out, TokenBudget: 8192, MaxSeqs: 256, AcceptLen: 1,
+			KVTokens: math.Inf(1), PreEngine: 0.01, Lockstep: true, NoMix: noMix}
+		r, err := Solve(l, invPricer, Summary{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	mixed, apart := batch(16, 512, false), batch(16, 512, true)
+	if !(apart.TPOTMean > mixed.TPOTMean*1.01) {
+		t.Fatalf("a non-mixing engine's TPOT %g is not above the mixing engine's %g", apart.TPOTMean, mixed.TPOTMean)
+	}
+	longer := batch(16, 1024, true)
+	extra, extraLong := apart.TPOTMean-mixed.TPOTMean, longer.TPOTMean-batch(16, 1024, false).TPOTMean
+	if math.Abs(extraLong/extra-0.5*511.0/1023.0*2) > 0.02 { // the lost time over (O - 1) tokens
+		t.Errorf("the extra time per token should fall as 1/(O-1): %g at 512, %g at 1024", extra, extraLong)
+	}
+	if one := batch(1, 512, true); math.Abs(one.TPOTMean-batch(1, 512, false).TPOTMean) > 1e-12 {
+		t.Errorf("a single client has no later prompt to lose time to")
+	}
+	if apart.TPOTP90 <= apart.TPOTMean {
+		t.Errorf("the first requests pay the most: p90 %g should exceed the mean %g", apart.TPOTP90, apart.TPOTMean)
+	}
+}

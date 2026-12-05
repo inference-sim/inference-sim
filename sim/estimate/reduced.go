@@ -512,6 +512,26 @@ func (l Load) lockstep(p Pricer, st State) Result {
 	st.Step, st.StepDec, st.Decodes, st.M = dec, dec, D, l.Clients
 	res := Result{State: st, TPOTMean: dec / l.AcceptLen, TTFTMean: mean, TTFTP90: quantile(dist, 0.9)}
 	res.TPOTP90 = l.tpotP90(st, res.TPOTMean)
+	if l.NoMix && len(wave) > 1 && l.OutputMean > 1 {
+		// An engine that does not carry decoding requests in a prefill step stops the decode of every
+		// request already prefilled while the later prompts prefill: request j loses the time from the end
+		// of its own prefill to the end of the wave, the sum of the later prompts' prefill steps as the
+		// pricer prices them, and its time per output token is the decode step plus that over its
+		// output tokens. Per request, in wave order, not a mean.
+		perToken := 1 / (l.OutputMean - 1)
+		tp := make([]sample, len(wave))
+		res.TPOTMean = 0
+		for j, v := range wave {
+			x := dec/l.AcceptLen + (last-v)*perToken
+			tp[j] = sample{x, 1 / float64(len(wave))}
+			res.TPOTMean += x / float64(len(wave))
+		}
+		// the spread of a step within a request (chunk steps, acceptance) scales this request's value
+		// The wave's own spread is the interference here (the later prefill steps); only the speculative
+		// variance of the decode steps is left to add.
+		spec := specSD(l.DraftTokens, l.AcceptLen) / (l.AcceptLen * math.Sqrt(math.Max(st.Decodes, 1)))
+		res.TPOTP90 = quantile(tp, 0.9) * (1 + z90*spec)
+	}
 	res.Duration = l.Requests / l.Clients * cycle
 	res.Throughput = l.Requests * (l.PromptMean + l.OutputMean) / res.Duration
 	return res
