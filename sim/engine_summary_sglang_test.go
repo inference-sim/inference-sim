@@ -216,3 +216,42 @@ func TestSGLangClosedFormDoesNotTreatNullDisaggregationAsAPair(t *testing.T) {
 		}
 	}
 }
+
+// A recurrent-state (hybrid) model is bound by nothing when its state pool holds every running request's
+// slots with the engine's tracking and checkpoint slots, as its token pool must. The guard against the twin
+// on both sides of that boundary: accepted pools run the bound with no failure; the declined sizes include
+// ones where the engine cannot allocate a request slot (the summary reports that as an error, not a crash).
+func TestSGLangClosedFormCoversARecurrentStateModelWhereNoCapBinds(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 12, Requests: 96, PromptTokens: []int{100}, OutputTokens: []int{150}}
+	accepted, declinedFailing := 0, 0
+	sawAccept := false
+	for _, slots := range []int{16, 24, 48, 71, 72, 100, 4000} {
+		cfg := sglangConfig(200000, 8)
+		cfg.Mamba = &sched.MambaConfig{ExtraBuffer: true, MambaSize: slots, PingPongSize: 2, InitialTrackingSlots: 1,
+			TrackInterval: 64, StateChunkSize: 64, TreeSlotInterval: 64, PathStateCap: 4, CheckpointsLevel: 1}
+		e := sglangEngineOf(t, cfg, 100)
+		cf, ok := e.ClosedFormSummary(l)
+		if sawAccept && !ok {
+			t.Errorf("%d state slots declined after a smaller pool was accepted", slots)
+		}
+		tw, err := e.StubTwin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, runErr := summarizeSchedule(tw, l, false)
+		if !ok {
+			if runErr != nil || s.Running < 7.5 {
+				declinedFailing++
+			}
+			continue
+		}
+		sawAccept = true
+		accepted++
+		if runErr != nil || s.PreemptionsPer != 0 || math.Abs(s.Running-cf.Running) > 0.02*cf.Running {
+			t.Errorf("%d state slots: closed form %+v, twin %+v (%v)", slots, cf, s, runErr)
+		}
+	}
+	if accepted == 0 || declinedFailing == 0 {
+		t.Errorf("the sweep did not reach both sides: %d accepted, %d declined where the engine fails or binds", accepted, declinedFailing)
+	}
+}
