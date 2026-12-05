@@ -721,7 +721,8 @@ func findingsFor(t *testing.T, src string) []flagDefaultFinding {
 //
 // If you are changing a LoRA coefficient: change it here AND in blis-registry in the same
 // change set, and argue the physics — that is exactly the conversation this guard exists to
-// force (#1508 carries the provenance: the Agullo Digital Twin, arXiv:2508.08343).
+// force. The values are ASSUMED (defaults.yaml, #1826); #1508 (the Agullo Digital Twin,
+// arXiv:2508.08343) is the source of the cost form, not of the values.
 func registryLoRACoefficients() map[string]float64 {
 	return map[string]float64{
 		"load_base_latency_us":     1500.0,
@@ -775,7 +776,7 @@ func TestLoRADefaults_MatchRegistrySnapshot(t *testing.T) {
 			t.Errorf("defaults.yaml lora %s = %v, but blis-registry's lora-adapter-costs.yaml "+
 				"froze %v.\n  These must move together: update blis-registry "+
 				"coefficients/lora-adapter-costs.yaml in the same change set and argue the "+
-				"physics (#1508 carries the provenance).", name, got, want[name])
+				"physics (the values are assumed, #1826).", name, got, want[name])
 		}
 	}
 	for _, name := range sortedKeys(live) {
