@@ -149,3 +149,45 @@ func TestSGLangDSAPadIsTheBF16PathsOnly(t *testing.T) {
 		t.Errorf("SGLang GLM-5 h200 tp8, 4,096-token prefill: attention with a bf16 cache is %.2f times the fp8 cache's (%.1f against %.1f ms), want the pad's several-fold work on the bf16 path only", r, bf16["mla_attention"], fp8["mla_attention"])
 	}
 }
+
+// editedScenario writes file with old replaced by new, to a temporary file, and returns its path.
+func editedScenario(t *testing.T, file, old, new string) string {
+	t.Helper()
+	src, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), old) {
+		t.Fatalf("%s holds no %q", file, old)
+	}
+	out := filepath.Join(t.TempDir(), "edited.yaml")
+	if err := os.WriteFile(out, []byte(strings.Replace(string(src), old, new, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// The gather is TRT-LLM-gen's kernel: SGLang takes it where dsa_prefill_backend resolves to trtllm (the Blackwell fp8
+// default, engines/sglang/config/models.go dsaSplitBackendResolution). A deployment that states another backend runs
+// another kernel, which the gather does not price.
+func TestSGLangGatherNeedsTheTRTLLMBackend(t *testing.T) {
+	file := filepath.Join("..", "testdata", "bytegate", "scenarios", "sglang-glm5-h200-tp8.yaml")
+	_, dflt := prefillStepClassFile(t, file, "", "glm-5.2-fp8", "b200", 8, 8192)
+	other := editedScenario(t, file, "      mem_fraction_static: 0.85\n", "      mem_fraction_static: 0.85\n      dsa_prefill_backend: flashmla_sparse\n")
+	_, stated := prefillStepClassFile(t, other, "", "glm-5.2-fp8", "b200", 8, 8192)
+	if r := dflt["mla_attention"] / stated["mla_attention"]; r < 2 {
+		t.Errorf("SGLang GLM-5.2 b200 tp8, 8,192-token prefill: attention %.1f ms on the default (trtllm) backend and %.1f ms with dsa_prefill_backend flashmla_sparse stated: the gather must price only the trtllm kernel", dflt["mla_attention"], stated["mla_attention"])
+	}
+}
+
+// vLLM's FLASHINFER_MLA_SPARSE runs the trtllm-gen kernel on a TP-only layout; under decode context parallelism its
+// "auto" kernel is prims_ts (flashinfer_mla_sparse.py:505-520), which the gather does not price.
+func TestVLLMGatherNeedsNoDecodeContextParallelism(t *testing.T) {
+	file := filepath.Join("..", "testdata", "kernel", "glm5-h200-tp8.yaml")
+	_, tponly := prefillStepClassFile(t, file, "", "glm-5.2-fp8", "b200", 8, 8192)
+	dcp := editedScenario(t, file, "      tp: 8\n", "      tp: 8\n      dcp: 2\n")
+	_, withDCP := prefillStepClassFile(t, dcp, "", "glm-5.2-fp8", "b200", 8, 8192)
+	if r := tponly["mla_attention"] / withDCP["mla_attention"]; r < 1.5 {
+		t.Errorf("vLLM GLM-5.2 b200 tp8, 8,192-token prefill: attention %.1f ms TP-only and %.1f ms at decode context parallelism 2: the gather must price only the trtllm-gen kernel", tponly["mla_attention"], withDCP["mla_attention"])
+	}
+}

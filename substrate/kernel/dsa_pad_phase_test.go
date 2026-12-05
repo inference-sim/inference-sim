@@ -1,6 +1,7 @@
 package latencykernel
 
 import (
+	"math"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
@@ -29,5 +30,34 @@ func TestDSAHeadPadIsPrefillOnly(t *testing.T) {
 	}
 	if a, b := price(nil, prefill), price(pad, prefill); !(b > a) {
 		t.Errorf("a prefill step costs %v s unpadded and %v s with the pad: the pad must raise it (non-vacuity)", a, b)
+	}
+}
+
+// PoolPlan.SparsePrefill (the engine's resolved sparse prefill backend) moves a price: on a Blackwell part with an fp8 cache
+// under SGLang, trtllm is the gather and flashmla_sparse is not, so the step with prefill tokens differs.
+func TestTheSparsePrefillBackendMovesTheStepPrice(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := withCacheCell(quantCase(t, d, "glm-5.2", "b200"), "fp8", 1, 0)
+	if in.Scenario == nil || in.Scenario.Engine == nil {
+		t.Skip("fixture states no engine")
+	}
+	e := *in.Scenario.Engine
+	e.Kind = "sglang"
+	sc := *in.Scenario
+	sc.Engine = &e
+	in.Scenario = &sc
+	price := func(backend string) float64 {
+		l := *in.Lowered
+		l.Plan.SparsePrefill = backend
+		x := in
+		x.Lowered = &l
+		return mustKernel(t, x).StepTime(kernel.Batch{DecodeThreshold: 1, Reqs: []kernel.ReqShape{
+			{Scheduled: 8192, Computed: 0, PromptLen: 8192}}}).NoOverlap.Seconds()
+	}
+	if a, b := price("trtllm"), price("flashmla_sparse"); math.Abs(a/b-1) < 0.02 {
+		t.Errorf("an 8,192-token prefill costs %v s on trtllm and %v s on flashmla_sparse: the gather must price the trtllm kernel only", a, b)
 	}
 }

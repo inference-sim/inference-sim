@@ -83,6 +83,10 @@ type PoolPlan struct {
 	Cache CacheFormat
 	// MoE is how the engine runs mixture-of-experts layers.
 	MoE MoEPlan
+	// SparsePrefill is the backend a DSA model's sparse prefill attention runs on, in the engine's own
+	// word for it, as the engine resolves it (SGLang's dsa_prefill_backend: flashmla_sparse, flashmla_kv,
+	// trtllm, ...). Empty is not stated; the cost model then prices from the cache format and the engine.
+	SparsePrefill string
 	// Collectives says which collectives the engine's layers run.
 	Collectives CollectivePlan
 	// Sharding is how the engine divides each node of the pool's model graph across the

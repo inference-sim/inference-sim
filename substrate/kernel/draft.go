@@ -509,7 +509,9 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 		fp8 := strings.HasPrefix(k.low.Cache.Record, "fp8")
 		switch k.engineKind {
 		case "sglang":
-			if !fp8 {
+			// The backend the engine resolved, where it states one: flashmla_sparse pads; flashmla_kv and the
+			// rest are other kernels.
+			if sp := k.low.SparsePrefill; sp == "flashmla_sparse" || (sp == "" && !fp8) {
 				k.dsaPad = func(h float64) float64 { return math.Max(h, 64) }
 			}
 		case "vllm":
@@ -533,7 +535,11 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 	// Only with an fp8 cache: vLLM at 0fda86a on SM100 picks FLASHINFER_MLA_SPARSE for a quantized cache
 	// (platforms/cuda.py:96-104), whose TP-only path is the same trtllm-gen kernel
 	// (flashinfer_mla_sparse.py use_prims_ts), and FA4 or FlashMLA for bf16 (cuda.py:105-120).
-	k.gatherSparsePrefill = dsaFamily(g) && k.family >= 10 && k.family != 12 && strings.HasPrefix(k.low.Cache.Record, "fp8") && (k.engineKind == "sglang" || k.engineKind == "vllm")
+	k.gatherSparsePrefill = dsaFamily(g) && k.family >= 10 && k.family != 12 && strings.HasPrefix(k.low.Cache.Record, "fp8") &&
+		((k.engineKind == "sglang" && (k.low.SparsePrefill == "trtllm" || k.low.SparsePrefill == "")) ||
+			// vLLM's FLASHINFER_MLA_SPARSE runs the trtllm-gen kernel on a TP-only layout; under decode context
+			// parallelism "auto" takes prims_ts (flashinfer_mla_sparse.py:505-520), a different kernel.
+			(k.engineKind == "vllm" && k.layout.DCP <= 1))
 
 	// The eager regions of a breakable capture: one per attention layer -- each layer's
 	// indexer and attention are one @eager_break_during_capture region
