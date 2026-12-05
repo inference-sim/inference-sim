@@ -82,7 +82,10 @@ type ModelFacts struct {
 	// text configuration states the compressed indexer, layers/attention/qsa/config.py). The
 	// oracle's recording of a case predates these two facts: the config tests read them from
 	// testdata/extra_model_facts.json, which the checkpoints' own configurations give.
-	DTypeBF16     bool `json:"model_dtype_bf16"`
+	DTypeBF16 bool `json:"model_dtype_bf16"`
+	// IsKimiInt4 is is_kimi_k2_k25_thinking_int4 of _deepseek_moe_quant_resolution (overrides.py:959-965): the
+	// checkpoint's compressed-tensors group_0 weights are 4-bit integers in groups of 32 (strategy group).
+	IsKimiInt4    bool `json:"is_kimi_int4"`
 	HasQSAProfile bool `json:"has_qsa_profile"`
 }
 

@@ -203,6 +203,8 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 		case q == "fp8" && g.Global.WeightDType == model.DTypeFP8:
 			served = "fp8"
 		case q == "modelopt_fp4" && storesNVFP4(g):
+		case q == "compressed-tensors" && g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors":
+			// The checkpoint's own format: the quantization method only names the loader.
 		default:
 			why := " on a " + string(g.Global.WeightDType) + " checkpoint"
 			if q == "modelopt_fp4" {
@@ -487,6 +489,13 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 	}
 	switch a.MoeRunnerBackend {
 	case "auto", "triton":
+		if a.MoeRunnerBackend == "auto" && routedExpertsDType(g) == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors" {
+			// CompressedTensorsWNA16MoE: Marlin W4A16 experts (compressed_tensors.py:1066-1080@c4af57ff, the
+			// default off SM100, whose auto default is the Triton WNA16 kernel for a symmetric group-32 int4
+			// checkpoint: use_blackwell_triton, and SM100 resolves flashinfer_trtllm for it before this point).
+			// SGLang's own top-k selects the experts and the kernel takes the ids.
+			return plan.KernelImpl{}, plan.RoutingSeparate, nil
+		}
 		if g.Global.WeightDType != model.DTypeFP8 {
 			return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend + " on " + string(g.Global.WeightDType) + " experts", Issue: issueLower}
 		}
@@ -507,6 +516,13 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 		}
 		switch routedExpertsDType(g) {
 		case model.DTypeFP8, model.DTypeNVFP4:
+		case model.DTypeINT4:
+			// CompressedTensorsMxInt4MoE, the TRT-LLM MXINT4 kernel (compressed_tensors.py:1058-1062); the
+			// substrate prices int4 routed experts by its Marlin W4A16 ramp, which is a transfer, not this
+			// kernel's measurement.
+			if g.Global.Architecture != "KimiK25ForConditionalGeneration" {
+				return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_trtllm on int4 experts", Issue: issueLower}
+			}
 		case model.DTypeBF16:
 			// FlashInfer's bf16 TRT-LLM MoE (trtllm_bf16_moe) takes router logits like the other two
 			// forms; the substrate prices it from the routed experts' bf16 format and the grouped-GEMM
@@ -530,6 +546,10 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 		//     test refuses: SGLang runs its own top-k, a launch of its own.
 		switch g.Global.Architecture {
 		case "DeepseekV3ForCausalLM", "GlmMoeDsaForCausalLM":
+			return plan.KernelImpl{}, plan.RoutingFused, nil
+		case "KimiK25ForConditionalGeneration":
+			// Kimi K2.5's text model is DeepSeek-V3's (DeepseekV2MoE: grouped top-k with a correction bias,
+			// renormalised), so the kernel takes the logits and selection is fused.
 			return plan.KernelImpl{}, plan.RoutingFused, nil
 		case "Glm5NextForConditionalGeneration":
 			// Glm5NextMoE is DeepseekV2MoE (models/glm5_next.py:110@c4af57ff): the DeepSeek-V3 method, as
