@@ -238,16 +238,11 @@ func (g *DPGroup) StepTimeClasses(b engine.Batch) (engine.Duration, map[string]i
 		return g.StepTime(b), nil
 	}
 	times, classes := p.StepTimesClassesAcrossDP(engine.SplitByRank(b, len(g.ranks), g.RankOf))
-	slow, worst := -1, engine.Duration(0)
-	for i, d := range times {
-		if d > worst {
-			slow, worst = i, d
-		}
-	}
+	worst, slow := engine.Slowest(times)
 	if slow < 0 {
 		return 1, nil
 	}
-	return max(worst, 1), classes[slow]
+	return worst, classes[slow]
 }
 
 // StepClassNanos implements engine.ClassTimed.

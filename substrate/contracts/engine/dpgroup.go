@@ -27,21 +27,33 @@ func SplitByRank(b Batch, n int, rankOf func(id string) (int, bool)) []Batch {
 	return per
 }
 
-// SlowestRank is the time of a lock-step iteration: the slowest rank's forward pass, at least one
-// microsecond. A DPPricer prices the ranks together, with the group's padding; any other pricer
-// prices each rank that runs requests alone with single.
-func SlowestRank(per []Batch, p any, single func(Batch) Duration) Duration {
-	var worst Duration
-	if dp, ok := p.(DPPricer); ok {
-		for _, d := range dp.StepTimesAcrossDP(per) {
-			worst = max(worst, d)
+// Slowest is the rank that sets a lock-step iteration and its time: the first rank of the largest time
+// (a tie goes to the lowest rank), and the time is at least one microsecond. Every price of a group step,
+// and every report of where its time goes, takes the rank from here. It returns -1 for no ranks.
+func Slowest(times []Duration) (Duration, int) {
+	rank, worst := -1, Duration(0)
+	for i, d := range times {
+		if rank < 0 || d > worst {
+			rank, worst = i, d
 		}
-		return max(worst, 1)
 	}
+	return max(worst, 1), rank
+}
+
+// SlowestRank is the time of a lock-step iteration: the slowest rank's forward pass (Slowest). A
+// DPPricer prices the ranks together, with the group's padding; any other pricer prices each rank that
+// runs requests alone with single.
+func SlowestRank(per []Batch, p any, single func(Batch) Duration) Duration {
+	if dp, ok := p.(DPPricer); ok {
+		d, _ := Slowest(dp.StepTimesAcrossDP(per))
+		return d
+	}
+	var times []Duration
 	for _, rb := range per {
 		if len(rb.Reqs) > 0 {
-			worst = max(worst, single(rb))
+			times = append(times, single(rb))
 		}
 	}
-	return max(worst, 1)
+	d, _ := Slowest(times)
+	return d
 }
