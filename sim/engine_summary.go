@@ -33,11 +33,21 @@ func SummarizeEngine(e engine.Engine, l engine.ClosedLoad) (engine.ScheduleSumma
 			return s, nil
 		}
 	}
-	st, ok := e.(engine.StubTwin)
-	if !ok {
-		return engine.ScheduleSummary{}, fmt.Errorf("the engine cannot summarize its schedule: it states no closed form and builds no stub twin")
+	var twin engine.Engine
+	var err error
+	if l.Host.Zero() {
+		st, ok := e.(engine.StubTwin)
+		if !ok {
+			return engine.ScheduleSummary{}, fmt.Errorf("the engine cannot summarize its schedule: it states no closed form and builds no stub twin")
+		}
+		twin, err = st.StubTwin()
+	} else {
+		pt, ok := e.(engine.PricedTwin)
+		if !ok {
+			return engine.ScheduleSummary{}, fmt.Errorf("the engine cannot summarize a load with host delays: it builds no priced twin")
+		}
+		twin, err = pt.PricedTwin()
 	}
-	twin, err := st.StubTwin()
 	if err != nil {
 		return engine.ScheduleSummary{}, err
 	}
@@ -48,7 +58,9 @@ func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (eng
 	if err := l.Validate(); err != nil {
 		return engine.ScheduleSummary{}, err
 	}
-	d := NewEngineDriver(twin, EngineDriverConfig{Horizon: 1 << 60, Acceptance: l.Acceptance})
+	d := NewEngineDriver(twin, EngineDriverConfig{Horizon: 1 << 60, Acceptance: l.Acceptance,
+		OutputTokenProcessingTime: l.Host.OutputTokenUs, PostDecodeFixedOverhead: l.Host.PostDecodeUs,
+		QueueingTime: queueing(l.Host.QueueingUs)})
 	sent := 0
 	next := func(at int64) *Request {
 		i := sent
@@ -149,4 +161,12 @@ func summaryToken(i, j int) TokenID {
 	x *= 2246822519
 	x ^= x >> 13
 	return TokenID(3 + x%88)
+}
+
+// queueing is the host's queueing time as a function of a request: the same delay for every one, nil for none.
+func queueing(us int64) func(*Request) int64 {
+	if us == 0 {
+		return nil
+	}
+	return func(*Request) int64 { return us }
 }

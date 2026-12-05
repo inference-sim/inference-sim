@@ -21,13 +21,20 @@ func (f FixedPricer) StepTime(engine.Batch) engine.Duration { return max(engine.
 // StubTwin implements engine.StubTwin: a fresh engine of the same scheduler configuration that prices
 // every step at one fixed duration and publishes no KV events. It refuses a node of a disaggregated
 // pair, whose schedule depends on its peer and the transfers between them.
-func (e *Engine) StubTwin() (engine.Engine, error) {
+func (e *Engine) StubTwin() (engine.Engine, error) { return e.twin(FixedPricer(stubStepUs)) }
+
+// PricedTwin implements engine.PricedTwin: the same twin with the engine's own pricer.
+func (e *Engine) PricedTwin() (engine.Engine, error) { return e.twin(e.pricer) }
+
+var _ engine.PricedTwin = (*Engine)(nil)
+
+func (e *Engine) twin(p Pricer) (engine.Engine, error) {
 	if e.pd != nil {
 		return nil, fmt.Errorf("sglang: a %s node of a disaggregated pair is scheduled with its peer, not alone", e.cfg.DisaggregationMode)
 	}
 	cfg := e.cfg
 	cfg.EnableKVEvents = false
-	twin, err := New(cfg, FixedPricer(stubStepUs), e.list)
+	twin, err := New(cfg, p, e.list)
 	if err != nil {
 		return nil, err
 	}

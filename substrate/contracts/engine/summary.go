@@ -33,6 +33,28 @@ type ClosedLoad struct {
 	// speculates: the run's own input (engine.Outcome.Accepted), which the loop hands the engine at
 	// each verifying step. Zero accepts none, and is right for an engine that does not speculate.
 	Acceptance float64
+	// Host is the host work a request meets on its way through the API server, in microseconds, which
+	// delays a client's next request after a response and the response's tokens: with any of it set the
+	// schedule depends on how long steps take, so the loop is run on a PricedTwin (the engine's own
+	// pricing) instead of a stub, and the delays are part of the load's identity.
+	Host HostDelays
+}
+
+// HostDelays are the host's per-request and per-token work around the engine, as sim.EngineDriverConfig
+// states them: QueueingUs before a request reaches the engine, OutputTokenUs after each token it emits,
+// PostDecodeUs once when it completes. All zero is the zero-delay loop.
+type HostDelays struct {
+	QueueingUs, OutputTokenUs, PostDecodeUs int64
+}
+
+// Zero reports whether every delay is zero.
+func (h HostDelays) Zero() bool { return h == HostDelays{} }
+
+// PricedTwin is implemented by an engine that can build a fresh engine of its own configuration with
+// the pricing it has now (its kernel), for a closed load with host delays, whose schedule depends on
+// step times. The refusals of StubTwin apply.
+type PricedTwin interface {
+	PricedTwin() (Engine, error)
 }
 
 // Validate reports a load that cannot be run, naming the field.
@@ -42,6 +64,8 @@ func (l ClosedLoad) Validate() error {
 		return fmt.Errorf("engine: closed load has %d clients, want at least 1", l.Clients)
 	case l.Requests < l.Clients:
 		return fmt.Errorf("engine: closed load sends %d requests for %d clients, want at least one each", l.Requests, l.Clients)
+	case l.Host.QueueingUs < 0 || l.Host.OutputTokenUs < 0 || l.Host.PostDecodeUs < 0:
+		return fmt.Errorf("engine: closed load has a negative host delay %+v", l.Host)
 	case !(l.Acceptance >= 0 && l.Acceptance <= 1):
 		return fmt.Errorf("engine: closed load has acceptance %v, want a fraction in [0, 1]", l.Acceptance)
 	case len(l.PromptTokens) == 0 || len(l.OutputTokens) == 0:
@@ -69,6 +93,7 @@ func (l ClosedLoad) Key() string {
 	b.WriteString(strconv.Itoa(l.Requests))
 	b.WriteByte('~')
 	b.WriteString(strconv.FormatFloat(l.Acceptance, 'g', -1, 64))
+	fmt.Fprintf(&b, "+%d,%d,%d", l.Host.QueueingUs, l.Host.OutputTokenUs, l.Host.PostDecodeUs)
 	for _, s := range [][]int{l.PromptTokens, l.OutputTokens} {
 		b.WriteByte('|')
 		for i, n := range s {
