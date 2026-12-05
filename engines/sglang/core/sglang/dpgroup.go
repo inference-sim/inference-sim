@@ -81,12 +81,12 @@ func NewDP(cfg sched.Config, dp int, method string, pricer Pricer, list fields.F
 	switch method {
 	case BalanceRoundRobin, BalanceTotalRequests, BalanceTotalTokens:
 	case "follow_bootstrap_room":
-		return nil, fmt.Errorf("sglang: load_balance_method follow_bootstrap_room is a prefill node's and is not modelled with DP attention (inference-sim/inference-sim#2861)")
+		return nil, fmt.Errorf("sglang: load_balance_method follow_bootstrap_room is a prefill node's and is not modelled with DP attention")
 	default:
 		return nil, fmt.Errorf("sglang: load_balance_method %q is not one the DP controller has", method)
 	}
 	if cfg.DisaggregationMode == "prefill" || cfg.DisaggregationMode == "decode" {
-		return nil, fmt.Errorf("sglang: DP attention on a %s node of a disaggregated pair is not modelled (inference-sim/inference-sim#2861)", cfg.DisaggregationMode)
+		return nil, fmt.Errorf("sglang: DP attention on a %s node of a disaggregated pair is not modelled", cfg.DisaggregationMode)
 	}
 	g := &DPGroup{pricer: pricer, method: method, rankOf: map[string]int{}, budReqs: make([]int, dp), budToks: make([]int, dp)}
 	for i := 0; i < dp; i++ {
