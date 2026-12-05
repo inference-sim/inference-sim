@@ -605,7 +605,7 @@ func (a *reducedAnswer) timeoutRisk() string {
 // other figure of a run (a percentile it has no distribution for, a per-step series) is absent
 // from an estimate, not zero.
 var reducedFigures = map[string]bool{
-	"ttft_mean_ms": true, "ttft_p90_ms": true, "e2e_mean_ms": true, "tpot_mean_ms": true, "tpot_p90_ms": true, "interactivity_p90": true, "itl_mean_ms": true,
+	"ttft_mean_ms": true, "ttft_p90_ms": true, "ttft_p95_ms": true, "ttft_p99_ms": true, "e2e_mean_ms": true, "tpot_mean_ms": true, "tpot_p90_ms": true, "interactivity_p90": true, "itl_mean_ms": true,
 	"step_interval_mean_ms": true, "output_tok_s": true, "output_tok_s_per_gpu": true, "request_throughput": true,
 	"total_tokens_per_second_per_gpu": true, "interactivity_of_mean_tpot": true,
 }
@@ -624,6 +624,7 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	sum.OutputThroughputTokS = float64(n) * w.outMean / r.Duration
 	sum.InputThroughputTokS = float64(n) * w.promptMean / r.Duration
 	sum.TTFTMeanMs, sum.TTFTP90Ms = r.TTFTMean*1e3, r.TTFTP90*1e3
+	sum.TTFTP95Ms, sum.TTFTP99Ms = r.TTFTP95*1e3, r.TTFTP99*1e3
 	sum.E2EMeanMs = e2e * 1e3
 	sum.RequestITLMeanMs, sum.RequestITLP90Ms, sum.RequestITLCount = r.TPOTMean*1e3, r.TPOTP90*1e3, n
 	if r.TPOTP90 > 0 {

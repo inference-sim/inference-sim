@@ -160,3 +160,19 @@ func TestNonMixingEngineLosesTheLaterPrefillStepsInEachDecode(t *testing.T) {
 		t.Errorf("the first requests pay the most: p90 %g should exceed the mean %g", apart.TPOTP90, apart.TPOTMean)
 	}
 }
+
+// A static batch (every client sends once) is one wave, and with fewer than 100 clients the 99th
+// percentile of its time to first token is the last client's: the batch's maximum, the figure a
+// batch benchmark reports as its time to first token.
+func TestAStaticBatchStatesItsMaximumTimeToFirstToken(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests, l.PromptMean, l.OutputMean, l.Lockstep = 16, 16, 2048, 128, true
+	r, err := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{Running: 16, Given: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Of 16 requests the 95th and the 99th percentile both fall on the last one: the maximum.
+	if r.TTFTP99 != r.TTFTP95 || r.TTFTP99 <= r.TTFTP90 || r.TTFTP90 < r.TTFTMean {
+		t.Errorf("the batch's p99 %.6g, p95 %.6g, p90 %.6g, mean %.6g: want p99 = p95 (the last client's time) above the p90", r.TTFTP99, r.TTFTP95, r.TTFTP90, r.TTFTMean)
+	}
+}
