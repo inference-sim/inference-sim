@@ -147,6 +147,7 @@ func Open(o Options) (*Data, error) {
 			return nil, refuse("the catalog with overlays "+strings.Join(o.CatalogOverlays, ", "), problems)
 		}
 	}
+	stated := map[string]string{} // set and coefficient identity -> the overlay that stated it
 	for _, dir := range o.RegistryOverlays {
 		ov, err := readOverlay(dir, registryOverlayRules())
 		if err != nil {
@@ -158,6 +159,16 @@ func Open(o Options) (*Data, error) {
 		}
 		if err := checkSetLevelFields(r, or); err != nil {
 			return nil, err
+		}
+		for _, stem := range sortedKeys(or.Sets) {
+			for _, e := range or.Sets[stem].Coefficients {
+				id := stem + ": " + coefficientID(e)
+				if prev, ok := stated[id]; ok {
+					return nil, fmt.Errorf("registry overlays %s and %s both state %s; a run reads one "+
+						"value of an entry, so pass the one it should read", prev, dir, id)
+				}
+				stated[id] = dir
+			}
 		}
 		applyRegistryOverlay(r, or)
 		for stem := range or.Sets {

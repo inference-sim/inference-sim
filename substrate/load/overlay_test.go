@@ -286,3 +286,21 @@ func TestAnOverlayMayAddTheSameNameAndScopeAtAnotherMethod(t *testing.T) {
 		t.Errorf("the overlay should add one entry: %d, base %d", len(set.Coefficients), len(baseSet.Coefficients))
 	}
 }
+
+// Two registry overlays that both state one coefficient identity are refused, naming both
+// overlays and the entry: the order of --registry-overlay never decides silently which value a
+// run reads. One overlay replacing a shipped entry is the overlay's purpose and stays allowed.
+func TestTwoRegistryOverlaysStatingOneEntryAreRefusedByName(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(a, "coefficients", "cost-model-fabric.yaml"), fabricOverlay)
+	write(t, filepath.Join(b, "coefficients", "cost-model-fabric.yaml"),
+		strings.Replace(fabricOverlay, "value: 0.7", "value: 0.6", 1))
+	if _, err := Open(Options{RegistryOverlays: []string{a}}); err != nil {
+		t.Fatalf("one overlay: %v", err)
+	}
+	_, err := Open(Options{RegistryOverlays: []string{a, b}})
+	if err == nil || !strings.Contains(err.Error(), a) || !strings.Contains(err.Error(), b) ||
+		!strings.Contains(err.Error(), "fabric_bandwidth_efficiency") {
+		t.Errorf("two overlays stating one entry: %v; want a refusal naming both and the entry", err)
+	}
+}

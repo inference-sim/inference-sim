@@ -1,7 +1,7 @@
 """The calibration-overlay writer (scripts/write_calibration_overlay.py) on synthetic serving runs of a known form.
 
 What is checked is when an overlay is written and what it holds: runs of one model on one chip whose decode steps are
-f x BLIS's step + h give that f and h; first-token times at low concurrency give the host term H; a stalled run does not move
+f x BLIS's step + h give that f and h; first-token times at low concurrency give the host term H; rows made with an overlay are refused; a stalled run does not move
 them; a deviation key (an image, a month) with few runs keeps the model's factor and one with many its own; too few fit runs, or
 an unknown role, give no overlay; held-out runs never enter a value; and the written file holds entries of the
 cost-model-host-overheads set, calibrated, scoped to the model and the chip.
@@ -35,7 +35,7 @@ def runs(path: Path, groups, stalled: int = 0, seed: int = 5) -> None:
                 t = ["", "", ""]
                 if H is not None:
                     bt, bh = rng.uniform(60, 200), 40.0
-                    t = [H + f * (bt - bh) + rng.uniform(-0.05, 0.05), bt, bh]
+                    t = [H + (bt - bh) + rng.uniform(-0.05, 0.05), bt, bh]
                 w.writerow([f"{model}-{dev}-{i}", model, chip, dev, f * blis + h + rng.uniform(-0.02, 0.02), blis,
                             "fit" if i < nfit else "heldout", *t])
             for i in range(stalled):
@@ -109,3 +109,11 @@ def test_held_out_runs_never_enter_a_value(tmp_path):
     write(tmp_path, p)
     e = entries(tmp_path, "m", "b300")
     assert abs(e["engine_step_factor"]["value"] - 1.1) < 1e-9 and "engine_step_device_overhead" not in e
+
+
+def test_rows_from_a_run_made_with_an_overlay_are_refused(tmp_path):
+    q = tmp_path / "overlaid.csv"
+    q.write_text(",".join(COLS + ["registry_overlay"]) + "\n" +
+                 "\n".join(f"r{i},m,b200,,11,10,fit,,,,sha256:abc" for i in range(6)) + "\n")
+    r = write(tmp_path, q, check=False)
+    assert r.returncode != 0 and "sha256:abc" in r.stderr and not (tmp_path / "out" / "m__b200").exists()

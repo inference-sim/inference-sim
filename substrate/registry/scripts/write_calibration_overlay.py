@@ -12,12 +12,13 @@ the frame document lists, recorded by hash in the Result, and section 11 labels 
 as BLIS's accuracy. This writer makes one overlay directory per (model, chip), and optionally one per (model, chip, deviation
 key) such as an engine image or a month, with the entries of design 9.4:
 
-    engine_step_factor            f, every step's time, device and host, is f times BLIS's price (dimensionless, in [0.5, 3])
+    engine_step_factor            f, a decode-only step's time, device and host, is f times BLIS's price (dimensionless, in
+                                  [0.5, 3]); a step carrying a prompt token keeps its price, since f is fitted on decode steps
     engine_step_device_overhead   h, device time added once to every step (us per step, at least 0)
     host_admission_per_request    H, the host time a request costs before its first step (us per request, at least 0),
                                   written only when the rows carry first-token times
 
-so that a decode step is f x BLIS step + h, and a lone request's first token is H + f x (BLIS TTFT - BLIS admission host time). run,
+so that a decode step is f x BLIS step + h, and a lone request's first token is H + (BLIS TTFT - BLIS admission host time). run,
 replay and estimate read it alike, through --registry-overlay or the frame document's overlay list.
 
 THE ROWS. One row per serving run, with the run's own measured decode step and BLIS's decode-only step for the same scenario
@@ -25,15 +26,18 @@ THE ROWS. One row per serving run, with the run's own measured decode step and B
 hardware, measured_step_ms, blis_step_ms, role (fit | heldout; any other value is refused by name), and optionally deviation
 (a key, such as the engine image or the run's month, that the model's runs on the chip may differ by), and measured_ttft_ms,
 blis_ttft_ms, blis_host_ms (BLIS's admission host time per request; filled on runs at concurrency 2 or less, for H). Only fit rows are read for a value; heldout rows
-are reported.
+are reported. The BLIS columns must come from runs WITHOUT a calibration overlay (a factor already applied would compound):
+a row whose optional registry_overlay column (the Result's data.registry.overlays hashes) is not empty is refused by name.
 
 THE FIT. Runs whose measured step exceeds the group's median ratio to BLIS by more than --screen times are screened out as
 stalled. f and h are the least-squares line of measured on BLIS steps over the kept fit runs, with f clipped to [0.5, 3] and h
 floored at 0 (then f is refitted through the origin); with steps of one size only, h is 0 and f the median ratio. H is the
-median over fit runs with first-token times of measured TTFT - f x (BLIS TTFT - BLIS host), floored at 0. A deviation key with
+median over fit runs with first-token times of measured TTFT - (BLIS TTFT - BLIS host), floored at 0 (f does not touch
+the prefill steps a first token waits on). A deviation key with
 n fit runs gets f_k = w g + (1 - w) f, w = n / (n + --shrink), where g is the median of (measured - h) / BLIS over its runs: a key
 with few runs takes the model's value and one with many keeps its own. A (model, chip) with fewer than --min-runs fit runs gets
-no entry. The interval of f is the 2.5 and 97.5 percentiles of 2,000 bootstrap resamples of fit runs.
+no entry. A deviation directory carries the same entries and scope as its model's, as an alternative to it: a run passes one
+of the two, and the loader refuses two overlays that state one entry, naming both. The interval of f is the 2.5 and 97.5 percentiles of 2,000 bootstrap resamples of fit runs.
 
 OUTPUT. <DIR>/<model>__<hardware>[__<deviation>]/coefficients/cost-model-host-overheads.yaml (the entries of that set, scope
 {model, hardware, host_cpu}) and a provenance.json beside it (input sha256, rows used and screened, the values, the interval,
@@ -88,8 +92,8 @@ def fit(rows, screen, boots=2000, seed=1):
     return f, h, (draws[int(0.025 * boots)], draws[int(0.975 * boots) - 1]), kept, len(rows) - len(kept)
 
 
-def host_term(rows, f):
-    xs = [r["ttft"] - f * (r["blis_ttft"] - r["blis_host"]) for r in rows if r.get("ttft") is not None]
+def host_term(rows):
+    xs = [r["ttft"] - (r["blis_ttft"] - r["blis_host"]) for r in rows if r.get("ttft") is not None]
     return max(0.0, statistics.median(xs)) if xs else None
 
 
@@ -108,6 +112,9 @@ def read(raw):
         role = r["role"].strip()
         if role not in ROLES:
             raise SystemExit(f"run {r['run_id']}: role {role!r} is not one of {', '.join(ROLES)}")
+        if (r.get("registry_overlay") or "").strip():
+            raise SystemExit(f"run {r['run_id']}: its BLIS figures were made with the registry overlay {r['registry_overlay'].strip()}; "
+                             "fit on runs without one, or the overlay's factor compounds")
         m, b = float(r["measured_step_ms"]), float(r["blis_step_ms"])
         if not (m > 0 and b > 0):
             continue
@@ -153,7 +160,7 @@ def emit(out, key, model, hw, f, h, H, ci, n, val, sha, code_ids, cpu, prov):
                       "the per-step term h of measured decode step = f x BLIS decode-only step + h", n, val, sha)
     if H is not None:
         body += entry(HOST, H * 1000, "us_per_request", None, scope, code_ids[HOST],
-                      "the host term H of measured TTFT = H + f x (BLIS TTFT - BLIS admission host time) at concurrency 2 or less", n, val, sha)
+                      "the host term H of measured TTFT = H + (BLIS TTFT - BLIS admission host time) at concurrency 2 or less", n, val, sha)
     doc = f"""# GENERATED by substrate/registry/scripts/write_calibration_overlay.py -- a calibration overlay, not part of the shipped registry.
 # Model {model} on {hw}{' (' + key[2] + ')' if len(key) > 2 else ''}. Results that read it are calibrated (design section 11), never BLIS's accuracy.
 # Entries of the {SET} set (an overlay entry is identified by its set, name, scope and method).
@@ -188,7 +195,7 @@ def main():
             print(f"{model} {hw}: {len(g['fit'])} fit runs, fewer than {a.min_runs}: no entry")
             continue
         f, h, ci, kept, screened = fit(g["fit"], a.screen)
-        H = host_term(kept, f)
+        H = host_term(kept)
         cpu = code_keys.host_cpu_of([hw], cpus)
         hb, ha = mdape(g["heldout"]), mdape(g["heldout"], f, h)
         val = (f"held out: {len(g['heldout'])} runs, decode step MdAPE {hb:.1f} percent before, {ha:.1f} after" if g["heldout"]

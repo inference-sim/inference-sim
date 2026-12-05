@@ -50,34 +50,35 @@ func TestAnEngineStepDeviceOverheadAddsOnceToEveryStep(t *testing.T) {
 }
 
 // A calibration overlay may also carry an engine-path step factor (engine_step_factor, design 9.4
-// and 3.3): every step, device and host time alike, is that many times BLIS's price, and the
-// device overhead is added on top unscaled. With no entry the factor is 1 and every price is the
-// one it was.
-func TestAnEngineStepFactorScalesEveryStepAndTheOverheadJoinsUnscaled(t *testing.T) {
+// and 3.3), fitted on decode steps: a step that runs decode tokens only costs that many times
+// BLIS's price, device and host time alike, with the device overhead added on top unscaled; a step
+// carrying any prompt token keeps its price. With no entry the factor is 1.
+func TestAnEngineStepFactorScalesDecodeStepsOnly(t *testing.T) {
 	d, err := load.Embedded()
 	if err != nil {
 		t.Fatal(err)
 	}
 	k := mustKernel(t, planCase(t, d, "gpt-oss-120b", "b200", 1, "tp: 4, pp: 1, dp: 1", nil))
-	batches := []kernel.Batch{
-		{DecodeThreshold: 1, Reqs: []kernel.ReqShape{{Scheduled: 1, Computed: 1024, PromptLen: 1024}}},
-		{DecodeThreshold: 1, Reqs: []kernel.ReqShape{{Scheduled: 2048, Computed: 0, PromptLen: 2048}}},
+	decode := kernel.Batch{DecodeThreshold: 1, Reqs: []kernel.ReqShape{{Scheduled: 1, Computed: 1024, PromptLen: 1024}}}
+	for i := 0; i < 32; i++ {
+		decode.Reqs = append(decode.Reqs, kernel.ReqShape{Scheduled: 1, Computed: 900 + i, PromptLen: 512})
 	}
-	before := make([]kernel.StepEstimate, len(batches))
-	for i, b := range batches {
-		before[i] = k.StepTime(b)
-	}
+	prefill := kernel.Batch{DecodeThreshold: 1, Reqs: []kernel.ReqShape{{Scheduled: 2048, Computed: 0, PromptLen: 2048}}}
+	mixed := kernel.Batch{DecodeThreshold: 1, Reqs: append([]kernel.ReqShape{{Scheduled: 256, Computed: 1792, PromptLen: 2048}}, decode.Reqs...)}
+	before := map[string]kernel.StepEstimate{"decode": k.StepTime(decode), "prefill": k.StepTime(prefill), "mixed": k.StepTime(mixed)}
 	const over = 700 * time.Microsecond
 	k.stepFactor, k.stepDeviceOverhead = 1.5, over
 	near := func(a, b time.Duration) bool { return a-b < 3*time.Microsecond && b-a < 3*time.Microsecond }
-	for i, b := range batches {
-		after := k.StepTime(b)
-		if want := time.Duration(1.5*float64(before[i].NoOverlap)) + over; !near(after.NoOverlap, want) {
-			t.Errorf("batch %d: step %v, want 1.5 x %v + %v = %v", i, after.NoOverlap, before[i].NoOverlap, over, want)
-		}
-		host := before[i].PerClass[kernel.ClassUncoveredHost]
-		if want := time.Duration(1.5 * float64(host)); !near(after.PerClass[kernel.ClassUncoveredHost], want) {
-			t.Errorf("batch %d: host %v, want 1.5 x %v", i, after.PerClass[kernel.ClassUncoveredHost], host)
+	got := k.StepTime(decode)
+	if want := time.Duration(1.5*float64(before["decode"].NoOverlap)) + over; !near(got.NoOverlap, want) {
+		t.Errorf("decode step %v, want 1.5 x %v + %v = %v", got.NoOverlap, before["decode"].NoOverlap, over, want)
+	}
+	if host, want := got.PerClass[kernel.ClassUncoveredHost], time.Duration(1.5*float64(before["decode"].PerClass[kernel.ClassUncoveredHost])); !near(host, want) {
+		t.Errorf("decode host %v, want %v", host, want)
+	}
+	for name, b := range map[string]kernel.Batch{"prefill": prefill, "mixed": mixed} {
+		if got := k.StepTime(b).NoOverlap; !near(got, before[name].NoOverlap+over) {
+			t.Errorf("%s step %v, want its price %v + the overhead %v: the factor applies to decode steps only", name, got, before[name].NoOverlap, over)
 		}
 	}
 }
