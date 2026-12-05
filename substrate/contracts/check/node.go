@@ -69,7 +69,27 @@ func CheckNode(n *yaml.Node, target reflect.Type) error {
 	if target == nil {
 		return checkFinite(n, "")
 	}
-	return checkNumbers(n, target, "", 0, false)
+	return checkNumbers(n, target, "", 0, false, newWalk())
+}
+
+// walk is the state of one pass of checkNumbers over one document. opaque is set when the pass met
+// something it cannot vouch for as a plain decode of the document into its type: a key the struct
+// does not name, a merge key, a value held in an interface, or a type that decodes itself. fields
+// holds each struct type's yaml fields, which are the same on every visit.
+type walk struct {
+	opaque bool
+	fields map[reflect.Type]map[string]yamlField
+}
+
+func newWalk() *walk { return &walk{fields: map[reflect.Type]map[string]yamlField{}} }
+
+func (w *walk) fieldsOf(t reflect.Type) map[string]yamlField {
+	f, ok := w.fields[t]
+	if !ok {
+		f = yamlFields(t)
+		w.fields[t] = f
+	}
+	return f
 }
 
 // checkFinite refuses a non-finite number anywhere in n. YAML spells them .inf, -.inf and
@@ -259,6 +279,47 @@ func DecodeStrict(name string, raw []byte, dst any) error {
 	if err := CheckSize(name, len(raw)); err != nil {
 		return err
 	}
+	if decodedOnce(raw, dst) {
+		return nil
+	}
+	return decodeStrictTwice(name, raw, dst)
+}
+
+// decodedOnce decodes a document that is plainly one document of known fields: it parses raw
+// once, runs the checks of CheckNode on the parsed document, and decodes dst from the parsed
+// document instead of parsing raw again. It reports whether it did all that. It declines, with
+// the work possibly started, when anything is unusual: a parse or check error, a second
+// document, a key the target type does not name, a merge key, an interface or a type that
+// decodes itself. Declining sends the document down decodeStrictTwice, which gives the error or
+// the value it always gave. KnownFields only refuses keys the type does not name, so a document
+// whose every key is named decodes the same from the parsed document as from the bytes.
+func decodedOnce(raw []byte, dst any) bool {
+	t := reflect.TypeOf(dst)
+	if t == nil || t.Kind() != reflect.Pointer {
+		return false
+	}
+	var doc yaml.Node
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	if err := dec.Decode(&doc); err != nil {
+		return false
+	}
+	if err := dec.Decode(&yaml.Node{}); !errors.Is(err, io.EOF) {
+		return false
+	}
+	var count int
+	if checkShape(&doc, map[*yaml.Node]bool{}, &count) != nil {
+		return false
+	}
+	w := newWalk()
+	if checkNumbers(&doc, t, "", 0, false, w) != nil || w.opaque {
+		return false
+	}
+	return doc.Decode(dst) == nil
+}
+
+// decodeStrictTwice is DecodeStrict as it was written first: the document is parsed to a node
+// for the checks and parsed again by a decoder that refuses unknown keys.
+func decodeStrictTwice(name string, raw []byte, dst any) error {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
@@ -323,7 +384,7 @@ var unmarshaler = reflect.TypeOf((*yaml.Unmarshaler)(nil)).Elem()
 // decoder does. Aliases are followed; checkShape has already refused a recursive one, so
 // the descent ends, and a document deeper than MaxDepth is refused. inf is true below a field
 // that opts in to +infinity (AllowsInfinity); it applies to the floats that field holds.
-func checkNumbers(n *yaml.Node, t reflect.Type, at string, depth int, inf bool) error {
+func checkNumbers(n *yaml.Node, t reflect.Type, at string, depth int, inf bool, w *walk) error {
 	if depth > MaxDepth {
 		return fmt.Errorf("line %d: %s: the document nests deeper than %d levels (MaxDepth); "+
 			"its numbers below this point cannot be checked", lineOf(n), name(at), MaxDepth)
@@ -339,15 +400,18 @@ func checkNumbers(n *yaml.Node, t reflect.Type, at string, depth int, inf bool) 
 	}
 	for t.Kind() == reflect.Pointer {
 		if depth > 0 && (t.Implements(unmarshaler) || t.Elem().Implements(unmarshaler)) {
+			w.opaque = true
 			return nil
 		}
 		t = t.Elem()
 	}
 	if depth > 0 && (t.Implements(unmarshaler) || reflect.PointerTo(t).Implements(unmarshaler)) {
+		w.opaque = true
 		return nil
 	}
 	switch t.Kind() {
 	case reflect.Interface:
+		w.opaque = true
 		// An opaque value (map[string]any) has no field types; only the rule that holds
 		// for every number applies.
 		return checkFinite(n, at)
@@ -355,10 +419,11 @@ func checkNumbers(n *yaml.Node, t reflect.Type, at string, depth int, inf bool) 
 		if n.Kind != yaml.MappingNode {
 			return nil
 		}
-		fields := yamlFields(t)
+		fields := w.fieldsOf(t)
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
 			if k.Value == "<<" {
+				w.opaque = true
 				// A merge names one mapping or a sequence of them; each member is
 				// read as if its keys were written here.
 				members := []*yaml.Node{v}
@@ -366,22 +431,24 @@ func checkNumbers(n *yaml.Node, t reflect.Type, at string, depth int, inf bool) 
 					members = m.Content
 				}
 				for _, m := range members {
-					if err := checkNumbers(m, t, at, depth+1, inf); err != nil {
+					if err := checkNumbers(m, t, at, depth+1, inf, w); err != nil {
 						return err
 					}
 				}
 				continue
 			}
 			if ft, ok := fields[k.Value]; ok {
-				if err := checkNumbers(v, ft.typ, join(at, k.Value), depth+1, ft.inf); err != nil {
+				if err := checkNumbers(v, ft.typ, join(at, k.Value), depth+1, ft.inf, w); err != nil {
 					return err
 				}
+			} else {
+				w.opaque = true // a key the struct does not name: the decoder decides what it means
 			}
 		}
 	case reflect.Map:
 		if n.Kind == yaml.MappingNode {
 			for i := 0; i+1 < len(n.Content); i += 2 {
-				if err := checkNumbers(n.Content[i+1], t.Elem(), join(at, n.Content[i].Value), depth+1, inf); err != nil {
+				if err := checkNumbers(n.Content[i+1], t.Elem(), join(at, n.Content[i].Value), depth+1, inf, w); err != nil {
 					return err
 				}
 			}
@@ -389,7 +456,7 @@ func checkNumbers(n *yaml.Node, t reflect.Type, at string, depth int, inf bool) 
 	case reflect.Slice, reflect.Array:
 		if n.Kind == yaml.SequenceNode {
 			for i, c := range n.Content {
-				if err := checkNumbers(c, t.Elem(), fmt.Sprintf("%s[%d]", at, i), depth+1, inf); err != nil {
+				if err := checkNumbers(c, t.Elem(), fmt.Sprintf("%s[%d]", at, i), depth+1, inf, w); err != nil {
 					return err
 				}
 			}
