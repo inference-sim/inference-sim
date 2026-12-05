@@ -102,6 +102,7 @@ func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (eng
 	// the window's estimates at the last generation's close.
 	var gen struct{ end int }
 	var prevRun, prevPre float64
+	var prevRank [][2]float64 // each rank's running mean and preemption share at the last generation's close
 	gens := 0
 	for d.HasPendingEvents() {
 		d.ProcessNextEvent()
@@ -134,6 +135,18 @@ func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (eng
 			gens++
 			stationary := gens >= 2 && math.Abs(cumRun-prevRun) <= 0.015*math.Max(cumRun, 1) &&
 				math.Abs(cumPre-prevPre) <= 0.04+0.07*math.Max(cumPre, prevPre)
+			// A group is stationary when each of its ranks is, by the same rule on its own figures.
+			cur := make([][2]float64, len(rankRun))
+			for r := range rankRun {
+				cur[r] = [2]float64{rankRun[r] / float64(max(sum.Steps, 1)), float64(rankP1[r]-rankP0[r]) / float64(max(c1-c0, 1))}
+				if len(prevRank) != len(cur) {
+					stationary = false
+					continue
+				}
+				stationary = stationary && math.Abs(cur[r][0]-prevRank[r][0]) <= 0.015*math.Max(cur[r][0], 1) &&
+					math.Abs(cur[r][1]-prevRank[r][1]) <= 0.04+0.07*math.Max(cur[r][1], prevRank[r][1])
+			}
+			prevRank = cur
 			prevRun, prevPre = cumRun, cumPre
 			gen.end = d.Metrics.CompletedRequests + l.Clients
 			if stationary {
