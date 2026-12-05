@@ -149,6 +149,8 @@ type Request struct {
 	// Placeholders is num_output_placeholders: tokens scheduled to be sampled whose output
 	// has not returned yet (async scheduling only).
 	Placeholders int
+	// gone is set when the scheduler drops the request from its table (freeBlocks).
+	gone bool
 	// numStale is num_stale_output_tokens: the in-flight tokens a preemption made stale,
 	// whose outputs still return but must not move the reset counters (scheduler.py:1596-1607).
 	numStale int
@@ -164,6 +166,10 @@ type Request struct {
 	// prefix hit's recomputed window begins, 0 when nothing is replayed (markPrefixReplay).
 	ReplayStart int
 }
+
+// Live reports whether the scheduler still holds the request: it has not been freed by a finish or
+// an abort, which is when Scheduler.Request stops returning it.
+func (r *Request) Live() bool { return !r.gone }
 
 // NumTokens is len(all_token_ids): prompt plus output.
 func (r *Request) NumTokens() int { return len(r.Prompt) + len(r.Output) }
@@ -216,6 +222,10 @@ type Output struct {
 	Scheduled map[string]int
 	// Order lists the scheduled requests: running ones in running order, then new ones.
 	Order []string
+	// Reqs are the requests of Order, aligned with it, so that a reader of the step does not look
+	// each up by ID. A request that finishes or is aborted before the step completes is no longer
+	// Live.
+	Reqs []*Request
 	// Preempted is preempted_req_ids, in preemption order.
 	Preempted []string
 	// NewIDs are requests admitted from the waiting queue this step.
@@ -1037,11 +1047,14 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	}
 
 	out.Order = make([]string, 0, len(scheduledRunning)+len(admitted))
+	out.Reqs = make([]*Request, 0, len(scheduledRunning)+len(admitted))
 	for _, r := range scheduledRunning {
 		out.Order = append(out.Order, r.ID)
+		out.Reqs = append(out.Reqs, r)
 	}
 	for _, r := range admitted {
 		out.Order = append(out.Order, r.ID)
+		out.Reqs = append(out.Reqs, r)
 		out.NewIDs = append(out.NewIDs, r.ID)
 	}
 	for _, r := range preempted {
@@ -1228,7 +1241,10 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 		skip, fail = s.failedLoads(o, out.Scheduled)
 	}
 	for i, id := range out.Order {
-		r := s.requests[id]
+		r := out.Reqs[i]
+		if r.gone {
+			r = nil
+		}
 		stale := false
 		if r != nil {
 			r.numInFlight -= out.Scheduled[id]
