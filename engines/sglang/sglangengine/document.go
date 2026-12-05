@@ -348,9 +348,9 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 	case a.SpeculativeEagleTopk != nil && *a.SpeculativeEagleTopk > 1:
 		return fmt.Errorf("sglangengine: tree drafting and tree verification (speculative_eagle_topk %d) are not modelled by the engine (inference-sim/inference-sim#2355)", *a.SpeculativeEagleTopk)
 	case a.DpSize > 1:
-		return fmt.Errorf("sglangengine: data-parallel replicas behind the DP controller (dp_size %d) are not modelled by the engine: state the pool's data parallelism as its attention groups (inference-sim/inference-sim#2356)", a.DpSize)
+		return fmt.Errorf("sglangengine: data-parallel replicas behind the DP controller (dp_size %d) are not modelled by the engine: state the pool's data parallelism as its attention groups", a.DpSize)
 	case a.AttnDpSize > 1 && (a.DisaggregationMode == "prefill" || a.DisaggregationMode == "decode"):
-		return fmt.Errorf("sglangengine: DP attention on a %s node of a disaggregated pair is not modelled by the engine (inference-sim/inference-sim#2861)", a.DisaggregationMode)
+		return fmt.Errorf("sglangengine: DP attention on a %s node of a disaggregated pair is not modelled by the engine", a.DisaggregationMode)
 	case a.PpSize > 1:
 		return fmt.Errorf("sglangengine: pipeline parallelism is not modelled by the engine (inference-sim/inference-sim#2358)")
 	case a.UsesMambaRadixCache && (a.EnableLinearReplayssm || a.EnableLinearReplayssmSpec):

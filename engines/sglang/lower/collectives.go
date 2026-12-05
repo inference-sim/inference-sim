@@ -120,7 +120,7 @@ func moeGroup(a *config.ServerArgs) (width int, dispatches bool) {
 // windowHolds states the pages a request holds in each window ring of the model: the DeepSeek-V4 pool's
 // sliding-window slots, which the scheduler evicts periodically (blissglang.SWAPagesPerRequest). The
 // pool is sized in the engine with its own SWA allocator, which this lowering prices as bounded rings
-// held beside the token pool (inference-sim/inference-sim#2359 tracks the allocator itself).
+// held beside the token pool (the allocator itself is not ported).
 func windowHolds(g *model.Graph, page, draft int) []plan.WindowHold {
 	var out []plan.WindowHold
 	for _, r := range model.WindowRings(g) {
