@@ -231,25 +231,109 @@ func (p *EnginePricer) Seconds(s StepShape) float64 {
 	return a + frac*(p.whole(s, int(lo)+1)-a)
 }
 
+// whole prices n decoding requests with the step's prompts. Asking the engine costs a twin built and
+// warmed to n decoding requests, which grows with n, so the form asks on a grid and interpolates:
+// the decode-only step at nodes a third of a doubling apart (what sets a request's time per token),
+// and what the prompts add at coarser nodes of the decode batch and of the prompts packed, each
+// linear between them. The step times of the engines this prices are smooth at that scale.
 func (p *EnginePricer) whole(s StepShape, n int) float64 {
-	k := shapeKey{nDec: n}
+	ctx := 0
 	if s.NDec > 0 {
-		k.decCtx = int(math.Round(s.CtxDecSum / s.NDec))
+		ctx = int(math.Round(s.CtxDecSum / s.NDec))
 	}
+	v := p.decodeOnly(n, ctx)
 	if s.NPre > 0 && s.PreTokens > 0 {
-		k.nPre = max(int(math.Round(s.NPre)), 1)
-		k.preTokens = max(int(math.Round(s.PreTokens/s.NPre)), 1)
-		k.preComputed = int(math.Round(s.PreCtxSum / s.PreTokens))
+		prompts := max(int(math.Round(s.NPre)), 1)
+		ptoks := max(int(math.Round(s.PreTokens/s.NPre)), 1)
+		prior := int(math.Round(s.PreCtxSum / s.PreTokens))
+		v += p.increment(n, ctx, prompts, ptoks, prior)
 	}
-	if n == 0 && k.nPre == 0 {
+	return v
+}
+
+// decodeOnly is the decode-only step of n requests at a context, interpolated between the engine's
+// price at the nodes of n.
+func (p *EnginePricer) decodeOnly(n, ctx int) float64 {
+	if n <= 0 {
+		return 0
+	}
+	lo, hi := nodeAround(n, 3)
+	a := p.ask(lo, ctx, 0, 0, 0)
+	if lo == hi {
+		return a
+	}
+	return a + float64(n-lo)/float64(hi-lo)*(p.ask(hi, ctx, 0, 0, 0)-a)
+}
+
+// increment is what `prompts` prompts of ptoks tokens add to a step of n decoding requests: the
+// step with them less the step without, at nodes of n a doubling twice apart and of the prompts
+// packed a doubling apart, interpolated between them.
+func (p *EnginePricer) increment(n, ctx, prompts, ptoks, prior int) float64 {
+	at := func(nn, pp int) float64 {
+		if pp <= 0 {
+			return 0
+		}
+		with := p.ask(nn, ctx, pp, ptoks, prior)
+		if nn == 0 {
+			return with
+		}
+		return with - p.ask(nn, ctx, 0, 0, 0)
+	}
+	byPrompts := func(nn int) float64 {
+		lo, hi := nodeAround(prompts, 1)
+		a := at(nn, lo)
+		if lo == hi {
+			return a
+		}
+		return a + float64(prompts-lo)/float64(hi-lo)*(at(nn, hi)-a)
+	}
+	if n <= 0 {
+		return byPrompts(0)
+	}
+	lo, hi := nodeAround(n, 0.5)
+	if lo < 4 && lo > 0 {
+		lo = 0
+	}
+	a := byPrompts(lo)
+	if lo == hi {
+		return a
+	}
+	return a + float64(n-lo)/float64(hi-lo)*(byPrompts(hi)-a)
+}
+
+// nodeAround returns the nodes of the geometric grid with `per` nodes per doubling (at least one
+// integer apart) on either side of n: lo <= n <= hi, equal when n is a node.
+func nodeAround(n int, per float64) (lo, hi int) {
+	if n <= 1 {
+		return n, n
+	}
+	step := math.Pow(2, 1/per)
+	node := 1.0
+	lo = 1
+	for {
+		next := math.Max(math.Ceil(node*step), node+1)
+		if int(next) > n {
+			return lo, int(next)
+		}
+		lo, node = int(next), next
+		if lo == n {
+			return lo, lo
+		}
+	}
+}
+
+// ask is the engine's price of one whole shape, asked once.
+func (p *EnginePricer) ask(n, ctx, prompts, ptoks, prior int) float64 {
+	k := shapeKey{nDec: n, decCtx: ctx, nPre: prompts, preTokens: ptoks, preComputed: prior}
+	if n == 0 && prompts == 0 {
 		return 0
 	}
 	if v, ok := p.memo[k]; ok {
 		return v
 	}
-	v, err := p.price(n, k.decCtx, k.nPre, k.preTokens, k.preComputed)
+	v, err := p.price(n, ctx, prompts, ptoks, prior)
 	if err != nil && p.err == nil {
-		p.err = fmt.Errorf("%d decoding at a context of %d with %d prompts of %d tokens after %d: %w", n, k.decCtx, k.nPre, k.preTokens, k.preComputed, err)
+		p.err = fmt.Errorf("%d decoding at a context of %d with %d prompts of %d tokens after %d: %w", n, ctx, prompts, ptoks, prior, err)
 	}
 	p.Priced++
 	p.memo[k] = v
