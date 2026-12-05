@@ -324,6 +324,13 @@ func draftingOf(a *config.ServerArgs, g *model.Graph) engine.DraftSpec {
 		d.Method = "dspark"
 	case "DFLASH", "DFLASH2":
 		d.Method = "dflash"
+	case "EAGLE3":
+		// EAGLE3 drafts with a separate head checkpoint (the catalog drafter named for the repository its
+		// speculative_draft_model_path ends in); without a path it reads the target's own speculator.
+		if a.SpeculativeDraftModelPath == nil || *a.SpeculativeDraftModelPath == "" {
+			return d
+		}
+		d.Method = "eagle3"
 	default:
 		if g != nil && g.Speculator != nil && g.Speculator.Method != "" {
 			d.Method = g.Speculator.Method
