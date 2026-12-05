@@ -29,8 +29,11 @@ type Launched struct {
 	// Aborted are the requests the scheduler finished at ingest or while forming the batch, with
 	// no pass (an input too long, a full queue).
 	Aborted []string
-	batch   *Batch
-	reqs    []*Req
+	// HostLoad is the layer counter event the pass's forward waits on for KV loaded back from the host
+	// tier (hicache_consumer_index), or nil when the pass loads nothing.
+	HostLoad *int
+	batch    *Batch
+	reqs     []*Req
 	// mb is the micro-batch a pipeline-parallel loop launched the pass for.
 	mb int
 }
@@ -66,7 +69,7 @@ func (s *Scheduler) Launch() (l *Launched, err error) {
 	if s.pp != nil {
 		batch, mb := s.ppIterate(s.nextBatch)
 		if batch != nil {
-			return &Launched{Forward: s.runBatch(batch), batch: batch, reqs: slices.Clone(batch.Reqs), mb: mb}, nil
+			return &Launched{Forward: s.runBatch(batch), batch: batch, reqs: slices.Clone(batch.Reqs), mb: mb, HostLoad: batch.HostLoadIndex}, nil
 		}
 		if s.ppIdle() && !s.pp.blocked() {
 			s.onIdle()
@@ -75,7 +78,7 @@ func (s *Scheduler) Launch() (l *Launched, err error) {
 	}
 	batch := s.nextBatch()
 	if batch != nil {
-		l = &Launched{Forward: s.runBatch(batch), batch: batch, reqs: slices.Clone(batch.Reqs)}
+		l = &Launched{Forward: s.runBatch(batch), batch: batch, reqs: slices.Clone(batch.Reqs), HostLoad: batch.HostLoadIndex}
 		if s.cfg.EnableOverlap {
 			s.resultQueue = append(s.resultQueue, batch.snapshot())
 		}
@@ -131,6 +134,8 @@ func (s *Scheduler) Complete(l *Launched, accepted map[string]int) (c Completion
 	} else {
 		s.processBatchResult(b)
 	}
+	// Submit this batch's queued host backups before the next scheduler step (scheduler.py:5982@c4af57ff).
+	s.tree.FlushPendingBackups()
 	c.Emitted = map[string]int{}
 	for _, r := range b.Reqs {
 		if d := len(r.C.OutputIDs) - before[r]; d > 0 {

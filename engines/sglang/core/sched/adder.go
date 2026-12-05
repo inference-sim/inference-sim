@@ -5,6 +5,7 @@
 package sched
 
 import (
+	"fmt"
 	"math/big"
 	"slices"
 	"sort"
@@ -52,7 +53,7 @@ type adder struct {
 
 	// The prefill accounting the metrics reporter reads (PrefillAdder.log_*, :664-671). The
 	// reprocessed counts are the part of the totals that retracted requests account for.
-	logHitTokens, logInputTokens, reprocessedHitTokens, reprocessedInputTokens, logDeviceHitTokens int
+	logHitTokens, logInputTokens, reprocessedHitTokens, reprocessedInputTokens, logDeviceHitTokens, logHostHitTokens int
 }
 
 // newAdder is PrefillAdder.__init__ (:608-743).
@@ -173,8 +174,8 @@ func (a *adder) addChunkedReqInner(r *Req) *Req {
 	return nil
 }
 
-// addOneReq is add_one_req (:1395-1590) for a request with no host hit: select a shape under a
-// temporary lock on its prefix, then commit it.
+// addOneReq is add_one_req (:1395-1590): select a shape under a temporary lock on the request's
+// prefix, load back what the host tier holds of it, then commit it.
 func (a *adder) addOneReq(r *Req, hasChunkedReq bool) AddResult {
 	if x := a.s.cfg.PrefillMaxRequests; x != nil && len(a.canRunList) >= *x {
 		return Other
@@ -191,7 +192,10 @@ func (a *adder) addOneReq(r *Req, hasChunkedReq bool) AddResult {
 
 	// The temporary pin excludes this prefix from the evictable budget (_lock_node, :1225-1239).
 	pin := a.s.tree.Lock(*r.C.LastNode)
-	adm, verdict, ok := a.selectAdmission(r, total, hasChunkedReq)
+	adm, verdict, ok := a.selectAdmission(r, total, hasChunkedReq, r.HostHitLength)
+	if ok && r.NeedsHostLoadBack() {
+		adm, verdict, ok = a.loadBack(r, adm, total, hasChunkedReq)
+	}
 	if ok {
 		a.commit(r, adm)
 	}
@@ -203,10 +207,41 @@ func (a *adder) addOneReq(r *Req, hasChunkedReq bool) AddResult {
 	return a.budgetState()
 }
 
+// loadBack is the host-hit branch of add_one_req (schedule_policy.py:2165-2262@c4af57ff): the host
+// KV the match found is brought to the device, which can take the room the selected shape needs, and
+// the shape follows what was loaded. SGLang loads all of what it promised or none of it; with none
+// loaded the shape is selected again with no host hit.
+func (a *adder) loadBack(r *Req, adm admission, total int, hasChunkedReq bool) (admission, AddResult, bool) {
+	promised := r.HostHitLength
+	loaded, anchor := a.s.host.InitLoadBack(r.BestMatchNode, r.HostHitLength, &r.C)
+	r.HostLoadedLength = loaded
+	r.C.LastNode = &anchor
+	if loaded > 0 && loaded < promised {
+		panic(fmt.Sprintf("sched: HiCache load-back must commit all promised FULL tokens or none: req=%s promised=%d loaded=%d", r.RID(), promised, loaded))
+	}
+	if loaded > promised {
+		// A load can expose resident FULL behind host-only auxiliary state; the port has no such state.
+		panic(refused("a load-back past its promised host hit"))
+	}
+	if loaded < promised {
+		// No FULL was loaded; recomputation may no longer fit.
+		var verdict AddResult
+		var ok bool
+		adm, verdict, ok = a.selectAdmission(r, total, hasChunkedReq, 0)
+		if !ok {
+			return admission{}, verdict, false
+		}
+	}
+	r.C.PrefixLen += loaded
+	// load_back_is_cache_owned: the loaded slots belong to the tree, so the request protects them.
+	r.C.KV.CacheProtectedLen = r.C.PrefixLen
+	return adm, Continue, true
+}
+
 // selectAdmission is _select_prefill_admission (:1592-1683): the prefill shape without allocating
 // or publishing KV.
-func (a *adder) selectAdmission(r *Req, totalTokens int, hasChunkedReq bool) (admission, AddResult, bool) {
-	prefix := r.C.PrefixLen
+func (a *adder) selectAdmission(r *Req, totalTokens int, hasChunkedReq bool, hostHit int) (admission, AddResult, bool) {
+	prefix := r.C.PrefixLen + hostHit
 	extend := r.InputLen() - prefix
 	inputTokens := a.ceilPaged(extend)
 	canAdmit, chunkTokensLimit := a.budget.checkPrefill(totalTokens, a.remChunkTokens)
@@ -249,7 +284,10 @@ func (a *adder) commit(r *Req, adm admission) {
 	a.updatePrefillBudget(adm.prefixLen, adm.extendLen, adm.maxNewTokens, r.RetractedStain, unfinishedRest{})
 	// _account_prefill_cache_admission (:962-1000): a retraction's reprocessing is not a hit.
 	if !r.RetractedStain {
-		a.logDeviceHitTokens += adm.prefixLen
+		// split_cached_prefix_by_tier: what the host tier served is the load-back's, the rest is the device's.
+		host := min(r.MaterializedHostHitLen(), adm.prefixLen)
+		a.logHostHitTokens += host
+		a.logDeviceHitTokens += adm.prefixLen - host
 	}
 }
 

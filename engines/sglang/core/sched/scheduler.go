@@ -167,6 +167,8 @@ type Scheduler struct {
 	tree   cache.PrefixCache
 	alloc  cache.Allocator
 	pool   cache.ReqToTokenPool
+	// host is the tree when it has a host tier (HiCache), else nil.
+	host HostCache
 	// hybrid is pool when it is the hybrid model's request pool, which holds the state slots.
 	hybrid *cache.HybridRequestPool
 
@@ -279,7 +281,11 @@ func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.R
 		return nil, fmt.Errorf("sched: the mamba settings need the hybrid request pool")
 	}
 	if cfg.HiCache {
-		return nil, refusedAt("HiCache (the hierarchical cache or a host KV tier)", HiCacheRefusal)
+		h, ok := tree.(HostCache)
+		if !ok {
+			return nil, refusedAt("HiCache (the hierarchical cache or a host KV tier) on a tree with no host tier", HiCacheRefusal)
+		}
+		s.host = h
 	}
 	if cfg.Mamba != nil && cfg.EnableMetrics {
 		// The reporter's state-pool gauges (mamba_usage, mamba_used_tokens, ...) are not modelled.
@@ -326,10 +332,11 @@ func (s *Scheduler) matchKVCache(r *Req, tokenIDs []int64, maxPrefix *int, cowMa
 	r.C.PrefixLen = res.DevicePrefixLen
 	last := res.LastDeviceNode
 	r.C.LastNode = &last
-	if res.HostHitLength != 0 {
+	if res.HostHitLength != 0 && s.host == nil {
 		panic(refused("a host-tier hit"))
 	}
-	r.NumMatchedPrefixTokens = min(r.C.PrefixLen, r.ComputeMaxPrefixLen(len(tokenIDs)))
+	r.HostHitLength, r.HostLoadedLength, r.BestMatchNode = res.HostHitLength, 0, res.BestMatchNode
+	r.NumMatchedPrefixTokens = min(r.C.PrefixLen+r.HostHitLength, r.ComputeMaxPrefixLen(len(tokenIDs)))
 	// A probe match keeps what it did not report; a new round resets it (common.py:214-217).
 	if res.MambaBranchingSeqlen != nil {
 		r.C.MambaBranchingSeqlen = res.MambaBranchingSeqlen
@@ -600,6 +607,7 @@ func (s *Scheduler) isFullyIdle() bool {
 
 // getNextBatchToRun is get_next_batch_to_run (:3894-4050).
 func (s *Scheduler) getNextBatchToRun() *Batch {
+	s.checkHicacheEvents()
 	running, last := s.running, s.last
 	exclude := map[*Req]bool{}
 	if s.chunkedReq != nil {
@@ -816,6 +824,7 @@ func (s *Scheduler) getNewBatchPrefill(running *Batch) (*Batch, *Batch) {
 	}
 	nb := &Batch{Reqs: a.canRunList, ChunkedReq: s.chunkedReq}
 	nb.ContainsLastPrefillChunk = s.chunkedReq == nil || len(a.canRunList) != 1
+	s.readyToLoadHostCache(nb)
 	nb.PrepareForExtend(s)
 	nb.Prefill = s.prefillStats(a, running)
 

@@ -42,6 +42,10 @@ type Batch struct {
 	ExtendNumTokens int
 	BatchIsFull     bool
 	ChunkedReq      *Req
+	// HostLoadIndex is hicache_consumer_index (schedule_batch.py:2055@c4af57ff): the layer counter
+	// event this batch's forward pass waits on for the KV its admissions load back from the host;
+	// nil when the batch loads nothing.
+	HostLoadIndex *int
 	// DecodingReqs are the running requests a mixed pass decodes.
 	DecodingReqs             []*Req
 	ContainsLastPrefillChunk bool

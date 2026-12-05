@@ -32,13 +32,15 @@ func (s *Scheduler) queueOf(reqs []*Req) Queue {
 // PrefillStats is PrefillStats.from_adder (metrics_reporter.py:119-160): what the prefill adder
 // accounted while it formed the batch.
 type PrefillStats struct {
-	LogInputTokens     int     `json:"log_input_tokens"`
-	LogHitTokens       int     `json:"log_hit_tokens"`
-	ReprocessedInput   int     `json:"reprocessed_input_tokens"`
-	ReprocessedHit     int     `json:"reprocessed_hit_tokens"`
-	LogDeviceHitTokens int     `json:"log_device_hit_tokens"`
-	NewTokenRatio      float64 `json:"new_token_ratio"`
-	Running            Queue   `json:"running"`
+	LogInputTokens     int `json:"log_input_tokens"`
+	LogHitTokens       int `json:"log_hit_tokens"`
+	ReprocessedInput   int `json:"reprocessed_input_tokens"`
+	ReprocessedHit     int `json:"reprocessed_hit_tokens"`
+	LogDeviceHitTokens int `json:"log_device_hit_tokens"`
+	// LogHostHitTokens is log_host_hit_tokens: the prefix tokens the host tier served by a load-back.
+	LogHostHitTokens int     `json:"log_host_hit_tokens,omitempty"`
+	NewTokenRatio    float64 `json:"new_token_ratio"`
+	Running          Queue   `json:"running"`
 }
 
 // Report is one call of the reporter: a prefill batch's result processed, or a decode batch's.
@@ -74,7 +76,7 @@ type DecodeStats struct {
 func (s *Scheduler) prefillStats(a *adder, running *Batch) *PrefillStats {
 	return &PrefillStats{LogInputTokens: a.logInputTokens, LogHitTokens: a.logHitTokens,
 		ReprocessedInput: a.reprocessedInputTokens, ReprocessedHit: a.reprocessedHitTokens,
-		LogDeviceHitTokens: a.logDeviceHitTokens, NewTokenRatio: a.newTokenRatio, Running: s.queueOf(running.Reqs)}
+		LogDeviceHitTokens: a.logDeviceHitTokens, LogHostHitTokens: a.logHostHitTokens, NewTokenRatio: a.newTokenRatio, Running: s.queueOf(running.Reqs)}
 }
 
 func (s *Scheduler) poolReport() Report {

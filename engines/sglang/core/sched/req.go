@@ -37,6 +37,12 @@ type Req struct {
 	ExtendEnd int
 	// TmpEndIdx is tmp_end_idx (prefill.py:1693-1697@c4af57ff): where the overlap loop's next send of a chunk ends.
 	TmpEndIdx int
+	// HostHitLength is the tokens the last match found on the host tier past the device prefix
+	// (req.host_hit_length), BestMatchNode the node that match ended on (req.best_match_node) and
+	// HostLoadedLength the tokens init_load_back brought to the device at admission
+	// (req.host_loaded_length, schedule_batch.py:646-666@c4af57ff). All are zero without a host tier.
+	HostHitLength, HostLoadedLength int
+	BestMatchNode                   cache.NodeID
 	// NumMatchedPrefixTokens is the prefix the last match found, capped to leave one token to
 	// compute (num_matched_prefix_tokens).
 	NumMatchedPrefixTokens int
@@ -140,6 +146,14 @@ func (r *Req) UpdateFinishState(eos []int64) {
 	}
 }
 
+// NeedsHostLoadBack is needs_host_load_back (schedule_batch.py:973-980@c4af57ff) on the FULL path:
+// the match found KV on the host that a load-back would bring to the device.
+func (r *Req) NeedsHostLoadBack() bool { return r.HostHitLength > 0 }
+
+// MaterializedHostHitLen is materialized_host_hit_len (schedule_batch.py:985@c4af57ff): the host
+// hit the load-back actually brought to the device.
+func (r *Req) MaterializedHostHitLen() int { return min(r.HostHitLength, r.HostLoadedLength) }
+
 // OwnedKVLen is owned_kv_len (:1552-1570): the committed KV, less any output past a stop.
 func (r *Req) OwnedKVLen() int {
 	if r.FinishedLen == nil {
@@ -157,6 +171,7 @@ func (r *Req) ResetForRetract() {
 	r.C.KV.CacheProtectedLen = 0
 	r.C.KV.CacheInsertedLen = 0
 	r.NumMatchedPrefixTokens = 0
+	r.HostHitLength, r.HostLoadedLength = 0, 0
 	r.C.Lock = nil
 	r.ExtendEnd = 0
 	r.IsRetracted = true
