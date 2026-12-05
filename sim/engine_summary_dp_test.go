@@ -133,3 +133,80 @@ func TestDPGroupPrefillRuleIsTheSumOverRanks(t *testing.T) {
 		t.Errorf("four 300-token prompts beside 4 decodes: %d prompt tokens, want %d", got, 2*(256-2))
 	}
 }
+
+// The group's closed-form guard against its twin on both sides of its boundary: wherever it says no rank's
+// cap can bind, the twin preempts nothing and runs each rank's share; the pool sizes it declines include
+// ones where the twin does preempt; and accepting is monotone in the pool.
+func TestDPGroupClosedFormGuardAgreesWithTheTwinOnBothSides(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 14, Requests: 168, PromptTokens: []int{100}, OutputTokens: []int{150}}
+	accepted, declinedBinding := 0, 0
+	sawAccept := false
+	for _, blocks := range []int{40, 60, 90, 120, 150, 154, 160, 200, 400, 4000} {
+		g := internalDPGroup(t, 2, blocks, false)
+		cf, ok := g.ClosedFormSummary(l)
+		if sawAccept && !ok {
+			t.Errorf("%d blocks a rank declined after a smaller pool was accepted", blocks)
+		}
+		tw, err := g.StubTwin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := summarizeSchedule(tw, l, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			if s.PreemptionsPer > 0 || s.Running < 13.5 {
+				declinedBinding++
+			}
+			continue
+		}
+		sawAccept = true
+		accepted++
+		if s.PreemptionsPer != 0 || math.Abs(s.Running-cf.Running) > 0.03*cf.Running {
+			t.Errorf("%d blocks: closed form %+v, twin %+v", blocks, cf, s)
+		}
+		for r := range s.Ranks {
+			if math.Abs(s.Ranks[r].Running-cf.Ranks[r].Running) > 0.6 {
+				t.Errorf("%d blocks, rank %d: twin runs %.2f, closed form %.2f", blocks, r, s.Ranks[r].Running, cf.Ranks[r].Running)
+			}
+		}
+	}
+	if accepted == 0 || declinedBinding == 0 {
+		t.Errorf("the sweep did not reach both sides: %d accepted, %d declined where a cap binds", accepted, declinedBinding)
+	}
+}
+
+// The group's early stop returns what the long run does, rank by rank, in fewer steps.
+func TestDPGroupSummaryStopsEarlyAndMatchesTheLongRunPerRank(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 24, Requests: 480, PromptTokens: []int{100, 60}, OutputTokens: []int{150, 90}}
+	mk := func() engine.Engine {
+		tw, err := internalDPGroup(t, 2, 40, false).StubTwin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tw
+	}
+	short, err := summarizeSchedule(mk(), l, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long, err := summarizeSchedule(mk(), l, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if short.Steps >= long.Steps {
+		t.Errorf("the early stop took %d steps, the long run %d", short.Steps, long.Steps)
+	}
+	// The group's figures converge as a single engine's do; a rank's are noisier (the balancer moves load
+	// between ranks over a run), so a rank is held to a wider band.
+	if math.Abs(short.Running-long.Running) > 0.03*long.Running || math.Abs(short.PreemptionsPer-long.PreemptionsPer) > 0.05+0.1*long.PreemptionsPer {
+		t.Errorf("group: early %+v, long %+v", short, long)
+	}
+	for r := range long.Ranks {
+		if math.Abs(short.Ranks[r].Running-long.Ranks[r].Running) > 0.07*long.Ranks[r].Running ||
+			math.Abs(short.Ranks[r].PreemptionsPer-long.Ranks[r].PreemptionsPer) > 0.06+0.15*long.Ranks[r].PreemptionsPer {
+			t.Errorf("rank %d: early %+v, long %+v", r, short.Ranks[r], long.Ranks[r])
+		}
+	}
+}
