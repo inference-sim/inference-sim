@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"math"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
@@ -124,5 +125,32 @@ func TestStepPricerReadsTheEnginesOwnPrice(t *testing.T) {
 	}
 	if _, err := sp.StepSeconds(0, 0, 0, 0); err == nil {
 		t.Error("an empty step was priced")
+	}
+}
+
+// Once the scheduler has formed one step, the engine's price of any other shape of the same kind is
+// asked of the twin directly, at exactly the shape asked (the scheduler's own step carries the
+// context a request happens to have reached, a few tokens off), and a prompt longer than any the
+// scheduler has formed is still put to it, which refuses what the engine's context cannot hold.
+func TestStepPricerPricesAskedShapesExactlyAfterOneStep(t *testing.T) {
+	const base, perTok, perCtx = 2000.0, 20.0, 3.0
+	e := pricedEngine(t, 400, ctxPriced{base, perTok, perCtx})
+	sp, err := NewStepPricer(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sp.StepSecondsPacked(8, 100, 1, 100, 0); err != nil {
+		t.Fatal(err)
+	}
+	s, err := sp.StepSecondsPacked(6, 200, 2, 64, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := base + perTok*float64(6+2*64) + perCtx*float64(6*200+2*32)
+	if got := s * 1e6; math.Abs(got-want) > 1e-6 {
+		t.Errorf("a step of 6 decodes at context 200 and 2 prompts of 64 after 32: %.3f us, want exactly %.3f", got, want)
+	}
+	if _, err := sp.StepSecondsPacked(8, 100, 1, 1<<20, 0); err == nil {
+		t.Error("a prompt far longer than any formed was priced without the scheduler's refusal")
 	}
 }

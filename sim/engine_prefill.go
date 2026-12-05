@@ -144,7 +144,18 @@ func NewStepPricer(e engine.Engine) (engine.StepPricer, error) {
 	return &stepPricer{e: pt}, nil
 }
 
-type stepPricer struct{ e engine.PricedTwin }
+type stepPricer struct {
+	e engine.PricedTwin
+	// After a step has been formed by the scheduler, the twin that priced it prices the shapes
+	// asked later directly (StepTime is a pure function of the batch), from the shape of what the
+	// scheduler formed: a decode's tokens and drafts, the prompts' prefix lookup.
+	twin                   engine.Engine
+	decTokens, decDrafts   int
+	haveDecode, havePrompt bool
+	// longest is the longest prompt (prior context and tokens) the scheduler has formed a step for:
+	// a longer one is asked of the scheduler, which refuses what the engine's context cannot hold.
+	longest int
+}
 
 // decodeWarmup is how many tokens a decoding request has sampled when the probe step forms: the prompt
 // is shortened by this much so that its context is the one asked for.
@@ -163,6 +174,9 @@ func (p *stepPricer) StepSecondsPacked(decoding, decodeContext, prompts, promptT
 	}
 	if decoding == 0 && prompts == 0 {
 		return 0, errors.New("a step with no decoding request and no prompt is not a step")
+	}
+	if p.twin != nil && (decoding == 0 || p.haveDecode) && (prompts == 0 || p.havePrompt) && (prompts == 0 || priorContext+promptTokens <= p.longest) {
+		return p.direct(decoding, decodeContext, prompts, promptTokens, priorContext), nil
 	}
 	twin, err := p.e.PricedTwin()
 	if err != nil {
@@ -260,5 +274,32 @@ func (p *stepPricer) StepSecondsPacked(decoding, decodeContext, prompts, promptT
 	if prompts > 0 && (got < prompts*prefillTokens/2 || got > 2*prompts*prefillTokens+256) {
 		return 0, fmt.Errorf("the engine scheduled %d prompt tokens, not the %d asked for (a prompt longer than the engine's context length, which it cuts or refuses; a prefix its cache does not hold; a chunk that cuts the prompts): ask for the tokens as more, shorter prompts", got, prompts*prefillTokens)
 	}
+	p.twin = twin
+	for _, s := range found.Reqs {
+		if dec[s.ID] {
+			p.decTokens, p.decDrafts, p.haveDecode = s.Tokens, s.Drafts, true
+		} else if targets[s.ID] {
+			p.havePrompt = true
+		}
+	}
+	if prompts > 0 {
+		p.longest = max(p.longest, priorContext+promptTokens)
+	}
 	return float64(twin.StepTime(*found)) / 1e6, nil
+}
+
+// direct prices the shape asked on the twin that priced an earlier step, without forming it by the
+// scheduler: `decoding` requests at the context asked and `prompts` prompts of promptTokens each
+// after priorContext cached tokens.
+func (p *stepPricer) direct(decoding, decodeContext, prompts, promptTokens, priorContext int) float64 {
+	b := engine.Batch{}
+	for i := 0; i < decoding; i++ {
+		b.Reqs = append(b.Reqs, engine.Scheduled{ID: fmt.Sprintf("decode-%d", i), Tokens: p.decTokens, Computed: decodeContext,
+			PromptLen: max(decodeContext-decodeWarmup, 16), Drafts: p.decDrafts})
+	}
+	for i := 0; i < prompts; i++ {
+		b.Reqs = append(b.Reqs, engine.Scheduled{ID: fmt.Sprintf("probe-%d", i), Tokens: promptTokens, Computed: priorContext,
+			PromptLen: priorContext + promptTokens, CachedTokens: priorContext, PrefixLookup: true})
+	}
+	return float64(p.twin.StepTime(b)) / 1e6
 }
