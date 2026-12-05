@@ -145,7 +145,7 @@ func TestTheFactoryRefusesAnotherReleaseAndWhatTheEngineDoesNotModel(t *testing.
 		t.Errorf("got %v, want a refusal naming the release", err)
 	}
 	for block, issue := range map[string]string{
-		"model_path: m\ntp_size: 8\ndp_size: 2\n":            "#2356",
+		"model_path: m\ntp_size: 8\ndp_size: 2\n":          "#2356",
 		"model_path: m\nenable_hierarchical_cache: true\n": "#2719",
 		"model_path: m\nshared_experts_tp_size: 2\n":       "#2344",
 	} {
