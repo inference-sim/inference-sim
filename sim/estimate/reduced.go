@@ -11,6 +11,7 @@ package estimate
 import (
 	"errors"
 	"math"
+	"sort"
 )
 
 // StepShape is a step at the mean state: nDec decoding requests carrying decTokens tokens with a
@@ -228,7 +229,58 @@ func Solve(l Load, p Pricer, s Summary) (Result, error) {
 		st = l.solve(p, s, nu)
 	}
 	wave, last := l.wave(p, st)
-	return l.outputs(st, wave, last), nil
+	return l.outputs(st, wave, last, l.steadyShape(p, st)), nil
+}
+
+// sample is one value of a distribution with its weight.
+type sample struct{ v, w float64 }
+
+// steadyShape is the shape of a steady request's time at the prefill path. The engine station
+// has the running slots but not the prefill path the prompts share, so with free slots every
+// steady arrival would get the same time. The shape is that of the shared path as a closed queue
+// of the clients: a delay of h + D step (the rest of the cycle), one prefill path packing the
+// prompts waiting (promptRate), and, by the arrival theorem, an arrival that sees k of the C - 1
+// others with probability proportional to (C-1)!/(C-1-k)! / prod_{j<=k} Z' mu(j). It then waits
+// for the k before it, less half of the one in service, and is prefilled itself. The samples
+// are scaled so that their mean is the engine station's prefill time, which keeps every mean, the
+// throughput and the occupancy of the form; only the spread comes from here.
+func (l Load) steadyShape(p Pricer, st State) []sample {
+	n := int(math.Round(l.Clients)) - 1
+	if n <= 0 || st.PrefillTime <= 0 {
+		return []sample{{st.PrefillTime, 1}}
+	}
+	var rates [packCap + 2]float64
+	for k := 1; k <= packCap+1; k++ {
+		rates[k] = l.promptRate(p, st.M, float64(k))
+	}
+	mu := func(k int) float64 { return rates[min(k, packCap+1)] }
+	z := math.Max(l.PreEngine+st.Decodes*st.Step, 1e-12)
+	out := make([]sample, 0, n+1)
+	logp, mx := 0.0, 0.0
+	logs := make([]float64, n+1)
+	for k := 1; k <= n; k++ {
+		logp += math.Log(float64(n-k+1)) - math.Log(z*mu(k))
+		logs[k] = logp
+		mx = math.Max(mx, logp)
+	}
+	soj, sum, mean := 0.0, 0.0, 0.0
+	for k := 0; k <= n; k++ {
+		soj += 1 / mu(k+1)
+		v := soj
+		if k > 0 {
+			v -= 0.5 / mu(k+1)
+		}
+		w := math.Exp(logs[k] - mx)
+		out = append(out, sample{v, w})
+		sum += w
+		mean += w * v
+	}
+	scale := st.PrefillTime / (mean / sum)
+	for i := range out {
+		out[i].v *= scale
+		out[i].w /= sum
+	}
+	return out
 }
 
 // recompute is the share of step time a request spends recomputing after preemption: the
@@ -319,9 +371,17 @@ func (l Load) wave(p Pricer, st State) ([]float64, float64) {
 // rest the steady time to first token (the delay before the engine, the admission queue, the
 // prefill path with its wait, and half a step of alignment); output time per token is the step over
 // the acceptance length; the run's duration is the wave, the steady completions and one drain.
-func (l Load) outputs(st State, wave []float64, last float64) Result {
+func (l Load) outputs(st State, wave []float64, last float64, shape []sample) Result {
 	share := math.Min(l.Clients/l.Requests, 1)
-	steady := l.PreEngine + l.admissionService() + st.A + st.PrefillTime + l.TokenHost
+	fixed := l.PreEngine + l.admissionService() + st.A + l.TokenHost
+	steady := fixed + st.PrefillTime
+	dist := make([]sample, 0, len(wave)+len(shape))
+	for _, v := range wave {
+		dist = append(dist, sample{v, share / float64(len(wave))})
+	}
+	for _, s := range shape {
+		dist = append(dist, sample{fixed + s.v, (1 - share) * s.w})
+	}
 	wm := 0.0
 	for _, v := range wave {
 		wm += v
@@ -329,39 +389,27 @@ func (l Load) outputs(st State, wave []float64, last float64) Result {
 	wm /= float64(len(wave))
 	res := Result{State: st, TPOTMean: st.Step / l.AcceptLen}
 	res.TTFTMean = share*wm + (1-share)*steady
-	res.TTFTP90 = quantile(wave, share, steady, 0.9)
+	res.TTFTP90 = quantile(dist, 0.9)
 	res.Duration = (l.Requests-l.Clients)/math.Max(st.Lambda, 1e-12) + last + st.Decodes*st.Step + l.TokenHost + l.CompletionHost
 	res.Throughput = l.Requests * (l.PromptMean + l.OutputMean) / res.Duration
 	return res
 }
 
-// quantile is the q-quantile of a mixture: the wave's grid, of total weight share, and a point
-// mass at steady of weight 1 - share.
-func quantile(wave []float64, share, steady, q float64) float64 {
-	lo, hi := steady, steady
-	for _, v := range wave {
-		lo, hi = math.Min(lo, v), math.Max(hi, v)
+// quantile is the q-quantile of a weighted sample: the smallest value whose cumulative weight
+// reaches q.
+func quantile(dist []sample, q float64) float64 {
+	s := append([]sample(nil), dist...)
+	sort.Slice(s, func(i, j int) bool { return s[i].v < s[j].v })
+	total := 0.0
+	for _, x := range s {
+		total += x.w
 	}
-	cdf := func(x float64) float64 {
-		n := 0
-		for _, v := range wave {
-			if v <= x {
-				n++
-			}
-		}
-		f := share * float64(n) / float64(len(wave))
-		if steady <= x {
-			f += 1 - share
-		}
-		return f
-	}
-	for i := 0; i < 60; i++ {
-		mid := 0.5 * (lo + hi)
-		if cdf(mid) < q {
-			lo = mid
-		} else {
-			hi = mid
+	acc := 0.0
+	for _, x := range s {
+		acc += x.w
+		if acc >= q*total*(1-1e-12) {
+			return x.v
 		}
 	}
-	return hi
+	return s[len(s)-1].v
 }

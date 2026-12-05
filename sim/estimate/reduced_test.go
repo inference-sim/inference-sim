@@ -202,3 +202,18 @@ func TestAClientJoiningARunningBatchWaitsHalfAStep(t *testing.T) {
 		t.Fatalf("rate %g, want %g", r.State.Lambda, want)
 	}
 }
+
+// With free running slots the steady requests still share the prefill path, so their times to
+// first token spread: the p90 lies above the mean, and the mean is unchanged by the shape.
+func TestSteadyTTFTSpreadsWithTheSharedPrefillPath(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests, l.PromptMean, l.OutputMean = 64, 6400, 4096, 256
+	r, err := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steady := r.State.PrefillTime + l.PreEngine
+	if !(r.TTFTP90 > steady*1.01) {
+		t.Fatalf("p90 TTFT %g, steady mean %g: no spread", r.TTFTP90, steady)
+	}
+}
