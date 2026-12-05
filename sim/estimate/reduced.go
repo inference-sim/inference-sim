@@ -54,6 +54,14 @@ type Load struct {
 	// from the workload's own law and the engine's summary, which are exact. Each generation is
 	// then the start-up wave, and the decode batch is the whole of the clients for the decode steps.
 	Lockstep bool
+	// Budget is the engine's own answer to how many prompt tokens a step carries when m requests
+	// decode (engine.PrefillRule, read from its scheduler); nil is the token budget less the decoding
+	// requests' tokens, which is vLLM's rule and what the engine states for it.
+	Budget func(m float64) float64
+	// NoMix says the engine does not carry decoding requests in a step that carries prompt tokens
+	// (engine.PrefillRule.MixesDecode false): the chunk step is a prefill step alone, and the decode
+	// steps of a request wait for the prefill steps in between.
+	NoMix bool
 	// Ablate removes one part of the form, for the measurement of what each part buys (the paper's
 	// ablation of the design); the zero value is the form.
 	Ablate Ablation
@@ -134,11 +142,19 @@ func (l Load) Validate() error {
 // chunk is the mean prefill chunk at decode batch m: the budget the decoding requests leave,
 // at most the prompt, and the prefill steps a prompt takes.
 func (l Load) chunk(m float64) (size, passes float64) {
-	left := math.Max(l.TokenBudget-m*(1+l.DraftTokens), 1)
+	left := l.budget(m)
 	// A prompt longer than the budget left takes that many steps, counted in the mean as a
 	// fraction: the balance stays continuous in m as the budget left shrinks.
 	c := math.Min(left, l.PromptMean)
 	return c, l.PromptMean / c
+}
+
+// budget is the prompt tokens a step carries when m requests decode, at least one.
+func (l Load) budget(m float64) float64 {
+	if l.Budget != nil {
+		return math.Max(l.Budget(m), 1)
+	}
+	return math.Max(l.TokenBudget-m*(1+l.DraftTokens), 1)
 }
 
 // times prices the decode-only and the chunk-carrying step at decode batch m.
@@ -147,6 +163,9 @@ func (l Load) times(p Pricer, m float64) (dec, mix, c, passes float64) {
 	c, passes = l.chunk(m)
 	d := StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx}
 	dec = p.Seconds(d)
+	if l.NoMix {
+		d = StepShape{}
+	}
 	d.NPre, d.PreTokens, d.PreCtxSum = 1, c, c*(l.PromptMean/2)
 	mix = p.Seconds(d)
 	return dec, mix, c, passes
@@ -175,6 +194,10 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 	D := math.Max((l.OutputMean-1)/l.AcceptLen, 1e-9)
 	phi := math.Min(1, m*passes/D) // share of steps that carry a chunk
 	ts := ((1-phi)*dec + phi*mix) * (1 + kappa)
+	if l.NoMix { // a prefill step is a step of its own between a request's decode steps
+		phi = m * passes / D
+		ts = (dec + phi*mix) * (1 + kappa)
+	}
 	bound := math.Max(l.runningBound(s), 1)
 	if l.Ablate.NoStation {
 		bound = math.Max(l.Clients, 1)
@@ -334,12 +357,16 @@ const packCap = 32
 // With a budget below one prompt it is the one-prompt-a-step rate, chunk by chunk.
 func (l Load) promptRate(p Pricer, m, k float64) float64 {
 	k = math.Max(1, math.Min(math.Round(k), packCap))
-	left := math.Max(l.TokenBudget-m*(1+l.DraftTokens), 1)
+	left := l.budget(m)
 	tokens := math.Min(k*l.PromptMean, left)
 	prompts := math.Max(1, math.Ceil(tokens/l.PromptMean-1e-9))
 	ctx := l.PromptMean + l.OutputMean/2
-	step := p.Seconds(StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx,
-		NPre: prompts, PreTokens: tokens, PreCtxSum: tokens * (l.PromptMean / 2)})
+	shape := StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx,
+		NPre: prompts, PreTokens: tokens, PreCtxSum: tokens * (l.PromptMean / 2)}
+	if l.NoMix {
+		shape = StepShape{NPre: prompts, PreTokens: tokens, PreCtxSum: tokens * (l.PromptMean / 2)}
+	}
+	step := p.Seconds(shape)
 	return tokens / l.PromptMean / step
 }
 
@@ -499,7 +526,11 @@ const z90 = 1.2815515655446004
 // variance (specSD / (AL sqrt(D)))^2 to the relative variance. The spread is normal.
 func (l Load) tpotP90(st State, mean float64) float64 {
 	D := math.Max(st.Decodes, 1)
-	chunk := math.Sqrt(math.Max(st.Phi, 0)*D) * math.Max(st.StepMix-st.StepDec, 0) / (D * l.AcceptLen)
+	extra := math.Max(st.StepMix-st.StepDec, 0) // what another request's chunk adds to a step
+	if l.NoMix {
+		extra = st.StepMix // a prefill step of its own
+	}
+	chunk := math.Sqrt(math.Max(st.Phi, 0)*D) * extra / (D * l.AcceptLen)
 	rel := chunk / math.Max(mean, 1e-300)
 	spec := specSD(l.DraftTokens, l.AcceptLen) / (l.AcceptLen * math.Sqrt(D))
 	return mean * (1 + z90*math.Sqrt(rel*rel+spec*spec))

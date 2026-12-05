@@ -86,3 +86,30 @@ func TestRateIsContinuousInTheRunningBoundAtTwoRequests(t *testing.T) {
 		}
 	}
 }
+
+// An engine that does not carry decoding requests in a step with prompt tokens (SGLang without mixed
+// chunking) costs a request's decode steps the prefill steps in between, which a step that carries
+// both does not: the time per token is no shorter, and the budget the engine states is what the form
+// chunks prompts by.
+func TestEngineStatedBudgetAndNonMixingSteps(t *testing.T) {
+	l := Load{Clients: 32, Requests: 320, PromptMean: 4096, PromptSD: 500, OutputMean: 256, OutputSD: 40, TokenBudget: 8192, MaxSeqs: 256,
+		AcceptLen: 1, KVTokens: math.Inf(1), PreEngine: 0.01}
+	mixed, _ := Solve(l, invPricer, Summary{})
+	l.NoMix = true
+	apart, _ := Solve(l, invPricer, Summary{})
+	if apart.TPOTMean < mixed.TPOTMean*(1-1e-9) {
+		t.Errorf("a prefill step of its own shortened the time per token: %g against %g", apart.TPOTMean, mixed.TPOTMean)
+	}
+	l.NoMix = false
+	big, _ := Solve(l, invPricer, Summary{})
+	l.Budget = func(m float64) float64 { return 512 } // the engine states a small chunk
+	small, _ := Solve(l, invPricer, Summary{})
+	if small.State.Passes <= big.State.Passes {
+		t.Errorf("a 512-token chunk takes %g passes per prompt, the 8192 budget %g", small.State.Passes, big.State.Passes)
+	}
+	l.Budget = func(m float64) float64 { return l.TokenBudget - m }
+	same, _ := Solve(l, invPricer, Summary{})
+	if math.Abs(same.TPOTMean/big.TPOTMean-1) > 0.02 {
+		t.Errorf("a stated budget of B - m is the formula's: tpot %g against %g", same.TPOTMean, big.TPOTMean)
+	}
+}

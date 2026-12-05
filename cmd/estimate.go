@@ -462,6 +462,33 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	logrus.Infof("estimate: engine summary %+v for %d clients (host delays: gateway %d us, host demand %v, token %d us, completion %d us)",
 		sum, w.clients, d.router.GatewayLatencyUs, h.Total(), hf.OutputTokenProcessingTime, hf.PostDecodeFixedOverhead)
 	ld.Lockstep = !abl.noSummary && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0 && sum.Running >= float64(w.clients)*0.999
+	// The prompt tokens a step carries, and whether decoding requests ride in it, are the engine's
+	// own (engine.PrefillRule, read from its scheduler), asked on a grid of decode batches and
+	// interpolated: no scheduler rule is written here (SIM-30).
+	rule, err := sim.NewPrefillRule(drv.Engine())
+	if err != nil {
+		return nil, "an engine whose prefill rule cannot be read: " + err.Error()
+	}
+	mixes, err := rule.MixesDecode()
+	if err != nil {
+		return nil, "an engine whose prefill rule cannot be read: " + err.Error()
+	}
+	maxM := int(math.Min(ld.MaxSeqs, float64(w.clients)))
+	// enough waiting prompts of the mean length to fill any budget, so the answer is the budget
+	waiting := make([]int, int(math.Min(64, math.Ceil(ld.TokenBudget/math.Max(w.promptMean, 1))+2)))
+	for i := range waiting {
+		waiting[i] = int(math.Round(w.promptMean))
+	}
+	var grid, tok []float64
+	for _, m := range gridOf(maxM, 12) {
+		n, perr := rule.PrefillTokens(m, waiting)
+		if perr != nil {
+			return nil, "an engine whose prefill rule cannot be read: " + perr.Error()
+		}
+		grid, tok = append(grid, float64(m)), append(tok, float64(n))
+	}
+	ld.Budget = func(m float64) float64 { return interpolate(grid, tok, m) }
+	ld.NoMix = !mixes
 	ld.Ablate = estimate.Ablation{NoStation: abl.noStation, NoWave: abl.noWave}
 	p := estimate.NewKernelPricer(func(reqs []kernel.ReqShape) int64 { return kernelOpened.StepTimeOfShapes(reqs) })
 	var pricer estimate.Pricer = p
@@ -600,4 +627,32 @@ func buildResultFromSummary(in resultInputs, out resultMetrics, sum sim.Measured
 		}
 	}
 	return r
+}
+
+// gridOf returns at most n distinct integers from 0 to max, evenly spread, both ends included.
+func gridOf(max, n int) []int {
+	out := []int{0}
+	for i := 1; i <= n; i++ {
+		v := int(math.Round(float64(i) * float64(max) / float64(n)))
+		if v > out[len(out)-1] {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// interpolate is the piecewise-linear function through the points (xs, ys), held constant beyond them.
+func interpolate(xs, ys []float64, x float64) float64 {
+	switch {
+	case x <= xs[0]:
+		return ys[0]
+	case x >= xs[len(xs)-1]:
+		return ys[len(ys)-1]
+	}
+	i := 1
+	for xs[i] < x {
+		i++
+	}
+	f := (x - xs[i-1]) / (xs[i] - xs[i-1])
+	return ys[i-1] + f*(ys[i]-ys[i-1])
 }
