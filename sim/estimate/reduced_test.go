@@ -142,24 +142,27 @@ func TestASlowAdmissionQueueBindsTheThroughput(t *testing.T) {
 	}
 }
 
-// The engine fills a step's token budget with as many prompts as fit (its summary states how many
-// a step carries). With a budget of two prompts, packing them shortens the time to first token at
-// load and leaves a single client unchanged.
-func TestPackedPromptsShortenTTFTAtLoad(t *testing.T) {
+// The engine fills the budget the decoding requests leave with the waiting prompts: eight 1k
+// prompts in a 16k budget are prefilled faster per prompt than one, so the start-up wave is
+// shorter; a budget below one prompt keeps the one-prompt-a-step rate exactly.
+func TestTheBudgetPacksWaitingPrompts(t *testing.T) {
 	p := linearPricer{0.004, 2e-5, 1e-6}
-	at := func(c, pack float64) Result {
-		l := baseLoad()
-		l.Clients, l.Requests, l.TokenBudget = c, 10*c, 2048
-		r, err := Solve(l, p, Summary{Running: c, PromptsPerPrefillStep: pack, Given: true})
-		if err != nil {
-			t.Fatal(err)
+	l := baseLoad()
+	l.PromptMean, l.Clients, l.Requests = 1024, 8, 8
+	l.TokenBudget = 16384
+	if r1, r8 := l.promptRate(p, 0, 1), l.promptRate(p, 0, 8); !(r8 > r1) {
+		t.Fatalf("rate with 8 waiting %g, with 1 %g", r8, r1)
+	}
+	wide, _ := Solve(l, p, Summary{})
+	l.TokenBudget = 1024
+	narrow, _ := Solve(l, p, Summary{})
+	if !(wide.TTFTMean < narrow.TTFTMean) {
+		t.Fatalf("TTFT %g with a 16k budget, %g with 1k", wide.TTFTMean, narrow.TTFTMean)
+	}
+	l.TokenBudget = 512
+	for _, k := range []float64{2, 8, 32} {
+		if a, b := l.promptRate(p, 0, k), l.promptRate(p, 0, 1); a != b {
+			t.Fatalf("budget below a prompt: rate %g with %g waiting, %g with one", a, k, b)
 		}
-		return r
-	}
-	if one, two := at(64, 1), at(64, 2); !(two.TTFTMean < one.TTFTMean) || two.Throughput < one.Throughput*(1-1e-9) {
-		t.Fatalf("C=64: TTFT %g packed vs %g single; throughput %g vs %g", two.TTFTMean, one.TTFTMean, two.Throughput, one.Throughput)
-	}
-	if one, two := at(1, 1), at(1, 2); one.TTFTMean != two.TTFTMean {
-		t.Fatalf("one client: TTFT %g packed vs %g", two.TTFTMean, one.TTFTMean)
 	}
 }
