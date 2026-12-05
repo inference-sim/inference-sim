@@ -1,0 +1,720 @@
+package cmd
+
+// blis estimate (design §5, §8.12): the third inference command. It takes the inputs run takes and
+// resolves them through the same start-up (inferenceCommand), so the deployment, the workload
+// source and the refusals are run's. It differs in its evaluator alone (SIM-25): where run runs
+// the event loop over every request, estimate answers the aggregates of a frame by one of two
+// forms and names which in the Result.
+//
+//   - the reduced form (sim/estimate), a queueing network over the pool's clients priced by the
+//     pool's own kernel, with the engine's summary of how it schedules (SIM-30), for one engine
+//     instance under a closed loop of clients;
+//   - the timed form for every other regime (a disaggregated pair, a data-parallel group, a KV
+//     offload tier, several instances behind the router, speculation, an open loop...): the
+//     instances' own event loop, as run drives it, with no section for a request. It answers
+//     what run answers, so estimate's coverage is run's.
+//
+// The reduced form's every input is read from what the start-up adopted: the plan and host facts
+// of the pool's engine, the kernel, the workload's own length distributions. It draws no random
+// number, so the same inputs give the same Result.
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"reflect"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	"github.com/sirupsen/logrus"
+	"github.com/spf13/cobra"
+
+	sim "github.com/inference-sim/inference-sim/sim"
+	"github.com/inference-sim/inference-sim/sim/cluster"
+	"github.com/inference-sim/inference-sim/sim/estimate"
+	"github.com/inference-sim/inference-sim/sim/llmd"
+	"github.com/inference-sim/inference-sim/sim/workload"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
+)
+
+// estimateCmd answers the aggregates of one scenario under one workload and frame.
+var estimateCmd = &cobra.Command{
+	Use:   "estimate",
+	Short: "Estimate the aggregates of a scenario by the fast form (reduced where the regime has one, else timed)",
+	Run: func(cmd *cobra.Command, args []string) {
+		// The start-up allocates a few tens of megabytes once and the reduced form little more, so the
+		// collector does nothing useful there: it stays off, under a memory limit, until the timed
+		// form's event loop starts (restoreGC).
+		debug.SetGCPercent(-1)
+		debug.SetMemoryLimit(768 << 20)
+		// The kind of source the options name picks the start-up that builds it; a source that
+		// names none, or two, or a kind estimate does not take, goes to the generated start-up,
+		// whose one resolver refuses it with the cause every command gives (SIM-24).
+		if named := namedSources(cmd, "estimate"); len(named) == 1 && named[0].kind != sourceGenerated {
+			replayCommand(cmd, "estimate", (*replaySession).estimate)
+			return
+		}
+		inferenceCommand(cmd, "estimate", (*inferenceSession).estimate)
+	},
+}
+
+func init() {
+	registerSimConfigFlags(estimateCmd)
+	registerGeneratedWorkloadFlags(estimateCmd)
+	registerTraceSourceFlags(estimateCmd)
+	registerAgentXReplayFlags(estimateCmd, true)
+	registerResultFlags(estimateCmd)
+	refuseRemovedFlags(estimateCmd)
+	rootCmd.AddCommand(estimateCmd)
+	// The flags estimate does not record as overrides are run's, less the replications it has not.
+	for name, home := range resultFlagsExempt["run"] {
+		switch name {
+		case "replications", "max-replications", "interval-width", "trace-output", "saturation-report":
+			continue
+		}
+		resultFlagsExempt["estimate"][name] = home
+	}
+	for _, name := range []string{"trace-header", "trace-data", "agentic-scenario", "corpus", "corpus-sha256", "benchmark-duration",
+		"grace-period", "max-context-length", "output-length-ratio", "corpus-cache"} {
+		resultFlagsExempt["estimate"][name] = resultFlagsExempt["replay"][name]
+	}
+}
+
+// reducedWorkload is the closed loop the reduced form answers, reduced to the statistics it
+// needs (SIM-28): the clients, the requests the frame measures, the laws of their lengths and,
+// when a trace states a warm-up phase before the measured one, that phase's own loop.
+type reducedWorkload struct {
+	clients, requests   int
+	prompt, output      workload.LengthLaw
+	promptSD, outputSD  float64
+	promptMean, outMean float64
+	promptQ, outputQ    []int
+	// generated is every request the source sends, those of a warm-up phase included; the Result
+	// counts them (DEV-9).
+	generated int
+	// warm is the closed loop of a warm-up phase that drains before the measured one, nil for none.
+	warm *warmPhase
+}
+
+// warmPhase is a warm-up phase of a trace: copies of one request sent under a gate of clients,
+// whose prompt the engine already holds in its prefix cache, so each costs its decode steps.
+type warmPhase struct{ clients, requests, output int }
+
+// setLaws fills the length statistics from the two laws.
+func (w *reducedWorkload) setLaws(prompt, output workload.LengthLaw) {
+	w.prompt, w.output = prompt, output
+	w.promptMean, w.promptSD = prompt.Mean(), prompt.SD()
+	w.outMean, w.outputSD = output.Mean(), output.SD()
+	w.promptQ, w.outputQ = prompt.Quantiles(64), output.Quantiles(64)
+}
+
+// deployFacts are what a start-up hands the reduced evaluator about the deployment, the same for
+// every kind of source.
+type deployFacts struct {
+	config       cluster.DeploymentConfig
+	cs           *cluster.ClusterSimulator
+	gw           *llmd.Gateway
+	router       routerInputs
+	kvOffload    kvOffloadConfig
+	decodeOffl   kvOffloadConfig
+	lora         loraConfig
+	autoscalerUs float64
+	started      time.Time
+}
+
+func (s *inferenceSession) facts() deployFacts {
+	return deployFacts{s.config, s.cs, s.gw, s.router, s.kvOffloadCfg, s.decodeOffload, s.loraCfg, s.bundleAutoscalerIntervalUs, s.started}
+}
+
+func (s *replaySession) facts() deployFacts {
+	return deployFacts{s.config, s.cs, s.gw, s.router, s.kvOffloadCfg, kvOffloadConfig{}, s.loraCfg, 0, s.started}
+}
+
+// emitContext is what a source tells the Result about itself: the frame's generator, the run
+// controls, the request cap and the overrides it adds.
+type emitContext struct {
+	frame     frameGenerator
+	run       runControls
+	cap       int
+	overrides []sim.ScenarioOverride
+}
+
+// estimate is the evaluator of blis estimate for a generated source.
+func (s *inferenceSession) estimate() {
+	d := s.facts()
+	why := ""
+	var w *reducedWorkload
+	switch {
+	case s.phaseGate != nil || len(s.spec.Phases) > 0:
+		why = "a phased workload"
+	default:
+		w, why = s.reduceWorkload()
+	}
+	ctx := emitContext{frame: runFrameGenerator(s.spec),
+		run: runControls{Load: runLoadOf(s.spec, nil), NumRequests: int(max(s.maxRequests, 1)), Seed: seed, Binding: runWorkloadBinding()},
+		cap: int(max(s.maxRequests, 0))}
+	if s.spec != nil && s.spec.Seed != seed {
+		ctx.overrides = append(ctx.overrides, sim.ScenarioOverride{Setting: "workload_seed", Scenario: fmt.Sprint(seed),
+			Run: fmt.Sprint(s.spec.Seed), Source: "--workload-spec (its seed: field; --seed not given)"})
+	}
+	if why == "" {
+		if why = d.estimateReduced(w, ctx); why == "" {
+			return
+		}
+	}
+	logrus.Infof("estimate: timed form (%s)", why)
+	restoreGC()
+	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why,
+		Path:       "the instances' event loop, as run drives it, with no section for a request",
+		PerRequest: result.NoPerRequestStatement})
+}
+
+// estimate is the evaluator of blis estimate for a replayed trace.
+func (s *replaySession) estimate() {
+	d := s.facts()
+	var w *reducedWorkload
+	var why string
+	switch {
+	case s.agx != nil:
+		why = "an agentic corpus"
+	default:
+		w, why = s.reduceTrace()
+	}
+	if why == "" {
+		ctx := emitContext{frame: replayFrameGenerator(nil), run: replayRunControls(nil, s.traceData, s.allRequests, s.cs.Horizon()),
+			cap: len(s.allRequests)}
+		if why = d.estimateReduced(w, ctx); why == "" {
+			return
+		}
+	}
+	logrus.Infof("estimate: timed form (%s)", why)
+	restoreGC()
+	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why,
+		Path:       "the instances' event loop, as replay drives it, with no section for a request",
+		PerRequest: result.NoPerRequestStatement})
+}
+
+// estimateReduced answers a reduced workload by the reduced form and writes the Result, or returns
+// why the reduced form does not answer it (the caller then answers by the timed form).
+func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string {
+	if why := d.blocker(); why != "" {
+		return why
+	}
+	a, why := d.reduceEngine(w)
+	if why != "" {
+		return why
+	}
+	if why := a.timeoutRisk(); why != "" {
+		return why
+	}
+	if h := d.cs.Horizon(); h < math.MaxInt64 && float64(h)/1e6 < a.start+a.res.Duration {
+		return "a horizon that ends the run before the form's predicted end"
+	}
+	d.emitReduced(a, ctx)
+	return ""
+}
+
+// blocker names why the deployment is not one engine instance the reduced form models, or "" when
+// it is. Every other regime is answered by the timed form.
+func (d deployFacts) blocker() string {
+	switch {
+	case d.config.NumInstances != 1 || len(d.cs.Instances()) != 1:
+		return fmt.Sprintf("%d instances behind the router", d.config.NumInstances)
+	case d.config.PrefillInstances+d.config.DecodeInstances+d.config.SharedInstances+d.config.EncodeInstances > 0 || kernelPDOpened != nil:
+		return "a disaggregated prefill and decode deployment"
+	case d.kvOffload.Enabled || d.decodeOffl.Enabled:
+		return "a KV offload tier"
+	case d.autoscalerUs > 0 || len(d.config.NodePools) > 0:
+		return "an autoscaler or node pools"
+	case len(adapterIDsOf(d.lora)) > 0:
+		return "LoRA adapters"
+	case len(sloPriorityOverrides) > 0:
+		return "request priorities"
+	}
+	return ""
+}
+
+// reduceWorkload reduces the generated source to the statistics of one closed loop (SIM-28), or
+// names what in the source the reduced form does not model.
+func (s *inferenceSession) reduceWorkload() (*reducedWorkload, string) {
+	sp := s.spec
+	if sp.WarmupRequests > 0 || sp.WarmupUs > 0 || runProto.durationUs > 0 || runProto.warmupRequests > 0 || runProto.warmupUs > 0 {
+		return nil, "a measurement window with a warm-up or a duration"
+	}
+	if s.maxRequests <= 0 {
+		return nil, "a request count bounded only by the horizon"
+	}
+	w := &reducedWorkload{requests: int(s.maxRequests)}
+	for i, c := range sp.Clients {
+		switch {
+		case c.Concurrency <= 0:
+			return nil, "an open-loop client"
+		case c.ThinkTimeUs > 0 || c.RampUpUs > 0:
+			return nil, "think time or ramp-up between a closed loop's requests"
+		case c.Reasoning != nil || c.PrefixGroup != "" || c.Lifecycle != nil || c.Network != nil || c.Multimodal != nil || c.Adapter != "":
+			return nil, "clients with sessions, a shared prefix, a lifecycle, a network, multimodal input or an adapter"
+		case i > 0 && (!reflect.DeepEqual(c.InputDist, sp.Clients[0].InputDist) || !reflect.DeepEqual(c.OutputDist, sp.Clients[0].OutputDist)):
+			return nil, "clients with different length distributions"
+		}
+		w.clients += c.Concurrency
+	}
+	if w.clients < 1 || len(sp.Cohorts) > 0 {
+		return nil, "no closed loop of clients"
+	}
+	prompt, err := workload.LawOf(sp.Clients[0].InputDist)
+	if err != nil {
+		return nil, "a prompt distribution with no exact law: " + err.Error()
+	}
+	output, err := workload.LawOf(sp.Clients[0].OutputDist)
+	if err != nil {
+		return nil, "an output distribution with no exact law: " + err.Error()
+	}
+	w.requests = max(w.requests, w.clients)
+	w.generated = w.requests
+	w.setLaws(prompt, output)
+	return w, ""
+}
+
+// reduceTrace reduces a replayed trace to the statistics of one closed loop (SIM-28): it reads
+// every record. The measured requests are those of the trace's last phase (the whole trace when it
+// has none), sent by a closed loop of the clients the phase's gate, or a pool of concurrent
+// sessions, states; each is a one-round session. A trace phase before it is a warm-up of copies of
+// one request whose prompt the engine holds. Anything else (recorded arrivals, sessions with
+// rounds, a shared prefix, deadlines) the reduced form does not model.
+func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
+	tr := s.traceData
+	if len(tr.Records) == 0 {
+		return nil, "a trace with no record"
+	}
+	phases := tr.Header.Phases
+	w := &reducedWorkload{generated: len(tr.Records)}
+	last := ""
+	if len(phases) > 0 {
+		last = phases[len(phases)-1].Name
+		if len(phases) > 2 || phases[len(phases)-1].Concurrency <= 0 || phases[len(phases)-1].Start == "at" {
+			return nil, "a trace of phases that are not a warm-up and a gated measured phase"
+		}
+		w.clients = phases[len(phases)-1].Concurrency
+	}
+	switch s.cmd.Flag("session-mode").Value.String() {
+	case "closed-loop":
+		if replayConcurrentSessions <= 0 || len(phases) > 0 {
+			return nil, "sessions replayed with their own think times"
+		}
+		w.clients = replayConcurrentSessions
+	case "fixed":
+		if len(phases) == 0 {
+			return nil, "recorded arrival times"
+		}
+	default:
+		return nil, "a session mode the reduced form does not model"
+	}
+	var ins, outs, warmOuts []int
+	prefixed := 0
+	for _, r := range tr.Records {
+		switch {
+		case r.RoundIndex > 0 || r.ThinkTimeUs != nil && *r.ThinkTimeUs > 0:
+			return nil, "sessions with rounds"
+		case r.DeadlineUs > 0:
+			return nil, "requests with deadlines"
+		case r.TextTokens+r.ImageTokens+r.AudioTokens+r.VideoTokens > 0 && r.TextTokens != r.InputTokens:
+			return nil, "multimodal requests"
+		}
+		if string(r.Phase) != last {
+			if r.InputTokens != 0 || r.PrefixGroup == "" {
+				return nil, "a warm-up phase that is not copies of a cached request"
+			}
+			warmOuts = append(warmOuts, r.OutputTokens)
+			continue
+		}
+		if r.PrefixGroup != "" {
+			prefixed++
+		}
+		ins = append(ins, max(r.InputTokens, 1))
+		outs = append(outs, max(r.OutputTokens, 1))
+	}
+	if len(ins) == 0 {
+		return nil, "a trace with no measured request"
+	}
+	if prefixed*100 > len(ins) {
+		return nil, "requests that share a prefix"
+	}
+	w.requests = len(ins)
+	if replayTotalSessions > 0 && s.cmd.Flag("session-mode").Value.String() == "closed-loop" {
+		w.requests, w.generated = replayTotalSessions, replayTotalSessions
+	}
+	w.requests = max(w.requests, w.clients)
+	if len(warmOuts) > 0 {
+		o := warmOuts[0]
+		for _, x := range warmOuts {
+			if x != o {
+				return nil, "a warm-up phase of different requests"
+			}
+		}
+		w.warm = &warmPhase{clients: w.clients, requests: len(warmOuts), output: o}
+	}
+	w.setLaws(workload.LawOfSamples(ins), workload.LawOfSamples(outs))
+	return w, ""
+}
+
+// ablationEnv names the parts of the design a measurement removes: BLIS_ESTIMATE_ABLATION is a
+// comma-separated list of no-summary (the running bound from max_num_seqs, the token budget and the KV
+// pool alone, as the form had no engine summary), no-station (no occupancy-bounded engine station),
+// no-wave (no start-up wave and no steady shape) and fitted-law (a law fitted to the kernel's prices
+// in place of the kernel). It is read from the environment, not from an option: no option of a command
+// chooses its form (design §8.12), and an unset variable is the design.
+const ablationEnv = "BLIS_ESTIMATE_ABLATION"
+
+type ablations struct{ noSummary, noStation, noWave, fittedLaw bool }
+
+func ablationsOfEnv() ablations {
+	var a ablations
+	for _, f := range strings.Split(os.Getenv(ablationEnv), ",") {
+		switch strings.TrimSpace(f) {
+		case "":
+		case "no-summary":
+			a.noSummary = true
+		case "no-station":
+			a.noStation = true
+		case "no-wave":
+			a.noWave = true
+		case "fitted-law":
+			a.fittedLaw = true
+		default:
+			logrus.Fatalf("%s: %q is not an ablation (no-summary, no-station, no-wave, fitted-law)", ablationEnv, f)
+		}
+	}
+	return a
+}
+
+// reducedAnswer is the reduced form's inputs and answer.
+type reducedAnswer struct {
+	w       *reducedWorkload
+	load    estimate.Load
+	summary engine.ScheduleSummary
+	res     estimate.Result
+	priced  func() int // the prices the engine or kernel made
+	calls   func() int // the prices asked for
+	// start is when the measured phase begins, after a warm-up that drains before it.
+	start float64
+}
+
+// reduceEngine reads the pool's plan and host facts from the adopted engine, asks the engine for
+// its summary of how it schedules the load (SIM-30), and solves the form. It returns a reason
+// when the engine offers no summary or the plan states something the form does not model.
+func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
+	inst := d.cs.Instances()[0]
+	drv := inst.Driver()
+	if drv == nil {
+		return nil, "an instance with no engine"
+	}
+	hf := drv.HostFacts()
+	// Above 16 clients a rank the reduced form is not validated against run: the ranks of a data-parallel
+	// group finish a request in the same step, so prompts reach the group in bursts of a rank each and
+	// a chunk step is not on every step, which the form's arrivals (one by one) do not model; it
+	// over-states the step by 10 to 90 percent there (46 sample points: dp 2 at 8 clients -1 percent
+	// TPOT, dp 8 at 128 clients +11, at 256 clients +9 to +79, throughput -6 to -43). The timed form
+	// answers such a group, named in the Result.
+	if dataParallelism > 1 && float64(w.clients) > 16*float64(dataParallelism) {
+		return nil, fmt.Sprintf("a data-parallel group of %d ranks with more than 16 clients a rank (%d): its prompts arrive in bursts of a rank each, which the reduced form does not model", dataParallelism, w.clients)
+	}
+	if !hf.Planned {
+		return nil, "an engine that states no plan"
+	}
+	if hf.StreamInterval > 1 {
+		return nil, "an API server that streams every few tokens"
+	}
+	if len(hf.Plan.Tiers) > 0 {
+		return nil, "a KV tier below GPU memory"
+	}
+	if hf.Environment == nil {
+		return nil, "an engine with no cost model to price it"
+	}
+	ld := estimate.Load{
+		Clients: float64(w.clients), Requests: float64(w.requests),
+		PromptMean: w.promptMean, PromptSD: w.promptSD, OutputMean: w.outMean, OutputSD: w.outputSD,
+		TokenBudget: float64(hf.Plan.Batch.Tokens), MaxSeqs: float64(hf.Plan.Batch.Requests),
+		AcceptLen: 1, KVTokens: float64(inst.TotalKvCapacityTokens()),
+		TokenHost: float64(hf.OutputTokenProcessingTime) / 1e6, CompletionHost: float64(hf.PostDecodeFixedOverhead) / 1e6,
+	}
+	if ld.TokenBudget < 1 {
+		ld.TokenBudget = float64(maxNumBatchedTokens)
+	}
+	if ld.MaxSeqs < 1 {
+		ld.MaxSeqs = float64(maxNumSeqs)
+	}
+	// Speculation: K drafts a step, of which the run's driver accepts the mean fraction alpha, so a
+	// step emits 1 + alpha K tokens on average (the driver's carry rule, no random draw).
+	// With no drafts (K = 0) this is the identity: one token a step, no draft tokens.
+	alpha := math.Min(math.Max(hf.Acceptance, 0), 1) * math.Min(float64(numSpeculativeTokens), 1)
+	ld.DraftTokens = float64(numSpeculativeTokens)
+	ld.AcceptLen = 1 + alpha*ld.DraftTokens
+	h, err := hf.Environment.HostDemand(hf.Plan, int(math.Round(w.promptMean)))
+	if err != nil {
+		return nil, "a host demand the cost model refuses: " + err.Error()
+	}
+	ld.PreEngine = float64(d.router.GatewayLatencyUs)/1e6 + (h.Total() - h.Service).Seconds()
+	if q := hf.Plan.Host.Admission; q.Enabled() {
+		ld.AdmissionServers = q.Queues() * q.WorkersPerServer
+		ld.AdmissionService = h.Service.Seconds()
+	}
+	// The engine's own summary of how it schedules this load: closed-form where no cap binds, else
+	// its twin under a closed loop (SIM-30), with the host's delays the run's driver takes.
+	abl := ablationsOfEnv()
+	var sum engine.ScheduleSummary
+	if !abl.noSummary {
+		sum, err = sim.SummarizeEngine(drv.Engine(), engine.ClosedLoad{
+			Clients: w.clients, Requests: max(w.requests, 6*w.clients, 48), PromptTokens: w.promptQ, OutputTokens: w.outputQ, Acceptance: alpha,
+			Host: engine.HostDelays{QueueingUs: d.router.GatewayLatencyUs + h.Total().Microseconds(),
+				OutputTokenUs: hf.OutputTokenProcessingTime, PostDecodeUs: hf.PostDecodeFixedOverhead}})
+		if err != nil {
+			return nil, "an engine with no schedule summary: " + err.Error()
+		}
+	}
+	logrus.Infof("estimate: the engine's pool %d tokens, max_num_seqs %d, max_num_batched_tokens %d", inst.TotalKvCapacityTokens(), hf.Plan.Batch.Requests, hf.Plan.Batch.Tokens)
+	if sum.Declined != "" {
+		logrus.Infof("estimate: the engine's closed form declined: %s", sum.Declined)
+	}
+	logrus.Infof("estimate: engine summary %+v for %d clients (host delays: gateway %d us, host demand %v, token %d us, completion %d us)",
+		sum, w.clients, d.router.GatewayLatencyUs, h.Total(), hf.OutputTokenProcessingTime, hf.PostDecodeFixedOverhead)
+	ld.Lockstep = !abl.noSummary && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0 && sum.Running >= float64(w.clients)*0.95
+	// The prompt tokens a step carries, and whether decoding requests ride in it, are the engine's
+	// own (engine.PrefillRule, read from its scheduler), asked on a grid of decode batches and
+	// interpolated: no scheduler rule is written here (SIM-30).
+	rule, err := sim.NewPrefillRule(drv.Engine())
+	if err != nil {
+		return nil, "an engine whose prefill rule cannot be read: " + err.Error()
+	}
+	mixes, err := rule.MixesDecode()
+	if err != nil {
+		return nil, "an engine whose prefill rule cannot be read: " + err.Error()
+	}
+	maxM := int(math.Min(ld.MaxSeqs, float64(w.clients)))
+	// enough waiting prompts of the mean length to fill any budget, so the answer is the budget
+	waiting := make([]int, int(math.Min(64, math.Ceil(ld.TokenBudget/math.Max(w.promptMean, 1))+2)))
+	for i := range waiting {
+		waiting[i] = int(math.Round(w.promptMean))
+	}
+	var grid, tok []float64
+	for _, m := range gridOf(maxM, 12) {
+		n, perr := rule.PrefillTokens(m, waiting)
+		if perr != nil {
+			return nil, "an engine whose prefill rule cannot be read: " + perr.Error()
+		}
+		grid, tok = append(grid, float64(m)), append(tok, float64(n))
+	}
+	ld.Budget = func(m float64) float64 { return interpolate(grid, tok, m) }
+	ld.NoMix = !mixes
+	ld.Ablate = estimate.Ablation{NoStation: abl.noStation, NoWave: abl.noWave}
+	// A vLLM pool is priced by its kernel; any other engine by its own step price (engine.StepPricer, read
+	// from a priced twin), so the evaluator holds no cost model of an engine it has no type for.
+	var p interface {
+		estimate.Pricer
+		Err() error
+	}
+	var priced, calls func() int
+	// a data-parallel group is one engine priced by its own lockstep step, at its busiest rank
+	if kernelOpened != nil && scenarioEngine.Kind == engineKindVLLM && dataParallelism <= 1 {
+		kp := estimate.NewKernelPricer(func(reqs []kernel.ReqShape) int64 { return kernelOpened.StepTimeOfShapes(reqs) })
+		p, priced, calls = kernelErr{kp}, func() int { return kp.Priced }, func() int { return kp.Calls }
+	} else {
+		sp, err := sim.NewStepPricer(drv.Engine())
+		if err != nil {
+			return nil, "an engine whose step price cannot be read: " + err.Error()
+		}
+		ep := estimate.NewGroupPricer(sp.StepSecondsPacked, sum.Imbalance)
+		p, priced, calls = ep, func() int { return ep.Priced }, func() int { return ep.Calls }
+	}
+	var pricer estimate.Pricer = p
+	if abl.fittedLaw && kernelOpened != nil && dataParallelism <= 1 {
+		ctx := int(math.Round(w.promptMean + w.outMean/2))
+		batches := []int{1, 2, 4, 8, 16, 32, 64, 128, 256}
+		pricer = estimate.FitLinear(func(reqs []kernel.ReqShape) int64 { return kernelOpened.StepTimeOfShapes(reqs) }, batches,
+			[]int{max(ctx/2, 1), ctx, 2 * ctx}, []int{256, 1024, 4096, int(ld.TokenBudget)})
+	}
+	given := !abl.noSummary
+	res, err := estimate.Solve(ld, pricer, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: given})
+	if err != nil {
+		return nil, "a load the reduced form refuses: " + err.Error()
+	}
+	logrus.Infof("estimate: solved decode batch %.1f of %d clients; decode step %.2f ms, chunk step %.2f ms, mean step %.2f ms, chunk %.0f tokens in %.2f passes, lambda %.2f/s",
+		res.State.M, w.clients, res.State.StepDec*1e3, res.State.StepMix*1e3, res.State.Step*1e3, res.State.Chunk, res.State.Passes, res.State.Lambda)
+	if err := p.Err(); err != nil {
+		return nil, "a step the engine refused to price: " + err.Error()
+	}
+	a := &reducedAnswer{w: w, load: ld, summary: sum, res: res, priced: priced, calls: calls}
+	if wp := w.warm; wp != nil {
+		// The warm-up copies hold their prompt in the prefix cache: a one-token prefill and the
+		// request's decode steps. The measured phase starts when it drains.
+		wl := ld
+		wl.Clients, wl.Requests = float64(wp.clients), float64(max(wp.requests, wp.clients))
+		wl.PromptMean, wl.PromptSD, wl.OutputMean, wl.OutputSD = 1, 0, float64(wp.output), 0
+		wl.Lockstep = false
+		wr, err := estimate.Solve(wl, p, estimate.Summary{})
+		if err != nil {
+			return nil, "a warm-up phase the reduced form refuses: " + err.Error()
+		}
+		a.start = wr.Duration
+	}
+	return a, ""
+}
+
+// kernelErr gives the kernel pricer the Err of every pricer: the kernel refuses no step.
+type kernelErr struct{ *estimate.KernelPricer }
+
+func (kernelErr) Err() error { return nil }
+
+// timeoutRisk names why the answer may be wrong because requests would time out, which the
+// reduced form does not model: a request whose time in the system nears the deadline.
+func (a *reducedAnswer) timeoutRisk() string {
+	if requestTimeoutSecs <= 0 {
+		return ""
+	}
+	st := a.res.State
+	e2e := a.res.TTFTP90 + st.Decodes*st.Step + a.load.CompletionHost
+	if e2e > 0.5*float64(requestTimeoutSecs) {
+		return fmt.Sprintf("requests that approach the %d s deadline", requestTimeoutSecs)
+	}
+	return ""
+}
+
+// reducedFigures are the headline figures the reduced form states, by registry identifier. Every
+// other figure of a run (a percentile it has no distribution for, a per-step series) is absent
+// from an estimate, not zero.
+var reducedFigures = map[string]bool{
+	"ttft_mean_ms": true, "ttft_p90_ms": true, "e2e_mean_ms": true, "tpot_mean_ms": true, "tpot_p90_ms": true, "interactivity_p90": true, "itl_mean_ms": true,
+	"step_interval_mean_ms": true, "output_tok_s": true, "output_tok_s_per_gpu": true, "request_throughput": true,
+	"total_tokens_per_second_per_gpu": true, "interactivity_of_mean_tpot": true,
+}
+
+// emitReduced writes the Result of the reduced form.
+func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
+	cs, w, r := d.cs, a.w, a.res
+	n := w.requests
+	step := r.State.Step
+	e2e := r.TTFTMean + (w.outMean-1)*step + a.load.CompletionHost
+	sum := sim.MeasuredSummary{}
+	sum.MeasuredCompletedRequests = n
+	sum.MeasuredWindowS = r.Duration
+	sum.WindowStartUs = int64(math.Round(a.start * 1e6))
+	sum.WindowEndUs = int64(math.Round((a.start + r.Duration) * 1e6))
+	sum.OutputThroughputTokS = float64(n) * w.outMean / r.Duration
+	sum.InputThroughputTokS = float64(n) * w.promptMean / r.Duration
+	sum.TTFTMeanMs, sum.TTFTP90Ms = r.TTFTMean*1e3, r.TTFTP90*1e3
+	sum.E2EMeanMs = e2e * 1e3
+	sum.RequestITLMeanMs, sum.RequestITLP90Ms, sum.RequestITLCount = r.TPOTMean*1e3, r.TPOTP90*1e3, n
+	if r.TPOTP90 > 0 {
+		sum.InteractivityP90 = 1 / r.TPOTP90
+	}
+	sum.ClientITLMeanMs, sum.ClientITLCount = r.TPOTMean*1e3, n
+	sum.StepIntervalMeanMs, sum.StepIntervalCount = step*1e3, n
+
+	docs, err := resultScenarioDocs()
+	if err != nil {
+		logrus.Fatalf("%v", err)
+	}
+	policy, err := resultPolicy(policyConfigPath)
+	if err != nil {
+		logrus.Fatalf("%v", err)
+	}
+	files, err := resultFiles(docs.Deployment)
+	if err != nil {
+		logrus.Fatalf("%v", err)
+	}
+	data := mustRunData()
+	p := postRun{cs: cs, gateway: d.gw, started: d.started, frame: ctx.frame, numRequestsCap: ctx.cap, run: ctx.run,
+		extraOverrides: ctx.overrides}
+	in := p.inputs(docs, policy, files, nil, data)
+	out := resultMetrics{Aggregated: sim.NewMetrics(), Ledger: result.Requests{Generated: w.generated, Completed: w.generated},
+		Kernel:  kernelSection(kernelProvenance(kernelOpened, kernelPDOpened), memorySection(pooled(kernelOpened, kernelPDOpened), cs)),
+		ClockUs: sum.WindowEndUs, HorizonUs: cs.Horizon()}
+	res := buildResultFromSummary(in, out, sum)
+	stats := map[string]float64{"clients": float64(w.clients), "requests": float64(n),
+		"prompt_mean": w.promptMean, "prompt_sd": w.promptSD, "output_mean": w.outMean, "output_sd": w.outputSD}
+	regime := fmt.Sprintf("one %s instance under a closed loop of %d clients", scenarioEngine.Kind, w.clients)
+	if w.warm != nil {
+		stats["warmup_requests"] = float64(w.warm.requests)
+		regime += ", after a warm-up phase of cached copies of one request"
+	}
+	res.Window.Requests = n
+	lq := a.load.WaitingQueue(r, float64(w.clients))
+	kvInUse := math.Min(a.summary.Running, float64(w.clients)) * (w.promptMean + 0.5*w.outMean)
+	kvInUse = math.Min(kvInUse, a.load.KVTokens)
+	res.Evaluator = &result.Evaluator{Command: "estimate", Form: result.FormReduced, Regime: regime,
+		Path: "the reduced queueing form of the pool (sim/estimate), priced by the pool's kernel; the engine's schedule summary " +
+			summaryKind(a.summary),
+		Statistics: stats,
+		Summary: map[string]float64{"running": a.summary.Running, "waiting": a.summary.Waiting,
+			"preemptions_per_request": a.summary.PreemptionsPer,
+			"request_rate":            r.State.Lambda, "host_path_s": lq.Host, "own_prefill_s": lq.Prefill,
+			"step_alignment_s": lq.Alignment, "waiting_little": lq.Waiting,
+			"running_little": math.Max(a.summary.Running-lq.Waiting, 0),
+			// The KV the running requests hold: each at its mean context, half its output done.
+			"kv_tokens_in_use": kvInUse, "kv_pool_tokens": a.load.KVTokens, "kv_occupancy": kvInUse / math.Max(a.load.KVTokens, 1)},
+		PerRequest: result.NoPerRequestStatement}
+	res.Estimate.NoInterval = estimateNoInterval
+	if len(res.Metrics) == 0 {
+		logrus.Fatalf("the estimate states no figure: the load has no completed request")
+	}
+	p.conclude(res, data, windowRules{result.StartFirstArrivalAfterWarmup, result.StopLastCompletion}, cs)
+	emitResult(res, &summaryView{})
+	logrus.Infof("estimate: reduced form, %d kernel calls for %d prices", a.priced(), a.calls())
+}
+
+// summaryKind says how the engine's summary was made, for the Result's path.
+func summaryKind(s engine.ScheduleSummary) string {
+	if s.ClosedForm {
+		return "was stated in closed form (no cap binds)"
+	}
+	return "was measured on the engine's twin under the closed loop"
+}
+
+// buildResultFromSummary is buildResult for a command that has a measured summary and no metrics
+// object: the figures of the summary, restricted to those the reduced form states.
+func buildResultFromSummary(in resultInputs, out resultMetrics, sum sim.MeasuredSummary) *result.Result {
+	r := buildResultOf(in, out, sum, true)
+	for k := range r.Metrics {
+		if !reducedFigures[k] {
+			delete(r.Metrics, k)
+		}
+	}
+	return r
+}
+
+// gridOf returns at most n distinct integers from 0 to max, evenly spread, both ends included.
+func gridOf(max, n int) []int {
+	out := []int{0}
+	for i := 1; i <= n; i++ {
+		v := int(math.Round(float64(i) * float64(max) / float64(n)))
+		if v > out[len(out)-1] {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// interpolate is the piecewise-linear function through the points (xs, ys), held constant beyond them.
+func interpolate(xs, ys []float64, x float64) float64 {
+	switch {
+	case x <= xs[0]:
+		return ys[0]
+	case x >= xs[len(xs)-1]:
+		return ys[len(ys)-1]
+	}
+	i := 1
+	for xs[i] < x {
+		i++
+	}
+	f := (x - xs[i-1]) / (xs[i] - xs[i-1])
+	return ys[i-1] + f*(ys[i]-ys[i-1])
+}
+
+// restoreGC puts the collector back as the process had it: a command that runs the event loop over
+// many requests (the timed form) allocates for as long as it runs.
+func restoreGC() {
+	debug.SetGCPercent(100)
+	debug.SetMemoryLimit(math.MaxInt64)
+}

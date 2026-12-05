@@ -2772,6 +2772,7 @@
         },
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.8556576226214418,
+        "decode_step_mean_ms": 8.9658504784689,
         "engine_admissions": 80,
         "gateway_queue_delay_mean_ms": 0,
         "gateway_queue_delay_p90_ms": 0,
@@ -2876,6 +2877,7 @@
               }
             },
             "decode_busy_share": 0.7972168485339479,
+            "decode_step_mean_ms": 9.240616946160635,
             "e2e_mean_ms": 5691.620642857143,
             "e2e_p50_ms": 5691.527,
             "e2e_p90_ms": 8998.738,
@@ -2975,6 +2977,7 @@
               }
             },
             "decode_busy_share": 0.9140983967089361,
+            "decode_step_mean_ms": 8.73944290909091,
             "e2e_mean_ms": 6461.164421052632,
             "e2e_p50_ms": 6757.9295,
             "e2e_p90_ms": 10079.2673,

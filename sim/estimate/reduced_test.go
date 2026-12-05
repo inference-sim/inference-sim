@@ -1,0 +1,219 @@
+package estimate
+
+import (
+	"math"
+	"testing"
+)
+
+// constPricer prices every step at s seconds.
+type constPricer float64
+
+func (c constPricer) Seconds(StepShape) float64 { return float64(c) }
+
+// linearPricer prices a step as a fixed part plus a part per decoding request and per token.
+type linearPricer struct{ fixed, perReq, perTok float64 }
+
+func (p linearPricer) Seconds(s StepShape) float64 {
+	return p.fixed + p.perReq*s.NDec + p.perTok*(s.DecTokens+s.PreTokens)
+}
+
+func baseLoad() Load {
+	return Load{Clients: 1, Requests: 10, PromptMean: 1024, OutputMean: 1024, TokenBudget: 8192, MaxSeqs: 256,
+		AcceptLen: 1, KVTokens: math.Inf(1)}
+}
+
+// One client and a constant step: the engine serves one request per (prefill steps + decode
+// steps) steps, so the completion rate is 1 / ((passes + D) s) exactly.
+func TestOneClientCompletesOneRequestPerItsSteps(t *testing.T) {
+	l := baseLoad()
+	s := 0.01
+	r, err := Solve(l, constPricer(s), Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	D := l.OutputMean - 1
+	want := 1 / ((1 + D) * s) // the prompt fits one chunk
+	if got := r.State.Lambda; math.Abs(got-want)/want > 1e-6 {
+		t.Fatalf("completion rate %g, want %g", got, want)
+	}
+	if math.Abs(r.TPOTMean-s) > 1e-12 {
+		t.Fatalf("TPOT %g, want the step %g", r.TPOTMean, s)
+	}
+}
+
+// Conservation: every client is somewhere, before the engine, waiting, prefilling or decoding.
+func TestTheClientsAreConserved(t *testing.T) {
+	for _, c := range []float64{1, 8, 64, 512} {
+		l := baseLoad()
+		l.Clients, l.Requests, l.PreEngine, l.MaxSeqs = c, 10*c, 0.05, 128
+		r, err := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := r.State
+		if sum := st.M + st.U + st.W + st.Q; math.Abs(sum-c)/c > 1e-6 {
+			t.Errorf("C=%g: m+u+w+q = %g", c, sum)
+		}
+	}
+}
+
+// Above the request bound the extra clients wait: the running set stays within the cap.
+func TestTheRunningSetStaysWithinTheCap(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests, l.MaxSeqs = 512, 5120, 64
+	r, err := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := r.State; st.M+st.U > 64*(1+1e-6) || st.Q < 512-64-1 {
+		t.Fatalf("running %g (cap 64), waiting %g", st.M+st.U, st.Q)
+	}
+}
+
+// More clients never lower the throughput or the time to first token, and latency grows once
+// the request bound binds.
+func TestMoreClientsRaiseThroughputAndLatency(t *testing.T) {
+	prevTput, prevTTFT := 0.0, 0.0
+	for _, c := range []float64{1, 2, 4, 8, 16, 32, 64, 128, 256, 512} {
+		l := baseLoad()
+		l.Clients, l.Requests, l.MaxSeqs = c, 10*c, 128
+		r, err := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Throughput < prevTput*(1-1e-9) || r.TTFTMean < prevTTFT*(1-1e-9) {
+			t.Errorf("C=%g: throughput %g (was %g), TTFT %g (was %g)", c, r.Throughput, prevTput, r.TTFTMean, prevTTFT)
+		}
+		prevTput, prevTTFT = r.Throughput, r.TTFTMean
+	}
+}
+
+// The engine's summary replaces the form's own cap: a summary that admits fewer requests leaves
+// more of them waiting.
+func TestTheEngineSummarySetsTheCap(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests = 64, 640
+	free, _ := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+	held, _ := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{Running: 16, Given: true})
+	if !(held.State.Q > free.State.Q+40) || held.State.M+held.State.U > 16*(1+1e-6) {
+		t.Fatalf("summary cap 16: running %g waiting %g; without: waiting %g", held.State.M+held.State.U, held.State.Q, free.State.Q)
+	}
+}
+
+func TestALoadOutsideTheFormIsRefusedByField(t *testing.T) {
+	l := baseLoad()
+	l.Requests = 0
+	if _, err := Solve(l, constPricer(0.01), Summary{}); err == nil {
+		t.Fatal("a load with fewer requests than clients was answered")
+	}
+}
+
+// The network's solution is the closed network's: one client goes round once per the sum of its
+// times; a single queue at a high population serves at its rate; the populations sum to the
+// clients.
+func TestTheNetworkIsTheClosedNetwork(t *testing.T) {
+	one := network{clients: 1, z: 0.5, servers: 1, service: 0.1, prefill: func(int) float64 { return 20 }}.solve()
+	if want := 1 / (0.5 + 0.1 + 0.05); math.Abs(one.lambda-want)/want > 1e-12 {
+		t.Fatalf("one client: rate %g, want %g", one.lambda, want)
+	}
+	busy := network{clients: 400, z: 0.01, prefill: func(int) float64 { return 20 }}.solve()
+	if math.Abs(busy.lambda-20)/20 > 1e-6 {
+		t.Fatalf("saturated queue: rate %g, want 20", busy.lambda)
+	}
+	nw := network{clients: 37, z: 0.3, servers: 2, service: 0.02, prefill: func(k int) float64 { return 10 * math.Min(float64(k), 4) }}
+	r := nw.solve()
+	if sum := r.lDelay + r.lAdmit + r.lPrefill; math.Abs(sum-37) > 1e-9 {
+		t.Fatalf("populations sum to %g, want 37", sum)
+	}
+	if math.Abs(r.lDelay-r.lambda*0.3) > 1e-9 {
+		t.Fatalf("delay station: %g clients, Little gives %g", r.lDelay, r.lambda*0.3)
+	}
+}
+
+// A slow admission queue holds the throughput at its own capacity, servers over service time, and
+// lengthens the time to first token, while the step it prices stays the engine's.
+func TestASlowAdmissionQueueBindsTheThroughput(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests, l.OutputMean = 64, 640, 64
+	fast, _ := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+	l.AdmissionServers, l.AdmissionService = 1, 0.05
+	slow, err := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lam := slow.State.Lambda; lam > 1/0.05*(1+1e-3) || lam < 0.9/0.05 {
+		t.Fatalf("completion rate %g with admission capacity %g", lam, 1/0.05)
+	}
+	if !(slow.TTFTMean > fast.TTFTMean+0.5) {
+		t.Fatalf("TTFT %g with a slow admission queue, %g without", slow.TTFTMean, fast.TTFTMean)
+	}
+}
+
+// The engine fills the budget the decoding requests leave with the waiting prompts: eight 1k
+// prompts in a 16k budget are prefilled faster per prompt than one, so the start-up wave is
+// shorter; a budget below one prompt keeps the one-prompt-a-step rate exactly.
+func TestTheBudgetPacksWaitingPrompts(t *testing.T) {
+	p := linearPricer{0.004, 2e-5, 1e-6}
+	l := baseLoad()
+	l.PromptMean, l.Clients, l.Requests = 1024, 8, 8
+	l.TokenBudget = 16384
+	if r1, r8 := l.promptRate(p, 0, 1), l.promptRate(p, 0, 8); !(r8 > r1) {
+		t.Fatalf("rate with 8 waiting %g, with 1 %g", r8, r1)
+	}
+	wide, _ := Solve(l, p, Summary{})
+	l.TokenBudget = 1024
+	narrow, _ := Solve(l, p, Summary{})
+	if !(wide.TTFTMean < narrow.TTFTMean) {
+		t.Fatalf("TTFT %g with a 16k budget, %g with 1k", wide.TTFTMean, narrow.TTFTMean)
+	}
+	l.TokenBudget = 512
+	for _, k := range []float64{2, 8, 32} {
+		if a, b := l.promptRate(p, 0, k), l.promptRate(p, 0, 1); a != b {
+			t.Fatalf("budget below a prompt: rate %g with %g waiting, %g with one", a, k, b)
+		}
+	}
+}
+
+// The tail convolution equals the full one when the queue's rate is constant past a population.
+func TestTheTailConvolutionIsTheConvolution(t *testing.T) {
+	n := 300
+	a := logDelay(n, 0.7)
+	q := logQueue(n, func(k int) float64 { return 3 * math.Min(float64(k), 5) })
+	full, fast := logConv(a, q), logConvTail(a, q, 5)
+	for k := range full {
+		if math.Abs(full[k]-fast[k]) > 1e-9*math.Max(1, math.Abs(full[k])) {
+			t.Fatalf("k=%d: %g vs %g", k, full[k], fast[k])
+		}
+	}
+}
+
+// Two clients with no time away are always both at the engine, so each joins a running batch and
+// waits half a step for it: they complete 2 / ((1 + D + 1/2) s) requests a second.
+func TestAClientJoiningARunningBatchWaitsHalfAStep(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests = 2, 20
+	s := 0.01
+	r, err := Solve(l, constPricer(s), Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	D := l.OutputMean - 1
+	if want := 2 / ((1 + D + 0.5) * s); math.Abs(r.State.Lambda-want)/want > 1e-9 {
+		t.Fatalf("rate %g, want %g", r.State.Lambda, want)
+	}
+}
+
+// With free running slots the steady requests still share the prefill path, so their times to
+// first token spread: the p90 lies above the mean, and the mean is unchanged by the shape.
+func TestSteadyTTFTSpreadsWithTheSharedPrefillPath(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests, l.PromptMean, l.OutputMean = 64, 6400, 4096, 256
+	r, err := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steady := r.State.PrefillTime + l.PreEngine
+	if !(r.TTFTP90 > steady*1.01) {
+		t.Fatalf("p90 TTFT %g, steady mean %g: no spread", r.TTFTP90, steady)
+	}
+}

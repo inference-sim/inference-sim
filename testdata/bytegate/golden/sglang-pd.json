@@ -1656,6 +1656,7 @@
         },
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.49419801180402556,
+        "decode_step_mean_ms": 7.205916923076923,
         "engine_admissions": 6,
         "gateway_queue_delay_mean_ms": 0,
         "gateway_queue_delay_p90_ms": 0,
@@ -1795,6 +1796,7 @@
               }
             },
             "decode_busy_share": 0.9883960236080511,
+            "decode_step_mean_ms": 7.205916923076923,
             "e2e_mean_ms": 3035.3635,
             "e2e_p50_ms": 3112.6800000000003,
             "e2e_p90_ms": 4754.725,

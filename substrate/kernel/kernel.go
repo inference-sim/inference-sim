@@ -174,6 +174,15 @@ type Kernel struct {
 	// pipeline stage with no attention layer of its own (captureBreaks 0) still does.
 	breakableCapture bool
 
+	// stepDeviceOverhead is the engine-path device overhead (design 9.4): device time every step
+	// carries for kernels no engine setting decides, keyed by the engine's code identity and the
+	// chip (engine_step_device_overhead). Zero where the registry carries no entry.
+	stepDeviceOverhead time.Duration
+	// stepFactor is the engine-path step factor (design 9.4, a calibration overlay's
+	// engine_step_factor): every step's time, device and host, is this many times its price;
+	// stepDeviceOverhead is added unscaled. Zero or one is none.
+	stepFactor float64
+
 	// Constants lifted out of the coefficient set once, so the hot path reads fields
 	// rather than hashing strings.
 	hbmBytesPerSecond     float64

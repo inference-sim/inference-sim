@@ -3,6 +3,8 @@ package sim
 import (
 	"fmt"
 	"math"
+	"math/rand"
+	"slices"
 	"sort"
 	"testing"
 )
@@ -276,5 +278,28 @@ func TestBuildMeasured_ATimeoutIsAFailureNotACancellation(t *testing.T) {
 	out := m.Measured()
 	if out.CancelledRequests != 0 || out.FailedRequests != 2 {
 		t.Errorf("cancelled %d failed %d, want 0 and 2 (c1 timed out)", out.CancelledRequests, out.FailedRequests)
+	}
+}
+
+// sortInt64s returns what the comparison sort returns, for a narrow range, a wide one, negative
+// values and a short slice.
+func TestSortInt64sMatchesTheComparisonSort(t *testing.T) {
+	rng := rand.New(rand.NewSource(7))
+	for _, tc := range []struct {
+		name   string
+		n      int
+		spread int64
+		base   int64
+	}{{"narrow", 50000, 3000, 12000}, {"wide", 50000, 1 << 30, 0}, {"negative", 50000, 2000, -1000}, {"wide negative", 50000, 1 << 30, -1 << 20}, {"wide with a large maximum", 50000, 1 << 50, 5}, {"short", 100, 50, 5}, {"constant", 9000, 1, 77}} {
+		v := make([]int64, tc.n)
+		for i := range v {
+			v[i] = tc.base + rng.Int63n(tc.spread)
+		}
+		want := append([]int64(nil), v...)
+		slices.Sort(want)
+		sortInt64s(v)
+		if !slices.Equal(v, want) {
+			t.Errorf("%s: sortInt64s differs from slices.Sort", tc.name)
+		}
 	}
 }

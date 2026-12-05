@@ -82,7 +82,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	// topk); see selectedKVTokensFor), and a bound cannot be applied to a batch-wide sum
 	// without changing the answer. min(sum) != sum(min) whenever any request sits on either side of the bound,
 	// which in a mixed batch is the normal case.
-	var decodeContexts, decodeRows []int
+	decodeContexts, decodeRows := make([]int, 0, len(b.Reqs)), make([]int, 0, len(b.Reqs))
 	var prefillRequests, decodeRequests int
 	// decodeTokens is the query rows the decode regime runs, which is what crosses in a
 	// decode-context combine: one row per scheduled token, so a speculative decode
@@ -335,6 +335,26 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 		overlapSeconds += d
 	}
 
+	// The engine-path step factor (design 9.4; only a calibration overlay carries one): in a step
+	// that runs decode tokens only, the time of every stage so far is that many times its price,
+	// and so is the host's below. It is fitted on decode steps alone, so a step carrying a prompt
+	// token keeps its price. The device overhead that follows is added unscaled.
+	f := k.decodeStepFactor(b)
+	if f != 1 {
+		for i := range perResource {
+			perResource[i] *= f
+		}
+		overlapSeconds *= f
+	}
+
+	// The engine-path device overhead (design 9.4): kernels no engine setting decides, device time
+	// added once to the step as a stage of its own, reported in the elementwise class.
+	if o := k.stepDeviceOverhead.Seconds(); o > 0 {
+		perResource[idxSM] += o
+		perResource[clsElementwise] += o
+		overlapSeconds += o
+	}
+
 	// The host is additive against everything: the CPU is a resource that cannot overlap
 	// with itself, and its work is not hidden behind a stage the way device work is. Per
 	// kernel dispatch joins it, for the same reason — a kernel cannot run before it has
@@ -358,6 +378,10 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 	noOverlap, _ := summarize(&perResource, nil)
 	if sched := k.schedulerHost(b, noOverlap); sched > 0 {
 		host += sched
+		perResource[idxHost] = host.Seconds()
+	}
+	if f != 1 {
+		host = time.Duration(float64(host) * f)
 		perResource[idxHost] = host.Seconds()
 	}
 	noOverlap, bottleneck := summarize(&perResource, per)
@@ -1144,4 +1168,20 @@ func (k *Kernel) stepGraphed(b kernel.Batch) bool {
 		mode = k.graphDecode
 	}
 	return mode != graphModeEager && b.PaddedTokens() <= k.captureTokens
+}
+
+// decodeStepFactor is the overlay's engine_step_factor for a step whose requests have all
+// computed their prompts (decode tokens and drafts only), and 1 for any other step or where no
+// overlay states one.
+func (k *Kernel) decodeStepFactor(b kernel.Batch) float64 {
+	f := k.stepFactor
+	if f <= 0 || f == 1 || len(b.Reqs) == 0 {
+		return 1
+	}
+	for _, r := range b.Reqs {
+		if r.Computed < r.PromptLen {
+			return 1
+		}
+	}
+	return f
 }

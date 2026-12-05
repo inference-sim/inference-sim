@@ -44,8 +44,12 @@ import (
 // The iteration's own forward passes are what it prices; the group's all-reduce still ends
 // every iteration, so the contract keeps one iteration in flight.
 type DPGroup struct {
-	dp    *core.DP
-	ranks []*rankState
+	// settings are the resolved settings the group was built from, which its twins are built from, and
+	// rankPreempted counts the preemptions each rank's scheduler has made.
+	settings      settings
+	rankPreempted []int
+	dp            *core.DP
+	ranks         []*rankState
 	// pool is the pool's placement as last stated, with the rack of each of its nodes: a rank's
 	// engine keeps only its own endpoint, so PlaceAt starts from this and not from a rank's.
 	pool   *placement.Placement
@@ -120,7 +124,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 		return nil, fmt.Errorf("vllm: a pricer is required: the latency kernel's, or fixed durations")
 	}
 	n := st.dp.ranks
-	g := &DPGroup{dp: &core.DP{LB: core.NewLoadBalancers(n, st.dp.clients)}, pricer: pricer, servesRender: st.servesRender, rankOf: map[string]int{}, abortedOn: map[string]int{},
+	g := &DPGroup{settings: st, rankPreempted: make([]int, n), dp: &core.DP{LB: core.NewLoadBalancers(n, st.dp.clients)}, pricer: pricer, servesRender: st.servesRender, rankOf: map[string]int{}, abortedOn: map[string]int{},
 		queueSize: max(st.queueSize, 1), statsIntervalUs: max(st.dp.statsIntervalUs, 1), epoch: -1}
 	if st.dp.balancing != dpInternal {
 		g.dp.Fronts = core.NewFronts(n, st.dp.local, st.dp.clients)
@@ -302,6 +306,7 @@ func (g *DPGroup) Schedule(now engine.Time) (engine.Batch, error) {
 				skipDrafts = skipDrafts && rb.SkipDrafts
 			}
 			it.batch.Preempted = append(it.batch.Preempted, rb.Preempted...)
+			g.rankPreempted[i] += len(rb.Preempted)
 			// The pulls this rank's schedule began, in rank order, whether or not it ran tokens: a
 			// decode rank admits a remote prefill into WAITING_FOR_REMOTE_KVS in a schedule that
 			// runs none.
@@ -608,7 +613,7 @@ func (g *DPGroup) Metrics(now engine.Time) engine.Metrics {
 }
 
 // Fields implements engine.Engine: every rank runs one release, so the group's list is Engine's.
-func (g *DPGroup) Fields() fields.FieldList { return fieldList }
+func (g *DPGroup) Fields() fields.FieldList { return fieldList() }
 
 // Snapshot implements engine.Engine: the group's totals.
 func (g *DPGroup) Snapshot() engine.State {

@@ -102,6 +102,18 @@ func Open(o Options) (*Data, error) {
 		return nil, err
 	}
 
+	// The embedded data with no overlay: the checked snapshot, when it was written from these
+	// very files (snapshot.go). Anything else is read and checked below.
+	if o.Catalog == "" && o.Registry == "" && len(o.CatalogOverlays) == 0 && len(o.RegistryOverlays) == 0 {
+		if c, r, setFile, err := fromSnapshot(embeddedSnapshot, catProv.Hash, regProv.Hash); err == nil && c != nil {
+			d := &Data{Catalog: catProv, Registry: regProv, catalog: c, registry: r, setFile: setFile,
+				loaded: map[string]bool{}, selected: map[string]Selected{}}
+			d.Catalog.CombinedHash = combinedHash(d.Catalog.Hash, nil)
+			d.Registry.CombinedHash = combinedHash(d.Registry.Hash, nil)
+			return d, nil
+		}
+	}
+
 	// The base data are checked before overlays, so a fault in the released data is
 	// reported as the base's, not as an overlay's.
 	c, problems := dataset.CheckCatalog(cat.files)
@@ -135,6 +147,7 @@ func Open(o Options) (*Data, error) {
 			return nil, refuse("the catalog with overlays "+strings.Join(o.CatalogOverlays, ", "), problems)
 		}
 	}
+	stated := map[string]string{} // set and coefficient identity -> the overlay that stated it
 	for _, dir := range o.RegistryOverlays {
 		ov, err := readOverlay(dir, registryOverlayRules())
 		if err != nil {
@@ -146,6 +159,16 @@ func Open(o Options) (*Data, error) {
 		}
 		if err := checkSetLevelFields(r, or); err != nil {
 			return nil, err
+		}
+		for _, stem := range sortedKeys(or.Sets) {
+			for _, e := range or.Sets[stem].Coefficients {
+				id := stem + ": " + coefficientID(e)
+				if prev, ok := stated[id]; ok {
+					return nil, fmt.Errorf("registry overlays %s and %s both state %s; a run reads one "+
+						"value of an entry, so pass the one it should read", prev, dir, id)
+				}
+				stated[id] = dir
+			}
 		}
 		applyRegistryOverlay(r, or)
 		for stem := range or.Sets {

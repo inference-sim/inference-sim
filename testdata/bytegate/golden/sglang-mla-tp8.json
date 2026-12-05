@@ -1614,6 +1614,7 @@
         },
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.9472974654707285,
+        "decode_step_mean_ms": 9.968060606060606,
         "engine_admissions": 10,
         "gateway_queue_delay_mean_ms": 0,
         "gateway_queue_delay_p90_ms": 0,

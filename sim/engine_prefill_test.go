@@ -1,0 +1,190 @@
+package sim
+
+import (
+	"math"
+	"testing"
+
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+)
+
+func prefillOf(t *testing.T, r interface {
+	PrefillTokens(int, []int) (int, error)
+}, decoding int, waiting ...int) int {
+	t.Helper()
+	n, err := r.PrefillTokens(decoding, waiting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// vLLM's scheduler fills the budget the decoding requests leave with the waiting prompts, in turn,
+// and the step carries both.
+func TestPrefillRuleOfVLLMFillsTheBudgetTheDecodesLeave(t *testing.T) {
+	r, err := NewPrefillRule(vllmEngine(t, 256, 4096, 100)) // max_num_batched_tokens 512
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		decoding int
+		waiting  []int
+		want     int
+	}{
+		{0, []int{100, 100, 100}, 300}, // all fit
+		{0, []int{300, 300}, 512},      // the budget, one chunked
+		{100, []int{300, 300}, 412},    // 512 minus a decode token each
+		{200, []int{100}, 100},         // a short prompt takes only itself
+		{250, []int{300}, 262},         // what 250 decodes leave
+	} {
+		if got := prefillOf(t, r, tc.decoding, tc.waiting...); got != tc.want {
+			t.Errorf("decoding %d, waiting %v: %d prompt tokens, want %d", tc.decoding, tc.waiting, got, tc.want)
+		}
+	}
+	if mixes, err := r.MixesDecode(); err != nil || !mixes {
+		t.Errorf("vLLM chunked prefill carries the decoding requests with the prompt: %v, %v", mixes, err)
+	}
+}
+
+// SGLang runs prefill and decode as separate steps unless mixed chunking is on, and fills a prefill step
+// up to its prefill budget (the chunk size here) whatever is decoding.
+func TestPrefillRuleOfSGLangSeparatesPrefillFromDecodeUnlessMixed(t *testing.T) {
+	for _, mixed := range []bool{false, true} {
+		cfg := sglangConfig(200000, 64)
+		cfg.IsMixedChunk = mixed
+		r, err := NewPrefillRule(sglangEngineOf(t, cfg, 100))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := prefillOf(t, r, 8, 100, 100, 100); got != 300 {
+			t.Errorf("mixed=%v: three 100-token prompts beside 8 decodes: %d prompt tokens, want 300", mixed, got)
+		}
+		// Two long prompts fill the chunk; with mixed chunking the 8 decodes take their tokens from
+		// it, and the remainder is cut to a whole page (16 tokens): 512 - 8 = 504 -> 496.
+		want := 512
+		if mixed {
+			want = 496
+		}
+		if got := prefillOf(t, r, 8, 400, 400); got != want {
+			t.Errorf("mixed=%v: two 400-token prompts: %d prompt tokens, want %d", mixed, got, want)
+		}
+		got, err := r.MixesDecode()
+		if err != nil || got != mixed {
+			t.Errorf("mixed=%v: MixesDecode = %v, %v", mixed, got, err)
+		}
+	}
+}
+
+// ctxPriced prices a step by its tokens and by the context its requests carry, as a kernel does.
+type ctxPriced struct{ base, perTok, perCtx float64 }
+
+func (p ctxPriced) StepTime(b engine.Batch) engine.Duration {
+	ctx := 0
+	for _, r := range b.Reqs {
+		ctx += r.Computed
+	}
+	return engine.Duration(p.base + p.perTok*float64(b.Tokens()) + p.perCtx*float64(ctx))
+}
+
+func within(got, lo, hi float64) bool { return got >= lo && got <= hi }
+
+// The step price is the engine's own: a decode-only step is priced for its decodes and their context, a
+// mixed step adds the prompt's tokens, and a prompt with a cached prefix adds the context it reads.
+func TestStepPricerReadsTheEnginesOwnPrice(t *testing.T) {
+	const base, perTok, perCtx = 2000.0, 20.0, 3.0
+	e := pricedEngine(t, 400, ctxPriced{base, perTok, perCtx})
+	sp, err := NewStepPricer(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	us := func(decoding, dctx, ptok, pctx int) float64 {
+		s, err := sp.StepSeconds(decoding, dctx, ptok, pctx)
+		if err != nil {
+			t.Fatalf("(%d, %d, %d, %d): %v", decoding, dctx, ptok, pctx, err)
+		}
+		return s * 1e6
+	}
+	// Decode only: 8 decodes of context 100, to within the few tokens a decode is past its prompt.
+	dec := us(8, 100, 0, 0)
+	if lo, hi := base+perTok*8+perCtx*8*96, base+perTok*8+perCtx*8*108; !within(dec, lo, hi) {
+		t.Errorf("decode-only step %.0f us, want between %.0f and %.0f", dec, lo, hi)
+	}
+	// A prompt of 100 tokens beside them adds its tokens and (no prefix) no context.
+	mixed := us(8, 100, 100, 0)
+	if d := mixed - dec; !within(d, perTok*100-perCtx*40, perTok*100+perCtx*40) {
+		t.Errorf("a 100-token prompt added %.0f us, want about %.0f", d, perTok*100)
+	}
+	// With 64 tokens of prior context, held by the cache in whole blocks of 16, the prompt reads it.
+	prefixed := us(8, 100, 100, 64) - mixed
+	if !within(prefixed, perCtx*48, perCtx*80) {
+		t.Errorf("64 tokens of prefix context added %.0f us, want about %.0f", prefixed, perCtx*64)
+	}
+	// No decodes: the prefill-only step.
+	only := us(0, 0, 100, 0)
+	if !within(only, base+perTok*100-1, base+perTok*100+1) {
+		t.Errorf("prefill-only step %.0f us, want %.0f", only, base+perTok*100)
+	}
+	if _, err := sp.StepSeconds(0, 0, 0, 0); err == nil {
+		t.Error("an empty step was priced")
+	}
+}
+
+// Once the scheduler has formed one step, the engine's price of any other shape of the same kind is
+// asked of the twin directly, at exactly the shape asked (the scheduler's own step carries the
+// context a request happens to have reached, a few tokens off), and a prompt longer than any the
+// scheduler has formed is still put to it, which refuses what the engine's context cannot hold.
+func TestStepPricerPricesAskedShapesExactlyAfterOneStep(t *testing.T) {
+	const base, perTok, perCtx = 2000.0, 20.0, 3.0
+	e := pricedEngine(t, 400, ctxPriced{base, perTok, perCtx})
+	sp, err := NewStepPricer(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sp.StepSecondsPacked(8, 100, 1, 100, 0); err != nil {
+		t.Fatal(err)
+	}
+	s, err := sp.StepSecondsPacked(6, 200, 2, 64, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := base + perTok*float64(6+2*64) + perCtx*float64(6*200+2*32)
+	if got := s * 1e6; math.Abs(got-want) > 1e-6 {
+		t.Errorf("a step of 6 decodes at context 200 and 2 prompts of 64 after 32: %.3f us, want exactly %.3f", got, want)
+	}
+	if _, err := sp.StepSecondsPacked(8, 100, 1, 1<<20, 0); err == nil {
+		t.Error("a prompt far longer than any formed was priced without the scheduler's refusal")
+	}
+}
+
+// The direct price and the scheduler-formed price of one shape agree to within 1e-3. They are not
+// equal: the scheduler's step carries the context each request has reached (a token or two off the
+// one asked), and the direct one the context asked. estimate is an approximate form, and the
+// deviation is of that order; the error against replay does not change.
+func TestStepPricerDirectAndSchedulerPricesAgree(t *testing.T) {
+	const base, perTok, perCtx = 2000.0, 20.0, 0.1
+	price := ctxPriced{base, perTok, perCtx}
+	shapes := [][5]int{{8, 100, 1, 100, 0}, {6, 200, 2, 64, 32}, {4, 150, 0, 0, 0}, {0, 0, 1, 90, 0}, {8, 120, 1, 80, 16}}
+	warm, err := NewStepPricer(pricedEngine(t, 400, price))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := warm.StepSecondsPacked(8, 100, 1, 100, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range shapes {
+		cold, err := NewStepPricer(pricedEngine(t, 400, price))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := cold.StepSecondsPacked(s[0], s[1], s[2], s[3], s[4])
+		if err != nil {
+			t.Fatalf("scheduler-formed %v: %v", s, err)
+		}
+		b, err := warm.StepSecondsPacked(s[0], s[1], s[2], s[3], s[4])
+		if err != nil {
+			t.Fatalf("direct %v: %v", s, err)
+		}
+		if math.Abs(a-b) > 1e-3*a {
+			t.Errorf("shape %v: scheduler-formed %.1f us, direct %.1f us, more than 1e-3 apart", s, a*1e6, b*1e6)
+		}
+	}
+}

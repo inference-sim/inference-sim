@@ -1,0 +1,481 @@
+package cmd
+
+// Behavioural contract of `blis estimate` (design SIM-24 to SIM-27, DEV-16, §8.12), driven through
+// the real command tree. Each leg re-execs this test binary as a `blis` invocation, as
+// kernel_backend_cli_test.go does, so a logrus.Fatalf is a non-zero exit with its cause on stderr.
+//
+//	P1 parity: for the same inputs estimate and run resolve the same deployment (equal input,
+//	   engine, data and resolutions sections) and refuse an invalid input with the same cause.
+//	P2 shape: an estimate Result names its evaluator, has no section for a request, and states
+//	   only registry figures; a run's Result has the rows.
+//	P3 coverage: a regime with no reduced form is answered by the timed form, which is run's own
+//	   event loop, so its figures equal run's; the Result names the regime and the path.
+//	P4 laws (E1, E3, E4 of lane INV, on the command's output): Little's law, the capacity bound,
+//	   and more clients never lowering the throughput or shortening a latency.
+//	P5 determinism: the same inputs give the same Result outside runtime.
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
+)
+
+const estimateLegEnv = "BLIS_ESTIMATE_LEG"
+
+// TestEstimateLeg is the re-exec target: it runs the command line the parent put in the
+// environment and exits with the command's status.
+func TestEstimateLeg(t *testing.T) {
+	line := os.Getenv(estimateLegEnv)
+	if line == "" {
+		t.Skip("a leg of the estimate tests")
+	}
+	rootCmd.SetArgs(strings.Split(line, "\x1f"))
+	if err := rootCmd.Execute(); err != nil {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// blisLeg runs `blis <command> <args...>` and returns its stdout, stderr and exit error.
+func blisLeg(t *testing.T, command string, args ...string) (string, string, error) {
+	t.Helper()
+	scenarios, catalog, registry := kernelRepos(t)
+	all := append([]string{command, "--scenarios", scenarios, "--catalog", catalog, "--registry", registry,
+		"--defaults-filepath", "../defaults.yaml"}, args...)
+	c := exec.Command(os.Args[0], "-test.run=^TestEstimateLeg$")
+	c.Env = append(os.Environ(), estimateLegEnv+"="+strings.Join(all, "\x1f"))
+	var out, errb bytes.Buffer
+	c.Stdout, c.Stderr = &out, &errb
+	err := c.Run()
+	return out.String(), errb.String(), err
+}
+
+const (
+	estDenseScenario = "gpt-oss-120b-h100-fp4-vllm-tp2.yaml"
+	estFixedLengths  = "--prompt-tokens=512 --prompt-tokens-stdev=0 --prompt-tokens-min=512 --prompt-tokens-max=512 " +
+		"--output-tokens=64 --output-tokens-stdev=0 --output-tokens-min=64 --output-tokens-max=64"
+)
+
+func estClosedLoop(c int, extra ...string) []string {
+	a := []string{"--scenario", estDenseScenario, "--concurrency", strconv.Itoa(c), "--num-requests", strconv.Itoa(8 * c)}
+	a = append(a, strings.Fields(estFixedLengths)...)
+	return append(a, extra...)
+}
+
+func legResult(t *testing.T, command string, args []string) *result.Result {
+	t.Helper()
+	out, errs, err := blisLeg(t, command, args...)
+	if err != nil {
+		t.Fatalf("blis %s %v: %v\n%s", command, args, err, errs)
+	}
+	return parseResult(t, out)
+}
+
+func estFigure(t *testing.T, r *result.Result, id string) float64 {
+	t.Helper()
+	f, ok := r.Metrics[id]
+	if !ok {
+		t.Fatalf("the Result states no %s", id)
+	}
+	return f.Value
+}
+
+func asJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// P1: the same inputs resolve to the same deployment in run and in estimate.
+func TestEstimateResolvesTheInputsRunResolves(t *testing.T) {
+	for _, args := range [][]string{
+		estClosedLoop(4),
+		estClosedLoop(2, "--num-instances", "2"),
+		append([]string{"--scenario", "minimax-m2.5-b200-fp4-vllm-tp2-ep4-dp2.yaml", "--concurrency", "2", "--num-requests", "8"}, strings.Fields(estFixedLengths)...),
+	} {
+		run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+		for name, pair := range map[string][2]any{
+			"input":       {run.Input, est.Input},
+			"engine":      {run.Engine, est.Engine},
+			"data":        {run.Data, est.Data},
+			"resolutions": {run.Resolutions, est.Resolutions},
+			"revisions":   {run.Revisions, est.Revisions},
+		} {
+			if a, b := asJSON(t, pair[0]), asJSON(t, pair[1]); a != b {
+				t.Errorf("%v: run and estimate disagree on %s:\nrun:      %.400s\nestimate: %.400s", args, name, a, b)
+			}
+		}
+	}
+}
+
+var causeRE = regexp.MustCompile(`level=fatal msg="?(.*?)"?$`)
+
+// fatalCause is the cause a command died with: its last fatal log line.
+func fatalCause(stderr string) string {
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if m := causeRE.FindStringSubmatch(lines[i]); m != nil {
+			return strings.NewReplacer(`\"`, `"`, `\n`, "\n").Replace(m[1])
+		}
+		if strings.Contains(lines[i], "unknown flag") || strings.HasPrefix(lines[i], "Error:") {
+			return lines[i]
+		}
+	}
+	return stderr
+}
+
+// P1: an invalid input is refused with the same cause by both commands.
+func TestEstimateRefusesWhatRunRefusesWithTheSameCause(t *testing.T) {
+	cases := map[string][]string{
+		"no scenario":             {"--scenario", "no-such-scenario.yaml", "--concurrency", "2", "--num-requests", "8"},
+		"concurrency with rate":   append(estClosedLoop(4), "--rate", "5"),
+		"negative requests":       {"--scenario", estDenseScenario, "--concurrency", "2", "--num-requests", "-3"},
+		"a prompt range inverted": {"--scenario", estDenseScenario, "--concurrency", "2", "--num-requests", "8", "--prompt-tokens-min", "900", "--prompt-tokens-max", "100"},
+		"a bad horizon":           append(estClosedLoop(2), "--horizon", "-5"),
+		"unbounded closed loop":   {"--scenario", estDenseScenario, "--concurrency", "2"},
+		"a restated engine knob":  append(estClosedLoop(2), "--total-kv-blocks", "100"),
+		"timeout zero":            append(estClosedLoop(2), "--timeout", "0"),
+	}
+	for name, args := range cases {
+		_, runErr, e1 := blisLeg(t, "run", args...)
+		_, estErr, e2 := blisLeg(t, "estimate", args...)
+		if e1 == nil {
+			t.Fatalf("%s: run accepted the input; the case is not a refusal", name)
+		}
+		if e2 == nil {
+			t.Errorf("%s: run refused (%s) and estimate answered", name, fatalCause(runErr))
+			continue
+		}
+		if a, b := fatalCause(runErr), fatalCause(estErr); a != b {
+			t.Errorf("%s: causes differ\nrun:      %s\nestimate: %s", name, a, b)
+		}
+	}
+}
+
+// P2: the shape of an estimate Result.
+func TestEstimateResultNamesItsEvaluatorAndHasNoRequestSection(t *testing.T) {
+	est := legResult(t, "estimate", estClosedLoop(4))
+	run := legResult(t, "run", estClosedLoop(4))
+	if len(run.RequestRows) == 0 || run.Evaluator != nil {
+		t.Fatalf("a run Result has rows and names no evaluator: rows %d, evaluator %v", len(run.RequestRows), run.Evaluator)
+	}
+	ev := est.Evaluator
+	if ev == nil || ev.Command != "estimate" || ev.Form != result.FormReduced || ev.Regime == "" || ev.Path == "" {
+		t.Fatalf("estimate names its evaluator, form, regime and path: %+v", ev)
+	}
+	if est.RequestRows != nil {
+		t.Errorf("an estimate has no section for a request, got %d rows", len(est.RequestRows))
+	}
+	if len(est.Metrics) == 0 {
+		t.Fatal("an estimate states figures")
+	}
+	for id := range est.Metrics {
+		if _, ok := run.Metrics[id]; !ok {
+			t.Errorf("estimate states %s, which run does not: a figure is a registry identifier both share", id)
+		}
+	}
+	if est.Requests.Generated != run.Requests.Generated || est.Requests.Completed != run.Requests.Completed {
+		t.Errorf("request counts: estimate %+v, run %+v", est.Requests, run.Requests)
+	}
+	if p := est.Validate(); !p.OK() {
+		t.Errorf("the Result does not validate: %v", p)
+	}
+}
+
+// P3: a regime the reduced form does not model is answered by the instances' own event loop, so
+// its aggregates are run's, and the Result names the regime.
+func TestEstimateAnswersAnUnmodelledRegimeByTheTimedForm(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		regme string
+	}{
+		{"two instances behind the router", estClosedLoop(4, "--num-instances", "2"), "instances"},
+		{"an open loop", append([]string{"--scenario", estDenseScenario, "--rate", "20", "--num-requests", "24"}, strings.Fields(estFixedLengths)...), "open-loop"},
+		{"a disaggregated prefill and decode pair", []string{"--scenarios", "../examplescenarios", "--scenario", "glm-5-h200-3p1d-ib.yaml", "--concurrency", "4", "--num-requests", "16",
+			"--prompt-tokens=512", "--prompt-tokens-stdev=0", "--prompt-tokens-min=512", "--prompt-tokens-max=512", "--output-tokens=32", "--output-tokens-stdev=0", "--output-tokens-min=32", "--output-tokens-max=32"}, "instances"},
+	} {
+		est, run := legResult(t, "estimate", tc.args), legResult(t, "run", tc.args)
+		ev := est.Evaluator
+		if ev == nil || ev.Form != result.FormTimed || !strings.Contains(ev.Regime, tc.regme) {
+			t.Errorf("%s: want the timed form naming %q, got %+v", tc.name, tc.regme, ev)
+			continue
+		}
+		if est.RequestRows != nil {
+			t.Errorf("%s: a timed estimate has no section for a request", tc.name)
+		}
+		for id, f := range est.Metrics {
+			if want := run.Metrics[id].Value; math.Abs(f.Value-want) > 1e-9*math.Max(1, math.Abs(want)) {
+				t.Errorf("%s: %s is %g by the timed form and %g by run, which run the same loop", tc.name, id, f.Value, want)
+			}
+		}
+	}
+}
+
+// P4: laws of the command's output over closed loops of growing size (lane INV's E1, E3, E4).
+func TestEstimateObeysLittlesLawCapacityAndMonotonicity(t *testing.T) {
+	var prev *result.Result
+	prevC := 0
+	for _, c := range []int{1, 2, 4, 8, 16, 32} {
+		r := legResult(t, "estimate", estClosedLoop(c))
+		thr, e2e := estFigure(t, r, "request_throughput"), estFigure(t, r, "e2e_mean_ms")/1e3
+		if occ := thr * e2e; occ > float64(c)*(1+1e-6) { // E1: the clients are busy at most all the time
+			t.Errorf("C=%d: throughput x latency = %.3f exceeds the %d clients", c, occ, c)
+		}
+		tpot := estFigure(t, r, "tpot_mean_ms") / 1e3
+		if out := estFigure(t, r, "output_tok_s"); out > float64(c)/tpot*(1+1e-6) { // E3: each client emits at most a token per tpot
+			t.Errorf("C=%d: %.1f output tokens/s exceed %d clients at %.4f s per token", c, out, c, tpot)
+		}
+		if prev != nil { // E4: one more client never lowers throughput nor shortens a latency
+			if a, b := estFigure(t, prev, "output_tok_s"), estFigure(t, r, "output_tok_s"); b < a*(1-1e-9) {
+				t.Errorf("C %d -> %d: throughput fell %.1f -> %.1f", prevC, c, a, b)
+			}
+			for _, id := range []string{"ttft_mean_ms", "tpot_mean_ms"} {
+				if a, b := estFigure(t, prev, id), estFigure(t, r, id); b < a*(1-1e-9) {
+					t.Errorf("C %d -> %d: %s fell %.3f -> %.3f", prevC, c, id, a, b)
+				}
+			}
+		}
+		prev, prevC = r, c
+	}
+}
+
+// P5: the same inputs give the same Result, outside the runtime block.
+func TestEstimateIsDeterministic(t *testing.T) {
+	norm := func(r *result.Result) string { r.Runtime = nil; return asJSON(t, r) }
+	a, b := legResult(t, "estimate", estClosedLoop(8)), legResult(t, "estimate", estClosedLoop(8))
+	if norm(a) != norm(b) {
+		t.Errorf("two estimates of the same inputs differ")
+	}
+	_ = fmt.Sprint
+}
+
+// P3 for a replayed source: estimate takes a trace, and answers it by replay's own event loop, so
+// its aggregates are replay's; it names the timed form and states no section for a request.
+func TestEstimateOfATraceAnswersWhatReplayAnswers(t *testing.T) {
+	prefix := t.TempDir() + "/tr"
+	if _, errs, err := blisLeg(t, "run", append(estClosedLoop(4), "--trace-output", prefix)...); err != nil {
+		t.Fatalf("exporting the trace: %v\n%s", err, errs)
+	}
+	args := []string{"--scenario", estDenseScenario, "--trace-header", prefix + ".yaml", "--trace-data", prefix + ".csv"}
+	rep, est := legResult(t, "replay", args), legResult(t, "estimate", args)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormTimed || !strings.Contains(ev.Regime, "arrival") {
+		t.Fatalf("a trace of recorded arrivals is answered by the timed form, naming why: %+v", ev)
+	}
+	if est.RequestRows != nil || len(rep.RequestRows) == 0 {
+		t.Errorf("rows: estimate %d, replay %d", len(est.RequestRows), len(rep.RequestRows))
+	}
+	for id, f := range est.Metrics {
+		if want := rep.Metrics[id].Value; math.Abs(f.Value-want) > 1e-9*math.Max(1, math.Abs(want)) {
+			t.Errorf("%s: estimate %g, replay %g", id, f.Value, want)
+		}
+	}
+	if a, b := asJSON(t, rep.Input.Deployment), asJSON(t, est.Input.Deployment); a != b {
+		t.Errorf("the trace's deployment resolves differently in replay and estimate")
+	}
+}
+
+// SIM-24: estimate takes a generated source and a trace; an agentic descriptor, two sources and no
+// source are refused with the cause every command gives.
+func TestEstimateRefusesTheSourcesItDoesNotTake(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"t.yaml", "t.csv"} {
+		if err := os.WriteFile(dir+"/"+f, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	both := append(estClosedLoop(2), "--trace-header", dir+"/t.yaml", "--trace-data", dir+"/t.csv")
+	_, errs, err := blisLeg(t, "estimate", both...)
+	if err == nil || !strings.Contains(errs, errTwoSources.Error()) {
+		t.Errorf("a generated source and a trace are two sources: err %v\n%s", err, errs)
+	}
+}
+
+// writePhasedTrace writes a trace in the shape of a benchmark client's: a warm-up phase of
+// copies of request 0 (its prompt in the prefix cache) under a gate of conc, then the measured
+// phase under the same gate, requests of varied lengths.
+func writePhasedTrace(t *testing.T, conc, n int, primed bool) (header, data string) {
+	t.Helper()
+	dir := t.TempDir()
+	cols := "request_id,client_id,tenant_id,slo_class,session_id,round_index,prefix_group,prefix_length,streaming,input_tokens,output_tokens," +
+		"text_tokens,image_tokens,audio_tokens,video_tokens,reason_ratio,model,deadline_us,arrival_time_us,first_chunk_time_us,last_chunk_time_us,status,think_time_us,phase\n"
+	var b strings.Builder
+	b.WriteString(cols)
+	row := func(id, session, group string, plen, in, out int, phase string) {
+		fmt.Fprintf(&b, "%s,bench,,,%s,0,%s,%d,true,%d,%d,0,0,0,0,0,,0,0,0,0,ok,,%s\n", id, session, group, plen, in, out, phase)
+	}
+	in := func(i int) int { return 400 + 17*(i%11) }
+	out := func(i int) int { return 40 + 3*(i%7) }
+	h := "trace_version: 4\ntime_unit: microseconds\nmode: generated\n"
+	if primed {
+		h += fmt.Sprintf("phases:\n  - name: warmup\n    concurrency: %d\n  - name: main\n    start: after_drain\n    concurrency: %d\n", conc, conc)
+		for j := 0; j < 2*conc; j++ {
+			row(fmt.Sprint(n+j), fmt.Sprintf("warmup-%d", j), "p0", in(0), 0, out(0), "warmup")
+		}
+	}
+	for i := 0; i < n; i++ {
+		phase := ""
+		if primed {
+			phase = "main"
+		}
+		row(fmt.Sprint(i), fmt.Sprintf("main-%d", i), "", 0, in(i), out(i), phase)
+	}
+	header, data = dir+"/t.yaml", dir+"/t.csv"
+	if err := os.WriteFile(header, []byte(h), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(data, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return header, data
+}
+
+// SIM-28 and DEV-16 for a trace: a benchmark client's trace (a closed loop of one-round sessions,
+// with or without a warm-up phase before the measured one) is read by its statistics and answered
+// by the reduced form, whose throughput and decode time agree with replay's within a few percent.
+func TestEstimateReadsATraceByItsStatistics(t *testing.T) {
+	for _, primed := range []bool{false, true} {
+		h, d := writePhasedTrace(t, 8, 160, primed)
+		mode := []string{"--session-mode", "closed-loop", "--concurrent-sessions", "8", "--total-sessions", "160"}
+		if primed {
+			mode = []string{"--session-mode", "fixed"}
+		}
+		args := append([]string{"--scenario", estDenseScenario, "--trace-header", h, "--trace-data", d}, mode...)
+		rep, est := legResult(t, "replay", args), legResult(t, "estimate", args)
+		ev := est.Evaluator
+		if ev == nil || ev.Form != result.FormReduced || ev.Statistics["requests"] != 160 {
+			t.Fatalf("primed=%v: a closed-loop trace is answered by the reduced form from its 160 measured requests: %+v", primed, ev)
+		}
+		if est.RequestRows != nil || est.Requests.Generated != rep.Requests.Generated {
+			t.Errorf("primed=%v: estimate counts %d requests, replay %d (a warm-up phase's are requests too)", primed, est.Requests.Generated, rep.Requests.Generated)
+		}
+		for _, id := range []string{"output_tok_s", "request_throughput", "tpot_mean_ms", "e2e_mean_ms"} {
+			a, b := estFigure(t, rep, id), estFigure(t, est, id)
+			if math.Abs(b/a-1) > 0.10 {
+				t.Errorf("primed=%v: %s is %.3f by estimate and %.3f by replay (more than 10 percent apart)", primed, id, b, a)
+			}
+		}
+		if primed && est.Window.StartUs <= 0 {
+			t.Errorf("the measured phase starts after the warm-up drains, got window start %d", est.Window.StartUs)
+		}
+		// Shuffling the file's records changes no statistic (SIM-28): the same Result either way.
+		reversed := reverseRecords(t, d)
+		args2 := append([]string{"--scenario", estDenseScenario, "--trace-header", h, "--trace-data", reversed}, mode...)
+		if a, b := asJSON(t, est.Evaluator.Statistics), asJSON(t, legResult(t, "estimate", args2).Evaluator.Statistics); a != b {
+			t.Errorf("primed=%v: the statistics depend on the order of the records:\n%s\n%s", primed, a, b)
+		}
+	}
+}
+
+// reverseRecords writes the data file with its records in the opposite order.
+func reverseRecords(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	out := []string{lines[0]}
+	for i := len(lines) - 1; i >= 1; i-- {
+		out = append(out, lines[i])
+	}
+	p := path + ".rev.csv"
+	if err := os.WriteFile(p, []byte(strings.Join(out, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// SIM-24: estimate takes the agentic corpus replay takes, and answers it by replay's own event
+// loop until the reduced form reads such a source, so its aggregates are replay's.
+func TestEstimateTakesAnAgenticCorpusAndAnswersItByTheTimedForm(t *testing.T) {
+	args := []string{"--scenarios", "../testdata/scenarios", "--scenario", "deepseek-v4.1-flash-h100-tp8-dspark5.yaml",
+		"--speculative-acceptance-rate", "0.502", "--agentic-scenario", "inferencex-agentx-mvp", "--corpus", agentXSlice,
+		"--corpus-sha256", agentXSliceSHA(t), "--benchmark-duration", "900s", "--concurrency", "3", "--max-context-length", "max_model_len"}
+	rep, est := legResult(t, "replay", args), legResult(t, "estimate", args)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormTimed || !strings.Contains(ev.Regime, "agentic") {
+		t.Fatalf("an agentic corpus is answered by the timed form, naming it: %+v", est.Evaluator)
+	}
+	if est.RequestRows != nil || len(rep.RequestRows) == 0 {
+		t.Errorf("rows: estimate %d, replay %d", len(est.RequestRows), len(rep.RequestRows))
+	}
+	for id, f := range est.Metrics {
+		if want := rep.Metrics[id].Value; math.Abs(f.Value-want) > 1e-9*math.Max(1, math.Abs(want)) {
+			t.Errorf("%s: estimate %g, replay %g", id, f.Value, want)
+		}
+	}
+}
+
+// The ablations of the design (the paper's measurement of what each part buys) are set in the
+// environment, never by an option: each answers by the reduced form, the unset variable is the
+// design, a fitted law stays near the kernel it was fitted to, and an unknown name is refused.
+func TestEstimateAblationsAnswerAndTheDefaultIsTheDesign(t *testing.T) {
+	args := estClosedLoop(8)
+	base := legResult(t, "estimate", args)
+	for _, abl := range []string{"no-summary", "no-station", "no-wave", "fitted-law", "no-summary,no-wave"} {
+		t.Setenv(ablationEnv, abl)
+		r := legResult(t, "estimate", args)
+		if r.Evaluator == nil || r.Evaluator.Form != result.FormReduced {
+			t.Errorf("%s: the form is %+v", abl, r.Evaluator)
+			continue
+		}
+		if abl == "fitted-law" {
+			for _, id := range []string{"tpot_mean_ms", "output_tok_s"} {
+				if a, b := estFigure(t, base, id), estFigure(t, r, id); math.Abs(b/a-1) > 0.3 {
+					t.Errorf("fitted law: %s %g against the kernel's %g", id, b, a)
+				}
+			}
+		}
+	}
+	t.Setenv(ablationEnv, "")
+	if a, b := asJSON(t, base.Metrics), asJSON(t, legResult(t, "estimate", args).Metrics); a != b {
+		t.Errorf("the unset variable is not the design")
+	}
+	t.Setenv(ablationEnv, "no-such-part")
+	if _, errs, err := blisLeg(t, "estimate", args...); err == nil || !strings.Contains(errs, "not an ablation") {
+		t.Errorf("an unknown ablation is refused by name: %v %s", err, errs)
+	}
+}
+
+// A speculating pool takes the reduced form: its steps emit 1 + alpha K tokens on average, and
+// estimate's time per token and throughput stay near run's on the shipped MTP example.
+func TestEstimateAnswersASpeculatingPoolByTheReducedForm(t *testing.T) {
+	args := []string{"--scenarios", "../examplescenarios", "--scenario", "deepseek-v4-pro-b300-fp4-vllm-tp4-mtp2.yaml", "--concurrency", "16", "--num-requests", "64"}
+	args = append(args, strings.Fields("--prompt-tokens=512 --prompt-tokens-stdev=0 --prompt-tokens-min=512 --prompt-tokens-max=512 --output-tokens=128 --output-tokens-stdev=0 --output-tokens-min=128 --output-tokens-max=128")...)
+	run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
+		t.Fatalf("a speculating pool is answered by the reduced form: %+v", est.Evaluator)
+	}
+	for id, tol := range map[string]float64{"tpot_mean_ms": 0.10, "output_tok_s": 0.12} {
+		if a, b := estFigure(t, run, id), estFigure(t, est, id); math.Abs(b/a-1) > tol {
+			t.Errorf("%s: estimate %.4g, run %.4g (more than %.0f percent apart)", id, b, a, 100*tol)
+		}
+	}
+}
+
+// A data-parallel group is one engine: the reduced form answers it, with the group's own summary and
+// lockstep step price, and its figures stay near run's (DEV-16).
+func TestEstimateAnswersADataParallelGroupByTheReducedForm(t *testing.T) {
+	args := append([]string{"--scenario", "minimax-m2.5-b200-fp4-vllm-tp2-ep4-dp2.yaml", "--concurrency", "8", "--num-requests", "64"}, strings.Fields("--prompt-tokens=512 --prompt-tokens-stdev=0 --prompt-tokens-min=512 --prompt-tokens-max=512 --output-tokens=64 --output-tokens-stdev=0 --output-tokens-min=64 --output-tokens-max=64")...)
+	run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
+		t.Fatalf("a data-parallel group is answered by the reduced form: %+v", est.Evaluator)
+	}
+	for id, tol := range map[string]float64{"tpot_mean_ms": 0.08, "output_tok_s": 0.10, "ttft_mean_ms": 0.25} {
+		if a, b := estFigure(t, run, id), estFigure(t, est, id); math.Abs(b/a-1) > tol {
+			t.Errorf("%s: estimate %.4g, run %.4g (more than %.0f percent apart)", id, b, a, 100*tol)
+		}
+	}
+}

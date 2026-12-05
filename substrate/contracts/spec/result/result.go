@@ -76,6 +76,11 @@ type Result struct {
 	// unless RerunOf is set.
 	RevisionChanges []RevisionChange `yaml:"revision_changes,omitempty"`
 
+	// Evaluator names the evaluator that made the figures when it is not the event loop's exact
+	// form: blis estimate states its form, its regime and its path here (design SIM-27, §8.12). A
+	// Result of blis run or blis replay states none, and an absent evaluator is the exact form.
+	Evaluator *Evaluator `yaml:"evaluator,omitempty"`
+
 	// Estimate states how many replications the figures come from and whether they carry an
 	// interval (DEV-11, design §8.8).
 	Estimate Estimate `yaml:"estimate"`
@@ -120,6 +125,38 @@ type Result struct {
 	// clock. Determinism and round-trip comparisons skip it.
 	Runtime *Runtime `yaml:"runtime,omitempty"`
 }
+
+// The forms of an Evaluator.
+const (
+	// FormReduced is the estimate evaluator's reduced, queueing form of a pool.
+	FormReduced = "reduced"
+	// FormTimed is the estimate evaluator's answer by the instances' own event loop, for a regime the
+	// reduced form does not model: the same loop run uses, with no section for a request.
+	FormTimed = "timed"
+)
+
+// Evaluator is the evaluator of a Result made by blis estimate (design SIM-27, §8.12). It names
+// the command, the form that answered, the regime of the deployment and workload and the path
+// that regime took, the statistics it reduced the workload to (SIM-28) and the engine's summary of
+// how it schedules (SIM-30). The Result has no section for a request: a per-request section is
+// never made from aggregates.
+type Evaluator struct {
+	Command string `yaml:"command"`
+	Form    string `yaml:"form"`
+	// Regime names what the deployment and the workload are, in words (for example "one vllm
+	// instance under a closed loop of clients"), and Path how it was answered.
+	Regime string `yaml:"regime"`
+	Path   string `yaml:"path"`
+	// Statistics are the workload's reduced statistics (SIM-28), by name; Summary is the engine's
+	// summary of its schedule (SIM-30), by name. Both are absent where the form reduces nothing.
+	Statistics map[string]float64 `yaml:"statistics,omitempty"`
+	Summary    map[string]float64 `yaml:"summary,omitempty"`
+	// PerRequest says the Result has no section for a request.
+	PerRequest string `yaml:"per_request"`
+}
+
+// NoPerRequestStatement is Evaluator.PerRequest.
+const NoPerRequestStatement = "absent: the evaluator answers the aggregates and simulates no section for a request"
 
 // NoIntervalStatement is Estimate.NoInterval for one replication.
 const NoIntervalStatement = "one replication: the figures are point estimates with no interval, so the randomness of the workload is not covered"
