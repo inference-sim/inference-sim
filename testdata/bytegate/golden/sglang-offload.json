@@ -1019,6 +1019,15 @@
         }
       },
       {
+        "field": "scenario.pools.colocated.engine.hicache_copy_rate",
+        "value": "the registry's cpu_dram tier rates",
+        "source": {
+          "kind": "document",
+          "document": "scenario",
+          "field": "engine.hicache_copy_rate"
+        }
+      },
+      {
         "field": "scenario.pools.colocated.engine.sequence_parallel_moe",
         "value": "false",
         "source": {
@@ -2297,6 +2306,14 @@
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
+        "substitutions": [
+          {
+            "priced": "the registry's cpu_dram tier rates",
+            "reason": "the registry's cpu_dram rates were measured on vLLM's swap_blocks over contiguous blocks of 1 MiB and more; HiCache copies a page at a time per layer (mem_cache/l2_transfer.py, pool_host/mha.py), whose rate has no measurement in the registry, so a load-back or a backup is priced faster than it runs",
+            "setting": "hicache_copy_rate",
+            "stated": "SGLang's HiCache copy (io backend kernel, the pool's page layout)"
+          }
+        ],
         "total": 176
       }
     }
@@ -2326,6 +2343,13 @@
       "setting": "expert_parallel_width",
       "pool": "colocated",
       "engine": "1"
+    },
+    {
+      "setting": "hicache_copy_rate",
+      "pool": "colocated",
+      "host": "SGLang's HiCache copy (io backend kernel, the pool's page layout)",
+      "engine": "the registry's cpu_dram tier rates",
+      "reason": "the registry's cpu_dram rates were measured on vLLM's swap_blocks over contiguous blocks of 1 MiB and more; HiCache copies a page at a time per layer (mem_cache/l2_transfer.py, pool_host/mha.py), whose rate has no measurement in the registry, so a load-back or a backup is priced faster than it runs"
     },
     {
       "setting": "sequence_parallel_moe",

@@ -200,8 +200,25 @@ func Pool(in PoolInput) (*plan.Lowered, error) {
 	if err != nil {
 		return nil, err
 	}
-	return LowerWithDraft(&res.Args, in.Model, in.Draft, in.Chip)
+	out, err := LowerWithDraft(&res.Args, in.Model, in.Draft, in.Chip)
+	if err != nil {
+		return nil, err
+	}
+	if in.Deployment != nil {
+		if o := in.Deployment.PoolOffload(in.PoolIndex); o != nil && len(o.Tiers) > 0 {
+			// HiCache's host tier is run by the engine; its copies are priced at the registry's tier rates.
+			out.Overrides = append(out.Overrides, plan.Override{Field: "hicache_copy_rate", Requested: "SGLang's HiCache copy (io backend " + res.Args.HicacheIoBackend + ", the pool's page layout)",
+				Resolved: "the registry's " + o.Tiers[0].Device + " tier rates", Reason: hicacheCopyReason})
+		}
+	}
+	return out, nil
 }
+
+// hicacheCopyReason is why a host-tier copy is priced as the registry's tier rate: the rate is a
+// payload rate measured on vLLM's swap_blocks over large contiguous blocks, while SGLang's HiCache
+// copies KV a page at a time per layer, which sustains a lower rate that no measurement here states.
+const hicacheCopyReason = "the registry's cpu_dram rates were measured on vLLM's swap_blocks over contiguous blocks of 1 MiB and more; " +
+	"HiCache copies a page at a time per layer (mem_cache/l2_transfer.py, pool_host/mha.py), whose rate has no measurement in the registry, so a load-back or a backup is priced faster than it runs"
 
 // Lower is Pool over arguments already resolved, for a pool with no separate drafter checkpoint.
 func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Lowered, error) {
