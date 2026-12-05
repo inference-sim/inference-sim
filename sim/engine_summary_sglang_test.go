@@ -2,6 +2,7 @@ package sim
 
 import (
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -80,7 +81,7 @@ func TestSGLangSummaryDoesNotDependOnTheStepPrice(t *testing.T) {
 	l := engine.ClosedLoad{Clients: 12, Requests: 96, PromptTokens: []int{100, 140}, OutputTokens: []int{150, 90}}
 	want := sglangTwinSummary(t, sglangEngine(t, 20000, 8, 100), l, false)
 	for _, price := range []int64{9, 4000} {
-		if got := sglangTwinSummary(t, sglangEngine(t, 20000, 8, price), l, false); got != want {
+		if got := sglangTwinSummary(t, sglangEngine(t, 20000, 8, price), l, false); !reflect.DeepEqual(got, want) {
 			t.Errorf("price %d us: %+v, want %+v", price, got, want)
 		}
 	}

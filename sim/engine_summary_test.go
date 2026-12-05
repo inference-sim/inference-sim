@@ -2,6 +2,7 @@ package sim
 
 import (
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -82,7 +83,7 @@ func TestSummarizeScheduleDoesNotDependOnTheStepPrice(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if direct != want {
+		if !reflect.DeepEqual(direct, want) {
 			t.Errorf("price %d us: %+v, want %+v", price, direct, want)
 		}
 	}
@@ -243,7 +244,7 @@ func TestSummarizeEngineWithHostDelaysUsesThePricedTwin(t *testing.T) {
 		t.Fatal(err)
 	}
 	stub, err := SummarizeEngine(pricedEngine(t, 40, tokenPriced{50, 1}), l)
-	if err != nil || stub != zero {
+	if err != nil || !reflect.DeepEqual(stub, zero) {
 		t.Errorf("a load with no delay summarized differently at another price: %+v and %+v (%v)", zero, stub, err)
 	}
 	d := l
@@ -252,7 +253,7 @@ func TestSummarizeEngineWithHostDelaysUsesThePricedTwin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if withHost == zero {
+	if reflect.DeepEqual(withHost, zero) {
 		t.Errorf("host delays of tens of milliseconds left the KV-bound summary unchanged: %+v", zero)
 	}
 	if l.Key() == d.Key() {

@@ -91,6 +91,13 @@ func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (eng
 	var p0, p1 int64
 	started := false
 	lastStep := 0
+	ro, isGroup := twin.(engine.RankObserver)
+	var rankRun, rankWait []float64
+	var rankP0, rankP1 []int
+	var imbalance float64
+	if isGroup {
+		rankRun, rankWait = make([]float64, ro.DPRanks()), make([]float64, ro.DPRanks())
+	}
 	// gen.end is the completion count that closes the generation in progress; prevRun and prevPre are
 	// the window's estimates at the last generation's close.
 	var gen struct{ end int }
@@ -110,8 +117,14 @@ func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (eng
 		if inWindow {
 			if !started {
 				started, c0, p0 = true, d.Metrics.CompletedRequests, d.Metrics.PreemptionCount
+				if isGroup {
+					rankP0 = ro.RankPreemptions()
+				}
 			}
 			c1, p1 = d.Metrics.CompletedRequests, d.Metrics.PreemptionCount
+			if isGroup {
+				rankP1 = ro.RankPreemptions()
+			}
 		}
 		if started && early && inWindow && d.Metrics.CompletedRequests >= gen.end && gen.end > 0 {
 			// A generation of Clients completions has closed: the estimate over the window so far is
@@ -134,6 +147,20 @@ func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (eng
 			lastStep = d.stepIdx
 			if inWindow {
 				s := twin.Snapshot()
+				if isGroup {
+					top, sumRun := 0, 0
+					for r := range rankRun {
+						rs := ro.RankSnapshot(r)
+						rankRun[r] += float64(rs.Running)
+						rankWait[r] += float64(rs.Waiting)
+						top, sumRun = max(top, rs.Running), sumRun+rs.Running
+					}
+					if sumRun > 0 {
+						imbalance += float64(top) * float64(len(rankRun)) / float64(sumRun)
+					} else {
+						imbalance++
+					}
+				}
 				running += float64(s.Running)
 				waiting += float64(s.Waiting)
 				sum.Steps++
@@ -149,6 +176,13 @@ func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (eng
 	}
 	sum.PreemptionsPer = float64(p1-p0) / float64(sum.Completed)
 	sum.Running, sum.Waiting = running/float64(sum.Steps), waiting/float64(sum.Steps)
+	if isGroup {
+		sum.Imbalance = imbalance / float64(sum.Steps)
+		for r := range rankRun {
+			sum.Ranks = append(sum.Ranks, engine.RankSummary{Running: rankRun[r] / float64(sum.Steps), Waiting: rankWait[r] / float64(sum.Steps),
+				PreemptionsPer: float64(rankP1[r]-rankP0[r]) / float64(sum.Completed)})
+		}
+	}
 	return sum, nil
 }
 
