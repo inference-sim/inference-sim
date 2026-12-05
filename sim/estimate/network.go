@@ -29,8 +29,6 @@ type network struct {
 	servers int                 // admission servers; zero means no admission queue
 	service float64             // admission service time
 	prefill func(k int) float64 // the prefill path's rate with k there
-	// prefillFlat is a population from which the prefill rate no longer changes; 0 means unknown.
-	prefillFlat int
 }
 
 // netResult is a network's solution.
@@ -144,21 +142,27 @@ func (nw network) solve() netResult {
 		c := nw.servers
 		adm = logQueue(n, func(k int) float64 { return float64(min(k, c)) / nw.service })
 	}
-	admFlat := 0
+	var da []float64
 	if nw.servers > 0 && nw.service > 0 {
-		admFlat = nw.servers
+		da = logConvTail(delay, adm, nw.servers)
+	} else {
+		da = delay // no admission queue: the delay alone
 	}
-	da := logConvTail(delay, adm, admFlat)
-	dp := logConvTail(delay, pre, nw.prefillFlat)
-	ap := logConvTail(adm, pre, nw.prefillFlat)
-	all := logConvTail(da, pre, nw.prefillFlat)
-	logG := all[n]
-	r := netResult{
-		lambda:   math.Exp(all[n-1] - logG),
-		lDelay:   meanAt(delay, ap, logG),
-		lAdmit:   meanAt(adm, dp, logG),
-		lPrefill: meanAt(pre, da, logG),
+	// Only G(n) and G(n-1) of the whole network are needed, each one sum over the engine's
+	// population: O(n). The engine's mean population is a sum of the same terms; the delay's
+	// is Little's lambda Z; the admission queue holds the rest.
+	logGat := func(m int) float64 {
+		s := math.Inf(-1)
+		for k := 0; k <= m; k++ {
+			s = logAdd(s, pre[k]+da[m-k])
+		}
+		return s
 	}
+	logG := logGat(n)
+	r := netResult{lambda: math.Exp(logGat(n-1) - logG)}
+	r.lPrefill = meanAt(pre, da, logG)
+	r.lDelay = r.lambda * nw.z
+	r.lAdmit = math.Max(float64(n)-r.lDelay-r.lPrefill, 0)
 	r.engineMean = func(g func(int) float64) float64 {
 		s := 0.0
 		for k := 1; k <= n; k++ {

@@ -186,3 +186,19 @@ func TestTheTailConvolutionIsTheConvolution(t *testing.T) {
 		}
 	}
 }
+
+// Two clients with no time away are always both at the engine, so each joins a running batch and
+// waits half a step for it: they complete 2 / ((1 + D + 1/2) s) requests a second.
+func TestAClientJoiningARunningBatchWaitsHalfAStep(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests = 2, 20
+	s := 0.01
+	r, err := Solve(l, constPricer(s), Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	D := l.OutputMean - 1
+	if want := 2 / ((1 + D + 0.5) * s); math.Abs(r.State.Lambda-want)/want > 1e-9 {
+		t.Fatalf("rate %g, want %g", r.State.Lambda, want)
+	}
+}

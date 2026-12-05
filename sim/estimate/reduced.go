@@ -182,8 +182,6 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 		z:       l.PreEngine + l.TokenHost + l.CompletionHost,
 		servers: l.AdmissionServers, service: l.AdmissionService,
 		prefill: engineRate,
-		// The rate is constant once both the bound and the packing have stopped growing.
-		prefillFlat: max(int(math.Ceil(bound)), packCap),
 	}
 	r := nw.solve()
 	mm := r.lambda * D * ts
