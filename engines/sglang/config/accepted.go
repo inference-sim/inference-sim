@@ -28,6 +28,7 @@ var acceptedFields = map[string][]any{
 	"load_balance_method":             {"auto", "round_robin", "total_requests", "total_tokens", "follow_bootstrap_room"},
 	"chunked_prefill_size":            nil,
 	"max_running_requests":            nil,
+	"max_total_tokens":                nil,
 	"page_size":                       nil,
 	"schedule_policy":                 nil,
 	"scheduler_recv_interval":         nil,
@@ -58,7 +59,6 @@ var acceptedFields = map[string][]any{
 	// hybrid configurators' calculate_pool_sizes_from_max_tokens, pool_configurator.py:776-780@c4af57ff),
 	// which core/cache TokenCapacity and core/sglang PoolPlan already do. mem_fraction_static still
 	// sets the budget the profiled capacity comes from; the cap only lowers it.
-	"max_total_tokens": nil,
 	// EAGLE3 resolves as EAGLE does: both are is_eagle() and run _handle_eagle_family
 	// (speculative_spec_info.py:104-118, :255-266@297e54fd); NEXTN is renamed EAGLE first. The flag
 	// enable_multi_layer_eagle is read by no resolution step modelled here (it selects the worker,

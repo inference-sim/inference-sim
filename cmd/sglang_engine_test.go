@@ -532,6 +532,36 @@ func TestSGLangScenarioWithAHostKVTierStartsAndRuns(t *testing.T) {
 	}
 }
 
+// A run states max_total_tokens (a server log's max_total_num_tokens) and the pool is that size, never
+// larger than what the memory budget gives: SGLang's user limit caps the profiled capacity
+// (kv_cache_configurator.py _apply_token_constraints, c4af57ff). It was refused as a setting the engine did not model.
+func TestSGLangMaxTotalTokensSizesThePool(t *testing.T) {
+	const name = "glm-5-h200-fp8-sglang-tp8.yaml"
+	pool := func(extra string) int {
+		dir := sglangScenarioCopy(t, name, func(s string) string { return strings.TrimRight(s, "\n") + "\n" + extra })
+		out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1")
+		if err != nil {
+			t.Fatalf("run (%q): %v\n%s", extra, err, lastLines(stderr, 5))
+		}
+		doc := sglangResult(t, out)
+		reports, _ := doc["reports"].(map[string]any)
+		kern, _ := reports["kernel"].(map[string]any)
+		col, _ := kern["colocated"].(map[string]any)
+		mem, _ := col["memory"].(map[string]any)
+		blocks, _ := mem["kv_blocks"].(float64)
+		size, _ := mem["block_size_tokens"].(float64)
+		return int(blocks * size)
+	}
+	full := pool("")
+	capped := pool("      max_total_tokens: 100000\n")
+	if full <= 100000 || capped > 100000 || capped < 100000-128 {
+		t.Errorf("pool %d tokens with no limit and %d with max_total_tokens 100000; want the limit (within a page) under a larger profiled pool", full, capped)
+	}
+	if over := pool("      max_total_tokens: 900000000\n"); over != full {
+		t.Errorf("a limit above the profiled capacity changed the pool: %d, want %d", over, full)
+	}
+}
+
 // Little's law holds in a run with a host tier: a closed loop of C clients with no think time keeps C
 // requests in the system, so the throughput times the mean latency is C (the edges of the window cost
 // a few percent at most). The tier's backups and load-backs are part of every latency, so one that
