@@ -46,6 +46,8 @@ func (r *resolver) handleModelSpecificAdjustments() {
 		r.qwen35Overrides()
 	case r.isMuseSpark():
 		r.museSparkOverrides()
+	case r.isMiniMaxM2():
+		r.miniMaxM2Overrides()
 	case r.isGptOss():
 		r.gptOssOverrides()
 		r.validateGptOssAttentionBackend()
