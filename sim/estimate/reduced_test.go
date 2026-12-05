@@ -107,3 +107,37 @@ func TestALoadOutsideTheFormIsRefusedByField(t *testing.T) {
 		t.Fatal("a load with fewer requests than clients was answered")
 	}
 }
+
+// The admission queue is the machine-repairman queue: one client never waits; with one server and
+// clients that never leave it, a client waits for the n - 1 others; and the wait falls as the
+// clients spend longer away.
+func TestAdmissionWaitIsTheClosedQueuesWait(t *testing.T) {
+	if w := admissionWait(1, 1, 0.01, 1); w != 0 {
+		t.Fatalf("one client waits %g", w)
+	}
+	if w, want := admissionWait(8, 1, 0.01, 1e-12), 7*0.01; math.Abs(w-want)/want > 1e-6 {
+		t.Fatalf("saturated single server: wait %g, want %g", w, want)
+	}
+	if a, b := admissionWait(64, 2, 0.01, 0.1), admissionWait(64, 2, 0.01, 1.0); !(a > b) {
+		t.Fatalf("wait %g with clients away 0.1 s, %g away 1 s", a, b)
+	}
+}
+
+// A slow admission queue holds the throughput at its own capacity, servers over service time, and
+// lengthens the time to first token, while the step it prices stays the engine's.
+func TestASlowAdmissionQueueBindsTheThroughput(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests, l.OutputMean = 64, 640, 64
+	fast, _ := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+	l.AdmissionServers, l.AdmissionService = 1, 0.05
+	slow, err := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lam := slow.State.Lambda; lam > 1/0.05*(1+1e-3) || lam < 0.9/0.05 {
+		t.Fatalf("completion rate %g with admission capacity %g", lam, 1/0.05)
+	}
+	if !(slow.TTFTMean > fast.TTFTMean+0.5) {
+		t.Fatalf("TTFT %g with a slow admission queue, %g without", slow.TTFTMean, fast.TTFTMean)
+	}
+}
