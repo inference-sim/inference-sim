@@ -92,7 +92,7 @@ func (c *Collector) prefillReport(r sched.Report) {
 		c.cacheHit = float64(effHit) / float64(total)
 	}
 	c.prefill = true
-	for mode, d := range map[string]int{"input": effIn, "device_hit": p.LogDeviceHitTokens} {
+	for mode, d := range map[string]int{"input": effIn, "device_hit": p.LogDeviceHitTokens, "host_hit": p.LogHostHitTokens} {
 		if d > 0 {
 			c.effective[mode] += float64(d)
 		}

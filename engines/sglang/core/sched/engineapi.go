@@ -32,8 +32,11 @@ type Launched struct {
 	// HostLoad is the layer counter event the pass's forward waits on for KV loaded back from the host
 	// tier (hicache_consumer_index), or nil when the pass loads nothing.
 	HostLoad *int
-	batch    *Batch
-	reqs     []*Req
+	// Prefill is what the prefill adder accounted for the pass (tokens computed, and served by each
+	// cache tier); nil for a decode pass.
+	Prefill *PrefillStats
+	batch   *Batch
+	reqs    []*Req
 }
 
 // Enqueue is the ingest of one arrival (Scheduler.handle_generate_request). A feature the port
@@ -66,7 +69,11 @@ func (s *Scheduler) Launch() (l *Launched, err error) {
 	defer s.recoverRefusal(&err)
 	batch := s.nextBatch()
 	if batch != nil {
-		l = &Launched{Forward: s.runBatch(batch), batch: batch, reqs: slices.Clone(batch.Reqs), HostLoad: batch.HostLoadIndex}
+		l = &Launched{Forward: s.runBatch(batch), batch: batch, reqs: slices.Clone(batch.Reqs)}
+		if batch.Mode == Extend || batch.Mode == Mixed {
+			// A batch that decodes later keeps the stats of the extend that formed it.
+			l.Prefill, l.HostLoad = batch.Prefill, batch.HostLoadIndex
+		}
 		if s.cfg.EnableOverlap {
 			s.resultQueue = append(s.resultQueue, batch.snapshot())
 		}
