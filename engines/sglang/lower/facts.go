@@ -93,6 +93,13 @@ type archFacts struct {
 
 func ptr[T any](v T) *T { return &v }
 
+// modeloptFromGraph are the architectures whose ModelOpt checkpoints' quantization method the facts read from the
+// graph (the oracle's cases state each: cov-muse-*, cov-glm-5-3-flash-nvfp4-*, cov-qwen3-8-flash-next-nvfp4-*). The
+// other architectures with an NVFP4 graph state the quantization in the deployment, as before.
+var modeloptFromGraph = map[string]bool{
+	"MuseSparkForConditionalGeneration": true, "Glm5NextForConditionalGeneration": true, "Qwen4ExpForConditionalGeneration": true,
+}
+
 var archTable = map[string]archFacts{
 	// The dense decoder-only architectures: SGLang's resolution has no model override for them
 	// (arg_groups/model_overrides/ names none), so the oracle's cases on them are the check.
@@ -112,6 +119,9 @@ var archTable = map[string]archFacts{
 	// hybrid, with a vision tower (the oracle's model_facts, cases glm53flash-*).
 	"Glm5NextForConditionalGeneration": {modelType: "glm5_next", dsa: true, dsaIndexKpool: ptr(4), usesKDA: true, fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "glm5_next_text", visionLayers: 24, visionHidden: 1024},
+	// Muse Spark: a multimodal MHA decoder with a vision tower (the oracle's model_facts, cases muse-* and
+	// cov-muse-*); its nvfp4 checkpoint is ModelOpt's.
+	"MuseSparkForConditionalGeneration": {modelType: "muse_spark", textModelType: "muse_spark_text", multimodal: true, visionLayers: 50, visionHidden: 1536},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
 	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
@@ -164,7 +174,20 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	// TestBlackwellModelFactsMatchTheOracle holds the four catalog graphs of DeepSeek-R1 and GLM-5
 	// to the oracle's reading of the header.
 	f.HasFP8WeightsInCheckpoint = arch == "DeepseekV3ForCausalLM" && g.Global.WeightDType == model.DTypeFP8
-	if t.fp8Block == nil {
+	// A ModelOpt checkpoint that stores NVFP4 weights: SGLang reads its quantization method from the
+	// checkpoint's hf_quant_config (quant_algo NVFP4 is modelopt_fp4; one that also stores fp8 weights, the
+	// checkpoint's mixed precision, is modelopt_mixed with the experts' algos named). The oracle's facts for
+	// the checkpoints it resolves are the check (TestModelFactsOfTheNVFP4CheckpointsMatchTheOracle).
+	modelopt := modeloptFromGraph[arch] && g.Global.QuantMethod == "modelopt" && storesNVFP4(g)
+	if modelopt {
+		method := "modelopt_fp4"
+		if storesFP8(g) {
+			method = "modelopt_mixed"
+			f.MixedPrecisionMoEQuantAlgos = []string{"FP8_PB_WO", "NVFP4"}
+		}
+		f.QuantMethod = &method
+	}
+	if t.fp8Block == nil && !modelopt {
 		var mixed model.DType
 		g.EachNode(func(_ string, n model.Node) {
 			if n.WeightDType != "" && n.WeightDType != g.Global.WeightDType {

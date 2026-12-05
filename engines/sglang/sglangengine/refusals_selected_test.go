@@ -278,6 +278,10 @@ var runDrafters = map[string]string{
 	// Qwen3.5's NextN draft layer ships in the target checkpoint and the draft path stays unset
 	// (config/speculative.go eagleDraftPathless); a pool that runs it states disable_radix_cache.
 	"Qwen3_5ForCausalLMMTP": "Qwen3_5MoeForConditionalGeneration",
+	// GLM-5.3 Flash and Qwen3.8 Flash Next: the MTP layers ship in the target checkpoint; the oracle's cases
+	// (cov-glm-5-3-flash-*, cov-qwen3-8-flash-next-*) resolve their speculative decoding (config/speculative.go).
+	"Glm5NextForConditionalGenerationNextN": "Glm5NextForConditionalGeneration",
+	"Qwen4ExpForCausalLMMTP":                "Qwen4ExpForConditionalGeneration",
 }
 
 // deferral records a refused surface item that cannot be refused at start-up by a one-setting
