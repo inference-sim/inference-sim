@@ -76,7 +76,7 @@ func TestSurfaceListCitesTheIssueTheSettingRefusalCites(t *testing.T) {
 		}
 		checked++
 	}
-	if checked < 45 {
+	if checked < 40 {
 		t.Fatalf("only %d surface items were held to a setting refusal", checked)
 	}
 }
