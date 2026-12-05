@@ -26,7 +26,10 @@ type ClassStepPricer interface {
 func (e *Engine) StepTimeClasses(b engine.Batch) (engine.Duration, map[string]int64) {
 	if p, ok := e.pricer.(ClassStepPricer); ok {
 		t, c := p.StepTimeClasses(b)
-		return max(t, e.loadWait(b), 1), c
+		if e.tier != nil {
+			return max(t, e.StepTime(b)), c
+		}
+		return max(t, 1), c
 	}
 	return e.StepTime(b), e.StepClassNanos(b)
 }
