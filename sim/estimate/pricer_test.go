@@ -77,12 +77,12 @@ func TestFitLinearRecoversALinearKernel(t *testing.T) {
 // batches as the kernel's is, and a step the engine refuses is remembered, not priced as a guess.
 func TestEnginePricerAsksOnceInterpolatesAndRemembersARefusal(t *testing.T) {
 	asked := 0
-	price := func(decoding, ctx, prefill, prior int) (float64, error) {
+	price := func(decoding, ctx, prompts, prefill, prior int) (float64, error) {
 		asked++
-		if prefill > 4096 {
+		if prompts*prefill > 4096 {
 			return 0, errTooBig
 		}
-		return 0.001 + 1e-5*float64(decoding) + 1e-7*float64(prefill) + 1e-9*float64(decoding*ctx), nil
+		return 0.001 + 1e-5*float64(decoding) + 1e-7*float64(prompts*prefill) + 1e-9*float64(decoding*ctx), nil
 	}
 	p := NewEnginePricer(price)
 	at := func(m float64) float64 { return p.Seconds(StepShape{NDec: m, DecTokens: m, CtxDecSum: m * 1000}) }

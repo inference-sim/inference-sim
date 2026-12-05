@@ -504,7 +504,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		if err != nil {
 			return nil, "an engine whose step price cannot be read: " + err.Error()
 		}
-		ep := estimate.NewEnginePricer(sp.StepSeconds)
+		ep := estimate.NewEnginePricer(sp.StepSecondsPacked)
 		p, priced, calls = ep, func() int { return ep.Priced }, func() int { return ep.Calls }
 	}
 	var pricer estimate.Pricer = p

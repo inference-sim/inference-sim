@@ -174,15 +174,14 @@ func leastSquares(x [][]float64, y []float64) []float64 {
 }
 
 // StepSeconds prices one step the engine forms: decoding requests of decodeContext tokens each, and
-// one prompt of prefillTokens new tokens with prefillContext tokens of prior context beside them
+// `prompts` prompts of promptTokens new tokens each, with priorContext tokens of prior context each, beside them
 // (engine.StepPricer). It is the engine's own price, so an engine whose cost model the evaluator has
 // no type for is priced the same way as one it has.
-type StepSeconds func(decoding, decodeContext, prefillTokens, prefillContext int) (float64, error)
+type StepSeconds func(decoding, decodeContext, prompts, promptTokens, priorContext int) (float64, error)
 
 // EnginePricer prices a step at the mean state through the engine's own step price: the two whole
 // decode batches around the mean are priced and interpolated, as KernelPricer does, each shape asked
-// of the engine once. The prompts a step packs are asked as one prompt of their tokens, whose prior
-// context is their mean. A price the engine refuses is remembered (Err) and priced as zero, so the
+// of the engine once. The prompts a step packs are asked as that many prompts of their mean length. A price the engine refuses is remembered (Err) and priced as zero, so the
 // caller drops the answer.
 type EnginePricer struct {
 	price StepSeconds
@@ -218,8 +217,8 @@ func (p *EnginePricer) whole(s StepShape, n int) float64 {
 		k.decCtx = int(math.Round(s.CtxDecSum / s.NDec))
 	}
 	if s.NPre > 0 && s.PreTokens > 0 {
-		k.nPre = 1
-		k.preTokens = max(int(math.Round(s.PreTokens)), 1)
+		k.nPre = max(int(math.Round(s.NPre)), 1)
+		k.preTokens = max(int(math.Round(s.PreTokens/s.NPre)), 1)
 		k.preComputed = int(math.Round(s.PreCtxSum / s.PreTokens))
 	}
 	if n == 0 && k.nPre == 0 {
@@ -228,9 +227,9 @@ func (p *EnginePricer) whole(s StepShape, n int) float64 {
 	if v, ok := p.memo[k]; ok {
 		return v
 	}
-	v, err := p.price(n, k.decCtx, k.preTokens, k.preComputed)
+	v, err := p.price(n, k.decCtx, k.nPre, k.preTokens, k.preComputed)
 	if err != nil && p.err == nil {
-		p.err = fmt.Errorf("%d decoding at a context of %d with a prompt of %d tokens after %d: %w", n, k.decCtx, k.preTokens, k.preComputed, err)
+		p.err = fmt.Errorf("%d decoding at a context of %d with %d prompts of %d tokens after %d: %w", n, k.decCtx, k.nPre, k.preTokens, k.preComputed, err)
 	}
 	p.Priced++
 	p.memo[k] = v
