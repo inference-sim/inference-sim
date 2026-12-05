@@ -317,12 +317,13 @@ func (r *resolver) run() {
 	r.handleHicacheRatioDefault()
 	// handle_offload_compatibility, the validate_* steps, handle_aux_hidden_state_capture,
 	// validate_prefill_cp_platform, handle_hardware_runtime_validation, handle_model_source_paths,
-	// apply_muse_spark_env_defaults, handle_multimodal, handle_ssl_validation and
+	// handle_multimodal, handle_ssl_validation and
 	// handle_asr_validation: no change here.
 	r.handleGrpcArgs()
 	r.handleMissingDefaultValues()
 	// handle_expert_pack: no change here.
 	r.handlePDDisaggregation()
+	r.applyMuseSparkLaunchDefaults()
 	// validate_prefill_only_disable_kv_cache_args: no change here.
 	r.handleDecodeContextParallelism()
 	// apply_inkling_prefill_cuda_graph_default, apply_muse_glimmer_prefill_cuda_graph_max_bs_default
