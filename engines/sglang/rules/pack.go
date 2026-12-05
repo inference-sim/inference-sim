@@ -183,7 +183,12 @@ func (p *Pack) ResolveCacheDType(_ string, _, _ int, requested string) string {
 // WindowPagesPerRequest implements enginefacts.EngineRules: the pages a running request holds in a
 // sliding-window cache of a DeepSeek-V4 pool (blissglang.SWAPagesPerRequest).
 func (p *Pack) WindowPagesPerRequest(c model.Cache, engineBlock, inFlight, _, _ int) int {
-	return blissglang.SWAPagesPerRequest(c.Window, engineBlock, inFlight)
+	// inFlight is 1 plus the drafted tokens a step carries; a verify step writes that many.
+	writeLen := 0
+	if inFlight > 1 {
+		writeLen = inFlight
+	}
+	return blissglang.SWAPagesPerRequest(c.Window, engineBlock, max(inFlight, 1), writeLen)
 }
 
 // KVCacheGroups implements enginefacts.EngineRules: SGLang v0.5.23 allocates every layer's KV from the

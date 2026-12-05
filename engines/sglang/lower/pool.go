@@ -455,11 +455,18 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	// (glm4_moe.py:996, deepseek_v2.py:3453@c4af57ff: use_attn_tp_group=get_parallel().enable_dp_lm_head).
 	p.Sharding = nodeLayouts(g, ParallelOf(a).AttnDPEnabled && !a.EnableDpLmHead)
 	p.Collectives.MoEGroupWidth, p.Collectives.MoEDispatches = moeGroup(a)
-	draft := 1
-	if p.Drafts.Chain > 0 {
-		draft = p.Drafts.Chain + 1
+	// The ring SGLang sizes a request for (blissglang.SWAPagesPerRequest): speculative_num_draft_tokens
+	// drafts per step and a step write of max(num_steps x topk, num_draft_tokens).
+	draft, writeLen := 1, 0
+	if a.SpeculativeAlgorithm != nil && a.SpeculativeNumSteps != nil && a.SpeculativeNumDraftTokens != nil {
+		topk := 1
+		if a.SpeculativeEagleTopk != nil {
+			topk = *a.SpeculativeEagleTopk
+		}
+		draft = *a.SpeculativeNumDraftTokens
+		writeLen = max(*a.SpeculativeNumSteps*topk, draft)
 	}
-	p.Cache.WindowHolds = windowHolds(g, int(p.PageTokens), draft)
+	p.Cache.WindowHolds = windowHolds(g, int(p.PageTokens), draft, writeLen)
 	return out, nil
 }
 
@@ -579,14 +586,11 @@ func mxfp4Experts(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, not
 	switch routedExpertsDType(g) {
 	case model.DTypeMXFP4:
 	case model.DTypeNVFP4:
-		// A graph that stores the routed experts as NVFP4 (a catalog entry that prices the checkpoint's
-		// 4-bit experts at NVFP4's width) is run by the engine on the MXFP4 kernel the backend names. The
-		// registry's MXFP4 ramp is measured for MXFP4 weights, so none is claimed: the substrate prices the
-		// experts by the graph's weight format, and the plan says so.
-		note("moe_runner_backend", "flashinfer_mxfp4",
-			"the graph stores the routed experts as nvfp4 and the engine runs the MXFP4 kernel the backend names; the plan names no experts kernel "+
-				"and the substrate prices them by the graph's nvfp4 weight format, not by the MXFP4 ramp")
-		return plan.KernelImpl{}, plan.RoutingSeparate, nil
+		// SGLang resolves a checkpoint with NVFP4 expert metadata to flashinfer_trtllm_routed
+		// (model_overrides/deepseek_v4.py:76-81@c4af57ff), not to this backend, so a graph that stores the
+		// experts as NVFP4 and a run that states flashinfer_mxfp4 describe two different checkpoints. Pricing
+		// one as the other would be a guess, so it is refused by name.
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on nvfp4 experts (SGLang runs an NVFP4 DeepSeek-V4 checkpoint on flashinfer_trtllm_routed; the graph and the stated backend name different checkpoints)", Issue: issueLower}
 	default:
 		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
 	}
