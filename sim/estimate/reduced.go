@@ -148,8 +148,11 @@ func (l Load) state(p Pricer, s Summary, m, kappa, admWait float64) (State, floa
 	lam := m / (D * ts)
 	// Before the engine: the uncontended delay, the admission service and its wait; after the
 	// last token: the completion work, after which the client sends again.
-	w := lam * (l.PreEngine + l.admissionService() + admWait + l.CompletionHost)
+	// A request that reaches a busy engine waits for the running step to end before its first
+	// step: half a step on average. It is part of the cycle, so it is part of the balance too.
 	u := lam * passes * mix
+	align := 0.5 * ts * math.Min(m+u, 1) * (l.Clients - 1) / l.Clients
+	w := lam * (l.PreEngine + l.admissionService() + admWait + l.CompletionHost + align)
 	ctx := l.PromptMean + l.OutputMean/2
 	// The running set, decoding and prefilling, is bounded by the request bound, the budget and
 	// the KV pool; the decode batch gets what the prefilling requests leave.
