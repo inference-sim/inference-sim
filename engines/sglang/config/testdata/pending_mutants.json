@@ -315,22 +315,6 @@
    "issue": "inference-sim/inference-sim#2344"
   },
   {
-   "id": "config/hooks.go:handleEncoderDisaggregation:>->>=#1:if r.model.Architecture == \"KimiK3ForConditionalGeneration\" && r.cfg.TpSize > 1 {",
-   "needs": {
-    "architecture": "KimiK3ForConditionalGeneration"
-   },
-   "stage": "T1 rest",
-   "issue": "inference-sim/inference-sim#2344"
-  },
-  {
-   "id": "config/memory.go:disableBreakableIfIncompatible:!=->==#1:r.model.UsesKDAAttention && r.model.Architecture != \"Glm5NextForConditionalGeneration\",",
-   "needs": {
-    "architecture": "Glm5NextForConditionalGeneration"
-   },
-   "stage": "T1 rest",
-   "issue": "inference-sim/inference-sim#2344"
-  },
-  {
    "id": "config/memory.go:applyDeepEPAdjustments:!=->==#2:if pre.MaxBs != nil && *pre.MaxBs != 0 {",
    "needs": {
     "field": "cuda_graph_config"
@@ -342,14 +326,6 @@
    "id": "config/memory.go:reserveForGraphMB:&&->||#1:if r.cfg.DisaggregationMode != \"prefill\" && dec.Backend != backendDisabled {",
    "needs": {
     "field": "cuda_graph_config"
-   },
-   "stage": "T1 rest",
-   "issue": "inference-sim/inference-sim#2344"
-  },
-  {
-   "id": "config/models.go:deepseekFamilyOverrides:!=->==#1:if r.model.DSAIndexKpool != nil {",
-   "needs": {
-    "model_fact": "dsa_index_kpool_above_1"
    },
    "stage": "T1 rest",
    "issue": "inference-sim/inference-sim#2344"
