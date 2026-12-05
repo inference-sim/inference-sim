@@ -17673,7 +17673,6 @@
     "covered": [
      "compressed-tensors",
      "fp8",
-     "minimax_m3_nvfp4",
      "modelopt_fp4",
      "modelopt_mixed"
     ],

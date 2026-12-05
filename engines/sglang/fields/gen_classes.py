@@ -448,7 +448,9 @@ def classes_for(src, repo, field, evidence):
         elif not choices:
             classes.append({"other": True, "compared_at": [], "covered_by": sorted({t for x, t in stated if x is not None and str(x) not in values})})
         basis["classes"] = classes
-        vc = {"type": "enumerated", "covered": sorted({str(x) for x, _ in stated if x is not None})}
+        # A value a model's own override sets (quantization minimax_m3_nvfp4, set by _minimax_m3_overrides) is
+        # outside the declared choices: it is evidence of no choice, so it is not covered.
+        vc = {"type": "enumerated", "covered": sorted({str(x) for x, _ in stated if x is not None and (not choices or str(x) in choices)})}
         if choices:
             vc["values"] = choices
     return vc, basis
