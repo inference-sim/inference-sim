@@ -30,6 +30,19 @@ func sglangEngineOf(t *testing.T, cfg sched.Config, priceUs int64) *sglang.Engin
 	return e
 }
 
+func sglangPricedEngine(t *testing.T, cfg sched.Config, p sglang.Pricer) *sglang.Engine {
+	t.Helper()
+	list, err := blissglang.Fields()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := sglang.New(cfg, p, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
 func sglangConfig(poolTokens, maxRunning int) sched.Config {
 	chunk := 512
 	return sched.Config{PageSize: 16, MaxTotalNumTokens: poolTokens, ReqPoolSize: 64, MaxContextLen: 1024, VocabSize: 128,
@@ -107,5 +120,29 @@ func TestSGLangSummarizeEngine(t *testing.T) {
 	s, err := SummarizeEngine(sglangEngine(t, 200000, 8, 100), l)
 	if err != nil || !s.ClosedForm || s.Running != 8 {
 		t.Errorf("roomy pool: %+v, %v", s, err)
+	}
+}
+
+// An SGLang engine that does not mix prefill with decode prices a prompt's step as the prefill-only
+// step, and a decode-only step as its decodes with their context.
+func TestStepPricerOfSGLangPricesPrefillAndDecodeSeparately(t *testing.T) {
+	const base, perTok, perCtx = 2000.0, 20.0, 3.0
+	sp, err := NewStepPricer(sglangPricedEngine(t, sglangConfig(200000, 64), ctxPriced{base, perTok, perCtx}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec, err := sp.StepSeconds(8, 100, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if us := dec * 1e6; !within(us, base+perTok*8+perCtx*8*96, base+perTok*8+perCtx*8*110) {
+		t.Errorf("decode-only step %.0f us", us)
+	}
+	pre, err := sp.StepSeconds(8, 100, 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if us := pre * 1e6; !within(us, base+perTok*100-1, base+perTok*100+1) {
+		t.Errorf("a prompt beside 8 decodes priced %.0f us, want the prefill-only step %.0f", us, base+perTok*100)
 	}
 }
