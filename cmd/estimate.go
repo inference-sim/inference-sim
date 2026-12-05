@@ -515,6 +515,14 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if err != nil {
 		return nil, "an engine whose prefill rule cannot be read: " + err.Error()
 	}
+	if ld.Identical { // the cohort form reads how the engine packs and how far ahead it forms steps
+		if ld.InFlight, err = rule.InFlight(); err != nil {
+			return nil, "an engine whose prefill rule cannot be read: " + err.Error()
+		}
+		if ld.ChunksPrompts, err = rule.ChunksPrompts(); err != nil {
+			return nil, "an engine whose prefill rule cannot be read: " + err.Error()
+		}
+	}
 	maxM := int(math.Min(ld.MaxSeqs, float64(w.clients)))
 	// enough waiting prompts of the mean length to fill any budget, so the answer is the budget
 	waiting := make([]int, int(math.Min(64, math.Ceil(ld.TokenBudget/math.Max(w.promptMean, 1))+2)))

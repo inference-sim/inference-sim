@@ -71,6 +71,13 @@ func TestPrefillRuleOfSGLangSeparatesPrefillFromDecodeUnlessMixed(t *testing.T) 
 		if err != nil || got != mixed {
 			t.Errorf("mixed=%v: MixesDecode = %v, %v", mixed, got, err)
 		}
+		chunks, cerr := r.ChunksPrompts()
+		t.Logf("chunks done")
+		depth, derr := r.InFlight()
+		t.Logf("sglang mixed=%v: chunks prompts %v (%v), batches in flight %d (%v)", mixed, chunks, cerr, depth, derr)
+		if cerr != nil || derr != nil || depth < 1 {
+			t.Errorf("mixed=%v: ChunksPrompts %v, %v; InFlight %d, %v", mixed, chunks, cerr, depth, derr)
+		}
 	}
 }
 
@@ -186,5 +193,28 @@ func TestStepPricerDirectAndSchedulerPricesAgree(t *testing.T) {
 		if math.Abs(a-b) > 1e-3*a {
 			t.Errorf("shape %v: scheduler-formed %.1f us, direct %.1f us, more than 1e-3 apart", s, a*1e6, b*1e6)
 		}
+	}
+}
+
+// The scheduler's own answers about how it packs and how far ahead it forms steps: the vLLM engine chunks a prompt that
+// does not fit and forms the step after the one in flight (two batches in flight); a test engine with one batch in flight
+// and no chunking states neither.
+func TestPrefillRuleStatesPackingAndBatchesInFlight(t *testing.T) {
+	e := pricedEngine(t, 400, ctxPriced{2000, 20, 1})
+	r, err := NewPrefillRule(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunks, err := r.ChunksPrompts()
+	if err != nil {
+		t.Fatalf("ChunksPrompts: %v", err)
+	}
+	depth, err := r.InFlight()
+	if err != nil {
+		t.Fatalf("InFlight: %v", err)
+	}
+	t.Logf("vllm test engine: chunks prompts %v, batches in flight %d", chunks, depth)
+	if depth < 1 || depth > 2 {
+		t.Errorf("batches in flight %d, want 1 or 2", depth)
 	}
 }

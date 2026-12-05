@@ -28,10 +28,21 @@ type recorder struct {
 	engine.Engine
 	armed   bool
 	batches []engine.Batch
+	// inflight counts the batches formed and not yet completed, and most its high-water mark.
+	inflight, most int
+}
+
+func (r *recorder) Complete(id engine.BatchID, o engine.Outcome, end engine.Time) (engine.Result, error) {
+	r.inflight--
+	return r.Engine.Complete(id, o, end)
 }
 
 func (r *recorder) Schedule(now engine.Time) (engine.Batch, error) {
 	b, err := r.Engine.Schedule(now)
+	if err == nil && !b.Empty() {
+		r.inflight++
+		r.most = max(r.most, r.inflight)
+	}
 	if r.armed && err == nil && !b.Empty() {
 		r.batches = append(r.batches, b)
 	}
@@ -306,4 +317,64 @@ func (p *stepPricer) direct(decoding, decodeContext, prompts, promptTokens, prio
 			PromptLen: priorContext + promptTokens, CachedTokens: priorContext, PrefixLookup: true})
 	}
 	return float64(p.twin.StepTime(b)) / 1e6
+}
+
+// InFlight implements engine.PrefillRule: the most batches the scheduler has formed and not completed while
+// two requests decode on a stub twin.
+func (p *prefillRule) InFlight() (int, error) {
+	twin, err := p.e.StubTwin()
+	if err != nil {
+		return 0, err
+	}
+	rec := &recorder{Engine: twin}
+	d := NewEngineDriver(rec, EngineDriverConfig{Horizon: 1 << 60})
+	for i := 0; i < 2; i++ {
+		in := make([]TokenID, 16)
+		for j := range in {
+			in[j] = summaryToken(i, j)
+		}
+		out := make([]TokenID, 256)
+		for j := range out {
+			out[j] = summaryToken(i, 16+j)
+		}
+		d.InjectArrival(&Request{ID: fmt.Sprintf("decode-%d", i), InputTokens: in, OutputTokens: out})
+	}
+	for steps := 0; d.HasPendingEvents() && steps < 40; steps++ {
+		d.ProcessNextEvent()
+	}
+	return max(rec.most, 1), nil
+}
+
+// ChunksPrompts implements engine.PrefillRule: a prompt is doubled until the engine carries fewer than half its
+// tokens or refuses it, which leaves the longest prompt it carried whole; then two prompts of that length (or of
+// three quarters and five eighths of it) are offered with nothing decoding. A step that carries strictly between
+// one and two prompts' tokens has taken the part of the second that fits; carrying one (the second does not fit
+// whole and is left) or two (both fit) says it does not chunk, or does not need to.
+func (p *prefillRule) ChunksPrompts() (bool, error) {
+	whole := 0
+	for n := 64; n <= 1<<16; n *= 2 {
+		got, err := p.PrefillTokens(0, []int{n})
+		if err != nil || got < n/2 {
+			break
+		}
+		if got < n {
+			whole = got
+			break
+		}
+		whole = n
+	}
+	if whole == 0 {
+		return false, errors.New("the engine carries no prompt whole: its packing cannot be read")
+	}
+	for _, num := range []int{8, 6, 5} {
+		n := whole * num / 8
+		got, err := p.PrefillTokens(0, []int{n, n})
+		if err != nil {
+			return false, err
+		}
+		if got > n+n/8 && got < 2*n-n/8 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
