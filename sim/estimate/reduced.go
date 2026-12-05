@@ -177,9 +177,9 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 		// prefilled; in steady state a closed loop's prompts arrive one at a time, so a prompt is
 		// prefilled at the one-prompt rate (packing waiting prompts is the start-up wave's, wave).
 		p := 1 / rates[1]
-		if run >= 2 {
-			p += 0.5 * ts
-		}
+		// The alignment is none for one request and half a step from two, and between them it grows
+		// with the second request's share, so the form stays continuous in the running bound.
+		p += 0.5 * ts * math.Min(math.Max(run-1, 0), 1)
 		return p
 	}
 	runOf := func(k int) float64 { return math.Min(float64(k), bound) }

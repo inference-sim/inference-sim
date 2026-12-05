@@ -66,3 +66,23 @@ func TestLockstepIsLimitedToAWaveOfTwoBudgets(t *testing.T) {
 		t.Errorf("a wave of eight budgets was answered as a single wave: ttft %g vs steady %g", got.TTFTMean, steady.TTFTMean)
 	}
 }
+
+// The completion rate never falls as the KV pool grows through the point where a second request
+// fits (E5): the alignment a request pays for joining a running batch grows with the second
+// request's share, it does not switch on at two (found by the generated E5 property).
+func TestRateIsContinuousInTheRunningBoundAtTwoRequests(t *testing.T) {
+	l := Load{Clients: 2, Requests: 2, PromptMean: 16, PromptSD: 4.8, OutputMean: 20, OutputSD: 6, TokenBudget: 512, MaxSeqs: 2, AcceptLen: 1}
+	prev := 0.0
+	for i := 0; i <= 200; i++ {
+		l.KVTokens = (1 + float64(i)/200) * (l.PromptMean + l.OutputMean)
+		r, err := Solve(l, invPricer, Summary{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rate := r.State.Lambda; rate < prev*(1-1e-9) {
+			t.Fatalf("KV pool %.2f requests: the rate fell %g -> %g", l.KVTokens/(l.PromptMean+l.OutputMean), prev, rate)
+		} else {
+			prev = rate
+		}
+	}
+}
