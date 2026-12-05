@@ -948,6 +948,58 @@
   "steps[].prefill.shutdown": {
    "kind": "fixed",
    "reason": "the prefill node only extends and the decode node only decodes, each from its own loop, and the oracle holds the transport, tree core and defaults of the first port (CONTRACT: default path of the pin); no scenario can move it"
+  },
+  "bodies_run": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
+  },
+  "boundary_at": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
+  },
+  "hosts": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
+  },
+  "hosts[].raises": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
+  },
+  "states": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
+  },
+  "states[].controller.ack_load_queue[].node_ids": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
+  },
+  "states[].controller.ack_write_queue[].node_ids": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
+  },
+  "states[].controller.layer_counter.consumer_index": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
+  },
+  "states[].controller.layer_counter.finished": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
+  },
+  "states[].controller.load_queue[].node_ids": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
+  },
+  "states[].controller.write_queue[].device_indices": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
+  },
+  "states[].controller.write_queue[].host_indices": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
+  },
+  "states[].controller.write_queue[].node_ids": {
+   "kind": "gap",
+   "reason": "The HiCache direct sequences recorded at this pin are fewer than the previous pin's: the storage sequences are out of scope (inference-sim/inference-sim#2342) and the write-back ones are refused until the eviction walk's write-back batching is ported (inference-sim/inference-sim#2341); the write-through-and-load-back sequence moves this field and is added with its golden."
   }
  }
 }
