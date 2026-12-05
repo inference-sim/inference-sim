@@ -216,7 +216,11 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	eng, err := sglang.New(cfg, &pricer{k: r.pool.Kernel, buckets: buckets, width: width}, list)
+	pr := &pricer{k: r.pool.Kernel, buckets: buckets, width: width}
+	if a.AttnDpSize > 1 {
+		return newDPGroup(r, cfg, pr, list)
+	}
+	eng, err := sglang.New(cfg, pr, list)
 	if err != nil {
 		return nil, err
 	}
@@ -343,8 +347,10 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 	switch {
 	case a.SpeculativeEagleTopk != nil && *a.SpeculativeEagleTopk > 1:
 		return fmt.Errorf("sglangengine: tree drafting and tree verification (speculative_eagle_topk %d) are not modelled by the engine (inference-sim/inference-sim#2355)", *a.SpeculativeEagleTopk)
-	case a.AttnDpSize > 1 || a.DpSize > 1:
-		return fmt.Errorf("sglangengine: DP attention is not modelled by the engine (inference-sim/inference-sim#2356)")
+	case a.DpSize > 1:
+		return fmt.Errorf("sglangengine: data-parallel replicas behind the DP controller (dp_size %d) are not modelled by the engine: state the pool's data parallelism as its attention groups (inference-sim/inference-sim#2356)", a.DpSize)
+	case a.AttnDpSize > 1 && (a.DisaggregationMode == "prefill" || a.DisaggregationMode == "decode"):
+		return fmt.Errorf("sglangengine: DP attention on a %s node of a disaggregated pair is not modelled by the engine (inference-sim/inference-sim#2861)", a.DisaggregationMode)
 	case a.PpSize > 1:
 		return fmt.Errorf("sglangengine: pipeline parallelism is not modelled by the engine (inference-sim/inference-sim#2358)")
 	case a.UsesMambaRadixCache && (a.EnableLinearReplayssm || a.EnableLinearReplayssmSpec):
@@ -403,6 +409,9 @@ type pricer struct {
 	// width is the tokens a decode request carries in a pass: 1, or num_draft_tokens under
 	// speculation (the verify pass feeds the pending token and the drafts after it).
 	width int
+	// gather is whether the MoE input is gathered across attention-DP groups (require_mlp_tp_gather),
+	// so each group's batch states the tokens of the whole group.
+	gather bool
 }
 
 func (p *pricer) StepTime(b engine.Batch) engine.Duration {
@@ -436,6 +445,28 @@ func classNanos(e kernel.StepEstimate) map[string]int64 {
 
 // shape is the batch the cost model prices for a pass.
 func (p *pricer) shape(b engine.Batch) kernel.Batch {
+	kb := p.shapeOf(b)
+	decode := len(b.Reqs) > 0
+	width := max(p.width, 1)
+	for _, r := range b.Reqs {
+		decode = decode && r.Tokens == width && r.Drafts == width-1
+	}
+	if decode && len(p.buckets) > 0 {
+		if padded, ok := lower.PadToBucket(len(b.Reqs), p.buckets); ok {
+			kb.PadTokens = (padded - len(b.Reqs)) * width
+		}
+	}
+	return kb
+}
+
+// kernelBatch is a rank's batch in a lock-step step and whether the rank ran requests.
+type kernelBatch struct {
+	b   kernel.Batch
+	run bool
+}
+
+// shapeOf is the batch's requests as the cost model states them, without padding.
+func (p *pricer) shapeOf(b engine.Batch) kernel.Batch {
 	// A request that schedules its decode width is a decode: SGLang's decode pass runs one token per
 	// request, a verify pass num_draft_tokens, so the kernel counts a request as a prefill only above it.
 	// With the threshold left at zero the kernel prices every decode request through the prefill
@@ -443,15 +474,8 @@ func (p *pricer) shape(b engine.Batch) kernel.Batch {
 	// classifier (engines/vllm/core/kernelmodel DecodeThreshold); SGLang has no such short-chunk class.
 	width := max(p.width, 1)
 	kb := kernel.Batch{Reqs: make([]kernel.ReqShape, len(b.Reqs)), DecodeThreshold: width}
-	decode := len(b.Reqs) > 0
 	for i, r := range b.Reqs {
 		kb.Reqs[i] = kernel.ReqShape{Scheduled: r.Tokens, Computed: r.Computed, PromptLen: r.PromptLen, CachedTokens: r.CachedTokens}
-		decode = decode && r.Tokens == width && r.Drafts == width-1
-	}
-	if decode && len(p.buckets) > 0 {
-		if padded, ok := lower.PadToBucket(len(b.Reqs), p.buckets); ok {
-			kb.PadTokens = (padded - len(b.Reqs)) * width
-		}
 	}
 	return kb
 }

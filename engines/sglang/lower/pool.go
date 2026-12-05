@@ -65,30 +65,44 @@ func Args(in PoolInput) (map[string]any, error) {
 	if pl.PP > 1 || pl.DCP > 1 || pl.PCP > 1 {
 		return nil, &NotLowered{Name: "pool parallelism beyond tensor and data (pp, dcp, pcp)", Issue: issueLower}
 	}
+	// A pool's parallelism is the tensor width of one attention group and the number of groups: with
+	// data parallelism that is SGLang's attention data parallelism, in which tp_size spans every GPU
+	// (tp_size = tp x dp) and attn_dp_size is the number of groups, one scheduler each
+	// (runtime_context.py:142-215, derive_parallel_widths@c4af57ff). dp_size, the replica count of
+	// SGLang's data-parallel controller, stays one: replicas beside attention groups are refused by
+	// handle_data_parallelism.
+	tp, dp := max(pl.TP, 1), max(pl.DP, 1)
+	world := tp * dp
 	if pl.EnableExpertParallel {
 		// Expert parallel is SGLang's ep_size: the experts shard over ep_size ranks of the
 		// tensor-parallel group (moe_ep_size = ep_size, tp_size % ep_size == 0). A pool that enables
-		// expert parallel spans the experts over the whole tensor-parallel group, the form SGLang
-		// recipes pass (--tp N --ep-size N). Data parallelism beside it is not lowered: the experts'
-		// width would then be tp x dp, which SGLang's ep_size cannot state.
-		if max(pl.DP, 1) > 1 {
-			return nil, &NotLowered{Name: "expert parallel beside data parallel", Issue: issueLower}
-		}
+		// expert parallel spans the experts over every GPU of its tensor-parallel group, the form SGLang
+		// recipes pass (--tp N --ep-size N); with attention groups that group is tp x dp wide.
 		if got, ok := args["ep_size"]; ok {
-			if n, isInt := asInt(got); !isInt || n != max(pl.TP, 1) {
-				return nil, fmt.Errorf("the engine block states ep_size %v and the pool's expert parallelism spans tp_size %d: they must agree", got, max(pl.TP, 1))
+			if n, isInt := asInt(got); !isInt || n != world {
+				return nil, fmt.Errorf("the engine block states ep_size %v and the pool's expert parallelism spans tp_size %d: they must agree", got, world)
 			}
 		}
-		args["ep_size"] = max(pl.TP, 1)
+		args["ep_size"] = world
 	}
-	for name, want := range map[string]int{"tp_size": max(pl.TP, 1), "dp_size": max(pl.DP, 1)} {
+	want := map[string]int{"tp_size": world, "dp_size": 1}
+	if dp > 1 {
+		want["attn_dp_size"] = dp
+	} else if got, ok := args["attn_dp_size"]; ok {
+		// The pool's data-parallel width is the number of attention groups: a block that states groups the
+		// pool's parallelism does not have would be priced as one group.
+		if n, isInt := asInt(got); !isInt || n > 1 {
+			return nil, fmt.Errorf("the engine block states attn_dp_size %v and the pool's parallelism states data parallel width 1: state the groups as the pool's dp", got)
+		}
+	}
+	for name, w := range want {
 		if got, ok := args[name]; ok {
 			n, isInt := asInt(got)
-			if !isInt || n != want {
-				return nil, fmt.Errorf("the engine block states %s %v and the pool's parallelism states %d: they must agree", name, got, want)
+			if !isInt || n != w {
+				return nil, fmt.Errorf("the engine block states %s %v and the pool's parallelism states %d: they must agree", name, got, w)
 			}
 		}
-		args[name] = want
+		args[name] = w
 	}
 	if _, ok := args["model_path"]; !ok {
 		// The catalog names the model; SGLang's ServerArgs requires a path and the resolution reads
@@ -374,8 +388,10 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	// Allreduce: SGLang's CustomAllreduce handles a width in {2, 4, 6, 8} unless disabled
 	// (custom_all_reduce.py:41,90@297e54fd); the cost model prices that backend as it does the SM
 	// all-reduce.
-	out.Reported.SMAllReduce = a.TpSize > 1 && !a.DisableCustomAllReduce &&
-		slices.Contains([]int{2, 4, 6, 8}, a.TpSize)
+	// With attention data parallelism the all-reduce is the attention group's.
+	attnTP := ParallelOf(a).AttnTPSize
+	out.Reported.SMAllReduce = attnTP > 1 && !a.DisableCustomAllReduce &&
+		slices.Contains([]int{2, 4, 6, 8}, attnTP)
 
 	// FlashInfer all-reduce fusion. Resolution turns it on (backend "auto") for the architectures
 	// of overrides.py:929 on SM90/SM100 at tp > 1 without attention DP or an all-to-all
