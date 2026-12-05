@@ -1,0 +1,109 @@
+package estimate
+
+import (
+	"math"
+	"testing"
+)
+
+// constPricer prices every step at s seconds.
+type constPricer float64
+
+func (c constPricer) Seconds(StepShape) float64 { return float64(c) }
+
+// linearPricer prices a step as a fixed part plus a part per decoding request and per token.
+type linearPricer struct{ fixed, perReq, perTok float64 }
+
+func (p linearPricer) Seconds(s StepShape) float64 {
+	return p.fixed + p.perReq*s.NDec + p.perTok*(s.DecTokens+s.PreTokens)
+}
+
+func baseLoad() Load {
+	return Load{Clients: 1, Requests: 10, PromptMean: 1024, OutputMean: 1024, TokenBudget: 8192, MaxSeqs: 256,
+		AcceptLen: 1, KVTokens: math.Inf(1)}
+}
+
+// One client and a constant step: the engine serves one request per (prefill steps + decode
+// steps) steps, so the completion rate is 1 / ((passes + D) s) exactly.
+func TestOneClientCompletesOneRequestPerItsSteps(t *testing.T) {
+	l := baseLoad()
+	s := 0.01
+	r, err := Solve(l, constPricer(s), Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	D := l.OutputMean - 1
+	want := 1 / ((1 + D) * s) // the prompt fits one chunk
+	if got := r.State.Lambda; math.Abs(got-want)/want > 1e-6 {
+		t.Fatalf("completion rate %g, want %g", got, want)
+	}
+	if math.Abs(r.TPOTMean-s) > 1e-12 {
+		t.Fatalf("TPOT %g, want the step %g", r.TPOTMean, s)
+	}
+}
+
+// Conservation: every client is somewhere, before the engine, waiting, prefilling or decoding.
+func TestTheClientsAreConserved(t *testing.T) {
+	for _, c := range []float64{1, 8, 64, 512} {
+		l := baseLoad()
+		l.Clients, l.Requests, l.PreEngine, l.MaxSeqs = c, 10*c, 0.05, 128
+		r, err := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := r.State
+		if sum := st.M + st.U + st.W + st.Q; math.Abs(sum-c)/c > 1e-6 {
+			t.Errorf("C=%g: m+u+w+q = %g", c, sum)
+		}
+	}
+}
+
+// Above the request bound the extra clients wait: the running set stays within the cap.
+func TestTheRunningSetStaysWithinTheCap(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests, l.MaxSeqs = 512, 5120, 64
+	r, err := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := r.State; st.M+st.U > 64*(1+1e-6) || st.Q < 512-64-1 {
+		t.Fatalf("running %g (cap 64), waiting %g", st.M+st.U, st.Q)
+	}
+}
+
+// More clients never lower the throughput or the time to first token, and latency grows once
+// the request bound binds.
+func TestMoreClientsRaiseThroughputAndLatency(t *testing.T) {
+	prevTput, prevTTFT := 0.0, 0.0
+	for _, c := range []float64{1, 2, 4, 8, 16, 32, 64, 128, 256, 512} {
+		l := baseLoad()
+		l.Clients, l.Requests, l.MaxSeqs = c, 10*c, 128
+		r, err := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Throughput < prevTput*(1-1e-9) || r.TTFTMean < prevTTFT*(1-1e-9) {
+			t.Errorf("C=%g: throughput %g (was %g), TTFT %g (was %g)", c, r.Throughput, prevTput, r.TTFTMean, prevTTFT)
+		}
+		prevTput, prevTTFT = r.Throughput, r.TTFTMean
+	}
+}
+
+// The engine's summary replaces the form's own cap: a summary that admits fewer requests leaves
+// more of them waiting.
+func TestTheEngineSummarySetsTheCap(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests = 64, 640
+	free, _ := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{})
+	held, _ := Solve(l, linearPricer{0.004, 2e-5, 1e-6}, Summary{Running: 16, Given: true})
+	if !(held.State.Q > free.State.Q+40) || held.State.M+held.State.U > 16*(1+1e-6) {
+		t.Fatalf("summary cap 16: running %g waiting %g; without: waiting %g", held.State.M+held.State.U, held.State.Q, free.State.Q)
+	}
+}
+
+func TestALoadOutsideTheFormIsRefusedByField(t *testing.T) {
+	l := baseLoad()
+	l.Requests = 0
+	if _, err := Solve(l, constPricer(0.01), Summary{}); err == nil {
+		t.Fatal("a load with fewer requests than clients was answered")
+	}
+}
