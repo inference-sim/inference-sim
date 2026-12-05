@@ -227,8 +227,6 @@ func (d deployFacts) blocker() string {
 		return "an autoscaler or node pools"
 	case len(adapterIDsOf(d.lora)) > 0:
 		return "LoRA adapters"
-	case numSpeculativeTokens > 0:
-		return "speculative decoding"
 	case len(sloPriorityOverrides) > 0:
 		return "request priorities"
 	}
@@ -435,6 +433,14 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if ld.MaxSeqs < 1 {
 		ld.MaxSeqs = float64(maxNumSeqs)
 	}
+	// Speculation: K drafts a step, of which the run's driver accepts the mean fraction alpha, so a
+	// step emits 1 + alpha K tokens on average (the driver's carry rule, no random draw).
+	alpha := 0.0
+	if numSpeculativeTokens > 0 {
+		alpha = math.Min(math.Max(hf.Acceptance, 0), 1)
+		ld.DraftTokens = float64(numSpeculativeTokens)
+		ld.AcceptLen = 1 + alpha*ld.DraftTokens
+	}
 	h, err := hf.Environment.HostDemand(hf.Plan, int(math.Round(w.promptMean)))
 	if err != nil {
 		return nil, "a host demand the cost model refuses: " + err.Error()
@@ -450,7 +456,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	var sum engine.ScheduleSummary
 	if !abl.noSummary {
 		sum, err = sim.SummarizeEngine(drv.Engine(), engine.ClosedLoad{
-			Clients: w.clients, Requests: max(w.requests, 3*w.clients), PromptTokens: w.promptQ, OutputTokens: w.outputQ,
+			Clients: w.clients, Requests: max(w.requests, 3*w.clients), PromptTokens: w.promptQ, OutputTokens: w.outputQ, Acceptance: alpha,
 			Host: engine.HostDelays{QueueingUs: d.router.GatewayLatencyUs + h.Total().Microseconds(),
 				OutputTokenUs: hf.OutputTokenProcessingTime, PostDecodeUs: hf.PostDecodeFixedOverhead}})
 		if err != nil {

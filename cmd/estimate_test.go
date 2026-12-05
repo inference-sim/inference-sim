@@ -447,3 +447,19 @@ func TestEstimateAblationsAnswerAndTheDefaultIsTheDesign(t *testing.T) {
 		t.Errorf("an unknown ablation is refused by name: %v %s", err, errs)
 	}
 }
+
+// A speculating pool takes the reduced form: its steps emit 1 + alpha K tokens on average, and
+// estimate's time per token and throughput stay near run's on the shipped MTP example.
+func TestEstimateAnswersASpeculatingPoolByTheReducedForm(t *testing.T) {
+	args := []string{"--scenarios", "../examplescenarios", "--scenario", "deepseek-v4-pro-b300-fp4-vllm-tp4-mtp2.yaml", "--concurrency", "16", "--num-requests", "64"}
+	args = append(args, strings.Fields("--prompt-tokens=512 --prompt-tokens-stdev=0 --prompt-tokens-min=512 --prompt-tokens-max=512 --output-tokens=128 --output-tokens-stdev=0 --output-tokens-min=128 --output-tokens-max=128")...)
+	run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
+		t.Fatalf("a speculating pool is answered by the reduced form: %+v", est.Evaluator)
+	}
+	for id, tol := range map[string]float64{"tpot_mean_ms": 0.10, "output_tok_s": 0.12} {
+		if a, b := estFigure(t, run, id), estFigure(t, est, id); math.Abs(b/a-1) > tol {
+			t.Errorf("%s: estimate %.4g, run %.4g (more than %.0f percent apart)", id, b, a, 100*tol)
+		}
+	}
+}
