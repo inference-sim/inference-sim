@@ -639,7 +639,7 @@ func (e *Engine) takeEmptyFinished() []engine.Finished {
 
 // batchOf is a scheduled batch in the contract's terms.
 func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
-	b := engine.Batch{}
+	b := engine.Batch{Reqs: make([]engine.Scheduled, 0, len(cb.Out.Order))}
 	e.noteLookups(cb)
 	for _, id := range cb.Out.Order {
 		r := e.s.Request(id)
@@ -948,8 +948,11 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 	}
 	fins := take()
 	e.gpu.tokens = nil
-	res := engine.Result{Emitted: make(map[string]int, len(sampledReqs))}
-	sort.Slice(sampledReqs, func(i, j int) bool { return sampledReqs[i].rid < sampledReqs[j].rid })
+	res := engine.Result{Emitted: emitted}
+	if !sort.SliceIsSorted(sampledReqs, func(i, j int) bool { return sampledReqs[i].rid < sampledReqs[j].rid }) {
+		sort.Slice(sampledReqs, func(i, j int) bool { return sampledReqs[i].rid < sampledReqs[j].rid })
+	}
+	order := make([]string, 0, len(sampledReqs))
 	for _, sr := range sampledReqs {
 		rid := sr.rid
 		r := e.s.Request(rid)
@@ -963,9 +966,10 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 			}
 			st.emitted += got
 			emitted[rid] = got
-			res.Emitted[rid] = got
+			order = append(order, rid)
 		}
 	}
+	late := false
 	// A request that stopped took its final tokens with it out of the scheduler's map; count
 	// those from the finish record.
 	for _, f := range fins {
@@ -977,10 +981,15 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 				}
 				st.emitted += got
 				emitted[f.ID] = got
-				res.Emitted[f.ID] = got
+				order = append(order, f.ID)
+				late = true
 			}
 		}
 	}
+	if late {
+		sort.Strings(order)
+	}
+	res.EmittedOrder = order
 	sort.Strings(firsts)
 	res.FirstTokens = firsts
 	for _, f := range fins {

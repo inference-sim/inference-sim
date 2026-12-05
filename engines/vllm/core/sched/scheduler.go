@@ -651,7 +651,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 		}
 	}
 	prefillAdmitted := false
-	out := Output{Scheduled: map[string]int{}, PrefixHit: map[string]int{}, SpecDecode: map[string][]int64{}}
+	out := Output{Scheduled: make(map[string]int, len(s.running)), PrefixHit: map[string]int{}, SpecDecode: map[string][]int64{}}
 	tokenBudget := s.maxScheduled()
 	inputBudget := s.cfg.MaxNumBatchedTokens
 	draftSlots := s.cfg.Spec.DraftSlots
@@ -678,7 +678,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	}
 
 	// Running requests (:657-886).
-	var scheduledRunning []*Request
+	scheduledRunning := make([]*Request, 0, len(s.running))
 	var preempted []*Request
 	reqIndex := 0
 	for reqIndex < len(s.running) && tokenBudget > 0 {
@@ -1036,6 +1036,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 		s.lastPrefillStep = s.numExecutedSteps
 	}
 
+	out.Order = make([]string, 0, len(scheduledRunning)+len(admitted))
 	for _, r := range scheduledRunning {
 		out.Order = append(out.Order, r.ID)
 	}

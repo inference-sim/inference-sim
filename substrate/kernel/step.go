@@ -82,7 +82,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	// topk); see selectedKVTokensFor), and a bound cannot be applied to a batch-wide sum
 	// without changing the answer. min(sum) != sum(min) whenever any request sits on either side of the bound,
 	// which in a mixed batch is the normal case.
-	var decodeContexts, decodeRows []int
+	decodeContexts, decodeRows := make([]int, 0, len(b.Reqs)), make([]int, 0, len(b.Reqs))
 	var prefillRequests, decodeRequests int
 	// decodeTokens is the query rows the decode regime runs, which is what crosses in a
 	// decode-context combine: one row per scheduled token, so a speculative decode

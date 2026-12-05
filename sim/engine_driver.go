@@ -1127,11 +1127,14 @@ func (d *EngineDriver) apply(b engine.Batch, res engine.Result, end int64) {
 			firsts[id] = true
 		}
 	}
-	ids := make([]string, 0, len(res.Emitted))
-	for id := range res.Emitted {
-		ids = append(ids, id)
+	ids := res.EmittedOrder
+	if len(ids) != len(res.Emitted) {
+		ids = make([]string, 0, len(res.Emitted))
+		for id := range res.Emitted {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
 	}
-	sort.Strings(ids)
 	for _, id := range ids {
 		r := d.reqs[id]
 		if r == nil {
