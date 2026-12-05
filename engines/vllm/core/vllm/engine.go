@@ -109,6 +109,8 @@ type Engine struct {
 	nextID  engine.BatchID
 	// sched holds each in-flight batch's schedule decisions until its metrics step.
 	sched map[int]scheduled
+	// settings are the resolved settings the engine was built from, which StubTwin builds its twin from.
+	settings settings
 	// series is the server time series, nil when off (EnableServerSeries).
 	series *serverSeries
 	// adapters numbers LoRA adapters in order of first use (lora_int_id).
@@ -207,7 +209,7 @@ func newEngine(st settings, pricer Pricer) (*Engine, error) {
 		return nil, fmt.Errorf("vllm: %w", err)
 	}
 	e := &Engine{
-		frontend: DefaultFrontend(), dp: 1,
+		settings: st, frontend: DefaultFrontend(), dp: 1,
 		s: s, pricer: pricer, reqs: map[string]*reqState{}, aborted: map[string]bool{},
 		metrics:  metrics.New(histogramBounds(st.sched.MaxModelLen)),
 		maxLoRAs: st.sched.MaxLoRAs, specTokens: st.sched.Spec.NumTokens, async: st.sched.Async,
