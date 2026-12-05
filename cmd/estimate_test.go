@@ -21,6 +21,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -622,6 +623,82 @@ func TestEstimateStatesTheStaticBatchStatistics(t *testing.T) {
 	for name, c := range map[string][3]float64{"ttft_last_s": {s["ttft_last_s"], ttftLast, 0.35}, "latency_s": {s["latency_s"], lat, 0.10}, "tpot_batch_s": {s["tpot_batch_s"], wantTPOT, 0.10}} {
 		if c[0] == 0 || math.Abs(c[0]/c[1]-1) > c[2] {
 			t.Errorf("%s: estimate %.5g, run's rows %.5g (more than %.0f percent apart, or absent)", name, c[0], c[1], 100*c[2])
+		}
+	}
+}
+
+// decode_step_mean_ms, run's mean length of the steps that ran decode tokens only (the step a time-per-token
+// fit reads): estimate states it in the same place of the Result, and it is run's within a few percent, for
+// the steady form and for the cohort form.
+func TestEstimateStatesTheDecodeStepRunStates(t *testing.T) {
+	read := func(r *result.Result) float64 {
+		c, _ := r.Reports.Engine["cluster"].(map[string]any)
+		v, _ := c["decode_step_mean_ms"].(float64)
+		return v
+	}
+	for name, args := range map[string][]string{
+		"a steady loop": estClosedLoop(16),
+		"a cohort loop": append([]string{"--scenarios", "../examplescenarios", "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml", "--concurrency", "64", "--num-requests", "256"}, strings.Fields("--prompt-tokens=7000 --prompt-tokens-stdev=0 --prompt-tokens-min=7000 --prompt-tokens-max=7000 --output-tokens=256 --output-tokens-stdev=0 --output-tokens-min=256 --output-tokens-max=256")...),
+	} {
+		run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+		a, b := read(run), read(est)
+		if a == 0 || b == 0 || math.Abs(b/a-1) > 0.05 {
+			t.Errorf("%s: decode_step_mean_ms estimate %.4g, run %.4g (more than 5 percent apart, or absent)", name, b, a)
+		}
+	}
+}
+
+// An overlay's decode-only step factor (engine_step_factor, which the kernel applies to a step that runs
+// decode tokens only) reaches estimate's price of a decode step as it reaches run's: the mean decode-only
+// step each states under the overlay is the other's within a few percent, and both are the factor times
+// the step without it.
+func TestRunAndEstimatePriceOneDecodeStepAlikeUnderAnOverlay(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "coefficients")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	overlay := `kind: CoefficientSet
+name: cost-model-host-overheads
+
+coefficients:
+  - engine_step_factor:
+      value: 1.5
+      units: dimensionless
+      method: calibrated
+      fitted: true
+      scope: {model: [gpt-oss-120b], hardware: [h100]}
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "the step factor f of measured decode step = f x BLIS decode-only step + h"
+      validated:
+        - "a test overlay"
+      ci95: [1.4, 1.6]
+      sources:
+        - {kind: measured_case, cite: "a test overlay", role: primary}
+      rationale: >
+        a test overlay: the decode-only step is one and a half times its price.
+`
+	if err := os.WriteFile(filepath.Join(dir, "cost-model-host-overheads.yaml"), []byte(overlay), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := estClosedLoop(16)
+	read := func(r *result.Result) float64 {
+		c, _ := r.Reports.Engine["cluster"].(map[string]any)
+		v, _ := c["decode_step_mean_ms"].(float64)
+		return v
+	}
+	runBase, estBase := legResult(t, "run", args), legResult(t, "estimate", args)
+	runOver := legResult(t, "run", append(append([]string{}, args...), "--registry-overlay", filepath.Dir(dir)))
+	estOver := legResult(t, "estimate", append(append([]string{}, args...), "--registry-overlay", filepath.Dir(dir)))
+	a, b := read(runOver), read(estOver)
+	if a == 0 || math.Abs(b/a-1) > 0.05 {
+		t.Errorf("decode_step_mean_ms under the overlay: estimate %.4g, run %.4g (more than 5 percent apart, or absent)", b, a)
+	}
+	for name, p := range map[string][2]float64{"run": {read(runOver), read(runBase)}, "estimate": {read(estOver), read(estBase)}} {
+		if p[1] == 0 || p[0]/p[1] < 1.2 {
+			t.Errorf("%s: the overlay's factor 1.5 moved the decode step from %.4g to %.4g ms, want about 1.5 times", name, p[1], p[0])
 		}
 	}
 }

@@ -59,7 +59,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 	var pending []*cohortRequest // prefilled in the last step, first token not yet seen
 	t, finished := 0.0, 0
 	doneAt := 0.0
-	var sumDec, sumStep float64
+	var sumDec, sumStep, decOnly, decOnlySteps float64
 	var stepsRun int
 	for finished < n {
 		if stepsRun > 4000000 {
@@ -133,6 +133,10 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		lastStart, lastEnd = t, end
 		stepsRun++
 		sumDec += m
+		if shape.NPre == 0 && shape.NDec > 0 {
+			decOnly += dt
+			decOnlySteps++
+		}
 		sumStep += dt
 		// The first tokens of the requests prefilled in the step before are seen when this step ends,
 		// when anything else runs in it (one step of host lag); alone they are seen at the end of their own.
@@ -195,6 +199,9 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		tpotSum += per * w
 	}
 	res := Result{State: st, Cohort: true}
+	if decOnlySteps > 0 {
+		res.DecodeStep = decOnly / decOnlySteps
+	}
 	res.TTFTMean, res.TTFTP90, res.TTFTP95, res.TTFTP99, res.TTFTMax = ttftSum, quantile(ttft, 0.9), quantile(ttft, 0.95), quantile(ttft, 0.99), quantile(ttft, 1)
 	res.TPOTMean = tpotSum
 	res.TPOTP90 = quantile(tpot, 0.9)

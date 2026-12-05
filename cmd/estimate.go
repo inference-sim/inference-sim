@@ -651,7 +651,11 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	p := postRun{cs: cs, gateway: d.gw, started: d.started, frame: ctx.frame, numRequestsCap: ctx.cap, run: ctx.run,
 		extraOverrides: ctx.overrides}
 	in := p.inputs(docs, policy, files, nil, data)
-	out := resultMetrics{Aggregated: sim.NewMetrics(), Ledger: result.Requests{Generated: w.generated, Completed: w.generated},
+	var engineReport map[string]any
+	if r.DecodeStep > 0 { // the mean decode-only step, as run's engine report states it
+		engineReport = map[string]any{"cluster": map[string]any{"decode_step_mean_ms": r.DecodeStep * 1e3}}
+	}
+	out := resultMetrics{Aggregated: sim.NewMetrics(), Ledger: result.Requests{Generated: w.generated, Completed: w.generated}, Engine: engineReport,
 		Kernel:  kernelSection(kernelProvenance(kernelOpened, kernelPDOpened), memorySection(pooled(kernelOpened, kernelPDOpened), cs)),
 		ClockUs: sum.WindowEndUs, HorizonUs: cs.Horizon()}
 	res := buildResultFromSummary(in, out, sum)

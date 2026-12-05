@@ -71,7 +71,9 @@ func (p *KernelPricer) whole(s StepShape, n int) float64 {
 	}
 	reqs := make([]kernel.ReqShape, 0, n+k.nPre)
 	for i := 0; i < n; i++ {
-		reqs = append(reqs, kernel.ReqShape{Scheduled: max(k.decWidth, 1), Computed: k.decCtx - 1, PromptLen: k.decPrompt})
+		// A decoding request has computed its whole prompt (PromptLen <= Computed), as the engine states it: the
+		// kernel prices a step of such requests alone as a decode-only step, with an overlay's decode-step factor.
+		reqs = append(reqs, kernel.ReqShape{Scheduled: max(k.decWidth, 1), Computed: max(k.decCtx-1, 0), PromptLen: max(k.decCtx-1, 0)})
 	}
 	for i := 0; i < k.nPre; i++ { // the prompts the step packs, each with its chunk
 		reqs = append(reqs, kernel.ReqShape{Scheduled: k.preTokens, Computed: k.preComputed, PromptLen: k.prePrompt})
