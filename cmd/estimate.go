@@ -414,6 +414,15 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		return nil, "an instance with no engine"
 	}
 	hf := drv.HostFacts()
+	// Above 16 clients a rank the reduced form is not validated against run: the ranks of a data-parallel
+	// group finish a request in the same step, so prompts reach the group in bursts of a rank each and
+	// a chunk step is not on every step, which the form's arrivals (one by one) do not model; it
+	// over-states the step by 10 to 90 percent there (46 sample points: dp 2 at 8 clients -1 percent
+	// TPOT, dp 8 at 128 clients +11, at 256 clients +9 to +79, throughput -6 to -43). The timed form
+	// answers such a group, named in the Result.
+	if dataParallelism > 1 && float64(w.clients) > 16*float64(dataParallelism) {
+		return nil, fmt.Sprintf("a data-parallel group of %d ranks with more than 16 clients a rank (%d): its prompts arrive in bursts of a rank each, which the reduced form does not model", dataParallelism, w.clients)
+	}
 	if !hf.Planned {
 		return nil, "an engine that states no plan"
 	}
@@ -532,6 +541,8 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if err != nil {
 		return nil, "a load the reduced form refuses: " + err.Error()
 	}
+	logrus.Infof("estimate: solved decode batch %.1f of %d clients; decode step %.2f ms, chunk step %.2f ms, mean step %.2f ms, chunk %.0f tokens in %.2f passes, lambda %.2f/s",
+		res.State.M, w.clients, res.State.StepDec*1e3, res.State.StepMix*1e3, res.State.Step*1e3, res.State.Chunk, res.State.Passes, res.State.Lambda)
 	if err := p.Err(); err != nil {
 		return nil, "a step the engine refused to price: " + err.Error()
 	}
