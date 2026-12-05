@@ -29,7 +29,7 @@ func (s *Scheduler) UnboundWhy(clients, peakTokens, maxPrompt int) (running int,
 		declined bool
 		why      string
 	}{
-		{c.DisaggregationMode != "", "the node is part of a disaggregated pair"},
+		{c.DisaggregationMode == "prefill" || c.DisaggregationMode == "decode", "the node is part of a disaggregated pair"}, // "null" and "" are colocated
 		{c.HiCache, "a hierarchical cache is on"},
 		{c.Mamba != nil, "the model keeps recurrent state (Mamba)"},
 		{c.PPSize > 1, "pipeline parallelism"},
