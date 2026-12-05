@@ -28,11 +28,21 @@ func SummarizeEngine(e engine.Engine, l engine.ClosedLoad) (engine.ScheduleSumma
 	if err := l.Validate(); err != nil {
 		return engine.ScheduleSummary{}, err
 	}
+	declined := ""
 	if cf, ok := e.(engine.ClosedFormSummary); ok {
 		if s, ok := cf.ClosedFormSummary(l); ok {
 			return s, nil
 		}
+		if r, ok := e.(engine.ClosedFormRefusal); ok {
+			declined = r.ClosedFormRefusal(l)
+		}
 	}
+	s, err := summarizeRun(e, l)
+	s.Declined = declined
+	return s, err
+}
+
+func summarizeRun(e engine.Engine, l engine.ClosedLoad) (engine.ScheduleSummary, error) {
 	if rr, ok := e.(engine.RankReducer); ok && l.Host.Zero() {
 		if rank, n, err := rr.RankTwin(l); err == nil {
 			// One rank with its share of the clients stands for the group (the implementation's argument

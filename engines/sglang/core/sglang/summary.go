@@ -65,3 +65,24 @@ func (e *Engine) ClosedFormSummary(l engine.ClosedLoad) (engine.ScheduleSummary,
 }
 
 var _ engine.ClosedFormSummary = (*Engine)(nil)
+
+// ClosedFormRefusal implements engine.ClosedFormRefusal: what the scheduler's test declines the load on.
+func (e *Engine) ClosedFormRefusal(l engine.ClosedLoad) string {
+	if err := l.Validate(); err != nil {
+		return err.Error()
+	}
+	if e.pd != nil {
+		return "the node is part of a disaggregated pair"
+	}
+	peak, maxPrompt := 0, 0
+	for _, p := range l.PromptTokens {
+		maxPrompt = max(maxPrompt, p)
+		for _, o := range l.OutputTokens {
+			peak = max(peak, p+o)
+		}
+	}
+	_, why := e.sc.UnboundWhy(l.Clients, peak, maxPrompt)
+	return why
+}
+
+var _ engine.ClosedFormRefusal = (*Engine)(nil)
