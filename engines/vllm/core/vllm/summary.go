@@ -29,3 +29,26 @@ func (e *Engine) StubTwin() (engine.Engine, error) {
 }
 
 var _ engine.StubTwin = (*Engine)(nil)
+
+// ClosedFormSummary implements engine.ClosedFormSummary from the scheduler's own test of whether any
+// cap can bind the load (sched.Scheduler.UnboundFor). It refuses, as StubTwin does, a pool whose
+// schedule depends on its transfers or on its group.
+func (e *Engine) ClosedFormSummary(l engine.ClosedLoad) (engine.ScheduleSummary, bool) {
+	if l.Validate() != nil || e.settings.connector != nil || e.settings.offload != nil || e.dp != 1 {
+		return engine.ScheduleSummary{}, false
+	}
+	peak, maxPrompt := 0, 0
+	for _, p := range l.PromptTokens {
+		maxPrompt = max(maxPrompt, p)
+		for _, o := range l.OutputTokens {
+			peak = max(peak, p+o)
+		}
+	}
+	running, ok := e.s.UnboundFor(l.Clients, peak, maxPrompt)
+	if !ok {
+		return engine.ScheduleSummary{}, false
+	}
+	return engine.ScheduleSummary{Running: float64(running), Waiting: float64(l.Clients - running), ClosedForm: true}, true
+}
+
+var _ engine.ClosedFormSummary = (*Engine)(nil)
