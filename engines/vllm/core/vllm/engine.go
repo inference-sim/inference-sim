@@ -646,8 +646,8 @@ func (e *Engine) takeEmptyFinished() []engine.Finished {
 func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 	b := engine.Batch{Reqs: make([]engine.Scheduled, 0, len(cb.Out.Order))}
 	e.noteLookups(cb)
-	for _, id := range cb.Out.Order {
-		r := e.s.Request(id)
+	for i, id := range cb.Out.Order {
+		r := cb.Out.Reqs[i]
 		n := cb.Out.Scheduled[id]
 		computed := r.NumComputed - n
 		sc := engine.Scheduled{ID: id, Tokens: n, Computed: computed, PromptLen: len(r.Prompt),
@@ -891,6 +891,7 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 	type sampledReq struct {
 		rid    string
 		before int
+		r      *sched.Request
 	}
 	sampledReqs := make([]sampledReq, 0, len(pb.b.Samples))
 	arena := make([]int64, 0, len(pb.b.Samples))
@@ -941,7 +942,7 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 				panic("vllm: a request sampled twice in one batch, or not in it: " + rid)
 			}
 			ordered[next] = arena[start:len(arena):len(arena)]
-			sampledReqs = append(sampledReqs, sampledReq{rid, len(e.s.Request(rid).Output)})
+			sampledReqs = append(sampledReqs, sampledReq{rid, len(pb.b.Out.Reqs[next].Output), pb.b.Out.Reqs[next]})
 		}
 	}
 	e.gpu.ordered = ordered
@@ -964,8 +965,8 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 	order := make([]string, 0, len(sampledReqs))
 	for _, sr := range sampledReqs {
 		rid := sr.rid
-		r := e.s.Request(rid)
-		if r == nil {
+		r := sr.r
+		if !r.Live() {
 			continue // stopped: counted from its finish record below
 		}
 		if got := len(r.Output) - sr.before; got > 0 {

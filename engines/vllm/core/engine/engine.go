@@ -110,8 +110,8 @@ func (c *Core) schedule() Batch {
 	out := c.Sched.ScheduleThrottled(throttle)
 	b := Batch{ID: c.nextID, Out: out}
 	c.nextID++
-	for _, id := range out.Order {
-		if r := c.Sched.Request(id); r != nil && !r.IsPrefillChunk {
+	for i, id := range out.Order {
+		if r := out.Reqs[i]; r != nil && !r.IsPrefillChunk {
 			b.Samples = append(b.Samples, id)
 		}
 	}
