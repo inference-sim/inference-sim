@@ -53,3 +53,30 @@ func TestGptOssRefusesAnAttentionBackendWithoutSinks(t *testing.T) {
 		t.Fatal("flashinfer was accepted for GPT-OSS")
 	}
 }
+
+// The nightly serves GPT-OSS with EAGLE3 and a separate draft checkpoint (variant "MXFP4+Parsers+EAGLE3"; the
+// draft path is a named substitution, lmsys/EAGLE3-gpt-oss-120b-bf16). Resolution is the oracle's (config
+// TestResolveAgainstSGLang, cases gptoss-*-eagle3*): the draft revision resolves at "main", at most 48 requests
+// run, and the speculative runner follows the target's. It was refused as an unmodelled separate draft before.
+func TestGptOssEagle3WithASeparateDraftLowers(t *testing.T) {
+	block := "context_length: 32768\nmem_fraction_static: 0.85\nspeculative_algorithm: EAGLE3\nspeculative_draft_model_path: lmsys/EAGLE3-gpt-oss-120b-bf16\n" +
+		"speculative_num_steps: 3\nspeculative_eagle_topk: 1\nspeculative_num_draft_tokens: 4\n"
+	for _, chip := range []string{"b200", "h200"} {
+		in := PoolInput{Deployment: pool(t, 8, block), Model: catalogGraph(t, "gpt-oss-120b"), Chip: chipFile(t, chip)}
+		res, err := Resolve(in)
+		if err != nil {
+			t.Fatalf("%s: %v", chip, err)
+		}
+		a := res.Args
+		if a.SpeculativeDraftModelRevision == nil || *a.SpeculativeDraftModelRevision != "main" || *a.MaxRunningRequests != 48 {
+			t.Errorf("%s: draft revision %v, max running requests %d", chip, a.SpeculativeDraftModelRevision, *a.MaxRunningRequests)
+		}
+		low, err := Pool(in)
+		if err != nil {
+			t.Fatalf("%s: %v", chip, err)
+		}
+		if low.Plan.Drafts.Chain != 3 {
+			t.Errorf("%s: draft chain %d, want 3", chip, low.Plan.Drafts.Chain)
+		}
+	}
+}
