@@ -48,75 +48,65 @@ func writeDoc(t *testing.T, body string) string {
 const generatedDoc = "version: \"2\"\nseed: 1\naggregate_rate: 4\nclients:\n  - id: a\n    rate_fraction: 1\n"
 const replayDoc = "scenario: inferencex-agentx-mvp\nconcurrency: 4\n"
 
-// SIM-24: a source of a kind the command does not accept is refused naming the kind, the command
-// and the commands that accept it.
-func TestRunRefusesAnAgenticWorkloadNamingReplay(t *testing.T) {
-	c := sourceCommand(t, "run")
-	if err := c.Flags().Set("workload-spec", writeDoc(t, replayDoc)); err != nil {
-		t.Fatal(err)
-	}
-	_, err := resolveWorkloadSource(c, "run")
-	if err == nil {
-		t.Fatal("run accepted an agentic workload")
-	}
-	for _, want := range []string{"blis run", "agentic", "blis replay"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("refusal %q does not name %q", err, want)
-		}
-	}
-}
-
-func TestReplayRefusesAGeneratedWorkloadNamingRun(t *testing.T) {
-	c := sourceCommand(t, "replay")
-	if err := c.Flags().Set("workload-spec", writeDoc(t, generatedDoc)); err != nil {
-		t.Fatal(err)
-	}
-	_, err := resolveWorkloadSource(c, "replay")
-	if err == nil || !strings.Contains(err.Error(), "generated") || !strings.Contains(err.Error(), "blis run") {
-		t.Fatalf("replay of a generated workload: got %v, want a refusal naming generated and blis run", err)
-	}
-}
-
-// SIM-24: a workload naming no source, and one naming two, are refused by their own causes.
-func TestReplayRefusesNoSourceAndTwoSources(t *testing.T) {
-	c := sourceCommand(t, "replay")
-	if _, err := resolveWorkloadSource(c, "replay"); !errors.Is(err, errNoSource) {
-		t.Fatalf("no source: got %v, want errNoSource", err)
-	}
-	c = sourceCommand(t, "replay")
-	for k, v := range map[string]string{"trace-header": "t.yaml", "trace-data": "t.csv", "agentic-scenario": "inferencex-agentx-mvp"} {
-		if err := c.Flags().Set(k, v); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, err := resolveWorkloadSource(c, "replay")
-	if !errors.Is(err, errTwoSources) || !strings.Contains(err.Error(), "trace") || !strings.Contains(err.Error(), "agentic") {
-		t.Fatalf("two sources: got %v, want errTwoSources naming trace and agentic", err)
-	}
-}
-
-// The accepted kinds resolve: run's generated clients (named or the preset it falls back to), a
-// replay's trace, and a replay's agentic descriptor.
-func TestEachCommandResolvesTheKindsItAccepts(t *testing.T) {
-	c := sourceCommand(t, "run")
-	if k, err := resolveWorkloadSource(c, "run"); err != nil || k != sourceGenerated {
-		t.Errorf("run with no workload option: %v %v, want generated", k, err)
-	}
-	c = sourceCommand(t, "run")
-	_ = c.Flags().Set("workload-spec", writeDoc(t, generatedDoc))
-	if k, err := resolveWorkloadSource(c, "run"); err != nil || k != sourceGenerated {
-		t.Errorf("run with a generated spec: %v %v, want generated", k, err)
-	}
-	c = sourceCommand(t, "replay")
-	_ = c.Flags().Set("trace-header", "t.yaml")
-	_ = c.Flags().Set("trace-data", "t.csv")
-	if k, err := resolveWorkloadSource(c, "replay"); err != nil || k != sourceTrace {
-		t.Errorf("replay of a trace: %v %v, want trace", k, err)
-	}
-	c = sourceCommand(t, "replay")
-	_ = c.Flags().Set("workload-spec", writeDoc(t, "replay:\n  "+strings.ReplaceAll(replayDoc, "\n", "\n  ")))
-	if k, err := resolveWorkloadSource(c, "replay"); err != nil || k != sourceAgentic {
-		t.Errorf("replay of an agentic descriptor: %v %v, want agentic", k, err)
+// SIM-24: each command resolves the source kinds it accepts (run's generated clients, named or the
+// preset it falls back to; a replay's trace; a replay's agentic descriptor), and refuses the rest by
+// their own causes: a kind it does not accept is refused naming the kind, the command and the
+// commands that accept it; no source and two sources are refused as such.
+func TestEachCommandResolvesTheKindsItAcceptsAndRefusesTheRest(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		command string
+		flags   map[string]string // a value that is a document body is written to a file first
+		docs    map[string]string
+		kind    workloadSourceKind
+		is      error    // the refusal's cause, when it has a named one
+		names   []string // what a refusal names
+	}{
+		{name: "run with no workload option", command: "run", kind: sourceGenerated},
+		{name: "run with a generated spec", command: "run", docs: map[string]string{"workload-spec": generatedDoc}, kind: sourceGenerated},
+		{name: "replay of a trace", command: "replay", flags: map[string]string{"trace-header": "t.yaml", "trace-data": "t.csv"}, kind: sourceTrace},
+		{name: "replay of an agentic descriptor", command: "replay",
+			docs: map[string]string{"workload-spec": "replay:\n  " + strings.ReplaceAll(replayDoc, "\n", "\n  ")}, kind: sourceAgentic},
+		{name: "run refuses an agentic workload naming replay", command: "run",
+			docs: map[string]string{"workload-spec": replayDoc}, names: []string{"blis run", "agentic", "blis replay"}},
+		{name: "replay refuses a generated workload naming run", command: "replay",
+			docs: map[string]string{"workload-spec": generatedDoc}, names: []string{"generated", "blis run"}},
+		{name: "replay refuses no source", command: "replay", is: errNoSource},
+		{name: "replay refuses two sources", command: "replay", is: errTwoSources, names: []string{"trace", "agentic"},
+			flags: map[string]string{"trace-header": "t.yaml", "trace-data": "t.csv", "agentic-scenario": "inferencex-agentx-mvp"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cmd := sourceCommand(t, c.command)
+			for k, v := range c.flags {
+				if err := cmd.Flags().Set(k, v); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for k, body := range c.docs {
+				if err := cmd.Flags().Set(k, writeDoc(t, body)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			kind, err := resolveWorkloadSource(cmd, c.command)
+			refused := c.is != nil || c.names != nil
+			if !refused {
+				if err != nil || kind != c.kind {
+					t.Fatalf("got %v, %v; want %v", kind, err, c.kind)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("%s accepted the source as %v", c.command, kind)
+			}
+			if c.is != nil && !errors.Is(err, c.is) {
+				t.Errorf("refusal %q is not %v", err, c.is)
+			}
+			for _, want := range c.names {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("refusal %q does not name %q", err, want)
+				}
+			}
+		})
 	}
 }
 
