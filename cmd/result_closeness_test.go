@@ -197,14 +197,6 @@ func TestResult_ReportsExtrapolatedUnidentifiedKernelImplAndFitRange(t *testing.
 			}
 			continue
 		}
-		// The general overhead form is fitted on 44 fit units, so its intervals are wider than half the value
-		// and its fit range is the token budgets those units ran: it reports both, which is the honest state.
-		if strings.HasPrefix(name, "overhead_generic_") {
-			if e["unidentified"] != true && name != "overhead_generic_residual_multiple" {
-				t.Errorf("%s has an interval wider than half its value and is not reported unidentified: %v", name, e)
-			}
-			continue
-		}
 		for _, k := range []string{"kernel_impls", "fit_range", "extrapolated", "unidentified", "priced"} {
 			if e[k] != nil {
 				t.Errorf("%s reports %s = %v though its entry states none", name, k, e[k])
@@ -228,9 +220,6 @@ func TestResult_CommittedRegistryReportsNoExtrapolation(t *testing.T) {
 		t.Errorf("closeness_version = %v, want 2: coefficients were recorded and every one whole", v)
 	}
 	for name, e := range got {
-		if strings.HasPrefix(name, "overhead_generic_") {
-			continue // fitted on 44 fit units: reported unidentified and extrapolated, as the entries state
-		}
 		if e["extrapolated"] != nil || e["unidentified"] != nil {
 			t.Errorf("%s reported %v / %v on the committed registry", name, e["extrapolated"], e["unidentified"])
 		}

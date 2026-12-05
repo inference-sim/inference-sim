@@ -112,7 +112,7 @@ func ExampleKernel_FixedBytes() {
 	// CUDA graphs    0.8 GiB
 	// comm buffers   0.0 GiB
 	// EPLB           0.0 GiB
-	// total         83.3 GiB per rank
+	// total         81.2 GiB per rank
 	// before the budget  3.9 GiB
 	// a 4,096-token request: 137 MiB of KV cache per rank
 }
@@ -147,10 +147,10 @@ func ExampleKernel_Evidence() {
 	// --8<-- [end:evidence]
 
 	// Output:
-	// 128 of 174 values rest on evidence; 40 were assumed
+	// 125 of 171 values rest on evidence; 40 were assumed
 	//   assumed       40
 	//   calibrated     1
-	//   measured     113
+	//   measured     110
 	//   not_charged    1
 	//   transferred    5
 	//   vendor_spec   14

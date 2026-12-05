@@ -45,10 +45,8 @@ func TestFixedOccupancyMatchesTheFiguresTheIssueStates(t *testing.T) {
 			"1174405120, 858783744 and 4169138176", got.ActivationPeak, got.CUDAGraph,
 			k.PreSnapshotBytes())
 	}
-	if nonWeight := got.Total() - got.Weights - got.EPLBRedundant; nonWeight != 4257619048 {
-		// 2033188864 (activation 1174405120 + capture 858783744) plus the general non-torch overhead of the profile run,
-		// 2224430184 bytes: no fit group measured this model and part (registry overhead_generic_*).
-		t.Errorf("tp=8: %d bytes of fixed occupancy beside weights, want 4257619048", nonWeight)
+	if nonWeight := got.Total() - got.Weights - got.EPLBRedundant; nonWeight != 2033188864 {
+		t.Errorf("tp=8: %d bytes of fixed occupancy beside weights, want 2033188864", nonWeight)
 	}
 	in := fixtureInputs(t, memoryFixture)
 	in.Deployment.Pools[0].Parallel.TP = 2

@@ -306,10 +306,6 @@ type Kernel struct {
 	// nonTorchInBudget is the measured non-torch growth inside the KV budget (liftMemory), zero
 	// where no fit-unit group measured it, which liftMemory records.
 	nonTorchInBudget int64
-	// genericNonTorch is the general overhead form, charged where no group measured the non-torch growth.
-	genericNonTorch genericNonTorch
-	// engineIsVLLM is whether the scenario names vLLM, the engine the generic overhead form was fitted on.
-	engineIsVLLM bool
 
 	// tp and localExpertShare are the per-rank divisors, held as floats so the hot path
 	// multiplies rather than converting. localExpertShare is the fraction of the model's

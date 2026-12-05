@@ -41,7 +41,7 @@ pools:
       max_num_batched_tokens: 8192
       max_num_seqs: 4
       max_model_len: MAXLEN
-      gpu_memory_utilization: 0.95
+      gpu_memory_utilization: 0.93
       enable_prefix_caching: true
       enforce_eager: true
       dcp_comm_backend: ag_rs

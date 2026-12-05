@@ -396,10 +396,7 @@ func TestKVPoolBlocksAreVLLMsOverTheKVCacheGroups(t *testing.T) {
 		// bytes. The pool is those bytes over the 724992 bytes of a block over the group's layers
 		// (the law the two figures above obey: 72893 blocks at 52846898709 bytes, 72645 at
 		// 52667592213), floored: 71449 blocks. Re-run the oracle probe at that budget to confirm.
-		// The kernel now also charges the general non-torch overhead of the profile run where no fit group
-		// measured it (minimax-m3 on b200 at tp2 has none), 1.5 GiB a rank: 50029552195 bytes, 69007 blocks
-		// by the same law. The probe at that budget is not re-run here.
-		{"d106-fp8kv-032.yaml", func(kernelmodel.KVBudget) int64 { return 69007 }},
+		{"d106-fp8kv-032.yaml", func(kernelmodel.KVBudget) int64 { return 71449 }},
 	} {
 		t.Run(c.scenario, func(t *testing.T) {
 			t.Parallel()
