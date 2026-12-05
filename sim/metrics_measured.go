@@ -494,8 +494,37 @@ func measuredOwned(all IntSeries, owners []StepOwner, count func(StepOwner) int,
 			cur.take(n, nil)
 		}
 	}
-	slices.Sort(out)
+	sortInt64s(out)
 	return out
+}
+
+// sortInt64s sorts v ascending. The latency series it sorts are whole microseconds spread over a small
+// range, so a counting sort does it in two passes; a wide range falls back to the comparison sort.
+// Either way the result is the same sorted slice.
+func sortInt64s(v []int64) {
+	if len(v) < 4096 {
+		slices.Sort(v)
+		return
+	}
+	lo, hi := v[0], v[0]
+	for _, x := range v {
+		lo, hi = min(lo, x), max(hi, x)
+	}
+	if hi-lo >= 1<<20 || hi < lo {
+		slices.Sort(v)
+		return
+	}
+	counts := make([]int32, hi-lo+1)
+	for _, x := range v {
+		counts[x-lo]++
+	}
+	i := 0
+	for k, c := range counts {
+		for ; c > 0; c-- {
+			v[i] = lo + int64(k)
+			i++
+		}
+	}
 }
 
 // inFlightOver returns the time-weighted mean and the maximum of the in-flight step
