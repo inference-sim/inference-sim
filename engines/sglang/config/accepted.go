@@ -16,13 +16,16 @@ const issueRest = "inference-sim/inference-sim#2344"
 // acceptedFields are the ServerArgs fields a user may set away from their defaults. A field
 // with a value list accepts only those values; nil accepts any value of the field's type.
 var acceptedFields = map[string][]any{
-	"model_path":                      nil,
-	"random_seed":                     nil,
-	"tp_size":                         nil,
-	"dp_size":                         nil,
-	"attn_dp_size":                    nil,
-	"ep_size":                         nil,
-	"moe_a2a_backend":                 {"none", "deepep"},
+	"model_path":      nil,
+	"random_seed":     nil,
+	"tp_size":         nil,
+	"dp_size":         nil,
+	"attn_dp_size":    nil,
+	"ep_size":         nil,
+	"moe_a2a_backend": {"none", "deepep"},
+	// The DP controller's balancing methods an attention-DP group runs (data_parallel_controller.py:106-157,
+	// 877-917@c4af57ff); follow_bootstrap_room is a prefill node's.
+	"load_balance_method":             {"auto", "round_robin", "total_requests", "total_tokens"},
 	"chunked_prefill_size":            nil,
 	"max_running_requests":            nil,
 	"page_size":                       nil,
@@ -157,7 +160,8 @@ var refusedFieldIssue = func() map[string]string {
 // refusedValueIssue names, for a field Resolve models at some values only, the open issue that
 // models one value it refuses; a value absent here takes the field's issue.
 var refusedValueIssue = map[string]map[string]string{
-	"moe_a2a_backend": {"mooncake": "inference-sim/inference-sim#2450"},
+	"moe_a2a_backend":     {"mooncake": "inference-sim/inference-sim#2450"},
+	"load_balance_method": {"follow_bootstrap_room": "inference-sim/inference-sim#2861"},
 	"hicache_storage_backend": {
 		"mooncake": "inference-sim/inference-sim#2443", "aibrix": "inference-sim/inference-sim#2445", "eic": "inference-sim/inference-sim#2445",
 		"simm": "inference-sim/inference-sim#2445", "mori": "inference-sim/inference-sim#2445", "tensorcast": "inference-sim/inference-sim#2445",

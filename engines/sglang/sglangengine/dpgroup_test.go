@@ -3,6 +3,7 @@
 package sglangengine
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -74,5 +75,24 @@ func TestAnAttentionDPStepPadsEveryGroupToTheLargestAndGathersTheTokens(t *testi
 	p.StepTimesAcrossDP([]engine.Batch{decodes(2), decodes(2)})
 	if seen[0].GroupTokens != 0 {
 		t.Errorf("without the MLP gather the batch states no group tokens, got %d", seen[0].GroupTokens)
+	}
+}
+
+// Each balancing method the DP controller runs for attention groups reaches the group, and the one
+// that belongs to a prefill node is refused by name. They were all refused as an unmodelled field.
+func TestTheDPControllersBalancingMethodsAreAccepted(t *testing.T) {
+	for _, m := range []string{"auto", "round_robin", "total_requests", "total_tokens"} {
+		e, err := FactoryFor(newHost()).New(specOf(t, "model_path: m\ntp_size: 8\nattn_dp_size: 4\nload_balance_method: "+m+"\n"))
+		if err != nil {
+			t.Errorf("load_balance_method %s: %v", m, err)
+			continue
+		}
+		if g, ok := e.(*sglang.DPGroup); !ok || g.Ranks() != 4 {
+			t.Errorf("load_balance_method %s built %T, want a group of 4 ranks", m, e)
+		}
+	}
+	_, err := FactoryFor(newHost()).New(specOf(t, "model_path: m\ntp_size: 8\nattn_dp_size: 4\nload_balance_method: follow_bootstrap_room\n"))
+	if err == nil || !strings.Contains(err.Error(), "follow_bootstrap_room") {
+		t.Errorf("follow_bootstrap_room: got %v, want a refusal naming it", err)
 	}
 }

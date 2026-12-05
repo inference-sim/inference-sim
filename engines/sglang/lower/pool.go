@@ -530,7 +530,7 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 }
 
 // mxfp4Experts is the kernel of --moe-runner-backend flashinfer_mxfp4 on MXFP4 routed experts, the
-// backend DeepSeek-V4 resolves to on SM90 and SM100 (model_overrides/deepseek_v4.py:93-96@c4af57ff).
+// backend DeepSeek-V4 resolves to on SM90 and SM100 (arg_groups/model_overrides/deepseek_v4.py:93-96@c4af57ff).
 // Mxfp4MoEMethod picks the kernel by the part (layers/quantization/mxfp4.py:379-407@c4af57ff):
 // SM100 runs FlashInfer's TRT-LLM-gen MXFP4 block-scale MoE (_fused_experts_flashinfer_mxfp4_sm100_trtllm_gen,
 // moe_runner/flashinfer_trtllm.py), which the registry measures (ExpertsFlashInferTRTLLMMXFP4); SM90 runs

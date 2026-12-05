@@ -83,7 +83,7 @@ metric family or a loop is refused where its configuration is).
 | HiCache L3 storage, NIXL, storage backends, linkers | #2342, #2443, #2444, #2445 |
 | P/D disaggregation: queues, transfer backends, allocation policy | the default path runs (#2351, v0.22.0); the options it refuses #2805; decode side #2352; #2353, #2446 (mooncake), #2455 (the stage) |
 | EAGLE-family speculation, top-k above 1 | #2355; DSpark drafter: #2454; other drafters: #2456 |
-| Attention data parallelism (`attn_dp_size` above 1) on a colocated pool runs, one scheduler and pool per group in lock-step; no recorded scheduler trace at its interface yet (FID-5), so its fields stay listed here. Replicas (`dp_size` above 1) and groups on a prefill or decode node are refused by name; the scheduler oracle is #2872 |
+| Attention data parallelism (`attn_dp_size` above 1) on a colocated pool runs, one scheduler and pool per group in lock-step; no recorded scheduler trace at its interface yet (FID-5), so its fields stay listed here. Replicas (`dp_size` above 1) and groups on a prefill or decode node are refused by name; its scheduler oracle is an open issue |
 | Pipeline parallelism (`pp_size` above 1) | #2358 |
 | Expert parallelism, DeepEP and other all-to-all backends | #2357; Mooncake EP: #2450 |
 | Context parallelism | #2448 |

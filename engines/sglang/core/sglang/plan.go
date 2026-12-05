@@ -260,7 +260,7 @@ type PoolInput struct {
 	ContextLen         int
 	// AttnDPSize is attn_dp_size: the attention-DP groups, one scheduler and one pool each. The pool is
 	// one group's, on one GPU: the request limit is divided over the groups (resolve_max_num_reqs,
-	// kv_cache_configurator.py:2984@c4af57ff) and the memory is the GPU's own. Zero reads as one.
+	// mem_cache/kv_cache_configurator.py:3439-3450@c4af57ff) and the memory is the GPU's own. Zero reads as one.
 	AttnDPSize int
 	// Mamba is a hybrid model whose states live in the radix cache; nil is any other model.
 	Mamba *MambaPoolInput
