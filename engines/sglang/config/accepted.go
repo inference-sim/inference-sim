@@ -208,6 +208,7 @@ var acceptedModels = map[string][]int{
 	"Glm5NextForConditionalGeneration":   {9, 10},
 	"Qwen4ExpForConditionalGeneration":   {9, 10},
 	"GptOssForCausalLM":                  {9, 10},
+	"MiniMaxM2ForCausalLM":               {9, 10},
 	"KimiK25ForConditionalGeneration":    {9, 10},
 }
 
