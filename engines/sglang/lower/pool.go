@@ -540,12 +540,17 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 		// slots, which the model graph does not carry; they are the architecture's own, so the answer is
 		// stated per architecture from the model code, and an architecture not listed is refused by name
 		// rather than guessed:
-		//   - DeepseekV3ForCausalLM, GlmMoeDsaForCausalLM: the DeepSeek-V3 method (grouped top-k with a
+		//   - DeepseekV3ForCausalLM, GlmMoeDsaForCausalLM, Glm5NextForConditionalGeneration: the DeepSeek-V3 method (grouped top-k with a
 		//     correction bias, renormalised): the kernel takes the logits, selection is fused.
 		//   - DeepseekV4ForCausalLM: sqrt-softplus scoring (config.sqrtsoftplus_log1p), which the bypass
 		//     test refuses: SGLang runs its own top-k, a launch of its own.
 		switch g.Global.Architecture {
 		case "DeepseekV3ForCausalLM", "GlmMoeDsaForCausalLM":
+			return plan.KernelImpl{}, plan.RoutingFused, nil
+		case "Glm5NextForConditionalGeneration":
+			// Glm5NextMoE is DeepseekV2MoE (models/glm5_next.py:110@c4af57ff): the DeepSeek-V3 method, as
+			// GLM-5's. The shared-expert fusion that would add a slot is disabled under the TRT-LLM
+			// runner (the oracle's cases record disable_shared_experts_fusion by _moe_runner_fusion_disable).
 			return plan.KernelImpl{}, plan.RoutingFused, nil
 		case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingSeparate, nil

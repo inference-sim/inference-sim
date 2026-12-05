@@ -53,6 +53,17 @@ var decoderTP = map[string]plan.TPLayout{
 // low-rank down-projections, the compressor and the mHC mixing are replicated, and the layouts the
 // graphs state are held by testdata/graph-sharding/pre-strip.tsv.
 var decoderTPByArch = map[string]map[string]plan.TPLayout{
+	// GLM-5.3 Flash: its DSA indexer is the DeepSeek one (layers/attention/dsa/dsa_indexer.py@c4af57ff: wq_b,
+	// wk, weights_proj are ReplicatedLinear; the pooled-key compressor's ape and gate are plain parameters,
+	// dsa_indexer_kpool.py:194-197) with a per-head gate projection and the key norm, all replicated. The
+	// graphs state no layout for the MTP block's eh_proj.
+	"Glm5NextForConditionalGeneration": {
+		"Elementwise/index_k_norm":         "replicated",
+		"Elementwise/index_kpool_compress": "replicated",
+		"GEMM/index_head_gate_proj":        "replicated",
+		"GEMM/index_kpool_compress_gate":   "replicated",
+		"GEMM/mtp_eh_proj":                 "",
+	},
 	"DeepseekV4ForCausalLM": {
 		"Elementwise/compressor_compress":             "replicated",
 		"Elementwise/compressor_compress_store":       "replicated",
@@ -176,6 +187,11 @@ var collectiveEmit = map[string]emitCondition{
 }
 
 var collectiveEmitByArch = map[string]map[string]emitCondition{
+	// The delta-attention layers' output projection is row-parallel and reduces over the tensor-parallel
+	// group (models/glm5_next.py Glm5NextLinearAttention); a dense layer of them runs no routed experts.
+	"Glm5NextForConditionalGeneration": {
+		"layer|false|true|AllReduce|mixer_out": "tensor_parallel",
+	},
 	"DeepseekV4ForCausalLM": {
 		"embedding|false|true|AllReduce|embed_out":                   "tensor_parallel",
 		"head|false|true|AllGather|head_in":                          "sequence_parallel",
