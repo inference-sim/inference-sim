@@ -663,6 +663,10 @@ var runCmd = &cobra.Command{
 		var spec *workload.WorkloadSpec
 		var sessionMgr *workload.SessionManager
 		var presetUsed *presetWorkload
+		// One resolver names the workload source for every inference command (SIM-24).
+		if _, srcErr := resolveWorkloadSource(cmd, "run"); srcErr != nil {
+			logrus.Fatalf("%v", srcErr)
+		}
 		refuseSilentWorkloadFlags(cmd)
 
 		if workloadSpecPath != "" {

@@ -72,7 +72,12 @@ Example:
 
 		// Validate required inputs (BC-6, BC-8). An agentic replay (#1937) reads its
 		// corpus instead of a TraceV2 file.
-		if !agentXRequested() {
+		// One resolver names the workload source for every inference command (SIM-24).
+		kind, srcErr := resolveWorkloadSource(cmd, "replay")
+		if srcErr != nil {
+			logrus.Fatalf("%v", srcErr)
+		}
+		if kind == sourceTrace {
 			if traceHeaderPath == "" {
 				logrus.Fatalf("--trace-header is required")
 			}
