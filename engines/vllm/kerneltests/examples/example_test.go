@@ -147,10 +147,10 @@ func ExampleKernel_Evidence() {
 	// --8<-- [end:evidence]
 
 	// Output:
-	// 124 of 171 values rest on evidence; 41 were assumed
+	// 124 of 172 values rest on evidence; 41 were assumed
 	//   assumed       41
 	//   measured     110
-	//   not_charged    1
+	//   not_charged    2
 	//   transferred    5
 	//   vendor_spec   14
 	// the kernel assumed max_cudagraph_capture_size
