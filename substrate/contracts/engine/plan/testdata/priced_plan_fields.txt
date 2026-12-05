@@ -113,3 +113,5 @@ GroupMoves.Moves # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 PoolPlan.WeightOffload # kernel: TestEachResolvedPlanSettingMovesAPrice
 WeightOffload.Bytes # kernel: TestEachResolvedPlanSettingMovesAPrice
 PoolPlan.SparsePrefill # kernel: TestTheSparsePrefillBackendMovesTheStepPrice
+PoolPlan.PrefillSmallKernelPasses # kernel: TestTheSmallKernelPassesMoveOnlyAPrefillStep
+PoolPlan.PrefillRecurrentNanos # kernel: TestTheSmallKernelPassesMoveOnlyAPrefillStep

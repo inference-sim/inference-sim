@@ -875,6 +875,12 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		elementwise += k.mlaContextBytes(l, kv[i].perToken, s)
 		gatherBytes, hostSeconds := k.gatherTraffic(l, s)
 		elementwise += gatherBytes
+		// The small kernels of a step with prefill tokens that no other class prices (norms past the two counted,
+		// activation quantisation, gates and their combine, copies and fills), counted per token and layer from the
+		// engine's own code (plan.PrefillSmallKernelPasses): memory-bound passes over the hidden state.
+		if s.prefillTokens > 0 && k.low.PrefillSmallKernelPasses > 0 {
+			elementwise += float64(s.prefillTokens) * k.low.PrefillSmallKernelPasses * float64(k.hiddenSize) * price.ActivationBytes
+		}
 
 		// A recurrent state update, priced by its own measured floor and rate. The cost
 		// model charged this at zero, which omits a real term on a hybrid stack: the
@@ -898,6 +904,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		// over a second. See recurrentSeconds.
 		if l.RecurrentKind != "" {
 			recurrentSeconds += k.recurrentSeconds(l, s)
+			recurrentSeconds += float64(s.prefillTokens) * k.low.PrefillRecurrentNanos * 1e-9
 		}
 
 		// One layer's KV read. Only charged here when attention has no measured form for
