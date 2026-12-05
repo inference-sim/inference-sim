@@ -29,8 +29,11 @@ type Launched struct {
 	// Aborted are the requests the scheduler finished at ingest or while forming the batch, with
 	// no pass (an input too long, a full queue).
 	Aborted []string
-	batch   *Batch
-	reqs    []*Req
+	// HostLoad is the layer counter event the pass's forward waits on for KV loaded back from the host
+	// tier (hicache_consumer_index), or nil when the pass loads nothing.
+	HostLoad *int
+	batch    *Batch
+	reqs     []*Req
 }
 
 // Enqueue is the ingest of one arrival (Scheduler.handle_generate_request). A feature the port
@@ -63,7 +66,7 @@ func (s *Scheduler) Launch() (l *Launched, err error) {
 	defer s.recoverRefusal(&err)
 	batch := s.nextBatch()
 	if batch != nil {
-		l = &Launched{Forward: s.runBatch(batch), batch: batch, reqs: slices.Clone(batch.Reqs)}
+		l = &Launched{Forward: s.runBatch(batch), batch: batch, reqs: slices.Clone(batch.Reqs), HostLoad: batch.HostLoadIndex}
 		if s.cfg.EnableOverlap {
 			s.resultQueue = append(s.resultQueue, batch.snapshot())
 		}
@@ -115,6 +118,8 @@ func (s *Scheduler) Complete(l *Launched, accepted map[string]int) (c Completion
 	}
 	s.finishedThisStep = nil
 	s.processBatchResult(b)
+	// Submit this batch's queued host backups before the next scheduler step (scheduler.py:5982@c4af57ff).
+	s.tree.FlushPendingBackups()
 	c.Emitted = map[string]int{}
 	for _, r := range b.Reqs {
 		if d := len(r.C.OutputIDs) - before[r]; d > 0 {
