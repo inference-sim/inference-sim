@@ -14,11 +14,12 @@ import (
 // package's option variables as the real command binds them, with every value reset.
 func sourceCommand(t *testing.T, command string) *cobra.Command {
 	t.Helper()
-	saved := []any{workloadSpecPath, workloadType, agxScenarioFlag, agxWorkloadSpec, traceHeaderPath, traceDataPath}
+	saved := []any{workloadSpecPath, workloadType, agxScenarioFlag, agxWorkloadSpec, traceHeaderPath, traceDataPath, agxConcurrency}
 	t.Cleanup(func() {
 		workloadSpecPath, workloadType = saved[0].(string), saved[1].(string)
 		agxScenarioFlag, agxWorkloadSpec = saved[2].(string), saved[3].(string)
 		traceHeaderPath, traceDataPath = saved[4].(string), saved[5].(string)
+		agxConcurrency = saved[6].(int)
 	})
 	c := &cobra.Command{Use: command}
 	switch command {
@@ -30,6 +31,7 @@ func sourceCommand(t *testing.T, command string) *cobra.Command {
 		c.Flags().StringVar(&traceDataPath, "trace-data", "", "")
 		c.Flags().StringVar(&agxScenarioFlag, "agentic-scenario", "", "")
 		c.Flags().StringVar(&agxWorkloadSpec, "workload-spec", "", "")
+		c.Flags().IntVar(&agxConcurrency, "concurrency", 0, "")
 	}
 	return c
 }
@@ -115,5 +117,30 @@ func TestEachCommandResolvesTheKindsItAccepts(t *testing.T) {
 	_ = c.Flags().Set("workload-spec", writeDoc(t, "replay:\n  "+strings.ReplaceAll(replayDoc, "\n", "\n  ")))
 	if k, err := resolveWorkloadSource(c, "replay"); err != nil || k != sourceAgentic {
 		t.Errorf("replay of an agentic descriptor: %v %v, want agentic", k, err)
+	}
+}
+
+// SIM-24: replay's --concurrency states an agentic corpus's lanes. Beside a trace it states
+// generated clients, a second source, and replay refuses it by name as estimate does, rather than
+// replaying the trace with the option silently unused.
+func TestReplayRefusesConcurrencyBesideATrace(t *testing.T) {
+	c := sourceCommand(t, "replay")
+	for k, v := range map[string]string{"trace-header": "t.yaml", "trace-data": "t.csv", "concurrency": "8"} {
+		if err := c.Flags().Set(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := resolveWorkloadSource(c, "replay")
+	if !errors.Is(err, errTwoSources) || !strings.Contains(err.Error(), "--concurrency") || !strings.Contains(err.Error(), "trace") {
+		t.Fatalf("a trace with --concurrency: got %v, want errTwoSources naming the trace and --concurrency", err)
+	}
+	c = sourceCommand(t, "replay")
+	for k, v := range map[string]string{"agentic-scenario": "inferencex-agentx-mvp", "concurrency": "8"} {
+		if err := c.Flags().Set(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if k, err := resolveWorkloadSource(c, "replay"); err != nil || k != sourceAgentic {
+		t.Fatalf("an agentic corpus with its lane count: %v %v, want agentic", k, err)
 	}
 }

@@ -147,6 +147,12 @@ func namedSources(cmd *cobra.Command, command string) []namedSource {
 			}
 		}
 		add(sourceAgentic, agentic)
+		// replay's --concurrency is an agentic corpus's lane count; with no agentic source it
+		// states generated clients, which replay names as a source like estimate does, so it is
+		// refused rather than left unused.
+		if len(changed("concurrency")) > 0 && !hasKind(out, sourceAgentic) {
+			add(sourceGenerated, []string{"--concurrency"})
+		}
 	}
 	return out
 }
