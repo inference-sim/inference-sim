@@ -119,6 +119,14 @@ func StatePerRequestBytes(g *model.Graph, tp int, mambaSsmDtype *string) (int64,
 			if n.Op != model.OpRecurrentUpdate {
 				continue
 			}
+			if n.RecurrentKind == model.RecurrentKDA {
+				b, err := kdaStateBytes(n, tp, mambaSsmDtype)
+				if err != nil {
+					return 0, err
+				}
+				total += b
+				continue
+			}
 			if n.RecurrentKind != model.RecurrentGDN {
 				return 0, &NotLowered{Name: "the state of recurrent family " + string(n.RecurrentKind), Issue: issueHybrid}
 			}
@@ -144,4 +152,33 @@ func StatePerRequestBytes(g *model.Graph, tp int, mambaSsmDtype *string) (int64,
 		}
 	}
 	return total, nil
+}
+
+// kdaStateBytes is mamba_cache_per_req of one Kimi delta-attention layer on one rank
+// (KimiLinearStateShape.create and BaseLinearStateParams.mamba_cache_per_req, configs/mamba_utils.py
+// and configs/glm5_next.py:258-268@c4af57ff): one convolution tensor of (kernel - 1) rows by the q, k
+// and v channels a rank holds (each heads x head_dim over the width, key heads equal to value heads
+// when the configuration states none), in bfloat16, and a temporal state of heads over the width by
+// head_dim squared in the temporal dtype. SGLang divides the heads by the width with divide(), which
+// refuses a width that does not divide them.
+func kdaStateBytes(n model.Node, tp int, mambaSsmDtype *string) (int64, error) {
+	if n.NumHeads%tp != 0 || n.StateSize <= 0 || n.ConvKernel < 1 {
+		return 0, &NotLowered{Name: fmt.Sprintf("a delta-attention state of %d heads at tensor parallel width %d", n.NumHeads, tp), Issue: issueHybrid}
+	}
+	temporal := n.StateDType
+	if temporal == "" {
+		temporal = model.DTypeFP32
+	}
+	if mambaSsmDtype != nil {
+		switch *mambaSsmDtype {
+		case "float32":
+			temporal = model.DTypeFP32
+		case "bfloat16":
+			temporal = model.DTypeBF16
+		case "float16":
+			temporal = model.DTypeFP16
+		}
+	}
+	conv := int64(n.ConvKernel-1) * 3 * int64(n.NumHeads*n.StateSize/tp) * 2
+	return conv + int64(float64(n.NumHeads/tp*n.StateSize*n.StateSize)*temporal.Bytes()), nil
 }
