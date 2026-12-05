@@ -14,21 +14,29 @@ import (
 // step price.
 func sglangEngine(t *testing.T, poolTokens, maxRunning int, priceUs int64) *sglang.Engine {
 	t.Helper()
+	return sglangEngineOf(t, sglangConfig(poolTokens, maxRunning), priceUs)
+}
+
+func sglangEngineOf(t *testing.T, cfg sched.Config, priceUs int64) *sglang.Engine {
+	t.Helper()
 	list, err := blissglang.Fields()
 	if err != nil {
 		t.Fatal(err)
 	}
-	chunk := 512
-	cfg := sched.Config{PageSize: 16, MaxTotalNumTokens: poolTokens, ReqPoolSize: 64, MaxContextLen: 1024, VocabSize: 128,
-		TreeCache: "UnifiedRadixCache", Allocator: "TokenToKVPoolAllocator", Policy: "fcfs", RadixEvictionPolicy: "lru",
-		EOSTokenIDs: []int64{100}, MaxRunningRequests: maxRunning, PPMaxMicroBatchSize: maxRunning, PPSize: 1,
-		MaxPrefillTokens: 2048, ChunkedPrefillSize: &chunk, MaxReqLen: 1024, MaxReqInputLen: 1024, ClipMaxNewTokens: 256,
-		NewTokenRatio: sched.NewTokenRatioConfig{Init: 0.7, Min: 0.1, Decay: 0.001}, EnableOverlap: true, RetractDecodeSteps: 20}
 	e, err := sglang.New(cfg, sglang.FixedPricer(priceUs), list)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return e
+}
+
+func sglangConfig(poolTokens, maxRunning int) sched.Config {
+	chunk := 512
+	return sched.Config{PageSize: 16, MaxTotalNumTokens: poolTokens, ReqPoolSize: 64, MaxContextLen: 1024, VocabSize: 128,
+		TreeCache: "UnifiedRadixCache", Allocator: "TokenToKVPoolAllocator", Policy: "fcfs", RadixEvictionPolicy: "lru",
+		EOSTokenIDs: []int64{100}, MaxRunningRequests: maxRunning, PPMaxMicroBatchSize: maxRunning, PPSize: 1,
+		MaxPrefillTokens: 2048, ChunkedPrefillSize: &chunk, MaxReqLen: 1024, MaxReqInputLen: 1024, ClipMaxNewTokens: 256,
+		NewTokenRatio: sched.NewTokenRatioConfig{Init: 0.7, Min: 0.1, Decay: 0.001}, EnableOverlap: true, RetractDecodeSteps: 20}
 }
 
 func sglangTwinSummary(t *testing.T, e *sglang.Engine, l engine.ClosedLoad, early bool) engine.ScheduleSummary {

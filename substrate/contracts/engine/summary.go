@@ -138,3 +138,18 @@ type ScheduleSummary struct {
 type ClosedFormSummary interface {
 	ClosedFormSummary(l ClosedLoad) (ScheduleSummary, bool)
 }
+
+// PrefillRule answers, from the engine's own scheduler, how many prompt tokens a step carries: the
+// question a queueing model of the engine asks instead of assuming a token-budget rule.
+//
+// PrefillTokens is the prompt tokens in the step the engine forms next when `decoding` requests are
+// in decode and the prompts waiting have the given lengths (in the order they arrived), 0 when the
+// step carries only decode. MixesDecode is whether a step that carries prompt tokens also carries the
+// decoding requests (vLLM's chunked prefill does; an SGLang engine without mixed chunking runs
+// prefill and decode as separate steps). Both are measured on a stub twin of the engine
+// (StubTwin), so they are the scheduler's own rules (budget, chunk size, admission and cache hits),
+// and a caller keeps the answers it uses.
+type PrefillRule interface {
+	PrefillTokens(decoding int, waiting []int) (int, error)
+	MixesDecode() (bool, error)
+}
