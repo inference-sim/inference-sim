@@ -86,3 +86,63 @@ func (g *DPGroup) ClosedFormSummary(l engine.ClosedLoad) (engine.ScheduleSummary
 }
 
 var _ engine.ClosedFormSummary = (*DPGroup)(nil)
+
+// RankTwin implements engine.RankReducer: a stub twin of one rank, when one rank with its share of the
+// clients provably stands for the group.
+//
+// The argument. Take a group of n ranks built from one resolved configuration (so every rank has the same
+// scheduler, pool, request bound and pricer), under the internal balancer with one front-end client, and a
+// closed load of C clients, n dividing C, every request of which has the same prompt and output length.
+// Claim: at every instant the n ranks are in the same state up to renaming of requests.
+//   - At the start the balancer deals C identical requests: its score for a rank is the greater of the
+//     rank's in-flight count (the client's own, updated at once) and its published waiting + running (which
+//     the engine can only have below the in-flight count, since it counts a subset of the routed requests),
+//     plus a penalty that depends on the rank's published waiting count and KV usage only. Equal scores
+//     tie, and a tie goes to the first rank from a rotating start that moves by one at every routing. Each
+//     routing raises the chosen rank's score, so the C requests are dealt round-robin and every rank
+//     receives C/n of them, all identical.
+//   - The ranks run in lockstep waves (core.DP): every iteration schedules every rank, a rank with
+//     nothing to run runs a dummy batch, and no rank's step reads another's state; with equal states and
+//     equal requests the ranks make the same scheduling, preemption and completion decisions, so after
+//     each iteration they are again in the same state (the sync and prefill intervals count iterations,
+//     the same for all ranks).
+//   - A request finishes on every rank in the same iteration. The group's finishes are all processed before
+//     the arrival events they cause run, so the balancer sees every rank with the same in-flight count and
+//     the same published figures (published from equal states); the re-entering requests, as many as
+//     finished, are dealt by the same round-robin, m per rank. The states stay equal.
+//
+// By induction the ranks stay equal; each is then a single engine fed C/n clients, and the group's totals
+// are n times one rank's. The argument needs identical requests (a mixed load is dealt by the balancer to
+// ranks in an order a single engine's cycle of lengths does not reproduce, and measurably differs), and
+// breaks with several front-end clients (each keeps its own counts and rotation), with a load the ranks
+// cannot divide, and with a pool the ranks do not share; those are declined here, and the full group is
+// run. It is also tested against the group's own twin (sim/engine_summary_dp_test.go).
+func (g *DPGroup) RankTwin(l engine.ClosedLoad) (engine.Engine, int, error) {
+	if err := g.twinRefusal(); err != nil {
+		return nil, 0, err
+	}
+	n := len(g.ranks)
+	switch {
+	case l.Validate() != nil:
+		return nil, 0, l.Validate()
+	case l.Clients%n != 0:
+		return nil, 0, fmt.Errorf("vllm: %d clients do not divide over %d ranks", l.Clients, n)
+	case g.settings.dp.clients > 1:
+		return nil, 0, fmt.Errorf("vllm: a group with %d front-end clients deals requests by each client's own counts", g.settings.dp.clients)
+	case !allEqual(l.PromptTokens) || !allEqual(l.OutputTokens):
+		return nil, 0, fmt.Errorf("vllm: a load of several request lengths is dealt to the ranks in an order a single rank does not reproduce")
+	}
+	twin, err := newEngine(g.settings, FixedPricer(stubStepUs))
+	return twin, n, err
+}
+
+var _ engine.RankReducer = (*DPGroup)(nil)
+
+func allEqual(v []int) bool {
+	for _, x := range v {
+		if x != v[0] {
+			return false
+		}
+	}
+	return len(v) > 0
+}

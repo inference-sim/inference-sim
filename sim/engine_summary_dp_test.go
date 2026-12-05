@@ -210,3 +210,65 @@ func TestDPGroupSummaryStopsEarlyAndMatchesTheLongRunPerRank(t *testing.T) {
 		}
 	}
 }
+
+// One rank with its share of the clients stands for a group of identical ranks on a load of identical
+// requests: the reduced summary equals the full group's (its own twin, every rank run) at several rank
+// counts and client counts, in a KV-tight pool where the ranks preempt.
+func TestDPGroupOneRankStandsForTheGroupOnASingleLengthLoad(t *testing.T) {
+	for _, tc := range []struct{ dp, clients, blocks int }{{2, 16, 40}, {4, 48, 40}, {3, 36, 50}, {5, 60, 45}, {2, 40, 60}, {2, 24, 400}} {
+		l := engine.ClosedLoad{Clients: tc.clients, Requests: 12 * tc.clients, PromptTokens: []int{100}, OutputTokens: []int{150}}
+		g := internalDPGroup(t, tc.dp, tc.blocks, false)
+		full, err := g.StubTwin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := summarizeSchedule(full, l, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := SummarizeEngine(g, l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.ClosedForm {
+			continue // roomy: the closed form answers, which its own test covers
+		}
+		if got.Reduction != "one rank x ranks" || len(got.Ranks) != tc.dp || got.Imbalance != 1 {
+			t.Errorf("dp=%d C=%d: %+v, want the one-rank reduction over %d ranks", tc.dp, tc.clients, got, tc.dp)
+			continue
+		}
+		// Exactness: the rank twin run over the same window as the full group gives the group's figures to
+		// the last digit, scaled by the ranks (the early stop of SummarizeEngine only shortens the window).
+		rank, n, err := g.RankTwin(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		one := l
+		one.Clients, one.Requests = l.Clients/n, l.Requests/n
+		r, err := summarizeSchedule(rank, one, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if math.Abs(r.Running*float64(n)-want.Running) > 1e-9*want.Running || math.Abs(r.PreemptionsPer-want.PreemptionsPer) > 1e-9 {
+			t.Errorf("dp=%d C=%d blocks=%d: one rank x %d gives running %.2f and %.3f preemptions per request, the full group %.2f and %.3f",
+				tc.dp, tc.clients, tc.blocks, n, r.Running*float64(n), r.PreemptionsPer, want.Running, want.PreemptionsPer)
+		}
+	}
+}
+
+// A mixed-length load, a load the ranks cannot divide, and a group with several front-end clients are
+// not reduced: the full group is run.
+func TestDPGroupReductionIsDeclinedWhereTheArgumentDoesNotHold(t *testing.T) {
+	mixed := engine.ClosedLoad{Clients: 16, Requests: 192, PromptTokens: []int{80, 120}, OutputTokens: []int{100, 160}}
+	odd := engine.ClosedLoad{Clients: 15, Requests: 180, PromptTokens: []int{100}, OutputTokens: []int{150}}
+	g := internalDPGroup(t, 2, 40, false)
+	for name, l := range map[string]engine.ClosedLoad{"mixed lengths": mixed, "indivisible clients": odd} {
+		if _, _, err := g.RankTwin(l); err == nil {
+			t.Errorf("%s: a rank twin was built", name)
+		}
+		s, err := SummarizeEngine(g, l)
+		if err != nil || s.Reduction != "" || len(s.Ranks) != 2 {
+			t.Errorf("%s: %+v (%v), want the full group run", name, s, err)
+		}
+	}
+}

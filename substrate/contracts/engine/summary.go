@@ -134,6 +134,10 @@ type ScheduleSummary struct {
 	// set over the mean rank's (1 when the balancer keeps the ranks even, or for a closed form).
 	Ranks     []RankSummary
 	Imbalance float64
+	// Reduction names how a group's summary was obtained from fewer ranks than it has, empty when every
+	// rank was run: "one rank x ranks" is a summary of one rank with its share of the clients, replicated
+	// (RankReducer states why that is exact).
+	Reduction string
 }
 
 // RankSummary is one rank of a data-parallel group in a ScheduleSummary.
@@ -194,4 +198,12 @@ type StepPricer interface {
 	// prompt longer than the engine's context length is refused, so a step of many tokens is asked for
 	// as several prompts.
 	StepSecondsPacked(decoding, decodeContext, prompts, promptTokens, priorContext int) (float64, error)
+}
+
+// RankReducer is implemented by a data-parallel group that can prove its ranks run identical schedules
+// under a closed load, so that one rank with its share of the clients stands for the group. RankTwin
+// returns a stub twin of one rank and the number of ranks the group has, or an error naming why the load
+// or the group is not symmetric (and the whole group must be run). The argument is the implementation's.
+type RankReducer interface {
+	RankTwin(l ClosedLoad) (twin Engine, ranks int, err error)
 }
