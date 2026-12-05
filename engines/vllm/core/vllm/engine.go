@@ -1142,7 +1142,7 @@ func (e *Engine) RunnerSteps() int { return e.core.Schedules() }
 
 // Fields implements engine.Engine: the field list of the release this engine models, fields.json
 // (blisvllm.FieldListJSON). It is parsed once; every call returns that list.
-func (e *Engine) Fields() fields.FieldList { return fieldList }
+func (e *Engine) Fields() fields.FieldList { return fieldList() }
 
 // Snapshot implements engine.Engine.
 func (e *Engine) Snapshot() engine.State {

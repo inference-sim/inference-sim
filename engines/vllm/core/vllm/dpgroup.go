@@ -608,7 +608,7 @@ func (g *DPGroup) Metrics(now engine.Time) engine.Metrics {
 }
 
 // Fields implements engine.Engine: every rank runs one release, so the group's list is Engine's.
-func (g *DPGroup) Fields() fields.FieldList { return fieldList }
+func (g *DPGroup) Fields() fields.FieldList { return fieldList() }
 
 // Snapshot implements engine.Engine: the group's totals.
 func (g *DPGroup) Snapshot() engine.State {

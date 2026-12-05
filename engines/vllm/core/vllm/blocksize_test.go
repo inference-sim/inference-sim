@@ -13,8 +13,8 @@ import (
 // (blockSizes.Assumptions), and that size is the one the resolver returns. A resolved combination
 // carries the assumed facts exactly when its size is not the same under all 16 settings.
 func TestBlockSizeTableIsInternallyConsistent(t *testing.T) {
-	t.Run("pin", func(t *testing.T) { checkTableConsistency(t, blockSizes, false) })
-	t.Run("recorded", func(t *testing.T) { checkTableConsistency(t, recordedBlockSizes, true) })
+	t.Run("pin", func(t *testing.T) { checkTableConsistency(t, blockSizes(), false) })
+	t.Run("recorded", func(t *testing.T) { checkTableConsistency(t, recordedBlockSizes(), true) })
 }
 
 func checkTableConsistency(t *testing.T, blockSizes blockSizeFile, wantAssumed bool) {
@@ -168,7 +168,7 @@ func TestResolveBlockSizeAsRecorded(t *testing.T) {
 func TestKVDTypeNamesResolveAsTheOraclesTwoNamesDo(t *testing.T) {
 	alias := map[string]string{"fp8_e4m3": "fp8", "bfloat16": "auto", "float16": "auto"}
 	seen := 0
-	for _, c := range recordedBlockSizes.Combinations {
+	for _, c := range recordedBlockSizes().Combinations {
 		base, ok := alias[c.KVCacheDType]
 		if !ok {
 			continue
@@ -231,8 +231,8 @@ func TestTablesRecordTheirCommitAndDefaultBlockSize(t *testing.T) {
 		commit       string
 		defaultBlock int
 	}{
-		{"pin", blockSizes, upstream.Commit, 64},
-		{"recorded", recordedBlockSizes, upstream.OracleCommit, 16},
+		{"pin", blockSizes(), upstream.Commit, 64},
+		{"recorded", recordedBlockSizes(), upstream.OracleCommit, 16},
 	} {
 		if c.table.VLLM != c.commit || c.table.DefaultBlockSize != c.defaultBlock {
 			t.Errorf("%s table: vLLM %s default %d; want %s default %d", c.name, c.table.VLLM, c.table.DefaultBlockSize, c.commit, c.defaultBlock)
@@ -300,7 +300,7 @@ func TestResolveBlockSizeAtThePin(t *testing.T) {
 func TestKVDTypeNamesResolveAsTheirAliasAtThePin(t *testing.T) {
 	alias := map[string]string{"fp8_e4m3": "fp8", "bfloat16": "auto", "float16": "auto"}
 	seen := 0
-	for _, c := range blockSizes.Combinations {
+	for _, c := range blockSizes().Combinations {
 		base, ok := alias[c.KVCacheDType]
 		if !ok {
 			continue
@@ -325,14 +325,14 @@ func TestKVDTypeNamesResolveAsTheirAliasAtThePin(t *testing.T) {
 func TestPinAndRecordedTablesDifferOnlyByTheDefault(t *testing.T) {
 	type key struct{ model, gpu, cap, kv string }
 	rec := map[key]blockSizeCombination{}
-	for _, c := range recordedBlockSizes.Combinations {
+	for _, c := range recordedBlockSizes().Combinations {
 		rec[key{c.Model, c.GPU, c.Capability, c.KVCacheDType}] = c
 	}
-	if len(rec) != len(recordedBlockSizes.Combinations) || len(blockSizes.Combinations) != len(rec) {
-		t.Fatalf("%d pin and %d recorded combinations (%d distinct recorded): the grids must match", len(blockSizes.Combinations), len(recordedBlockSizes.Combinations), len(rec))
+	if len(rec) != len(recordedBlockSizes().Combinations) || len(blockSizes().Combinations) != len(rec) {
+		t.Fatalf("%d pin and %d recorded combinations (%d distinct recorded): the grids must match", len(blockSizes().Combinations), len(recordedBlockSizes().Combinations), len(rec))
 	}
 	changed, refusedNowResolved := 0, 0
-	for _, p := range blockSizes.Combinations {
+	for _, p := range blockSizes().Combinations {
 		r, ok := rec[key{p.Model, p.GPU, p.Capability, p.KVCacheDType}]
 		if !ok {
 			t.Errorf("%s %s %s is at the pin and not in the recorded table", p.Model, p.GPU, p.KVCacheDType)
@@ -365,11 +365,11 @@ func TestPinAndRecordedTablesDifferOnlyByTheDefault(t *testing.T) {
 // oracle/blocksize.)
 func TestResolveBlockSizeRefusesATableFromAnotherCommit(t *testing.T) {
 	in := BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: "auto"}
-	if got, err := resolveAtCommit(blockSizes, upstream.Commit, in); err != nil || got.Size != 64 {
+	if got, err := resolveAtCommit(blockSizes(), upstream.Commit, in); err != nil || got.Size != 64 {
 		t.Fatalf("the pin table at the pin: %+v, %v", got, err)
 	}
-	_, err := resolveAtCommit(recordedBlockSizes, upstream.Commit, in)
-	if err == nil || !strings.Contains(err.Error(), recordedBlockSizes.VLLM) || !strings.Contains(err.Error(), BlockSizeIssue) {
-		t.Fatalf("resolveAtCommit = %v, want a refusal naming the table's commit %s and %s", err, recordedBlockSizes.VLLM, BlockSizeIssue)
+	_, err := resolveAtCommit(recordedBlockSizes(), upstream.Commit, in)
+	if err == nil || !strings.Contains(err.Error(), recordedBlockSizes().VLLM) || !strings.Contains(err.Error(), BlockSizeIssue) {
+		t.Fatalf("resolveAtCommit = %v, want a refusal naming the table's commit %s and %s", err, recordedBlockSizes().VLLM, BlockSizeIssue)
 	}
 }
