@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
-// Derived from python/sglang/srt/managers/cache_controller.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
+// Derived from python/sglang/srt/managers/cache_controller.py at SGLang v1.0.0+c4af57ff93f3 (c4af57ff93f301846fa1da4c31f8523c08c7510d).
 // Also derived from, at the same release: python/sglang/srt/mem_cache/hicache_storage.py,
 // python/sglang/srt/mem_cache/pool_host/base.py, python/sglang/srt/mem_cache/l2_transfer.py and
 // python/sglang/srt/mem_cache/hybrid_cache/hybrid_cache_controller.py.

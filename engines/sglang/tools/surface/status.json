@@ -412,8 +412,27 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2449"
   },
   "framework:HiCacheController": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
+   "status": "modelled",
+   "evidence": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/direct/controller-queues.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/direct/layer-counter-reuse.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-direct/write-through-host-eviction.trace.json.gz"
+   ],
+   "recorded": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz"
+   ],
+   "direct": [
+    "core/hicache/testdata/golden-fid5/direct/controller-queues.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/direct/layer-counter-reuse.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-direct/write-through-host-eviction.trace.json.gz"
+   ]
   },
   "framework:HiCacheStorage": {
    "status": "refused",
@@ -432,12 +451,50 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2449"
   },
   "framework:L2TransferEngine": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
+   "status": "modelled",
+   "evidence": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/direct/controller-queues.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/direct/layer-counter-reuse.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-direct/write-through-host-eviction.trace.json.gz"
+   ],
+   "recorded": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz"
+   ],
+   "direct": [
+    "core/hicache/testdata/golden-fid5/direct/controller-queues.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/direct/layer-counter-reuse.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-direct/write-through-host-eviction.trace.json.gz"
+   ]
   },
   "framework:LayerDoneCounter": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
+   "status": "modelled",
+   "evidence": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/direct/controller-queues.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/direct/layer-counter-reuse.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-direct/write-through-host-eviction.trace.json.gz"
+   ],
+   "recorded": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz"
+   ],
+   "direct": [
+    "core/hicache/testdata/golden-fid5/direct/controller-queues.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/direct/layer-counter-reuse.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-direct/write-through-host-eviction.trace.json.gz"
+   ]
   },
   "framework:ReqToTokenPool": {
    "status": "refused",
@@ -464,16 +521,31 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
   },
   "hicache_option:hicache_host_memory_mode=cache": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
+   "status": "modelled",
+   "evidence": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz"
+   ]
   },
   "hicache_option:hicache_io_backend=direct": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
+   "status": "modelled",
+   "evidence": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz"
+   ]
   },
   "hicache_option:hicache_io_backend=kernel": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
+   "status": "modelled",
+   "evidence": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz"
+   ]
   },
   "hicache_option:hicache_io_backend=kernel_ascend": {
    "status": "out_of_scope",
@@ -482,12 +554,22 @@
    "why": "the Ascend NPU I/O kernel"
   },
   "hicache_option:hicache_mem_layout=layer_first": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
+   "status": "modelled",
+   "evidence": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz"
+   ]
   },
   "hicache_option:hicache_mem_layout=page_first": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
+   "status": "modelled",
+   "evidence": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz"
+   ]
   },
   "hicache_option:hicache_mem_layout=page_first_direct": {
    "status": "refused",
@@ -506,8 +588,13 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2342"
   },
   "hicache_option:hicache_storage_prefetch_policy=timeout": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2342"
+   "status": "modelled",
+   "evidence": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz"
+   ]
   },
   "hicache_option:hicache_storage_prefetch_policy=wait_complete": {
    "status": "refused",
@@ -518,12 +605,22 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
   },
   "hicache_option:hicache_write_policy=write_through": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
+   "status": "modelled",
+   "evidence": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz"
+   ]
   },
   "hicache_option:hicache_write_policy=write_through_selective": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
+   "status": "modelled",
+   "evidence": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz"
+   ]
   },
   "hicache_storage:aibrix": {
    "status": "refused",
@@ -2130,8 +2227,13 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2460"
   },
   "tree_attachment:init_hicache": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2341"
+   "status": "modelled",
+   "evidence": [
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-paged.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-host-pressure.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/l2-recorded/write-through-selective.trace.json.gz",
+    "core/hicache/testdata/golden-fid5/recorded/write-through-load-back.trace.json.gz"
+   ]
   },
   "tree_cache:BasePrefixCache": {
    "status": "refused",
