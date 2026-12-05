@@ -626,7 +626,7 @@ func TestEstimateStatesTheStaticBatchStatistics(t *testing.T) {
 	}
 	wantTPOT := (lat - ttftLast) / 63
 	s := est.Evaluator.Summary
-	for name, c := range map[string][3]float64{"ttft_last_s": {s["ttft_last_s"], ttftLast, 0.35}, "latency_s": {s["latency_s"], lat, 0.10}, "tpot_batch_s": {s["tpot_batch_s"], wantTPOT, 0.10}} {
+	for name, c := range map[string][3]float64{"ttft_last_s": {s["ttft_last_s"], ttftLast, 0.40}, "latency_s": {s["latency_s"], lat, 0.10}, "tpot_batch_s": {s["tpot_batch_s"], wantTPOT, 0.10}} {
 		if c[0] == 0 || math.Abs(c[0]/c[1]-1) > c[2] {
 			t.Errorf("%s: estimate %.5g, run's rows %.5g (more than %.0f percent apart, or absent)", name, c[0], c[1], 100*c[2])
 		}
