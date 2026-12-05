@@ -498,8 +498,9 @@ func measuredOwned(all IntSeries, owners []StepOwner, count func(StepOwner) int,
 	return out
 }
 
-// sortInt64s sorts v ascending. The latency series it sorts are whole microseconds spread over a small
-// range, so a counting sort does it in two passes; a wide range falls back to the comparison sort.
+// sortInt64s sorts v ascending. The latency series it sorts are whole microseconds, usually over a narrow
+// range, so a counting sort does it in two passes; a wide range of non-negative values takes a radix
+// sort, and anything else the comparison sort.
 // Either way the result is the same sorted slice.
 func sortInt64s(v []int64) {
 	if len(v) < 4096 {
@@ -510,8 +511,16 @@ func sortInt64s(v []int64) {
 	for _, x := range v {
 		lo, hi = min(lo, x), max(hi, x)
 	}
-	if hi-lo >= 1<<20 || hi < lo {
+	if hi < lo {
 		slices.Sort(v)
+		return
+	}
+	if hi-lo >= 1<<20 {
+		if lo >= 0 {
+			radixSortNonNegative(v, hi)
+		} else {
+			slices.Sort(v)
+		}
 		return
 	}
 	counts := make([]int32, hi-lo+1)
@@ -549,4 +558,30 @@ func inFlightOver(samples []InFlightSample, startUs, endUs int64) (float64, int)
 	area += float64(float64(current) * float64(endUs-at))
 	peak = max(peak, current)
 	return area / float64(endUs-startUs), peak
+}
+
+// radixSortNonNegative sorts v, whose entries are in [0, hi], by 11-bit digits, least significant first.
+func radixSortNonNegative(v []int64, hi int64) {
+	const bits = 11
+	tmp := make([]int64, len(v))
+	src, dst := v, tmp
+	for shift := uint(0); hi>>shift > 0; shift += bits {
+		var count [1 << bits]int
+		for _, x := range src {
+			count[(x>>shift)&(1<<bits-1)]++
+		}
+		sum := 0
+		for i, c := range count {
+			count[i], sum = sum, sum+c
+		}
+		for _, x := range src {
+			d := (x >> shift) & (1<<bits - 1)
+			dst[count[d]] = x
+			count[d]++
+		}
+		src, dst = dst, src
+	}
+	if &src[0] != &v[0] {
+		copy(v, src)
+	}
 }
