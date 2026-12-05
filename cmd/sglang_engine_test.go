@@ -480,6 +480,45 @@ func TestSGLangScenarioWithAHostKVTierIsRefusedByName(t *testing.T) {
 	}
 }
 
+// Under attention data parallelism the language-model head is sharded over the whole tensor-parallel
+// group, not one attention group, unless enable_dp_lm_head (glm4_moe.py:996@c4af57ff). The nightly runs
+// of GLM-5.2-FP8 at TP8 with DP attention log 101.79 GiB of target weights per rank
+// ("Load weight end ... mem usage"); a head held whole on every group's rank put the pool at 103.62 GiB,
+// 1.8 GiB over, which left an EAGLE pool at the default memory fraction (0.758, minimum viable 0.7635)
+// with no room for KV and refused it though the real run served.
+func TestSGLangDPAttentionHeadIsShardedOverTheWholeGroup(t *testing.T) {
+	const logged = 101.79 // GiB per rank, the nightly job logs
+	run := func(name string) map[string]any {
+		dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"run", "--scenarios", dir, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1"}
+		if strings.Contains(name, "eagle") {
+			args = append(args, "--speculative-acceptance-length", "2.5")
+		}
+		out, stderr, err := runKernelCLI(t, args...)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, lastLines(stderr, 3))
+		}
+		return sglangResult(t, out)
+	}
+	weights := func(doc map[string]any) float64 {
+		reports, _ := doc["reports"].(map[string]any)
+		kern, _ := reports["kernel"].(map[string]any)
+		col, _ := kern["colocated"].(map[string]any)
+		mem, _ := col["memory"].(map[string]any)
+		gpu, _ := mem["per_gpu"].(map[string]any)
+		w, _ := gpu["weights_bytes"].(float64)
+		return w / (1 << 30)
+	}
+	if w := weights(run("glm-5.2-fp8-h200-sglang-dpa.yaml")); w < logged-1 || w > logged+1 {
+		t.Errorf("target weights per rank %.2f GiB with DP attention, the job logs say %.2f: want within 1 GiB", w, logged)
+	}
+	// The EAGLE scenario with no memory fraction stated is refused by the memory rule without the shard.
+	run("glm-5.2-fp8-h200-sglang-dpa-eagle.yaml")
+}
+
 // A SGLang pool that drafts, for a model whose drafter the graph states as DSpark (DeepSeek V4.1 Flash),
 // is not judged by vLLM v0.31.0's rule that V4.1 refuses MTP. The host adopts a vLLM-form twin of the
 // scenario, which named "mtp" for every drafting pool, so the vLLM lowering of the twin refused the

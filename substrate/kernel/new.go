@@ -504,6 +504,7 @@ func construct(in Inputs) (*Kernel, error) {
 		return nil, err
 	}
 	k.noteShardedProjections()
+	k.noteWorldSharded()
 	k.adoptRouting(in.Routing, k.totalExperts > 0)
 	if err := k.liftTiers(coeffs, in); err != nil {
 		return nil, err
@@ -2586,6 +2587,8 @@ func (k *Kernel) residentBytes(l price.PlannedLayer) float64 {
 	for _, g := range l.DenseGEMMs {
 		if g.Replicated || (g.TokenSharded && sp) {
 			b += g.WeightBytes
+		} else if g.WorldSharded {
+			b += g.WeightBytes / k.worldTP()
 		} else {
 			b += g.WeightBytes / k.tp
 		}
@@ -2615,6 +2618,13 @@ func (k *Kernel) residentBytes(l price.PlannedLayer) float64 {
 	}
 	return b
 }
+
+// worldTP is the ranks a world-sharded GEMM (plan.TPColumnWorld) splits over: the tensor-parallel width
+// of one group times the data-parallel groups.
+func (k *Kernel) worldTP() float64 { return k.tp * float64(max(k.layout.DP, 1)) }
+
+// dpGroups is the data-parallel groups whose tokens a world-sharded GEMM computes.
+func (k *Kernel) dpGroups() float64 { return float64(max(k.layout.DP, 1)) }
 
 // runningImpls converts the engine's implementations to the registry's key: library, variant and
 // code hash. The toolkit is recorded by the engine and is not part of the key (design 6.2).

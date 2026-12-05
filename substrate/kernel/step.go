@@ -508,6 +508,8 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				shardGatherCross += cross
 			case g.Replicated:
 				div = 1
+			case g.WorldSharded:
+				rows, n, div = rows*k.dpGroups(), n/k.worldTP(), k.worldTP()
 			case g.ShardN:
 				n /= k.tp
 			default:

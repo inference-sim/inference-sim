@@ -356,12 +356,17 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 	headSM += mhcSM
 	for _, g := range head.DenseGEMMs {
 		div := k.tp
-		if g.Replicated {
+		rows := s.logitsRows
+		switch {
+		case g.Replicated:
 			div = 1
+		case g.WorldSharded:
+			// The head's columns split over every rank of the pool and each rank computes them for the
+			// tokens of all the data-parallel groups, gathered to it.
+			div, rows = k.worldTP(), rows*k.dpGroups()
 		}
 		weightBytes += g.WeightReadBytes / div
 		fit := k.fit(g.Format, false)
-		rows := s.logitsRows
 		if eff := price.Efficiency(rows, fit.epsMax, fit.mHalf); eff > 0 {
 			headSM += rows * g.FLOPsPerToken / div / (fit.peak * eff) * s.smDerate
 		}
@@ -430,6 +435,22 @@ func (k *Kernel) columnGatherSeconds(bytes float64) (onNode, crossNode float64) 
 		return 0, k.collectiveSeconds(key, bytes*k.spanFor(key))
 	}
 	return k.collectiveSeconds(key, bytes), 0
+}
+
+// noteWorldSharded records that a world-sharded GEMM (plan.TPColumnWorld) is priced with its
+// columns and tokens as the engine runs them, without the collectives that gather the groups'
+// hidden states to it and its logits back, which no registry entry measures for a group of one.
+func (k *Kernel) noteWorldSharded() {
+	for _, l := range append(append([]price.PlannedLayer{}, k.plan.Layers...), k.plan.Head) {
+		for i := range l.DenseGEMMs {
+			if l.DenseGEMMs[i].WorldSharded {
+				k.assume("world_sharded_head_gather", "not priced",
+					"a head whose columns split over every rank of the pool computes them for the tokens of all "+
+						"attention groups; the all-gather of those tokens and of the logits is not priced")
+				return
+			}
+		}
+	}
 }
 
 // noteShardedProjections records that a graph's decode-sharded projections are reassembled by
@@ -524,6 +545,8 @@ func (k *Kernel) mlaContextExpandSeconds(l *price.PlannedLayer, fits []gemmFit, 
 	switch {
 	case g.Replicated:
 		div = 1
+	case g.WorldSharded:
+		rows, n, div = rows*k.dpGroups(), n/k.worldTP(), k.worldTP()
 	case g.ShardN:
 		n /= k.tp
 	default:

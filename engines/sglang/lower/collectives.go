@@ -132,7 +132,7 @@ func windowHolds(g *model.Graph, page, draft int) []plan.WindowHold {
 
 // nodeLayouts states how the engine divides each node of the model across the tensor-parallel
 // ranks (sharding.tpLayout), for the nodes it states a layout for.
-func nodeLayouts(g *model.Graph) []plan.NodeLayout {
+func nodeLayouts(g *model.Graph, worldHead bool) []plan.NodeLayout {
 	s := shardingOf(g)
 	var out []plan.NodeLayout
 	section := func(name string, nodes []model.Node) {
@@ -140,7 +140,11 @@ func nodeLayouts(g *model.Graph) []plan.NodeLayout {
 			if n.Op.Collective() {
 				continue
 			}
-			if l := s.tpLayout(n); l != "" {
+			l := s.tpLayout(n)
+			if worldHead && name == plan.SectionHead && n.Op == model.OpGEMM && n.Role == "lm_head" {
+				l = plan.TPColumnWorld
+			}
+			if l != "" {
 				out = append(out, plan.NodeLayout{Section: name, Position: i, Op: string(n.Op), TP: l})
 			}
 		}

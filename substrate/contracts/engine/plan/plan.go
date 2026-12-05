@@ -936,6 +936,12 @@ const (
 	// TPColumn, on a GEMM: the output width n splits across ranks (ColumnParallelLinear). Each rank
 	// holds n/tp x k and computes its share.
 	TPColumn TPLayout = "column"
+	// TPColumnWorld, on a GEMM: the output width n splits across every rank of the pool, the
+	// attention groups' ranks included, not across one group's tensor-parallel ranks. An engine whose
+	// attention runs in data-parallel groups (SGLang's attention DP) still shards a vocabulary-parallel
+	// head over the whole tensor-parallel group; each rank then computes its columns for the tokens of
+	// every group, which are gathered to it. With no data parallelism the layout is TPColumn.
+	TPColumnWorld TPLayout = "column_world"
 	// TPRow, on a GEMM: the input width k splits across ranks (RowParallelLinear), and the partial
 	// outputs are summed by a collective.
 	TPRow TPLayout = "row"
@@ -953,7 +959,7 @@ const (
 // have no per-node choice: a GroupedGEMM's split is decided by the expert- and tensor-parallel
 // layout together, and a collective is defined by its group.
 var tpLayoutsByOp = map[string]map[TPLayout]bool{
-	"GEMM":        {TPColumn: true, TPRow: true, TPReplicated: true},
+	"GEMM":        {TPColumn: true, TPColumnWorld: true, TPRow: true, TPReplicated: true},
 	"Elementwise": {TPSharded: true, TPReplicated: true},
 	"Attention":   {TPSharded: true, TPReplicated: true},
 }
