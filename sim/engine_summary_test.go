@@ -208,3 +208,54 @@ func TestSummaryStopsEarlyAndMatchesTheLongRun(t *testing.T) {
 		}
 	}
 }
+
+// tokenPriced prices a step by its tokens, as a kernel does: more for a prefill chunk than a decode.
+type tokenPriced struct{ base, per float64 }
+
+func (p tokenPriced) StepTime(b engine.Batch) engine.Duration {
+	return engine.Duration(p.base + p.per*float64(b.Tokens()))
+}
+
+func pricedEngine(t *testing.T, blocks int, p vllm.Pricer) *vllm.Engine {
+	t.Helper()
+	src := "block_size: 16\nmax_num_seqs: 12\nmax_num_batched_tokens: 512\nmax_model_len: 512\nnum_gpu_blocks: " + itoa(blocks) +
+		"\nuse_v2_model_runner: false\nasync_scheduling: true\npipeline_parallel_size: 1\n"
+	var n yaml.Node
+	if err := yaml.Unmarshal([]byte(src), &n); err != nil {
+		t.Fatal(err)
+	}
+	f := vllm.Factory{Pricer: func(engine.Spec) (vllm.Pricer, error) { return p, nil }}
+	e, err := f.New(engine.Spec{Kind: vllm.Kind, UpstreamVersion: vllm.Version, Config: *n.Content[0]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e.(*vllm.Engine)
+}
+
+// With host delays the loop runs on the engine's own pricing: a load with delays summarizes differently
+// from the same load without them on a KV-bound pool, the delays are part of the load's key, and a load
+// with none still summarizes the same whatever the engine's price.
+func TestSummarizeEngineWithHostDelaysUsesThePricedTwin(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 12, Requests: 144, PromptTokens: []int{100}, OutputTokens: []int{150}}
+	e := pricedEngine(t, 40, tokenPriced{2000, 20})
+	zero, err := SummarizeEngine(e, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub, err := SummarizeEngine(pricedEngine(t, 40, tokenPriced{50, 1}), l)
+	if err != nil || stub != zero {
+		t.Errorf("a load with no delay summarized differently at another price: %+v and %+v (%v)", zero, stub, err)
+	}
+	d := l
+	d.Host = engine.HostDelays{QueueingUs: 30000, OutputTokenUs: 400, PostDecodeUs: 5000}
+	withHost, err := SummarizeEngine(e, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withHost == zero {
+		t.Errorf("host delays of tens of milliseconds left the KV-bound summary unchanged: %+v", zero)
+	}
+	if l.Key() == d.Key() {
+		t.Error("the load's key ignores the host delays")
+	}
+}

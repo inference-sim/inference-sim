@@ -17,15 +17,33 @@ const stubStepUs = 1000
 // every step at one fixed duration. It refuses a pool whose schedule depends on more than its own
 // scheduler: a KV connector or offload tier (transfers and their pricing), and a data-parallel rank.
 func (e *Engine) StubTwin() (engine.Engine, error) {
-	switch {
-	case e.settings.connector != nil:
-		return nil, fmt.Errorf("vllm: a pool with a KV connector has a schedule that depends on its transfers, not on its scheduler alone")
-	case e.settings.offload != nil:
-		return nil, fmt.Errorf("vllm: a pool with a KV offload tier has a schedule that depends on its transfers, not on its scheduler alone")
-	case e.dp != 1:
-		return nil, fmt.Errorf("vllm: a data-parallel rank is scheduled with its group, not alone")
+	if err := e.twinRefusal(); err != nil {
+		return nil, err
 	}
 	return newEngine(e.settings, FixedPricer(stubStepUs))
+}
+
+// PricedTwin implements engine.PricedTwin: the same twin with the engine's own pricer, for a load whose
+// schedule depends on step times.
+func (e *Engine) PricedTwin() (engine.Engine, error) {
+	if err := e.twinRefusal(); err != nil {
+		return nil, err
+	}
+	return newEngine(e.settings, e.pricer)
+}
+
+var _ engine.PricedTwin = (*Engine)(nil)
+
+func (e *Engine) twinRefusal() error {
+	switch {
+	case e.settings.connector != nil:
+		return fmt.Errorf("vllm: a pool with a KV connector has a schedule that depends on its transfers, not on its scheduler alone")
+	case e.settings.offload != nil:
+		return fmt.Errorf("vllm: a pool with a KV offload tier has a schedule that depends on its transfers, not on its scheduler alone")
+	case e.dp != 1:
+		return fmt.Errorf("vllm: a data-parallel rank is scheduled with its group, not alone")
+	}
+	return nil
 }
 
 var _ engine.StubTwin = (*Engine)(nil)
