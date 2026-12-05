@@ -509,9 +509,9 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 		fp8 := strings.HasPrefix(k.low.Cache.Record, "fp8")
 		switch k.engineKind {
 		case "sglang":
-			// The backend the engine resolved, where it states one: flashmla_sparse pads; flashmla_kv and the
-			// rest are other kernels.
-			if sp := k.low.SparsePrefill; sp == "flashmla_sparse" || (sp == "" && !fp8) {
+			// The backend the engine resolved (the lowering always names it): flashmla_sparse pads;
+			// flashmla_kv and the rest are other kernels.
+			if k.low.SparsePrefill == "flashmla_sparse" {
 				k.dsaPad = func(h float64) float64 { return math.Max(h, 64) }
 			}
 		case "vllm":
@@ -536,7 +536,7 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 	// (platforms/cuda.py:96-104), whose TP-only path is the same trtllm-gen kernel
 	// (flashinfer_mla_sparse.py use_prims_ts), and FA4 or FlashMLA for bf16 (cuda.py:105-120).
 	k.gatherSparsePrefill = dsaFamily(g) && k.family >= 10 && k.family != 12 && strings.HasPrefix(k.low.Cache.Record, "fp8") &&
-		((k.engineKind == "sglang" && (k.low.SparsePrefill == "trtllm" || k.low.SparsePrefill == "")) ||
+		((k.engineKind == "sglang" && k.low.SparsePrefill == "trtllm") ||
 			// vLLM's FLASHINFER_MLA_SPARSE runs the trtllm-gen kernel on a TP-only layout; under decode context
 			// parallelism "auto" takes prims_ts (flashinfer_mla_sparse.py:505-520), a different kernel.
 			(k.engineKind == "vllm" && k.layout.DCP <= 1))
