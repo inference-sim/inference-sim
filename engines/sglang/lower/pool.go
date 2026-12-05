@@ -106,14 +106,24 @@ func Args(in PoolInput) (map[string]any, error) {
 		}
 		args[name] = w
 	}
-	// A draft path that names the target's own checkpoint is the path SGLang gives an MTP/EAGLE head that
-	// ships inside the target: _handle_eagle_family sets speculative_draft_model_path to model_path and the
+	// A draft path that is the target's own checkpoint is the path SGLang gives an MTP/EAGLE head that ships
+	// inside the target: _handle_eagle_family sets speculative_draft_model_path to model_path and the
 	// revision to the target's when the path is unset (arg_groups/speculative_hook.py:1332-1342@c4af57ff).
-	// The pool's model path is the catalog's placeholder, so the checkpoint is recognised by its name; the
-	// path is dropped and resolution makes the default. A path naming another checkpoint (EAGLE3's separate
-	// draft) stays and is refused by Resolve.
-	if dp, ok := args["speculative_draft_model_path"].(string); ok && in.Model != nil && strings.EqualFold(path.Base(dp), in.Model.Name) {
-		if rev, has := args["speculative_draft_model_revision"]; !has || rev == nil {
+	// SGLang compares nothing here: the default IS model_path, so a stated path is the default exactly when
+	// it equals model_path. Where the block states its model_path the two are compared as strings. Where it
+	// does not (the pool's model is named by the catalog, and the placeholder below stands for its
+	// checkpoint), the catalog cannot say which repository the checkpoint came from, so the path's base name
+	// is compared with the model's catalog name: a LIMIT of this lowering, under which a separate drafter in
+	// a directory of the target's name would be taken as the default. A path that differs is kept and
+	// Resolve refuses it by name.
+	if dp, ok := args["speculative_draft_model_path"].(string); ok && in.Model != nil {
+		same := false
+		if mp, stated := args["model_path"].(string); stated {
+			same = dp == mp
+		} else {
+			same = strings.EqualFold(path.Base(dp), in.Model.Name)
+		}
+		if rev, has := args["speculative_draft_model_revision"]; same && (!has || rev == nil) {
 			delete(args, "speculative_draft_model_path")
 			delete(args, "speculative_draft_model_revision")
 		}
