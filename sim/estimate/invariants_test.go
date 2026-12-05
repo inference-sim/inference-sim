@@ -93,8 +93,12 @@ func TestE2TPOTIsTheStepOverTheAcceptance(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		l := genLoad(t)
 		r := solveOrFatal(t, l, genSummary(t, l))
-		if math.Abs(r.TPOTMean*l.AcceptLen-r.State.Step) > 1e-12*r.State.Step || r.TPOTMean < r.State.Step/(l.DraftTokens+1)*(1-1e-12) {
-			t.Fatalf("TPOT %g, step %g, AL %g", r.TPOTMean, r.State.Step, l.AcceptLen)
+		// The step a request sees over the run's horizon lies between the decode-only step and the steady
+		// step (meanStep), and the time per token is that over the acceptance length, never below the step
+		// over the tokens a step can emit.
+		per := r.TPOTMean * l.AcceptLen
+		if per < r.State.StepDec*(1-1e-12) || per > r.State.Step*(1+1e-12) || r.TPOTMean < r.State.StepDec/(l.DraftTokens+1)*(1-1e-12) {
+			t.Fatalf("TPOT %g (step %g), decode step %g, steady step %g, AL %g", r.TPOTMean, per, r.State.StepDec, r.State.Step, l.AcceptLen)
 		}
 	})
 }

@@ -559,3 +559,25 @@ func TestRunAndEstimateReadOneOverlayAlike(t *testing.T) {
 		t.Errorf("the overlay's coefficient is selected differently: run %v, estimate %v", want, got)
 	}
 }
+
+// A static batch (every client sends once): estimate's 99th percentile of the time to first token is the
+// form's last client, the batch's maximum as run's request rows give it, to within the form's weakest accuracy.
+func TestEstimateStatesTheStaticBatchMaximumTimeToFirstToken(t *testing.T) {
+	args := estClosedLoop(8, "--num-requests", "8")
+	run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+	if len(run.RequestRows) != 8 {
+		t.Fatalf("run has %d request rows, want 8", len(run.RequestRows))
+	}
+	maxTTFT := 0.0
+	for _, r := range run.RequestRows {
+		if r.TTFTUs != nil {
+			maxTTFT = math.Max(maxTTFT, float64(*r.TTFTUs)/1e3)
+		}
+	}
+	if got := estFigure(t, est, "ttft_p99_ms"); math.Abs(got/maxTTFT-1) > 0.35 {
+		// The wave is priced as a fluid (each prompt its amortized share of a packed step), where the engine
+		// packs whole steps and admits the first request alone, so the last client's time is the form's weakest
+		// figure: +30 percent on this batch of 8, +4.7 percent (median) on the 60 SGLang nightly batches.
+		t.Errorf("the batch's maximum time to first token: estimate %.4g ms, run %.4g ms (more than 35 percent apart)", got, maxTTFT)
+	}
+}
