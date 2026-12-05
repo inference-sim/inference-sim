@@ -153,6 +153,26 @@ def test_a_resolved_point_renders_as_a_scenario_document():
         S.build_for = monkeypatch_build
 
 
+def test_the_pool_is_the_one_the_runs_own_log_reports():
+    """A run whose server log reports the KV cache memory its profile left is replayed with that pool, stated as
+    kv_cache_memory_bytes (vLLM sizes the cache from it whole and skips the profile), not with a pool the
+    simulator re-derives from gpu_memory_utilization; without the line the pool stays the simulator's."""
+    monkeypatch_build = S.build_for
+    S.build_for = lambda image, ver: None  # the build table is not under test
+    try:
+        inv = {"gpu": "b200", "parallel": {"decode": {"tp": 4, "ep": 1, "gpus": 4}, "disagg": False},
+               "hf_repo": "x/M", "engine_image": "vllm/vllm-openai:v0.27.1"}
+        log = {"non_default": {"tensor_parallel_size": 4, "max_model_len": 1000, "model": "x/M"},
+               "vllm_version": "0.27.1", "avail_gib": [27.24]}
+        d = S.resolve(inv, log, None, 4, {"m": "m"})
+        assert d["engine"]["kv_cache_memory_bytes"] == round(27.24 * 2 ** 30)
+        assert "kv_cache_memory_bytes: %d" % round(27.24 * 2 ** 30) in S.scenario_yaml("p", d)
+        log["avail_gib"] = []
+        assert "kv_cache_memory_bytes" not in S.resolve(inv, log, None, 4, {"m": "m"})["engine"]
+    finally:
+        S.build_for = monkeypatch_build
+
+
 def test_unresolvable_build_flagged():
     """A build outside vllm-project/vllm history (179dd0fa9) is flagged, not resolved to a release."""
     inv = {"gpu": "h100", "parallel": {"decode": {"tp": 8, "ep": 1, "gpus": 8}, "disagg": False},

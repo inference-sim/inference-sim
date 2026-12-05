@@ -151,6 +151,7 @@ def parse_log(text: str) -> dict:
         "kv_connector": _first(r"kv_connector='(\w+)'", text),
         "kv_connector_extra": kvt,
         "mean_al": [float(x) for x in re.findall(r"Mean acceptance length: ([\d.]+)", text)],
+        "avail_gib": [float(x) for x in re.findall(r"Available KV cache memory: ([\d.]+) GiB", text)][:1],
         "weight_offload_gb": _first(r"'cpu_offload_gb': ([\d.]+)", text),
     }
 
@@ -246,6 +247,12 @@ def resolve(inv: dict, log: dict | None, recon: dict | None, conc: int, catalog_
     e("max_model_len", int(mml), "non-default args / log max_seq_len / recipe")
     gmu = (log or {}).get("gmu") or nd.get("gpu_memory_utilization") or (recon or {}).get("gpu-memory-utilization")
     e("gpu_memory_utilization", float(gmu) if gmu else dflt["gpu_memory_utilization"], "server log" if gmu else dflt["_source"])
+    # The pool the run's own profile left (vllm/v1/worker/gpu_worker.py logs "Available KV cache memory"), stated as
+    # kv_cache_memory_bytes: vLLM then sizes the cache from it whole and skips the profile, so the replay serves the
+    # pool the run served rather than one the simulator re-derives from gpu_memory_utilization.
+    if (log or {}).get("avail_gib"):
+        e("kv_cache_memory_bytes", round(log["avail_gib"][0] * 2 ** 30),
+          "server log 'Available KV cache memory' (the run's profiled pool, stated whole)")
     cgm = (log or {}).get("cudagraph_mode")
     if (log or {}).get("enforce_eager") == "True":
         cgm = "NONE"
