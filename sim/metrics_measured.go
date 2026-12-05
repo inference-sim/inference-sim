@@ -511,11 +511,8 @@ func sortInt64s(v []int64) {
 	for _, x := range v {
 		lo, hi = min(lo, x), max(hi, x)
 	}
-	if hi < lo {
-		slices.Sort(v)
-		return
-	}
-	if hi-lo >= 1<<20 {
+	// The span as an unsigned number: hi - lo overflows an int64 when the extremes are 2^63 or more apart.
+	if span := uint64(hi) - uint64(lo); span >= 1<<20 {
 		if lo >= 0 {
 			radixSortNonNegative(v, hi)
 		} else {

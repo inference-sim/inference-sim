@@ -303,3 +303,20 @@ func TestSortInt64sMatchesTheComparisonSort(t *testing.T) {
 		}
 	}
 }
+
+// A series whose extremes are further apart than an int64 can subtract (the span overflows) is sorted, not
+// sized by the overflowed span.
+func TestSortInt64sHandlesASpanBeyondInt64(t *testing.T) {
+	rng := rand.New(rand.NewSource(11))
+	v := make([]int64, 5000)
+	for i := range v {
+		v[i] = rng.Int63n(1<<62) - rng.Int63n(1<<62)
+	}
+	v[0], v[1] = -1<<62, 1<<62
+	want := append([]int64(nil), v...)
+	slices.Sort(want)
+	sortInt64s(v)
+	if !slices.Equal(v, want) {
+		t.Error("sortInt64s differs from slices.Sort on a span of 2^63")
+	}
+}
