@@ -33,8 +33,9 @@ type Pool struct {
 	ContextLen      int
 	// Graph is the pool's model graph: a hybrid model's state per request is read from its dimensions.
 	Graph *model.Graph
-	// HostKVTier is a host KV tier (offload tiers) in the pool's deployment: HiCache's host tier.
-	HostKVTier bool
+	// HostTier is the host KV tier (offload tiers) the pool's deployment names: HiCache's host tier,
+	// which the engine runs with the host pool the tier's bytes give; nil when it names none.
+	HostTier *HostTier
 	// Nodes is the nodes of the pool the engine's instance belongs to and Fabric the network between them
 	// (a pool of several nodes names it): the plan of a P/D node's transfers states them.
 	Nodes       int
@@ -47,6 +48,15 @@ type Pool struct {
 	Args map[string]any
 	// Env is the process environment the settings read; the zero value is the defaults.
 	Env *sglang.Env
+}
+
+// HostTier is a deployment's host KV tier: the catalog device whose rates price a copy, the bytes of
+// that device's memory the deployment gives the pool, and the ranks that share them. Each rank's
+// host pool is its share (HiCache sizes a pool per rank).
+type HostTier struct {
+	Device string
+	Bytes  int64
+	Ranks  int
 }
 
 // RootScenario is the key of engine.Spec.Roots that names the scenario file a host opens the
@@ -136,6 +146,11 @@ func resolveFromPool(pool Pool, s engine.Spec) (resolution, error) {
 		}
 		args = rest
 	}
+	if pool.HostTier != nil {
+		// A host KV tier in the deployment is HiCache's host tier: SGLang is launched with the
+		// hierarchical cache on, and resolves its settings (write policy, IO backend, layout) as it does then.
+		args = withArg(args, "enable_hierarchical_cache", true)
+	}
 	res, err := config.Resolve(config.Input{Args: args, Chip: pool.Chip, Model: pool.Model})
 	if err != nil {
 		return resolution{}, err
@@ -150,9 +165,6 @@ func resolveFromPool(pool Pool, s engine.Spec) (resolution, error) {
 	sa, err := schedArgs(&a, s.Seed)
 	if err != nil {
 		return resolution{}, err
-	}
-	if pool.HostKVTier {
-		return resolution{}, fmt.Errorf("sglangengine: a host KV tier (the deployment's offload tiers) is HiCache's host tier, which is not modelled at this release; refused until it is ported (%s)", sched.HiCacheRefusal)
 	}
 	in := sglang.PoolInput{PreModelLoadGiB: pool.PreModelLoadGiB, MemFractionStatic: *a.MemFractionStatic,
 		PageSize: sa.PageSize, MaxTotalTokens: a.MaxTotalTokens, MaxRunningRequests: a.MaxRunningRequests,
@@ -202,6 +214,15 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 	cfg, err := sglang.SchedConfig(r.sa, rt, r.env)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.HiCache {
+		layers := 1
+		if r.pool.Graph != nil {
+			layers = max(len(r.pool.Graph.Stack.Expand()), 1)
+		}
+		if cfg.Host, err = hostTierConfig(r, r.pool.Kernel, layers); err != nil {
+			return nil, err
+		}
 	}
 	var buckets []int
 	// A verify pass carries the target's whole draft width per request (num_draft_tokens), and the
@@ -352,9 +373,19 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 	case a.UsesMambaRadixCache && a.EnableInt8MambaCheckpoint:
 		return fmt.Errorf("sglangengine: int8 mamba checkpoints are not modelled by the engine (inference-sim/inference-sim#2460)")
 	case a.EnableHierarchicalCache:
-		return fmt.Errorf("sglangengine: HiCache (enable_hierarchical_cache) is not modelled at this release; refused until it is ported (%s)", sched.HiCacheRefusal)
+		return refuseHiCache(a)
 	}
 	return nil
+}
+
+// withArg is args with name set, leaving args as it was.
+func withArg(args map[string]any, name string, v any) map[string]any {
+	out := make(map[string]any, len(args)+1)
+	for k, x := range args {
+		out[k] = x
+	}
+	out[name] = v
+	return out
 }
 
 func schedArgs(a *config.ServerArgs, seed int64) (sglang.SchedArgs, error) {

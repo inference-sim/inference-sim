@@ -17,6 +17,7 @@ package sglang
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
 	"github.com/inference-sim/inference-sim/engines/sglang/core/disagg"
+	"github.com/inference-sim/inference-sim/engines/sglang/core/hicache"
 	"github.com/inference-sim/inference-sim/engines/sglang/core/metrics"
 	"github.com/inference-sim/inference-sim/engines/sglang/core/sched"
 )
@@ -41,11 +43,15 @@ const noBudget = 1 << 30
 
 // Engine is an SGLang scheduler as an engine.Engine.
 type Engine struct {
-	sc     *sched.Scheduler
-	cfg    sched.Config
-	pricer Pricer
-	list   fields.FieldList
-	col    *metrics.Collector
+	sc *sched.Scheduler
+	// tier is the host tier (HiCache) attached to the radix cache, or nil; loadEnd is when the
+	// load-back each launched pass waits on completes.
+	tier    *hicache.Tier
+	loadEnd map[engine.BatchID]engine.Time
+	cfg     sched.Config
+	pricer  Pricer
+	list    fields.FieldList
+	col     *metrics.Collector
 
 	// host is the host work the engine states in its plan (SetHost): the queue requests wait in
 	// before the scheduler sees them, and the identity of the code that does that work.
@@ -98,12 +104,12 @@ func New(cfg sched.Config, pricer Pricer, list fields.FieldList) (*Engine, error
 		pd = newPeerNode(m)
 		opts = append(opts, sched.WithBackend(pd.be))
 	}
-	sc, err := Build(cfg, 0, opts...)
+	sc, tier, err := build(cfg, 0, opts...)
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{sc: sc, cfg: cfg, pricer: pricer, list: list, col: metrics.New(cfg),
-		seen: map[string]bool{}, scripts: map[string]*scripted{}, pd: pd}, nil
+	return &Engine{sc: sc, tier: tier, cfg: cfg, pricer: pricer, list: list, col: metrics.New(cfg),
+		seen: map[string]bool{}, scripts: map[string]*scripted{}, pd: pd, loadEnd: map[engine.BatchID]engine.Time{}}, nil
 }
 
 // Build is the scheduler a configuration describes, over the cache framework's own allocator,
@@ -113,6 +119,12 @@ func New(cfg sched.Config, pricer Pricer, list fields.FieldList) (*Engine, error
 // disaggregation_decode_extra_slots (kv_cache_configurator.py:1628-1760@c4af57ff). A P/D node
 // takes its transfer backend as an option (sched.WithBackend).
 func Build(cfg sched.Config, sampled int64, opts ...sched.Option) (*sched.Scheduler, error) {
+	sc, _, err := build(cfg, sampled, opts...)
+	return sc, err
+}
+
+// build is Build, and the host tier it attached when the configuration has one.
+func build(cfg sched.Config, sampled int64, opts ...sched.Option) (*sched.Scheduler, *hicache.Tier, error) {
 	var alloc cache.Allocator
 	if cfg.PageSize == 1 {
 		alloc = cache.NewTokenAllocator(cfg.MaxTotalNumTokens, nil, cfg.NeedSort)
@@ -140,13 +152,28 @@ func Build(cfg sched.Config, sampled int64, opts ...sched.Option) (*sched.Schedu
 	}
 	tree, err := cache.NewRadixCache(rc, alloc, treePool)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return sched.New(cfg, tree, alloc, pool, sampled, opts...)
+	if cfg.HiCache && cfg.Host != nil {
+		// init_hicache: the host tier attaches to the radix cache, which the scheduler then drives
+		// through the tier (unified_radix_cache.py:550-677@c4af57ff).
+		tier, err := hicache.NewTier(tree, alloc, *cfg.Host)
+		if err != nil {
+			return nil, nil, err
+		}
+		sc, err := sched.New(cfg, tier, alloc, pool, sampled, opts...)
+		return sc, tier, err
+	}
+	sc, err := sched.New(cfg, tree, alloc, pool, sampled, opts...)
+	return sc, nil, err
 }
 
 func (e *Engine) clock(now engine.Time) {
 	e.now = max(e.now, now)
+	if e.tier != nil {
+		// Simulated microseconds to the host tier's seconds: the copies that finish by now are done.
+		e.tier.SetNow(float64(e.now) / 1e6)
+	}
 }
 
 // Add queues a request. A request the port does not model is refused by name and leaves no trace.
@@ -290,6 +317,11 @@ func (e *Engine) Schedule(now engine.Time) (engine.Batch, error) {
 	e.nextBatch++
 	b.ID = e.nextBatch
 	b.Reqs = e.scheduled(l.Forward)
+	if l.HostLoad != nil && e.tier != nil {
+		// The forward pass consumes the KV the batch's admissions load back layer by layer, so it
+		// cannot end before the load does (the layer counter's wait_until, cache_controller.py:102-105).
+		e.loadEnd[b.ID] = engine.Time(math.Ceil(e.tier.Controller().LoadFinishAt(*l.HostLoad) * 1e6))
+	}
 	e.inFlight = append(e.inFlight, &flight{id: b.ID, l: l})
 	return b, nil
 }
@@ -324,7 +356,17 @@ func (e *Engine) scheduled(f sched.Forward) []engine.Scheduled {
 
 // StepTime prices a batch that runs requests.
 func (e *Engine) StepTime(b engine.Batch) engine.Duration {
-	return max(e.pricer.StepTime(b), 1)
+	return max(e.pricer.StepTime(b), e.loadWait(b), 1)
+}
+
+// loadWait is how long past its launch a pass waits for the KV it loads back from the host tier:
+// the pass starts when it is scheduled, and its last layer's attention reads the load's last layer.
+func (e *Engine) loadWait(b engine.Batch) engine.Duration {
+	end, ok := e.loadEnd[b.ID]
+	if !ok {
+		return 0
+	}
+	return max(end-e.now, 0)
 }
 
 // Complete processes the result of the oldest launched pass. Outcome.Accepted is how many of the
@@ -351,6 +393,7 @@ func (e *Engine) Complete(id engine.BatchID, o engine.Outcome, end engine.Time) 
 		return engine.Result{}, err
 	}
 	e.inFlight = e.inFlight[1:]
+	delete(e.loadEnd, f.id)
 	reports, _ := e.sc.TakeReports()
 	e.col.Observe(reports)
 	res := engine.Result{Emitted: c.Emitted, FirstTokens: c.FirstTokens, KVEvents: append(e.pendingEv, kvEvents(reports)...)}

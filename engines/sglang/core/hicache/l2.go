@@ -449,3 +449,9 @@ func (l *L2) InitLoadBack(p InitLoadBackParams) (int, cache.NodeID) {
 	}
 	return 0, last
 }
+
+// InitLoadBackFor is InitLoadBack as the scheduler calls it (sched.HostCache): the match's anchor
+// and host hit, and the request whose device anchor the load-back moves.
+func (l *L2) InitLoadBackFor(best cache.NodeID, hostHit int, req *cache.Req) (int, cache.NodeID) {
+	return l.InitLoadBack(InitLoadBackParams{BestMatchNode: best, HostHitLength: hostHit, Req: req})
+}

@@ -516,10 +516,20 @@ func (c *Controller) pageSet(hashes []string, host []int64, extra *StorageExtraI
 
 // L2Engine is L2TransferEngine (l2_transfer.py:50-203@297e54fd): it submits a transfer's copies
 // to the host pool and returns the event the transfer finishes on.
+//
+// On a timed clock the copies take time: Price gives the seconds a copy of that many tokens takes
+// over the host link in the direction, each direction is one stream (its copies run one after the
+// other, as the controller's write and load streams do), and an event completes when its copy does.
+// A load reports layer k done at the k+1-th share of its duration, the layers copying one at a time.
 type L2Engine struct {
 	Host      HostPoolPort
 	IOBackend string
 	Clock     *Clock
+	// Price is the seconds a copy of tokens takes; write is the device-to-host direction. Nil on a
+	// step-counting clock.
+	Price func(write bool, tokens int) float64
+
+	writeFree, loadFree float64
 }
 
 // prepare resolves each transfer's indices at its host pool (l2_transfer.py:88-102).
@@ -532,14 +542,44 @@ func (e *L2Engine) prepare(ts []Transfer) []Transfer {
 	return out
 }
 
+func tokensOf(ts []Transfer) int {
+	n := 0
+	for _, t := range ts {
+		n += len(t.Device)
+	}
+	return n
+}
+
+// schedule is when a copy of tokens starts and ends on a stream free at *free, and moves the stream.
+func (e *L2Engine) schedule(free *float64, write bool, tokens int) (start, end float64) {
+	if !e.Clock.timed || e.Price == nil {
+		return 0, 0
+	}
+	start = max(e.Clock.now, *free)
+	end = start
+	if tokens > 0 {
+		end = start + e.Price(write, tokens)
+	}
+	*free = end
+	return start, end
+}
+
+// record records ev as completing at t on a timed clock.
+func (e *L2Engine) record(ev *Event, t float64) {
+	e.Clock.hint = t
+	ev.Record()
+	e.Clock.hint = 0
+}
+
 // SubmitDeviceToHost copies device KV to host, every layer at once (l2_transfer.py:132-143); no
 // transfer makes no copy, and its finish event is recorded all the same.
 func (e *L2Engine) SubmitDeviceToHost(ts []Transfer) *Event {
 	for _, t := range e.prepare(ts) {
 		e.Host.BackupFromDeviceAllLayerPhysical(t.Host, t.Device, e.IOBackend)
 	}
+	_, end := e.schedule(&e.writeFree, true, tokensOf(ts))
 	finish := NewEvent(e.Clock)
-	finish.Record()
+	e.record(finish, end)
 	return finish
 }
 
@@ -547,15 +587,29 @@ func (e *L2Engine) SubmitDeviceToHost(ts []Transfer) *Event {
 // submitted, whether or not a transfer copied anything at it (l2_transfer.py:145-183).
 func (e *L2Engine) SubmitHostToDevice(ts []Transfer, transferLayerIDMax int, onLayerDone func(layer int)) *Event {
 	prepared := e.prepare(ts)
+	start, end := e.schedule(&e.loadFree, false, tokensOf(ts))
 	for layer := range transferLayerIDMax {
 		for _, t := range prepared {
 			e.Host.LoadToDevicePerLayerPhysical(t.Host, t.Device, layer, e.IOBackend)
 		}
 		if onLayerDone != nil {
+			if e.Clock.timed {
+				e.Clock.hint = start + (end-start)*float64(layer+1)/float64(transferLayerIDMax)
+			}
 			onLayerDone(layer)
+			e.Clock.hint = 0
 		}
 	}
 	finish := NewEvent(e.Clock)
-	finish.Record()
+	e.record(finish, end)
 	return finish
+}
+
+// LoadFinishAt is the simulated time, in seconds, the load-back on layer counter event index
+// finishes: the forward pass that consumes it cannot end before. Zero on a step-counting clock.
+func (c *Controller) LoadFinishAt(index int) float64 {
+	if index < 0 || index >= NumLayerCounters {
+		return 0
+	}
+	return c.counter.Events[index].Finish().ReadyAt()
 }

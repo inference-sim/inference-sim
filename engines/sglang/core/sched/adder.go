@@ -213,7 +213,7 @@ func (a *adder) addOneReq(r *Req, hasChunkedReq bool) AddResult {
 // loaded the shape is selected again with no host hit.
 func (a *adder) loadBack(r *Req, adm admission, total int, hasChunkedReq bool) (admission, AddResult, bool) {
 	promised := r.HostHitLength
-	loaded, anchor := a.s.host.InitLoadBack(r.BestMatchNode, r.HostHitLength, &r.C)
+	loaded, anchor := a.s.host.InitLoadBackFor(r.BestMatchNode, r.HostHitLength, &r.C)
 	r.HostLoadedLength = loaded
 	r.C.LastNode = &anchor
 	if loaded > 0 && loaded < promised {

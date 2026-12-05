@@ -8,9 +8,30 @@ import "errors"
 
 // Clock counts step boundaries: the only time the controller sees. The caller advances it with
 // Controller.Boundary.
+//
+// A clock can also be timed (NewTimedClock): an event then completes when the simulated time the
+// caller sets (SetNow) reaches the time its transfer finishes, and the transfer's duration comes
+// from what the engine says a copy costs. The oracle's traces are step-driven and use the
+// step-counting clock; the engine, which has time, uses the timed one.
 type Clock struct {
 	boundaries int
+	timed      bool
+	now        float64
+	// hint is the completion time the next Record takes in a timed clock; zero means now.
+	hint float64
 }
+
+// NewTimedClock is a clock whose events complete in simulated seconds.
+func NewTimedClock() *Clock { return &Clock{timed: true} }
+
+// Timed reports whether the clock counts seconds.
+func (c *Clock) Timed() bool { return c.timed }
+
+// SetNow sets the simulated time, in seconds; it never runs backwards.
+func (c *Clock) SetNow(t float64) { c.now = max(c.now, t) }
+
+// Now is the simulated time in seconds (zero on a step-counting clock).
+func (c *Clock) Now() float64 { return c.now }
 
 // Boundaries is how many step boundaries have passed.
 func (c *Clock) Boundaries() int { return c.boundaries }
@@ -20,8 +41,13 @@ func (c *Clock) Boundaries() int { return c.boundaries }
 type Event struct {
 	clock      *Clock
 	recordedAt int
+	readyAt    float64
 	done       bool
 }
+
+// ReadyAt is the simulated time a recorded event completes, in seconds; zero on a step-counting
+// clock.
+func (e *Event) ReadyAt() float64 { return e.readyAt }
 
 // NewEvent is an event on clock that has not been recorded.
 func NewEvent(clock *Clock) *Event { return &Event{clock: clock, done: true} }
@@ -30,12 +56,20 @@ func NewEvent(clock *Clock) *Event { return &Event{clock: clock, done: true} }
 func (e *Event) Record() {
 	e.recordedAt = e.clock.boundaries
 	e.done = false
+	if e.clock.timed {
+		e.readyAt = max(e.clock.hint, e.clock.now)
+	}
 }
 
 // Query is whether the event has completed.
 func (e *Event) Query() bool {
-	if !e.done && e.clock.boundaries > e.recordedAt {
-		e.done = true
+	if e.done {
+		return true
+	}
+	if e.clock.timed {
+		e.done = e.clock.now >= e.readyAt
+	} else {
+		e.done = e.clock.boundaries > e.recordedAt
 	}
 	return e.done
 }
