@@ -470,6 +470,7 @@ jobs:
       - name: trace the HiCache framework, host tier and host pools
         if: ${{ !cancelled() && contains(matrix.runs, 'hicache') }}
         continue-on-error: true
+        timeout-minutes: 15
         env:
           ORACLE_LOCKFILE: oracle-env.lock
           ORACLE_MODEL_REVISION: ${{ steps.env.outputs.model-revision }}
@@ -482,14 +483,14 @@ jobs:
           mkdir -p $o/recorded $o/direct shard-out/oracle-traces-hicache-l2/l2-recorded shard-out/oracle-traces-hicache-l2/l2-direct shard-out/oracle-traces-host-pools
           for k in recorded direct; do
             for s in oracle/scenarios/hicache/$k/*.json; do
-              python -I oracle/run_hicache.py $k sglang-source "$s" "$o/$k/$(basename "$s" .json).trace.json" || { echo "FAILED hicache $k $s"; fail=1; }
+              timeout 100 python -I oracle/run_hicache.py $k sglang-source "$s" "$o/$k/$(basename "$s" .json).trace.json" || { echo "FAILED hicache $k $s"; fail=1; }
             done
             for s in oracle/scenarios/hicache-l2/$k/*.json; do
-              python -I oracle/run_hicache.py $k sglang-source "$s" "shard-out/oracle-traces-hicache-l2/l2-$k/$(basename "$s" .json).trace.json" || { echo "FAILED hicache-l2 $k $s"; fail=1; }
+              timeout 100 python -I oracle/run_hicache.py $k sglang-source "$s" "shard-out/oracle-traces-hicache-l2/l2-$k/$(basename "$s" .json).trace.json" || { echo "FAILED hicache-l2 $k $s"; fail=1; }
             done
           done
           for s in oracle/scenarios-host-pools/*.json; do
-            python -I oracle/run_host_pools.py direct sglang-source "$s" "shard-out/oracle-traces-host-pools/$(basename "$s" .json).trace.json" || { echo "FAILED host-pools $s"; fail=1; }
+            timeout 100 python -I oracle/run_host_pools.py direct sglang-source "$s" "shard-out/oracle-traces-host-pools/$(basename "$s" .json).trace.json" || { echo "FAILED host-pools $s"; fail=1; }
           done
           exit $fail
       # P/D disaggregation: SGLang's prefill and decode schedulers in lock-step rounds (oracle/run_pd.py).
