@@ -333,7 +333,8 @@ func construct(in Inputs) (*Kernel, error) {
 		multiHeadMLAPrefill: in.Scenario == nil || in.Scenario.Engine == nil ||
 			in.Scenario.Engine.Kind == "" || in.Scenario.Engine.Kind == legacyRulesKind,
 		family: family, architecture: g.Global.Architecture, graph: g,
-		switching: sw, drafterName: drafter,
+		engineIsVLLM: in.Scenario != nil && in.Scenario.Engine != nil && in.Scenario.Engine.Kind == "vllm",
+		switching:    sw, drafterName: drafter,
 		statedFirstPassRows: in.DraftFirstPassRows, statedPassRequests: in.DraftPassRequests}
 	// The engine's resolved settings, the plan its lowering handed over.
 	if err := k.adoptLowered(cloneLowered(*in.Lowered)); err != nil {
@@ -1350,6 +1351,19 @@ func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 	nonTorch := fmt.Sprintf("nontorch_in_budget_bytes_%drank", min(max(k.layout.TP, 1), 8))
 	if c.Has(nonTorch) {
 		k.nonTorchInBudget = int64(c.ValueOr(nonTorch, 0))
+	} else if k.engineIsVLLM && c.Has(genericNonTorchConst) && c.Has(genericNonTorchDP) && c.Has(genericNonTorchResidual) {
+		// No group measured it, on vLLM (the fit units are vLLM start-ups; SGLang sizes its pool by mem_fraction_static):
+		// the general form fitted on every fit unit (registry scripts/
+		// fit_memory_startup.py, inference-sim/inference-sim#2409) -- the whole non-torch plus
+		// transient overhead of the profile run -- is charged, less the activation term the kernel
+		// already holds for the residual stream (genericNonTorchBytes).
+		k.genericNonTorch = genericNonTorch{
+			on: true, constant: c.ValueOr(genericNonTorchConst, 0), dataParallel: c.ValueOr(genericNonTorchDP, 0),
+			residual: c.ValueOr(genericNonTorchResidual, 0)}
+		k.assume(nonTorch, "generic", "no fit-unit group measures the non-torch memory vLLM grows inside the "+
+			"KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0); the general "+
+			"overhead form fitted on every fit unit is charged instead ("+genericNonTorchConst+", "+
+			genericNonTorchDP+", "+genericNonTorchResidual+")")
 	} else {
 		k.assume(nonTorch, "0", "no fit-unit group measures the non-torch memory vLLM grows inside the "+
 			"KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so "+
@@ -1381,6 +1395,38 @@ func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 
 	k.batchedTokens = int(k.low.Batch.Tokens)
 	return nil
+}
+
+// The general form of the profile run's overhead, per rank, fitted on every fit unit that prints the
+// start-up decomposition: a constant (CUDA context growth, communicators, library workspaces), a
+// data-parallel term, and the residual stream of the dummy batch as a multiple of max_num_batched_tokens
+// x h x 2. Where a group measured the non-torch growth itself, that measurement stands instead.
+const (
+	genericNonTorchConst    = "overhead_generic_constant_bytes"
+	genericNonTorchDP       = "overhead_generic_data_parallel_bytes"
+	genericNonTorchResidual = "overhead_generic_residual_multiple"
+)
+
+type genericNonTorch struct {
+	on                               bool
+	constant, dataParallel, residual float64
+}
+
+// genericNonTorchBytes is the generic overhead less the activation the kernel charges beside it: the
+// activation term is the residual stream's own share of the same transient, so charging both would
+// count it twice. Never negative.
+func (k *Kernel) genericNonTorchBytes(activation float64, g *model.Graph) int64 {
+	// DeepSeek-V4 and V4.1 keep their own split of the transient (the activation multiple and the engine-buffer
+	// model, engineBufferBytes), and the engine's start-up figures for them are pinned by the dashboard oracle
+	// probes the generic form would move (d025: 3.01 GiB of KV per rank); they are a remaining case.
+	if a := g.Global.Architecture; !k.genericNonTorch.on || a == enginefacts.ArchDeepseekV4 || a == enginefacts.ArchDeepseekV41 {
+		return k.nonTorchInBudget
+	}
+	o := k.genericNonTorch.constant + k.genericNonTorch.residual*float64(k.batchedTokens)*k.activationWidth*price.ActivationBytes
+	if k.layout.DP > 1 {
+		o += k.genericNonTorch.dataParallel
+	}
+	return int64(math.Max(o-activation, 0))
 }
 
 // captureMemory is the CUDA-graph memory vLLM v0.31.0 takes from the KV budget: the
@@ -2234,7 +2280,7 @@ func (k *Kernel) computeFixedBytes(g *model.Graph) kernel.MemoryBreakdown {
 			EPLBRedundant:  int64(m.eplbRedundant),
 			CommBuffers:    k.deepEPBufferBytes(g),
 			// Every stage's rank grows it; the binding stage is the one sized.
-			NonTorchInBudget: k.nonTorchInBudget,
+			NonTorchInBudget: k.genericNonTorchBytes(m.activation, g),
 			EngineBuffers:    k.statedBufferBytes(),
 		}
 	}
@@ -2250,9 +2296,10 @@ func (k *Kernel) computeFixedBytes(g *model.Graph) kernel.MemoryBreakdown {
 	// The vision tower, while the engine keeps it resident.
 	weights += k.towerResidentBytes()
 	eplb := k.eplbRedundantBytes(k.plan.Layers)
+	act := int64(k.activationBytes(g, true))
 	return kernel.MemoryBreakdown{
 		Weights:        int64(weights - eplb),
-		ActivationPeak: int64(k.activationBytes(g, true)),
+		ActivationPeak: act,
 		CUDAGraph:      k.captureBytes,
 		EPLBRedundant:  int64(eplb),
 		// The NCCL communicator reservation and the engine workspace are not here: vLLM
@@ -2260,7 +2307,7 @@ func (k *Kernel) computeFixedBytes(g *model.Graph) kernel.MemoryBreakdown {
 		// outside gpu_memory_utilization (PreSnapshotBytes). DeepEP's buffers are made
 		// after it, so they are (deepEPBufferBytes).
 		CommBuffers:      k.deepEPBufferBytes(g),
-		NonTorchInBudget: k.nonTorchInBudget,
+		NonTorchInBudget: k.genericNonTorchBytes(float64(act), g),
 		EngineBuffers:    k.statedBufferBytes(),
 	}
 }

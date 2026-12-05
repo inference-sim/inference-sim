@@ -44,6 +44,7 @@ the dummy sampler's peak, where the multiple is not identified.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import statistics
@@ -61,6 +62,7 @@ from fit_deepseek_v41_capture import capture_sizes, decode_graphs  # noqa: E402
 MEMORY = REPO / "coefficients" / "cost-model-memory.yaml"
 ANCHOR = REPO / "validator" / "testdata" / "anchors" / "memory_startup_fit_units.json"
 GIB = 1 << 30
+ANCHOR_SHA = ""
 MODE = "full_and_piecewise"
 MIN_UNITS = 5
 ACT_BYTES = 2  # bf16, the kernel's price.ActivationBytes
@@ -237,6 +239,110 @@ def fit(table: dict) -> dict:
     return res
 
 
+GENERIC_NAMES = ("overhead_generic_constant_bytes", "overhead_generic_data_parallel_bytes", "overhead_generic_residual_multiple")
+
+
+def nnls(rows: list[tuple[float, ...]], y: list[float], keep_first: bool = True) -> list[float]:
+    """Non-negative least squares by enumerating the column subsets (at most five columns): the subset
+    with the smallest residual whose unconstrained fit has no negative weight; column 0 (the constant) is kept."""
+    k = len(rows[0])
+    best = None
+    for mask in range(1 << k):
+        cols = [i for i in range(k) if mask >> i & 1]
+        if keep_first and 0 not in cols:
+            continue
+        if not cols:
+            continue
+        b = lstsq([tuple(r[i] for i in cols) for r in rows], y)
+        if b is None or min(b) < 0:
+            continue
+        rss = sum((sum(b[j] * r[i] for j, i in enumerate(cols)) - yi) ** 2 for r, yi in zip(rows, y))
+        if best is None or rss < best[0] - 1e-9:
+            best = (rss, cols, b)
+    full = [0.0] * k
+    if best:
+        for j, i in enumerate(best[1]):
+            full[i] = best[2][j]
+    return full
+
+
+def generic_rows(units: list[dict], graphs: dict) -> list[tuple[dict, tuple[float, ...], float]]:
+    """(unit, features, overhead) per fit unit: overhead = non-torch growth (consumed - Model loading took) +
+    the transient (logged peak activation - the CUDA-graph estimate), GiB; features = constant, data-parallel,
+    max_num_batched_tokens x h x 2, then the two terms the data may not identify: the sampler's fp32 logits
+    for R (1 + k) rows and a speculative-deployment constant. deepseek-v4.1-flash is left out as in the
+    per-group fit: its engine-buffer model shares the transient."""
+    rows = []
+    for u in units:
+        if u["model"] in ENGINE_BUFFER_MODELS or u.get("cudagraph_estimate_gib") is None:
+            continue
+        g = graphs[u["model"]]
+        h, v = activation_width(g), vocab(g)
+        r = min(u["mnbt"], u["max_num_seqs"] or DEFAULT_MAX_NUM_SEQS)
+        k = int(u.get("spec_tokens") or 0)
+        o = (u["consumed_gib"] - u["load_gib"]) + (u["peak_activation_gib"] - u["cudagraph_estimate_gib"])
+        rows.append((u, (1.0, 1.0 if int(u["dp"]) > 1 else 0.0, u["mnbt"] * h * ACT_BYTES / GIB,
+                         r * v * 4 * (1 + k) / GIB, 1.0 if k > 0 else 0.0), o))
+    return rows
+
+
+def generic_fit(table: dict) -> dict:
+    units = table["units"]
+    graphs = {m: yaml.safe_load((CATALOG / m / "graph.yaml").read_text()) for m in sorted({u["model"] for u in units})}
+    rows = generic_rows(units, graphs)
+    x = [r[1] for r in rows]
+    y = [r[2] for r in rows]
+    b = nnls(x, y)
+    rng = random.Random(SEED)
+    draws = []
+    for _ in range(BOOT):
+        idx = [rng.randrange(len(rows)) for _ in rows]
+        draws.append(nnls([x[i] for i in idx], [y[i] for i in idx]))
+    ci = [(sorted(d[i] for d in draws)[int(0.025 * BOOT)], sorted(d[i] for d in draws)[int(0.975 * BOOT) - 1]) for i in range(5)]
+    resid = [yi - sum(bi * xi for bi, xi in zip(b, r)) for r, yi in zip(x, y)]
+    # leave-one-model-out: the held-out abs error of the overhead, GiB
+    lmo = []
+    for m in sorted({r[0]["model"] for r in rows}):
+        tr = [i for i, r in enumerate(rows) if r[0]["model"] != m]
+        te = [i for i, r in enumerate(rows) if r[0]["model"] == m]
+        bb = nnls([x[i] for i in tr], [y[i] for i in tr])
+        lmo += [abs(y[i] - sum(a * c for a, c in zip(bb, x[i]))) for i in te]
+    return dict(b=b, ci=ci, n=len(rows), models=sorted({r[0]["model"] for r in rows}), hw=sorted({r[0]["hardware"] for r in rows}),
+                runs=sorted({r[0]["run"] for r in rows}), mnbt=(min(r[0]["mnbt"] for r in rows), max(r[0]["mnbt"] for r in rows)),
+                in_sample=statistics.median(abs(e) for e in resid), lmo_median=statistics.median(lmo),
+                lmo_p90=sorted(lmo)[int(0.9 * len(lmo))], units=sorted(r[0]["unit"] for r in rows))
+
+
+def generic_entries(res: dict) -> list[list[str]]:
+    b, ci = res["b"], res["ci"]
+    hw = ", ".join(sorted({CATALOG_PART.get(h, h) for h in res["hw"]}))
+    sc = f"{{hardware: [{hw}]}}"
+    fr = [("tokens", float(res["mnbt"][0]), float(res["mnbt"][1]))]
+    note = (f"The general form of the profile run's per-rank overhead, GiB: constant + data-parallel [dp > 1] + "
+            f"multiple x max_num_batched_tokens x h x 2, where overhead = non-torch growth (consumed memory minus "
+            f"Model loading took) + transient (logged peak activation minus the logged CUDA-graph estimate), and h is "
+            f"the kernel's activation width. Fitted by scripts/fit_memory_startup.py on {res['n']} fit-role units "
+            f"(D7) of {len(res['models'])} models ({', '.join(res['models'])}) on {hw}, runs "
+            f"{', '.join(str(r) for r in res['runs'][:8])} and more; fit units listed by hash in the input "
+            f"validator/testdata/anchors/{ANCHOR.name} (sha-256 {ANCHOR_SHA}). Non-negative least squares over the "
+            f"constant, data-parallel, residual, sampler-logits (R x vocab x 4 x (1 + k)) and speculative-constant "
+            f"terms: the last two came out 0 on the fit units and are not charged. In sample the overhead's "
+            f"median absolute error is {res['in_sample']:.2f} GiB; leave-one-model-out {res['lmo_median']:.2f} GiB "
+            f"(p90 {res['lmo_p90']:.2f}). Not keyed by engine version or part: the fit units are vLLM 0.26 to 0.30 "
+            f"images on six parts and the data do not separate them. Used only where no group measured the "
+            f"non-torch growth (nontorch_in_budget_bytes_<N>rank); the kernel charges it less its own activation "
+            f"term. The general form is {GENERAL_FORM}.")
+    out = []
+    for name, val, unit, i, text in (
+            (GENERIC_NAMES[0], int(round(b[0] * GIB)), "bytes_per_rank", 0, f"constant, {b[0]:.3f} GiB per rank (CUDA context, communicators, library workspaces)."),
+            (GENERIC_NAMES[1], int(round(b[1] * GIB)), "bytes_per_rank", 1, f"data-parallel term, {b[1]:.3f} GiB per rank when dp > 1."),
+            (GENERIC_NAMES[2], round(b[2], 4), "dimensionless", 2, f"residual-stream multiple, {b[2]:.3f} of max_num_batched_tokens x h x 2.")):
+        c0, c1 = ci[i]
+        civ = (int(round(c0 * GIB)), int(round(c1 * GIB)) + 1) if unit == "bytes_per_rank" else (round(c0, 4), round(c1, 4) + 0.0001)
+        out.append(entry(name, val, unit, sc, civ, fr, f"{text} {note}"))
+    return out
+
+
 # InferenceX's part names that the catalog spells otherwise.
 CATALOG_PART = {"gb200": "gb200-nvl72"}
 
@@ -352,7 +458,7 @@ def entries(res: dict) -> list[list[str]]:
 
 def render(text: str, new: list[list[str]]) -> str:
     blocks = cb.split(text)
-    families = ("activation_buffer_count_", "cudagraph_capture_", "nontorch_in_budget_bytes_")
+    families = ("activation_buffer_count_", "cudagraph_capture_", "nontorch_in_budget_bytes_", "overhead_generic_")
     for e in new:
         cb.upsert(blocks, e, after=lambda b: (cb.name_of(b) or "").startswith(families))
     return cb.join(blocks)
@@ -362,14 +468,19 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args(argv[1:])
-    res = fit(json.loads(ANCHOR.read_text()))
+    global ANCHOR_SHA
+    ANCHOR_SHA = hashlib.sha256(ANCHOR.read_bytes()).hexdigest()
+    table = json.loads(ANCHOR.read_text())
+    res = fit(table)
+    gres = generic_fit(table)
+    print("generic", {k: v for k, v in gres.items() if k not in ("units", "runs")})
     for k in ("capture", "activation", "nontorch"):
         for r in res[k]:
             print(k, {x: (round(v, 4) if isinstance(v, float) else v) for x, v in r.items() if x not in ("resid", "runs")})
     for line in res["named"]:
         print("not fitted:", line)
     t0 = MEMORY.read_text(encoding="utf-8")
-    t1 = render(t0, entries(res))
+    t1 = render(t0, entries(res) + generic_entries(gres))
     if args.check:
         if t0 != t1:
             print(f"would change: {MEMORY.name}", file=sys.stderr)

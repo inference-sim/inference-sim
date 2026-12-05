@@ -396,7 +396,7 @@ def capture_entries() -> list[str]:
 # bytes, whose scope names a model. The family-scoped entries of the same names are this
 # writer's own, so the second kind is told by its scope, not its name.
 FOREIGN = ("cudagraph_capture_floor_bytes_", "cudagraph_capture_bytes_per_mixed_token_",
-           "cudagraph_capture_bytes_per_decode_token_")
+           "cudagraph_capture_bytes_per_decode_token_", "overhead_generic_")
 FOREIGN_MODEL_SCOPED = ("activation_buffer_count_", "nontorch_in_budget_bytes_")
 
 

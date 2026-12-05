@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "cc10df0e58a1ab330133af83ad7cff9d245ac85cb78bd9288e150615ce1543ec",
-      "combined_hash": "cc10df0e58a1ab330133af83ad7cff9d245ac85cb78bd9288e150615ce1543ec"
+      "hash": "7e3f9240c9e21153e44bebf9bb042df51f4d635c5d5bf275db5610d0369352d6",
+      "combined_hash": "7e3f9240c9e21153e44bebf9bb042df51f4d635c5d5bf275db5610d0369352d6"
     },
     "released_data": false,
     "build": "unreleased"
@@ -561,6 +561,90 @@
         },
         "file": "coefficients/cost-model-memory.yaml",
         "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-memory",
+        "name": "overhead_generic_constant_bytes",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "b200",
+            "b300",
+            "h100",
+            "h200"
+          ]
+        },
+        "file": "coefficients/cost-model-memory.yaml",
+        "kernel_match": "unkeyed",
+        "fit_range": [
+          {
+            "dim": "tokens",
+            "low": 2048,
+            "high": 16384
+          }
+        ],
+        "ci95": [
+          1.772020126e+09,
+          3.337890624e+09
+        ],
+        "extrapolated": true,
+        "unidentified": true
+      },
+      {
+        "set": "cost-model-memory",
+        "name": "overhead_generic_data_parallel_bytes",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "b200",
+            "b300",
+            "h100",
+            "h200"
+          ]
+        },
+        "file": "coefficients/cost-model-memory.yaml",
+        "kernel_match": "unkeyed",
+        "fit_range": [
+          {
+            "dim": "tokens",
+            "low": 2048,
+            "high": 16384
+          }
+        ],
+        "ci95": [
+          0,
+          2.821623429e+09
+        ],
+        "extrapolated": true,
+        "unidentified": true
+      },
+      {
+        "set": "cost-model-memory",
+        "name": "overhead_generic_residual_multiple",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "b200",
+            "b300",
+            "h100",
+            "h200"
+          ]
+        },
+        "file": "coefficients/cost-model-memory.yaml",
+        "kernel_match": "unkeyed",
+        "fit_range": [
+          {
+            "dim": "tokens",
+            "low": 2048,
+            "high": 16384
+          }
+        ],
+        "ci95": [
+          0,
+          11.294
+        ],
+        "extrapolated": true,
+        "unidentified": true
       },
       {
         "set": "cost-model-primitives",
@@ -2250,7 +2334,7 @@
         "in_flight_requests_max": 26,
         "in_flight_requests_mean": 11.345502361749668,
         "kv_allocation_failures": 0,
-        "kv_capacity_tokens_per_replica": 741568,
+        "kv_capacity_tokens_per_replica": 697088,
         "kv_thrashing_rate": 0,
         "measured_cancelled_requests": 0,
         "measured_context_overflow_requests": 0,
@@ -2713,7 +2797,7 @@
             "Name": "nontorch_in_budget_bytes_8rank",
             "Primitive": "",
             "Running": "",
-            "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
+            "Scope": "generic: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0); the general overhead form fitted on every fit unit is charged instead (overhead_generic_constant_bytes, overhead_generic_data_parallel_bytes, overhead_generic_residual_multiple)",
             "Set": "blis-latency-kernel"
           },
           {
@@ -2736,10 +2820,10 @@
           "engine_version = 0.31.0: the scenario declares vLLM 0.34.0+0fda86a35419 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
           "fabric_bandwidth_efficiency = 1: the scenario's coefficient sets carry no fabric_bandwidth_efficiency scoped to fabric ib-400g, so every byte that crosses it is priced at the catalog's nominal line rate",
           "max_cudagraph_capture_size = 512: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the interface default: one shared token ladder up to 512 (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
-          "nontorch_in_budget_bytes_8rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it"
+          "nontorch_in_budget_bytes_8rank = generic: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0); the general overhead form fitted on every fit unit is charged instead (overhead_generic_constant_bytes, overhead_generic_data_parallel_bytes, overhead_generic_residual_multiple)"
         ],
         "evidence_source": "kernel",
-        "evidenced": 125,
+        "evidenced": 128,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -3124,15 +3208,15 @@
           }
         ],
         "memory": {
-          "aggregate_blocks": 11586,
+          "aggregate_blocks": 10891,
           "block_size_tokens": 64,
           "cuda_graph_in_budget": true,
           "data_parallel": 1,
           "engine": "vllm",
           "gpus_per_replica": 8,
-          "kv_blocks": 11586,
+          "kv_blocks": 10891,
           "kv_bytes_per_block": 3274752,
-          "num_gpu_blocks": 11587,
+          "num_gpu_blocks": 10892,
           "per_gpu": {
             "activation_peak_bytes": 1006632960,
             "budget_bytes": 135098892283,
@@ -3141,9 +3225,9 @@
             "device_total_bytes": 150109880314,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 37945988539,
+            "kv_pool_bytes": 35670582462,
             "lora_reserved_bytes": 0,
-            "non_torch_in_budget_bytes": 0,
+            "non_torch_in_budget_bytes": 2275406077,
             "slack_bytes": 0,
             "weights_bytes": 95287487040
           },
@@ -3155,9 +3239,9 @@
             "device_total_bytes": 1200879042512,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 303567908312,
+            "kv_pool_bytes": 285364659696,
             "lora_reserved_bytes": 0,
-            "non_torch_in_budget_bytes": 0,
+            "non_torch_in_budget_bytes": 18203248616,
             "slack_bytes": 0,
             "weights_bytes": 762299896320
           }
@@ -3165,7 +3249,7 @@
         "method_counts": {
           "assumed": 45,
           "calibrated": 1,
-          "measured": 110,
+          "measured": 113,
           "not_charged": 1,
           "transferred": 5,
           "vendor_spec": 14
@@ -3212,7 +3296,7 @@
           "qwen4-exp-qsa-backend",
           "sequence-parallel-moe-implied"
         ],
-        "total": 176
+        "total": 179
       },
       "prefill": {
         "assumptions": [
@@ -3285,7 +3369,7 @@
             "Name": "nontorch_in_budget_bytes_8rank",
             "Primitive": "",
             "Running": "",
-            "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
+            "Scope": "generic: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0); the general overhead form fitted on every fit unit is charged instead (overhead_generic_constant_bytes, overhead_generic_data_parallel_bytes, overhead_generic_residual_multiple)",
             "Set": "blis-latency-kernel"
           },
           {
@@ -3308,10 +3392,10 @@
           "engine_version = 0.31.0: the scenario declares vLLM 0.34.0+0fda86a35419 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
           "fabric_bandwidth_efficiency = 1: the scenario's coefficient sets carry no fabric_bandwidth_efficiency scoped to fabric ib-400g, so every byte that crosses it is priced at the catalog's nominal line rate",
           "max_cudagraph_capture_size = 512: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the interface default: one shared token ladder up to 512 (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
-          "nontorch_in_budget_bytes_8rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it"
+          "nontorch_in_budget_bytes_8rank = generic: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0); the general overhead form fitted on every fit unit is charged instead (overhead_generic_constant_bytes, overhead_generic_data_parallel_bytes, overhead_generic_residual_multiple)"
         ],
         "evidence_source": "kernel",
-        "evidenced": 125,
+        "evidenced": 128,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -3696,15 +3780,15 @@
           }
         ],
         "memory": {
-          "aggregate_blocks": 11586,
+          "aggregate_blocks": 10891,
           "block_size_tokens": 64,
           "cuda_graph_in_budget": true,
           "data_parallel": 1,
           "engine": "vllm",
           "gpus_per_replica": 8,
-          "kv_blocks": 11586,
+          "kv_blocks": 10891,
           "kv_bytes_per_block": 3274752,
-          "num_gpu_blocks": 11587,
+          "num_gpu_blocks": 10892,
           "per_gpu": {
             "activation_peak_bytes": 1006632960,
             "budget_bytes": 135098892283,
@@ -3713,9 +3797,9 @@
             "device_total_bytes": 150109880314,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 37945988539,
+            "kv_pool_bytes": 35670582462,
             "lora_reserved_bytes": 0,
-            "non_torch_in_budget_bytes": 0,
+            "non_torch_in_budget_bytes": 2275406077,
             "slack_bytes": 0,
             "weights_bytes": 95287487040
           },
@@ -3727,9 +3811,9 @@
             "device_total_bytes": 1200879042512,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 303567908312,
+            "kv_pool_bytes": 285364659696,
             "lora_reserved_bytes": 0,
-            "non_torch_in_budget_bytes": 0,
+            "non_torch_in_budget_bytes": 18203248616,
             "slack_bytes": 0,
             "weights_bytes": 762299896320
           }
@@ -3737,7 +3821,7 @@
         "method_counts": {
           "assumed": 45,
           "calibrated": 1,
-          "measured": 110,
+          "measured": 113,
           "not_charged": 1,
           "transferred": 5,
           "vendor_spec": 14
@@ -3784,7 +3868,7 @@
           "qwen4-exp-qsa-backend",
           "sequence-parallel-moe-implied"
         ],
-        "total": 176
+        "total": 179
       }
     }
   },
