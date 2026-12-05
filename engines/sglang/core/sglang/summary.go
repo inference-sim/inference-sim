@@ -47,7 +47,7 @@ var _ engine.StubTwin = (*Engine)(nil)
 // ClosedFormSummary implements engine.ClosedFormSummary from the scheduler's own test of whether any cap
 // can bind the load (sched.Scheduler.UnboundFor).
 func (e *Engine) ClosedFormSummary(l engine.ClosedLoad) (engine.ScheduleSummary, bool) {
-	if l.Validate() != nil || e.pd != nil {
+	if l.Validate() != nil || e.pd != nil || e.tier != nil {
 		return engine.ScheduleSummary{}, false
 	}
 	peak, maxPrompt := 0, 0
@@ -73,6 +73,9 @@ func (e *Engine) ClosedFormRefusal(l engine.ClosedLoad) string {
 	}
 	if e.pd != nil {
 		return "the node is part of a disaggregated pair"
+	}
+	if e.tier != nil {
+		return "the engine runs a host KV tier, whose transfers the closed form does not carry"
 	}
 	peak, maxPrompt := 0, 0
 	for _, p := range l.PromptTokens {
