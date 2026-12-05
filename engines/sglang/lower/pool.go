@@ -414,6 +414,15 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	})
 	if hasEngram {
 		p.Engram = plan.EngramPlacement{Host: false, Shards: max(a.TpSize, 1)}
+		if g.Global.Architecture == "Qwen4ExpForConditionalGeneration" {
+			// Qwen3.8's per-layer N-gram embedding table is pinned in host memory when ple_offload_embedding
+			// resolves true (CUDA and a bfloat16 checkpoint: config/qwen4_exp.go), one copy read over the
+			// host link (Qwen4ExpPinnedHostEmbedding, models/qwen4_exp.py:974); otherwise it is a vocabulary-parallel
+			// table split over the tensor-parallel group.
+			if a.PleOffloadEmbedding != nil && *a.PleOffloadEmbedding {
+				p.Engram = plan.EngramPlacement{Host: true, Shards: 1}
+			}
+		}
 	}
 
 	// Allreduce: SGLang's CustomAllreduce handles a width in {2, 4, 6, 8} unless disabled
@@ -537,7 +546,7 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 			// forms; the substrate prices it from the routed experts' bf16 format and the grouped-GEMM
 			// ramp the registry holds for the chip. Only an architecture whose routing is stated below
 			// reaches it.
-			if g.Global.Architecture != "Qwen3_5MoeForConditionalGeneration" {
+			if g.Global.Architecture != "Qwen3_5MoeForConditionalGeneration" && g.Global.Architecture != "Qwen4ExpForConditionalGeneration" {
 				return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_trtllm on " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
 			}
 		default:
@@ -563,7 +572,8 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 			return plan.KernelImpl{}, plan.RoutingFused, nil
 		case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingSeparate, nil
-		case "Qwen3_5MoeForConditionalGeneration":
+		case "Qwen3_5MoeForConditionalGeneration", "Qwen4ExpForConditionalGeneration":
+			// Qwen4-Exp builds the same Qwen2MoeSparseMoeBlock (models/qwen4_exp.py:89@c4af57ff).
 			// Qwen2MoeSparseMoeBlock builds TopK(top_k, renormalize=norm_topk_prob) with a plain softmax
 			// (no grouped top-k, no correction bias) and binds RoutingMethodType.RenormalizeNaive
 			// (models/qwen2_moe.py:307-345@297e54fd); its shared expert is a separate MLP here (fusion is
@@ -657,16 +667,15 @@ func storesNVFP4(g *model.Graph) bool {
 	return false
 }
 
-// storesFP8 reports whether any weight node of the model's own stack states fp8 as its stored width.
+// storesFP8 reports whether any weight node of the model, its speculator's layers included, states fp8
+// as its stored width: a ModelOpt checkpoint that also stores fp8 weights (the MTP experts of
+// Qwen3.8 Flash Next's NVIDIA checkpoint) is mixed precision.
 func storesFP8(g *model.Graph) bool {
-	for _, lk := range mainStackKinds(g) {
-		for _, n := range lk.Nodes {
-			if (n.Op == model.OpGEMM || n.Op == model.OpGroupedGEMM) && n.WeightDType == model.DTypeFP8 {
-				return true
-			}
-		}
-	}
-	return false
+	found := false
+	g.EachNode(func(_ string, n model.Node) {
+		found = found || ((n.Op == model.OpGEMM || n.Op == model.OpGroupedGEMM) && n.WeightDType == model.DTypeFP8)
+	})
+	return found
 }
 
 // routedExpertsDType is the stored width of the routed experts of the model's own stack: the weight dtype
