@@ -48,19 +48,18 @@ func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (eng
 	if err := l.Validate(); err != nil {
 		return engine.ScheduleSummary{}, err
 	}
-	d := NewEngineDriver(twin, EngineDriverConfig{Horizon: 1 << 60})
+	d := NewEngineDriver(twin, EngineDriverConfig{Horizon: 1 << 60, Acceptance: l.Acceptance})
 	sent := 0
 	next := func(at int64) *Request {
 		i := sent
 		sent++
 		in := make([]TokenID, l.PromptTokens[i%len(l.PromptTokens)])
-		base := TokenID(i%1000+1) * 1_000_003
 		for j := range in {
-			in[j] = base + TokenID(j)
+			in[j] = summaryToken(i, j)
 		}
 		out := make([]TokenID, l.OutputTokens[i%len(l.OutputTokens)])
 		for j := range out {
-			out[j] = TokenID(j + 1)
+			out[j] = summaryToken(i, len(in)+j)
 		}
 		return &Request{ID: fmt.Sprintf("summary-%d", i), InputTokens: in, OutputTokens: out, ArrivalTime: at}
 	}
@@ -129,6 +128,9 @@ func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (eng
 			}
 		}
 	}
+	if n := d.Metrics.DroppedUnservable; n > 0 {
+		return engine.ScheduleSummary{}, fmt.Errorf("the engine dropped %d of the summary load's requests as unservable: the load does not fit this engine", n)
+	}
 	sum.Completed = c1 - c0
 	if !started || sum.Steps == 0 || sum.Completed <= 0 {
 		return engine.ScheduleSummary{}, fmt.Errorf("the summary load of %d requests for %d clients leaves no window: send more requests", l.Requests, l.Clients)
@@ -136,4 +138,15 @@ func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (eng
 	sum.PreemptionsPer = float64(p1-p0) / float64(sum.Completed)
 	sum.Running, sum.Waiting = running/float64(sum.Steps), waiting/float64(sum.Steps)
 	return sum, nil
+}
+
+// summaryToken is token j of request i: a pseudo-random id in [3, 90], small enough for any engine's
+// vocabulary, so that two prompts share no full page of tokens and the radix or prefix cache finds no
+// hit among them.
+func summaryToken(i, j int) TokenID {
+	x := uint32(i)*2654435761 + uint32(j)*40503 + 12345
+	x ^= x >> 15
+	x *= 2246822519
+	x ^= x >> 13
+	return TokenID(3 + x%88)
 }
