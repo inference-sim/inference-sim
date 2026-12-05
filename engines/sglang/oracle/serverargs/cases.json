@@ -261,6 +261,11 @@
    "repo": "MiniMaxAI/MiniMax-M2.5",
    "revision": "f710177d938eff80b684d42c5aa84b382612f21f",
    "licence": "modified MIT"
+  },
+  "eagle3-gpt-oss-120b-bf16": {
+   "repo": "lmsys/EAGLE3-gpt-oss-120b-bf16",
+   "revision": "21e624039fdac60defaaa74344e03da5627a8678",
+   "licence": "none stated by the repository (substrate/catalog/models/eagle3-gpt-oss-120b-bf16/model.yaml)"
   }
  },
  "cases": [
@@ -2629,11 +2634,10 @@
     "max_prefill_tokens": 16384,
     "schedule_policy": "fcfs",
     "speculative_algorithm": "EAGLE3",
-    "speculative_draft_model_path": "lmsys/EAGLE3-gpt-oss-120b-bf16",
+    "speculative_draft_model_path": "serverargs-models/eagle3-gpt-oss-120b-bf16",
     "speculative_num_steps": 3,
     "speculative_eagle_topk": 1,
-    "speculative_num_draft_tokens": 4,
-    "speculative_draft_model_revision": "21e624039fdac60defaaa74344e03da5627a8678"
+    "speculative_num_draft_tokens": 4
    }
   },
   {
@@ -2650,11 +2654,10 @@
     "max_prefill_tokens": 16384,
     "schedule_policy": "fcfs",
     "speculative_algorithm": "EAGLE3",
-    "speculative_draft_model_path": "lmsys/EAGLE3-gpt-oss-120b-bf16",
+    "speculative_draft_model_path": "serverargs-models/eagle3-gpt-oss-120b-bf16",
     "speculative_num_steps": 3,
     "speculative_eagle_topk": 1,
-    "speculative_num_draft_tokens": 4,
-    "speculative_draft_model_revision": "21e624039fdac60defaaa74344e03da5627a8678"
+    "speculative_num_draft_tokens": 4
    }
   },
   {
@@ -2669,11 +2672,10 @@
     "max_prefill_tokens": 16384,
     "schedule_policy": "fcfs",
     "speculative_algorithm": "EAGLE3",
-    "speculative_draft_model_path": "lmsys/EAGLE3-gpt-oss-120b-bf16",
+    "speculative_draft_model_path": "serverargs-models/eagle3-gpt-oss-120b-bf16",
     "speculative_num_steps": 3,
     "speculative_eagle_topk": 1,
-    "speculative_num_draft_tokens": 4,
-    "speculative_draft_model_revision": "21e624039fdac60defaaa74344e03da5627a8678"
+    "speculative_num_draft_tokens": 4
    }
   },
   {
@@ -2690,11 +2692,10 @@
     "max_prefill_tokens": 16384,
     "schedule_policy": "fcfs",
     "speculative_algorithm": "EAGLE3",
-    "speculative_draft_model_path": "lmsys/EAGLE3-gpt-oss-120b-bf16",
+    "speculative_draft_model_path": "serverargs-models/eagle3-gpt-oss-120b-bf16",
     "speculative_num_steps": 3,
     "speculative_eagle_topk": 1,
-    "speculative_num_draft_tokens": 4,
-    "speculative_draft_model_revision": "21e624039fdac60defaaa74344e03da5627a8678"
+    "speculative_num_draft_tokens": 4
    }
   },
   {
