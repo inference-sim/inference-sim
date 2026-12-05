@@ -156,6 +156,11 @@ type Kernel struct {
 	// padFlashMLA is a DeepSeek-V4-family model on SM90 under tensor parallelism, whose
 	// FlashMLA kernels pad each rank's query heads to 64 or 128 (attentionHeads).
 	padFlashMLA bool
+	// gatherSparsePrefill is a DSA model on data-center Blackwell (SM100 and SM103), whose sparse prefill
+	// runs TRT-LLM-gen's fmhaSm100f StaticTokenSparse kernel: not head-padded (its Q8 and Q16 variants take
+	// the rank's own 8 or 16 heads) and bound by gathering each query's index_topk selected cache entries
+	// from HBM, so its time is those bytes over the HBM rate, whatever the head count.
+	gatherSparsePrefill bool
 	// offloadFrac is, for each layer kind of the plan, the share of its layers whose weights the
 	// engine keeps in host memory (cpu_offload_gb), and offloadedBytes the bytes a rank keeps there.
 	// Empty and zero when nothing is offloaded.

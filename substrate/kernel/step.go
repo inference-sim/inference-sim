@@ -726,6 +726,14 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 					l.AttnCompressRatio, sparsePrefillRecord(l, kv[i].perToken), heads)
 				attnSMSeconds += pf.seconds(float64(s.prefillRequests),
 					float64(s.prefillTokens), read)
+			} else if s.prefillRequests > 0 && k.gatherSparsePrefill && l.AttnKind == model.AttentionSparseMLA && l.AttnIndexTopK > 0 {
+				// The gather form: every prefill query reads its min(position, index_topk) selected
+				// entries (in 64-token blocks) of the layer's KV record from HBM; no FLOPs term, no head
+				// factor (the kernel does not pad the heads, and the gather does not scale with them).
+				// The raw fp8 MLA record of the TRT-LLM path is 576 bytes (sglang dsa_backend.py
+				// uses_raw_fp8_dsa_kv_layout at c4af57ff).
+				const record = 576
+				attnSeconds += sparsePrefillReadBytes(s.prefillChunks, 0, l.AttnIndexTopK, 1, record, 64) / k.hbmBytesPerSecond
 			} else if s.prefillRequests > 0 {
 				sm, fl := k.prefillAttention(layerCausalFLOPs*heads*k.prefillHeadWidth(l), s, l.AttnKind)
 				attnSMSeconds += sm

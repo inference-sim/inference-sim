@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
 	"time"
 
@@ -502,6 +503,13 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 	if dsaFamily(g) && k.layout.TP > 1 && k.family == 9 {
 		k.padFlashMLA = true
 	}
+	// On SM100 and SM103 the sparse prefill is TRT-LLM-gen's fmhaSm100f StaticTokenSparse kernel
+	// (SGLang CI traces of GLM-5.2 on B200 and GB300: fmhaSm100fKernel_QkvE4m3...HQk576HV512...
+	// StaticTokenSparse...Q8 and Q16), which takes the rank's own heads and gathers the selected entries.
+	// Only with an fp8 cache: vLLM at 0fda86a on SM100 picks FLASHINFER_MLA_SPARSE for a quantized cache
+	// (platforms/cuda.py:96-104), whose TP-only path is the same trtllm-gen kernel
+	// (flashinfer_mla_sparse.py use_prims_ts), and FA4 or FlashMLA for bf16 (cuda.py:105-120).
+	k.gatherSparsePrefill = dsaFamily(g) && k.family >= 10 && k.family != 12 && strings.HasPrefix(k.low.Cache.Record, "fp8")
 
 	// The eager regions of a breakable capture: one per attention layer -- each layer's
 	// indexer and attention are one @eager_break_during_capture region
