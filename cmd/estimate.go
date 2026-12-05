@@ -448,12 +448,10 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	}
 	// Speculation: K drafts a step, of which the run's driver accepts the mean fraction alpha, so a
 	// step emits 1 + alpha K tokens on average (the driver's carry rule, no random draw).
-	alpha := 0.0
-	if numSpeculativeTokens > 0 {
-		alpha = math.Min(math.Max(hf.Acceptance, 0), 1)
-		ld.DraftTokens = float64(numSpeculativeTokens)
-		ld.AcceptLen = 1 + alpha*ld.DraftTokens
-	}
+	// With no drafts (K = 0) this is the identity: one token a step, no draft tokens.
+	alpha := math.Min(math.Max(hf.Acceptance, 0), 1) * math.Min(float64(numSpeculativeTokens), 1)
+	ld.DraftTokens = float64(numSpeculativeTokens)
+	ld.AcceptLen = 1 + alpha*ld.DraftTokens
 	h, err := hf.Environment.HostDemand(hf.Plan, int(math.Round(w.promptMean)))
 	if err != nil {
 		return nil, "a host demand the cost model refuses: " + err.Error()
