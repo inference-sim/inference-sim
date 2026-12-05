@@ -43,6 +43,22 @@ func readAnswers(t *testing.T) answers {
 	if len(a.Cases) == 0 {
 		t.Fatal("testdata/serverargs.json holds no case")
 	}
+	// The facts the recording predates (extra_model_facts.json), by architecture.
+	eb, err := os.ReadFile("testdata/extra_model_facts.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var extra map[string]json.RawMessage
+	if err := json.Unmarshal(eb, &extra); err != nil {
+		t.Fatal(err)
+	}
+	for i := range a.Cases {
+		if raw, ok := extra[a.Cases[i].ModelFacts.Architecture]; ok {
+			if err := json.Unmarshal(raw, &a.Cases[i].ModelFacts); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	return a
 }
 

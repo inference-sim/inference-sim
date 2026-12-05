@@ -72,6 +72,9 @@ func (r *resolver) qwen35Overrides() {
 	if qwen3MoeFamily[r.model.Architecture] {
 		r.qwen3MoeFamilyOverrides()
 	}
+	if r.isQwen4Exp() {
+		r.qwen4ExpOverrides()
+	}
 	r.handleMambaRadixCache()
 }
 
