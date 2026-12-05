@@ -152,10 +152,16 @@ const decodeWarmup = 4
 
 // StepSeconds implements engine.StepPricer.
 func (p *stepPricer) StepSeconds(decoding, decodeContext, prefillTokens, prefillContext int) (float64, error) {
-	if decoding < 0 || decodeContext < 0 || prefillTokens < 0 || prefillContext < 0 {
-		return 0, errors.New("a step shape has a negative count")
+	return p.StepSecondsPacked(decoding, decodeContext, min(prefillTokens, 1), prefillTokens, prefillContext)
+}
+
+// StepSecondsPacked implements engine.StepPricer.
+func (p *stepPricer) StepSecondsPacked(decoding, decodeContext, prompts, promptTokens, priorContext int) (float64, error) {
+	prefillContext, prefillTokens := priorContext, promptTokens
+	if decoding < 0 || decodeContext < 0 || prompts < 0 || promptTokens < 0 || priorContext < 0 || (prompts == 0) != (promptTokens == 0) {
+		return 0, errors.New("a step shape has a negative count, or prompts without tokens")
 	}
-	if decoding == 0 && prefillTokens == 0 {
+	if decoding == 0 && prompts == 0 {
 		return 0, errors.New("a step with no decoding request and no prompt is not a step")
 	}
 	twin, err := p.e.PricedTwin()
@@ -171,10 +177,16 @@ func (p *stepPricer) StepSeconds(decoding, decodeContext, prefillTokens, prefill
 			emitting++
 		}
 	}
-	mk := func(id string, seed, prompt, output int) *Request {
+	// mk is a request whose first `shared` prompt tokens are those of seed `prefixSeed` and the rest those of
+	// seed, so requests with one prefixSeed share a prefix.
+	mk := func(id string, prefixSeed, seed, shared, prompt, output int) *Request {
 		in := make([]TokenID, prompt)
 		for j := range in {
-			in[j] = summaryToken(seed, j)
+			if j < shared {
+				in[j] = summaryToken(prefixSeed, j)
+			} else {
+				in[j] = summaryToken(seed, j)
+			}
 		}
 		out := make([]TokenID, output)
 		for j := range out {
@@ -194,7 +206,7 @@ func (p *stepPricer) StepSeconds(decoding, decodeContext, prefillTokens, prefill
 	if prefillTokens > 0 && prefillContext > 0 {
 		// A primer with the prefix of the prompt, finished before the decodes start, leaves its blocks in the
 		// engine's cache without ageing them.
-		d.InjectArrival(mk("primer", decoding, prefillContext, 1))
+		d.InjectArrival(mk("primer", decoding, decoding, prefillContext, prefillContext, 1))
 		done := d.Metrics.CompletedRequests
 		if err := run(func() bool { return d.Metrics.CompletedRequests > done }, "finish the primer that caches the prompt's prefix"); err != nil {
 			return 0, err
@@ -203,25 +215,29 @@ func (p *stepPricer) StepSeconds(decoding, decodeContext, prefillTokens, prefill
 	for i := 0; i < decoding; i++ {
 		id := fmt.Sprintf("decode-%d", i)
 		dec[id] = true
-		d.InjectArrival(mk(id, i, max(decodeContext-decodeWarmup, 16), 256))
+		d.InjectArrival(mk(id, i, i, 0, max(decodeContext-decodeWarmup, 16), 256))
 	}
 	if err := run(func() bool { return emitting >= decoding && twin.Snapshot().Running >= decoding }, fmt.Sprintf("bring %d requests into decode", decoding)); err != nil {
 		return 0, err
 	}
 	rec.armed = true
-	const target0 = "probe"
-	target := target0
-	if prefillTokens > 0 {
-		d.InjectArrival(mk(target, decoding, prefillContext+prefillTokens, 64))
-	} else {
-		target = ""
+	targets := map[string]bool{}
+	if prompts > 0 {
+		for i := 0; i < prompts; i++ {
+			id := fmt.Sprintf("probe-%d", i)
+			targets[id] = true
+			d.InjectArrival(mk(id, decoding, decoding+1+i, prefillContext, prefillContext+prefillTokens, 8))
+		}
 	}
 	var found *engine.Batch
 	err = run(func() bool {
+		if d.Metrics.DroppedUnservable > 0 {
+			return true
+		}
 		for i := range rec.batches {
 			b := rec.batches[i]
 			for _, s := range b.Reqs {
-				if (target != "" && s.ID == target) || (target == "" && dec[s.ID]) {
+				if (len(targets) > 0 && targets[s.ID]) || (len(targets) == 0 && dec[s.ID]) {
 					found = &b
 					return true
 				}
@@ -232,10 +248,17 @@ func (p *stepPricer) StepSeconds(decoding, decodeContext, prefillTokens, prefill
 	if err != nil {
 		return 0, err
 	}
+	if d.Metrics.DroppedUnservable > 0 {
+		return 0, fmt.Errorf("the engine refuses a prompt of %d tokens (its context length is shorter): pack the tokens in more prompts", prefillContext+prefillTokens+8)
+	}
+	got := 0
 	for _, s := range found.Reqs {
-		if target != "" && s.ID == target && s.Tokens > 2*prefillTokens+256 {
-			return 0, fmt.Errorf("the engine scheduled %d tokens of the prompt, not the %d asked for (a cache that does not hold the prefix, or a larger chunk)", s.Tokens, prefillTokens)
+		if targets[s.ID] {
+			got += s.Tokens
 		}
+	}
+	if prompts > 0 && (got < prompts*prefillTokens/2 || got > 2*prompts*prefillTokens+256) {
+		return 0, fmt.Errorf("the engine scheduled %d prompt tokens, not the %d asked for (a prompt longer than the engine's context length, which it cuts or refuses; a prefix its cache does not hold; a chunk that cuts the prompts): ask for the tokens as more, shorter prompts", got, prompts*prefillTokens)
 	}
 	return float64(twin.StepTime(*found)) / 1e6, nil
 }

@@ -2,6 +2,7 @@ package sim
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
@@ -144,5 +145,34 @@ func TestStepPricerOfSGLangPricesPrefillAndDecodeSeparately(t *testing.T) {
 	}
 	if us := pre * 1e6; !within(us, base+perTok*100-1, base+perTok*100+1) {
 		t.Errorf("a prompt beside 8 decodes priced %.0f us, want the prefill-only step %.0f", us, base+perTok*100)
+	}
+}
+
+// A step as large as the engine's chunk is asked for as several prompts: one prompt that long, with its
+// prior context, is longer than the context length and is refused or cut and the error names the context length, while the same tokens packed
+// in prompts that fit are priced for what they carry, with and without prior context.
+func TestStepPricerPacksPromptsLongerThanTheContextLength(t *testing.T) {
+	cfg := sglangConfig(400000, 64)
+	chunk := 8192
+	cfg.ChunkedPrefillSize, cfg.MaxPrefillTokens = &chunk, 16384
+	cfg.MaxContextLen, cfg.MaxReqLen, cfg.MaxReqInputLen = 8192, 8192, 8192
+	cfg.ReqPoolSize = 128
+	const base, perTok, perCtx = 2000.0, 20.0, 3.0
+	sp, err := NewStepPricer(sglangPricedEngine(t, cfg, ctxPriced{base, perTok, perCtx}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sp.StepSeconds(0, 0, 8192, 512); err == nil || !strings.Contains(err.Error(), "context length") {
+		t.Errorf("one 8,704-token prompt in an 8,192-token context: %v, want an error naming the context length", err)
+	}
+	for _, ctx := range []int{0, 512} {
+		s, err := sp.StepSecondsPacked(0, 0, 8, 1024, ctx)
+		if err != nil {
+			t.Fatalf("eight prompts of 1,024 tokens with %d tokens of prior context: %v", ctx, err)
+		}
+		want := base + perTok*8*1024 + perCtx*float64(8*ctx)
+		if us := s * 1e6; !within(us, want*0.99, want*1.01) {
+			t.Errorf("prior context %d: %.0f us, want about %.0f", ctx, us, want)
+		}
 	}
 }

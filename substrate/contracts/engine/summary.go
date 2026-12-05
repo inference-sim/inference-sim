@@ -168,4 +168,9 @@ type PrefillRule interface {
 // it uses.
 type StepPricer interface {
 	StepSeconds(decoding, decodeContext, prefillTokens, prefillContext int) (float64, error)
+	// StepSecondsPacked is the same step with `prompts` prompts of promptTokens new tokens each, each
+	// with priorContext tokens of prior context: the step an engine packs when several prompts wait. A
+	// prompt longer than the engine's context length is refused, so a step of many tokens is asked for
+	// as several prompts.
+	StepSecondsPacked(decoding, decodeContext, prompts, promptTokens, priorContext int) (float64, error)
 }
