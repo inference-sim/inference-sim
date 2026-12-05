@@ -1082,6 +1082,8 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	// The engine-path device overhead (stepDeviceOverhead); absent is none.
 	k.stepDeviceOverhead = time.Duration(k.optional(c, "engine_step_device_overhead", false, "") *
 		float64(time.Microsecond))
+	// The engine-path step factor (stepFactor); absent is none.
+	k.stepFactor = k.optional(c, "engine_step_factor", false, "")
 	k.replayPerStep = time.Duration(k.optional(c, "host_replay_graph_per_step", true,
 		hostWithout("graph replay cost")) * float64(time.Microsecond))
 	// How much of a step a captured graph covers, which sets the launch count rather

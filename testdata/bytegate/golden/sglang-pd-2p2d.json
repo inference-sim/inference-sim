@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "355df2809b317221a858a19e5b60479864cbd26115342a87d0e475bab49405b4",
-      "combined_hash": "355df2809b317221a858a19e5b60479864cbd26115342a87d0e475bab49405b4"
+      "hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e",
+      "combined_hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e"
     },
     "released_data": false,
     "build": "unreleased"
@@ -294,23 +294,6 @@
           ]
         },
         "file": "coefficients/cost-model-fabric.yaml",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-host-overheads",
-        "name": "engine_step_device_overhead",
-        "method": "not_charged",
-        "scope": {
-          "host_cpu": [
-            "x86",
-            "grace"
-          ]
-        },
-        "file": "coefficients/cost-model-host-overheads.yaml",
-        "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
-        ],
         "kernel_match": "unkeyed"
       },
       {
@@ -1943,6 +1926,7 @@
         },
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.415293644355604,
+        "decode_step_mean_ms": 7.313755787562415,
         "engine_admissions": 24,
         "gateway_queue_delay_mean_ms": 0,
         "gateway_queue_delay_p90_ms": 0,
@@ -2150,6 +2134,7 @@
               }
             },
             "decode_busy_share": 0.6707074460341609,
+            "decode_step_mean_ms": 7.236242491657397,
             "e2e_mean_ms": 2749.4415,
             "e2e_p50_ms": 2974.3759999999997,
             "e2e_p90_ms": 4223.4428,
@@ -2224,6 +2209,7 @@
               }
             },
             "decode_busy_share": 0.990467131388255,
+            "decode_step_mean_ms": 7.367194785276074,
             "e2e_mean_ms": 4233.197071428572,
             "e2e_p50_ms": 4219.9485,
             "e2e_p90_ms": 6234.635200000001,
@@ -2725,12 +2711,12 @@
           "assumed": 42,
           "literature": 1,
           "measured": 114,
-          "not_charged": 2,
+          "not_charged": 1,
           "vendor_spec": 14
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 173
+        "total": 172
       },
       "prefill": {
         "assumptions": [
@@ -3169,12 +3155,12 @@
           "assumed": 43,
           "literature": 1,
           "measured": 114,
-          "not_charged": 2,
+          "not_charged": 1,
           "vendor_spec": 14
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 174
+        "total": 173
       }
     }
   },

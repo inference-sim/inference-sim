@@ -335,6 +335,16 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 		overlapSeconds += d
 	}
 
+	// The engine-path step factor (design 9.4; only a calibration overlay carries one): the time of
+	// every stage so far is that many times its price, and so is the host's below. The device
+	// overhead that follows is added unscaled.
+	if f := k.stepFactor; f > 0 && f != 1 {
+		for i := range perResource {
+			perResource[i] *= f
+		}
+		overlapSeconds *= f
+	}
+
 	// The engine-path device overhead (design 9.4): kernels no engine setting decides, device time
 	// added once to the step as a stage of its own, reported in the elementwise class.
 	if o := k.stepDeviceOverhead.Seconds(); o > 0 {
@@ -366,6 +376,10 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 	noOverlap, _ := summarize(&perResource, nil)
 	if sched := k.schedulerHost(b, noOverlap); sched > 0 {
 		host += sched
+		perResource[idxHost] = host.Seconds()
+	}
+	if f := k.stepFactor; f > 0 && f != 1 {
+		host = time.Duration(float64(host) * f)
 		perResource[idxHost] = host.Seconds()
 	}
 	noOverlap, bottleneck := summarize(&perResource, per)

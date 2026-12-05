@@ -48,3 +48,36 @@ func TestAnEngineStepDeviceOverheadAddsOnceToEveryStep(t *testing.T) {
 		}
 	}
 }
+
+// A calibration overlay may also carry an engine-path step factor (engine_step_factor, design 9.4
+// and 3.3): every step, device and host time alike, is that many times BLIS's price, and the
+// device overhead is added on top unscaled. With no entry the factor is 1 and every price is the
+// one it was.
+func TestAnEngineStepFactorScalesEveryStepAndTheOverheadJoinsUnscaled(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := mustKernel(t, planCase(t, d, "gpt-oss-120b", "b200", 1, "tp: 4, pp: 1, dp: 1", nil))
+	batches := []kernel.Batch{
+		{DecodeThreshold: 1, Reqs: []kernel.ReqShape{{Scheduled: 1, Computed: 1024, PromptLen: 1024}}},
+		{DecodeThreshold: 1, Reqs: []kernel.ReqShape{{Scheduled: 2048, Computed: 0, PromptLen: 2048}}},
+	}
+	before := make([]kernel.StepEstimate, len(batches))
+	for i, b := range batches {
+		before[i] = k.StepTime(b)
+	}
+	const over = 700 * time.Microsecond
+	k.stepFactor, k.stepDeviceOverhead = 1.5, over
+	near := func(a, b time.Duration) bool { return a-b < 3*time.Microsecond && b-a < 3*time.Microsecond }
+	for i, b := range batches {
+		after := k.StepTime(b)
+		if want := time.Duration(1.5*float64(before[i].NoOverlap)) + over; !near(after.NoOverlap, want) {
+			t.Errorf("batch %d: step %v, want 1.5 x %v + %v = %v", i, after.NoOverlap, before[i].NoOverlap, over, want)
+		}
+		host := before[i].PerClass[kernel.ClassUncoveredHost]
+		if want := time.Duration(1.5 * float64(host)); !near(after.PerClass[kernel.ClassUncoveredHost], want) {
+			t.Errorf("batch %d: host %v, want 1.5 x %v", i, after.PerClass[kernel.ClassUncoveredHost], host)
+		}
+	}
+}

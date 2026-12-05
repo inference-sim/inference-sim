@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "355df2809b317221a858a19e5b60479864cbd26115342a87d0e475bab49405b4",
-      "combined_hash": "355df2809b317221a858a19e5b60479864cbd26115342a87d0e475bab49405b4"
+      "hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e",
+      "combined_hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e"
     },
     "released_data": false,
     "build": "unreleased"
@@ -294,23 +294,6 @@
           ]
         },
         "file": "coefficients/cost-model-fabric.yaml",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-host-overheads",
-        "name": "engine_step_device_overhead",
-        "method": "not_charged",
-        "scope": {
-          "host_cpu": [
-            "x86",
-            "grace"
-          ]
-        },
-        "file": "coefficients/cost-model-host-overheads.yaml",
-        "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
-        ],
         "kernel_match": "unkeyed"
       },
       {
@@ -1678,6 +1661,7 @@
         },
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.9241285454635656,
+        "decode_step_mean_ms": 25.37513931888545,
         "engine_admissions": 10,
         "gateway_queue_delay_mean_ms": 0,
         "gateway_queue_delay_p90_ms": 0,
@@ -2305,7 +2289,7 @@
           "assumed": 55,
           "literature": 1,
           "measured": 110,
-          "not_charged": 2,
+          "not_charged": 1,
           "vendor_spec": 14
         },
         "skipped_rule_findings": [],
@@ -2324,7 +2308,7 @@
             "stated": "trtllm"
           }
         ],
-        "total": 182
+        "total": 181
       }
     }
   },
