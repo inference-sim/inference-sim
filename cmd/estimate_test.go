@@ -479,3 +479,22 @@ func TestEstimateAnswersADataParallelGroupByTheReducedForm(t *testing.T) {
 		}
 	}
 }
+
+// A steady closed loop's time to first token is run's within a few percent: a request that joins a
+// batch that is running waits for the step under way, is prefilled in the next, and is seen a step
+// after (the host processes a step's tokens while the next runs), and it waits behind the prompts
+// already at the prefill path. Fixed lengths beyond the first wave (8 generations) make the steady
+// requests most of the run. The signed error is bounded both ways, so the estimate neither reads
+// early (the lag and the queue missing) nor late.
+func TestEstimateTTFTIsRunsInTheSteadyLoop(t *testing.T) {
+	for _, c := range []int{8, 32} {
+		args := estClosedLoop(c, "--num-requests", strconv.Itoa(24*c))
+		run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+		if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
+			t.Fatalf("C=%d: the reduced form answers a closed loop: %+v", c, est.Evaluator)
+		}
+		if a, b := estFigure(t, run, "ttft_mean_ms"), estFigure(t, est, "ttft_mean_ms"); math.Abs(b/a-1) > 0.05 {
+			t.Errorf("C=%d: TTFT estimate %.4g ms, run %.4g ms (%+.1f percent, more than 5 percent apart)", c, b, a, 100*(b/a-1))
+		}
+	}
+}

@@ -75,6 +75,9 @@ type Ablation struct {
 	// NoWave: neither the start-up wave nor the shape of the steady time to first token; every
 	// request has the steady mean.
 	NoWave bool
+	// NoHostLag: a request that has company is seen no later than its step ends, and no prompt waits
+	// behind another at the prefill path (the form before the host's one-step lag and the queue).
+	NoHostLag bool
 }
 
 // Summary is the engine's summary of how it schedules this load (SIM-30): the admitted running
@@ -220,7 +223,10 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 		p := 1 / rates[1]
 		// The alignment is none for one request and half a step from two, and between them it grows
 		// with the second request's share, so the form stays continuous in the running bound.
-		p += 0.5 * ts * math.Min(math.Max(run-1, 0), 1)
+		// A first token is seen when the step after the one that computed it ends, as the host
+		// processes a step's tokens while the next runs, so a request that has company waits one
+		// more step; alone, the engine has nothing else to run and the token is seen at once.
+		p += (0.5 + l.hostLag()) * ts * math.Min(math.Max(run-1, 0), 1)
 		return p
 	}
 	runOf := func(k int) float64 { return math.Min(float64(k), bound) }
@@ -406,7 +412,7 @@ func (l Load) wave(p Pricer, st State) ([]float64, float64) {
 	capT := 0.0
 	for j := 1; j <= whole; j++ {
 		advance(float64(j-1), float64(j))
-		out[j-1] = at()
+		out[j-1] = at() + l.hostLag()*st.Step*math.Min(float64(n-1), 1) // the token is seen a step later when there is company (prefillOf)
 		capT = out[j-1]
 	}
 	if whole < n {
@@ -437,7 +443,7 @@ func (l Load) waveService(p Pricer, m, mb, k float64) float64 {
 // the acceptance length; the run's duration is the wave, the steady completions and one drain.
 func (l Load) outputs(st State, wave []float64, last float64, shape []sample) Result {
 	share := math.Min(l.Clients/l.Requests, 1)
-	fixed := l.PreEngine + l.admissionService() + st.A + l.TokenHost
+	fixed := l.PreEngine + l.admissionService() + st.A + l.TokenHost + l.prefillQueue(st)
 	steady := fixed + st.PrefillTime
 	dist := make([]sample, 0, len(wave)+len(shape))
 	for _, v := range wave {
@@ -455,7 +461,11 @@ func (l Load) outputs(st State, wave []float64, last float64, shape []sample) Re
 	res.TPOTP90 = l.tpotP90(st, res.TPOTMean)
 	res.TTFTMean = share*wm + (1-share)*steady
 	res.TTFTP90 = quantile(dist, 0.9)
-	res.Duration = (l.Requests-l.Clients)/math.Max(st.Lambda, 1e-12) + last + st.Decodes*st.Step + l.TokenHost + l.CompletionHost
+	// The wait at the prefill path is part of every steady request's cycle, which the solved rate
+	// left out: a client's cycle is C / lambda and the wait lengthens it, so the rate falls to match
+	// (a client is never busy more than all the time).
+	lam := 1 / (1/math.Max(st.Lambda, 1e-12) + l.prefillQueue(st)/math.Max(l.Clients, 1))
+	res.Duration = (l.Requests-l.Clients)/lam + last + st.Decodes*st.Step + l.TokenHost + l.CompletionHost
 	res.Throughput = l.Requests * (l.PromptMean + l.OutputMean) / res.Duration
 	return res
 }
@@ -619,4 +629,27 @@ func (l Load) WaitingQueue(r Result, clients float64) Queue {
 		q.Waiting = math.Min(q.Waiting, clients)
 	}
 	return q
+}
+
+// prefillQueue is the time a steady prompt waits behind the prompts already at the prefill path,
+// which takes one prompt's passes at a time (the token budget holds a prompt's tokens, so prompts
+// do not share a step): an M/D/1 queue at the completion rate, rho/(2(1-rho)) of a service, with
+// the arrivals of the other clients only.
+func (l Load) prefillQueue(st State) float64 {
+	if l.Ablate.NoHostLag {
+		return 0
+	}
+	svc := st.Passes * st.StepMix
+	// Of the C clients the others, C - 1, send the prompts that wait: one client alone never queues.
+	rho := math.Min(st.Lambda*svc*(l.Clients-1)/math.Max(l.Clients, 1), 0.95)
+	return rho * svc / (2 * (1 - rho))
+}
+
+// hostLag is the steps a first token is seen after the step that computes it when the request has
+// company: the host processes a step's tokens while the next step runs.
+func (l Load) hostLag() float64 {
+	if l.Ablate.NoHostLag {
+		return 0
+	}
+	return 1
 }

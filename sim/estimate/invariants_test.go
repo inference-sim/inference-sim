@@ -214,3 +214,23 @@ func TestWaitingQueueObeysLittle(t *testing.T) {
 		}
 	})
 }
+
+// The host's one-step lag of a first token and the wait behind the prompts at the prefill path only
+// add to a time to first token, and move the time per output token by no more than a lag of one step and a half spread over the decode's steps.
+func TestHostLagAndPrefillQueueOnlyAddToTTFT(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		l := genLoad(t)
+		s := genSummary(t, l)
+		with := solveOrFatal(t, l, s)
+		l.Ablate.NoHostLag = true
+		without := solveOrFatal(t, l, s)
+		// The lag lengthens a cycle by a step and a half, which lowers the decode batch the others
+		// see by a share of at most 2/D, so the time before a first token can fall by that much, not more.
+		if with.TTFTMean < without.TTFTMean*(1-2/math.Max(with.State.Decodes, 1)) {
+			t.Fatalf("TTFT %g with the lag and queue, %g without", with.TTFTMean, without.TTFTMean)
+		}
+		if bound := 2 / math.Max(with.State.Decodes, 1); math.Abs(with.TPOTMean-without.TPOTMean) > bound*without.TPOTMean+1e-12 {
+			t.Fatalf("TPOT %g with, %g without", with.TPOTMean, without.TPOTMean)
+		}
+	})
+}

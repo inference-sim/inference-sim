@@ -363,12 +363,12 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 // ablationEnv names the parts of the design a measurement removes: BLIS_ESTIMATE_ABLATION is a
 // comma-separated list of no-summary (the running bound from max_num_seqs, the token budget and the KV
 // pool alone, as the form had no engine summary), no-station (no occupancy-bounded engine station),
-// no-wave (no start-up wave and no steady shape) and fitted-law (a law fitted to the kernel's prices
+// no-wave (no start-up wave and no steady shape), no-host-lag (no one-step lag of a first token and no wait behind the prompts at the prefill path) and fitted-law (a law fitted to the kernel's prices
 // in place of the kernel). It is read from the environment, not from an option: no option of a command
 // chooses its form (design §8.12), and an unset variable is the design.
 const ablationEnv = "BLIS_ESTIMATE_ABLATION"
 
-type ablations struct{ noSummary, noStation, noWave, fittedLaw bool }
+type ablations struct{ noSummary, noStation, noWave, noHostLag, fittedLaw bool }
 
 func ablationsOfEnv() ablations {
 	var a ablations
@@ -381,10 +381,12 @@ func ablationsOfEnv() ablations {
 			a.noStation = true
 		case "no-wave":
 			a.noWave = true
+		case "no-host-lag":
+			a.noHostLag = true
 		case "fitted-law":
 			a.fittedLaw = true
 		default:
-			logrus.Fatalf("%s: %q is not an ablation (no-summary, no-station, no-wave, fitted-law)", ablationEnv, f)
+			logrus.Fatalf("%s: %q is not an ablation (no-summary, no-station, no-wave, no-host-lag, fitted-law)", ablationEnv, f)
 		}
 	}
 	return a
@@ -508,7 +510,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	}
 	ld.Budget = func(m float64) float64 { return interpolate(grid, tok, m) }
 	ld.NoMix = !mixes
-	ld.Ablate = estimate.Ablation{NoStation: abl.noStation, NoWave: abl.noWave}
+	ld.Ablate = estimate.Ablation{NoStation: abl.noStation, NoWave: abl.noWave, NoHostLag: abl.noHostLag}
 	// A vLLM pool is priced by its kernel; any other engine by its own step price (engine.StepPricer, read
 	// from a priced twin), so the evaluator holds no cost model of an engine it has no type for.
 	var p interface {

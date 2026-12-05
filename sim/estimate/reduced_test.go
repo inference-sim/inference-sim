@@ -187,19 +187,26 @@ func TestTheTailConvolutionIsTheConvolution(t *testing.T) {
 	}
 }
 
-// Two clients with no time away are always both at the engine, so each joins a running batch and
-// waits half a step for it: they complete 2 / ((1 + D + 1/2) s) requests a second.
-func TestAClientJoiningARunningBatchWaitsHalfAStep(t *testing.T) {
-	l := baseLoad()
-	l.Clients, l.Requests = 2, 20
-	s := 0.01
-	r, err := Solve(l, constPricer(s), Summary{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	D := l.OutputMean - 1
-	if want := 2 / ((1 + D + 0.5) * s); math.Abs(r.State.Lambda-want)/want > 1e-9 {
-		t.Fatalf("rate %g, want %g", r.State.Lambda, want)
+// Two clients with no time away are always both at the engine, so each joins a running batch: it waits
+// half a step for the one under way and its first token is seen a step after the step that computed
+// it, so they complete 2 / ((1 + D + 3/2) s) requests a second; without the host's lag, half a step.
+func TestAClientJoiningARunningBatchWaitsForTheStepAndSeesItsTokenAStepLater(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		ab   Ablation
+		wait float64
+	}{{"design", Ablation{}, 1.5}, {"no host lag", Ablation{NoHostLag: true}, 0.5}} {
+		l := baseLoad()
+		l.Clients, l.Requests, l.Ablate = 2, 20, c.ab
+		s := 0.01
+		r, err := Solve(l, constPricer(s), Summary{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		D := l.OutputMean - 1
+		if want := 2 / ((1 + D + c.wait) * s); math.Abs(r.State.Lambda-want)/want > 1e-9 {
+			t.Fatalf("%s: rate %g, want %g", c.name, r.State.Lambda, want)
+		}
 	}
 }
 

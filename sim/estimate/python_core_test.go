@@ -39,7 +39,9 @@ func TestReducedFormAgreesWithThePythonFastForm(t *testing.T) {
 		}
 		l := Load{Clients: num(c, "conc"), Requests: num(c, "nreq"), PromptMean: num(c, "Lin"), PromptSD: num(c, "sdin"),
 			OutputMean: num(c, "Lout"), OutputSD: num(c, "sdout"), TokenBudget: num(c, "B"), MaxSeqs: num(c, "N"),
-			AcceptLen: 1, KVTokens: kv, PreEngine: num(c, "h")}
+			AcceptLen: 1, KVTokens: kv, PreEngine: num(c, "h"),
+			// The Python form is the form before the host's one-step lag and the wait at the prefill path.
+			Ablate: Ablation{NoHostLag: true}}
 		if k := num(c, "K"); k > 0 {
 			l.DraftTokens, l.AcceptLen = k, num(c, "AL")
 		}
