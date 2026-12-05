@@ -84,6 +84,7 @@ type State struct {
 	Decodes     float64 // decode steps per request
 	Cap         float64 // the running set's bound: request bound, budget, KV pool, the engine's set
 	Kappa       float64 // recompute factor applied to the step
+	Phi         float64 // share of decode steps that carry a prefill chunk
 }
 
 // Result is the reduced form's answer.
@@ -92,6 +93,7 @@ type Result struct {
 	TTFTMean   float64
 	TTFTP90    float64
 	TPOTMean   float64
+	TPOTP90    float64 // 90th percentile of a request's time per output token
 	Throughput float64 // tokens (prompt and output) per second over the run
 	Duration   float64
 }
@@ -198,7 +200,7 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 	atEngine := r.lPrefill / math.Max(r.lambda, 1e-300)
 	st := State{M: mm, U: served, W: r.lDelay + r.lAdmit, Q: math.Max(r.lPrefill-mm-served, 0), Lambda: r.lambda,
 		PrefillTime: math.Max(atEngine-D*ts, 0),
-		StepDec:     dec, StepMix: mix, Step: ts, Chunk: c, Passes: passes, Decodes: D, Cap: bound, Kappa: kappa}
+		StepDec:     dec, StepMix: mix, Step: ts, Chunk: c, Passes: passes, Decodes: D, Cap: bound, Kappa: kappa, Phi: phi}
 	if l.AdmissionServers > 0 {
 		st.A = math.Max(r.lAdmit/math.Max(r.lambda, 1e-300)-l.AdmissionService, 0)
 	}
@@ -321,9 +323,6 @@ func (l Load) promptRate(p Pricer, m, k float64) float64 {
 	return tokens / l.PromptMean / step
 }
 
-// waveGrid is the number of points on which the start-up wave is evaluated.
-const waveGrid = 48
-
 // admissionStart is when client j of the first wave, all sent at once, is done with the
 // admission queue: the j-th of them in arrival order, on the earliest free of the servers.
 func (l Load) admissionStart(j float64) float64 {
@@ -335,45 +334,54 @@ func (l Load) admissionStart(j float64) float64 {
 	return (1 + (j-1)/float64(l.AdmissionServers)) * l.AdmissionService
 }
 
-// wave is the first generation's time to first token, on a grid over the clients j = 1..C: all
-// clients send at the start, so client j's prompt finishes after the prefill steps of the j - 1
-// before it, each priced at the decode batch then running; clients past the admission cap wait
-// for a slot at the steady completion rate. It returns the grid and the last client's time.
+// wave is the first generation's time to first token for each client j = 1..C: all clients send at
+// the start, so client j's prompt finishes after the prefill of the j - 1 before it, each priced at
+// the decode batch then running; clients past the admission cap wait for a slot at the steady
+// completion rate. The clients are counted one by one, so the wave is exact for the form and a
+// client more adds a sample and moves none of the others. It returns the times and the last
+// client's.
 func (l Load) wave(p Pricer, st State) ([]float64, float64) {
-	out := make([]float64, waveGrid)
+	n := max(int(math.Round(l.Clients)), 1)
+	out := make([]float64, n)
 	admit := math.Max(st.Cap, 1) // the clients the engine admits at once
-	// prefillTo advances the prefill path from client a to client b (b - a clients), pricing each
-	// step at the decode batch then running.
 	cum := 0.0
-	prefillTo := func(a, b float64) {
-		// The engine prefills the prompts in arrival order, packing those still waiting (C - a)
-		// into each step as the budget allows: client b's prefill ends after the prefills before
-		// it, or after its own admission and its own prefill, whichever is later.
-		cum = math.Max(cum+(b-a)/l.promptRate(p, st.M, l.Clients-a), l.admissionStart(b)+1/l.promptRate(p, st.M, 1))
+	// advance moves the prefill path from client a to client b (b - a clients): the engine prefills
+	// the prompts in arrival order, packing those still waiting (C - a) into each step as the budget
+	// allows, so client b's prefill ends after the prefills before it, or after its own admission and
+	// its own prefill, whichever is later. The requests decoding while client b prefills are those
+	// prefilled before it (b - 1 of them, at most the running bound).
+	advance := func(a, b float64) {
+		mb := math.Min(math.Max(b-1, 0), admit)
+		cum = math.Max(cum+(b-a)*l.waveService(p, st.M, mb, l.Clients-a), l.admissionStart(b)+l.waveService(p, st.M, mb, 1))
 	}
-	prefillTo(0, 1)
-	capT, crossed := l.PreEngine+cum+l.TokenHost, false
-	prev := 1.0
-	for g := 0; g < waveGrid; g++ {
-		j := 1 + float64(g)/float64(waveGrid-1)*(math.Max(l.Clients, 1)-1)
-		switch {
-		case j <= admit:
-			if j > prev {
-				prefillTo(prev, j)
-				prev = j
-			}
-			out[g] = l.PreEngine + cum + l.TokenHost
-			capT = out[g]
-		default:
-			if !crossed { // the last admitted client, exactly at the bound
-				prefillTo(prev, admit)
-				capT, crossed = l.PreEngine+cum+l.TokenHost, true
-			}
-			// Clients past the bound wait for a slot at the steady completion rate.
-			out[g] = capT + (j-admit)/math.Max(st.Lambda, 1e-12)
+	at := func() float64 { return l.PreEngine + cum + l.TokenHost }
+	whole := min(n, int(math.Floor(admit+1e-9)))
+	capT := 0.0
+	for j := 1; j <= whole; j++ {
+		advance(float64(j-1), float64(j))
+		out[j-1] = at()
+		capT = out[j-1]
+	}
+	if whole < n {
+		if f := admit - float64(whole); f > 1e-9 { // the last admitted client, a part of one, exactly at the bound
+			advance(float64(whole), admit)
+			capT = at()
+		}
+		// Clients past the bound wait for a slot at the steady completion rate.
+		for j := whole + 1; j <= n; j++ {
+			out[j-1] = capT + (float64(j)-admit)/math.Max(st.Lambda, 1e-12)
 		}
 	}
-	return out, out[waveGrid-1]
+	return out, out[n-1]
+}
+
+// waveService is the time the prefill path spends on one prompt of the start-up wave when k prompts
+// wait and mb requests decode: its own passes at the chunk-carrying step priced at mb decoders, shortened
+// by the packing of the waiting prompts, rho(k), the ratio of the packed prompt rate with k waiting to
+// that with one at the steady decode batch m (the fast form's wave, ported as it is).
+func (l Load) waveService(p Pricer, m, mb, k float64) float64 {
+	_, mix, _, passes := l.times(p, mb)
+	return passes * mix * l.promptRate(p, m, 1) / l.promptRate(p, m, k)
 }
 
 // outputs makes the reported values: the wave's share of requests takes the wave's times, the
@@ -397,6 +405,7 @@ func (l Load) outputs(st State, wave []float64, last float64, shape []sample) Re
 	}
 	wm /= float64(len(wave))
 	res := Result{State: st, TPOTMean: st.Step / l.AcceptLen}
+	res.TPOTP90 = l.tpotP90(st, res.TPOTMean)
 	res.TTFTMean = share*wm + (1-share)*steady
 	res.TTFTP90 = quantile(dist, 0.9)
 	res.Duration = (l.Requests-l.Clients)/math.Max(st.Lambda, 1e-12) + last + st.Decodes*st.Step + l.TokenHost + l.CompletionHost
@@ -452,7 +461,62 @@ func (l Load) lockstep(p Pricer, st State) Result {
 	}
 	st.Step, st.StepDec, st.Decodes, st.M = dec, dec, D, l.Clients
 	res := Result{State: st, TPOTMean: dec / l.AcceptLen, TTFTMean: mean, TTFTP90: quantile(dist, 0.9)}
+	res.TPOTP90 = l.tpotP90(st, res.TPOTMean)
 	res.Duration = l.Requests / l.Clients * cycle
 	res.Throughput = l.Requests * (l.PromptMean + l.OutputMean) / res.Duration
 	return res
+}
+
+// z90 is the 90th percentile of the standard normal law.
+const z90 = 1.2815515655446004
+
+// tpotP90 is the 90th percentile of a request's time per output token, from the spread of its
+// mean step over its decode (lane PF's PF-2a, with the speculative term of the fast form): a
+// request decodes D steps, of which a Poisson count with mean phi D carry another request's
+// prefill chunk and cost tm - td more than a decode-only step, so its time per token has the
+// standard deviation sqrt(phi D) (tm - td) / (D AL); with speculation each step also emits a
+// random number of tokens (specSD, with constant acceptance per position), which adds the
+// variance (specSD / (AL sqrt(D)))^2 to the relative variance. The spread is normal.
+func (l Load) tpotP90(st State, mean float64) float64 {
+	D := math.Max(st.Decodes, 1)
+	chunk := math.Sqrt(math.Max(st.Phi, 0)*D) * math.Max(st.StepMix-st.StepDec, 0) / (D * l.AcceptLen)
+	rel := chunk / math.Max(mean, 1e-300)
+	spec := specSD(l.DraftTokens, l.AcceptLen) / (l.AcceptLen * math.Sqrt(D))
+	return mean * (1 + z90*math.Sqrt(rel*rel+spec*spec))
+}
+
+// specSD is the standard deviation of the tokens a decode step emits, 1 + min(G, K) with G the
+// accepted drafts, when each of the K drafts is accepted with the same probability p, which is
+// solved so that the mean tokens per step are al (zero without speculation).
+func specSD(k, al float64) float64 {
+	K := int(math.Round(k))
+	if K < 1 {
+		return 0
+	}
+	target := math.Min(math.Max(al, 1+1e-6), float64(K)+1-1e-6) - 1
+	lo, hi := 0.0, 1.0
+	for i := 0; i < 60; i++ {
+		p := 0.5 * (lo + hi)
+		mean, pj := 0.0, 1.0
+		for j := 1; j <= K; j++ {
+			pj *= p
+			mean += pj
+		}
+		if mean < target {
+			lo = p
+		} else {
+			hi = p
+		}
+	}
+	p := 0.5 * (lo + hi)
+	m1, m2 := 0.0, 0.0
+	for j := 0; j <= K; j++ {
+		pr := math.Pow(p, float64(j))
+		if j < K {
+			pr *= 1 - p
+		}
+		m1 += pr * float64(1+j)
+		m2 += pr * float64(1+j) * float64(1+j)
+	}
+	return math.Sqrt(math.Max(m2-m1*m1, 0))
 }
