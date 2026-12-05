@@ -5,6 +5,8 @@ package lower
 import (
 	"fmt"
 
+	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
+
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
@@ -109,14 +111,15 @@ func moeGroup(a *config.ServerArgs) (width int, dispatches bool) {
 	return 1, false
 }
 
-// windowHolds states the pages a request holds in each window ring of the model: none. SGLang's
-// sliding-window caches are SWA pools, which this lowering does not model
-// (inference-sim/inference-sim#2359), so no page is stated for them, and the cost model refuses a
-// graph that states a window cache and prices an inferred ring at nothing.
-func windowHolds(g *model.Graph) []plan.WindowHold {
+// windowHolds states the pages a request holds in each window ring of the model: the DeepSeek-V4 pool's
+// sliding-window slots, which the scheduler evicts periodically (blissglang.SWAPagesPerRequest). The
+// pool is sized in the engine with its own SWA allocator, which this lowering prices as bounded rings
+// held beside the token pool (inference-sim/inference-sim#2359 tracks the allocator itself).
+func windowHolds(g *model.Graph, page, draft int) []plan.WindowHold {
 	var out []plan.WindowHold
 	for _, r := range model.WindowRings(g) {
-		out = append(out, plan.WindowHold{Window: r.Window, Block: r.Block})
+		pages := blissglang.SWAPagesPerRequest(r.Window, page, draft)
+		out = append(out, plan.WindowHold{Window: r.Window, Block: r.Block, Steady: pages, Admission: pages, AdmissionRetained: pages})
 	}
 	return out
 }

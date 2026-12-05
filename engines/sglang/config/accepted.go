@@ -61,16 +61,19 @@ var acceptedFields = map[string][]any{
 	// glm5-h200-tp8-recipe, dsv3-h200-tp8-fa3-explicit, dsv3-h200-tp1-fusion-flag). Each is either
 	// read by the scheduler or the lowering (fields/status.json cites the traces and tests) or proven
 	// inert to every decision there.
-	"max_prefill_tokens":                  nil,
-	"tokenizer_worker_num":                nil,
-	"kv_cache_dtype":                      {"auto", "bf16", "bfloat16", "fp8_e4m3", "fp8_e5m2"},
-	"quantization":                        {nil, "fp8", "modelopt_fp4"},
-	"tokenizer_path":                      nil,
-	"model_loader_extra_config":           nil,
-	"dsa_prefill_backend":                 {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
-	"dsa_decode_backend":                  {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
-	"cuda_graph_max_bs_decode":            nil,
-	"attention_backend":                   {nil, "flashinfer", "fa3", "dsa"},
+	"max_prefill_tokens":        nil,
+	"tokenizer_worker_num":      nil,
+	"kv_cache_dtype":            {"auto", "bf16", "bfloat16", "fp8_e4m3", "fp8_e5m2"},
+	"quantization":              {nil, "fp8", "modelopt_fp4"},
+	"tokenizer_path":            nil,
+	"model_loader_extra_config": nil,
+	"dsa_prefill_backend":       {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
+	"dsa_decode_backend":        {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
+	"cuda_graph_max_bs_decode":  nil,
+	// dsv4 is the backend SGLang's resolution sets for DeepSeek-V4 whatever the user states
+	// (model_overrides/deepseek_v4.py _deepseek_v4_overrides: overrides["attention_backend"] = "dsv4"),
+	// so stating it changes no resolved value; the InferenceX recipes state it.
+	"attention_backend":                   {nil, "flashinfer", "fa3", "dsa", "dsv4"},
 	"stream_interval":                     nil,
 	"decode_log_interval":                 nil,
 	"flashinfer_allreduce_fusion_backend": {nil, "auto"},

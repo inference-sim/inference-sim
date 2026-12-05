@@ -331,7 +331,14 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	// moe_runner_backend auto, a block-fp8 MoE runs Triton's fused_moe unless the DeepEP-family
 	// all-to-all selects DeepGEMM; the all-to-all backends are refused above (config).
 	if moe {
-		experts, routing, err := expertsKernel(a, g)
+		var experts plan.KernelImpl
+		var routing plan.MoERouting
+		var err error
+		if a.MoeRunnerBackend == "flashinfer_mxfp4" {
+			experts, routing, err = mxfp4Experts(a, g, chip, note)
+		} else {
+			experts, routing, err = expertsKernel(a, g)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -350,6 +357,18 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 						"runs inside the kernel only for a DeepSeek-V3-method router")
 			}
 		}
+	}
+
+	// Engram lookup tables (DeepSeek-V4.1): placement "gpu" is the default (EngramPlacement.GPU,
+	// arg_groups/engram_config.py:42@c4af57ff), the rows are sharded over the tensor-parallel group in
+	// device memory (layers/engram.py shard_range, :1230-1248@c4af57ff), and --engram-config is not a field
+	// resolution accepts away from its default, so the tables sit on the device split tp_size ways.
+	hasEngram := false
+	g.EachNode(func(_ string, n model.Node) {
+		hasEngram = hasEngram || (n.Op == model.OpGather && n.ResidencyControl == model.ResidencyEngramCPUOffload)
+	})
+	if hasEngram {
+		p.Engram = plan.EngramPlacement{Host: false, Shards: max(a.TpSize, 1)}
 	}
 
 	// Allreduce: SGLang's CustomAllreduce handles a width in {2, 4, 6, 8} unless disabled
@@ -386,7 +405,11 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	p.Collectives.Runs = runs
 	p.Sharding = nodeLayouts(g)
 	p.Collectives.MoEGroupWidth, p.Collectives.MoEDispatches = moeGroup(a)
-	p.Cache.WindowHolds = windowHolds(g)
+	draft := 1
+	if p.Drafts.Chain > 0 {
+		draft = p.Drafts.Chain + 1
+	}
+	p.Cache.WindowHolds = windowHolds(g, int(p.PageTokens), draft)
 	return out, nil
 }
 
@@ -467,7 +490,7 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 		switch g.Global.Architecture {
 		case "DeepseekV3ForCausalLM", "GlmMoeDsaForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingFused, nil
-		case "DeepseekV4ForCausalLM":
+		case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingSeparate, nil
 		case "Qwen3_5MoeForConditionalGeneration":
 			// Qwen2MoeSparseMoeBlock builds TopK(top_k, renormalize=norm_topk_prob) with a plain softmax
@@ -488,6 +511,51 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 			"a plain Renormalize softmax router, such as Qwen3 MoE's, bypasses it only when norm_topk_prob holds)", Issue: issueLower}
 	}
 	return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend, Issue: issueLower}
+}
+
+// mxfp4Experts is the kernel of --moe-runner-backend flashinfer_mxfp4 on MXFP4 routed experts, the
+// backend DeepSeek-V4 resolves to on SM90 and SM100 (model_overrides/deepseek_v4.py:93-96@c4af57ff).
+// Mxfp4MoEMethod picks the kernel by the part (layers/quantization/mxfp4.py:379-407@c4af57ff):
+// SM100 runs FlashInfer's TRT-LLM-gen MXFP4 block-scale MoE (_fused_experts_flashinfer_mxfp4_sm100_trtllm_gen,
+// moe_runner/flashinfer_trtllm.py), which the registry measures (ExpertsFlashInferTRTLLMMXFP4); SM90 runs
+// FlashInfer's CUTLASS mixed-input fused MoE with W4 group scaling (cutlass_sm90), for which the registry
+// holds no ramp, so the plan states no kernel and the substrate prices the experts by their weight format.
+// Expert selection is a launch of its own: DeepSeek-V4 selects with its own top-k (sqrt-softplus scores,
+// hash routing in the first layers), which the kernel receives as packed ids.
+func mxfp4Experts(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, note func(name, value, reason string)) (plan.KernelImpl, plan.MoERouting, error) {
+	if a2aBackend(a) != "none" {
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_a2a_backend=" + a2aBackend(a), Issue: issueLower}
+	}
+	switch routedExpertsDType(g) {
+	case model.DTypeMXFP4:
+	case model.DTypeNVFP4:
+		// A graph that stores the routed experts as NVFP4 (a catalog entry that prices the checkpoint's
+		// 4-bit experts at NVFP4's width) is run by the engine on the MXFP4 kernel the backend names. The
+		// registry's MXFP4 ramp is measured for MXFP4 weights, so none is claimed: the substrate prices the
+		// experts by the graph's weight format, and the plan says so.
+		note("moe_runner_backend", "flashinfer_mxfp4",
+			"the graph stores the routed experts as nvfp4 and the engine runs the MXFP4 kernel the backend names; the plan names no experts kernel "+
+				"and the substrate prices them by the graph's nvfp4 weight format, not by the MXFP4 ramp")
+		return plan.KernelImpl{}, plan.RoutingSeparate, nil
+	default:
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
+	}
+	switch g.Global.Architecture {
+	case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
+	default:
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on " + g.Global.Architecture + " (its routing is not stated)", Issue: issueLower}
+	}
+	major, _ := chip.CapabilityMajor()
+	switch major {
+	case 10:
+		return plan.ExpertsFlashInferTRTLLMMXFP4, plan.RoutingSeparate, nil
+	case 9:
+		note("moe_runner_backend", "flashinfer_mxfp4",
+			"on SM90 the routed experts run FlashInfer's CUTLASS mixed-input MXFP4 fused MoE (cutlass_sm90, W4A16); the registry measures no ramp "+
+				"for it, so the plan names no experts kernel and the substrate prices them by the MXFP4 weight format")
+		return plan.KernelImpl{}, plan.RoutingSeparate, nil
+	}
+	return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on compute capability " + chip.ComputeCapability, Issue: issueLower}
 }
 
 // mainStackKinds are the layer kinds the model's own stack uses (its prologue, pattern and epilogue); the

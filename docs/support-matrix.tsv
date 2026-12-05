@@ -287,30 +287,30 @@ deepseek-v3	vllm	h200	ib-400g	agg	8	16	runs			measured=110;transferred=5;literat
 deepseek-v3	vllm	h200	ib-400g	pd	8	16	runs			measured=220;transferred=10;literature=2;vendor_spec=28;assumed=82;not_charged=2	
 deepseek-v3	vllm	h200	roce-400g	agg	8	16	runs			measured=110;transferred=5;vendor_spec=14;assumed=42;not_charged=1	
 deepseek-v3	vllm	h200	roce-400g	pd	8	16	runs			measured=220;transferred=10;vendor_spec=28;assumed=84;not_charged=2	
-deepseek-v4-pro-0813	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-0813	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
+deepseek-v4-pro-0813	sglang	b200	ib-400g	agg	8	0	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=54;not_charged=1	
+deepseek-v4-pro-0813	sglang	b200	ib-400g	pd	8	0	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=110;not_charged=2	
+deepseek-v4-pro-0813	sglang	b200	roce-400g	agg	8	0	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=55;not_charged=1	
+deepseek-v4-pro-0813	sglang	b200	roce-400g	pd	8	0	runs			measured=220;calibrated=2;transferred=8;vendor_spec=28;assumed=112;not_charged=2	
+deepseek-v4-pro-0813	sglang	b300	ib-800g	agg	4	0	runs			measured=110;vendor_spec=14;assumed=56;not_charged=1	
+deepseek-v4-pro-0813	sglang	b300	ib-800g	pd	4	0	runs			measured=220;vendor_spec=28;assumed=114;not_charged=2	
+deepseek-v4-pro-0813	sglang	b300	roce-800g	agg	4	0	runs			measured=110;vendor_spec=14;assumed=56;not_charged=1	
+deepseek-v4-pro-0813	sglang	b300	roce-800g	pd	4	0	runs			measured=220;vendor_spec=28;assumed=114;not_charged=2	
+deepseek-v4-pro-0813	sglang	gb200-nvl72	ib-400g	agg	8	0	runs			measured=127;transferred=6;literature=1;vendor_spec=14;assumed=31;not_charged=1	
+deepseek-v4-pro-0813	sglang	gb200-nvl72	ib-400g	pd	8	0	runs			measured=254;transferred=12;literature=2;vendor_spec=28;assumed=64;not_charged=2	
+deepseek-v4-pro-0813	sglang	gb200-nvl72	roce-400g	agg	8	0	runs			measured=127;transferred=6;vendor_spec=14;assumed=32;not_charged=1	
+deepseek-v4-pro-0813	sglang	gb200-nvl72	roce-400g	pd	8	0	runs			measured=254;transferred=12;vendor_spec=28;assumed=66;not_charged=2	
+deepseek-v4-pro-0813	sglang	gb300	ib-800g	agg	4	0	runs			measured=93;vendor_spec=14;assumed=68;not_charged=1	
+deepseek-v4-pro-0813	sglang	gb300	ib-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=138;not_charged=2	
+deepseek-v4-pro-0813	sglang	gb300	roce-800g	agg	4	0	runs			measured=93;vendor_spec=14;assumed=68;not_charged=1	
+deepseek-v4-pro-0813	sglang	gb300	roce-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=138;not_charged=2	
+deepseek-v4-pro-0813	sglang	h100	ib-400g	agg	24	0	runs			measured=114;literature=1;vendor_spec=14;assumed=52;not_charged=1	
+deepseek-v4-pro-0813	sglang	h100	ib-400g	pd	24	0	runs			measured=228;literature=2;vendor_spec=28;assumed=106;not_charged=2	
+deepseek-v4-pro-0813	sglang	h100	roce-400g	agg	24	0	runs			measured=114;vendor_spec=14;assumed=53;not_charged=1	
+deepseek-v4-pro-0813	sglang	h100	roce-400g	pd	24	0	runs			measured=228;vendor_spec=28;assumed=108;not_charged=2	
+deepseek-v4-pro-0813	sglang	h200	ib-400g	agg	8	0	runs			measured=110;transferred=2;literature=1;vendor_spec=14;assumed=51;not_charged=1	
+deepseek-v4-pro-0813	sglang	h200	ib-400g	pd	8	0	runs			measured=220;transferred=4;literature=2;vendor_spec=28;assumed=104;not_charged=2	
+deepseek-v4-pro-0813	sglang	h200	roce-400g	agg	8	0	runs			measured=110;transferred=2;vendor_spec=14;assumed=52;not_charged=1	
+deepseek-v4-pro-0813	sglang	h200	roce-400g	pd	8	0	runs			measured=220;transferred=4;vendor_spec=28;assumed=106;not_charged=2	
 deepseek-v4-pro-0813	vllm	b200	ib-400g	agg	8	256	runs			measured=110;transferred=4;literature=1;vendor_spec=14;assumed=55;not_charged=1	
 deepseek-v4-pro-0813	vllm	b200	ib-400g	pd	8	256	runs			measured=220;transferred=8;literature=2;vendor_spec=28;assumed=112;not_charged=2	
 deepseek-v4-pro-0813	vllm	b200	roce-400g	agg	8	256	runs			measured=110;transferred=4;vendor_spec=14;assumed=56;not_charged=1	
@@ -335,30 +335,30 @@ deepseek-v4-pro-0813	vllm	h200	ib-400g	agg	8	256	runs			measured=110;transferred
 deepseek-v4-pro-0813	vllm	h200	ib-400g	pd	8	256	runs			measured=220;transferred=4;literature=2;vendor_spec=28;assumed=102;not_charged=2	
 deepseek-v4-pro-0813	vllm	h200	roce-400g	agg	8	256	runs			measured=110;transferred=2;vendor_spec=14;assumed=51;not_charged=1	
 deepseek-v4-pro-0813	vllm	h200	roce-400g	pd	8	256	runs			measured=220;transferred=4;vendor_spec=28;assumed=104;not_charged=2	
-deepseek-v4-pro-nvfp4	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro-nvfp4	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
+deepseek-v4-pro-nvfp4	sglang	b200	ib-400g	agg	8	0	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=56;not_charged=1	
+deepseek-v4-pro-nvfp4	sglang	b200	ib-400g	pd	8	0	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=114;not_charged=2	
+deepseek-v4-pro-nvfp4	sglang	b200	roce-400g	agg	8	0	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=57;not_charged=1	
+deepseek-v4-pro-nvfp4	sglang	b200	roce-400g	pd	8	0	runs			measured=220;calibrated=2;transferred=8;vendor_spec=28;assumed=116;not_charged=2	
+deepseek-v4-pro-nvfp4	sglang	b300	ib-800g	agg	4	0	runs			measured=110;vendor_spec=14;assumed=58;not_charged=1	
+deepseek-v4-pro-nvfp4	sglang	b300	ib-800g	pd	4	0	runs			measured=220;vendor_spec=28;assumed=118;not_charged=2	
+deepseek-v4-pro-nvfp4	sglang	b300	roce-800g	agg	4	0	runs			measured=110;vendor_spec=14;assumed=58;not_charged=1	
+deepseek-v4-pro-nvfp4	sglang	b300	roce-800g	pd	4	0	runs			measured=220;vendor_spec=28;assumed=118;not_charged=2	
+deepseek-v4-pro-nvfp4	sglang	gb200-nvl72	ib-400g	agg	8	0	runs			measured=127;transferred=6;literature=1;vendor_spec=14;assumed=33;not_charged=1	
+deepseek-v4-pro-nvfp4	sglang	gb200-nvl72	ib-400g	pd	8	0	runs			measured=254;transferred=12;literature=2;vendor_spec=28;assumed=68;not_charged=2	
+deepseek-v4-pro-nvfp4	sglang	gb200-nvl72	roce-400g	agg	8	0	runs			measured=127;transferred=6;vendor_spec=14;assumed=34;not_charged=1	
+deepseek-v4-pro-nvfp4	sglang	gb200-nvl72	roce-400g	pd	8	0	runs			measured=254;transferred=12;vendor_spec=28;assumed=70;not_charged=2	
+deepseek-v4-pro-nvfp4	sglang	gb300	ib-800g	agg	4	0	runs			measured=93;vendor_spec=14;assumed=70;not_charged=1	
+deepseek-v4-pro-nvfp4	sglang	gb300	ib-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=142;not_charged=2	
+deepseek-v4-pro-nvfp4	sglang	gb300	roce-800g	agg	4	0	runs			measured=93;vendor_spec=14;assumed=70;not_charged=1	
+deepseek-v4-pro-nvfp4	sglang	gb300	roce-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=142;not_charged=2	
+deepseek-v4-pro-nvfp4	sglang	h100	ib-400g	agg	24	0	runs			measured=114;literature=1;vendor_spec=14;assumed=52;not_charged=1	
+deepseek-v4-pro-nvfp4	sglang	h100	ib-400g	pd	24	0	runs			measured=228;literature=2;vendor_spec=28;assumed=106;not_charged=2	
+deepseek-v4-pro-nvfp4	sglang	h100	roce-400g	agg	24	0	runs			measured=114;vendor_spec=14;assumed=53;not_charged=1	
+deepseek-v4-pro-nvfp4	sglang	h100	roce-400g	pd	24	0	runs			measured=228;vendor_spec=28;assumed=108;not_charged=2	
+deepseek-v4-pro-nvfp4	sglang	h200	ib-400g	agg	8	0	runs			measured=110;transferred=2;literature=1;vendor_spec=14;assumed=51;not_charged=1	
+deepseek-v4-pro-nvfp4	sglang	h200	ib-400g	pd	8	0	runs			measured=220;transferred=4;literature=2;vendor_spec=28;assumed=104;not_charged=2	
+deepseek-v4-pro-nvfp4	sglang	h200	roce-400g	agg	8	0	runs			measured=110;transferred=2;vendor_spec=14;assumed=52;not_charged=1	
+deepseek-v4-pro-nvfp4	sglang	h200	roce-400g	pd	8	0	runs			measured=220;transferred=4;vendor_spec=28;assumed=106;not_charged=2	
 deepseek-v4-pro-nvfp4	vllm	b200	ib-400g	agg	8	256	runs			measured=110;transferred=4;literature=1;vendor_spec=14;assumed=56;not_charged=1	
 deepseek-v4-pro-nvfp4	vllm	b200	ib-400g	pd	8	256	runs			measured=220;transferred=8;literature=2;vendor_spec=28;assumed=114;not_charged=2	
 deepseek-v4-pro-nvfp4	vllm	b200	roce-400g	agg	8	256	runs			measured=110;transferred=4;vendor_spec=14;assumed=57;not_charged=1	
@@ -383,30 +383,30 @@ deepseek-v4-pro-nvfp4	vllm	h200	ib-400g	agg	8	256	runs			measured=110;transferre
 deepseek-v4-pro-nvfp4	vllm	h200	ib-400g	pd	8	256	runs			measured=220;transferred=4;literature=2;vendor_spec=28;assumed=100;not_charged=2	
 deepseek-v4-pro-nvfp4	vllm	h200	roce-400g	agg	8	256	runs			measured=110;transferred=2;vendor_spec=14;assumed=50;not_charged=1	
 deepseek-v4-pro-nvfp4	vllm	h200	roce-400g	pd	8	256	runs			measured=220;transferred=4;vendor_spec=28;assumed=102;not_charged=2	
-deepseek-v4-pro	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4-pro	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV4ForCausalLM is not lowered (inference-sim/inference-sim#2344)
+deepseek-v4-pro	sglang	b200	ib-400g	agg	8	0	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=54;not_charged=1	
+deepseek-v4-pro	sglang	b200	ib-400g	pd	8	0	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=110;not_charged=2	
+deepseek-v4-pro	sglang	b200	roce-400g	agg	8	0	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=55;not_charged=1	
+deepseek-v4-pro	sglang	b200	roce-400g	pd	8	0	runs			measured=220;calibrated=2;transferred=8;vendor_spec=28;assumed=112;not_charged=2	
+deepseek-v4-pro	sglang	b300	ib-800g	agg	4	0	runs			measured=110;vendor_spec=14;assumed=56;not_charged=1	
+deepseek-v4-pro	sglang	b300	ib-800g	pd	4	0	runs			measured=220;vendor_spec=28;assumed=114;not_charged=2	
+deepseek-v4-pro	sglang	b300	roce-800g	agg	4	0	runs			measured=110;vendor_spec=14;assumed=56;not_charged=1	
+deepseek-v4-pro	sglang	b300	roce-800g	pd	4	0	runs			measured=220;vendor_spec=28;assumed=114;not_charged=2	
+deepseek-v4-pro	sglang	gb200-nvl72	ib-400g	agg	8	0	runs			measured=127;transferred=6;literature=1;vendor_spec=14;assumed=31;not_charged=1	
+deepseek-v4-pro	sglang	gb200-nvl72	ib-400g	pd	8	0	runs			measured=254;transferred=12;literature=2;vendor_spec=28;assumed=64;not_charged=2	
+deepseek-v4-pro	sglang	gb200-nvl72	roce-400g	agg	8	0	runs			measured=127;transferred=6;vendor_spec=14;assumed=32;not_charged=1	
+deepseek-v4-pro	sglang	gb200-nvl72	roce-400g	pd	8	0	runs			measured=254;transferred=12;vendor_spec=28;assumed=66;not_charged=2	
+deepseek-v4-pro	sglang	gb300	ib-800g	agg	4	0	runs			measured=93;vendor_spec=14;assumed=68;not_charged=1	
+deepseek-v4-pro	sglang	gb300	ib-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=138;not_charged=2	
+deepseek-v4-pro	sglang	gb300	roce-800g	agg	4	0	runs			measured=93;vendor_spec=14;assumed=68;not_charged=1	
+deepseek-v4-pro	sglang	gb300	roce-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=138;not_charged=2	
+deepseek-v4-pro	sglang	h100	ib-400g	agg	24	0	runs			measured=114;literature=1;vendor_spec=14;assumed=52;not_charged=1	
+deepseek-v4-pro	sglang	h100	ib-400g	pd	24	0	runs			measured=228;literature=2;vendor_spec=28;assumed=106;not_charged=2	
+deepseek-v4-pro	sglang	h100	roce-400g	agg	24	0	runs			measured=114;vendor_spec=14;assumed=53;not_charged=1	
+deepseek-v4-pro	sglang	h100	roce-400g	pd	24	0	runs			measured=228;vendor_spec=28;assumed=108;not_charged=2	
+deepseek-v4-pro	sglang	h200	ib-400g	agg	8	0	runs			measured=110;calibrated=1;transferred=2;literature=1;vendor_spec=14;assumed=51;not_charged=1	
+deepseek-v4-pro	sglang	h200	ib-400g	pd	8	0	runs			measured=220;calibrated=2;transferred=4;literature=2;vendor_spec=28;assumed=104;not_charged=2	
+deepseek-v4-pro	sglang	h200	roce-400g	agg	8	0	runs			measured=110;calibrated=1;transferred=2;vendor_spec=14;assumed=52;not_charged=1	
+deepseek-v4-pro	sglang	h200	roce-400g	pd	8	0	runs			measured=220;calibrated=2;transferred=4;vendor_spec=28;assumed=106;not_charged=2	
 deepseek-v4-pro	vllm	b200	ib-400g	agg	8	256	runs			measured=110;transferred=4;literature=1;vendor_spec=14;assumed=55;not_charged=1	
 deepseek-v4-pro	vllm	b200	ib-400g	pd	8	256	runs			measured=220;transferred=8;literature=2;vendor_spec=28;assumed=112;not_charged=2	
 deepseek-v4-pro	vllm	b200	roce-400g	agg	8	256	runs			measured=110;transferred=4;vendor_spec=14;assumed=56;not_charged=1	
@@ -431,30 +431,30 @@ deepseek-v4-pro	vllm	h200	ib-400g	agg	8	256	runs			measured=110;calibrated=1;tra
 deepseek-v4-pro	vllm	h200	ib-400g	pd	8	256	runs			measured=220;calibrated=2;transferred=4;literature=2;vendor_spec=28;assumed=102;not_charged=2	
 deepseek-v4-pro	vllm	h200	roce-400g	agg	8	256	runs			measured=110;calibrated=1;transferred=2;vendor_spec=14;assumed=51;not_charged=1	
 deepseek-v4-pro	vllm	h200	roce-400g	pd	8	256	runs			measured=220;calibrated=2;transferred=4;vendor_spec=28;assumed=104;not_charged=2	
-deepseek-v4.1-flash	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
-deepseek-v4.1-flash	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)
+deepseek-v4.1-flash	sglang	b200	ib-400g	agg	4	0	runs			measured=113;transferred=5;literature=1;vendor_spec=14;assumed=54;not_charged=3	
+deepseek-v4.1-flash	sglang	b200	ib-400g	pd	4	0	runs			measured=226;transferred=10;literature=2;vendor_spec=28;assumed=110;not_charged=6	
+deepseek-v4.1-flash	sglang	b200	roce-400g	agg	4	0	runs			measured=113;transferred=5;vendor_spec=14;assumed=55;not_charged=3	
+deepseek-v4.1-flash	sglang	b200	roce-400g	pd	4	0	runs			measured=226;transferred=10;vendor_spec=28;assumed=112;not_charged=6	
+deepseek-v4.1-flash	sglang	b300	ib-800g	agg	4	0	runs			measured=110;transferred=1;vendor_spec=14;assumed=56;not_charged=2	
+deepseek-v4.1-flash	sglang	b300	ib-800g	pd	4	0	runs			measured=220;transferred=2;vendor_spec=28;assumed=114;not_charged=4	
+deepseek-v4.1-flash	sglang	b300	roce-800g	agg	4	0	runs			measured=110;transferred=1;vendor_spec=14;assumed=56;not_charged=2	
+deepseek-v4.1-flash	sglang	b300	roce-800g	pd	4	0	runs			measured=220;transferred=2;vendor_spec=28;assumed=114;not_charged=4	
+deepseek-v4.1-flash	sglang	gb200-nvl72	ib-400g	agg	4	0	runs			measured=130;transferred=7;literature=1;vendor_spec=14;assumed=30;not_charged=3	
+deepseek-v4.1-flash	sglang	gb200-nvl72	ib-400g	pd	4	0	runs			measured=260;transferred=14;literature=2;vendor_spec=28;assumed=62;not_charged=6	
+deepseek-v4.1-flash	sglang	gb200-nvl72	roce-400g	agg	4	0	runs			measured=130;transferred=7;vendor_spec=14;assumed=31;not_charged=3	
+deepseek-v4.1-flash	sglang	gb200-nvl72	roce-400g	pd	4	0	runs			measured=260;transferred=14;vendor_spec=28;assumed=64;not_charged=6	
+deepseek-v4.1-flash	sglang	gb300	ib-800g	agg	4	0	runs			measured=96;transferred=1;vendor_spec=14;assumed=67;not_charged=3	
+deepseek-v4.1-flash	sglang	gb300	ib-800g	pd	4	0	runs			measured=192;transferred=2;vendor_spec=28;assumed=136;not_charged=6	
+deepseek-v4.1-flash	sglang	gb300	roce-800g	agg	4	0	runs			measured=96;transferred=1;vendor_spec=14;assumed=67;not_charged=3	
+deepseek-v4.1-flash	sglang	gb300	roce-800g	pd	4	0	runs			measured=192;transferred=2;vendor_spec=28;assumed=136;not_charged=6	
+deepseek-v4.1-flash	sglang	h100	ib-400g	agg	16	0	runs			measured=132;transferred=1;literature=1;vendor_spec=14;assumed=52;not_charged=2	
+deepseek-v4.1-flash	sglang	h100	ib-400g	pd	16	0	runs			measured=264;transferred=2;literature=2;vendor_spec=28;assumed=106;not_charged=4	
+deepseek-v4.1-flash	sglang	h100	roce-400g	agg	16	0	runs			measured=132;transferred=1;vendor_spec=14;assumed=53;not_charged=2	
+deepseek-v4.1-flash	sglang	h100	roce-400g	pd	16	0	runs			measured=264;transferred=2;vendor_spec=28;assumed=108;not_charged=4	
+deepseek-v4.1-flash	sglang	h200	ib-400g	agg	8	0	runs			measured=128;transferred=2;literature=1;vendor_spec=14;assumed=51;not_charged=2	
+deepseek-v4.1-flash	sglang	h200	ib-400g	pd	8	0	runs			measured=256;transferred=4;literature=2;vendor_spec=28;assumed=104;not_charged=4	
+deepseek-v4.1-flash	sglang	h200	roce-400g	agg	8	0	runs			measured=128;transferred=2;vendor_spec=14;assumed=52;not_charged=2	
+deepseek-v4.1-flash	sglang	h200	roce-400g	pd	8	0	runs			measured=256;transferred=4;vendor_spec=28;assumed=106;not_charged=4	
 deepseek-v4.1-flash	vllm	b200	ib-400g	agg	2	256	runs			measured=110;transferred=5;literature=1;vendor_spec=14;assumed=57;not_charged=2	
 deepseek-v4.1-flash	vllm	b200	ib-400g	pd	2	256	runs			measured=220;transferred=10;literature=2;vendor_spec=28;assumed=116;not_charged=4	
 deepseek-v4.1-flash	vllm	b200	roce-400g	agg	2	256	runs			measured=110;transferred=5;vendor_spec=14;assumed=58;not_charged=2	
