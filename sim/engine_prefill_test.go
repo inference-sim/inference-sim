@@ -154,3 +154,37 @@ func TestStepPricerPricesAskedShapesExactlyAfterOneStep(t *testing.T) {
 		t.Error("a prompt far longer than any formed was priced without the scheduler's refusal")
 	}
 }
+
+// The direct price and the scheduler-formed price of one shape agree to within 1e-3. They are not
+// equal: the scheduler's step carries the context each request has reached (a token or two off the
+// one asked), and the direct one the context asked. estimate is an approximate form, and the
+// deviation is of that order; the error against replay does not change.
+func TestStepPricerDirectAndSchedulerPricesAgree(t *testing.T) {
+	const base, perTok, perCtx = 2000.0, 20.0, 0.1
+	price := ctxPriced{base, perTok, perCtx}
+	shapes := [][5]int{{8, 100, 1, 100, 0}, {6, 200, 2, 64, 32}, {4, 150, 0, 0, 0}, {0, 0, 1, 90, 0}, {8, 120, 1, 80, 16}}
+	warm, err := NewStepPricer(pricedEngine(t, 400, price))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := warm.StepSecondsPacked(8, 100, 1, 100, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range shapes {
+		cold, err := NewStepPricer(pricedEngine(t, 400, price))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := cold.StepSecondsPacked(s[0], s[1], s[2], s[3], s[4])
+		if err != nil {
+			t.Fatalf("scheduler-formed %v: %v", s, err)
+		}
+		b, err := warm.StepSecondsPacked(s[0], s[1], s[2], s[3], s[4])
+		if err != nil {
+			t.Fatalf("direct %v: %v", s, err)
+		}
+		if math.Abs(a-b) > 1e-3*a {
+			t.Errorf("shape %v: scheduler-formed %.1f us, direct %.1f us, more than 1e-3 apart", s, a*1e6, b*1e6)
+		}
+	}
+}
