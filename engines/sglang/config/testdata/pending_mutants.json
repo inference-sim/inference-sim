@@ -341,14 +341,6 @@
    },
    "stage": "T1 rest",
    "issue": "inference-sim/inference-sim#2344"
-  },
-  {
-   "id": "config/speculative.go:handleEagleFamily:&&->||#1:if eagleDraftInTarget[r.model.Architecture] && r.cfg.SpeculativeDraftModelPath == nil {",
-   "needs": {
-    "field": "speculative_draft_model_path"
-   },
-   "stage": "T1 rest",
-   "issue": "inference-sim/inference-sim#2344"
   }
  ],
  "equivalent": [
