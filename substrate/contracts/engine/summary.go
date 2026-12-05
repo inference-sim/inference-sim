@@ -29,6 +29,10 @@ type ClosedLoad struct {
 	Requests     int
 	PromptTokens []int
 	OutputTokens []int
+	// Acceptance is the mean fraction of its drafts the target accepts, in [0, 1], for an engine that
+	// speculates: the run's own input (engine.Outcome.Accepted), which the loop hands the engine at
+	// each verifying step. Zero accepts none, and is right for an engine that does not speculate.
+	Acceptance float64
 }
 
 // Validate reports a load that cannot be run, naming the field.
@@ -38,6 +42,8 @@ func (l ClosedLoad) Validate() error {
 		return fmt.Errorf("engine: closed load has %d clients, want at least 1", l.Clients)
 	case l.Requests < l.Clients:
 		return fmt.Errorf("engine: closed load sends %d requests for %d clients, want at least one each", l.Requests, l.Clients)
+	case !(l.Acceptance >= 0 && l.Acceptance <= 1):
+		return fmt.Errorf("engine: closed load has acceptance %v, want a fraction in [0, 1]", l.Acceptance)
 	case len(l.PromptTokens) == 0 || len(l.OutputTokens) == 0:
 		return fmt.Errorf("engine: closed load states no prompt or no output lengths")
 	}
@@ -61,6 +67,8 @@ func (l ClosedLoad) Key() string {
 	b.WriteString(strconv.Itoa(l.Clients))
 	b.WriteByte(':')
 	b.WriteString(strconv.Itoa(l.Requests))
+	b.WriteByte('~')
+	b.WriteString(strconv.FormatFloat(l.Acceptance, 'g', -1, 64))
 	for _, s := range [][]int{l.PromptTokens, l.OutputTokens} {
 		b.WriteByte('|')
 		for i, n := range s {

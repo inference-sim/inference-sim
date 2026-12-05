@@ -1,0 +1,103 @@
+package sim
+
+import (
+	"math"
+	"testing"
+
+	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
+	"github.com/inference-sim/inference-sim/engines/sglang/core/sched"
+	"github.com/inference-sim/inference-sim/engines/sglang/core/sglang"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+)
+
+// sglangEngine is an SGLang scheduler with a pool of the given tokens and running bound, at a fixed
+// step price.
+func sglangEngine(t *testing.T, poolTokens, maxRunning int, priceUs int64) *sglang.Engine {
+	t.Helper()
+	list, err := blissglang.Fields()
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := 512
+	cfg := sched.Config{PageSize: 16, MaxTotalNumTokens: poolTokens, ReqPoolSize: 64, MaxContextLen: 1024, VocabSize: 128,
+		TreeCache: "UnifiedRadixCache", Allocator: "TokenToKVPoolAllocator", Policy: "fcfs", RadixEvictionPolicy: "lru",
+		EOSTokenIDs: []int64{100}, MaxRunningRequests: maxRunning, PPMaxMicroBatchSize: maxRunning, PPSize: 1,
+		MaxPrefillTokens: 2048, ChunkedPrefillSize: &chunk, MaxReqLen: 1024, MaxReqInputLen: 1024, ClipMaxNewTokens: 256,
+		NewTokenRatio: sched.NewTokenRatioConfig{Init: 0.7, Min: 0.1, Decay: 0.001}, EnableOverlap: true, RetractDecodeSteps: 20}
+	e, err := sglang.New(cfg, sglang.FixedPricer(priceUs), list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func sglangTwinSummary(t *testing.T, e *sglang.Engine, l engine.ClosedLoad, early bool) engine.ScheduleSummary {
+	t.Helper()
+	tw, err := e.StubTwin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := summarizeSchedule(tw, l, early)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// A pool that holds every running request runs the request bound with the rest waiting.
+func TestSGLangSummaryRequestBound(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 12, Requests: 120, PromptTokens: []int{100}, OutputTokens: []int{150}}
+	s := sglangTwinSummary(t, sglangEngine(t, 200000, 8, 100), l, true)
+	if math.Abs(s.Running-8) > 0.5 || s.PreemptionsPer != 0 {
+		t.Errorf("summary %+v, want about 8 running and no retraction", s)
+	}
+}
+
+// The summary does not depend on the step price.
+func TestSGLangSummaryDoesNotDependOnTheStepPrice(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 12, Requests: 96, PromptTokens: []int{100, 140}, OutputTokens: []int{150, 90}}
+	want := sglangTwinSummary(t, sglangEngine(t, 20000, 8, 100), l, false)
+	for _, price := range []int64{9, 4000} {
+		if got := sglangTwinSummary(t, sglangEngine(t, 20000, 8, price), l, false); got != want {
+			t.Errorf("price %d us: %+v, want %+v", price, got, want)
+		}
+	}
+}
+
+// The closed-form guard against the SGLang scheduler it stands for, on both sides of its boundary.
+func TestSGLangClosedFormGuardAgreesWithTheTwin(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 12, Requests: 96, PromptTokens: []int{100}, OutputTokens: []int{150}}
+	accepted, declinedBound := 0, 0
+	sawAccept := false
+	for _, pool := range []int{2000, 4000, 6000, 9000, 12000, 16000, 24000, 48000, 200000} {
+		e := sglangEngine(t, pool, 8, 100)
+		cf, ok := e.ClosedFormSummary(l)
+		if sawAccept && !ok {
+			t.Errorf("a pool of %d tokens declined after a smaller pool was accepted", pool)
+		}
+		twin := sglangTwinSummary(t, e, l, false)
+		if !ok {
+			if twin.PreemptionsPer > 0 || twin.Running < 7.5 {
+				declinedBound++
+			}
+			continue
+		}
+		sawAccept = true
+		accepted++
+		if twin.PreemptionsPer != 0 || math.Abs(twin.Running-cf.Running) > 0.02*cf.Running || math.Abs(twin.Waiting-cf.Waiting) > 1 {
+			t.Errorf("pool %d: closed form %+v, twin %+v", pool, cf, twin)
+		}
+	}
+	if accepted == 0 || declinedBound == 0 {
+		t.Errorf("the sweep did not reach both sides: %d accepted, %d declined where a cap binds", accepted, declinedBound)
+	}
+}
+
+// A disaggregated node declines both forms; a colocated one is summarized through SummarizeEngine.
+func TestSGLangSummarizeEngine(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 12, Requests: 96, PromptTokens: []int{100}, OutputTokens: []int{150}}
+	s, err := SummarizeEngine(sglangEngine(t, 200000, 8, 100), l)
+	if err != nil || !s.ClosedForm || s.Running != 8 {
+		t.Errorf("roomy pool: %+v, %v", s, err)
+	}
+}
