@@ -80,6 +80,8 @@ type archFacts struct {
 	scaleElements int
 	// usesKDA is uses_kda_attention(hf_config): the checkpoint's delta-attention layers are Kimi's.
 	usesKDA bool
+	// kimiInt4 is is_kimi_k2_k25_thinking_int4 (overrides.py:959-965).
+	kimiInt4 bool
 	// attentionSinks is ModelConfig.has_attention_sinks (the checkpoint's learned sink logits).
 	attentionSinks bool
 	// dtypeBF16 is ModelConfig.dtype == bfloat16 whatever the weights' format; qsaProfile is the
@@ -114,6 +116,10 @@ var archTable = map[string]archFacts{
 	// hybrid, with a vision tower (the oracle's model_facts, cases glm53flash-*).
 	"Glm5NextForConditionalGeneration": {modelType: "glm5_next", dsa: true, dsaIndexKpool: ptr(4), usesKDA: true, fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "glm5_next_text", visionLayers: 24, visionHidden: 1024},
+	// Kimi K2.5: a DeepSeek-V3 text model (MLA, routed experts) behind a vision tower, its experts compressed-tensors
+	// int4 in groups of 32 (the oracle's model_facts, cases kimik25-*).
+	"KimiK25ForConditionalGeneration": {modelType: "kimi_k25", textModelType: "kimi_k2", asymmetricKV: true, multimodal: true,
+		visionLayers: 27, visionHidden: 1152, kimiInt4: true},
 	// GPT-OSS: sliding-window and full attention with learned sinks over MXFP4 experts (the oracle's
 	// model_facts, cases gptoss-*).
 	"GptOssForCausalLM": {modelType: "gpt_oss", textModelType: "gpt_oss", attentionSinks: true},
@@ -151,6 +157,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	}
 	f.IsFP4Experts = t.fp4Experts
 	f.UsesKDAAttention = t.usesKDA
+	f.IsKimiInt4 = t.kimiInt4
 	f.HasAttentionSinks = t.attentionSinks
 	// An MXFP4 checkpoint declares quantization_config.quant_method mxfp4; its routed experts store the
 	// 4-bit format the graph states per node.
@@ -195,7 +202,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		}
 		f.QuantMethod = &method
 	}
-	if t.fp8Block == nil && !modelopt && !mxfp4 {
+	if t.fp8Block == nil && !modelopt && !mxfp4 && !t.kimiInt4 {
 		var mixed model.DType
 		g.EachNode(func(_ string, n model.Node) {
 			if n.WeightDType != "" && n.WeightDType != g.Global.WeightDType {
@@ -207,6 +214,14 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		}
 	}
 	switch g.Global.WeightDType {
+	case model.DTypeINT4:
+		// A compressed-tensors checkpoint: the quantization_config's method names it, the graph's weight
+		// scale the group (32).
+		if g.Global.QuantMethod != "compressed-tensors" || !t.kimiInt4 {
+			return config.ModelFacts{}, &NotLowered{Name: "int4 weights of a checkpoint that is not a Kimi compressed-tensors one", Issue: issueLower}
+		}
+		m := "compressed-tensors"
+		f.QuantMethod = &m
 	case model.DTypeBF16:
 	case model.DTypeFP8:
 		// The fp8 checkpoint of these architectures is block-quantized (the oracle's model_facts

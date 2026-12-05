@@ -101,6 +101,7 @@ func TestModelFactsOfTheNewArchitecturesMatchTheOracle(t *testing.T) {
 		{"muse-spark-open-816b-a42b-nvfp4", "cov-muse-spark-open-816b-a42b-nvfp4-b200-tp4-ep"},
 		{"qwen3.8-flash-next", "qwen38next-b200-tp8"},
 		{"gpt-oss-120b", "gptoss-b200-tp8"},
+		{"kimi-k2.5", "kimik25-b200-tp8-nightly"},
 		{"qwen3.8-flash-next-fp8", "cov-qwen3-8-flash-next-fp8-h200-tp4-ep"},
 		{"qwen3.8-flash-next-nvfp4", "cov-qwen3-8-flash-next-nvfp4-b300-tp1"},
 		{"qwen3.8-flash-next-nvfp4-radixark", "cov-qwen3-8-flash-next-nvfp4-radixark-b200-tp1"},
@@ -116,6 +117,7 @@ func TestModelFactsOfTheNewArchitecturesMatchTheOracle(t *testing.T) {
 		// The oracle's recording predates these two facts (config/testdata/extra_model_facts.json), and a
 		// nested text configuration's width is not a top-level fact there.
 		got.DTypeBF16, got.HasQSAProfile, want.DTypeBF16, want.HasQSAProfile = false, false, false, false
+		got.IsKimiInt4, want.IsKimiInt4 = false, false
 		got.HiddenSize, want.HiddenSize = nil, nil
 		if len(got.MixedPrecisionMoEQuantAlgos) == 0 && len(want.MixedPrecisionMoEQuantAlgos) == 0 {
 			got.MixedPrecisionMoEQuantAlgos, want.MixedPrecisionMoEQuantAlgos = nil, nil
