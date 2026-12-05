@@ -48,6 +48,10 @@ type Engine struct {
 	// load-back each launched pass waits on completes.
 	tier    *hicache.Tier
 	loadEnd map[engine.BatchID]engine.Time
+	// stepDur is the duration StepTime gave each pass that waits for a load, and deviceFree when the
+	// device is free of the passes priced so far (kept only with a host tier).
+	stepDur    map[engine.BatchID]engine.Duration
+	deviceFree engine.Time
 	// hits are the prompt tokens the prefill passes found cached on each tier, and computed.
 	hits   TierHits
 	cfg    sched.Config
@@ -115,7 +119,7 @@ func New(cfg sched.Config, pricer Pricer, list fields.FieldList) (*Engine, error
 		return nil, err
 	}
 	return &Engine{sc: sc, tier: tier, cfg: cfg, pricer: pricer, list: list, col: metrics.New(cfg),
-		seen: map[string]bool{}, scripts: map[string]*scripted{}, pd: pd, loadEnd: map[engine.BatchID]engine.Time{}}, nil
+		seen: map[string]bool{}, scripts: map[string]*scripted{}, pd: pd, loadEnd: map[engine.BatchID]engine.Time{}, stepDur: map[engine.BatchID]engine.Duration{}}, nil
 }
 
 // Build is the scheduler a configuration describes, over the cache framework's own allocator,
@@ -371,9 +375,27 @@ func (e *Engine) scheduled(f sched.Forward) []engine.Scheduled {
 	return out
 }
 
-// StepTime prices a batch that runs requests.
+// StepTime prices a batch that runs requests. A pass that consumes a load-back from the host tier
+// cannot end before the load does (the layer counter's wait_until, cache_controller.py:102-105@c4af57ff):
+// the load was submitted when the batch was formed, so it ran beside the pass before it, and only what
+// is left of it when this pass starts is waited for. The pass starts when the device is free, which
+// the engine tracks as the simulator does (a pass starts when the one before it ends).
 func (e *Engine) StepTime(b engine.Batch) engine.Duration {
-	return max(e.pricer.StepTime(b), e.loadWait(b), 1)
+	base := max(e.pricer.StepTime(b), 1)
+	if e.tier == nil || b.ID == 0 {
+		return base
+	}
+	if d, done := e.stepDur[b.ID]; done {
+		return d
+	}
+	start := max(e.now, e.deviceFree)
+	d := base
+	if end, waits := e.loadEnd[b.ID]; waits {
+		d = max(base, end-start)
+	}
+	e.stepDur[b.ID] = d
+	e.deviceFree = start + d
+	return d
 }
 
 // TierHits are the prompt tokens the prefill passes served from each cache tier and computed:
@@ -383,16 +405,6 @@ type TierHits struct{ Device, Host, Computed int }
 
 // TierHits is what the passes scheduled so far served from each tier.
 func (e *Engine) TierHits() TierHits { return e.hits }
-
-// loadWait is how long past its launch a pass waits for the KV it loads back from the host tier:
-// the pass starts when it is scheduled, and its last layer's attention reads the load's last layer.
-func (e *Engine) loadWait(b engine.Batch) engine.Duration {
-	end, ok := e.loadEnd[b.ID]
-	if !ok {
-		return 0
-	}
-	return max(end-e.now, 0)
-}
 
 // Complete processes the result of the oldest launched pass. Outcome.Accepted is how many of the
 // drafts each request's verify accepted; the scheduler bounds it by the drafts the pass carried.
@@ -419,6 +431,7 @@ func (e *Engine) Complete(id engine.BatchID, o engine.Outcome, end engine.Time) 
 	}
 	e.inFlight = e.inFlight[1:]
 	delete(e.loadEnd, f.id)
+	delete(e.stepDur, f.id)
 	reports, _ := e.sc.TakeReports()
 	e.col.Observe(reports)
 	res := engine.Result{Emitted: c.Emitted, FirstTokens: c.FirstTokens, KVEvents: append(e.pendingEv, kvEvents(reports)...)}
