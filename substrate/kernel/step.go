@@ -335,6 +335,14 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 		overlapSeconds += d
 	}
 
+	// The engine-path device overhead (design 9.4): kernels no engine setting decides, device time
+	// added once to the step as a stage of its own, reported in the elementwise class.
+	if o := k.stepDeviceOverhead.Seconds(); o > 0 {
+		perResource[idxSM] += o
+		perResource[clsElementwise] += o
+		overlapSeconds += o
+	}
+
 	// The host is additive against everything: the CPU is a resource that cannot overlap
 	// with itself, and its work is not hidden behind a stage the way device work is. Per
 	// kernel dispatch joins it, for the same reason — a kernel cannot run before it has

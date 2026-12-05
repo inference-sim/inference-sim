@@ -551,3 +551,20 @@ coefficients:
         derives at 70 to 93 us per launch for DeepSeek's eager runs and states for no Kimi-K3 run; the
         interconnect's socket transport, which NCCL_SOCKET_IFNAME=eth0 in the recipe suggests). With one deployment the
         two cannot be told apart. Applied only where the run states CUDA_LAUNCH_BLOCKING=1, scoped to the deployment it was fitted on, and named in the Result's assumptions.
+
+  - engine_step_device_overhead:
+      value: 0.0
+      units: us_per_step
+      method: not_charged
+      fitted: false
+      scope: {host_cpu: [x86, grace]}
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      sources:
+        - {kind: discussion, cite: "design section 9.4 (kernels no engine setting decides): an engine-path device overhead is measured from device timelines of the engine, and a timeline that does not show the kernels leaves it at 0", role: primary}
+      rationale: >
+        NOT CHARGED (0.0): the device time every step of the pinned engines carries for kernels no engine setting decides
+        (runtime checks, library-chosen split reductions). No device timeline of the pinned code has been measured for it, so
+        the design's rule leaves it at 0 on every part (the scope names no hardware, so an entry that names its chip, such as
+        a calibration overlay's, takes precedence over it) and every step is priced as before this entry. A run served by another engine image
+        can carry one; scripts/write_calibration_overlay.py fits it per image and chip from that image's serving runs into a
+        calibration overlay (method calibrated), which a frame document lists and every Result that reads it records.

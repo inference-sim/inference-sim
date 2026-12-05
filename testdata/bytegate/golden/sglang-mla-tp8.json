@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e",
-      "combined_hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e"
+      "hash": "355df2809b317221a858a19e5b60479864cbd26115342a87d0e475bab49405b4",
+      "combined_hash": "355df2809b317221a858a19e5b60479864cbd26115342a87d0e475bab49405b4"
     },
     "released_data": false,
     "build": "unreleased"
@@ -282,6 +282,23 @@
         },
         "file": "coefficients/cost-model-collectives.yaml",
         "primitive": "reduce_scatter",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-host-overheads",
+        "name": "engine_step_device_overhead",
+        "method": "not_charged",
+        "scope": {
+          "host_cpu": [
+            "x86",
+            "grace"
+          ]
+        },
+        "file": "coefficients/cost-model-host-overheads.yaml",
+        "code_ids": [
+          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+        ],
         "kernel_match": "unkeyed"
       },
       {
@@ -2141,13 +2158,13 @@
         "method_counts": {
           "assumed": 42,
           "measured": 110,
-          "not_charged": 1,
+          "not_charged": 2,
           "transferred": 2,
           "vendor_spec": 14
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 169
+        "total": 170
       }
     }
   },

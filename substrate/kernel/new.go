@@ -1079,6 +1079,9 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 				"faster than the run (https://github.com/inference-sim/inference-sim/issues/2811)")
 		}
 	}
+	// The engine-path device overhead (stepDeviceOverhead); absent is none.
+	k.stepDeviceOverhead = time.Duration(k.optional(c, "engine_step_device_overhead", false, "") *
+		float64(time.Microsecond))
 	k.replayPerStep = time.Duration(k.optional(c, "host_replay_graph_per_step", true,
 		hostWithout("graph replay cost")) * float64(time.Microsecond))
 	// How much of a step a captured graph covers, which sets the launch count rather
