@@ -22,12 +22,15 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"time"
 
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 
 	sim "github.com/inference-sim/inference-sim/sim"
+	"github.com/inference-sim/inference-sim/sim/cluster"
 	"github.com/inference-sim/inference-sim/sim/estimate"
+	"github.com/inference-sim/inference-sim/sim/llmd"
 	"github.com/inference-sim/inference-sim/sim/workload"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
@@ -42,7 +45,7 @@ var estimateCmd = &cobra.Command{
 		// The kind of source the options name picks the start-up that builds it; a source that
 		// names none, or two, or a kind estimate does not take, goes to the generated start-up,
 		// whose one resolver refuses it with the cause every command gives (SIM-24).
-		if named := namedSources(cmd, "estimate"); len(named) == 1 && named[0].kind == sourceTrace {
+		if named := namedSources(cmd, "estimate"); len(named) == 1 && named[0].kind != sourceGenerated {
 			replayCommand(cmd, "estimate", (*replaySession).estimate)
 			return
 		}
@@ -54,6 +57,7 @@ func init() {
 	registerSimConfigFlags(estimateCmd)
 	registerGeneratedWorkloadFlags(estimateCmd)
 	registerTraceSourceFlags(estimateCmd)
+	registerAgentXReplayFlags(estimateCmd, true)
 	registerResultFlags(estimateCmd)
 	refuseRemovedFlags(estimateCmd)
 	rootCmd.AddCommand(estimateCmd)
@@ -65,77 +69,168 @@ func init() {
 		}
 		resultFlagsExempt["estimate"][name] = home
 	}
-	for _, name := range []string{"trace-header", "trace-data"} {
+	for _, name := range []string{"trace-header", "trace-data", "agentic-scenario", "corpus", "corpus-sha256", "benchmark-duration",
+		"grace-period", "max-context-length", "output-length-ratio", "corpus-cache"} {
 		resultFlagsExempt["estimate"][name] = resultFlagsExempt["replay"][name]
 	}
 }
 
-// reducedWorkload is the closed loop of one kind of client, reduced to the statistics the form
-// needs (SIM-28), from the specification's own length distributions.
+// reducedWorkload is the closed loop the reduced form answers, reduced to the statistics it
+// needs (SIM-28): the clients, the requests the frame measures, the laws of their lengths and,
+// when a trace states a warm-up phase before the measured one, that phase's own loop.
 type reducedWorkload struct {
 	clients, requests   int
 	prompt, output      workload.LengthLaw
 	promptSD, outputSD  float64
 	promptMean, outMean float64
 	promptQ, outputQ    []int
+	// generated is every request the source sends, those of a warm-up phase included; the Result
+	// counts them (DEV-9).
+	generated int
+	// warm is the closed loop of a warm-up phase that drains before the measured one, nil for none.
+	warm *warmPhase
 }
 
-// estimate is the evaluator of blis estimate.
+// warmPhase is a warm-up phase of a trace: copies of one request sent under a gate of clients,
+// whose prompt the engine already holds in its prefix cache, so each costs its decode steps.
+type warmPhase struct{ clients, requests, output int }
+
+// setLaws fills the length statistics from the two laws.
+func (w *reducedWorkload) setLaws(prompt, output workload.LengthLaw) {
+	w.prompt, w.output = prompt, output
+	w.promptMean, w.promptSD = prompt.Mean(), prompt.SD()
+	w.outMean, w.outputSD = output.Mean(), output.SD()
+	w.promptQ, w.outputQ = prompt.Quantiles(64), output.Quantiles(64)
+}
+
+// deployFacts are what a start-up hands the reduced evaluator about the deployment, the same for
+// every kind of source.
+type deployFacts struct {
+	config       cluster.DeploymentConfig
+	cs           *cluster.ClusterSimulator
+	gw           *llmd.Gateway
+	router       routerInputs
+	kvOffload    kvOffloadConfig
+	decodeOffl   kvOffloadConfig
+	lora         loraConfig
+	autoscalerUs float64
+	started      time.Time
+}
+
+func (s *inferenceSession) facts() deployFacts {
+	return deployFacts{s.config, s.cs, s.gw, s.router, s.kvOffloadCfg, s.decodeOffload, s.loraCfg, s.bundleAutoscalerIntervalUs, s.started}
+}
+
+func (s *replaySession) facts() deployFacts {
+	return deployFacts{s.config, s.cs, s.gw, s.router, s.kvOffloadCfg, kvOffloadConfig{}, s.loraCfg, 0, s.started}
+}
+
+// emitContext is what a source tells the Result about itself: the frame's generator, the run
+// controls, the request cap and the overrides it adds.
+type emitContext struct {
+	frame     frameGenerator
+	run       runControls
+	cap       int
+	overrides []sim.ScenarioOverride
+}
+
+// estimate is the evaluator of blis estimate for a generated source.
 func (s *inferenceSession) estimate() {
-	form, regime, path := result.FormTimed, "", ""
-	var red *reducedAnswer
-	if why := s.reducedBlocker(); why != "" {
-		regime = why
-	} else if w, why := s.reduceWorkload(); why != "" {
-		regime = why
-	} else if a, why := s.reduceEngine(w); why != "" {
-		regime = why
-	} else {
-		red = a
-		form = result.FormReduced
+	d := s.facts()
+	why := ""
+	var w *reducedWorkload
+	switch {
+	case simulationHorizon != math.MaxInt64:
+		why = "a horizon that ends the run"
+	case s.phaseGate != nil || len(s.spec.Phases) > 0:
+		why = "a phased workload"
+	default:
+		w, why = s.reduceWorkload()
 	}
-	if red != nil {
-		if why := red.timeoutRisk(s); why != "" {
-			regime, red, form = why, nil, result.FormTimed
+	ctx := emitContext{frame: runFrameGenerator(s.spec),
+		run: runControls{Load: runLoadOf(s.spec, nil), NumRequests: int(max(s.maxRequests, 1)), Seed: seed, Binding: runWorkloadBinding()},
+		cap: int(max(s.maxRequests, 0))}
+	if s.spec != nil && s.spec.Seed != seed {
+		ctx.overrides = append(ctx.overrides, sim.ScenarioOverride{Setting: "workload_seed", Scenario: fmt.Sprint(seed),
+			Run: fmt.Sprint(s.spec.Seed), Source: "--workload-spec (its seed: field; --seed not given)"})
+	}
+	if why == "" {
+		if why = d.estimateReduced(w, ctx); why == "" {
+			return
 		}
 	}
-	if red == nil {
-		path = "the instances' event loop, as run drives it, with no section for a request"
-		logrus.Infof("estimate: timed form (%s)", regime)
-		s.runLoop(&result.Evaluator{Command: "estimate", Form: form, Regime: regime, Path: path,
-			PerRequest: result.NoPerRequestStatement})
-		return
-	}
-	s.emitReduced(red)
+	logrus.Infof("estimate: timed form (%s)", why)
+	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why,
+		Path:       "the instances' event loop, as run drives it, with no section for a request",
+		PerRequest: result.NoPerRequestStatement})
 }
 
-// reducedBlocker names why the deployment is not one engine instance under the reduced form, or
-// "" when it is. The reduced form models one vLLM instance; every other regime is answered by the
-// timed form.
-func (s *inferenceSession) reducedBlocker() string {
+// estimate is the evaluator of blis estimate for a replayed trace.
+func (s *replaySession) estimate() {
+	d := s.facts()
+	var w *reducedWorkload
+	why := "a replayed source"
+	switch {
+	case s.agx != nil:
+		why = "an agentic corpus"
+	default:
+		w, why = s.reduceTrace()
+	}
+	if why == "" {
+		ctx := emitContext{frame: replayFrameGenerator(nil), run: replayRunControls(nil, s.traceData, s.allRequests, s.cs.Horizon()),
+			cap: len(s.allRequests)}
+		if why = d.estimateReduced(w, ctx); why == "" {
+			return
+		}
+	}
+	logrus.Infof("estimate: timed form (%s)", why)
+	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why,
+		Path:       "the instances' event loop, as replay drives it, with no section for a request",
+		PerRequest: result.NoPerRequestStatement})
+}
+
+// estimateReduced answers a reduced workload by the reduced form and writes the Result, or returns
+// why the reduced form does not answer it (the caller then answers by the timed form).
+func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string {
+	if why := d.blocker(); why != "" {
+		return why
+	}
+	a, why := d.reduceEngine(w)
+	if why != "" {
+		return why
+	}
+	if why := a.timeoutRisk(); why != "" {
+		return why
+	}
+	if h := d.cs.Horizon(); h < math.MaxInt64 && float64(h)/1e6 < a.start+a.res.Duration {
+		return "a horizon that ends the run before the form's predicted end"
+	}
+	d.emitReduced(a, ctx)
+	return ""
+}
+
+// blocker names why the deployment is not one engine instance the reduced form models, or "" when
+// it is. Every other regime is answered by the timed form.
+func (d deployFacts) blocker() string {
 	switch {
 	case scenarioEngine.Kind != engineKindVLLM:
 		return fmt.Sprintf("a %s engine: the reduced form models the vllm engine", scenarioEngine.Kind)
-	case s.config.NumInstances != 1 || len(s.cs.Instances()) != 1:
-		return fmt.Sprintf("%d instances behind the router", s.config.NumInstances)
-	case s.config.PrefillInstances+s.config.DecodeInstances+s.config.SharedInstances+s.config.EncodeInstances > 0 || kernelPDOpened != nil:
+	case d.config.NumInstances != 1 || len(d.cs.Instances()) != 1:
+		return fmt.Sprintf("%d instances behind the router", d.config.NumInstances)
+	case d.config.PrefillInstances+d.config.DecodeInstances+d.config.SharedInstances+d.config.EncodeInstances > 0 || kernelPDOpened != nil:
 		return "a disaggregated prefill and decode deployment"
 	case dataParallelism > 1:
 		return "a data-parallel group"
-	case s.kvOffloadCfg.Enabled || s.decodeOffload.Enabled:
+	case d.kvOffload.Enabled || d.decodeOffl.Enabled:
 		return "a KV offload tier"
-	case s.bundleAutoscalerIntervalUs > 0 || len(s.config.NodePools) > 0:
+	case d.autoscalerUs > 0 || len(d.config.NodePools) > 0:
 		return "an autoscaler or node pools"
-	case len(adapterIDsOf(s.loraCfg)) > 0:
+	case len(adapterIDsOf(d.lora)) > 0:
 		return "LoRA adapters"
 	case numSpeculativeTokens > 0:
 		return "speculative decoding"
 	case len(sloPriorityOverrides) > 0:
 		return "request priorities"
-	case simulationHorizon != math.MaxInt64:
-		return "a horizon that ends the run"
-	case s.phaseGate != nil || len(s.spec.Phases) > 0:
-		return "a phased workload"
 	}
 	return ""
 }
@@ -167,17 +262,99 @@ func (s *inferenceSession) reduceWorkload() (*reducedWorkload, string) {
 	if w.clients < 1 || len(sp.Cohorts) > 0 {
 		return nil, "no closed loop of clients"
 	}
-	var err error
-	if w.prompt, err = workload.LawOf(sp.Clients[0].InputDist); err != nil {
+	prompt, err := workload.LawOf(sp.Clients[0].InputDist)
+	if err != nil {
 		return nil, "a prompt distribution with no exact law: " + err.Error()
 	}
-	if w.output, err = workload.LawOf(sp.Clients[0].OutputDist); err != nil {
+	output, err := workload.LawOf(sp.Clients[0].OutputDist)
+	if err != nil {
 		return nil, "an output distribution with no exact law: " + err.Error()
 	}
 	w.requests = max(w.requests, w.clients)
-	w.promptMean, w.promptSD = w.prompt.Mean(), w.prompt.SD()
-	w.outMean, w.outputSD = w.output.Mean(), w.output.SD()
-	w.promptQ, w.outputQ = w.prompt.Quantiles(64), w.output.Quantiles(64)
+	w.generated = w.requests
+	w.setLaws(prompt, output)
+	return w, ""
+}
+
+// reduceTrace reduces a replayed trace to the statistics of one closed loop (SIM-28): it reads
+// every record. The measured requests are those of the trace's last phase (the whole trace when it
+// has none), sent by a closed loop of the clients the phase's gate, or a pool of concurrent
+// sessions, states; each is a one-round session. A trace phase before it is a warm-up of copies of
+// one request whose prompt the engine holds. Anything else (recorded arrivals, sessions with
+// rounds, a shared prefix, deadlines) the reduced form does not model.
+func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
+	tr := s.traceData
+	if len(tr.Records) == 0 {
+		return nil, "a trace with no record"
+	}
+	phases := tr.Header.Phases
+	w := &reducedWorkload{generated: len(tr.Records)}
+	last := ""
+	if len(phases) > 0 {
+		last = phases[len(phases)-1].Name
+		if len(phases) > 2 || phases[len(phases)-1].Concurrency <= 0 || phases[len(phases)-1].Start == "at" {
+			return nil, "a trace of phases that are not a warm-up and a gated measured phase"
+		}
+		w.clients = phases[len(phases)-1].Concurrency
+	}
+	switch s.cmd.Flag("session-mode").Value.String() {
+	case "closed-loop":
+		if replayConcurrentSessions <= 0 || len(phases) > 0 {
+			return nil, "sessions replayed with their own think times"
+		}
+		w.clients = replayConcurrentSessions
+	case "fixed":
+		if len(phases) == 0 {
+			return nil, "recorded arrival times"
+		}
+	default:
+		return nil, "a session mode the reduced form does not model"
+	}
+	var ins, outs, warmOuts []int
+	prefixed := 0
+	for _, r := range tr.Records {
+		switch {
+		case r.RoundIndex > 0 || r.ThinkTimeUs != nil && *r.ThinkTimeUs > 0:
+			return nil, "sessions with rounds"
+		case r.DeadlineUs > 0:
+			return nil, "requests with deadlines"
+		case r.TextTokens+r.ImageTokens+r.AudioTokens+r.VideoTokens > 0 && r.TextTokens != r.InputTokens:
+			return nil, "multimodal requests"
+		}
+		if string(r.Phase) != last {
+			if r.InputTokens != 0 || r.PrefixGroup == "" {
+				return nil, "a warm-up phase that is not copies of a cached request"
+			}
+			warmOuts = append(warmOuts, r.OutputTokens)
+			continue
+		}
+		if r.PrefixGroup != "" {
+			prefixed++
+		}
+		ins = append(ins, max(r.InputTokens, 1))
+		outs = append(outs, max(r.OutputTokens, 1))
+	}
+	if len(ins) == 0 {
+		return nil, "a trace with no measured request"
+	}
+	if prefixed*100 > len(ins) {
+		return nil, "requests that share a prefix"
+	}
+	w.requests = len(ins)
+	if replayTotalSessions > 0 && s.cmd.Flag("session-mode").Value.String() == "closed-loop" {
+		w.requests, w.generated = replayTotalSessions, replayTotalSessions
+	}
+	w.requests = max(w.requests, w.clients)
+	if len(warmOuts) > 0 {
+		o := warmOuts[0]
+		for _, x := range warmOuts {
+			if x != o {
+				return nil, "a warm-up phase of different requests"
+			}
+		}
+		w.warm = &warmPhase{clients: w.clients, requests: len(warmOuts), output: o}
+	}
+	w.setLaws(workload.LawOfSamples(ins), workload.LawOfSamples(outs))
 	return w, ""
 }
 
@@ -188,13 +365,15 @@ type reducedAnswer struct {
 	summary engine.ScheduleSummary
 	res     estimate.Result
 	pricer  *estimate.KernelPricer
+	// start is when the measured phase begins, after a warm-up that drains before it.
+	start float64
 }
 
 // reduceEngine reads the pool's plan and host facts from the adopted engine, asks the engine for
 // its summary of how it schedules the load (SIM-30), and solves the form. It returns a reason
 // when the engine offers no summary or the plan states something the form does not model.
-func (s *inferenceSession) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
-	inst := s.cs.Instances()[0]
+func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
+	inst := d.cs.Instances()[0]
 	drv := inst.Driver()
 	if drv == nil {
 		return nil, "an instance with no engine"
@@ -229,37 +408,49 @@ func (s *inferenceSession) reduceEngine(w *reducedWorkload) (*reducedAnswer, str
 	if err != nil {
 		return nil, "a host demand the cost model refuses: " + err.Error()
 	}
-	ld.PreEngine = float64(s.router.GatewayLatencyUs)/1e6 + (h.Total() - h.Service).Seconds()
+	ld.PreEngine = float64(d.router.GatewayLatencyUs)/1e6 + (h.Total() - h.Service).Seconds()
 	if q := hf.Plan.Host.Admission; q.Enabled() {
 		ld.AdmissionServers = q.Queues() * q.WorkersPerServer
 		ld.AdmissionService = h.Service.Seconds()
 	}
 	// The engine's own summary of how it schedules this load: closed-form where no cap binds, else
-	// its stub twin under a closed loop (SIM-30).
+	// its twin under a closed loop (SIM-30), with the host's delays the run's driver takes.
 	sum, err := sim.SummarizeEngine(drv.Engine(), engine.ClosedLoad{
 		Clients: w.clients, Requests: max(w.requests, 3*w.clients), PromptTokens: w.promptQ, OutputTokens: w.outputQ,
-		// The host's delays are the three numbers run's driver takes, so a KV-bound schedule that
-		// depends on how long a request is away from the engine is the run's.
-		Host: engine.HostDelays{QueueingUs: s.router.GatewayLatencyUs + h.Total().Microseconds(),
+		Host: engine.HostDelays{QueueingUs: d.router.GatewayLatencyUs + h.Total().Microseconds(),
 			OutputTokenUs: hf.OutputTokenProcessingTime, PostDecodeUs: hf.PostDecodeFixedOverhead}})
 	if err != nil {
 		return nil, "an engine with no schedule summary: " + err.Error()
 	}
 	logrus.Infof("estimate: the engine's pool %d tokens, max_num_seqs %d, max_num_batched_tokens %d", inst.TotalKvCapacityTokens(), hf.Plan.Batch.Requests, hf.Plan.Batch.Tokens)
 	logrus.Infof("estimate: engine summary %+v for %d clients (host delays: gateway %d us, host demand %v, token %d us, completion %d us)",
-		sum, w.clients, s.router.GatewayLatencyUs, h.Total(), hf.OutputTokenProcessingTime, hf.PostDecodeFixedOverhead)
+		sum, w.clients, d.router.GatewayLatencyUs, h.Total(), hf.OutputTokenProcessingTime, hf.PostDecodeFixedOverhead)
 	ld.Lockstep = w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0 && sum.Running >= float64(w.clients)*0.999
 	p := estimate.NewKernelPricer(func(reqs []kernel.ReqShape) int64 { return kernelOpened.StepTimeOfShapes(reqs) })
 	res, err := estimate.Solve(ld, p, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: true})
 	if err != nil {
 		return nil, "a load the reduced form refuses: " + err.Error()
 	}
-	return &reducedAnswer{w: w, load: ld, summary: sum, res: res, pricer: p}, ""
+	a := &reducedAnswer{w: w, load: ld, summary: sum, res: res, pricer: p}
+	if wp := w.warm; wp != nil {
+		// The warm-up copies hold their prompt in the prefix cache: a one-token prefill and the
+		// request's decode steps. The measured phase starts when it drains.
+		wl := ld
+		wl.Clients, wl.Requests = float64(wp.clients), float64(max(wp.requests, wp.clients))
+		wl.PromptMean, wl.PromptSD, wl.OutputMean, wl.OutputSD = 1, 0, float64(wp.output), 0
+		wl.Lockstep = false
+		wr, err := estimate.Solve(wl, p, estimate.Summary{})
+		if err != nil {
+			return nil, "a warm-up phase the reduced form refuses: " + err.Error()
+		}
+		a.start = wr.Duration
+	}
+	return a, ""
 }
 
 // timeoutRisk names why the answer may be wrong because requests would time out, which the
 // reduced form does not model: a request whose time in the system nears the deadline.
-func (a *reducedAnswer) timeoutRisk(s *inferenceSession) string {
+func (a *reducedAnswer) timeoutRisk() string {
 	if requestTimeoutSecs <= 0 {
 		return ""
 	}
@@ -281,15 +472,16 @@ var reducedFigures = map[string]bool{
 }
 
 // emitReduced writes the Result of the reduced form.
-func (s *inferenceSession) emitReduced(a *reducedAnswer) {
-	cs, w, r := s.cs, a.w, a.res
+func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
+	cs, w, r := d.cs, a.w, a.res
 	n := w.requests
 	step := r.State.Step
 	e2e := r.TTFTMean + (w.outMean-1)*step + a.load.CompletionHost
 	sum := sim.MeasuredSummary{}
 	sum.MeasuredCompletedRequests = n
 	sum.MeasuredWindowS = r.Duration
-	sum.WindowStartUs, sum.WindowEndUs = 0, int64(math.Round(r.Duration*1e6))
+	sum.WindowStartUs = int64(math.Round(a.start * 1e6))
+	sum.WindowEndUs = int64(math.Round((a.start + r.Duration) * 1e6))
 	sum.OutputThroughputTokS = float64(n) * w.outMean / r.Duration
 	sum.InputThroughputTokS = float64(n) * w.promptMean / r.Duration
 	sum.TTFTMeanMs, sum.TTFTP90Ms = r.TTFTMean*1e3, r.TTFTP90*1e3
@@ -311,24 +503,25 @@ func (s *inferenceSession) emitReduced(a *reducedAnswer) {
 		logrus.Fatalf("%v", err)
 	}
 	data := mustRunData()
-	p := postRun{cs: cs, gateway: s.gw, started: s.started, frame: runFrameGenerator(s.spec),
-		numRequestsCap: n, run: runControls{Load: runLoadOf(s.spec, nil), NumRequests: n, Seed: seed, Binding: runWorkloadBinding()}}
-	if s.spec != nil && s.spec.Seed != seed {
-		p.extraOverrides = append(p.extraOverrides, sim.ScenarioOverride{Setting: "workload_seed", Scenario: fmt.Sprint(seed),
-			Run: fmt.Sprint(s.spec.Seed), Source: "--workload-spec (its seed: field; --seed not given)"})
-	}
+	p := postRun{cs: cs, gateway: d.gw, started: d.started, frame: ctx.frame, numRequestsCap: ctx.cap, run: ctx.run,
+		extraOverrides: ctx.overrides}
 	in := p.inputs(docs, policy, files, nil, data)
-	m := sim.NewMetrics()
-	out := resultMetrics{Aggregated: m, Ledger: result.Requests{Generated: n, Completed: n},
+	out := resultMetrics{Aggregated: sim.NewMetrics(), Ledger: result.Requests{Generated: w.generated, Completed: w.generated},
 		Kernel:  kernelSection(kernelProvenance(kernelOpened, kernelPDOpened), memorySection(pooled(kernelOpened, kernelPDOpened), cs)),
 		ClockUs: sum.WindowEndUs, HorizonUs: cs.Horizon()}
 	res := buildResultFromSummary(in, out, sum)
-	res.Evaluator = &result.Evaluator{Command: "estimate", Form: result.FormReduced,
-		Regime: fmt.Sprintf("one %s instance under a closed loop of %d clients", scenarioEngine.Kind, w.clients),
+	stats := map[string]float64{"clients": float64(w.clients), "requests": float64(n),
+		"prompt_mean": w.promptMean, "prompt_sd": w.promptSD, "output_mean": w.outMean, "output_sd": w.outputSD}
+	regime := fmt.Sprintf("one %s instance under a closed loop of %d clients", scenarioEngine.Kind, w.clients)
+	if w.warm != nil {
+		stats["warmup_requests"] = float64(w.warm.requests)
+		regime += ", after a warm-up phase of cached copies of one request"
+	}
+	res.Window.Requests = n
+	res.Evaluator = &result.Evaluator{Command: "estimate", Form: result.FormReduced, Regime: regime,
 		Path: "the reduced queueing form of the pool (sim/estimate), priced by the pool's kernel; the engine's schedule summary " +
 			summaryKind(a.summary),
-		Statistics: map[string]float64{"clients": float64(w.clients), "requests": float64(n),
-			"prompt_mean": w.promptMean, "prompt_sd": w.promptSD, "output_mean": w.outMean, "output_sd": w.outputSD},
+		Statistics: stats,
 		Summary: map[string]float64{"running": a.summary.Running, "waiting": a.summary.Waiting,
 			"preemptions_per_request": a.summary.PreemptionsPer},
 		PerRequest: result.NoPerRequestStatement}
@@ -346,7 +539,7 @@ func summaryKind(s engine.ScheduleSummary) string {
 	if s.ClosedForm {
 		return "was stated in closed form (no cap binds)"
 	}
-	return "was measured on the engine's stub twin under the closed loop"
+	return "was measured on the engine's twin under the closed loop"
 }
 
 // buildResultFromSummary is buildResult for a command that has a measured summary and no metrics
@@ -359,14 +552,4 @@ func buildResultFromSummary(in resultInputs, out resultMetrics, sum sim.Measured
 		}
 	}
 	return r
-}
-
-// estimate is the evaluator of blis estimate for a replayed trace. The reduced form reads a trace
-// by its statistics (SIM-28); until it does, a trace is answered by the timed form: the replay
-// event loop with no section for a request, which answers what replay answers.
-func (s *replaySession) estimate() {
-	logrus.Infof("estimate: timed form (a replayed trace)")
-	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: "a replayed trace",
-		Path:       "the instances' event loop, as replay drives it, with no section for a request",
-		PerRequest: result.NoPerRequestStatement})
 }

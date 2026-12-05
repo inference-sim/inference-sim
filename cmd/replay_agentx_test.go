@@ -51,7 +51,7 @@ func runAgentXReplay(t *testing.T, args ...string) (stdout, file []byte) {
 	catalogDir := setupKernelTestFixtures(t)
 	testCmd := &cobra.Command{}
 	registerSimConfigFlags(testCmd)
-	registerAgentXReplayFlags(testCmd)
+	registerAgentXReplayFlags(testCmd, false)
 	testCmd.Flags().StringVar(&traceHeaderPath, "trace-header", "", "")
 	testCmd.Flags().StringVar(&traceDataPath, "trace-data", "", "")
 	testCmd.Flags().StringVar(&replaySessionMode, "session-mode", "fixed", "")

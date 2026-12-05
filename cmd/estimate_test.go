@@ -270,8 +270,8 @@ func TestEstimateOfATraceAnswersWhatReplayAnswers(t *testing.T) {
 	}
 	args := []string{"--scenario", estDenseScenario, "--trace-header", prefix + ".yaml", "--trace-data", prefix + ".csv"}
 	rep, est := legResult(t, "replay", args), legResult(t, "estimate", args)
-	if ev := est.Evaluator; ev == nil || ev.Form != result.FormTimed || !strings.Contains(ev.Regime, "trace") {
-		t.Fatalf("a trace is answered by the timed form, naming it: %+v", ev)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormTimed || !strings.Contains(ev.Regime, "arrival") {
+		t.Fatalf("a trace of recorded arrivals is answered by the timed form, naming why: %+v", ev)
 	}
 	if est.RequestRows != nil || len(rep.RequestRows) == 0 {
 		t.Errorf("rows: estimate %d, replay %d", len(est.RequestRows), len(rep.RequestRows))
@@ -299,5 +299,120 @@ func TestEstimateRefusesTheSourcesItDoesNotTake(t *testing.T) {
 	_, errs, err := blisLeg(t, "estimate", both...)
 	if err == nil || !strings.Contains(errs, errTwoSources.Error()) {
 		t.Errorf("a generated source and a trace are two sources: err %v\n%s", err, errs)
+	}
+}
+
+// writePhasedTrace writes a trace in the shape of a benchmark client's: a warm-up phase of
+// copies of request 0 (its prompt in the prefix cache) under a gate of conc, then the measured
+// phase under the same gate, requests of varied lengths.
+func writePhasedTrace(t *testing.T, conc, n int, primed bool) (header, data string) {
+	t.Helper()
+	dir := t.TempDir()
+	cols := "request_id,client_id,tenant_id,slo_class,session_id,round_index,prefix_group,prefix_length,streaming,input_tokens,output_tokens," +
+		"text_tokens,image_tokens,audio_tokens,video_tokens,reason_ratio,model,deadline_us,arrival_time_us,first_chunk_time_us,last_chunk_time_us,status,think_time_us,phase\n"
+	var b strings.Builder
+	b.WriteString(cols)
+	row := func(id, session, group string, plen, in, out int, phase string) {
+		fmt.Fprintf(&b, "%s,bench,,,%s,0,%s,%d,true,%d,%d,0,0,0,0,0,,0,0,0,0,ok,,%s\n", id, session, group, plen, in, out, phase)
+	}
+	in := func(i int) int { return 400 + 17*(i%11) }
+	out := func(i int) int { return 40 + 3*(i%7) }
+	h := "trace_version: 4\ntime_unit: microseconds\nmode: generated\n"
+	if primed {
+		h += fmt.Sprintf("phases:\n  - name: warmup\n    concurrency: %d\n  - name: main\n    start: after_drain\n    concurrency: %d\n", conc, conc)
+		for j := 0; j < 2*conc; j++ {
+			row(fmt.Sprint(n+j), fmt.Sprintf("warmup-%d", j), "p0", in(0), 0, out(0), "warmup")
+		}
+	}
+	for i := 0; i < n; i++ {
+		phase := ""
+		if primed {
+			phase = "main"
+		}
+		row(fmt.Sprint(i), fmt.Sprintf("main-%d", i), "", 0, in(i), out(i), phase)
+	}
+	header, data = dir+"/t.yaml", dir+"/t.csv"
+	if err := os.WriteFile(header, []byte(h), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(data, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return header, data
+}
+
+// SIM-28 and DEV-16 for a trace: a benchmark client's trace (a closed loop of one-round sessions,
+// with or without a warm-up phase before the measured one) is read by its statistics and answered
+// by the reduced form, whose throughput and decode time agree with replay's within a few percent.
+func TestEstimateReadsATraceByItsStatistics(t *testing.T) {
+	for _, primed := range []bool{false, true} {
+		h, d := writePhasedTrace(t, 8, 160, primed)
+		mode := []string{"--session-mode", "closed-loop", "--concurrent-sessions", "8", "--total-sessions", "160"}
+		if primed {
+			mode = []string{"--session-mode", "fixed"}
+		}
+		args := append([]string{"--scenario", estDenseScenario, "--trace-header", h, "--trace-data", d}, mode...)
+		rep, est := legResult(t, "replay", args), legResult(t, "estimate", args)
+		ev := est.Evaluator
+		if ev == nil || ev.Form != result.FormReduced || ev.Statistics["requests"] != 160 {
+			t.Fatalf("primed=%v: a closed-loop trace is answered by the reduced form from its 160 measured requests: %+v", primed, ev)
+		}
+		if est.RequestRows != nil || est.Requests.Generated != rep.Requests.Generated {
+			t.Errorf("primed=%v: estimate counts %d requests, replay %d (a warm-up phase's are requests too)", primed, est.Requests.Generated, rep.Requests.Generated)
+		}
+		for _, id := range []string{"output_tok_s", "request_throughput", "tpot_mean_ms", "e2e_mean_ms"} {
+			a, b := estFigure(t, rep, id), estFigure(t, est, id)
+			if math.Abs(b/a-1) > 0.10 {
+				t.Errorf("primed=%v: %s is %.3f by estimate and %.3f by replay (more than 10 percent apart)", primed, id, b, a)
+			}
+		}
+		if primed && est.Window.StartUs <= 0 {
+			t.Errorf("the measured phase starts after the warm-up drains, got window start %d", est.Window.StartUs)
+		}
+		// Shuffling the file's records changes no statistic (SIM-28): the same Result either way.
+		reversed := reverseRecords(t, d)
+		args2 := append([]string{"--scenario", estDenseScenario, "--trace-header", h, "--trace-data", reversed}, mode...)
+		if a, b := asJSON(t, est.Evaluator.Statistics), asJSON(t, legResult(t, "estimate", args2).Evaluator.Statistics); a != b {
+			t.Errorf("primed=%v: the statistics depend on the order of the records:\n%s\n%s", primed, a, b)
+		}
+	}
+}
+
+// reverseRecords writes the data file with its records in the opposite order.
+func reverseRecords(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	out := []string{lines[0]}
+	for i := len(lines) - 1; i >= 1; i-- {
+		out = append(out, lines[i])
+	}
+	p := path + ".rev.csv"
+	if err := os.WriteFile(p, []byte(strings.Join(out, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// SIM-24: estimate takes the agentic corpus replay takes, and answers it by replay's own event
+// loop until the reduced form reads such a source, so its aggregates are replay's.
+func TestEstimateTakesAnAgenticCorpusAndAnswersItByTheTimedForm(t *testing.T) {
+	args := []string{"--scenarios", "../testdata/scenarios", "--scenario", "deepseek-v4.1-flash-h100-tp8-dspark5.yaml",
+		"--speculative-acceptance-rate", "0.502", "--agentic-scenario", "inferencex-agentx-mvp", "--corpus", agentXSlice,
+		"--corpus-sha256", agentXSliceSHA(t), "--benchmark-duration", "900s", "--concurrency", "3", "--max-context-length", "max_model_len"}
+	rep, est := legResult(t, "replay", args), legResult(t, "estimate", args)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormTimed || !strings.Contains(ev.Regime, "agentic") {
+		t.Fatalf("an agentic corpus is answered by the timed form, naming it: %+v", est.Evaluator)
+	}
+	if est.RequestRows != nil || len(rep.RequestRows) == 0 {
+		t.Errorf("rows: estimate %d, replay %d", len(est.RequestRows), len(rep.RequestRows))
+	}
+	for id, f := range est.Metrics {
+		if want := rep.Metrics[id].Value; math.Abs(f.Value-want) > 1e-9*math.Max(1, math.Abs(want)) {
+			t.Errorf("%s: estimate %g, replay %g", id, f.Value, want)
+		}
 	}
 }

@@ -169,3 +169,22 @@ func lawFromCDF(cdf func(float64) float64, lo, hi int, clampFirst bool) (LengthL
 }
 
 func stdNormalCDF(z float64) float64 { return 0.5 * math.Erfc(-z/math.Sqrt2) }
+
+// LawOfSamples is the law of the lengths a trace records: each distinct length with the share of
+// the records that have it. A trace is read whole, every record, so its law is exact for the trace
+// and does not depend on the order of its records.
+func LawOfSamples(lengths []int) LengthLaw {
+	count := map[int]int{}
+	for _, v := range lengths {
+		count[max(v, 1)]++
+	}
+	l := LengthLaw{}
+	for v := range count {
+		l.Values = append(l.Values, v)
+	}
+	sort.Ints(l.Values)
+	for _, v := range l.Values {
+		l.Probs = append(l.Probs, float64(count[v])/float64(len(lengths)))
+	}
+	return l
+}

@@ -111,6 +111,10 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	if srcErr != nil {
 		logrus.Fatalf("%v", srcErr)
 	}
+	if command == "estimate" && kind == sourceAgentic {
+		// estimate's one --workload-spec and --concurrency state the agentic replay's too
+		agxWorkloadSpec, agxConcurrency = workloadSpecPath, concurrency
+	}
 	if command == "estimate" && cmd.Flags().Changed("think-time-ms") {
 		replayThinkTimeMs = thinkTimeMs // estimate's one --think-time-ms states a trace's too
 	}
@@ -800,7 +804,7 @@ func init() {
 
 	// Saturation trace flags (#1516): --detectors + --saturation-report.
 	registerDetectorFlags(replayCmd)
-	registerAgentXReplayFlags(replayCmd)
+	registerAgentXReplayFlags(replayCmd, false)
 	// The Result document's encoding, file and summary view (#1871).
 	registerResultFlags(replayCmd)
 

@@ -30,7 +30,7 @@ const (
 var acceptedSources = map[string][]workloadSourceKind{
 	"run":      {sourceGenerated},
 	"replay":   {sourceTrace, sourceAgentic},
-	"estimate": {sourceGenerated, sourceTrace},
+	"estimate": {sourceGenerated, sourceTrace, sourceAgentic},
 }
 
 // namedSource is one source an input names, with the options that name it.
@@ -109,13 +109,22 @@ func namedSources(cmd *cobra.Command, command string) []namedSource {
 	}
 	switch command {
 	case "estimate":
-		// estimate takes run's generated clients and replay's trace; its one --workload-spec is a
-		// generated specification (an agentic descriptor is replay's, which estimate does not take yet).
+		// estimate takes run's generated clients, replay's trace and replay's agentic corpus. Its one
+		// --workload-spec is a generated specification, or an agentic descriptor when the document is
+		// one; its --concurrency is the generated clients', or the agentic replay's lanes.
 		add(sourceTrace, changed("trace-header", "trace-data"))
+		var agentic []string
+		if agxScenarioFlag != "" {
+			agentic = append(agentic, "--agentic-scenario")
+		}
+		if workloadSpecPath != "" && specIsReplayDocument(workloadSpecPath) {
+			agentic = append(agentic, "--workload-spec "+workloadSpecPath)
+		}
+		add(sourceAgentic, agentic)
 		switch {
-		case workloadSpecPath != "" && specIsReplayDocument(workloadSpecPath):
-			add(sourceAgentic, []string{"--workload-spec " + workloadSpecPath})
-		case len(out) == 0 || len(changed("workload-spec", "workload", "rate", "concurrency")) > 0:
+		case len(out) == 0 || (len(changed("workload-spec")) > 0 && !specIsReplayDocument(workloadSpecPath)) || len(changed("workload", "rate")) > 0 ||
+			(len(changed("concurrency")) > 0 && !hasKind(out, sourceAgentic)):
+			// --concurrency is an agentic replay's lane count when the source is one
 			out = append(out, namedSource{kind: sourceGenerated, given: generatedOptions(cmd)})
 		}
 	case "run":
@@ -181,6 +190,16 @@ func specHasKey(path string, keys []string) bool {
 	}
 	for _, k := range keys {
 		if _, ok := doc[k]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// hasKind reports whether a source of kind k is among the named ones.
+func hasKind(named []namedSource, k workloadSourceKind) bool {
+	for _, n := range named {
+		if n.kind == k {
 			return true
 		}
 	}
