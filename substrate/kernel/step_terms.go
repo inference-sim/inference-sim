@@ -205,6 +205,16 @@ func (k *Kernel) gatherShards(g price.PlannedGather) int {
 	return max(k.layout.TP, 1)
 }
 
+// recurrentHeadShare is the share of a recurrent layer's heads one rank runs: 1/tp, or one head's
+// share where tp exceeds the head count. A layer that states no head count is run whole.
+func (k *Kernel) recurrentHeadShare(l *price.PlannedLayer) float64 {
+	h := float64(l.RecurrentHeads)
+	if h <= 0 {
+		return 1
+	}
+	return math.Max(h/k.tp, 1) / h
+}
+
 // recurrentSeconds is one recurrent layer's mixer time this step, decode rows and prefill
 // tokens each at their own phase's form.
 //
@@ -221,7 +231,10 @@ func (k *Kernel) recurrentSeconds(l *price.PlannedLayer, s *stepShape) float64 {
 	var t float64
 	if s.decodeTokens > 0 {
 		if fr, ok := k.recurrent[l.RecurrentKind]; ok {
-			t += fr.floor.Seconds() + float64(s.decodeTokens)/fr.rate
+			// The decode pair is fitted at the model's own head count, and the scan's time past its
+			// floor is proportional to the heads it runs; a rank runs its tp-th share of them (a head
+			// is never split), as recurrentRankBytes holds its share of the state.
+			t += fr.floor.Seconds() + float64(s.decodeTokens)/fr.rate*k.recurrentHeadShare(l)
 		}
 	}
 	if s.prefillTokens <= 0 {
