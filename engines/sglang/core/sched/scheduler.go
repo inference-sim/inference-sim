@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
+	"github.com/inference-sim/inference-sim/engines/sglang/core/hicache"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
@@ -103,6 +104,9 @@ type Config struct {
 	// HiCache is the hierarchical cache (--enable-hierarchical-cache) or a host KV tier of the pool's
 	// deployment being on. Neither is modelled at this pin: the scheduler refuses it.
 	HiCache bool `json:"hicache,omitempty"`
+	// Host is the host tier's settings when HiCache is on and the engine runs it (core/hicache); nil
+	// builds a scheduler over a tree the caller gives, which must itself have a host tier.
+	Host *hicache.TierConfig `json:"host_tier,omitempty"`
 	// Mamba is the recurrent-state settings of a hybrid model; nil is a model with none.
 	Mamba *MambaConfig `json:"mamba,omitempty"`
 	// MambaChunkGrid is mamba_prefill_chunk_grid (schedule_policy.py:1031): the grid a truncated prefill cut

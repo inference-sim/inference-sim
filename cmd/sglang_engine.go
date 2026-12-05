@@ -130,11 +130,15 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	if !known || ctx <= 0 {
 		return sglangengine.Pool{}, fmt.Errorf("sglang engine: the model graph states no context window and the engine block no context_length (inference-sim/inference-sim#2344)")
 	}
+	hostTier, err := sglangHostTier(in.Deployment.PoolOffload(in.PoolIndex), in.Deployment.Pools[in.PoolIndex].Parallel)
+	if err != nil {
+		return sglangengine.Pool{}, err
+	}
 	pool := sglangengine.Pool{
 		Kernel: k, Chip: chip, Model: facts, Args: args,
 		PreModelLoadGiB: preLoad,
 		ContextLen:      ctx, VocabSize: in.Model.Global.VocabSize, Graph: in.Model,
-		HostKVTier: hostKVTier(in.Deployment.PoolOffload(in.PoolIndex)),
+		HostTier: hostTier,
 		// The catalog carries no tokenizer. The simulator assigns each request its output and ends
 		// it at the script's end (engine.Request.Output), so the end-of-sequence id is one no script
 		// holds: the first id past the vocabulary.
@@ -378,9 +382,19 @@ func sglangResolutions(dep deployment.Deployment) []result.Resolution {
 	return out
 }
 
-// hostKVTier reports whether a pool's offload block names a tier below HBM: HiCache's host tier, which
-// the SGLang engine does not model at this release and refuses by name.
-func hostKVTier(o *deployment.Offload) bool { return o != nil && len(o.Tiers) > 0 }
+// sglangHostTier is the host KV tier a pool's offload block names: HiCache's host tier, whose pool the
+// tier's bytes size. A block that names no tier is none; one that names several is refused, since SGLang's
+// host pool is one memory.
+func sglangHostTier(o *deployment.Offload, par deployment.Parallelism) (*sglangengine.HostTier, error) {
+	if o == nil || len(o.Tiers) == 0 {
+		return nil, nil
+	}
+	if len(o.Tiers) > 1 {
+		return nil, fmt.Errorf("sglang engine: the offload block names %d tiers, and HiCache's host tier is one memory (inference-sim/inference-sim#2342 holds the storage tiers below it)", len(o.Tiers))
+	}
+	t := o.Tiers[0]
+	return &sglangengine.HostTier{Device: t.Device, Bytes: t.Bytes, Ranks: max(par.TP, 1) * max(par.PP, 1)}, nil
+}
 
 // sglangHostDemand is the Environment of an SGLang engine in the host: it answers what a request
 // asks of the admission queue from the pool's SGLang kernel, whose host coefficients are keyed by

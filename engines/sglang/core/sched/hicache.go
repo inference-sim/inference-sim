@@ -16,14 +16,14 @@ import (
 //     of every get_next_batch_to_run.
 //   - ReadyToLoadHostCache is ready_to_load_host_cache (unified_radix_cache.py:4722@c4af57ff), called
 //     as a prefill batch is built (scheduler.py:5013-5020); -1 when no load-back is queued.
-//   - InitLoadBack is init_load_back (unified_radix_cache.py:4549-4600@c4af57ff), called at
+//   - InitLoadBackFor is init_load_back (unified_radix_cache.py:4549-4600@c4af57ff), called at
 //     admission (schedule_policy.py:2208-2214): the tokens loaded and the device anchor after it.
 //   - FlushPendingBackups is BasePrefixCache's, called after a result is processed
 //     (scheduler.py:5982).
 type HostCache interface {
 	CheckHicacheEvents()
 	ReadyToLoadHostCache() (int, error)
-	InitLoadBack(bestMatch cache.NodeID, hostHit int, req *cache.Req) (loaded int, anchor cache.NodeID)
+	InitLoadBackFor(bestMatch cache.NodeID, hostHit int, req *cache.Req) (loaded int, anchor cache.NodeID)
 }
 
 // hostCache is the scheduler's host tier, or nil for a device-only tree.

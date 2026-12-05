@@ -59,6 +59,11 @@ func resolveDecodeKVOffloadConfig() kvOffloadConfig {
 }
 
 func resolveOffloadBlock(o *deployment.Offload) kvOffloadConfig {
+	if scenarioEngine.Kind == engineKindSGLang {
+		// SGLang's host tier is HiCache's, which the SGLang engine sizes and runs itself
+		// (sglangHostTier): the vLLM offload connector's tiers, sizing and pricing are not it.
+		return kvOffloadConfig{}
+	}
 	cfg, err := build.ResolveKVOffloadConfig(kernelScenario, o, "", blockSizeTokens, mustRunData())
 	if err != nil {
 		logrus.Fatalf("%v", err)
