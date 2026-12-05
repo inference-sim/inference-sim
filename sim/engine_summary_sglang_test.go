@@ -202,3 +202,17 @@ func TestSGLangClosedFormOfAStaticBatchAndItsRefusals(t *testing.T) {
 		t.Errorf("a request longer than the context length: declined on %q", why)
 	}
 }
+
+// SGLang's disaggregation_mode of a colocated server is the string "null" (server_args), not empty: it is
+// not a disaggregated pair, and the closed form must not decline on it.
+func TestSGLangClosedFormDoesNotTreatNullDisaggregationAsAPair(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 12, Requests: 96, PromptTokens: []int{100}, OutputTokens: []int{150}}
+	for _, mode := range []string{"", "null"} {
+		cfg := sglangConfig(200000, 8)
+		cfg.DisaggregationMode = mode
+		s, err := SummarizeEngine(sglangEngineOf(t, cfg, 100), l)
+		if err != nil || !s.ClosedForm {
+			t.Errorf("disaggregation_mode %q: %+v (%v), want the closed form", mode, s, err)
+		}
+	}
+}
