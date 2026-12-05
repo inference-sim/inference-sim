@@ -137,7 +137,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		for _, r := range prefilling {
 			take(r)
 		}
-		for len(waiting) > 0 && waiting[0].arrive <= admitBy && float64(len(running)+len(chunks)-len(prefilling)) < R && left >= 1 {
+		for len(waiting) > 0 && waiting[0].arrive <= admitBy && float64(len(running)) < R && left >= 1 {
 			r := waiting[0]
 			waiting = waiting[1:]
 			running = append(running, r)
@@ -235,3 +235,4 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 	res.State.Lambda = l.Requests / res.Duration
 	return res, true
 }
+

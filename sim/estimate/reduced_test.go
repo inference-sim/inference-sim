@@ -224,3 +224,21 @@ func TestSteadyTTFTSpreadsWithTheSharedPrefillPath(t *testing.T) {
 		t.Fatalf("p90 TTFT %g, steady mean %g: no spread", r.TTFTP90, steady)
 	}
 }
+
+// A running bound below the clients holds: with identical requests and a constant step the engine runs the
+// bound's requests and the others wait, so the cohort form's mean decode batch is the bound's (each new
+// admission counted once against it), not half of it.
+func TestTheCohortFormFillsARunningBoundBelowTheClients(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests, l.PromptMean, l.OutputMean, l.Identical = 24, 240, 100, 30, true
+	r, err := Solve(l, constPricer(0.01), Summary{Running: 6, Given: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Cohort {
+		t.Fatalf("identical requests were not answered by the cohort form")
+	}
+	if r.State.M < 5.4 || r.State.M > 6+1e-9 {
+		t.Errorf("mean decode batch %.3f under a running bound of 6 and 24 clients, want 6", r.State.M)
+	}
+}

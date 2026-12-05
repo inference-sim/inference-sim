@@ -708,3 +708,46 @@ coefficients:
 		}
 	}
 }
+
+// scenarioWithMaxNumSeqs is a copy of the example scenario with its running bound set.
+func scenarioWithMaxNumSeqs(t *testing.T, bound int) (dir, name string) {
+	t.Helper()
+	b, err := os.ReadFile("../examplescenarios/" + estDenseScenario)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir = t.TempDir()
+	name = "bounded.yaml"
+	if !strings.Contains(string(b), "max_num_seqs: 256") {
+		t.Fatal("the example scenario states no max_num_seqs: 256 to replace")
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(strings.Replace(string(b), "max_num_seqs: 256", "max_num_seqs: "+strconv.Itoa(bound), 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir, name
+}
+
+// A running bound below the clients (the others wait in the engine's queue) is run's within a few percent for a
+// loop of identical requests: estimate said the loop held no cap, ran the bound's requests at the pace of the
+// clients' (eight running of 32 clients with 17,000-token prompts: throughput -21 percent, time to first token +26).
+func TestEstimateHoldsARunningBoundBelowTheClients(t *testing.T) {
+	for _, tc := range []struct {
+		bound         int
+		prompt, out   string
+		clients, reqs string
+	}{{8, "17000", "20", "32", "96"}, {8, "1000", "100", "32", "256"}, {4, "1000", "100", "32", "256"}} {
+		dir, name := scenarioWithMaxNumSeqs(t, tc.bound)
+		args := []string{"--scenarios", dir, "--scenario", name, "--concurrency", tc.clients, "--num-requests", tc.reqs,
+			"--prompt-tokens=" + tc.prompt, "--prompt-tokens-stdev=0", "--prompt-tokens-min=" + tc.prompt, "--prompt-tokens-max=" + tc.prompt,
+			"--output-tokens=" + tc.out, "--output-tokens-stdev=0", "--output-tokens-min=" + tc.out, "--output-tokens-max=" + tc.out}
+		run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+		if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
+			t.Fatalf("bound %d, %s tokens: the reduced form answers the loop: %+v", tc.bound, tc.prompt, est.Evaluator)
+		}
+		for _, id := range []string{"ttft_mean_ms", "tpot_mean_ms", "request_throughput"} {
+			if a, b := estFigure(t, run, id), estFigure(t, est, id); math.Abs(b/a-1) > 0.05 {
+				t.Errorf("max_num_seqs %d, %s-token prompts: %s estimate %.4g, run %.4g (%+.1f percent, more than 5 percent apart)", tc.bound, tc.prompt, id, b, a, 100*(b/a-1))
+			}
+		}
+	}
+}

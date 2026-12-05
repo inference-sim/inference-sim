@@ -54,6 +54,10 @@ type Load struct {
 	// from the workload's own law and the engine's summary, which are exact. Each generation is
 	// then the start-up wave, and the decode batch is the whole of the clients for the decode steps.
 	Lockstep bool
+	// Identical says every request has the same lengths (no spread) and nothing is preempted, whatever the running
+	// set: the loop is deterministic, and the cohort form can run it step by step, including a running bound below
+	// the clients (the others wait in the engine's queue). Lockstep implies it.
+	Identical bool
 	// Budget is the engine's own answer to how many prompt tokens a step carries when m requests
 	// decode (engine.PrefillRule, read from its scheduler); nil is the token budget less the decoding
 	// requests' tokens, which is vLLM's rule and what the engine states for it.
@@ -294,7 +298,7 @@ func Solve(l Load, p Pricer, s Summary) (Result, error) {
 	if l.lockstepHolds() && !l.Ablate.NoWave {
 		return l.lockstep(p, st), nil
 	}
-	if l.Lockstep && !l.Ablate.NoWave && !l.Ablate.NoCohort {
+	if (l.Lockstep || l.Identical) && !l.Ablate.NoWave && !l.Ablate.NoCohort {
 		if r, ok := l.cohort(p, st); ok {
 			return r, nil
 		}

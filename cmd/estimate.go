@@ -502,7 +502,8 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	}
 	logrus.Infof("estimate: engine summary %+v for %d clients (host delays: gateway %d us, host demand %v, token %d us, completion %d us)",
 		sum, w.clients, d.router.GatewayLatencyUs, h.Total(), hf.OutputTokenProcessingTime, hf.PostDecodeFixedOverhead)
-	ld.Lockstep = !abl.noSummary && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0 && sum.Running >= float64(w.clients)*0.95
+	ld.Identical = !abl.noSummary && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0
+	ld.Lockstep = ld.Identical && sum.Running >= float64(w.clients)*0.95
 	// The prompt tokens a step carries, and whether decoding requests ride in it, are the engine's
 	// own (engine.PrefillRule, read from its scheduler), asked on a grid of decode batches and
 	// interpolated: no scheduler rule is written here (SIM-30).
@@ -694,7 +695,7 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 // summaryKind says how the engine's summary was made, for the Result's path.
 func summaryKind(s engine.ScheduleSummary) string {
 	if s.ClosedForm {
-		return "was stated in closed form (no cap binds)"
+		return "was stated in closed form (the engine proves the running set is its request bound or the clients, and nothing preempts)"
 	}
 	return "was measured on the engine's twin under the closed loop"
 }
