@@ -7,7 +7,9 @@ package config
 
 // Muse Spark (MuseSparkForConditionalGeneration): its launch defaults and its model override.
 
-func (r *resolver) isMuseSpark() bool { return r.model.Architecture == "MuseSparkForConditionalGeneration" }
+func (r *resolver) isMuseSpark() bool {
+	return r.model.Architecture == "MuseSparkForConditionalGeneration"
+}
 
 // applyMuseSparkLaunchDefaults is apply_muse_spark_env_defaults (muse_spark_hook.py:37-75), which
 // runs before the CUDA-graph and memory steps, and _apply_muse_spark_launch_defaults (:78-130).
