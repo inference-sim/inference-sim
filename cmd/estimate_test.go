@@ -581,3 +581,22 @@ func TestEstimateStatesTheStaticBatchMaximumTimeToFirstToken(t *testing.T) {
 		t.Errorf("the batch's maximum time to first token: estimate %.4g ms, run %.4g ms (more than 35 percent apart)", got, maxTTFT)
 	}
 }
+
+// A closed loop of identical requests whose prompts exceed the token budget a few times over (64 clients
+// of 7,000-token prompts and 256-token outputs: the cohorts overlap and the arrivals come in bursts) is
+// run's within a few percent in time to first token, time per token and throughput. The Poisson steady
+// state read 9 percent high in TPOT, 12 low in throughput and 28 low in TTFT here; the cohort form runs the loop
+// at the grain of a step.
+func TestEstimateAnswersACohortLoopNearRun(t *testing.T) {
+	args := append([]string{"--scenarios", "../examplescenarios", "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml", "--concurrency", "64", "--num-requests", "512"},
+		strings.Fields("--prompt-tokens=7000 --prompt-tokens-stdev=0 --prompt-tokens-min=7000 --prompt-tokens-max=7000 --output-tokens=256 --output-tokens-stdev=0 --output-tokens-min=256 --output-tokens-max=256")...)
+	run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
+		t.Fatalf("the loop is answered by the reduced form: %+v", est.Evaluator)
+	}
+	for _, id := range []string{"ttft_mean_ms", "tpot_mean_ms", "output_tok_s"} {
+		if a, b := estFigure(t, run, id), estFigure(t, est, id); math.Abs(b/a-1) > 0.05 {
+			t.Errorf("%s: estimate %.4g, run %.4g (%+.1f percent, more than 5 percent apart)", id, b, a, 100*(b/a-1))
+		}
+	}
+}

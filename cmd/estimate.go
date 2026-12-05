@@ -70,7 +70,7 @@ func init() {
 	refuseRemovedFlags(estimateCmd)
 	// A research switch, not a way to choose the form: it removes parts of the design to measure what each
 	// is worth, it is hidden, and the Result names it in the evaluator section when it is set.
-	estimateCmd.Flags().StringVar(&estimateAblation, ablationFlag, "", "research switch: comma-separated parts of the design to remove (no-summary, no-station, no-wave, no-host-lag, fitted-law); the Result names them")
+	estimateCmd.Flags().StringVar(&estimateAblation, "estimate-ablation", "", "research switch: comma-separated parts of the design to remove (no-summary, no-station, no-wave, no-host-lag, fitted-law); the Result names them")
 	_ = estimateCmd.Flags().MarkHidden(ablationFlag)
 	rootCmd.AddCommand(estimateCmd)
 	// The flags estimate does not record as overrides are run's, less the replications it has not.
@@ -388,7 +388,7 @@ func ablationList() string {
 	return os.Getenv(ablationEnv)
 }
 
-type ablations struct{ noSummary, noStation, noWave, noHostLag, fittedLaw bool }
+type ablations struct{ noSummary, noStation, noWave, noHostLag, noCohort, fittedLaw bool }
 
 func ablationsOfEnv() ablations {
 	var a ablations
@@ -403,10 +403,12 @@ func ablationsOfEnv() ablations {
 			a.noWave = true
 		case "no-host-lag":
 			a.noHostLag = true
+		case "no-cohort":
+			a.noCohort = true
 		case "fitted-law":
 			a.fittedLaw = true
 		default:
-			logrus.Fatalf("--%s (or %s): %q is not an ablation (no-summary, no-station, no-wave, no-host-lag, fitted-law)", ablationFlag, ablationEnv, f)
+			logrus.Fatalf("--%s (or %s): %q is not an ablation (no-summary, no-station, no-wave, no-host-lag, no-cohort, fitted-law)", ablationFlag, ablationEnv, f)
 		}
 	}
 	return a
@@ -528,7 +530,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	}
 	ld.Budget = func(m float64) float64 { return interpolate(grid, tok, m) }
 	ld.NoMix = !mixes
-	ld.Ablate = estimate.Ablation{NoStation: abl.noStation, NoWave: abl.noWave, NoHostLag: abl.noHostLag}
+	ld.Ablate = estimate.Ablation{NoStation: abl.noStation, NoWave: abl.noWave, NoHostLag: abl.noHostLag, NoCohort: abl.noCohort}
 	// A vLLM pool is priced by its kernel; any other engine by its own step price (engine.StepPricer, read
 	// from a priced twin), so the evaluator holds no cost model of an engine it has no type for.
 	var p interface {

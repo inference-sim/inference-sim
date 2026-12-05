@@ -238,3 +238,31 @@ func TestHostLagAndPrefillQueueOnlyAddToTTFT(t *testing.T) {
 		}
 	})
 }
+
+// The cohort form runs a closed loop of identical requests step by step; a client is never busy more
+// than all the time (E1), a time per token is never negative, and a request is seen
+// after its prompt could be prefilled (the time to first token is at least the delay before the engine).
+func TestCohortFormObeysTheLoopsOwnLaws(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		l := genLoad(t)
+		if l.Clients > 64 || l.OutputMean > 600 {
+			t.Skip("a long loop: the property holds at any size, it is checked on small ones for time")
+		}
+		l.PromptSD, l.OutputSD, l.Lockstep = 0, 0, true
+		l.Requests = math.Max(l.Requests, l.Clients)
+		r, ok := l.cohort(invPricer, State{Cap: math.Max(math.Min(l.Clients, l.MaxSeqs), 1)})
+		if !ok {
+			return
+		}
+		lam := r.Throughput / (l.PromptMean + l.OutputMean)
+		if rho := lam * (r.TTFTMean + (l.OutputMean-1)*r.TPOTMean) / l.Clients; rho > 1+1e-9 {
+			t.Fatalf("occupancy %.6f", rho)
+		}
+		if r.TTFTMean < l.PreEngine || r.TTFTP99 < r.TTFTP90 {
+			t.Fatalf("TTFT mean %g p90 %g p99 %g, delay before the engine %g", r.TTFTMean, r.TTFTP90, r.TTFTP99, l.PreEngine)
+		}
+		if r.TPOTMean < 0 { // zero where the first token is seen with the last (an output of two tokens)
+			t.Fatalf("TPOT %g", r.TPOTMean)
+		}
+	})
+}

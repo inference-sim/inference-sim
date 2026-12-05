@@ -55,15 +55,22 @@ func TestLockstepWavesWaitLongerAndStayMonotone(t *testing.T) {
 	})
 }
 
-// A wave larger than two budgets of prompt tokens is not answered by the lockstep form: its cohorts
-// return in bursts, which the form has no model of, so the steady form answers it.
+// A wave larger than two budgets of prompt tokens is not answered by the single-wave lockstep form: its
+// cohorts return in bursts. The cohort form runs such a loop step by step, and its bursts make a request wait
+// longer for its first token than the Poisson steady form says.
 func TestLockstepIsLimitedToAWaveOfTwoBudgets(t *testing.T) {
 	l := lockLoad(64) // 64 x 1024 tokens is eight budgets
+	l.Ablate.NoCohort = true
 	steady, _ := Solve(l, invPricer, Summary{})
 	l.Lockstep = true
 	got, _ := Solve(l, invPricer, Summary{})
 	if got.TTFTMean != steady.TTFTMean || got.Duration != steady.Duration {
 		t.Errorf("a wave of eight budgets was answered as a single wave: ttft %g vs steady %g", got.TTFTMean, steady.TTFTMean)
+	}
+	l.Ablate.NoCohort = false
+	cohort, _ := Solve(l, invPricer, Summary{})
+	if cohort.TTFTMean <= steady.TTFTMean {
+		t.Errorf("the cohort form's time to first token %g is not above the steady form's %g: its bursts wait", cohort.TTFTMean, steady.TTFTMean)
 	}
 }
 

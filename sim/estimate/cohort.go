@@ -1,0 +1,213 @@
+package estimate
+
+import (
+	"math"
+	"sort"
+)
+
+// The cohort form answers a closed loop of identical requests (the same prompt and output length,
+// no spread: Load.Lockstep) that the single-wave form does not hold (the prompts of the clients
+// exceed two token budgets, so they are prefilled over many steps and the cohorts overlap). With
+// identical requests the loop is deterministic, so the form runs it at the grain of a step: the
+// engine's token budget is spent on the decoding requests first, then on the prompts in arrival
+// order (a prompt that does not fit takes the budget that is left and continues the next step), the
+// step is priced by the shared pricer at its shape, the decoding requests advance by the tokens a
+// step emits, and a request that has decoded its output is sent again by its client after the
+// host's completion work and the path to the engine. It is the engine's own schedule with no
+// request object, no KV state and no event queue (the load has no preemption and no KV bound:
+// Lockstep says so), and the Poisson steady state's arrival process is replaced by the cohorts'
+// own bursts. Time to first token, time per token and the run's duration are read off the
+// trajectory, request by request.
+
+type cohortRequest struct {
+	send   float64 // when its client sent it
+	arrive float64 // at the engine
+	prior  float64 // prompt tokens already prefilled
+	first  float64 // when its first token is seen (set after the step after its prefill)
+	done   float64 // when its last token is out
+	g      float64 // decode steps taken
+}
+
+// cohort returns the trajectory's result, or false when the load or the run is one it does not hold.
+func (l Load) cohort(p Pricer, st State) (Result, bool) {
+	n := int(math.Round(l.Requests))
+	c := int(math.Round(l.Clients))
+	if n < 1 || c < 1 || l.PromptMean < 1 || l.OutputMean < 1 {
+		return Result{}, false
+	}
+	steps := math.Ceil(math.Max((l.OutputMean-1)/l.AcceptLen, 0) - 1e-9) // decode steps a request takes after its prefill
+	R := math.Max(st.Cap, 1)                                             // the requests the engine runs at once
+	budgetAt := func(m float64) float64 { return l.budget(m) }
+	lag := l.hostLag() > 0
+
+	reqs := make([]*cohortRequest, 0, n)
+	var waiting []*cohortRequest // arrived or to arrive, in arrival order
+	var running []*cohortRequest // admitted: prefilling then decoding
+	newReq := func(send, at float64) {
+		r := &cohortRequest{send: send, arrive: at}
+		reqs = append(reqs, r)
+		waiting = append(waiting, r)
+	}
+	sent := 0
+	for j := 1; j <= c && sent < n; j++ {
+		newReq(0, l.PreEngine+l.admissionStart(float64(j)))
+		sent++
+	}
+	sort.SliceStable(waiting, func(i, j int) bool { return waiting[i].arrive < waiting[j].arrive })
+
+	var pending []*cohortRequest // prefilled in the last step, first token not yet seen
+	t, finished := 0.0, 0
+	doneAt := 0.0
+	var sumDec, sumStep float64
+	var stepsRun int
+	for finished < n {
+		if stepsRun > 4000000 {
+			return Result{}, false
+		}
+		// Idle: jump to the next arrival.
+		if len(running) == 0 && (len(waiting) == 0 || waiting[0].arrive > t) {
+			if len(waiting) == 0 {
+				return Result{}, false
+			}
+			t = waiting[0].arrive
+		}
+		var decoding, prefilling []*cohortRequest
+		for _, r := range running {
+			if r.prior >= l.PromptMean {
+				decoding = append(decoding, r)
+			} else {
+				prefilling = append(prefilling, r)
+			}
+		}
+		m := float64(len(decoding))
+		var shape StepShape
+		if !l.NoMix || len(prefilling) == 0 && (len(waiting) == 0 || waiting[0].arrive > t) {
+			shape.NDec, shape.DecTokens = m, m*(1+l.DraftTokens)
+			for _, r := range decoding {
+				shape.CtxDecSum += l.PromptMean + 1 + r.g*l.AcceptLen
+			}
+		}
+		left := budgetAt(m)
+		var chunks []struct {
+			r   *cohortRequest
+			tok float64
+		}
+		take := func(r *cohortRequest) {
+			tok := math.Min(l.PromptMean-r.prior, left)
+			if tok < 1e-9 {
+				return
+			}
+			chunks = append(chunks, struct {
+				r   *cohortRequest
+				tok float64
+			}{r, tok})
+			shape.NPre++
+			shape.PreTokens += tok
+			shape.PreCtxSum += tok * (r.prior + tok/2)
+			left -= tok
+		}
+		for _, r := range prefilling {
+			take(r)
+		}
+		for len(waiting) > 0 && waiting[0].arrive <= t && float64(len(running)+len(chunks)-len(prefilling)) < R && left >= 1 {
+			r := waiting[0]
+			waiting = waiting[1:]
+			running = append(running, r)
+			take(r)
+		}
+		if shape.NDec == 0 && shape.NPre == 0 {
+			return Result{}, false
+		}
+		dt := p.Seconds(shape)
+		if !(dt > 0) {
+			return Result{}, false
+		}
+		end := t + dt
+		stepsRun++
+		sumDec += m
+		sumStep += dt
+		// The first tokens of the requests prefilled in the step before are seen when this step ends,
+		// when anything else runs in it (one step of host lag); alone they are seen at the end of their own.
+		for _, r := range pending {
+			r.first = end + l.TokenHost
+		}
+		pending = pending[:0]
+		for _, ch := range chunks {
+			ch.r.prior += ch.tok
+			if ch.r.prior >= l.PromptMean-1e-9 {
+				ch.r.prior = l.PromptMean
+				if lag && (len(running) > 1 || len(waiting) > 0) {
+					pending = append(pending, ch.r)
+				} else {
+					ch.r.first = end + l.TokenHost
+				}
+			}
+		}
+		// Decoding requests advance; those with their output out finish and their clients send again.
+		for _, r := range decoding {
+			r.g++
+		}
+		var still []*cohortRequest
+		for _, r := range running {
+			if r.prior >= l.PromptMean && r.g >= steps {
+				r.done = end + l.TokenHost // its last token is seen after the host's work on it, as its first is
+				if r.done > doneAt {
+					doneAt = r.done
+				}
+				finished++
+				if sent < n {
+					newReq(r.done+l.CompletionHost, r.done+l.CompletionHost+l.PreEngine+l.admissionService())
+					sent++
+				}
+				continue
+			}
+			still = append(still, r)
+		}
+		running = still
+		sort.SliceStable(waiting, func(i, j int) bool { return waiting[i].arrive < waiting[j].arrive })
+		t = end
+	}
+	for _, r := range pending {
+		r.first = doneAt + l.TokenHost
+	}
+	// Read the trajectory.
+	ttft := make([]sample, 0, n)
+	tpot := make([]sample, 0, n)
+	var ttftSum, tpotSum float64
+	w := 1 / float64(n)
+	for _, r := range reqs {
+		tt := r.first - r.send
+		ttft = append(ttft, sample{tt, w})
+		ttftSum += tt * w
+		per := 0.0
+		if l.OutputMean > 1 {
+			per = (r.done - r.first) / (l.OutputMean - 1)
+		}
+		tpot = append(tpot, sample{per, w})
+		tpotSum += per * w
+	}
+	res := Result{State: st}
+	res.TTFTMean, res.TTFTP90, res.TTFTP95, res.TTFTP99 = ttftSum, quantile(ttft, 0.9), quantile(ttft, 0.95), quantile(ttft, 0.99)
+	res.TPOTMean = tpotSum
+	res.TPOTP90 = quantile(tpot, 0.9)
+	res.Duration = doneAt + l.CompletionHost
+	res.Throughput = l.Requests * (l.PromptMean + l.OutputMean) / res.Duration
+	if stepsRun > 0 {
+		res.State.Step = sumStep / float64(stepsRun)
+		res.State.M = sumDec / float64(stepsRun)
+	}
+	res.State.Lambda = l.Requests / res.Duration
+	return res, true
+}
+
+func containsReq(chunks []struct {
+	r   *cohortRequest
+	tok float64
+}, r *cohortRequest) bool {
+	for _, c := range chunks {
+		if c.r == r {
+			return true
+		}
+	}
+	return false
+}

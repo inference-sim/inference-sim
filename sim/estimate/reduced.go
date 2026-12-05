@@ -78,6 +78,9 @@ type Ablation struct {
 	// NoHostLag: a request that has company is seen no later than its step ends, and no prompt waits
 	// behind another at the prefill path (the form before the host's one-step lag and the queue).
 	NoHostLag bool
+	// NoCohort: a closed loop of identical requests is answered by the steady form and its wave, not by
+	// the cohort form's step-by-step trajectory.
+	NoCohort bool
 }
 
 // Summary is the engine's summary of how it schedules this load (SIM-30): the admitted running
@@ -285,6 +288,11 @@ func Solve(l Load, p Pricer, s Summary) (Result, error) {
 	}
 	if l.lockstepHolds() && !l.Ablate.NoWave {
 		return l.lockstep(p, st), nil
+	}
+	if l.Lockstep && !l.Ablate.NoWave && !l.Ablate.NoCohort {
+		if r, ok := l.cohort(p, st); ok {
+			return r, nil
+		}
 	}
 	if l.Ablate.NoWave {
 		steady := l.PreEngine + l.admissionService() + st.A + l.TokenHost + st.PrefillTime
