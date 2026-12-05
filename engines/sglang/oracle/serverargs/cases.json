@@ -256,6 +256,11 @@
    "repo": "openai/gpt-oss-120b",
    "revision": "b5c939de8f754692c1647ca79fbf85e8c1e70f8a",
    "licence": "Apache-2.0"
+  },
+  "minimax-m2.5": {
+   "repo": "MiniMaxAI/MiniMax-M2.5",
+   "revision": "f710177d938eff80b684d42c5aa84b382612f21f",
+   "licence": "modified MIT"
   }
  },
  "cases": [
@@ -2610,6 +2615,66 @@
     "context_length": 32768,
     "max_prefill_tokens": 16384,
     "schedule_policy": "fcfs"
+   }
+  },
+  {
+   "name": "minimaxm25-b200-tp8-ep8",
+   "model": "minimax-m2.5",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "ep_size": 8,
+    "page_size": 64,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85
+   }
+  },
+  {
+   "name": "minimaxm25-h200-tp8-ep8",
+   "model": "minimax-m2.5",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "ep_size": 8,
+    "page_size": 1,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85
+   }
+  },
+  {
+   "name": "minimaxm25-b200-tp8-ep8-dp8-attn",
+   "model": "minimax-m2.5",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "ep_size": 8,
+    "attn_dp_size": 8,
+    "chunked_prefill_size": 2048,
+    "page_size": 64,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85
+   }
+  },
+  {
+   "name": "minimaxm25-h200-tp8-ep8-dp8-attn",
+   "model": "minimax-m2.5",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "ep_size": 8,
+    "attn_dp_size": 8,
+    "chunked_prefill_size": 1024,
+    "page_size": 1,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85
    }
   }
  ]
