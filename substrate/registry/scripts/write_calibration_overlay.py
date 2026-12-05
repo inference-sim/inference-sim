@@ -36,8 +36,9 @@ median over fit runs with first-token times of measured TTFT - (BLIS TTFT - BLIS
 the prefill steps a first token waits on). A deviation key with
 n fit runs gets f_k = w g + (1 - w) f, w = n / (n + --shrink), where g is the median of (measured - h) / BLIS over its runs: a key
 with few runs takes the model's value and one with many keeps its own. A (model, chip) with fewer than --min-runs fit runs gets
-no entry. A deviation directory carries the same entries and scope as its model's, as an alternative to it: a run passes one
-of the two, and the loader refuses two overlays that state one entry, naming both. The interval of f is the 2.5 and 97.5 percentiles of 2,000 bootstrap resamples of fit runs.
+no entry. A deviation directory carries the same entries and scope as its model's, with its own values: a run passes the
+model's directory and then the deviation's, and since overlays compose in order (design 3.3) the deviation's values
+replace the model's. The interval of f is the 2.5 and 97.5 percentiles of 2,000 bootstrap resamples of fit runs.
 
 OUTPUT. <DIR>/<model>__<hardware>[__<deviation>]/coefficients/cost-model-host-overheads.yaml (the entries of that set, scope
 {model, hardware, host_cpu}) and a provenance.json beside it (input sha256, rows used and screened, the values, the interval,

@@ -287,20 +287,33 @@ func TestAnOverlayMayAddTheSameNameAndScopeAtAnotherMethod(t *testing.T) {
 	}
 }
 
-// Two registry overlays that both state one coefficient identity are refused, naming both
-// overlays and the entry: the order of --registry-overlay never decides silently which value a
-// run reads. One overlay replacing a shipped entry is the overlay's purpose and stays allowed.
-func TestTwoRegistryOverlaysStatingOneEntryAreRefusedByName(t *testing.T) {
-	a, b := t.TempDir(), t.TempDir()
-	write(t, filepath.Join(a, "coefficients", "cost-model-fabric.yaml"), fabricOverlay)
-	write(t, filepath.Join(b, "coefficients", "cost-model-fabric.yaml"),
+// Overlays compose in the order given (design 3.3): a later overlay's entry with the identity of
+// an earlier one replaces it. This is how a calibration's deviation overlay (an image or a month)
+// is layered on its model's overlay: listed second, its values are the ones a run reads; listed
+// first, the model's replace them.
+func TestRegistryOverlaysComposeInOrderALaterEntryReplacesAnEarlierOne(t *testing.T) {
+	model, deviation := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(model, "coefficients", "cost-model-fabric.yaml"), fabricOverlay)
+	write(t, filepath.Join(deviation, "coefficients", "cost-model-fabric.yaml"),
 		strings.Replace(fabricOverlay, "value: 0.7", "value: 0.6", 1))
-	if _, err := Open(Options{RegistryOverlays: []string{a}}); err != nil {
-		t.Fatalf("one overlay: %v", err)
+	read := func(dirs ...string) float64 {
+		d, err := Open(Options{RegistryOverlays: dirs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		set, _ := d.CoefficientSet("cost-model-fabric")
+		for _, e := range set.Coefficients {
+			if e.Rationale == "an overlay's addition" {
+				return e.Value
+			}
+		}
+		t.Fatal("the overlay's entry is missing")
+		return 0
 	}
-	_, err := Open(Options{RegistryOverlays: []string{a, b}})
-	if err == nil || !strings.Contains(err.Error(), a) || !strings.Contains(err.Error(), b) ||
-		!strings.Contains(err.Error(), "fabric_bandwidth_efficiency") {
-		t.Errorf("two overlays stating one entry: %v; want a refusal naming both and the entry", err)
+	if got := read(model, deviation); got != 0.6 {
+		t.Errorf("model then deviation: %v, want the deviation's 0.6", got)
+	}
+	if got := read(deviation, model); got != 0.7 {
+		t.Errorf("deviation then model: %v, want the model's 0.7", got)
 	}
 }

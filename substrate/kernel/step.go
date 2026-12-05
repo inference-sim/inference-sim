@@ -335,8 +335,8 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 		overlapSeconds += d
 	}
 
-	// The engine-path step factor (design 9.4; only a calibration overlay carries one): in a step
-	// that runs decode tokens only, the time of every stage so far is that many times its price,
+	// The engine-path step factor (design 9.4; only a calibration overlay carries one): in a
+	// decode-only step (decodeStepFactor), the time of every stage so far is that many times its price,
 	// and so is the host's below. It is fitted on decode steps alone, so a step carrying a prompt
 	// token keeps its price. The device overhead that follows is added unscaled.
 	f := k.decodeStepFactor(b)
@@ -1170,16 +1170,18 @@ func (k *Kernel) stepGraphed(b kernel.Batch) bool {
 	return mode != graphModeEager && b.PaddedTokens() <= k.captureTokens
 }
 
-// decodeStepFactor is the overlay's engine_step_factor for a step whose requests have all
-// computed their prompts (decode tokens and drafts only), and 1 for any other step or where no
-// overlay states one.
+// decodeStepFactor is the overlay's engine_step_factor for a step whose every request is a
+// decode by the kernel's own classifier (Scheduled at most the batch's DecodeThreshold, the rule
+// that picks the decode attention kernel), and 1 for any other step or where no overlay states one.
+// The classifier is the batch's, not the request's prompt state, so every caller that builds a
+// decode batch -- run's scheduler and estimate's pricer alike -- reads the same factor.
 func (k *Kernel) decodeStepFactor(b kernel.Batch) float64 {
 	f := k.stepFactor
 	if f <= 0 || f == 1 || len(b.Reqs) == 0 {
 		return 1
 	}
 	for _, r := range b.Reqs {
-		if r.Computed < r.PromptLen {
+		if r.Scheduled > b.DecodeThreshold {
 			return 1
 		}
 	}
