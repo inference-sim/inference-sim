@@ -23,9 +23,6 @@ var ErrNotModelled = errors.New("hicache: not modelled until HiCache L3 storage 
 // DeviceAllocator is what the controller calls on the device's KV allocator.
 type DeviceAllocator interface {
 	Alloc(needSize int) ([]int64, bool)
-	// SetHicacheTransferDoneEvent hands the allocator the event a write or a load finishes on
-	// (allocator/base.py:251-253@297e54fd); kind is "write" or "load".
-	SetHicacheTransferDoneEvent(kind string, e *Event)
 }
 
 // ControllerConfig is the controller's construction (cache_controller.py:296-390@297e54fd), on
@@ -238,7 +235,6 @@ func (c *Controller) StartWriting() {
 	}
 	c.WriteQueue = nil
 	finish := c.l2.SubmitDeviceToHost(l2Transfers(host, device))
-	c.alloc.SetHicacheTransferDoneEvent("write", finish)
 	c.AckWriteQueue = append(c.AckWriteQueue, &Ack{Finish: finish, NodeIDs: op.NodeIDs, NumTokens: len(op.Device),
 		NumBytes: int64(len(op.Device)) * c.sizePerToken()})
 }
@@ -296,7 +292,6 @@ func (c *Controller) StartLoading() (int, error) {
 	ev := c.counter.Events[producer]
 	ev.Start.Record()
 	finish := c.l2.SubmitHostToDevice(l2Transfers(host, device), c.cfg.TransferLayerIDMax, ev.Complete)
-	c.alloc.SetHicacheTransferDoneEvent("load", finish)
 	c.AckLoadQueue = append(c.AckLoadQueue, &Ack{Finish: finish, NodeIDs: op.NodeIDs, NumTokens: len(op.Device),
 		NumBytes: int64(len(op.Device)) * c.sizePerToken()})
 	return producer, nil

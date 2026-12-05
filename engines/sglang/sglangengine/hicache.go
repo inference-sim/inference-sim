@@ -28,6 +28,12 @@ func refuseHiCache(a *config.ServerArgs) error {
 	if err := l2.Check(); err != nil {
 		return fmt.Errorf("sglangengine: %w", err)
 	}
+	if a.HicacheWritePolicy == "write_back" {
+		// The oracle's write-back replay at this pin evicts 6 tokens where the port evicts 30: SGLang's
+		// eviction walk now queues write-back victims and demotes them in one batch
+		// (unified_radix_cache.py _evict_device_walk, c4af57ff), which the port's walk does not do.
+		return fmt.Errorf("sglangengine: hicache_write_policy write_back is not modelled: the eviction walk's write-back batching is not ported (%s)", sched.HiCacheRefusal)
+	}
 	if a.HicacheStoragePrefetchPolicy != "" && a.HicacheStoragePrefetchPolicy != "timeout" {
 		// The prefetch policy decides what a read from storage waits for; its default, timeout, is inert without a backend
 		// (SGLang accepts it), and the engine states no setting of L3 it does not run.
