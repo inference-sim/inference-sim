@@ -42,3 +42,5 @@ sglang-offload-refused: ! run --scenario sglang-llama-offload.yaml --rate 4 --nu
 sglang-dsv41-flash: run --scenario sglang-dsv41-flash-b200.yaml --rate 4 --num-requests 20 --seed 2
 sglang-no-context-refused: ! run --scenario sglang-llama-no-context.yaml --rate 4 --num-requests 20 --seed 2
 sglang-pd-2p2d: run --scenario sglang-llama-pd-2p2d.yaml --num-instances 4 --prefill-instances 2 --decode-instances 2 --rate 8 --num-requests 24 --seed 3
+sglang-dpattn: run --scenario sglang-dsr1-h200-dpattn.yaml --rate 8 --num-requests 24 --seed 2
+sglang-dpattn-ep: run --scenario sglang-dsr1-h200-dpattn-ep.yaml --rate 8 --num-requests 24 --seed 2
