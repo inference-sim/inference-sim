@@ -112,11 +112,6 @@ var archTable = map[string]archFacts{
 	// hybrid, with a vision tower (the oracle's model_facts, cases glm53flash-*).
 	"Glm5NextForConditionalGeneration": {modelType: "glm5_next", dsa: true, dsaIndexKpool: ptr(4), usesKDA: true, fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "glm5_next_text", visionLayers: 24, visionHidden: 1024},
-	// Qwen3.8 Flash Next (Qwen4ExpForConditionalGeneration): Gated DeltaNet and sparse-attention layers over a
-	// compressed indexer, with a vision tower (the oracle's model_facts, cases qwen38next-*); the
-	// checkpoints state a bfloat16 dtype and the compressed QSA indexer (the config's indexer_n_heads).
-	"Qwen4ExpForConditionalGeneration": {modelType: "qwen4_exp", textModelType: "qwen4_exp_text", multimodal: true, visionLayers: 24, visionHidden: 1152,
-		dtypeBF16: true, qsaProfile: true},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
 	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
