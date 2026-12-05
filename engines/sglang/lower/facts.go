@@ -120,6 +120,9 @@ var archTable = map[string]archFacts{
 	// int4 in groups of 32 (the oracle's model_facts, cases kimik25-*).
 	"KimiK25ForConditionalGeneration": {modelType: "kimi_k25", textModelType: "kimi_k2", asymmetricKV: true, multimodal: true,
 		visionLayers: 27, visionHidden: 1152, kimiInt4: true},
+	// MiniMax-M2.5: a grouped-query attention decoder over routed experts, block-fp8 (the oracle's model_facts,
+	// cases minimaxm25-*).
+	"MiniMaxM2ForCausalLM": {modelType: "minimax_m2", fp8Block: []int{128, 128}},
 	// GPT-OSS: sliding-window and full attention with learned sinks over MXFP4 experts (the oracle's
 	// model_facts, cases gptoss-*).
 	"GptOssForCausalLM": {modelType: "gpt_oss", textModelType: "gpt_oss", attentionSinks: true},
