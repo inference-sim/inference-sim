@@ -141,3 +141,25 @@ func TestASlowAdmissionQueueBindsTheThroughput(t *testing.T) {
 		t.Fatalf("TTFT %g with a slow admission queue, %g without", slow.TTFTMean, fast.TTFTMean)
 	}
 }
+
+// The engine fills a step's token budget with as many prompts as fit (its summary states how many
+// a step carries). With a budget of two prompts, packing them shortens the time to first token at
+// load and leaves a single client unchanged.
+func TestPackedPromptsShortenTTFTAtLoad(t *testing.T) {
+	p := linearPricer{0.004, 2e-5, 1e-6}
+	at := func(c, pack float64) Result {
+		l := baseLoad()
+		l.Clients, l.Requests, l.TokenBudget = c, 10*c, 2048
+		r, err := Solve(l, p, Summary{Running: c, PromptsPerPrefillStep: pack, Given: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if one, two := at(64, 1), at(64, 2); !(two.TTFTMean < one.TTFTMean) || two.Throughput < one.Throughput*(1-1e-9) {
+		t.Fatalf("C=64: TTFT %g packed vs %g single; throughput %g vs %g", two.TTFTMean, one.TTFTMean, two.Throughput, one.Throughput)
+	}
+	if one, two := at(1, 1), at(1, 2); one.TTFTMean != two.TTFTMean {
+		t.Fatalf("one client: TTFT %g packed vs %g", two.TTFTMean, one.TTFTMean)
+	}
+}
