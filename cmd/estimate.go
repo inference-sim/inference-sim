@@ -176,7 +176,7 @@ func (s *inferenceSession) estimate() {
 func (s *replaySession) estimate() {
 	d := s.facts()
 	var w *reducedWorkload
-	why := "a replayed source"
+	var why string
 	switch {
 	case s.agx != nil:
 		why = "an agentic corpus"

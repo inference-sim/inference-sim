@@ -29,7 +29,7 @@ func vllmEngine(t *testing.T, maxSeqs, blocks int, priceUs int64) *vllm.Engine {
 	return e.(*vllm.Engine)
 }
 
-func itoa(n int) string { return strings.TrimSpace(strings.Replace(yamlInt(n), "\n", "", -1)) }
+func itoa(n int) string { return strings.TrimSpace(strings.ReplaceAll(yamlInt(n), "\n", "")) }
 
 func yamlInt(n int) string { b, _ := yaml.Marshal(n); return string(b) }
 
