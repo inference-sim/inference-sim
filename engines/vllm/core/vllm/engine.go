@@ -184,6 +184,8 @@ type pendingBatch struct {
 // batchOutput is the GPU's answer for the batch being completed.
 type batchOutput struct {
 	tokens map[string][]int64
+	// ordered is tokens as a slice aligned with the batch's Out.Order, set instead of tokens.
+	ordered [][]int64
 	// pd is the engine's connector side, whose pending outcome the worker reports with each
 	// applied output (Transfers); nil when the engine runs none.
 	pd *pd
@@ -193,6 +195,9 @@ type batchOutput struct {
 
 // Output implements core/engine.GPU.
 func (g *batchOutput) Output(core.Batch) map[string][]int64 { return g.tokens }
+
+// OutputOrdered implements core/engine.OrderedGPU.
+func (g *batchOutput) OutputOrdered(core.Batch) ([][]int64, bool) { return g.ordered, g.ordered != nil }
 
 // newEngine builds an engine from resolved settings.
 func newEngine(st settings, pricer Pricer) (*Engine, error) {
@@ -876,7 +881,8 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 	// outcome accepted (at most the real drafts it verified; a -1 padding draft is always
 	// rejected, while under async scheduling every placeholder is the worker's real draft), the
 	// last assigned token as EOS.
-	tokens := make(map[string][]int64, len(pb.b.Samples))
+	ordered := make([][]int64, len(pb.b.Out.Order))
+	next := 0 // the batch Order index the next sample is looked for from; Samples is a subsequence of Order
 	firsts := []string{}
 	emitted := make(map[string]int, len(pb.b.Samples))
 	// sampledReqs lists each request that sampled, with the length of its scheduler-side output
@@ -928,26 +934,29 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 			st.sampled++
 		}
 		if len(arena) > start {
-			if _, again := tokens[rid]; again {
-				panic("vllm: a request sampled twice in one batch: " + rid)
+			for next < len(pb.b.Out.Order) && pb.b.Out.Order[next] != rid {
+				next++
 			}
-			tokens[rid] = arena[start:len(arena):len(arena)]
+			if next == len(pb.b.Out.Order) || ordered[next] != nil {
+				panic("vllm: a request sampled twice in one batch, or not in it: " + rid)
+			}
+			ordered[next] = arena[start:len(arena):len(arena)]
 			sampledReqs = append(sampledReqs, sampledReq{rid, len(e.s.Request(rid).Output)})
 		}
 	}
-	e.gpu.tokens = tokens
+	e.gpu.ordered = ordered
 	// Each verifying request's drafts for the spec_decode counters: the drafts it was scheduled
 	// (placeholders included, as make_spec_decoding_stats counts len(scheduled_spec_token_ids)),
 	// and those the target accepted, the tokens sampled beyond the one the step always samples
 	// (scheduler.py:2352-2355@4ba787ec), counted before a stop discards any.
 	var drafts []metrics.Draft
-	for _, rid := range pb.b.Out.Order {
-		if d := pb.b.Out.SpecDecode[rid]; len(d) > 0 && len(tokens[rid]) > 0 {
-			drafts = append(drafts, metrics.Draft{Proposed: len(d), Accepted: max(len(tokens[rid])-1, 0)})
+	for i, rid := range pb.b.Out.Order {
+		if d := pb.b.Out.SpecDecode[rid]; len(d) > 0 && len(ordered[i]) > 0 {
+			drafts = append(drafts, metrics.Draft{Proposed: len(d), Accepted: max(len(ordered[i])-1, 0)})
 		}
 	}
 	fins := take()
-	e.gpu.tokens = nil
+	e.gpu.ordered = nil
 	res := engine.Result{Emitted: emitted}
 	if !sort.SliceIsSorted(sampledReqs, func(i, j int) bool { return sampledReqs[i].rid < sampledReqs[j].rid }) {
 		sort.Slice(sampledReqs, func(i, j int) bool { return sampledReqs[i].rid < sampledReqs[j].rid })

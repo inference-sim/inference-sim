@@ -1203,6 +1203,17 @@ func (s *Scheduler) Update(out Output, sampled map[string][]int64) []Finished {
 // visited (scheduler.py:2058-2071), the requests a "fail" policy fails are finished as errors
 // after them (:2306-2324), and finished transfers are applied last (:2342-2343).
 func (s *Scheduler) UpdateWith(out Output, sampled map[string][]int64, o TransferOutcome) []Finished {
+	return s.update(out, func(_ int, id string) []int64 { return sampled[id] }, o)
+}
+
+// UpdateOrdered is UpdateWith for a worker that reports each request's sampled tokens in a slice
+// aligned with out.Order, nil for a request that sampled none: the same update without a map of
+// every request in the step.
+func (s *Scheduler) UpdateOrdered(out Output, sampled [][]int64, o TransferOutcome) []Finished {
+	return s.update(out, func(i int, _ string) []int64 { return sampled[i] }, o)
+}
+
+func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, o TransferOutcome) []Finished {
 	var finished []Finished
 	var stopped []*Request
 	var skip map[string]bool
@@ -1216,7 +1227,7 @@ func (s *Scheduler) UpdateWith(out Output, sampled map[string][]int64, o Transfe
 	if !o.empty() {
 		skip, fail = s.failedLoads(o, out.Scheduled)
 	}
-	for _, id := range out.Order {
+	for i, id := range out.Order {
 		r := s.requests[id]
 		stale := false
 		if r != nil {
@@ -1237,7 +1248,7 @@ func (s *Scheduler) UpdateWith(out Output, sampled map[string][]int64, o Transfe
 			// Drop-mode stale output is discarded entirely (:2101-2103).
 			continue
 		}
-		toks := sampled[id]
+		toks := tokensOf(i, id)
 		if drafts := out.SpecDecode[id]; len(drafts) > 0 && len(toks) > 0 && !stale {
 			// A stale rejection count predates the preemption's rollback (:2118-2128).
 			rejected := len(drafts) - max(len(toks)-1, 0)
