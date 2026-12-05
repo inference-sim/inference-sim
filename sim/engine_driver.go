@@ -281,6 +281,32 @@ func NewEngineDriver(eng engine.Engine, cfg EngineDriverConfig) *EngineDriver {
 	return d
 }
 
+// HostFacts are the host-side facts an instance's driver was built with: the plan its engine
+// states (when it is Planned), the cost model that prices the host's demands, and the host's
+// per-token and per-request work. A reduced evaluator reads them from here and holds no copy of
+// how the driver applies them (SIM-21, SIM-25).
+type HostFacts struct {
+	Plan    plan.PoolPlan
+	Planned bool
+	// Environment prices the plan's admission demands (env.Environment.HostDemand); nil when the
+	// driver has none.
+	Environment env.Environment
+	// PostDecodeFixedOverhead and OutputTokenProcessingTime are the driver's, in microseconds.
+	PostDecodeFixedOverhead, OutputTokenProcessingTime int64
+	// StreamInterval is the API server's stream_interval, 0 or 1 for every step.
+	StreamInterval int
+	// Acceptance is the mean draft acceptance rate the driver applies.
+	Acceptance float64
+}
+
+// HostFacts returns the host-side facts the driver was built with.
+func (d *EngineDriver) HostFacts() HostFacts {
+	_, planned := d.eng.(engine.Planned)
+	return HostFacts{Plan: d.admissionPlan, Planned: planned, Environment: d.cfg.Environment,
+		PostDecodeFixedOverhead: d.cfg.PostDecodeFixedOverhead, OutputTokenProcessingTime: d.cfg.OutputTokenProcessingTime,
+		StreamInterval: d.cfg.StreamInterval, Acceptance: d.cfg.Acceptance}
+}
+
 // Engine returns the engine the driver holds.
 func (d *EngineDriver) Engine() engine.Engine { return d.eng }
 

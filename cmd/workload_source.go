@@ -28,8 +28,9 @@ const (
 // acceptedSources lists, for each inference command, the kinds of source it accepts (the table of
 // design §5: run takes generated clients, replay a trace or an agentic corpus).
 var acceptedSources = map[string][]workloadSourceKind{
-	"run":    {sourceGenerated},
-	"replay": {sourceTrace, sourceAgentic},
+	"run":      {sourceGenerated},
+	"replay":   {sourceTrace, sourceAgentic},
+	"estimate": {sourceGenerated, sourceTrace},
 }
 
 // namedSource is one source an input names, with the options that name it.
@@ -107,6 +108,16 @@ func namedSources(cmd *cobra.Command, command string) []namedSource {
 		}
 	}
 	switch command {
+	case "estimate":
+		// estimate takes run's generated clients and replay's trace; its one --workload-spec is a
+		// generated specification (an agentic descriptor is replay's, which estimate does not take yet).
+		add(sourceTrace, changed("trace-header", "trace-data"))
+		switch {
+		case workloadSpecPath != "" && specIsReplayDocument(workloadSpecPath):
+			add(sourceAgentic, []string{"--workload-spec " + workloadSpecPath})
+		case len(out) == 0 || len(changed("workload-spec", "workload", "rate", "concurrency")) > 0:
+			out = append(out, namedSource{kind: sourceGenerated, given: generatedOptions(cmd)})
+		}
 	case "run":
 		if workloadSpecPath != "" && specIsReplayDocument(workloadSpecPath) {
 			add(sourceAgentic, []string{"--workload-spec " + workloadSpecPath})
