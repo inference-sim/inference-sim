@@ -3,5 +3,8 @@
  "Qwen4ExpForConditionalGeneration": {
   "model_dtype_bf16": true,
   "has_qsa_profile": true
+ },
+ "KimiK25ForConditionalGeneration": {
+  "is_kimi_int4": true
  }
 }
