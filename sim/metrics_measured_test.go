@@ -303,3 +303,39 @@ func TestSortInt64sMatchesTheComparisonSort(t *testing.T) {
 		}
 	}
 }
+
+// A series whose range does not fit an int64 (a negative and a positive extreme) is still sorted,
+// not a panic from the counting sort's table size.
+func TestSortInt64sSortsASeriesWiderThanAnInt64Range(t *testing.T) {
+	v := make([]int64, 5000)
+	for i := range v {
+		switch i % 3 {
+		case 0:
+			v[i] = -(1 << 62) - int64(i)
+		case 1:
+			v[i] = 1<<62 + int64(i)
+		default:
+			v[i] = int64(i)
+		}
+	}
+	sortInt64s(v)
+	for i := 1; i < len(v); i++ {
+		if v[i-1] > v[i] {
+			t.Fatalf("not sorted at %d: %d > %d", i, v[i-1], v[i])
+		}
+	}
+}
+
+// The driver follows an engine's emitted order only when it names the step's emitted requests;
+// an order of other ids, or of a different count, is not trusted.
+func TestEmittedOrderIsFollowedOnlyWhenItNamesTheEmittedRequests(t *testing.T) {
+	emitted := map[string]int{"a": 1, "b": 1}
+	for _, c := range []struct {
+		order []string
+		want  bool
+	}{{[]string{"b", "a"}, true}, {[]string{"a"}, false}, {[]string{"a", "c"}, false}, {nil, false}} {
+		if got := emittedOrderNames(c.order, emitted); got != c.want {
+			t.Errorf("order %v: %v, want %v", c.order, got, c.want)
+		}
+	}
+}

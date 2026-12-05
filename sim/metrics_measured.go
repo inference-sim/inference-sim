@@ -511,16 +511,13 @@ func sortInt64s(v []int64) {
 	for _, x := range v {
 		lo, hi = min(lo, x), max(hi, x)
 	}
-	if hi < lo {
+	if lo < 0 {
+		// A negative value (no latency series has one) may make hi-lo overflow; compare.
 		slices.Sort(v)
 		return
 	}
 	if hi-lo >= 1<<20 {
-		if lo >= 0 {
-			radixSortNonNegative(v, hi)
-		} else {
-			slices.Sort(v)
-		}
+		radixSortNonNegative(v, hi)
 		return
 	}
 	counts := make([]int32, hi-lo+1)

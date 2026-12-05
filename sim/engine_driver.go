@@ -1154,7 +1154,7 @@ func (d *EngineDriver) apply(b engine.Batch, res engine.Result, end int64) {
 		}
 	}
 	ids := res.EmittedOrder
-	if len(ids) != len(res.Emitted) {
+	if !emittedOrderNames(ids, res.Emitted) {
 		ids = make([]string, 0, len(res.Emitted))
 		for id := range res.Emitted {
 			ids = append(ids, id)
@@ -1682,4 +1682,20 @@ func (d *EngineDriver) Refusal() *EngineRefusal { return d.refusal }
 // refusalCause is the engine's statement of what it refuses, without the sentinel's own word in front.
 func refusalCause(err error) string {
 	return strings.TrimPrefix(err.Error(), engine.ErrRefused.Error()+": ")
+}
+
+// emittedOrderNames says whether order names as many requests as emitted holds and each of them
+// is in it: then it is the engine's batch order and is followed; otherwise the driver sorts the
+// ids itself. It allocates nothing, since it runs every step; an order that repeats one id while
+// leaving another out is an engine fault its own tests catch.
+func emittedOrderNames[V any](order []string, emitted map[string]V) bool {
+	if len(order) != len(emitted) {
+		return false
+	}
+	for _, id := range order {
+		if _, ok := emitted[id]; !ok {
+			return false
+		}
+	}
+	return true
 }
