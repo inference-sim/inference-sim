@@ -733,6 +733,11 @@ func (e *Engine) noteVerified(id int, b engine.Batch) error {
 // StepTime implements engine.Engine.
 func (e *Engine) StepTime(b engine.Batch) engine.Duration { return max(e.pricer.StepTime(b), 1) }
 
+// PricedByShape implements engine.ShapePriced: the kernel prices a step from the requests' shapes alone.
+func (e *Engine) PricedByShape() bool { return true }
+
+var _ engine.ShapePriced = (*Engine)(nil)
+
 // StagePricer is a Pricer that splits a batch's price by pipeline stage, summing to StepTime.
 type StagePricer interface {
 	StageTimes(b engine.Batch) []engine.Duration

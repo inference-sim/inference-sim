@@ -778,3 +778,15 @@ func TestTheCohortRecurrenceAnswersAnSGLangLoopNearRun(t *testing.T) {
 		}
 	}
 }
+
+// The counts behind the inter-token figures are the ones the form implies and are named as such: every request has its
+// output less one inter-token intervals (64 requests of 64 tokens: 4,032).
+func TestEstimateNamesTheCountsBehindItsInterTokenFigures(t *testing.T) {
+	est := legResult(t, "estimate", estClosedLoop(8))
+	if got, want := est.Evaluator.Summary["inter_token_intervals"], float64(8*8*63); got != want {
+		t.Errorf("inter_token_intervals %g, want %g (64 requests of 64 tokens)", got, want)
+	}
+	if est.Evaluator.Summary["decode_step_intervals"] <= 0 {
+		t.Errorf("decode_step_intervals %g, want the decode steps of the requests", est.Evaluator.Summary["decode_step_intervals"])
+	}
+}

@@ -24,6 +24,7 @@ import (
 	"os"
 	"reflect"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
@@ -547,9 +548,18 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		Err() error
 	}
 	var priced, calls func() int
-	// a data-parallel group is one engine priced by its own lockstep step, at its busiest rank
-	if kernelOpened != nil && scenarioEngine.Kind == engineKindVLLM && dataParallelism <= 1 {
-		kp := estimate.NewKernelPricer(func(reqs []kernel.ReqShape) int64 { return kernelOpened.StepTimeOfShapes(reqs) })
+	// An engine that prices a step from the requests' shapes alone (engine.ShapePriced) is priced by its own StepTime on a
+	// batch made up of the shapes; any other engine, and a data-parallel group (one engine priced by its lockstep step at
+	// its busiest rank), by its own step price read from a twin.
+	if sp, ok := drv.Engine().(engine.ShapePriced); ok && sp.PricedByShape() {
+		eng := drv.Engine()
+		kp := estimate.NewKernelPricer(func(reqs []kernel.ReqShape) int64 {
+			b := engine.Batch{Reqs: make([]engine.Scheduled, len(reqs))}
+			for i, r := range reqs {
+				b.Reqs[i] = engine.Scheduled{ID: strconv.Itoa(i), Tokens: r.Scheduled, Computed: r.Computed, PromptLen: r.PromptLen}
+			}
+			return int64(eng.StepTime(b))
+		})
 		p, priced, calls = kernelErr{kp}, func() int { return kp.Priced }, func() int { return kp.Calls }
 	} else {
 		sp, err := sim.NewStepPricer(drv.Engine())
@@ -637,12 +647,16 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	sum.TTFTMeanMs, sum.TTFTP90Ms = r.TTFTMean*1e3, r.TTFTP90*1e3
 	sum.TTFTP95Ms, sum.TTFTP99Ms = r.TTFTP95*1e3, r.TTFTP99*1e3
 	sum.E2EMeanMs = e2e * 1e3
-	sum.RequestITLMeanMs, sum.RequestITLP90Ms, sum.RequestITLCount = r.TPOTMean*1e3, r.TPOTP90*1e3, n
+	// The counts behind the inter-token figures are what the form implies, not a measurement: each request has its
+	// output less one inter-token intervals, and each decode step of each request is one step interval.
+	intervals := int(math.Round(float64(n) * math.Max(w.outMean-1, 0)))
+	stepIntervals := int(math.Round(float64(n) * math.Max(w.outMean-1, 0) / math.Max(a.load.AcceptLen, 1)))
+	sum.RequestITLMeanMs, sum.RequestITLP90Ms, sum.RequestITLCount = r.TPOTMean*1e3, r.TPOTP90*1e3, intervals
 	if r.TPOTP90 > 0 {
 		sum.InteractivityP90 = 1 / r.TPOTP90
 	}
-	sum.ClientITLMeanMs, sum.ClientITLCount = r.TPOTMean*1e3, n
-	sum.StepIntervalMeanMs, sum.StepIntervalCount = step*1e3, n
+	sum.ClientITLMeanMs, sum.ClientITLCount = r.TPOTMean*1e3, intervals
+	sum.StepIntervalMeanMs, sum.StepIntervalCount = step*1e3, stepIntervals
 
 	docs, err := resultScenarioDocs()
 	if err != nil {
@@ -686,6 +700,7 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 		Summary: batchSummary(a, map[string]float64{"running": a.summary.Running, "waiting": a.summary.Waiting,
 			"preemptions_per_request": a.summary.PreemptionsPer,
 			"request_rate":            r.State.Lambda, "host_path_s": lq.Host, "own_prefill_s": lq.Prefill,
+			"inter_token_intervals": float64(intervals), "decode_step_intervals": float64(stepIntervals), // the counts behind the inter-token figures: implied by the form, not measured
 			"step_alignment_s": lq.Alignment, "waiting_little": lq.Waiting,
 			"running_little": math.Max(a.summary.Running-lq.Waiting, 0),
 			// The KV the running requests hold: each at its mean context, half its output done.

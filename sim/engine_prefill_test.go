@@ -218,3 +218,18 @@ func TestPrefillRuleStatesPackingAndBatchesInFlight(t *testing.T) {
 		t.Errorf("batches in flight %d, want 1 or 2", depth)
 	}
 }
+
+// A shape-priced engine's step price is a pure function of its requests' shapes: the same shapes under other ids
+// and in another order price the same, which is what lets a model that makes up a step price it without the scheduler.
+func TestAShapePricedEnginePricesByShapeAlone(t *testing.T) {
+	e := pricedEngine(t, 400, ctxPriced{2000, 20, 3})
+	var sp engine.ShapePriced = e
+	if !sp.PricedByShape() {
+		t.Fatal("the vLLM engine states no shape-priced step")
+	}
+	a := engine.Batch{Reqs: []engine.Scheduled{{ID: "x", Tokens: 1, Computed: 99, PromptLen: 96}, {ID: "y", Tokens: 64, Computed: 0, PromptLen: 64}}}
+	b := engine.Batch{Reqs: []engine.Scheduled{{ID: "q", Tokens: 64, Computed: 0, PromptLen: 64}, {ID: "p", Tokens: 1, Computed: 99, PromptLen: 96}}}
+	if e.StepTime(a) != e.StepTime(b) {
+		t.Errorf("the same shapes under other ids and order price %d and %d", e.StepTime(a), e.StepTime(b))
+	}
+}
