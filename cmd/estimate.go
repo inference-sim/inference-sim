@@ -148,8 +148,6 @@ func (s *inferenceSession) estimate() {
 	why := ""
 	var w *reducedWorkload
 	switch {
-	case simulationHorizon != math.MaxInt64:
-		why = "a horizon that ends the run"
 	case s.phaseGate != nil || len(s.spec.Phases) > 0:
 		why = "a phased workload"
 	default:
