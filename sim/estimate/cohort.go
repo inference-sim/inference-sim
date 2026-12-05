@@ -235,4 +235,3 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 	res.State.Lambda = l.Requests / res.Duration
 	return res, true
 }
-
