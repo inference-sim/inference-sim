@@ -424,6 +424,10 @@ type Outcome struct {
 type Result struct {
 	// Emitted maps each request that produced output tokens in this batch to how many.
 	Emitted map[string]int
+	// EmittedOrder lists the keys of Emitted in ascending order when the engine has them so, nil
+	// otherwise; a simulator that needs them in order uses it instead of sorting the keys. It is
+	// the same set as Emitted's keys when set.
+	EmittedOrder []string
 	// FirstTokens are the requests that produced their first output token in this batch.
 	FirstTokens []string
 	// Finished are the requests that finished in this batch, with why.

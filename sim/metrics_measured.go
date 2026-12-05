@@ -476,6 +476,15 @@ func measuredStepIntervals(all IntSeries, owners []StepOwner, inWindow func(int6
 // returns, sorted, the entries of the measured requests whose completion is in the window.
 func measuredOwned(all IntSeries, owners []StepOwner, count func(StepOwner) int, inWindow func(int64) bool) []int64 {
 	var out []int64
+	total := 0
+	for _, o := range owners {
+		if o.Phase.Measured() && inWindow(o.CompletionUs) {
+			total += count(o)
+		}
+	}
+	if total > 0 {
+		out = make([]int64, 0, total)
+	}
 	cur := seriesCursor{s: all}
 	for _, o := range owners {
 		n := count(o)
