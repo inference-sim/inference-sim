@@ -12,15 +12,18 @@ moe-single: run --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --rate 8 --num-re
 moe-dp2: run --scenario minimax-m2.5-b200-fp4-vllm-tp2-ep4-dp2.yaml --rate 4 --num-requests 30 --seed 2
 moe-cluster: run --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --num-instances 4 --rate 30 --num-requests 120 --seed 5
 moe-closed-loop: run --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --num-instances 2 --concurrency 16 --num-requests 64 --seed 11
-# moe-prefix scrapes the endpoints' metrics out of phase (--epp-scrape-jitter): its arrivals are 50 ms apart, the router's default
-# scrape period is 50 ms, and with every endpoint scraped in phase at t=0 each decision reads metrics a full period stale at the
-# same phase, so a 0.5% step-time shift moves a completion across a scrape boundary and flips the whole routing (inference-sim#2157).
-# Its seed was chosen by a scan (inference-sim#2219). The router's choice on a shared prefix is an argmax of weighted scores over
-# scraped state, so for most seeds the split is a knife edge or a pile-up: seed 13 sends all 80 requests to one instance. Seed 21
-# split 42/38 until vLLM's host admission delay fell from the assumed 40 ms to the measured 16 ms, after which it sent all 80 requests to one
-# instance like every seed but 2, 9 and 10; seed 9 splits 54/26 and holds under the half-percent step-time shift the test applies.
-# TestByteGateRoutingCaseSurvivesAStepTimeShift holds the case to this.
-moe-prefix: run --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --num-instances 2 --rate 20 --num-requests 80 --prefix-tokens 2048 --seed 9 --epp-scrape-jitter 50000
+# moe-prefix scrapes the endpoints' metrics out of phase (--epp-scrape-jitter) and sends a shared prefix through the
+# router's default configuration (queue-scorer 2, kv-cache-utilization-scorer 2, prefix-cache-scorer 3; blis
+# router-configs --file default.yaml). Its split is an argmax of those weighted scores over scraped state, so a step-time
+# shift of a fraction of a percent could move whole runs between 42/38 and 80/0 (inference-sim#2157, #2219): the test
+# TestByteGateRoutingCaseSurvivesAStepTimeShift holds the case to a split that survives it. The arrival spacing is the
+# lever. At rate 20 (50 ms apart, as long as the scrape period) with vLLM's measured 16 ms admission delay an instance
+# has drained before the next arrival, both instances read idle, the queue and utilisation scores tie, and the
+# prefix score (3) sends every request to the instance that holds the prefix: 80/0 on nearly every seed, which is what
+# the scorers give, not an artefact (with the assumed 40 ms the arrivals overlapped enough to split). At rate 80 (12.5 ms
+# apart) the instances carry load when a request arrives, the load scores (2 + 2) outweigh the prefix score (3), and
+# every seed from 1 to 13 and 21 splits with at least 22 of the 80 requests on each instance.
+moe-prefix: run --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --num-instances 2 --rate 80 --num-requests 80 --prefix-tokens 2048 --seed 21 --epp-scrape-jitter 50000
 spec-ep: run --scenario muse-h200-ib-tep8-dspark.yaml --rate 4 --num-requests 30 --seed 2
 pd: run --scenario glm-5-h200-3p1d-ib.yaml --num-instances 4 --prefill-instances 3 --decode-instances 1 --rate 4 --num-requests 30 --seed 2
 

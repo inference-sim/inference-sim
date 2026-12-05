@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -184,16 +185,46 @@ func vllmTTFTMean(t *testing.T, registry string) float64 {
 	return doc.Metrics["ttft_mean_ms"].Value
 }
 
-// A vLLM request that meets an idle engine waits only for the host path, and the registry's price
-// for that wait is the one measured on fit-role InferenceX points at concurrency 1: 16.0 ms, with
-// an interquartile range of 12.5 to 19.2 ms across 22 points. Charged as the assumed 40 ms, the
-// delay was larger than a short prompt's whole measured time to first token on a vLLM run of
-// 67 ms. The delay a pool adds to an unqueued request is its shipped TTFT less the TTFT with the
-// entry at zero.
-func TestVLLMAdmissionDelayIsTheMeasuredHostCost(t *testing.T) {
+// registryAdmissionUS is the part-wide host_admission_per_request the shipped registry states for the engine's host code
+// (the entry that names the code and no part, model or CPU narrower than the whole catalog), in microseconds.
+func registryAdmissionUS(t *testing.T, codeID string) float64 {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(testRegistryDir(), "coefficients", "cost-model-host-overheads.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	entry := regexp.MustCompile(`host_admission_per_request:\n      value: ([0-9.]+)\n`)
+	for _, m := range entry.FindAllStringSubmatchIndex(text, -1) {
+		end := len(text)
+		if k := strings.Index(text[m[1]:], "\n  - "); k >= 0 {
+			end = m[1] + k
+		}
+		block := text[m[0]:end]
+		if strings.Contains(block, "code_ids: ["+codeID+"]") && !strings.Contains(block, "scope: {hardware: [b200]") && !strings.Contains(block, "model: [") {
+			v, err := strconv.ParseFloat(text[m[2]:m[3]], 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v
+		}
+	}
+	t.Fatalf("the registry states no part-wide host_admission_per_request for code %s", codeID[:8])
+	return 0
+}
+
+// An unqueued vLLM request waits for the host path before the engine sees it, and the wait is the registry's
+// host_admission_per_request: the delay a pool adds is its shipped TTFT less its TTFT with the entry near zero. The
+// shortest time to first token among the fit-role InferenceX points at concurrency 1 is 33 ms (a 1,024-token
+// prompt, mean of the run), so no admission wait that is part of one can exceed it; the old assumed 40 ms did.
+func TestVLLMAdmissionWaitIsTheRegistryEntryAndWithinTheShortestMeasuredTTFT(t *testing.T) {
+	want := registryAdmissionUS(t, vllmHostCodeID) / 1e3
 	shipped := vllmTTFTMean(t, testRegistryDir())
 	zero := vllmTTFTMean(t, registrySplitAdmission(t, 0.001, 40000))
-	if d := shipped - zero; d < 12.5 || d > 19.5 {
-		t.Errorf("an unqueued vLLM request waits %.2f ms for admission, want the measured 12.5 to 19.5 ms", d)
+	if d := shipped - zero; d < want-0.5 || d > want+0.5 {
+		t.Errorf("an unqueued vLLM request waits %.2f ms for admission; the registry entry states %.2f ms", d, want)
+	}
+	if want >= 33 {
+		t.Errorf("the registry's vLLM admission wait is %.1f ms, not below the shortest measured time to first token of a fit-role point at concurrency 1 (33 ms)", want)
 	}
 }

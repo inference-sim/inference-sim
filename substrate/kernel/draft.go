@@ -494,14 +494,38 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 	// (deepseek_v41/nvidia/flash_mla_mega_attn.py:76-80, 143) -- so both pad. SM120 runs
 	// FlashInfer instead.
 	k.padFlashMLA = deepseekV4Family(g) && k.layout.TP > 1 && k.family != 12
-	// A DSA model's sparse prefill and decode run the same FlashMLA kernels, instantiated at 64 query
-	// heads on SM90 ("FlashMLA sparse kernels are instantiated at 64 heads (Hopper and Blackwell) and 128
-	// heads (Blackwell); with TP the local head count may be smaller and is padded up",
-	// sglang/srt/layers/attention/dsa_backend.py:3398-3400 and :3417-3419 at c4af57ff: required_padding is
-	// 64 below SM100). Only SM90 is stated: the Blackwell rows of the GLM-5.2 traces do not show the 16-fold
-	// work that 128-head padding of an 8-head rank would charge.
+	// A DSA model's (GLM-5) sparse prefill on SM90 runs FlashMLA's sparse kernels, instantiated at 64
+	// query heads, so a rank's own heads are padded up (prefill only; the pad is how each pinned engine
+	// reaches the kernel, and they differ):
+	//   SGLang c4af57ff: required_padding is 64 below SM100 (dsa_backend.py:3398-3419) on the native
+	//   flashmla_sparse path, which a bf16 cache takes (dsa_backend.py:5094-5096, "bf16 kv cache"). An
+	//   fp8 cache takes flashmla_kv on Hopper (dsa_backend.py:5084-5093), a different kernel the traces do
+	//   not time: no pad is stated for it.
+	//   vLLM 0fda86a, fp8 cache only (flashmla_sparse.py:66-79, 451-455): with fewer than
+	//   MIN_HEADS_FOR_BF16_PREFILL = 32 heads a rank it runs the FP8 decode kernel for prefill too (fp8_use_mixed_batch),
+	//   whose heads pad to 64 (_compute_fp8_decode_padded_heads, :734-738); with 32 and more it runs the BF16 prefill
+	//   kernel, "which requires padding the number of heads to 128".
 	if dsaFamily(g) && k.layout.TP > 1 && k.family == 9 {
-		k.padFlashMLA = true
+		fp8 := strings.HasPrefix(k.low.Cache.Record, "fp8")
+		switch k.engineKind {
+		case "sglang":
+			if !fp8 {
+				k.dsaPad = func(h float64) float64 { return math.Max(h, 64) }
+			}
+		case "vllm":
+			// Only an fp8 cache reaches FlashMLA's sparse kernels on Hopper: a bf16 or auto cache takes
+			// FLASH_ATTN_MLA_SPARSE, first in the SM90 priority (platforms/cuda.py:138-155) and the
+			// backend that serves cache dtype auto, float16 and bfloat16 (flashattn_mla_sparse.py:41-48),
+			// a kernel no source here pads.
+			if fp8 {
+				k.dsaPad = func(h float64) float64 {
+					if h < 32 {
+						return 64
+					}
+					return 128
+				}
+			}
+		}
 	}
 	// On SM100 and SM103 the sparse prefill is TRT-LLM-gen's fmhaSm100f StaticTokenSparse kernel
 	// (SGLang CI traces of GLM-5.2 on B200 and GB300: fmhaSm100fKernel_QkvE4m3...HQk576HV512...
@@ -509,7 +533,7 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 	// Only with an fp8 cache: vLLM at 0fda86a on SM100 picks FLASHINFER_MLA_SPARSE for a quantized cache
 	// (platforms/cuda.py:96-104), whose TP-only path is the same trtllm-gen kernel
 	// (flashinfer_mla_sparse.py use_prims_ts), and FA4 or FlashMLA for bf16 (cuda.py:105-120).
-	k.gatherSparsePrefill = dsaFamily(g) && k.family >= 10 && k.family != 12 && strings.HasPrefix(k.low.Cache.Record, "fp8")
+	k.gatherSparsePrefill = dsaFamily(g) && k.family >= 10 && k.family != 12 && strings.HasPrefix(k.low.Cache.Record, "fp8") && (k.engineKind == "sglang" || k.engineKind == "vllm")
 
 	// The eager regions of a breakable capture: one per attention layer -- each layer's
 	// indexer and attention are one @eager_break_during_capture region

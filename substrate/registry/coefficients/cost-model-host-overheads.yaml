@@ -81,27 +81,25 @@ coefficients:
       fit_range:
         - {dim: context_tokens, low: 0.0, high: 8192.0}
       validated:
-        - "fit-role vLLM points at concurrency 2 and 4 with 1,024-token prompts (n=12 and 41, not used by the fit): median residual 23.7 and 33.0 ms, which is the part of the shortfall that grows with concurrency (queueing the model does not yet price), not this entry"
+        - "fit-role vLLM points at concurrency 2 and 4 with 1,024-token prompts (n=12 and 41, not used by the fit): median residual 23.7 and 33.0 ms, which is the part of the shortfall that grows with concurrency and is not in this entry"
       ci95: [13200, 18600]
       sources:
         - {kind: measured_case, cite: "InferenceX fit-role vLLM points at concurrency 1 with 1,024-token prompts (22 points: ids 420183, 420187, 422473, 423717, 423724, 423759, 427172, 427218, 427225, 427384, 427429, 427614, 429037, 429391, 429760, 433113, 433310, 433314, 433464, 434497, 435182, 435219); median of measured mean TTFT less BLIS's priced TTFT with no admission delay is 16.0 ms (interquartile range 12.5 to 19.2 ms; B300 about 12, B200 about 17, H200 about 15)", role: primary}
       rationale: >
         CALIBRATED (design section 9.2): the time between a request reaching vLLM's API server and the engine core
         scheduling it, plus what the client sees around it (HTTP, first streamed chunk), for a prompt of about
-        1,000 tokens at concurrency 1. It replaces an assumed 40 ms. The 40 ms was derived from the ratio of
-        8k to 1k TTFT, which cannot separate a fixed cost from the prefill step's own error at 8k (BLIS
-        under-prices the 8k prefill, so the ratio reads as a large intercept); it put 47.6 ms of scheduling delay on
-        a vLLM 0.23.0 run whose whole measured TTFT of a 1,024-token prompt is 67 ms. The pinned vLLM path
-        (0fda86a: renderer thread pool, process_inputs, one ZMQ send, an idle engine core blocked on its input
-        queue) holds only CPU work of milliseconds and no fixed wait, so the value measured here (16 ms at 1k)
-        is an upper bound on host work: it also holds whatever the priced prefill step lacks at 1k.
-        Fitted on fit-role units only (D1, D5); no residency, vLLM CI or nightly row was read. No per-token term:
-        the residual at 8,192 tokens (median 72.6 ms, n=27) grows with prompt length, but a two-point intercept
-        from the five fit-role pairs that carry both lengths is 5.8 ms and BLIS's kernel carries its own
-        10 to 34 ms intercept, so the length-dependent part is the prefill price, not admission. The
-        load-dependent part of the shortfall (23.7 ms at concurrency 2 and 33.0 ms at 4 on 1k prompts) is not in
-        this entry and remains a recorded defect: it needs per-request arrival and first-schedule times from a
-        closed-loop run. Reproduce with scripts/fit_vllm_admission.py.
+        1,000 tokens at concurrency 1. It replaces an assumed 40 ms that was derived from the ratio of 8k to
+        1k time to first token and put 47.6 ms of scheduling delay on a vLLM 0.23.0 run whose whole measured
+        time to first token for a 1,024-token prompt is 67 ms. The pinned vLLM path (0fda86a: renderer thread
+        pool, process_inputs, one ZMQ send, an idle engine core blocked on its input queue) holds CPU work and
+        no fixed wait. The 22 fit-role points give a median residual of 16.0 ms (interquartile range 12.5 to
+        19.2 ms) at 1,024 tokens, which is an upper bound on host work because it also holds whatever the priced
+        prefill step lacks at that length. Fitted on fit-role units only (D1, D5); no residency, vLLM CI or
+        nightly row was read. No per-token term is fitted: the residual is larger at 8,192 tokens (median 72.6 ms,
+        n=27), and client-only data cannot say how much of that grows with the prompt on the host and how much
+        belongs to the prefill step's price. The part of the shortfall that grows with concurrency (23.7 ms at
+        concurrency 2 and 33.0 ms at 4 on 1k prompts) is not in this entry. Reproduce with
+        scripts/fit_vllm_admission.py.
   - host_admission_per_request:
       value: 40000.0
       units: us_per_request

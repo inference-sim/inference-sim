@@ -16,12 +16,21 @@ func prefillStepClassMS(t *testing.T, model, chip string, tokens int) (total flo
 
 // prefillStepClassMSTP is prefillStepClassMS at tensor parallelism tp (a GB300 node holds 4 GPUs).
 func prefillStepClassMSTP(t *testing.T, model, chip string, tp, tokens int) (total float64, byClass map[string]float64) {
+	return prefillStepClassFile(t, filepath.Join("..", "testdata", "bytegate", "scenarios", "sglang-glm5-h200-tp8.yaml"), "", model, chip, tp, tokens)
+}
+
+// prefillStepClassFile is prefillStepClassMSTP for a scenario file, with the engine block's kv_cache_dtype line
+// replaced by kvLine where kvLine is not empty.
+func prefillStepClassFile(t *testing.T, file, kvLine, model, chip string, tp, tokens int) (total float64, byClass map[string]float64) {
 	t.Helper()
-	src, err := os.ReadFile(filepath.Join("..", "testdata", "bytegate", "scenarios", "sglang-glm5-h200-tp8.yaml"))
+	src, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(src), "model: glm-5\n", "model: "+model+"\n"), "hardware: h200", "hardware: "+chip)
+	if kvLine != "" {
+		text = strings.ReplaceAll(text, "      kv_cache_dtype: fp8\n", kvLine)
+	}
 	if tp != 8 {
 		text = strings.ReplaceAll(strings.ReplaceAll(text, "tp: 8", "tp: "+strconv.Itoa(tp)), "gpus_per_node: 8", "gpus_per_node: "+strconv.Itoa(tp))
 	}
@@ -102,5 +111,41 @@ func TestBlackwellSparsePrefillIsAGatherNotFLOPs(t *testing.T) {
 	}
 	if r := b200["mla_attention"] / gb300["mla_attention"]; r < 0.8 || r > 1.25 {
 		t.Errorf("b200 over gb300 attention %.2f: twice the heads a rank must not change a gather-bound kernel's time", r)
+	}
+}
+
+// vLLM at 0fda86a reaches FlashMLA's sparse kernels only with an fp8 cache on Hopper (a bf16 or auto cache takes
+// FLASH_ATTN_MLA_SPARSE, platforms/cuda.py:138-155, flashattn_mla_sparse.py:41-48), and then with fewer than 32 heads a
+// rank (flashmla_sparse.py:66-79, 451-455) runs the FP8 decode kernel for prefill, heads padded to 64. A GLM-5 prefill
+// on an H200 at tp 8 (8 heads a rank) with an fp8 cache therefore does the 8-fold attention work of SGLang's native
+// 64-head pad; with a bf16 cache the model states no pad.
+func TestVLLMDSAPrefillPadFollowsItsOwnRule(t *testing.T) {
+	file := filepath.Join("..", "testdata", "kernel", "glm5-h200-tp8.yaml")
+	_, fp8 := prefillStepClassFile(t, file, "", "glm-5", "h200", 8, 4096)
+	_, bf16 := prefillStepClassFile(t, file, "      kv_cache_dtype: auto\n", "glm-5", "h200", 8, 4096)
+	if r := fp8["mla_attention"] / bf16["mla_attention"]; r < 3 {
+		t.Errorf("vLLM GLM-5 h200 tp8, 4,096-token prefill: attention with an fp8 cache is %.2f times the bf16 cache's (%.1f against %.1f ms), want the 64-head pad's several-fold work",
+			r, fp8["mla_attention"], bf16["mla_attention"])
+	}
+	_, sg := prefillStepClassMSTP(t, "glm-5", "h200", 8, 4096)
+	if r := fp8["mla_attention"] / sg["mla_attention"]; r < 0.5 || r > 2 {
+		t.Errorf("vLLM fp8-cache attention %.1f ms against SGLang's native 64-head pad %.1f ms: both run 64 padded heads", fp8["mla_attention"], sg["mla_attention"])
+	}
+}
+
+// SGLang pads the native flashmla_sparse path (a bf16 cache); with an fp8 cache on Hopper it takes flashmla_kv
+// (dsa_backend.py:5084-5093), a different kernel the CI traces do not time, so no pad is stated: the fp8 prefill
+// attention is the unpadded price, a fraction of the bf16 one's 8-fold work.
+func TestSGLangDSAPadIsTheBF16PathsOnly(t *testing.T) {
+	file := filepath.Join("..", "testdata", "bytegate", "scenarios", "sglang-glm5-h200-tp8.yaml")
+	_, bf16 := prefillStepClassFile(t, file, "", "glm-5", "h200", 8, 4096)
+	src, _ := os.ReadFile(file)
+	withFP8 := filepath.Join(t.TempDir(), "fp8.yaml")
+	if err := os.WriteFile(withFP8, []byte(strings.Replace(string(src), "      mem_fraction_static: 0.85\n", "      mem_fraction_static: 0.85\n      kv_cache_dtype: fp8_e4m3\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, fp8 := prefillStepClassFile(t, withFP8, "", "glm-5", "h200", 8, 4096)
+	if r := bf16["mla_attention"] / fp8["mla_attention"]; r < 3 {
+		t.Errorf("SGLang GLM-5 h200 tp8, 4,096-token prefill: attention with a bf16 cache is %.2f times the fp8 cache's (%.1f against %.1f ms), want the pad's several-fold work on the bf16 path only", r, bf16["mla_attention"], fp8["mla_attention"])
 	}
 }

@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "7e3f9240c9e21153e44bebf9bb042df51f4d635c5d5bf275db5610d0369352d6",
-      "combined_hash": "7e3f9240c9e21153e44bebf9bb042df51f4d635c5d5bf275db5610d0369352d6"
+      "hash": "bbfda01adca2d5f3b3ddf8c6b0fd665bdb2398ed25a65471d2ab9a646967c184",
+      "combined_hash": "bbfda01adca2d5f3b3ddf8c6b0fd665bdb2398ed25a65471d2ab9a646967c184"
     },
     "released_data": false,
     "build": "unreleased"
@@ -2314,7 +2314,7 @@
           }
         ],
         "evidence_source": "kernel",
-        "evidenced": 132,
+        "evidenced": 129,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -2710,13 +2710,13 @@
         "method_counts": {
           "assumed": 42,
           "literature": 1,
-          "measured": 117,
+          "measured": 114,
           "not_charged": 1,
           "vendor_spec": 14
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 175
+        "total": 172
       },
       "prefill": {
         "assumptions": [
@@ -2758,7 +2758,7 @@
           }
         ],
         "evidence_source": "kernel",
-        "evidenced": 132,
+        "evidenced": 129,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -3154,13 +3154,13 @@
         "method_counts": {
           "assumed": 43,
           "literature": 1,
-          "measured": 117,
+          "measured": 114,
           "not_charged": 1,
           "vendor_spec": 14
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 176
+        "total": 173
       }
     }
   },

@@ -102,6 +102,9 @@ func (k *Kernel) attentionHeads(q int, replicated bool, kind model.AttentionKind
 		return h
 	}
 	h /= k.tp
+	if k.dsaPad != nil && kind == model.AttentionSparseMLA && k.tp > 1 {
+		return k.dsaPad(h)
+	}
 	if k.padFlashMLA && kind == model.AttentionSparseMLA && k.tp > 1 {
 		if h <= 64 {
 			return 64
