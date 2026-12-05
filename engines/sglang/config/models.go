@@ -46,6 +46,9 @@ func (r *resolver) handleModelSpecificAdjustments() {
 		r.qwen35Overrides()
 	case r.isMuseSpark():
 		r.museSparkOverrides()
+	case r.isGptOss():
+		r.gptOssOverrides()
+		r.validateGptOssAttentionBackend()
 	}
 	if r.isGlm5Next() {
 		r.glm5NextOverrides()

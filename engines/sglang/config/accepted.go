@@ -211,6 +211,7 @@ var acceptedModels = map[string][]int{
 	"MuseSparkForConditionalGeneration":  {9, 10},
 	"Glm5NextForConditionalGeneration":   {9, 10},
 	"Qwen4ExpForConditionalGeneration":   {9, 10},
+	"GptOssForCausalLM":                  {9, 10},
 }
 
 // checkAccepted refuses an input outside the space Resolve models.

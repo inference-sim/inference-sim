@@ -586,6 +586,12 @@ func mxfp4Experts(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, not
 	}
 	switch g.Global.Architecture {
 	case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
+	case "GptOssForCausalLM":
+		// GPT-OSS builds TopK(top_k, renormalize=True) (models/gpt_oss.py:215-219@c4af57ff); under the
+		// flashinfer_mxfp4 runner the top-k is materialized, not bypassed (layers/moe/topk.py
+		// bind_runner_backend: is_flashinfer_mxfp4 and not is_fp4_experts) and the kernel takes the ids
+		// (_trtllm_mxfp4_moe_runner routing_method_type TopK, moe_runner/flashinfer_trtllm.py:332), so
+		// selection is a launch of its own, as for DeepSeek-V4.
 	default:
 		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on " + g.Global.Architecture + " (its routing is not stated)", Issue: issueLower}
 	}
