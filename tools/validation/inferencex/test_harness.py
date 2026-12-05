@@ -139,38 +139,26 @@ def test_unforced_acceptance_uses_the_runs_own_logged_mean(monkeypatch):
     assert S.resolve(inv, log, None, 4, {"m": "m"})["acceptance_length"] is None
 
 
-def test_a_resolved_point_renders_as_a_scenario_document():
-    """scenario_yaml writes the Scenario + Deployment pair for a resolved point, with the engine stated as vllm."""
-    monkeypatch_build = S.build_for
-    S.build_for = lambda image, ver: None  # the build table is not under test
-    try:
-        inv = {"gpu": "b200", "parallel": {"decode": {"tp": 4, "ep": 1, "gpus": 4}, "disagg": False},
-               "hf_repo": "x/M", "engine_image": "vllm/vllm-openai:v0.27.1"}
-        log = {"non_default": {"tensor_parallel_size": 4, "max_model_len": 1000, "model": "x/M"}, "vllm_version": "0.27.1"}
-        y = S.scenario_yaml("p", S.resolve(inv, log, None, 4, {"m": "m"}))
-        assert "engine: {kind: vllm}" in y and "max_model_len: 1000" in y and "tp: 4" in y
-    finally:
-        S.build_for = monkeypatch_build
-
-
-def test_the_pool_is_the_one_the_runs_own_log_reports():
+def test_the_pool_is_the_one_the_runs_own_log_reports(monkeypatch):
     """A run whose server log reports the KV cache memory its profile left is replayed with that pool, stated as
     kv_cache_memory_bytes (vLLM sizes the cache from it whole and skips the profile), not with a pool the
-    simulator re-derives from gpu_memory_utilization; without the line the pool stays the simulator's."""
-    monkeypatch_build = S.build_for
-    S.build_for = lambda image, ver: None  # the build table is not under test
-    try:
-        inv = {"gpu": "b200", "parallel": {"decode": {"tp": 4, "ep": 1, "gpus": 4}, "disagg": False},
-               "hf_repo": "x/M", "engine_image": "vllm/vllm-openai:v0.27.1"}
-        log = {"non_default": {"tensor_parallel_size": 4, "max_model_len": 1000, "model": "x/M"},
-               "vllm_version": "0.27.1", "avail_gib": [27.24]}
-        d = S.resolve(inv, log, None, 4, {"m": "m"})
-        assert d["engine"]["kv_cache_memory_bytes"] == round(27.24 * 2 ** 30)
-        assert "kv_cache_memory_bytes: %d" % round(27.24 * 2 ** 30) in S.scenario_yaml("p", d)
-        log["avail_gib"] = []
-        assert "kv_cache_memory_bytes" not in S.resolve(inv, log, None, 4, {"m": "m"})["engine"]
-    finally:
-        S.build_for = monkeypatch_build
+    simulator re-derives from gpu_memory_utilization; without the line the pool stays the simulator's. The
+    resolved point renders as a Scenario and Deployment pair with the engine stated as vllm and the pool stated."""
+    yaml = pytest.importorskip("yaml")
+    monkeypatch.setattr(S, "build_for", lambda image, ver: None)  # the build table is not under test
+    inv = {"gpu": "b200", "parallel": {"decode": {"tp": 4, "ep": 1, "gpus": 4}, "disagg": False},
+           "hf_repo": "x/M", "engine_image": "vllm/vllm-openai:v0.27.1"}
+    log = {"non_default": {"tensor_parallel_size": 4, "max_model_len": 1000, "model": "x/M"},
+           "vllm_version": "0.27.1", "avail_gib": [27.24]}
+    d = S.resolve(inv, log, None, 4, {"m": "m"})
+    assert d["engine"]["kv_cache_memory_bytes"] == round(27.24 * 2 ** 30)
+    scenario, deployment = list(yaml.safe_load_all(S.scenario_yaml("p", d)))
+    pool = deployment["pools"][0]
+    assert scenario["engine"] == {"kind": "vllm"} and pool["parallel"]["tp"] == 4
+    assert pool["engine"]["max_model_len"] == 1000
+    assert pool["engine"]["kv_cache_memory_bytes"] == round(27.24 * 2 ** 30)
+    log["avail_gib"] = []
+    assert "kv_cache_memory_bytes" not in S.resolve(inv, log, None, 4, {"m": "m"})["engine"]
 
 
 def test_unresolvable_build_flagged():
