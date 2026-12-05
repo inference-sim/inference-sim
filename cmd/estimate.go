@@ -640,12 +640,20 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 		regime += ", after a warm-up phase of cached copies of one request"
 	}
 	res.Window.Requests = n
+	lq := a.load.WaitingQueue(r, float64(w.clients))
+	kvInUse := math.Min(a.summary.Running, float64(w.clients)) * (w.promptMean + 0.5*w.outMean)
+	kvInUse = math.Min(kvInUse, a.load.KVTokens)
 	res.Evaluator = &result.Evaluator{Command: "estimate", Form: result.FormReduced, Regime: regime,
 		Path: "the reduced queueing form of the pool (sim/estimate), priced by the pool's kernel; the engine's schedule summary " +
 			summaryKind(a.summary),
 		Statistics: stats,
 		Summary: map[string]float64{"running": a.summary.Running, "waiting": a.summary.Waiting,
-			"preemptions_per_request": a.summary.PreemptionsPer},
+			"preemptions_per_request": a.summary.PreemptionsPer,
+			"request_rate":            r.State.Lambda, "host_path_s": lq.Host, "own_prefill_s": lq.Prefill,
+			"step_alignment_s": lq.Alignment, "waiting_little": lq.Waiting,
+			"running_little": math.Max(a.summary.Running-lq.Waiting, 0),
+			// The KV the running requests hold: each at its mean context, half its output done.
+			"kv_tokens_in_use": kvInUse, "kv_pool_tokens": a.load.KVTokens, "kv_occupancy": kvInUse / math.Max(a.load.KVTokens, 1)},
 		PerRequest: result.NoPerRequestStatement}
 	res.Estimate.NoInterval = estimateNoInterval
 	if len(res.Metrics) == 0 {

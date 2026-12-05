@@ -594,3 +594,29 @@ func specSD(k, al float64) float64 {
 	}
 	return math.Sqrt(math.Max(m2-m1*m1, 0))
 }
+
+// Queue is the state's split of the clients at the engine into those running and those waiting,
+// by Little's law applied to the time a request spends beyond its own service.
+type Queue struct {
+	Host      float64 // time before the engine: gateway, host delay, admission, token host
+	Prefill   float64 // a prompt's own prefill service, its passes at the mixed step time
+	Alignment float64 // the wait for the step in progress to end
+	Waiting   float64 // request rate x max(mean TTFT - Host - Prefill - Alignment, 0)
+}
+
+// WaitingQueue is the parameter-free waiting rule of the state: the requests that are neither in
+// service nor in the host path, as many as the rate times the time a request waits beyond them.
+// The summary holds every client at the engine, so it states no waiting where no cap binds; this
+// states the prefill path's and the token budget's queue. clients is the closed loop's size.
+func (l Load) WaitingQueue(r Result, clients float64) Queue {
+	st := r.State
+	q := Queue{Host: l.PreEngine + l.admissionService() + st.A + l.TokenHost, Prefill: st.Passes * st.StepMix}
+	if clients > 0 {
+		q.Alignment = 0.5 * st.StepDec * math.Min(st.M+st.U, 1) * (clients - 1) / clients
+	}
+	q.Waiting = st.Lambda * math.Max(r.TTFTMean-q.Host-q.Prefill-q.Alignment, 0)
+	if clients > 0 { // the mean TTFT carries the start-up wave, which the steady rate does not: never more than the clients
+		q.Waiting = math.Min(q.Waiting, clients)
+	}
+	return q
+}

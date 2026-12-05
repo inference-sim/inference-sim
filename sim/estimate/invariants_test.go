@@ -186,3 +186,31 @@ func TestTheAnswerIsAFunctionOfTheLoad(t *testing.T) {
 		}
 	})
 }
+
+// Little's law at the engine's queue: the waiting count is the completion rate times the time a
+// request waits beyond its host path, own prefill and step alignment, so the three parts and
+// the wait add back to the mean TTFT within 1e-6 where anything waits; nothing waits otherwise;
+// and no more wait than there are clients.
+func TestWaitingQueueObeysLittle(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		l := genLoad(t)
+		r := solveOrFatal(t, l, genSummary(t, l))
+		q := l.WaitingQueue(r, l.Clients)
+		if q.Waiting < 0 || q.Waiting > l.Clients {
+			t.Fatalf("waiting %g of %g clients", q.Waiting, l.Clients)
+		}
+		beyond := r.TTFTMean - q.Host - q.Prefill - q.Alignment
+		if beyond <= 0 {
+			if q.Waiting != 0 {
+				t.Fatalf("waiting %g with no time beyond service (%g)", q.Waiting, beyond)
+			}
+			return
+		}
+		if q.Waiting == l.Clients { // bounded by the clients: the start-up wave's TTFT is above the steady one
+			return
+		}
+		if sum := q.Waiting/r.State.Lambda + q.Host + q.Prefill + q.Alignment; math.Abs(sum-r.TTFTMean) > 1e-6*r.TTFTMean+1e-12 {
+			t.Fatalf("wait + service parts = %g, TTFT %g", sum, r.TTFTMean)
+		}
+	})
+}
