@@ -47,6 +47,11 @@ func (r *resolver) handleModelSpecificAdjustments() {
 	case r.isMuseSpark():
 		r.museSparkOverrides()
 	}
+	if r.isGlm5Next() {
+		r.glm5NextOverrides()
+		r.handleMambaRadixCache()
+		r.applyGlm5NextSpecBackendDefaults()
+	}
 	if deepseekFamily[r.model.Architecture] && r.model.IsDeepseekDSA {
 		// SGLANG_DSA_PREFILL_DENSE_ATTN_KV_LEN_THRESHOLD is an environment default, not a field.
 		r.dsaKVCacheDtypeDefault()
