@@ -1358,7 +1358,7 @@ func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 	} else if k.engineIsVLLM && c.Has(genericNonTorchConst) && c.Has(genericNonTorchDP) && c.Has(genericNonTorchResidual) {
 		// No group measured it, on vLLM (the fit units are vLLM start-ups; SGLang sizes its pool by mem_fraction_static):
 		// the general form fitted on every fit unit (registry scripts/
-		// fit_memory_startup.py, inference-sim/inference-sim#2409) -- the whole non-torch plus
+		// fit_memory_startup.py; the general start-up overhead form) -- the whole non-torch plus
 		// transient overhead of the profile run -- is charged, less the activation term the kernel
 		// already holds for the residual stream (genericNonTorchBytes).
 		k.genericNonTorch = genericNonTorch{
