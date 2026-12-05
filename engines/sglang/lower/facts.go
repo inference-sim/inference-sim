@@ -78,6 +78,8 @@ type archFacts struct {
 	scaleFmt      string
 	fp4Experts    bool
 	scaleElements int
+	// usesKDA is uses_kda_attention(hf_config): the checkpoint's delta-attention layers are Kimi's.
+	usesKDA bool
 	// textOnlyMultimodal is a checkpoint whose class is multimodal while its configuration has no vision tower.
 	textOnlyMultimodal bool
 	// compressedKV is an architecture SGLang runs on its compressed-KV attention path
@@ -103,6 +105,10 @@ var archTable = map[string]archFacts{
 	"DeepseekV4ForCausalLM": {modelType: "deepseek_v4", fp8Block: []int{128, 128}, scaleFmt: "ue8m0", fp4Experts: true, compressedKV: true},
 	"DeepseekV41ForCausalLM": {modelType: "deepseek_v41", translatedTo: "DeepseekV4ForCausalLM", fp8Block: []int{32, 32},
 		scaleElements: 32, scaleFmt: "ue8m0", fp4Experts: true, textOnlyMultimodal: true, compressedKV: true},
+	// GLM-5.3 Flash: DeepSeek sparse attention (index pool of 4 page groups) over a Kimi delta-attention
+	// hybrid, with a vision tower (the oracle's model_facts, cases glm53flash-*).
+	"Glm5NextForConditionalGeneration": {modelType: "glm5_next", dsa: true, dsaIndexKpool: ptr(4), usesKDA: true, fp8Block: []int{128, 128},
+		multimodal: true, textModelType: "glm5_next_text", visionLayers: 24, visionHidden: 1024},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
 	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
@@ -131,6 +137,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	// A DeepSeek-V4 checkpoint whose routed experts are NVFP4 carries nvfp4 MoE metadata
 	// (config.nvfp4_moe_meta), which makes resolution pick flashinfer_trtllm_routed.
 	f.HasNVFP4MoEMeta = t.fp4Experts && routedExpertsDType(g) == model.DTypeNVFP4
+	f.UsesKDAAttention = t.usesKDA
 	if t.scaleFmt != "" {
 		sf := t.scaleFmt
 		f.QuantScaleFmt = &sf
