@@ -1,6 +1,7 @@
 package estimate
 
 import (
+	"errors"
 	"math"
 	"testing"
 
@@ -71,3 +72,40 @@ func TestFitLinearRecoversALinearKernel(t *testing.T) {
 		}
 	}
 }
+
+// The engine's own price is asked for each whole shape once, interpolated between whole decode
+// batches as the kernel's is, and a step the engine refuses is remembered, not priced as a guess.
+func TestEnginePricerAsksOnceInterpolatesAndRemembersARefusal(t *testing.T) {
+	asked := 0
+	price := func(decoding, ctx, prefill, prior int) (float64, error) {
+		asked++
+		if prefill > 4096 {
+			return 0, errTooBig
+		}
+		return 0.001 + 1e-5*float64(decoding) + 1e-7*float64(prefill) + 1e-9*float64(decoding*ctx), nil
+	}
+	p := NewEnginePricer(price)
+	at := func(m float64) float64 { return p.Seconds(StepShape{NDec: m, DecTokens: m, CtxDecSum: m * 1000}) }
+	if got, want := at(8), 0.001+8e-5+8e-6; math.Abs(got-want) > 1e-12 {
+		t.Fatalf("m=8: %g, want %g", got, want)
+	}
+	if got, want := at(8.5), 0.5*(at(8)+at(9)); math.Abs(got-want) > 1e-12 {
+		t.Fatalf("m=8.5: %g, want the line between 8 and 9: %g", got, want)
+	}
+	before := asked
+	for i := 0; i < 50; i++ {
+		at(8.5)
+	}
+	if asked != before {
+		t.Fatalf("a repeated shape asked the engine %d more times", asked-before)
+	}
+	if p.Err() != nil {
+		t.Fatal("no refusal yet")
+	}
+	p.Seconds(StepShape{NPre: 1, PreTokens: 8192, PreCtxSum: 8192 * 100})
+	if p.Err() == nil {
+		t.Fatal("a refused step is remembered")
+	}
+}
+
+var errTooBig = errors.New("the engine does not form the step asked for")

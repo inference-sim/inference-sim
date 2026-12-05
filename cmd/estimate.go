@@ -215,8 +215,6 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 // it is. Every other regime is answered by the timed form.
 func (d deployFacts) blocker() string {
 	switch {
-	case scenarioEngine.Kind != engineKindVLLM:
-		return fmt.Sprintf("a %s engine: the reduced form models the vllm engine", scenarioEngine.Kind)
 	case d.config.NumInstances != 1 || len(d.cs.Instances()) != 1:
 		return fmt.Sprintf("%d instances behind the router", d.config.NumInstances)
 	case d.config.PrefillInstances+d.config.DecodeInstances+d.config.SharedInstances+d.config.EncodeInstances > 0 || kernelPDOpened != nil:
@@ -396,7 +394,8 @@ type reducedAnswer struct {
 	load    estimate.Load
 	summary engine.ScheduleSummary
 	res     estimate.Result
-	pricer  *estimate.KernelPricer
+	priced  func() int // the prices the engine or kernel made
+	calls   func() int // the prices asked for
 	// start is when the measured phase begins, after a warm-up that drains before it.
 	start float64
 }
@@ -420,8 +419,8 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if len(hf.Plan.Tiers) > 0 {
 		return nil, "a KV tier below GPU memory"
 	}
-	if kernelOpened == nil || hf.Environment == nil {
-		return nil, "an engine with no kernel to price it"
+	if hf.Environment == nil {
+		return nil, "an engine with no cost model to price it"
 	}
 	ld := estimate.Load{
 		Clients: float64(w.clients), Requests: float64(w.requests),
@@ -490,9 +489,26 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	ld.Budget = func(m float64) float64 { return interpolate(grid, tok, m) }
 	ld.NoMix = !mixes
 	ld.Ablate = estimate.Ablation{NoStation: abl.noStation, NoWave: abl.noWave}
-	p := estimate.NewKernelPricer(func(reqs []kernel.ReqShape) int64 { return kernelOpened.StepTimeOfShapes(reqs) })
+	// A vLLM pool is priced by its kernel; any other engine by its own step price (engine.StepPricer, read
+	// from a priced twin), so the evaluator holds no cost model of an engine it has no type for.
+	var p interface {
+		estimate.Pricer
+		Err() error
+	}
+	var priced, calls func() int
+	if kernelOpened != nil && scenarioEngine.Kind == engineKindVLLM {
+		kp := estimate.NewKernelPricer(func(reqs []kernel.ReqShape) int64 { return kernelOpened.StepTimeOfShapes(reqs) })
+		p, priced, calls = kernelErr{kp}, func() int { return kp.Priced }, func() int { return kp.Calls }
+	} else {
+		sp, err := sim.NewStepPricer(drv.Engine())
+		if err != nil {
+			return nil, "an engine whose step price cannot be read: " + err.Error()
+		}
+		ep := estimate.NewEnginePricer(sp.StepSeconds)
+		p, priced, calls = ep, func() int { return ep.Priced }, func() int { return ep.Calls }
+	}
 	var pricer estimate.Pricer = p
-	if abl.fittedLaw {
+	if abl.fittedLaw && kernelOpened != nil {
 		ctx := int(math.Round(w.promptMean + w.outMean/2))
 		batches := []int{1, 2, 4, 8, 16, 32, 64, 128, 256}
 		pricer = estimate.FitLinear(func(reqs []kernel.ReqShape) int64 { return kernelOpened.StepTimeOfShapes(reqs) }, batches,
@@ -503,7 +519,10 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if err != nil {
 		return nil, "a load the reduced form refuses: " + err.Error()
 	}
-	a := &reducedAnswer{w: w, load: ld, summary: sum, res: res, pricer: p}
+	if err := p.Err(); err != nil {
+		return nil, "a step the engine refused to price: " + err.Error()
+	}
+	a := &reducedAnswer{w: w, load: ld, summary: sum, res: res, priced: priced, calls: calls}
 	if wp := w.warm; wp != nil {
 		// The warm-up copies hold their prompt in the prefix cache: a one-token prefill and the
 		// request's decode steps. The measured phase starts when it drains.
@@ -519,6 +538,11 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	}
 	return a, ""
 }
+
+// kernelErr gives the kernel pricer the Err of every pricer: the kernel refuses no step.
+type kernelErr struct{ *estimate.KernelPricer }
+
+func (kernelErr) Err() error { return nil }
 
 // timeoutRisk names why the answer may be wrong because requests would time out, which the
 // reduced form does not model: a request whose time in the system nears the deadline.
@@ -606,7 +630,7 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	}
 	p.conclude(res, data, windowRules{result.StartFirstArrivalAfterWarmup, result.StopLastCompletion}, cs)
 	emitResult(res, &summaryView{})
-	logrus.Infof("estimate: reduced form, %d kernel calls for %d prices", a.pricer.Priced, a.pricer.Calls)
+	logrus.Infof("estimate: reduced form, %d kernel calls for %d prices", a.priced(), a.calls())
 }
 
 // summaryKind says how the engine's summary was made, for the Result's path.

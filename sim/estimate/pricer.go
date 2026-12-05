@@ -1,6 +1,7 @@
 package estimate
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
@@ -170,4 +171,68 @@ func leastSquares(x [][]float64, y []float64) []float64 {
 		}
 	}
 	return out
+}
+
+// StepSeconds prices one step the engine forms: decoding requests of decodeContext tokens each, and
+// one prompt of prefillTokens new tokens with prefillContext tokens of prior context beside them
+// (engine.StepPricer). It is the engine's own price, so an engine whose cost model the evaluator has
+// no type for is priced the same way as one it has.
+type StepSeconds func(decoding, decodeContext, prefillTokens, prefillContext int) (float64, error)
+
+// EnginePricer prices a step at the mean state through the engine's own step price: the two whole
+// decode batches around the mean are priced and interpolated, as KernelPricer does, each shape asked
+// of the engine once. The prompts a step packs are asked as one prompt of their tokens, whose prior
+// context is their mean. A price the engine refuses is remembered (Err) and priced as zero, so the
+// caller drops the answer.
+type EnginePricer struct {
+	price StepSeconds
+	memo  map[shapeKey]float64
+	err   error
+	// Calls and Priced count the prices asked for and the engine's prices made.
+	Calls, Priced int
+}
+
+// NewEnginePricer returns a pricer over the engine's step price.
+func NewEnginePricer(f StepSeconds) *EnginePricer {
+	return &EnginePricer{price: f, memo: map[shapeKey]float64{}}
+}
+
+// Err is the first price the engine refused, nil if none.
+func (p *EnginePricer) Err() error { return p.err }
+
+// Seconds implements Pricer.
+func (p *EnginePricer) Seconds(s StepShape) float64 {
+	p.Calls++
+	lo := math.Floor(s.NDec)
+	frac := s.NDec - lo
+	a := p.whole(s, int(lo))
+	if frac == 0 {
+		return a
+	}
+	return a + frac*(p.whole(s, int(lo)+1)-a)
+}
+
+func (p *EnginePricer) whole(s StepShape, n int) float64 {
+	k := shapeKey{nDec: n}
+	if s.NDec > 0 {
+		k.decCtx = int(math.Round(s.CtxDecSum / s.NDec))
+	}
+	if s.NPre > 0 && s.PreTokens > 0 {
+		k.nPre = 1
+		k.preTokens = max(int(math.Round(s.PreTokens)), 1)
+		k.preComputed = int(math.Round(s.PreCtxSum / s.PreTokens))
+	}
+	if n == 0 && k.nPre == 0 {
+		return 0
+	}
+	if v, ok := p.memo[k]; ok {
+		return v
+	}
+	v, err := p.price(n, k.decCtx, k.preTokens, k.preComputed)
+	if err != nil && p.err == nil {
+		p.err = fmt.Errorf("%d decoding at a context of %d with a prompt of %d tokens after %d: %w", n, k.decCtx, k.preTokens, k.preComputed, err)
+	}
+	p.Priced++
+	p.memo[k] = v
+	return v
 }
