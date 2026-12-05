@@ -102,6 +102,18 @@ func Open(o Options) (*Data, error) {
 		return nil, err
 	}
 
+	// The embedded data with no overlay: the checked snapshot, when it was written from these
+	// very files (snapshot.go). Anything else is read and checked below.
+	if o.Catalog == "" && o.Registry == "" && len(o.CatalogOverlays) == 0 && len(o.RegistryOverlays) == 0 {
+		if c, r, setFile, err := fromSnapshot(embeddedSnapshot, catProv.Hash, regProv.Hash); err == nil && c != nil {
+			d := &Data{Catalog: catProv, Registry: regProv, catalog: c, registry: r, setFile: setFile,
+				loaded: map[string]bool{}, selected: map[string]Selected{}}
+			d.Catalog.CombinedHash = combinedHash(d.Catalog.Hash, nil)
+			d.Registry.CombinedHash = combinedHash(d.Registry.Hash, nil)
+			return d, nil
+		}
+	}
+
 	// The base data are checked before overlays, so a fault in the released data is
 	// reported as the base's, not as an overlay's.
 	c, problems := dataset.CheckCatalog(cat.files)
