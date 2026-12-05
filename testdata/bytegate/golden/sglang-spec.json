@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "6d58b95ab666e7aa90e6c8e249c68f0f44d26c0647fb12cf8e286a6ef1928027",
-      "combined_hash": "6d58b95ab666e7aa90e6c8e249c68f0f44d26c0647fb12cf8e286a6ef1928027"
+      "hash": "bbfda01adca2d5f3b3ddf8c6b0fd665bdb2398ed25a65471d2ab9a646967c184",
+      "combined_hash": "bbfda01adca2d5f3b3ddf8c6b0fd665bdb2398ed25a65471d2ab9a646967c184"
     },
     "released_data": false,
     "build": "unreleased"
@@ -1851,7 +1851,7 @@
           }
         ],
         "evidence_source": "kernel",
-        "evidenced": 128,
+        "evidenced": 125,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -2288,7 +2288,7 @@
         "method_counts": {
           "assumed": 55,
           "literature": 1,
-          "measured": 113,
+          "measured": 110,
           "not_charged": 1,
           "vendor_spec": 14
         },
@@ -2308,7 +2308,7 @@
             "stated": "trtllm"
           }
         ],
-        "total": 184
+        "total": 181
       }
     }
   },
