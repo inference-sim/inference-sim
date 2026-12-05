@@ -247,11 +247,6 @@
    "revision": "7b719225242aacd3dbd3f9407468c2ee9a9d2594",
    "licence": "qwen-community-1.0 (the base model's)"
   },
-  "kimi-k2.5": {
-   "repo": "moonshotai/Kimi-K2.5",
-   "revision": "4d01dfe0332d63057c186e0b262165819efb6611",
-   "licence": "model card"
-  },
   "gpt-oss-120b": {
    "repo": "openai/gpt-oss-120b",
    "revision": "b5c939de8f754692c1647ca79fbf85e8c1e70f8a",
@@ -2489,39 +2484,6 @@
    }
   },
   {
-   "name": "kimik25-h200-tp8",
-   "model": "kimi-k2.5",
-   "chip": "H200",
-   "args": {
-    "tp_size": 8
-   }
-  },
-  {
-   "name": "kimik25-b200-tp8",
-   "model": "kimi-k2.5",
-   "chip": "B200",
-   "args": {
-    "tp_size": 8
-   }
-  },
-  {
-   "name": "kimik25-b200-tp8-dp8-attn",
-   "model": "kimi-k2.5",
-   "chip": "B200",
-   "args": {
-    "tp_size": 8,
-    "attn_dp_size": 8
-   }
-  },
-  {
-   "name": "kimik25-h100-tp8",
-   "model": "kimi-k2.5",
-   "chip": "H100",
-   "args": {
-    "tp_size": 8
-   }
-  },
-  {
    "name": "gptoss-b200-tp8",
    "model": "gpt-oss-120b",
    "chip": "B200",
@@ -2582,30 +2544,6 @@
    "args": {
     "tp_size": 8,
     "ep_size": 8,
-    "page_size": 1,
-    "context_length": 32768,
-    "max_prefill_tokens": 16384,
-    "schedule_policy": "fcfs"
-   }
-  },
-  {
-   "name": "kimik25-b200-tp8-nightly",
-   "model": "kimi-k2.5",
-   "chip": "B200",
-   "args": {
-    "tp_size": 8,
-    "page_size": 64,
-    "context_length": 32768,
-    "max_prefill_tokens": 16384,
-    "schedule_policy": "fcfs"
-   }
-  },
-  {
-   "name": "kimik25-h200-tp8-nightly",
-   "model": "kimi-k2.5",
-   "chip": "H200",
-   "args": {
-    "tp_size": 8,
     "page_size": 1,
     "context_length": 32768,
     "max_prefill_tokens": 16384,
