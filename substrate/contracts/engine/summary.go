@@ -1,0 +1,95 @@
+package engine
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// StubTwin is implemented by an engine that can build a fresh engine of its own configuration priced
+// at one fixed step time, for a simulator that wants to know how the engine schedules a load without
+// pricing it: the engine's own Add, Schedule and Complete decide who runs, who waits and who is
+// preempted, and with a closed loop, no client delay and a constant step price those decisions do
+// not depend on the price. It is optional, in the way Pipelined and Planned are.
+//
+// The twin carries no state of the engine it was built from, produces no KV events and starts no
+// transfer. An engine that cannot say so (a disaggregated role, a KV connector or offload tier, a
+// data-parallel group) returns an error naming why, and the caller uses another form.
+type StubTwin interface {
+	StubTwin() (Engine, error)
+}
+
+// ClosedLoad is a closed loop of Clients that each send a request, wait for its response and send
+// the next at once, until Requests have been sent in all. Request i has the prompt and output
+// lengths PromptTokens[i % len] and OutputTokens[i % len]: the caller states the lengths as
+// deterministic quantiles of its distribution, so the load is the same on every call. Prompts
+// share no prefix with one another.
+type ClosedLoad struct {
+	Clients      int
+	Requests     int
+	PromptTokens []int
+	OutputTokens []int
+}
+
+// Validate reports a load that cannot be run, naming the field.
+func (l ClosedLoad) Validate() error {
+	switch {
+	case l.Clients < 1:
+		return fmt.Errorf("engine: closed load has %d clients, want at least 1", l.Clients)
+	case l.Requests < l.Clients:
+		return fmt.Errorf("engine: closed load sends %d requests for %d clients, want at least one each", l.Requests, l.Clients)
+	case len(l.PromptTokens) == 0 || len(l.OutputTokens) == 0:
+		return fmt.Errorf("engine: closed load states no prompt or no output lengths")
+	}
+	for _, n := range l.PromptTokens {
+		if n < 1 {
+			return fmt.Errorf("engine: closed load has a prompt of %d tokens, want at least 1", n)
+		}
+	}
+	for _, n := range l.OutputTokens {
+		if n < 1 {
+			return fmt.Errorf("engine: closed load has an output of %d tokens, want at least 1", n)
+		}
+	}
+	return nil
+}
+
+// Key is a string that is equal for two loads exactly when they are the same load, for a caller that
+// keeps summaries by load.
+func (l ClosedLoad) Key() string {
+	var b strings.Builder
+	b.WriteString(strconv.Itoa(l.Clients))
+	b.WriteByte(':')
+	b.WriteString(strconv.Itoa(l.Requests))
+	for _, s := range [][]int{l.PromptTokens, l.OutputTokens} {
+		b.WriteByte('|')
+		for i, n := range s {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(strconv.Itoa(n))
+		}
+	}
+	return b.String()
+}
+
+// ScheduleSummary is how an engine schedules a ClosedLoad, measured over the steps after the first
+// generation of requests has completed and before the last request is sent, so that every client is
+// at the engine throughout.
+//
+// Running is therefore the most requests the engine admits at once when every client is at it, which
+// is the bound an estimate of the engine needs. It is not the mean running set of a run that has
+// delays before the engine or between a response and the next request: with those, fewer clients are
+// at the engine and the running set is smaller. Do not feed it a mean taken with delay.
+type ScheduleSummary struct {
+	// Running is the mean number of requests the engine runs, decoding and prefilling, after a step
+	// is scheduled.
+	Running float64
+	// Waiting is the mean number of requests that wait for admission after a step is scheduled.
+	Waiting float64
+	// PreemptionsPer is the preemptions the engine made per request completed in the window.
+	PreemptionsPer float64
+	// Steps is the scheduled steps the means are over, and Completed the requests completed in the
+	// window.
+	Steps, Completed int
+}
