@@ -798,3 +798,34 @@ func TestEstimateNamesTheCountsBehindItsInterTokenFigures(t *testing.T) {
 		t.Errorf("decode_step_intervals %g, want the decode steps of the requests", est.Evaluator.Summary["decode_step_intervals"])
 	}
 }
+
+// A static batch answered by the timed form (two instances behind the router: the reduced form does not model it) states the
+// same batch statistics, from the request times of the loop it runs: they are run's request-row derivation, exactly, because
+// the timed form is run's own loop.
+func TestTheTimedFormStatesAStaticBatchsStatisticsAsRunsRowsGiveThem(t *testing.T) {
+	args := estClosedLoop(8, "--num-requests", "8", "--num-instances", "2")
+	run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormTimed {
+		t.Fatalf("two instances are answered by the timed form: %+v", est.Evaluator)
+	}
+	var t0, ttftLast, lat float64 = 1e18, 0, 0
+	for _, r := range run.RequestRows {
+		t0 = math.Min(t0, float64(r.ArrivalUs))
+	}
+	for _, r := range run.RequestRows {
+		a := float64(r.ArrivalUs)
+		ttftLast = math.Max(ttftLast, (a+float64(*r.TTFTUs)-t0)/1e6)
+		lat = math.Max(lat, (a+float64(*r.E2EUs)-t0)/1e6)
+	}
+	want := map[string]float64{"ttft_last_s": ttftLast, "latency_s": lat, "tpot_batch_s": (lat - ttftLast) / 63}
+	for name, w := range want {
+		if got := est.Evaluator.Summary[name]; got == 0 || math.Abs(got/w-1) > 1e-6 {
+			t.Errorf("%s: estimate %.9g, run's rows %.9g", name, got, w)
+		}
+	}
+	// A loop that is not a static batch (the clients send again) states none.
+	loop := legResult(t, "estimate", estClosedLoop(4, "--num-instances", "2"))
+	if _, ok := loop.Evaluator.Summary["ttft_last_s"]; ok {
+		t.Error("a closed loop of many generations states a batch time to first token")
+	}
+}
