@@ -7,3 +7,4 @@ source:
 licence:
   id: Apache-2.0
   evidence: https://huggingface.co/openai/gpt-oss-120b/raw/b5c939de8f754692c1647ca79fbf85e8c1e70f8a/README.md
+drafters: [eagle3-gpt-oss-120b-bf16]
