@@ -135,7 +135,7 @@ func patchesFor(a, b reflect.Value) ([]patch, error) {
 	at := func(path []step, s step) []step { return append(append([]step(nil), path...), s) }
 	walk = func(path []step, a, b reflect.Value) error {
 		switch a.Kind() {
-		case reflect.Ptr:
+		case reflect.Pointer:
 			if a.IsNil() {
 				if !b.IsNil() {
 					return fmt.Errorf("%v: a nil pointer decoded as set", path)
@@ -246,7 +246,7 @@ func apply(v reflect.Value, path []step, kind patchKind) error {
 	if len(path) == 0 {
 		switch kind {
 		case patchZeroPointer:
-			if v.Kind() != reflect.Ptr || !v.CanSet() {
+			if v.Kind() != reflect.Pointer || !v.CanSet() {
 				return fmt.Errorf("a zero-pointer patch on %s", v.Type())
 			}
 			v.Set(reflect.New(v.Type().Elem()))
@@ -268,7 +268,7 @@ func apply(v reflect.Value, path []step, kind patchKind) error {
 	s, rest := path[0], path[1:]
 	switch s.Op {
 	case opElem:
-		if v.Kind() != reflect.Ptr || v.IsNil() {
+		if v.Kind() != reflect.Pointer || v.IsNil() {
 			return fmt.Errorf("a pointer step on %s", v.Type())
 		}
 		return apply(v.Elem(), rest, kind)
