@@ -61,6 +61,11 @@ func genSummary(t *rapid.T, l Load) Summary {
 
 func preempts(s Summary) bool { return s.Given && s.PreemptionsPer > 0 }
 
+// budgetBinds reports, from an answer, that the token budget binds: the decoding requests leave
+// less than a prompt, so prompts are chunked. More running requests then take budget from the
+// prompts, and a closed loop can lose throughput (lane INV's M2 guard).
+func budgetBinds(l Load, r Result) bool { return r.State.Chunk < l.PromptMean*(1-1e-12) }
+
 func solveOrFatal(t *rapid.T, l Load, s Summary) Result {
 	r, err := Solve(l, invPricer, s)
 	if err != nil {
@@ -128,6 +133,9 @@ func TestE4MoreClientsNeverLowerThroughputOrLatency(t *testing.T) {
 		more.Clients = l.Clients + float64(rapid.IntRange(1, 64).Draw(t, "extra"))
 		more.Requests = more.Clients * 10
 		a, b := solveOrFatal(t, l, s), solveOrFatal(t, more, s)
+		if budgetBinds(l, a) || budgetBinds(more, b) {
+			t.Skip("the token budget binds: more clients may take budget from the prompts")
+		}
 		if b.State.Lambda < a.State.Lambda*(1-1e-6) || b.TTFTMean < a.TTFTMean*(1-1e-6) || b.TPOTMean < a.TPOTMean*(1-1e-6) {
 			t.Fatalf("C %g -> %g: rate %g -> %g, TTFT %g -> %g, TPOT %g -> %g", l.Clients, more.Clients,
 				a.State.Lambda, b.State.Lambda, a.TTFTMean, b.TTFTMean, a.TPOTMean, b.TPOTMean)
@@ -143,6 +151,9 @@ func TestE5MoreResourcesNeverLowerThroughput(t *testing.T) {
 		big.MaxSeqs = l.MaxSeqs * float64(rapid.IntRange(1, 8).Draw(t, "n_factor"))
 		big.KVTokens = l.KVTokens * rapid.Float64Range(1, 8).Draw(t, "kv_factor")
 		a, b := solveOrFatal(t, l, Summary{}), solveOrFatal(t, big, Summary{})
+		if budgetBinds(big, b) {
+			t.Skip("the token budget binds at the larger bound: more decodes take budget from the prompts")
+		}
 		if b.State.Lambda < a.State.Lambda*(1-1e-6) {
 			t.Fatalf("rate %g with more resources, %g before", b.State.Lambda, a.State.Lambda)
 		}

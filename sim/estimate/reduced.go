@@ -39,7 +39,6 @@ type Load struct {
 	DraftTokens          float64 // K, speculative tokens per decode step (0 without speculation)
 	AcceptLen            float64 // AL, tokens emitted per decode step (1 without speculation)
 	KVTokens             float64 // the KV pool in tokens; +Inf when it never binds
-	prefillW             float64 // a prompt's wait for the prefill path, set by Solve
 	PreEngine            float64 // h, a request's uncontended time from send to the engine (gateway, host delay)
 	// The host's admission queue (plan.Host.Admission): AdmissionServers servers, each request
 	// holding one for AdmissionService (tokenizing and rendering it), first come first served.
@@ -60,24 +59,24 @@ type Summary struct {
 	Given          bool
 }
 
-// State is the fluid state at the solution: everything the outputs are made of.
+// State is the solution: the network's populations and the step it was priced at.
 type State struct {
-	M float64 // mean decode batch
-	U float64 // mean prefilling requests
-	W float64 // mean requests before the engine: the delay, the admission queue and its service
-	A float64 // mean wait in the admission queue
-	// PrefillWait is a prompt's mean wait for the prefill path, which packs the waiting prompts.
-	PrefillWait float64
-	Q           float64 // mean requests waiting above the admission cap
-	Lambda      float64 // completions per second
+	M      float64 // mean decode batch
+	U      float64 // mean prompts in prefill service
+	W      float64 // mean clients before the engine: the delay part and the admission queue
+	A      float64 // mean wait in the admission queue
+	Q      float64 // mean prompts waiting for the prefill path, the running set's bound included
+	Lambda float64 // completions per second
+	// PrefillTime is a prompt's mean time at the prefill path, waiting and prefilling.
+	PrefillTime float64
 	StepDec     float64 // decode-only step time
 	StepMix     float64 // chunk-carrying step time
 	Step        float64 // mean step time a decoding request sees
 	Chunk       float64 // mean prefill chunk
 	Passes      float64 // prefill steps per prompt
 	Decodes     float64 // decode steps per request
-	Cap         float64 // the cap on the decode batch: the admitted running set less the prefilling requests
-	Kappa       float64 // curvature and recompute factor applied to the step
+	Cap         float64 // the running set's bound: request bound, budget, KV pool, the engine's set
+	Kappa       float64 // recompute factor applied to the step
 }
 
 // Result is the reduced form's answer.
@@ -131,109 +130,13 @@ func (l Load) times(p Pricer, m float64) (dec, mix, c, passes float64) {
 	return dec, mix, c, passes
 }
 
-// capLoss is E(d - mu)^+ for a capacity mu with spread sigma (the Halfin-Whitt loss function);
-// with no spread it is the hard (d - mu)^+.
-func capLoss(d, mu, sigma float64) float64 {
-	if sigma <= 0 {
-		return math.Max(d-mu, 0)
+// runningBound is the most requests the engine runs at once, decoding and prefilling: its
+// request bound, its token budget and its KV pool, or the admitted set its summary states.
+func (l Load) runningBound(s Summary) float64 {
+	if s.Given && s.Running > 0 {
+		return math.Min(s.Running, l.Clients)
 	}
-	z := (d - mu) / sigma
-	pdf := math.Exp(-z*z/2) / math.Sqrt(2*math.Pi)
-	cdf := 0.5 * math.Erfc(-z/math.Sqrt2)
-	return sigma * (pdf + z*cdf)
-}
-
-// state is the fluid state at decode batch m and step factor 1 + kappa, and the residual of
-// the conservation m + u + w + q = C.
-func (l Load) state(p Pricer, s Summary, m, kappa, admWait float64) (State, float64) {
-	dec, mix, c, passes := l.times(p, m)
-	D := math.Max((l.OutputMean-1)/l.AcceptLen, 1e-9)
-	phi := math.Min(1, m*passes/D) // share of steps that carry a chunk
-	ts := ((1-phi)*dec + phi*mix) * (1 + kappa)
-	lam := m / (D * ts)
-	// Before the engine: the uncontended delay, the admission service and its wait; after the
-	// last step: the host's work on its token and the completion work, after which the client
-	// sends again.
-	// A request that reaches a busy engine waits for the running step to end before its first
-	// step: half a step on average. It is part of the cycle, so it is part of the balance too.
-	u := lam * passes * mix
-	align := 0.5 * ts * math.Min(m+u, 1) * (l.Clients - 1) / l.Clients
-	w := lam * (l.PreEngine + l.admissionService() + admWait + l.TokenHost + l.CompletionHost + align + l.prefillW)
-	ctx := l.PromptMean + l.OutputMean/2
-	// The running set, decoding and prefilling, is bounded by the request bound, the budget and
-	// the KV pool; the decode batch gets what the prefilling requests leave.
-	// The running set, decoding and prefilling, is bounded hard by the request bound and the
-	// budget, and by the KV pool, whose admitted count varies with the lengths: the wait above
-	// the KV cap is smoothed by that spread (Halfin-Whitt), the wait above the hard bounds is not,
-	// and the clients wait for whichever holds them back more. The decode batch gets what the
-	// prefilling requests leave.
-	d := l.Clients - w - u
-	hard := math.Min(l.MaxSeqs, l.TokenBudget) - u
-	q := capLoss(d, math.Max(hard, 0), 0)
-	capRun := hard
-	if kv := l.KVTokens/ctx - u; !math.IsInf(l.KVTokens, 1) {
-		sigma := math.Sqrt(l.KVTokens * (l.PromptSD*l.PromptSD + l.OutputSD*l.OutputSD) / (ctx * ctx * ctx))
-		q = math.Max(q, capLoss(d, math.Max(kv, 0), sigma))
-		capRun = math.Min(capRun, kv)
-	}
-	if s.Given { // the engine's own admitted set holds the request bound, the budget and the block gate
-		capRun = s.Running - u
-		q = capLoss(d, math.Max(capRun, 0), 0)
-	}
-	capRun = math.Max(capRun, 0)
-	// The admission queue serves at most its servers over its service time: a decode batch that
-	// would need more is not reachable, and the balance reads it as too many clients.
-	over := 0.0
-	if l.AdmissionServers > 0 && l.AdmissionService > 0 {
-		over = math.Max(lam*l.AdmissionService/float64(l.AdmissionServers)-1, 0) * l.Clients * 1e9
-	}
-	st := State{M: m, U: u, W: w, Q: q, A: admWait, Lambda: lam, StepDec: dec, StepMix: mix, Step: ts, Chunk: c, Passes: passes, Decodes: D, Cap: capRun, Kappa: kappa}
-	return st, w + q + u + m - l.Clients + over
-}
-
-// solve finds the decode batch that conserves the clients, by bisection on [0, C], with the
-// admission queue's wait found as a fixed point: the wait sets the balance, and the balance
-// sets the time each client spends away from the queue, which sets the wait.
-func (l Load) solve(p Pricer, s Summary, kappa float64) State {
-	if l.AdmissionServers == 0 || l.AdmissionService == 0 {
-		return l.solveAt(p, s, kappa, 0)
-	}
-	// The admission wait is the fixed point of wait -> the closed queue's wait given the time each
-	// client then spends away from it. A longer assumed wait leaves less time away and so a shorter
-	// implied wait, so the gap is decreasing in the wait and bisection finds its zero.
-	n := int(math.Round(l.Clients))
-	gap := func(wait float64) (float64, State) {
-		st := l.solveAt(p, s, kappa, wait)
-		away := l.Clients/math.Max(st.Lambda, 1e-12) - l.AdmissionService - wait
-		return admissionWait(n, l.AdmissionServers, l.AdmissionService, math.Max(away, 0)) - wait, st
-	}
-	lo, hi := 0.0, l.Clients*l.AdmissionService
-	if g, st := gap(lo); g <= 0 {
-		return st
-	}
-	for i := 0; i < 60; i++ {
-		mid := 0.5 * (lo + hi)
-		if g, _ := gap(mid); g > 0 {
-			lo = mid
-		} else {
-			hi = mid
-		}
-	}
-	return l.solveAt(p, s, kappa, 0.5*(lo+hi))
-}
-
-func (l Load) solveAt(p Pricer, s Summary, kappa, admWait float64) State {
-	lo, hi := 1e-6, l.Clients
-	for i := 0; i < 60; i++ {
-		mid := 0.5 * (lo + hi)
-		if _, r := l.state(p, s, mid, kappa, admWait); r < 0 {
-			lo = mid
-		} else {
-			hi = mid
-		}
-	}
-	st, _ := l.state(p, s, 0.5*(lo+hi), kappa, admWait)
-	return st
+	return math.Min(math.Min(l.MaxSeqs, l.TokenBudget), l.KVTokens/(l.PromptMean+l.OutputMean/2))
 }
 
 func (l Load) admissionService() float64 {
@@ -243,46 +146,74 @@ func (l Load) admissionService() float64 {
 	return l.AdmissionService
 }
 
-// admissionWait is the mean wait for a server of a closed queue of n clients, c servers with
-// mean service s, and a mean time z each client spends away from it (the machine-repairman
-// model, M/M/c//n): P(k at the queue) is proportional to n!/(n-k)! (s/z)^k / (k! for k <= c, else
-// c! c^(k-c)). The wait is the mean number waiting over the throughput (Little). One client never
-// waits.
-func admissionWait(n, c int, s, z float64) float64 {
-	if n <= c || s <= 0 {
-		return 0
+// at solves the network at decode batch m (which sets the step and the prefill rates) and returns
+// the state and the decode batch the network implies, m' = lambda x D x step.
+func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
+	dec, mix, c, passes := l.times(p, m)
+	D := math.Max((l.OutputMean-1)/l.AcceptLen, 1e-9)
+	phi := math.Min(1, m*passes/D) // share of steps that carry a chunk
+	ts := ((1-phi)*dec + phi*mix) * (1 + kappa)
+	bound := math.Max(l.runningBound(s), 1)
+	var rates [packCap + 1]float64
+	for k := 1; k <= packCap; k++ {
+		rates[k] = l.promptRate(p, m, float64(k))
 	}
-	if z <= 0 {
-		z = 1e-12
-	}
-	r := s / z
-	logp := make([]float64, n+1)
-	for k := 1; k <= n; k++ {
-		div := float64(k)
-		if k > c {
-			div = float64(c)
+	// The engine station holds the requests the engine has, waiting, prefilling and decoding. With
+	// k there it runs min(k, bound) of them; each takes its prefill (packed with the others
+	// waiting, promptRate) and its D decode steps, so it completes min(k, bound) requests per such
+	// time. One request alone takes exactly its prefill and its decode steps.
+	//
+	// A request that joins a running batch waits for the step under way to end, half a step on
+	// average; a request that runs alone, or enters when the one before it leaves, does not.
+	prefillOf := func(run float64) float64 {
+		// The station counts the requests the engine runs, not the prompts among them waiting to be
+		// prefilled; in steady state a closed loop's prompts arrive one at a time, so a prompt is
+		// prefilled at the one-prompt rate (packing waiting prompts is the start-up wave's, wave).
+		p := 1 / rates[1]
+		if run >= 2 {
+			p += 0.5 * ts
 		}
-		logp[k] = logp[k-1] + math.Log(float64(n-k+1)) + math.Log(r) - math.Log(div)
+		return p
 	}
-	mx := logp[0]
-	for _, v := range logp {
-		mx = math.Max(mx, v)
+	runOf := func(k int) float64 { return math.Min(float64(k), bound) }
+	engineRate := func(k int) float64 { run := runOf(k); return run / (D*ts + prefillOf(run)) }
+	nw := network{
+		clients: int(math.Round(l.Clients)),
+		z:       l.PreEngine + l.TokenHost + l.CompletionHost,
+		servers: l.AdmissionServers, service: l.AdmissionService,
+		prefill: engineRate,
+		// The rate is constant once both the bound and the packing have stopped growing.
+		prefillFlat: max(int(math.Ceil(bound)), packCap),
 	}
-	var sum, L, Lq float64
-	for k, v := range logp {
-		pk := math.Exp(v - mx)
-		sum += pk
-		L += float64(k) * pk
-		if k > c {
-			Lq += float64(k-c) * pk
+	r := nw.solve()
+	mm := r.lambda * D * ts
+	// The running requests split between their prefill (with its alignment) and their decode in
+	// proportion to the two times, at each population of the engine.
+	served := r.engineMean(func(k int) float64 { run := runOf(k); p := prefillOf(run); return run * p / (D*ts + p) })
+	atEngine := r.lPrefill / math.Max(r.lambda, 1e-300)
+	st := State{M: mm, U: served, W: r.lDelay + r.lAdmit, Q: math.Max(r.lPrefill-mm-served, 0), Lambda: r.lambda,
+		PrefillTime: math.Max(atEngine-D*ts, 0),
+		StepDec:     dec, StepMix: mix, Step: ts, Chunk: c, Passes: passes, Decodes: D, Cap: bound, Kappa: kappa}
+	if l.AdmissionServers > 0 {
+		st.A = math.Max(r.lAdmit/math.Max(r.lambda, 1e-300)-l.AdmissionService, 0)
+	}
+	return st, mm
+}
+
+// solve finds the decode batch the network reproduces: m = lambda(m) x D x step(m), by bisection
+// on [0, C].
+func (l Load) solve(p Pricer, s Summary, kappa float64) State {
+	lo, hi := 0.0, l.Clients
+	for i := 0; i < 50; i++ {
+		mid := 0.5 * (lo + hi)
+		if _, implied := l.at(p, s, mid, kappa); implied > mid {
+			lo = mid
+		} else {
+			hi = mid
 		}
 	}
-	L, Lq = L/sum, Lq/sum
-	lam := (float64(n) - L) / z
-	if lam <= 0 {
-		return 0
-	}
-	return Lq / lam
+	st, _ := l.at(p, s, 0.5*(lo+hi), kappa)
+	return st
 }
 
 // Solve answers the load: the fluid state and, when the engine reports preemption, the
@@ -295,35 +226,9 @@ func Solve(l Load, p Pricer, s Summary) (Result, error) {
 	// or the request bound grew (a generated property test found it), so it waits for a form that
 	// keeps the order.
 	st := l.solve(p, s, 0)
-	kap := 0.0
 	if nu := l.recompute(st, s); nu > 0 { // preemption recompute lengthens the step a request sees
-		kap = (1+kap)*(1+nu) - 1
-		st = l.solve(p, s, kap)
+		st = l.solve(p, s, nu)
 	}
-	// The wait for the prefill path is part of each client's cycle: it is the zero of
-	// gap(w) = the wait implied when every prompt waits w, less w. A longer assumed wait keeps
-	// clients away from the engine and so implies a shorter wait, so the gap is decreasing in w
-	// and bisection finds its zero.
-	gap := func(w float64) (float64, State) {
-		l.prefillW = w
-		st := l.solve(p, s, kap)
-		return l.prefillWait(p, st) - w, st
-	}
-	if g, st0 := gap(0); g > 0 {
-		lo, hi := 0.0, l.Clients/l.promptRate(p, 0, 1)
-		for i := 0; i < 50; i++ {
-			mid := 0.5 * (lo + hi)
-			if g, _ := gap(mid); g > 0 {
-				lo = mid
-			} else {
-				hi = mid
-			}
-		}
-		_, st = gap(0.5 * (lo + hi))
-	} else {
-		st = st0
-	}
-	st.PrefillWait = l.prefillW
 	wave, last := l.wave(p, st)
 	return l.outputs(st, wave, last), nil
 }
@@ -357,46 +262,6 @@ func (l Load) promptRate(p Pricer, m, k float64) float64 {
 	return tokens / l.PromptMean / step
 }
 
-// prefillWait is the mean wait of a prompt for the prefill path in steady state: a closed queue
-// of the admitted clients whose service rate grows with the prompts waiting (promptRate). An
-// arrival sees k of the other C - 1 with probability proportional to (C-1)!/(C-1-k)! / prod_{j<=k} Z mu(j),
-// Z the time a client spends away from the path; it waits for those k, less half of the first
-// one's service, which is under way.
-func (l Load) prefillWait(p Pricer, st State) float64 {
-	// Only admitted prompts queue for the prefill path; the clients above the admission bound wait
-	// in the engine's queue, which the balance counts already.
-	n := int(math.Round(math.Min(l.Clients, st.Cap+st.U))) - 1
-	if n <= 0 {
-		return 0
-	}
-	z := math.Max(l.PreEngine+l.admissionService()+st.A+st.Decodes*st.Step+l.TokenHost+l.CompletionHost, 1e-12)
-	var rates [packCap + 1]float64 // the rate is constant past packCap waiting
-	for k := 1; k <= packCap; k++ {
-		rates[k] = l.promptRate(p, st.M, float64(k))
-	}
-	mu := func(k int) float64 { return rates[min(k, packCap)] }
-	logp, mx := 0.0, 0.0
-	logs := make([]float64, n+1)
-	for k := 1; k <= n; k++ {
-		logp += math.Log(float64(n-k+1)) - math.Log(z*mu(k))
-		logs[k] = logp
-		mx = math.Max(mx, logp)
-	}
-	var sum, mean float64
-	soj := 0.0 // the service of the k prompts ahead
-	for k := 0; k <= n; k++ {
-		pk := math.Exp(logs[k] - mx)
-		sum += pk
-		w := soj
-		if k > 0 {
-			w -= 0.5 / mu(1)
-		}
-		mean += pk * w
-		soj += 1 / mu(k+1)
-	}
-	return math.Max(mean/sum, 0)
-}
-
 // waveGrid is the number of points on which the start-up wave is evaluated.
 const waveGrid = 48
 
@@ -417,7 +282,7 @@ func (l Load) admissionStart(j float64) float64 {
 // for a slot at the steady completion rate. It returns the grid and the last client's time.
 func (l Load) wave(p Pricer, st State) ([]float64, float64) {
 	out := make([]float64, waveGrid)
-	admit := math.Max(st.Cap+st.U, 1) // the clients the engine admits at once
+	admit := math.Max(st.Cap, 1) // the clients the engine admits at once
 	// prefillTo advances the prefill path from client a to client b (b - a clients), pricing each
 	// step at the decode batch then running.
 	cum := 0.0
@@ -453,13 +318,12 @@ func (l Load) wave(p Pricer, st State) ([]float64, float64) {
 }
 
 // outputs makes the reported values: the wave's share of requests takes the wave's times, the
-// rest the steady time to first token (the delay before the engine, the wait above the cap, the
-// prompt's prefill steps and half a step of alignment); output time per token is the step over
+// rest the steady time to first token (the delay before the engine, the admission queue, the
+// prefill path with its wait, and half a step of alignment); output time per token is the step over
 // the acceptance length; the run's duration is the wave, the steady completions and one drain.
 func (l Load) outputs(st State, wave []float64, last float64) Result {
 	share := math.Min(l.Clients/l.Requests, 1)
-	steady := l.PreEngine + l.admissionService() + st.A + l.TokenHost + st.Q/math.Max(st.Lambda, 1e-12) + st.Passes*st.StepMix + st.PrefillWait +
-		0.5*st.Step*math.Min(st.M+st.U, 1)*(l.Clients-1)/l.Clients
+	steady := l.PreEngine + l.admissionService() + st.A + st.PrefillTime + l.TokenHost
 	wm := 0.0
 	for _, v := range wave {
 		wm += v

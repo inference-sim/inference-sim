@@ -108,18 +108,25 @@ func TestALoadOutsideTheFormIsRefusedByField(t *testing.T) {
 	}
 }
 
-// The admission queue is the machine-repairman queue: one client never waits; with one server and
-// clients that never leave it, a client waits for the n - 1 others; and the wait falls as the
-// clients spend longer away.
-func TestAdmissionWaitIsTheClosedQueuesWait(t *testing.T) {
-	if w := admissionWait(1, 1, 0.01, 1); w != 0 {
-		t.Fatalf("one client waits %g", w)
+// The network's solution is the closed network's: one client goes round once per the sum of its
+// times; a single queue at a high population serves at its rate; the populations sum to the
+// clients.
+func TestTheNetworkIsTheClosedNetwork(t *testing.T) {
+	one := network{clients: 1, z: 0.5, servers: 1, service: 0.1, prefill: func(int) float64 { return 20 }}.solve()
+	if want := 1 / (0.5 + 0.1 + 0.05); math.Abs(one.lambda-want)/want > 1e-12 {
+		t.Fatalf("one client: rate %g, want %g", one.lambda, want)
 	}
-	if w, want := admissionWait(8, 1, 0.01, 1e-12), 7*0.01; math.Abs(w-want)/want > 1e-6 {
-		t.Fatalf("saturated single server: wait %g, want %g", w, want)
+	busy := network{clients: 400, z: 0.01, prefill: func(int) float64 { return 20 }}.solve()
+	if math.Abs(busy.lambda-20)/20 > 1e-6 {
+		t.Fatalf("saturated queue: rate %g, want 20", busy.lambda)
 	}
-	if a, b := admissionWait(64, 2, 0.01, 0.1), admissionWait(64, 2, 0.01, 1.0); !(a > b) {
-		t.Fatalf("wait %g with clients away 0.1 s, %g away 1 s", a, b)
+	nw := network{clients: 37, z: 0.3, servers: 2, service: 0.02, prefill: func(k int) float64 { return 10 * math.Min(float64(k), 4) }}
+	r := nw.solve()
+	if sum := r.lDelay + r.lAdmit + r.lPrefill; math.Abs(sum-37) > 1e-9 {
+		t.Fatalf("populations sum to %g, want 37", sum)
+	}
+	if math.Abs(r.lDelay-r.lambda*0.3) > 1e-9 {
+		t.Fatalf("delay station: %g clients, Little gives %g", r.lDelay, r.lambda*0.3)
 	}
 }
 
@@ -163,6 +170,19 @@ func TestTheBudgetPacksWaitingPrompts(t *testing.T) {
 	for _, k := range []float64{2, 8, 32} {
 		if a, b := l.promptRate(p, 0, k), l.promptRate(p, 0, 1); a != b {
 			t.Fatalf("budget below a prompt: rate %g with %g waiting, %g with one", a, k, b)
+		}
+	}
+}
+
+// The tail convolution equals the full one when the queue's rate is constant past a population.
+func TestTheTailConvolutionIsTheConvolution(t *testing.T) {
+	n := 300
+	a := logDelay(n, 0.7)
+	q := logQueue(n, func(k int) float64 { return 3 * math.Min(float64(k), 5) })
+	full, fast := logConv(a, q), logConvTail(a, q, 5)
+	for k := range full {
+		if math.Abs(full[k]-fast[k]) > 1e-9*math.Max(1, math.Abs(full[k])) {
+			t.Fatalf("k=%d: %g vs %g", k, full[k], fast[k])
 		}
 	}
 }
