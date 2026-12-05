@@ -31,7 +31,7 @@ func (s *Scheduler) UnboundWhy(clients, peakTokens, maxPrompt int) (running int,
 	}{
 		{c.DisaggregationMode == "prefill" || c.DisaggregationMode == "decode", "the node is part of a disaggregated pair"}, // "null" and "" are colocated
 		{c.HiCache, "a hierarchical cache is on"},
-		{c.Mamba != nil, "the model keeps recurrent state (Mamba)"},
+		{c.Mamba != nil && c.SpecNumDraftTokens > 0, "recurrent state with speculative decoding"},
 		{c.PPSize > 1, "pipeline parallelism"},
 		{c.EnablePriorityScheduling || c.EnablePriorityPreemption, "priority scheduling"},
 		{c.PrefillMaxRequests != nil, "a bound on the requests one prefill batch admits (prefill_max_requests)"},
@@ -55,6 +55,16 @@ func (s *Scheduler) UnboundWhy(clients, peakTokens, maxPrompt int) (running int,
 	}
 	if c.MaxReqLen > 0 && peakTokens > c.MaxReqLen {
 		return 0, fmt.Sprintf("a request of %d tokens exceeds max_req_len %d", peakTokens, c.MaxReqLen)
+	}
+	// Recurrent state: a request takes one state slot and, with the extra buffer, its tracking and ping-pong
+	// slots, and its checkpoints in the radix tree may hold up to PathStateCap more; the pool must hold
+	// every running request's worst case and one more, or a request cannot be admitted (and SGLang fails
+	// to allocate a request slot). The state pool is separate from the token pool below.
+	if m := c.Mamba; m != nil {
+		perRequest := 1 + m.InitialTrackingSlots + m.PingPongSize + m.PathStateCap
+		if need := (running + 1) * perRequest; need > m.MambaSize {
+			return 0, fmt.Sprintf("the recurrent-state pool of %d slots does not hold %d requests of up to %d slots each (%d)", m.MambaSize, running+1, perRequest, need)
+		}
 	}
 	// Tokens: a request holds its peak context rounded up to a page, with one page of slack; the
 	// admission reserves the clipped decode budget of every running request on top.

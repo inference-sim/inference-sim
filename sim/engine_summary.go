@@ -84,7 +84,18 @@ func summarizeRun(e engine.Engine, l engine.ClosedLoad) (engine.ScheduleSummary,
 	return SummarizeSchedule(twin, l)
 }
 
-func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (engine.ScheduleSummary, error) {
+func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (sum engine.ScheduleSummary, err error) {
+	// An engine's own fatal (SGLang cannot allocate a request slot in a recurrent-state pool that is too small)
+	// is an error of the summary, not a crash of the caller.
+	defer func() {
+		if r := recover(); r != nil {
+			sum, err = engine.ScheduleSummary{}, fmt.Errorf("the engine failed under the summary load: %v", r)
+		}
+	}()
+	return summarizeScheduleOf(twin, l, early)
+}
+
+func summarizeScheduleOf(twin engine.Engine, l engine.ClosedLoad, early bool) (engine.ScheduleSummary, error) {
 	if err := l.Validate(); err != nil {
 		return engine.ScheduleSummary{}, err
 	}
