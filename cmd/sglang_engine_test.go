@@ -519,6 +519,45 @@ func TestSGLangDPAttentionHeadIsShardedOverTheWholeGroup(t *testing.T) {
 	run("glm-5.2-fp8-h200-sglang-dpa-eagle.yaml")
 }
 
+// An engine block that states speculative_draft_model_path as the target's own checkpoint is the
+// default SGLang gives an MTP/EAGLE head shipped inside the target (_handle_eagle_family sets the path to
+// model_path and the revision to the target's, speculative_hook.py:1332-1342@c4af57ff); it was refused as
+// a field the engine does not model, which turned 67 nightly runs of GLM-5.2 into refusals. A draft path
+// that names another checkpoint is still refused.
+func TestSGLangDraftPathNamingTheTargetCheckpointIsTheDefault(t *testing.T) {
+	const name = "glm-5.2-fp8-b200-sglang-draftpath.yaml"
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1",
+		"--speculative-acceptance-length", "2.5"); err != nil {
+		t.Fatalf("the draft path of the target's own checkpoint is refused: %v\n%s", err, lastLines(stderr, 3))
+	}
+	other := sglangScenarioCopyIn(t, dir, name, func(s string) string {
+		return strings.Replace(s, "zai-org/GLM-5.2-FP8", "someone/an-eagle3-draft", 1)
+	})
+	_, stderr, err := runKernelCLI(t, "run", "--scenarios", other, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1",
+		"--speculative-acceptance-length", "2.5")
+	if err == nil || !strings.Contains(stderr, "speculative_draft_model_path") {
+		t.Fatalf("a draft path naming another checkpoint must still be refused by name; got %v\n%s", err, lastLines(stderr, 3))
+	}
+}
+
+// sglangScenarioCopyIn is sglangScenarioCopy for a scenario file in dir.
+func sglangScenarioCopyIn(t *testing.T, dir, name string, edit func(string) string) string {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := os.WriteFile(filepath.Join(out, name), []byte(edit(string(src))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // A SGLang pool that drafts, for a model whose drafter the graph states as DSpark (DeepSeek V4.1 Flash),
 // is not judged by vLLM v0.31.0's rule that V4.1 refuses MTP. The host adopts a vLLM-form twin of the
 // scenario, which named "mtp" for every drafting pool, so the vLLM lowering of the twin refused the

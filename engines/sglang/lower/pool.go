@@ -8,7 +8,9 @@ package lower
 
 import (
 	"fmt"
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
@@ -103,6 +105,18 @@ func Args(in PoolInput) (map[string]any, error) {
 			}
 		}
 		args[name] = w
+	}
+	// A draft path that names the target's own checkpoint is the path SGLang gives an MTP/EAGLE head that
+	// ships inside the target: _handle_eagle_family sets speculative_draft_model_path to model_path and the
+	// revision to the target's when the path is unset (arg_groups/speculative_hook.py:1332-1342@c4af57ff).
+	// The pool's model path is the catalog's placeholder, so the checkpoint is recognised by its name; the
+	// path is dropped and resolution makes the default. A path naming another checkpoint (EAGLE3's separate
+	// draft) stays and is refused by Resolve.
+	if dp, ok := args["speculative_draft_model_path"].(string); ok && in.Model != nil && strings.EqualFold(path.Base(dp), in.Model.Name) {
+		if rev, has := args["speculative_draft_model_revision"]; !has || rev == nil {
+			delete(args, "speculative_draft_model_path")
+			delete(args, "speculative_draft_model_revision")
+		}
 	}
 	if _, ok := args["model_path"]; !ok {
 		// The catalog names the model; SGLang's ServerArgs requires a path and the resolution reads
