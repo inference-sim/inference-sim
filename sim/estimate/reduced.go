@@ -480,12 +480,15 @@ func quantile(dist []sample, q float64) float64 {
 }
 
 // lockstepHolds says the lockstep form answers the load: the caller states the clients stay in
-// step and the whole wave prefills within two budgets of tokens. A larger wave splits into cohorts
+// step and the whole wave prefills within two budgets of tokens, or the load is a single wave. A larger wave splits into cohorts
 // of one step each, which return together in bursts and not in one wave; run's own rows at 128 clients
 // show a time to first token between the steady stream's and the single wave's, which this form has no
 // model of (lane EST's EST-H1 result), so the steady form answers it.
 func (l Load) lockstepHolds() bool {
-	return l.Lockstep && l.Clients*l.PromptMean <= 2*l.TokenBudget
+	// A static batch (every client sends one request, none after) has no re-entry, so no cohort of a
+	// step returns in a burst: its one wave is the lockstep form's at any size.
+	single := l.Requests <= l.Clients*(1+1e-9)
+	return l.Lockstep && (single || l.Clients*l.PromptMean <= 2*l.TokenBudget)
 }
 
 // lockstep answers a load whose clients stay in step: each generation is the start-up wave (all

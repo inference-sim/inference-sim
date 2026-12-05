@@ -113,3 +113,18 @@ func TestEngineStatedBudgetAndNonMixingSteps(t *testing.T) {
 		t.Errorf("a stated budget of B - m is the formula's: tpot %g against %g", same.TPOTMean, big.TPOTMean)
 	}
 }
+
+// A static batch is one wave however large: its clients never re-enter, so the lockstep answer holds
+// beyond two budgets of prompt tokens, where a closed loop of the same size does not.
+func TestLockstepHoldsForAStaticBatchOfAnySize(t *testing.T) {
+	l := lockLoad(64) // eight budgets of prompt tokens
+	l.Lockstep = true
+	l.Requests = 64
+	if !l.lockstepHolds() {
+		t.Fatal("a single wave of 64 clients is answered by the lockstep form")
+	}
+	l.Requests = 640
+	if l.lockstepHolds() {
+		t.Fatal("ten generations of 64 clients are not (cohorts of a step return in bursts)")
+	}
+}
