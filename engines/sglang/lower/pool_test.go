@@ -100,6 +100,7 @@ func TestModelFactsOfTheNewArchitecturesMatchTheOracle(t *testing.T) {
 		{"glm-5.3-flash-nvfp4", "cov-glm-5-3-flash-nvfp4-b300-tp8"},
 		{"muse-spark-open-816b-a42b-nvfp4", "cov-muse-spark-open-816b-a42b-nvfp4-b200-tp4-ep"},
 		{"qwen3.8-flash-next", "qwen38next-b200-tp8"},
+		{"gpt-oss-120b", "gptoss-b200-tp8"},
 		{"qwen3.8-flash-next-fp8", "cov-qwen3-8-flash-next-fp8-h200-tp4-ep"},
 		{"qwen3.8-flash-next-nvfp4", "cov-qwen3-8-flash-next-nvfp4-b300-tp1"},
 		{"qwen3.8-flash-next-nvfp4-radixark", "cov-qwen3-8-flash-next-nvfp4-radixark-b200-tp1"},
