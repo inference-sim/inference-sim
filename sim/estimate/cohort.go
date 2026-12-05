@@ -48,9 +48,30 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		reqs = append(reqs, r)
 		waiting = append(waiting, r)
 	}
+	// The host's admission queue: AdmissionServers servers, each request holding one for AdmissionService, first
+	// come first served; a request sent at s is ready for it after the path to the engine and reaches the engine
+	// when its service is done. Clients that send together queue behind one another.
+	var free []float64
+	admit := func(send float64) float64 {
+		ready := send + l.PreEngine
+		if l.AdmissionServers == 0 || l.AdmissionService == 0 {
+			return ready
+		}
+		if free == nil {
+			free = make([]float64, l.AdmissionServers)
+		}
+		k := 0
+		for i := range free {
+			if free[i] < free[k] {
+				k = i
+			}
+		}
+		free[k] = math.Max(free[k], ready) + l.AdmissionService
+		return free[k]
+	}
 	sent := 0
 	for j := 1; j <= c && sent < n; j++ {
-		newReq(0, l.PreEngine+l.admissionStart(float64(j)))
+		newReq(0, admit(0))
 		sent++
 	}
 	sort.SliceStable(waiting, func(i, j int) bool { return waiting[i].arrive < waiting[j].arrive })
@@ -168,7 +189,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 				}
 				finished++
 				if sent < n {
-					newReq(r.done+l.CompletionHost, r.done+l.CompletionHost+l.PreEngine+l.admissionService())
+					newReq(r.done+l.CompletionHost, admit(r.done+l.CompletionHost))
 					sent++
 				}
 				continue
