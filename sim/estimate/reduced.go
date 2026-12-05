@@ -116,10 +116,13 @@ type State struct {
 
 // Result is the reduced form's answer.
 type Result struct {
-	State      State
-	TTFTMean   float64
-	TTFTP90    float64
-	TTFTP95    float64
+	State    State
+	TTFTMean float64
+	TTFTP90  float64
+	TTFTP95  float64
+	// Cohort says the closed loop of identical requests was run step by step (the cohort form).
+	Cohort     bool
+	TTFTMax    float64 // the last request's first token: of a static batch, the batch's time to first token
 	TTFTP99    float64 // of a wave of fewer than 100 requests, the last one's time: the batch's maximum
 	TPOTMean   float64
 	TPOTP90    float64 // 90th percentile of a request's time per output token
@@ -470,7 +473,7 @@ func (l Load) outputs(st State, wave []float64, last float64, shape []sample) Re
 	res := Result{State: st, TPOTMean: l.meanStep(st) / l.AcceptLen}
 	res.TPOTP90 = l.tpotP90(st, res.TPOTMean)
 	res.TTFTMean = share*wm + (1-share)*steady
-	res.TTFTP90, res.TTFTP95, res.TTFTP99 = quantile(dist, 0.9), quantile(dist, 0.95), quantile(dist, 0.99)
+	res.TTFTP90, res.TTFTP95, res.TTFTP99, res.TTFTMax = quantile(dist, 0.9), quantile(dist, 0.95), quantile(dist, 0.99), quantile(dist, 1)
 	// The wait at the prefill path is part of every steady request's cycle, which the solved rate
 	// left out: a client's cycle is C / lambda and the wait lengthens it, so the rate falls to match
 	// (a client is never busy more than all the time).
@@ -530,7 +533,7 @@ func (l Load) lockstep(p Pricer, st State) Result {
 		mean += v / float64(len(wave))
 	}
 	st.Step, st.StepDec, st.Decodes, st.M = dec, dec, D, l.Clients
-	res := Result{State: st, TPOTMean: dec / l.AcceptLen, TTFTMean: mean, TTFTP90: quantile(dist, 0.9), TTFTP95: quantile(dist, 0.95), TTFTP99: quantile(dist, 0.99)}
+	res := Result{State: st, TPOTMean: dec / l.AcceptLen, TTFTMean: mean, TTFTP90: quantile(dist, 0.9), TTFTP95: quantile(dist, 0.95), TTFTP99: quantile(dist, 0.99), TTFTMax: quantile(dist, 1)}
 	res.TPOTP90 = l.tpotP90(st, res.TPOTMean)
 	if l.NoMix && len(wave) > 1 && l.OutputMean > 1 {
 		// An engine that does not carry decoding requests in a prefill step stops the decode of every

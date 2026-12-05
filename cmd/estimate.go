@@ -668,15 +668,15 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	kvInUse = math.Min(kvInUse, a.load.KVTokens)
 	res.Evaluator = &result.Evaluator{Command: "estimate", Form: result.FormReduced, Regime: regime,
 		Path: "the reduced queueing form of the pool (sim/estimate), priced by the pool's kernel; the engine's schedule summary " +
-			summaryKind(a.summary) + ablationNote(),
+			summaryKind(a.summary) + cohortNote(a.res) + ablationNote(),
 		Statistics: stats,
-		Summary: map[string]float64{"running": a.summary.Running, "waiting": a.summary.Waiting,
+		Summary: batchSummary(a, map[string]float64{"running": a.summary.Running, "waiting": a.summary.Waiting,
 			"preemptions_per_request": a.summary.PreemptionsPer,
 			"request_rate":            r.State.Lambda, "host_path_s": lq.Host, "own_prefill_s": lq.Prefill,
 			"step_alignment_s": lq.Alignment, "waiting_little": lq.Waiting,
 			"running_little": math.Max(a.summary.Running-lq.Waiting, 0),
 			// The KV the running requests hold: each at its mean context, half its output done.
-			"kv_tokens_in_use": kvInUse, "kv_pool_tokens": a.load.KVTokens, "kv_occupancy": kvInUse / math.Max(a.load.KVTokens, 1)},
+			"kv_tokens_in_use": kvInUse, "kv_pool_tokens": a.load.KVTokens, "kv_occupancy": kvInUse / math.Max(a.load.KVTokens, 1)}),
 		PerRequest: result.NoPerRequestStatement}
 	res.Estimate.NoInterval = estimateNoInterval
 	if len(res.Metrics) == 0 {
@@ -749,4 +749,28 @@ func ablationNote() string {
 		return "; ablated by the research switch: " + list
 	}
 	return ""
+}
+
+// cohortNote names the cohort form where it answered, for the Result's evaluator path.
+func cohortNote(r estimate.Result) string {
+	if r.Cohort {
+		return "; the closed loop of identical requests run step by step (the cohort form)"
+	}
+	return ""
+}
+
+// batchSummary adds a static batch's statistics as a batch benchmark measures them, under the names
+// the request-row derivation uses: the time to first token is the last request's first token, the
+// latency is the time to the last token, and the time per token is the latency after that first
+// token over the other output tokens. A static batch is every client sending once.
+func batchSummary(a *reducedAnswer, m map[string]float64) map[string]float64 {
+	if a.w.requests > a.w.clients || a.res.TTFTMax <= 0 {
+		return m
+	}
+	lat := a.res.Duration
+	m["ttft_last_s"], m["latency_s"] = a.res.TTFTMax, lat
+	if a.w.outMean > 1 {
+		m["tpot_batch_s"] = (lat - a.res.TTFTMax) / (a.w.outMean - 1)
+	}
+	return m
 }

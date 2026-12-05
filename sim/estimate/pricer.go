@@ -62,7 +62,8 @@ func (p *KernelPricer) whole(s StepShape, n int) float64 {
 	if s.NPre > 0 {
 		k.nPre = max(int(math.Round(s.NPre)), 1)
 		k.preTokens = max(int(math.Round(s.PreTokens/s.NPre)), 1)
-		k.preComputed = int(math.Round(s.PreCtxSum / s.NPre / float64(k.preTokens)))
+		// PreCtxSum / PreTokens is the mean context of a prompt token: the context already computed plus half the chunk.
+		k.preComputed = max(int(math.Round(s.PreCtxSum/s.NPre/float64(k.preTokens)-float64(k.preTokens)/2)), 0)
 		k.prePrompt = k.preComputed + k.preTokens
 	}
 	if v, ok := p.memo[k]; ok {

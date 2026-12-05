@@ -55,6 +55,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 	}
 	sort.SliceStable(waiting, func(i, j int) bool { return waiting[i].arrive < waiting[j].arrive })
 
+	lastStart, lastEnd := -1.0, -1.0
 	var pending []*cohortRequest // prefilled in the last step, first token not yet seen
 	t, finished := 0.0, 0
 	doneAt := 0.0
@@ -70,6 +71,12 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 				return Result{}, false
 			}
 			t = waiting[0].arrive
+		}
+		// The engine forms the step after the one under way while it runs (vLLM's asynchronous scheduling:
+		// two batches in flight), so a request that arrives during a step joins the step after next.
+		admitBy := t
+		if lastEnd == t && !l.Ablate.NoHostLag {
+			admitBy = lastStart
 		}
 		var decoding, prefilling []*cohortRequest
 		for _, r := range running {
@@ -109,7 +116,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		for _, r := range prefilling {
 			take(r)
 		}
-		for len(waiting) > 0 && waiting[0].arrive <= t && float64(len(running)+len(chunks)-len(prefilling)) < R && left >= 1 {
+		for len(waiting) > 0 && waiting[0].arrive <= admitBy && float64(len(running)+len(chunks)-len(prefilling)) < R && left >= 1 {
 			r := waiting[0]
 			waiting = waiting[1:]
 			running = append(running, r)
@@ -123,6 +130,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 			return Result{}, false
 		}
 		end := t + dt
+		lastStart, lastEnd = t, end
 		stepsRun++
 		sumDec += m
 		sumStep += dt
@@ -186,8 +194,8 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		tpot = append(tpot, sample{per, w})
 		tpotSum += per * w
 	}
-	res := Result{State: st}
-	res.TTFTMean, res.TTFTP90, res.TTFTP95, res.TTFTP99 = ttftSum, quantile(ttft, 0.9), quantile(ttft, 0.95), quantile(ttft, 0.99)
+	res := Result{State: st, Cohort: true}
+	res.TTFTMean, res.TTFTP90, res.TTFTP95, res.TTFTP99, res.TTFTMax = ttftSum, quantile(ttft, 0.9), quantile(ttft, 0.95), quantile(ttft, 0.99), quantile(ttft, 1)
 	res.TPOTMean = tpotSum
 	res.TPOTP90 = quantile(tpot, 0.9)
 	res.Duration = doneAt + l.CompletionHost

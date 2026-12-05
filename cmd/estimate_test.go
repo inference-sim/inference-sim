@@ -600,3 +600,28 @@ func TestEstimateAnswersACohortLoopNearRun(t *testing.T) {
 		}
 	}
 }
+
+// A static batch's statistics as a batch benchmark measures them (the last request's first token, the
+// time to the last token, and the time per token after that first token): estimate states them in its
+// evaluator summary under the names the request-row derivation uses, and they are run's rows' to within
+// the form's accuracy (the latency and time per token tightly; the last first token is the weakest).
+func TestEstimateStatesTheStaticBatchStatistics(t *testing.T) {
+	args := estClosedLoop(8, "--num-requests", "8")
+	run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+	var t0, ttftLast, lat float64 = 1e18, 0, 0
+	for _, r := range run.RequestRows {
+		t0 = math.Min(t0, float64(r.ArrivalUs))
+	}
+	for _, r := range run.RequestRows {
+		a := float64(r.ArrivalUs)
+		ttftLast = math.Max(ttftLast, (a+float64(*r.TTFTUs)-t0)/1e6)
+		lat = math.Max(lat, (a+float64(*r.E2EUs)-t0)/1e6)
+	}
+	wantTPOT := (lat - ttftLast) / 63
+	s := est.Evaluator.Summary
+	for name, c := range map[string][3]float64{"ttft_last_s": {s["ttft_last_s"], ttftLast, 0.35}, "latency_s": {s["latency_s"], lat, 0.10}, "tpot_batch_s": {s["tpot_batch_s"], wantTPOT, 0.10}} {
+		if c[0] == 0 || math.Abs(c[0]/c[1]-1) > c[2] {
+			t.Errorf("%s: estimate %.5g, run's rows %.5g (more than %.0f percent apart, or absent)", name, c[0], c[1], 100*c[2])
+		}
+	}
+}
