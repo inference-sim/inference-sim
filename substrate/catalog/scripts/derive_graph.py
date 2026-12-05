@@ -3559,7 +3559,30 @@ def handler_minimax_m2(cfg, raw, model):
                 f"than collapsed to one"
             )
     result = handler_moe(cfg, raw, model)
-    return modelopt_placed(result, raw, model)
+    placed = modelopt_placed(result, raw, model)
+    kinds = placed[0]
+    if raw.get("use_qk_norm") and raw.get("qk_norm_type", "per_layer") == "per_layer":
+        # MiniMaxM2's per-layer QK RMSNorm (models/minimax_m2.py MiniMaxM2RMSNormTP / MiniMaxM2QKRMSNorm@c4af57ff,
+        # :288-:490; vLLM's MiniMaxText01RMSNormTP is the same): the q and k norms run over the whole projected
+        # width, which tensor parallelism shards, so each layer all-reduces the sum of squares of the q and k
+        # shards (attn_tp_all_reduce, :365, :465, :490) before scaling, and applies the partial rotary
+        # embedding. One elementwise node reads and writes q and k; one all-reduce carries two float32
+        # sums per token.
+        nq = int(require(cfg, "num_q_heads", model))
+        nkv = int(require(cfg, "num_kv_heads", model))
+        dh = head_dim(cfg, model)
+        act = DTYPE_WIDTHS[base_dtype(cfg, raw, model)]
+        for kind in kinds:
+            nodes = kind["nodes"]
+            at = next((i for i, n in enumerate(nodes) if n.get("role") == "qkv_proj"), None)
+            if at is None:
+                continue
+            nodes[at + 1:at + 1] = [
+                collective("AllReduce", "qk_norm_var"),
+                dict(norm("qk_norm_rope"), bytes_per_token=2 * (nq + nkv) * dh * act),
+            ]
+            kind["edges"] = chain(nodes)
+    return placed
 
 
 def handler_mimo_v2(cfg, raw, model):

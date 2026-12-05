@@ -38,3 +38,39 @@ func TestMiniMaxM2LowersAndResolvesAsSGLangDoes(t *testing.T) {
 		}
 	}
 }
+
+// MiniMax-M2's per-layer QK RMSNorm normalizes the q and k shards over the whole projected width, so each
+// layer all-reduces their sums of squares over the attention-TP group before scaling (models/minimax_m2.py
+// MiniMaxM2RMSNormTP, attn_tp_all_reduce: lines 365, 465, 490 at c4af57ff; vLLM's MiniMaxText01RMSNormTP
+// is the same), a third collective a layer beside the attention's and the experts'. The graph stated none,
+// so a step was priced short of it: the nightly's MiniMax-M2.5 decode ran 40 to 50 percent above the price.
+// At tensor-parallel width 8 the collective runs; at width 1 it does not.
+func TestMiniMaxM2QKNormAllReducesItsVarianceAcrossTheAttentionGroup(t *testing.T) {
+	g := catalogGraph(t, "minimax-m2.5")
+	found := false
+	for _, k := range g.LayerKinds {
+		for _, n := range k.Nodes {
+			found = found || (n.Op == "AllReduce" && n.Role == "qk_norm_var")
+		}
+	}
+	if !found {
+		t.Fatal("the graph states no QK-norm all-reduce")
+	}
+	runs := func(tp int) bool {
+		d := pool(t, tp, "context_length: 32768\nmem_fraction_static: 0.85\n")
+		low, err := Pool(PoolInput{Deployment: d, Model: g, Chip: chipFile(t, "b200")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range low.Plan.Collectives.Runs {
+			if r.Role == "qk_norm_var" {
+				return r.Runs
+			}
+		}
+		t.Fatal("the plan states no decision for the QK-norm all-reduce")
+		return false
+	}
+	if !runs(8) || runs(1) {
+		t.Errorf("the QK-norm all-reduce runs at tp 8: %v, at tp 1: %v; want true, false", runs(8), runs(1))
+	}
+}

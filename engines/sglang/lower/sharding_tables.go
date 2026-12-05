@@ -226,7 +226,10 @@ var collectiveEmit = map[string]emitCondition{
 	"layer|true|true|AllGather|mtp_fc_out":         "tensor_parallel",
 	"layer|true|true|AllReduce|attn_out":           "tensor_parallel",
 	"layer|true|true|AllReduce|mixer_out":          "tensor_parallel",
-	"layer|true|true|AllReduce|mlp_out":            "tensor_parallel_unless_sp_moe",
+	// MiniMax-M2's per-layer QK RMSNorm all-reduces the sum of squares over the attention-TP group
+	// (models/minimax_m2.py:365, :465, :490@c4af57ff), like the layer's other attention collective.
+	"layer|true|true|AllReduce|qk_norm_var": "tensor_parallel",
+	"layer|true|true|AllReduce|mlp_out":     "tensor_parallel_unless_sp_moe",
 }
 
 var collectiveEmitByArch = map[string]map[string]emitCondition{
