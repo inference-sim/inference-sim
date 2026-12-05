@@ -44,23 +44,22 @@ func SummarizeEngine(e engine.Engine, l engine.ClosedLoad) (engine.ScheduleSumma
 
 func summarizeRun(e engine.Engine, l engine.ClosedLoad) (engine.ScheduleSummary, error) {
 	if rr, ok := e.(engine.RankReducer); ok && l.Host.Zero() {
-		if rank, n, err := rr.RankTwin(l); err == nil {
+		if rank, n, err := rr.RankTwin(l); err == nil && n > 0 && l.Clients%n == 0 {
 			// One rank with its share of the clients stands for the group (the implementation's argument
-			// says why that is exact): its summary scaled by the ranks.
+			// says why that is exact): its summary scaled by the ranks. A rank that cannot be summarized,
+			// or a load the ranks do not divide, falls back to the whole group below.
 			one := l
 			one.Clients = l.Clients / n
 			one.Requests = max(l.Requests/n, one.Clients)
-			s, err := SummarizeSchedule(rank, one)
-			if err != nil {
-				return engine.ScheduleSummary{}, err
+			if s, err := SummarizeSchedule(rank, one); err == nil {
+				ranks := make([]engine.RankSummary, n)
+				for i := range ranks {
+					ranks[i] = engine.RankSummary{Running: s.Running, Waiting: s.Waiting, PreemptionsPer: s.PreemptionsPer / float64(n)}
+				}
+				s.Running, s.Waiting = s.Running*float64(n), s.Waiting*float64(n)
+				s.Ranks, s.Imbalance, s.Reduction = ranks, 1, "one rank x ranks"
+				return s, nil
 			}
-			ranks := make([]engine.RankSummary, n)
-			for i := range ranks {
-				ranks[i] = engine.RankSummary{Running: s.Running, Waiting: s.Waiting, PreemptionsPer: s.PreemptionsPer / float64(n)}
-			}
-			s.Running, s.Waiting = s.Running*float64(n), s.Waiting*float64(n)
-			s.Ranks, s.Imbalance, s.Reduction = ranks, 1, "one rank x ranks"
-			return s, nil
 		}
 	}
 	var twin engine.Engine

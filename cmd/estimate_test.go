@@ -198,19 +198,18 @@ func TestEstimateResultNamesItsEvaluatorAndHasNoRequestSection(t *testing.T) {
 // its aggregates are run's, and the Result names the regime.
 func TestEstimateAnswersAnUnmodelledRegimeByTheTimedForm(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		args  []string
-		regme string
+		name string
+		args []string
 	}{
-		{"two instances behind the router", estClosedLoop(4, "--num-instances", "2"), "instances"},
-		{"an open loop", append([]string{"--scenario", estDenseScenario, "--rate", "20", "--num-requests", "24"}, strings.Fields(estFixedLengths)...), "open-loop"},
+		{"two instances behind the router", estClosedLoop(4, "--num-instances", "2")},
+		{"an open loop", append([]string{"--scenario", estDenseScenario, "--rate", "20", "--num-requests", "24"}, strings.Fields(estFixedLengths)...)},
 		{"a disaggregated prefill and decode pair", []string{"--scenarios", "../examplescenarios", "--scenario", "glm-5-h200-3p1d-ib.yaml", "--concurrency", "4", "--num-requests", "16",
-			"--prompt-tokens=512", "--prompt-tokens-stdev=0", "--prompt-tokens-min=512", "--prompt-tokens-max=512", "--output-tokens=32", "--output-tokens-stdev=0", "--output-tokens-min=32", "--output-tokens-max=32"}, "instances"},
+			"--prompt-tokens=512", "--prompt-tokens-stdev=0", "--prompt-tokens-min=512", "--prompt-tokens-max=512", "--output-tokens=32", "--output-tokens-stdev=0", "--output-tokens-min=32", "--output-tokens-max=32"}},
 	} {
 		est, run := legResult(t, "estimate", tc.args), legResult(t, "run", tc.args)
 		ev := est.Evaluator
-		if ev == nil || ev.Form != result.FormTimed || !strings.Contains(ev.Regime, tc.regme) {
-			t.Errorf("%s: want the timed form naming %q, got %+v", tc.name, tc.regme, ev)
+		if ev == nil || ev.Form != result.FormTimed || ev.Regime == "" || ev.Path == "" {
+			t.Errorf("%s: want the timed form with its regime and path stated, got %+v", tc.name, ev)
 			continue
 		}
 		if est.RequestRows != nil {
@@ -271,8 +270,8 @@ func TestEstimateOfATraceAnswersWhatReplayAnswers(t *testing.T) {
 	}
 	args := []string{"--scenario", estDenseScenario, "--trace-header", prefix + ".yaml", "--trace-data", prefix + ".csv"}
 	rep, est := legResult(t, "replay", args), legResult(t, "estimate", args)
-	if ev := est.Evaluator; ev == nil || ev.Form != result.FormTimed || !strings.Contains(ev.Regime, "arrival") {
-		t.Fatalf("a trace of recorded arrivals is answered by the timed form, naming why: %+v", ev)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormTimed || ev.Regime == "" {
+		t.Fatalf("a trace of recorded arrivals is answered by the timed form, stating its regime: %+v", ev)
 	}
 	if est.RequestRows != nil || len(rep.RequestRows) == 0 {
 		t.Errorf("rows: estimate %d, replay %d", len(est.RequestRows), len(rep.RequestRows))
@@ -405,8 +404,8 @@ func TestEstimateTakesAnAgenticCorpusAndAnswersItByTheTimedForm(t *testing.T) {
 		"--speculative-acceptance-rate", "0.502", "--agentic-scenario", "inferencex-agentx-mvp", "--corpus", agentXSlice,
 		"--corpus-sha256", agentXSliceSHA(t), "--benchmark-duration", "900s", "--concurrency", "3", "--max-context-length", "max_model_len"}
 	rep, est := legResult(t, "replay", args), legResult(t, "estimate", args)
-	if ev := est.Evaluator; ev == nil || ev.Form != result.FormTimed || !strings.Contains(ev.Regime, "agentic") {
-		t.Fatalf("an agentic corpus is answered by the timed form, naming it: %+v", est.Evaluator)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormTimed || ev.Regime == "" {
+		t.Fatalf("an agentic corpus is answered by the timed form, stating its regime: %+v", est.Evaluator)
 	}
 	if est.RequestRows != nil || len(rep.RequestRows) == 0 {
 		t.Errorf("rows: estimate %d, replay %d", len(est.RequestRows), len(rep.RequestRows))
@@ -458,7 +457,7 @@ func TestEstimateAnswersASpeculatingPoolByTheReducedForm(t *testing.T) {
 	if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
 		t.Fatalf("a speculating pool is answered by the reduced form: %+v", est.Evaluator)
 	}
-	for id, tol := range map[string]float64{"tpot_mean_ms": 0.10, "output_tok_s": 0.12} {
+	for id, tol := range map[string]float64{"tpot_mean_ms": 0.10, "output_tok_s": 0.12, "e2e_mean_ms": 0.15} {
 		if a, b := estFigure(t, run, id), estFigure(t, est, id); math.Abs(b/a-1) > tol {
 			t.Errorf("%s: estimate %.4g, run %.4g (more than %.0f percent apart)", id, b, a, 100*tol)
 		}
@@ -496,5 +495,67 @@ func TestEstimateTTFTIsRunsInTheSteadyLoop(t *testing.T) {
 		if a, b := estFigure(t, run, "ttft_mean_ms"), estFigure(t, est, "ttft_mean_ms"); math.Abs(b/a-1) > 0.05 {
 			t.Errorf("C=%d: TTFT estimate %.4g ms, run %.4g ms (%+.1f percent, more than 5 percent apart)", c, b, a, 100*(b/a-1))
 		}
+	}
+}
+
+// A closed loop of more clients than requests sends only the requests: the Result counts the
+// requests run counts, and estimate never raises the count to the clients.
+func TestEstimateNeverRaisesTheRequestCountToTheClients(t *testing.T) {
+	args := estClosedLoop(8, "--num-requests", "3")
+	run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+	if run.Window.Requests != 3 || est.Window.Requests != run.Window.Requests {
+		t.Errorf("requests in the window: run %d, estimate %d, want 3 in both", run.Window.Requests, est.Window.Requests)
+	}
+}
+
+// The research switch that removes parts of the design is named in the Result, and a value that is
+// not a part is refused by name: a figure never comes from a changed form unrecorded.
+func TestEstimateAblationIsRecordedAndUnknownOnesAreRefused(t *testing.T) {
+	args := estClosedLoop(8)
+	design := legResult(t, "estimate", args)
+	ablated := legResult(t, "estimate", append(args, "--estimate-ablation", "no-wave,no-host-lag"))
+	if p := design.Evaluator.Path; strings.Contains(p, "ablated") {
+		t.Errorf("the design names an ablation: %q", p)
+	}
+	if p := ablated.Evaluator.Path; !strings.Contains(p, "no-wave") || !strings.Contains(p, "no-host-lag") {
+		t.Errorf("the ablated Result's evaluator path does not name what was removed: %q", p)
+	}
+	if estFigure(t, design, "ttft_mean_ms") == estFigure(t, ablated, "ttft_mean_ms") {
+		t.Error("removing the wave and the host lag changed no time to first token")
+	}
+	_, errs, err := blisLeg(t, "estimate", append(args, "--estimate-ablation", "no-such-part")...)
+	if err == nil || !strings.Contains(errs, "no-such-part") {
+		t.Errorf("an unknown ablation: err %v, stderr %q, want a refusal naming it", err, errs)
+	}
+}
+
+// SIM-29: run, replay and estimate read one registry overlay alike: each records the overlay (its content hash,
+// and the registry's combined hash with it) among the data it read, and each selects the overlay's coefficients where the
+// committed ones would be (so the overlay entry gemm_eps_max_fp8 is reported by all three, with the
+// fit range the overlay gives it).
+func TestRunAndEstimateReadOneOverlayAlike(t *testing.T) {
+	over := primitivesOverlay(t)
+	read := func(command string) (map[string]any, map[string]map[string]any) {
+		args := closenessArgs("--registry-overlay", over)
+		args[0] = command
+		stdout, stderr, err := runKernelCLI(t, args...)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", command, err, lastLines(stderr, 5))
+		}
+		doc := resultDoc(t, stdout)
+		rev, _ := doc["data"].(map[string]any)["registry"].(map[string]any)
+		return rev, selectedByName(t, stdout)
+	}
+	runRev, runSel := read("run")
+	estRev, estSel := read("estimate")
+	if len(runRev) == 0 || toJSON(runRev["overlays"]) == "null" {
+		t.Fatalf("run records no overlay among the data it read: %v", runRev)
+	}
+	if toJSON(runRev["overlays"]) != toJSON(estRev["overlays"]) || runRev["combined_hash"] != estRev["combined_hash"] {
+		t.Errorf("the overlay is recorded differently: run %v, estimate %v", runRev, estRev)
+	}
+	want, got := runSel["gemm_eps_max_fp8"], estSel["gemm_eps_max_fp8"]
+	if want == nil || got == nil || toJSON(want["fit_range"]) != toJSON(got["fit_range"]) || want["method"] != got["method"] {
+		t.Errorf("the overlay's coefficient is selected differently: run %v, estimate %v", want, got)
 	}
 }

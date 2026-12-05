@@ -68,8 +68,13 @@ func init() {
 	registerAgentXReplayFlags(estimateCmd, true)
 	registerResultFlags(estimateCmd)
 	refuseRemovedFlags(estimateCmd)
+	// A research switch, not a way to choose the form: it removes parts of the design to measure what each
+	// is worth, it is hidden, and the Result names it in the evaluator section when it is set.
+	estimateCmd.Flags().StringVar(&estimateAblation, ablationFlag, "", "research switch: comma-separated parts of the design to remove (no-summary, no-station, no-wave, no-host-lag, fitted-law); the Result names them")
+	_ = estimateCmd.Flags().MarkHidden(ablationFlag)
 	rootCmd.AddCommand(estimateCmd)
 	// The flags estimate does not record as overrides are run's, less the replications it has not.
+	resultFlagsExempt["estimate"][ablationFlag] = "evaluator.path (the Result names the removed parts)"
 	for name, home := range resultFlagsExempt["run"] {
 		switch name {
 		case "replications", "max-replications", "interval-width", "trace-output", "saturation-report":
@@ -272,7 +277,9 @@ func (s *inferenceSession) reduceWorkload() (*reducedWorkload, string) {
 	if err != nil {
 		return nil, "an output distribution with no exact law: " + err.Error()
 	}
-	w.requests = max(w.requests, w.clients)
+	// A loop of more clients than requests sends only the requests: the others never send, so the
+	// loop is one of as many clients as requests (the count of requests is never raised).
+	w.clients = min(w.clients, w.requests)
 	w.generated = w.requests
 	w.setLaws(prompt, output)
 	return w, ""
@@ -346,7 +353,7 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 	if replayTotalSessions > 0 && s.cmd.Flag("session-mode").Value.String() == "closed-loop" {
 		w.requests, w.generated = replayTotalSessions, replayTotalSessions
 	}
-	w.requests = max(w.requests, w.clients)
+	w.clients = min(w.clients, w.requests) // as in reduceWorkload: the count of requests is never raised
 	if len(warmOuts) > 0 {
 		o := warmOuts[0]
 		for _, x := range warmOuts {
@@ -368,11 +375,24 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 // chooses its form (design §8.12), and an unset variable is the design.
 const ablationEnv = "BLIS_ESTIMATE_ABLATION"
 
+// ablationFlag is the hidden flag that sets the same list; the variable is read when the flag is not set.
+const ablationFlag = "estimate-ablation"
+
+var estimateAblation string
+
+// ablationList is the list in force: the flag, else the environment.
+func ablationList() string {
+	if estimateAblation != "" {
+		return estimateAblation
+	}
+	return os.Getenv(ablationEnv)
+}
+
 type ablations struct{ noSummary, noStation, noWave, noHostLag, fittedLaw bool }
 
 func ablationsOfEnv() ablations {
 	var a ablations
-	for _, f := range strings.Split(os.Getenv(ablationEnv), ",") {
+	for _, f := range strings.Split(ablationList(), ",") {
 		switch strings.TrimSpace(f) {
 		case "":
 		case "no-summary":
@@ -386,7 +406,7 @@ func ablationsOfEnv() ablations {
 		case "fitted-law":
 			a.fittedLaw = true
 		default:
-			logrus.Fatalf("%s: %q is not an ablation (no-summary, no-station, no-wave, no-host-lag, fitted-law)", ablationEnv, f)
+			logrus.Fatalf("--%s (or %s): %q is not an ablation (no-summary, no-station, no-wave, no-host-lag, fitted-law)", ablationFlag, ablationEnv, f)
 		}
 	}
 	return a
@@ -414,15 +434,6 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		return nil, "an instance with no engine"
 	}
 	hf := drv.HostFacts()
-	// Above 16 clients a rank the reduced form is not validated against run: the ranks of a data-parallel
-	// group finish a request in the same step, so prompts reach the group in bursts of a rank each and
-	// a chunk step is not on every step, which the form's arrivals (one by one) do not model; it
-	// over-states the step by 10 to 90 percent there (46 sample points: dp 2 at 8 clients -1 percent
-	// TPOT, dp 8 at 128 clients +11, at 256 clients +9 to +79, throughput -6 to -43). The timed form
-	// answers such a group, named in the Result.
-	if dataParallelism > 1 && float64(w.clients) > 16*float64(dataParallelism) {
-		return nil, fmt.Sprintf("a data-parallel group of %d ranks with more than 16 clients a rank (%d): its prompts arrive in bursts of a rank each, which the reduced form does not model", dataParallelism, w.clients)
-	}
 	if !hf.Planned {
 		return nil, "an engine that states no plan"
 	}
@@ -468,10 +479,17 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	abl := ablationsOfEnv()
 	var sum engine.ScheduleSummary
 	if !abl.noSummary {
-		sum, err = sim.SummarizeEngine(drv.Engine(), engine.ClosedLoad{
+		load := engine.ClosedLoad{
 			Clients: w.clients, Requests: max(w.requests, 6*w.clients, 48), PromptTokens: w.promptQ, OutputTokens: w.outputQ, Acceptance: alpha,
 			Host: engine.HostDelays{QueueingUs: d.router.GatewayLatencyUs + h.Total().Microseconds(),
-				OutputTokenUs: hf.OutputTokenProcessingTime, PostDecodeUs: hf.PostDecodeFixedOverhead}})
+				OutputTokenUs: hf.OutputTokenProcessingTime, PostDecodeUs: hf.PostDecodeFixedOverhead}}
+		// The engine states the loads its schedule is not reduced for (a data-parallel group's bursts).
+		if lim, ok := drv.Engine().(engine.ReducedFormLimit); ok {
+			if why := lim.ReducedFormRefusal(load); why != "" {
+				return nil, why
+			}
+		}
+		sum, err = sim.SummarizeEngine(drv.Engine(), load)
 		if err != nil {
 			return nil, "an engine with no schedule summary: " + err.Error()
 		}
@@ -597,7 +615,7 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	cs, w, r := d.cs, a.w, a.res
 	n := w.requests
 	step := r.State.Step
-	e2e := r.TTFTMean + (w.outMean-1)*step + a.load.CompletionHost
+	e2e := r.TTFTMean + (w.outMean-1)*r.TPOTMean + a.load.CompletionHost // a token every TPOT: a step emits AcceptLen of them
 	sum := sim.MeasuredSummary{}
 	sum.MeasuredCompletedRequests = n
 	sum.MeasuredWindowS = r.Duration
@@ -647,7 +665,7 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	kvInUse = math.Min(kvInUse, a.load.KVTokens)
 	res.Evaluator = &result.Evaluator{Command: "estimate", Form: result.FormReduced, Regime: regime,
 		Path: "the reduced queueing form of the pool (sim/estimate), priced by the pool's kernel; the engine's schedule summary " +
-			summaryKind(a.summary),
+			summaryKind(a.summary) + ablationNote(),
 		Statistics: stats,
 		Summary: map[string]float64{"running": a.summary.Running, "waiting": a.summary.Waiting,
 			"preemptions_per_request": a.summary.PreemptionsPer,
@@ -719,4 +737,13 @@ func interpolate(xs, ys []float64, x float64) float64 {
 func restoreGC() {
 	debug.SetGCPercent(100)
 	debug.SetMemoryLimit(math.MaxInt64)
+}
+
+// ablationNote names the parts of the design a research switch removed, for the Result's evaluator
+// section; nothing when none is set.
+func ablationNote() string {
+	if list := strings.TrimSpace(ablationList()); list != "" {
+		return "; ablated by the research switch: " + list
+	}
+	return ""
 }

@@ -211,6 +211,14 @@ type RankReducer interface {
 	RankTwin(l ClosedLoad) (twin Engine, ranks int, err error)
 }
 
+// ReducedFormLimit is implemented by an engine that knows a load on which the reduced queueing form is
+// not validated against its own scheduler: ReducedFormRefusal returns why, or the empty string when the
+// form may answer. A data-parallel group states one: its ranks finish a request in the same step, so
+// prompts reach the group in bursts of a rank each, which the form's one-by-one arrivals do not model.
+type ReducedFormLimit interface {
+	ReducedFormRefusal(l ClosedLoad) string
+}
+
 // ClosedFormRefusal is implemented by an engine that can say why its ClosedFormSummary declined a load.
 type ClosedFormRefusal interface {
 	ClosedFormRefusal(l ClosedLoad) string
