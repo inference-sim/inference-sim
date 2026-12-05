@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/gob"
 	"flag"
-	substrate "github.com/inference-sim/inference-sim/substrate"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -47,7 +46,10 @@ func TestEmbeddedSnapshotIsCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c == nil {
-		t.Fatal("the snapshot was written from other data: run go test ./substrate/load -run TestEmbeddedSnapshotIsCurrent -update")
+		// A shipped binary must never take the slow path by accident: the substrate CI job runs this on
+		// every change under substrate/, data included, and a data change that does not rewrite the
+		// snapshot fails here.
+		t.Fatal("the snapshot was written from other data: run go test ./substrate/load -run TestEmbeddedSnapshotIsCurrent -update and commit snapshot/embedded.gob")
 	}
 	if !reflect.DeepEqual(c, want.catalog) || !reflect.DeepEqual(r, want.registry) || !reflect.DeepEqual(setFile, want.setFile) {
 		t.Fatal("the snapshot decodes to data other than the checked embedded data")
@@ -133,27 +135,4 @@ func roundTrip[T any](t *testing.T, v *T) *T {
 		t.Fatal(err)
 	}
 	return out
-}
-
-// The committed snapshot was written from the embedded data this build holds, so a shipped binary
-// never takes the slow path by accident. The substrate CI job runs this on every change under
-// substrate/, data included; a data change that does not rewrite the snapshot fails here.
-func TestCommittedSnapshotMatchesTheEmbeddedData(t *testing.T) {
-	_, cat, err := readBase("catalog", "", substrate.Catalog, catalogRules())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, reg, err := readBase("registry", "", substrate.Registry, registryRules())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var s snapshot
-	if err := gob.NewDecoder(bytes.NewReader(embeddedSnapshot)).Decode(&s); err != nil {
-		t.Fatalf("the committed snapshot does not decode: %v", err)
-	}
-	if s.CatalogHash != cat.Hash || s.RegistryHash != reg.Hash {
-		t.Fatalf("the committed snapshot was written from other data (catalog %s, registry %s; embedded %s, %s): "+
-			"run go test ./substrate/load -run TestEmbeddedSnapshotIsCurrent -update and commit snapshot/embedded.gob",
-			s.CatalogHash, s.RegistryHash, cat.Hash, reg.Hash)
-	}
 }
