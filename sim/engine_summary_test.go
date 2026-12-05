@@ -112,3 +112,99 @@ func mustTwin(t *testing.T, e *vllm.Engine) engine.Engine {
 	}
 	return tw
 }
+
+// The closed-form guard is checked against the scheduler it stands for, on both sides of its boundary:
+// wherever it says no cap can bind, a run of the twin preempts nothing and runs the bound it states;
+// the pool sizes it declines include the ones where the twin does preempt; and growing the pool never
+// takes a "bound by nothing" back.
+func TestClosedFormGuardAgreesWithTheTwinOnBothSidesOfItsBoundary(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 12, Requests: 96, PromptTokens: []int{100}, OutputTokens: []int{150}}
+	var declinedPreempting, accepted int
+	sawAccept := false
+	for _, blocks := range []int{40, 60, 90, 120, 150, 154, 156, 160, 200, 400, 4000} {
+		e := vllmEngine(t, 8, blocks, 100)
+		cf, ok := e.ClosedFormSummary(l)
+		if sawAccept && !ok {
+			t.Errorf("%d blocks declined after a smaller pool was accepted", blocks)
+		}
+		twin, err := summarizeSchedule(mustTwin(t, e), l, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			if twin.PreemptionsPer > 0 {
+				declinedPreempting++
+			}
+			continue
+		}
+		sawAccept = true
+		accepted++
+		if !cf.ClosedForm || twin.PreemptionsPer != 0 {
+			t.Errorf("%d blocks: closed form %+v, but the twin preempted %v per request", blocks, cf, twin.PreemptionsPer)
+		}
+		if math.Abs(twin.Running-cf.Running) > 0.02*cf.Running || math.Abs(twin.Waiting-cf.Waiting) > 1 {
+			t.Errorf("%d blocks: closed form %+v, twin %+v", blocks, cf, twin)
+		}
+	}
+	if accepted == 0 || declinedPreempting == 0 {
+		t.Errorf("the sweep did not reach both sides of the boundary: %d accepted, %d declined and preempting", accepted, declinedPreempting)
+	}
+}
+
+// A token budget too small for the running set's decodes, or a load the pool cannot hold, is declined.
+func TestClosedFormGuardDeclinesWhatCanBind(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 12, Requests: 96, PromptTokens: []int{100}, OutputTokens: []int{150}}
+	if _, ok := vllmEngine(t, 8, 4000, 100).ClosedFormSummary(l); !ok {
+		t.Fatal("a roomy pool was declined")
+	}
+	big := engine.ClosedLoad{Clients: 12, Requests: 96, PromptTokens: []int{100}, OutputTokens: []int{450}}
+	if _, ok := vllmEngine(t, 8, 100, 100).ClosedFormSummary(big); ok {
+		t.Error("a pool of 100 blocks for 8 requests of 550 tokens was declared unbound")
+	}
+	if _, ok := decoder(t, "fail").ClosedFormSummary(l); ok {
+		t.Error("a pool with a KV connector was declared unbound")
+	}
+}
+
+// SummarizeEngine answers from the closed form where it can and from the twin where it cannot.
+func TestSummarizeEngineUsesTheClosedFormOnlyWhereItHolds(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 12, Requests: 96, PromptTokens: []int{100}, OutputTokens: []int{150}}
+	roomy, err := SummarizeEngine(vllmEngine(t, 8, 4000, 100), l)
+	if err != nil || !roomy.ClosedForm || roomy.Running != 8 || roomy.Waiting != 4 {
+		t.Errorf("roomy pool: %+v, %v", roomy, err)
+	}
+	tight, err := SummarizeEngine(vllmEngine(t, 8, 40, 100), l)
+	if err != nil || tight.ClosedForm || tight.PreemptionsPer <= 0 {
+		t.Errorf("tight pool: %+v, %v", tight, err)
+	}
+}
+
+// The stopping rule returns what the long run does, in fewer steps, on loads with and without
+// preemption.
+func TestSummaryStopsEarlyAndMatchesTheLongRun(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		maxSeqs, blks int
+		l             engine.ClosedLoad
+	}{
+		{"unbound", 8, 4000, engine.ClosedLoad{Clients: 12, Requests: 240, PromptTokens: []int{100, 60}, OutputTokens: []int{150, 90}}},
+		{"kv-bound", 12, 40, engine.ClosedLoad{Clients: 12, Requests: 240, PromptTokens: []int{100}, OutputTokens: []int{150}}},
+		{"kv-bound-mixed", 12, 60, engine.ClosedLoad{Clients: 16, Requests: 320, PromptTokens: []int{50, 150, 100}, OutputTokens: []int{40, 200}}},
+	} {
+		short, err := summarizeSchedule(mustTwin(t, vllmEngine(t, tc.maxSeqs, tc.blks, 100)), tc.l, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		long, err := summarizeSchedule(mustTwin(t, vllmEngine(t, tc.maxSeqs, tc.blks, 100)), tc.l, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if short.Steps >= long.Steps {
+			t.Errorf("%s: the early stop took %d steps, the long run %d", tc.name, short.Steps, long.Steps)
+		}
+		if math.Abs(short.Running-long.Running) > 0.03*long.Running ||
+			math.Abs(short.PreemptionsPer-long.PreemptionsPer) > 0.05+0.1*long.PreemptionsPer {
+			t.Errorf("%s: early %+v, long %+v", tc.name, short, long)
+		}
+	}
+}

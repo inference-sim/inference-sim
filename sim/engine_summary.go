@@ -2,6 +2,7 @@ package sim
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
@@ -11,7 +12,39 @@ import (
 // uses, so its pipeline queue, the order of a response and the next request, and every admission
 // rule are the run's own; the loop has no host delay and no think time, which keeps every client at
 // the engine (see engine.ScheduleSummary).
+//
+// l.Requests is the most requests it sends: the run stops as soon as the schedule is stationary, that
+// is, when one more generation of Clients completions moves the window's mean running set by less than
+// 1.5% and its preemptions per request by less than 0.04 and 7%; the summary is then over every step of
+// the window so far. A load whose generations never agree runs to the last request.
 func SummarizeSchedule(twin engine.Engine, l engine.ClosedLoad) (engine.ScheduleSummary, error) {
+	return summarizeSchedule(twin, l, true)
+}
+
+// SummarizeEngine is the schedule summary of e under l: stated in closed form when e can prove that no
+// cap of its own binds the load (engine.ClosedFormSummary), else from a run of its stub twin
+// (engine.StubTwin, SummarizeSchedule). It returns an error naming why when e offers neither.
+func SummarizeEngine(e engine.Engine, l engine.ClosedLoad) (engine.ScheduleSummary, error) {
+	if err := l.Validate(); err != nil {
+		return engine.ScheduleSummary{}, err
+	}
+	if cf, ok := e.(engine.ClosedFormSummary); ok {
+		if s, ok := cf.ClosedFormSummary(l); ok {
+			return s, nil
+		}
+	}
+	st, ok := e.(engine.StubTwin)
+	if !ok {
+		return engine.ScheduleSummary{}, fmt.Errorf("the engine cannot summarize its schedule: it states no closed form and builds no stub twin")
+	}
+	twin, err := st.StubTwin()
+	if err != nil {
+		return engine.ScheduleSummary{}, err
+	}
+	return SummarizeSchedule(twin, l)
+}
+
+func summarizeSchedule(twin engine.Engine, l engine.ClosedLoad, early bool) (engine.ScheduleSummary, error) {
 	if err := l.Validate(); err != nil {
 		return engine.ScheduleSummary{}, err
 	}
@@ -47,6 +80,11 @@ func SummarizeSchedule(twin engine.Engine, l engine.ClosedLoad) (engine.Schedule
 	var p0, p1 int64
 	started := false
 	lastStep := 0
+	// gen.end is the completion count that closes the generation in progress; prevRun and prevPre are
+	// the window's estimates at the last generation's close.
+	var gen struct{ end int }
+	var prevRun, prevPre float64
+	gens := 0
 	for d.HasPendingEvents() {
 		d.ProcessNextEvent()
 		if err := d.StallErr(); err != nil {
@@ -63,6 +101,23 @@ func SummarizeSchedule(twin engine.Engine, l engine.ClosedLoad) (engine.Schedule
 				started, c0, p0 = true, d.Metrics.CompletedRequests, d.Metrics.PreemptionCount
 			}
 			c1, p1 = d.Metrics.CompletedRequests, d.Metrics.PreemptionCount
+		}
+		if started && early && inWindow && d.Metrics.CompletedRequests >= gen.end && gen.end > 0 {
+			// A generation of Clients completions has closed: the estimate over the window so far is
+			// compared with the estimate one generation earlier.
+			cumRun := running / float64(max(sum.Steps, 1))
+			cumPre := float64(p1-p0) / float64(max(c1-c0, 1))
+			gens++
+			stationary := gens >= 2 && math.Abs(cumRun-prevRun) <= 0.015*math.Max(cumRun, 1) &&
+				math.Abs(cumPre-prevPre) <= 0.04+0.07*math.Max(cumPre, prevPre)
+			prevRun, prevPre = cumRun, cumPre
+			gen.end = d.Metrics.CompletedRequests + l.Clients
+			if stationary {
+				break
+			}
+		}
+		if started && gen.end == 0 {
+			gen.end = d.Metrics.CompletedRequests + l.Clients
 		}
 		if d.stepIdx != lastStep {
 			lastStep = d.stepIdx

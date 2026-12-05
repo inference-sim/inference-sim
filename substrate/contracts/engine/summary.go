@@ -90,6 +90,18 @@ type ScheduleSummary struct {
 	// PreemptionsPer is the preemptions the engine made per request completed in the window.
 	PreemptionsPer float64
 	// Steps is the scheduled steps the means are over, and Completed the requests completed in the
-	// window.
+	// window; both are zero for a closed-form summary.
 	Steps, Completed int
+	// ClosedForm is set when the engine stated the summary without running it (ClosedFormSummary).
+	ClosedForm bool
+}
+
+// ClosedFormSummary is implemented by an engine that can say, without running anything, that none of
+// its own caps binds a ClosedLoad: it returns the summary (with ClosedForm set) and true. It is
+// sufficient and conservative: true is a proof that the pool and the token budget hold every running
+// request, so the engine runs min(Clients, its request bound) and preempts nothing; false only means
+// the engine has to be run to know. Running is then the bound itself, which a run's mean reaches
+// within the lag of a re-entering client.
+type ClosedFormSummary interface {
+	ClosedFormSummary(l ClosedLoad) (ScheduleSummary, bool)
 }
