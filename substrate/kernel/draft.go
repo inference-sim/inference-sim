@@ -493,6 +493,15 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 	// (deepseek_v41/nvidia/flash_mla_mega_attn.py:76-80, 143) -- so both pad. SM120 runs
 	// FlashInfer instead.
 	k.padFlashMLA = deepseekV4Family(g) && k.layout.TP > 1 && k.family != 12
+	// A DSA model's sparse prefill and decode run the same FlashMLA kernels, instantiated at 64 query
+	// heads on SM90 ("FlashMLA sparse kernels are instantiated at 64 heads (Hopper and Blackwell) and 128
+	// heads (Blackwell); with TP the local head count may be smaller and is padded up",
+	// sglang/srt/layers/attention/dsa_backend.py:3398-3400 and :3417-3419 at c4af57ff: required_padding is
+	// 64 below SM100). Only SM90 is stated: the Blackwell rows of the GLM-5.2 traces do not show the 16-fold
+	// work that 128-head padding of an 8-head rank would charge.
+	if dsaFamily(g) && k.layout.TP > 1 && k.family == 9 {
+		k.padFlashMLA = true
+	}
 
 	// The eager regions of a breakable capture: one per attention layer -- each layer's
 	// indexer and attention are one @eager_break_during_capture region
