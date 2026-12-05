@@ -55,11 +55,15 @@ var acceptedFields = map[string][]any{
 	// (speculative_spec_info.py:104-118, :255-266@297e54fd); NEXTN is renamed EAGLE first. The flag
 	// enable_multi_layer_eagle is read by no resolution step modelled here (it selects the worker,
 	// speculative_spec_info.py:354, and a DP-coordination check).
-	"speculative_algorithm":        {nil, "EAGLE", "NEXTN", "EAGLE3"},
-	"speculative_num_steps":        nil,
-	"speculative_eagle_topk":       nil,
-	"speculative_num_draft_tokens": nil,
-	"enable_multi_layer_eagle":     nil,
+	"speculative_algorithm": {nil, "EAGLE", "NEXTN", "EAGLE3"},
+	// A separate EAGLE3 draft checkpoint, for the architectures eagleSeparateDraft names (checkAccepted): the
+	// path to it and the revision SGLang resolves it at ("main" when unstated).
+	"speculative_draft_model_path":     nil,
+	"speculative_draft_model_revision": nil,
+	"speculative_num_steps":            nil,
+	"speculative_eagle_topk":           nil,
+	"speculative_num_draft_tokens":     nil,
+	"enable_multi_layer_eagle":         nil,
 	// The InferenceX h200 recipes of DeepSeek-R1 and GLM-5 (oracle cases dsr1-h200-tp8-recipe-*,
 	// glm5-h200-tp8-recipe, dsv3-h200-tp8-fa3-explicit, dsv3-h200-tp1-fusion-flag). Each is either
 	// read by the scheduler or the lowering (fields/status.json cites the traces and tests) or proven
@@ -252,7 +256,14 @@ func checkAccepted(args *ServerArgs, in Input) error {
 		return &NotModelled{Name: "disaggregation_transfer_backend", Value: args.DisaggregationTransferBackend,
 			Reason: "Resolve models P/D disaggregation over nixl", Issue: refusalIssue("disaggregation_transfer_backend", args.DisaggregationTransferBackend)}
 	}
-	if args.SpeculativeAlgorithm != nil && !eagleDraftInTarget[in.Model.Architecture] && !eagleDraftPathless[in.Model.Architecture] {
+	separate := args.SpeculativeAlgorithm != nil && upper(*args.SpeculativeAlgorithm) == "EAGLE3" &&
+		args.SpeculativeDraftModelPath != nil && eagleSeparateDraft[in.Model.Architecture]
+	if args.SpeculativeDraftModelPath != nil && !separate {
+		return &NotModelled{Name: "speculative_draft_model_path", Value: *args.SpeculativeDraftModelPath,
+			Reason: "Resolve models a separate draft checkpoint only for EAGLE3 on the architectures the oracle's cases state one for (speculative.go eagleSeparateDraft)",
+			Issue:  refusalIssue("speculative_algorithm", "EAGLE3")}
+	}
+	if args.SpeculativeAlgorithm != nil && !separate && !eagleDraftInTarget[in.Model.Architecture] && !eagleDraftPathless[in.Model.Architecture] {
 		return &NotModelled{Name: "speculative_algorithm", Value: *args.SpeculativeAlgorithm,
 			Reason: "Resolve models speculative decoding only for a model whose MTP draft ships in its own checkpoint (a separate draft checkpoint, which EAGLE3 normally names, resolves speculative_draft_model_revision and is not modelled)",
 			Issue:  refusalIssue("speculative_algorithm", *args.SpeculativeAlgorithm)}

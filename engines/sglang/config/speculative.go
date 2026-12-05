@@ -21,10 +21,19 @@ var eagleDraftInTarget = map[string]bool{
 // no draft path).
 var eagleDraftPathless = map[string]bool{"Qwen3_5MoeForConditionalGeneration": true}
 
+// eagleSeparateDraft are the architectures whose EAGLE3 draft is a separate checkpoint the user names with
+// speculative_draft_model_path, as the oracle's cases gptoss-*-eagle3 state it (the draft's own configuration is
+// read from that path; the model facts of the target are unchanged).
+var eagleSeparateDraft = map[string]bool{"GptOssForCausalLM": true}
+
 // handleSpeculativeDecoding is handle_speculative_decoding (speculative_hook.py:121-284) for the
 // accepted algorithms, EAGLE and its alias NEXTN, with no separate draft checkpoint.
 func (r *resolver) handleSpeculativeDecoding() {
 	const src = "handle_speculative_decoding"
+	// A stated draft checkpoint with no revision resolves at "main" (speculative_hook.py:131-141).
+	if r.cfg.SpeculativeDraftModelPath != nil && r.cfg.SpeculativeDraftModelRevision == nil {
+		r.declare(src, "speculative_draft_model_revision", "main")
+	}
 	// _speculative_moe_runner_default (overrides.py:1631-1656).
 	if r.cfg.SpeculativeMoeRunnerBackend == nil {
 		d := r.cfg.MoeRunnerBackend
