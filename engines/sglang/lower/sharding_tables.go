@@ -53,6 +53,19 @@ var decoderTP = map[string]plan.TPLayout{
 // low-rank down-projections, the compressor and the mHC mixing are replicated, and the layouts the
 // graphs state are held by testdata/graph-sharding/pre-strip.tsv.
 var decoderTPByArch = map[string]map[string]plan.TPLayout{
+	// Muse Spark (models/muse_spark.py@c4af57ff): the norms and the expert in/out projections around the routed
+	// experts are replicated (pre_expert_proj and post_expert_proj are ReplicatedLinear, the experts split by
+	// expert, not by width), the lm_head is vocabulary-parallel (ParallelLMHead).
+	"MuseSparkForConditionalGeneration": {
+		"Elementwise/final_norm":       "replicated",
+		"Elementwise/input_norm":       "replicated",
+		"Elementwise/post_attn_norm":   "replicated",
+		"Elementwise/post_expert_norm": "replicated",
+		"Elementwise/pre_expert_norm":  "replicated",
+		"GEMM/lm_head":                 "column",
+		"GEMM/routed_expert_down_proj": "replicated",
+		"GEMM/routed_expert_up_proj":   "replicated",
+	},
 	// GLM-5.3 Flash: its DSA indexer is the DeepSeek one (layers/attention/dsa/dsa_indexer.py@c4af57ff: wq_b,
 	// wk, weights_proj are ReplicatedLinear; the pooled-key compressor's ape and gate are plain parameters,
 	// dsa_indexer_kpool.py:194-197) with a per-head gate projection and the key norm, all replicated. The
@@ -187,6 +200,15 @@ var collectiveEmit = map[string]emitCondition{
 }
 
 var collectiveEmitByArch = map[string]map[string]emitCondition{
+	// Muse Spark: the embedding is reduced over the tensor-parallel group (VocabParallelEmbedding); the routed
+	// experts' output is reduced by tensor_model_parallel_all_reduce at the end of the layer's MoE
+	// (muse_spark.py:744, :780): over the experts' group without a dispatch, and over the tensor-parallel group
+	// when no expert parallelism splits them.
+	"MuseSparkForConditionalGeneration": {
+		"embedding|false|true|AllReduce|embed_out": "tensor_parallel",
+		"layer|true|true|AllReduce|moe_combine":    "expert_parallel_without_dispatch",
+		"layer|true|true|AllReduce|moe_route_rows": "tensor_parallel_without_expert_parallel",
+	},
 	// The delta-attention layers' output projection is row-parallel and reduces over the tensor-parallel
 	// group (models/glm5_next.py Glm5NextLinearAttention); a dense layer of them runs no routed experts.
 	"Glm5NextForConditionalGeneration": {

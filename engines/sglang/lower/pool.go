@@ -480,6 +480,15 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 		// in, expert selection inside the kernel. The substrate prices it where the plan names no experts
 		// kernel, from the routed experts' format and its grouped-GEMM ramp; the block-fp8 form and the
 		// nvfp4 form (trtllm_fp4_block_scale_moe) are priced.
+		if g.Global.Architecture == "MuseSparkForConditionalGeneration" {
+			// Muse Spark routes with its own fused router (sigmoid, biased top-k, renormalise: a launch of its
+			// own, models/muse_spark.py MuseSpark1xMoE._routing_op@c4af57ff) and hands the expert ids to the
+			// TRT-LLM kernel (the routed forms: layers/muse_spark/muse_spark_fp4_moe.py,
+			// muse_spark_bf16_moe.py), so selection is separate. The checkpoint keeps its first and last
+			// layers' experts in bfloat16 and the rest in nvfp4: the plan names no experts kernel and the
+			// substrate prices each layer's experts by their stored format.
+			return plan.KernelImpl{}, plan.RoutingSeparate, nil
+		}
 		switch routedExpertsDType(g) {
 		case model.DTypeFP8, model.DTypeNVFP4:
 		case model.DTypeBF16:
@@ -603,6 +612,18 @@ func storesNVFP4(g *model.Graph) bool {
 	for _, lk := range mainStackKinds(g) {
 		for _, n := range lk.Nodes {
 			if (n.Op == model.OpGEMM || n.Op == model.OpGroupedGEMM) && n.WeightDType == model.DTypeNVFP4 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// storesFP8 reports whether any weight node of the model's own stack states fp8 as its stored width.
+func storesFP8(g *model.Graph) bool {
+	for _, lk := range mainStackKinds(g) {
+		for _, n := range lk.Nodes {
+			if (n.Op == model.OpGEMM || n.Op == model.OpGroupedGEMM) && n.WeightDType == model.DTypeFP8 {
 				return true
 			}
 		}
