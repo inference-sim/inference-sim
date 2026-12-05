@@ -8227,9 +8227,15 @@ def handler_llama_eagle3(cfg, raw, model):
     if layers != 1:
         raise DeriveError(f"{model}: {layers} draft layers; this handler prices the one-layer "
                           f"EAGLE3 drafter (layers after the first read only the hidden state)")
-    if whole(cfg.get("draft_vocab_size", vocab), "draft_vocab_size") != vocab:
-        raise DeriveError(f"{model}: draft_vocab_size differs from vocab_size, so the drafter "
-                          f"carries a draft-to-target id map this handler does not price")
+    # A drafter that predicts over a reduced vocabulary (draft_vocab_size < vocab_size) owns an lm_head of
+    # that width (SGLang LlamaForCausalLMEagle3: ParallelLMHead(draft_vocab_size, hidden), c4af57ff
+    # srt/models/llama_eagle3.py:306-316, d2t as hot_token_id at :350-352; vLLM's eagle3 head is the same) and maps the drafted id back to the target's
+    # (hot_token_id / draft_id_to_target_id: one gather of one index per drafted token, no GPU work worth a
+    # node). Its embedding is the target's, over the full vocabulary. A drafter with no reduced vocabulary
+    # shares the target's head as before.
+    draft_vocab = whole(cfg.get("draft_vocab_size", vocab), "draft_vocab_size")
+    if not 0 < draft_vocab <= vocab:
+        raise DeriveError(f"{model}: draft_vocab_size {draft_vocab} is outside (0, vocab_size {vocab}]")
     if cfg.get("sliding_window") or cfg.get("use_sliding_window"):
         raise DeriveError(f"{model}: a sliding-window EAGLE3 layer; this handler prices full attention")
     if cfg.get("attention_bias"):
@@ -8290,13 +8296,17 @@ def handler_llama_eagle3(cfg, raw, model):
               "rows_per_token": 1, "out_bytes_per_token": hidden * act, "shard": "rows"},
              collective("AllReduce", "embed_out")]
     head = [traffic("final_norm", 2 * hidden * act),
-            gemm("lm_head", vocab, hidden)]
+            gemm("lm_head", draft_vocab, hidden)]
     spec_embed = [dict(embed[0], role="eagle3_embed_tokens", aliases="embedding.embed_tokens"),
                   collective("AllReduce", "eagle3_embed_out")]
+    head_node = {**gemm("eagle3_lm_head", draft_vocab, hidden)}
+    if draft_vocab == vocab:
+        head_node["aliases"] = "head.lm_head"
     extras = {
         "global": {"architecture": raw["architectures"][0]},
         "embedding": embed,
         "head": head,
+        "head_vocab_size": draft_vocab,
         "speculator": {
             "method": "eagle3",
             # One token per pass: the drafter runs autoregressively, once per drafted token,
@@ -8305,9 +8315,7 @@ def handler_llama_eagle3(cfg, raw, model):
             "embedding": spec_embed,
             "stack": {"pattern": ["eagle3_layer"], "repeat": layers},
             "context_stack": {"pattern": ["eagle3_context"], "repeat": 1},
-            "head": [traffic("eagle3_final_norm", 2 * hidden * act),
-                     {**gemm("eagle3_lm_head", vocab, hidden),
-                      "aliases": "head.lm_head"}],
+            "head": [traffic("eagle3_final_norm", 2 * hidden * act), head_node],
             "aux_hidden_state_layers": aux,
         },
     }
@@ -10135,7 +10143,7 @@ def derive_encoder(raw: dict[str, Any], arch: str, text_hidden: int, model: str)
 # --- Driver ---------------------------------------------------------------------
 
 # What a handler's optional third result may carry; see derive().
-EXTRAS_KEYS = frozenset({"global", "embedding", "head", "head_input_width", "speculator",
+EXTRAS_KEYS = frozenset({"global", "embedding", "head", "head_input_width", "head_vocab_size", "speculator",
                          "base_capability_families", "arch_overrides"})
 # The global shapes a handler may add; the rest derive() computes itself.
 def architecture_of(raw: dict, model: str) -> str:
@@ -10650,10 +10658,11 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
         # The width of the state the head reads is hidden_size unless a projection narrows it
         # first, which the handler states (OPT-350m's project_out).
         head_k = int(extras.get("head_input_width", hidden))
-        if len(heads) != 1 or (heads[0].get("n"), heads[0].get("k")) != (
-                graph["global"]["vocab_size"], head_k):
+        # An EAGLE3 drafter over a reduced vocabulary states the width of its own head.
+        head_n = int(extras.get("head_vocab_size", graph["global"]["vocab_size"]))
+        if len(heads) != 1 or (heads[0].get("n"), heads[0].get("k")) != (head_n, head_k):
             raise DeriveError(f"{model}: handler head does not state one "
-                              f"{graph['global']['vocab_size']} x {head_k} lm_head")
+                              f"{head_n} x {head_k} lm_head")
         if head_widths.get("lm_head") not in (None, heads[0].get("weight_dtype")):
             raise DeriveError(
                 f"{model}: the fp8 exclusion list gives lm_head {head_widths['lm_head']} "
