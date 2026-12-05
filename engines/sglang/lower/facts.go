@@ -80,6 +80,10 @@ type archFacts struct {
 	scaleElements int
 	// textOnlyMultimodal is a checkpoint whose class is multimodal while its configuration has no vision tower.
 	textOnlyMultimodal bool
+	// compressedKV is an architecture SGLang runs on its compressed-KV attention path
+	// (configs/model_config.py uses_compressed_kv_attention): attention_arch is MHA there, whatever
+	// the graph's attention nodes are called.
+	compressedKV bool
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -96,9 +100,9 @@ var archTable = map[string]archFacts{
 	// DeepSeek-V4 and V4.1 (the oracle's model_facts for both are in config/testdata/serverargs.json):
 	// fp8 checkpoints with ue8m0 scales whose routed experts are 4-bit floats. V4.1 is read as V4
 	// after SGLang's config translation, with its own model_type and a [32, 32] block.
-	"DeepseekV4ForCausalLM": {modelType: "deepseek_v4", fp8Block: []int{128, 128}, scaleFmt: "ue8m0", fp4Experts: true},
+	"DeepseekV4ForCausalLM": {modelType: "deepseek_v4", fp8Block: []int{128, 128}, scaleFmt: "ue8m0", fp4Experts: true, compressedKV: true},
 	"DeepseekV41ForCausalLM": {modelType: "deepseek_v41", translatedTo: "DeepseekV4ForCausalLM", fp8Block: []int{32, 32},
-		scaleElements: 32, scaleFmt: "ue8m0", fp4Experts: true, textOnlyMultimodal: true},
+		scaleElements: 32, scaleFmt: "ue8m0", fp4Experts: true, textOnlyMultimodal: true, compressedKV: true},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
 	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
@@ -133,7 +137,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		f.VisionNumHiddenLayers, f.VisionHiddenSize = ptr(t.visionLayers), ptr(t.visionHidden)
 	}
 	g.EachNode(func(_ string, n model.Node) {
-		if n.Op == model.OpAttention && (n.AttentionKind == model.AttentionMLA || n.AttentionKind == model.AttentionSparseMLA) {
+		if !t.compressedKV && n.Op == model.OpAttention && (n.AttentionKind == model.AttentionMLA || n.AttentionKind == model.AttentionSparseMLA) {
 			f.AttentionArch = "MLA"
 		}
 	})

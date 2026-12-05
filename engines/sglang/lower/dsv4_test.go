@@ -125,3 +125,31 @@ func TestEngramTablesSitOnTheDeviceSplitOverTheTensorParallelGroup(t *testing.T)
 		t.Errorf("a model with no Engram table states a placement: %+v", p.Plan.Engram)
 	}
 }
+
+// SGLang's ModelConfig runs DeepSeek-V4 and V4.1 on its compressed-KV attention path, not the MLA
+// one (configs/model_config.py: the architecture is not in the MLA list, and
+// uses_compressed_kv_attention sets attention_arch MHA), so resolution takes its non-MLA branches
+// (the prefill CUDA-graph batch bound, the graph memory reserve, the default backend). The fact the
+// lowering hands config.Resolve is the one SGLang derives, which the oracle records for every V4.1
+// case, although the catalog graphs mark the layers' attention as sparse MLA.
+func TestDeepSeekV4RunsSGLangsCompressedKVPathNotMLA(t *testing.T) {
+	a := readAnswers(t)
+	var want string
+	for _, f := range a.cases {
+		if f.Architecture == "DeepseekV4ForCausalLM" {
+			want = f.AttentionArch
+		}
+	}
+	if want == "" {
+		t.Fatal("the oracle resolved no DeepSeek-V4 case")
+	}
+	for _, name := range []string{"deepseek-v4-pro", "deepseek-v4.1-flash"} {
+		f, err := ModelFactsOf(catalogGraph(t, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.AttentionArch != want {
+			t.Errorf("%s: attention_arch %q, SGLang derives %q", name, f.AttentionArch, want)
+		}
+	}
+}
