@@ -1874,6 +1874,44 @@
         "busy_share": 0.9966476367886223,
         "cache_hit_rate": 0,
         "cache_hit_rate_whole_run": 0,
+        "class_shares": {
+          "decode": {
+            "seconds": 26.75658199999993,
+            "shares": {
+              "collectives": 0.08411,
+              "dense_gemm": 0.166073,
+              "elementwise": 0.000139,
+              "grouped_moe": 0.500721,
+              "mla_attention": 0.042466,
+              "uncovered_host": 0.206492
+            },
+            "steps": 1251
+          },
+          "mixed": {
+            "seconds": 1.3570889999999998,
+            "shares": {
+              "collectives": 0.261642,
+              "dense_gemm": 0.165393,
+              "elementwise": 0.005836,
+              "grouped_moe": 0.410464,
+              "mla_attention": 0.074576,
+              "uncovered_host": 0.082089
+            },
+            "steps": 23
+          },
+          "prefill": {
+            "seconds": 0.054331,
+            "shares": {
+              "collectives": 0.238306,
+              "dense_gemm": 0.159604,
+              "elementwise": 0.005238,
+              "grouped_moe": 0.449064,
+              "mla_attention": 0.05864,
+              "uncovered_host": 0.089149
+            },
+            "steps": 1
+          }
+        },
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.9481536841172888,
         "decode_step_mean_ms": 21.38815507593925,
