@@ -39,7 +39,14 @@ type Load struct {
 	DraftTokens          float64 // K, speculative tokens per decode step (0 without speculation)
 	AcceptLen            float64 // AL, tokens emitted per decode step (1 without speculation)
 	KVTokens             float64 // the KV pool in tokens; +Inf when it never binds
-	PreEngine            float64 // h, a request's time from send to the engine (frontend, render, gateway)
+	PreEngine            float64 // h, a request's uncontended time from send to the engine (gateway, host delay)
+	// The host's admission queue (plan.Host.Admission): AdmissionServers servers, each request
+	// holding one for AdmissionService (tokenizing and rendering it), first come first served.
+	// Zero servers means no queue.
+	AdmissionServers int
+	AdmissionService float64
+	TokenHost        float64 // the host's work per emitted token, after the step that emits it
+	CompletionHost   float64 // the host's work at a request's completion, before the client sees it
 }
 
 // Summary is the engine's summary of how it schedules this load (SIM-30): the admitted running
@@ -56,7 +63,8 @@ type Summary struct {
 type State struct {
 	M       float64 // mean decode batch
 	U       float64 // mean prefilling requests
-	W       float64 // mean requests before the engine (PreEngine)
+	W       float64 // mean requests before the engine: the delay, the admission queue and its service
+	A       float64 // mean wait in the admission queue
 	Q       float64 // mean requests waiting above the admission cap
 	Lambda  float64 // completions per second
 	StepDec float64 // decode-only step time
@@ -92,7 +100,8 @@ func (l Load) Validate() error {
 		return errors.New("estimate: the token budget and the request bound must be at least 1")
 	case !(l.AcceptLen >= 1) || l.DraftTokens < 0:
 		return errors.New("estimate: acceptance length must be at least 1 and draft tokens non-negative")
-	case !(l.KVTokens > 0) || l.PreEngine < 0 || l.PromptSD < 0 || l.OutputSD < 0:
+	case !(l.KVTokens > 0) || l.PreEngine < 0 || l.PromptSD < 0 || l.OutputSD < 0 ||
+		l.AdmissionServers < 0 || l.AdmissionService < 0 || l.TokenHost < 0 || l.CompletionHost < 0:
 		return errors.New("estimate: the KV pool must be positive, and delays and spreads non-negative")
 	}
 	return nil
@@ -131,13 +140,15 @@ func capLoss(d, mu, sigma float64) float64 {
 
 // state is the fluid state at decode batch m and step factor 1 + kappa, and the residual of
 // the conservation m + u + w + q = C.
-func (l Load) state(p Pricer, s Summary, m, kappa float64) (State, float64) {
+func (l Load) state(p Pricer, s Summary, m, kappa, admWait float64) (State, float64) {
 	dec, mix, c, passes := l.times(p, m)
 	D := math.Max((l.OutputMean-1)/l.AcceptLen, 1e-9)
 	phi := math.Min(1, m*passes/D) // share of steps that carry a chunk
 	ts := ((1-phi)*dec + phi*mix) * (1 + kappa)
 	lam := m / (D * ts)
-	w := lam * l.PreEngine
+	// Before the engine: the uncontended delay, the admission service and its wait; after the
+	// last token: the completion work, after which the client sends again.
+	w := lam * (l.PreEngine + l.admissionService() + admWait + l.CompletionHost)
 	u := lam * passes * mix
 	ctx := l.PromptMean + l.OutputMean/2
 	// The running set, decoding and prefilling, is bounded by the request bound, the budget and
@@ -152,23 +163,92 @@ func (l Load) state(p Pricer, s Summary, m, kappa float64) (State, float64) {
 	}
 	capRun = math.Max(capRun, 0)
 	q := capLoss(l.Clients-w-u, capRun, sigma)
-	st := State{M: m, U: u, W: w, Q: q, Lambda: lam, StepDec: dec, StepMix: mix, Step: ts, Chunk: c, Passes: passes, Decodes: D, Cap: capRun, Kappa: kappa}
+	st := State{M: m, U: u, W: w, Q: q, A: admWait, Lambda: lam, StepDec: dec, StepMix: mix, Step: ts, Chunk: c, Passes: passes, Decodes: D, Cap: capRun, Kappa: kappa}
 	return st, w + q + u + m - l.Clients
 }
 
-// solve finds the decode batch that conserves the clients, by bisection on [0, C].
+// solve finds the decode batch that conserves the clients, by bisection on [0, C], with the
+// admission queue's wait found by a damped fixed point: the wait sets the balance, and the
+// balance sets the time each client spends away from the queue, which sets the wait.
 func (l Load) solve(p Pricer, s Summary, kappa float64) State {
+	wait := 0.0
+	var st State
+	for it := 0; it < 40; it++ {
+		st = l.solveAt(p, s, kappa, wait)
+		if l.AdmissionServers == 0 || l.AdmissionService == 0 {
+			return st
+		}
+		away := l.Clients/math.Max(st.Lambda, 1e-12) - l.AdmissionService - wait
+		next := admissionWait(int(math.Round(l.Clients)), l.AdmissionServers, l.AdmissionService, math.Max(away, 0))
+		if math.Abs(next-wait) <= 1e-9*math.Max(1, wait) {
+			return l.solveAt(p, s, kappa, next)
+		}
+		wait = 0.5 * (wait + next)
+	}
+	return l.solveAt(p, s, kappa, wait)
+}
+
+func (l Load) solveAt(p Pricer, s Summary, kappa, admWait float64) State {
 	lo, hi := 1e-6, l.Clients
 	for i := 0; i < 60; i++ {
 		mid := 0.5 * (lo + hi)
-		if _, r := l.state(p, s, mid, kappa); r < 0 {
+		if _, r := l.state(p, s, mid, kappa, admWait); r < 0 {
 			lo = mid
 		} else {
 			hi = mid
 		}
 	}
-	st, _ := l.state(p, s, 0.5*(lo+hi), kappa)
+	st, _ := l.state(p, s, 0.5*(lo+hi), kappa, admWait)
 	return st
+}
+
+func (l Load) admissionService() float64 {
+	if l.AdmissionServers == 0 {
+		return 0
+	}
+	return l.AdmissionService
+}
+
+// admissionWait is the mean wait for a server of a closed queue of n clients, c servers with
+// mean service s, and a mean time z each client spends away from it (the machine-repairman
+// model, M/M/c//n): P(k at the queue) is proportional to n!/(n-k)! (s/z)^k / (k! for k <= c, else
+// c! c^(k-c)). The wait is the mean number waiting over the throughput (Little). One client never
+// waits.
+func admissionWait(n, c int, s, z float64) float64 {
+	if n <= c || s <= 0 {
+		return 0
+	}
+	if z <= 0 {
+		z = 1e-12
+	}
+	r := s / z
+	logp := make([]float64, n+1)
+	for k := 1; k <= n; k++ {
+		div := float64(k)
+		if k > c {
+			div = float64(c)
+		}
+		logp[k] = logp[k-1] + math.Log(float64(n-k+1)) + math.Log(r) - math.Log(div)
+	}
+	mx := logp[0]
+	for _, v := range logp {
+		mx = math.Max(mx, v)
+	}
+	var sum, L, Lq float64
+	for k, v := range logp {
+		pk := math.Exp(v - mx)
+		sum += pk
+		L += float64(k) * pk
+		if k > c {
+			Lq += float64(k-c) * pk
+		}
+	}
+	L, Lq = L/sum, Lq/sum
+	lam := (float64(n) - L) / z
+	if lam <= 0 {
+		return 0
+	}
+	return Lq / lam
 }
 
 // curvature is the mean-field correction of the mean step time: the step time is a convex or
@@ -215,6 +295,15 @@ func (l Load) recompute(st State, s Summary) float64 {
 // waveGrid is the number of points on which the start-up wave is evaluated.
 const waveGrid = 48
 
+// admissionStart is when client j of the first wave, all sent at once, is done with the
+// admission queue: the j-th of them in arrival order, on the earliest free of the servers.
+func (l Load) admissionStart(j float64) float64 {
+	if l.AdmissionServers == 0 || l.AdmissionService == 0 {
+		return 0
+	}
+	return math.Ceil(j/float64(l.AdmissionServers)) * l.AdmissionService
+}
+
 // wave is the first generation's time to first token, on a grid over the clients j = 1..C: all
 // clients send at the start, so client j's prompt finishes after the prefill steps of the j - 1
 // before it, each priced at the decode batch then running; clients past the admission cap wait
@@ -232,8 +321,10 @@ func (l Load) wave(p Pricer, st State) ([]float64, float64) {
 		prevJ = j
 		if admit := st.Cap + st.U; j <= admit || g == 0 {
 			_, mix, _, passes := l.times(p, math.Min(j-1, st.Cap))
-			cum += passes * mix * dj
-			out[g] = l.PreEngine + cum
+			// The engine prefills the prompts in arrival order: client j's prefill ends after the
+			// prefills before it, or after its own admission and its own prefill, whichever is later.
+			cum = math.Max(cum+passes*mix*dj, l.admissionStart(j)+passes*mix)
+			out[g] = l.PreEngine + cum + l.TokenHost
 			capT, capJ = out[g], j
 			continue
 		}
@@ -248,7 +339,7 @@ func (l Load) wave(p Pricer, st State) ([]float64, float64) {
 // the acceptance length; the run's duration is the wave, the steady completions and one drain.
 func (l Load) outputs(st State, wave []float64, last float64) Result {
 	share := math.Min(l.Clients/l.Requests, 1)
-	steady := l.PreEngine + st.Q/math.Max(st.Lambda, 1e-12) + st.Passes*st.StepMix +
+	steady := l.PreEngine + l.admissionService() + st.A + l.TokenHost + st.Q/math.Max(st.Lambda, 1e-12) + st.Passes*st.StepMix +
 		0.5*st.Step*math.Min(st.M+st.U, 1)*(l.Clients-1)/l.Clients
 	wm := 0.0
 	for _, v := range wave {
@@ -258,7 +349,7 @@ func (l Load) outputs(st State, wave []float64, last float64) Result {
 	res := Result{State: st, TPOTMean: st.Step / l.AcceptLen}
 	res.TTFTMean = share*wm + (1-share)*steady
 	res.TTFTP90 = quantile(wave, share, steady, 0.9)
-	res.Duration = (l.Requests-l.Clients)/math.Max(st.Lambda, 1e-12) + last + st.Decodes*st.Step
+	res.Duration = (l.Requests-l.Clients)/math.Max(st.Lambda, 1e-12) + last + st.Decodes*st.Step + l.TokenHost + l.CompletionHost
 	res.Throughput = l.Requests * (l.PromptMean + l.OutputMean) / res.Duration
 	return res
 }
