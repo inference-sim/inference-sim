@@ -35,3 +35,15 @@ func TestSplitByRankAndTheSlowestRankStep(t *testing.T) {
 	}()
 	SplitByRank(Batch{Reqs: []Scheduled{{ID: "ghost"}}}, 2, func(string) (int, bool) { return 0, false })
 }
+
+func TestSlowestTakesTheFirstOfTiedRanksAndFloorsAtOne(t *testing.T) {
+	if d, r := Slowest([]Duration{5, 9, 9, 3}); d != 9 || r != 1 {
+		t.Errorf("Slowest = (%d, rank %d), want (9, rank 1): a tie goes to the lowest rank", d, r)
+	}
+	if d, r := Slowest([]Duration{0, 0}); d != 1 || r != 0 {
+		t.Errorf("Slowest of idle ranks = (%d, rank %d), want (1, rank 0)", d, r)
+	}
+	if d, r := Slowest(nil); d != 1 || r != -1 {
+		t.Errorf("Slowest of no ranks = (%d, rank %d), want (1, -1)", d, r)
+	}
+}
