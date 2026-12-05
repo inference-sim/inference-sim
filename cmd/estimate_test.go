@@ -204,7 +204,8 @@ func TestEstimateAnswersAnUnmodelledRegimeByTheTimedForm(t *testing.T) {
 	}{
 		{"two instances behind the router", estClosedLoop(4, "--num-instances", "2"), "instances"},
 		{"an open loop", append([]string{"--scenario", estDenseScenario, "--rate", "20", "--num-requests", "24"}, strings.Fields(estFixedLengths)...), "open-loop"},
-		{"a data-parallel group", append([]string{"--scenario", "minimax-m2.5-b200-fp4-vllm-tp2-ep4-dp2.yaml", "--concurrency", "2", "--num-requests", "8"}, strings.Fields(estFixedLengths)...), "data-parallel"},
+		{"a disaggregated prefill and decode pair", []string{"--scenarios", "../examplescenarios", "--scenario", "glm-5-h200-3p1d-ib.yaml", "--concurrency", "4", "--num-requests", "16",
+			"--prompt-tokens=512", "--prompt-tokens-stdev=0", "--prompt-tokens-min=512", "--prompt-tokens-max=512", "--output-tokens=32", "--output-tokens-stdev=0", "--output-tokens-min=32", "--output-tokens-max=32"}, "instances"},
 	} {
 		est, run := legResult(t, "estimate", tc.args), legResult(t, "run", tc.args)
 		ev := est.Evaluator
@@ -458,6 +459,21 @@ func TestEstimateAnswersASpeculatingPoolByTheReducedForm(t *testing.T) {
 		t.Fatalf("a speculating pool is answered by the reduced form: %+v", est.Evaluator)
 	}
 	for id, tol := range map[string]float64{"tpot_mean_ms": 0.10, "output_tok_s": 0.12} {
+		if a, b := estFigure(t, run, id), estFigure(t, est, id); math.Abs(b/a-1) > tol {
+			t.Errorf("%s: estimate %.4g, run %.4g (more than %.0f percent apart)", id, b, a, 100*tol)
+		}
+	}
+}
+
+// A data-parallel group is one engine: the reduced form answers it, with the group's own summary and
+// lockstep step price, and its figures stay near run's (DEV-16).
+func TestEstimateAnswersADataParallelGroupByTheReducedForm(t *testing.T) {
+	args := append([]string{"--scenario", "minimax-m2.5-b200-fp4-vllm-tp2-ep4-dp2.yaml", "--concurrency", "8", "--num-requests", "64"}, strings.Fields("--prompt-tokens=512 --prompt-tokens-stdev=0 --prompt-tokens-min=512 --prompt-tokens-max=512 --output-tokens=64 --output-tokens-stdev=0 --output-tokens-min=64 --output-tokens-max=64")...)
+	run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
+		t.Fatalf("a data-parallel group is answered by the reduced form: %+v", est.Evaluator)
+	}
+	for id, tol := range map[string]float64{"tpot_mean_ms": 0.08, "output_tok_s": 0.10, "ttft_mean_ms": 0.25} {
 		if a, b := estFigure(t, run, id), estFigure(t, est, id); math.Abs(b/a-1) > tol {
 			t.Errorf("%s: estimate %.4g, run %.4g (more than %.0f percent apart)", id, b, a, 100*tol)
 		}

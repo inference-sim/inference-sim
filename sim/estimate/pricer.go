@@ -185,6 +185,10 @@ type StepSeconds func(decoding, decodeContext, prompts, promptTokens, priorConte
 // caller drops the answer.
 type EnginePricer struct {
 	price StepSeconds
+	// scale is the busiest data-parallel rank's share of the group's load over its even share (1 when
+	// the ranks are even): the group's lockstep step is priced by its busiest rank, and the engine
+	// splits what it is asked evenly, so the decoding requests and the prompts asked are scaled by it.
+	scale float64
 	memo  map[shapeKey]float64
 	err   error
 	// Calls and Priced count the prices asked for and the engine's prices made.
@@ -193,7 +197,15 @@ type EnginePricer struct {
 
 // NewEnginePricer returns a pricer over the engine's step price.
 func NewEnginePricer(f StepSeconds) *EnginePricer {
-	return &EnginePricer{price: f, memo: map[shapeKey]float64{}}
+	return &EnginePricer{price: f, scale: 1, memo: map[shapeKey]float64{}}
+}
+
+// NewGroupPricer is NewEnginePricer for a data-parallel group whose busiest rank carries imbalance
+// times the even share of its load (the engine summary's Imbalance, at least 1).
+func NewGroupPricer(f StepSeconds, imbalance float64) *EnginePricer {
+	p := NewEnginePricer(f)
+	p.scale = math.Max(imbalance, 1)
+	return p
 }
 
 // Err is the first price the engine refused, nil if none.
@@ -202,6 +214,14 @@ func (p *EnginePricer) Err() error { return p.err }
 // Seconds implements Pricer.
 func (p *EnginePricer) Seconds(s StepShape) float64 {
 	p.Calls++
+	if p.scale != 1 {
+		s.NDec *= p.scale
+		s.DecTokens *= p.scale
+		s.CtxDecSum *= p.scale
+		s.NPre *= p.scale
+		s.PreTokens *= p.scale
+		s.PreCtxSum *= p.scale
+	}
 	lo := math.Floor(s.NDec)
 	frac := s.NDec - lo
 	a := p.whole(s, int(lo))

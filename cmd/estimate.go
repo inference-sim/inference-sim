@@ -227,8 +227,6 @@ func (d deployFacts) blocker() string {
 		return fmt.Sprintf("%d instances behind the router", d.config.NumInstances)
 	case d.config.PrefillInstances+d.config.DecodeInstances+d.config.SharedInstances+d.config.EncodeInstances > 0 || kernelPDOpened != nil:
 		return "a disaggregated prefill and decode deployment"
-	case dataParallelism > 1:
-		return "a data-parallel group"
 	case d.kvOffload.Enabled || d.decodeOffl.Enabled:
 		return "a KV offload tier"
 	case d.autoscalerUs > 0 || len(d.config.NodePools) > 0:
@@ -510,7 +508,8 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		Err() error
 	}
 	var priced, calls func() int
-	if kernelOpened != nil && scenarioEngine.Kind == engineKindVLLM {
+	// a data-parallel group is one engine priced by its own lockstep step, at its busiest rank
+	if kernelOpened != nil && scenarioEngine.Kind == engineKindVLLM && dataParallelism <= 1 {
 		kp := estimate.NewKernelPricer(func(reqs []kernel.ReqShape) int64 { return kernelOpened.StepTimeOfShapes(reqs) })
 		p, priced, calls = kernelErr{kp}, func() int { return kp.Priced }, func() int { return kp.Calls }
 	} else {
@@ -518,11 +517,11 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		if err != nil {
 			return nil, "an engine whose step price cannot be read: " + err.Error()
 		}
-		ep := estimate.NewEnginePricer(sp.StepSecondsPacked)
+		ep := estimate.NewGroupPricer(sp.StepSecondsPacked, sum.Imbalance)
 		p, priced, calls = ep, func() int { return ep.Priced }, func() int { return ep.Calls }
 	}
 	var pricer estimate.Pricer = p
-	if abl.fittedLaw && kernelOpened != nil {
+	if abl.fittedLaw && kernelOpened != nil && dataParallelism <= 1 {
 		ctx := int(math.Round(w.promptMean + w.outMean/2))
 		batches := []int{1, 2, 4, 8, 16, 32, 64, 128, 256}
 		pricer = estimate.FitLinear(func(reqs []kernel.ReqShape) int64 { return kernelOpened.StepTimeOfShapes(reqs) }, batches,
