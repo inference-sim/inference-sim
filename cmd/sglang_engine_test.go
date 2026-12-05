@@ -454,9 +454,9 @@ func TestSGLangChipWithoutPreModelLoadFigureIsRefused(t *testing.T) {
 }
 
 // A host KV tier in the deployment's offload block is HiCache's host tier, which the SGLang engine
-// does not model at this release: the scenario is refused by name, citing the issue that ports it,
-// instead of being answered with the tier left out. The same scenario without the tier starts.
-func TestSGLangScenarioWithAHostKVTierIsRefusedByName(t *testing.T) {
+// runs: the scenario starts with the tier, as it does without, and the run answers. (It was refused by
+// name, citing inference-sim/inference-sim#2719, while the tier was not ported.)
+func TestSGLangScenarioWithAHostKVTierStartsAndRuns(t *testing.T) {
 	const name = "glm-5-h200-fp8-sglang-tp8.yaml"
 	build := func(withTier bool) error {
 		dir := sglangScenarioCopy(t, name, func(s string) string {
@@ -471,12 +471,54 @@ func TestSGLangScenarioWithAHostKVTierIsRefusedByName(t *testing.T) {
 		_, err := newContractEngine(spec, data)
 		return err
 	}
-	if err := build(false); err != nil {
-		t.Fatalf("the scenario without a tier does not start: %v", err)
+	for _, withTier := range []bool{false, true} {
+		if err := build(withTier); err != nil {
+			t.Errorf("the scenario (host tier %v) does not start: %v", withTier, err)
+		}
 	}
-	err := build(true)
-	if err == nil || !strings.Contains(err.Error(), "host KV tier") || !strings.Contains(err.Error(), "inference-sim/inference-sim#2719") {
-		t.Fatalf("got %v, want a refusal naming the host KV tier and inference-sim/inference-sim#2719", err)
+}
+
+// Little's law holds in a run with a host tier: a closed loop of C clients with no think time keeps C
+// requests in the system, so the throughput times the mean latency is C (the edges of the window cost
+// a few percent at most). The tier's backups and load-backs are part of every latency, so one that
+// took time from a request without charging it would break the law.
+func TestSGLangHostTierRunObeysLittlesLaw(t *testing.T) {
+	const clients = 4
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "bytegate", "scenarios"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-llama-offload.yaml", "--concurrency", fmt.Sprint(clients),
+		"--num-requests", "400", "--prompt-tokens", "512", "--output-tokens", "32", "--seed", "1")
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, lastLines(stderr, 5))
+	}
+	var doc struct {
+		Window struct {
+			DurationS float64 `json:"duration_s"`
+		} `json:"window"`
+		Rows []struct {
+			Fate string  `json:"fate"`
+			E2E  float64 `json:"e2e_us"`
+		} `json:"request_rows"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	var sum float64
+	for _, r := range doc.Rows {
+		if r.Fate == "completed" {
+			n++
+			sum += r.E2E / 1e6
+		}
+	}
+	if n < 300 || doc.Window.DurationS <= 0 {
+		t.Fatalf("%d requests completed over %v s", n, doc.Window.DurationS)
+	}
+	lambda, w := float64(n)/doc.Window.DurationS, sum/float64(n)
+	if l := lambda * w; l < 0.95*clients || l > 1.05*clients {
+		t.Errorf("throughput %.3f/s x mean latency %.3f s = %.3f requests in the system, want %d", lambda, w, l, clients)
 	}
 }
 
