@@ -25,6 +25,7 @@ var acceptedFields = map[string][]any{
 	"moe_a2a_backend":                 {"none", "deepep"},
 	"chunked_prefill_size":            nil,
 	"max_running_requests":            nil,
+	"max_total_tokens":                nil,
 	"page_size":                       nil,
 	"schedule_policy":                 nil,
 	"scheduler_recv_interval":         nil,
