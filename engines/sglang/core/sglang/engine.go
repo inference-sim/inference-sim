@@ -48,10 +48,12 @@ type Engine struct {
 	// load-back each launched pass waits on completes.
 	tier    *hicache.Tier
 	loadEnd map[engine.BatchID]engine.Time
-	cfg     sched.Config
-	pricer  Pricer
-	list    fields.FieldList
-	col     *metrics.Collector
+	// hits are the prompt tokens the prefill passes found cached on each tier, and computed.
+	hits   TierHits
+	cfg    sched.Config
+	pricer Pricer
+	list   fields.FieldList
+	col    *metrics.Collector
 
 	// host is the host work the engine states in its plan (SetHost): the queue requests wait in
 	// before the scheduler sees them, and the identity of the code that does that work.
@@ -327,6 +329,11 @@ func (e *Engine) Schedule(now engine.Time) (engine.Batch, error) {
 	e.nextBatch++
 	b.ID = e.nextBatch
 	b.Reqs = e.scheduled(l.Forward)
+	if p := l.Prefill; p != nil {
+		e.hits.Device += p.LogDeviceHitTokens
+		e.hits.Host += p.LogHostHitTokens
+		e.hits.Computed += p.LogInputTokens
+	}
 	if l.HostLoad != nil && e.tier != nil {
 		// The forward pass consumes the KV the batch's admissions load back layer by layer, so it
 		// cannot end before the load does (the layer counter's wait_until, cache_controller.py:102-105).
@@ -368,6 +375,14 @@ func (e *Engine) scheduled(f sched.Forward) []engine.Scheduled {
 func (e *Engine) StepTime(b engine.Batch) engine.Duration {
 	return max(e.pricer.StepTime(b), e.loadWait(b), 1)
 }
+
+// TierHits are the prompt tokens the prefill passes served from each cache tier and computed:
+// every prompt token is one of the three (device_hit, host_hit and input of SGLang's
+// sglang:prefill_effective_tokens_total, which the metrics report when they are on).
+type TierHits struct{ Device, Host, Computed int }
+
+// TierHits is what the passes scheduled so far served from each tier.
+func (e *Engine) TierHits() TierHits { return e.hits }
 
 // loadWait is how long past its launch a pass waits for the KV it loads back from the host tier:
 // the pass starts when it is scheduled, and its last layer's attention reads the load's last layer.

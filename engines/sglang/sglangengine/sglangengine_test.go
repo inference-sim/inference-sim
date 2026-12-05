@@ -520,31 +520,6 @@ func (h hybridHost) Open(s engine.Spec) (Pool, error) {
 	return p, err
 }
 
-// A pool whose deployment names a host KV tier is HiCache's host tier, refused by name before the
-// engine is built, citing the issue that ports it; the same pool without the tier starts.
-func TestAPoolWithAHostKVTierIsRefusedByName(t *testing.T) {
-	h := tierHost{fakeHost: newHost()}
-	if _, err := FactoryFor(h).New(specOf(t, "model_path: m\n")); err != nil {
-		t.Fatalf("the pool without a tier does not start: %v", err)
-	}
-	h.tier = true
-	_, err := FactoryFor(h).New(specOf(t, "model_path: m\n"))
-	if err == nil || !strings.Contains(err.Error(), "host KV tier") || !strings.Contains(err.Error(), "#2719") {
-		t.Fatalf("got %v, want a refusal naming the host KV tier and #2719", err)
-	}
-}
-
-type tierHost struct {
-	fakeHost
-	tier bool
-}
-
-func (h tierHost) Open(s engine.Spec) (Pool, error) {
-	p, err := h.fakeHost.Open(s)
-	p.HostKVTier = h.tier
-	return p, err
-}
-
 // A document block that names disaggregation_mode builds a prefill or decode node whose pools and
 // P/D settings are SGLang's resolution of the block: the decode node's request rows beyond the running
 // set are disaggregation_decode_extra_slots (default twice the running requests up to 32), its radix
