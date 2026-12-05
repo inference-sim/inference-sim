@@ -73,7 +73,7 @@ var acceptedFields = map[string][]any{
 	// dsv4 is the backend SGLang's resolution sets for DeepSeek-V4 whatever the user states
 	// (model_overrides/deepseek_v4.py _deepseek_v4_overrides: overrides["attention_backend"] = "dsv4"),
 	// so stating it changes no resolved value; the InferenceX recipes state it.
-	"attention_backend":                   {nil, "flashinfer", "fa3", "dsa", "dsv4"},
+	"attention_backend":                   {nil, "flashinfer", "fa3", "dsa", "dsv4", "trtllm_mha"},
 	"stream_interval":                     nil,
 	"decode_log_interval":                 nil,
 	"flashinfer_allreduce_fusion_backend": {nil, "auto"},
