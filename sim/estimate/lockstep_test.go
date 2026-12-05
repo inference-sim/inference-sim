@@ -1,0 +1,68 @@
+package estimate
+
+import (
+	"math"
+	"testing"
+
+	"pgregory.net/rapid"
+)
+
+func lockLoad(c float64) Load {
+	return Load{Clients: c, Requests: 10 * c, PromptMean: 1024, OutputMean: 256, TokenBudget: 8192, MaxSeqs: 256,
+		AcceptLen: 1, KVTokens: math.Inf(1), PreEngine: 0.01, TokenHost: 4e-5, CompletionHost: 5e-4}
+}
+
+// A lone client is in step with itself: lockstep and the steady form agree on what it sees.
+func TestLockstepOfOneClientIsTheSteadyAnswer(t *testing.T) {
+	a, _ := Solve(lockLoad(1), invPricer, Summary{})
+	l := lockLoad(1)
+	l.Lockstep = true
+	b, _ := Solve(l, invPricer, Summary{})
+	for name, p := range map[string][2]float64{"ttft": {a.TTFTMean, b.TTFTMean}, "tpot": {a.TPOTMean, b.TPOTMean}, "duration": {a.Duration, b.Duration}} {
+		if math.Abs(p[0]-p[1]) > 0.02*p[0] {
+			t.Errorf("%s: steady %g, lockstep %g", name, p[0], p[1])
+		}
+	}
+}
+
+// Clients that finish together wait behind one another's prompts every generation: with several
+// clients the time to first token is no shorter than the steady stream's, the decode step is the
+// full batch's (no prefill chunk mixed into it), and more clients never lower the throughput or
+// shorten a latency (E4 of lane INV, for the lockstep form).
+func TestLockstepWavesWaitLongerAndStayMonotone(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		c := float64(rapid.IntRange(2, 15).Draw(t, "clients")) // 16 x 1024 tokens is two budgets: the largest wave the form answers
+		steady, _ := Solve(lockLoad(c), invPricer, Summary{})
+		l := lockLoad(c)
+		l.Lockstep = true
+		lock, _ := Solve(l, invPricer, Summary{})
+		if lock.TTFTMean < steady.TTFTMean*(1-1e-9) {
+			t.Fatalf("C=%g: lockstep TTFT %g below the steady stream's %g", c, lock.TTFTMean, steady.TTFTMean)
+		}
+		if lock.TPOTMean > steady.TPOTMean*(1+1e-9) {
+			t.Fatalf("C=%g: lockstep TPOT %g above the steady mix's %g", c, lock.TPOTMean, steady.TPOTMean)
+		}
+		l2 := lockLoad(c + 1)
+		l2.Lockstep = true
+		more, _ := Solve(l2, invPricer, Summary{})
+		if more.TTFTMean < lock.TTFTMean*(1-1e-9) || more.TPOTMean < lock.TPOTMean*(1-1e-9) {
+			t.Fatalf("C=%g -> %g shortened a latency: ttft %g -> %g tpot %g -> %g", c, c+1, lock.TTFTMean, more.TTFTMean, lock.TPOTMean, more.TPOTMean)
+		}
+		// Little's law on the cycle: the clients are busy at most all the time.
+		if occ := l.Requests / lock.Duration * (lock.TTFTMean + lock.State.Decodes*lock.State.Step); occ > c*(1+1e-6) {
+			t.Fatalf("C=%g: occupancy %g exceeds the clients", c, occ)
+		}
+	})
+}
+
+// A wave larger than two budgets of prompt tokens is not answered by the lockstep form: its cohorts
+// return in bursts, which the form has no model of, so the steady form answers it.
+func TestLockstepIsLimitedToAWaveOfTwoBudgets(t *testing.T) {
+	l := lockLoad(64) // 64 x 1024 tokens is eight budgets
+	steady, _ := Solve(l, invPricer, Summary{})
+	l.Lockstep = true
+	got, _ := Solve(l, invPricer, Summary{})
+	if got.TTFTMean != steady.TTFTMean || got.Duration != steady.Duration {
+		t.Errorf("a wave of eight budgets was answered as a single wave: ttft %g vs steady %g", got.TTFTMean, steady.TTFTMean)
+	}
+}

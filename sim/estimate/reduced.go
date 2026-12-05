@@ -48,6 +48,12 @@ type Load struct {
 	AdmissionService float64
 	TokenHost        float64 // the host's work per emitted token, after the step that emits it
 	CompletionHost   float64 // the host's work at a request's completion, before the client sees it
+	// Lockstep says the clients stay in step: every request has the same lengths (no spread), every
+	// client is at the engine (the running set holds them all) and nothing is preempted, so the
+	// clients finish in the same step and send the next request together. The caller states it
+	// from the workload's own law and the engine's summary, which are exact. Each generation is
+	// then the start-up wave, and the decode batch is the whole of the clients for the decode steps.
+	Lockstep bool
 }
 
 // Summary is the engine's summary of how it schedules this load (SIM-30): the admitted running
@@ -227,6 +233,9 @@ func Solve(l Load, p Pricer, s Summary) (Result, error) {
 	st := l.solve(p, s, 0)
 	if nu := l.recompute(st, s); nu > 0 { // preemption recompute lengthens the step a request sees
 		st = l.solve(p, s, nu)
+	}
+	if l.lockstepHolds() {
+		return l.lockstep(p, st), nil
 	}
 	wave, last := l.wave(p, st)
 	return l.outputs(st, wave, last, l.steadyShape(p, st)), nil
@@ -412,4 +421,38 @@ func quantile(dist []sample, q float64) float64 {
 		}
 	}
 	return s[len(s)-1].v
+}
+
+// lockstepHolds says the lockstep form answers the load: the caller states the clients stay in
+// step and the whole wave prefills within two budgets of tokens. A larger wave splits into cohorts
+// of one step each, which return together in bursts and not in one wave; run's own rows at 128 clients
+// show a time to first token between the steady stream's and the single wave's, which this form has no
+// model of (lane EST's EST-H1 result), so the steady form answers it.
+func (l Load) lockstepHolds() bool {
+	return l.Lockstep && l.Clients*l.PromptMean <= 2*l.TokenBudget
+}
+
+// lockstep answers a load whose clients stay in step: each generation is the start-up wave (all
+// prompts arrive together and prefill with no decode batch, packed as the budget allows), then
+// every client decodes together at the full batch, then all finish and send again. A request's time
+// to first token is its place in the wave, for every generation; the cycle is the wave, the decode
+// steps at the full batch and the host's completion work.
+func (l Load) lockstep(p Pricer, st State) Result {
+	atStart := st
+	atStart.M = 0 // no request is decoding while the wave prefills
+	wave, last := l.wave(p, atStart)
+	dec, _, _, _ := l.times(p, l.Clients)
+	D := math.Max((l.OutputMean-1)/l.AcceptLen, 1e-9)
+	cycle := last + D*dec + l.CompletionHost
+	dist := make([]sample, len(wave))
+	mean := 0.0
+	for i, v := range wave {
+		dist[i] = sample{v, 1 / float64(len(wave))}
+		mean += v / float64(len(wave))
+	}
+	st.Step, st.StepDec, st.Decodes, st.M = dec, dec, D, l.Clients
+	res := Result{State: st, TPOTMean: dec / l.AcceptLen, TTFTMean: mean, TTFTP90: quantile(dist, 0.9)}
+	res.Duration = l.Requests / l.Clients * cycle
+	res.Throughput = l.Requests * (l.PromptMean + l.OutputMean) / res.Duration
+	return res
 }
