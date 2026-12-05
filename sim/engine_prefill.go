@@ -131,3 +131,111 @@ func (p *prefillRule) MixesDecode() (bool, error) {
 	}
 	return false, nil
 }
+
+// NewStepPricer is the engine's step price (engine.StepPricer), read by running its scheduler on a
+// priced twin: `decoding` requests are brought into decode at the given context, a prefix of the
+// prefill's prior context is cached by a primer request, and the first step that carries the prompt (or,
+// with no prompt, the next decode step) is priced by the twin's own StepTime.
+func NewStepPricer(e engine.Engine) (engine.StepPricer, error) {
+	pt, ok := e.(engine.PricedTwin)
+	if !ok {
+		return nil, errors.New("the engine builds no priced twin, so its step price cannot be read")
+	}
+	return &stepPricer{e: pt}, nil
+}
+
+type stepPricer struct{ e engine.PricedTwin }
+
+// decodeWarmup is how many tokens a decoding request has sampled when the probe step forms: the prompt
+// is shortened by this much so that its context is the one asked for.
+const decodeWarmup = 4
+
+// StepSeconds implements engine.StepPricer.
+func (p *stepPricer) StepSeconds(decoding, decodeContext, prefillTokens, prefillContext int) (float64, error) {
+	if decoding < 0 || decodeContext < 0 || prefillTokens < 0 || prefillContext < 0 {
+		return 0, errors.New("a step shape has a negative count")
+	}
+	if decoding == 0 && prefillTokens == 0 {
+		return 0, errors.New("a step with no decoding request and no prompt is not a step")
+	}
+	twin, err := p.e.PricedTwin()
+	if err != nil {
+		return 0, err
+	}
+	rec := &recorder{Engine: twin}
+	d := NewEngineDriver(rec, EngineDriverConfig{Horizon: 1 << 60})
+	dec := map[string]bool{}
+	emitting := 0
+	d.OnFirstToken = func(r *Request, _ int64) {
+		if dec[r.ID] {
+			emitting++
+		}
+	}
+	mk := func(id string, seed, prompt, output int) *Request {
+		in := make([]TokenID, prompt)
+		for j := range in {
+			in[j] = summaryToken(seed, j)
+		}
+		out := make([]TokenID, output)
+		for j := range out {
+			out[j] = summaryToken(seed, prompt+j)
+		}
+		return &Request{ID: id, InputTokens: in, OutputTokens: out}
+	}
+	run := func(until func() bool, what string) error {
+		for steps := 0; !until(); steps++ {
+			if !d.HasPendingEvents() || steps > probeSteps {
+				return fmt.Errorf("the engine does not %s", what)
+			}
+			d.ProcessNextEvent()
+		}
+		return nil
+	}
+	if prefillTokens > 0 && prefillContext > 0 {
+		// A primer with the prefix of the prompt, finished before the decodes start, leaves its blocks in the
+		// engine's cache without ageing them.
+		d.InjectArrival(mk("primer", decoding, prefillContext, 1))
+		done := d.Metrics.CompletedRequests
+		if err := run(func() bool { return d.Metrics.CompletedRequests > done }, "finish the primer that caches the prompt's prefix"); err != nil {
+			return 0, err
+		}
+	}
+	for i := 0; i < decoding; i++ {
+		id := fmt.Sprintf("decode-%d", i)
+		dec[id] = true
+		d.InjectArrival(mk(id, i, max(decodeContext-decodeWarmup, 16), 256))
+	}
+	if err := run(func() bool { return emitting >= decoding && twin.Snapshot().Running >= decoding }, fmt.Sprintf("bring %d requests into decode", decoding)); err != nil {
+		return 0, err
+	}
+	rec.armed = true
+	const target0 = "probe"
+	target := target0
+	if prefillTokens > 0 {
+		d.InjectArrival(mk(target, decoding, prefillContext+prefillTokens, 64))
+	} else {
+		target = ""
+	}
+	var found *engine.Batch
+	err = run(func() bool {
+		for i := range rec.batches {
+			b := rec.batches[i]
+			for _, s := range b.Reqs {
+				if (target != "" && s.ID == target) || (target == "" && dec[s.ID]) {
+					found = &b
+					return true
+				}
+			}
+		}
+		return false
+	}, "form the step asked for")
+	if err != nil {
+		return 0, err
+	}
+	for _, s := range found.Reqs {
+		if target != "" && s.ID == target && s.Tokens > 2*prefillTokens+256 {
+			return 0, fmt.Errorf("the engine scheduled %d tokens of the prompt, not the %d asked for (a cache that does not hold the prefix, or a larger chunk)", s.Tokens, prefillTokens)
+		}
+	}
+	return float64(twin.StepTime(*found)) / 1e6, nil
+}

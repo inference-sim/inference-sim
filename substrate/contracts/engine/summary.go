@@ -153,3 +153,19 @@ type PrefillRule interface {
 	PrefillTokens(decoding int, waiting []int) (int, error)
 	MixesDecode() (bool, error)
 }
+
+// StepPricer answers, from the engine's own pricing, how long the step it forms takes: the question a
+// queueing model of the engine asks instead of rebuilding the engine's cost model.
+//
+// StepSeconds is the time of the first step the engine forms when `decoding` requests with
+// `decodeContext` tokens of context each are in decode and one prompt of `prefillTokens` new tokens
+// with `prefillContext` tokens of prior context (a prefix the engine's cache holds) is scheduled beside
+// them. prefillTokens 0 is the decode-only step; for an engine that does not mix prefill with decode,
+// the step with prefill tokens is the prefill-only step. Both contexts are met to within the engine's
+// block granularity (a prefix is cached in whole blocks; a decode's context is a few tokens beyond
+// its prompt), which the answer's use must tolerate. It is measured on a priced twin of the engine
+// (PricedTwin), so the engine's padding, stages and kernel are its own, and a caller keeps the answers
+// it uses.
+type StepPricer interface {
+	StepSeconds(decoding, decodeContext, prefillTokens, prefillContext int) (float64, error)
+}

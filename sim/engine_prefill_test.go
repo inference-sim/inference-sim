@@ -1,6 +1,10 @@
 package sim
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+)
 
 func prefillOf(t *testing.T, r interface {
 	PrefillTokens(int, []int) (int, error)
@@ -66,5 +70,59 @@ func TestPrefillRuleOfSGLangSeparatesPrefillFromDecodeUnlessMixed(t *testing.T) 
 		if err != nil || got != mixed {
 			t.Errorf("mixed=%v: MixesDecode = %v, %v", mixed, got, err)
 		}
+	}
+}
+
+// ctxPriced prices a step by its tokens and by the context its requests carry, as a kernel does.
+type ctxPriced struct{ base, perTok, perCtx float64 }
+
+func (p ctxPriced) StepTime(b engine.Batch) engine.Duration {
+	ctx := 0
+	for _, r := range b.Reqs {
+		ctx += r.Computed
+	}
+	return engine.Duration(p.base + p.perTok*float64(b.Tokens()) + p.perCtx*float64(ctx))
+}
+
+func within(got, lo, hi float64) bool { return got >= lo && got <= hi }
+
+// The step price is the engine's own: a decode-only step is priced for its decodes and their context, a
+// mixed step adds the prompt's tokens, and a prompt with a cached prefix adds the context it reads.
+func TestStepPricerReadsTheEnginesOwnPrice(t *testing.T) {
+	const base, perTok, perCtx = 2000.0, 20.0, 3.0
+	e := pricedEngine(t, 400, ctxPriced{base, perTok, perCtx})
+	sp, err := NewStepPricer(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	us := func(decoding, dctx, ptok, pctx int) float64 {
+		s, err := sp.StepSeconds(decoding, dctx, ptok, pctx)
+		if err != nil {
+			t.Fatalf("(%d, %d, %d, %d): %v", decoding, dctx, ptok, pctx, err)
+		}
+		return s * 1e6
+	}
+	// Decode only: 8 decodes of context 100, to within the few tokens a decode is past its prompt.
+	dec := us(8, 100, 0, 0)
+	if lo, hi := base+perTok*8+perCtx*8*96, base+perTok*8+perCtx*8*108; !within(dec, lo, hi) {
+		t.Errorf("decode-only step %.0f us, want between %.0f and %.0f", dec, lo, hi)
+	}
+	// A prompt of 100 tokens beside them adds its tokens and (no prefix) no context.
+	mixed := us(8, 100, 100, 0)
+	if d := mixed - dec; !within(d, perTok*100-perCtx*40, perTok*100+perCtx*40) {
+		t.Errorf("a 100-token prompt added %.0f us, want about %.0f", d, perTok*100)
+	}
+	// With 64 tokens of prior context, held by the cache in whole blocks of 16, the prompt reads it.
+	prefixed := us(8, 100, 100, 64) - mixed
+	if !within(prefixed, perCtx*48, perCtx*80) {
+		t.Errorf("64 tokens of prefix context added %.0f us, want about %.0f", prefixed, perCtx*64)
+	}
+	// No decodes: the prefill-only step.
+	only := us(0, 0, 100, 0)
+	if !within(only, base+perTok*100-1, base+perTok*100+1) {
+		t.Errorf("prefill-only step %.0f us, want %.0f", only, base+perTok*100)
+	}
+	if _, err := sp.StepSeconds(0, 0, 0, 0); err == nil {
+		t.Error("an empty step was priced")
 	}
 }
