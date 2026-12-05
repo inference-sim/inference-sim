@@ -137,18 +137,26 @@ func fatalCause(stderr string) string {
 	return stderr
 }
 
-// P1: an invalid input is refused with the same cause by both commands.
+// estimateRefusalManifest lists the causes estimate refuses by name, with an input that raises each. They are run's:
+// estimate starts through the same resolver (SIM-24), so an invalid scenario, workload or option is refused with run's
+// own cause, and the test below holds each case to run's text. A regime the reduced form does not model is not a
+// refusal: the timed form answers it (design 8.12). The causes estimate raises that run does not are the two it owns:
+// an unknown research ablation (a flag only estimate has; TestEstimateAblationIsRecordedAndUnknownOnesAreRefused) and a
+// load that completes no request (which no input reaches: the form states a figure for any load it answers).
+var estimateRefusalManifest = map[string][]string{
+	"no scenario":             {"--scenario", "no-such-scenario.yaml", "--concurrency", "2", "--num-requests", "8"},
+	"concurrency with rate":   append(estClosedLoop(4), "--rate", "5"),
+	"negative requests":       {"--scenario", estDenseScenario, "--concurrency", "2", "--num-requests", "-3"},
+	"a prompt range inverted": {"--scenario", estDenseScenario, "--concurrency", "2", "--num-requests", "8", "--prompt-tokens-min", "900", "--prompt-tokens-max", "100"},
+	"a bad horizon":           append(estClosedLoop(2), "--horizon", "-5"),
+	"unbounded closed loop":   {"--scenario", estDenseScenario, "--concurrency", "2"},
+	"a restated engine knob":  append(estClosedLoop(2), "--total-kv-blocks", "100"),
+	"timeout zero":            append(estClosedLoop(2), "--timeout", "0"),
+}
+
+// P1: an invalid input is refused with the same cause by both commands (every case of the manifest).
 func TestEstimateRefusesWhatRunRefusesWithTheSameCause(t *testing.T) {
-	cases := map[string][]string{
-		"no scenario":             {"--scenario", "no-such-scenario.yaml", "--concurrency", "2", "--num-requests", "8"},
-		"concurrency with rate":   append(estClosedLoop(4), "--rate", "5"),
-		"negative requests":       {"--scenario", estDenseScenario, "--concurrency", "2", "--num-requests", "-3"},
-		"a prompt range inverted": {"--scenario", estDenseScenario, "--concurrency", "2", "--num-requests", "8", "--prompt-tokens-min", "900", "--prompt-tokens-max", "100"},
-		"a bad horizon":           append(estClosedLoop(2), "--horizon", "-5"),
-		"unbounded closed loop":   {"--scenario", estDenseScenario, "--concurrency", "2"},
-		"a restated engine knob":  append(estClosedLoop(2), "--total-kv-blocks", "100"),
-		"timeout zero":            append(estClosedLoop(2), "--timeout", "0"),
-	}
+	cases := estimateRefusalManifest
 	for name, args := range cases {
 		_, runErr, e1 := blisLeg(t, "run", args...)
 		_, estErr, e2 := blisLeg(t, "estimate", args...)

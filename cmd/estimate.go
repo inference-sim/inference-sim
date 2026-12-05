@@ -700,7 +700,7 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 		Summary: batchSummary(a, map[string]float64{"running": a.summary.Running, "waiting": a.summary.Waiting,
 			"preemptions_per_request": a.summary.PreemptionsPer,
 			"request_rate":            r.State.Lambda, "host_path_s": lq.Host, "own_prefill_s": lq.Prefill,
-			"inter_token_intervals": float64(intervals), "decode_step_intervals": float64(stepIntervals), // the counts behind the inter-token figures: implied by the form, not measured
+			"inter_token_intervals": float64(intervals), "recurrence_steps": float64(r.Steps), "decode_step_intervals": float64(stepIntervals), // the counts behind the inter-token figures: implied by the form, not measured
 			"step_alignment_s": lq.Alignment, "waiting_little": lq.Waiting,
 			"running_little": math.Max(a.summary.Running-lq.Waiting, 0),
 			// The KV the running requests hold: each at its mean context, half its output done.

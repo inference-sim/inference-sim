@@ -28,6 +28,9 @@ type Pricer interface {
 	Seconds(s StepShape) float64
 }
 
+// CohortStepCap is the most steps the cohort recurrence takes before the loop is left to the timed form.
+const CohortStepCap = 4000000
+
 // Load is one pool under a closed loop, as the reduced form sees it. Lengths are in tokens and
 // times in seconds.
 type Load struct {
@@ -129,6 +132,8 @@ type Result struct {
 	TTFTMean float64
 	TTFTP90  float64
 	TTFTP95  float64
+	// Steps is the engine steps the cohort recurrence stepped through (its cost grows with it; it stops at CohortStepCap).
+	Steps int
 	// Cohort says the closed loop of identical requests was run step by step (the cohort form).
 	Cohort bool
 	// DecodeStep is the mean length of the steps that ran decode tokens only (run's decode_step_mean_ms).

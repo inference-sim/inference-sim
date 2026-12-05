@@ -83,7 +83,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 	var sumDec, sumStep, decOnly, decOnlySteps float64
 	var stepsRun int
 	for finished < n {
-		if stepsRun > 4000000 {
+		if stepsRun > CohortStepCap {
 			return Result{}, false
 		}
 		// Idle: jump to the next arrival.
@@ -228,7 +228,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		tpot = append(tpot, sample{per, w})
 		tpotSum += per * w
 	}
-	res := Result{State: st, Cohort: true}
+	res := Result{State: st, Cohort: true, Steps: stepsRun}
 	if decOnlySteps > 0 {
 		res.DecodeStep = decOnly / decOnlySteps
 	}
