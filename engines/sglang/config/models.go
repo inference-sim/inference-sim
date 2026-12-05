@@ -44,6 +44,8 @@ func (r *resolver) handleModelSpecificAdjustments() {
 		r.applyDeepseekV4Defaults()
 	case qwen35Hybrid[r.model.Architecture] || qwen3MoeFamily[r.model.Architecture]:
 		r.qwen35Overrides()
+	case r.isMuseSpark():
+		r.museSparkOverrides()
 	}
 	if deepseekFamily[r.model.Architecture] && r.model.IsDeepseekDSA {
 		// SGLANG_DSA_PREFILL_DENSE_ATTN_KV_LEN_THRESHOLD is an environment default, not a field.
