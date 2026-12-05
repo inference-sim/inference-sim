@@ -90,6 +90,68 @@ func TestModelFactsMatchTheOracle(t *testing.T) {
 	}
 }
 
+// The facts the lowering hands config.Resolve for the checkpoints of the new architectures are the facts
+// SGLang derives for the same checkpoint (the oracle's cases cov-*), quantization method and expert
+// algorithms included.
+func TestModelFactsOfTheNewArchitecturesMatchTheOracle(t *testing.T) {
+	a := readNamedAnswers(t)
+	for _, tc := range []struct{ graph, oracleCase string }{
+		{"glm-5.3-flash", "glm53flash-b200-tp8"},
+		{"glm-5.3-flash-nvfp4", "cov-glm-5-3-flash-nvfp4-b300-tp8"},
+		{"muse-spark-open-816b-a42b-nvfp4", "cov-muse-spark-open-816b-a42b-nvfp4-b200-tp4-ep"},
+		{"qwen3.8-flash-next", "qwen38next-b200-tp8"},
+		{"qwen3.8-flash-next-fp8", "cov-qwen3-8-flash-next-fp8-h200-tp4-ep"},
+		{"qwen3.8-flash-next-nvfp4", "cov-qwen3-8-flash-next-nvfp4-b300-tp1"},
+		{"qwen3.8-flash-next-nvfp4-radixark", "cov-qwen3-8-flash-next-nvfp4-radixark-b200-tp1"},
+	} {
+		want, ok := a[tc.oracleCase]
+		if !ok {
+			t.Fatalf("the oracle has no case %s", tc.oracleCase)
+		}
+		got, err := ModelFactsOf(catalogGraph(t, tc.graph))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.graph, err)
+		}
+		// The oracle's recording predates these two facts (config/testdata/extra_model_facts.json), and a
+		// nested text configuration's width is not a top-level fact there.
+		got.DTypeBF16, got.HasQSAProfile, want.DTypeBF16, want.HasQSAProfile = false, false, false, false
+		got.HiddenSize, want.HiddenSize = nil, nil
+		if len(got.MixedPrecisionMoEQuantAlgos) == 0 && len(want.MixedPrecisionMoEQuantAlgos) == 0 {
+			got.MixedPrecisionMoEQuantAlgos, want.MixedPrecisionMoEQuantAlgos = nil, nil
+		}
+		if len(got.QuantWeightBlockSize) == 0 && len(want.QuantWeightBlockSize) == 0 {
+			got.QuantWeightBlockSize, want.QuantWeightBlockSize = nil, nil
+		}
+		if !reflect.DeepEqual(got, want) {
+			gj, _ := json.Marshal(got)
+			wj, _ := json.Marshal(want)
+			t.Errorf("%s: facts %s, SGLang derives %s", tc.graph, gj, wj)
+		}
+	}
+}
+
+func readNamedAnswers(t *testing.T) map[string]config.ModelFacts {
+	t.Helper()
+	b, err := testgz.ReadFile("../config/testdata/serverargs.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d struct {
+		Cases []struct {
+			Name       string            `json:"name"`
+			ModelFacts config.ModelFacts `json:"model_facts"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]config.ModelFacts{}
+	for _, c := range d.Cases {
+		out[c.Name] = c.ModelFacts
+	}
+	return out
+}
+
 type answerSet struct{ cases []config.ModelFacts }
 
 func (a answerSet) facts(t *testing.T, arch string) config.ModelFacts {

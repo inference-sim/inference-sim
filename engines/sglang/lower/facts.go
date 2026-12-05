@@ -115,6 +115,11 @@ var archTable = map[string]archFacts{
 	// Muse Spark: a multimodal MHA decoder with a vision tower (the oracle's model_facts, cases muse-* and
 	// cov-muse-*); its nvfp4 checkpoint is ModelOpt's.
 	"MuseSparkForConditionalGeneration": {modelType: "muse_spark", textModelType: "muse_spark_text", multimodal: true, visionLayers: 50, visionHidden: 1536},
+	// Qwen3.8 Flash Next (Qwen4ExpForConditionalGeneration): Gated DeltaNet and sparse-attention layers over a
+	// compressed indexer, with a vision tower (the oracle's model_facts, cases qwen38next-*); the
+	// checkpoints state a bfloat16 dtype and the compressed QSA indexer (the config's indexer_n_heads).
+	"Qwen4ExpForConditionalGeneration": {modelType: "qwen4_exp", textModelType: "qwen4_exp_text", multimodal: true, visionLayers: 24, visionHidden: 1152,
+		fp8Block: []int{128, 128}, dtypeBF16: true, qsaProfile: true},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
 	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},

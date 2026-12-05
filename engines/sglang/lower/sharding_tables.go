@@ -53,6 +53,36 @@ var decoderTP = map[string]plan.TPLayout{
 // low-rank down-projections, the compressor and the mHC mixing are replicated, and the layouts the
 // graphs state are held by testdata/graph-sharding/pre-strip.tsv.
 var decoderTPByArch = map[string]map[string]plan.TPLayout{
+	// Qwen3.8 Flash Next (models/qwen4_exp.py@c4af57ff): the hyper-connection mixing around each
+	// sublayer, the per-layer-embedding projections and the indexer's projection are ReplicatedLinear or plain
+	// parameters; the attention's qkv projection is column-parallel, and the compressed indexer's block scores
+	// state no layout.
+	"Qwen4ExpForConditionalGeneration": {
+		"Attention/block_index_scores":      "",
+		"Elementwise/attn_hc_combine":       "replicated",
+		"Elementwise/attn_hc_norm_mix":      "replicated",
+		"Elementwise/final_hc_norm_mix":     "replicated",
+		"Elementwise/mlp_hc_combine":        "replicated",
+		"Elementwise/mlp_hc_norm_mix":       "replicated",
+		"Elementwise/mtp_final_hc_norm_mix": "replicated",
+		"Elementwise/mtp_pre_fc_norm":       "replicated",
+		"Elementwise/ple_conv_io":           "replicated",
+		"Elementwise/ple_inject":            "replicated",
+		"Elementwise/ple_norms":             "replicated",
+		"GEMM/attn_hc_down":                 "replicated",
+		"GEMM/attn_hc_inject":               "replicated",
+		"GEMM/attn_hc_up":                   "replicated",
+		"GEMM/final_hc_down":                "replicated",
+		"GEMM/final_hc_up":                  "replicated",
+		"GEMM/indexer_qk_proj":              "replicated",
+		"GEMM/mlp_hc_down":                  "replicated",
+		"GEMM/mlp_hc_inject":                "replicated",
+		"GEMM/mlp_hc_up":                    "replicated",
+		"GEMM/mtp_final_hc_down":            "replicated",
+		"GEMM/mtp_final_hc_up":              "replicated",
+		"GEMM/ple_kv_proj":                  "replicated",
+		"GEMM/qkv_proj":                     "column",
+	},
 	// Muse Spark (models/muse_spark.py@c4af57ff): the norms and the expert in/out projections around the routed
 	// experts are replicated (pre_expert_proj and post_expert_proj are ReplicatedLinear, the experts split by
 	// expert, not by width), the lm_head is vocabulary-parallel (ParallelLMHead).
@@ -200,6 +230,18 @@ var collectiveEmit = map[string]emitCondition{
 }
 
 var collectiveEmitByArch = map[string]map[string]emitCondition{
+	// Qwen3.8 Flash Next: prefill sequence parallelism (layers/layernorm_sp.py, enable_layernorm_sp) turns each
+	// sublayer's all-reduce into a reduce-scatter and an all-gather around the norm.
+	"Qwen4ExpForConditionalGeneration": {
+		"layer|true|true|AllGather|attn_in":       "sequence_parallel",
+		"layer|true|true|AllGather|mlp_in":        "sequence_parallel",
+		"layer|true|true|AllReduce|mixer_out":     "tensor_parallel_unless_sequence_parallel",
+		"layer|true|true|AllReduce|mlp_out":       "tensor_parallel_unless_sequence_parallel",
+		"layer|true|true|AllReduce|o_proj":        "tensor_parallel_unless_sequence_parallel",
+		"layer|true|true|ReduceScatter|mixer_out": "sequence_parallel",
+		"layer|true|true|ReduceScatter|mlp_out":   "sequence_parallel",
+		"layer|true|true|ReduceScatter|o_proj":    "sequence_parallel",
+	},
 	// Muse Spark: the embedding is reduced over the tensor-parallel group (VocabParallelEmbedding); the routed
 	// experts' output is reduced by tensor_model_parallel_all_reduce at the end of the layer's MoE
 	// (muse_spark.py:744, :780): over the experts' group without a dispatch, and over the tensor-parallel group
