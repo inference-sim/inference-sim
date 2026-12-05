@@ -141,7 +141,10 @@ func NewStepPricer(e engine.Engine) (engine.StepPricer, error) {
 	if !ok {
 		return nil, errors.New("the engine builds no priced twin, so its step price cannot be read")
 	}
-	return &stepPricer{e: pt}, nil
+	// A data-parallel group prices a step by the ranks its requests sit on, which the engine's own
+	// scheduler decides: it is always asked of the scheduler.
+	_, group := e.(engine.RankReducer)
+	return &stepPricer{e: pt, noDirect: group}, nil
 }
 
 type stepPricer struct {
@@ -154,7 +157,8 @@ type stepPricer struct {
 	haveDecode, havePrompt bool
 	// longest is the longest prompt (prior context and tokens) the scheduler has formed a step for:
 	// a longer one is asked of the scheduler, which refuses what the engine's context cannot hold.
-	longest int
+	longest  int
+	noDirect bool
 }
 
 // decodeWarmup is how many tokens a decoding request has sampled when the probe step forms: the prompt
@@ -175,7 +179,7 @@ func (p *stepPricer) StepSecondsPacked(decoding, decodeContext, prompts, promptT
 	if decoding == 0 && prompts == 0 {
 		return 0, errors.New("a step with no decoding request and no prompt is not a step")
 	}
-	if p.twin != nil && (decoding == 0 || p.haveDecode) && (prompts == 0 || p.havePrompt) && (prompts == 0 || priorContext+promptTokens <= p.longest) {
+	if !p.noDirect && p.twin != nil && (decoding == 0 || p.haveDecode) && (prompts == 0 || p.havePrompt) && (prompts == 0 || priorContext+promptTokens <= p.longest) {
 		return p.direct(decoding, decodeContext, prompts, promptTokens, priorContext), nil
 	}
 	twin, err := p.e.PricedTwin()
