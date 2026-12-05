@@ -139,6 +139,20 @@ def test_unforced_acceptance_uses_the_runs_own_logged_mean(monkeypatch):
     assert S.resolve(inv, log, None, 4, {"m": "m"})["acceptance_length"] is None
 
 
+def test_a_resolved_point_renders_as_a_scenario_document():
+    """scenario_yaml writes the Scenario + Deployment pair for a resolved point, with the engine stated as vllm."""
+    monkeypatch_build = S.build_for
+    S.build_for = lambda image, ver: None  # the build table is not under test
+    try:
+        inv = {"gpu": "b200", "parallel": {"decode": {"tp": 4, "ep": 1, "gpus": 4}, "disagg": False},
+               "hf_repo": "x/M", "engine_image": "vllm/vllm-openai:v0.27.1"}
+        log = {"non_default": {"tensor_parallel_size": 4, "max_model_len": 1000, "model": "x/M"}, "vllm_version": "0.27.1"}
+        y = S.scenario_yaml("p", S.resolve(inv, log, None, 4, {"m": "m"}))
+        assert "engine: {kind: vllm}" in y and "max_model_len: 1000" in y and "tp: 4" in y
+    finally:
+        S.build_for = monkeypatch_build
+
+
 def test_unresolvable_build_flagged():
     """A build outside vllm-project/vllm history (179dd0fa9) is flagged, not resolved to a release."""
     inv = {"gpu": "h100", "parallel": {"decode": {"tp": 8, "ep": 1, "gpus": 8}, "disagg": False},
