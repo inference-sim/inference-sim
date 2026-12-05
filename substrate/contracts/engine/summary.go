@@ -226,6 +226,16 @@ type ReducedFormLimit interface {
 	ReducedFormRefusal(l ClosedLoad) string
 }
 
+// ShapePriced is implemented by an engine whose StepTime is a pure function of the shapes of the batch's
+// requests (the tokens each runs, the context it has computed, its prompt length): no scheduler, cache or
+// in-flight state enters the price. A model that makes up a step of such shapes may price it by StepTime
+// without running the scheduler, which is far cheaper than asking a twin (StepPricer). An engine whose price
+// reads state the shapes do not carry (a data-parallel group's ranks, a graph bucket chosen by the scheduler)
+// does not implement it.
+type ShapePriced interface {
+	PricedByShape() bool
+}
+
 // ClosedFormRefusal is implemented by an engine that can say why its ClosedFormSummary declined a load.
 type ClosedFormRefusal interface {
 	ClosedFormRefusal(l ClosedLoad) string
