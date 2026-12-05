@@ -477,6 +477,9 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		}
 	}
 	logrus.Infof("estimate: the engine's pool %d tokens, max_num_seqs %d, max_num_batched_tokens %d", inst.TotalKvCapacityTokens(), hf.Plan.Batch.Requests, hf.Plan.Batch.Tokens)
+	if sum.Declined != "" {
+		logrus.Infof("estimate: the engine's closed form declined: %s", sum.Declined)
+	}
 	logrus.Infof("estimate: engine summary %+v for %d clients (host delays: gateway %d us, host demand %v, token %d us, completion %d us)",
 		sum, w.clients, d.router.GatewayLatencyUs, h.Total(), hf.OutputTokenProcessingTime, hf.PostDecodeFixedOverhead)
 	ld.Lockstep = !abl.noSummary && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0 && sum.Running >= float64(w.clients)*0.95
