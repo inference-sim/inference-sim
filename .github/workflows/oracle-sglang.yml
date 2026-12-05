@@ -463,6 +463,35 @@ jobs:
           mkdir -p shard-out/oracle-traces-metrics
           # shellcheck disable=SC2016
           oracle/each.sh 'python -I oracle/run_metrics.py sglang-source "$1" "shard-out/oracle-traces-metrics/$(basename "$1" .json).trace.json"' oracle/scenarios-metrics/*.json
+      # FID-5 for HiCache (oracle/run_hicache.py, oracle/run_host_pools.py): the controller, the
+      # L2 host tier's write policies and load-back, the storage backend, and the host pools' sizing,
+      # recorded through SGLang's own classes at the pin. continue-on-error: a recording that fails
+      # at this pin is a finding to read, and must not hide the traces beside it.
+      - name: trace the HiCache framework, host tier and host pools
+        if: ${{ !cancelled() && contains(matrix.runs, 'hicache') }}
+        continue-on-error: true
+        env:
+          ORACLE_LOCKFILE: oracle-env.lock
+          ORACLE_MODEL_REVISION: ${{ steps.env.outputs.model-revision }}
+          HF_HUB_OFFLINE: "1"
+        run: |
+          set -uo pipefail
+          export ORACLE_MODEL="$PWD/oracle-model"
+          fail=0
+          o=shard-out/oracle-traces-hicache
+          mkdir -p $o/recorded $o/direct shard-out/oracle-traces-hicache-l2/l2-recorded shard-out/oracle-traces-hicache-l2/l2-direct shard-out/oracle-traces-host-pools
+          for k in recorded direct; do
+            for s in oracle/scenarios/hicache/$k/*.json; do
+              python -I oracle/run_hicache.py $k sglang-source "$s" "$o/$k/$(basename "$s" .json).trace.json" || { echo "FAILED hicache $k $s"; fail=1; }
+            done
+            for s in oracle/scenarios/hicache-l2/$k/*.json; do
+              python -I oracle/run_hicache.py $k sglang-source "$s" "shard-out/oracle-traces-hicache-l2/l2-$k/$(basename "$s" .json).trace.json" || { echo "FAILED hicache-l2 $k $s"; fail=1; }
+            done
+          done
+          for s in oracle/scenarios-host-pools/*.json; do
+            python -I oracle/run_host_pools.py direct sglang-source "$s" "shard-out/oracle-traces-host-pools/$(basename "$s" .json).trace.json" || { echo "FAILED host-pools $s"; fail=1; }
+          done
+          exit $fail
       # P/D disaggregation: SGLang's prefill and decode schedulers in lock-step rounds (oracle/run_pd.py).
       - name: trace prefill/decode disaggregation
         if: ${{ !cancelled() && contains(matrix.runs, 'pd') }}
