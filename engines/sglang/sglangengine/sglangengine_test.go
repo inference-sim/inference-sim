@@ -31,6 +31,9 @@ const gib = int64(1 << 30)
 
 func (fakeKernel) FixedBytes() kernel.MemoryBreakdown     { return kernel.MemoryBreakdown{Weights: gib} }
 func (fakeKernel) SequenceVariableBytes(tokens int) int64 { return int64(tokens) * 100 << 10 }
+func (fakeKernel) TierTime(string, kernel.Direction, int64, int) time.Duration {
+	return time.Millisecond
+}
 func (f fakeKernel) StepTime(b kernel.Batch) kernel.StepEstimate {
 	*f.lastPad = b.PadTokens
 	return kernel.StepEstimate{NoOverlap: 5 * time.Millisecond}
@@ -146,7 +149,7 @@ func TestTheFactoryRefusesAnotherReleaseAndWhatTheEngineDoesNotModel(t *testing.
 	}
 	for block, issue := range map[string]string{
 		"model_path: m\ntp_size: 8\nattn_dp_size: 8\n":     "#2356",
-		"model_path: m\nenable_hierarchical_cache: true\n": "#2719",
+		"model_path: m\nenable_hierarchical_cache: true\nhicache_storage_backend: file\n": "issues/2342",
 		"model_path: m\nshared_experts_tp_size: 2\n":       "#2344",
 	} {
 		_, err := FactoryFor(h).New(specOf(t, block))
@@ -263,7 +266,7 @@ func TestEachUnmodelledSettingIsRefusedOnItsOwn(t *testing.T) {
 		{"DP attention", func(a *config.ServerArgs) { a.AttnDpSize = 2 }, "#2356"},
 		{"a data-parallel size above one", func(a *config.ServerArgs) { a.DpSize = 2 }, "#2356"},
 		{"pipeline parallelism", func(a *config.ServerArgs) { a.PpSize = 2 }, "#2358"},
-		{"HiCache", func(a *config.ServerArgs) { a.EnableHierarchicalCache = true }, "#2719"},
+		{"HiCache storage", func(a *config.ServerArgs) { a.EnableHierarchicalCache = true; b := "file"; a.HicacheStorageBackend = &b }, "issues/2342"},
 		{"the replay-SSM ring on a hybrid model", func(a *config.ServerArgs) { a.UsesMambaRadixCache = true; a.EnableLinearReplayssmSpec = true }, "#2355"},
 	} {
 		a := config.Defaults()

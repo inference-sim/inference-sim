@@ -28,6 +28,11 @@ func refuseHiCache(a *config.ServerArgs) error {
 	if err := l2.Check(); err != nil {
 		return fmt.Errorf("sglangengine: %w", err)
 	}
+	if a.HicacheStoragePrefetchPolicy != "" && a.HicacheStoragePrefetchPolicy != "timeout" {
+		// The prefetch policy decides what a read from storage waits for; its default, timeout, is inert without a backend
+		// (SGLang accepts it), and the engine states no setting of L3 it does not run.
+		return fmt.Errorf("sglangengine: hicache_storage_prefetch_policy %s belongs to HiCache's storage tier, which is not modelled (%s)", a.HicacheStoragePrefetchPolicy, storageRefusalIssue)
+	}
 	if a.DcpSize > 1 {
 		return fmt.Errorf("sglangengine: HiCache beside decode context parallelism (dcp_size %d) is not modelled by the engine (%s)", a.DcpSize, sched.HiCacheRefusal)
 	}
