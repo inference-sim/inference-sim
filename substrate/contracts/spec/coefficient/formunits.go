@@ -57,6 +57,7 @@ var FormUnits = []FormUnit{
 	{`^offload_tier_[a-z0-9_]+_(read|write)_rate$`, vocab.UnitBytesPerMicrosecond, "a byte rate; TierTime divides the transfer's bytes by it"},
 	{`^offload_tier_[a-z0-9_]+_base_latency$`, vocab.UnitMicrosecondsPerXfer, "the floor of one transfer, in microseconds"},
 	{`^recurrent_(decode|prefill)_floor_`, vocab.UnitMicrosecondsPerXfer, "the floor of one scan call, in microseconds"},
+	{`^recurrent_decode_fit_heads_`, vocab.UnitDimensionless, "the head count the decode pair was fitted at; the form divides the layer's heads by it"},
 	{`^recurrent_(decode|prefill)_rate_`, vocab.UnitTokens, "tokens per microsecond past the floor; the form divides a token count by it"},
 }
 

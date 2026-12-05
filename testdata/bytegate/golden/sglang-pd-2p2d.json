@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "bbfda01adca2d5f3b3ddf8c6b0fd665bdb2398ed25a65471d2ab9a646967c184",
-      "combined_hash": "bbfda01adca2d5f3b3ddf8c6b0fd665bdb2398ed25a65471d2ab9a646967c184"
+      "hash": "afd82923c347f481e9464315257f8035dd118bea170882c362d765d4c6ee2af9",
+      "combined_hash": "afd82923c347f481e9464315257f8035dd118bea170882c362d765d4c6ee2af9"
     },
     "released_data": false,
     "build": "unreleased"
@@ -668,6 +668,42 @@
           ]
         },
         "file": "coefficients/cost-model-primitives.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_fit_heads_gdn",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_fit_heads_kda",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_fit_heads_mamba2",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
         "kernel_match": "unkeyed"
       },
       {
@@ -2314,7 +2350,7 @@
           }
         ],
         "evidence_source": "kernel",
-        "evidenced": 129,
+        "evidenced": 132,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -2710,13 +2746,13 @@
         "method_counts": {
           "assumed": 42,
           "literature": 1,
-          "measured": 114,
+          "measured": 117,
           "not_charged": 1,
           "vendor_spec": 14
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 172
+        "total": 175
       },
       "prefill": {
         "assumptions": [
@@ -2758,7 +2794,7 @@
           }
         ],
         "evidence_source": "kernel",
-        "evidenced": 129,
+        "evidenced": 132,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -3154,13 +3190,13 @@
         "method_counts": {
           "assumed": 43,
           "literature": 1,
-          "measured": 114,
+          "measured": 117,
           "not_charged": 1,
           "vendor_spec": 14
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 173
+        "total": 176
       }
     }
   },

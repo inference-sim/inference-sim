@@ -397,6 +397,9 @@ func construct(in Inputs) (*Kernel, error) {
 	if err := refuseUnsplittableKVHeads(in.Model, layout.TP); err != nil {
 		return nil, err
 	}
+	if err := refuseUnsplittableRecurrentHeads(in.Model, layout.TP); err != nil {
+		return nil, err
+	}
 	if in.Lowered.Encoder != nil {
 		e := *in.Lowered.Encoder
 		if e.Resident && !e.Mode.Valid() {
@@ -633,6 +636,32 @@ func refuseUnsplittableKVHeads(g *model.Graph, tp int) error {
 				"projection cannot replicate a head across ranks, so vLLM refuses the layer when "+
 				"it builds it (n_kv %% tp == 0)", tp, n.NumKVHeads, at)
 		}
+	})
+	return err
+}
+
+// refuseUnsplittableRecurrentHeads refuses a tensor-parallel width that does not divide the heads
+// of a gated-delta-rule, KDA or Mamba-2 layer. Both engines shard those heads over the group and
+// assert divisibility rather than replicate a head: vLLM's divide(num_v_heads, tp_size)
+// (qwen_gdn_linear_attn.py:813-817 and 978@0fda86a), kimi_gdn_linear_attn.py:197-198 and
+// MambaMixer2's "Tensor parallel world size must divide num heads" (mamba_mixer2.py:320-322);
+// SGLang's num_v_heads // attn_tp_size (qwen3_5.py:458-478), _get_kda_local_num_heads
+// (kimi_linear.py:80-85) and the same Mamba-2 assertion (mamba.py:236@c4af57ff93f3). A width
+// above the head count is the case where the quotient is zero, and is refused the same way.
+// Short convolutions are replicated, not split, so they are exempt.
+func refuseUnsplittableRecurrentHeads(g *model.Graph, tp int) error {
+	if tp <= 1 {
+		return nil
+	}
+	var err error
+	g.EachNode(func(at string, n model.Node) {
+		if err != nil || n.Op != model.OpRecurrentUpdate || n.RecurrentKind == model.RecurrentShortConv ||
+			n.NumHeads <= 0 || n.NumHeads%tp == 0 {
+			return
+		}
+		err = fmt.Errorf("tensor parallelism %d does not divide the %d heads of the %s layer %s, "+
+			"which vLLM and SGLang shard by heads and refuse to replicate (divide(num_heads, tp) "+
+			"asserts when the layer is built)", tp, n.NumHeads, n.RecurrentKind, at)
 	})
 	return err
 }
@@ -896,9 +925,15 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 		if floor <= 0 || rate <= 0 {
 			continue
 		}
+		// The head count the pair was fitted at: the scan's time past the floor is proportional
+		// to the heads it runs, so a model of another head count is priced at its own share.
+		fitHeads := k.optional(c, "recurrent_decode_fit_heads_"+suffix, usedRec[kind],
+			"the decode pair's fitted head count is not stated, so the pair is taken as fitted "+
+				"at the layer's own head count")
 		k.recurrent[kind] = floorRate{
-			floor: time.Duration(floor * float64(time.Microsecond)),
-			rate:  rate * 1e6, // tokens per microsecond to tokens per second
+			fitHeads: fitHeads,
+			floor:    time.Duration(floor * float64(time.Microsecond)),
+			rate:     rate * 1e6, // tokens per microsecond to tokens per second
 		}
 	}
 

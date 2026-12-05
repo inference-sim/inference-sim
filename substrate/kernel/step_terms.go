@@ -205,14 +205,22 @@ func (k *Kernel) gatherShards(g price.PlannedGather) int {
 	return max(k.layout.TP, 1)
 }
 
-// recurrentHeadShare is the share of a recurrent layer's heads one rank runs: 1/tp, or one head's
-// share where tp exceeds the head count. A layer that states no head count is run whole.
-func (k *Kernel) recurrentHeadShare(l *price.PlannedLayer) float64 {
+// recurrentHeadShare scales the decode pair's time past its floor to the layer a rank runs. The
+// pair is fitted at fr.fitHeads heads and the scan's time is proportional to the heads it runs;
+// a rank runs h/tp of the layer's h heads (both engines shard the heads and refuse a tp that does
+// not divide them, refuseUnsplittableRecurrentHeads), so the share is (h/tp)/fitHeads, at tp 1
+// too. A layer that states no head count is run whole, and a pair that states no fitted head
+// count is taken as fitted at the layer's own.
+func (k *Kernel) recurrentHeadShare(l *price.PlannedLayer, fr floorRate) float64 {
 	h := float64(l.RecurrentHeads)
 	if h <= 0 {
 		return 1
 	}
-	return math.Max(h/k.tp, 1) / h
+	fit := fr.fitHeads
+	if fit <= 0 {
+		fit = h
+	}
+	return h / k.tp / fit
 }
 
 // recurrentSeconds is one recurrent layer's mixer time this step, decode rows and prefill
@@ -231,10 +239,9 @@ func (k *Kernel) recurrentSeconds(l *price.PlannedLayer, s *stepShape) float64 {
 	var t float64
 	if s.decodeTokens > 0 {
 		if fr, ok := k.recurrent[l.RecurrentKind]; ok {
-			// The decode pair is fitted at the model's own head count, and the scan's time past its
-			// floor is proportional to the heads it runs; a rank runs its tp-th share of them (a head
-			// is never split), as recurrentRankBytes holds its share of the state.
-			t += fr.floor.Seconds() + float64(s.decodeTokens)/fr.rate*k.recurrentHeadShare(l)
+			// The decode pair is fitted at fr.fitHeads heads, and the scan's time past its floor is
+			// proportional to the heads it runs; a rank runs its tp-th share of the layer's.
+			t += fr.floor.Seconds() + float64(s.decodeTokens)/fr.rate*k.recurrentHeadShare(l, fr)
 		}
 	}
 	if s.prefillTokens <= 0 {

@@ -72,6 +72,8 @@ FAMILIES = {
         # vLLM-only registry could not price a Nemotron-3 hybrid at all.
         "chain": ["causal_conv1d_update"],
         "model": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4",
+        # The mamba heads of the fitted checkpoint (its graph's RecurrentUpdate n_heads).
+        "fit_heads": 256,
         "complete": False,
         "parts": {
             "h100_sxm": "h100", "h200_sxm": "h200", "b200_sxm": "b200",
@@ -100,6 +102,7 @@ FAMILIES = {
         # correction relane_recurrent_kda.py made when it moved KDA off num_k_heads=12
         # to Kimi-K3's declared 96.
         "geometry": {"num_k_heads": 16, "num_v_heads": 64},
+        "fit_heads": 64,
         "complete": True,
         "parts": {
             "h100_sxm": "h100", "h200_sxm": "h200", "b200_sxm": "b200",
@@ -149,8 +152,42 @@ def fit_chain(path: Path, spec: dict) -> dict:
     return {"parts": parts, "floor": round(floor, 1), "rate": round(rate, 3)}
 
 
+def fit_heads_lines(family: str, chip: str, sku: str) -> list[str]:
+    """The head count the pair was fitted at, as registry data.
+
+    The kernel scales a layer's decode time past the floor by (heads / tp) / fit_heads, so a
+    model whose own head count differs from the fit's is priced at its own share of the
+    fitted kernel rather than at the fit model's.
+    """
+    spec = FAMILIES[family]
+    h = spec["fit_heads"]
+    geom = spec.get("geometry")
+    geomtxt = (", " + ", ".join(f"{k}={v}" for k, v in geom.items())) if geom else ""
+    cite = (f"NVIDIA AISimulate systems/data/{sku}/"
+            f"{spec['path'].format(coll=spec['coll'])}, generation phase"
+            f"{geomtxt}, model {spec['model']}")
+    return [
+        f"  - recurrent_decode_fit_heads_{family}:",
+        f"      value: {h}",
+        "      units: dimensionless",
+        "      method: measured",
+        "      fitted: false",
+        f"      scope: {{hardware: [{chip}]}}",
+        "      sources:",
+        f'        - {{kind: model, cite: "{cite}", role: primary}}',
+        "      rationale: >",
+        f"        The head count the {chip} {family} decode pair was fitted at: the "
+        f"rows of {spec['model']}, whose graph declares {h} heads. The scan's time past "
+        f"the floor is proportional to the heads it runs, so a model with another head "
+        f"count is priced at (its heads / tp) / {h} of the fitted time, not at the fit "
+        f"model's share.",
+    ]
+
+
 def entry_lines(kind: str, chip: str, sku: str, family: str, fit: dict) -> list[str]:
     spec = FAMILIES[family]
+    if kind == "fit_heads":
+        return fit_heads_lines(family, chip, sku)
     chain = " + ".join(spec["chain"])
     errs = " and ".join(f"{p['err']}x" for p in fit["parts"].values())
     ns = " and ".join(str(p["n"]) for p in fit["parts"].values())
@@ -223,7 +260,7 @@ def entry_lines(kind: str, chip: str, sku: str, family: str, fit: dict) -> list[
 
 
 def _spans(lines: list[str], family: str):
-    pat = re.compile(rf"  - recurrent_decode_(floor|rate)_{family}:$")
+    pat = re.compile(rf"  - recurrent_decode_(floor|rate|fit_heads)_{family}:$")
     out = []
     i = 0
     while i < len(lines):
@@ -289,13 +326,13 @@ def insert(text: str, family: str, chip: str, fits: dict) -> tuple[str, int]:
         at -= 1
     sku, fit = fits[chip]
     block: list[str] = []
-    for kind in ("floor", "rate"):
+    for kind in ("floor", "rate", "fit_heads"):
         block += entry_lines(kind, chip, sku, family, fit)
     out = lines[:at] + block + lines[at:]
     result = "\n".join(out)
     if text.endswith("\n") and not result.endswith("\n"):
         result += "\n"
-    return result, 2
+    return result, 3
 
 
 def main(argv: list[str]) -> int:

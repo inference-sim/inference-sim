@@ -77,7 +77,7 @@ func TestPrimitiveOf(t *testing.T) {
 		"collective_transition_rate_reduce_scatter_fp16_2rank_b200": "reduce_scatter",
 		"collective_floor_alltoall_fp16_8rank_h100":                 "all2all",
 		"moe_a2a_rate_deepep_low_latency_8rank":                     "all2all", "host_gather_rate_uva": "gather",
-		"hbm_derate": "", "host_launch_per_kernel": "", "fabric_bandwidth_efficiency": "", "mhc_rate_pre": "",
+		"recurrent_decode_fit_heads_gdn": "", "hbm_derate": "", "host_launch_per_kernel": "", "fabric_bandwidth_efficiency": "", "mhc_rate_pre": "",
 		"engine_workspace_bytes": "", "nccl_communicator_bytes_8rank": "", "moe_routing_imbalance_median": "",
 	} {
 		if got := PrimitiveOf(name); got != want {

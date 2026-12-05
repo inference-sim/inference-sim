@@ -65,6 +65,10 @@ func PrimitiveOf(name string) string {
 		return "attention.decode"
 	case has("attention_prefill_"):
 		return "attention.prefill"
+	case has("recurrent_decode_fit_heads_"):
+		// The head count a decode pair was fitted at is the geometry of the measured rows, not a
+		// kernel's time, so no kernel implementation binds it.
+		return ""
 	case has("recurrent_decode_"), has("recurrent_prefill_"):
 		return "recurrent.update"
 	case has("collective_floor_"), has("collective_peak_rate_"), has("collective_transition_rate_"):

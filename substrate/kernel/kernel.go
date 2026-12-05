@@ -448,7 +448,10 @@ func (f prefillForm) seconds(requests, tokens, bytes float64) float64 {
 }
 
 type floorRate struct {
-	floor time.Duration
+	// fitHeads is the head count the pair was fitted at (recurrent_decode_fit_heads_<kind>);
+	// zero where the registry states none.
+	fitHeads float64
+	floor    time.Duration
 	// rate is tokens per second, converted from the registry's tokens-per-microsecond.
 	rate float64
 }

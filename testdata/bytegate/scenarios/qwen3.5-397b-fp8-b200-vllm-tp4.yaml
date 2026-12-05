@@ -1,0 +1,31 @@
+# qwen3.5-397b-a17b-fp8 on one 8-GPU B200 node under vLLM, tp=4 (ep=1).
+#
+# WHY THIS FILE EXISTS. No other byte-gate case runs a recurrent (gated-delta-rule) model at
+# tp > 1, so nothing pinned the tensor-parallel share of the decode scan: each rank runs its
+# tp-th share of the layer's heads, priced against the head count the registry's gdn pair was
+# fitted at (recurrent_decode_fit_heads_gdn).
+kind: Scenario
+name: qwen3.5-397b-fp8-b200-vllm-tp4
+engine:
+  kind: vllm
+
+model: qwen3.5-397b-a17b-fp8
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory]
+
+cluster:
+  hardware: b200
+  nodes: 1
+  gpus_per_node: 8
+---
+kind: Deployment
+name: qwen3.5-397b-fp8-b200-vllm-tp4
+
+pools:
+  - role: colocated
+    nodes: 1
+    parallel:
+      tp: 4
+      pp: 1
+      dp: 1
+    engine:
+      max_model_len: 32768

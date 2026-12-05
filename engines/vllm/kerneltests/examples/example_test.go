@@ -147,10 +147,10 @@ func ExampleKernel_Evidence() {
 	// --8<-- [end:evidence]
 
 	// Output:
-	// 125 of 171 values rest on evidence; 40 were assumed
+	// 128 of 174 values rest on evidence; 40 were assumed
 	//   assumed       40
 	//   calibrated     1
-	//   measured     110
+	//   measured     113
 	//   not_charged    1
 	//   transferred    5
 	//   vendor_spec   14

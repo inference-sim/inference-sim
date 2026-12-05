@@ -103,6 +103,33 @@ def fit_chain(path: Path) -> dict:
     return {"parts": parts, "floor": round(floor, 1), "rate": round(rate, 3)}
 
 
+def fit_heads_lines(chip: str, sku: str) -> list[str]:
+    """The head count the pair was fitted at, as registry data.
+
+    The kernel scales a layer's decode time past the floor by (heads / tp) / fit_heads, so a
+    model whose own head count differs from the fit's is priced at its own share of the
+    fitted kernel rather than at the fit model's.
+    """
+    cite = (f"NVIDIA AISimulate systems/data/{sku}/{COLLECTION}, generation phase, "
+            f"num_k_heads={HEADS}, model moonshotai/Kimi-K3")
+    return [
+        "  - recurrent_decode_fit_heads_kda:",
+        f"      value: {HEADS}",
+        "      units: dimensionless",
+        "      method: measured",
+        "      fitted: false",
+        f"      scope: {{hardware: [{chip}]}}",
+        "      sources:",
+        f'        - {{kind: model, cite: "{cite}", role: primary}}',
+        "      rationale: >",
+        f"        The head count the {chip} KDA decode pair was fitted at: the sweep's "
+        f"num_k_heads={HEADS} rows, Kimi-K3's declared geometry. The scan's time past "
+        f"the floor is proportional to the heads it runs, so a model with another head "
+        f"count is priced at (its heads / tp) / {HEADS} of the fitted time, not at the "
+        f"fit model's share.",
+    ]
+
+
 def entry_lines(kind: str, chip: str, sku: str, fit: dict) -> list[str]:
     """Render one KDA entry for one part.
 
@@ -111,6 +138,8 @@ def entry_lines(kind: str, chip: str, sku: str, fit: dict) -> list[str]:
     so once an h200 pair existed a rewrite would have relabelled it h100 and silently
     merged two parts' measurements.
     """
+    if kind == "fit_heads":
+        return fit_heads_lines(chip, sku)
     conv = fit["parts"]["causal_conv1d_update"]
     scan = fit["parts"]["fused_recurrent_kda_packed_decode"]
     cite = (f"NVIDIA AISimulate systems/data/{sku}/{COLLECTION}, kernels "
@@ -171,7 +200,7 @@ def rewrite(text: str, fits: dict[str, tuple[str, dict]]) -> tuple[str, int]:
     i = 0
     changed = 0
     while i < len(lines):
-        m = re.match(r"  - (recurrent_decode_(floor|rate)_kda):$", lines[i])
+        m = re.match(r"  - (recurrent_decode_(floor|rate|fit_heads)_kda):$", lines[i])
         if not m:
             out.append(lines[i])
             i += 1
@@ -256,7 +285,7 @@ def main(argv: list[str]) -> int:
         lines = before.split("\n")
         last = None
         for idx, line in enumerate(lines):
-            if re.match(r"  - recurrent_decode_(?:floor|rate)_kda:$", line):
+            if re.match(r"  - recurrent_decode_(?:floor|rate|fit_heads)_kda:$", line):
                 j = idx + 1
                 while j < len(lines) and not re.match(r"  - [a-z_0-9]+:$", lines[j]):
                     j += 1
@@ -268,14 +297,14 @@ def main(argv: list[str]) -> int:
                             or lines[last - 1].startswith("#")):
             last -= 1
         block: list[str] = []
-        for kind in ("floor", "rate"):
+        for kind in ("floor", "rate", "fit_heads"):
             block += entry_lines(kind, chip, sku, fit)
         out = lines[:last] + block + lines[last:]
         result = "\n".join(out)
         if before.endswith("\n") and not result.endswith("\n"):
             result += "\n"
         SET_PATH.write_text(result, encoding="utf-8")
-        print(f"\n{SET_PATH.name}: inserted 2 {chip} entries")
+        print(f"\n{SET_PATH.name}: inserted 3 {chip} entries")
         return 0
 
     after, changed = rewrite(before, fits)

@@ -24,6 +24,8 @@ moe-closed-loop: run --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --num-instan
 # apart) the instances carry load when a request arrives, the load scores (2 + 2) outweigh the prefix score (3), and
 # every seed from 1 to 13 and 21 splits with at least 22 of the 80 requests on each instance.
 moe-prefix: run --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --num-instances 2 --rate 80 --num-requests 80 --prefix-tokens 2048 --seed 21 --epp-scrape-jitter 50000
+# recurrent-tp4 runs a gated-delta-rule model at tp 4: the decode scan is each rank's share of the heads.
+recurrent-tp4: run --scenario qwen3.5-397b-fp8-b200-vllm-tp4.yaml --rate 4 --num-requests 30 --seed 2
 spec-ep: run --scenario muse-h200-ib-tep8-dspark.yaml --rate 4 --num-requests 30 --seed 2
 pd: run --scenario glm-5-h200-3p1d-ib.yaml --num-instances 4 --prefill-instances 3 --decode-instances 1 --rate 4 --num-requests 30 --seed 2
 

@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "bbfda01adca2d5f3b3ddf8c6b0fd665bdb2398ed25a65471d2ab9a646967c184",
-      "combined_hash": "bbfda01adca2d5f3b3ddf8c6b0fd665bdb2398ed25a65471d2ab9a646967c184"
+      "hash": "afd82923c347f481e9464315257f8035dd118bea170882c362d765d4c6ee2af9",
+      "combined_hash": "afd82923c347f481e9464315257f8035dd118bea170882c362d765d4c6ee2af9"
     },
     "released_data": false,
     "build": "unreleased"
@@ -685,6 +685,42 @@
           ]
         },
         "file": "coefficients/cost-model-primitives.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_fit_heads_gdn",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h200"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_fit_heads_kda",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h200"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_fit_heads_mamba2",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h200"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
         "kernel_match": "unkeyed"
       },
       {
@@ -2122,7 +2158,7 @@
           "routing_imbalance = balls-in-bins expectation: no default-role routing profile for muse-spark-open-816b-a42b-nvfp4//decode/linear/ep8: the busiest expert-parallel rank is priced by the balls-in-bins expectation, the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks (inference-sim#2801): assumed, not measured"
         ],
         "evidence_source": "kernel",
-        "evidenced": 125,
+        "evidenced": 128,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -2521,7 +2557,7 @@
         "method_counts": {
           "assumed": 46,
           "calibrated": 1,
-          "measured": 110,
+          "measured": 113,
           "not_charged": 1,
           "transferred": 2,
           "vendor_spec": 14
@@ -2568,7 +2604,7 @@
           "qwen4-exp-qsa-backend",
           "sequence-parallel-moe-implied"
         ],
-        "total": 174
+        "total": 177
       }
     }
   },

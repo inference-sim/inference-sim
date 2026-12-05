@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "bbfda01adca2d5f3b3ddf8c6b0fd665bdb2398ed25a65471d2ab9a646967c184",
-      "combined_hash": "bbfda01adca2d5f3b3ddf8c6b0fd665bdb2398ed25a65471d2ab9a646967c184"
+      "hash": "afd82923c347f481e9464315257f8035dd118bea170882c362d765d4c6ee2af9",
+      "combined_hash": "afd82923c347f481e9464315257f8035dd118bea170882c362d765d4c6ee2af9"
     },
     "released_data": false,
     "build": "unreleased"
@@ -711,6 +711,42 @@
           ]
         },
         "file": "coefficients/cost-model-primitives.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_fit_heads_gdn",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_fit_heads_kda",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_fit_heads_mamba2",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
         "kernel_match": "unkeyed"
       },
       {
@@ -2223,7 +2259,7 @@
           "nontorch_in_budget_bytes_2rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it"
         ],
         "evidence_source": "kernel",
-        "evidenced": 129,
+        "evidenced": 132,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -2622,7 +2658,7 @@
         "method_counts": {
           "assumed": 43,
           "calibrated": 1,
-          "measured": 114,
+          "measured": 117,
           "not_charged": 1,
           "vendor_spec": 14
         },
@@ -2674,7 +2710,7 @@
           "qwen4-exp-qsa-backend",
           "sequence-parallel-moe-implied"
         ],
-        "total": 173
+        "total": 176
       }
     }
   },
