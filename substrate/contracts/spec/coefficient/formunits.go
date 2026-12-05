@@ -32,6 +32,8 @@ var FormUnits = []FormUnit{
 	{`^engine_workspace_bytes$`, vocab.UnitBytesPerRank, "bytes on one rank"},
 	{`^nccl_communicator_bytes_`, vocab.UnitBytesPerRank, "bytes on one rank"},
 	{`^nontorch_in_budget_bytes_`, vocab.UnitBytesPerRank, "non-torch bytes one rank grows inside the KV budget"},
+	{`^overhead_generic_(constant|data_parallel)_bytes$`, vocab.UnitBytesPerRank, "bytes on one rank the general start-up overhead charges"},
+	{`^overhead_generic_residual_multiple$`, vocab.UnitDimensionless, "a multiple of the residual stream the general start-up overhead charges"},
 	{`^fabric_bandwidth_efficiency$`, vocab.UnitDimensionless, "an efficiency, a fraction of the fabric's peak"},
 	{`^gemm_eps_max_`, vocab.UnitDimensionless, "an efficiency asymptote, a fraction of the peak"},
 	{`^gemm_(m|n|k)_half_`, vocab.UnitTokens, "the size at which half the asymptote is reached, in the dimension's elements"},
