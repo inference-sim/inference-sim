@@ -1,0 +1,188 @@
+package estimate
+
+import (
+	"math"
+	"testing"
+
+	"pgregory.net/rapid"
+)
+
+// The properties of the reduced form's aggregates (lane INV's E1 to E5), over generated closed
+// loops, and its metamorphic relations. Every property reads outputs only. A relation that does
+// not hold in a regime (preemption) is skipped by a guard on what the answer reports, never by a
+// tolerance.
+
+var invPricer = linearPricer{0.004, 2e-5, 1e-6}
+
+// genLoad draws a closed loop: clients, lengths with spreads, budget and request bound,
+// speculation, a host path, and a KV pool that may bind.
+func genLoad(t *rapid.T) Load {
+	c := float64(rapid.IntRange(1, 1024).Draw(t, "clients"))
+	l := Load{
+		Clients:     c,
+		Requests:    c * float64(rapid.IntRange(1, 12).Draw(t, "generations")),
+		PromptMean:  float64(rapid.IntRange(16, 8192).Draw(t, "isl")),
+		OutputMean:  float64(rapid.IntRange(2, 8192).Draw(t, "osl")),
+		TokenBudget: float64(rapid.IntRange(512, 32768).Draw(t, "budget")),
+		MaxSeqs:     float64(rapid.IntRange(1, 1024).Draw(t, "max_num_seqs")),
+		AcceptLen:   1,
+		KVTokens:    math.Inf(1),
+	}
+	l.PromptSD = rapid.Float64Range(0, 0.3).Draw(t, "isl_cv") * l.PromptMean
+	l.OutputSD = rapid.Float64Range(0, 0.3).Draw(t, "osl_cv") * l.OutputMean
+	if rapid.Bool().Draw(t, "spec") {
+		l.DraftTokens = float64(rapid.IntRange(1, 5).Draw(t, "k"))
+		l.AcceptLen = 1 + rapid.Float64Range(0, 1).Draw(t, "al_frac")*l.DraftTokens
+	}
+	if rapid.Bool().Draw(t, "host") {
+		l.PreEngine = rapid.Float64Range(0, 0.1).Draw(t, "delay")
+		l.AdmissionServers = rapid.IntRange(1, 8).Draw(t, "servers")
+		l.AdmissionService = rapid.Float64Range(1e-4, 0.02).Draw(t, "service")
+		l.TokenHost = rapid.Float64Range(0, 1e-4).Draw(t, "token_host")
+		l.CompletionHost = rapid.Float64Range(0, 5e-3).Draw(t, "completion_host")
+	}
+	if rapid.Bool().Draw(t, "kv_binds") {
+		l.KVTokens = rapid.Float64Range(1, 64).Draw(t, "kv_requests") * (l.PromptMean + l.OutputMean)
+	}
+	return l
+}
+
+// genSummary draws the engine's summary, or none.
+func genSummary(t *rapid.T, l Load) Summary {
+	if !rapid.Bool().Draw(t, "summary") {
+		return Summary{}
+	}
+	return Summary{
+		Running:        float64(rapid.IntRange(1, int(math.Min(l.Clients, l.MaxSeqs))).Draw(t, "running")),
+		PreemptionsPer: rapid.Float64Range(0, 0.5).Draw(t, "preemptions"),
+		Given:          true,
+	}
+}
+
+func preempts(s Summary) bool { return s.Given && s.PreemptionsPer > 0 }
+
+// budgetBinds reports, from an answer, that the token budget binds: the decoding requests leave
+// less than a prompt, so prompts are chunked. More running requests then take budget from the
+// prompts, and a closed loop can lose throughput (lane INV's M2 guard).
+func budgetBinds(l Load, r Result) bool { return r.State.Chunk < l.PromptMean*(1-1e-12) }
+
+func solveOrFatal(t *rapid.T, l Load, s Summary) Result {
+	r, err := Solve(l, invPricer, s)
+	if err != nil {
+		t.Fatalf("Solve: %v", err)
+	}
+	return r
+}
+
+// E1 occupancy: a closed loop's clients are busy at most all the time, so completions per second
+// times a request's latency never exceeds the clients.
+func TestE1OccupancyIsAtMostOne(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		l := genLoad(t)
+		r := solveOrFatal(t, l, genSummary(t, l))
+		lam := r.Throughput / (l.PromptMean + l.OutputMean)
+		if rho := lam * (r.TTFTMean + (l.OutputMean-1)*r.TPOTMean) / l.Clients; rho > 1+1e-9 {
+			t.Fatalf("occupancy %.6f", rho)
+		}
+	})
+}
+
+// E2: the time per output token is the step over the acceptance length, and never below the
+// step over the tokens a step can emit.
+func TestE2TPOTIsTheStepOverTheAcceptance(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		l := genLoad(t)
+		r := solveOrFatal(t, l, genSummary(t, l))
+		if math.Abs(r.TPOTMean*l.AcceptLen-r.State.Step) > 1e-12*r.State.Step || r.TPOTMean < r.State.Step/(l.DraftTokens+1)*(1-1e-12) {
+			t.Fatalf("TPOT %g, step %g, AL %g", r.TPOTMean, r.State.Step, l.AcceptLen)
+		}
+	})
+}
+
+// E3: the running set stays within the clients and the request bound (and within the engine's
+// admitted set when it states one), and the completion rate within the admission queue's capacity.
+func TestE3ThroughputWithinCapacity(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		l := genLoad(t)
+		s := genSummary(t, l)
+		st := solveOrFatal(t, l, s).State
+		bound := math.Min(l.Clients, l.MaxSeqs)
+		if s.Given {
+			bound = math.Min(bound, s.Running)
+		}
+		if run := st.M + st.U; run > bound*(1+1e-6) {
+			t.Fatalf("running %g above %g", run, bound)
+		}
+		if l.AdmissionServers > 0 && st.Lambda > float64(l.AdmissionServers)/l.AdmissionService*(1+1e-6) {
+			t.Fatalf("rate %g above the admission capacity %g", st.Lambda, float64(l.AdmissionServers)/l.AdmissionService)
+		}
+	})
+}
+
+// E4, metamorphic: one more client never lowers the throughput and never shortens TTFT or TPOT,
+// where neither answer reports preemption.
+func TestE4MoreClientsNeverLowerThroughputOrLatency(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		l := genLoad(t)
+		s := genSummary(t, l)
+		if preempts(s) {
+			t.Skip("the engine reports preemption: more clients may lower throughput")
+		}
+		l.Requests = l.Clients * 10
+		more := l
+		more.Clients = l.Clients + float64(rapid.IntRange(1, 64).Draw(t, "extra"))
+		more.Requests = more.Clients * 10
+		a, b := solveOrFatal(t, l, s), solveOrFatal(t, more, s)
+		if budgetBinds(l, a) || budgetBinds(more, b) {
+			t.Skip("the token budget binds: more clients may take budget from the prompts")
+		}
+		if b.State.Lambda < a.State.Lambda*(1-1e-6) || b.TTFTMean < a.TTFTMean*(1-1e-6) || b.TPOTMean < a.TPOTMean*(1-1e-6) {
+			t.Fatalf("C %g -> %g: rate %g -> %g, TTFT %g -> %g, TPOT %g -> %g", l.Clients, more.Clients,
+				a.State.Lambda, b.State.Lambda, a.TTFTMean, b.TTFTMean, a.TPOTMean, b.TPOTMean)
+		}
+	})
+}
+
+// E5, metamorphic: a larger request bound or KV pool never lowers the completion rate.
+func TestE5MoreResourcesNeverLowerThroughput(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		l := genLoad(t)
+		big := l
+		big.MaxSeqs = l.MaxSeqs * float64(rapid.IntRange(1, 8).Draw(t, "n_factor"))
+		big.KVTokens = l.KVTokens * rapid.Float64Range(1, 8).Draw(t, "kv_factor")
+		a, b := solveOrFatal(t, l, Summary{}), solveOrFatal(t, big, Summary{})
+		if budgetBinds(big, b) {
+			t.Skip("the token budget binds at the larger bound: more decodes take budget from the prompts")
+		}
+		if b.State.Lambda < a.State.Lambda*(1-1e-6) {
+			t.Fatalf("rate %g with more resources, %g before", b.State.Lambda, a.State.Lambda)
+		}
+	})
+}
+
+// Metamorphic: time a client spends away (before the engine) never raises the completion rate.
+func TestAwayTimeNeverRaisesThroughput(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		l := genLoad(t)
+		s := genSummary(t, l)
+		if preempts(s) {
+			t.Skip("the engine reports preemption: fewer clients at the engine may preempt less")
+		}
+		slow := l
+		slow.PreEngine = l.PreEngine + rapid.Float64Range(0, 1).Draw(t, "extra_delay")
+		if b, a := solveOrFatal(t, slow, s), solveOrFatal(t, l, s); b.State.Lambda > a.State.Lambda*(1+1e-6) {
+			t.Fatalf("rate %g with a longer delay, %g before", b.State.Lambda, a.State.Lambda)
+		}
+	})
+}
+
+// The form answers from statistics, not draws: the same load gives the same answer.
+func TestTheAnswerIsAFunctionOfTheLoad(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		l := genLoad(t)
+		s := genSummary(t, l)
+		if a, b := solveOrFatal(t, l, s), solveOrFatal(t, l, s); a != b {
+			t.Fatalf("two answers for one load: %+v and %+v", a, b)
+		}
+	})
+}
