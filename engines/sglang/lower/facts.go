@@ -80,6 +80,8 @@ type archFacts struct {
 	scaleElements int
 	// usesKDA is uses_kda_attention(hf_config): the checkpoint's delta-attention layers are Kimi's.
 	usesKDA bool
+	// attentionSinks is ModelConfig.has_attention_sinks (the checkpoint's learned sink logits).
+	attentionSinks bool
 	// dtypeBF16 is ModelConfig.dtype == bfloat16 whatever the weights' format; qsaProfile is the
 	// compressed QSA indexer in the text configuration (layers/attention/qsa/config.py).
 	dtypeBF16, qsaProfile bool
@@ -112,6 +114,9 @@ var archTable = map[string]archFacts{
 	// hybrid, with a vision tower (the oracle's model_facts, cases glm53flash-*).
 	"Glm5NextForConditionalGeneration": {modelType: "glm5_next", dsa: true, dsaIndexKpool: ptr(4), usesKDA: true, fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "glm5_next_text", visionLayers: 24, visionHidden: 1024},
+	// GPT-OSS: sliding-window and full attention with learned sinks over MXFP4 experts (the oracle's
+	// model_facts, cases gptoss-*).
+	"GptOssForCausalLM": {modelType: "gpt_oss", textModelType: "gpt_oss", attentionSinks: true},
 	// Muse Spark: a multimodal MHA decoder with a vision tower (the oracle's model_facts, cases muse-* and
 	// cov-muse-*); its nvfp4 checkpoint is ModelOpt's.
 	"MuseSparkForConditionalGeneration": {modelType: "muse_spark", textModelType: "muse_spark_text", multimodal: true, visionLayers: 50, visionHidden: 1536},
@@ -146,6 +151,14 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	}
 	f.IsFP4Experts = t.fp4Experts
 	f.UsesKDAAttention = t.usesKDA
+	f.HasAttentionSinks = t.attentionSinks
+	// An MXFP4 checkpoint declares quantization_config.quant_method mxfp4; its routed experts store the
+	// 4-bit format the graph states per node.
+	mxfp4 := g.Global.QuantMethod == "mxfp4"
+	if mxfp4 {
+		m := "mxfp4"
+		f.QuantMethod = &m
+	}
 	f.DTypeBF16, f.HasQSAProfile = t.dtypeBF16, t.qsaProfile
 	if t.scaleFmt != "" {
 		sf := t.scaleFmt
@@ -182,7 +195,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		}
 		f.QuantMethod = &method
 	}
-	if t.fp8Block == nil && !modelopt {
+	if t.fp8Block == nil && !modelopt && !mxfp4 {
 		var mixed model.DType
 		g.EachNode(func(_ string, n model.Node) {
 			if n.WeightDType != "" && n.WeightDType != g.Global.WeightDType {
