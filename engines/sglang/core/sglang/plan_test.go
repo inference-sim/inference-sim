@@ -257,7 +257,7 @@ func TestPoolPlanSizesThePoolFromTheMemoryTheWeightsLeave(t *testing.T) {
 		t.Error("weights that leave nothing for the KV cache must be refused")
 	}
 	// Under DP attention the pool is one group's, on one GPU: the same token capacity, and the request
-	// limit divided over the groups (resolve_max_num_reqs, kv_cache_configurator.py:2984@c4af57ff).
+	// limit divided over the groups (resolve_max_num_reqs, mem_cache/kv_cache_configurator.py:3439-3450@c4af57ff).
 	whole, _ := PoolPlan(k, in)
 	in.AttnDPSize = 8
 	rt, err = PoolPlan(k, in)
