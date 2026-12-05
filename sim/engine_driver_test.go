@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 
@@ -986,5 +987,39 @@ func TestEngineDriver_RefusalCountsHeldAndEveryDroppedRequest(t *testing.T) {
 	}
 	if d.Metrics.DroppedUnservable != ref.Dropped {
 		t.Errorf("the refusal counts %d dropped requests but %d were dropped as unservable", ref.Dropped, d.Metrics.DroppedUnservable)
+	}
+}
+
+// reversedEmit reports each step's emitted requests in descending ID order in Result.EmittedOrder, as an
+// engine that merges several ranks' orders without sorting would.
+type reversedEmit struct{ *enginetest.FIFO }
+
+func (e reversedEmit) Complete(id engine.BatchID, o engine.Outcome, end engine.Time) (engine.Result, error) {
+	r, err := e.FIFO.Complete(id, o, end)
+	r.EmittedOrder = r.EmittedOrder[:0]
+	for k := range r.Emitted {
+		r.EmittedOrder = append(r.EmittedOrder, k)
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(r.EmittedOrder)))
+	return r, err
+}
+
+// The driver does not trust the order an engine reports: requests that emit in one step are applied in
+// ascending ID order whatever order the Result lists them in, so the callbacks the host sees do not depend
+// on how an engine merged its ranks.
+func TestEngineDriver_AppliesAStepsEmissionsInIDOrderWhateverTheEngineListed(t *testing.T) {
+	fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 8, TokenBudget: 256, StepBaseUs: 100, StepPerTokenUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := NewEngineDriver(reversedEmit{fifo}, EngineDriverConfig{Horizon: 1 << 40})
+	var order []string
+	d.OnFirstToken = func(r *Request, _ int64) { order = append(order, r.ID) }
+	for _, id := range []string{"r0", "r1", "r2", "r3"} {
+		d.InjectArrival(&Request{ID: id, InputTokens: tokens(10), OutputTokens: tokens(3), ArrivalTime: 0})
+	}
+	d.Run()
+	if want := []string{"r0", "r1", "r2", "r3"}; !reflect.DeepEqual(order, want) {
+		t.Errorf("first tokens applied in order %v, want %v", order, want)
 	}
 }

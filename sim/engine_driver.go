@@ -1127,8 +1127,10 @@ func (d *EngineDriver) apply(b engine.Batch, res engine.Result, end int64) {
 			firsts[id] = true
 		}
 	}
+	// The engine's own ascending order saves the sort; it is trusted only as far as one pass can check it
+	// (a group that merges its ranks' orders may not have sorted them).
 	ids := res.EmittedOrder
-	if len(ids) != len(res.Emitted) {
+	if len(ids) != len(res.Emitted) || !sort.StringsAreSorted(ids) {
 		ids = make([]string, 0, len(res.Emitted))
 		for id := range res.Emitted {
 			ids = append(ids, id)
