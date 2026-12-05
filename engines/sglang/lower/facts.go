@@ -128,6 +128,9 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		f.IsMultimodal = true
 	}
 	f.IsFP4Experts = t.fp4Experts
+	// A DeepSeek-V4 checkpoint whose routed experts are NVFP4 carries nvfp4 MoE metadata
+	// (config.nvfp4_moe_meta), which makes resolution pick flashinfer_trtllm_routed.
+	f.HasNVFP4MoEMeta = t.fp4Experts && routedExpertsDType(g) == model.DTypeNVFP4
 	if t.scaleFmt != "" {
 		sf := t.scaleFmt
 		f.QuantScaleFmt = &sf

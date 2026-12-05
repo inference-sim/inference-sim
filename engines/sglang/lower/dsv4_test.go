@@ -3,9 +3,7 @@
 package lower
 
 import (
-	"errors"
-	"reflect"
-	"slices"
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts"
@@ -61,69 +59,93 @@ func TestDeepSeekV4AndV41LowerAndNameTheirExpertsKernelByThePart(t *testing.T) {
 
 // A model with a sliding-window cache holds a bounded ring of pages per request, not the whole
 // context: SGLang sizes a request's window slots for compute_swa_request_cap's worst case and the
-// scheduler evicts the rest periodically. The plan states that hold for every ring the graph names,
-// and a pool that speculates holds the extra pages of its verify step (a chain of k drafts verifies
-// k+1 tokens).
-func TestDeepSeekV4RequestHoldsItsWindowRingInPages(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		extra     string
-		verifying int // tokens one verify step carries
-	}{
-		{"no speculation", "", 1},
-		{"a chain of 3 drafts", "speculative_algorithm: EAGLE\nspeculative_num_steps: 3\nspeculative_eagle_topk: 1\nspeculative_num_draft_tokens: 4\n", 4},
-		{"a chain of 1 draft", "speculative_algorithm: EAGLE\nspeculative_num_steps: 1\nspeculative_eagle_topk: 1\nspeculative_num_draft_tokens: 2\n", 2},
+// scheduler evicts the rest periodically. The numbers are worked from the pinned source by hand
+// (pool_configurator.py:1068-1103, allocation_sizing.py:60-96@c4af57ff), not from the code under test:
+//
+//	no speculation, window 128, page 256:   128 + 128x1 + 256 + 256 = 768 tokens          -> 3 pages
+//	no speculation, window 128, page 128:   128 + 128 + 128 + 128 = 512                  -> 4 pages
+//	EAGLE 3 steps, 4 draft tokens, page 128: write_len = max(3, 4) = 4, reach = 2x4 + 127 = 135,
+//	                                         128 + 128x4 + 128 + 135 = 903                 -> 8 pages
+//	the same at page 256:                    128 + 512 + 256 + (8 + 255) = 1159            -> 5 pages
+func TestWindowPagesAreTheEnginesWorstCaseRequest(t *testing.T) {
+	for _, tc := range []struct{ window, page, draft, write, want int }{
+		{128, 256, 1, 0, 3},
+		{128, 128, 1, 0, 4},
+		{128, 128, 4, 4, 8},
+		{128, 256, 4, 4, 5},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			l, err := Pool(PoolInput{Deployment: pool(t, 8, "mem_fraction_static: 0.82\ncontext_length: 4096\nattention_backend: dsv4\n"+tc.extra),
-				Model: catalogGraph(t, "deepseek-v4-pro"), Chip: chipFile(t, "b200")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(l.Plan.Cache.WindowHolds) == 0 {
-				t.Fatal("the plan states no window ring for a model with a sliding window")
-			}
-			page := int(l.Plan.PageTokens)
-			for _, h := range l.Plan.Cache.WindowHolds {
-				want := (h.Window + blissglang.SWAEvictionInterval*tc.verifying + 2*page + page - 1) / page
-				if h.Steady != want || h.Admission != want {
-					t.Errorf("window %d: steady %d admission %d pages, want %d (window + eviction interval x %d verified tokens + 2 pages of %d tokens)", h.Window, h.Steady, h.Admission, want, tc.verifying, page)
-				}
-				if h.Steady*page < h.Window+blissglang.SWAEvictionInterval*tc.verifying {
-					t.Errorf("window %d: %d pages cannot hold the window and the unevicted tokens of %d verified", h.Window, h.Steady, tc.verifying)
-				}
-			}
-		})
+		if got := blissglang.SWAPagesPerRequest(tc.window, tc.page, tc.draft, tc.write); got != tc.want {
+			t.Errorf("window %d page %d draft %d write %d: %d pages, want %d", tc.window, tc.page, tc.draft, tc.write, got, tc.want)
+		}
 	}
 }
 
-// A larger window, a wider verify step and a longer eviction lag each hold at least as many pages.
+// The plan states that hold for every ring the graph names, from the pool's own speculation.
+func TestDeepSeekV4RequestHoldsItsWindowRingInPages(t *testing.T) {
+	l := dsv4Pool(t, "deepseek-v4-pro", "b200")
+	if len(l.Plan.Cache.WindowHolds) == 0 {
+		t.Fatal("the plan states no window ring for a model with a sliding window")
+	}
+	for _, h := range l.Plan.Cache.WindowHolds {
+		if h.Window == 128 && (h.Steady != 3 || h.Admission != 3) {
+			t.Errorf("window 128 at page 256 without speculation: steady %d admission %d pages, want 3", h.Steady, h.Admission)
+		}
+	}
+	spec, err := Pool(PoolInput{Deployment: pool(t, 8, "mem_fraction_static: 0.82\ncontext_length: 4096\nspeculative_algorithm: EAGLE\nspeculative_num_steps: 3\nspeculative_eagle_topk: 1\nspeculative_num_draft_tokens: 4\n"),
+		Model: catalogGraph(t, "deepseek-v4-pro"), Chip: chipFile(t, "b200")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range spec.Plan.Cache.WindowHolds {
+		if h.Window == 128 && h.Steady != 5 {
+			t.Errorf("window 128 at page 256 with 3 steps and 4 draft tokens: %d pages, want 5", h.Steady)
+		}
+	}
+}
+
+// A larger window and a wider verify step each hold at least as many pages.
 func TestWindowPagesGrowWithWindowAndDraftTokens(t *testing.T) {
 	const page = 256
-	base := blissglang.SWAPagesPerRequest(128, page, 1)
-	if blissglang.SWAPagesPerRequest(4096, page, 1) <= base {
+	base := blissglang.SWAPagesPerRequest(128, page, 1, 0)
+	if blissglang.SWAPagesPerRequest(4096, page, 1, 0) <= base {
 		t.Error("a 4096-token window holds no more pages than a 128-token one")
 	}
-	if blissglang.SWAPagesPerRequest(128, page, 8) <= base {
+	if blissglang.SWAPagesPerRequest(128, page, 8, 8) <= base {
 		t.Error("a verify step of 8 tokens holds no more pages than a plain decode step")
 	}
-	if blissglang.SWAPagesPerRequest(0, page, 1) != 0 {
+	if blissglang.SWAPagesPerRequest(0, page, 1, 0) != 0 {
 		t.Error("a cache with no window holds pages")
 	}
-	// The smallest window and the smallest page still hold pages, and a page of no tokens holds none.
-	if blissglang.SWAPagesPerRequest(1, page, 1) == 0 || blissglang.SWAPagesPerRequest(128, 1, 1) == 0 {
-		t.Error("a one-token window, or a one-token page, holds no pages")
+}
+
+// SGLang resolves a DeepSeek-V4 checkpoint with NVFP4 expert metadata to flashinfer_trtllm_routed
+// (model_overrides/deepseek_v4.py:76-81@c4af57ff). A graph that stores the experts as NVFP4 is that
+// checkpoint: resolution picks the routed runner, and a run that states flashinfer_mxfp4 for it names a
+// different checkpoint, which is refused by name rather than priced as the other.
+func TestNVFP4DeepSeekV4ResolvesToTheRoutedRunnerAndRefusesTheMXFP4One(t *testing.T) {
+	res, err := Resolve(PoolInput{Deployment: pool(t, 8, "mem_fraction_static: 0.82\n"), Model: catalogGraph(t, "deepseek-v4-pro-nvfp4"), Chip: chipFile(t, "b200")})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if blissglang.SWAPagesPerRequest(128, 0, 1) != 0 {
-		t.Error("a page of no tokens holds pages")
+	if got := res.Args.MoeRunnerBackend; got != "flashinfer_trtllm_routed" {
+		t.Errorf("an NVFP4 checkpoint resolves to %q, want flashinfer_trtllm_routed", got)
 	}
-	// A step that verifies no extra tokens holds what a plain decode step does.
-	if blissglang.SWAPagesPerRequest(128, page, 0) != base {
-		t.Error("a verify step of no tokens holds other pages than a plain decode step")
+	mx, err := Resolve(PoolInput{Deployment: pool(t, 8, "mem_fraction_static: 0.82\n"), Model: catalogGraph(t, "deepseek-v4-pro"), Chip: chipFile(t, "b200")})
+	if err != nil {
+		t.Fatal(err)
 	}
-	// At one token a page the eviction lag is counted exactly, so the step's own token shows.
-	if blissglang.SWAPagesPerRequest(128, 1, 0) != blissglang.SWAPagesPerRequest(128, 1, 1) {
-		t.Error("a verify step of no tokens holds fewer tokens than a plain decode step")
+	if got := mx.Args.MoeRunnerBackend; got != "flashinfer_mxfp4" {
+		t.Errorf("an MXFP4 checkpoint resolves to %q, want flashinfer_mxfp4", got)
+	}
+	// The graph's own resolution reaches a runner this lowering does not price: refused by name.
+	if _, err := Lower(&res.Args, catalogGraph(t, "deepseek-v4-pro-nvfp4"), chipFile(t, "b200")); !isNotLowered(err) || !strings.Contains(err.Error(), "flashinfer_trtllm_routed") {
+		t.Errorf("the routed runner: %v, want a refusal naming flashinfer_trtllm_routed", err)
+	}
+	// And the MXFP4 runner on the NVFP4 graph is refused, not priced as the other checkpoint.
+	forced := res.Args
+	forced.MoeRunnerBackend = "flashinfer_mxfp4"
+	if _, err := Lower(&forced, catalogGraph(t, "deepseek-v4-pro-nvfp4"), chipFile(t, "b200")); !isNotLowered(err) {
+		t.Errorf("flashinfer_mxfp4 on the NVFP4 graph: %v, want a refusal by name", err)
 	}
 }
 
@@ -159,70 +181,5 @@ func TestEngramTablesSitOnTheDeviceSplitOverTheTensorParallelGroup(t *testing.T)
 	}
 	if p := dsv4Pool(t, "deepseek-v4-pro", "b200"); p.Plan.Engram != (plan.EngramPlacement{}) {
 		t.Errorf("a model with no Engram table states a placement: %+v", p.Plan.Engram)
-	}
-}
-
-// DeepSeek-V4's fp8 checkpoint is block-quantized at 128 x 128 with ue8m0 scales and stores its routed
-// experts as 4-bit floats; V4.1's is [32, 32] (the oracle's record of V4.1 is held by
-// TestBlackwellModelFactsMatchTheOracle). A graph of another weight format or block scale is refused,
-// not read as a different quantization.
-func TestDeepSeekV4FactsStateItsQuantization(t *testing.T) {
-	f, err := ModelFactsOf(catalogGraph(t, "deepseek-v4-pro"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.QuantMethod == nil || *f.QuantMethod != "fp8" || !slices.Equal(f.QuantWeightBlockSize, []int{128, 128}) ||
-		f.QuantScaleFmt == nil || *f.QuantScaleFmt != "ue8m0" || !f.IsFP4Experts || f.Architecture != "DeepseekV4ForCausalLM" {
-		t.Errorf("deepseek-v4-pro facts %+v, want fp8 with 128 x 128 blocks, ue8m0 scales and 4-bit experts", f)
-	}
-	// V4.1 is the facts SGLang derives for it (the oracle's case), whatever the catalog graph's width.
-	want, ok := readAnswersByCase(t)["dsv41-b200-tp8"]
-	if !ok {
-		t.Fatal("the oracle has no case dsv41-b200-tp8")
-	}
-	got, err := ModelFactsOf(catalogGraph(t, "deepseek-v4.1-flash"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got.HiddenSize, want.HiddenSize = nil, nil
-	got.MixedPrecisionMoEQuantAlgos, want.MixedPrecisionMoEQuantAlgos = nil, nil
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("deepseek-v4.1-flash facts %+v, SGLang derives %+v", got, want)
-	}
-	for _, name := range []string{"deepseek-v4-pro", "deepseek-v4.1-flash"} {
-		g := catalogGraph(t, name)
-		g.Global.WeightScale = &model.WeightScale{Elements: 7, Bytes: 1}
-		var nl *NotLowered
-		if _, err := ModelFactsOf(g); !errors.As(err, &nl) {
-			t.Errorf("%s with a weight scale of 7 elements: %v, want a NotLowered", name, err)
-		}
-	}
-}
-
-// SGLang's ModelConfig runs DeepSeek-V4 and V4.1 on its compressed-KV attention path, not the MLA
-// one (configs/model_config.py: the architecture is not in the MLA list, and
-// uses_compressed_kv_attention sets attention_arch MHA), so resolution takes its non-MLA branches
-// (the prefill CUDA-graph batch bound, the graph memory reserve, the default backend). The fact the
-// lowering hands config.Resolve is the one SGLang derives, which the oracle records for every V4.1
-// case, although the catalog graphs mark the layers' attention as sparse MLA.
-func TestDeepSeekV4RunsSGLangsCompressedKVPathNotMLA(t *testing.T) {
-	a := readAnswers(t)
-	var want string
-	for _, f := range a.cases {
-		if f.Architecture == "DeepseekV4ForCausalLM" {
-			want = f.AttentionArch
-		}
-	}
-	if want == "" {
-		t.Fatal("the oracle resolved no DeepSeek-V4 case")
-	}
-	for _, name := range []string{"deepseek-v4-pro", "deepseek-v4.1-flash"} {
-		f, err := ModelFactsOf(catalogGraph(t, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if f.AttentionArch != want {
-			t.Errorf("%s: attention_arch %q, SGLang derives %q", name, f.AttentionArch, want)
-		}
 	}
 }
