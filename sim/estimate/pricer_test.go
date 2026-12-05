@@ -39,3 +39,14 @@ func TestKernelPricerIsTheKernelAtWholeBatchesAndContinuousBetween(t *testing.T)
 		t.Fatalf("repeated shapes called the kernel %d more times", calls-before)
 	}
 }
+
+// A step that packs prompts is priced with every prompt it carries.
+func TestKernelPricerPricesEveryPackedPrompt(t *testing.T) {
+	calls := 0
+	p := NewKernelPricer(fakeTicks(&calls))
+	one := p.Seconds(StepShape{NPre: 1, PreTokens: 512, PreCtxSum: 512 * 256})
+	two := p.Seconds(StepShape{NPre: 2, PreTokens: 1024, PreCtxSum: 1024 * 256})
+	if want := one + (10+512)/1e6; math.Abs(two-want) > 1e-15 {
+		t.Fatalf("two packed prompts priced %g, want %g", two, want)
+	}
+}

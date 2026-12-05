@@ -39,6 +39,7 @@ type Load struct {
 	DraftTokens          float64 // K, speculative tokens per decode step (0 without speculation)
 	AcceptLen            float64 // AL, tokens emitted per decode step (1 without speculation)
 	KVTokens             float64 // the KV pool in tokens; +Inf when it never binds
+	pack                 float64 // prompts a chunk-carrying step carries, from the engine\'s summary
 	PreEngine            float64 // h, a request's uncontended time from send to the engine (gateway, host delay)
 	// The host's admission queue (plan.Host.Admission): AdmissionServers servers, each request
 	// holding one for AdmissionService (tokenizing and rendering it), first come first served.
@@ -56,7 +57,11 @@ type Load struct {
 type Summary struct {
 	Running        float64 // admitted running requests, decoding and prefilling
 	PreemptionsPer float64 // preemptions per completed request
-	Given          bool
+	// PromptsPerPrefillStep is the mean number of prompts a step that carries prefill carries:
+	// the engine's scheduler fills the token budget with as many prompts as fit, so at load a
+	// step packs several. Zero or one means one prompt a step.
+	PromptsPerPrefillStep float64
+	Given                 bool
 }
 
 // State is the fluid state at the solution: everything the outputs are made of.
@@ -110,10 +115,22 @@ func (l Load) Validate() error {
 // chunk is the mean prefill chunk at decode batch m: the budget the decoding requests leave,
 // at most the prompt, and the prefill steps a prompt takes.
 func (l Load) chunk(m float64) (size, passes float64) {
-	c := math.Min(math.Max(l.TokenBudget-m*(1+l.DraftTokens), 1), l.PromptMean)
-	passes = math.Ceil(l.PromptMean / c)
-	return l.PromptMean / passes, passes
+	left := math.Max(l.TokenBudget-m*(1+l.DraftTokens), 1)
+	n := l.packed()
+	if n <= 1 {
+		c := math.Min(left, l.PromptMean)
+		passes = math.Ceil(l.PromptMean / c)
+		return l.PromptMean / passes, passes
+	}
+	// The engine fills the budget the decoding requests leave with the prompts in turn, so a step
+	// that packs n prompts carries min(left, n prompts) prefill tokens, and a prompt is prefilled
+	// over its share of them.
+	total := math.Min(left, n*l.PromptMean)
+	return total / n, l.PromptMean * n / total
 }
+
+// packed is the prompts a chunk-carrying step carries: the engine's figure, at least one.
+func (l Load) packed() float64 { return math.Max(l.pack, 1) }
 
 // times prices the decode-only and the chunk-carrying step at decode batch m.
 func (l Load) times(p Pricer, m float64) (dec, mix, c, passes float64) {
@@ -121,7 +138,8 @@ func (l Load) times(p Pricer, m float64) (dec, mix, c, passes float64) {
 	c, passes = l.chunk(m)
 	d := StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx}
 	dec = p.Seconds(d)
-	d.NPre, d.PreTokens, d.PreCtxSum = 1, c, c*(l.PromptMean/2)
+	n := l.packed()
+	d.NPre, d.PreTokens, d.PreCtxSum = n, n*c, n*c*(l.PromptMean/2)
 	mix = p.Seconds(d)
 	return dec, mix, c, passes
 }
@@ -143,7 +161,7 @@ func capLoss(d, mu, sigma float64) float64 {
 func (l Load) state(p Pricer, s Summary, m, kappa, admWait float64) (State, float64) {
 	dec, mix, c, passes := l.times(p, m)
 	D := math.Max((l.OutputMean-1)/l.AcceptLen, 1e-9)
-	phi := math.Min(1, m*passes/D) // share of steps that carry a chunk
+	phi := math.Min(1, m*passes/(D*l.packed())) // share of steps that carry a chunk; each carries packed prompts
 	ts := ((1-phi)*dec + phi*mix) * (1 + kappa)
 	lam := m / (D * ts)
 	// Before the engine: the uncontended delay, the admission service and its wait; after the
@@ -261,7 +279,7 @@ func admissionWait(n, c int, s, z float64) float64 {
 func (l Load) curvature(p Pricer, st State) float64 {
 	m := st.M
 	h := math.Max(1, 0.1*m)
-	phi := math.Min(1, m*st.Passes/st.Decodes)
+	phi := math.Min(1, m*st.Passes/(st.Decodes*l.packed()))
 	f := func(x float64) float64 { d, mx, _, _ := l.times(p, x); return (1-phi)*d + phi*mx }
 	f0 := f(m)
 	d2 := (f(m+h) - 2*f0 + f(math.Max(m-h, 1))) / (h * h)
@@ -274,6 +292,9 @@ func (l Load) curvature(p Pricer, st State) float64 {
 func Solve(l Load, p Pricer, s Summary) (Result, error) {
 	if err := l.Validate(); err != nil {
 		return Result{}, err
+	}
+	if s.Given {
+		l.pack = math.Min(s.PromptsPerPrefillStep, l.Clients)
 	}
 	st := l.solve(p, s, 0)
 	kap := l.curvature(p, st)
@@ -326,7 +347,7 @@ func (l Load) wave(p Pricer, st State) ([]float64, float64) {
 			_, mix, _, passes := l.times(p, math.Min(j-1, st.Cap))
 			// The engine prefills the prompts in arrival order: client j's prefill ends after the
 			// prefills before it, or after its own admission and its own prefill, whichever is later.
-			cum = math.Max(cum+passes*mix*dj, l.admissionStart(j)+passes*mix)
+			cum = math.Max(cum+passes*mix*dj/l.packed(), l.admissionStart(j)+passes*mix)
 			out[g] = l.PreEngine + cum + l.TokenHost
 			capT, capJ = out[g], j
 			continue

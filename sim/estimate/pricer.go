@@ -31,10 +31,10 @@ func NewKernelPricer(t ShapeTicks) *KernelPricer {
 }
 
 // shapeKey is every input of a whole batch the pricer builds: the decode requests, their verify
-// width and context, and the one prefill chunk with its prior context and prompt.
+// width and context, and the prompts it packs, each with its chunk, prior context and prompt.
 type shapeKey struct {
-	nDec, decWidth, decCtx, decPrompt int
-	preTokens, preComputed, prePrompt int
+	nDec, decWidth, decCtx, decPrompt       int
+	nPre, preTokens, preComputed, prePrompt int
 }
 
 // Seconds implements Pricer.
@@ -59,6 +59,7 @@ func (p *KernelPricer) whole(s StepShape, n int) float64 {
 		k.decCtx, k.decPrompt = ctx, ctx
 	}
 	if s.NPre > 0 {
+		k.nPre = max(int(math.Round(s.NPre)), 1)
 		k.preTokens = max(int(math.Round(s.PreTokens/s.NPre)), 1)
 		k.preComputed = int(math.Round(s.PreCtxSum / s.NPre / float64(k.preTokens)))
 		k.prePrompt = k.preComputed + k.preTokens
@@ -66,11 +67,11 @@ func (p *KernelPricer) whole(s StepShape, n int) float64 {
 	if v, ok := p.memo[k]; ok {
 		return float64(v) / 1e6
 	}
-	reqs := make([]kernel.ReqShape, 0, n+1)
+	reqs := make([]kernel.ReqShape, 0, n+k.nPre)
 	for i := 0; i < n; i++ {
 		reqs = append(reqs, kernel.ReqShape{Scheduled: max(k.decWidth, 1), Computed: k.decCtx - 1, PromptLen: k.decPrompt})
 	}
-	if k.preTokens > 0 {
+	for i := 0; i < k.nPre; i++ { // the prompts the step packs, each with its chunk
 		reqs = append(reqs, kernel.ReqShape{Scheduled: k.preTokens, Computed: k.preComputed, PromptLen: k.prePrompt})
 	}
 	var v int64
