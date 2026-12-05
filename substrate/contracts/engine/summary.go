@@ -127,6 +127,27 @@ type ScheduleSummary struct {
 	Steps, Completed int
 	// ClosedForm is set when the engine stated the summary without running it (ClosedFormSummary).
 	ClosedForm bool
+	// Ranks are the summary of each rank of a data-parallel group, whose Running, Waiting and
+	// PreemptionsPer above are the group's totals (the sum over ranks; PreemptionsPer is the group's
+	// preemptions per request the group completed, so the ranks' own add up to it). Nil for an engine
+	// that is not a group. Imbalance is the mean over the window's steps of the busiest rank's running
+	// set over the mean rank's (1 when the balancer keeps the ranks even, or for a closed form).
+	Ranks     []RankSummary
+	Imbalance float64
+}
+
+// RankSummary is one rank of a data-parallel group in a ScheduleSummary.
+type RankSummary struct {
+	Running, Waiting, PreemptionsPer float64
+}
+
+// RankObserver is implemented by an engine that is a data-parallel group: it states how many ranks it
+// has, each rank's routing state, and the preemptions each rank has made, so a summary can report the
+// ranks beside the group.
+type RankObserver interface {
+	DPRanks() int
+	RankSnapshot(rank int) State
+	RankPreemptions() []int
 }
 
 // ClosedFormSummary is implemented by an engine that can say, without running anything, that none of
