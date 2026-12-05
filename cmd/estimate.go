@@ -21,7 +21,9 @@ package cmd
 import (
 	"fmt"
 	"math"
+	"os"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -358,6 +360,36 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 	return w, ""
 }
 
+// ablationEnv names the parts of the design a measurement removes: BLIS_ESTIMATE_ABLATION is a
+// comma-separated list of no-summary (the running bound from max_num_seqs, the token budget and the KV
+// pool alone, as the form had no engine summary), no-station (no occupancy-bounded engine station),
+// no-wave (no start-up wave and no steady shape) and fitted-law (a law fitted to the kernel's prices
+// in place of the kernel). It is read from the environment, not from an option: no option of a command
+// chooses its form (design §8.12), and an unset variable is the design.
+const ablationEnv = "BLIS_ESTIMATE_ABLATION"
+
+type ablations struct{ noSummary, noStation, noWave, fittedLaw bool }
+
+func ablationsOfEnv() ablations {
+	var a ablations
+	for _, f := range strings.Split(os.Getenv(ablationEnv), ",") {
+		switch strings.TrimSpace(f) {
+		case "":
+		case "no-summary":
+			a.noSummary = true
+		case "no-station":
+			a.noStation = true
+		case "no-wave":
+			a.noWave = true
+		case "fitted-law":
+			a.fittedLaw = true
+		default:
+			logrus.Fatalf("%s: %q is not an ablation (no-summary, no-station, no-wave, fitted-law)", ablationEnv, f)
+		}
+	}
+	return a
+}
+
 // reducedAnswer is the reduced form's inputs and answer.
 type reducedAnswer struct {
 	w       *reducedWorkload
@@ -415,19 +447,32 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	}
 	// The engine's own summary of how it schedules this load: closed-form where no cap binds, else
 	// its twin under a closed loop (SIM-30), with the host's delays the run's driver takes.
-	sum, err := sim.SummarizeEngine(drv.Engine(), engine.ClosedLoad{
-		Clients: w.clients, Requests: max(w.requests, 3*w.clients), PromptTokens: w.promptQ, OutputTokens: w.outputQ,
-		Host: engine.HostDelays{QueueingUs: d.router.GatewayLatencyUs + h.Total().Microseconds(),
-			OutputTokenUs: hf.OutputTokenProcessingTime, PostDecodeUs: hf.PostDecodeFixedOverhead}})
-	if err != nil {
-		return nil, "an engine with no schedule summary: " + err.Error()
+	abl := ablationsOfEnv()
+	var sum engine.ScheduleSummary
+	if !abl.noSummary {
+		sum, err = sim.SummarizeEngine(drv.Engine(), engine.ClosedLoad{
+			Clients: w.clients, Requests: max(w.requests, 3*w.clients), PromptTokens: w.promptQ, OutputTokens: w.outputQ,
+			Host: engine.HostDelays{QueueingUs: d.router.GatewayLatencyUs + h.Total().Microseconds(),
+				OutputTokenUs: hf.OutputTokenProcessingTime, PostDecodeUs: hf.PostDecodeFixedOverhead}})
+		if err != nil {
+			return nil, "an engine with no schedule summary: " + err.Error()
+		}
 	}
 	logrus.Infof("estimate: the engine's pool %d tokens, max_num_seqs %d, max_num_batched_tokens %d", inst.TotalKvCapacityTokens(), hf.Plan.Batch.Requests, hf.Plan.Batch.Tokens)
 	logrus.Infof("estimate: engine summary %+v for %d clients (host delays: gateway %d us, host demand %v, token %d us, completion %d us)",
 		sum, w.clients, d.router.GatewayLatencyUs, h.Total(), hf.OutputTokenProcessingTime, hf.PostDecodeFixedOverhead)
-	ld.Lockstep = w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0 && sum.Running >= float64(w.clients)*0.999
+	ld.Lockstep = !abl.noSummary && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0 && sum.Running >= float64(w.clients)*0.999
+	ld.Ablate = estimate.Ablation{NoStation: abl.noStation, NoWave: abl.noWave}
 	p := estimate.NewKernelPricer(func(reqs []kernel.ReqShape) int64 { return kernelOpened.StepTimeOfShapes(reqs) })
-	res, err := estimate.Solve(ld, p, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: true})
+	var pricer estimate.Pricer = p
+	if abl.fittedLaw {
+		ctx := int(math.Round(w.promptMean + w.outMean/2))
+		batches := []int{1, 2, 4, 8, 16, 32, 64, 128, 256}
+		pricer = estimate.FitLinear(func(reqs []kernel.ReqShape) int64 { return kernelOpened.StepTimeOfShapes(reqs) }, batches,
+			[]int{max(ctx/2, 1), ctx, 2 * ctx}, []int{256, 1024, 4096, int(ld.TokenBudget)})
+	}
+	given := !abl.noSummary
+	res, err := estimate.Solve(ld, pricer, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: given})
 	if err != nil {
 		return nil, "a load the reduced form refuses: " + err.Error()
 	}

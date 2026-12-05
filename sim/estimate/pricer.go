@@ -82,3 +82,92 @@ func (p *KernelPricer) whole(s StepShape, n int) float64 {
 	p.memo[k] = v
 	return float64(v) / 1e6
 }
+
+// LinearPricer prices a step by a fitted law: a decode-only step costs A + B nDec + D context, and
+// a step that carries a prefill chunk adds F + C tokens of the chunk. It stands for a law fitted
+// to the kernel's own prices in the ablation that asks what the shared kernel buys over a fitted law.
+type LinearPricer struct{ A, B, C, D, F float64 }
+
+// Seconds implements Pricer.
+func (p LinearPricer) Seconds(s StepShape) float64 {
+	v := p.A + p.B*s.NDec + p.D*s.CtxDecSum
+	if s.NPre > 0 {
+		v += p.F*s.NPre + p.C*s.PreTokens
+	}
+	return v
+}
+
+// FitLinear fits a LinearPricer to the kernel's prices of the given decode batches, per-request
+// contexts and prefill chunks (every combination), by least squares in two stages: the decode-only
+// steps give A, B and D; the excess of the chunk-carrying steps over that gives F and C.
+func FitLinear(ticks ShapeTicks, batches []int, contexts []int, chunks []int) LinearPricer {
+	p := NewKernelPricer(ticks)
+	var x [][]float64
+	var y []float64
+	for _, n := range batches {
+		for _, ctx := range contexts {
+			s := StepShape{NDec: float64(n), DecTokens: float64(n), CtxDecSum: float64(n * ctx)}
+			x = append(x, []float64{1, s.NDec, s.CtxDecSum})
+			y = append(y, p.Seconds(s))
+		}
+	}
+	d := leastSquares(x, y)
+	fit := LinearPricer{A: d[0], B: d[1], D: d[2]}
+	x, y = nil, nil
+	for _, n := range batches {
+		for _, ctx := range contexts {
+			for _, c := range chunks {
+				s := StepShape{NDec: float64(n), DecTokens: float64(n), CtxDecSum: float64(n * ctx), NPre: 1, PreTokens: float64(c), PreCtxSum: float64(c) * float64(c) / 2}
+				x = append(x, []float64{1, s.PreTokens})
+				y = append(y, p.Seconds(s)-fit.Seconds(StepShape{NDec: s.NDec, CtxDecSum: s.CtxDecSum}))
+			}
+		}
+	}
+	e := leastSquares(x, y)
+	fit.F, fit.C = e[0], e[1]
+	return fit
+}
+
+// leastSquares solves the normal equations of min |X b - y|^2 by Gaussian elimination.
+func leastSquares(x [][]float64, y []float64) []float64 {
+	k := len(x[0])
+	m := make([][]float64, k)
+	for a := range m {
+		m[a] = make([]float64, k+1)
+	}
+	for i, r := range x {
+		for a := 0; a < k; a++ {
+			for b := 0; b < k; b++ {
+				m[a][b] += r[a] * r[b]
+			}
+			m[a][k] += r[a] * y[i]
+		}
+	}
+	for c := 0; c < k; c++ {
+		piv := c
+		for r := c + 1; r < k; r++ {
+			if math.Abs(m[r][c]) > math.Abs(m[piv][c]) {
+				piv = r
+			}
+		}
+		m[c], m[piv] = m[piv], m[c]
+		if m[c][c] == 0 {
+			continue
+		}
+		for r := 0; r < k; r++ {
+			if r != c {
+				f := m[r][c] / m[c][c]
+				for j := c; j <= k; j++ {
+					m[r][j] -= f * m[c][j]
+				}
+			}
+		}
+	}
+	out := make([]float64, k)
+	for c := 0; c < k; c++ {
+		if m[c][c] != 0 {
+			out[c] = m[c][k] / m[c][c]
+		}
+	}
+	return out
+}

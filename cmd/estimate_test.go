@@ -416,3 +416,34 @@ func TestEstimateTakesAnAgenticCorpusAndAnswersItByTheTimedForm(t *testing.T) {
 		}
 	}
 }
+
+// The ablations of the design (the paper's measurement of what each part buys) are set in the
+// environment, never by an option: each answers by the reduced form, the unset variable is the
+// design, a fitted law stays near the kernel it was fitted to, and an unknown name is refused.
+func TestEstimateAblationsAnswerAndTheDefaultIsTheDesign(t *testing.T) {
+	args := estClosedLoop(8)
+	base := legResult(t, "estimate", args)
+	for _, abl := range []string{"no-summary", "no-station", "no-wave", "fitted-law", "no-summary,no-wave"} {
+		t.Setenv(ablationEnv, abl)
+		r := legResult(t, "estimate", args)
+		if r.Evaluator == nil || r.Evaluator.Form != result.FormReduced {
+			t.Errorf("%s: the form is %+v", abl, r.Evaluator)
+			continue
+		}
+		if abl == "fitted-law" {
+			for _, id := range []string{"tpot_mean_ms", "output_tok_s"} {
+				if a, b := estFigure(t, base, id), estFigure(t, r, id); math.Abs(b/a-1) > 0.3 {
+					t.Errorf("fitted law: %s %g against the kernel's %g", id, b, a)
+				}
+			}
+		}
+	}
+	t.Setenv(ablationEnv, "")
+	if a, b := asJSON(t, base.Metrics), asJSON(t, legResult(t, "estimate", args).Metrics); a != b {
+		t.Errorf("the unset variable is not the design")
+	}
+	t.Setenv(ablationEnv, "no-such-part")
+	if _, errs, err := blisLeg(t, "estimate", args...); err == nil || !strings.Contains(errs, "not an ablation") {
+		t.Errorf("an unknown ablation is refused by name: %v %s", err, errs)
+	}
+}

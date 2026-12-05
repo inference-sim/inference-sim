@@ -54,6 +54,19 @@ type Load struct {
 	// from the workload's own law and the engine's summary, which are exact. Each generation is
 	// then the start-up wave, and the decode batch is the whole of the clients for the decode steps.
 	Lockstep bool
+	// Ablate removes one part of the form, for the measurement of what each part buys (the paper's
+	// ablation of the design); the zero value is the form.
+	Ablate Ablation
+}
+
+// Ablation names the parts of the form a measurement may remove, one at a time or together.
+type Ablation struct {
+	// NoStation: the engine is not an occupancy-bounded station; the running set is not bounded
+	// (every client has a slot), so the form is a delay and a prefill path with no cap.
+	NoStation bool
+	// NoWave: neither the start-up wave nor the shape of the steady time to first token; every
+	// request has the steady mean.
+	NoWave bool
 }
 
 // Summary is the engine's summary of how it schedules this load (SIM-30): the admitted running
@@ -163,6 +176,9 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 	phi := math.Min(1, m*passes/D) // share of steps that carry a chunk
 	ts := ((1-phi)*dec + phi*mix) * (1 + kappa)
 	bound := math.Max(l.runningBound(s), 1)
+	if l.Ablate.NoStation {
+		bound = math.Max(l.Clients, 1)
+	}
 	var rates [packCap + 1]float64
 	for k := 1; k <= packCap; k++ {
 		rates[k] = l.promptRate(p, m, float64(k))
@@ -236,8 +252,12 @@ func Solve(l Load, p Pricer, s Summary) (Result, error) {
 	if nu := l.recompute(st, s); nu > 0 { // preemption recompute lengthens the step a request sees
 		st = l.solve(p, s, nu)
 	}
-	if l.lockstepHolds() {
+	if l.lockstepHolds() && !l.Ablate.NoWave {
 		return l.lockstep(p, st), nil
+	}
+	if l.Ablate.NoWave {
+		steady := l.PreEngine + l.admissionService() + st.A + l.TokenHost + st.PrefillTime
+		return l.outputs(st, []float64{steady}, steady, []sample{{st.PrefillTime, 1}}), nil
 	}
 	wave, last := l.wave(p, st)
 	return l.outputs(st, wave, last, l.steadyShape(p, st)), nil

@@ -50,3 +50,24 @@ func TestKernelPricerPricesEveryPackedPrompt(t *testing.T) {
 		t.Fatalf("two packed prompts priced %g, want %g", two, want)
 	}
 }
+
+// A law fitted to a kernel that is linear is that kernel: the fit recovers the stub's price at
+// shapes it was not fitted on.
+func TestFitLinearRecoversALinearKernel(t *testing.T) {
+	calls := 0
+	ticks := func(reqs []kernel.ReqShape) int64 {
+		calls++
+		v := int64(1000)
+		for _, r := range reqs {
+			v += 10 + int64(r.Scheduled)
+		}
+		return v
+	}
+	p := FitLinear(ticks, []int{1, 4, 16, 64}, []int{512, 2048}, []int{256, 1024})
+	k := NewKernelPricer(ticks)
+	for _, s := range []StepShape{{NDec: 8, DecTokens: 8, CtxDecSum: 8 * 1024}, {NDec: 30, DecTokens: 30, CtxDecSum: 30 * 700, NPre: 1, PreTokens: 512, PreCtxSum: 512 * 256}} {
+		if got, want := p.Seconds(s), k.Seconds(s); math.Abs(got-want) > 0.02*want {
+			t.Errorf("fitted %g, kernel %g at %+v", got, want, s)
+		}
+	}
+}
