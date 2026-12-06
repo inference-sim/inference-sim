@@ -465,3 +465,32 @@ func TestTheFormPricesNoStepOfMorePromptsThanItsClients(t *testing.T) {
 		}
 	}
 }
+
+// emptyRefusingPricer prices as linearPricer and refuses (a huge price) a step with nothing in it, as an engine's
+// scheduler forms no such step.
+type emptyRefusingPricer struct{ linearPricer }
+
+func (p emptyRefusingPricer) Seconds(s StepShape) float64 {
+	if s.NDec < 0.5 && s.NPre < 0.5 { // an engine runs whole requests: a fraction of one rounds to none
+		return 1e9
+	}
+	return p.linearPricer.Seconds(s)
+}
+
+// A loop whose requests sample only their first token (a prefill node of a disaggregated pair) never decodes: every
+// step it runs is a chunk step, no decode-only step is priced, and a lone client's request takes its prefill.
+func TestALoopThatNeverDecodesIsPricedByItsChunkSteps(t *testing.T) {
+	pr := emptyRefusingPricer{linearPricer{0.01, 1e-4, 1e-5}}
+	for _, c := range []float64{1, 4} {
+		l := baseLoad()
+		l.Clients, l.Requests, l.OutputMean = c, 20*c, 1
+		r, err := Solve(l, pr, Summary{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prefill := pr.Seconds(StepShape{NPre: 1, PreTokens: l.PromptMean, PreCtxSum: l.PromptMean * l.PromptMean / 2})
+		if r.TTFTMean < prefill*(1-1e-9) || r.TTFTMean > c*prefill*1.5 || math.IsNaN(r.Duration) || r.Duration > l.Requests*prefill*2 {
+			t.Fatalf("%g clients: TTFT %g s, window %g s, for a prefill of %g s", c, r.TTFTMean, r.Duration, prefill)
+		}
+	}
+}
