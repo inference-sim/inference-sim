@@ -437,3 +437,31 @@ func TestADecodeBatchAboveWhatTheEngineRunsIsPricedAtWhatItRuns(t *testing.T) {
 		t.Errorf("price %g", got)
 	}
 }
+
+// recordingPricer prices as linearPricer and keeps the most prompts any priced step carries.
+type recordingPricer struct {
+	linearPricer
+	maxPre *float64
+}
+
+func (p recordingPricer) Seconds(s StepShape) float64 {
+	*p.maxPre = math.Max(*p.maxPre, s.NPre)
+	return p.linearPricer.Seconds(s)
+}
+
+// The form prices only steps the loop can form: a loop of C clients never has more than C prompts
+// waiting, so no step it prices packs more (a step it never runs must not reach the kernel, whose
+// reading of an entry outside its fit range is reported in the Result).
+func TestTheFormPricesNoStepOfMorePromptsThanItsClients(t *testing.T) {
+	for _, c := range []float64{1, 3, 7} {
+		l := baseLoad()
+		l.Clients, l.Requests, l.PromptMean, l.OutputMean, l.TokenBudget = c, 4*c, 512, 2, 16384
+		var most float64
+		if _, err := Solve(l, recordingPricer{linearPricer{0.005, 1e-4, 1e-6}, &most}, Summary{}); err != nil {
+			t.Fatal(err)
+		}
+		if most > c {
+			t.Fatalf("%g clients: a priced step packs %g prompts", c, most)
+		}
+	}
+}
