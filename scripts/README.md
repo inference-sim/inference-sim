@@ -141,6 +141,20 @@ the rule needs tests (`scripts/deliver_stall_candidates_test.go`). Excluding `de
 the case most easily missed — a paused delivery goes quiet by design, so it crosses any quiet
 threshold every time, and sweeping it would overrule the human who paused it.
 
+## deliver-stall-branches.jq: which PR-less delivery branches a stall sweep may flag
+
+The branch-side sibling of `deliver-stall-candidates.jq` (#1740). Reads an array of records the
+sweep assembles, one per `deliver/issue-<N>` branch: `{branch, committedAt, prs, issue}`, where
+`prs` is every PR ever opened on the branch and `issue` is issue N. Emits one
+`<issue>\t<branch>\t<committedAt>` line per branch that never got a PR and whose issue is open,
+is not a PR, and carries neither terminal label nor `deliver:paused`. The quiet-window comparison
+stays in `.github/workflows/deliver-stall-sweep.yml`, which then comments on the sub-issue and
+labels it `needs-human`.
+
+A branch with a merged or closed PR is never selected: a branch left behind after its PR merged
+into a feature branch keeps an open issue, since `Closes #N` closes only on the default branch.
+Tests: `scripts/deliver_stall_branches_test.go`.
+
 ## deliver-issue-refinements.sh — the design refinements in an issue's comment thread
 
 Prints the comments on an issue that carry authority over its **body**, oldest first, and says so

@@ -15,10 +15,18 @@ name: Deliver — Stall Sweep
 # workflow_dispatch run reports `head_branch` as the DISPATCH ref (`main`) and does not
 # expose its inputs, so a verify or correct run cannot be attributed to a PR from run
 # metadata at all.
+#
+# A second, branch-side detector covers the one delivery the PR side cannot see (#1740): the
+# implement phase pushes `deliver/issue-N` before its agent starts and the agent opens the PR as its
+# first action, so a runner lost in between leaves a branch and no PR. Its rule lives in
+# scripts/deliver-stall-branches.jq, and it reports on the sub-issue, since there is no PR.
 
 permissions:
   contents: read
   pull-requests: write
+  # The branch-side detector comments on and labels the SUB-ISSUE of a delivery that has no PR;
+  # `pull-requests: write` covers only PRs.
+  issues: write
   # Required to list workflow runs for the stand-down check. Declaring ANY `permissions:` block
   # sets every unlisted scope to `none`, so omitting this left the sweep's central query depending
   # on the runs of a public repo being readable without it. That happens to be true today (they are
@@ -253,4 +261,106 @@ jobs:
               || best_effort "could not comment on #$pr"
             gh api -X POST "/repos/$REPO/issues/$pr/labels" -f 'labels[]=needs-human' >/dev/null \
               || best_effort "could not label #$pr"
+          done <<< "$candidates"
+
+      # The branch side (#1740): a delivery branch that was pushed but never got a PR. An addition to
+      # the PR side above, not a replacement, so it runs even when that step failed: a broken PR
+      # listing is no reason to stop looking at branches.
+      - name: Flag delivery branches that never got a PR
+        if: ${{ !cancelled() && steps.active.outputs.active == '0' }}
+        env:
+          CUTOFF: ${{ steps.cutoff.outputs.at }}
+        run: |
+          source scripts/lib-best-effort.sh
+          set -uo pipefail
+          # See the stand-down step: an empty cutoff makes every branch compare as recent.
+          [[ -n "$CUTOFF" ]] || { echo "::error::the quiet cutoff did not reach this step"; exit 1; }
+
+          # The branches API lists this repository's own branches only, so a fork's
+          # `deliver/issue-N` never appears and needs no filter here.
+          if ! branches=$(gh api --paginate "/repos/$REPO/branches?per_page=100" \
+                            --jq '.[] | select(.name | test("^deliver/issue-[0-9]+$"))
+                                  | [.name, .commit.sha] | @tsv'); then
+            echo "::error::could not list branches"; exit 1
+          fi
+          if [[ -z "$branches" ]]; then echo "no delivery branches"; exit 0; fi
+
+          # One record per branch for scripts/deliver-stall-branches.jq. Every read is checked and
+          # a failed one SKIPS the branch: a PR list that failed to read and was taken as empty
+          # would flag a healthy delivery, which is the sweep's worst failure mode.
+          records="$RUNNER_TEMP/branch-records.jsonl"
+          : > "$records"
+          while IFS=$'\t' read -r branch sha; do
+            [[ -n "$branch" ]] || continue
+            n="${branch#deliver/issue-}"
+            # `--state all`: a branch whose PR was merged or closed is not PR-less (see the filter).
+            # `--head` matches by branch name, so a fork PR of the same name also counts; that can
+            # only leave a branch unflagged, never flag a healthy one.
+            if ! prs=$(gh pr list --repo "$REPO" --head "$branch" --state all --limit 100 \
+                         --json number,state); then
+              echo "::warning::could not list PRs for $branch; skipping rather than guessing"
+              continue
+            fi
+            # Most delivery branches have a PR. Skipping their two remaining reads keeps the sweep's
+            # API use flat as merged branches accumulate; the filter enforces the rule regardless.
+            if [[ "$prs" != "[]" ]]; then continue; fi
+            if ! issue=$(gh api "/repos/$REPO/issues/$n" \
+                           --jq '{number, state, labels: [.labels[] | {name}], pull_request}'); then
+              echo "::warning::could not read #$n for $branch; skipping rather than guessing"
+              continue
+            fi
+            if ! committed=$(gh api "/repos/$REPO/commits/$sha" --jq '.commit.committer.date'); then
+              echo "::warning::could not read the tip of $branch; skipping rather than guessing"
+              continue
+            fi
+            if ! jq -nc --arg branch "$branch" --arg at "$committed" \
+                   --argjson prs "$prs" --argjson issue "$issue" \
+                   '{branch: $branch, committedAt: $at, prs: $prs, issue: $issue}' >> "$records"; then
+              echo "::warning::could not assemble the record for $branch; skipping rather than guessing"
+              continue
+            fi
+          done <<< "$branches"
+
+          # Status checked, as on the PR side: a broken filter prints nothing, which would read as
+          # "no stalled branches" every 30 minutes.
+          if ! candidates=$(jq -rs -f scripts/deliver-stall-branches.jq "$records"); then
+            echo "::error::deliver-stall-branches.jq failed; refusing to report a clean sweep"
+            exit 1
+          fi
+          if [[ -z "$candidates" ]]; then echo "no PR-less delivery branches"; exit 0; fi
+
+          while IFS=$'\t' read -r issue branch committed; do
+            [[ -n "$issue" ]] || continue
+
+            # The branch tip is the clock. A resumed delivery may sit on an old tip, but its implement
+            # run stands the sweep down for the whole window, and its budget fits inside it.
+            if [[ "$committed" > "$CUTOFF" ]]; then
+              echo "$branch last commit $committed (within the window), leaving alone"
+              continue
+            fi
+
+            echo "$branch last commit $committed, older than $CUTOFF, no PR ever opened: flagging #$issue"
+            runs="${{ github.server_url }}/${{ github.repository }}/actions"
+            {
+              echo "## Delivery stalled: \`$branch\` has no PR"
+              echo
+              echo "\`$branch\` was pushed, its last commit is from \`$committed\`, and no PR has ever"
+              echo "been opened on it. No delivery phase has started for ${QUIET_MINUTES} minutes."
+              echo
+              echo "**The work is not lost**: whatever was committed is on \`$branch\`."
+              echo
+              echo "The implement phase pushes the branch before its agent starts, and the agent opens"
+              echo "the draft PR as its first action, so the phase stopped in between: most likely the"
+              echo "runner was lost, and then no step can report. The [workflow run list]($runs) shows"
+              echo "which run it was."
+              echo
+              echo "To recover, either open a PR from \`$branch\` into this issue's target branch by"
+              echo "hand, or re-issue \`/approve-issue-for-pr-delivery\` here, which resumes on that"
+              echo "branch. Remove \`needs-human\` from this issue when you re-issue, so this sweep"
+              echo "watches the delivery again."
+            } > "$RUNNER_TEMP/stall-branch-$issue.md"
+            gh issue comment "$issue" --repo "$REPO" --body-file "$RUNNER_TEMP/stall-branch-$issue.md" \
+              || best_effort "could not comment on #$issue"
+            gh api -X POST "/repos/$REPO/issues/$issue/labels" -f 'labels[]=needs-human' >/dev/null \
+              || best_effort "could not label #$issue"
           done <<< "$candidates"
