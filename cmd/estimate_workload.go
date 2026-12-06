@@ -128,7 +128,7 @@ func generatedOpenLoop(sp *workload.WorkloadSpec, requests int) (*openArrivals, 
 func (d deployFacts) openSide(w *reducedWorkload, hf sim.HostFacts) (estimate.Open, error) {
 	o := w.open
 	op := estimate.Open{Rate: o.rate, ArrivalSCV: o.scv, Span: o.span, MaxRunning: float64(w.maxRunning)}
-	queued := hf.Plan.Host.Admission.Enabled()
+	queued := hf.Plan.Host.Admission.Enabled() && !w.remotePrompt
 	if g := w.agentic; g != nil { // each bucket's new tokens, its cached prefix, its whole prompt for the host
 		for _, b := range g.buckets {
 			h, err := hf.Environment.HostDemand(hf.Plan, int(math.Round(b.prompt)))
@@ -136,6 +136,9 @@ func (d deployFacts) openSide(w *reducedWorkload, hf sim.HostFacts) (estimate.Op
 				return op, err
 			}
 			part := estimate.HostPart{Delay: h.Delay.Seconds()}
+			if w.remotePrompt { // a decode node receives its request past the API server's admission
+				part.Delay = 0
+			}
 			if queued {
 				part.Service = h.Service.Seconds()
 			}
@@ -161,6 +164,9 @@ func (d deployFacts) openSide(w *reducedWorkload, hf sim.HostFacts) (estimate.Op
 			return op, err
 		}
 		part := estimate.HostPart{Delay: h.Delay.Seconds()}
+		if w.remotePrompt { // a decode node receives its request past the API server's admission
+			part.Delay = 0
+		}
 		if queued {
 			part.Service = h.Service.Seconds()
 		}
