@@ -242,3 +242,23 @@ func TestTheCohortFormFillsARunningBoundBelowTheClients(t *testing.T) {
 		t.Errorf("mean decode batch %.3f under a running bound of 6 and 24 clients, want 6", r.State.M)
 	}
 }
+
+// A second client never lowers the completion rate, however long a prompt takes against the rest of a request: the wait
+// behind the other clients' prompts is at most those prompts' own service (one other client holds at most one), so it
+// never exceeds a cycle of the first. (The generated E4 found a draw where the M/D/1 wait, capped at a utilization
+// of 0.95, was several services and the rate fell from 186.5 to 175.7 requests a second.)
+func TestAPromptQueueNeverLowersTheRateOfASecondClient(t *testing.T) {
+	l := baseLoad()
+	l.PromptMean, l.OutputMean, l.TokenBudget, l.Requests = 4096, 2, 512, 32
+	rate := func(c float64) float64 {
+		l.Clients = c
+		r, err := Solve(l, linearPricer{0.0005, 2e-5, 1e-6}, Summary{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Throughput
+	}
+	if r1, r2 := rate(1), rate(2); r2 < r1*(1-1e-12) {
+		t.Errorf("one client completes %.4g tokens/s, two %.4g: the second lowered the rate", r1, r2)
+	}
+}

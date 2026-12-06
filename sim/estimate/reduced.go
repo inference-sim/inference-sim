@@ -250,7 +250,10 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 		// A first token is seen when the step after the one that computed it ends, as the host
 		// processes a step's tokens while the next runs, so a request that has company waits one
 		// more step; alone, the engine has nothing else to run and the token is seen at once.
-		p += (0.5 + l.hostLag()) * ts * math.Min(math.Max(run-1, 0), 1)
+		// What company costs a request (the wait for the step under way and the step its token is seen after) is bounded by its
+		// own service, the prefill and its decode steps: a request cannot wait longer for one other than that other's service, so a
+		// second client never lowers the rate of a loop shorter than those steps (E4).
+		p += math.Min((0.5+l.hostLag())*ts*math.Min(math.Max(run-1, 0), 1), p+D*ts)
 		return p
 	}
 	runOf := func(k int) float64 { return math.Min(float64(k), bound) }
@@ -660,18 +663,22 @@ func (l Load) WaitingQueue(r Result, clients float64) Queue {
 	return q
 }
 
-// prefillQueue is the time a steady prompt waits behind the prompts already at the prefill path,
-// which takes one prompt's passes at a time (the token budget holds a prompt's tokens, so prompts
-// do not share a step): an M/D/1 queue at the completion rate, rho/(2(1-rho)) of a service, with
-// the arrivals of the other clients only.
+// prefillQueue is the time a steady prompt waits behind the prompts already at the prefill path, which takes one prompt's
+// passes at a time (the token budget holds a prompt's tokens, so prompts do not share a step): an M/D/1 wait at the rate the path
+// can sustain, rho / (2 (1 - rho)) of a service, with the arrivals of the other clients only (one client alone never queues).
+// The network does not see the path's one-at-a-time service, so where it completes faster than the path can serve (rate above
+// 1 / service) the loop runs at the path's rate and the cycle it lengthens by is the wait too: the larger of the two, which is
+// continuous where the path saturates, keeps every client busy exactly the cycle (E1) and, with the rate it is taken at, never
+// lowers the rate when a client is added (E4).
 func (l Load) prefillQueue(st State) float64 {
-	if l.Ablate.NoHostLag {
+	svc := st.Passes * st.StepMix
+	c := math.Max(l.Clients, 1)
+	if l.Ablate.NoHostLag || svc <= 0 || st.Lambda <= 0 {
 		return 0
 	}
-	svc := st.Passes * st.StepMix
-	// Of the C clients the others, C - 1, send the prompts that wait: one client alone never queues.
-	rho := math.Min(st.Lambda*svc*(l.Clients-1)/math.Max(l.Clients, 1), 0.95)
-	return rho * svc / (2 * (1 - rho))
+	sat := math.Max(c*(svc-1/st.Lambda), 0)
+	rho := math.Min(math.Min(st.Lambda, 1/svc)*svc*(l.Clients-1)/c, 0.95)
+	return math.Max(sat, math.Max(rho, 0)*svc/(2*(1-math.Max(rho, 0))))
 }
 
 // hostLag is the steps a first token is seen after the step that computes it when the request has
