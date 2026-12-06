@@ -31,6 +31,21 @@ body to post. Exit 2 only on a usage or environment error. Adds `--plan` to the 
 `archon-go` invocation when a plan resolves; retries once without it if that invocation
 fails, so a bad plan file never costs the three views.
 
+## archon-post-comment.sh: `/archon-pr-review` post step
+
+Posts the body `archon-review.sh` wrote as archon's one comment on the PR, updating the
+comment it posted before. Called by `.github/workflows/archon.yml`. That comment is found by
+the `<!-- archon-report -->` line the script appends, among comments by `github-actions[bot]`,
+not with `gh pr comment --edit-last`: other workflows post as that user too, and `--edit-last`
+would overwrite whichever posted last (#1677). Tested by `scripts/archon_post_comment_test.go`
+against a fake `gh`.
+
+```bash
+GH_TOKEN=... GH_REPO=owner/repo PR_NUMBER=... OUTPUT_FILE=... scripts/archon-post-comment.sh
+```
+
+An empty `OUTPUT_FILE` posts nothing and exits 0. Needs `gh` and `jq`.
+
 ## deliver-gate.sh — the L1 delivery loop's decision
 
 Decides what happens next in a delivery round: label the PR ready, run another correction, or
