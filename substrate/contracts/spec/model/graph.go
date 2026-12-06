@@ -155,13 +155,6 @@ type GlobalShape struct {
 	// treats specially is its rules pack's to say. Empty means not stated.
 	Architecture string `yaml:"architecture,omitempty"`
 
-	// SmallKernelPasses is, per engine, the passes over the hidden state a decoder layer's small kernels make a prefill
-	// token (norms, activation quantisation, gates and their combine, copies and fills), counted from that engine's pinned code
-	// for this architecture: {sglang: n, vllm: m}. It is the engine's whole count: the cost model prices the part its own
-	// graph nodes already carry (the elementwise nodes) and adds the rest in a step with prefill tokens. Empty means not
-	// counted: the nodes' own bytes are priced and nothing is added.
-	SmallKernelPasses map[string]float64 `yaml:"small_kernel_passes,omitempty"`
-
 	// QuantMethod is the quantization_config.quant_method the checkpoint declares, lower-cased
 	// ("awq", "gptq", "fp8", "compressed-tensors"); empty when the checkpoint declares none. It is a
 	// fact of the checkpoint and no rule: it prices nothing by itself. An engine that lays out a layer

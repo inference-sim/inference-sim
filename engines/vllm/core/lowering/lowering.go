@@ -305,9 +305,8 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.Cache.Record = record
 	p.SparsePrefillHeadPad, p.SparsePrefillGather = sparsePrefillForm(g, c.chip, record, pl.DCP)
 	p.Cache.StateElementBytes = cacheDTypeBytes(eng.MambaCacheDType, model.DTypeFP32)
-	// The engine's count of the small kernels a decoder layer makes a prefill token, in passes over the hidden state, is catalog
-	// data per architecture (global.small_kernel_passes, counted from vLLM 0fda86a's code for the model).
-	p.PrefillSmallKernelPasses = g.Global.SmallKernelPasses["vllm"]
+	// The small kernels a decoder layer makes a prefill token, in passes over the hidden state (smallKernelPasses).
+	p.PrefillSmallKernelPasses = smallKernelPasses(g)
 	out.DefaultCacheRecord = in.Rules.ResolveCacheDType(arch, c.family, lay.TP, "")
 	if s := eng.Speculative; s != nil {
 		out.Drafter = s.DraftModel

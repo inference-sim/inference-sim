@@ -94,8 +94,8 @@ type PoolPlan struct {
 	SparsePrefillGather bool
 	// PrefillSmallKernelPasses is the engine's whole count of passes over the hidden state, per token and decoder layer, that the
 	// small kernels of a step with prefill tokens make (norms, activation quantisation, gates and their combine, copies and
-	// fills), from the model graph's global.small_kernel_passes for this engine. The cost model prices the part its graph's
-	// elementwise nodes already carry and adds the rest. 0 is not counted: the nodes' bytes are priced and nothing is added.
+	// fills), as the engine's lowering counts them for the architecture and quantization. The cost model prices the part its
+	// graph's elementwise nodes already carry and adds the rest. 0 is not counted: the nodes' bytes are priced and nothing is added.
 	PrefillSmallKernelPasses float64
 	// Collectives says which collectives the engine's layers run.
 	Collectives CollectivePlan

@@ -251,10 +251,9 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	// The kernel requires the recurrent state's width stated even for a model with no recurrent
 	// layer (SUB-6); a model with one states it from mamba_ssm_dtype (qwen35.go).
 	p.Cache.StateElementBytes = 4
-	// The engine's count of the small kernels a decoder layer makes a prefill token (norms, quantisation, gates, copies), in
-	// passes over the hidden state, is catalog data per architecture (global.small_kernel_passes, counted from SGLang
-	// c4af57ff's code for the model); the cost model prices what its own graph nodes carry and adds the rest.
-	p.PrefillSmallKernelPasses = g.Global.SmallKernelPasses["sglang"]
+	// The small kernels a decoder layer makes a prefill token, in passes over the hidden state (smallKernelPasses); the
+	// cost model prices what its own graph nodes carry and adds the rest.
+	p.PrefillSmallKernelPasses = smallKernelPasses(g)
 	if hasRecurrent {
 		if err := lowerRecurrent(a, g, &p.Cache, note); err != nil {
 			return nil, err

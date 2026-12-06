@@ -2,10 +2,9 @@ package lower
 
 import "testing"
 
-// The pool carries the engine's count from the model graph's catalog data and from nowhere else: Qwen3.5-FP8 has 19 counted from
-// SGLang's code, a model with no count none; a model needs no code edit (the nvfp4 and bf16 variants carry 18 and 14 in their
-// graphs; SGLang does not lower them yet).
-func TestThePoolCarriesTheCatalogsSmallKernelPassCount(t *testing.T) {
+// The pool carries SGLang's count for the architecture and quantization: Qwen3.5-FP8 has 19 counted from SGLang's code, and a
+// model of another architecture none (the nvfp4 and bf16 variants count 18 and 14; SGLang does not lower them yet).
+func TestThePoolCarriesSGLangsSmallKernelPassCount(t *testing.T) {
 	for _, tc := range []struct {
 		model string
 		want  float64
@@ -15,8 +14,8 @@ func TestThePoolCarriesTheCatalogsSmallKernelPassCount(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tc.model, err)
 		}
-		if got := l.Plan.PrefillSmallKernelPasses; got != tc.want || g.Global.SmallKernelPasses["sglang"] != tc.want {
-			t.Errorf("%s: plan %v, graph %v, want %v", tc.model, got, g.Global.SmallKernelPasses["sglang"], tc.want)
+		if got := l.Plan.PrefillSmallKernelPasses; got != tc.want {
+			t.Errorf("%s: plan %v, want %v", tc.model, got, tc.want)
 		}
 	}
 }
