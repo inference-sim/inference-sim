@@ -542,6 +542,13 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		grid, tok = append(grid, float64(m)), append(tok, float64(n))
 	}
 	ld.Budget = func(m float64) float64 { return interpolate(grid, tok, m) }
+	// What a lone prompt takes of a step: below the budget when the engine cuts each prompt to a chunk of its own
+	// (a data-parallel group's rank), which a budget shared by many prompts does not show.
+	if one, perr := rule.PrefillTokens(0, []int{int(math.Round(w.promptMean))}); perr != nil {
+		return nil, "an engine whose prefill rule cannot be read: " + perr.Error()
+	} else if float64(one) < math.Min(tok[0], w.promptMean) {
+		ld.MaxChunk = float64(one)
+	}
 	ld.NoMix = !mixes
 	ld.Ablate = estimate.Ablation{NoStation: abl.noStation, NoWave: abl.noWave, NoHostLag: abl.noHostLag, NoCohort: abl.noCohort}
 	// A vLLM pool is priced by its kernel; any other engine by its own step price (engine.StepPricer, read

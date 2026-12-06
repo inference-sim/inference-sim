@@ -71,7 +71,9 @@ func (g *DPGroup) ClosedFormSummary(l engine.ClosedLoad) (engine.ScheduleSummary
 	if running < busiest { // the request bound is below the busiest share: it is the bound
 		perRank = float64(running)
 	}
-	out := engine.ScheduleSummary{ClosedForm: true, Imbalance: float64(min(busiest, running)) / math.Max(perRank, 1e-9)}
+	// Imbalance is one: a step of the group is priced by asking its own twin for the step's requests, which the
+	// controller deals to the ranks itself, so the busiest rank's share is already in the price.
+	out := engine.ScheduleSummary{ClosedForm: true, Imbalance: 1}
 	for i := 0; i < n; i++ {
 		out.Ranks = append(out.Ranks, engine.RankSummary{Running: perRank, Waiting: mean - perRank})
 	}

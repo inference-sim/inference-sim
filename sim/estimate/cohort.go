@@ -146,6 +146,9 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		}
 		take := func(r *cohortRequest) {
 			tok := math.Min(l.PromptMean-r.prior, left)
+			if l.MaxChunk >= 1 {
+				tok = math.Min(tok, l.MaxChunk)
+			}
 			if tok < 1e-9 {
 				return
 			}

@@ -287,3 +287,24 @@ func TestTheCohortFormEndsARequestAtItsClientsDeadline(t *testing.T) {
 		t.Errorf("a deadline inside a request's time left %d of %g requests served, want some but not all", tight.Served, l.Requests)
 	}
 }
+
+// An engine that cuts each prompt to a chunk of its own below the step's budget (a data-parallel group's rank
+// under chunked prefill) takes more passes for a prompt than the budget alone says: one client's request takes
+// the passes of the chunk, as many as the prompt holds chunks.
+func TestAPromptCutToAChunkTakesThePassesOfTheChunk(t *testing.T) {
+	l := baseLoad()
+	l.PromptMean, l.OutputMean, l.TokenBudget = 4096, 2, 16384
+	capped := l
+	capped.MaxChunk = 1024
+	a, err := Solve(l, constPricer(0.01), Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Solve(capped, constPricer(0.01), Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := b.TTFTMean/a.TTFTMean, 4.0; math.Abs(got-want)/want > 0.05 {
+		t.Fatalf("TTFT with the prompt cut to a quarter chunk is %.2f times the whole prompt's, want about %.0f (%g vs %g)", got, want, b.TTFTMean, a.TTFTMean)
+	}
+}

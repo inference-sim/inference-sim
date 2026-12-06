@@ -72,6 +72,9 @@ type Load struct {
 	// decode (engine.PrefillRule, read from its scheduler); nil is the token budget less the decoding
 	// requests' tokens, which is vLLM's rule and what the engine states for it.
 	Budget func(m float64) float64
+	// MaxChunk is the most prompt tokens one prompt takes in a step (what the engine's scheduler gives a lone prompt),
+	// when that is less than the budget: a data-parallel group cuts each prompt to its rank's chunk. Zero is no cap.
+	MaxChunk float64
 	// NoMix says the engine does not carry decoding requests in a step that carries prompt tokens
 	// (engine.PrefillRule.MixesDecode false): the chunk step is a prefill step alone, and the decode
 	// steps of a request wait for the prefill steps in between.
@@ -177,6 +180,9 @@ func (l Load) chunk(m float64) (size, passes float64) {
 	// A prompt longer than the budget left takes that many steps, counted in the mean as a
 	// fraction: the balance stays continuous in m as the budget left shrinks.
 	c := math.Min(left, l.PromptMean)
+	if l.MaxChunk >= 1 {
+		c = math.Min(c, l.MaxChunk)
+	}
 	return c, l.PromptMean / c
 }
 
@@ -400,8 +406,12 @@ const packCap = 32
 func (l Load) promptRate(p Pricer, m, k float64) float64 {
 	k = math.Max(1, math.Min(math.Round(k), packCap))
 	left := l.budget(m)
-	tokens := math.Min(k*l.PromptMean, left)
-	prompts := math.Max(1, math.Ceil(tokens/l.PromptMean-1e-9))
+	each := l.PromptMean // the tokens one prompt takes in a step
+	if l.MaxChunk >= 1 {
+		each = math.Min(each, l.MaxChunk)
+	}
+	tokens := math.Min(k*each, left)
+	prompts := math.Max(1, math.Ceil(tokens/each-1e-9))
 	ctx := l.PromptMean + l.OutputMean/2
 	shape := StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx,
 		NPre: prompts, PreTokens: tokens, PreCtxSum: tokens * (l.PromptMean / 2)}
