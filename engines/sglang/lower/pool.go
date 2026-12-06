@@ -410,9 +410,10 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 			} else if routedExpertsDType(g) == model.DTypeNVFP4 {
 				note("nvfp4_experts_ramp", "flashinfer_trtllm",
 					"the routed experts run FlashInfer's TRT-LLM NVFP4 fused MoE (trtllm_fp4_block_scale_moe, layers/quantization/modelopt_quant.py); "+
-						"the registry holds no NVFP4 grouped-expert ramp for the B200 or B300, so the substrate prices them on the dense NVFP4 "+
+						"the registry holds no NVFP4 grouped-expert ramp for any part, so the substrate prices them on the "+chip.Name+"'s own dense NVFP4 "+
 						"linear ramp (measured on FlashInfer's CuTe-DSL kernel), a ramp whose signed median TPOT error on a vLLM NVFP4 model is "+
-						"+10.4 percent on the B200 and +19.8 percent on the B300 (inference-sim/blis-registry#51); the price is borrowed and not corrected")
+						"+10.4 percent on the B200 and +19.8 percent on the B300, the only parts it is measured on (inference-sim/blis-registry#51); "+
+						"the price is borrowed and not corrected")
 			} else {
 				note("moe_runner_backend", "flashinfer_trtllm",
 					"the plan names no experts kernel: the substrate prices FlashInfer's TRT-LLM grouped GEMM on block-FP8 experts by its "+

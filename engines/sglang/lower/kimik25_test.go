@@ -14,6 +14,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/sglang/config"
 	"github.com/inference-sim/inference-sim/engines/sglang/internal/testgz"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
@@ -235,4 +236,23 @@ func oracleFactsOfCase(t *testing.T, name string) config.ModelFacts {
 	}
 	t.Fatalf("the oracle recorded no case %s", name)
 	return config.ModelFacts{}
+}
+
+// On GB300 (SM103) the Kimi K2.5 NVFP4 experts run SGLang's TRT-LLM NVFP4 fused MoE, which the registry does not
+// measure on any part: the plan names the substitution with the part it applies to, so every Result states that
+// the GB300's own dense NVFP4 linear ramp prices them and that its bias is measured on the B200 and B300 only.
+func TestKimiK25NVFP4OnGB300NamesTheExpertRampSubstitutionForThatPart(t *testing.T) {
+	var c hardware.Chip
+	readYAML(t, "../../../substrate/catalog/hardware/gb300.yaml", &c)
+	c.Name = "gb300"
+	low, err := Pool(PoolInput{Deployment: pool(t, 4, "context_length: 32768\nmem_fraction_static: 0.8\n"),
+		Model: catalogGraph(t, "kimi-k2.5-nvfp4"), Chip: &c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := noteNamed(low, "nvfp4_experts_ramp")
+	if n == nil || !strings.Contains(n.Reason, "gb300's own dense NVFP4 linear ramp") ||
+		!strings.Contains(n.Reason, "the only parts it is measured on") || strings.Contains(n.Reason, "for the B200 or B300,") {
+		t.Errorf("the expert-ramp substitution does not name the part it prices: %+v", n)
+	}
 }
