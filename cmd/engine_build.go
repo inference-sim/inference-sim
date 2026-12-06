@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -27,7 +28,9 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/build"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kernelmodel"
 	cengine "github.com/inference-sim/inference-sim/engines/vllm/core/runconfig"
+	vllmsched "github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 	coreengine "github.com/inference-sim/inference-sim/engines/vllm/vllmengine"
+	simworkload "github.com/inference-sim/inference-sim/sim/workload"
 
 	"math"
 	"time"
@@ -2087,4 +2090,37 @@ func (s *adoptedSGLangRun) acceptanceInputs(in build.AcceptanceInputs) build.Acc
 	in.DraftSampler, in.Verifier = acceptance.DraftSampler(d.DraftSampler), acceptance.Verifier(d.Verifier)
 	in.DefaultDraftSampler, in.DefaultVerifier = acceptance.DraftSampler(d.DefaultDraftSampler), acceptance.Verifier(d.DefaultVerifier)
 	return in
+}
+
+// vllmPrefixReplay is the vLLM engine's own KV cache manager as blis estimate drives it (one
+// request's cache calls at a time, on block keys), or false for another engine.
+func vllmPrefixReplay(eng engine.Engine) (agxPrefixReplay, bool, error) {
+	e, ok := eng.(interface {
+		PrefixReplay() (*vllmsched.CacheReplay, error)
+	})
+	if !ok {
+		return nil, false, nil
+	}
+	r, err := e.PrefixReplay()
+	if err != nil {
+		return nil, true, err
+	}
+	return &vllmReplay{r: r}, true, nil
+}
+
+type vllmReplay struct{ r *vllmsched.CacheReplay }
+
+func (v *vllmReplay) CanAdmit() bool                        { return v.r.CanAdmit() }
+func (v *vllmReplay) Decode(id string, committed int) error { return v.r.Decode(id, committed) }
+
+func (v *vllmReplay) Admit(id string, shape simworkload.AgentXPromptShape, out int, _ *simworkload.AgentXPrompt) (int, []int64, error) {
+	c, err := v.r.Admit(id, shape.BlockKeys(v.r.HashBlockTokens(), v.r.Lookahead(), out), shape.Len())
+	if errors.Is(err, vllmsched.ErrNoRoom) {
+		err = errAgxNoRoom
+	}
+	return c, nil, err
+}
+
+func (v *vllmReplay) Finish(id string, shape simworkload.AgentXPromptShape, out int, _ []int64) error {
+	return v.r.Finish(id, shape.Len()+out)
 }

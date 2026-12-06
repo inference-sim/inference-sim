@@ -15,6 +15,7 @@ package cmd
 // fixed point: the stream depends on how fast requests return, and the prices on the stream.
 
 import (
+	"errors"
 	"github.com/sirupsen/logrus"
 
 	"container/heap"
@@ -22,6 +23,8 @@ import (
 	"fmt"
 	"math"
 	"sort"
+
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 
 	sim "github.com/inference-sim/inference-sim/sim"
 	simworkload "github.com/inference-sim/inference-sim/sim/workload"
@@ -199,9 +202,67 @@ func (q *agxQueue) Pop() any {
 	return x
 }
 
+// agxPrefixReplay is an engine's own prefix cache driven through each request's cache calls (the
+// SGLang engine's and the vLLM engine's sched.CacheReplay): admission with the prompt, the decode's
+// progress, the finish. Lengths are tokens. Admit returns the prefix the cache held and the prompt's
+// keys when they are its tokens (for the next prompt of the stream to be rendered from).
+type agxPrefixReplay interface {
+	CanAdmit() bool
+	Admit(id string, shape simworkload.AgentXPromptShape, out int, prev *simworkload.AgentXPrompt) (int, []int64, error)
+	Decode(id string, committed int) error
+	Finish(id string, shape simworkload.AgentXPromptShape, out int, keys []int64) error
+}
+
+// errAgxNoRoom is an engine cache that has no room to admit a request now.
+var errAgxNoRoom = errors.New("no KV room to admit the request now")
+
+// agxEngineReplay is the engine's own prefix cache as the estimate drives it, or false for an engine
+// that offers none.
+func agxEngineReplay(eng engine.Engine, rend *simworkload.AgentXRenderer) (agxPrefixReplay, bool, error) {
+	if r, ok, err := sglangPrefixReplay(eng, rend); ok {
+		return r, true, err
+	}
+	return vllmPrefixReplay(eng)
+}
+
+// agxLive is a request the replayed cache holds: admitted at start, done at end, its decode taken
+// to run evenly between.
+type agxLive struct {
+	req         *sim.Request
+	shape       simworkload.AgentXPromptShape
+	start, end  int64
+	prompt, out int
+	keys        []int64 // the prompt's tokens, when the replay keys on tokens
+	decoded     int     // the tokens it was last taken to
+	cached      int     // the prefix the cache held at its admission
+	first       int64   // when its first token is out
+}
+
+// agxPasses is the most passes of the fixed point between the driver's stream and the service law.
+const agxPasses = 6
+
+// agxDecodeStride is the fewest tokens a live request's decode is advanced by between its admission
+// and its finish: a KV block's worth, which is what the allocation grows by.
+const agxDecodeStride = 256
+
+// agxStreamKey names a stream of a session tree; an empty stream names the tree.
+type agxStreamKey struct {
+	tree   int
+	stream string
+}
+
+// agxWait is a sent request waiting for a request row of the replayed cache.
+type agxWait struct {
+	req   *sim.Request
+	shape simworkload.AgentXPromptShape
+	sent  int64
+}
+
 // agxStreamOf steps a fresh driver of the replay on its own: each request it sends is served for
-// service(prompt, cached, output) microseconds; it returns the requests and the measured window.
-func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cache *agxCache) ([]agxRec, int64, int64, simworkload.AgentXStats, int, error) {
+// service(prompt, cached, output) microseconds; it returns the requests and the measured window. The
+// prefix each request finds is the replayed engine cache's (rp), or, with none, the session model's
+// (cache).
+func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cache *agxCache, rp agxPrefixReplay) ([]agxRec, int64, int64, simworkload.AgentXStats, int, error) {
 	cfg := a.cfg
 	cfg.LengthsOnly = true // the prompts' lengths and shared prefixes, not their tokens
 	drv, err := simworkload.NewAgentXReplay(a.corpus, cfg)
@@ -224,6 +285,97 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 	idx := map[*sim.Request]int{}
 	inFlight, peak := 0, 0
 	now := int64(0)
+	var live []*agxLive
+	lastPrompt := map[agxStreamKey]*simworkload.AgentXPrompt{}
+	var waiting []agxWait
+	// progress takes every live request's decode to where it is at now.
+	// progress takes every live request's decode to where it is at now, in strides of
+	// agxDecodeStride tokens (the KV a decode takes grows by blocks).
+	// Its prefill runs evenly from its admission to its first token, its decode from there to its
+	// end.
+	progress := func() error {
+		for _, l := range live {
+			var c int
+			switch {
+			case now < l.first && l.first > l.start:
+				c = l.cached + int(int64(l.prompt-l.cached)*(now-l.start)/(l.first-l.start))
+			case l.end > l.first:
+				c = l.prompt + int(int64(l.out)*min(now-l.first, l.end-l.first)/(l.end-l.first))
+			default:
+				c = l.prompt + l.out
+			}
+			if c < l.decoded+agxDecodeStride {
+				continue
+			}
+			if err := rp.Decode(l.req.ID, c); err != nil {
+				return err
+			}
+			l.decoded = c
+		}
+		return nil
+	}
+	admit := func(r *sim.Request, shape simworkload.AgentXPromptShape, sent int64) error {
+		cached := 0
+		var keys []int64
+		if rp != nil {
+			if err := progress(); err != nil {
+				return err
+			}
+			// A prompt is rendered from its stream's last (or its tree's latest) prompt.
+			var prev *simworkload.AgentXPrompt
+			t := r.Agentic
+			if t != nil {
+				if prev = lastPrompt[agxStreamKey{t.Tree, t.Stream}]; prev == nil {
+					prev = lastPrompt[agxStreamKey{t.Tree, ""}]
+				}
+			}
+			c, k, err := rp.Admit(r.ID, shape, len(r.OutputTokens), prev)
+			if err != nil {
+				return err // errAgxNoRoom included: the request waits
+			}
+			cached, keys = c, k
+			if t != nil && keys != nil {
+				p := &simworkload.AgentXPrompt{Shape: shape, Tokens: keys}
+				lastPrompt[agxStreamKey{t.Tree, t.Stream}], lastPrompt[agxStreamKey{t.Tree, ""}] = p, p
+			}
+		} else {
+			cached = cache.send(r, shape)
+		}
+		idx[r] = len(recs)
+		recs = append(recs, agxRec{prompt: shape.Len(), cached: cached, out: len(r.OutputTokens),
+			profile: r.Phase == sim.PhaseProfile, doneUs: -1})
+		svc := max(service(len(r.InputTokens), cached, len(r.OutputTokens)), 1)
+		end := max(sent+svc, now+1)
+		if rp != nil {
+			ttft := max(service(len(r.InputTokens), cached, 1), 0)
+			first := min(now+ttft, end)
+			live = append(live, &agxLive{req: r, shape: shape, start: now, end: end, first: first, prompt: shape.Len(),
+				out: len(r.OutputTokens), keys: keys, decoded: cached, cached: cached})
+		}
+		seq++
+		heap.Push(q, agxEvent{at: end, seq: seq, req: r, done: true})
+		return nil
+	}
+	// admitWaiting admits the waiting requests in the order they were sent while the engine has a
+	// row and the KV for them; a request the engine has no KV for waits for a finish, unless none is
+	// running (it never fits).
+	admitWaiting := func() error {
+		for len(waiting) > 0 && rp.CanAdmit() {
+			w := waiting[0]
+			err := admit(w.req, w.shape, w.sent)
+			if errors.Is(err, errAgxNoRoom) && len(live) > 0 {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			waiting = waiting[1:]
+		}
+		return nil
+	}
+	fail := func(err error) ([]agxRec, int64, int64, simworkload.AgentXStats, int, error) {
+		return nil, 0, 0, simworkload.AgentXStats{}, 0, err
+	}
 	for q.Len() > 0 {
 		e := heap.Pop(q).(agxEvent)
 		if e.at > horizon {
@@ -238,22 +390,43 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 			}
 			shape, ok := drv.Shape(e.req)
 			if !ok {
-				return nil, 0, 0, simworkload.AgentXStats{}, 0, fmt.Errorf("the driver states no prompt shape for %s", e.req.ID)
+				return fail(fmt.Errorf("the driver states no prompt shape for %s", e.req.ID))
 			}
-			cached := cache.send(e.req, shape)
-			idx[e.req] = len(recs)
-			recs = append(recs, agxRec{prompt: shape.Len(), cached: cached, out: len(e.req.OutputTokens),
-				profile: e.req.Phase == sim.PhaseProfile, doneUs: -1})
 			inFlight++
 			peak = max(peak, inFlight)
-			svc := max(service(len(e.req.InputTokens), cached, len(e.req.OutputTokens)), 1)
-			seq++
-			heap.Push(q, agxEvent{at: now + svc, seq: seq, req: e.req, done: true})
+			if rp != nil {
+				waiting = append(waiting, agxWait{req: e.req, shape: shape, sent: now})
+				if err := admitWaiting(); err != nil {
+					return fail(err)
+				}
+				continue
+			}
+			if err := admit(e.req, shape, now); err != nil {
+				return fail(err)
+			}
 			continue
 		}
 		e.req.State = sim.StateCompleted
 		inFlight--
-		cache.done(e.req)
+		if rp != nil {
+			if err := progress(); err != nil {
+				return fail(err)
+			}
+			for k, l := range live {
+				if l.req == e.req {
+					if err := rp.Finish(l.req.ID, l.shape, l.out, l.keys); err != nil {
+						return fail(err)
+					}
+					live = append(live[:k], live[k+1:]...)
+					break
+				}
+			}
+			if err := admitWaiting(); err != nil {
+				return fail(err)
+			}
+		} else {
+			cache.done(e.req)
+		}
 		if i, ok := idx[e.req]; ok {
 			recs[i].doneUs = now
 		}
@@ -299,13 +472,26 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 	var win float64
 	var measured int
 	prev := -1.0
-	for iter := 0; iter < 4; iter++ {
+	rend := simworkload.NewAgentXRenderer()
+	for iter := 0; iter < agxPasses; iter++ {
 		svc := func(prompt, cached, out int) int64 {
 			return int64(1e6 * (ttftOf(float64(prompt-cached)) + float64(max(out-1, 0))*tpot))
 		}
 		cache := newAgxCache(pool, block, stateGrid)
-		recs, ps, pe, stats, peak, err := s.agx.agxStreamOf(svc, cache)
-		logrus.Infof("estimate: agentic pass %d: %d sends, cache peak %d tokens, %d streams evicted", iter, len(recs), cache.peak, cache.evictions)
+		var rp agxPrefixReplay
+		// The first pass, on the first service law, only sets the second's law: the session model's
+		// cache answers it. Every later pass drives the engine's own cache.
+		if r, ok, err := agxEngineReplay(drv.Engine(), rend); ok && iter > 0 {
+			if err != nil {
+				return "an agentic replay whose engine cache the estimate cannot replay: " + err.Error()
+			}
+			rp = r
+			// The engine's cache allocates for every request it holds: the collector runs as it
+			// does for the timed form.
+			restoreGC()
+		}
+		recs, ps, pe, stats, peak, err := s.agx.agxStreamOf(svc, cache, rp)
+		logrus.Infof("estimate: agentic pass %d: %d sends, cache peak %d tokens, %d streams evicted, engine cache replayed %v", iter, len(recs), cache.peak, cache.evictions, rp != nil)
 		if err != nil {
 			return "an agentic replay its driver refuses: " + err.Error()
 		}
@@ -347,6 +533,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 		}
 		ttftOf = func(newTok float64) float64 { return interpolate(xs, ys, newTok) }
 		tpot = a.res.TPOTMean
+		logrus.Infof("estimate: agentic pass %d: %d measured, hit share %.4f, TPOT %.2f ms", iter, measured, lawOf.hit, 1000*a.res.TPOTMean)
 		if prev > 0 && math.Abs(float64(measured)/prev-1) < 0.01 {
 			break
 		}
