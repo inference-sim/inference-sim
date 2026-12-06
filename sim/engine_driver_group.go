@@ -262,8 +262,15 @@ func (d *EngineDriver) kickGroup(now int64) {
 		}
 		// A real step runs a forward pass: time it (gpuFreeAt serialises steps exactly as the normal
 		// driver's timeBatch does over this same engine), admit each driver's share at the step's
-		// start, record each rank busy, and keep the batch in flight to complete at its end.
-		start, end := d.timeBatch(b, now)
+		// start, record each rank busy, and keep the batch in flight to complete at its end. The
+		// step's class times are the group's per-step slowest rank's (DPGroup.StepTimeClasses
+		// through the leader's view, engine.ClassPriced), recorded on the leader's ledger — the
+		// group's, which the Result reports — exactly as the collapsed internal-balancing path
+		// records them over this same engine (kick's timeBatchClasses, #2758/VAL-16). The
+		// reduction is per step, here at the recording boundary, because the slowest rank is a
+		// property of one lockstep step, not of the window; a member's ledger states nothing.
+		start, end, classes := d.timeBatchClasses(b, now, true)
+		d.Metrics.Classes.RecordNanos(b, classes, start, end)
 		for _, o := range drivers {
 			if ob, ran := shares[o]; ran {
 				o.admit(ob, now, start)

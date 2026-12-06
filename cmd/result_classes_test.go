@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"math"
+	"reflect"
 	"testing"
 )
 
@@ -55,5 +56,41 @@ func TestResultStatesClassSharesThatSumToOneAndMatchTheBusyTime(t *testing.T) {
 	c, _ := resultValue(resultDoc(t, string(stdout)), "reports.engine.cluster")
 	if _, ok := c.(map[string]any)["class_shares"].(map[string]any); !ok {
 		t.Errorf("the cluster block states no class shares")
+	}
+}
+
+// The external-DP production path states a group's class shares (design section 9.5, VAL-16,
+// #2827: a data-parallel group reports the slowest rank's classes, per step). A dp=2
+// external-balancing run (one instance per rank, the leader driving the shared group) reports
+// the cluster's class_shares, and the group's ledger is the leader's — rank 0's,
+// instance_0's — so the cluster's figures are exactly instance_0's measured-window figures,
+// while a member rank (instance_1) states no class shares of its own.
+func TestResultStatesExternalDPGroupClassSharesAtItsSlowestRank(t *testing.T) {
+	stdout, _ := runAgentXReplay(t, "--concurrency", "4", "--scenarios", "testdata/scenarios",
+		"--scenario", "agentx-dsv41-flash-h100-2x-tp8-dspark5-dp2-extlb.yaml", "--num-instances", "1")
+	insts := instanceFigures(t, string(stdout))
+	if len(insts) != 2 {
+		t.Fatalf("external dp=2 runs one instance per rank, got %d instances: %v", len(insts), insts)
+	}
+	mw, ok := insts["instance_0"]["measured_window"].(map[string]any)
+	if !ok {
+		t.Fatalf("instance_0 states no measured window: %v", insts["instance_0"])
+	}
+	own, ok := mw["class_shares"].(map[string]any)
+	if !ok || len(own) == 0 {
+		t.Fatalf("the leader's (rank 0's) ledger states no class shares, so the group's are recorded nowhere: %v", mw)
+	}
+	if member, ok := insts["instance_1"]["measured_window"].(map[string]any); ok {
+		if _, is := member["class_shares"]; is {
+			t.Errorf("a member rank's own ledger states class shares; only the leader's records the group's: %v", member)
+		}
+	}
+	c, _ := resultValue(resultDoc(t, string(stdout)), "reports.engine.cluster")
+	cluster, ok := c.(map[string]any)["class_shares"].(map[string]any)
+	if !ok || len(cluster) == 0 {
+		t.Fatalf("the external-DP run's cluster block states no class shares: %v", c)
+	}
+	if !reflect.DeepEqual(cluster, own) {
+		t.Errorf("the cluster's class shares must be the leader's (instance_0's measured-window) figures:\ncluster: %v\nleader:  %v", cluster, own)
 	}
 }
