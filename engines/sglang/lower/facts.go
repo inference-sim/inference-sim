@@ -80,6 +80,8 @@ type archFacts struct {
 	scaleElements int
 	// textOnlyMultimodal is a checkpoint whose class is multimodal while its configuration has no vision tower.
 	textOnlyMultimodal bool
+	// kimiInt4 is is_kimi_k2_k25_thinking_int4 (overrides.py:959-965).
+	kimiInt4 bool
 	// compressedKV is an architecture SGLang runs on its compressed-KV attention path
 	// (configs/model_config.py uses_compressed_kv_attention): attention_arch is MHA there, whatever
 	// the graph's attention nodes are called.
@@ -103,6 +105,10 @@ var archTable = map[string]archFacts{
 	"DeepseekV4ForCausalLM": {modelType: "deepseek_v4", fp8Block: []int{128, 128}, scaleFmt: "ue8m0", fp4Experts: true, compressedKV: true},
 	"DeepseekV41ForCausalLM": {modelType: "deepseek_v41", translatedTo: "DeepseekV4ForCausalLM", fp8Block: []int{32, 32},
 		scaleElements: 32, scaleFmt: "ue8m0", fp4Experts: true, textOnlyMultimodal: true, compressedKV: true},
+	// Kimi K2.5: a DeepSeek-V3 text model (MLA, routed experts) behind a vision tower, its experts compressed-tensors
+	// int4 in groups of 32 (the oracle's model_facts, cases kimik25-*).
+	"KimiK25ForConditionalGeneration": {modelType: "kimi_k25", textModelType: "kimi_k2", asymmetricKV: true, multimodal: true,
+		visionLayers: 27, visionHidden: 1152, kimiInt4: true},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
 	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
@@ -128,6 +134,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		f.IsMultimodal = true
 	}
 	f.IsFP4Experts = t.fp4Experts
+	f.IsKimiInt4 = t.kimiInt4
 	if t.scaleFmt != "" {
 		sf := t.scaleFmt
 		f.QuantScaleFmt = &sf
@@ -150,7 +157,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	// TestBlackwellModelFactsMatchTheOracle holds the four catalog graphs of DeepSeek-R1 and GLM-5
 	// to the oracle's reading of the header.
 	f.HasFP8WeightsInCheckpoint = arch == "DeepseekV3ForCausalLM" && g.Global.WeightDType == model.DTypeFP8
-	if t.fp8Block == nil {
+	if t.fp8Block == nil && !t.kimiInt4 {
 		var mixed model.DType
 		g.EachNode(func(_ string, n model.Node) {
 			if n.WeightDType != "" && n.WeightDType != g.Global.WeightDType {
@@ -162,6 +169,14 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		}
 	}
 	switch g.Global.WeightDType {
+	case model.DTypeINT4:
+		// A compressed-tensors checkpoint: the quantization_config's method names it, the graph's weight
+		// scale the group (32).
+		if g.Global.QuantMethod != "compressed-tensors" || !t.kimiInt4 {
+			return config.ModelFacts{}, &NotLowered{Name: "int4 weights of a checkpoint that is not a Kimi compressed-tensors one", Issue: issueLower}
+		}
+		m := "compressed-tensors"
+		f.QuantMethod = &m
 	case model.DTypeBF16:
 	case model.DTypeFP8:
 		// The fp8 checkpoint of these architectures is block-quantized (the oracle's model_facts

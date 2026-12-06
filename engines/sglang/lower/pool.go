@@ -227,6 +227,8 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 		case q == "fp8" && g.Global.WeightDType == model.DTypeFP8:
 			served = "fp8"
 		case q == "modelopt_fp4" && storesNVFP4(g):
+		case q == "compressed-tensors" && g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors":
+			// The checkpoint's own format: the quantization method only names the loader.
 		default:
 			why := " on a " + string(g.Global.WeightDType) + " checkpoint"
 			if q == "modelopt_fp4" {
@@ -389,7 +391,12 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 		}
 		p.MoE.Experts, p.MoE.Routing = experts, routing
 		if a.MoeRunnerBackend == "flashinfer_trtllm" {
-			if routedExpertsDType(g) == model.DTypeNVFP4 {
+			if routedExpertsDType(g) == model.DTypeINT4 {
+				note("int4_experts_ramp", "flashinfer_trtllm",
+					"the routed experts run FlashInfer's TRT-LLM MXINT4 MoE (CompressedTensorsMxInt4MoE, compressed_tensors.py:1058-1062@c4af57ff); "+
+						"the registry holds no MXINT4 grouped-expert ramp, so the substrate prices them on the Marlin W4A16 grouped ramp "+
+						"(measured on the int4 MoE of vLLM's Marlin kernel): a transfer to another kernel, not a measurement of this one")
+			} else if routedExpertsDType(g) == model.DTypeNVFP4 {
 				note("nvfp4_experts_ramp", "flashinfer_trtllm",
 					"the routed experts run FlashInfer's TRT-LLM NVFP4 fused MoE (trtllm_fp4_block_scale_moe, layers/quantization/modelopt_quant.py); "+
 						"the registry holds no NVFP4 grouped-expert ramp for the B200 or B300, so the substrate prices them on the dense NVFP4 "+
@@ -505,6 +512,13 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 	}
 	switch a.MoeRunnerBackend {
 	case "auto", "triton":
+		if a.MoeRunnerBackend == "auto" && routedExpertsDType(g) == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors" {
+			// CompressedTensorsWNA16MoE: Marlin W4A16 experts (compressed_tensors.py:1066-1080@c4af57ff, the
+			// default off SM100, whose auto default is the Triton WNA16 kernel for a symmetric group-32 int4
+			// checkpoint: use_blackwell_triton, and SM100 resolves flashinfer_trtllm for it before this point).
+			// SGLang's own top-k selects the experts and the kernel takes the ids.
+			return plan.KernelImpl{}, plan.RoutingSeparate, nil
+		}
 		if g.Global.WeightDType != model.DTypeFP8 {
 			return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend + " on " + string(g.Global.WeightDType) + " experts", Issue: issueLower}
 		}
@@ -516,6 +530,13 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 		// nvfp4 form (trtllm_fp4_block_scale_moe) are priced.
 		switch routedExpertsDType(g) {
 		case model.DTypeFP8, model.DTypeNVFP4:
+		case model.DTypeINT4:
+			// CompressedTensorsMxInt4MoE, the TRT-LLM MXINT4 kernel (compressed_tensors.py:1058-1062); the
+			// substrate prices int4 routed experts by its Marlin W4A16 ramp, which is a transfer, not this
+			// kernel's measurement.
+			if g.Global.Architecture != "KimiK25ForConditionalGeneration" {
+				return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_trtllm on int4 experts", Issue: issueLower}
+			}
 		case model.DTypeBF16:
 			// FlashInfer's bf16 TRT-LLM MoE (trtllm_bf16_moe) takes router logits like the other two
 			// forms; the substrate prices it from the routed experts' bf16 format and the grouped-GEMM
@@ -542,6 +563,10 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 			return plan.KernelImpl{}, plan.RoutingFused, nil
 		case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingSeparate, nil
+		case "KimiK25ForConditionalGeneration":
+			// Kimi K2.5's text model is DeepSeek-V3's (DeepseekV2MoE: grouped top-k with a correction bias,
+			// renormalised), so the kernel takes the logits and selection is fused.
+			return plan.KernelImpl{}, plan.RoutingFused, nil
 		case "Qwen3_5MoeForConditionalGeneration":
 			// Qwen2MoeSparseMoeBlock builds TopK(top_k, renormalize=norm_topk_prob) with a plain softmax
 			// (no grouped top-k, no correction bias) and binds RoutingMethodType.RenormalizeNaive

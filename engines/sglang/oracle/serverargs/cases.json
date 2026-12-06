@@ -206,6 +206,11 @@
    "repo": "01-ai/Yi-34B",
    "revision": "e1fa7c83283f2e1d5a12cb4adea37c3f829e28f8",
    "licence": "apache-2.0"
+  },
+  "kimi-k2.5": {
+   "repo": "moonshotai/Kimi-K2.5",
+   "revision": "4d01dfe0332d63057c186e0b262165819efb6611",
+   "licence": "model card"
   }
  },
  "cases": [
@@ -1933,6 +1938,63 @@
    "model": "yi-34b",
    "chip": "B200",
    "args": {}
+  },
+  {
+   "name": "kimik25-h200-tp8",
+   "model": "kimi-k2.5",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "kimik25-b200-tp8",
+   "model": "kimi-k2.5",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "kimik25-b200-tp8-dp8-attn",
+   "model": "kimi-k2.5",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "attn_dp_size": 8
+   }
+  },
+  {
+   "name": "kimik25-h100-tp8",
+   "model": "kimi-k2.5",
+   "chip": "H100",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "kimik25-b200-tp8-nightly",
+   "model": "kimi-k2.5",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "page_size": 64,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs"
+   }
+  },
+  {
+   "name": "kimik25-h200-tp8-nightly",
+   "model": "kimi-k2.5",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "page_size": 1,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs"
+   }
   }
  ]
 }

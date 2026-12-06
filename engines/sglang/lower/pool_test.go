@@ -361,3 +361,53 @@ func TestPoolRefusesNSAAndLowersDSAAsTheDefaultDSABackend(t *testing.T) {
 		}
 	}
 }
+
+// The facts the lowering hands config.Resolve for Kimi K2.5 are the facts SGLang derives for the same checkpoint
+// (the oracle's case kimik25-b200-tp8-nightly).
+func TestModelFactsOfKimiK25MatchTheOracle(t *testing.T) {
+	want, ok := readNamedAnswers(t)["kimik25-b200-tp8-nightly"]
+	if !ok {
+		t.Fatal("the oracle has no case kimik25-b200-tp8-nightly")
+	}
+	got, err := ModelFactsOf(catalogGraph(t, "kimi-k2.5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The oracle's recording predates is_kimi_int4 (config/testdata/extra_model_facts.json), and a nested text
+	// configuration's width is not a top-level fact there.
+	got.IsKimiInt4, want.IsKimiInt4 = false, false
+	got.HiddenSize, want.HiddenSize = nil, nil
+	if len(got.MixedPrecisionMoEQuantAlgos) == 0 && len(want.MixedPrecisionMoEQuantAlgos) == 0 {
+		got.MixedPrecisionMoEQuantAlgos, want.MixedPrecisionMoEQuantAlgos = nil, nil
+	}
+	if len(got.QuantWeightBlockSize) == 0 && len(want.QuantWeightBlockSize) == 0 {
+		got.QuantWeightBlockSize, want.QuantWeightBlockSize = nil, nil
+	}
+	if !reflect.DeepEqual(got, want) {
+		gj, _ := json.Marshal(got)
+		wj, _ := json.Marshal(want)
+		t.Errorf("kimi-k2.5: facts %s, SGLang derives %s", gj, wj)
+	}
+}
+
+func readNamedAnswers(t *testing.T) map[string]config.ModelFacts {
+	t.Helper()
+	b, err := testgz.ReadFile("../config/testdata/serverargs.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d struct {
+		Cases []struct {
+			Name       string            `json:"name"`
+			ModelFacts config.ModelFacts `json:"model_facts"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]config.ModelFacts{}
+	for _, c := range d.Cases {
+		out[c.Name] = c.ModelFacts
+	}
+	return out
+}
