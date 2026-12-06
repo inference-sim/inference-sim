@@ -360,3 +360,38 @@ func TestSpacedAdmissionLeavesLaterGenerationsNoQueue(t *testing.T) {
 		t.Errorf("mean TTFT %g over ten generations, the first wave's alone is about %g", r.TTFTMean, firstWaveMean)
 	}
 }
+
+// A step covers the work it carries: when the decoding batch turns over faster than one chunk a step can prefill the prompts it
+// brings, the steps pack several chunks, and the mean step is a decode step plus what the chunks it carries add.
+func TestAStepCoversTheChunksItCarries(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests, l.PromptMean, l.OutputMean, l.TokenBudget, l.MaxSeqs = 256, 2560, 1024, 128, 8192, 512
+	p := linearPricer{0.01, 1e-5, 1e-5}
+	r, err := Solve(l, p, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := r.State
+	chunks := st.Lambda * st.Step * st.Passes // the chunks a step carries on average
+	if chunks <= 1.2 {
+		t.Fatalf("the loop is meant to need more than one chunk a step, got %g", chunks)
+	}
+	if need := st.StepDec + chunks*(st.StepMix-st.StepDec); st.Step < need*(1-1e-6) {
+		t.Errorf("the mean step %g carries %g chunks but a decode step plus their cost is %g", st.Step, chunks, need)
+	}
+}
+
+// A prefill path that saturates packs the prompts waiting into its steps, so the wait of a closed loop of many clients that fill
+// the engine is a small part of its cycle: the time to first token is far below the time the clients spend decoding.
+func TestASaturatedPrefillPathPacksItsWaitingPrompts(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests, l.PromptMean, l.OutputMean, l.TokenBudget, l.MaxSeqs = 256, 2560, 1024, 128, 8192, 512
+	r, err := Solve(l, linearPricer{0.01, 1e-5, 1e-5}, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decode := (l.OutputMean - 1) * r.State.Step
+	if !(r.TTFTMean < 0.25*decode) {
+		t.Errorf("time to first token %g against %g of decoding: the saturated path's wait is charged at one prompt a step", r.TTFTMean, decode)
+	}
+}

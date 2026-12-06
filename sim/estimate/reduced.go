@@ -124,15 +124,19 @@ type State struct {
 	Lambda float64 // completions per second
 	// PrefillTime is a prompt's mean time at the prefill path, waiting and prefilling.
 	PrefillTime float64
-	StepDec     float64 // decode-only step time
-	StepMix     float64 // chunk-carrying step time
-	Step        float64 // mean step time a decoding request sees
-	Chunk       float64 // mean prefill chunk
-	Passes      float64 // prefill steps per prompt
-	Decodes     float64 // decode steps per request
-	Cap         float64 // the running set's bound: request bound, budget, KV pool, the engine's set
-	Kappa       float64 // recompute factor applied to the step
-	Phi         float64 // share of decode steps that carry a prefill chunk
+	// PromptSvc is the time the prefill path takes for one prompt at the packing the loop settles at: as many prompts waiting as
+	// its packed rate needs to carry the loop's completion rate (at most the packing the form prices), so a saturated path's wait
+	// is the packed service's, not a lone prompt's.
+	PromptSvc float64
+	StepDec   float64 // decode-only step time
+	StepMix   float64 // chunk-carrying step time
+	Step      float64 // mean step time a decoding request sees
+	Chunk     float64 // mean prefill chunk
+	Passes    float64 // prefill steps per prompt
+	Decodes   float64 // decode steps per request
+	Cap       float64 // the running set's bound: request bound, budget, KV pool, the engine's set
+	Kappa     float64 // recompute factor applied to the step
+	Phi       float64 // share of decode steps that carry a prefill chunk
 }
 
 // Result is the reduced form's answer.
@@ -233,7 +237,10 @@ func (l Load) admissionService() float64 {
 func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 	dec, mix, c, passes := l.times(p, m)
 	D := math.Max((l.OutputMean-1)/l.AcceptLen, 1e-9)
-	phi := math.Min(1, m*passes/D) // share of steps that carry a chunk
+	// phi is the chunks a step carries on average: a loop whose decoding batch turns over faster than one chunk a step can prefill
+	// the prompts it brings packs more than one chunk into a step, as many as the budget the decoding requests leave holds, and
+	// the step costs what the chunks add to a decode step.
+	phi := math.Min(m*passes/D, math.Max(1, math.Floor(l.budget(m)/math.Max(c, 1))))
 	ts := ((1-phi)*dec + phi*mix) * (1 + kappa)
 	if l.NoMix { // a prefill step is a step of its own between a request's decode steps
 		phi = m * passes / D
@@ -286,6 +293,7 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 	atEngine := r.lPrefill / math.Max(r.lambda, 1e-300)
 	st := State{M: mm, U: served, W: r.lDelay + r.lAdmit, Q: math.Max(r.lPrefill-mm-served, 0), Lambda: r.lambda,
 		PrefillTime: math.Max(atEngine-D*ts, 0),
+		PromptSvc:   1 / math.Max(math.Max(rates[1], math.Min(r.lambda, rates[packCap])), 1e-300),
 		StepDec:     dec, StepMix: mix, Step: ts, Chunk: c, Passes: passes, Decodes: D, Cap: bound, Kappa: kappa, Phi: phi}
 	if l.AdmissionServers > 0 {
 		st.A = math.Max(r.lAdmit/math.Max(r.lambda, 1e-300)-l.AdmissionService, 0)
@@ -694,11 +702,15 @@ func (l Load) WaitingQueue(r Result, clients float64) Queue {
 // lowers the rate when a client is added (E4).
 func (l Load) prefillQueue(st State) float64 {
 	svc := st.Passes * st.StepMix
+	packed := svc // the service of a saturated path, which packs the prompts waiting into its steps
+	if st.PromptSvc > 0 && st.PromptSvc < svc {
+		packed = st.PromptSvc
+	}
 	c := math.Max(l.Clients, 1)
 	if l.Ablate.NoHostLag || svc <= 0 || st.Lambda <= 0 {
 		return 0
 	}
-	sat := math.Max(c*(svc-1/st.Lambda), 0)
+	sat := math.Max(c*(packed-1/st.Lambda), 0)
 	rho := math.Min(math.Min(st.Lambda, 1/svc)*svc*(l.Clients-1)/c, 0.95)
 	return math.Max(sat, math.Max(rho, 0)*svc/(2*(1-math.Max(rho, 0))))
 }
