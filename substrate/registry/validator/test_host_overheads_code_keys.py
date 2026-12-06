@@ -42,14 +42,14 @@ ADDED_AFTER_SNAPSHOT = {
         "row 29: DeepSeek-V4-Pro's uncompiled prefill dispatch on H200, fitted on fit-role units only",
     ("host_launch_blocking_per_kernel", ("h200",), ("kimi-k3",), "calibrated"):
         "the launch round trip of a run that states CUDA_LAUNCH_BLOCKING=1, calibrated on one Kimi-K3 H200 deployment, not held out",
-    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("minimax-m2.5", "minimax-m2.5-nvfp4"), "measured"):
-        "the frontend's tokenizer rate of this model family, timed on an Apple M5 Max (internal experiments); the generic assumed entry stays for other models",
-    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("minimax-m3", "minimax-m3-mxfp8", "minimax-m3-nvfp4"), "measured"):
-        "the frontend's tokenizer rate of this model family, timed on an Apple M5 Max (internal experiments); the generic assumed entry stays for other models",
-    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("gpt-oss-120b",), "measured"):
-        "the frontend's tokenizer rate of this model family, timed on an Apple M5 Max (internal experiments); the generic assumed entry stays for other models",
-    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("kimi-k2.5", "kimi-k2.5-nvfp4"), "measured"):
-        "the frontend's tokenizer rate of this model family, timed on an Apple M5 Max (internal experiments); the generic assumed entry stays for other models",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("tokenizer:757622126525aeeb131756849d93298070ff3f0319c455ec8c5bb0f6b1cebbe8",), "assumed"):
+        "the frontend's tokenizer rate of this tokenizer, timed on an Apple M5 Max (internal experiments) and assumed on serving hosts; the generic assumed entry stays for other tokenizers",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("tokenizer:bb1f1626cf01448f1e3b6036d0a061ffc66c91d9046aada14ea23a5441b5ad6e",), "assumed"):
+        "the frontend's tokenizer rate of this tokenizer, timed on an Apple M5 Max (internal experiments) and assumed on serving hosts; the generic assumed entry stays for other tokenizers",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("tokenizer:0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3",), "assumed"):
+        "the frontend's tokenizer rate of this tokenizer, timed on an Apple M5 Max (internal experiments) and assumed on serving hosts; the generic assumed entry stays for other tokenizers",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("tokenizer:b6c497a7469b33ced9c38afb1ad6e47f03f5e5dc05f15930799210ec050c5103",), "assumed"):
+        "the frontend's tokenizer rate of this tokenizer, timed on an Apple M5 Max (internal experiments) and assumed on serving hosts; the generic assumed entry stays for other tokenizers",
 }
 
 
@@ -85,7 +85,7 @@ def _split(entry: dict) -> tuple[str, dict]:
 
 def _identity(name: str, body: dict) -> tuple:
     sc = body["scope"]
-    return (name, tuple(sc.get("hardware", ())), tuple(sc.get("model", ())), body["method"])
+    return (name, tuple(sc.get("hardware", ())), tuple(sc.get("model", ())) + tuple("tokenizer:" + t for t in sc.get("tokenizer", ())), body["method"])
 
 
 def test_every_value_is_carried_to_its_new_key_unchanged():

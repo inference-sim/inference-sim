@@ -263,6 +263,10 @@ func OpenInputsIn(scenario string, r Repos, poolIndex int, nodePool string) (Inp
 	if err != nil {
 		return Inputs{}, err
 	}
+	var tokenizer string
+	if id, err := r.Data.ModelIdentity(sc.Model); err == nil && id.Tokenizer != nil {
+		tokenizer = id.Tokenizer.SHA256
+	}
 	chipName := sc.Cluster.Hardware
 	if nodePool != "" {
 		var ok bool
@@ -356,7 +360,7 @@ func OpenInputsIn(scenario string, r Repos, poolIndex int, nodePool string) (Inp
 	}
 	in := Inputs{
 		Scenario: sc, Deployment: dep, PoolIndex: poolIndex,
-		Model: graph, Draft: draft, Chip: chip, Fabric: fabric,
+		Model: graph, Tokenizer: tokenizer, Draft: draft, Chip: chip, Fabric: fabric,
 		Devices: devices, Coefficients: sets, Rules: er, Check: er,
 		group: GroupWith(er),
 	}

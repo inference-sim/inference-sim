@@ -44,8 +44,12 @@ type Inputs struct {
 	Deployment *deployment.Deployment
 	// PoolIndex selects which pool of a disaggregated deployment this kernel prices. Each
 	// pool runs its own engine with its own settings, so one kernel per pool.
-	PoolIndex    int
-	Model        *model.Graph
+	PoolIndex int
+	Model     *model.Graph
+	// Tokenizer is the SHA-256 of the model's tokenizer file, as the catalog's model.yaml pins it (part
+	// of the checkpoint identity, design 6.1); "" when the entry pins none. It is a coefficient lookup
+	// key only (coefficient.Scope.Tokenizer).
+	Tokenizer    string
 	Chip         *hardware.Chip
 	Fabric       *hardware.Fabric
 	Devices      []*hardware.StorageDevice
@@ -309,7 +313,8 @@ func construct(in Inputs) (*Kernel, error) {
 		TP: layout.TP, EP: layout.ExpertWidth, NodesSpanned: layout.NodesSpanned,
 		Fabric:          fabricName,
 		Implementations: running, Operations: ops,
-		HostCPU: in.Chip.HostCPU,
+		HostCPU:   in.Chip.HostCPU,
+		Tokenizer: in.Tokenizer,
 		CodeIDs: map[string]string{
 			coefficient.CodePathHost:   in.Lowered.Plan.Host.CodeID,
 			coefficient.CodePathGraphs: in.Lowered.Plan.Graphs.CodeID,

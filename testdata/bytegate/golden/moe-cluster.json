@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "34ac30e885033977e37b6bfaa24fa86595e5804a276508ba9aedc8ad0ffe19fb",
-      "combined_hash": "34ac30e885033977e37b6bfaa24fa86595e5804a276508ba9aedc8ad0ffe19fb"
+      "hash": "957510d7f5a2d262a131a731c47fcee9ba01dfe06005a9a6cdc10b00ffe11461",
+      "combined_hash": "957510d7f5a2d262a131a731c47fcee9ba01dfe06005a9a6cdc10b00ffe11461"
     },
     "registry": {
       "source": "path",
-      "hash": "a3f2761dad69a7e7cc2ef0e69fef31ccc9dcf306326023ebb7a87c20543e220b",
-      "combined_hash": "a3f2761dad69a7e7cc2ef0e69fef31ccc9dcf306326023ebb7a87c20543e220b"
+      "hash": "1beb541c4e33548da217bef049ac4290df3ad532a53212138fbbad877635bec8",
+      "combined_hash": "1beb541c4e33548da217bef049ac4290df3ad532a53212138fbbad877635bec8"
     },
     "released_data": false,
     "build": "unreleased"
@@ -326,7 +326,7 @@
       {
         "set": "cost-model-host-overheads",
         "name": "host_admission_per_token",
-        "method": "measured",
+        "method": "assumed",
         "scope": {
           "hardware": [
             "a100-80",
@@ -340,12 +340,12 @@
             "l40s",
             "rtx6000pro-server"
           ],
-          "model": [
-            "gpt-oss-120b"
-          ],
           "host_cpu": [
             "x86",
             "grace"
+          ],
+          "tokenizer": [
+            "0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3"
           ]
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
@@ -354,18 +354,10 @@
           "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed",
-        "fit_range": [
-          {
-            "dim": "context_tokens",
-            "low": 1044,
-            "high": 8473
-          }
-        ],
         "ci95": [
           1.05,
           1.3
-        ],
-        "extrapolated": true
+        ]
       },
       {
         "set": "cost-model-host-overheads",
@@ -3845,7 +3837,7 @@
           "nontorch_in_budget_bytes_2rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it"
         ],
         "evidence_source": "kernel",
-        "evidenced": 130,
+        "evidenced": 129,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -4131,6 +4123,17 @@
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
+            "Name": "host_admission_per_token",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
             "Name": "host_completion",
             "Primitive": "",
             "Running": "",
@@ -4231,9 +4234,9 @@
           }
         },
         "method_counts": {
-          "assumed": 42,
+          "assumed": 43,
           "calibrated": 1,
-          "measured": 115,
+          "measured": 114,
           "not_charged": 1,
           "vendor_spec": 14
         },

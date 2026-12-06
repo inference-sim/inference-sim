@@ -2,7 +2,7 @@
 """Write a calibration overlay: a model's engine-path step factor and host terms on one chip, fitted on that model's own
 serving runs there.
 
-    python scripts/write_calibration_overlay.py --runs RUNS.csv --out DIR [--engine vllm] [--min-runs 5] [--screen 3.0]
+    python scripts/write_calibration_overlay.py --runs RUNS.csv --out DIR --engine KIND [--min-runs 5] [--screen 3.0]
                                                 [--shrink 5]
 
 WHAT IT IS. BLIS prices its pinned engine. A run can still differ from BLIS's price for the same scenario by an amount that is a
@@ -179,7 +179,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--engine", default="vllm")
+    ap.add_argument("--engine", required=True,
+                    help="the runs' engine kind, whose host code path code_ids the entries carry (no default: X19)")
     ap.add_argument("--min-runs", type=int, default=5)
     ap.add_argument("--screen", type=float, default=3.0)
     ap.add_argument("--shrink", type=float, default=5.0)

@@ -44,7 +44,7 @@ def runs(path: Path, groups, stalled: int = 0, seed: int = 5) -> None:
 
 
 def write(tmp: Path, csv_path: Path, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(SCRIPT), "--runs", str(csv_path), "--out", str(tmp / "out")],
+    return subprocess.run([sys.executable, str(SCRIPT), "--runs", str(csv_path), "--out", str(tmp / "out"), "--engine", "vllm"],
                           capture_output=True, text=True, check=check)
 
 

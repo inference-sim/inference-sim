@@ -150,6 +150,12 @@
           },
           "type": "array"
         },
+        "tokenizer": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "tp": {
           "items": {
             "type": "integer"

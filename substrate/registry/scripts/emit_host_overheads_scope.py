@@ -9,7 +9,7 @@ host_admission_per_token, host_output_token, host_completion, host_launch_eager_
 host_replay_graph_per_step, host_launch_per_kernel) are CPU work with no per-part value, so each lists every
 part the catalog holds; adding a part to the catalog is then a rerun of this script, not a hand edit of seven
 lines (#241 had to make one). Their values and prose stay in the file: this script owns the scope and the
-code keys only, and does not touch a part list of an entry that is scoped to a model. An entry that another
+code keys only, and does not touch a part list of an entry that is scoped to a model or a tokenizer. An entry that another
 entry of the same name scopes to one chip (host_launch_per_kernel on b200 and b300, which carry their own
 fitted values) lists the catalog's parts without those chips, so no part is scoped twice (VAL-4).
 
@@ -34,7 +34,7 @@ CATALOG = HERE.parents[1] / "catalog" / "hardware"
 PART_WIDE = ("host_admission_per_request", "host_admission_per_token", "host_output_token", "host_completion",
              "host_launch_eager_per_layer", "host_replay_graph_per_step", "host_launch_per_kernel")
 ENTRY = re.compile(r"^  - (\w+):\n(?:(?!  - ).*\n)*", re.M)
-SCOPE = re.compile(r"^(      scope: \{hardware: \[)([^\]]*)(\])((?:, model: \[[^\]]*\])?)((?:, host_cpu: \[[^\]]*\])?)(\})$", re.M)
+SCOPE = re.compile(r"^(      scope: \{hardware: \[)([^\]]*)(\])((?:, (?:model|tokenizer): \[[^\]]*\])?)((?:, host_cpu: \[[^\]]*\])?)(\})$", re.M)
 ENGINE = re.compile(r"^      # engine: (\w+)$", re.M)
 CODE_IDS = re.compile(r"^      code_ids: .*\n", re.M)
 

@@ -77,29 +77,29 @@ coefficients:
       measures:
         time: device_and_host
         execution: eager
-        harness: "client-observed mean TTFT of InferenceX fit-role vLLM points at concurrency 1 and 1,024-token prompts (the cost is length independent: the 8,192-token points were read and their excess is prefill pricing, so the stated range spans both lengths), minus BLIS's prediction for the same point with this entry's value taken as zero (the prefill step and first decode step the cost model prices); the median of the residuals (scripts/fit_vllm_admission.py)"
+        harness: "client-observed mean TTFT of InferenceX fit-role points of this code identity at concurrency 1 and 1,024-token prompts (the cost is length independent: the 8,192-token points were read and their excess is prefill pricing, so the stated range spans both lengths), minus BLIS's prediction for the same point with this entry's value taken as zero (the prefill step and first decode step the cost model prices); the median of the residuals (scripts/fit_host_admission.py)"
       fit_range:
         - {dim: context_tokens, low: 0.0, high: 8192.0}
       validated:
-        - "fit-role vLLM points at concurrency 2 and 4 with 1,024-token prompts (n=12 and 41, not used by the fit): median residual 23.7 and 33.0 ms, which is the part of the shortfall that grows with concurrency and is not in this entry"
+        - "fit-role points of this code identity at concurrency 2 and 4 with 1,024-token prompts (n=12 and 41, not used by the fit): median residual 23.7 and 33.0 ms, which is the part of the shortfall that grows with concurrency and is not in this entry"
       ci95: [13200, 18600]
       sources:
-        - {kind: measured_case, cite: "InferenceX fit-role vLLM points at concurrency 1 with 1,024-token prompts (22 points: ids 420183, 420187, 422473, 423717, 423724, 423759, 427172, 427218, 427225, 427384, 427429, 427614, 429037, 429391, 429760, 433113, 433310, 433314, 433464, 434497, 435182, 435219); median of measured mean TTFT less BLIS's priced TTFT with no admission delay is 16.0 ms (interquartile range 12.5 to 19.2 ms; B300 about 12, B200 about 17, H200 about 15)", role: primary}
+        - {kind: measured_case, cite: "InferenceX fit-role points of this code identity at concurrency 1 with 1,024-token prompts (22 points: ids 420183, 420187, 422473, 423717, 423724, 423759, 427172, 427218, 427225, 427384, 427429, 427614, 429037, 429391, 429760, 433113, 433310, 433314, 433464, 434497, 435182, 435219); median of measured mean TTFT less BLIS's priced TTFT with no admission delay is 16.0 ms (interquartile range 12.5 to 19.2 ms; B300 about 12, B200 about 17, H200 about 15)", role: primary}
       rationale: >
-        CALIBRATED (design section 9.2): the time between a request reaching vLLM's API server and the engine core
+        CALIBRATED (design section 9.2): the time between a request reaching the engine's API server and the engine core
         scheduling it, plus what the client sees around it (HTTP, first streamed chunk), for a prompt of about
         1,000 tokens at concurrency 1. It replaces an assumed 40 ms that was derived from the ratio of 8k to
-        1k time to first token and put 47.6 ms of scheduling delay on a vLLM 0.23.0 run whose whole measured
-        time to first token for a 1,024-token prompt is 67 ms. The pinned vLLM path (0fda86a: renderer thread
-        pool, process_inputs, one ZMQ send, an idle engine core blocked on its input queue) holds CPU work and
+        1k time to first token and put 47.6 ms of scheduling delay on an InferenceX run whose whole measured
+        time to first token for a 1,024-token prompt is 67 ms. The path of this code identity (a renderer thread
+        pool, input processing, one message send, an idle engine core blocked on its input queue) holds CPU work and
         no fixed wait. The 22 fit-role points give a median residual of 16.0 ms (interquartile range 12.5 to
         19.2 ms) at 1,024 tokens, which is an upper bound on host work because it also holds whatever the priced
-        prefill step lacks at that length. Fitted on fit-role units only (D1, D5); no residency, vLLM CI or
+        prefill step lacks at that length. Fitted on fit-role units only (D1, D5); no residency, engine CI or
         nightly row was read. No per-token term is fitted: the residual is larger at 8,192 tokens (median 72.6 ms,
         n=27), and client-only data cannot say how much of that grows with the prompt on the host and how much
         belongs to the prefill step's price. The part of the shortfall that grows with concurrency (23.7 ms at
         concurrency 2 and 33.0 ms at 4 on 1k prompts) is not in this entry. Reproduce with
-        scripts/fit_vllm_admission.py.
+        scripts/fit_host_admission.py.
   - host_admission_per_request:
       value: 40000.0
       units: us_per_request
@@ -208,22 +208,15 @@ coefficients:
   - host_admission_per_token:
       value: 1.44
       units: us_per_token
-      method: measured
+      method: assumed
       fitted: false
-      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [minimax-m2.5, minimax-m2.5-nvfp4], host_cpu: [x86, grace]}
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [757622126525aeeb131756849d93298070ff3f0319c455ec8c5bb0f6b1cebbe8], host_cpu: [x86, grace]}
       code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
-      measures:
-        time: device_and_host
-        execution: eager
-        harness: "HF tokenizer encode of one random-vocabulary-id prompt (seed 42, decoded to text), median of 7 timings on one Python thread of an Apple M5 Max, at 1k and 8k prompt tokens (a tokenizer microbenchmark of internal experiments); the value is the 8k encode time per token; chat-template render and request JSON parse timed and negligible"
-      fit_range:
-        - {dim: context_tokens, low: 1046.0, high: 8366.0}
       ci95: [1.18, 1.44]
       sources:
         - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of MiniMaxAI/MiniMax-M2.5, transformers 5 and tokenizers; 1.12 us/token at 1,046 tokens and 1.44 at 8,366", role: primary}
-        - {kind: discussion, cite: "vLLM 0fda86a vllm/config/model.py:435 (renderer_num_workers: int = 1) and vllm/renderers/base.py:150-162 (tokenization offloaded to that one-thread executor through make_async); vllm/entrypoints/cli/serve.py:107-125 (api_server_count defaults to data_parallel_size)", role: supporting}
       rationale: >
-        CPU time per prompt token that the vLLM frontend spends tokenizing a MiniMax-M2.5 prompt before the
+        ASSUMED: A MEASUREMENT ON ANOTHER HOST, TRANSFERRED. CPU time per prompt token that the serving frontend spends tokenizing a MiniMax-M2.5 prompt before the
         engine can schedule it. Measured at 8,192 prompt tokens on the Apple M5 Max of the analysis
         workstation (18 cores, one Python thread), NOT on a serving node: the part and host-CPU scope
         above is where the value is applied, not where it was measured (the schema has no field for
@@ -231,33 +224,26 @@ coefficients:
         than this one, so the rate on a serving node is at or above this value (expected 1.5 to 2 times
         for x86 server parts; not measured). Random vocabulary ids decoded to text tokenize at a rate that
         may differ from real prompts; the benchmark's prompts are of this kind. The chat-template render and the request JSON
-        parse measured 0.03 to 0.16 ms and 0.1 ms and are not charged here. The pinned vLLM tokenizes on one
-        renderer thread, so prompts that arrive together are tokenized one after another; this entry
-        prices one prompt's tokenization, and the queue behind it is the simulator's. PENDING (M3 item):
+        parse measured 0.03 to 0.16 ms and 0.1 ms and are not charged here. This entry prices one
+        prompt's tokenization; whether prompts that arrive together queue for one tokenizer thread is the
+        engine's to state, and the queue is the simulator's. PENDING (M3 item):
         the same timing on the serving node's own CPU, which replaces this value. The generic
-        host_admission_per_token entry stays for every model not named here. The quantized variants named
-        in scope are taken to ship their base model's tokenizer (not separately timed). ci95 is not a
+        host_admission_per_token entry stays for every other tokenizer. The scope is the tokenizer file's
+        SHA-256 (the catalog's model.yaml pins it), so every checkpoint shipping this tokenizer is covered. ci95 is not a
         confidence interval of a fit: it is the 5th to 95th percentile of 31 repeated 8k encodes on this host, widened to the
         first run's median, so it states the run-to-run spread on one machine and nothing about another host.
   - host_admission_per_token:
       value: 1.28
       units: us_per_token
-      method: measured
+      method: assumed
       fitted: false
-      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [minimax-m3, minimax-m3-mxfp8, minimax-m3-nvfp4], host_cpu: [x86, grace]}
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [bb1f1626cf01448f1e3b6036d0a061ffc66c91d9046aada14ea23a5441b5ad6e], host_cpu: [x86, grace]}
       code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
-      measures:
-        time: device_and_host
-        execution: eager
-        harness: "HF tokenizer encode of one random-vocabulary-id prompt (seed 42, decoded to text), median of 7 timings on one Python thread of an Apple M5 Max, at 1k and 8k prompt tokens (a tokenizer microbenchmark of internal experiments); the value is the 8k encode time per token; chat-template render and request JSON parse timed and negligible"
-      fit_range:
-        - {dim: context_tokens, low: 1046.0, high: 8366.0}
       ci95: [1.18, 1.37]
       sources:
         - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of MiniMaxAI/MiniMax-M3, transformers 5 and tokenizers; 1.17 us/token at 1,046 tokens and 1.28 at 8,366", role: primary}
-        - {kind: discussion, cite: "vLLM 0fda86a vllm/config/model.py:435 (renderer_num_workers: int = 1) and vllm/renderers/base.py:150-162 (tokenization offloaded to that one-thread executor through make_async); vllm/entrypoints/cli/serve.py:107-125 (api_server_count defaults to data_parallel_size)", role: supporting}
       rationale: >
-        CPU time per prompt token that the vLLM frontend spends tokenizing a MiniMax-M3 prompt before the
+        ASSUMED: A MEASUREMENT ON ANOTHER HOST, TRANSFERRED. CPU time per prompt token that the serving frontend spends tokenizing a MiniMax-M3 prompt before the
         engine can schedule it. Measured at 8,192 prompt tokens on the Apple M5 Max of the analysis
         workstation (18 cores, one Python thread), NOT on a serving node: the part and host-CPU scope
         above is where the value is applied, not where it was measured (the schema has no field for
@@ -265,33 +251,26 @@ coefficients:
         than this one, so the rate on a serving node is at or above this value (expected 1.5 to 2 times
         for x86 server parts; not measured). Random vocabulary ids decoded to text tokenize at a rate that
         may differ from real prompts; the benchmark's prompts are of this kind. The chat-template render and the request JSON
-        parse measured 0.03 to 0.16 ms and 0.1 ms and are not charged here. The pinned vLLM tokenizes on one
-        renderer thread, so prompts that arrive together are tokenized one after another; this entry
-        prices one prompt's tokenization, and the queue behind it is the simulator's. PENDING (M3 item):
+        parse measured 0.03 to 0.16 ms and 0.1 ms and are not charged here. This entry prices one
+        prompt's tokenization; whether prompts that arrive together queue for one tokenizer thread is the
+        engine's to state, and the queue is the simulator's. PENDING (M3 item):
         the same timing on the serving node's own CPU, which replaces this value. The generic
-        host_admission_per_token entry stays for every model not named here. The quantized variants named
-        in scope are taken to ship their base model's tokenizer (not separately timed). ci95 is not a
+        host_admission_per_token entry stays for every other tokenizer. The scope is the tokenizer file's
+        SHA-256 (the catalog's model.yaml pins it), so every checkpoint shipping this tokenizer is covered. ci95 is not a
         confidence interval of a fit: it is the 5th to 95th percentile of 31 repeated 8k encodes on this host, widened to the
         first run's median, so it states the run-to-run spread on one machine and nothing about another host.
   - host_admission_per_token:
       value: 1.17
       units: us_per_token
-      method: measured
+      method: assumed
       fitted: false
-      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [gpt-oss-120b], host_cpu: [x86, grace]}
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3], host_cpu: [x86, grace]}
       code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
-      measures:
-        time: device_and_host
-        execution: eager
-        harness: "HF tokenizer encode of one random-vocabulary-id prompt (seed 42, decoded to text), median of 7 timings on one Python thread of an Apple M5 Max, at 1k and 8k prompt tokens (a tokenizer microbenchmark of internal experiments); the value is the 8k encode time per token; chat-template render and request JSON parse timed and negligible"
-      fit_range:
-        - {dim: context_tokens, low: 1044.0, high: 8473.0}
       ci95: [1.05, 1.3]
       sources:
         - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of openai/gpt-oss-120b, transformers 5 and tokenizers; 1.05 us/token at 1,044 tokens and 1.17 at 8,473", role: primary}
-        - {kind: discussion, cite: "vLLM 0fda86a vllm/config/model.py:435 (renderer_num_workers: int = 1) and vllm/renderers/base.py:150-162 (tokenization offloaded to that one-thread executor through make_async); vllm/entrypoints/cli/serve.py:107-125 (api_server_count defaults to data_parallel_size)", role: supporting}
       rationale: >
-        CPU time per prompt token that the vLLM frontend spends tokenizing a gpt-oss-120b prompt before the
+        ASSUMED: A MEASUREMENT ON ANOTHER HOST, TRANSFERRED. CPU time per prompt token that the serving frontend spends tokenizing a gpt-oss-120b prompt before the
         engine can schedule it. Measured at 8,192 prompt tokens on the Apple M5 Max of the analysis
         workstation (18 cores, one Python thread), NOT on a serving node: the part and host-CPU scope
         above is where the value is applied, not where it was measured (the schema has no field for
@@ -299,33 +278,26 @@ coefficients:
         than this one, so the rate on a serving node is at or above this value (expected 1.5 to 2 times
         for x86 server parts; not measured). Random vocabulary ids decoded to text tokenize at a rate that
         may differ from real prompts; the benchmark's prompts are of this kind. The chat-template render and the request JSON
-        parse measured 0.03 to 0.16 ms and 0.1 ms and are not charged here. The pinned vLLM tokenizes on one
-        renderer thread, so prompts that arrive together are tokenized one after another; this entry
-        prices one prompt's tokenization, and the queue behind it is the simulator's. PENDING (M3 item):
+        parse measured 0.03 to 0.16 ms and 0.1 ms and are not charged here. This entry prices one
+        prompt's tokenization; whether prompts that arrive together queue for one tokenizer thread is the
+        engine's to state, and the queue is the simulator's. PENDING (M3 item):
         the same timing on the serving node's own CPU, which replaces this value. The generic
-        host_admission_per_token entry stays for every model not named here. The quantized variants named
-        in scope are taken to ship their base model's tokenizer (not separately timed). ci95 is not a
+        host_admission_per_token entry stays for every other tokenizer. The scope is the tokenizer file's
+        SHA-256 (the catalog's model.yaml pins it), so every checkpoint shipping this tokenizer is covered. ci95 is not a
         confidence interval of a fit: it is the 5th to 95th percentile of 31 repeated 8k encodes on this host, widened to the
         first run's median, so it states the run-to-run spread on one machine and nothing about another host.
   - host_admission_per_token:
       value: 0.53
       units: us_per_token
-      method: measured
+      method: assumed
       fitted: false
-      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [kimi-k2.5, kimi-k2.5-nvfp4], host_cpu: [x86, grace]}
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [b6c497a7469b33ced9c38afb1ad6e47f03f5e5dc05f15930799210ec050c5103], host_cpu: [x86, grace]}
       code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
-      measures:
-        time: device_and_host
-        execution: eager
-        harness: "HF tokenizer encode of one random-vocabulary-id prompt (seed 42, decoded to text), median of 7 timings on one Python thread of an Apple M5 Max, at 1k and 8k prompt tokens (a tokenizer microbenchmark of internal experiments); the value is the 8k encode time per token; chat-template render and request JSON parse timed and negligible"
-      fit_range:
-        - {dim: context_tokens, low: 1037.0, high: 8354.0}
       ci95: [0.51, 1.01]
       sources:
         - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenization_kimi.py tiktoken class of moonshotai/Kimi-K2.5 with its tiktoken.model, transformers 5 and tokenizers; 0.56 us/token at 1,037 tokens and 0.53 at 8,354", role: primary}
-        - {kind: discussion, cite: "vLLM 0fda86a vllm/config/model.py:435 (renderer_num_workers: int = 1) and vllm/renderers/base.py:150-162 (tokenization offloaded to that one-thread executor through make_async); vllm/entrypoints/cli/serve.py:107-125 (api_server_count defaults to data_parallel_size)", role: supporting}
       rationale: >
-        CPU time per prompt token that the vLLM frontend spends tokenizing a Kimi-K2.5 prompt before the
+        ASSUMED: A MEASUREMENT ON ANOTHER HOST, TRANSFERRED. CPU time per prompt token that the serving frontend spends tokenizing a Kimi-K2.5 prompt before the
         engine can schedule it. Measured at 8,192 prompt tokens on the Apple M5 Max of the analysis
         workstation (18 cores, one Python thread), NOT on a serving node: the part and host-CPU scope
         above is where the value is applied, not where it was measured (the schema has no field for
@@ -333,12 +305,12 @@ coefficients:
         than this one, so the rate on a serving node is at or above this value (expected 1.5 to 2 times
         for x86 server parts; not measured). Random vocabulary ids decoded to text tokenize at a rate that
         may differ from real prompts; the benchmark's prompts are of this kind. The chat-template render and the request JSON
-        parse measured 0.03 to 0.16 ms and 0.1 ms and are not charged here. The pinned vLLM tokenizes on one
-        renderer thread, so prompts that arrive together are tokenized one after another; this entry
-        prices one prompt's tokenization, and the queue behind it is the simulator's. PENDING (M3 item):
+        parse measured 0.03 to 0.16 ms and 0.1 ms and are not charged here. This entry prices one
+        prompt's tokenization; whether prompts that arrive together queue for one tokenizer thread is the
+        engine's to state, and the queue is the simulator's. PENDING (M3 item):
         the same timing on the serving node's own CPU, which replaces this value. The generic
-        host_admission_per_token entry stays for every model not named here. The quantized variants named
-        in scope are taken to ship their base model's tokenizer (not separately timed). ci95 is not a
+        host_admission_per_token entry stays for every other tokenizer. The scope is the tokenizer file's
+        SHA-256 (the catalog's model.yaml pins it), so every checkpoint shipping this tokenizer is covered. ci95 is not a
         confidence interval of a fit: it is the 5th to 95th percentile of 31 repeated 8k encodes on this host, widened to the
         first run's median, so it states the run-to-run spread on one machine and nothing about another host.
   - host_admission_per_token_rust_frontend:

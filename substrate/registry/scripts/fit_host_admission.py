@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The vLLM admission delay: the median, over concurrency-1 fit-role points with 1,024-token prompts, of the client's mean TTFT less
-BLIS's priced TTFT with host_admission_per_request taken as ~0 for vLLM's host code.
+"""The admission delay of one engine-path code identity: the median, over concurrency-1 fit-role points with 1,024-token prompts, of the client's mean TTFT less
+BLIS's priced TTFT with host_admission_per_request taken as ~0 for that identity.
 
-    python scripts/fit_vllm_admission.py            # prints the median and its bootstrap interval
+    python scripts/fit_host_admission.py             # prints the median and its bootstrap interval
 
 At concurrency 1 nothing queues, so what the client sees beyond the priced prefill step and first decode step is the request's admission cost
 (and the client's own HTTP and streaming time). The residuals are recorded here, one per InferenceX fit-role point (FIT and LEGACY-FIT-SIDE of

@@ -281,8 +281,10 @@ def test_a_model_scoped_entry_never_shadows_a_part_wide_one():
     for i, (setname, name, body) in enumerate(ENTRIES):
         scope = body.get("scope") or {}
         for hw in scope.get("hardware", []):
-            if "model" in scope:
-                scoped.append((setname, name, hw, scope["model"], i))
+            # A tokenizer-scoped entry is scoped to the checkpoints that ship that tokenizer, as narrow a claim
+            # as a model scope (coefficient.Scope.Tokenizer).
+            if "model" in scope or "tokenizer" in scope:
+                scoped.append((setname, name, hw, scope.get("model") or scope["tokenizer"], i))
             else:
                 partwide.setdefault((name, hw), []).append((setname, i))
     clashes = [s[:4] for s in scoped
@@ -304,7 +306,7 @@ def test_every_name_resolves_to_one_entry_per_part_model_and_method():
     clashes = []
     for setname, name, body in ENTRIES:
         scope = body.get("scope") or {}
-        models = scope.get("model") or [None]
+        models = scope.get("model") or [("tokenizer", t) for t in scope.get("tokenizer") or []] or [None]
         # An engine's lookup finds the entries that list its CodeID, so an entry for one engine's code
         # does not clash with one for the other's (code_ids; M3.2 Table W row 6).
         for eng in _engines_of(body):
@@ -658,7 +660,7 @@ def test_hardware_independent_sets_cover_every_catalog_part():
         if setname not in ("cost-model-host-overheads.yaml", "cost-model-memory.yaml"):
             continue
         scope = body.get("scope") or {}
-        models = tuple(scope.get("model") or ())
+        models = tuple(scope.get("model") or ()) + tuple("tokenizer:" + t for t in scope.get("tokenizer") or ())
         # `host_*` in cost-model-host-overheads only. `host_link_bandwidth` lives in
         # cost-model-primitives and is a genuinely PER-PART figure -- NVIDIA's descriptor
         # states a different PCIe or NVLink-C2C rate per platform -- so it is scoped to
@@ -1045,7 +1047,8 @@ def test_the_h100_host_link_is_the_cpu_tier_fit_not_a_second_number():
 # states CUDA_LAUNCH_BLOCKING=1, calibrated on one deployment and not held out. It stands in for a general
 # per-launch blocking rate that one deployment cannot identify (it also carries that run's eager dispatch cost);
 # a second deployment that states the variable lowers this back.
-MAX_SINGLE_MODEL_ENTRIES = 76
+# Lowered by one, 76 -> 75: gpt-oss-120b's frontend tokenizer rate is keyed by its tokenizer, not its model.
+MAX_SINGLE_MODEL_ENTRIES = 75
 
 
 def single_model_entries(entries):
@@ -1124,7 +1127,7 @@ def test_fitted_entries_without_an_evidence_record_only_go_down(field):
     assert len(missing) <= MAX_FITTED_WITHOUT[field], (
         f"{len(missing)} measured or calibrated entries state no {field}, above the "
         f"{MAX_FITTED_WITHOUT[field]} committed. A new fitted entry records {field}.")
-    assert len(FITTED) == 1033, f"{len(FITTED)} fitted entries; update the ratchets with it"
+    assert len(FITTED) == 1029, f"{len(FITTED)} fitted entries; update the ratchets with it"
 
 
 def fitted_without(field, entries):

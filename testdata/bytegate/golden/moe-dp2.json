@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "34ac30e885033977e37b6bfaa24fa86595e5804a276508ba9aedc8ad0ffe19fb",
-      "combined_hash": "34ac30e885033977e37b6bfaa24fa86595e5804a276508ba9aedc8ad0ffe19fb"
+      "hash": "957510d7f5a2d262a131a731c47fcee9ba01dfe06005a9a6cdc10b00ffe11461",
+      "combined_hash": "957510d7f5a2d262a131a731c47fcee9ba01dfe06005a9a6cdc10b00ffe11461"
     },
     "registry": {
       "source": "path",
-      "hash": "a3f2761dad69a7e7cc2ef0e69fef31ccc9dcf306326023ebb7a87c20543e220b",
-      "combined_hash": "a3f2761dad69a7e7cc2ef0e69fef31ccc9dcf306326023ebb7a87c20543e220b"
+      "hash": "1beb541c4e33548da217bef049ac4290df3ad532a53212138fbbad877635bec8",
+      "combined_hash": "1beb541c4e33548da217bef049ac4290df3ad532a53212138fbbad877635bec8"
     },
     "released_data": false,
     "build": "unreleased"
@@ -404,7 +404,7 @@
       {
         "set": "cost-model-host-overheads",
         "name": "host_admission_per_token",
-        "method": "measured",
+        "method": "assumed",
         "scope": {
           "hardware": [
             "a100-80",
@@ -418,13 +418,12 @@
             "l40s",
             "rtx6000pro-server"
           ],
-          "model": [
-            "minimax-m2.5",
-            "minimax-m2.5-nvfp4"
-          ],
           "host_cpu": [
             "x86",
             "grace"
+          ],
+          "tokenizer": [
+            "757622126525aeeb131756849d93298070ff3f0319c455ec8c5bb0f6b1cebbe8"
           ]
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
@@ -433,18 +432,10 @@
           "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
         ],
         "kernel_match": "unkeyed",
-        "fit_range": [
-          {
-            "dim": "context_tokens",
-            "low": 1046,
-            "high": 8366
-          }
-        ],
         "ci95": [
           1.18,
           1.44
-        ],
-        "extrapolated": true
+        ]
       },
       {
         "set": "cost-model-host-overheads",
@@ -2160,7 +2151,7 @@
           "trtllm_gen_prefill_lane = pooled: the trtllm-gen prefill pair cannot be shown valid for the prefill implementation reported (no implementation reported for attention.prefill): attention_prefill_floor_trtllm_gen_kv_bf16 states no kernel implementation it is valid for (kernel_impls), so it applies to every build of the kernel and nothing shows it was measured on, or moved to, the one the engine runs; attention_prefill_floor_trtllm_gen_kv_fp8 states no kernel implementation it is valid for (kernel_impls), so it applies to every build of the kernel and nothing shows it was measured on, or moved to, the one the engine runs. Needed: the code hash of the trtllm-gen prefill kernel of the engine's FlashInfer pin, which an engine release's kernel_impls.json would publish (inference-sim/inference-sim#2466), stated on the entries and reported by the engine as the implementation of attention.prefill. The part's pooled pair prices the prefill."
         ],
         "evidence_source": "kernel",
-        "evidenced": 126,
+        "evidenced": 125,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -2518,6 +2509,17 @@
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
+            "Name": "host_admission_per_token",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: b200",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
             "Name": "host_completion",
             "Primitive": "",
             "Running": "",
@@ -2609,9 +2611,9 @@
           }
         },
         "method_counts": {
-          "assumed": 50,
+          "assumed": 51,
           "calibrated": 1,
-          "measured": 111,
+          "measured": 110,
           "not_charged": 1,
           "transferred": 4,
           "vendor_spec": 14
