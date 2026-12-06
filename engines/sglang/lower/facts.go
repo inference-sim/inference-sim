@@ -93,6 +93,10 @@ type archFacts struct {
 	scaleElements int
 	// textOnlyMultimodal is a checkpoint whose class is multimodal while its configuration has no vision tower.
 	textOnlyMultimodal bool
+	// nestedHidden is an architecture whose configuration class keeps hidden_size in its text_config
+	// alone, so hf_config.hidden_size, which the resolution reads, is None (the oracle's model_facts for
+	// every Qwen3.5 case; Qwen3_5MoeConfig states no top-level hidden_size).
+	nestedHidden bool
 	// compressedKV is an architecture SGLang runs on its compressed-KV attention path
 	// (configs/model_config.py uses_compressed_kv_attention): attention_arch is MHA there, whatever
 	// the graph's attention nodes are called.
@@ -129,7 +133,7 @@ var archTable = map[string]archFacts{
 	"MiniMaxM2ForCausalLM": {modelType: "minimax_m2", fp8Block: []int{128, 128},
 		modelOptNotLowered: "a ModelOpt FP4 checkpoint of MiniMaxM2ForCausalLM (its routed TRT-LLM NVFP4 experts)"},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
-	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128},
+	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128}, nestedHidden: true,
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
 }
 
@@ -151,6 +155,9 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		Architecture: cmp.Or(t.translatedTo, arch), ModelType: t.modelType, TextModelType: cmp.Or(t.textModelType, t.modelType),
 		AttentionArch: "MHA", IsDeepseekDSA: t.dsa, DSAIndexKpool: t.dsaIndexKpool,
 		HasAsymmetricKV: t.asymmetricKV, HiddenSize: &hidden,
+	}
+	if t.nestedHidden {
+		f.HiddenSize = nil
 	}
 	if t.textOnlyMultimodal {
 		f.IsMultimodal = true
@@ -223,7 +230,62 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	default:
 		return config.ModelFacts{}, &NotLowered{Name: "weight format " + string(g.Global.WeightDType), Issue: issueLower}
 	}
+	if m, algos, ok := modeloptQuant(g); ok {
+		f.QuantMethod, f.MixedPrecisionMoEQuantAlgos = &m, algos
+	} else if f.QuantMethod == nil && g.Global.QuantMethod != "" {
+		// Any other declared method is hf_config.quantization_config.quant_method as the checkpoint
+		// states it, which is what the resolution reads (run_serverargs.py model_facts).
+		m := g.Global.QuantMethod
+		f.QuantMethod = &m
+	}
 	return f, nil
+}
+
+// modeloptQuant is the quant_method SGLang's ModelConfig gives a ModelOpt checkpoint, and the expert
+// layers' algorithms it reads from a MIXED_PRECISION one. _parse_quant_hf_config rewrites a ModelOpt
+// block's method from its quant_algo (_parse_modelopt_quant_config, configs/model_config.py:2107-2140@
+// c4af57ff): an FP4 algorithm is modelopt_fp4, FP8 is modelopt_fp8, and MIXED_PRECISION with an NVFP4
+// layer is modelopt_mixed; _mixed_precision_moe_quant_algos (arg_groups/model_overrides/qwen3_moe.py:
+// 20-29) collects the algorithms of the *.experts layers. The graph states the block's method
+// (quant_method) and each node's stored format, which is what the algorithm quantizes the weights to:
+// nvfp4 for NVFP4, fp8 for FP8. A checkpoint that states no quantization_config in its config.json
+// (its ModelOpt block is in hf_quant_config.json, which SGLang reads only when config.json has none)
+// carries no quant_method in its graph and is left as it is. Limit: the stored format does not tell
+// NVFP4 from W4A16_NVFP4, whose weights are also nvfp4; a W4A16 expert layer would be read as NVFP4.
+func modeloptQuant(g *model.Graph) (method string, expertAlgos []string, ok bool) {
+	var formats, expert = map[model.DType]bool{}, map[model.DType]bool{}
+	g.EachNode(func(_ string, n model.Node) {
+		if n.WeightDType == "" {
+			return
+		}
+		formats[n.WeightDType] = true
+		if n.Op == model.OpGroupedGEMM && n.Role == "experts" {
+			expert[n.WeightDType] = true
+		}
+	})
+	switch g.Global.QuantMethod {
+	case "modelopt":
+		switch {
+		case formats[model.DTypeNVFP4]:
+			return "modelopt_fp4", nil, true
+		case formats[model.DTypeFP8]:
+			return "modelopt_fp8", nil, true
+		}
+		// A block that states no algorithm SGLang knows keeps its method (the parse returns None).
+		return "modelopt", nil, true
+	case "modelopt_mixed":
+		algo := map[model.DType]string{model.DTypeNVFP4: "NVFP4", model.DTypeFP8: "FP8"}
+		for d := range expert {
+			if a, quantized := algo[d]; quantized {
+				expertAlgos = append(expertAlgos, a)
+			}
+		}
+		slices.Sort(expertAlgos)
+		if formats[model.DTypeNVFP4] {
+			return "modelopt_mixed", expertAlgos, true
+		}
+	}
+	return "", nil, false
 }
 
 // int4Group32 is is_kimi_k2_k25_thinking_int4 of _deepseek_moe_quant_resolution (overrides.py:959-965): a
