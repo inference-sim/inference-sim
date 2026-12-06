@@ -417,3 +417,23 @@ func TestAStepLargerThanThePoolIsPricedAtTheBatchThePoolHolds(t *testing.T) {
 		t.Errorf("price %g, want that of the batch the pool holds (about 90 requests)", got)
 	}
 }
+
+// The pricer asks the engine at decode batches above the mean; a batch above what the engine runs at once is priced as the batch
+// it runs, not refused.
+func TestADecodeBatchAboveWhatTheEngineRunsIsPricedAtWhatItRuns(t *testing.T) {
+	ask := func(decoding, ctx, prompts, ptoks, prior int) (float64, error) {
+		if decoding > 128 {
+			return 0, errors.New("the engine does not bring that many requests into decode")
+		}
+		return 0.01 + 1e-5*float64(decoding), nil
+	}
+	p := NewEnginePricer(ask)
+	p.MaxDec = 127.9
+	got := p.Seconds(StepShape{NDec: 125.8, DecTokens: 125.8, CtxDecSum: 125.8 * 1000, NPre: 1, PreTokens: 512, PreCtxSum: 512 * 256})
+	if p.Err() != nil {
+		t.Fatalf("a mean batch of 125.8 requests priced through nodes above the 128 the engine runs was refused: %v", p.Err())
+	}
+	if !(got > 0.01 && got < 0.0129) {
+		t.Errorf("price %g", got)
+	}
+}

@@ -197,6 +197,9 @@ type EnginePricer struct {
 	// Pool is the engine's KV pool in tokens (0 for none stated): a step that would hold more tokens than the pool allows is the
 	// step of the batch the pool does hold, as the engine itself runs a KV-bound loop, so it is priced at that batch.
 	Pool float64
+	// MaxDec is the most decoding requests the engine runs at once (0 for none stated): the pricer asks the engine at nodes of the
+	// decode batch above the mean, and a node above what the engine admits is the step of the batch it does admit.
+	MaxDec float64
 	// Calls and Priced count the prices asked for and the engine's prices made.
 	Calls, Priced int
 }
@@ -331,6 +334,9 @@ func nodeAround(n int, per float64) (lo, hi int) {
 
 // ask is the engine's price of one whole shape, asked once.
 func (p *EnginePricer) ask(n, ctx, prompts, ptoks, prior int) float64 {
+	if p.MaxDec >= 1 && n > int(math.Ceil(p.MaxDec)) {
+		n = int(math.Ceil(p.MaxDec))
+	}
 	if p.Pool > 0 {
 		if need := float64(n*ctx + prompts*(prior+ptoks)); need > 0.9*p.Pool {
 			f := 0.9 * p.Pool / need
