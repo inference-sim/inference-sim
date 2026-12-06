@@ -207,7 +207,11 @@ func (l Load) times(p Pricer, m float64) (dec, mix, c, passes float64) {
 	ctx := l.PromptMean + l.Cached + l.OutputMean/2
 	c, passes = l.chunk(m)
 	d := StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx}
-	dec = p.Seconds(d)
+	if l.OutputMean > 1 { // a request that samples only its first token never decodes: there is no decode-only step
+		dec = p.Seconds(d)
+	} else {
+		d = StepShape{}
+	}
 	if l.NoMix {
 		d = StepShape{}
 	}
@@ -245,6 +249,9 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 	if l.NoMix { // a prefill step is a step of its own between a request's decode steps
 		phi = m * passes / D
 		ts = (dec + phi*mix) * (1 + kappa)
+	}
+	if l.OutputMean <= 1 { // no request decodes (each samples only its first token): every step is a chunk step
+		phi, ts = 1, mix*(1+kappa)
 	}
 	bound := math.Max(l.runningBound(s), 1)
 	if l.Ablate.NoStation {
