@@ -1481,6 +1481,7 @@ glm-5.3-nvfp4	layer:mtp_moe	GEMM	qkv_a_proj	0	replicated
 glm-5.3-nvfp4	layer:mtp_moe	GEMM	router	0	replicated	
 glm-5.3-nvfp4	layer:mtp_moe	GEMM	shared_down	0	row	
 glm-5.3-nvfp4	layer:mtp_moe	GEMM	shared_gate_up	0	column	
+gpt-oss-120b	embedding	AllReduce	embed_out	0		tensor_parallel
 gpt-oss-120b	layer:full_moe	All2All	moe_dispatch_combine	0		expert_parallel
 gpt-oss-120b	layer:full_moe	AllReduce	attn_out	0		tensor_parallel
 gpt-oss-120b	layer:full_moe	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe

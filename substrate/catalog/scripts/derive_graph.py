@@ -3537,6 +3537,25 @@ def handler_opt(cfg, raw, model):
     return kinds, {"pattern": ["opt_layer"], "repeat": layers}, extras
 
 
+def handler_gpt_oss(cfg, raw, model):
+    """GPT-OSS: the MoE handler's layers plus the token embedding.
+
+    The embedding is a VocabParallelEmbedding (models/gpt_oss.py:664-669@c4af57ff): each rank looks up
+    its vocabulary shard and the partial rows are all-reduced. The checkpoint stores it at the base
+    width (bf16 [201088, 2880]); the MXFP4 block covers the experts only. The graph states it so that
+    an EAGLE3 head, which reads the target's table (aliases `embedding.embed_tokens`), names a node
+    of this graph, and so that the lookup and its reduction are priced as the engine runs them.
+    """
+    kinds, sequence = handler_moe(cfg, raw, model)
+    vocab = int(require(cfg, "vocab_size", model))
+    hidden = int(require(cfg, "hidden_size", model))
+    row = hidden * DTYPE_WIDTHS[base_dtype(cfg, raw, model)]
+    return kinds, sequence, {"embedding": [
+        {"op": "Gather", "role": "embed_tokens", "rows": vocab, "row_bytes": row,
+         "rows_per_token": 1, "out_bytes_per_token": row, "shard": "rows"},
+        collective("AllReduce", "embed_out")]}
+
+
 def handler_minimax_m2(cfg, raw, model):
     """MiniMax-M2: GQA attention plus a routed expert layer on every layer.
 
@@ -9539,7 +9558,7 @@ HANDLERS = {
     "InklingForConditionalGeneration": handler_moe,
     "Inkling2ForConditionalGeneration": handler_inkling2,
     "PixtralForConditionalGeneration": handler_mistral_large4,
-    "GptOssForCausalLM": handler_moe,
+    "GptOssForCausalLM": handler_gpt_oss,
     "MiniMaxM2ForCausalLM": handler_minimax_m2,
     "MiniMaxM3SparseForCausalLM": handler_minimax_m3,
     "MiniMaxM3SparseForConditionalGeneration": handler_minimax_m3,
