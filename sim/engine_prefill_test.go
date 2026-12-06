@@ -268,3 +268,27 @@ func TestStepPriceKeepsEarlyDecodersDecodingWhileTheLaterOnesPrefill(t *testing.
 type sglangPricer100 struct{}
 
 func (sglangPricer100) StepTime(engine.Batch) engine.Duration { return 100 }
+
+// A cache holds a prefix in whole blocks, so a prompt asked after a prior context that ends inside a
+// block prefills the rest of that block too: the engine schedules more prompt tokens than asked. The
+// pricer measures what the engine computes of such a prompt on a lone request and prices the step the
+// scheduler forms, rather than refusing it as a prefix the cache does not hold.
+func TestStepPricerPricesAPromptWhosePrefixEndsInsideABlock(t *testing.T) {
+	const base, perTok, perCtx = 2000.0, 20.0, 3.0
+	e := pricedEngineOf(t, "block_size: 512\nmax_num_seqs: 12\nmax_num_batched_tokens: 2048\nmax_model_len: 8192\nnum_gpu_blocks: 200"+
+		"\nuse_v2_model_runner: false\nasync_scheduling: true\npipeline_parallel_size: 1\n", ctxPriced{base, perTok, perCtx})
+	sp, err := NewStepPricer(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 3 prompt tokens after 1,000 cached: the cache holds 512 (one whole block), so the step prefills
+	// the other 488 and the 3 asked.
+	s, err := sp.StepSecondsPacked(4, 300, 1, 3, 1000)
+	if err != nil {
+		t.Fatalf("a prompt whose prefix ends inside a block was refused: %v", err)
+	}
+	us := s * 1e6
+	if lo := base + perTok*float64(4+491); us < lo {
+		t.Errorf("the step is priced at %.0f us, below the %.0f us of the tokens the engine prefills", us, lo)
+	}
+}

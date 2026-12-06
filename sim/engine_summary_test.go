@@ -219,8 +219,13 @@ func (p tokenPriced) StepTime(b engine.Batch) engine.Duration {
 
 func pricedEngine(t *testing.T, blocks int, p vllm.Pricer) *vllm.Engine {
 	t.Helper()
-	src := "block_size: 16\nmax_num_seqs: 12\nmax_num_batched_tokens: 512\nmax_model_len: 512\nnum_gpu_blocks: " + itoa(blocks) +
-		"\nuse_v2_model_runner: false\nasync_scheduling: true\npipeline_parallel_size: 1\n"
+	return pricedEngineOf(t, "block_size: 16\nmax_num_seqs: 12\nmax_num_batched_tokens: 512\nmax_model_len: 512\nnum_gpu_blocks: "+itoa(blocks)+
+		"\nuse_v2_model_runner: false\nasync_scheduling: true\npipeline_parallel_size: 1\n", p)
+}
+
+// pricedEngineOf is a vLLM engine of the configuration src, priced by p.
+func pricedEngineOf(t *testing.T, src string, p vllm.Pricer) *vllm.Engine {
+	t.Helper()
 	var n yaml.Node
 	if err := yaml.Unmarshal([]byte(src), &n); err != nil {
 		t.Fatal(err)
