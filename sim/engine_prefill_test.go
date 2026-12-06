@@ -2,6 +2,7 @@ package sim
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
@@ -231,5 +232,18 @@ func TestAShapePricedEnginePricesByShapeAlone(t *testing.T) {
 	b := engine.Batch{Reqs: []engine.Scheduled{{ID: "q", Tokens: 64, Computed: 0, PromptLen: 64}, {ID: "p", Tokens: 1, Computed: 99, PromptLen: 96}}}
 	if e.StepTime(a) != e.StepTime(b) {
 		t.Errorf("the same shapes under other ids and order price %d and %d", e.StepTime(a), e.StepTime(b))
+	}
+}
+
+// A step that holds more tokens than the pool is refused at once, naming the pool, instead of after the twin has spent its probe
+// budget trying to bring the requests into decode.
+func TestStepPriceRefusesAStepLargerThanThePoolAtOnce(t *testing.T) {
+	sp, err := NewStepPricer(sglangEngine(t, 2000, 16, 100))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = sp.StepSecondsPacked(8, 500, 0, 0, 0)
+	if err == nil || !strings.Contains(err.Error(), "KV pool") {
+		t.Fatalf("8 requests at a context of 500 in a pool of 2000 tokens: %v, want a refusal naming the KV pool", err)
 	}
 }

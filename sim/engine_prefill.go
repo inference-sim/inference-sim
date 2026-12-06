@@ -198,6 +198,14 @@ func (p *stepPricer) StepSecondsPacked(decoding, decodeContext, prompts, promptT
 	if err != nil {
 		return 0, err
 	}
+	// A step that holds more tokens than the engine's KV pool cannot be formed: the twin would spend its probe budget bringing
+	// the requests into decode before it said so.
+	if s := twin.Snapshot(); s.KVBlocksTotal > 0 && s.KVBlockSize > 0 {
+		pool := float64(s.KVBlocksTotal) * float64(s.KVBlockSize)
+		if need := float64(decoding*decodeContext + prompts*(priorContext+promptTokens)); need > 0.95*pool {
+			return 0, fmt.Errorf("a step of %d decoding requests at a context of %d with %d prompts holds %.0f tokens, more than the KV pool of %.0f tokens allows", decoding, decodeContext, prompts, need, pool)
+		}
+	}
 	rec := &recorder{Engine: twin}
 	d := NewEngineDriver(rec, EngineDriverConfig{Horizon: 1 << 60})
 	dec := map[string]bool{}
