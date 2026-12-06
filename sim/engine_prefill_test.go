@@ -247,3 +247,24 @@ func TestStepPriceRefusesAStepLargerThanThePoolAtOnce(t *testing.T) {
 		t.Fatalf("8 requests at a context of 500 in a pool of 2000 tokens: %v, want a refusal naming the KV pool", err)
 	}
 }
+
+// The decoding requests a step price is read with are prefilled one after another, and the first must not finish before the last is
+// in decode: a regression guard on a small chunk and a long context (the case that failed is a vLLM data-parallel group of 128
+// requests at a context of 8704 prefilled 512 tokens a step, vLLM CI id 60610256679852178, which now takes the reduced form).
+func TestStepPriceKeepsEarlyDecodersDecodingWhileTheLaterOnesPrefill(t *testing.T) {
+	chunk := 16
+	cfg := sglangConfig(200000, 16)
+	cfg.ChunkedPrefillSize, cfg.MaxPrefillTokens = &chunk, 16
+	cfg.MaxContextLen, cfg.MaxReqLen, cfg.MaxReqInputLen = 8192, 8192, 8192
+	sp, err := NewStepPricer(sglangPricedEngine(t, cfg, sglangPricer100{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sp.StepSecondsPacked(8, 1000, 0, 0, 0); err != nil {
+		t.Fatalf("eight requests decoding at a context of 1000 with a chunk of 16 tokens: %v", err)
+	}
+}
+
+type sglangPricer100 struct{}
+
+func (sglangPricer100) StepTime(engine.Batch) engine.Duration { return 100 }

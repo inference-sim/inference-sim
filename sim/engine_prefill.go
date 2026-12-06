@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
@@ -184,6 +185,20 @@ func (p *stepPricer) StepSeconds(decoding, decodeContext, prefillTokens, prefill
 
 // StepSecondsPacked implements engine.StepPricer.
 func (p *stepPricer) StepSecondsPacked(decoding, decodeContext, prompts, promptTokens, priorContext int) (float64, error) {
+	// The decoding requests are prefilled one after another before the last is in decode, so the first must not finish meanwhile:
+	// a long context prefilled in small chunks keeps them waiting as many steps as its tokens take, which the output they are given
+	// must outlast. It starts at what a chunk of 512 tokens needs and grows when the twin says the requests did not stay.
+	out := 256 + min(decoding*decodeContext/512, max(decodeContext/2, 0))
+	for {
+		v, err := p.stepSecondsPacked(decoding, decodeContext, prompts, promptTokens, priorContext, out)
+		if err == nil || out >= 1<<17 || !strings.Contains(err.Error(), "into decode") {
+			return v, err
+		}
+		out *= 8
+	}
+}
+
+func (p *stepPricer) stepSecondsPacked(decoding, decodeContext, prompts, promptTokens, priorContext, decodeOut int) (float64, error) {
 	prefillContext, prefillTokens := priorContext, promptTokens
 	if decoding < 0 || decodeContext < 0 || prompts < 0 || promptTokens < 0 || priorContext < 0 || (prompts == 0) != (promptTokens == 0) {
 		return 0, errors.New("a step shape has a negative count, or prompts without tokens")
@@ -261,7 +276,7 @@ func (p *stepPricer) StepSecondsPacked(decoding, decodeContext, prompts, promptT
 	for i := 0; i < decoding; i++ {
 		id := fmt.Sprintf("decode-%d", i)
 		dec[id] = true
-		d.InjectArrival(mk(id, i, i, 0, max(decodeContext-decodeWarmup, 16), 256))
+		d.InjectArrival(mk(id, i, i, 0, max(decodeContext-decodeWarmup, 16), decodeOut))
 	}
 	if err := run(func() bool { return emitting >= decoding && twin.Snapshot().Running >= decoding }, fmt.Sprintf("bring %d requests into decode", decoding)); err != nil {
 		return 0, err
