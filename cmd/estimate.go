@@ -922,8 +922,13 @@ func (a *reducedAnswer) timeoutRisk() string {
 		return ""
 	}
 	st := a.res.State
-	e2e := a.res.TTFTP90 + st.Decodes*st.Step + a.load.CompletionHost
-	if e2e > 0.5*float64(requestTimeoutSecs) {
+	e2e, share := a.res.TTFTP90+st.Decodes*st.Step+a.load.CompletionHost, 0.5
+	if a.load.Lockstep && a.res.TTFTMax > 0 {
+		// A loop in lockstep has no spread beyond its wave: its slowest request is the wave's last, and it times out only if
+		// that one's time in the system passes the deadline.
+		e2e, share = a.res.TTFTMax+st.Decodes*st.Step+a.load.CompletionHost, 0.9
+	}
+	if e2e > share*float64(requestTimeoutSecs) {
 		return fmt.Sprintf("requests that approach the %d s deadline", requestTimeoutSecs)
 	}
 	return ""
