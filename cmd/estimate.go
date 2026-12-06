@@ -736,9 +736,13 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		grid, tok = w.budgetGrid[0], w.budgetGrid[1]
 	} else {
 		for _, m := range gridOf(maxM, 12) {
-			// Only the clients that are not decoding can be waiting: with fewer of them than prompts to fill the
+			// In a data-parallel group only the clients that are not decoding can be waiting: with fewer of them than prompts to fill the
 			// budget the budget is what they take (a group's ranks cut each prompt to the rank's own chunk).
-			n, perr := rule.PrefillTokens(m, waiting[:max(min(len(waiting), w.clients-m), 1)])
+			wait := waiting
+			if _, group := drv.Engine().(engine.RankObserver); group {
+				wait = waiting[:max(min(len(waiting), w.clients-m), 1)]
+			}
+			n, perr := rule.PrefillTokens(m, wait)
 			if perr != nil {
 				return nil, "an engine whose prefill rule cannot be read: " + perr.Error()
 			}
