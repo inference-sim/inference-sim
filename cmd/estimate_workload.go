@@ -54,37 +54,37 @@ func recordedArrivals(tr *workload.TraceV2) (*openArrivals, string) {
 
 // sessionsAsClosedLoop reads a closed-loop replay with no session pool as a closed loop: each session
 // sends its next round when the last completes, so when no round waits after the one before (its
-// recorded gap is zero and it states no think time), every session starts at the same instant and the
-// rounds carry absolute prompts, the sessions are a closed loop of as many clients, each request its
-// own. It returns the clients, or why the replay is not such a loop.
-func sessionsAsClosedLoop(tr *workload.TraceV2) (int, string) {
+// recorded gap is zero and it states no think time) and the rounds carry absolute prompts, the
+// sessions are a closed loop of as many clients, each request its own. Sessions that start at
+// different times are a loop that ramps up: it returns the clients, the mean start after the first
+// session's, or why the replay is not such a loop.
+func sessionsAsClosedLoop(tr *workload.TraceV2) (int, float64, string) {
 	if tr.Header.SessionContextGrowth == "accumulate" {
-		return 0, "sessions whose rounds accumulate their context"
+		return 0, 0, "sessions whose rounds accumulate their context"
 	}
 	first := map[string]int64{}
-	var start int64
-	for i, r := range tr.Records {
+	earliest := int64(math.MaxInt64)
+	for _, r := range tr.Records {
 		switch {
 		case r.SessionID == "":
-			return 0, "records outside a session, sent at their recorded times"
+			return 0, 0, "records outside a session, sent at their recorded times"
 		case r.ThinkTimeUs != nil && *r.ThinkTimeUs > 0:
-			return 0, "sessions replayed with their own think times"
-		}
-		if i == 0 {
-			start = r.ArrivalTimeUs
+			return 0, 0, "sessions replayed with their own think times"
 		}
 		if t, ok := first[r.SessionID]; ok {
 			if r.ArrivalTimeUs != t {
-				return 0, "sessions replayed with their own think times"
+				return 0, 0, "sessions replayed with their own think times"
 			}
 			continue
 		}
-		if r.ArrivalTimeUs != start {
-			return 0, "sessions that start at different times"
-		}
 		first[r.SessionID] = r.ArrivalTimeUs
+		earliest = min(earliest, r.ArrivalTimeUs)
 	}
-	return len(first), ""
+	var sum float64
+	for _, t := range first {
+		sum += float64(t - earliest)
+	}
+	return len(first), sum / float64(max(len(first), 1)) / 1e6, ""
 }
 
 // generatedOpenLoop reduces a generated workload whose clients send at a rate to an open loop: the
@@ -167,14 +167,14 @@ func (d deployFacts) openSide(w *reducedWorkload, hf sim.HostFacts) (estimate.Op
 }
 
 // deadlineRisk names why the answer may be wrong because a trace's recorded deadlines would cut
-// requests short, which the reduced form does not model: a request's time in the system nears the
-// shortest deadline (the same margin timeoutRisk keeps from the run's timeout).
+// requests short, which the reduced form does not model: a slow request's time in the system (its
+// 99th-percentile first token and its decode) nears the shortest deadline.
 func (a *reducedAnswer) deadlineRisk() string {
 	if a.w.deadline <= 0 {
 		return ""
 	}
 	st := a.res.State
-	if e2e := a.res.TTFTP99 + st.Decodes*st.Step + a.load.CompletionHost; e2e > 0.5*a.w.deadline {
+	if e2e := a.res.TTFTP99 + st.Decodes*st.Step + a.load.CompletionHost; e2e > 0.9*a.w.deadline {
 		return "requests that approach their recorded deadlines"
 	}
 	return ""

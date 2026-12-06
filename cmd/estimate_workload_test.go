@@ -59,7 +59,10 @@ func TestEstimateAnswersAnOpenLoopByTheReducedForm(t *testing.T) {
 
 // writeSessionTrace writes s sessions of r rounds each, every round recorded at time zero (no round
 // waits after the one before), with absolute prompts.
-func writeSessionTrace(t *testing.T, s, r int) (header, data string) {
+func writeSessionTrace(t *testing.T, s, r int) (header, data string) { return writeStaggeredSessionTrace(t, s, r, 0) }
+
+// writeStaggeredSessionTrace is writeSessionTrace with session i starting at i x stagger microseconds.
+func writeStaggeredSessionTrace(t *testing.T, s, r int, stagger int64) (header, data string) {
 	t.Helper()
 	dir := t.TempDir()
 	var b strings.Builder
@@ -68,7 +71,7 @@ func writeSessionTrace(t *testing.T, s, r int) (header, data string) {
 	id := 0
 	for i := 0; i < s; i++ {
 		for k := 0; k < r; k++ {
-			fmt.Fprintf(&b, "%d,bench,,,s%d,%d,,0,true,512,64,0,0,0,0,0,,0,0,0,0,ok\n", id, i, k)
+			fmt.Fprintf(&b, "%d,bench,,,s%d,%d,,0,true,512,64,0,0,0,0,0,,0,%d,0,0,ok\n", id, i, k, int64(i)*stagger)
 			id++
 		}
 	}
@@ -100,5 +103,20 @@ func TestEstimateAnswersBackToBackSessionsAsAClosedLoop(t *testing.T) {
 	wantReducedNear(t, "under a horizon", hest, hrep, map[string]float64{"tpot_mean_ms": 0.10})
 	if a, b := float64(hrep.Requests.Completed), float64(hest.Requests.Completed); math.Abs(b/a-1) > 0.15 {
 		t.Errorf("under a horizon the estimate counts %g completed requests, replay %g", b, a)
+	}
+}
+
+// Sessions that start at different times (a ramp-up) and then send their rounds back to back are
+// the same closed loop, starting late on average by the mean start: the reduced form answers it, and
+// its throughput agrees with replay's, the ramp included in the window. Its time per token is the
+// steady form's: the staggered clients never fall back into step, which the steady form takes as
+// fully spread (within 20 percent here, where the cohort of clients in step would be 15 percent low).
+func TestEstimateAnswersARampedUpSessionLoop(t *testing.T) {
+	h, d := writeStaggeredSessionTrace(t, 8, 20, 400_000)
+	args := []string{"--scenario", estDenseScenario, "--trace-header", h, "--trace-data", d, "--session-mode", "closed-loop"}
+	rep, est := legResult(t, "replay", args), legResult(t, "estimate", args)
+	wantReducedNear(t, "ramped sessions", est, rep, map[string]float64{"output_tok_s": 0.10, "tpot_mean_ms": 0.20})
+	if st := est.Evaluator.Statistics; st["clients"] != 8 || st["requests"] != 160 {
+		t.Errorf("a client per session and a request per round: %v", st)
 	}
 }

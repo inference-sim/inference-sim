@@ -119,6 +119,11 @@ type reducedWorkload struct {
 	deadline float64
 	// agentic is an agentic replay's measured requests reduced to a law of prompts, nil for any other source.
 	agentic *agenticLaw
+	// noRunTimeout says the run's --timeout does not apply: a replay without the option keeps the trace's deadlines.
+	noRunTimeout bool
+	// rampMean is the mean time after the first session's start that a session of a closed loop starts
+	// (its ramp-up), seconds; zero when every session starts together.
+	rampMean float64
 	// probePrompt, when positive, is the prompt length the engine's prefill rule is read with in place of
 	// the mean prompt (the tokens a prompt prefills); budgetGrid is that rule's answers once read.
 	probePrompt float64
@@ -246,7 +251,8 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 	if why != "" {
 		return why
 	}
-	if why := a.timeoutRisk(); why != "" {
+	// A replay applies --timeout only when it is given (a trace's own deadlines otherwise, deadlineRisk).
+	if why := a.timeoutRisk(); why != "" && !w.noRunTimeout {
 		return why
 	}
 	if why := a.deadlineRisk(); why != "" {
@@ -255,9 +261,12 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 	// A horizon that ends the run first: the run counts the requests that complete by it, so the form
 	// answers the loop of those, the count scaled by the share of the predicted window the horizon
 	// leaves (a few rounds, as the window shrinks with the count).
+	// A loop that ramps up (its sessions starting at different times) runs, on average, the mean start
+	// longer, and its window opens at the first session's start.
+	ramped := false
 	for {
 		h := d.cs.Horizon()
-		end := a.start + a.res.Duration
+		end := a.start + a.res.Duration + w.rampMean
 		if h == math.MaxInt64 || float64(h)/1e6 >= end {
 			break
 		}
@@ -265,11 +274,15 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 			return "a horizon that ends the run before the form's predicted end"
 		}
 		// A closed loop whose clients all start together completes, by time t, about rate x t less half
-		// the clients (each client's k-th completion falls near k cycles, its phase within a cycle
-		// spread): the requests the horizon leaves are those.
-		left := float64(h)/1e6 - a.start
+		// the requests in service (each one's k-th completion falls near k service times, its phase
+		// spread; the clients waiting for a slot add none): the requests the horizon leaves are those.
+		left := float64(h)/1e6 - a.start - w.rampMean // a session that starts late completes for that much less
 		lam := float64(w.requests) / a.res.Duration
-		n := int(math.Floor(lam*left - float64(w.clients)/2))
+		inService := float64(w.clients)
+		if r := a.summary.Running; r > 0 {
+			inService = math.Min(inService, r)
+		}
+		n := int(math.Floor(lam*left - inService/2))
 		if n < 1 {
 			return "a horizon that ends the run before its first request completes"
 		}
@@ -287,7 +300,12 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 		if !a.res.Cohort || float64(h)/1e6 < a.start+a.res.Duration {
 			a.res.Duration = math.Max(left-0.5*a.res.Duration/float64(n), 0.5*left)
 		}
+		a.res.Duration += w.rampMean
+		ramped = true
 		break
+	}
+	if !ramped {
+		a.res.Duration += w.rampMean
 	}
 	d.emitReduced(a, ctx)
 	return ""
@@ -376,7 +394,7 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 		return nil, "a trace with no record"
 	}
 	phases := tr.Header.Phases
-	w := &reducedWorkload{generated: len(tr.Records)}
+	w := &reducedWorkload{generated: len(tr.Records), noRunTimeout: !s.cmd.Flags().Changed("timeout")}
 	last := ""
 	if len(phases) > 0 {
 		last = phases[len(phases)-1].Name
@@ -406,11 +424,11 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 		case replayConcurrentSessions <= 0:
 			// Every session sends its rounds one after another: a closed loop of the sessions when no
 			// round waits (no think time, every session starting together, absolute prompts).
-			c, why := sessionsAsClosedLoop(tr)
+			c, ramp, why := sessionsAsClosedLoop(tr)
 			if why != "" {
 				return nil, why
 			}
-			w.clients, rounds = c, true
+			w.clients, w.rampMean, rounds = c, ramp, true
 		default:
 			w.clients = replayConcurrentSessions
 		}
@@ -696,8 +714,10 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if !sum.ClosedForm && sum.PreemptionsPer == 0 && sum.Waiting <= 0.1*sum.Running && sum.Running+sum.Waiting >= 0.95*float64(w.clients) && sum.Running < float64(w.clients) {
 		sum.Running = float64(w.clients)
 	}
-	ld.Timeout = float64(requestTimeoutSecs)
-	ld.Identical = !abl.noSummary && w.open == nil && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0
+	if !w.noRunTimeout { // a replay without --timeout keeps the trace's deadlines
+		ld.Timeout = float64(requestTimeoutSecs)
+	}
+	ld.Identical = !abl.noSummary && w.open == nil && w.rampMean == 0 && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0
 	ld.Lockstep = ld.Identical && sum.Running >= float64(w.clients)*0.95
 	// The prompt tokens a step carries, and whether decoding requests ride in it, are the engine's
 	// own (engine.PrefillRule, read from its scheduler), asked on a grid of decode batches and
