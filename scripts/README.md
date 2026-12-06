@@ -4,6 +4,34 @@ Reproducible analysis scripts for BLIS. Each script runs `blis` end-to-end and
 emits a single CSV summary alongside per-run raw outputs, so anyone can
 re-validate a published claim without manually reconstructing the command set.
 
+## archon-build.sh: build archon-go at the pinned version
+
+Clones archon-go at a tag and builds it, so every caller reviews with the same archon version.
+Called by `.github/workflows/archon.yml`, `.github/workflows/pr-review.yml`,
+`.github/workflows/deliver-verify.yml` and `.github/workflows/deliver-implement.yml`, and
+referenced from `k8s/agents/values-agents.yaml` and `k8s/agents/values-pr-review.yaml`.
+Requires `git` and `go`.
+
+```bash
+ARCHON_BIN=$(scripts/archon-build.sh)          # version from .archon-version
+ARCHON_BIN=$(scripts/archon-build.sh v0.6.0)   # an explicit tag
+```
+
+| Input | Default | Meaning |
+|---|---|---|
+| `$1` | *(optional)* | archon-go tag to build (passed to `git clone --branch`). Wins over `.archon-version` when given. |
+| `.archon-version` | the repository root | read when no argument is given; whitespace is stripped |
+| `RUNNER_TEMP` | `/tmp` | parent of the build directory, `$RUNNER_TEMP/archon-build`, which is deleted and recreated on every run |
+
+**Stdout carries one line, the absolute path of the built binary; everything else goes to stderr**,
+including the `git clone` and `go build` output. Callers capture the path with
+`ARCHON_BIN=$(scripts/archon-build.sh)`, so any extra stdout line would end up inside
+`ARCHON_BIN` and break the next step. Add new output to stderr.
+
+Exits 0 after a successful build. Exits 1, with an `ERROR:` line on stderr, when no argument is
+given and `.archon-version` is missing; a failed clone or build also exits non-zero (`set -e`), and
+prints no path.
+
 ## archon-review.sh — `/archon-pr-review` review step
 
 Runs `archon-go pr-review` and composes the PR comment. Called by
