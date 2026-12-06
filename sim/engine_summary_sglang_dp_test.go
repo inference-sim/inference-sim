@@ -132,3 +132,30 @@ func TestSGLangDPPrefillRuleCutsEachRankToItsChunk(t *testing.T) {
 		t.Errorf("four 900-token prompts over 4 ranks: %d prompt tokens, want %d", got, 4*512)
 	}
 }
+
+// With one decoding request on each rank, a prompt waiting on each rank takes that rank's chunk, so the group's step carries
+// every rank's chunk.
+func TestSGLangDPPrefillRuleWithADecodePerRank(t *testing.T) {
+	g := sglangDPGroup(t, 4, sglang.BalanceRoundRobin, 100000, 16) // chunk 512 a rank
+	r, err := NewPrefillRule(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := prefillOf(t, r, 4, 900, 900, 900, 900); got < 4*500 {
+		t.Errorf("four 900-token prompts over 4 ranks that each decode one request: %d prompt tokens, want about %d", got, 4*512)
+	}
+}
+
+// A group is not read from a step formed before every rank has been handed its prompt: eight ranks that each decode one request and
+// each wait on a prompt carry every rank's chunk in the step the rule reports.
+func TestSGLangDPPrefillRuleSeesEveryRankWhenManyDecode(t *testing.T) {
+	g := sglangDPGroup(t, 8, sglang.BalanceRoundRobin, 100000, 16) // chunk 512 a rank
+	r, err := NewPrefillRule(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := []int{900, 900, 900, 900, 900, 900, 900, 900}
+	if got := prefillOf(t, r, 8, w...); got < 8*500 {
+		t.Errorf("eight 900-token prompts over 8 ranks that each decode one request: %d prompt tokens, want about %d", got, 8*512)
+	}
+}
