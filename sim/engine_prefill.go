@@ -235,9 +235,17 @@ func (p *stepPricer) StepSecondsPacked(decoding, decodeContext, prompts, promptT
 	if prefillTokens > 0 && prefillContext > 0 {
 		// A primer with the prefix of the prompt, finished before the decodes start, leaves its blocks in the
 		// engine's cache without ageing them.
-		d.InjectArrival(mk("primer", decoding, decoding, prefillContext, prefillContext, 1))
+		// A data-parallel group keeps a prefix cache on each rank, and deals the probes to the ranks: one primer a rank leaves the
+		// prefix on every one.
+		primers := 1
+		if ro, ok := twin.(engine.RankObserver); ok {
+			primers = ro.DPRanks()
+		}
+		for i := 0; i < primers; i++ {
+			d.InjectArrival(mk(fmt.Sprintf("primer-%d", i), decoding, decoding, prefillContext, prefillContext, 1))
+		}
 		done := d.Metrics.CompletedRequests
-		if err := run(func() bool { return d.Metrics.CompletedRequests > done }, "finish the primer that caches the prompt's prefix"); err != nil {
+		if err := run(func() bool { return d.Metrics.CompletedRequests >= done+primers }, "finish the primers that cache the prompt's prefix"); err != nil {
 			return 0, err
 		}
 	}

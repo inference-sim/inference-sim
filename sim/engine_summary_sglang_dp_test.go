@@ -159,3 +159,15 @@ func TestSGLangDPPrefillRuleSeesEveryRankWhenManyDecode(t *testing.T) {
 		t.Errorf("eight 900-token prompts over 8 ranks that each decode one request: %d prompt tokens, want about %d", got, 8*512)
 	}
 }
+
+// A prompt behind a cached prior context is priced on a group: its ranks each hold the prefix, so each takes only the new tokens.
+func TestSGLangDPGroupPricesPromptsBehindACachedPrefixOnEveryRank(t *testing.T) {
+	g := sglangDPGroup(t, 4, sglang.BalanceRoundRobin, 100000, 16)
+	sp, err := NewStepPricer(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sp.StepSecondsPacked(0, 0, 4, 100, 512); err != nil {
+		t.Fatalf("four prompts of 100 new tokens behind a cached prefix of 512, one to each of four ranks: %v", err)
+	}
+}
