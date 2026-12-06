@@ -139,8 +139,12 @@ func (d deployFacts) openSide(w *reducedWorkload, hf sim.HostFacts) (estimate.Op
 			if queued {
 				part.Service = h.Service.Seconds()
 			}
-			op.Prompts = append(op.Prompts, math.Max(b.prompt-b.cached, 1))
-			op.Cached = append(op.Cached, b.cached)
+			if w.remotePrompt { // a decode node holds the whole prompt its peer computed
+				op.Prompts, op.Cached = append(op.Prompts, 1), append(op.Cached, math.Max(b.prompt-1, 0))
+			} else {
+				op.Prompts = append(op.Prompts, math.Max(b.prompt-b.cached, 1))
+				op.Cached = append(op.Cached, b.cached)
+			}
 			op.Host = append(op.Host, part)
 		}
 		return op, nil
@@ -160,7 +164,11 @@ func (d deployFacts) openSide(w *reducedWorkload, hf sim.HostFacts) (estimate.Op
 		if queued {
 			part.Service = h.Service.Seconds()
 		}
-		op.Prompts = append(op.Prompts, float64(L))
+		if w.remotePrompt { // a decode node holds the whole prompt its peer computed
+			op.Prompts, op.Cached = append(op.Prompts, 1), append(op.Cached, float64(L-1))
+		} else {
+			op.Prompts = append(op.Prompts, float64(L))
+		}
 		op.Host = append(op.Host, part)
 	}
 	return op, nil

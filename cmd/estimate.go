@@ -131,6 +131,10 @@ type reducedWorkload struct {
 	// the mean prompt (the tokens a prompt prefills); budgetGrid is that rule's answers once read.
 	probePrompt float64
 	budgetGrid  *[2][]float64
+	// preExtra and afterExtra are a client's seconds at the other node of a disaggregated pair before and after this
+	// node, and remotePrompt says this node holds the prompt its peer computed (the pair form, estimate_pd.go).
+	preExtra, afterExtra float64
+	remotePrompt         bool
 }
 
 // warmPhase is a warm-up phase of a trace: copies of one request sent under a gate of clients,
@@ -168,14 +172,18 @@ type deployFacts struct {
 	lora         loraConfig
 	autoscalerUs float64
 	started      time.Time
+	// at is the instance the reduced form answers, and unpaired, when set, the engine it asks in
+	// place of that instance's own: a node of a disaggregated pair's unpaired twin (the pair form).
+	at       int
+	unpaired engine.Engine
 }
 
 func (s *inferenceSession) facts() deployFacts {
-	return deployFacts{s.config, s.cs, s.gw, s.router, s.kvOffloadCfg, s.decodeOffload, s.loraCfg, s.bundleAutoscalerIntervalUs, s.started}
+	return deployFacts{config: s.config, cs: s.cs, gw: s.gw, router: s.router, kvOffload: s.kvOffloadCfg, decodeOffl: s.decodeOffload, lora: s.loraCfg, autoscalerUs: s.bundleAutoscalerIntervalUs, started: s.started}
 }
 
 func (s *replaySession) facts() deployFacts {
-	return deployFacts{s.config, s.cs, s.gw, s.router, s.kvOffloadCfg, kvOffloadConfig{}, s.loraCfg, 0, s.started}
+	return deployFacts{config: s.config, cs: s.cs, gw: s.gw, router: s.router, kvOffload: s.kvOffloadCfg, lora: s.loraCfg, started: s.started}
 }
 
 // emitContext is what a source tells the Result about itself: the frame's generator, the run
@@ -247,6 +255,9 @@ func (s *replaySession) estimate() {
 // estimateReduced answers a reduced workload by the reduced form and writes the Result, or returns
 // why the reduced form does not answer it (the caller then answers by the timed form).
 func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string {
+	if d.isPair() { // a disaggregated pair: its two engines and the handoff (estimate_pd.go)
+		return d.estimatePD(w, ctx)
+	}
 	if why := d.blocker(); why != "" {
 		return why
 	}
@@ -624,6 +635,10 @@ type reducedAnswer struct {
 	// byLength is an open loop's mean time to first token for each prompt length of its law, in
 	// the order the arrival side states them (openSide).
 	byLength []float64
+	// regime and stats, when set, are the regime and the statistics of a form over several engines (the pair form),
+	// which the Result states in place of the one engine's.
+	regime string
+	stats  map[string]float64
 }
 
 // passStat is one phase of a repeating trace.
@@ -638,10 +653,16 @@ type passStat struct {
 // its summary of how it schedules the load (SIM-30), and solves the form. It returns a reason
 // when the engine offers no summary or the plan states something the form does not model.
 func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
-	inst := d.cs.Instances()[0]
+	inst := d.cs.Instances()[d.at]
 	drv := inst.Driver()
 	if drv == nil {
 		return nil, "an instance with no engine"
+	}
+	// The engine the form asks how it schedules and prices: the instance's own, or, for a node of a
+	// disaggregated pair, its unpaired twin (engine.PairNode), whose schedule is the node's own.
+	eng := drv.Engine()
+	if d.unpaired != nil {
+		eng = d.unpaired
 	}
 	hf := drv.HostFacts()
 	if !hf.Planned {
@@ -680,6 +701,14 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		return nil, "a host demand the cost model refuses: " + err.Error()
 	}
 	ld.PreEngine = float64(d.router.GatewayLatencyUs)/1e6 + (h.Total() - h.Service).Seconds()
+	// A node of a disaggregated pair: a client's time at the other node (the prefill and the handoff before a decode
+	// node, the handoff and the decode after a prefill node) is part of its cycle, and a decode node holds the prompt
+	// its peer computed, so a request computes its last prompt token only, at the context of the whole prompt.
+	ld.PreEngine += w.preExtra
+	ld.CompletionHost += w.afterExtra
+	if w.remotePrompt {
+		ld.Cached, ld.PromptMean, ld.PromptSD = math.Max(ld.PromptMean-1, 0), 1, 0
+	}
 	if q := hf.Plan.Host.Admission; q.Enabled() {
 		ld.AdmissionServers = q.Queues() * q.WorkersPerServer
 		ld.AdmissionService = h.Service.Seconds()
@@ -692,15 +721,15 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 
 		load := engine.ClosedLoad{
 			Clients: w.clients, Requests: max(w.requests, 6*w.clients, 48), PromptTokens: w.promptQ, OutputTokens: w.outputQ, Acceptance: alpha,
-			Host: engine.HostDelays{QueueingUs: d.router.GatewayLatencyUs + h.Total().Microseconds(),
-				OutputTokenUs: hf.OutputTokenProcessingTime, PostDecodeUs: hf.PostDecodeFixedOverhead}}
+			Host: engine.HostDelays{QueueingUs: d.router.GatewayLatencyUs + h.Total().Microseconds() + int64(math.Round(w.preExtra*1e6)),
+				OutputTokenUs: hf.OutputTokenProcessingTime, PostDecodeUs: hf.PostDecodeFixedOverhead + int64(math.Round(w.afterExtra*1e6))}}
 		// The engine states the loads its schedule is not reduced for (a data-parallel group's bursts).
-		if lim, ok := drv.Engine().(engine.ReducedFormLimit); ok {
+		if lim, ok := eng.(engine.ReducedFormLimit); ok {
 			if why := lim.ReducedFormRefusal(load); why != "" {
 				return nil, why
 			}
 		}
-		sum, err = sim.SummarizeEngine(drv.Engine(), load)
+		sum, err = sim.SummarizeEngine(eng, load)
 		if err != nil {
 			return nil, "an engine with no schedule summary: " + err.Error()
 		}
@@ -725,7 +754,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	// The prompt tokens a step carries, and whether decoding requests ride in it, are the engine's
 	// own (engine.PrefillRule, read from its scheduler), asked on a grid of decode batches and
 	// interpolated: no scheduler rule is written here (SIM-30).
-	rule, err := sim.NewPrefillRule(drv.Engine())
+	rule, err := sim.NewPrefillRule(eng)
 	if err != nil {
 		return nil, "an engine whose prefill rule cannot be read: " + err.Error()
 	}
@@ -753,7 +782,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if w.probePrompt > 0 { // the tokens a prompt prefills, when a prefix cache holds the rest
 		probe = w.probePrompt
 	}
-	waiting := sim.PromptsToFill(drv.Engine(), ld.TokenBudget, probe)
+	waiting := sim.PromptsToFill(eng, ld.TokenBudget, probe)
 	var grid, tok []float64
 	if w.budgetGrid != nil { // read before, for the same engine and prompts
 		grid, tok = w.budgetGrid[0], w.budgetGrid[1]
@@ -762,7 +791,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 			// In a data-parallel group only the clients that are not decoding can be waiting: with fewer of them than prompts to fill the
 			// budget the budget is what they take (a group's ranks cut each prompt to the rank's own chunk).
 			wait := waiting
-			if _, group := drv.Engine().(engine.RankObserver); group {
+			if _, group := eng.(engine.RankObserver); group {
 				wait = waiting[:max(min(len(waiting), w.clients-m), 1)]
 			}
 			n, perr := rule.PrefillTokens(m, wait)
@@ -793,8 +822,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	// An engine that prices a step from the requests' shapes alone (engine.ShapePriced) is priced by its own StepTime on a
 	// batch made up of the shapes; any other engine, and a data-parallel group (one engine priced by its lockstep step at
 	// its busiest rank), by its own step price read from a twin.
-	if sp, ok := drv.Engine().(engine.ShapePriced); ok && sp.PricedByShape() {
-		eng := drv.Engine()
+	if sp, ok := eng.(engine.ShapePriced); ok && sp.PricedByShape() {
 		kp := estimate.NewKernelPricer(func(reqs []kernel.ReqShape) int64 {
 			b := engine.Batch{Reqs: make([]engine.Scheduled, len(reqs))}
 			for i, r := range reqs {
@@ -804,7 +832,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		})
 		p, priced, calls = kernelErr{kp}, func() int { return kp.Priced }, func() int { return kp.Calls }
 	} else {
-		sp, err := sim.NewStepPricer(drv.Engine())
+		sp, err := sim.NewStepPricer(eng)
 		if err != nil {
 			return nil, "an engine whose step price cannot be read: " + err.Error()
 		}
@@ -829,7 +857,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 			return nil, "a host demand the cost model refuses: " + err.Error()
 		}
 		ol := ld
-		ol.PreEngine = float64(d.router.GatewayLatencyUs) / 1e6 // each length's own host delay is in op.Host
+		ol.PreEngine = float64(d.router.GatewayLatencyUs)/1e6 + w.preExtra // each length's own host delay is in op.Host
 		res, byLength, err = estimate.SolveOpenByLength(ol, op, pricer)
 		sum.Running = res.State.M + res.State.U
 	} else {
@@ -846,7 +874,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	a := &reducedAnswer{w: w, load: ld, summary: sum, res: res, priced: priced, calls: calls, byLength: byLength}
 	cachingOn := false
 	if w.warm != nil {
-		pc, ok := drv.Engine().(engine.PrefixCaching)
+		pc, ok := eng.(engine.PrefixCaching)
 		if !ok {
 			return nil, "an engine that does not state whether it keeps prompts for a later request"
 		}
@@ -1033,6 +1061,12 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	if w.warm != nil {
 		stats["warmup_requests"] = float64(w.warm.requests)
 		regime += ", after a warm-up phase of cached copies of one request"
+	}
+	if a.regime != "" { // a form over several engines (the pair form) names its own regime and statistics
+		regime = a.regime
+		for k, v := range a.stats {
+			stats[k] = v
+		}
 	}
 	pooledNote := ""
 	if len(a.passes) > 0 {
