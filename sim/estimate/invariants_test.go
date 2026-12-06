@@ -64,7 +64,15 @@ func preempts(s Summary) bool { return s.Given && s.PreemptionsPer > 0 }
 // budgetBinds reports, from an answer, that the token budget binds: the decoding requests leave
 // less than a prompt, so prompts are chunked. More running requests then take budget from the
 // prompts, and a closed loop can lose throughput (lane INV's M2 guard).
-func budgetBinds(l Load, r Result) bool { return r.State.Chunk < l.PromptMean*(1-1e-12) }
+//
+// The budget also binds when it caps the chunks a step packs: a batch that turns over faster than one chunk a step prefills
+// the prompts it brings packs as many chunks into a step as the budget the decoding requests leave holds (State.Phi), and a
+// client more raises the decoding batch, which leaves less budget and fewer chunks, so the step can shorten.
+func budgetBinds(l Load, r Result) bool {
+	st := r.State
+	capped := st.Decodes > 0 && st.M*st.Passes/st.Decodes > st.Phi*(1+1e-9)
+	return st.Chunk < l.PromptMean*(1-1e-12) || capped
+}
 
 func solveOrFatal(t *rapid.T, l Load, s Summary) Result {
 	r, err := Solve(l, invPricer, s)

@@ -274,7 +274,7 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 		// What company costs a request (the wait for the step under way and the step its token is seen after) is bounded by its
 		// own service, the prefill and its decode steps: a request cannot wait longer for one other than that other's service, so a
 		// second client never lowers the rate of a loop shorter than those steps (E4).
-		p += math.Min((0.5+l.hostLag())*ts*math.Min(math.Max(run-1, 0), 1), p+D*ts)
+		p += math.Min((0.5+l.hostLag())*ts, p+D*ts) * math.Min(math.Max(run-1, 0), 1)
 		return p
 	}
 	runOf := func(k int) float64 { return math.Min(float64(k), bound) }
@@ -463,7 +463,12 @@ func (l Load) wave(p Pricer, st State) ([]float64, float64) {
 	// prefilled before it (b - 1 of them, at most the running bound).
 	advance := func(a, b float64) {
 		mb := math.Min(math.Max(b-1, 0), admit)
-		cum = math.Max(cum+(b-a)*l.waveService(p, st.M, mb, l.Clients-a), l.admissionStart(b)+l.waveService(p, st.M, mb, 1))
+		// A static batch has no steady decode batch: the prompts' packing is read at the decoders there are, those prefilled before.
+		m := st.M
+		if l.Requests <= l.Clients*(1+1e-9) {
+			m = mb
+		}
+		cum = math.Max(cum+(b-a)*l.waveService(p, m, mb, l.Clients-a), l.admissionStart(b)+l.waveService(p, m, mb, 1))
 	}
 	at := func() float64 { return l.PreEngine + cum + l.TokenHost }
 	whole := min(n, int(math.Floor(admit+1e-9)))
@@ -706,12 +711,13 @@ func (l Load) prefillQueue(st State) float64 {
 	if st.PromptSvc > 0 && st.PromptSvc < svc {
 		packed = st.PromptSvc
 	}
-	c := math.Max(l.Clients, 1)
+	// Only the clients the engine admits can be at its prefill path: the rest wait for a slot, not for the path.
+	c := math.Max(math.Min(l.Clients, st.Cap), 1)
 	if l.Ablate.NoHostLag || svc <= 0 || st.Lambda <= 0 {
 		return 0
 	}
 	sat := math.Max(c*(packed-1/st.Lambda), 0)
-	rho := math.Min(math.Min(st.Lambda, 1/svc)*svc*(l.Clients-1)/c, 0.95)
+	rho := math.Min(math.Min(st.Lambda, 1/svc)*svc*(c-1)/c, 0.95)
 	return math.Max(sat, math.Max(rho, 0)*svc/(2*(1-math.Max(rho, 0))))
 }
 
