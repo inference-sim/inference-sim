@@ -69,6 +69,21 @@ type archFacts struct {
 	multimodal                 bool
 	textModelType              string
 	visionLayers, visionHidden int
+	// translatedTo is the architecture SGLang's config translation reads this one as
+	// (configs/deepseek_v41.py:38-39: DeepseekV41ForCausalLM is served as DeepseekV4ForCausalLM).
+	translatedTo string
+	// scaleFmt is quantization_config.scale_fmt; fp4Experts is expert_dtype "fp4" (the routed experts
+	// are stored as 4-bit floats under an fp8 checkpoint); scaleElements is the graph's weight_scale
+	// elements when they are not the block's area (a 1x32 scale under a [32, 32] block_size field).
+	scaleFmt      string
+	fp4Experts    bool
+	scaleElements int
+	// textOnlyMultimodal is a checkpoint whose class is multimodal while its configuration has no vision tower.
+	textOnlyMultimodal bool
+	// compressedKV is an architecture SGLang runs on its compressed-KV attention path
+	// (configs/model_config.py uses_compressed_kv_attention): attention_arch is MHA there, whatever
+	// the graph's attention nodes are called.
+	compressedKV bool
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -82,6 +97,12 @@ var archTable = map[string]archFacts{
 	"MistralForCausalLM":    {modelType: "mistral"},
 	"DeepseekV3ForCausalLM": {modelType: "deepseek_v3", asymmetricKV: true, fp8Block: []int{128, 128}},
 	"GlmMoeDsaForCausalLM":  {modelType: "glm_moe_dsa", dsa: true, dsaIndexKpool: ptr(1), fp8Block: []int{128, 128}},
+	// DeepSeek-V4 and V4.1 (the oracle's model_facts for both are in config/testdata/serverargs.json):
+	// fp8 checkpoints with ue8m0 scales whose routed experts are 4-bit floats. V4.1 is read as V4
+	// after SGLang's config translation, with its own model_type and a [32, 32] block.
+	"DeepseekV4ForCausalLM": {modelType: "deepseek_v4", fp8Block: []int{128, 128}, scaleFmt: "ue8m0", fp4Experts: true, compressedKV: true},
+	"DeepseekV41ForCausalLM": {modelType: "deepseek_v41", translatedTo: "DeepseekV4ForCausalLM", fp8Block: []int{32, 32},
+		scaleElements: 32, scaleFmt: "ue8m0", fp4Experts: true, textOnlyMultimodal: true, compressedKV: true},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
 	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
@@ -99,16 +120,24 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	}
 	hidden := g.Global.HiddenSize
 	f := config.ModelFacts{
-		Architecture: arch, ModelType: t.modelType, TextModelType: cmp.Or(t.textModelType, t.modelType),
+		Architecture: cmp.Or(t.translatedTo, arch), ModelType: t.modelType, TextModelType: cmp.Or(t.textModelType, t.modelType),
 		AttentionArch: "MHA", IsDeepseekDSA: t.dsa, DSAIndexKpool: t.dsaIndexKpool,
 		HasAsymmetricKV: t.asymmetricKV, HiddenSize: &hidden,
+	}
+	if t.textOnlyMultimodal {
+		f.IsMultimodal = true
+	}
+	f.IsFP4Experts = t.fp4Experts
+	if t.scaleFmt != "" {
+		sf := t.scaleFmt
+		f.QuantScaleFmt = &sf
 	}
 	if t.multimodal {
 		f.IsMultimodal, f.MultimodalBreakableGraphSupported, f.HasVisionConfig = true, true, true
 		f.VisionNumHiddenLayers, f.VisionHiddenSize = ptr(t.visionLayers), ptr(t.visionHidden)
 	}
 	g.EachNode(func(_ string, n model.Node) {
-		if n.Op == model.OpAttention && (n.AttentionKind == model.AttentionMLA || n.AttentionKind == model.AttentionSparseMLA) {
+		if !t.compressedKV && n.Op == model.OpAttention && (n.AttentionKind == model.AttentionMLA || n.AttentionKind == model.AttentionSparseMLA) {
 			f.AttentionArch = "MLA"
 		}
 	})
@@ -138,7 +167,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		// The fp8 checkpoint of these architectures is block-quantized (the oracle's model_facts
 		// record weight_block_size); a graph that states a scale of another block is a different
 		// quant method.
-		if s := g.Global.WeightScale; t.fp8Block == nil || s != nil && s.Elements != t.fp8Block[0]*t.fp8Block[1] {
+		if s := g.Global.WeightScale; t.fp8Block == nil || s != nil && s.Elements != cmp.Or(t.scaleElements, t.fp8Block[0]*t.fp8Block[1]) {
 			return config.ModelFacts{}, &NotLowered{Name: "fp8 weights of another block scale", Issue: issueLower}
 		}
 		m := "fp8"

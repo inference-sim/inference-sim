@@ -5,6 +5,8 @@ package lower
 import (
 	"fmt"
 
+	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
+
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
@@ -41,7 +43,10 @@ func emits(tp, dp int, c emitCondition) (bool, error) {
 // embedding and the speculator's embedding and head), whether SGLang runs it. The condition of each
 // is the engine's own rule (sharding.emitCondition).
 func collectiveRuns(a *config.ServerArgs, g *model.Graph) ([]plan.CollectiveRun, error) {
-	tp, dp := max(a.TpSize, 1), max(a.DpSize, 1)
+	// The attention group's tensor width and the number of groups: with attention data parallelism
+	// tp_size spans every group (ParallelOf).
+	p := ParallelOf(a)
+	tp, dp := max(p.AttnTPSize, 1), max(a.DpSize, p.AttnDPSize, 1)
 	s := shardingOf(g)
 	var runs []plan.CollectiveRun
 	section := func(name, class string, nodes []model.Node) error {
@@ -92,38 +97,42 @@ func collectiveRuns(a *config.ServerArgs, g *model.Graph) ([]plan.CollectiveRun,
 }
 
 // moeGroup states the group an MoE layer's dispatch and combine span, and whether they run. With
-// expert parallelism on (which this lowering allows only without data parallelism) the experts
-// are whole on each rank of the tensor-parallel group, whose tokens every rank already holds, so
-// nothing is dispatched. With it off, the MoE shares its experts across the data-parallel ranks
-// when there are several, and dispatches across tp x dp ranks; with one it dispatches nothing.
-// This lowering models no sequence-parallel MoE input, and states no dispatch kernel, so the
-// dispatch is never the routed point-to-point form.
+// expert parallelism on and one attention group, the experts are whole on each rank of the
+// tensor-parallel group, whose tokens every rank already holds, so nothing is dispatched. With
+// attention data parallelism the MoE input is gathered across every group (require_mlp_tp_gather)
+// and its output scattered back, whether the experts are sharded by tensor parallelism or by
+// expert parallelism, so the layer runs a gather and a scatter across all tp_size ranks. With one
+// group and expert parallelism off nothing is dispatched. This lowering states no routed
+// point-to-point dispatch.
 func moeGroup(a *config.ServerArgs) (width int, dispatches bool) {
-	tp, dp := max(a.TpSize, 1), max(a.DpSize, 1)
+	p := ParallelOf(a)
 	switch {
+	case p.AttnDPSize > 1:
+		return max(a.TpSize, 1), true
+	case a.DpSize > 1:
+		return max(a.TpSize, 1) * a.DpSize, true
 	case a.EpSize > 1:
-		return tp, false
-	case dp > 1:
-		return tp * dp, true
+		return max(a.TpSize, 1), false
 	}
 	return 1, false
 }
 
-// windowHolds states the pages a request holds in each window ring of the model: none. SGLang's
-// sliding-window caches are SWA pools, which this lowering does not model
-// (inference-sim/inference-sim#2359), so no page is stated for them, and the cost model refuses a
-// graph that states a window cache and prices an inferred ring at nothing.
-func windowHolds(g *model.Graph) []plan.WindowHold {
+// windowHolds states the pages a request holds in each window ring of the model: the DeepSeek-V4 pool's
+// sliding-window slots, which the scheduler evicts periodically (blissglang.SWAPagesPerRequest). The
+// pool is sized in the engine with its own SWA allocator, which this lowering prices as bounded rings
+// held beside the token pool (the allocator itself is not ported).
+func windowHolds(g *model.Graph, page, draft int) []plan.WindowHold {
 	var out []plan.WindowHold
 	for _, r := range model.WindowRings(g) {
-		out = append(out, plan.WindowHold{Window: r.Window, Block: r.Block})
+		pages := blissglang.SWAPagesPerRequest(r.Window, page, draft)
+		out = append(out, plan.WindowHold{Window: r.Window, Block: r.Block, Steady: pages, Admission: pages, AdmissionRetained: pages})
 	}
 	return out
 }
 
 // nodeLayouts states how the engine divides each node of the model across the tensor-parallel
 // ranks (sharding.tpLayout), for the nodes it states a layout for.
-func nodeLayouts(g *model.Graph) []plan.NodeLayout {
+func nodeLayouts(g *model.Graph, worldHead bool) []plan.NodeLayout {
 	s := shardingOf(g)
 	var out []plan.NodeLayout
 	section := func(name string, nodes []model.Node) {
@@ -131,7 +140,11 @@ func nodeLayouts(g *model.Graph) []plan.NodeLayout {
 			if n.Op.Collective() {
 				continue
 			}
-			if l := s.tpLayout(n); l != "" {
+			l := s.tpLayout(n)
+			if worldHead && name == plan.SectionHead && n.Op == model.OpGEMM && n.Role == "lm_head" {
+				l = plan.TPColumnWorld
+			}
+			if l != "" {
 				out = append(out, plan.NodeLayout{Section: name, Position: i, Op: string(n.Op), TP: l})
 			}
 		}

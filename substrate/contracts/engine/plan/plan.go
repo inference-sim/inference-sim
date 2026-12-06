@@ -83,6 +83,15 @@ type PoolPlan struct {
 	Cache CacheFormat
 	// MoE is how the engine runs mixture-of-experts layers.
 	MoE MoEPlan
+	// SparsePrefill is the backend a DSA model's sparse prefill attention runs on, in the engine's own
+	// word for it, as the engine resolves it (SGLang's dsa_prefill_backend: flashmla_sparse, flashmla_kv,
+	// trtllm, ...). Empty is not stated; the cost model then prices from the cache format and the engine.
+	SparsePrefill string
+	// PrefillSmallKernelPasses is the engine's whole count of passes over the hidden state, per token and decoder layer, that the
+	// small kernels of a step with prefill tokens make (norms, activation quantisation, gates and their combine, copies and
+	// fills), from the model graph's global.small_kernel_passes for this engine. The cost model prices the part its graph's
+	// elementwise nodes already carry and adds the rest. 0 is not counted: the nodes' bytes are priced and nothing is added.
+	PrefillSmallKernelPasses float64
 	// Collectives says which collectives the engine's layers run.
 	Collectives CollectivePlan
 	// Sharding is how the engine divides each node of the pool's model graph across the
@@ -932,6 +941,12 @@ const (
 	// TPColumn, on a GEMM: the output width n splits across ranks (ColumnParallelLinear). Each rank
 	// holds n/tp x k and computes its share.
 	TPColumn TPLayout = "column"
+	// TPColumnWorld, on a GEMM: the output width n splits across every rank of the pool, the
+	// attention groups' ranks included, not across one group's tensor-parallel ranks. An engine whose
+	// attention runs in data-parallel groups (SGLang's attention DP) still shards a vocabulary-parallel
+	// head over the whole tensor-parallel group; each rank then computes its columns for the tokens of
+	// every group, which are gathered to it. With no data parallelism the layout is TPColumn.
+	TPColumnWorld TPLayout = "column_world"
 	// TPRow, on a GEMM: the input width k splits across ranks (RowParallelLinear), and the partial
 	// outputs are summed by a collective.
 	TPRow TPLayout = "row"
@@ -949,7 +964,7 @@ const (
 // have no per-node choice: a GroupedGEMM's split is decided by the expert- and tensor-parallel
 // layout together, and a collective is defined by its group.
 var tpLayoutsByOp = map[string]map[TPLayout]bool{
-	"GEMM":        {TPColumn: true, TPRow: true, TPReplicated: true},
+	"GEMM":        {TPColumn: true, TPColumnWorld: true, TPRow: true, TPReplicated: true},
 	"Elementwise": {TPSharded: true, TPReplicated: true},
 	"Attention":   {TPSharded: true, TPReplicated: true},
 }

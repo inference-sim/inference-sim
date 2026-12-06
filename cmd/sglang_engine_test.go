@@ -480,6 +480,120 @@ func TestSGLangScenarioWithAHostKVTierIsRefusedByName(t *testing.T) {
 	}
 }
 
+// Under attention data parallelism the language-model head is sharded over the whole tensor-parallel
+// group, not one attention group, unless enable_dp_lm_head (glm4_moe.py:996@c4af57ff). The nightly runs
+// of GLM-5.2-FP8 at TP8 with DP attention log 101.79 GiB of target weights per rank
+// ("Load weight end ... mem usage"); a head held whole on every group's rank put the pool at 103.62 GiB,
+// 1.8 GiB over, which left an EAGLE pool at the default memory fraction (0.758, minimum viable 0.7635)
+// with no room for KV and refused it though the real run served.
+func TestSGLangDPAttentionHeadIsShardedOverTheWholeGroup(t *testing.T) {
+	const logged = 101.79 // GiB per rank, the nightly job logs
+	run := func(name string) map[string]any {
+		dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"run", "--scenarios", dir, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1"}
+		if strings.Contains(name, "eagle") {
+			args = append(args, "--speculative-acceptance-length", "2.5")
+		}
+		out, stderr, err := runKernelCLI(t, args...)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, lastLines(stderr, 3))
+		}
+		return sglangResult(t, out)
+	}
+	weights := func(doc map[string]any) float64 {
+		reports, _ := doc["reports"].(map[string]any)
+		kern, _ := reports["kernel"].(map[string]any)
+		col, _ := kern["colocated"].(map[string]any)
+		mem, _ := col["memory"].(map[string]any)
+		gpu, _ := mem["per_gpu"].(map[string]any)
+		w, _ := gpu["weights_bytes"].(float64)
+		return w / (1 << 30)
+	}
+	if w := weights(run("glm-5.2-fp8-h200-sglang-dpa.yaml")); w < logged-1 || w > logged+1 {
+		t.Errorf("target weights per rank %.2f GiB with DP attention, the job logs say %.2f: want within 1 GiB", w, logged)
+	}
+	// The EAGLE scenario with no memory fraction stated is refused by the memory rule without the shard.
+	run("glm-5.2-fp8-h200-sglang-dpa-eagle.yaml")
+}
+
+// An engine block that states speculative_draft_model_path as the target's own checkpoint is the
+// default SGLang gives an MTP/EAGLE head shipped inside the target (_handle_eagle_family sets the path to
+// model_path and the revision to the target's, speculative_hook.py:1332-1342@c4af57ff); it was refused as
+// a field the engine does not model, which turned 67 nightly runs of GLM-5.2 into refusals. A draft path
+// that names another checkpoint is still refused.
+func TestSGLangDraftPathNamingTheTargetCheckpointIsTheDefault(t *testing.T) {
+	const name = "glm-5.2-fp8-b200-sglang-draftpath.yaml"
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1",
+		"--speculative-acceptance-length", "2.5"); err != nil {
+		t.Fatalf("the draft path of the target's own checkpoint is refused: %v\n%s", err, lastLines(stderr, 3))
+	}
+	other := sglangScenarioCopyIn(t, dir, name, func(s string) string {
+		return strings.Replace(s, "zai-org/GLM-5.2-FP8", "someone/an-eagle3-draft", 1)
+	})
+	_, stderr, err := runKernelCLI(t, "run", "--scenarios", other, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1",
+		"--speculative-acceptance-length", "2.5")
+	if err == nil || !strings.Contains(stderr, "speculative_draft_model_path") {
+		t.Fatalf("a draft path naming another checkpoint must still be refused by name; got %v\n%s", err, lastLines(stderr, 3))
+	}
+}
+
+// The draft path is the default only when it is the target's path. A block that states its model_path is
+// compared by the path itself (SGLang's default is model_path, speculative_hook.py:1332-1342@c4af57ff): the
+// same base name in another directory is another checkpoint and stays refused; the same path is the default.
+// A block with no model_path (the catalog names the model) is compared by base name, the limit pinned here.
+func TestSGLangDraftPathIsComparedWithTheStatedModelPath(t *testing.T) {
+	const name = "glm-5.2-fp8-b200-sglang-draftpath.yaml"
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(edit func(string) string) error {
+		d := sglangScenarioCopyIn(t, dir, name, edit)
+		_, _, err := runKernelCLI(t, "run", "--scenarios", d, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1",
+			"--speculative-acceptance-length", "2.5")
+		return err
+	}
+	withModelPath := func(mp, dp string) func(string) string {
+		return func(s string) string {
+			s = strings.Replace(s, "zai-org/GLM-5.2-FP8", dp, 1)
+			return strings.Replace(s, "    engine:\n", "    engine:\n      model_path: \""+mp+"\"\n", 1)
+		}
+	}
+	if err := run(withModelPath("zai-org/GLM-5.2-FP8", "zai-org/GLM-5.2-FP8")); err != nil {
+		t.Errorf("a draft path equal to the stated model_path is the default and must run: %v", err)
+	}
+	if err := run(withModelPath("zai-org/GLM-5.2-FP8", "other-org/GLM-5.2-FP8")); err == nil {
+		t.Error("a draft path with the target's base name in another directory is another checkpoint: it must stay refused when model_path is stated")
+	}
+	if err := run(withModelPath("zai-org/GLM-5.2-FP8", "someone/an-eagle3-draft")); err == nil {
+		t.Error("a draft path with another name must stay refused")
+	}
+	if err := run(func(s string) string { return strings.Replace(s, "zai-org/GLM-5.2-FP8", "other-org/GLM-5.2-FP8", 1) }); err != nil {
+		t.Errorf("with no model_path stated the base name is compared (the limit of the lowering): %v", err)
+	}
+}
+
+// sglangScenarioCopyIn is sglangScenarioCopy for a scenario file in dir.
+func sglangScenarioCopyIn(t *testing.T, dir, name string, edit func(string) string) string {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := os.WriteFile(filepath.Join(out, name), []byte(edit(string(src))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // A SGLang pool that drafts, for a model whose drafter the graph states as DSpark (DeepSeek V4.1 Flash),
 // is not judged by vLLM v0.31.0's rule that V4.1 refuses MTP. The host adopts a vLLM-form twin of the
 // scenario, which named "mtp" for every drafting pool, so the vLLM lowering of the twin refused the

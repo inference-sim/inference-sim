@@ -106,6 +106,10 @@ type PlannedGEMM struct {
 	// A-projection, compressor, indexer projections, router and mHC are such, and dividing
 	// them by tp priced a tp-th of the work.
 	Replicated bool
+	// WorldSharded is a column-parallel GEMM whose output width splits over every rank of the pool
+	// (plan.TPColumnWorld), not over one tensor-parallel group: a rank holds 1/(tp x dp) of the weight and
+	// computes its columns for the tokens of all dp groups.
+	WorldSharded bool
 	// Router is a routed MoE layer's gate: the GEMM from the hidden state to one score per routed expert,
 	// found by that shape and not by its label (SUB-20). vLLM runs an fp32 gate on its own kernels
 	// (GateLinear), which is not the rate an fp32 mHC projection runs at.
@@ -829,7 +833,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			// pre-existing behaviour.
 			shardN := hidden > 0 && n.K == hidden && n.N != hidden
 			switch layout {
-			case plan.TPColumn:
+			case plan.TPColumn, plan.TPColumnWorld:
 				shardN = true
 			case plan.TPRow, plan.TPReplicated:
 				shardN = false
@@ -846,7 +850,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			}
 			g := PlannedGEMM{
 				N: n.N, K: n.K, FLOPsPerToken: f, ShardN: shardN,
-				Replicated: layout == plan.TPReplicated, TokenSharded: tokenSharded,
+				Replicated: layout == plan.TPReplicated, WorldSharded: layout == plan.TPColumnWorld, TokenSharded: tokenSharded,
 				WeightBytes: resident, WeightReadBytes: read, Format: o.Format(n),
 				MHCFn:  mhcFn.MatchString(n.Role),
 				Router: routedExperts > 0 && n.N == routedExperts && n.K == hidden,

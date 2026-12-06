@@ -189,6 +189,9 @@ func applyFrameDocument(command string, cmd *cobra.Command) {
 	if p := doc.Validate(); !p.OK() {
 		logrus.Fatalf("--frame %s: the frame document is refused:\n%v", framePath, p)
 	}
+	if command == "estimate" && doc.Replications != nil {
+		logrus.Fatalf("--frame %s: replications: `blis estimate` is deterministic and draws no random numbers, so it has no replications; remove replications from the frame document", framePath)
+	}
 	if command == "replay" {
 		if doc.Warmup != nil {
 			logrus.Fatalf("--frame %s: warmup: a trace replay has no warm-up rule; remove warmup from the frame document", framePath)
@@ -472,10 +475,12 @@ var frameRunOnly = map[string]bool{"replications": true, "max-replications": tru
 func init() {
 	const home = "input.frame_document and input.resolved"
 	resultFlagsExempt["run"]["frame"] = "the frame document is recorded whole in input.frame_document"
+	resultFlagsExempt["estimate"]["frame"] = "the frame document is recorded whole in input.frame_document"
 	resultFlagsExempt["replay"]["frame"] = "the frame document is recorded whole in input.frame_document"
 	optionsExcluded["frame"] = "the frame document is recorded whole in input.frame_document"
 	for name := range frameFlagHomes {
 		resultFlagsExempt["run"][name] = home
+		resultFlagsExempt["estimate"][name] = home
 		if !frameRunOnly[name] {
 			resultFlagsExempt["replay"][name] = home
 		}

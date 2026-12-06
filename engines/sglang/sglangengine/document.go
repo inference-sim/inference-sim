@@ -157,23 +157,30 @@ func resolveFromPool(pool Pool, s engine.Spec) (resolution, error) {
 	in := sglang.PoolInput{PreModelLoadGiB: pool.PreModelLoadGiB, MemFractionStatic: *a.MemFractionStatic,
 		PageSize: sa.PageSize, MaxTotalTokens: a.MaxTotalTokens, MaxRunningRequests: a.MaxRunningRequests,
 		ContextLen: pool.ContextLen, AttnDPSize: max(a.AttnDpSize, 1)}
-	if a.UsesMambaRadixCache {
-		// A hybrid model that keeps the states of cached prefixes: its state pool shares the cache
-		// budget (mamba_full_memory_ratio, 0.9 unset: arg_groups/fields/schedule.py:261-268).
+	// A hybrid model holds a state slot per running request whether or not its radix cache keeps the
+	// states of cached prefixes: with the radix cache disabled the pool is still allocated, one slot per
+	// running request (MambaRatio is 1; kv_cache_configurator.py:3119-3229@297e54fd). The pool is
+	// planned from the state a request holds, which the graph states when there is one and the cost
+	// model's per-sequence bytes otherwise.
+	var perReq int64
+	if pool.Graph != nil {
+		if perReq, err = lower.StatePerRequestBytes(pool.Graph, max(a.TpSize, 1), a.MambaSsmDtype); err != nil {
+			return resolution{}, err
+		}
+	}
+	if a.UsesMambaRadixCache || (a.DisableRadixCache && config.HoldsMambaStates(pool.Model.Architecture)) {
+		// Its state pool shares the cache budget (mamba_full_memory_ratio, 0.9 unset:
+		// arg_groups/fields/schedule.py:261-268).
 		ratio := 0.9
 		if a.MambaFullMemoryRatio != nil {
 			ratio = *a.MambaFullMemoryRatio
 		}
-		var perReq int64
-		if pool.Graph != nil {
-			if perReq, err = lower.StatePerRequestBytes(pool.Graph, max(a.TpSize, 1), a.MambaSsmDtype); err != nil {
-				return resolution{}, err
-			}
-		}
 		in.Mamba = &sglang.MambaPoolInput{StatePerReqBytes: perReq, Strategy: cache.MambaStrategy(a.MambaRadixCacheStrategy),
 			DisableOverlap: a.DisableOverlapSchedule, MaxMambaCacheSize: a.MaxMambaCacheSize, FullMemoryRatio: ratio,
-			SpecDraftTokens: sa.SpeculativeNumDraftTokens}
-		sa.MambaStrategy = a.MambaRadixCacheStrategy
+			SpecDraftTokens: sa.SpeculativeNumDraftTokens, DisableRadixCache: a.DisableRadixCache}
+		if a.UsesMambaRadixCache {
+			sa.MambaStrategy = a.MambaRadixCacheStrategy
+		}
 	}
 	rt, err := sglang.PoolPlan(pool.Kernel, in)
 	if err != nil {
@@ -209,7 +216,11 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	eng, err := sglang.New(cfg, &pricer{k: r.pool.Kernel, buckets: buckets, width: width}, list)
+	pr := &pricer{k: r.pool.Kernel, buckets: buckets, width: width}
+	if a.AttnDpSize > 1 {
+		return newDPGroup(r, cfg, pr, list)
+	}
+	eng, err := sglang.New(cfg, pr, list)
 	if err != nil {
 		return nil, err
 	}
@@ -336,8 +347,10 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 	switch {
 	case a.SpeculativeEagleTopk != nil && *a.SpeculativeEagleTopk > 1:
 		return fmt.Errorf("sglangengine: tree drafting and tree verification (speculative_eagle_topk %d) are not modelled by the engine (inference-sim/inference-sim#2355)", *a.SpeculativeEagleTopk)
-	case a.AttnDpSize > 1 || a.DpSize > 1:
-		return fmt.Errorf("sglangengine: DP attention is not modelled by the engine (inference-sim/inference-sim#2356)")
+	case a.DpSize > 1:
+		return fmt.Errorf("sglangengine: data-parallel replicas behind the DP controller (dp_size %d) are not modelled by the engine: state the pool's data parallelism as its attention groups", a.DpSize)
+	case a.AttnDpSize > 1 && (a.DisaggregationMode == "prefill" || a.DisaggregationMode == "decode"):
+		return fmt.Errorf("sglangengine: DP attention on a %s node of a disaggregated pair is not modelled by the engine", a.DisaggregationMode)
 	case a.PpSize > 1:
 		return fmt.Errorf("sglangengine: pipeline parallelism is not modelled by the engine (inference-sim/inference-sim#2358)")
 	case a.UsesMambaRadixCache && (a.EnableLinearReplayssm || a.EnableLinearReplayssmSpec):
@@ -396,6 +409,9 @@ type pricer struct {
 	// width is the tokens a decode request carries in a pass: 1, or num_draft_tokens under
 	// speculation (the verify pass feeds the pending token and the drafts after it).
 	width int
+	// gather is whether the MoE input is gathered across attention-DP groups (require_mlp_tp_gather),
+	// so each group's batch states the tokens of the whole group.
+	gather bool
 }
 
 func (p *pricer) StepTime(b engine.Batch) engine.Duration {
@@ -429,6 +445,28 @@ func classNanos(e kernel.StepEstimate) map[string]int64 {
 
 // shape is the batch the cost model prices for a pass.
 func (p *pricer) shape(b engine.Batch) kernel.Batch {
+	kb := p.shapeOf(b)
+	decode := len(b.Reqs) > 0
+	width := max(p.width, 1)
+	for _, r := range b.Reqs {
+		decode = decode && r.Tokens == width && r.Drafts == width-1
+	}
+	if decode && len(p.buckets) > 0 {
+		if padded, ok := lower.PadToBucket(len(b.Reqs), p.buckets); ok {
+			kb.PadTokens = (padded - len(b.Reqs)) * width
+		}
+	}
+	return kb
+}
+
+// kernelBatch is a rank's batch in a lock-step step and whether the rank ran requests.
+type kernelBatch struct {
+	b   kernel.Batch
+	run bool
+}
+
+// shapeOf is the batch's requests as the cost model states them, without padding.
+func (p *pricer) shapeOf(b engine.Batch) kernel.Batch {
 	// A request that schedules its decode width is a decode: SGLang's decode pass runs one token per
 	// request, a verify pass num_draft_tokens, so the kernel counts a request as a prefill only above it.
 	// With the threshold left at zero the kernel prices every decode request through the prefill
@@ -436,15 +474,8 @@ func (p *pricer) shape(b engine.Batch) kernel.Batch {
 	// classifier (engines/vllm/core/kernelmodel DecodeThreshold); SGLang has no such short-chunk class.
 	width := max(p.width, 1)
 	kb := kernel.Batch{Reqs: make([]kernel.ReqShape, len(b.Reqs)), DecodeThreshold: width}
-	decode := len(b.Reqs) > 0
 	for i, r := range b.Reqs {
 		kb.Reqs[i] = kernel.ReqShape{Scheduled: r.Tokens, Computed: r.Computed, PromptLen: r.PromptLen, CachedTokens: r.CachedTokens}
-		decode = decode && r.Tokens == width && r.Drafts == width-1
-	}
-	if decode && len(p.buckets) > 0 {
-		if padded, ok := lower.PadToBucket(len(b.Reqs), p.buckets); ok {
-			kb.PadTokens = (padded - len(b.Reqs)) * width
-		}
 	}
 	return kb
 }

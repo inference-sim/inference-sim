@@ -8,7 +8,9 @@ package lower
 
 import (
 	"fmt"
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
@@ -65,30 +67,66 @@ func Args(in PoolInput) (map[string]any, error) {
 	if pl.PP > 1 || pl.DCP > 1 || pl.PCP > 1 {
 		return nil, &NotLowered{Name: "pool parallelism beyond tensor and data (pp, dcp, pcp)", Issue: issueLower}
 	}
+	// A pool's parallelism is the tensor width of one attention group and the number of groups: with
+	// data parallelism that is SGLang's attention data parallelism, in which tp_size spans every GPU
+	// (tp_size = tp x dp) and attn_dp_size is the number of groups, one scheduler each
+	// (runtime_context.py:142-215, derive_parallel_widths@c4af57ff). dp_size, the replica count of
+	// SGLang's data-parallel controller, stays one: replicas beside attention groups are refused by
+	// handle_data_parallelism.
+	tp, dp := max(pl.TP, 1), max(pl.DP, 1)
+	world := tp * dp
 	if pl.EnableExpertParallel {
 		// Expert parallel is SGLang's ep_size: the experts shard over ep_size ranks of the
 		// tensor-parallel group (moe_ep_size = ep_size, tp_size % ep_size == 0). A pool that enables
-		// expert parallel spans the experts over the whole tensor-parallel group, the form SGLang
-		// recipes pass (--tp N --ep-size N). Data parallelism beside it is not lowered: the experts'
-		// width would then be tp x dp, which SGLang's ep_size cannot state.
-		if max(pl.DP, 1) > 1 {
-			return nil, &NotLowered{Name: "expert parallel beside data parallel", Issue: issueLower}
-		}
+		// expert parallel spans the experts over every GPU of its tensor-parallel group, the form SGLang
+		// recipes pass (--tp N --ep-size N); with attention groups that group is tp x dp wide.
 		if got, ok := args["ep_size"]; ok {
-			if n, isInt := asInt(got); !isInt || n != max(pl.TP, 1) {
-				return nil, fmt.Errorf("the engine block states ep_size %v and the pool's expert parallelism spans tp_size %d: they must agree", got, max(pl.TP, 1))
+			if n, isInt := asInt(got); !isInt || n != world {
+				return nil, fmt.Errorf("the engine block states ep_size %v and the pool's expert parallelism spans tp_size %d: they must agree", got, world)
 			}
 		}
-		args["ep_size"] = max(pl.TP, 1)
+		args["ep_size"] = world
 	}
-	for name, want := range map[string]int{"tp_size": max(pl.TP, 1), "dp_size": max(pl.DP, 1)} {
+	want := map[string]int{"tp_size": world, "dp_size": 1}
+	if dp > 1 {
+		want["attn_dp_size"] = dp
+	} else if got, ok := args["attn_dp_size"]; ok {
+		// The pool's data-parallel width is the number of attention groups: a block that states groups the
+		// pool's parallelism does not have would be priced as one group.
+		if n, isInt := asInt(got); !isInt || n > 1 {
+			return nil, fmt.Errorf("the engine block states attn_dp_size %v and the pool's parallelism states data parallel width 1: state the groups as the pool's dp", got)
+		}
+	}
+	for name, w := range want {
 		if got, ok := args[name]; ok {
 			n, isInt := asInt(got)
-			if !isInt || n != want {
-				return nil, fmt.Errorf("the engine block states %s %v and the pool's parallelism states %d: they must agree", name, got, want)
+			if !isInt || n != w {
+				return nil, fmt.Errorf("the engine block states %s %v and the pool's parallelism states %d: they must agree", name, got, w)
 			}
 		}
-		args[name] = want
+		args[name] = w
+	}
+	// A draft path that is the target's own checkpoint is the path SGLang gives an MTP/EAGLE head that ships
+	// inside the target: _handle_eagle_family sets speculative_draft_model_path to model_path and the
+	// revision to the target's when the path is unset (arg_groups/speculative_hook.py:1332-1342@c4af57ff).
+	// SGLang compares nothing here: the default IS model_path, so a stated path is the default exactly when
+	// it equals model_path. Where the block states its model_path the two are compared as strings. Where it
+	// does not (the pool's model is named by the catalog, and the placeholder below stands for its
+	// checkpoint), the catalog cannot say which repository the checkpoint came from, so the path's base name
+	// is compared with the model's catalog name: a LIMIT of this lowering, under which a separate drafter in
+	// a directory of the target's name would be taken as the default. A path that differs is kept and
+	// Resolve refuses it by name.
+	if dp, ok := args["speculative_draft_model_path"].(string); ok && in.Model != nil {
+		same := false
+		if mp, stated := args["model_path"].(string); stated {
+			same = dp == mp
+		} else {
+			same = strings.EqualFold(path.Base(dp), in.Model.Name)
+		}
+		if rev, has := args["speculative_draft_model_revision"]; same && (!has || rev == nil) {
+			delete(args, "speculative_draft_model_path")
+			delete(args, "speculative_draft_model_revision")
+		}
 	}
 	if _, ok := args["model_path"]; !ok {
 		// The catalog names the model; SGLang's ServerArgs requires a path and the resolution reads
@@ -211,6 +249,10 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	// The kernel requires the recurrent state's width stated even for a model with no recurrent
 	// layer (SUB-6); a model with one states it from mamba_ssm_dtype (qwen35.go).
 	p.Cache.StateElementBytes = 4
+	// The engine's count of the small kernels a decoder layer makes a prefill token (norms, quantisation, gates, copies), in
+	// passes over the hidden state, is catalog data per architecture (global.small_kernel_passes, counted from SGLang
+	// c4af57ff's code for the model); the cost model prices what its own graph nodes carry and adds the rest.
+	p.PrefillSmallKernelPasses = g.Global.SmallKernelPasses["sglang"]
 	if hasRecurrent {
 		if err := lowerRecurrent(a, g, &p.Cache, note); err != nil {
 			return nil, err
@@ -222,6 +264,9 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	// the backend names. The pool states the substitution, so a result can name it (X19).
 	if a.DsaPrefillBackend != nil {
 		override("dsa_prefill_backend", *a.DsaPrefillBackend, dsaPricedAs, dsaReason)
+	}
+	if a.DsaPrefillBackend != nil {
+		p.SparsePrefill = *a.DsaPrefillBackend
 	}
 	if a.DsaDecodeBackend != nil {
 		override("dsa_decode_backend", *a.DsaDecodeBackend, dsaPricedAs, dsaReason)
@@ -331,7 +376,14 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	// moe_runner_backend auto, a block-fp8 MoE runs Triton's fused_moe unless the DeepEP-family
 	// all-to-all selects DeepGEMM; the all-to-all backends are refused above (config).
 	if moe {
-		experts, routing, err := expertsKernel(a, g)
+		var experts plan.KernelImpl
+		var routing plan.MoERouting
+		var err error
+		if a.MoeRunnerBackend == "flashinfer_mxfp4" {
+			experts, routing, err = mxfp4Experts(a, g, chip, note)
+		} else {
+			experts, routing, err = expertsKernel(a, g)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -352,11 +404,25 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 		}
 	}
 
+	// Engram lookup tables (DeepSeek-V4.1): placement "gpu" is the default (EngramPlacement.GPU,
+	// arg_groups/engram_config.py:42@c4af57ff), the rows are sharded over the tensor-parallel group in
+	// device memory (layers/engram.py shard_range, :1230-1248@c4af57ff), and --engram-config is not a field
+	// resolution accepts away from its default, so the tables sit on the device split tp_size ways.
+	hasEngram := false
+	g.EachNode(func(_ string, n model.Node) {
+		hasEngram = hasEngram || (n.Op == model.OpGather && n.ResidencyControl == model.ResidencyEngramCPUOffload)
+	})
+	if hasEngram {
+		p.Engram = plan.EngramPlacement{Host: false, Shards: max(a.TpSize, 1)}
+	}
+
 	// Allreduce: SGLang's CustomAllreduce handles a width in {2, 4, 6, 8} unless disabled
 	// (custom_all_reduce.py:41,90@297e54fd); the cost model prices that backend as it does the SM
 	// all-reduce.
-	out.Reported.SMAllReduce = a.TpSize > 1 && !a.DisableCustomAllReduce &&
-		slices.Contains([]int{2, 4, 6, 8}, a.TpSize)
+	// With attention data parallelism the all-reduce is the attention group's.
+	attnTP := ParallelOf(a).AttnTPSize
+	out.Reported.SMAllReduce = attnTP > 1 && !a.DisableCustomAllReduce &&
+		slices.Contains([]int{2, 4, 6, 8}, attnTP)
 
 	// FlashInfer all-reduce fusion. Resolution turns it on (backend "auto") for the architectures
 	// of overrides.py:929 on SM90/SM100 at tp > 1 without attention DP or an all-to-all
@@ -384,9 +450,16 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 		return nil, err
 	}
 	p.Collectives.Runs = runs
-	p.Sharding = nodeLayouts(g)
+	// Under attention data parallelism the language-model head is still vocabulary-parallel over the whole
+	// tensor-parallel group, not one attention group, unless enable_dp_lm_head moves it onto the groups
+	// (glm4_moe.py:996, deepseek_v2.py:3453@c4af57ff: use_attn_tp_group=get_parallel().enable_dp_lm_head).
+	p.Sharding = nodeLayouts(g, ParallelOf(a).AttnDPEnabled && !a.EnableDpLmHead)
 	p.Collectives.MoEGroupWidth, p.Collectives.MoEDispatches = moeGroup(a)
-	p.Cache.WindowHolds = windowHolds(g)
+	draft := 1
+	if p.Drafts.Chain > 0 {
+		draft = p.Drafts.Chain + 1
+	}
+	p.Cache.WindowHolds = windowHolds(g, int(p.PageTokens), draft)
 	return out, nil
 }
 
@@ -467,7 +540,7 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 		switch g.Global.Architecture {
 		case "DeepseekV3ForCausalLM", "GlmMoeDsaForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingFused, nil
-		case "DeepseekV4ForCausalLM":
+		case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingSeparate, nil
 		case "Qwen3_5MoeForConditionalGeneration":
 			// Qwen2MoeSparseMoeBlock builds TopK(top_k, renormalize=norm_topk_prob) with a plain softmax
@@ -488,6 +561,51 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 			"a plain Renormalize softmax router, such as Qwen3 MoE's, bypasses it only when norm_topk_prob holds)", Issue: issueLower}
 	}
 	return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend, Issue: issueLower}
+}
+
+// mxfp4Experts is the kernel of --moe-runner-backend flashinfer_mxfp4 on MXFP4 routed experts, the
+// backend DeepSeek-V4 resolves to on SM90 and SM100 (arg_groups/model_overrides/deepseek_v4.py:93-96@c4af57ff).
+// Mxfp4MoEMethod picks the kernel by the part (layers/quantization/mxfp4.py:379-407@c4af57ff):
+// SM100 runs FlashInfer's TRT-LLM-gen MXFP4 block-scale MoE (_fused_experts_flashinfer_mxfp4_sm100_trtllm_gen,
+// moe_runner/flashinfer_trtllm.py), which the registry measures (ExpertsFlashInferTRTLLMMXFP4); SM90 runs
+// FlashInfer's CUTLASS mixed-input fused MoE with W4 group scaling (cutlass_sm90), for which the registry
+// holds no ramp, so the plan states no kernel and the substrate prices the experts by their weight format.
+// Expert selection is a launch of its own: DeepSeek-V4 selects with its own top-k (sqrt-softplus scores,
+// hash routing in the first layers), which the kernel receives as packed ids.
+func mxfp4Experts(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, note func(name, value, reason string)) (plan.KernelImpl, plan.MoERouting, error) {
+	if a2aBackend(a) != "none" {
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_a2a_backend=" + a2aBackend(a), Issue: issueLower}
+	}
+	switch routedExpertsDType(g) {
+	case model.DTypeMXFP4:
+	case model.DTypeNVFP4:
+		// A graph that stores the routed experts as NVFP4 (a catalog entry that prices the checkpoint's
+		// 4-bit experts at NVFP4's width) is run by the engine on the MXFP4 kernel the backend names. The
+		// registry's MXFP4 ramp is measured for MXFP4 weights, so none is claimed: the substrate prices the
+		// experts by the graph's weight format, and the plan says so.
+		note("moe_runner_backend", "flashinfer_mxfp4",
+			"the graph stores the routed experts as nvfp4 and the engine runs the MXFP4 kernel the backend names; the plan names no experts kernel "+
+				"and the substrate prices them by the graph's nvfp4 weight format, not by the MXFP4 ramp")
+		return plan.KernelImpl{}, plan.RoutingSeparate, nil
+	default:
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
+	}
+	switch g.Global.Architecture {
+	case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
+	default:
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on " + g.Global.Architecture + " (its routing is not stated)", Issue: issueLower}
+	}
+	major, _ := chip.CapabilityMajor()
+	switch major {
+	case 10:
+		return plan.ExpertsFlashInferTRTLLMMXFP4, plan.RoutingSeparate, nil
+	case 9:
+		note("moe_runner_backend", "flashinfer_mxfp4",
+			"on SM90 the routed experts run FlashInfer's CUTLASS mixed-input MXFP4 fused MoE (cutlass_sm90, W4A16); the registry measures no ramp "+
+				"for it, so the plan names no experts kernel and the substrate prices them by the MXFP4 weight format")
+		return plan.KernelImpl{}, plan.RoutingSeparate, nil
+	}
+	return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on compute capability " + chip.ComputeCapability, Issue: issueLower}
 }
 
 // mainStackKinds are the layer kinds the model's own stack uses (its prologue, pattern and epilogue); the

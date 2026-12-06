@@ -328,7 +328,11 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 	fab.InterNodeEfficiency = fabricEfficiency
 
-	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip,
+	engineKind := ""
+	if in.Scenario != nil && in.Scenario.Engine != nil {
+		engineKind = in.Scenario.Engine.Kind
+	}
+	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip, engineKind: engineKind,
 		groupingAnswers: in.KVGrouping, groupingSink: in.groupingSink,
 		multiHeadMLAPrefill: in.Scenario == nil || in.Scenario.Engine == nil ||
 			in.Scenario.Engine.Kind == "" || in.Scenario.Engine.Kind == legacyRulesKind,
@@ -391,6 +395,9 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 
 	if err := refuseUnsplittableKVHeads(in.Model, layout.TP); err != nil {
+		return nil, err
+	}
+	if err := refuseUnsplittableRecurrentHeads(in.Model, layout.TP); err != nil {
 		return nil, err
 	}
 	if in.Lowered.Encoder != nil {
@@ -500,6 +507,7 @@ func construct(in Inputs) (*Kernel, error) {
 		return nil, err
 	}
 	k.noteShardedProjections()
+	k.noteWorldSharded()
 	k.adoptRouting(in.Routing, k.totalExperts > 0)
 	if err := k.liftTiers(coeffs, in); err != nil {
 		return nil, err
@@ -628,6 +636,35 @@ func refuseUnsplittableKVHeads(g *model.Graph, tp int) error {
 				"projection cannot replicate a head across ranks, so vLLM refuses the layer when "+
 				"it builds it (n_kv %% tp == 0)", tp, n.NumKVHeads, at)
 		}
+	})
+	return err
+}
+
+// refuseUnsplittableRecurrentHeads refuses a tensor-parallel width that does not divide the heads
+// of a gated-delta-rule, KDA or Mamba-2 layer. Both engines shard those heads over the group and
+// never replicate one. vLLM asserts divisibility: divide(num_v_heads, tp_size)
+// (qwen_gdn_linear_attn.py:813-817 and 978@0fda86a), kimi_gdn_linear_attn.py:197-198 and
+// MambaMixer2's "Tensor parallel world size must divide num heads" (mamba_mixer2.py:320-322).
+// SGLang floors the per-rank count for GDN, num_v_heads // attn_tp_size (qwen3_5.py:458-478),
+// which leaves the remainder heads on no rank, so the deployment does not serve the model; its
+// KDA (_get_kda_local_num_heads, kimi_linear.py:80-85) and Mamba-2 (mamba.py:236@c4af57ff93f3)
+// paths assert as vLLM does. A width above the head count is the case where the quotient is
+// zero, and is refused the same way.
+// Short convolutions are replicated, not split, so they are exempt.
+func refuseUnsplittableRecurrentHeads(g *model.Graph, tp int) error {
+	if tp <= 1 {
+		return nil
+	}
+	var err error
+	g.EachNode(func(at string, n model.Node) {
+		if err != nil || n.Op != model.OpRecurrentUpdate || n.RecurrentKind == model.RecurrentShortConv ||
+			n.NumHeads <= 0 || n.NumHeads%tp == 0 {
+			return
+		}
+		err = fmt.Errorf("tensor parallelism %d does not divide the %d heads of the %s layer %s, "+
+			"which vLLM and SGLang shard by heads and never replicate (vLLM's divide(num_heads, tp) "+
+			"asserts when the layer is built; SGLang's GDN layer floors the quotient and leaves the "+
+			"remainder heads on no rank)", tp, n.NumHeads, n.RecurrentKind, at)
 	})
 	return err
 }
@@ -1079,6 +1116,11 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 				"faster than the run (https://github.com/inference-sim/inference-sim/issues/2811)")
 		}
 	}
+	// The engine-path device overhead (stepDeviceOverhead); absent is none.
+	k.stepDeviceOverhead = time.Duration(k.optional(c, "engine_step_device_overhead", false, "") *
+		float64(time.Microsecond))
+	// The engine-path step factor (stepFactor); absent is none.
+	k.stepFactor = k.optional(c, "engine_step_factor", false, "")
 	k.replayPerStep = time.Duration(k.optional(c, "host_replay_graph_per_step", true,
 		hostWithout("graph replay cost")) * float64(time.Microsecond))
 	// How much of a step a captured graph covers, which sets the launch count rather
@@ -2577,6 +2619,8 @@ func (k *Kernel) residentBytes(l price.PlannedLayer) float64 {
 	for _, g := range l.DenseGEMMs {
 		if g.Replicated || (g.TokenSharded && sp) {
 			b += g.WeightBytes
+		} else if g.WorldSharded {
+			b += g.WeightBytes / k.worldTP()
 		} else {
 			b += g.WeightBytes / k.tp
 		}
@@ -2606,6 +2650,13 @@ func (k *Kernel) residentBytes(l price.PlannedLayer) float64 {
 	}
 	return b
 }
+
+// worldTP is the ranks a world-sharded GEMM (plan.TPColumnWorld) splits over: the tensor-parallel width
+// of one group times the data-parallel groups.
+func (k *Kernel) worldTP() float64 { return k.tp * float64(max(k.layout.DP, 1)) }
+
+// dpGroups is the data-parallel groups whose tokens a world-sharded GEMM computes.
+func (k *Kernel) dpGroups() float64 { return float64(max(k.layout.DP, 1)) }
 
 // runningImpls converts the engine's implementations to the registry's key: library, variant and
 // code hash. The toolkit is recorded by the engine and is not part of the key (design 6.2).

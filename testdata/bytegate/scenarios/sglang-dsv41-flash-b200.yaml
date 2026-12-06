@@ -1,4 +1,4 @@
-# DeepSeek-V4.1-Flash under SGLang on a b200, tp 8: a DeepSeek-family cell that is refused. Today vLLM's block rule refuses it (block_size 64 is not a multiple of 256); SGLang's own reason is that the architecture is not lowered (inference-sim/inference-sim#2344).
+# DeepSeek-V4.1-Flash under SGLang on a b200, tp 8: SGLang reads DeepseekV41ForCausalLM as DeepseekV4 (configs/deepseek_v41.py:38-39), runs its MXFP4 experts on FlashInfer's TRT-LLM-gen kernel on this part and keeps its Engram tables on the device, split over the tensor-parallel group.
 kind: Scenario
 name: sglang-dsv41-flash-b200
 engine: {kind: sglang}

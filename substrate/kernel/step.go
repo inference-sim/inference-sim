@@ -82,7 +82,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	// topk); see selectedKVTokensFor), and a bound cannot be applied to a batch-wide sum
 	// without changing the answer. min(sum) != sum(min) whenever any request sits on either side of the bound,
 	// which in a mixed batch is the normal case.
-	var decodeContexts, decodeRows []int
+	decodeContexts, decodeRows := make([]int, 0, len(b.Reqs)), make([]int, 0, len(b.Reqs))
 	var prefillRequests, decodeRequests int
 	// decodeTokens is the query rows the decode regime runs, which is what crosses in a
 	// decode-context combine: one row per scheduled token, so a speculative decode
@@ -335,6 +335,26 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 		overlapSeconds += d
 	}
 
+	// The engine-path step factor (design 9.4; only a calibration overlay carries one): in a
+	// decode-only step (decodeStepFactor), the time of every stage so far is that many times its price,
+	// and so is the host's below. It is fitted on decode steps alone, so a step carrying a prompt
+	// token keeps its price. The device overhead that follows is added unscaled.
+	f := k.decodeStepFactor(b)
+	if f != 1 {
+		for i := range perResource {
+			perResource[i] *= f
+		}
+		overlapSeconds *= f
+	}
+
+	// The engine-path device overhead (design 9.4): kernels no engine setting decides, device time
+	// added once to the step as a stage of its own, reported in the elementwise class.
+	if o := k.stepDeviceOverhead.Seconds(); o > 0 {
+		perResource[idxSM] += o
+		perResource[clsElementwise] += o
+		overlapSeconds += o
+	}
+
 	// The host is additive against everything: the CPU is a resource that cannot overlap
 	// with itself, and its work is not hidden behind a stage the way device work is. Per
 	// kernel dispatch joins it, for the same reason — a kernel cannot run before it has
@@ -358,6 +378,10 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 	noOverlap, _ := summarize(&perResource, nil)
 	if sched := k.schedulerHost(b, noOverlap); sched > 0 {
 		host += sched
+		perResource[idxHost] = host.Seconds()
+	}
+	if f != 1 {
+		host = time.Duration(float64(host) * f)
 		perResource[idxHost] = host.Seconds()
 	}
 	noOverlap, bottleneck := summarize(&perResource, per)
@@ -484,6 +508,8 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				shardGatherCross += cross
 			case g.Replicated:
 				div = 1
+			case g.WorldSharded:
+				rows, n, div = rows*k.dpGroups(), n/k.worldTP(), k.worldTP()
 			case g.ShardN:
 				n /= k.tp
 			default:
@@ -702,6 +728,14 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 					l.AttnCompressRatio, sparsePrefillRecord(l, kv[i].perToken), heads)
 				attnSMSeconds += pf.seconds(float64(s.prefillRequests),
 					float64(s.prefillTokens), read)
+			} else if s.prefillRequests > 0 && k.gatherSparsePrefill && l.AttnKind == model.AttentionSparseMLA && l.AttnIndexTopK > 0 {
+				// The gather form: every prefill query reads its min(position, index_topk) selected
+				// entries (in 64-token blocks) of the layer's KV record from HBM; no FLOPs term, no head
+				// factor (the kernel does not pad the heads, and the gather does not scale with them).
+				// The raw fp8 MLA record of the TRT-LLM path is 576 bytes (sglang dsa_backend.py
+				// uses_raw_fp8_dsa_kv_layout at c4af57ff).
+				const record = 576
+				attnSeconds += sparsePrefillReadBytes(s.prefillChunks, 0, l.AttnIndexTopK, 1, record, 64) / k.hbmBytesPerSecond
 			} else if s.prefillRequests > 0 {
 				sm, fl := k.prefillAttention(layerCausalFLOPs*heads*k.prefillHeadWidth(l), s, l.AttnKind)
 				attnSMSeconds += sm
@@ -841,6 +875,14 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		elementwise += k.mlaContextBytes(l, kv[i].perToken, s)
 		gatherBytes, hostSeconds := k.gatherTraffic(l, s)
 		elementwise += gatherBytes
+		// The small kernels of a step with prefill tokens (norms, activation quantisation, gates and their combine, copies and
+		// fills): the engine's whole count in passes over the hidden state a token and layer (plan.PrefillSmallKernelPasses),
+		// of which the layer's own elementwise nodes already carry their share; the rest is added, memory-bound.
+		if s.prefillTokens > 0 && k.low.PrefillSmallKernelPasses > 0 && tokensF > 0 {
+			engineBytes := float64(s.prefillTokens) * k.low.PrefillSmallKernelPasses * float64(k.hiddenSize) * price.ActivationBytes
+			pricedBytes := (tokensF*l.ElementwiseBytesPerToken/k.tp + tokensF*l.ElementwiseReplicatedBytesPerToken) * float64(s.prefillTokens) / tokensF
+			elementwise += math.Max(engineBytes-pricedBytes, 0)
+		}
 
 		// A recurrent state update, priced by its own measured floor and rate. The cost
 		// model charged this at zero, which omits a real term on a hybrid stack: the
@@ -1144,4 +1186,22 @@ func (k *Kernel) stepGraphed(b kernel.Batch) bool {
 		mode = k.graphDecode
 	}
 	return mode != graphModeEager && b.PaddedTokens() <= k.captureTokens
+}
+
+// decodeStepFactor is the overlay's engine_step_factor for a step whose every request is a
+// decode by the kernel's own classifier (Scheduled at most the batch's DecodeThreshold, the rule
+// that picks the decode attention kernel), and 1 for any other step or where no overlay states one.
+// The classifier is the batch's, not the request's prompt state, so every caller that builds a
+// decode batch -- run's scheduler and estimate's pricer alike -- reads the same factor.
+func (k *Kernel) decodeStepFactor(b kernel.Batch) float64 {
+	f := k.stepFactor
+	if f <= 0 || f == 1 || len(b.Reqs) == 0 {
+		return 1
+	}
+	for _, r := range b.Reqs {
+		if r.Scheduled > b.DecodeThreshold {
+			return 1
+		}
+	}
+	return f
 }

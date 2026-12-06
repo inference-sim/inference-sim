@@ -145,7 +145,7 @@ func TestTheFactoryRefusesAnotherReleaseAndWhatTheEngineDoesNotModel(t *testing.
 		t.Errorf("got %v, want a refusal naming the release", err)
 	}
 	for block, issue := range map[string]string{
-		"model_path: m\ntp_size: 8\nattn_dp_size: 8\n":     "#2356",
+		"model_path: m\ntp_size: 8\ndp_size: 2\n":          "data-parallel replicas",
 		"model_path: m\nenable_hierarchical_cache: true\n": "#2719",
 		"model_path: m\nshared_experts_tp_size: 2\n":       "#2344",
 	} {
@@ -260,8 +260,8 @@ func TestEachUnmodelledSettingIsRefusedOnItsOwn(t *testing.T) {
 		issue string
 	}{
 		{"tree drafting and verification", func(a *config.ServerArgs) { a.SpeculativeAlgorithm = &spec; a.SpeculativeEagleTopk = &topk }, "#2355"},
-		{"DP attention", func(a *config.ServerArgs) { a.AttnDpSize = 2 }, "#2356"},
-		{"a data-parallel size above one", func(a *config.ServerArgs) { a.DpSize = 2 }, "#2356"},
+		{"DP attention on a prefill node", func(a *config.ServerArgs) { a.AttnDpSize = 2; a.DisaggregationMode = "prefill" }, "DP attention on a prefill node of a disaggregated pair"},
+		{"a data-parallel size above one", func(a *config.ServerArgs) { a.DpSize = 2 }, "data-parallel replicas"},
 		{"pipeline parallelism", func(a *config.ServerArgs) { a.PpSize = 2 }, "#2358"},
 		{"HiCache", func(a *config.ServerArgs) { a.EnableHierarchicalCache = true }, "#2719"},
 		{"the replay-SSM ring on a hybrid model", func(a *config.ServerArgs) { a.UsesMambaRadixCache = true; a.EnableLinearReplayssmSpec = true }, "#2355"},
@@ -468,6 +468,48 @@ func TestTheFactoryBuildsAHybridEngineWhoseStatePoolBoundsTheBatch(t *testing.T)
 	}
 	if got := len(b.Reqs); got != 8 {
 		t.Fatalf("the first pass holds %d requests, want 8 (40 state slots over 5 a request)", got)
+	}
+}
+
+// A hybrid model with its radix cache disabled still holds a state slot for every running request,
+// so its state pool bounds the batch: 8 slots admit 8 requests (the ratio is 1, no cached-prefix slots).
+func TestAHybridEngineWithTheRadixCacheDisabledIsBoundedByItsStatePool(t *testing.T) {
+	h := fakeHost{k: fakeKernel{lastPad: new(int)}, arch: "Qwen3_5MoeForConditionalGeneration"}
+	hk := hybridHost{fakeHost: h}
+	e, err := FactoryFor(hk).New(specOf(t, "model_path: m\ndisable_radix_cache: true\nmax_mamba_cache_size: 8\nmax_running_requests: 64\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		id := fmt.Sprintf("r%d", i)
+		if err := e.Add(engine.Request{ID: id, Prompt: make([]int32, 100+i), Output: []int32{5, 6, 7, 8}}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := e.Schedule(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(b.Reqs); got != 8 {
+		t.Fatalf("the first pass holds %d requests, want 8 (8 state slots, one per running request)", got)
+	}
+	// A model with no recurrent state holds no state slot, radix cache disabled or not: the same
+	// settings bound its batch by the requests and the KV pool only.
+	plain := fakeHost{k: fakeKernel{lastPad: new(int)}, arch: "LlamaForCausalLM"}
+	e, err = FactoryFor(plain).New(specOf(t, "model_path: m\ndisable_radix_cache: true\nmax_mamba_cache_size: 8\nmax_running_requests: 64\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		id := fmt.Sprintf("r%d", i)
+		if err := e.Add(engine.Request{ID: id, Prompt: make([]int32, 100+i), Output: []int32{5, 6, 7, 8}}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, err = e.Schedule(0); err != nil {
+		t.Fatal(err)
+	} else if got := len(b.Reqs); got <= 8 {
+		t.Fatalf("a model with no recurrent state holds %d requests in its first pass, want more than the 8 state slots it does not have", got)
 	}
 }
 

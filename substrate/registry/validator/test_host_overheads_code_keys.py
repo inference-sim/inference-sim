@@ -24,7 +24,7 @@ SNAPSHOT = json.loads((Path(__file__).parent / "testdata" / "host_overheads_befo
 CURRENT = yaml.safe_load((REG / "coefficients" / "cost-model-host-overheads.yaml").read_text())["coefficients"]
 
 HOST = {"host_admission_per_request", "host_admission_per_token", "host_admission_per_token_rust_frontend",
-        "host_output_token", "host_completion", "host_step_per_request"}
+        "host_output_token", "host_completion", "host_step_per_request", "engine_step_device_overhead", "engine_step_factor"}
 GRAPHS = {"host_launch_eager_per_layer", "host_launch_eager_per_kernel", "host_launch_per_kernel",
           "host_launch_blocking_per_kernel", "host_replay_graph_per_step"}
 
@@ -36,10 +36,27 @@ ADDED_AFTER_SNAPSHOT = {
         "SGLang's 40 ms on every part but B200, split from vLLM's entry when SGLang's B200 value was measured",
     ("host_admission_per_request", ("b200",), (), "calibrated"):
         "SGLang's admission delay on B200, fitted on fit-role concurrency-1 units only",
+    ("host_admission_per_request", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), (), "calibrated"):
+        "vLLM's admission delay, fitted on fit-role concurrency-1 units only; replaces the assumed 40 ms the snapshot holds",
     ("host_launch_eager_per_kernel", ("h200",), ("deepseek-v4-pro",), "calibrated"):
         "row 29: DeepSeek-V4-Pro's uncompiled prefill dispatch on H200, fitted on fit-role units only",
     ("host_launch_blocking_per_kernel", ("h200",), ("kimi-k3",), "calibrated"):
         "the launch round trip of a run that states CUDA_LAUNCH_BLOCKING=1, calibrated on one Kimi-K3 H200 deployment, not held out",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("minimax-m2.5", "minimax-m2.5-nvfp4"), "measured"):
+        "the frontend's tokenizer rate of this model family, timed on an Apple M5 Max (internal experiments); the generic assumed entry stays for other models",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("minimax-m3", "minimax-m3-mxfp8", "minimax-m3-nvfp4"), "measured"):
+        "the frontend's tokenizer rate of this model family, timed on an Apple M5 Max (internal experiments); the generic assumed entry stays for other models",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("gpt-oss-120b",), "measured"):
+        "the frontend's tokenizer rate of this model family, timed on an Apple M5 Max (internal experiments); the generic assumed entry stays for other models",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("kimi-k2.5", "kimi-k2.5-nvfp4"), "measured"):
+        "the frontend's tokenizer rate of this model family, timed on an Apple M5 Max (internal experiments); the generic assumed entry stays for other models",
+}
+
+
+# Snapshot entries a later change replaced by an entry of another method (listed in ADDED_AFTER_SNAPSHOT).
+REPLACED_AFTER_SNAPSHOT = {
+    ("host_admission_per_request", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), (), "assumed"):
+        "vLLM's assumed 40 ms, replaced by the measured entry",
 }
 
 
@@ -47,7 +64,7 @@ ADDED_AFTER_SNAPSHOT = {
 # entry; scripts/emit_host_overheads_scope.py writes the key from it).
 ALL_PARTS = ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server")
 ENGINE_SCOPED = {
-    ("host_admission_per_request", ALL_PARTS, "assumed"): ["vllm"],
+    ("host_admission_per_request", ALL_PARTS, "calibrated"): ["vllm"],
     ("host_admission_per_request", tuple(p for p in ALL_PARTS if p != "b200"), "assumed"): ["sglang"],
     ("host_admission_per_request", ("b200",), "calibrated"): ["sglang"],
 }
@@ -68,11 +85,13 @@ def _split(entry: dict) -> tuple[str, dict]:
 
 def _identity(name: str, body: dict) -> tuple:
     sc = body["scope"]
-    return (name, tuple(sc["hardware"]), tuple(sc.get("model", ())), body["method"])
+    return (name, tuple(sc.get("hardware", ())), tuple(sc.get("model", ())), body["method"])
 
 
 def test_every_value_is_carried_to_its_new_key_unchanged():
     before = {_identity(e["name"], e): e for e in SNAPSHOT["entries"]}
+    assert set(REPLACED_AFTER_SNAPSHOT) <= set(before), "a listed replaced entry is not in the snapshot"
+    before = {k: v for k, v in before.items() if k not in REPLACED_AFTER_SNAPSHOT}
     after = {}
     for e in CURRENT:
         name, body = _split(e)
@@ -95,8 +114,10 @@ def test_every_value_is_carried_to_its_new_key_unchanged():
 def test_host_cpu_is_the_cpu_of_the_chips_the_entry_names():
     for e in CURRENT:
         name, body = _split(e)
-        want = sorted({_chip_cpu(c) for c in body["scope"]["hardware"]})
-        assert sorted(body["scope"]["host_cpu"]) == want, f"{name} {body['scope']['hardware']}"
+        # An entry that names no hardware applies to every part, so it states every host CPU the catalog's parts run on.
+        chips = body["scope"].get("hardware") or [p.stem for p in (REG.parent / "catalog" / "hardware").glob("*.yaml")]
+        want = sorted({_chip_cpu(c) for c in chips})
+        assert sorted(body["scope"]["host_cpu"]) == want, f"{name} {body['scope'].get('hardware', 'every part')}"
 
 
 def test_every_entry_is_keyed_by_the_code_path_its_name_prices():
@@ -105,7 +126,7 @@ def test_every_entry_is_keyed_by_the_code_path_its_name_prices():
         name, body = _split(e)
         path = "host" if name in HOST else "graphs"
         assert name in HOST | GRAPHS, f"{name} is bound to no code path; bind it in coefficient.CodePathOf"
-        engines = ENGINE_SCOPED.get((name, tuple(body["scope"]["hardware"]), body["method"]), list(INPUT["engines"]))
+        engines = ENGINE_SCOPED.get((name, tuple(body["scope"].get("hardware", ())), body["method"]), list(INPUT["engines"]))
         want = sorted(_code_id(eng, path) for eng in engines)
         assert sorted(body["code_ids"]) == want, name
         seen.add(name)

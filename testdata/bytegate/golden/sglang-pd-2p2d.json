@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "34ac30e885033977e37b6bfaa24fa86595e5804a276508ba9aedc8ad0ffe19fb",
-      "combined_hash": "34ac30e885033977e37b6bfaa24fa86595e5804a276508ba9aedc8ad0ffe19fb"
+      "hash": "c4354a56929c382b983b6ccf57c6f850f9913d17c5d975ce02499211d68e3963",
+      "combined_hash": "c4354a56929c382b983b6ccf57c6f850f9913d17c5d975ce02499211d68e3963"
     },
     "registry": {
       "source": "path",
-      "hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e",
-      "combined_hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e"
+      "hash": "a3f2761dad69a7e7cc2ef0e69fef31ccc9dcf306326023ebb7a87c20543e220b",
+      "combined_hash": "a3f2761dad69a7e7cc2ef0e69fef31ccc9dcf306326023ebb7a87c20543e220b"
     },
     "released_data": false,
     "build": "unreleased"
@@ -1926,6 +1926,7 @@
         },
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.415293644355604,
+        "decode_step_mean_ms": 7.313755787562415,
         "engine_admissions": 24,
         "gateway_queue_delay_mean_ms": 0,
         "gateway_queue_delay_p90_ms": 0,
@@ -2133,6 +2134,7 @@
               }
             },
             "decode_busy_share": 0.6707074460341609,
+            "decode_step_mean_ms": 7.236242491657397,
             "e2e_mean_ms": 2749.4415,
             "e2e_p50_ms": 2974.3759999999997,
             "e2e_p90_ms": 4223.4428,
@@ -2207,6 +2209,7 @@
               }
             },
             "decode_busy_share": 0.990467131388255,
+            "decode_step_mean_ms": 7.367194785276074,
             "e2e_mean_ms": 4233.197071428572,
             "e2e_p50_ms": 4219.9485,
             "e2e_p90_ms": 6234.635200000001,

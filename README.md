@@ -107,7 +107,7 @@ Requires Go 1.27.2, the toolchain substrate/contracts/toolchain names.
 ```bash
 git clone https://github.com/inference-sim/inference-sim.git
 cd inference-sim
-go build -o blis main.go
+go build -o blis .
 go test ./...                      # CI runs the full set; run the packages you touch
 ./blis run --scenarios examplescenarios \
   --scenario deepseek-v4.1-flash-h100-tp8-dspark5.yaml \
