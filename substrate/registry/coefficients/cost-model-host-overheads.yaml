@@ -215,12 +215,12 @@ coefficients:
       measures:
         time: device_and_host
         execution: eager
-        harness: "HF tokenizer encode of one random-vocabulary-id prompt (seed 42, decoded to text), median of 7 timings on one Python thread of an Apple M5 Max, at 1k and 8k prompt tokens (experiments/scripts/ba2/h12_frontend_bench.py); the value is the 8k encode time per token; chat-template render and request JSON parse timed and negligible"
+        harness: "HF tokenizer encode of one random-vocabulary-id prompt (seed 42, decoded to text), median of 7 timings on one Python thread of an Apple M5 Max, at 1k and 8k prompt tokens (a tokenizer microbenchmark of internal experiments); the value is the 8k encode time per token; chat-template render and request JSON parse timed and negligible"
       fit_range:
         - {dim: context_tokens, low: 1046.0, high: 8366.0}
       ci95: [1.18, 1.44]
       sources:
-        - {kind: discussion, cite: "experiments/scripts/ba2/h12_frontend_bench.py in the paper repository (BA2-H12c): median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of MiniMaxAI/MiniMax-M2.5, transformers 5 and tokenizers; results experiments/results/ba2/h12_frontend/bench_m5max.jsonl; 1.12 us/token at 1,046 tokens and 1.44 at 8,366", role: primary}
+        - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of MiniMaxAI/MiniMax-M2.5, transformers 5 and tokenizers; 1.12 us/token at 1,046 tokens and 1.44 at 8,366", role: primary}
         - {kind: discussion, cite: "vLLM 0fda86a vllm/config/model.py:435 (renderer_num_workers: int = 1) and vllm/renderers/base.py:150-162 (tokenization offloaded to that one-thread executor through make_async); vllm/entrypoints/cli/serve.py:107-125 (api_server_count defaults to data_parallel_size)", role: supporting}
       rationale: >
         CPU time per prompt token that the vLLM frontend spends tokenizing a MiniMax-M2.5 prompt before the
@@ -249,12 +249,12 @@ coefficients:
       measures:
         time: device_and_host
         execution: eager
-        harness: "HF tokenizer encode of one random-vocabulary-id prompt (seed 42, decoded to text), median of 7 timings on one Python thread of an Apple M5 Max, at 1k and 8k prompt tokens (experiments/scripts/ba2/h12_frontend_bench.py); the value is the 8k encode time per token; chat-template render and request JSON parse timed and negligible"
+        harness: "HF tokenizer encode of one random-vocabulary-id prompt (seed 42, decoded to text), median of 7 timings on one Python thread of an Apple M5 Max, at 1k and 8k prompt tokens (a tokenizer microbenchmark of internal experiments); the value is the 8k encode time per token; chat-template render and request JSON parse timed and negligible"
       fit_range:
         - {dim: context_tokens, low: 1046.0, high: 8366.0}
       ci95: [1.18, 1.37]
       sources:
-        - {kind: discussion, cite: "experiments/scripts/ba2/h12_frontend_bench.py in the paper repository (BA2-H12c): median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of MiniMaxAI/MiniMax-M3, transformers 5 and tokenizers; results experiments/results/ba2/h12_frontend/bench_m5max.jsonl; 1.17 us/token at 1,046 tokens and 1.28 at 8,366", role: primary}
+        - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of MiniMaxAI/MiniMax-M3, transformers 5 and tokenizers; 1.17 us/token at 1,046 tokens and 1.28 at 8,366", role: primary}
         - {kind: discussion, cite: "vLLM 0fda86a vllm/config/model.py:435 (renderer_num_workers: int = 1) and vllm/renderers/base.py:150-162 (tokenization offloaded to that one-thread executor through make_async); vllm/entrypoints/cli/serve.py:107-125 (api_server_count defaults to data_parallel_size)", role: supporting}
       rationale: >
         CPU time per prompt token that the vLLM frontend spends tokenizing a MiniMax-M3 prompt before the
@@ -283,12 +283,12 @@ coefficients:
       measures:
         time: device_and_host
         execution: eager
-        harness: "HF tokenizer encode of one random-vocabulary-id prompt (seed 42, decoded to text), median of 7 timings on one Python thread of an Apple M5 Max, at 1k and 8k prompt tokens (experiments/scripts/ba2/h12_frontend_bench.py); the value is the 8k encode time per token; chat-template render and request JSON parse timed and negligible"
+        harness: "HF tokenizer encode of one random-vocabulary-id prompt (seed 42, decoded to text), median of 7 timings on one Python thread of an Apple M5 Max, at 1k and 8k prompt tokens (a tokenizer microbenchmark of internal experiments); the value is the 8k encode time per token; chat-template render and request JSON parse timed and negligible"
       fit_range:
         - {dim: context_tokens, low: 1044.0, high: 8473.0}
       ci95: [1.05, 1.3]
       sources:
-        - {kind: discussion, cite: "experiments/scripts/ba2/h12_frontend_bench.py in the paper repository (BA2-H12c): median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of openai/gpt-oss-120b, transformers 5 and tokenizers; results experiments/results/ba2/h12_frontend/bench_m5max.jsonl; 1.05 us/token at 1,044 tokens and 1.17 at 8,473", role: primary}
+        - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of openai/gpt-oss-120b, transformers 5 and tokenizers; 1.05 us/token at 1,044 tokens and 1.17 at 8,473", role: primary}
         - {kind: discussion, cite: "vLLM 0fda86a vllm/config/model.py:435 (renderer_num_workers: int = 1) and vllm/renderers/base.py:150-162 (tokenization offloaded to that one-thread executor through make_async); vllm/entrypoints/cli/serve.py:107-125 (api_server_count defaults to data_parallel_size)", role: supporting}
       rationale: >
         CPU time per prompt token that the vLLM frontend spends tokenizing a gpt-oss-120b prompt before the
@@ -317,12 +317,12 @@ coefficients:
       measures:
         time: device_and_host
         execution: eager
-        harness: "HF tokenizer encode of one random-vocabulary-id prompt (seed 42, decoded to text), median of 7 timings on one Python thread of an Apple M5 Max, at 1k and 8k prompt tokens (experiments/scripts/ba2/h12_frontend_bench.py); the value is the 8k encode time per token; chat-template render and request JSON parse timed and negligible"
+        harness: "HF tokenizer encode of one random-vocabulary-id prompt (seed 42, decoded to text), median of 7 timings on one Python thread of an Apple M5 Max, at 1k and 8k prompt tokens (a tokenizer microbenchmark of internal experiments); the value is the 8k encode time per token; chat-template render and request JSON parse timed and negligible"
       fit_range:
         - {dim: context_tokens, low: 1037.0, high: 8354.0}
       ci95: [0.51, 1.01]
       sources:
-        - {kind: discussion, cite: "experiments/scripts/ba2/h12_frontend_bench.py in the paper repository (BA2-H12c): median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenization_kimi.py tiktoken class of moonshotai/Kimi-K2.5 with its tiktoken.model, transformers 5 and tokenizers; results experiments/results/ba2/h12_frontend/bench_m5max.jsonl; 0.56 us/token at 1,037 tokens and 0.53 at 8,354", role: primary}
+        - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenization_kimi.py tiktoken class of moonshotai/Kimi-K2.5 with its tiktoken.model, transformers 5 and tokenizers; 0.56 us/token at 1,037 tokens and 0.53 at 8,354", role: primary}
         - {kind: discussion, cite: "vLLM 0fda86a vllm/config/model.py:435 (renderer_num_workers: int = 1) and vllm/renderers/base.py:150-162 (tokenization offloaded to that one-thread executor through make_async); vllm/entrypoints/cli/serve.py:107-125 (api_server_count defaults to data_parallel_size)", role: supporting}
       rationale: >
         CPU time per prompt token that the vLLM frontend spends tokenizing a Kimi-K2.5 prompt before the
