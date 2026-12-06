@@ -727,14 +727,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if w.probePrompt > 0 { // the tokens a prompt prefills, when a prefix cache holds the rest
 		probe = w.probePrompt
 	}
-	ranks := 1.0 // a data-parallel group's step carries each rank's budget, so it takes that many times the prompts to fill it
-	if ro, ok := drv.Engine().(engine.RankObserver); ok {
-		ranks = float64(ro.DPRanks())
-	}
-	waiting := make([]int, int(math.Min(64, math.Ceil(ranks*ld.TokenBudget/math.Max(probe, 1))+2)))
-	for i := range waiting {
-		waiting[i] = int(math.Round(probe))
-	}
+	waiting := sim.PromptsToFill(drv.Engine(), ld.TokenBudget, probe)
 	var grid, tok []float64
 	if w.budgetGrid != nil { // read before, for the same engine and prompts
 		grid, tok = w.budgetGrid[0], w.budgetGrid[1]

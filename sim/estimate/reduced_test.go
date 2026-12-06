@@ -343,3 +343,20 @@ func TestAPrefixHitShortensThePrefillButNotItsContext(t *testing.T) {
 		t.Errorf("the hit chunk attends to the cached context: TTFT %g, a bare 16-token prompt's %g", rh.TTFTMean, rb.TTFTMean)
 	}
 }
+
+// Clients the host admits one after another leave its stage spaced by its service time and re-enter spaced: after the first wave a
+// request meets no queue there, so a run of many generations has a mean time to first token well below the first wave's.
+func TestSpacedAdmissionLeavesLaterGenerationsNoQueue(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests, l.PromptMean, l.OutputMean, l.TokenBudget = 64, 64*10, 16, 200, 8192
+	l.Identical, l.Lockstep, l.Cached = true, true, 8176
+	l.AdmissionServers, l.AdmissionService = 1, 0.003
+	r, err := Solve(l, constPricer(0.005), Summary{Running: 64, Given: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstWaveMean := 0.003 * 64 / 2 // the j-th client leaves the stage after j services
+	if !(r.TTFTMean < 0.5*firstWaveMean) {
+		t.Errorf("mean TTFT %g over ten generations, the first wave's alone is about %g", r.TTFTMean, firstWaveMean)
+	}
+}

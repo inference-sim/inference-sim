@@ -171,3 +171,21 @@ func TestSGLangDPGroupPricesPromptsBehindACachedPrefixOnEveryRank(t *testing.T) 
 		t.Fatalf("four prompts of 100 new tokens behind a cached prefix of 512, one to each of four ranks: %v", err)
 	}
 }
+
+// A data-parallel group of eight ranks carries a chunk on each rank in a step, and the waiting prompts the budget is read with
+// must be enough to give every rank one: the list sized for one rank's budget leaves five ranks empty.
+func TestSGLangDPGroupStepCarriesAPromptOnEveryRank(t *testing.T) {
+	g := sglangDPGroup(t, 8, sglang.BalanceRoundRobin, 200000, 16) // chunk 512 a rank
+	r, err := NewPrefillRule(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rank, prompt = 512, 512
+	if got, want := prefillOf(t, r, 0, PromptsToFill(g, rank, prompt)...), 8*rank; got != want {
+		t.Errorf("eight 512-token prompts per step over 8 ranks: %d prompt tokens, want %d (one prompt on each rank)", got, want)
+	}
+	oneRank := PromptsToFill(sglangEngine(t, 100000, 16, 100), rank, prompt) // what a single engine is asked with
+	if got := prefillOf(t, r, 0, oneRank...); got >= 8*rank {
+		t.Errorf("the list sized for one rank (%d prompts) already fills the group (%d tokens): the test would not see the fix", len(oneRank), got)
+	}
+}

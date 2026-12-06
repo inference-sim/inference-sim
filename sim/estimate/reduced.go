@@ -548,7 +548,11 @@ func (l Load) lockstepHolds() bool {
 	// A static batch (every client sends one request, none after) has no re-entry, so no cohort of a
 	// step returns in a burst: its one wave is the lockstep form's at any size.
 	single := l.Requests <= l.Clients*(1+1e-9)
-	return l.Lockstep && (single || l.Clients*l.PromptMean <= 2*l.TokenBudget)
+	// Clients the host's admission stage served one after another leave it spaced by its service time, and stay spaced as they
+	// re-enter: the later generations meet no queue there, which a wave that all return together would. Measured for a prompt
+	// held in the prefix cache, where nothing else spreads the wave (the cold waves' lockstep form is checked against run as it is).
+	spread := l.Cached > 0 && l.Clients > 1 && l.AdmissionService > 0 && l.AdmissionServers > 0
+	return l.Lockstep && (single || (l.Clients*l.PromptMean <= 2*l.TokenBudget && !spread))
 }
 
 // lockstep answers a load whose clients stay in step: each generation is the start-up wave (all

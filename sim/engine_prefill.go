@@ -3,6 +3,7 @@ package sim
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
@@ -385,4 +386,20 @@ func (p *prefillRule) ChunksPrompts() (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// PromptsToFill is a list of waiting prompts of the given length that fills any step of the engine, for the question of how many
+// prompt tokens a step carries: enough to use up the token budget of one rank, times the ranks a data-parallel group deals them to
+// (each rank takes its own budget's worth), and two more, at most 64.
+func PromptsToFill(e engine.Engine, tokenBudget, promptLen float64) []int {
+	ranks := 1.0
+	if ro, ok := e.(engine.RankObserver); ok {
+		ranks = float64(ro.DPRanks())
+	}
+	n := int(math.Min(64, math.Ceil(ranks*tokenBudget/math.Max(promptLen, 1))+2))
+	out := make([]int, n)
+	for i := range out {
+		out[i] = int(math.Round(promptLen))
+	}
+	return out
 }
