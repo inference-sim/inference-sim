@@ -642,12 +642,14 @@ func refuseUnsplittableKVHeads(g *model.Graph, tp int) error {
 
 // refuseUnsplittableRecurrentHeads refuses a tensor-parallel width that does not divide the heads
 // of a gated-delta-rule, KDA or Mamba-2 layer. Both engines shard those heads over the group and
-// assert divisibility rather than replicate a head: vLLM's divide(num_v_heads, tp_size)
+// never replicate one. vLLM asserts divisibility: divide(num_v_heads, tp_size)
 // (qwen_gdn_linear_attn.py:813-817 and 978@0fda86a), kimi_gdn_linear_attn.py:197-198 and
-// MambaMixer2's "Tensor parallel world size must divide num heads" (mamba_mixer2.py:320-322);
-// SGLang's num_v_heads // attn_tp_size (qwen3_5.py:458-478), _get_kda_local_num_heads
-// (kimi_linear.py:80-85) and the same Mamba-2 assertion (mamba.py:236@c4af57ff93f3). A width
-// above the head count is the case where the quotient is zero, and is refused the same way.
+// MambaMixer2's "Tensor parallel world size must divide num heads" (mamba_mixer2.py:320-322).
+// SGLang floors the per-rank count for GDN, num_v_heads // attn_tp_size (qwen3_5.py:458-478),
+// which leaves the remainder heads on no rank, so the deployment does not serve the model; its
+// KDA (_get_kda_local_num_heads, kimi_linear.py:80-85) and Mamba-2 (mamba.py:236@c4af57ff93f3)
+// paths assert as vLLM does. A width above the head count is the case where the quotient is
+// zero, and is refused the same way.
 // Short convolutions are replicated, not split, so they are exempt.
 func refuseUnsplittableRecurrentHeads(g *model.Graph, tp int) error {
 	if tp <= 1 {
@@ -660,8 +662,9 @@ func refuseUnsplittableRecurrentHeads(g *model.Graph, tp int) error {
 			return
 		}
 		err = fmt.Errorf("tensor parallelism %d does not divide the %d heads of the %s layer %s, "+
-			"which vLLM and SGLang shard by heads and refuse to replicate (divide(num_heads, tp) "+
-			"asserts when the layer is built)", tp, n.NumHeads, n.RecurrentKind, at)
+			"which vLLM and SGLang shard by heads and never replicate (vLLM's divide(num_heads, tp) "+
+			"asserts when the layer is built; SGLang's GDN layer floors the quotient and leaves the "+
+			"remainder heads on no rank)", tp, n.NumHeads, n.RecurrentKind, at)
 	})
 	return err
 }
