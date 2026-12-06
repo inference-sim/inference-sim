@@ -73,8 +73,15 @@ func (c *CacheReplay) hashesUpTo(q *vllmReplayReq, tokens int) []kv.BlockHash {
 
 // Admit admits a request whose tokens' block keys are keys (prompt then output, as far as they are
 // whole blocks), promptTokens long, and runs the first step of its prefill (Decode runs the rest).
-// It returns the prefix the cache held, in tokens.
+// It returns the tokens of the prompt the request takes from the cache and does not compute: the
+// prefix the cache held, less the window a bounded replay recomputes.
 func (c *CacheReplay) Admit(id string, keys []int64, promptTokens int) (int, error) {
+	return c.AdmitScheduled(id, keys, promptTokens, -1)
+}
+
+// AdmitScheduled is Admit with the first step's tokens stated: first tokens past the hit (at most
+// the rest of the prompt), or, when first is negative, a step's budget.
+func (c *CacheReplay) AdmitScheduled(id string, keys []int64, promptTokens, first int) (int, error) {
 	if _, dup := c.reqs[id]; dup {
 		return 0, fmt.Errorf("sched: request %s is already admitted", id)
 	}
@@ -102,8 +109,18 @@ func (c *CacheReplay) Admit(id string, keys []int64, promptTokens int) (int, err
 	q.boundary = boundary
 	run := kv.StoredRun{NumPromptTokens: promptTokens, SharedPrefixBoundary: boundary}
 	// The prefill runs in chunks of the step's token budget, the first adopting the hit.
-	first := min(promptTokens-numComputed, c.chunk())
-	if !m.Allocate(id, kv.Alloc{Computed: 0, New: first, Lookahead: s.cfg.Spec.Lookahead, NewComputed: hit,
+	// A fresh admission recomputes its hit's last window (_mark_prefix_replay, :1117-1124): those
+	// tokens are scheduled again in blocks the hit already holds.
+	replayed := 0
+	if w := m.PrefixReplayTokens(); w > 0 && numComputed > 0 {
+		replayed = min(w, numComputed)
+		numComputed -= replayed
+	}
+	if first < 0 {
+		first = c.chunk()
+	}
+	first = min(promptTokens-numComputed, first)
+	if !m.Allocate(id, kv.Alloc{Computed: 0, New: max(first-replayed, 0), Lookahead: s.cfg.Spec.Lookahead, NewComputed: hit,
 		NumNewComputed: newLocal, Hashes: hashes, NumTokens: promptTokens, Waiting: true, HasScheduled: len(c.reqs) > 0,
 		FullSequenceMustFit: s.cfg.ReserveFullSequence, Run: run, PrefillEnd: promptTokens}) {
 		c.Refused++
@@ -111,7 +128,7 @@ func (c *CacheReplay) Admit(id string, keys []int64, promptTokens int) (int, err
 	}
 	q.computed = numComputed + first
 	c.reqs[id] = q
-	return newLocal, nil
+	return numComputed, nil
 }
 
 // chunk is the most tokens one step computes for a request.
@@ -153,7 +170,8 @@ func (c *CacheReplay) Decode(id string, committed int) error {
 	return c.advance(id, q, committed, max(committed, q.prompt))
 }
 
-// Finish ends a running request at seqTokens tokens and frees its blocks.
+// Finish ends a running request at seqTokens computed tokens (its prompt and output less the last
+// sampled token, whose KV is never written) and frees its blocks.
 func (c *CacheReplay) Finish(id string, seqTokens int) error {
 	if err := c.Decode(id, seqTokens); err != nil {
 		return err
@@ -162,3 +180,8 @@ func (c *CacheReplay) Finish(id string, seqTokens int) error {
 	delete(c.reqs, id)
 	return nil
 }
+
+// Running is the requests the replay holds, and KVUsage the share of the KV pool's blocks in use:
+// what a rank publishes to a data-parallel coordinator.
+func (c *CacheReplay) Running() int     { return len(c.reqs) }
+func (c *CacheReplay) KVUsage() float64 { return c.s.KV.Pool.Usage() }

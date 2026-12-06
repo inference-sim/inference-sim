@@ -65,7 +65,7 @@ func TestCacheReplayFindsThePrefixHitTheSchedulersStepLoopFinds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := replay.Finish(id, len(seq)); err != nil {
+			if err := replay.Finish(id, len(seq)-1); err != nil { // the last sampled token is never computed
 				t.Fatal(err)
 			}
 			if got != want {
@@ -98,18 +98,17 @@ func blockKeys(tokens []int64, block, lookahead int) []int64 {
 }
 
 // stepUntilDone runs the step loop on one request until it finishes, sampling output, and returns
-// the prefix hit its admission found.
+// the tokens of its prompt and output it never computed: the prefix its admission took from the
+// cache, less the window a bounded replay recomputes.
 func stepUntilDone(t *testing.T, s *Scheduler, r *Request, output []int64) int {
 	t.Helper()
 	if err := s.Add(r); err != nil {
 		t.Fatal(err)
 	}
-	hit, sampledN := -1, 0
+	scheduled, sampledN := 0, 0
 	for step := 0; step < 100000; step++ {
 		out := s.Schedule()
-		if h, ok := out.PrefixHit[r.ID]; ok && hit < 0 {
-			hit = h
-		}
+		scheduled += out.Scheduled[r.ID]
 		sampled := map[string][]int64{}
 		for id := range out.Scheduled {
 			if q := s.Request(id); q != nil && !q.IsPrefillChunk && sampledN < len(output) {
@@ -119,7 +118,8 @@ func stepUntilDone(t *testing.T, s *Scheduler, r *Request, output []int64) int {
 		}
 		for _, f := range s.Update(out, sampled) {
 			if f.ID == r.ID {
-				return max(hit, 0)
+				// Every token but the last sampled one was computed or taken from the cache.
+				return len(r.Prompt) + sampledN - 1 - scheduled
 			}
 		}
 	}
