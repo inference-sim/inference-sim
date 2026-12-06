@@ -119,6 +119,9 @@ type reducedWorkload struct {
 	deadline float64
 	// agentic is an agentic replay's measured requests reduced to a law of prompts, nil for any other source.
 	agentic *agenticLaw
+	// maxRunning, when positive, is the most requests the workload has in flight at once (an agentic
+	// replay's driver), which bounds the batches the engine is asked to price.
+	maxRunning int
 	// noRunTimeout says the run's --timeout does not apply: a replay without the option keeps the trace's deadlines.
 	noRunTimeout bool
 	// rampMean is the mean time after the first session's start that a session of a closed loop starts
@@ -739,8 +742,11 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		}
 	}
 	maxM := int(math.Min(ld.MaxSeqs, float64(w.clients)))
-	if w.open != nil { // an open loop's decode batch is bounded by the engine alone
-		maxM = int(math.Min(ld.MaxSeqs, ld.TokenBudget))
+	if w.open != nil { // an open loop's decode batch is bounded by the engine (its KV pool too) and the workload
+		maxM = int(math.Min(math.Min(ld.MaxSeqs, ld.TokenBudget), math.Max(ld.KVTokens/(w.promptMean+w.outMean/2), 1)))
+		if w.maxRunning > 0 {
+			maxM = min(maxM, w.maxRunning)
+		}
 	}
 	// enough waiting prompts of the mean length to fill any budget, so the answer is the budget
 	probe := w.promptMean

@@ -44,6 +44,9 @@ type Open struct {
 	// Cached is, for each prompt length, the prefix of the request's context the engine already holds
 	// in its prefix cache (computed before the prompt's tokens, not prefilled); nil is none.
 	Cached []float64
+	// MaxRunning, when positive, bounds the requests the pool runs at once beside its own bounds: the
+	// most a closed workload ever has in flight (an agentic replay's driver states it).
+	MaxRunning float64
 }
 
 // HostPart is one prompt length's demand on the host, in seconds.
@@ -382,6 +385,9 @@ func SolveOpenByLength(l Load, o Open, p Pricer) (Result, []float64, error) {
 	nlen := float64(len(lens))
 	D := math.Max((l.OutputMean-1)/l.AcceptLen, 1e-9)
 	bound := math.Max(math.Min(math.Min(l.MaxSeqs, l.TokenBudget), l.KVTokens/(l.PromptMean+l.OutputMean/2)), 1)
+	if o.MaxRunning > 0 {
+		bound = math.Max(math.Min(bound, o.MaxRunning), 1)
+	}
 	// The pool's capacity: its completion rate with the running set full (each request its D decode
 	// steps at that batch, the steps lengthened by the prompt work), and the rate at which prompt work
 	// fills every step.

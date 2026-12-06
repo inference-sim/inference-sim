@@ -127,7 +127,7 @@ func generatedOpenLoop(sp *workload.WorkloadSpec, requests int) (*openArrivals, 
 // the pool's cost model prices it for the run's driver.
 func (d deployFacts) openSide(w *reducedWorkload, hf sim.HostFacts) (estimate.Open, error) {
 	o := w.open
-	op := estimate.Open{Rate: o.rate, ArrivalSCV: o.scv, Span: o.span}
+	op := estimate.Open{Rate: o.rate, ArrivalSCV: o.scv, Span: o.span, MaxRunning: float64(w.maxRunning)}
 	queued := hf.Plan.Host.Admission.Enabled()
 	if g := w.agentic; g != nil { // each bucket's new tokens, its cached prefix, its whole prompt for the host
 		for _, b := range g.buckets {

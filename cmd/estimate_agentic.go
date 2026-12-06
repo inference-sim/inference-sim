@@ -201,12 +201,12 @@ func (q *agxQueue) Pop() any {
 
 // agxStreamOf steps a fresh driver of the replay on its own: each request it sends is served for
 // service(prompt, cached, output) microseconds; it returns the requests and the measured window.
-func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cache *agxCache) ([]agxRec, int64, int64, simworkload.AgentXStats, error) {
+func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cache *agxCache) ([]agxRec, int64, int64, simworkload.AgentXStats, int, error) {
 	cfg := a.cfg
 	cfg.LengthsOnly = true // the prompts' lengths and shared prefixes, not their tokens
 	drv, err := simworkload.NewAgentXReplay(a.corpus, cfg)
 	if err != nil {
-		return nil, 0, 0, simworkload.AgentXStats{}, err
+		return nil, 0, 0, simworkload.AgentXStats{}, 0, err
 	}
 	horizon := int64(math.MaxInt64)
 	drv.BindHorizon(func(h int64) { horizon = h })
@@ -222,6 +222,7 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 	push(drv.Start(), false, arrival)
 	var recs []agxRec
 	idx := map[*sim.Request]int{}
+	inFlight, peak := 0, 0
 	now := int64(0)
 	for q.Len() > 0 {
 		e := heap.Pop(q).(agxEvent)
@@ -237,18 +238,21 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 			}
 			shape, ok := drv.Shape(e.req)
 			if !ok {
-				return nil, 0, 0, simworkload.AgentXStats{}, fmt.Errorf("the driver states no prompt shape for %s", e.req.ID)
+				return nil, 0, 0, simworkload.AgentXStats{}, 0, fmt.Errorf("the driver states no prompt shape for %s", e.req.ID)
 			}
 			cached := cache.send(e.req, shape)
 			idx[e.req] = len(recs)
 			recs = append(recs, agxRec{prompt: shape.Len(), cached: cached, out: len(e.req.OutputTokens),
 				profile: e.req.Phase == sim.PhaseProfile, doneUs: -1})
+			inFlight++
+			peak = max(peak, inFlight)
 			svc := max(service(len(e.req.InputTokens), cached, len(e.req.OutputTokens)), 1)
 			seq++
 			heap.Push(q, agxEvent{at: now + svc, seq: seq, req: e.req, done: true})
 			continue
 		}
 		e.req.State = sim.StateCompleted
+		inFlight--
 		cache.done(e.req)
 		if i, ok := idx[e.req]; ok {
 			recs[i].doneUs = now
@@ -257,7 +261,7 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 	}
 	drv.Finish(now)
 	ps, pe := drv.Window()
-	return recs, ps, pe, drv.Stats(), nil
+	return recs, ps, pe, drv.Stats(), peak, nil
 }
 
 // estimateAgentic answers an agentic replay by the reduced form and writes the Result, or returns
@@ -300,7 +304,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 			return int64(1e6 * (ttftOf(float64(prompt-cached)) + float64(max(out-1, 0))*tpot))
 		}
 		cache := newAgxCache(pool, block, stateGrid)
-		recs, ps, pe, stats, err := s.agx.agxStreamOf(svc, cache)
+		recs, ps, pe, stats, peak, err := s.agx.agxStreamOf(svc, cache)
 		logrus.Infof("estimate: agentic pass %d: %d sends, cache peak %d tokens, %d streams evicted", iter, len(recs), cache.peak, cache.evictions)
 		if err != nil {
 			return "an agentic replay its driver refuses: " + err.Error()
@@ -318,7 +322,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 		measured = len(m)
 		lawOf = agenticLawOf(m)
 		lawOf.stats = stats
-		w = &reducedWorkload{requests: len(m), clients: 1, generated: len(recs), agentic: lawOf,
+		w = &reducedWorkload{requests: len(m), clients: 1, generated: len(recs), agentic: lawOf, maxRunning: max(peak, 1),
 			open: &openArrivals{rate: float64(len(m)) / win, scv: 1, span: win}}
 		prompts, outs := make([]int, len(m)), make([]int, len(m))
 		for i, r := range m {
