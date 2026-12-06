@@ -10,13 +10,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 // execHarness runs argv[2] (a body) as actions/github-script does, with a github whose every
 // rest.<group>.<method> call is recorded and answered from cfg.responses["group.method"] (or
-// thrown, when the entry is {"throw": {...}}), a context from cfg.context and process.env from cfg.env.
+// thrown, when the entry is {"throw": {status, message, headers}}), a context from cfg.context and
+// process.env from cfg.env.
 const execHarness = `const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const body = require('fs').readFileSync(process.argv[2], 'utf8');
 const cfg = JSON.parse(process.argv[3]);
@@ -27,7 +29,8 @@ const core = { setOutput: (k, v) => { out[k] = v; }, info: (m) => infos.push(m),
 const group = (g) => new Proxy({}, { get: (_, m) => async (args) => {
   const key = g + '.' + m; calls.push({ call: key, args });
   const r = (cfg.responses || {})[key];
-  if (r && r.throw) { const e = new Error(r.throw.message || 'boom'); if (r.throw.status) e.status = r.throw.status; throw e; }
+  if (r && r.throw) { const e = new Error(r.throw.message || 'boom'); if (r.throw.status) e.status = r.throw.status;
+    if (r.throw.headers) e.response = { headers: r.throw.headers }; throw e; }
   return r === undefined ? { data: {} } : r;
 } });
 const github = { rest: new Proxy({}, { get: (_, g) => group(g) }) };
@@ -128,6 +131,98 @@ func TestCommentGates_AdmitOnlyWriters(t *testing.T) {
 			}
 			if r := run(map[string]any{"responses": denied, "context": ctx}); r.Out["allowed"] != "false" {
 				t.Errorf("a non-collaborator (404): allowed = %q, want false", r.Out["allowed"])
+			}
+		})
+	}
+}
+
+// archon.yml's and deliver-implement.yml's probes classify a failed permission probe the way
+// claude.yml's does (#1707, #1805): every error denies, but only a genuine denial is quiet. Any
+// other error fails the job with the real reason and tells the requester on the trigger, with a
+// bounded reason and without naming the command, so the comment cannot read as a fresh request.
+func TestCommentGates_ReportAProbeFailureAsAFailureNotADenial(t *testing.T) {
+	probeErr := func(e map[string]any) map[string]any {
+		return map[string]any{"repos.getCollaboratorPermissionLevel": map[string]any{"throw": e}}
+	}
+	payload := func(private any) map[string]any {
+		if private == nil {
+			return map[string]any{"payload": map[string]any{}}
+		}
+		return map[string]any{"payload": map[string]any{"repository": map[string]any{"private": private}}}
+	}
+	cases := []struct {
+		name    string
+		err     map[string]any
+		private any // nil: no repository in the payload
+		failed  bool
+	}{
+		{"404 is the denial", map[string]any{"status": 404}, false, false},
+		{"a bare 403 on a public repo escalates", map[string]any{"status": 403}, false, true},
+		{"a 403 with no repository in the payload escalates", map[string]any{"status": 403}, nil, true},
+		{"a bare 403 on a private repo is a denial", map[string]any{"status": 403}, true, false},
+		{"a 403 with retry-after is throttling", map[string]any{"status": 403, "headers": map[string]any{"retry-after": "30"}}, true, true},
+		{"a 403 with an exhausted budget is throttling", map[string]any{"status": 403, "headers": map[string]any{"x-ratelimit-remaining": "0"}}, true, true},
+		{"a 403 with a rate-limit message is throttling", map[string]any{"status": 403, "message": "You have exceeded a secondary rate limit"}, true, true},
+		{"429 escalates", map[string]any{"status": 429}, nil, true},
+		{"500 escalates", map[string]any{"status": 500}, nil, true},
+		{"a transport error escalates", map[string]any{"message": "connect ECONNRESET 10.0.0.1:443"}, nil, true},
+	}
+	for _, gate := range []struct{ step, command string }{
+		{"archon.yml:check-permissions/Check invoker", "/archon-pr-review"},
+		{"deliver-implement.yml:check-permissions/Check invoker", "/approve-issue-for-pr-delivery"},
+	} {
+		t.Run(gate.step, func(t *testing.T) {
+			run := scriptRunner(t, gate.step)
+			for _, tc := range cases {
+				r := run(map[string]any{"responses": probeErr(tc.err), "context": payload(tc.private)})
+				if r.Out["allowed"] != "false" {
+					t.Errorf("%s: allowed = %q, want false", tc.name, r.Out["allowed"])
+				}
+				if r.Out["approver"] != "" {
+					t.Errorf("%s: a failed probe named an approver: %q", tc.name, r.Out["approver"])
+				}
+				var comments []string
+				for _, c := range r.Calls {
+					if c.Call == "issues.createComment" {
+						comments = append(comments, c.Args["body"].(string))
+					}
+				}
+				if !tc.failed {
+					if len(r.Failed) != 0 || len(comments) != 0 {
+						t.Errorf("%s: a denial failed the job (%v) or commented (%v); it must stay quiet", tc.name, r.Failed, comments)
+					}
+					if len(r.Infos) != 1 || !strings.Contains(r.Infos[0], "HTTP ") {
+						t.Errorf("%s: the denial log %v does not name the status that occurred", tc.name, r.Infos)
+					}
+					continue
+				}
+				if len(r.Failed) != 1 || len(comments) != 1 {
+					t.Errorf("%s: failed=%v comments=%v, want the job failed and the requester told once", tc.name, r.Failed, comments)
+					continue
+				}
+				if strings.Contains(comments[0], gate.command) {
+					t.Errorf("%s: the comment names %s, so it would read as a fresh request:\n%s", tc.name, gate.command, comments[0])
+				}
+				if status, ok := tc.err["status"]; ok {
+					want := "HTTP " + strconv.Itoa(status.(int))
+					if !strings.Contains(r.Failed[0], want) || !strings.Contains(comments[0], want) {
+						t.Errorf("%s: failure %q and comment %q must both name %s", tc.name, r.Failed[0], comments[0], want)
+					}
+				} else {
+					if !strings.Contains(r.Failed[0], "ECONNRESET") {
+						t.Errorf("%s: the failure %q drops the transport error's text", tc.name, r.Failed[0])
+					}
+					if strings.Contains(comments[0], "ECONNRESET") || !strings.Contains(comments[0], "no HTTP status") {
+						t.Errorf("%s: the public comment %q must carry the bounded category only", tc.name, comments[0])
+					}
+				}
+			}
+			r := run(map[string]any{"responses": map[string]any{
+				"repos.getCollaboratorPermissionLevel": map[string]any{"throw": map[string]any{"status": 500}},
+				"issues.createComment":                 map[string]any{"throw": map[string]any{"message": "comment refused"}},
+			}})
+			if len(r.Failed) != 1 || !strings.Contains(r.Failed[0], "HTTP 500") || len(r.Warnings) != 1 {
+				t.Errorf("a comment that cannot be posted: failed=%v warnings=%v, want the job failed with HTTP 500 and one warning", r.Failed, r.Warnings)
 			}
 		})
 	}
