@@ -176,12 +176,33 @@ func (h pairHandoff) seconds(rate float64, shared bool) float64 {
 // estimatePD answers a disaggregated pair by the pair form and writes the Result, or returns why
 // the pair form does not answer it.
 func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) string {
-	if why := d.pairBlocker(); why != "" {
+	a, why := d.reducePair(w)
+	if why != "" {
 		return why
+	}
+	if why := a.timeoutRisk(); why != "" && !w.noRunTimeout {
+		return why
+	}
+	if why := a.deadlineRisk(); why != "" {
+		return why
+	}
+	if h := d.cs.Horizon(); h != math.MaxInt64 && float64(h)/1e6 < a.start+a.res.Duration+w.rampMean {
+		return "a horizon that ends the run before the form's predicted end"
+	}
+	d.emitReduced(a, ctx)
+	return ""
+}
+
+// reducePair is the pair form's answer for a reduced workload, the counterpart of reduceEngine for a
+// disaggregated pair (an agentic replay's service law asks it as it asks reduceEngine): its time to
+// first token from the client's send, its time per output token and its window are the pair's.
+func (d deployFacts) reducePair(w *reducedWorkload) (*reducedAnswer, string) {
+	if why := d.pairBlocker(); why != "" {
+		return nil, why
 	}
 	pre, dec := d.pairNodes()
 	if len(pre) == 0 || len(dec) == 0 {
-		return "a disaggregated deployment without both a prefill and a decode instance"
+		return nil, "a disaggregated deployment without both a prefill and a decode instance"
 	}
 	twin := func(i int) (engine.Engine, string) {
 		drv := d.cs.Instances()[i].Driver()
@@ -202,14 +223,14 @@ func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) string {
 	var why string
 	pd.at, dd.at = pre[0], dec[0]
 	if pd.unpaired, why = twin(pre[0]); why != "" {
-		return why
+		return nil, why
 	}
 	if dd.unpaired, why = twin(dec[0]); why != "" {
-		return why
+		return nil, why
 	}
 	hand, why := d.handoffOf(pre[0], dec[0], int(math.Round(w.promptMean)), pre, dec)
 	if why != "" {
-		return why
+		return nil, why
 	}
 	gateway := float64(d.router.GatewayLatencyUs) / 1e6
 	np, nd := float64(len(pre)), float64(len(dec))
@@ -241,10 +262,10 @@ func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) string {
 	shared := d.config.PDTransferContention
 	for pass := 0; ; pass++ {
 		if pass == pdPassLimit {
-			return "a disaggregated pair whose two nodes' forms do not agree on the cycle"
+			return nil, "a disaggregated pair whose two nodes' forms do not agree on the cycle"
 		}
 		if ap, why = pd.reduceEngine(&wp); why != "" {
-			return why
+			return nil, why
 		}
 		// The prefill node's time for a request, from its send to its prompt's end; the handoff and the decode follow.
 		prefillTime = ap.res.TTFTMean + ap.load.CompletionHost - wp.afterExtra
@@ -252,7 +273,7 @@ func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) string {
 			pass, ap.res.TTFTMean, ap.res.TTFTP90, ap.res.Duration, wp.requests, wp.afterExtra)
 		wd.preExtra = prefillTime - gateway + xfer
 		if ad, why = dd.reduceEngine(&wd); why != "" {
-			return why
+			return nil, why
 		}
 		e2e := ad.res.TTFTMean + (w.outMean-1)*ad.res.TPOTMean + ad.load.CompletionHost
 		rate := float64(w.clients) / math.Max(e2e, 1e-9) // a closed loop: every client's cycle is its request's time
@@ -299,15 +320,5 @@ func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) string {
 	a.stats = map[string]float64{"pd_prefill_instances": np, "pd_decode_instances": nd,
 		"pd_prefill_time_s": prefillTime, "pd_handoff_s": xfer, "pd_handoff_alone_s": hand.alone,
 		"pd_cycle_s": cycle, "pd_handoff_links": float64(len(links))}
-	if why := a.timeoutRisk(); why != "" && !w.noRunTimeout {
-		return why
-	}
-	if why := a.deadlineRisk(); why != "" {
-		return why
-	}
-	if h := d.cs.Horizon(); h != math.MaxInt64 && float64(h)/1e6 < a.start+a.res.Duration+w.rampMean {
-		return "a horizon that ends the run before the form's predicted end"
-	}
-	d.emitReduced(&a, ctx)
-	return ""
+	return &a, ""
 }
