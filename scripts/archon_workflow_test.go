@@ -363,28 +363,35 @@ func TestArchonWorkflow_TriggerStillAcceptsARealInvocation(t *testing.T) {
 	}
 }
 
-// --- a minimal evaluator for the subset of GitHub expression syntax this gate uses -------
+// --- a minimal evaluator for the subset of GitHub expression syntax the workflows use -----
 //
-// Grammar: or := and ('||' and)* ; and := unary ('&&' unary)* ; unary := '!' unary | primary
-// primary := '(' or ')' | call | path | string
+// Grammar: or := and ('||' and)* ; and := cmp ('&&' cmp)* ; cmp := unary (('=='|'!=') unary)?
+// unary := '!' unary | primary ; primary := '(' or ')' | call | path | string
 // Supported calls: contains, startsWith, endsWith, format, fromJSON.
-// Anything outside that is an error rather than a guess, so a gate this cannot model fails
-// the test loudly instead of being silently mis-evaluated.
+// `&&` and `||` yield one of their operands, not a boolean, as GitHub's do: that is how
+// claude.yml's checkout `ref:` evaluates to a string (claude_workflow_test.go).
+// Anything outside that is an error rather than a guess, so an expression this cannot model
+// fails the test loudly instead of being silently mis-evaluated.
 
 func evalGitHubExpr(src string, ctx map[string]any) (bool, error) {
+	v, err := evalGitHubExprValue(src, ctx)
+	return truthy(v), err
+}
+
+func evalGitHubExprValue(src string, ctx map[string]any) (any, error) {
 	toks, err := lexGitHubExpr(src)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	p := &exprParser{toks: toks, ctx: ctx}
 	v, err := p.parseOr()
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	if p.pos != len(p.toks) {
-		return false, fmt.Errorf("trailing tokens after the expression (at token %d)", p.pos)
+		return nil, fmt.Errorf("trailing tokens after the expression (at token %d)", p.pos)
 	}
-	return truthy(v), nil
+	return v, nil
 }
 
 type exprToken struct {
@@ -402,6 +409,9 @@ func lexGitHubExpr(src string) ([]exprToken, error) {
 		case c == '(' || c == ')' || c == ',':
 			toks = append(toks, exprToken{kind: string(c)})
 			i++
+		case strings.HasPrefix(src[i:], "=="), strings.HasPrefix(src[i:], "!="):
+			toks = append(toks, exprToken{kind: "op", val: src[i : i+2]})
+			i += 2
 		case c == '!':
 			toks = append(toks, exprToken{kind: "op", val: "!"})
 			i++
@@ -478,12 +488,14 @@ func (p *exprParser) parseOr() (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		left = truthy(left) || truthy(right)
+		if !truthy(left) {
+			left = right
+		}
 	}
 }
 
 func (p *exprParser) parseAnd() (any, error) {
-	left, err := p.parseUnary()
+	left, err := p.parseCmp()
 	if err != nil {
 		return nil, err
 	}
@@ -493,11 +505,50 @@ func (p *exprParser) parseAnd() (any, error) {
 			return left, nil
 		}
 		p.pos++
-		right, err := p.parseUnary()
+		right, err := p.parseCmp()
 		if err != nil {
 			return nil, err
 		}
-		left = truthy(left) && truthy(right)
+		if truthy(left) {
+			left = right
+		}
+	}
+}
+
+func (p *exprParser) parseCmp() (any, error) {
+	left, err := p.parseUnary()
+	if err != nil {
+		return nil, err
+	}
+	t, ok := p.peek()
+	if !ok || t.kind != "op" || (t.val != "==" && t.val != "!=") {
+		return left, nil
+	}
+	p.pos++
+	right, err := p.parseUnary()
+	if err != nil {
+		return nil, err
+	}
+	eq, err := exprEqual(left, right)
+	if err != nil {
+		return nil, err
+	}
+	return eq == (t.val == "=="), nil
+}
+
+// exprEqual models `==` for the operands it is given today: two strings compare
+// case-insensitively, as GitHub documents, and two nulls are equal. GitHub coerces mixed types
+// to numbers, which this does not model, so a mixed comparison is an error rather than a guess.
+func exprEqual(a, b any) (bool, error) {
+	as, aok := a.(string)
+	bs, bok := b.(string)
+	switch {
+	case aok && bok:
+		return strings.EqualFold(as, bs), nil
+	case a == nil && b == nil:
+		return true, nil
+	default:
+		return false, fmt.Errorf("this evaluator does not model == between %T and %T", a, b)
 	}
 }
 
@@ -629,8 +680,8 @@ func callExprFunc(name string, args []any) (any, error) {
 		}
 		return v, nil
 	default:
-		return nil, fmt.Errorf("this evaluator does not model the function %q — it was "+
-			"written for the functions archon.yml's trigger gate uses; extend it "+
+		return nil, fmt.Errorf("this evaluator does not model the function %q: it was "+
+			"written for the functions the workflow expressions under test use; extend it "+
 			"deliberately rather than loosening the test", name)
 	}
 }
@@ -659,6 +710,8 @@ func truthy(v any) bool {
 		return b
 	case string:
 		return b != ""
+	case float64:
+		return b != 0
 	default:
 		return true
 	}

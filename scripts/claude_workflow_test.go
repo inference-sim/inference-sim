@@ -333,6 +333,114 @@ func TestClaudeWorkflow_VerdictIsBoundToTheJudgedCommit(t *testing.T) {
 	}
 }
 
+// The PR-head ref both agent jobs check out (#1674, #1677). A wrong ref does not error: the job
+// runs on the default branch and only its context degrades, so this evaluates each job's own
+// `ref:` expression over every event shape the workflow is triggered by. Fixtures carry only the
+// payload fields the expression reads, as the event delivers them: an `issue` with a
+// `pull_request` object for a comment on a PR, an `issue` without one for a plain issue, and a
+// `pull_request` with no `issue` for a review comment.
+func TestClaudeWorkflow_CheckoutRefPerEventShape(t *testing.T) {
+	shapes := []struct {
+		name  string
+		event string
+		ctx   map[string]any
+		want  string
+	}{
+		{
+			name:  "comment on a pull request",
+			event: "issue_comment",
+			ctx: map[string]any{
+				"github.event.issue.number":       float64(1667),
+				"github.event.issue.pull_request": map[string]any{"url": "https://api.github.com/repos/o/r/pulls/1667"},
+			},
+			want: "refs/pull/1667/head",
+		},
+		{
+			name:  "comment on a plain issue",
+			event: "issue_comment",
+			ctx:   map[string]any{"github.event.issue.number": float64(42)},
+			want:  "",
+		},
+		{
+			name:  "review comment on a diff line",
+			event: "pull_request_review_comment",
+			ctx:   map[string]any{"github.event.pull_request.number": float64(1667)},
+			want:  "refs/pull/1667/head",
+		},
+		{
+			name:  "issue opened or assigned",
+			event: "issues",
+			ctx:   map[string]any{"github.event.issue.number": float64(42)},
+			want:  "",
+		},
+	}
+
+	path := filepath.Join("..", ".github", "workflows", "claude.yml")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		On   map[string]any `yaml:"on"`
+		Jobs map[string]struct {
+			Steps []struct {
+				Uses string            `yaml:"uses"`
+				With map[string]string `yaml:"with"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &wf); err != nil {
+		t.Fatal(err)
+	}
+
+	// A trigger with no fixture is an event shape nobody has traced through the expression; a
+	// fixture with no trigger is a shape that can no longer arrive.
+	covered := map[string]bool{}
+	for _, s := range shapes {
+		covered[s.event] = true
+	}
+	for event := range wf.On {
+		if !covered[event] {
+			t.Errorf("claude.yml triggers on %q, which no fixture here covers: add its payload shape "+
+				"and the ref it must check out", event)
+		}
+	}
+	for event := range covered {
+		if _, ok := wf.On[event]; !ok {
+			t.Errorf("a fixture covers %q, which claude.yml no longer triggers on", event)
+		}
+	}
+
+	for _, job := range []string{writeJob, reviewJob} {
+		ref := ""
+		for _, s := range wf.Jobs[job].Steps {
+			if strings.HasPrefix(s.Uses, "actions/checkout@") {
+				ref = strings.TrimSpace(s.With["ref"])
+				break
+			}
+		}
+		inner, hasPrefix := strings.CutPrefix(ref, "${{")
+		inner, hasSuffix := strings.CutSuffix(inner, "}}")
+		if !hasPrefix || !hasSuffix {
+			t.Errorf("%s: the checkout ref is not a single ${{ }} expression: %q", job, ref)
+			continue
+		}
+		for _, s := range shapes {
+			ctx := map[string]any{"github.event_name": s.event}
+			for k, v := range s.ctx {
+				ctx[k] = v
+			}
+			v, err := evalGitHubExprValue(inner, ctx)
+			if err != nil {
+				t.Fatalf("%s: evaluate the checkout ref: %v\n\nref was:\n%s", job, err, ref)
+			}
+			if got := asString(v); got != s.want {
+				t.Errorf("%s, %s (%s): checks out %q, want %q", job, s.name, s.event, got, s.want)
+			}
+		}
+	}
+}
+
 // claude.yml leaves `/auto-review` to auto-review.yml, refusal included: its author gate does not
 // run on one, so an override request is not answered by a refusal from the other workflow.
 func TestClaudeWorkflow_AutoReviewSkipsTheAuthorGate(t *testing.T) {
