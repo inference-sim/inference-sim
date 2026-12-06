@@ -41,10 +41,17 @@ type Open struct {
 	// (then the Load's PreEngine is the part common to every length, the gateway's).
 	Prompts []float64
 	Host    []HostPart
+	// Cached is, for each prompt length, the prefix of the request's context the engine already holds
+	// in its prefix cache (computed before the prompt's tokens, not prefilled); nil is none.
+	Cached []float64
 }
 
 // HostPart is one prompt length's demand on the host, in seconds.
 type HostPart struct{ Delay, Service float64 }
+
+// promptLaw is the prompt law's lengths, equally likely: the tokens each prefills, and the prefix of
+// each the engine already holds (nil for none).
+type promptLaw struct{ lens, cached []float64 }
 
 // openStep is the pool's steps at decode batch n.
 type openStep struct {
@@ -73,7 +80,8 @@ const poissonBelow = 24
 // w is the weight of Poisson arrivals against evenly spaced ones (the arrivals' squared coefficient of
 // variation, at most one): evenly spaced arrivals overlap fewer others, a request of a loop with m
 // decoding meeting 2 sum_j max(0, 1 - j/m) others over its decode (evenOthers) and none below m = 1.
-func (l Load) openAt(p Pricer, rate, fixed, m float64, lens []float64, w float64) openStep {
+func (l Load) openAt(p Pricer, rate, fixed, m float64, pl promptLaw, w float64) openStep {
+	lens := pl.lens
 	n := fixed + m
 	ctx := l.PromptMean + l.OutputMean/2
 	left := l.budget(n)
@@ -125,11 +133,15 @@ func (l Load) openAt(p Pricer, rate, fixed, m float64, lens []float64, w float64
 		base = 0
 	}
 	k := float64(len(lens))
-	for _, L := range lens {
+	for i, L := range lens {
 		L = math.Max(L, 1)
+		c0 := 0.0 // the prompt's prefix the engine holds in its prefix cache: computed, not prefilled
+		if i < len(pl.cached) {
+			c0 = pl.cached[i]
+		}
 		var cs []float64
-		for done := 0.0; done < L-1e-9; done += left {
-			cs = append(cs, price(math.Min(left, L-done), done))
+		for done := c0; done < c0+L-1e-9; done += left {
+			cs = append(cs, price(math.Min(left, c0+L-done), done))
 		}
 		g := 0.0
 		for _, c := range cs {
@@ -338,21 +350,32 @@ func (c *convolutions) compound(mu float64) law {
 // SolveOpen answers one pool under an open loop. The Load's Clients is ignored (the arrivals are not
 // a loop); its Requests is the measured requests.
 func SolveOpen(l Load, o Open, p Pricer) (Result, error) {
+	r, _, err := SolveOpenByLength(l, o, p)
+	return r, err
+}
+
+// SolveOpenByLength is SolveOpen with, beside the Result, each prompt length's mean time to first
+// token (in the order of o.Prompts).
+func SolveOpenByLength(l Load, o Open, p Pricer) (Result, []float64, error) {
 	v := l
 	v.Clients = 1
 	v.Requests = math.Max(v.Requests, 1)
 	if err := v.Validate(); err != nil {
-		return Result{}, err
+		return Result{}, nil, err
 	}
 	if !(o.Rate > 0) || math.IsInf(o.Rate, 0) || o.Span < 0 || o.ArrivalSCV < 0 {
-		return Result{}, errors.New("estimate: an open loop needs a positive finite rate, a non-negative span and spread")
+		return Result{}, nil, errors.New("estimate: an open loop needs a positive finite rate, a non-negative span and spread")
 	}
 	lens := o.Prompts
 	if len(lens) == 0 {
 		lens = []float64{v.PromptMean}
 	}
+	if len(o.Cached) > 0 && len(o.Cached) != len(lens) {
+		return Result{}, nil, errors.New("estimate: an open loop's cached prefixes must be one per prompt length")
+	}
+	pl := promptLaw{lens, o.Cached}
 	if len(o.Host) > 0 && len(o.Host) != len(lens) {
-		return Result{}, errors.New("estimate: an open loop's host demands must be one per prompt length")
+		return Result{}, nil, errors.New("estimate: an open loop's host demands must be one per prompt length")
 	}
 	l = v
 	rate := o.Rate
@@ -363,7 +386,7 @@ func SolveOpen(l Load, o Open, p Pricer) (Result, error) {
 	// steps at that batch, the steps lengthened by the prompt work), and the rate at which prompt work
 	// fills every step.
 	capRate := math.Inf(1)
-	if full := l.openAt(p, 0, bound, 0, lens, 1); full.work > 0 || full.dec > 0 {
+	if full := l.openAt(p, 0, bound, 0, pl, 1); full.work > 0 || full.dec > 0 {
 		// n requests decode D steps of dec each, and the n prompts' work in between: n / (D dec + n G)
 		capRate = bound / (D*full.dec + bound*full.work)
 		if full.work > 0 {
@@ -374,7 +397,7 @@ func SolveOpen(l Load, o Open, p Pricer) (Result, error) {
 	pw := math.Min(o.ArrivalSCV, 1) // the weight of Poisson arrivals against evenly spaced ones
 	saturated := rate > capRate*(1+1e-9)
 	// Little's law for the decoding requests: m = eff x D x step(1 + m), by bisection on [0, bound - 1].
-	f := func(m float64) float64 { return eff*D*l.openAt(p, eff, 1, math.Min(m, bound-1), lens, pw).ts - m }
+	f := func(m float64) float64 { return eff*D*l.openAt(p, eff, 1, math.Min(m, bound-1), pl, pw).ts - m }
 	lo, hi := 0.0, math.Max(bound-1, 0)
 	if f(hi) > 0 {
 		lo = hi
@@ -390,8 +413,8 @@ func SolveOpen(l Load, o Open, p Pricer) (Result, error) {
 	}
 	m := 0.5 * (lo + hi)
 	seen := math.Min(1+m, bound)
-	s := l.openAt(p, eff, 1, seen-1, lens, pw)
-	sm := l.openAt(p, eff, 0, m, lens, pw) // the steps an arriving prompt finds: the others decoding
+	s := l.openAt(p, eff, 1, seen-1, pl, pw)
+	sm := l.openAt(p, eff, 0, m, pl, pw) // the steps an arriving prompt finds: the others decoding
 
 	// What a chunk adds to a step (its marginal price; with no mixing, its whole step), over the
 	// lengths' chunks; and what a prompt adds to the step it shares with others, its first chunk's.
@@ -515,8 +538,10 @@ func SolveOpen(l Load, o Open, p Pricer) (Result, error) {
 		shared = shared.plus(uniformLaw(backlogMax))
 	}
 	var dist law
+	byLength := make([]float64, len(host))
 	for i, h := range host {
 		c := l.PreEngine + h.Delay + h.Service + l.TokenHost
+		byLength[i] = c + engine[i].mean() + shared.mean()
 		for _, x := range engine[i].plus(shared) {
 			dist = append(dist, sample{c + x.v, x.w / nlen})
 		}
@@ -542,7 +567,7 @@ func SolveOpen(l Load, o Open, p Pricer) (Result, error) {
 	// time to complete them past capacity, and the last request's own time in the system.
 	// The last request decodes as the others drain: no prompt arrives after it, and the batch falls
 	// from the m it met to none, half of it on average.
-	drain := l.openAt(p, 0, 1, m/2, lens, pw)
+	drain := l.openAt(p, 0, 1, m/2, pl, pw)
 	e2e := ttft - backlogMax/2 + (l.OutputMean-1)*drain.ts/l.AcceptLen + l.CompletionHost
 	span := o.Span
 	if saturated {
@@ -550,7 +575,7 @@ func SolveOpen(l Load, o Open, p Pricer) (Result, error) {
 	}
 	res.Duration = span + e2e
 	res.Throughput = l.Requests * (l.PromptMean + l.OutputMean) / res.Duration
-	return res, nil
+	return res, byLength, nil
 }
 
 func sumOf(a []float64) float64 {

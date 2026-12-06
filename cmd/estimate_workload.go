@@ -7,11 +7,13 @@ package cmd
 
 import (
 	"math"
+	"os"
 	"slices"
 
 	sim "github.com/inference-sim/inference-sim/sim"
 	"github.com/inference-sim/inference-sim/sim/estimate"
 	"github.com/inference-sim/inference-sim/sim/workload"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 )
 
 // openArrivals is an open loop's arrival side: the rate over the measured requests, the squared
@@ -126,12 +128,28 @@ func generatedOpenLoop(sp *workload.WorkloadSpec, requests int) (*openArrivals, 
 func (d deployFacts) openSide(w *reducedWorkload, hf sim.HostFacts) (estimate.Open, error) {
 	o := w.open
 	op := estimate.Open{Rate: o.rate, ArrivalSCV: o.scv, Span: o.span}
+	queued := hf.Plan.Host.Admission.Enabled()
+	if g := w.agentic; g != nil { // each bucket's new tokens, its cached prefix, its whole prompt for the host
+		for _, b := range g.buckets {
+			h, err := hf.Environment.HostDemand(hf.Plan, int(math.Round(b.prompt)))
+			if err != nil {
+				return op, err
+			}
+			part := estimate.HostPart{Delay: h.Delay.Seconds()}
+			if queued {
+				part.Service = h.Service.Seconds()
+			}
+			op.Prompts = append(op.Prompts, math.Max(b.prompt-b.cached, 1))
+			op.Cached = append(op.Cached, b.cached)
+			op.Host = append(op.Host, part)
+		}
+		return op, nil
+	}
 	q := w.promptQ
 	if len(q) == 0 {
 		q = []int{int(math.Round(w.promptMean))}
 	}
 	stride := max(len(q)/16, 1)
-	queued := hf.Plan.Host.Admission.Enabled()
 	for i := stride / 2; i < len(q); i += stride {
 		L := max(q[i], 1)
 		h, err := hf.Environment.HostDemand(hf.Plan, L)
@@ -199,4 +217,22 @@ func recordedClosedLoop(tr *workload.TraceV2) int {
 		}
 	}
 	return len(sessions)
+}
+
+// fromResultReplays says whether --from-result names a Result whose frame's generator is a replay
+// (a trace or an agentic corpus), so that estimate starts it as replay does; false with no
+// --from-result, or one that cannot be read (the start-up refuses it with its cause).
+func fromResultReplays() bool {
+	if fromResultPath == "" {
+		return false
+	}
+	raw, err := os.ReadFile(fromResultPath)
+	if err != nil {
+		return false
+	}
+	var doc result.Result
+	if result.Unmarshal(raw, &doc) != nil {
+		return false
+	}
+	return replaysATrace(&doc)
 }

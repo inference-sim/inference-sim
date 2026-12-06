@@ -1,0 +1,331 @@
+package cmd
+
+// blis estimate on an agentic replay (the InferenceX agentic scenario): the reduced form answers it
+// without the instances' event loop. The workload side is the replay's own driver (the aiperf
+// scenario's session trees, subagent fan-out, joins, barriers, idle caps and recycling), stepped on
+// its own with each request served for the time the reduced form prices it, so the driver's rules
+// are run's, not re-written; the engine side is the open-loop form at the rate the driver sends in
+// its measured window, over the law of the prompts it sends: each the tokens it prefills and the
+// prefix the engine holds in its prefix cache. The cache is priced from the session structure and
+// the pool: a request's prefix is held when its session tree is resident, the part it shares with
+// the tree's latest context of its stream (or, for a stream's first turn, the tree's latest context),
+// in whole blocks and never the whole prompt (the engine recomputes the last token); the trees are
+// resident least recently used first within the pool's tokens, as the engine's free-block queue
+// evicts the blocks freed longest ago. The service law and the driver's stream are iterated to a
+// fixed point: the stream depends on how fast requests return, and the prices on the stream.
+
+import (
+	"container/heap"
+	"container/list"
+	"fmt"
+	"math"
+	"sort"
+
+	sim "github.com/inference-sim/inference-sim/sim"
+	simworkload "github.com/inference-sim/inference-sim/sim/workload"
+)
+
+// agenticLaw is the measured requests of an agentic stream, reduced to at most 16 buckets of equal
+// count ordered by the tokens they prefill: each bucket's mean whole prompt and mean cached prefix.
+type agenticLaw struct {
+	buckets []agxBucket
+	hit     float64 // the share of the measured prompt tokens the prefix cache held
+	stats   simworkload.AgentXStats
+}
+
+type agxBucket struct{ prompt, cached float64 }
+
+// agxRec is one request the driver sent: its prompt, the prefix the cache held, its output, and
+// whether it is measured (a profiling request completed in the window).
+type agxRec struct {
+	prompt, cached, out int
+	profile             bool
+	doneUs              int64
+}
+
+// agxTree is one session tree's footprint in the prefix cache.
+type agxTree struct {
+	tokens   int                                      // the tokens the tree's contexts hold, shared prefixes once
+	latest   simworkload.AgentXPromptShape            // the tree's latest prompt
+	streams  map[string]simworkload.AgentXPromptShape // each stream's latest prompt
+	elem     *list.Element
+	resident bool
+}
+
+// agxCache is the prefix cache as the session structure and the pool make it.
+type agxCache struct {
+	capacity, block, used int
+	trees                 map[int]*agxTree
+	lru                   *list.List // front: most recently used
+}
+
+func newAgxCache(capacity, block int) *agxCache {
+	return &agxCache{capacity: capacity, block: max(block, 1), trees: map[int]*agxTree{}, lru: list.New()}
+}
+
+// send returns the prefix the cache holds for a request of the given prompt shape and admits its
+// prompt: the prefix it shares with its stream's last prompt, or for a stream's first turn with its
+// tree's latest prompt (a generated output is not the next prompt's assistant content, which is
+// the recorded one, so it is never a hit), in whole blocks, never the whole prompt.
+func (c *agxCache) send(req *sim.Request, shape simworkload.AgentXPromptShape) int {
+	tag := req.Agentic
+	if tag == nil {
+		return 0
+	}
+	t := c.trees[tag.Tree]
+	if t == nil {
+		t = &agxTree{streams: map[string]simworkload.AgentXPromptShape{}}
+		c.trees[tag.Tree] = t
+	}
+	cached := 0
+	if t.resident {
+		base, ok := t.streams[tag.Stream]
+		if !ok {
+			base = t.latest
+		}
+		cached = shape.CommonPrefix(base) / c.block * c.block
+		cached = min(cached, max(shape.Len()-1, 0))
+	} else {
+		t.resident, t.tokens = true, 0
+		t.streams = map[string]simworkload.AgentXPromptShape{}
+	}
+	t.streams[tag.Stream], t.latest = shape, shape
+	c.touch(t, shape.Len()-cached)
+	return cached
+}
+
+// done adds a completed request's output to its tree's footprint (the engine keeps its blocks).
+func (c *agxCache) done(req *sim.Request) {
+	if req.Agentic == nil {
+		return
+	}
+	if t := c.trees[req.Agentic.Tree]; t != nil && t.resident {
+		c.touch(t, len(req.OutputTokens))
+	}
+}
+
+// touch adds tokens to a tree, makes it the most recently used, and evicts the least recently used
+// trees past the pool (never the one touched).
+func (c *agxCache) touch(t *agxTree, add int) {
+	t.tokens += add
+	c.used += add
+	if t.elem != nil {
+		c.lru.MoveToFront(t.elem)
+	} else {
+		t.elem = c.lru.PushFront(t)
+	}
+	for c.used > c.capacity && c.lru.Len() > 1 {
+		back := c.lru.Back()
+		v := back.Value.(*agxTree)
+		if v == t {
+			break
+		}
+		c.lru.Remove(back)
+		c.used -= v.tokens
+		v.elem, v.resident, v.tokens, v.streams = nil, false, 0, nil
+	}
+}
+
+// agxEvent is a send coming due or a completion in the driver's stand-alone loop.
+type agxEvent struct {
+	at   int64
+	seq  int64
+	req  *sim.Request
+	done bool
+}
+
+type agxQueue []agxEvent
+
+func (q agxQueue) Len() int { return len(q) }
+func (q agxQueue) Less(i, j int) bool {
+	if q[i].at != q[j].at {
+		return q[i].at < q[j].at
+	}
+	return q[i].seq < q[j].seq
+}
+func (q agxQueue) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
+func (q *agxQueue) Push(x any)   { *q = append(*q, x.(agxEvent)) }
+func (q *agxQueue) Pop() any {
+	old := *q
+	x := old[len(old)-1]
+	*q = old[:len(old)-1]
+	return x
+}
+
+// agxStreamOf steps a fresh driver of the replay on its own: each request it sends is served for
+// service(prompt, cached, output) microseconds; it returns the requests and the measured window.
+func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cache *agxCache) ([]agxRec, int64, int64, simworkload.AgentXStats, error) {
+	cfg := a.cfg
+	cfg.LengthsOnly = true // the prompts' lengths and shared prefixes, not their tokens
+	drv, err := simworkload.NewAgentXReplay(a.corpus, cfg)
+	if err != nil {
+		return nil, 0, 0, simworkload.AgentXStats{}, err
+	}
+	horizon := int64(math.MaxInt64)
+	drv.BindHorizon(func(h int64) { horizon = h })
+	q := &agxQueue{}
+	var seq int64
+	push := func(reqs []*sim.Request, done bool, at func(*sim.Request) int64) {
+		for _, r := range reqs {
+			seq++
+			heap.Push(q, agxEvent{at: at(r), seq: seq, req: r, done: done})
+		}
+	}
+	arrival := func(r *sim.Request) int64 { return r.ArrivalTime }
+	push(drv.Start(), false, arrival)
+	var recs []agxRec
+	idx := map[*sim.Request]int{}
+	now := int64(0)
+	for q.Len() > 0 {
+		e := heap.Pop(q).(agxEvent)
+		if e.at > horizon {
+			break
+		}
+		now = e.at
+		if !e.done {
+			ok, more := drv.Gate(e.req, now)
+			push(more, false, arrival)
+			if !ok {
+				continue
+			}
+			shape, ok := drv.Shape(e.req)
+			if !ok {
+				return nil, 0, 0, simworkload.AgentXStats{}, fmt.Errorf("the driver states no prompt shape for %s", e.req.ID)
+			}
+			cached := cache.send(e.req, shape)
+			idx[e.req] = len(recs)
+			recs = append(recs, agxRec{prompt: shape.Len(), cached: cached, out: len(e.req.OutputTokens),
+				profile: e.req.Phase == sim.PhaseProfile, doneUs: -1})
+			svc := max(service(len(e.req.InputTokens), cached, len(e.req.OutputTokens)), 1)
+			seq++
+			heap.Push(q, agxEvent{at: now + svc, seq: seq, req: e.req, done: true})
+			continue
+		}
+		e.req.State = sim.StateCompleted
+		cache.done(e.req)
+		if i, ok := idx[e.req]; ok {
+			recs[i].doneUs = now
+		}
+		push(drv.OnComplete(e.req, now), false, arrival)
+	}
+	drv.Finish(now)
+	ps, pe := drv.Window()
+	return recs, ps, pe, drv.Stats(), nil
+}
+
+// estimateAgentic answers an agentic replay by the reduced form and writes the Result, or returns
+// why the reduced form does not answer it.
+func (s *replaySession) estimateAgentic(d deployFacts) string {
+	if why := d.blocker(); why != "" {
+		return why
+	}
+	drv := d.cs.Instances()[0].Driver()
+	if drv == nil {
+		return "an instance with no engine"
+	}
+	hf := drv.HostFacts()
+	block := int(hf.Plan.PageTokens)
+	if block <= 0 {
+		block = 16
+	}
+	pool := int(d.cs.Instances()[0].TotalKvCapacityTokens())
+	// The first service law: each prompt token prefilled at the rate of a few thousand a second and
+	// each output token at a decode step of a few tens of milliseconds; the fixed point corrects it.
+	ttftOf := func(newTok float64) float64 { return 0.05 + newTok/20000 }
+	tpot := 0.02
+	var a *reducedAnswer
+	var w *reducedWorkload
+	var lawOf *agenticLaw
+	var grid *[2][]float64
+	var win float64
+	var measured int
+	prev := -1.0
+	for iter := 0; iter < 4; iter++ {
+		svc := func(prompt, cached, out int) int64 {
+			return int64(1e6 * (ttftOf(float64(prompt-cached)) + float64(max(out-1, 0))*tpot))
+		}
+		recs, ps, pe, stats, err := s.agx.agxStreamOf(svc, newAgxCache(pool, block))
+		if err != nil {
+			return "an agentic replay its driver refuses: " + err.Error()
+		}
+		var m []agxRec
+		for _, r := range recs {
+			if r.profile && r.doneUs >= 0 && r.doneUs <= pe {
+				m = append(m, r)
+			}
+		}
+		if len(m) == 0 || pe <= ps {
+			return "an agentic replay with no measured request"
+		}
+		win = float64(pe-ps) / 1e6
+		measured = len(m)
+		lawOf = agenticLawOf(m)
+		lawOf.stats = stats
+		w = &reducedWorkload{requests: len(m), clients: 1, generated: len(recs), agentic: lawOf,
+			open: &openArrivals{rate: float64(len(m)) / win, scv: 1, span: win}}
+		prompts, outs := make([]int, len(m)), make([]int, len(m))
+		for i, r := range m {
+			prompts[i], outs[i] = max(r.prompt, 1), max(r.out, 1)
+		}
+		w.setLaws(simworkload.LawOfSamples(prompts), simworkload.LawOfSamples(outs))
+		var fresh float64
+		for _, b := range lawOf.buckets {
+			fresh += math.Max(b.prompt-b.cached, 1) / float64(len(lawOf.buckets))
+		}
+		w.probePrompt, w.budgetGrid = fresh, grid
+		var why string
+		if a, why = d.reduceEngine(w); why != "" {
+			return why
+		}
+		grid = w.budgetGrid // the engine's prefill rule, read once for the replay's prompts
+		// the next service law: the form's time to first token by the tokens a request prefills
+		// (piecewise linear through the buckets) and its time per output token
+		xs, ys := make([]float64, len(lawOf.buckets)), make([]float64, len(lawOf.buckets))
+		for i, b := range lawOf.buckets {
+			xs[i], ys[i] = math.Max(b.prompt-b.cached, 1), a.byLength[i]
+		}
+		ttftOf = func(newTok float64) float64 { return interpolate(xs, ys, newTok) }
+		tpot = a.res.TPOTMean
+		if prev > 0 && math.Abs(float64(measured)/prev-1) < 0.01 {
+			break
+		}
+		prev = float64(measured)
+	}
+	// The window is the driver's (aiperf's profiling phase), not the open loop's span and drain.
+	a.res.Duration = win
+	d.emitReduced(a, emitContext{frame: replayFrameGenerator(s.agx), run: replayRunControls(s.agx, s.traceData, s.allRequests, d.cs.Horizon()),
+		cap: len(s.allRequests)})
+	return ""
+}
+
+// agenticLawOf reduces the measured requests to 16 buckets of equal count by the tokens they
+// prefill, and the share of their prompt tokens the cache held.
+func agenticLawOf(m []agxRec) *agenticLaw {
+	s := append([]agxRec(nil), m...)
+	sort.Slice(s, func(i, j int) bool {
+		a, b := s[i].prompt-s[i].cached, s[j].prompt-s[j].cached
+		if a != b {
+			return a < b
+		}
+		return s[i].prompt < s[j].prompt
+	})
+	k := min(16, len(s))
+	g := &agenticLaw{}
+	var tot, hit float64
+	for b := 0; b < k; b++ {
+		lo, hi := b*len(s)/k, (b+1)*len(s)/k
+		var p, c float64
+		for _, r := range s[lo:hi] {
+			p += float64(r.prompt)
+			c += float64(r.cached)
+		}
+		n := float64(hi - lo)
+		g.buckets = append(g.buckets, agxBucket{prompt: p / n, cached: c / n})
+		tot += p
+		hit += c
+	}
+	if tot > 0 {
+		g.hit = hit / tot
+	}
+	return g
+}

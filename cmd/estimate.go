@@ -56,6 +56,11 @@ var estimateCmd = &cobra.Command{
 		// The kind of source the options name picks the start-up that builds it; a source that
 		// names none, or two, or a kind estimate does not take, goes to the generated start-up,
 		// whose one resolver refuses it with the cause every command gives (SIM-24).
+		// A Result to reproduce names its source in its frame (a trace or an agentic replay is replay's).
+		if fromResultReplays() {
+			replayCommand(cmd, "estimate", (*replaySession).estimate)
+			return
+		}
 		if named := namedSources(cmd, "estimate"); len(named) == 1 && named[0].kind != sourceGenerated {
 			replayCommand(cmd, "estimate", (*replaySession).estimate)
 			return
@@ -112,6 +117,12 @@ type reducedWorkload struct {
 	open *openArrivals
 	// deadline is the shortest time a trace's request has from its arrival to its deadline, seconds; 0 for none.
 	deadline float64
+	// agentic is an agentic replay's measured requests reduced to a law of prompts, nil for any other source.
+	agentic *agenticLaw
+	// probePrompt, when positive, is the prompt length the engine's prefill rule is read with in place of
+	// the mean prompt (the tokens a prompt prefills); budgetGrid is that rule's answers once read.
+	probePrompt float64
+	budgetGrid  *[2][]float64
 }
 
 // warmPhase is a warm-up phase of a trace: copies of one request sent under a gate of clients,
@@ -205,7 +216,9 @@ func (s *replaySession) estimate() {
 	var why string
 	switch {
 	case s.agx != nil:
-		why = "an agentic corpus"
+		if why = s.estimateAgentic(d); why == "" {
+			return
+		}
 	default:
 		w, why = s.reduceTrace()
 	}
@@ -242,7 +255,7 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 	// A horizon that ends the run first: the run counts the requests that complete by it, so the form
 	// answers the loop of those, the count scaled by the share of the predicted window the horizon
 	// leaves (a few rounds, as the window shrinks with the count).
-	for i := 0; i < 4; i++ {
+	for {
 		h := d.cs.Horizon()
 		end := a.start + a.res.Duration
 		if h == math.MaxInt64 || float64(h)/1e6 >= end {
@@ -251,8 +264,12 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 		if w.open != nil || w.warm != nil {
 			return "a horizon that ends the run before the form's predicted end"
 		}
+		// A closed loop whose clients all start together completes, by time t, about rate x t less half
+		// the clients (each client's k-th completion falls near k cycles, its phase within a cycle
+		// spread): the requests the horizon leaves are those.
 		left := float64(h)/1e6 - a.start
-		n := int(math.Floor(float64(w.requests) * left / a.res.Duration))
+		lam := float64(w.requests) / a.res.Duration
+		n := int(math.Floor(lam*left - float64(w.clients)/2))
 		if n < 1 {
 			return "a horizon that ends the run before its first request completes"
 		}
@@ -264,9 +281,13 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 			return why
 		}
 		w = &cut
-		if i == 3 && float64(h)/1e6 < a.start+a.res.Duration {
-			return "a horizon that ends the run before the form's predicted end"
+		// The window ends at the last completion before the horizon. A loop of identical requests run step
+		// by step (the cohort form) completes in waves, and its own trajectory says when the last wave
+		// ends; any other loop completes about evenly, the last half a gap before the horizon.
+		if !a.res.Cohort || float64(h)/1e6 < a.start+a.res.Duration {
+			a.res.Duration = math.Max(left-0.5*a.res.Duration/float64(n), 0.5*left)
 		}
+		break
 	}
 	d.emitReduced(a, ctx)
 	return ""
@@ -579,6 +600,9 @@ type reducedAnswer struct {
 	// passes are the phases of a trace that repeats, in order, each with its requests and means; the Result pools them as run does
 	// (only the first warm-up is left out of the window), and the evaluator states each pass's own.
 	passes []passStat
+	// byLength is an open loop's mean time to first token for each prompt length of its law, in
+	// the order the arrival side states them (openSide).
+	byLength []float64
 }
 
 // passStat is one phase of a repeating trace.
@@ -699,19 +723,28 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		maxM = int(math.Min(ld.MaxSeqs, ld.TokenBudget))
 	}
 	// enough waiting prompts of the mean length to fill any budget, so the answer is the budget
-	waiting := make([]int, int(math.Min(64, math.Ceil(ld.TokenBudget/math.Max(w.promptMean, 1))+2)))
+	probe := w.promptMean
+	if w.probePrompt > 0 { // the tokens a prompt prefills, when a prefix cache holds the rest
+		probe = w.probePrompt
+	}
+	waiting := make([]int, int(math.Min(64, math.Ceil(ld.TokenBudget/math.Max(probe, 1))+2)))
 	for i := range waiting {
-		waiting[i] = int(math.Round(w.promptMean))
+		waiting[i] = int(math.Round(probe))
 	}
 	var grid, tok []float64
-	for _, m := range gridOf(maxM, 12) {
-		// Only the clients that are not decoding can be waiting: with fewer of them than prompts to fill the
-		// budget the budget is what they take (a group's ranks cut each prompt to the rank's own chunk).
-		n, perr := rule.PrefillTokens(m, waiting[:max(min(len(waiting), w.clients-m), 1)])
-		if perr != nil {
-			return nil, "an engine whose prefill rule cannot be read: " + perr.Error()
+	if w.budgetGrid != nil { // read before, for the same engine and prompts
+		grid, tok = w.budgetGrid[0], w.budgetGrid[1]
+	} else {
+		for _, m := range gridOf(maxM, 12) {
+			// Only the clients that are not decoding can be waiting: with fewer of them than prompts to fill the
+			// budget the budget is what they take (a group's ranks cut each prompt to the rank's own chunk).
+			n, perr := rule.PrefillTokens(m, waiting[:max(min(len(waiting), w.clients-m), 1)])
+			if perr != nil {
+				return nil, "an engine whose prefill rule cannot be read: " + perr.Error()
+			}
+			grid, tok = append(grid, float64(m)), append(tok, float64(n))
 		}
-		grid, tok = append(grid, float64(m)), append(tok, float64(n))
+		w.budgetGrid = &[2][]float64{grid, tok}
 	}
 	ld.Budget = func(m float64) float64 { return interpolate(grid, tok, m) }
 	// What a lone prompt takes of a step: below the budget when the engine cuts each prompt to a chunk of its own
@@ -760,6 +793,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	}
 	given := !abl.noSummary
 	var res estimate.Result
+	var byLength []float64
 	if o := w.open; o != nil {
 		var op estimate.Open
 		if op, err = d.openSide(w, hf); err != nil {
@@ -767,7 +801,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		}
 		ol := ld
 		ol.PreEngine = float64(d.router.GatewayLatencyUs) / 1e6 // each length's own host delay is in op.Host
-		res, err = estimate.SolveOpen(ol, op, pricer)
+		res, byLength, err = estimate.SolveOpenByLength(ol, op, pricer)
 		sum.Running = res.State.M + res.State.U
 	} else {
 		res, err = estimate.Solve(ld, pricer, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: given})
@@ -780,7 +814,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if err := p.Err(); err != nil {
 		return nil, "a step the engine refused to price: " + err.Error()
 	}
-	a := &reducedAnswer{w: w, load: ld, summary: sum, res: res, priced: priced, calls: calls}
+	a := &reducedAnswer{w: w, load: ld, summary: sum, res: res, priced: priced, calls: calls, byLength: byLength}
 	cachingOn := false
 	if w.warm != nil {
 		pc, ok := drv.Engine().(engine.PrefixCaching)
@@ -956,6 +990,11 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	if o := w.open; o != nil {
 		regime = fmt.Sprintf("one %s instance under open-loop arrivals at %.4g requests/s (gap spread %.3g)", scenarioEngine.Kind, o.rate, o.scv)
 		stats["arrival_rate"], stats["arrival_scv"], stats["arrival_span_s"] = o.rate, o.scv, o.span
+	}
+	if g := w.agentic; g != nil {
+		regime = fmt.Sprintf("one %s instance under an agentic replay of %d lanes, its driver stepped on the form's service, "+
+			"%.4g requests/s in the measured window", scenarioEngine.Kind, g.stats.Lanes, w.open.rate)
+		stats["prefix_cache_hit_share"], stats["lanes"] = g.hit, float64(g.stats.Lanes)
 	}
 	if w.warm != nil {
 		stats["warmup_requests"] = float64(w.warm.requests)

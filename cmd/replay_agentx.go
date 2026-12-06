@@ -68,6 +68,8 @@ type agentXRun struct {
 	corpus *simworkload.AgentXCorpus
 	driver *simworkload.AgentXReplay
 	limit  int
+	// cfg is the driver's configuration, from which estimate builds fresh drivers of the same replay.
+	cfg simworkload.AgentXReplayConfig
 }
 
 // loadReplaySpec reads a replay workload document: a bare Replay or a document with a
@@ -350,7 +352,7 @@ func buildAgentXRun(cmd *cobra.Command) (*agentXRun, []*sim.Request) {
 	if drv.Lanes() < spec.Concurrency {
 		logrus.Warnf("agentic replay: built %d lanes for concurrency %d (too few spawnable traces)", drv.Lanes(), spec.Concurrency)
 	}
-	return &agentXRun{spec: spec, corpus: corpus, driver: drv, limit: limit}, drv.Start()
+	return &agentXRun{spec: spec, corpus: corpus, driver: drv, limit: limit, cfg: cfg}, drv.Start()
 }
 
 // agxRequestTimeoutUs is the agentic driver's per-request client timeout in µs (#2064).

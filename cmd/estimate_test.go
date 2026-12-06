@@ -406,23 +406,29 @@ func reverseRecords(t *testing.T, path string) string {
 	return p
 }
 
-// SIM-24: estimate takes the agentic corpus replay takes, and answers it by replay's own event
-// loop until the reduced form reads such a source, so its aggregates are replay's.
-func TestEstimateTakesAnAgenticCorpusAndAnswersItByTheTimedForm(t *testing.T) {
+// SIM-24: estimate takes the agentic corpus replay takes and answers it by the reduced form: the
+// replay's own driver stepped on the form's service, the prefix-cache hits priced from the session
+// trees and the pool. Its headline figures and its cache hit share agree with replay's.
+func TestEstimateTakesAnAgenticCorpusAndAnswersItByTheReducedForm(t *testing.T) {
 	args := []string{"--scenarios", "../testdata/scenarios", "--scenario", "deepseek-v4.1-flash-h100-tp8-dspark5.yaml",
 		"--speculative-acceptance-rate", "0.502", "--agentic-scenario", "inferencex-agentx-mvp", "--corpus", agentXSlice,
 		"--corpus-sha256", agentXSliceSHA(t), "--benchmark-duration", "900s", "--concurrency", "3", "--max-context-length", "max_model_len"}
 	rep, est := legResult(t, "replay", args), legResult(t, "estimate", args)
-	if ev := est.Evaluator; ev == nil || ev.Form != result.FormTimed || ev.Regime == "" {
-		t.Fatalf("an agentic corpus is answered by the timed form, stating its regime: %+v", est.Evaluator)
+	ev := est.Evaluator
+	if ev == nil || ev.Form != result.FormReduced || !strings.Contains(ev.Regime, "agentic") {
+		t.Fatalf("an agentic corpus is answered by the reduced form, stating its regime: %+v", est.Evaluator)
 	}
 	if est.RequestRows != nil || len(rep.RequestRows) == 0 {
 		t.Errorf("rows: estimate %d, replay %d", len(est.RequestRows), len(rep.RequestRows))
 	}
-	for id, f := range est.Metrics {
-		if want := rep.Metrics[id].Value; math.Abs(f.Value-want) > 1e-9*math.Max(1, math.Abs(want)) {
-			t.Errorf("%s: estimate %g, replay %g", id, f.Value, want)
+	for id, tol := range map[string]float64{"output_tok_s": 0.05, "request_throughput": 0.05, "ttft_mean_ms": 0.15, "tpot_mean_ms": 0.15} {
+		if a, b := estFigure(t, rep, id), estFigure(t, est, id); math.Abs(b/a-1) > tol {
+			t.Errorf("%s: estimate %g, replay %g (more than %.0f percent apart)", id, b, a, 100*tol)
 		}
+	}
+	cluster, _ := rep.Reports.Engine["cluster"].(map[string]any)
+	if want, ok := cluster["cache_hit_rate"].(float64); !ok || math.Abs(ev.Statistics["prefix_cache_hit_share"]-want) > 0.05 {
+		t.Errorf("prefix cache hit share: estimate %g, replay %v", ev.Statistics["prefix_cache_hit_share"], cluster["cache_hit_rate"])
 	}
 }
 
