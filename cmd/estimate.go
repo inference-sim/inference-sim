@@ -135,6 +135,7 @@ type reducedWorkload struct {
 	// node, and remotePrompt says this node holds the prompt its peer computed (the pair form, estimate_pd.go).
 	preExtra, afterExtra float64
 	remotePrompt         bool
+	pairNode             bool
 }
 
 // warmPhase is a warm-up phase of a trace: copies of one request sent under a gate of clients,
@@ -700,6 +701,9 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if err != nil {
 		return nil, "a host demand the cost model refuses: " + err.Error()
 	}
+	if w.remotePrompt { // a decode node receives its request from its peer, past the API server's admission
+		h = kernel.HostDemand{}
+	}
 	ld.PreEngine = float64(d.router.GatewayLatencyUs)/1e6 + (h.Total() - h.Service).Seconds()
 	// A node of a disaggregated pair: a client's time at the other node (the prefill and the handoff before a decode
 	// node, the handoff and the decode after a prefill node) is part of its cycle, and a decode node holds the prompt
@@ -709,7 +713,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if w.remotePrompt {
 		ld.Cached, ld.PromptMean, ld.PromptSD = math.Max(ld.PromptMean-1, 0), 1, 0
 	}
-	if q := hf.Plan.Host.Admission; q.Enabled() {
+	if q := hf.Plan.Host.Admission; q.Enabled() && !w.remotePrompt {
 		ld.AdmissionServers = q.Queues() * q.WorkersPerServer
 		ld.AdmissionService = h.Service.Seconds()
 	}
@@ -749,7 +753,8 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if !w.noRunTimeout { // a replay without --timeout keeps the trace's deadlines
 		ld.Timeout = float64(requestTimeoutSecs)
 	}
-	ld.Identical = !abl.noSummary && w.open == nil && w.rampMean == 0 && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0
+	// A node of a disaggregated pair sees its clients staggered by the other node's time, so its loop is never in step.
+	ld.Identical = !abl.noSummary && !w.pairNode && w.open == nil && w.rampMean == 0 && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0
 	ld.Lockstep = ld.Identical && sum.Running >= float64(w.clients)*0.95
 	// The prompt tokens a step carries, and whether decoding requests ride in it, are the engine's
 	// own (engine.PrefillRule, read from its scheduler), asked on a grid of decode batches and
@@ -842,6 +847,9 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		p, priced, calls = ep, func() int { return ep.Priced }, func() int { return ep.Calls }
 	}
 	var pricer estimate.Pricer = p
+	if w.remotePrompt {
+		pricer = heldPromptPricer{pricer}
+	}
 	if abl.fittedLaw && kernelOpened != nil && dataParallelism <= 1 {
 		ctx := int(math.Round(w.promptMean + w.outMean/2))
 		batches := []int{1, 2, 4, 8, 16, 32, 64, 128, 256}
@@ -957,6 +965,19 @@ func (d deployFacts) repeatPasses(a *reducedAnswer, w *reducedWorkload, ld estim
 	a.res.TTFTMean, a.res.TPOTMean, a.res.Duration = ttft/n, tpot/n, secs
 	a.res.Served = int(n)
 	return ""
+}
+
+// heldPromptPricer prices the steps of a decode node of a disaggregated pair, which holds the prompt its peer
+// computed: a request it has just received computes no prompt; it joins the decode batch at once, a decoding row
+// at the context of its whole prompt. The form's one-token prompt (Load.Cached the rest) is priced as that row.
+type heldPromptPricer struct{ estimate.Pricer }
+
+func (h heldPromptPricer) Seconds(s estimate.StepShape) float64 {
+	if s.NPre > 0 {
+		s.NDec, s.DecTokens, s.CtxDecSum = s.NDec+s.NPre, s.DecTokens+s.PreTokens, s.CtxDecSum+s.PreCtxSum+0.5*s.PreTokens
+		s.NPre, s.PreTokens, s.PreCtxSum = 0, 0, 0
+	}
+	return h.Pricer.Seconds(s)
 }
 
 // kernelErr gives the kernel pricer the Err of every pricer: the kernel refuses no step.

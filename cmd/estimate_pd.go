@@ -18,6 +18,8 @@ import (
 	"math"
 	"sort"
 
+	"github.com/sirupsen/logrus"
+
 	"github.com/inference-sim/inference-sim/sim"
 	"github.com/inference-sim/inference-sim/sim/cluster"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
@@ -211,6 +213,9 @@ func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) string {
 	}
 	gateway := float64(d.router.GatewayLatencyUs) / 1e6
 	np, nd := float64(len(pre)), float64(len(dec))
+	if w.open == nil { // a closed loop of fewer clients than replicas keeps only as many replicas busy
+		np, nd = math.Min(np, float64(w.clients)), math.Min(nd, float64(w.clients))
+	}
 	// Each replica of a role takes its share of the clients (or of the arrivals) and of the requests.
 	wp, wd := *w, *w
 	split := func(x *reducedWorkload, n float64) {
@@ -227,6 +232,7 @@ func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) string {
 	}
 	split(&wp, np)
 	split(&wd, nd)
+	wp.pairNode, wd.pairNode = true, true
 	// The prefill node's request samples at most the first output token (the proxy's max_tokens 1).
 	wp.outMean, wp.outputSD, wp.outputQ = 1, 0, []int{1}
 	wd.remotePrompt, wd.probePrompt = true, 1
@@ -242,6 +248,8 @@ func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) string {
 		}
 		// The prefill node's time for a request, from its send to its prompt's end; the handoff and the decode follow.
 		prefillTime = ap.res.TTFTMean + ap.load.CompletionHost - wp.afterExtra
+		logrus.Infof("estimate: pair pass %d: prefill node TTFT mean %.4f p90 %.4f, duration %.3f s for %d requests, after %.4f s",
+			pass, ap.res.TTFTMean, ap.res.TTFTP90, ap.res.Duration, wp.requests, wp.afterExtra)
 		wd.preExtra = prefillTime - gateway + xfer
 		if ad, why = dd.reduceEngine(&wd); why != "" {
 			return why
@@ -265,10 +273,9 @@ func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) string {
 	// window are the whole deployment's.
 	a := *ad
 	a.w = w
-	a.res.Duration = ad.res.Duration
-	if w.open == nil {
-		a.res.Duration = ad.res.Duration * float64(wd.requests) / math.Max(float64(w.requests)/nd, 1)
-	}
+	// The decode replicas, nd of them, complete wd.requests each in the decode node's window: the deployment's requests take
+	// the window in proportion.
+	a.res.Duration = ad.res.Duration * float64(w.requests) / (float64(wd.requests) * nd)
 	if len(ad.byLength) > 0 && len(ap.byLength) == len(ad.byLength) {
 		// An open loop's time to first token by prompt length: each length's own prefill, in place of the mean the decode
 		// node was solved with.
