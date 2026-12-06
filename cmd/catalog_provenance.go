@@ -67,7 +67,7 @@ func versionsFrom(info *debug.BuildInfo) *sim.BuildVersions {
 			}
 		}
 	}
-	// A package build's pseudo-version (Go 1.24+) already names the revision and the dirty tree,
+	// A package build's pseudo-version (under the pinned release in go.mod) already names the revision and the dirty tree,
 	// v0.22.1-0.<time>-<rev12>+dirty, so the revision is appended only where it is not there.
 	named := len(revision) >= 12 && strings.Contains(v.BLIS, revision[:12])
 	switch {
