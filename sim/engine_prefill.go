@@ -189,8 +189,18 @@ func (p *stepPricer) StepSecondsPacked(decoding, decodeContext, prompts, promptT
 	// a long context prefilled in small chunks keeps them waiting as many steps as its tokens take, which the output they are given
 	// must outlast. It starts at what a chunk of 512 tokens needs and grows when the twin says the requests did not stay.
 	out := 256 + min(decoding*decodeContext/512, max(decodeContext/2, 0))
+	calibrate := false
 	for {
-		v, err := p.stepSecondsPacked(decoding, decodeContext, prompts, promptTokens, priorContext, out)
+		v, err := p.stepSecondsPacked(decoding, decodeContext, prompts, promptTokens, priorContext, out, calibrate)
+		var short *errCachedShort
+		if errors.As(err, &short) && !calibrate {
+			// The cache held less of the prompt's prefix than asked: the twin is asked again with a lone
+			// request of the prompt's shape first, whose prefill says how much of a cached prefix the engine
+			// computes again (a hit taken in whole blocks of its own size, a block it drops, a window it
+			// replays).
+			calibrate = true
+			continue
+		}
 		if err == nil || out >= 1<<17 || !strings.Contains(err.Error(), "into decode") {
 			return v, err
 		}
@@ -198,7 +208,19 @@ func (p *stepPricer) StepSecondsPacked(decoding, decodeContext, prompts, promptT
 	}
 }
 
-func (p *stepPricer) stepSecondsPacked(decoding, decodeContext, prompts, promptTokens, priorContext, decodeOut int) (float64, error) {
+// errCachedShort is a probe step whose prompts the engine prefilled more of than asked, as if its cache
+// held less of their prefix.
+type errCachedShort struct{ got, asked int }
+
+func (e *errCachedShort) Error() string {
+	return fmt.Sprintf("the engine scheduled %d prompt tokens, not the %d asked for (a prompt longer than the engine's context length, which it cuts or refuses; a prefix its cache does not hold; a chunk that cuts the prompts): ask for the tokens as more, shorter prompts", e.got, e.asked)
+}
+
+// stepSecondsPacked forms the step asked on the priced twin and prices it. With calibrate, a lone request of the prompts'
+// shape is prefilled after the primers and before the decoding requests: the prompt tokens the engine schedules for it are
+// what it computes of such a prompt (the asked tokens and the part of the cached prefix it computes again), and the probe's
+// prompts may take as many.
+func (p *stepPricer) stepSecondsPacked(decoding, decodeContext, prompts, promptTokens, priorContext, decodeOut int, calibrate bool) (float64, error) {
 	prefillContext, prefillTokens := priorContext, promptTokens
 	if decoding < 0 || decodeContext < 0 || prompts < 0 || promptTokens < 0 || priorContext < 0 || (prompts == 0) != (promptTokens == 0) {
 		return 0, errors.New("a step shape has a negative count, or prompts without tokens")
@@ -273,6 +295,28 @@ func (p *stepPricer) stepSecondsPacked(decoding, decodeContext, prompts, promptT
 			return 0, err
 		}
 	}
+	// lone is the prompt tokens the engine schedules, in the first step that has it, for a lone prompt of the probes' shape.
+	lone := prefillTokens
+	if calibrate && prefillTokens > 0 && prefillContext > 0 {
+		rec.armed = true
+		d.InjectArrival(mk("calibrate", decoding, decoding+1+prompts, prefillContext, prefillContext+prefillTokens, 1))
+		done := d.Metrics.CompletedRequests
+		got := -1
+		if err := run(func() bool {
+			for _, b := range rec.batches {
+				for _, s := range b.Reqs {
+					if s.ID == "calibrate" && got < 0 {
+						got = s.Tokens
+					}
+				}
+			}
+			return d.Metrics.CompletedRequests > done || d.Metrics.DroppedUnservable > 0
+		}, "prefill a lone prompt of the probes' shape"); err != nil {
+			return 0, err
+		}
+		rec.armed, rec.batches = false, nil
+		lone = max(lone, got)
+	}
 	for i := 0; i < decoding; i++ {
 		id := fmt.Sprintf("decode-%d", i)
 		dec[id] = true
@@ -318,8 +362,8 @@ func (p *stepPricer) stepSecondsPacked(decoding, decodeContext, prompts, promptT
 			got += s.Tokens
 		}
 	}
-	if prompts > 0 && (got < prompts*prefillTokens/2 || got > 2*prompts*prefillTokens+256) {
-		return 0, fmt.Errorf("the engine scheduled %d prompt tokens, not the %d asked for (a prompt longer than the engine's context length, which it cuts or refuses; a prefix its cache does not hold; a chunk that cuts the prompts): ask for the tokens as more, shorter prompts", got, prompts*prefillTokens)
+	if prompts > 0 && (got < prompts*prefillTokens/2 || got > 2*prompts*lone+256) {
+		return 0, &errCachedShort{got: got, asked: prompts * prefillTokens}
 	}
 	p.twin = twin
 	for _, s := range found.Reqs {
