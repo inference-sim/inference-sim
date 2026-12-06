@@ -371,11 +371,10 @@ jobs:
       # scripts/deliver_guards_test.go fails if a workflow step reintroduces it.
       #
       # WHAT THAT COSTS, stated rather than glossed: PR creation is not workflow-guaranteed. A
-      # runner lost in the first seconds leaves a pushed branch with no PR, and
-      # deliver-stall-sweep.yml selects candidates FROM THE PR SIDE, so it cannot see that. The
-      # exposure shrinks from the whole run (~52 minutes on #1706) to the agent's first action, and
-      # the branch push means WORK is never lost either way. Closing the remainder needs the sweep to
-      # also consider delivery branches with no PR — a change to that workflow, tracked as #1740.
+      # runner lost in the first seconds leaves a pushed branch with no PR, which the PR side of
+      # deliver-stall-sweep.yml cannot see; its branch-side detector (#1740) reports it on the
+      # sub-issue instead. The exposure shrinks from the whole run (~52 minutes on #1706) to the
+      # agent's first action, and the branch push means WORK is never lost either way.
       #
       # No blocked-dependency check here: `check-permissions` already refuses a blocked issue before
       # this job is scheduled (see the `Depends on:` logic above), so reaching this step means the
