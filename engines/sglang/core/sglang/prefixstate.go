@@ -1,3 +1,5 @@
+// Original to blis-sglang.
+
 package sglang
 
 // PrefixStateGrid states how the engine's prefix cache holds a hybrid model's recurrent state, for a
