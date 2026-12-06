@@ -104,7 +104,10 @@ consequences worth knowing. The `issues: write` scope on this job is what lets t
 posted, so narrowing it turns the report back into silence. And the comment names a *bounded*
 reason — a status, or a category when there is no status — never the caught exception's own
 text, which is unbounded and would land verbatim on a public thread that notifies and persists;
-the precise error goes to the run's failure annotation instead.
+the precise error goes to the run's failure annotation instead. `archon.yml` and
+`deliver-implement.yml` gate their commands with the same classification and the same comment
+(#1805), pinned by `TestCommentGates_ReportAProbeFailureAsAFailureNotADenial` in
+`scripts/github_script_exec_test.go`.
 
 The triggerer gate authorises *who asked*. A second gate authorises *whose content the agent will
 read* (#1813). Every AI flow can be pointed at a PR or issue whose **author** holds no write access,

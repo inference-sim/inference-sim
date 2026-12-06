@@ -82,8 +82,57 @@ jobs:
                 core.info(`User ${context.actor} has '${data.permission}' permission — skipping.`);
               }
             } catch (e) {
+              // Fail closed first and unconditionally, and never name an approver; the
+              // branches below only change how the outcome is reported. This is claude.yml's
+              // check-permissions classification (#1707), ported here by #1805: allowed=false
+              // skips every later step of this job and the whole `deliver` job with its
+              // reporters, so an unclassified error declined a maintainer's delivery with no
+              // comment and a false stated reason.
               core.setOutput('allowed', 'false');
-              core.info(`User ${context.actor} is not a collaborator — skipping.`);
+
+              const status = e.status;
+              const headers = e.response?.headers ?? {};
+              // A throttled probe did not answer; it is never a permission decision.
+              const throttled = status === 429 ||
+                headers['x-ratelimit-remaining'] === '0' ||
+                headers['retry-after'] !== undefined ||
+                /rate limit|abuse detection/i.test(e.message ?? '');
+              // 404 is the denial. A 403 is one only on a private repo and only unthrottled;
+              // an absent `private` flag reads as public, so the unknown case escalates.
+              const privateRepo = context.payload.repository?.private === true;
+              const denied = status === 404 || (status === 403 && privateRepo && !throttled);
+              const detail = status === undefined ? String(e) : `HTTP ${status}`;
+              // The public comment gets a bounded reason; the exception text stays in setFailed.
+              const publicReason = status === undefined
+                ? 'no HTTP status (network or transport error)'
+                : `HTTP ${status}`;
+
+              if (denied) {
+                core.info(`User ${context.actor} is not a collaborator (${detail}); skipping.`);
+              } else {
+                // Best effort, in its own try, so a failed comment cannot replace the real
+                // diagnostic. It does not name the delivery command, so it cannot read as one.
+                try {
+                  await github.rest.issues.createComment({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: context.issue.number,
+                    body: `Could not verify whether \`${context.actor}\` has write access ` +
+                      `(${publicReason}), so this delivery was not started. This is a failure ` +
+                      `of the permission probe, not a permission decision; retrying the ` +
+                      `command should work. ` +
+                      `[Run log](${context.serverUrl}/${context.repo.owner}/` +
+                      `${context.repo.repo}/actions/runs/${context.runId})`
+                  });
+                } catch (commentErr) {
+                  core.warning(
+                    `Could not comment about the failed permission probe: ${commentErr.message}`);
+                }
+                core.setFailed(
+                  `Permission probe for ${context.actor} failed: ${detail}. This is not a ` +
+                  `permission denial: failing closed, but reporting the error rather than ` +
+                  `dropping the request silently.`);
+              }
             }
 
       # The target is WHERE THE COMMAND WAS TYPED — `github.event.issue.number`. There is
