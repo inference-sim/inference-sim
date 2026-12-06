@@ -743,7 +743,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	}
 	maxM := int(math.Min(ld.MaxSeqs, float64(w.clients)))
 	if w.open != nil { // an open loop's decode batch is bounded by the engine (its KV pool too) and the workload
-		maxM = int(math.Min(math.Min(ld.MaxSeqs, ld.TokenBudget), math.Max(ld.KVTokens/(w.promptMean+w.outMean/2), 1)))
+		maxM = int(math.Min(math.Min(ld.MaxSeqs, ld.TokenBudget), math.Max(0.9*ld.KVTokens/(w.promptMean+w.outMean/2), 1)))
 		if w.maxRunning > 0 {
 			maxM = min(maxM, w.maxRunning)
 		}

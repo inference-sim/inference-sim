@@ -384,7 +384,9 @@ func SolveOpenByLength(l Load, o Open, p Pricer) (Result, []float64, error) {
 	rate := o.Rate
 	nlen := float64(len(lens))
 	D := math.Max((l.OutputMean-1)/l.AcceptLen, 1e-9)
-	bound := math.Max(math.Min(math.Min(l.MaxSeqs, l.TokenBudget), l.KVTokens/(l.PromptMean+l.OutputMean/2)), 1)
+	// The KV pool holds 0.9 of its tokens' worth of running requests at the mean context: the rest is
+	// the decode growth, page rounding and the room retraction leaves.
+	bound := math.Max(math.Min(math.Min(l.MaxSeqs, l.TokenBudget), 0.9*l.KVTokens/(l.PromptMean+l.OutputMean/2)), 1)
 	if o.MaxRunning > 0 {
 		bound = math.Max(math.Min(bound, o.MaxRunning), 1)
 	}
