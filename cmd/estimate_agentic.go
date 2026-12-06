@@ -15,6 +15,8 @@ package cmd
 // fixed point: the stream depends on how fast requests return, and the prices on the stream.
 
 import (
+	"github.com/sirupsen/logrus"
+
 	"container/heap"
 	"container/list"
 	"fmt"
@@ -43,30 +45,50 @@ type agxRec struct {
 	doneUs              int64
 }
 
-// agxTree is one session tree's footprint in the prefix cache.
-type agxTree struct {
-	tokens   int                                      // the tokens the tree's contexts hold, shared prefixes once
-	latest   simworkload.AgentXPromptShape            // the tree's latest prompt
-	streams  map[string]simworkload.AgentXPromptShape // each stream's latest prompt
-	elem     *list.Element
-	resident bool
+// agxStreamCache is one stream's part of the prefix cache: the latest prompt it sent, the deepest
+// recurrent state it published (a hybrid model's), and the tokens it alone holds (its context past
+// what it shares with the prompt it branched from), the unit the pool evicts.
+type agxStreamCache struct {
+	tree   *agxTree
+	name   string
+	prompt simworkload.AgentXPromptShape
+	state  int
+	tokens int
+	elem   *list.Element
 }
 
-// agxCache is the prefix cache as the session structure and the pool make it.
+// agxTree is one session tree's streams in the prefix cache (prompts share prefixes only within a
+// tree instance).
+type agxTree struct {
+	streams map[string]*agxStreamCache
+	latest  *agxStreamCache // the stream that sent the tree's latest prompt
+}
+
+// agxCache is the prefix cache as the session structure and the pool make it: the streams' contexts
+// within the pool's tokens, the least recently used evicted first, as the engine's eviction takes the
+// least recently used leaves (a stream's own context is its leaf; the prefix it shares stays with the
+// stream it branched from).
 type agxCache struct {
 	capacity, block, used int
-	trees                 map[int]*agxTree
-	lru                   *list.List // front: most recently used
+	// stateGrid, when positive, is a hybrid model's state grid (the engine's PrefixStateGrid): a hit
+	// ends at the deepest recurrent state on the matched path, and a request publishes one at the last
+	// grid point of its full-KV hit past it. Zero: every cached block is reusable.
+	stateGrid int
+	evictions int // streams evicted, for the log
+	peak      int // the most tokens held at once, for the log
+	trees     map[int]*agxTree
+	lru       *list.List // front: most recently used
 }
 
-func newAgxCache(capacity, block int) *agxCache {
-	return &agxCache{capacity: capacity, block: max(block, 1), trees: map[int]*agxTree{}, lru: list.New()}
+func newAgxCache(capacity, block, stateGrid int) *agxCache {
+	return &agxCache{capacity: capacity, block: max(block, 1), stateGrid: stateGrid, trees: map[int]*agxTree{}, lru: list.New()}
 }
 
 // send returns the prefix the cache holds for a request of the given prompt shape and admits its
-// prompt: the prefix it shares with its stream's last prompt, or for a stream's first turn with its
-// tree's latest prompt (a generated output is not the next prompt's assistant content, which is
-// the recorded one, so it is never a hit), in whole blocks, never the whole prompt.
+// prompt: the prefix it shares with its stream's last prompt, or for a stream's first turn (or a
+// stream whose context was evicted) with its tree's latest prompt (a generated output is not the next
+// prompt's assistant content, which is the recorded one, so it is never a hit), in whole blocks,
+// never the whole prompt.
 func (c *agxCache) send(req *sim.Request, shape simworkload.AgentXPromptShape) int {
 	tag := req.Agentic
 	if tag == nil {
@@ -74,55 +96,80 @@ func (c *agxCache) send(req *sim.Request, shape simworkload.AgentXPromptShape) i
 	}
 	t := c.trees[tag.Tree]
 	if t == nil {
-		t = &agxTree{streams: map[string]simworkload.AgentXPromptShape{}}
+		t = &agxTree{streams: map[string]*agxStreamCache{}}
 		c.trees[tag.Tree] = t
 	}
-	cached := 0
-	if t.resident {
-		base, ok := t.streams[tag.Stream]
-		if !ok {
-			base = t.latest
-		}
-		cached = shape.CommonPrefix(base) / c.block * c.block
-		cached = min(cached, max(shape.Len()-1, 0))
-	} else {
-		t.resident, t.tokens = true, 0
-		t.streams = map[string]simworkload.AgentXPromptShape{}
+	sc, own := t.streams[tag.Stream]
+	base := sc
+	if !own {
+		base = t.latest
 	}
-	t.streams[tag.Stream], t.latest = shape, shape
-	c.touch(t, shape.Len()-cached)
+	full, cached, state := 0, 0, 0
+	if base != nil {
+		full = shape.CommonPrefix(base.prompt) / c.block * c.block
+		full = min(full, max(shape.Len()-1, 0))
+		cached = full
+		if c.stateGrid > 0 {
+			// The hit ends at the deepest state on the matched path: the state the stream (or the
+			// stream it branches from) left, if it lies within the match.
+			cached = 0
+			if base.state <= full {
+				cached = base.state
+			}
+		}
+	}
+	if c.stateGrid > 0 {
+		// A finished request donates the state it last tracked, its prompt's end on the grid
+		// (_select_finished_checkpoint, the prefill boundary a request tracks), which the next turn
+		// of its stream, or a stream branching from it, can match.
+		state = shape.Len() / c.stateGrid * c.stateGrid
+	}
+	if !own {
+		sc = &agxStreamCache{tree: t, name: tag.Stream}
+		t.streams[tag.Stream] = sc
+	}
+	sc.prompt, sc.state = shape, state
+	t.latest = sc
+	c.touch(sc, shape.Len()-full) // the tokens past the full-KV match are new to the tree
 	return cached
 }
 
-// done adds a completed request's output to its tree's footprint (the engine keeps its blocks).
+// done adds a completed request's output to its stream's footprint (the engine keeps its blocks).
 func (c *agxCache) done(req *sim.Request) {
 	if req.Agentic == nil {
 		return
 	}
-	if t := c.trees[req.Agentic.Tree]; t != nil && t.resident {
-		c.touch(t, len(req.OutputTokens))
+	if t := c.trees[req.Agentic.Tree]; t != nil {
+		if sc, ok := t.streams[req.Agentic.Stream]; ok {
+			c.touch(sc, len(req.OutputTokens))
+		}
 	}
 }
 
-// touch adds tokens to a tree, makes it the most recently used, and evicts the least recently used
-// trees past the pool (never the one touched).
-func (c *agxCache) touch(t *agxTree, add int) {
-	t.tokens += add
+// touch adds tokens to a stream, makes it the most recently used, and evicts the least recently used
+// streams past the pool (never the one touched).
+func (c *agxCache) touch(sc *agxStreamCache, add int) {
+	sc.tokens += add
 	c.used += add
-	if t.elem != nil {
-		c.lru.MoveToFront(t.elem)
+	c.peak = max(c.peak, c.used)
+	if sc.elem != nil {
+		c.lru.MoveToFront(sc.elem)
 	} else {
-		t.elem = c.lru.PushFront(t)
+		sc.elem = c.lru.PushFront(sc)
 	}
 	for c.used > c.capacity && c.lru.Len() > 1 {
 		back := c.lru.Back()
-		v := back.Value.(*agxTree)
-		if v == t {
+		v := back.Value.(*agxStreamCache)
+		if v == sc {
 			break
 		}
 		c.lru.Remove(back)
+		c.evictions++
 		c.used -= v.tokens
-		v.elem, v.resident, v.tokens, v.streams = nil, false, 0, nil
+		delete(v.tree.streams, v.name)
+		if v.tree.latest == v {
+			v.tree.latest = nil
+		}
 	}
 }
 
@@ -229,6 +276,14 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 		block = 16
 	}
 	pool := int(d.cs.Instances()[0].TotalKvCapacityTokens())
+	stateGrid, stateSlots := 0, 0 // a hybrid model's recurrent-state grid and slots, as the engine states them
+	if g, ok := drv.Engine().(interface {
+		PrefixStateGrid() int
+		PrefixStateSlots() int
+	}); ok {
+		stateGrid, stateSlots = g.PrefixStateGrid(), g.PrefixStateSlots()
+	}
+	logrus.Infof("estimate: agentic prefix cache: pool %d tokens, block %d, state grid %d, state slots %d", pool, block, stateGrid, stateSlots)
 	// The first service law: each prompt token prefilled at the rate of a few thousand a second and
 	// each output token at a decode step of a few tens of milliseconds; the fixed point corrects it.
 	ttftOf := func(newTok float64) float64 { return 0.05 + newTok/20000 }
@@ -244,7 +299,9 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 		svc := func(prompt, cached, out int) int64 {
 			return int64(1e6 * (ttftOf(float64(prompt-cached)) + float64(max(out-1, 0))*tpot))
 		}
-		recs, ps, pe, stats, err := s.agx.agxStreamOf(svc, newAgxCache(pool, block))
+		cache := newAgxCache(pool, block, stateGrid)
+		recs, ps, pe, stats, err := s.agx.agxStreamOf(svc, cache)
+		logrus.Infof("estimate: agentic pass %d: %d sends, cache peak %d tokens, %d streams evicted", iter, len(recs), cache.peak, cache.evictions)
 		if err != nil {
 			return "an agentic replay its driver refuses: " + err.Error()
 		}
