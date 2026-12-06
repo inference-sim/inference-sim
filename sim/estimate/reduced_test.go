@@ -1,6 +1,7 @@
 package estimate
 
 import (
+	"errors"
 	"math"
 	"testing"
 )
@@ -393,5 +394,26 @@ func TestASaturatedPrefillPathPacksItsWaitingPrompts(t *testing.T) {
 	decode := (l.OutputMean - 1) * r.State.Step
 	if !(r.TTFTMean < 0.25*decode) {
 		t.Errorf("time to first token %g against %g of decoding: the saturated path's wait is charged at one prompt a step", r.TTFTMean, decode)
+	}
+}
+
+// A step larger than the KV pool is the step of the batch the pool holds: the engine's price is asked for that batch, not
+// refused, so a KV-bound loop is answered by the reduced form.
+func TestAStepLargerThanThePoolIsPricedAtTheBatchThePoolHolds(t *testing.T) {
+	const pool = 100000.0
+	ask := func(decoding, ctx, prompts, ptoks, prior int) (float64, error) {
+		if float64(decoding*ctx+prompts*(prior+ptoks)) > pool {
+			return 0, errors.New("the twin cannot hold the step")
+		}
+		return 0.01 + 1e-5*float64(decoding), nil
+	}
+	p := NewEnginePricer(ask)
+	p.Pool = pool
+	got := p.Seconds(StepShape{NDec: 400, DecTokens: 400, CtxDecSum: 400 * 1000})
+	if p.Err() != nil {
+		t.Fatalf("a batch of 400 requests of 1000 tokens against a pool of 100000 tokens was refused: %v", p.Err())
+	}
+	if !(got > 0.01 && got < 0.02) {
+		t.Errorf("price %g, want that of the batch the pool holds (about 90 requests)", got)
 	}
 }

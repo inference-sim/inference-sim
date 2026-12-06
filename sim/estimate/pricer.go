@@ -194,6 +194,9 @@ type EnginePricer struct {
 	scale float64
 	memo  map[shapeKey]float64
 	err   error
+	// Pool is the engine's KV pool in tokens (0 for none stated): a step that would hold more tokens than the pool allows is the
+	// step of the batch the pool does hold, as the engine itself runs a KV-bound loop, so it is priced at that batch.
+	Pool float64
 	// Calls and Priced count the prices asked for and the engine's prices made.
 	Calls, Priced int
 }
@@ -328,6 +331,17 @@ func nodeAround(n int, per float64) (lo, hi int) {
 
 // ask is the engine's price of one whole shape, asked once.
 func (p *EnginePricer) ask(n, ctx, prompts, ptoks, prior int) float64 {
+	if p.Pool > 0 {
+		if need := float64(n*ctx + prompts*(prior+ptoks)); need > 0.9*p.Pool {
+			f := 0.9 * p.Pool / need
+			if n > 0 {
+				n = max(int(float64(n)*f), 1)
+			}
+			if prompts > 0 {
+				prompts = max(int(float64(prompts)*f), 1)
+			}
+		}
+	}
 	k := shapeKey{nDec: n, decCtx: ctx, nPre: prompts, preTokens: ptoks, preComputed: prior}
 	if n == 0 && prompts == 0 {
 		return 0

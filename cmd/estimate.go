@@ -809,6 +809,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 			return nil, "an engine whose step price cannot be read: " + err.Error()
 		}
 		ep := estimate.NewGroupPricer(sp.StepSecondsPacked, sum.Imbalance)
+		ep.Pool = float64(inst.TotalKvCapacityTokens())
 		p, priced, calls = ep, func() int { return ep.Priced }, func() int { return ep.Calls }
 	}
 	var pricer estimate.Pricer = p
