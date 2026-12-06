@@ -73,3 +73,34 @@ func TestMiniMaxM2ModelOptCheckpointIsRefusedByItsCause(t *testing.T) {
 		t.Fatalf("got %v; want the ModelOpt FP4 refusal", err)
 	}
 }
+
+// MiniMax-M2's per-layer QK norm normalizes q and k over their whole projected width (use_qk_norm,
+// qk_norm_type per_layer; the graph's qk_norm_whole_rope), so where the attention is tensor-parallel
+// each layer reduces the sums of squares across the attention group before scaling
+// (MiniMaxM2QKRMSNorm._forward_naive, models/minimax_m2.py:461-474@c4af57ff). The lowering adds that
+// all-reduce, two fp32 values a token, to the layer kind at TP8+EP8 (attention TP 8), and adds none
+// under DP attention (attention TP 1), where SGLang skips it.
+func TestMiniMaxM2QKNormReducesAcrossTheAttentionGroupOnlyWhenItIsTensorParallel(t *testing.T) {
+	for _, tc := range []struct {
+		tp, dp int
+		runs   bool
+	}{{8, 1, true}, {1, 8, false}} {
+		d := pool(t, tc.tp, "context_length: 32768\nmem_fraction_static: 0.85\n")
+		d.Pools[0].Parallel.EnableExpertParallel, d.Pools[0].Parallel.DP = true, tc.dp
+		low, err := Pool(PoolInput{Deployment: d, Model: catalogGraph(t, "minimax-m2.5"), Chip: chipFile(t, "b200")})
+		if err != nil {
+			t.Fatalf("tp %d dp %d: %v", tc.tp, tc.dp, err)
+		}
+		added := low.Plan.Collectives.Added
+		if !tc.runs {
+			if len(added) != 0 {
+				t.Errorf("tp %d dp %d: the lowering adds %+v under DP attention", tc.tp, tc.dp, added)
+			}
+			continue
+		}
+		want := plan.AddedCollective{Section: plan.LayerSection("attn_moe"), Op: "AllReduce", BytesPerToken: 8}
+		if len(added) != 1 || added[0] != want {
+			t.Errorf("tp %d dp %d: the lowering adds %+v, want %+v", tc.tp, tc.dp, added, want)
+		}
+	}
+}

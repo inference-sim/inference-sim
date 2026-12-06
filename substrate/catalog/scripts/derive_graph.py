@@ -3559,7 +3559,32 @@ def handler_minimax_m2(cfg, raw, model):
                 f"than collapsed to one"
             )
     result = handler_moe(cfg, raw, model)
-    return modelopt_placed(result, raw, model)
+    placed = modelopt_placed(result, raw, model)
+    if raw.get("use_qk_norm"):
+        qk_norm_type = raw.get("qk_norm_type", "per_layer")
+        if qk_norm_type != "per_layer":
+            raise DeriveError(f"{model}: qk_norm_type {qk_norm_type!r}; this handler derives the "
+                              f"per_layer form only")
+        # use_qk_norm with qk_norm_type per_layer: the checkpoint stores one q_norm weight of
+        # num_attention_heads x head_dim and one k_norm weight of num_key_value_heads x head_dim per
+        # layer, so each normalizes q or k over its whole projected width, not per head. One
+        # Elementwise node, qk_norm_whole_rope, reads and writes q and k (the norm and the partial
+        # rotary embedding, rotary_dim of head_dim). Its role says the norm spans the whole width;
+        # what a layout that splits the heads must do about that is lowering, not a graph fact.
+        nq = int(require(cfg, "num_q_heads", model))
+        nkv = int(require(cfg, "num_kv_heads", model))
+        dh = head_dim(cfg, model)
+        act = DTYPE_WIDTHS[base_dtype(cfg, raw, model)]
+        for kind in placed[0]:
+            nodes = kind["nodes"]
+            at = next((i for i, n in enumerate(nodes) if n.get("role") == "qkv_proj"), None)
+            if at is None:
+                raise DeriveError(f"{model}: layer kind {kind.get('id')!r} has no qkv_proj for its QK norm")
+            nodes[at + 1:at + 1] = [
+                dict(norm("qk_norm_whole_rope"), bytes_per_token=2 * (nq + nkv) * dh * act),
+            ]
+            kind["edges"] = chain(nodes)
+    return placed
 
 
 def handler_mimo_v2(cfg, raw, model):

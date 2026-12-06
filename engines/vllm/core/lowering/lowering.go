@@ -256,6 +256,18 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		return nil, err
 	}
 	p.Collectives.Runs = runs
+	p.Collectives.Added = wholeWidthQKNormReductions(targetKinds, lay.TP)
+	if len(p.Collectives.Added) > 0 {
+		// At most MINIMAX_QK_NORM_MAX_TOKEN_NUM (2048) tokens vLLM runs the reduction and the norm in one
+		// fused kernel, the Lamport all-reduce minimax_allreduce_rms_qk where it is built, else AITER's
+		// custom_fused_qknorm_ar on ROCm (minimax_qk_norm_fusion,
+		// model_executor/layers/minimax_rms_norm/rms_norm_tp.py:23, 209-252@0fda86a); otherwise the
+		// variance kernel, the all-reduce and the apply kernel run apart (:153-206).
+		note("qk_norm_allreduce_fusion", "fused at most 2048 tokens",
+			"at most 2048 tokens a step, vLLM runs the QK norm's variance all-reduce and the norm in one fused kernel; "+
+				"the plan prices the reduction and the graph's norm node apart, so such a step is priced as the "+
+				"unfused path vLLM takes above 2048 tokens")
+	}
 	// The method the deployment states; a shard with none stated falls back to its checkpoint's own.
 	c.shard.quantization, c.draftShard.quantization = strings.ToLower(eng.Quantization), strings.ToLower(eng.Quantization)
 	p.Sharding = nodeLayouts(c.shard, c.draftShard, g, sp, draftKinds, targetKinds)

@@ -477,6 +477,7 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 		return nil, err
 	}
 	p.Collectives.Runs = runs
+	p.Collectives.Added = wholeWidthQKNormReductions(g, ParallelOf(a).AttnTPSize)
 	// Under attention data parallelism the language-model head is still vocabulary-parallel over the whole
 	// tensor-parallel group, not one attention group, unless enable_dp_lm_head moves it onto the groups
 	// (glm4_moe.py:996, deepseek_v2.py:3453@c4af57ff: use_attn_tp_group=get_parallel().enable_dp_lm_head).
