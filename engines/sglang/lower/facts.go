@@ -69,6 +69,15 @@ type archFacts struct {
 	multimodal                 bool
 	textModelType              string
 	visionLayers, visionHidden int
+	// towerFromGraph takes visionLayers and visionHidden from the graph's priced vision tower: the
+	// depth of its stack and the width of its patch embedding. SGLang's KimiK25VisionConfig reads
+	// num_hidden_layers and hidden_size (configs/kimi_k25.py:45-46, 67-68); the vendor config names the
+	// same dimensions vt_num_hidden_layers and vt_hidden_size, which the deriver's MoonViT tower reads.
+	towerFromGraph bool
+	// textArch is the architecture of the language model a multimodal class builds, when it is one of
+	// another entry (models/kimi_k25.py builds DeepseekV3ForCausalLM over text_config): its router, and so
+	// whether SGLang's TRT-LLM MoE selects the experts inside the kernel, is that model's.
+	textArch string
 	// translatedTo is the architecture SGLang's config translation reads this one as
 	// (configs/deepseek_v41.py:38-39: DeepseekV41ForCausalLM is served as DeepseekV4ForCausalLM).
 	translatedTo string
@@ -103,6 +112,12 @@ var archTable = map[string]archFacts{
 	"DeepseekV4ForCausalLM": {modelType: "deepseek_v4", fp8Block: []int{128, 128}, scaleFmt: "ue8m0", fp4Experts: true, compressedKV: true},
 	"DeepseekV41ForCausalLM": {modelType: "deepseek_v41", translatedTo: "DeepseekV4ForCausalLM", fp8Block: []int{32, 32},
 		scaleElements: 32, scaleFmt: "ue8m0", fp4Experts: true, textOnlyMultimodal: true, compressedKV: true},
+	// Kimi K2.5: a DeepSeek-V3 text model (MLA, routed experts) behind a MoonViT vision tower (the oracle's
+	// model_facts, cases kimik25-*). The tower's depth and width are read from the graph's encoder
+	// (towerFromGraph), which the deriver builds from the checkpoint's vision_config; the checkpoint's
+	// quantization is read from the graph too (int4Group32), so its ModelOpt NVFP4 sibling is not taken for it.
+	"KimiK25ForConditionalGeneration": {modelType: "kimi_k25", textModelType: "kimi_k2", asymmetricKV: true, multimodal: true,
+		towerFromGraph: true, textArch: "DeepseekV3ForCausalLM"},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
 	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
@@ -128,13 +143,21 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		f.IsMultimodal = true
 	}
 	f.IsFP4Experts = t.fp4Experts
+	f.IsKimiInt4 = int4Group32(g)
 	if t.scaleFmt != "" {
 		sf := t.scaleFmt
 		f.QuantScaleFmt = &sf
 	}
 	if t.multimodal {
 		f.IsMultimodal, f.MultimodalBreakableGraphSupported, f.HasVisionConfig = true, true, true
-		f.VisionNumHiddenLayers, f.VisionHiddenSize = ptr(t.visionLayers), ptr(t.visionHidden)
+		layers, hidden := t.visionLayers, t.visionHidden
+		if t.towerFromGraph {
+			var ok bool
+			if layers, hidden, ok = towerDims(g); !ok {
+				return config.ModelFacts{}, &NotLowered{Name: "a " + arch + " graph that prices no single vision tower (the tower's depth and width are read from it)", Issue: issueLower}
+			}
+		}
+		f.VisionNumHiddenLayers, f.VisionHiddenSize = ptr(layers), ptr(hidden)
 	}
 	g.EachNode(func(_ string, n model.Node) {
 		if !t.compressedKV && n.Op == model.OpAttention && (n.AttentionKind == model.AttentionMLA || n.AttentionKind == model.AttentionSparseMLA) {
@@ -150,7 +173,10 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	// TestBlackwellModelFactsMatchTheOracle holds the four catalog graphs of DeepSeek-R1 and GLM-5
 	// to the oracle's reading of the header.
 	f.HasFP8WeightsInCheckpoint = arch == "DeepseekV3ForCausalLM" && g.Global.WeightDType == model.DTypeFP8
-	if t.fp8Block == nil {
+	// A compressed-tensors int4 graph states its method (quant_method), so its bf16 attention nodes are the
+	// method's ignore list, not an unread method; the int4 branch below decides whether its layout is one taken.
+	ctInt4 := g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors"
+	if t.fp8Block == nil && !ctInt4 {
 		var mixed model.DType
 		g.EachNode(func(_ string, n model.Node) {
 			if n.WeightDType != "" && n.WeightDType != g.Global.WeightDType {
@@ -162,6 +188,15 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		}
 	}
 	switch g.Global.WeightDType {
+	case model.DTypeINT4:
+		// A compressed-tensors checkpoint whose integer groups are 4-bit, symmetric and 32 wide: the graph's
+		// quant_method names the loader and its weight scale the group (int4Group32). Another int4 layout is
+		// not one the oracle covers.
+		if !f.IsKimiInt4 {
+			return config.ModelFacts{}, &NotLowered{Name: "int4 weights other than compressed-tensors symmetric groups of 32", Issue: issueLower}
+		}
+		m := "compressed-tensors"
+		f.QuantMethod = &m
 	case model.DTypeBF16:
 	case model.DTypeFP8:
 		// The fp8 checkpoint of these architectures is block-quantized (the oracle's model_facts
@@ -176,4 +211,40 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		return config.ModelFacts{}, &NotLowered{Name: "weight format " + string(g.Global.WeightDType), Issue: issueLower}
 	}
 	return f, nil
+}
+
+// int4Group32 is is_kimi_k2_k25_thinking_int4 of _deepseek_moe_quant_resolution (overrides.py:959-965): a
+// compressed-tensors checkpoint whose group_0 weights are 4-bit integers in groups of 32 with the group
+// strategy. It is a fact of the checkpoint's quantization_config, which the graph carries: quant_method,
+// weight_dtype int4 (num_bits 4, type int) and the resident weight scale, which the deriver states only for
+// integer groups of the group strategy (int_group_scale), one per group_size weights. No architecture is
+// named: a ModelOpt NVFP4 checkpoint of the same class (kimi-k2.5-nvfp4) states another method and width.
+// The kernels that take these groups (CompressedTensorsMxInt4MoE, _is_mxint4a16, compressed_tensors.py:757-768;
+// the Triton WNA16 kernel, _is_wna16_triton_moe_supported, :747-755) also require symmetric, static groups,
+// which the graph does not state: an asymmetric group-32 int4 checkpoint would be read as these.
+func int4Group32(g *model.Graph) bool {
+	s := g.Global.WeightScale
+	return g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors" && s != nil && s.Elements == 32
+}
+
+// towerDims is the depth and width of the graph's one priced vision tower: the layers its stack repeats and
+// the width its patch embedding projects to. ok is false for a graph that prices no tower, or more than one.
+func towerDims(g *model.Graph) (layers, hidden int, ok bool) {
+	if g.Encoder == nil || len(g.Encoder.Towers) != 1 {
+		return 0, 0, false
+	}
+	t := g.Encoder.Towers[0]
+	layers = t.Stack.Layers()
+	for _, n := range t.Embedding {
+		if n.Op == model.EncoderGEMM && n.Role == "patch_embed" {
+			hidden = n.N
+		}
+	}
+	return layers, hidden, layers > 0 && hidden > 0
+}
+
+// textArchitecture is the architecture whose language model the graph's class builds: textArch where the
+// table names one, the graph's own otherwise.
+func textArchitecture(g *model.Graph) string {
+	return cmp.Or(archTable[g.Global.Architecture].textArch, g.Global.Architecture)
 }
