@@ -3,7 +3,6 @@ package sim
 import (
 	"fmt"
 	"math"
-	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -270,22 +269,6 @@ func TestDPGroupReductionIsDeclinedWhereTheArgumentDoesNotHold(t *testing.T) {
 		s, err := SummarizeEngine(g, l)
 		if err != nil || s.Reduction != "" || len(s.Ranks) != 2 {
 			t.Errorf("%s: %+v (%v), want the full group run", name, s, err)
-		}
-	}
-}
-
-// A data-parallel group states the loads the reduced form is not validated for: more than 16 clients a
-// rank (its ranks finish a request in the same step, so prompts reach it in bursts of a rank each). Up to
-// 16 a rank the group says nothing; above, it names the burst.
-func TestDPGroupStatesTheLoadsTheReducedFormIsNotValidatedFor(t *testing.T) {
-	g := internalDPGroup(t, 2, 400, false)
-	for _, tc := range []struct {
-		clients int
-		refused bool
-	}{{8, false}, {32, false}, {33, true}, {256, true}} {
-		why := g.ReducedFormRefusal(engine.ClosedLoad{Clients: tc.clients, Requests: 10 * tc.clients, PromptTokens: []int{100}, OutputTokens: []int{50}})
-		if (why != "") != tc.refused || (tc.refused && !strings.Contains(why, "burst")) {
-			t.Errorf("%d clients over 2 ranks: %q, want a refusal naming the bursts: %v", tc.clients, why, tc.refused)
 		}
 	}
 }

@@ -146,19 +146,3 @@ func allEqual(v []int) bool {
 	}
 	return len(v) > 0
 }
-
-// maxClientsPerRank is the most clients a rank may have for the reduced form to answer the group:
-// above it the ranks' bursts of arrivals over-state the step by 10 to 90 percent (46 sample points:
-// dp 2 at 8 clients -1 percent TPOT, dp 8 at 128 clients +11, at 256 clients +9 to +79, throughput -6
-// to -43), and the group is answered by running it.
-const maxClientsPerRank = 16
-
-// ReducedFormRefusal implements engine.ReducedFormLimit.
-func (g *DPGroup) ReducedFormRefusal(l engine.ClosedLoad) string {
-	if n := len(g.ranks); n > 1 && l.Clients > maxClientsPerRank*n {
-		return fmt.Sprintf("a data-parallel group of %d ranks with more than %d clients a rank (%d): its prompts arrive in bursts of a rank each, which the reduced form does not model", n, maxClientsPerRank, l.Clients)
-	}
-	return ""
-}
-
-var _ engine.ReducedFormLimit = (*DPGroup)(nil)

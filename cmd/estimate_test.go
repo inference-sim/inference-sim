@@ -829,3 +829,21 @@ func TestTheTimedFormStatesAStaticBatchsStatisticsAsRunsRowsGiveThem(t *testing.
 		t.Error("a closed loop of many generations states a batch time to first token")
 	}
 }
+
+// A data-parallel group answers a loop of many clients a rank by the reduced form: the cohort recurrence runs its bursts (the ranks finish a
+// request in the same step, so prompts reach the group a rank at a time), where the steady form read time per token +40 to +90 percent and
+// throughput -27 to -47 above 16 clients a rank. Against run (minimax tp2 ep4 dp2, 128 clients, 1,024 tokens in and 256 out), within 5
+// percent in time per token and throughput.
+func TestEstimateAnswersADataParallelGroupOfManyClientsPerRankByTheReducedForm(t *testing.T) {
+	args := []string{"--scenarios", "../testdata/kernel/aisimulate", "--scenario", "minimax-m2.5-b200-fp4-vllm-tp2-ep4-dp2.yaml", "--concurrency", "128", "--num-requests", "512"}
+	args = append(args, strings.Fields("--prompt-tokens=1024 --prompt-tokens-stdev=0 --prompt-tokens-min=1024 --prompt-tokens-max=1024 --output-tokens=256 --output-tokens-stdev=0 --output-tokens-min=256 --output-tokens-max=256")...)
+	run, est := legResult(t, "run", args), legResult(t, "estimate", args)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
+		t.Fatalf("a group of 64 clients a rank is answered by the reduced form: %+v", est.Evaluator)
+	}
+	for _, id := range []string{"tpot_mean_ms", "output_tok_s"} {
+		if a, b := estFigure(t, run, id), estFigure(t, est, id); math.Abs(b/a-1) > 0.05 {
+			t.Errorf("%s: estimate %.4g, run %.4g (%+.1f percent, more than 5 percent apart)", id, b, a, 100*(b/a-1))
+		}
+	}
+}
