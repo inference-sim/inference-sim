@@ -413,8 +413,9 @@ jobs:
             produced by the automation (deliver-gate.sh), not by any comment, so it is authoritative.
             If it names an OBJECTIVE blocker beyond the review findings — CI failing, or an
             archon-plan regression / conflicts / unverified — resolving that is part of this round
-            too: it is a real failure the gate saw even when no review comment enumerates it. (The
-            build/test/lint you run below surfaces a CI failure directly.)
+            too: it is a real failure the gate saw even when no review comment enumerates it. (Read
+            the failing `ci.yml` check on the PR for the failure itself, then reproduce it with
+            `go test` on the package it names.)
 
             For each finding: first re-check it against the current code with a test or a run;
             fix it if it holds, and dismiss it with that evidence if it doesn't.
@@ -450,16 +451,16 @@ jobs:
               `origin/main` INTO the delivery branch to update it (STEP 1) is expected and is a
               different thing — that is the one merge you should do.
 
-            Run `go build ./...`, `go test ./...` and `golangci-lint run ./...` before you push —
-            the verify phase runs exactly these three and will raise anything still failing.
+            Run `go build ./...`, and `go test` for the packages you touched, before you push. Do
+            NOT run the full `go test ./...` and do NOT run or install `golangci-lint`: `ci.yml`
+            is the authority on build, test and lint, the verify phase dispatches it on this
+            branch, and it runs on a GitHub-hosted runner with a cached linter. Duplicating it
+            here buys nothing and is what exhausted the runner on #1706.
 
-            One caveat on those three: the verify phase cannot tell a real failure from an
-            INFRASTRUCTURE failure — a lint binary that would not download, a runner that ran
-            out of memory, a network blip during the build all arrive here as "lint is failing"
-            or "tests are failing". If you run them and they pass, or the reported failure has
-            nothing addressable in the diff, do NOT invent a fix. Say so plainly in your
-            comment and name what you observed, so the next verification (and the human reading
-            this PR) can tell a phantom finding from a real one.
+            If a reported CI failure has nothing addressable in the diff (the failing check
+            points at infrastructure rather than code), do NOT invent a fix. Say so plainly in
+            your comment and name what you observed, so the next verification (and the human
+            reading this PR) can tell a phantom finding from a real one.
 
             Then push to the PR branch and post ONE comment: first what you did in STEP 1 to bring
             the branch up to date with main (a clean merge, the conflicts you resolved, or that it
