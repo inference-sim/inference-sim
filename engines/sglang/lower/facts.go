@@ -63,6 +63,10 @@ type archFacts struct {
 	// fp8Block is the block size of the architecture's fp8 checkpoint
 	// (quantization_config.weight_block_size), which the graph's weight_dtype does not carry.
 	fp8Block []int
+	// modelOptNotLowered is an architecture whose ModelOpt (NVFP4) checkpoint takes a path this lowering
+	// does not model, so a graph stating quant_method modelopt is refused by that cause rather than lowered
+	// as unquantized experts.
+	modelOptNotLowered string
 	// multimodal is a model whose checkpoint carries a vision tower: textModelType is the language
 	// model's own type, and the tower's depth and width are the vision_config's (the facts
 	// adjust_mem_fraction_for_vlm reads).
@@ -118,6 +122,12 @@ var archTable = map[string]archFacts{
 	// quantization is read from the graph too (int4Group32), so its ModelOpt NVFP4 sibling is not taken for it.
 	"KimiK25ForConditionalGeneration": {modelType: "kimi_k25", textModelType: "kimi_k2", asymmetricKV: true, multimodal: true,
 		towerFromGraph: true, textArch: "DeepseekV3ForCausalLM"},
+	// MiniMax-M2.5: a grouped-query attention decoder over routed experts, block-fp8 (the oracle's model_facts,
+	// cases minimaxm25-*).
+	// Its ModelOpt FP4 checkpoint runs the routed FlashInfer TRT-LLM experts on SM100
+	// (model_overrides/minimax_m2.py:23-28@c4af57ff), which is not lowered here.
+	"MiniMaxM2ForCausalLM": {modelType: "minimax_m2", fp8Block: []int{128, 128},
+		modelOptNotLowered: "a ModelOpt FP4 checkpoint of MiniMaxM2ForCausalLM (its routed TRT-LLM NVFP4 experts)"},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
 	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
@@ -132,6 +142,9 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	t, ok := archTable[arch]
 	if !ok {
 		return config.ModelFacts{}, &NotLowered{Name: "architecture " + arch, Issue: issueLower}
+	}
+	if t.modelOptNotLowered != "" && g.Global.QuantMethod == "modelopt" {
+		return config.ModelFacts{}, &NotLowered{Name: t.modelOptNotLowered, Issue: issueLower}
 	}
 	hidden := g.Global.HiddenSize
 	f := config.ModelFacts{
