@@ -270,8 +270,9 @@ func TestEstimateIsDeterministic(t *testing.T) {
 	_ = fmt.Sprint
 }
 
-// P3 for a replayed source: estimate takes a trace, and answers it by replay's own event loop, so
-// its aggregates are replay's; it names the timed form and states no section for a request.
+// P3 for a replayed source: estimate takes a trace of recorded arrivals and answers it by the reduced
+// form; a trace a closed loop of four recorded (each round sent as the one before completed) is that
+// loop. Its headline figures agree with replay's, and it states no section for a request.
 func TestEstimateOfATraceAnswersWhatReplayAnswers(t *testing.T) {
 	prefix := t.TempDir() + "/tr"
 	if _, errs, err := blisLeg(t, "run", append(estClosedLoop(4), "--trace-output", prefix)...); err != nil {
@@ -279,15 +280,15 @@ func TestEstimateOfATraceAnswersWhatReplayAnswers(t *testing.T) {
 	}
 	args := []string{"--scenario", estDenseScenario, "--trace-header", prefix + ".yaml", "--trace-data", prefix + ".csv"}
 	rep, est := legResult(t, "replay", args), legResult(t, "estimate", args)
-	if ev := est.Evaluator; ev == nil || ev.Form != result.FormTimed || ev.Regime == "" {
-		t.Fatalf("a trace of recorded arrivals is answered by the timed form, stating its regime: %+v", ev)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced || ev.Statistics["clients"] != 4 || ev.Statistics["requests"] != 32 {
+		t.Fatalf("a trace a closed loop of four recorded is answered by the reduced form as that loop: %+v", ev)
 	}
 	if est.RequestRows != nil || len(rep.RequestRows) == 0 {
 		t.Errorf("rows: estimate %d, replay %d", len(est.RequestRows), len(rep.RequestRows))
 	}
-	for id, f := range est.Metrics {
-		if want := rep.Metrics[id].Value; math.Abs(f.Value-want) > 1e-9*math.Max(1, math.Abs(want)) {
-			t.Errorf("%s: estimate %g, replay %g", id, f.Value, want)
+	for id, tol := range map[string]float64{"output_tok_s": 0.10, "tpot_mean_ms": 0.15, "e2e_mean_ms": 0.15} {
+		if a, b := estFigure(t, rep, id), estFigure(t, est, id); math.Abs(b/a-1) > tol {
+			t.Errorf("%s: estimate %g, replay %g", id, b, a)
 		}
 	}
 	if a, b := asJSON(t, rep.Input.Deployment), asJSON(t, est.Input.Deployment); a != b {

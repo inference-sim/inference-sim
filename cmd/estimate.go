@@ -103,6 +103,10 @@ type reducedWorkload struct {
 	generated int
 	// warm is the closed loop of a warm-up phase that drains before the measured one, nil for none.
 	warm *warmPhase
+	// open is the arrival side of an open loop (clients is then 1 and means nothing), nil for a closed loop.
+	open *openArrivals
+	// deadline is the shortest time a trace's request has from its arrival to its deadline, seconds; 0 for none.
+	deadline float64
 }
 
 // warmPhase is a warm-up phase of a trace: copies of one request sent under a gate of clients,
@@ -216,8 +220,37 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 	if why := a.timeoutRisk(); why != "" {
 		return why
 	}
-	if h := d.cs.Horizon(); h < math.MaxInt64 && float64(h)/1e6 < a.start+a.res.Duration {
-		return "a horizon that ends the run before the form's predicted end"
+	if why := a.deadlineRisk(); why != "" {
+		return why
+	}
+	// A horizon that ends the run first: the run counts the requests that complete by it, so the form
+	// answers the loop of those, the count scaled by the share of the predicted window the horizon
+	// leaves (a few rounds, as the window shrinks with the count).
+	for i := 0; i < 4; i++ {
+		h := d.cs.Horizon()
+		end := a.start + a.res.Duration
+		if h == math.MaxInt64 || float64(h)/1e6 >= end {
+			break
+		}
+		if w.open != nil || w.warm != nil {
+			return "a horizon that ends the run before the form's predicted end"
+		}
+		left := float64(h)/1e6 - a.start
+		n := int(math.Floor(float64(w.requests) * left / a.res.Duration))
+		if n < 1 {
+			return "a horizon that ends the run before its first request completes"
+		}
+		cut := *w
+		cut.requests, cut.generated = n, n
+		cut.clients = min(cut.clients, n)
+		var why string
+		if a, why = d.reduceEngine(&cut); why != "" {
+			return why
+		}
+		w = &cut
+		if i == 3 && float64(h)/1e6 < a.start+a.res.Duration {
+			return "a horizon that ends the run before the form's predicted end"
+		}
 	}
 	d.emitReduced(a, ctx)
 	return ""
@@ -254,10 +287,11 @@ func (s *inferenceSession) reduceWorkload() (*reducedWorkload, string) {
 		return nil, "a request count bounded only by the horizon"
 	}
 	w := &reducedWorkload{requests: int(s.maxRequests)}
+	openLoop := len(sp.Clients) > 0 && sp.Clients[0].Concurrency <= 0
 	for i, c := range sp.Clients {
 		switch {
-		case c.Concurrency <= 0:
-			return nil, "an open-loop client"
+		case (c.Concurrency <= 0) != openLoop:
+			return nil, "open-loop and closed-loop clients together"
 		case c.ThinkTimeUs > 0 || c.RampUpUs > 0:
 			return nil, "think time or ramp-up between a closed loop's requests"
 		case c.Reasoning != nil || c.PrefixGroup != "" || c.Lifecycle != nil || c.Network != nil || c.Multimodal != nil || c.Adapter != "":
@@ -266,6 +300,13 @@ func (s *inferenceSession) reduceWorkload() (*reducedWorkload, string) {
 			return nil, "clients with different length distributions"
 		}
 		w.clients += c.Concurrency
+	}
+	if openLoop {
+		o, why := generatedOpenLoop(sp, w.requests)
+		if why != "" {
+			return nil, why
+		}
+		w.open, w.clients = o, 1
 	}
 	if w.clients < 1 || len(sp.Cohorts) > 0 {
 		return nil, "no closed loop of clients"
@@ -307,15 +348,42 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 		}
 		w.clients = phases[len(phases)-1].Concurrency
 	}
+	rounds := false // the records may be rounds of sessions, each its own request
 	switch s.cmd.Flag("session-mode").Value.String() {
 	case "closed-loop":
-		if replayConcurrentSessions <= 0 || len(phases) > 0 {
+		switch {
+		case len(phases) > 0:
 			return nil, "sessions replayed with their own think times"
+		case replayConcurrentSessions <= 0:
+			// Every session sends its rounds one after another: a closed loop of the sessions when no
+			// round waits (no think time, every session starting together, absolute prompts).
+			c, why := sessionsAsClosedLoop(tr)
+			if why != "" {
+				return nil, why
+			}
+			w.clients, rounds = c, true
+		default:
+			w.clients = replayConcurrentSessions
 		}
-		w.clients = replayConcurrentSessions
 	case "fixed":
 		if len(phases) == 0 {
-			return nil, "recorded arrival times"
+			// Every record is sent at its recorded time. A trace a closed loop recorded (each round sent
+			// as the round before completed) replays as that loop; any other is an open loop at the
+			// trace's rate.
+			if c := recordedClosedLoop(tr); c > 0 {
+				w.clients, rounds = c, true
+				break
+			}
+			o, why := recordedArrivals(tr)
+			if why != "" {
+				return nil, why
+			}
+			if o == nil { // every record at one instant: a static batch, a closed loop of one request per client
+				w.clients = len(tr.Records)
+			} else {
+				w.open, w.clients = o, 1
+			}
+			rounds = true
 		}
 	default:
 		return nil, "a session mode the reduced form does not model"
@@ -324,9 +392,9 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 	prefixed := 0
 	for _, r := range tr.Records {
 		switch {
-		case r.RoundIndex > 0 || r.ThinkTimeUs != nil && *r.ThinkTimeUs > 0:
+		case !rounds && (r.RoundIndex > 0 || r.ThinkTimeUs != nil && *r.ThinkTimeUs > 0):
 			return nil, "sessions with rounds"
-		case r.DeadlineUs > 0:
+		case r.DeadlineUs > 0 && r.DeadlineUs <= r.ArrivalTimeUs:
 			return nil, "requests with deadlines"
 		case r.TextTokens+r.ImageTokens+r.AudioTokens+r.VideoTokens > 0 && r.TextTokens != r.InputTokens:
 			return nil, "multimodal requests"
@@ -340,6 +408,11 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 		}
 		if r.PrefixGroup != "" {
 			prefixed++
+		}
+		if r.DeadlineUs > 0 { // the shortest time a request has before its deadline
+			if d := float64(r.DeadlineUs-r.ArrivalTimeUs) / 1e6; w.deadline == 0 || d < w.deadline {
+				w.deadline = d
+			}
 		}
 		ins = append(ins, max(r.InputTokens, 1))
 		outs = append(outs, max(r.OutputTokens, 1))
@@ -481,7 +554,8 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	// its twin under a closed loop (SIM-30), with the host's delays the run's driver takes.
 	abl := ablationsOfEnv()
 	var sum engine.ScheduleSummary
-	if !abl.noSummary {
+	if !abl.noSummary && w.open == nil { // an open loop's running set is the form's own (Little's law), not a closed loop's
+
 		load := engine.ClosedLoad{
 			Clients: w.clients, Requests: max(w.requests, 6*w.clients, 48), PromptTokens: w.promptQ, OutputTokens: w.outputQ, Acceptance: alpha,
 			Host: engine.HostDelays{QueueingUs: d.router.GatewayLatencyUs + h.Total().Microseconds(),
@@ -504,7 +578,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	logrus.Infof("estimate: engine summary %+v for %d clients (host delays: gateway %d us, host demand %v, token %d us, completion %d us)",
 		sum, w.clients, d.router.GatewayLatencyUs, h.Total(), hf.OutputTokenProcessingTime, hf.PostDecodeFixedOverhead)
 	ld.Timeout = float64(requestTimeoutSecs)
-	ld.Identical = !abl.noSummary && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0
+	ld.Identical = !abl.noSummary && w.open == nil && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0
 	ld.Lockstep = ld.Identical && sum.Running >= float64(w.clients)*0.95
 	// The prompt tokens a step carries, and whether decoding requests ride in it, are the engine's
 	// own (engine.PrefillRule, read from its scheduler), asked on a grid of decode batches and
@@ -526,6 +600,9 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		}
 	}
 	maxM := int(math.Min(ld.MaxSeqs, float64(w.clients)))
+	if w.open != nil { // an open loop's decode batch is bounded by the engine alone
+		maxM = int(math.Min(ld.MaxSeqs, ld.TokenBudget))
+	}
 	// enough waiting prompts of the mean length to fill any budget, so the answer is the budget
 	waiting := make([]int, int(math.Min(64, math.Ceil(ld.TokenBudget/math.Max(w.promptMean, 1))+2)))
 	for i := range waiting {
@@ -587,7 +664,19 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 			[]int{max(ctx/2, 1), ctx, 2 * ctx}, []int{256, 1024, 4096, int(ld.TokenBudget)})
 	}
 	given := !abl.noSummary
-	res, err := estimate.Solve(ld, pricer, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: given})
+	var res estimate.Result
+	if o := w.open; o != nil {
+		var op estimate.Open
+		if op, err = d.openSide(w, hf); err != nil {
+			return nil, "a host demand the cost model refuses: " + err.Error()
+		}
+		ol := ld
+		ol.PreEngine = float64(d.router.GatewayLatencyUs) / 1e6 // each length's own host delay is in op.Host
+		res, err = estimate.SolveOpen(ol, op, pricer)
+		sum.Running = res.State.M + res.State.U
+	} else {
+		res, err = estimate.Solve(ld, pricer, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: given})
+	}
 	if err != nil {
 		return nil, "a load the reduced form refuses: " + err.Error()
 	}
@@ -698,6 +787,10 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	stats := map[string]float64{"clients": float64(w.clients), "requests": float64(n),
 		"prompt_mean": w.promptMean, "prompt_sd": w.promptSD, "output_mean": w.outMean, "output_sd": w.outputSD}
 	regime := fmt.Sprintf("one %s instance under a closed loop of %d clients", scenarioEngine.Kind, w.clients)
+	if o := w.open; o != nil {
+		regime = fmt.Sprintf("one %s instance under open-loop arrivals at %.4g requests/s (gap spread %.3g)", scenarioEngine.Kind, o.rate, o.scv)
+		stats["arrival_rate"], stats["arrival_scv"], stats["arrival_span_s"] = o.rate, o.scv, o.span
+	}
 	if w.warm != nil {
 		stats["warmup_requests"] = float64(w.warm.requests)
 		regime += ", after a warm-up phase of cached copies of one request"
@@ -708,7 +801,7 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	kvInUse = math.Min(kvInUse, a.load.KVTokens)
 	res.Evaluator = &result.Evaluator{Command: "estimate", Form: result.FormReduced, Regime: regime,
 		Path: "the reduced queueing form of the pool (sim/estimate), priced by the pool's kernel; the engine's schedule summary " +
-			summaryKind(a.summary) + cohortNote(a.res) + ablationNote(),
+			summaryKind(a) + cohortNote(a.res) + ablationNote(),
 		Statistics: stats,
 		Summary: batchSummary(a, map[string]float64{"running": a.summary.Running, "waiting": a.summary.Waiting,
 			"preemptions_per_request": a.summary.PreemptionsPer,
@@ -729,7 +822,11 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 }
 
 // summaryKind says how the engine's summary was made, for the Result's path.
-func summaryKind(s engine.ScheduleSummary) string {
+func summaryKind(a *reducedAnswer) string {
+	s := a.summary
+	if a.w.open != nil {
+		return "was not asked: an open loop's running set is the form's own fixed point of Little's law at the arrival rate"
+	}
 	if s.ClosedForm {
 		return "was stated in closed form (the engine proves the running set is its request bound or the clients, and nothing preempts)"
 	}
