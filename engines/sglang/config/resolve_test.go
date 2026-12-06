@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/internal/testgz"
+	"github.com/inference-sim/inference-sim/engines/sglang/internal/vendorfacts"
 )
 
 // answers is config/testdata/serverargs.json: SGLang's own resolution of each case of
@@ -42,6 +43,30 @@ func readAnswers(t *testing.T) answers {
 	}
 	if len(a.Cases) == 0 {
 		t.Fatal("testdata/serverargs.json holds no case")
+	}
+	// is_kimi_int4 postdates the recording: it is SGLang's predicate on each case's vendor config.json
+	// (internal/vendorfacts), not a value keyed by architecture, so a ModelOpt sibling of the same class
+	// is not given it.
+	var cases struct {
+		Cases []struct{ Name, Model string } `json:"cases"`
+	}
+	cb, err := os.ReadFile("../oracle/serverargs/cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(cb, &cases); err != nil {
+		t.Fatal(err)
+	}
+	modelOf := map[string]string{}
+	for _, c := range cases.Cases {
+		modelOf[c.Name] = c.Model
+	}
+	for i := range a.Cases {
+		k, err := vendorfacts.KimiInt4("../../../substrate/catalog/models", modelOf[a.Cases[i].Name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Cases[i].ModelFacts.IsKimiInt4 = k
 	}
 	return a
 }
