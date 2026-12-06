@@ -503,6 +503,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	}
 	logrus.Infof("estimate: engine summary %+v for %d clients (host delays: gateway %d us, host demand %v, token %d us, completion %d us)",
 		sum, w.clients, d.router.GatewayLatencyUs, h.Total(), hf.OutputTokenProcessingTime, hf.PostDecodeFixedOverhead)
+	ld.Timeout = float64(requestTimeoutSecs)
 	ld.Identical = !abl.noSummary && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0
 	ld.Lockstep = ld.Identical && sum.Running >= float64(w.clients)*0.95
 	// The prompt tokens a step carries, and whether decoding requests ride in it, are the engine's
@@ -611,7 +612,7 @@ func (kernelErr) Err() error { return nil }
 // timeoutRisk names why the answer may be wrong because requests would time out, which the
 // reduced form does not model: a request whose time in the system nears the deadline.
 func (a *reducedAnswer) timeoutRisk() string {
-	if requestTimeoutSecs <= 0 {
+	if requestTimeoutSecs <= 0 || a.res.Cohort { // the cohort form ends a request at its deadline as run does
 		return ""
 	}
 	st := a.res.State
@@ -635,6 +636,9 @@ var reducedFigures = map[string]bool{
 func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	cs, w, r := d.cs, a.w, a.res
 	n := w.requests
+	if r.Served > 0 { // the requests that completed: the cohort form ended the others at their client's deadline
+		n = r.Served
+	}
 	step := r.State.Step
 	e2e := r.TTFTMean + (w.outMean-1)*r.TPOTMean + a.load.CompletionHost // a token every TPOT: a step emits AcceptLen of them
 	sum := sim.MeasuredSummary{}

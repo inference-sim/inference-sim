@@ -61,6 +61,8 @@ type Load struct {
 	// set: the loop is deterministic, and the cohort form can run it step by step, including a running bound below
 	// the clients (the others wait in the engine's queue). Lockstep implies it.
 	Identical bool
+	// Timeout is the client's deadline in seconds from its send (0 none): the cohort form ends a request at it.
+	Timeout float64
 	// InFlight is the batches the engine's scheduler forms before the first completes, and ChunksPrompts whether a step
 	// that cannot hold the next prompt whole takes the part that fits: the engine's own answers (engine.PrefillRule),
 	// which the cohort form reads. Zero InFlight is one (a step is formed when the last has ended).
@@ -134,6 +136,8 @@ type Result struct {
 	TTFTP95  float64
 	// Steps is the engine steps the cohort recurrence stepped through (its cost grows with it; it stops at CohortStepCap).
 	Steps int
+	// Served is the requests that completed, where the cohort form ended some at their client's deadline; 0 means all of them.
+	Served int
 	// Cohort says the closed loop of identical requests was run step by step (the cohort form).
 	Cohort bool
 	// DecodeStep is the mean length of the steps that ran decode tokens only (run's decode_step_mean_ms).

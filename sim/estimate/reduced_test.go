@@ -262,3 +262,28 @@ func TestAPromptQueueNeverLowersTheRateOfASecondClient(t *testing.T) {
 		t.Errorf("one client completes %.4g tokens/s, two %.4g: the second lowered the rate", r1, r2)
 	}
 }
+
+// A client's deadline ends a request at it: a loop whose deadline is beyond every request's time is the loop without one, and a deadline
+// inside the time of the longest ends those requests (they state no time and do not count as served), while the others keep theirs.
+func TestTheCohortFormEndsARequestAtItsClientsDeadline(t *testing.T) {
+	l := baseLoad()
+	l.Clients, l.Requests, l.PromptMean, l.OutputMean, l.Identical = 8, 64, 1000, 200, true
+	p := linearPricer{0.004, 2e-5, 1e-6}
+	none, ok := l.cohort(p, State{Cap: 8})
+	if !ok {
+		t.Fatal("the loop without a deadline is not answered by the cohort form")
+	}
+	l.Timeout = 3600
+	far, _ := l.cohort(p, State{Cap: 8})
+	if far.TTFTMean != none.TTFTMean || far.Duration != none.Duration || far.Served != 0 {
+		t.Errorf("a deadline of an hour changed the loop: %+v against %+v", far, none)
+	}
+	l.Timeout = none.Duration / 40 // inside the time of a request that waits for its turn
+	tight, ok := l.cohort(p, State{Cap: 8})
+	if !ok {
+		t.Skip("every request ended at the deadline")
+	}
+	if tight.Served <= 0 || tight.Served >= int(l.Requests) {
+		t.Errorf("a deadline inside a request's time left %d of %g requests served, want some but not all", tight.Served, l.Requests)
+	}
+}

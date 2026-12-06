@@ -26,6 +26,7 @@ type cohortRequest struct {
 	first  float64 // when its first token is seen (set after the step after its prefill)
 	done   float64 // when its last token is out
 	g      float64 // decode steps taken
+	out    bool    // the client's deadline passed first: the request ended at it, and states no time
 }
 
 // cohort returns the trajectory's result, or false when the load or the run is one it does not hold.
@@ -92,6 +93,35 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 				return Result{}, false
 			}
 			t = waiting[0].arrive
+		}
+		// A request whose client deadline has passed ends at it: it leaves the queue or the running set, states no time, and its
+		// client sends again (the engine driver's timeout event). A load with no deadline never reaches this.
+		if l.Timeout > 0 {
+			var resend []float64
+			expire := func(rs []*cohortRequest) []*cohortRequest {
+				var kept []*cohortRequest
+				for _, r := range rs {
+					if r.send+l.Timeout <= t {
+						r.out = true
+						finished++
+						if sent < n {
+							resend = append(resend, r.send+l.Timeout)
+							sent++
+						}
+						continue
+					}
+					kept = append(kept, r)
+				}
+				return kept
+			}
+			waiting, running = expire(waiting), expire(running)
+			for _, s := range resend {
+				newReq(s, admit(s))
+			}
+			sort.SliceStable(waiting, func(i, j int) bool { return waiting[i].arrive < waiting[j].arrive })
+			if finished >= n {
+				break
+			}
 		}
 		// An engine that forms the step after the one under way while it runs (two batches in flight, the engine's
 		// own answer) takes a request that arrives during a step into the step after next.
@@ -210,14 +240,28 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		t = end
 	}
 	for _, r := range pending {
-		r.first = doneAt + l.TokenHost
+		if !r.out {
+			r.first = doneAt + l.TokenHost
+		}
 	}
 	// Read the trajectory.
 	ttft := make([]sample, 0, n)
 	tpot := make([]sample, 0, n)
 	var ttftSum, tpotSum float64
-	w := 1 / float64(n)
+	served := 0
 	for _, r := range reqs {
+		if !r.out {
+			served++
+		}
+	}
+	if served == 0 {
+		return Result{}, false
+	}
+	w := 1 / float64(served)
+	for _, r := range reqs {
+		if r.out {
+			continue
+		}
 		tt := r.first - r.send
 		ttft = append(ttft, sample{tt, w})
 		ttftSum += tt * w
@@ -229,6 +273,9 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		tpotSum += per * w
 	}
 	res := Result{State: st, Cohort: true, Steps: stepsRun}
+	if served < n {
+		res.Served = served
+	}
 	if decOnlySteps > 0 {
 		res.DecodeStep = decOnly / decOnlySteps
 	}
@@ -236,7 +283,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 	res.TPOTMean = tpotSum
 	res.TPOTP90 = quantile(tpot, 0.9)
 	res.Duration = doneAt + l.CompletionHost
-	res.Throughput = l.Requests * (l.PromptMean + l.OutputMean) / res.Duration
+	res.Throughput = float64(served) * (l.PromptMean + l.OutputMean) / res.Duration
 	if stepsRun > 0 {
 		res.State.Step = sumStep / float64(stepsRun)
 		res.State.M = sumDec / float64(stepsRun)
