@@ -269,6 +269,16 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	if a.DsaDecodeBackend != nil {
 		override("dsa_decode_backend", *a.DsaDecodeBackend, dsaPricedAs, dsaReason)
 	}
+	// Any other attention: the same slot is missing, so the backend SGLang resolves is not what is
+	// priced either. The pool names the backends it resolved, so a result can name the substitution.
+	if a.DsaPrefillBackend == nil && a.DsaDecodeBackend == nil && holdsEngineAttention(g) {
+		prefill, decode := AttentionBackends(a)
+		value := prefill
+		if decode != prefill {
+			value = "prefill " + prefill + ", decode " + decode
+		}
+		note("attention_backend", value, attentionReason)
+	}
 
 	// Batch limits and the page.
 	if a.PageSize == nil || a.MemFractionStatic == nil {
@@ -397,6 +407,9 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 			return nil, err
 		}
 		p.MoE.Experts, p.MoE.Routing = experts, routing
+		if experts == plan.ExpertsTriton {
+			note("moe_runner_backend", a.MoeRunnerBackend, tritonExpertsReason)
+		}
 		if a.MoeRunnerBackend == "flashinfer_trtllm" {
 			if routedExpertsDType(g) == model.DTypeINT4 {
 				note("int4_experts_ramp", "flashinfer_trtllm",
@@ -487,6 +500,27 @@ const (
 		"not a measurement of SGLang's (attention_backend nsa is the deprecated alias of dsa: " +
 		"layers/attention/attention_registry.py:166-176@297e54fd)"
 )
+
+// attentionReason is the substitution a pool states for any attention backend other than DSA's.
+const attentionReason = "the plan has no attention-backend slot: the substrate prices attention by the graph's attention kind with " +
+	"the registry's part-wide attention entries for the chip, whatever kernel the backend names; where those entries are " +
+	"measured, they are measured on vLLM's attention kernels, so the price of the backend SGLang runs is a transfer or an " +
+	"assumption, not a measurement of it"
+
+// tritonExpertsReason is the substitution a pool states when its routed experts run SGLang's Triton fused MoE.
+const tritonExpertsReason = "the routed experts run SGLang's Triton fused MoE (layers/moe/fused_moe_triton); the plan names the " +
+	"fused_moe_kernel variant, whose registry ramp is measured on vLLM's build of that kernel, and where no such entry " +
+	"applies to the chip the substrate prices the experts on the dense block-FP8 GEMM ramp; neither is a measurement of " +
+	"SGLang's kernel"
+
+// holdsEngineAttention is whether any node of the graph is an attention that holds the engine's KV cache.
+func holdsEngineAttention(g *model.Graph) bool {
+	holds := false
+	g.EachNode(func(_ string, n model.Node) {
+		holds = holds || n.ReadsEngineKV()
+	})
+	return holds
+}
 
 // allreduceFusionMaxTokens is FUSE_ALLREDUCE_MAX_BATCH_SIZE (layer_boundary/residual/add_norm.py:141@297e54fd).
 const allreduceFusionMaxTokens = 2048
