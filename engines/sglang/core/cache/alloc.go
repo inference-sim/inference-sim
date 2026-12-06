@@ -122,7 +122,9 @@ func (a *TokenAllocator) Free(slots []int64) {
 	case a.needSort:
 		a.release = append(a.release, slots...)
 	default:
-		a.free = append(slices.Clone(a.free), slots...)
+		// The free list is the allocator's alone (Alloc copies out of it), so the slots are
+		// appended in place.
+		a.free = append(a.free, slots...)
 	}
 }
 
