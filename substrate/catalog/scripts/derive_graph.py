@@ -10172,9 +10172,48 @@ def derive(config_path: Path, model: str, headers: dict[str, dict[str, Any]] | N
     global _HEADERS
     _HEADERS = headers
     try:
-        return state_unquantized_widths(_derive(config_path, model))
+        return state_small_kernel_passes(state_unquantized_widths(_derive(config_path, model)), model)
     finally:
         _HEADERS = None
+
+
+# The small token-proportional kernels of one layer that the graph's own nodes do not price, as
+# whole passes over the step's activations, counted per engine from its pinned code (the
+# engine's whole count, carried as catalog data; the step prices what the graph does not
+# already cover). Keyed by catalog model: only the models whose counts were made from the pinned
+# code carry one (another model of the same architecture keeps the graph's own pricing until it
+# is counted). Qwen3.5-397B-A17B:
+#   vLLM 0fda86a: the shared expert is not the fused branch on CUDA (that is AITER, ROCm only:
+#   fused_moe/utils.py:64-91), so sigmoid(expert_gate(x)) * out is two passes
+#   (models/qwen3_moe.py:128-134) and the runner adds the shared and routed outputs
+#   (fused_moe/runner/moe_runner.py:838): five; per_token_group_quant_fp8
+#   (layers/quantization/utils/fp8_utils.py:633, 709) on the qkvz input, the shared gate_up, the
+#   MoE input and the output projection is about 4.8 (fp8 only); eight for the fused
+#   add-rms-norms and one for routing fills: fp8 19, nvfp4 18, bf16 14.
+#   SGLang c4af57ff93f3 fuses the shared-expert pair into three passes; its counts are the same
+#   totals per format.
+SMALL_KERNEL_PASSES = {
+    "qwen3.5-397b-a17b": {"sglang": 14, "vllm": 14},
+    "qwen3.5-397b-a17b-fp8": {"sglang": 19, "vllm": 19},
+    "qwen3.5-397b-a17b-nvfp4": {"sglang": 18, "vllm": 18},
+    "qwen3.5-397b-a17b-nvfp4-v2": {"sglang": 18, "vllm": 18},
+}
+
+
+def state_small_kernel_passes(graph: dict[str, Any], model: str) -> dict[str, Any]:
+    """Add global.small_kernel_passes where SMALL_KERNEL_PASSES counts the model, placed after
+    quant_method (or architecture) so the file reads in its usual order."""
+    g = graph["global"]
+    passes = SMALL_KERNEL_PASSES.get(model)
+    if passes is None:
+        return graph
+    out, after = {}, "quant_method" if "quant_method" in g else "architecture"
+    for k, v in g.items():
+        out[k] = v
+        if k == after:
+            out["small_kernel_passes"] = dict(passes)
+    graph["global"] = out
+    return graph
 
 
 def state_unquantized_widths(graph: dict[str, Any]) -> dict[str, Any]:

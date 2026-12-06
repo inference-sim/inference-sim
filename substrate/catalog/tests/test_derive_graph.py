@@ -11574,3 +11574,18 @@ def test_sarvam_builds_deepseek_v2_lite_projections_and_its_moe():
                                             * cfg["moe_intermediate_size"])
     assert layer_sequence(g["stack"]).count(next(
         k for k, r in kinds.items() if "router" not in r)) == cfg["first_k_dense_replace"]
+
+
+def test_the_qwen35_small_kernel_counts_come_from_the_deriver():
+    """The counted small-kernel passes are written by the deriver, so a re-derivation keeps them
+    (they were once hand-written into graph.yaml, which the --check rejects), and a model of the
+    same architecture that has not been counted carries none."""
+    d = deriver()
+    fp8 = d.derive(MODELS / "qwen3.5-397b-a17b-fp8" / "config.json", "qwen3.5-397b-a17b-fp8")
+    assert fp8["global"]["small_kernel_passes"] == {"sglang": 19, "vllm": 19}
+    keys = list(fp8["global"])
+    assert keys.index("small_kernel_passes") == keys.index("quant_method") + 1
+    bf16 = d.derive(MODELS / "qwen3.5-397b-a17b" / "config.json", "qwen3.5-397b-a17b")
+    assert bf16["global"]["small_kernel_passes"] == {"sglang": 14, "vllm": 14}
+    other = MODELS / "qwen3.6-35b-a3b" / "config.json"
+    assert "small_kernel_passes" not in d.derive(other, "qwen3.6-35b-a3b")["global"]

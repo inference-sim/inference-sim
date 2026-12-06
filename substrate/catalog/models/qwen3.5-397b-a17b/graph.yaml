@@ -11,7 +11,9 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: Qwen3_5MoeForConditionalGeneration
-  small_kernel_passes: {sglang: 14, vllm: 14}
+  small_kernel_passes:
+    sglang: 14
+    vllm: 14
 layer_kinds:
 - id: gdn_moe
   nodes:

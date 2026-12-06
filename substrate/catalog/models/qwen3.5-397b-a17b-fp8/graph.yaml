@@ -12,7 +12,9 @@ global:
   weight_dtype: fp8
   architecture: Qwen3_5MoeForConditionalGeneration
   quant_method: fp8
-  small_kernel_passes: {sglang: 19, vllm: 19}
+  small_kernel_passes:
+    sglang: 19
+    vllm: 19
   weight_scale:
     elements: 16384
     bytes: 4
