@@ -80,6 +80,8 @@ type archFacts struct {
 	scaleElements int
 	// textOnlyMultimodal is a checkpoint whose class is multimodal while its configuration has no vision tower.
 	textOnlyMultimodal bool
+	// attentionSinks is ModelConfig.has_attention_sinks (the checkpoint's learned sink logits).
+	attentionSinks bool
 	// compressedKV is an architecture SGLang runs on its compressed-KV attention path
 	// (configs/model_config.py uses_compressed_kv_attention): attention_arch is MHA there, whatever
 	// the graph's attention nodes are called.
@@ -103,6 +105,9 @@ var archTable = map[string]archFacts{
 	"DeepseekV4ForCausalLM": {modelType: "deepseek_v4", fp8Block: []int{128, 128}, scaleFmt: "ue8m0", fp4Experts: true, compressedKV: true},
 	"DeepseekV41ForCausalLM": {modelType: "deepseek_v41", translatedTo: "DeepseekV4ForCausalLM", fp8Block: []int{32, 32},
 		scaleElements: 32, scaleFmt: "ue8m0", fp4Experts: true, textOnlyMultimodal: true, compressedKV: true},
+	// GPT-OSS: sliding-window and full attention with learned sinks over MXFP4 experts (the oracle's
+	// model_facts, cases gptoss-*).
+	"GptOssForCausalLM": {modelType: "gpt_oss", textModelType: "gpt_oss", attentionSinks: true},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
 	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128},
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
@@ -128,6 +133,14 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		f.IsMultimodal = true
 	}
 	f.IsFP4Experts = t.fp4Experts
+	f.HasAttentionSinks = t.attentionSinks
+	// An MXFP4 checkpoint declares quantization_config.quant_method mxfp4; its routed experts store the
+	// 4-bit format the graph states per node.
+	mxfp4 := g.Global.QuantMethod == "mxfp4"
+	if mxfp4 {
+		m := "mxfp4"
+		f.QuantMethod = &m
+	}
 	if t.scaleFmt != "" {
 		sf := t.scaleFmt
 		f.QuantScaleFmt = &sf
@@ -150,7 +163,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	// TestBlackwellModelFactsMatchTheOracle holds the four catalog graphs of DeepSeek-R1 and GLM-5
 	// to the oracle's reading of the header.
 	f.HasFP8WeightsInCheckpoint = arch == "DeepseekV3ForCausalLM" && g.Global.WeightDType == model.DTypeFP8
-	if t.fp8Block == nil {
+	if t.fp8Block == nil && !mxfp4 {
 		var mixed model.DType
 		g.EachNode(func(_ string, n model.Node) {
 			if n.WeightDType != "" && n.WeightDType != g.Global.WeightDType {
