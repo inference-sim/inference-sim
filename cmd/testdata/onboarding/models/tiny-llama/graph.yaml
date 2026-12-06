@@ -1,0 +1,74 @@
+kind: ModelGraph
+name: tiny-llama
+derived_from:
+  format: hf_config_json
+  path: config.json
+  sha256: b9ddb4076e9caad83e5ad69889d6f31226336a9d6fad6a8d827892ebbaa466d7
+  deriver_version: 1
+global:
+  hidden_size: 256
+  vocab_size: 128256
+  tie_word_embeddings: false
+  weight_dtype: bf16
+  architecture: LlamaForCausalLM
+layer_kinds:
+- id: dense
+  nodes:
+  - op: Elementwise
+    role: input_norm
+  - op: GEMM
+    role: qkv_proj
+    n: 512
+    k: 256
+  - op: Attention
+    holds_engine_kv: true
+    kind: gqa
+    n_q: 8
+    n_kv: 4
+    d_h: 32
+  - op: GEMM
+    role: o_proj
+    n: 256
+    k: 256
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: mlp_gate_up
+    n: 1024
+    k: 256
+  - op: GEMM
+    role: mlp_down
+    n: 256
+    k: 512
+  - op: AllReduce
+    role: mlp_out
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+stack:
+  pattern:
+  - dense
+  repeat: 2
+head:
+- op: Elementwise
+  role: final_norm
+- op: GEMM
+  role: lm_head
+  n: 128256
+  k: 256
