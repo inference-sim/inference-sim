@@ -83,10 +83,15 @@ type PoolPlan struct {
 	Cache CacheFormat
 	// MoE is how the engine runs mixture-of-experts layers.
 	MoE MoEPlan
-	// SparsePrefill is the backend a DSA model's sparse prefill attention runs on, in the engine's own
-	// word for it, as the engine resolves it (SGLang's dsa_prefill_backend: flashmla_sparse, flashmla_kv,
-	// trtllm, ...). Empty is not stated; the cost model then prices from the cache format and the engine.
-	SparsePrefill string
+	// SparsePrefillHeadPad is how a sparse-MLA layer's prefill kernel pads one rank's query heads under
+	// tensor parallelism, as the engine's chosen kernel does: the first step whose Below exceeds the
+	// rank's own head count (or whose Below is 0) gives the heads the kernel computes. Empty is no pad:
+	// the rank computes its own heads.
+	SparsePrefillHeadPad []HeadPad
+	// SparsePrefillGather is a sparse-MLA layer's prefill running as a gather of each query's selected
+	// cache entries from HBM (bound by those bytes, no head factor), as the engine's chosen kernel runs
+	// it; false is the head-scaled form.
+	SparsePrefillGather bool
 	// PrefillSmallKernelPasses is the engine's whole count of passes over the hidden state, per token and decoder layer, that the
 	// small kernels of a step with prefill tokens make (norms, activation quantisation, gates and their combine, copies and
 	// fills), from the model graph's global.small_kernel_passes for this engine. The cost model prices the part its graph's
@@ -130,6 +135,13 @@ type PoolPlan struct {
 	// states only what each node is and the engine names the ones it shards. Every node of
 	// the pool's model with a listed role is token-sharded. Empty is none.
 	TokenShardedRoles []string
+}
+
+// HeadPad is one step of a kernel's query-head padding: a rank whose own head count is below Below
+// (any count when Below is 0) computes Heads heads.
+type HeadPad struct {
+	Below float64
+	Heads float64
 }
 
 // DecodeShard is one replicated GEMM the engine splits over the tensor-parallel ranks for a step

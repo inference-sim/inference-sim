@@ -112,5 +112,8 @@ NodeMoves.Moves # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 GroupMoves.Moves # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 PoolPlan.WeightOffload # kernel: TestEachResolvedPlanSettingMovesAPrice
 WeightOffload.Bytes # kernel: TestEachResolvedPlanSettingMovesAPrice
-PoolPlan.SparsePrefill # kernel: TestTheSparsePrefillBackendMovesTheStepPrice
+PoolPlan.SparsePrefillGather # kernel: TestTheSparsePrefillGatherMovesTheStepPrice
+PoolPlan.SparsePrefillHeadPad # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
 PoolPlan.PrefillSmallKernelPasses # kernel: TestTheSmallKernelPassesAreTheEnginesWholeCountLessWhatTheGraphPrices
+HeadPad.Below # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
+HeadPad.Heads # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice

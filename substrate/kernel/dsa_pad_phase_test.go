@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/load"
 )
@@ -33,31 +34,52 @@ func TestDSAHeadPadIsPrefillOnly(t *testing.T) {
 	}
 }
 
-// PoolPlan.SparsePrefill (the engine's resolved sparse prefill backend) moves a price: on a Blackwell part with an fp8 cache
-// under SGLang, trtllm is the gather and flashmla_sparse is not, so the step with prefill tokens differs.
-func TestTheSparsePrefillBackendMovesTheStepPrice(t *testing.T) {
+// PoolPlan.SparsePrefillGather moves a price: on a Blackwell part with an fp8 cache the gather form prices an
+// 8,192-token prefill by the selected entries' bytes, not by its FLOPs.
+func TestTheSparsePrefillGatherMovesTheStepPrice(t *testing.T) {
 	d, err := load.Embedded()
 	if err != nil {
 		t.Fatal(err)
 	}
 	in := withCacheCell(quantCase(t, d, "glm-5.2", "b200"), "fp8", 1, 0)
-	if in.Scenario == nil || in.Scenario.Engine == nil {
-		t.Skip("fixture states no engine")
-	}
-	e := *in.Scenario.Engine
-	e.Kind = "sglang"
-	sc := *in.Scenario
-	sc.Engine = &e
-	in.Scenario = &sc
-	price := func(backend string) float64 {
+	price := func(gather bool) float64 {
 		l := *in.Lowered
-		l.Plan.SparsePrefill = backend
+		l.Plan.SparsePrefillGather = gather
 		x := in
 		x.Lowered = &l
 		return mustKernel(t, x).StepTime(kernel.Batch{DecodeThreshold: 1, Reqs: []kernel.ReqShape{
 			{Scheduled: 8192, Computed: 0, PromptLen: 8192}}}).NoOverlap.Seconds()
 	}
-	if a, b := price("trtllm"), price("flashmla_sparse"); math.Abs(a/b-1) < 0.02 {
-		t.Errorf("an 8,192-token prefill costs %v s on trtllm and %v s on flashmla_sparse: the gather must price the trtllm kernel only", a, b)
+	if a, b := price(true), price(false); math.Abs(a/b-1) < 0.02 {
+		t.Errorf("an 8,192-token prefill costs %v s as a gather and %v s head-scaled: the gather form must move it", a, b)
+	}
+}
+
+// PoolPlan.SparsePrefillHeadPad and both fields of a HeadPad step move a price: on SM90 under tensor parallelism a
+// prefill step costs more when the plan pads a rank's heads, more again at a larger Heads, and the pad applies only
+// to a rank whose own heads are below Below.
+func TestTheSparsePrefillHeadPadMovesTheStepPrice(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := quantCase(t, d, "glm-5.3", "h200")
+	price := func(pad []plan.HeadPad) float64 {
+		l := *in.Lowered
+		l.Plan.SparsePrefillHeadPad = pad
+		x := in
+		x.Lowered = &l
+		return mustKernel(t, x).StepTime(kernel.Batch{DecodeThreshold: 1, Reqs: []kernel.ReqShape{
+			{Scheduled: 4096, Computed: 0, PromptLen: 4096}}}).NoOverlap.Seconds()
+	}
+	none := price(nil)
+	at64 := price([]plan.HeadPad{{Heads: 64}})
+	at128 := price([]plan.HeadPad{{Heads: 128}})
+	below1 := price([]plan.HeadPad{{Below: 1, Heads: 128}})
+	if !(at64 > none) || !(at128 > at64) {
+		t.Errorf("prefill step: %v s unpadded, %v s at 64 heads, %v s at 128: each pad must raise it", none, at64, at128)
+	}
+	if below1 != none {
+		t.Errorf("a step whose Below no rank is under (1 head) costs %v s, want the unpadded %v s", below1, none)
 	}
 }

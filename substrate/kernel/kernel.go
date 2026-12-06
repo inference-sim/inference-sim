@@ -156,17 +156,13 @@ type Kernel struct {
 	// padFlashMLA is a DeepSeek-V4-family model on SM90 under tensor parallelism, whose
 	// FlashMLA kernels pad each rank's query heads to 64 or 128 (attentionHeads).
 	padFlashMLA bool
-	// engineKind is the scenario's engine ("sglang", "vllm"; empty where it states none): kernel
-	// selection differs by engine for the same model, so what the cost model prices does too.
-	engineKind string
 	// dsaPad is the query-head count a DSA model's sparse prefill kernel runs a rank's own heads at,
-	// where the pinned engine pads them (nil: it does not, or no source states it). Prefill only: the
+	// where the plan states a pad (nil: it does not). Prefill only: the
 	// decode terms read bytes and take no head factor.
 	dsaPad func(heads float64) float64
-	// gatherSparsePrefill is a DSA model on data-center Blackwell (SM100 and SM103), whose sparse prefill
-	// runs TRT-LLM-gen's fmhaSm100f StaticTokenSparse kernel: not head-padded (its Q8 and Q16 variants take
-	// the rank's own 8 or 16 heads) and bound by gathering each query's index_topk selected cache entries
-	// from HBM, so its time is those bytes over the HBM rate, whatever the head count.
+	// gatherSparsePrefill is a DSA model whose plan states its sparse prefill as a gather
+	// (plan.SparsePrefillGather): not head-padded, and bound by gathering each query's index_topk selected
+	// cache entries from HBM, so its time is those bytes over the HBM rate, whatever the head count.
 	gatherSparsePrefill bool
 	// offloadFrac is, for each layer kind of the plan, the share of its layers whose weights the
 	// engine keeps in host memory (cpu_offload_gb), and offloadedBytes the bytes a rank keeps there.

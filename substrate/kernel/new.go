@@ -328,11 +328,7 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 	fab.InterNodeEfficiency = fabricEfficiency
 
-	engineKind := ""
-	if in.Scenario != nil && in.Scenario.Engine != nil {
-		engineKind = in.Scenario.Engine.Kind
-	}
-	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip, engineKind: engineKind,
+	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip,
 		groupingAnswers: in.KVGrouping, groupingSink: in.groupingSink,
 		multiHeadMLAPrefill: in.Scenario == nil || in.Scenario.Engine == nil ||
 			in.Scenario.Engine.Kind == "" || in.Scenario.Engine.Kind == legacyRulesKind,
