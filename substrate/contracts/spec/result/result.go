@@ -143,7 +143,7 @@ const (
 type Evaluator struct {
 	Command string `yaml:"command"`
 	Form    string `yaml:"form"`
-	// Regime names what the deployment and the workload are, in words (for example "one vllm
+	// Regime names what the deployment and the workload are, in words (for example "one engine
 	// instance under a closed loop of clients"), and Path how it was answered.
 	Regime string `yaml:"regime"`
 	Path   string `yaml:"path"`

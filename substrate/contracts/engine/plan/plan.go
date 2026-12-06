@@ -955,7 +955,7 @@ const (
 	TPColumn TPLayout = "column"
 	// TPColumnWorld, on a GEMM: the output width n splits across every rank of the pool, the
 	// attention groups' ranks included, not across one group's tensor-parallel ranks. An engine whose
-	// attention runs in data-parallel groups (SGLang's attention DP) still shards a vocabulary-parallel
+	// attention runs in data-parallel groups (attention data parallelism) still shards a vocabulary-parallel
 	// head over the whole tensor-parallel group; each rank then computes its columns for the tokens of
 	// every group, which are gathered to it. With no data parallelism the layout is TPColumn.
 	TPColumnWorld TPLayout = "column_world"

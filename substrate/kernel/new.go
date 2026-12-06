@@ -642,15 +642,9 @@ func refuseUnsplittableKVHeads(g *model.Graph, tp int) error {
 }
 
 // refuseUnsplittableRecurrentHeads refuses a tensor-parallel width that does not divide the heads
-// of a gated-delta-rule, KDA or Mamba-2 layer. Both engines shard those heads over the group and
-// never replicate one. vLLM asserts divisibility: divide(num_v_heads, tp_size)
-// (qwen_gdn_linear_attn.py:813-817 and 978@0fda86a), kimi_gdn_linear_attn.py:197-198 and
-// MambaMixer2's "Tensor parallel world size must divide num heads" (mamba_mixer2.py:320-322).
-// SGLang floors the per-rank count for GDN, num_v_heads // attn_tp_size (qwen3_5.py:458-478),
-// which leaves the remainder heads on no rank, so the deployment does not serve the model; its
-// KDA (_get_kda_local_num_heads, kimi_linear.py:80-85) and Mamba-2 (mamba.py:236@c4af57ff93f3)
-// paths assert as vLLM does. A width above the head count is the case where the quotient is
-// zero, and is refused the same way.
+// of a gated-delta-rule, KDA or Mamba-2 layer. Such a layer's heads are sharded over the group and a
+// head is never replicated, so a width that leaves a remainder places some heads on no rank, and a
+// width above the head count leaves a rank with none: an inconsistent plan, which no engine serves.
 // Short convolutions are replicated, not split, so they are exempt.
 func refuseUnsplittableRecurrentHeads(g *model.Graph, tp int) error {
 	if tp <= 1 {
@@ -663,9 +657,8 @@ func refuseUnsplittableRecurrentHeads(g *model.Graph, tp int) error {
 			return
 		}
 		err = fmt.Errorf("tensor parallelism %d does not divide the %d heads of the %s layer %s, "+
-			"which vLLM and SGLang shard by heads and never replicate (vLLM's divide(num_heads, tp) "+
-			"asserts when the layer is built; SGLang's GDN layer floors the quotient and leaves the "+
-			"remainder heads on no rank)", tp, n.NumHeads, n.RecurrentKind, at)
+			"whose heads are sharded over the group and never replicated, so the remainder heads "+
+			"would run on no rank", tp, n.NumHeads, n.RecurrentKind, at)
 	})
 	return err
 }

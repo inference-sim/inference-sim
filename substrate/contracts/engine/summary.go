@@ -173,7 +173,7 @@ type ClosedFormSummary interface {
 // PrefillTokens is the prompt tokens in the step the engine forms next when `decoding` requests are
 // in decode and the prompts waiting have the given lengths (in the order they arrived), 0 when the
 // step carries only decode. MixesDecode is whether a step that carries prompt tokens also carries the
-// decoding requests (vLLM's chunked prefill does; an SGLang engine without mixed chunking runs
+// decoding requests (a scheduler with chunked prefill mixes them; one without mixed chunking runs
 // prefill and decode as separate steps). Both are measured on a stub twin of the engine
 // (StubTwin), so they are the scheduler's own rules (budget, chunk size, admission and cache hits),
 // and a caller keeps the answers it uses.
