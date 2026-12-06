@@ -480,7 +480,8 @@
   - repo: blis-substrate
     check: A test that rederives every graph field from those inputs
     runs: pull_request
-    status: new
+    status: ci
+    test: 'catalog/tests/test_contract_deriver_reads_only_the_checkpoint.py: every graph is written byte-identical from its checkpoint alone, with no engine package, no network and no engine file'
   - repo: blis-substrate
     check: >-
       A check that graph vocabulary has no emit conditions. The deriver records each header's SHA-256
@@ -488,7 +489,7 @@
     runs: pull_request
     status: new
   review: null
-  status: new
+  status: partial
   target:
     status: ci
     milestone: 4

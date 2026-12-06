@@ -9,6 +9,7 @@
 # (CI_SHARD_SOLO) and is not listed. Re-record from a full run's four cmd shard jobs with:
 #   gh run view -R inference-sim/inference-sim --job JOB --log | sed -nE 's/.*Z --- (PASS|FAIL): ([^ ]+) \(([0-9.]+)s\).*/\2\t\3/p'
 # and keep each test's median over the runs, rounded to a tenth of a second.
+TestContract_EveryLayoutRunsOrIsRefusedByName	25.0
 TestAPointTheSimulatorDidNotSimulateIsExcludedWithItsReason	1.1
 TestARunIsByteIdenticalWhetherOrNotTheStageWasUsedOnItsResult	3.0
 TestARunWhoseP90InterTokenLatencyIsZeroIsSimulatedWithItsTimePerOutputToken	1.1

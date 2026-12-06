@@ -93,7 +93,14 @@ type matrixCell struct {
 	Class, Issue                      string // of a refusal
 	Methods                           string // "method=count;..." of the cell's prices, summed over its pools
 	Detail                            string // the refusal's reason
+	// Layout beyond tensor parallelism, which the recorded matrix leaves at its neutral values
+	// (pp 1, dp 1, no expert parallelism) and the layout-totality test varies.
+	PP, DP int
+	EP     bool
 }
+
+// gpusPerPool is the GPUs one pool of the cell holds: its tensor, pipeline and data widths.
+func (c matrixCell) gpusPerPool() int { return c.TP * max(c.PP, 1) * max(c.DP, 1) }
 
 func (c matrixCell) key() string {
 	return strings.Join([]string{c.Model, c.Engine, c.Chip, c.Fabric, c.Mode}, "/")
@@ -137,6 +144,8 @@ var matrixClasses = []matrixClass{
 		issue: "inference-sim/inference-sim#2489", why: "sparse MLA attention beside recurrent layers is not mapped"},
 	{id: "recurrent_head_size_256", re: regexp.MustCompile(`an attention head size 256 beside recurrent layers`), defect: true,
 		issue: "inference-sim/inference-sim#2490", why: "a 256-wide attention head beside recurrent layers: the kernel block depends on the FlashAttention version"},
+	{id: "dense_data_parallel_not_modelled", re: regexp.MustCompile(`states dp \d+ for a dense model; DP placement is modelled for MoE models only`), defect: true,
+		why: "data-parallel ranks of a dense model are not placed; vLLM runs them, BLIS asks for independent instances instead"},
 	{id: "upstream_no_kv_connector", re: regexp.MustCompile(`supports_kv_connector False`),
 		why: "vLLM's own attention backend for this model supports no KV connector, so it cannot serve P/D"},
 }
@@ -209,7 +218,10 @@ func newMatrixRunner(t *testing.T) *matrixRunner {
 func matrixScenario(c matrixCell) (name, doc string) {
 	chip := matrixChipOf(c.Chip)
 	name = strings.NewReplacer(".", "_", "/", "-").Replace(fmt.Sprintf("%s-%s-%s-%s-%s-tp%d-b%d", c.Model, c.Engine, c.Chip, c.Fabric, c.Mode, c.TP, c.BlockSize))
-	perPool := (c.TP + chip.gpusPerNode - 1) / chip.gpusPerNode
+	if c.PP > 1 || c.DP > 1 || c.EP {
+		name += fmt.Sprintf("-pp%d-dp%d-ep%t", max(c.PP, 1), max(c.DP, 1), c.EP)
+	}
+	perPool := (c.gpusPerPool() + chip.gpusPerNode - 1) / chip.gpusPerNode
 	var engine string
 	switch c.Engine {
 	case "vllm":
@@ -222,7 +234,7 @@ func matrixScenario(c matrixCell) (name, doc string) {
 			engine += "      disaggregation_transfer_backend: nixl\n"
 		}
 	}
-	parallel := fmt.Sprintf("    parallel: {tp: %d, pp: 1, dp: 1, enable_expert_parallel: false}\n", c.TP)
+	parallel := fmt.Sprintf("    parallel: {tp: %d, pp: %d, dp: %d, enable_expert_parallel: %t}\n", c.TP, max(c.PP, 1), max(c.DP, 1), c.EP)
 	var pools, tail string
 	nodes := perPool
 	if c.Mode == "agg" {
@@ -266,7 +278,7 @@ var matrixFatal = regexp.MustCompile(`level=(fatal|error) .*msg=(.*)$`)
 // matrixEngineRefused is an engine's refusal of a request, which a run reports as dropped
 // requests rather than a startup failure (SGLang prefill/decode disaggregation).
 var matrixEngineRefused = regexp.MustCompile(`(?m)the engine refused it: (.*?)(?:: request \S+)?"?$`)
-var matrixScenarioPrefix = regexp.MustCompile(`scenario \\?"[^ ]*?\\?": |[a-z0-9._-]+-tp\d+-b\d+\.yaml: `)
+var matrixScenarioPrefix = regexp.MustCompile(`scenario \\?"[^ ]*?\\?": |[a-z0-9._-]+-tp\d+-b\d+(?:-pp\d+-dp\d+-ep(?:true|false))?\.yaml: `)
 
 // run simulates a cell. A failure to start the process is a test failure; the process refusing
 // the cell is the outcome.

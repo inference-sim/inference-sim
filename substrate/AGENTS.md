@@ -226,8 +226,8 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
   - `ci`, pull_request: A check of that uncompressed total (`TestModuleZipIsUnder100MB`)
 - **SUB-14** (new; target ci by M2) The memory breakdown closes.
   - `new`, pull_request: In blis-substrate's error job, a comparison of the total with recorded GPU start-up logs, which are ledger units with role validate
-- **SUB-15** (new; target ci by M4) A model graph holds only what the checkpoint states: the tensors, their shapes and stored data types, scale tensors, and the layer structure.
-  - `new`, pull_request: A test that rederives every graph field from those inputs
+- **SUB-15** (partial; target ci by M4) A model graph holds only what the checkpoint states: the tensors, their shapes and stored data types, scale tensors, and the layer structure.
+  - `ci`, pull_request: A test that rederives every graph field from those inputs (`catalog/tests/test_contract_deriver_reads_only_the_checkpoint.py: every graph is written byte-identical from its checkpoint alone, with no engine package, no network and no engine file`)
   - `new`, pull_request: A check that graph vocabulary has no emit conditions. The deriver records each header's SHA-256 and the revision, under the same licence rule as config.json (X12)
 - **SUB-16** (ci; target reached) Quantities carry units as types.
   - `ci`, pull_request: The compiler (`contracts/units: TestMixedUnitsDoNotCompile`)
