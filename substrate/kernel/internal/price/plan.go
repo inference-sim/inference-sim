@@ -502,6 +502,12 @@ type Emitter interface {
 	Layout(section string, n model.Node, position int) plan.TPLayout
 }
 
+// Adder is an Emitter that also states the collectives the engine adds to a layer kind's layers
+// (plan.CollectivePlan.Added). An Emitter that is not one adds none.
+type Adder interface {
+	Added(section string) []plan.AddedCollective
+}
+
 // ActivationBytes is the width an activation crosses a collective or a normalization at:
 // the model's compute dtype, bf16, whatever format the weights are served in. vLLM's
 // quantized linears quantize their input transiently and return out_dtype=x.dtype
@@ -1078,6 +1084,16 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 				// Whether top_k multiplies this is a backend property, set by the caller
 				// that knows the resolved backend.
 				RoutedByTopK: true,
+			})
+		}
+	}
+	// The collectives the engine adds to this section's layers: each launches once a layer and
+	// moves what the engine states, over the tensor-parallel group.
+	if a, ok := em.(Adder); ok {
+		for _, c := range a.Added(section) {
+			pl.Kernels++
+			pl.Collectives = append(pl.Collectives, PlannedCollective{
+				Op: model.Op(c.Op), Group: GroupTP, BytesPerToken: float64(c.BytesPerToken),
 			})
 		}
 	}

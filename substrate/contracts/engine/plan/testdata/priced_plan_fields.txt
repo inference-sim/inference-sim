@@ -54,6 +54,10 @@ CollectivePlan.AllReduce # kernel: TestEachResolvedPlanSettingMovesAPrice
 CollectivePlan.SequenceParallelModel # kernel: TestEachResolvedPlanSettingMovesAPrice
 CollectivePlan.SequenceParallelMoE # kernel: TestEachResolvedPlanSettingMovesAPrice
 CollectivePlan.Runs # kernel: TestACollectiveThePlanSaysDoesNotRunIsNotPriced
+CollectivePlan.Added # kernel: TestACollectiveTheEngineAddsToALayerKindIsPriced
+AddedCollective.Section # kernel: TestACollectiveTheEngineAddsToALayerKindIsPriced
+AddedCollective.Op # kernel: TestACollectiveTheEngineAddsToALayerKindIsPriced
+AddedCollective.BytesPerToken # kernel: TestACollectiveTheEngineAddsToALayerKindIsPriced
 CollectiveRun.Op # kernel: TestACollectiveThePlanSaysDoesNotRunIsNotPriced
 CollectiveRun.Role # kernel: TestACollectiveThePlanSaysDoesNotRunIsNotPriced
 CollectiveRun.Runs # kernel: TestACollectiveThePlanSaysDoesNotRunIsNotPriced

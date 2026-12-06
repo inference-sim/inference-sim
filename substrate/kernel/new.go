@@ -433,7 +433,14 @@ func construct(in Inputs) (*Kernel, error) {
 	for _, r := range k.low.TokenShardedRoles {
 		tokenShardedRoles[r] = true
 	}
-	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs, k.low.Sharding), price.PlanOptions{
+	// A collective the engine adds to a layer kind the graph does not have would go unpriced.
+	for _, c := range k.low.Collectives.Added {
+		if !slices.ContainsFunc(in.Model.LayerKinds, func(lk model.LayerKind) bool { return plan.LayerSection(lk.ID) == c.Section }) {
+			return nil, fmt.Errorf("the plan adds a %s to %q (Plan.Collectives.Added), which is no layer kind of the "+
+				"model, so pricing would drop it", c.Op, c.Section)
+		}
+	}
+	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs, k.low.Sharding, k.low.Collectives.Added), price.PlanOptions{
 		WeightBytesPerParam: func(n model.Node) float64 {
 			return weightBytesPerParam(in.Model, n, served)
 		},
@@ -754,6 +761,7 @@ func clonePool(p deployment.Pool) deployment.Pool {
 type emitter struct {
 	runs    map[collectiveKey]bool
 	layouts map[layoutKey]plan.TPLayout
+	added   map[string][]plan.AddedCollective
 }
 
 type collectiveKey struct{ section, op, role string }
@@ -763,8 +771,12 @@ type layoutKey struct {
 	position    int
 }
 
-func newEmitter(runs []plan.CollectiveRun, layouts []plan.NodeLayout) emitter {
-	e := emitter{runs: make(map[collectiveKey]bool, len(runs)), layouts: make(map[layoutKey]plan.TPLayout, len(layouts))}
+func newEmitter(runs []plan.CollectiveRun, layouts []plan.NodeLayout, added []plan.AddedCollective) emitter {
+	e := emitter{runs: make(map[collectiveKey]bool, len(runs)), layouts: make(map[layoutKey]plan.TPLayout, len(layouts)),
+		added: make(map[string][]plan.AddedCollective, len(added))}
+	for _, c := range added {
+		e.added[c.Section] = append(e.added[c.Section], c)
+	}
 	for _, r := range runs {
 		e.runs[collectiveKey{r.Section, r.Op, r.Role}] = r.Runs
 	}
@@ -773,6 +785,9 @@ func newEmitter(runs []plan.CollectiveRun, layouts []plan.NodeLayout) emitter {
 	}
 	return e
 }
+
+// Added is the collectives the engine adds to every layer of the section (Plan.Collectives.Added).
+func (e emitter) Added(section string) []plan.AddedCollective { return e.added[section] }
 
 // Layout is how the engine divides the node across the tensor-parallel ranks, "" where it states
 // no layout (Plan.Sharding).

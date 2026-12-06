@@ -220,6 +220,21 @@ type CollectivePlan struct {
 	// evaluating a condition of its own (SUB-6). A collective node of the graph that the pool
 	// runs and that has no entry is refused.
 	Runs []CollectiveRun
+	// Added are the collectives a layer launches that no node of the graph states: the engine's
+	// lowering of a node the graph does state, such as a norm whose weight spans a width the
+	// layout splits, which then reduces its statistics across the tensor-parallel group. Whether
+	// such a collective exists, and what it moves, depends on the layout and on the engine's code,
+	// so it is lowering and not a checkpoint fact (SUB-15). The cost model prices each once per
+	// layer of its section, beside the graph's own collectives, and decides none (SUB-6).
+	Added []AddedCollective
+}
+
+// AddedCollective is one collective an engine adds to every layer of one layer kind (Section, as
+// LayerSection names it), over the tensor-parallel group, moving BytesPerToken bytes a token.
+type AddedCollective struct {
+	Section       string
+	Op            string
+	BytesPerToken int
 }
 
 // The parts of a graph outside its layer kinds that a CollectiveRun can name as its Section.
@@ -440,6 +455,16 @@ func (p PoolPlan) ValidateResolved() error {
 			if o := p.Collectives.Runs[j]; o.Section == r.Section && o.Op == r.Op && o.Role == r.Role {
 				bad = append(bad, fmt.Sprintf("Collectives.Runs[%d] names %s %q in %q, which Collectives.Runs[%d] already does", i, r.Op, r.Role, r.Section, j))
 			}
+		}
+	}
+	for i, c := range p.Collectives.Added {
+		switch {
+		case !strings.HasPrefix(c.Section, sectionLayerPrefix) || c.Section == sectionLayerPrefix:
+			bad = append(bad, fmt.Sprintf("Collectives.Added[%d] names section %q, which is not a layer kind", i, c.Section))
+		case c.Op != "AllReduce" && c.Op != "AllGather" && c.Op != "ReduceScatter":
+			bad = append(bad, fmt.Sprintf("Collectives.Added[%d] names op %q, which is not a tensor-parallel collective", i, c.Op))
+		case c.BytesPerToken <= 0:
+			bad = append(bad, fmt.Sprintf("Collectives.Added[%d] moves %d bytes a token", i, c.BytesPerToken))
 		}
 	}
 	if len(bad) > 0 {
