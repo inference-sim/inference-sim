@@ -42,6 +42,14 @@ ADDED_AFTER_SNAPSHOT = {
         "row 29: DeepSeek-V4-Pro's uncompiled prefill dispatch on H200, fitted on fit-role units only",
     ("host_launch_blocking_per_kernel", ("h200",), ("kimi-k3",), "calibrated"):
         "the launch round trip of a run that states CUDA_LAUNCH_BLOCKING=1, calibrated on one Kimi-K3 H200 deployment, not held out",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("minimax-m2.5", "minimax-m2.5-nvfp4"), "measured"):
+        "the frontend's tokenizer rate of this model family, timed on an Apple M5 Max (BA2-H12c); the generic assumed entry stays for other models",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("minimax-m3", "minimax-m3-mxfp8", "minimax-m3-nvfp4"), "measured"):
+        "the frontend's tokenizer rate of this model family, timed on an Apple M5 Max (BA2-H12c); the generic assumed entry stays for other models",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("gpt-oss-120b",), "measured"):
+        "the frontend's tokenizer rate of this model family, timed on an Apple M5 Max (BA2-H12c); the generic assumed entry stays for other models",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("kimi-k2.5", "kimi-k2.5-nvfp4"), "measured"):
+        "the frontend's tokenizer rate of this model family, timed on an Apple M5 Max (BA2-H12c); the generic assumed entry stays for other models",
 }
 
 
