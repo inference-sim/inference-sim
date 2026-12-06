@@ -2,6 +2,7 @@ package latencykernel
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/load"
@@ -41,5 +42,24 @@ func TestARecurrentLayersDecodeUpdateIsSplitOverTheTensorParallelGroup(t *testin
 	}
 	if ms := four * 1e3; math.Abs(ms-0.180)/0.180 > 0.10 {
 		t.Errorf("a tp 4 rank's 512-token decode update is %.3f ms; the measured kernel at its 16 heads takes 0.180 ms", ms)
+	}
+}
+
+// The engines shard a recurrent layer's heads and assert that tp divides them, so a tp above or
+// not dividing the head count is refused by name rather than priced.
+func TestATensorParallelWidthThatDoesNotDivideTheRecurrentHeadsIsRefused(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := planCase(t, d, "qwen3.6-35b-a3b", "b200", 1, "tp: 8, pp: 1, dp: 1", nil) // 32 heads
+	if err := refuseUnsplittableRecurrentHeads(in.Model, 8); err != nil {
+		t.Errorf("tp 8 divides 32 heads and must be priced: %v", err)
+	}
+	for _, tp := range []int{5, 64} {
+		err := refuseUnsplittableRecurrentHeads(in.Model, tp)
+		if err == nil || !strings.Contains(err.Error(), "does not divide the 32 heads") {
+			t.Errorf("tp %d over 32 gated-delta-rule heads: error %v, want a refusal naming the heads", tp, err)
+		}
 	}
 }
