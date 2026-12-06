@@ -661,6 +661,13 @@
       are read from their owner at the pinned version
     runs: pull_request
     status: new
+  - repo: inference-sim
+    check: >-
+      One cost owner: for the same input, blis estimate and blis run or replay state the same plan
+      and price each step the same
+    runs: pull_request
+    status: ci
+    test: 'cmd: TestOneCostOwner_EstimateResolvesRunsPlanAndPricesItsSteps'
   review:
   - question: Does this change give a second home to a fact another repository owns?
     expertise: expertise in the changed repository
@@ -847,6 +854,13 @@
       modelled to refused without a fidelity issue that explains why
     runs: pull_request
     status: new
+  - repo: inference-sim
+    check: >-
+      A synthetic model of a family the catalog holds, added as catalog data only, runs on an engine
+      exactly when its family runs there (T-M1)
+    runs: pull_request
+    status: ci
+    test: 'cmd: TestCatalogOnboarding_ASyntheticMemberOfAFamilyRunsFromCatalogDataAlone'
   review:
   - question: >-
       Is this "out of scope" reason one of the three allowed, with a citation that supports it, and
@@ -860,7 +874,7 @@
       - llm-d-router
       paths:
       - surface.json
-  status: new
+  status: partial
   target:
     status: ci
     milestone: 3
