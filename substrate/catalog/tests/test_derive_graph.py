@@ -76,6 +76,17 @@ def test_rederivation_is_stable():
     assert r.returncode == 0, f"re-derivation differs:\n{r.stderr}"
 
 
+# The onboarding contract test's fixtures (cmd/contract_catalog_onboarding_test.go, design T-M1): each is
+# what a catalog-only onboarding pull request adds, so its graph must be the deriver's own.
+ONBOARDING = ROOT.parent.parent / "cmd" / "testdata" / "onboarding"
+
+
+def test_the_onboarding_fixtures_are_what_the_deriver_writes():
+    assert (ONBOARDING / "models").is_dir(), f"no onboarding fixtures at {ONBOARDING}"
+    r = subprocess.run([sys.executable, str(DERIVER), str(ONBOARDING), "--check"], capture_output=True, text=True)
+    assert r.returncode == 0, f"an onboarding fixture's graph differs from its derivation:\n{r.stderr}"
+
+
 @pytest.fixture(scope="module")
 def tree_copy(tmp_path_factory):
     """One copy of the catalog the hand-edit tests mutate and restore."""

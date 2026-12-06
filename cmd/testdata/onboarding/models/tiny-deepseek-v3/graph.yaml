@@ -1,0 +1,207 @@
+kind: ModelGraph
+name: tiny-deepseek-v3
+derived_from:
+  format: hf_config_json
+  path: config.json
+  sha256: d069d12fb9766cc8848c1fc651d3bbd969f13578600b49ccc917e327ee9643d3
+  deriver_version: 1
+global:
+  hidden_size: 256
+  vocab_size: 129280
+  tie_word_embeddings: false
+  weight_dtype: fp8
+  architecture: DeepseekV3ForCausalLM
+  quant_method: fp8
+  weight_scale:
+    elements: 16384
+    bytes: 4
+layer_kinds:
+- id: attn_dense
+  nodes:
+  - op: Elementwise
+    role: input_norm
+  - op: GEMM
+    role: qkv_a_proj
+    n: 288
+    k: 256
+  - op: Elementwise
+    role: q_a_layernorm
+    bytes_per_token: 512
+  - op: Elementwise
+    role: kv_a_layernorm
+    bytes_per_token: 512
+  - op: GEMM
+    role: q_b_proj
+    n: 512
+    k: 128
+  - op: GEMM
+    role: kv_b_proj
+    n: 512
+    k: 128
+  - op: Attention
+    holds_engine_kv: true
+    kind: mla
+    n_q: 8
+    n_kv: 1
+    d_h: 160
+    kv_lora_rank: 128
+    qk_rope_head_dim: 32
+    prefill_qk_head_dim: 64
+    prefill_v_head_dim: 32
+  - op: GEMM
+    role: o_proj
+    n: 256
+    k: 256
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: mlp_gate_up
+    n: 1024
+    k: 256
+  - op: GEMM
+    role: mlp_down
+    n: 256
+    k: 512
+  - op: AllReduce
+    role: mlp_out
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+- id: attn_moe
+  nodes:
+  - op: Elementwise
+    role: input_norm
+  - op: GEMM
+    role: qkv_a_proj
+    n: 288
+    k: 256
+  - op: Elementwise
+    role: q_a_layernorm
+    bytes_per_token: 512
+  - op: Elementwise
+    role: kv_a_layernorm
+    bytes_per_token: 512
+  - op: GEMM
+    role: q_b_proj
+    n: 512
+    k: 128
+  - op: GEMM
+    role: kv_b_proj
+    n: 512
+    k: 128
+  - op: Attention
+    holds_engine_kv: true
+    kind: mla
+    n_q: 8
+    n_kv: 1
+    d_h: 160
+    kv_lora_rank: 128
+    qk_rope_head_dim: 32
+    prefill_qk_head_dim: 64
+    prefill_v_head_dim: 32
+  - op: GEMM
+    role: o_proj
+    n: 256
+    k: 256
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: router
+    n: 8
+    k: 256
+    weight_dtype: bf16
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 128
+    k: 256
+    experts: 8
+    top_k: 2
+  - op: GEMM
+    role: shared_gate_up
+    n: 256
+    k: 256
+  - op: Elementwise
+    role: shared_act
+    bytes_per_token: 768
+  - op: GEMM
+    role: shared_down
+    n: 256
+    k: 128
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+  - - 13
+    - 14
+  - - 14
+    - 15
+  - - 15
+    - 16
+stack:
+  prologue:
+  - attn_dense
+  pattern:
+  - attn_moe
+  repeat: 2
+head:
+- op: Elementwise
+  role: final_norm
+- op: GEMM
+  role: lm_head
+  n: 129280
+  k: 256
+  weight_dtype: bf16
