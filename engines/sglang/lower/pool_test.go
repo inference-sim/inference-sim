@@ -19,6 +19,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/engines/sglang/config"
 	"github.com/inference-sim/inference-sim/engines/sglang/internal/testgz"
+	"github.com/inference-sim/inference-sim/engines/sglang/internal/vendorfacts"
 )
 
 func readYAML(t *testing.T, path string, v any) {
@@ -360,4 +361,60 @@ func TestPoolRefusesNSAAndLowersDSAAsTheDefaultDSABackend(t *testing.T) {
 			t.Errorf("DeepSeek-R1 has no DSA layer, yet overrides %+v", o)
 		}
 	}
+}
+
+// The facts the lowering hands config.Resolve for Kimi K2.5 are the facts SGLang derives for the same checkpoint
+// (the oracle's case kimik25-b200-tp8-nightly).
+func TestModelFactsOfKimiK25MatchTheOracle(t *testing.T) {
+	want, ok := readNamedAnswers(t)["kimik25-b200-tp8-nightly"]
+	if !ok {
+		t.Fatal("the oracle has no case kimik25-b200-tp8-nightly")
+	}
+	got, err := ModelFactsOf(catalogGraph(t, "kimi-k2.5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The oracle's recording predates is_kimi_int4: it is SGLang's predicate on the checkpoint's own
+	// config.json (internal/vendorfacts), not the lowering's reading of the graph.
+	k, err := vendorfacts.KimiInt4("../../../substrate/catalog/models", "kimi-k2.5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !k {
+		t.Fatal("kimi-k2.5's config.json does not state compressed-tensors int4 groups of 32")
+	}
+	want.IsKimiInt4 = k
+	if len(got.MixedPrecisionMoEQuantAlgos) == 0 && len(want.MixedPrecisionMoEQuantAlgos) == 0 {
+		got.MixedPrecisionMoEQuantAlgos, want.MixedPrecisionMoEQuantAlgos = nil, nil
+	}
+	if len(got.QuantWeightBlockSize) == 0 && len(want.QuantWeightBlockSize) == 0 {
+		got.QuantWeightBlockSize, want.QuantWeightBlockSize = nil, nil
+	}
+	if !reflect.DeepEqual(got, want) {
+		gj, _ := json.Marshal(got)
+		wj, _ := json.Marshal(want)
+		t.Errorf("kimi-k2.5: facts %s, SGLang derives %s", gj, wj)
+	}
+}
+
+func readNamedAnswers(t *testing.T) map[string]config.ModelFacts {
+	t.Helper()
+	b, err := testgz.ReadFile("../config/testdata/serverargs.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d struct {
+		Cases []struct {
+			Name       string            `json:"name"`
+			ModelFacts config.ModelFacts `json:"model_facts"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]config.ModelFacts{}
+	for _, c := range d.Cases {
+		out[c.Name] = c.ModelFacts
+	}
+	return out
 }

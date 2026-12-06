@@ -227,6 +227,8 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 		case q == "fp8" && g.Global.WeightDType == model.DTypeFP8:
 			served = "fp8"
 		case q == "modelopt_fp4" && storesNVFP4(g):
+		case q == "compressed-tensors" && g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors":
+			// The checkpoint's own format: the quantization method only names the loader.
 		default:
 			why := " on a " + string(g.Global.WeightDType) + " checkpoint"
 			if q == "modelopt_fp4" {
@@ -382,14 +384,19 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 		if a.MoeRunnerBackend == "flashinfer_mxfp4" {
 			experts, routing, err = mxfp4Experts(a, g, chip, note)
 		} else {
-			experts, routing, err = expertsKernel(a, g)
+			experts, routing, err = expertsKernel(a, g, chip, note)
 		}
 		if err != nil {
 			return nil, err
 		}
 		p.MoE.Experts, p.MoE.Routing = experts, routing
 		if a.MoeRunnerBackend == "flashinfer_trtllm" {
-			if routedExpertsDType(g) == model.DTypeNVFP4 {
+			if routedExpertsDType(g) == model.DTypeINT4 {
+				note("int4_experts_ramp", "flashinfer_trtllm",
+					"the routed experts run FlashInfer's TRT-LLM MXINT4 MoE (CompressedTensorsMxInt4MoE, compressed_tensors.py:1043-1048@c4af57ff); "+
+						"the registry holds no MXINT4 grouped-expert ramp, so the substrate prices them on the Marlin W4A16 grouped ramp "+
+						"(measured on the int4 MoE of vLLM's Marlin kernel): a transfer to another kernel, not a measurement of this one")
+			} else if routedExpertsDType(g) == model.DTypeNVFP4 {
 				note("nvfp4_experts_ramp", "flashinfer_trtllm",
 					"the routed experts run FlashInfer's TRT-LLM NVFP4 fused MoE (trtllm_fp4_block_scale_moe, layers/quantization/modelopt_quant.py); "+
 						"the registry holds no NVFP4 grouped-expert ramp for the B200 or B300, so the substrate prices them on the dense NVFP4 "+
@@ -499,12 +506,31 @@ func maxInt(l []int) int {
 // expertsKernel is the kernel SGLang runs the routed experts with, for a block-fp8 or bf16
 // checkpoint under the resolved moe_runner_backend. Every backend this does not name is refused
 // by name until its kernel is lowered.
-func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.MoERouting, error) {
+func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, note func(name, value, reason string)) (plan.KernelImpl, plan.MoERouting, error) {
 	if a2aBackend(a) != "none" {
 		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_a2a_backend=" + a2aBackend(a), Issue: issueLower}
 	}
 	switch a.MoeRunnerBackend {
 	case "auto", "triton":
+		if routedExpertsDType(g) == model.DTypeINT4 && int4Group32(g) {
+			// CompressedTensorsWNA16 on symmetric int4 groups of 32 (compressed_tensors.py:1041-1080@c4af57ff).
+			// SGLang's own top-k selects the experts and the kernel takes the ids in either form.
+			//   - triton, or auto on SM100/SM103 (use_blackwell_triton, :1053-1077): CompressedTensorsWNA16TritonMoE,
+			//     Triton's fused_moe_kernel_gptq_awq over the int4 groups (fused_moe_triton_kernels.py:966-989).
+			//     The plan names that kernel; the registry measures no ramp for it, so the substrate records that
+			//     the routed term is priced by the int4 weight format (the Marlin W4A16 grouped ramp), and the
+			//     plan notes the transfer.
+			//   - auto elsewhere (:1079-1080): CompressedTensorsWNA16MoE, Marlin W4A16, which that ramp measures.
+			major, _ := chip.CapabilityMajor()
+			if a.MoeRunnerBackend == "triton" || major == 10 {
+				note("int4_experts_ramp", a.MoeRunnerBackend,
+					"the routed experts run Triton's WNA16 fused MoE (CompressedTensorsWNA16TritonMoE, fused_moe_kernel_gptq_awq; "+
+						"compressed_tensors.py:1053-1077@c4af57ff); the registry holds no ramp for it, so the substrate prices them on the "+
+						"Marlin W4A16 grouped ramp (measured on the int4 MoE of vLLM's Marlin kernel): a transfer to another kernel")
+				return plan.KernelImpl{Library: "triton", Variant: "fused_moe_kernel_gptq_awq"}, plan.RoutingSeparate, nil
+			}
+			return plan.KernelImpl{}, plan.RoutingSeparate, nil
+		}
 		if g.Global.WeightDType != model.DTypeFP8 {
 			return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend + " on " + string(g.Global.WeightDType) + " experts", Issue: issueLower}
 		}
@@ -516,6 +542,14 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 		// nvfp4 form (trtllm_fp4_block_scale_moe) are priced.
 		switch routedExpertsDType(g) {
 		case model.DTypeFP8, model.DTypeNVFP4:
+		case model.DTypeINT4:
+			// CompressedTensorsMxInt4MoE, the TRT-LLM MXINT4 kernel, for symmetric int4 groups of 32 under
+			// this backend (_is_mxint4a16, compressed_tensors.py:757-768, 1043-1048@c4af57ff); the substrate
+			// prices int4 routed experts by its Marlin W4A16 ramp, which is a transfer, not this kernel's
+			// measurement (the int4_experts_ramp note). Another int4 layout runs another kernel.
+			if !int4Group32(g) {
+				return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_trtllm on int4 experts", Issue: issueLower}
+			}
 		case model.DTypeBF16:
 			// FlashInfer's bf16 TRT-LLM MoE (trtllm_bf16_moe) takes router logits like the other two
 			// forms; the substrate prices it from the routed experts' bf16 format and the grouped-GEMM
@@ -537,7 +571,8 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 		//     correction bias, renormalised): the kernel takes the logits, selection is fused.
 		//   - DeepseekV4ForCausalLM: sqrt-softplus scoring (config.sqrtsoftplus_log1p), which the bypass
 		//     test refuses: SGLang runs its own top-k, a launch of its own.
-		switch g.Global.Architecture {
+		//   - a multimodal class whose language model is one of these routes as that model does (textArch).
+		switch textArchitecture(g) {
 		case "DeepseekV3ForCausalLM", "GlmMoeDsaForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingFused, nil
 		case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
