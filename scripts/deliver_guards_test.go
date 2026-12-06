@@ -341,14 +341,23 @@ func TestDeliverImplementPromptContract(t *testing.T) {
 		}
 	}
 
-	// The prompt must not go back to commissioning the full suite or the linter. Matched on the
-	// instruction shape, so the sentence that tells the agent NOT to run them does not trip this.
+	assertPromptLeavesCIToCIYml(t, "implement", prompt)
+}
+
+// assertPromptLeavesCIToCIYml fails if a delivery phase's prompt commissions the full test suite
+// or the linter. Every phase that runs an agent on the self-hosted runner shares this rule, so
+// the check is shared too: it was implement-only once, and the correct prompt kept the commands
+// for months with nothing failing (#1737).
+func assertPromptLeavesCIToCIYml(t *testing.T, phase, prompt string) {
+	t.Helper()
+	// Matched on the instruction shape, so the sentence that tells the agent NOT to run them
+	// does not trip this. Case-insensitive, because the instruction may open a sentence.
 	banned := []struct {
 		pattern *regexp.Regexp
 		why     string
 	}{
 		{
-			pattern: regexp.MustCompile(`run ` + "`" + `go build \./\.\.\.` + "`" + `, ` + "`" + `go test \./\.\.\.` + "`"),
+			pattern: regexp.MustCompile(`(?i)run ` + "`" + `go build \./\.\.\.` + "`" + `, ` + "`" + `go test \./\.\.\.` + "`"),
 			why: "ci.yml owns the full test suite and deliver-verify.yml dispatches it; running it " +
 				"here duplicates a parity obligation and is part of what killed the #1706 runner",
 		},
@@ -366,7 +375,7 @@ func TestDeliverImplementPromptContract(t *testing.T) {
 	}
 	for _, b := range banned {
 		if loc := b.pattern.FindString(prompt); loc != "" {
-			t.Errorf("the implement prompt reinstates %q: %s", loc, b.why)
+			t.Errorf("the %s prompt reinstates %q: %s", phase, loc, b.why)
 		}
 	}
 }
@@ -1008,6 +1017,36 @@ func TestDeliverVerifyFeedsMergeStateToTheGate(t *testing.T) {
 // stays conflicting until the round cap stops it at needs-human. This guards the prompt contract
 // the same way TestDeliverImplementPromptContract guards the implement prompt.
 func TestDeliverCorrectPromptResolvesMergeConflicts(t *testing.T) {
+	prompt := loadCorrectPrompt(t)
+
+	required := []struct{ needle, why string }{
+		{"git merge", "the agent must merge to bring the branch up to date with main (#1758)"},
+		{"origin/main", "the merge target must be main, so a conflicting branch is updated against it"},
+		{"conflict", "the prompt must tell the agent to resolve merge conflicts, the whole point of #1758"},
+		{"needs-human", "an unresolvable conflict must stop for a human, never a forced or guessed resolution"},
+	}
+	for _, r := range required {
+		if !strings.Contains(prompt, r.needle) {
+			t.Errorf("the correct prompt is missing %q: %s", r.needle, r.why)
+		}
+	}
+}
+
+// The correct phase runs on the same self-hosted runner as implement, under a tighter budget, so
+// it must not commission the full suite or a from-source linter build either (#1737). ci.yml is
+// the authority and verify dispatches it.
+func TestDeliverCorrectPromptLeavesCIToCIYml(t *testing.T) {
+	prompt := loadCorrectPrompt(t)
+	if !strings.Contains(prompt, "ci.yml") {
+		t.Error("the correct prompt no longer mentions \"ci.yml\": it must point at ci.yml as the " +
+			"build/test/lint authority instead of having the agent run them")
+	}
+	assertPromptLeavesCIToCIYml(t, "correct", prompt)
+}
+
+// loadCorrectPrompt returns the prompt of deliver-correct.yml's claude-code-action step.
+func loadCorrectPrompt(t *testing.T) string {
+	t.Helper()
 	path := filepath.Join("..", ".github", "workflows", "deliver-correct.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1040,18 +1079,7 @@ func TestDeliverCorrectPromptResolvesMergeConflicts(t *testing.T) {
 	if prompt == "" {
 		t.Fatal("deliver-correct.yml has no anthropics/claude-code-action step with a prompt")
 	}
-
-	required := []struct{ needle, why string }{
-		{"git merge", "the agent must merge to bring the branch up to date with main (#1758)"},
-		{"origin/main", "the merge target must be main, so a conflicting branch is updated against it"},
-		{"conflict", "the prompt must tell the agent to resolve merge conflicts, the whole point of #1758"},
-		{"needs-human", "an unresolvable conflict must stop for a human, never a forced or guessed resolution"},
-	}
-	for _, r := range required {
-		if !strings.Contains(prompt, r.needle) {
-			t.Errorf("the correct prompt is missing %q: %s", r.needle, r.why)
-		}
-	}
+	return prompt
 }
 
 // The gate returns `recheck` (non-terminal) when every signal is green but the branch's
