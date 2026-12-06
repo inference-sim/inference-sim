@@ -1,0 +1,16 @@
+name: kimi-k2.5-eagle3-mla
+# The EAGLE-3 draft head with multi-latent attention that the SGLang nightly serves nvidia/Kimi-K2.5-NVFP4 with
+# (--speculative-draft-model-path lightseekorg/kimi-k2.5-eagle3-mla in the runs' own launch commands). The runs
+# name the branch main, which was 9c0c42df from 2026-06-10, before every run. The repository's licence is
+# "other" (model card front matter), so only the config's hash and the derived graph are committed (X12).
+source:
+  provider: huggingface
+  repo: lightseekorg/kimi-k2.5-eagle3-mla
+  revision: 9c0c42dfe8460a1d90ff9825de910fb51b0d293c
+  retrieved: 2026-12-06
+licence:
+  id: LicenseRef-other
+  evidence: https://huggingface.co/lightseekorg/kimi-k2.5-eagle3-mla/raw/9c0c42dfe8460a1d90ff9825de910fb51b0d293c/README.md
+config:
+  sha256: 41b5a1f9663119fb8e8b583fd541a191c5c7ab043a5e503235024d59cc125510
+targets: [kimi-k2.5-nvfp4]

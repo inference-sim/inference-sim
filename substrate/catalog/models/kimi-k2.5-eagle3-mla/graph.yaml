@@ -1,0 +1,159 @@
+kind: ModelGraph
+name: kimi-k2.5-eagle3-mla
+derived_from:
+  format: hf_config_json
+  path: config.json
+  sha256: 41b5a1f9663119fb8e8b583fd541a191c5c7ab043a5e503235024d59cc125510
+  deriver_version: 1
+global:
+  hidden_size: 7168
+  vocab_size: 163840
+  tie_word_embeddings: false
+  weight_dtype: bf16
+  architecture: Eagle3DeepseekV2ForCausalLM
+layer_kinds:
+- id: eagle3_layer
+  nodes:
+  - op: Elementwise
+    role: input_norm
+    bytes_per_token: 28672
+  - op: Elementwise
+    role: hidden_norm
+    bytes_per_token: 28672
+  - op: GEMM
+    role: qkv_a_proj
+    n: 2112
+    k: 14336
+  - op: Elementwise
+    role: q_a_layernorm
+    bytes_per_token: 6144
+  - op: Elementwise
+    role: kv_a_layernorm
+    bytes_per_token: 2048
+  - op: GEMM
+    role: q_b_proj
+    n: 12288
+    k: 1536
+  - op: GEMM
+    role: kv_b_proj
+    n: 16384
+    k: 512
+  - op: Attention
+    holds_engine_kv: true
+    kind: mla
+    n_q: 64
+    n_kv: 1
+    d_h: 576
+    kv_lora_rank: 512
+    qk_rope_head_dim: 64
+    prefill_qk_head_dim: 192
+    prefill_v_head_dim: 128
+  - op: GEMM
+    role: o_proj
+    n: 7168
+    k: 8192
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+    bytes_per_token: 28672
+  - op: GEMM
+    role: mlp_gate_up
+    n: 36864
+    k: 7168
+  - op: GEMM
+    role: mlp_down
+    n: 7168
+    k: 18432
+  - op: AllReduce
+    role: mlp_out
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+- id: eagle3_context
+  nodes:
+  - op: GEMM
+    role: eagle3_fc
+    n: 7168
+    k: 21504
+  edges: []
+stack:
+  pattern:
+  - eagle3_layer
+  repeat: 1
+embedding:
+- op: Gather
+  role: embed_tokens
+  rows: 163840
+  row_bytes: 14336
+  rows_per_token: 1
+  out_bytes_per_token: 14336
+  shard: rows
+- op: AllReduce
+  role: embed_out
+head:
+- op: Elementwise
+  role: final_norm
+  bytes_per_token: 28672
+- op: GEMM
+  role: lm_head
+  n: 163840
+  k: 7168
+speculator:
+  method: eagle3
+  num_spec_tokens: 1
+  embedding:
+  - op: Gather
+    role: eagle3_embed_tokens
+    rows: 163840
+    row_bytes: 14336
+    rows_per_token: 1
+    out_bytes_per_token: 14336
+    shard: rows
+    aliases: embedding.embed_tokens
+  - op: AllReduce
+    role: eagle3_embed_out
+  stack:
+    pattern:
+    - eagle3_layer
+    repeat: 1
+  context_stack:
+    pattern:
+    - eagle3_context
+    repeat: 1
+  head:
+  - op: Elementwise
+    role: eagle3_final_norm
+    bytes_per_token: 28672
+  - op: GEMM
+    role: eagle3_lm_head
+    n: 163840
+    k: 7168
+  aux_hidden_state_layers:
+  - 2
+  - 30
+  - 58

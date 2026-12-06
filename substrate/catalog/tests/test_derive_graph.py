@@ -11589,3 +11589,77 @@ def test_the_qwen35_small_kernel_counts_come_from_the_deriver():
     assert bf16["global"]["small_kernel_passes"] == {"sglang": 14, "vllm": 14}
     other = MODELS / "qwen3.6-35b-a3b" / "config.json"
     assert "small_kernel_passes" not in d.derive(other, "qwen3.6-35b-a3b")["global"]
+
+
+# --- EAGLE3 drafter with multi-latent attention (lightseekorg/kimi-k2.5-eagle3-mla) --------------
+
+# The keys of lightseekorg/kimi-k2.5-eagle3-mla at 9c0c42df that the handler reads (config.json; the file is
+# not committed, its licence is "other"), and the tensor shapes of its safetensors header (header SHA-256
+# 02b831d49ce0355bf965555497273928ecf4f0f9d136b8e6eaadd3e6f4d2ae68).
+EAGLE3_MLA_CFG = {
+    "architectures": ["Eagle3DeepseekV2ForCausalLM"], "model_type": "kimi_k2", "torch_dtype": "bfloat16",
+    "hidden_size": 7168, "intermediate_size": 18432, "num_hidden_layers": 1,
+    "num_attention_heads": 64, "num_key_value_heads": 64, "q_lora_rank": 1536, "kv_lora_rank": 512,
+    "qk_nope_head_dim": 128, "qk_rope_head_dim": 64, "v_head_dim": 128, "vocab_size": 163840,
+    "draft_vocab_size": 163840, "rms_norm_eps": 1e-05, "max_position_embeddings": 262144,
+    "eagle_config": {"eagle_aux_hidden_state_layer_ids": [2, 30, 58], "use_aux_hidden_state": True,
+                     "use_input_layernorm_in_first_layer": True, "use_last_layernorm": True,
+                     "use_mtp_layernorm": False},
+}
+EAGLE3_MLA_HEADER = {
+    "embed_tokens.weight": [163840, 7168], "fc.weight": [7168, 21504],
+    "layers.0.hidden_norm.weight": [7168], "layers.0.input_layernorm.weight": [7168],
+    "layers.0.mlp.down_proj.weight": [7168, 18432], "layers.0.mlp.gate_proj.weight": [18432, 7168],
+    "layers.0.mlp.up_proj.weight": [18432, 7168], "layers.0.post_attention_layernorm.weight": [7168],
+    "layers.0.self_attn.kv_a_layernorm.weight": [512], "layers.0.self_attn.kv_a_proj_with_mqa.weight": [576, 14336],
+    "layers.0.self_attn.kv_b_proj.weight": [16384, 512], "layers.0.self_attn.o_proj.weight": [7168, 8192],
+    "layers.0.self_attn.q_a_layernorm.weight": [1536], "layers.0.self_attn.q_a_proj.weight": [1536, 14336],
+    "layers.0.self_attn.q_b_proj.weight": [12288, 1536], "lm_head.weight": [163840, 7168], "norm.weight": [7168],
+}
+
+
+def test_eagle3_mla_drafter_weights_equal_the_checkpoints_tensor_total(tmp_path):
+    """Every tensor of the MLA drafter's header is a node of its graph, none missing and none counted twice:
+    the GEMM and gather parameters plus the RMSNorm vectors equal the header's parameter total."""
+    import math
+    total = sum(math.prod(s) for s in EAGLE3_MLA_HEADER.values())
+    g = _derive_raw(EAGLE3_MLA_CFG, tmp_path, "kimi-k2.5-eagle3-mla")
+    kinds = {k["id"]: k for k in g["layer_kinds"]}
+    params = sum(n["n"] * n["k"] for n in kinds["eagle3_layer"]["nodes"] + kinds["eagle3_context"]["nodes"] + g["head"]
+                 if n["op"] == "GEMM")
+    params += g["embedding"][0]["rows"] * g["embedding"][0]["row_bytes"] // 2
+    norms = ["input_layernorm", "hidden_norm", "post_attention_layernorm", "q_a_layernorm", "kv_a_layernorm", "norm"]
+    params += sum(math.prod(s) for k, s in EAGLE3_MLA_HEADER.items() if any(k.endswith(x + ".weight") for x in norms))
+    assert params == total
+
+
+def test_eagle3_mla_layer_reads_the_embedding_and_the_state_side_by_side(tmp_path):
+    """The A-projections read 2 x hidden_size (q_a_proj and kv_a_proj_with_mqa are [*, 14336] in the header),
+    the other shapes are the header's, and the drafter reads the three target layers its config names."""
+    g = _derive_raw(EAGLE3_MLA_CFG, tmp_path, "kimi-k2.5-eagle3-mla")
+    layer = {k["id"]: k for k in g["layer_kinds"]}["eagle3_layer"]
+    h = EAGLE3_MLA_HEADER
+    assert (_node(layer, "qkv_a_proj")["n"], _node(layer, "qkv_a_proj")["k"]) == (
+        h["layers.0.self_attn.q_a_proj.weight"][0] + h["layers.0.self_attn.kv_a_proj_with_mqa.weight"][0], 14336)
+    assert [_node(layer, r)["n"] for r in ("q_b_proj", "kv_b_proj", "o_proj")] == [12288, 16384, 7168]
+    assert _node(layer, "mlp_gate_up")["n"] == 2 * h["layers.0.mlp.gate_proj.weight"][0]
+    attn = next(n for n in layer["nodes"] if n["op"] == "Attention")
+    assert (attn["kind"], attn["n_q"], attn["kv_lora_rank"], attn["qk_rope_head_dim"]) == ("mla", 64, 512, 64)
+    fc = next(n for k in g["layer_kinds"] if k["id"] == "eagle3_context" for n in k["nodes"])
+    assert (fc["n"], fc["k"]) == tuple(h["fc.weight"])
+    sp = g["speculator"]
+    assert (sp["method"], sp["aux_hidden_state_layers"]) == ("eagle3", [2, 30, 58])
+    assert g["global"]["architecture"] == "Eagle3DeepseekV2ForCausalLM"
+
+
+@pytest.mark.parametrize("edit,why", [
+    ({"num_hidden_layers": 2}, "draft layers"),
+    ({"q_lora_rank": None}, "q_lora_rank"),
+    ({"draft_vocab_size": 32000}, "draft vocabulary"),
+    ({"tie_word_embeddings": True}, "tie_word_embeddings"),
+    ({"eagle_config": {"use_aux_hidden_state": False, "eagle_aux_hidden_state_layer_ids": [2]}}, "use_aux_hidden_state"),
+    ({"eagle_config": {}}, "names no target layers"),
+])
+def test_eagle3_mla_layouts_the_handler_does_not_price_are_refused(tmp_path, edit, why):
+    with pytest.raises(Exception, match=why):
+        _derive_raw({**EAGLE3_MLA_CFG, **edit}, tmp_path, "kimi-k2.5-eagle3-mla")

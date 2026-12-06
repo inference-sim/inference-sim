@@ -2419,6 +2419,9 @@ def chain(nodes: list[dict[str, Any]]) -> list[list[int]]:
 # DeepseekV2MLAAttention does -- the shape every MLA family shares unless it opts into
 # the norm fusion.
 MLA_LAYOUTS = {
+    # The EAGLE3 drafter with multi-latent attention: its checkpoint's q_a_proj and kv_a_proj_with_mqa read
+    # 2 x hidden_size (the token embedding and the projected target state side by side).
+    "Eagle3DeepseekV2ForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     "DeepseekV2ForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     "DeepseekV3ForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     # SarvamMLAAttention builds the KV A-projection as a ReplicatedLinear and, with no
@@ -8314,6 +8317,97 @@ def handler_llama_eagle3(cfg, raw, model):
     return kinds, {"pattern": ["eagle3_layer"], "repeat": layers}, extras
 
 
+def handler_eagle3_deepseek_v2(cfg, raw, model):
+    """An EAGLE3 drafter whose one decoder layer is multi-latent attention (architecture
+    Eagle3DeepseekV2ForCausalLM), a checkpoint of its own that a deployment names as its draft.
+
+    Read from the checkpoint (config.json and its safetensors header, e.g.
+    lightseekorg/kimi-k2.5-eagle3-mla at 9c0c42df): one layer (num_hidden_layers 1) whose
+    input_layernorm and hidden_norm normalise the token embedding and the projected target state,
+    which the attention's A-projections read side by side (q_a_proj [q_lora_rank, 2 x hidden],
+    kv_a_proj_with_mqa [kv_lora_rank + qk_rope_head_dim, 2 x hidden]); the latent attention
+    (q_a / kv_a norms, q_b_proj, kv_b_proj, o_proj); post_attention_layernorm and a dense gated MLP
+    (intermediate_size); fc, which projects one hidden state per eagle_aux_hidden_state_layer_ids
+    entry ([hidden, target_hidden x states]) to hidden_size; the final norm and the drafter's own
+    lm_head ([draft_vocab_size, hidden], present in the header). The embedding is stated as the
+    target's (the convention of the other EAGLE3 drafters); the checkpoint's weights are bf16."""
+    def whole(v, key):
+        if isinstance(v, bool) or int(v) != v:
+            raise DeriveError(f"{model}: {key} is {v!r}, not a whole number")
+        return int(v)
+
+    hidden = whole(require(cfg, "hidden_size", model), "hidden_size")
+    layers = whole(require(cfg, "num_layers", model), "num_hidden_layers")
+    ffn = whole(require(cfg, "ffn_size", model), "intermediate_size")
+    vocab = whole(require(cfg, "vocab_size", model), "vocab_size")
+    if layers != 1:
+        raise DeriveError(f"{model}: {layers} draft layers; this handler prices the one-layer "
+                          f"EAGLE3 drafter")
+    if not cfg.get("q_lora_rank"):
+        raise DeriveError(f"{model}: no q_lora_rank; the EAGLE3 MLA layer this handler prices "
+                          f"has a q A-projection")
+    draft_vocab = whole(cfg.get("draft_vocab_size", vocab), "draft_vocab_size")
+    if draft_vocab != vocab:
+        raise DeriveError(f"{model}: draft_vocab_size {draft_vocab} is not vocab_size {vocab}; a reduced "
+                          f"draft vocabulary is not priced by this handler")
+    if cfg.get("tie_word_embeddings"):
+        raise DeriveError(f"{model}: tie_word_embeddings makes the head the embedding, "
+                          f"which this handler does not price")
+    if cfg.get("fc_norm") or cfg.get("use_aux_norm") or cfg.get("norm_output"):
+        raise DeriveError(f"{model}: an eagle3.1 layout (fc_norm / norm_output), which this "
+                          f"handler does not price")
+    eagle = cfg.get("eagle_config") or {}
+    if eagle.get("use_aux_hidden_state") is False:
+        raise DeriveError(f"{model}: use_aux_hidden_state is off, so the drafter has no fc")
+    ids = eagle.get("eagle_aux_hidden_state_layer_ids") or cfg.get("eagle_aux_hidden_state_layer_ids")
+    if not ids:
+        raise DeriveError(f"{model}: the drafter names no target layers to read")
+    states = len(ids)
+    aux = draft_aux_hidden_state_layers({**cfg, **eagle}, model, 10**9, states=states)
+    target_hidden = whole(cfg.get("target_hidden_size", hidden), "target_hidden_size")
+    act = DTYPE_WIDTHS[base_dtype(cfg, raw, model)]
+
+    def traffic(role, nbytes):
+        return dict(norm(role), bytes_per_token=int(nbytes))
+
+    # The DeepSeek-V2 MLA stages, with the fused A-projection reading the concatenated input.
+    block = attention_block(cfg, model, hidden, raw=raw, kind="mla")
+    if [n.get("role") for n in block[:2]] != ["input_norm", "qkv_a_proj"]:
+        raise DeriveError(f"{model}: the MLA block does not open with input_norm, qkv_a_proj")
+    qkv_a = dict(block[1], k=2 * hidden)
+    layer = [traffic("input_norm", 2 * hidden * act), traffic("hidden_norm", 2 * hidden * act),
+             qkv_a, *block[2:],
+             traffic("post_attn_norm", 2 * hidden * act),
+             gemm("mlp_gate_up", 2 * ffn, hidden),
+             gemm("mlp_down", hidden, ffn),
+             collective("AllReduce", "mlp_out")]
+    context = [gemm("eagle3_fc", hidden, target_hidden * states)]
+    kinds = [{"id": "eagle3_layer", "nodes": layer, "edges": chain(layer)},
+             {"id": "eagle3_context", "nodes": context, "edges": chain(context)}]
+    embed = [{"op": "Gather", "role": "embed_tokens", "rows": vocab, "row_bytes": hidden * act,
+              "rows_per_token": 1, "out_bytes_per_token": hidden * act, "shard": "rows"},
+             collective("AllReduce", "embed_out")]
+    head = [traffic("final_norm", 2 * hidden * act), gemm("lm_head", draft_vocab, hidden)]
+    spec_embed = [dict(embed[0], role="eagle3_embed_tokens", aliases="embedding.embed_tokens"),
+                  collective("AllReduce", "eagle3_embed_out")]
+    extras = {
+        "global": {"architecture": raw["architectures"][0]},
+        "embedding": embed,
+        "head": head,
+        "speculator": {
+            "method": "eagle3",
+            "num_spec_tokens": 1,
+            "embedding": spec_embed,
+            "stack": {"pattern": ["eagle3_layer"], "repeat": layers},
+            "context_stack": {"pattern": ["eagle3_context"], "repeat": 1},
+            # The drafter's own head (load_lm_head_from_target False): not an alias of the target's.
+            "head": [traffic("eagle3_final_norm", 2 * hidden * act),
+                     gemm("eagle3_lm_head", draft_vocab, hidden)],
+            "aux_hidden_state_layers": aux,
+        },
+    }
+    return kinds, {"pattern": ["eagle3_layer"], "repeat": layers}, extras
+
 # --- Gemma 4 --------------------------------------------------------------------
 # Every citation below is vllm-project/vllm v0.33.0 unless it says otherwise. vLLM builds
 # Gemma4ForConditionalGeneration's text decoder as Gemma4ForCausalLM over text_config
@@ -9489,6 +9583,7 @@ def _handler_mistral_large4(cfg, raw, model):
 HANDLERS = {
     "LlamaForCausalLM": handler_dense_placed,
     "LlamaForCausalLMEagle3": handler_llama_eagle3,
+    "Eagle3DeepseekV2ForCausalLM": handler_eagle3_deepseek_v2,
     "MistralForCausalLM": handler_dense,
     "Qwen2ForCausalLM": handler_dense,
     "Qwen3ForCausalLM": handler_dense,
