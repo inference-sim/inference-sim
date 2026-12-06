@@ -10197,6 +10197,7 @@ SMALL_KERNEL_PASSES = {
     "qwen3.5-397b-a17b-fp8": {"sglang": 19, "vllm": 19},
     "qwen3.5-397b-a17b-nvfp4": {"sglang": 18, "vllm": 18},
     "qwen3.5-397b-a17b-nvfp4-v2": {"sglang": 18, "vllm": 18},
+    "qwen3.6-35b-a3b": {"sglang": 14, "vllm": 14},
 }
 
 
