@@ -32,11 +32,13 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
 - **X7** (partial; target ci by M4) Contracts live in blis-substrate/contracts.
   - `new`, pull_request: A lower repository refers to accuracy-dashboard only through the harness pin file
   - `new`, pull_request: Every generated file matches its generator's output
+  - `ci`, pull_request: One cost owner: for the same input, blis estimate and blis run or replay state the same plan and price each step the same (`cmd: TestOneCostOwner_EstimateResolvesRunsPlanAndPricesItsSteps`)
 - **X8** (new; target ci by M3) Every number records the exact versions and data it came from, and can be regenerated from them.
   - `new`, pull_request: Every Result records the module versions, the source and content hash of the catalog and the registry, any overlay hashes, and whether the run used released data
   - `new`, pull_request: An accuracy change's success criteria are committed before any commit that reads its held-out data
-- **X9** (new; target ci by M3) For every pinned upstream release, each feature the upstream offers has exactly one status in a generated list.
+- **X9** (partial; target ci by M3) For every pinned upstream release, each feature the upstream offers has exactly one status in a generated list.
   - `new`, pull_request: Coverage of the llm-d stack's published configurations is computed and published per release
+  - `ci`, pull_request: A synthetic model of a family the catalog holds, added as catalog data only, runs on an engine exactly when its family runs there (T-M1) (`cmd: TestCatalogOnboarding_ASyntheticMemberOfAFamilyRunsFromCatalogDataAlone`)
 - **X11** (partial; target ci by M1) Pins are exact commits.
   - `new`, pull_request: Selected-version lint (LIF-2), in every repository: no replace outside inference-sim
   - `new`, pull_request: In inference-sim, exactly one, from github.com/llm-d/llm-d-router to github.com/inference-sim/llm-d-router at a -blis.N tag
