@@ -37,6 +37,10 @@ type Load struct {
 	Clients              float64 // C, the closed loop's concurrency
 	Requests             float64 // requests the frame counts, at least Clients
 	PromptMean, PromptSD float64
+	// Cached is the prompt tokens an engine holds from an earlier request (a prefix hit) on top of PromptMean, the tokens it
+	// prefills: a chunk is priced at the context of the whole prompt, which starts at the hit, and a decoding request holds
+	// the whole prompt.
+	Cached               float64
 	OutputMean, OutputSD float64
 	TokenBudget          float64 // B, the scheduler's token budget per step
 	MaxSeqs              float64 // N, the scheduler's bound on running requests
@@ -196,14 +200,14 @@ func (l Load) budget(m float64) float64 {
 
 // times prices the decode-only and the chunk-carrying step at decode batch m.
 func (l Load) times(p Pricer, m float64) (dec, mix, c, passes float64) {
-	ctx := l.PromptMean + l.OutputMean/2
+	ctx := l.PromptMean + l.Cached + l.OutputMean/2
 	c, passes = l.chunk(m)
 	d := StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx}
 	dec = p.Seconds(d)
 	if l.NoMix {
 		d = StepShape{}
 	}
-	d.NPre, d.PreTokens, d.PreCtxSum = 1, c, c*(l.PromptMean/2)
+	d.NPre, d.PreTokens, d.PreCtxSum = 1, c, c*(l.PromptMean/2+l.Cached)
 	mix = p.Seconds(d)
 	return dec, mix, c, passes
 }
@@ -214,7 +218,7 @@ func (l Load) runningBound(s Summary) float64 {
 	if s.Given && s.Running > 0 {
 		return math.Min(s.Running, l.Clients)
 	}
-	return math.Min(math.Min(l.MaxSeqs, l.TokenBudget), l.KVTokens/(l.PromptMean+l.OutputMean/2))
+	return math.Min(math.Min(l.MaxSeqs, l.TokenBudget), l.KVTokens/(l.PromptMean+l.Cached+l.OutputMean/2))
 }
 
 func (l Load) admissionService() float64 {
@@ -412,11 +416,11 @@ func (l Load) promptRate(p Pricer, m, k float64) float64 {
 	}
 	tokens := math.Min(k*each, left)
 	prompts := math.Max(1, math.Ceil(tokens/each-1e-9))
-	ctx := l.PromptMean + l.OutputMean/2
+	ctx := l.PromptMean + l.Cached + l.OutputMean/2
 	shape := StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx,
-		NPre: prompts, PreTokens: tokens, PreCtxSum: tokens * (l.PromptMean / 2)}
+		NPre: prompts, PreTokens: tokens, PreCtxSum: tokens * (l.PromptMean/2 + l.Cached)}
 	if l.NoMix {
-		shape = StepShape{NPre: prompts, PreTokens: tokens, PreCtxSum: tokens * (l.PromptMean / 2)}
+		shape = StepShape{NPre: prompts, PreTokens: tokens, PreCtxSum: tokens * (l.PromptMean/2 + l.Cached)}
 	}
 	step := p.Seconds(shape)
 	return tokens / l.PromptMean / step

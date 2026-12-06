@@ -86,3 +86,9 @@ func (e *Engine) ClosedFormRefusal(l engine.ClosedLoad) string {
 }
 
 var _ engine.ClosedFormRefusal = (*Engine)(nil)
+
+// PrefixCaching implements engine.PrefixCaching: the radix cache keeps the prompts of finished requests. The scheduler builds no
+// other tree cache (sched.New refuses it), so it is on whenever the engine is built.
+func (e *Engine) PrefixCaching() bool { return e.cfg.TreeCache == "UnifiedRadixCache" }
+
+var _ engine.PrefixCaching = (*Engine)(nil)

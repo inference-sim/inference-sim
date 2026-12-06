@@ -240,3 +240,10 @@ type ShapePriced interface {
 type ClosedFormRefusal interface {
 	ClosedFormRefusal(l ClosedLoad) string
 }
+
+// PrefixCaching is implemented by an engine that states whether it keeps the KV of a finished request's prompt for a later
+// request with the same prefix, from its resolved configuration (the flag a run reads): a repeated prompt then prefills only what
+// the cache does not hold. An engine that does not state it is not asked to price a prefix hit.
+type PrefixCaching interface {
+	PrefixCaching() bool
+}

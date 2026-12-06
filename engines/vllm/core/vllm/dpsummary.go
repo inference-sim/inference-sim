@@ -146,3 +146,8 @@ func allEqual(v []int) bool {
 	}
 	return len(v) > 0
 }
+
+// PrefixCaching implements engine.PrefixCaching: every rank is built from one configuration.
+func (g *DPGroup) PrefixCaching() bool { return g.ranks[0].e.prefixCaching() }
+
+var _ engine.PrefixCaching = (*DPGroup)(nil)

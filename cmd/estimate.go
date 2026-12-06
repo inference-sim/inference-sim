@@ -24,6 +24,8 @@ import (
 	"os"
 	"reflect"
 	"runtime/debug"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -103,6 +105,9 @@ type reducedWorkload struct {
 	generated int
 	// warm is the closed loop of a warm-up phase that drains before the measured one, nil for none.
 	warm *warmPhase
+	// reps are the passes after the first of a trace that repeats its warm-up and measured phases (the client's repetitions on one
+	// server): each sends the same prompts, which the first pass left in the engine's prefix cache.
+	reps []repPass
 	// open is the arrival side of an open loop (clients is then 1 and means nothing), nil for a closed loop.
 	open *openArrivals
 	// deadline is the shortest time a trace's request has from its arrival to its deadline, seconds; 0 for none.
@@ -111,7 +116,18 @@ type reducedWorkload struct {
 
 // warmPhase is a warm-up phase of a trace: copies of one request sent under a gate of clients,
 // whose prompt the engine already holds in its prefix cache, so each costs its decode steps.
-type warmPhase struct{ clients, requests, output int }
+type warmPhase struct{ clients, requests, output, prompt int } // prompt is the length of the request they copy
+
+// repPass is a later pass of a trace that repeats: the copies of its warm-up phase and the lengths of the prompts it sends again.
+type repPass struct {
+	warmRequests, warmOutput int
+	prompts                  []int
+}
+
+type repPassRaw = struct {
+	warmRequests, warmOutput int
+	prompts, outs            []int
+}
 
 // setLaws fills the length statistics from the two laws.
 func (w *reducedWorkload) setLaws(prompt, output workload.LengthLaw) {
@@ -343,7 +359,19 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 	last := ""
 	if len(phases) > 0 {
 		last = phases[len(phases)-1].Name
-		if len(phases) > 2 || phases[len(phases)-1].Concurrency <= 0 || phases[len(phases)-1].Start == "at" {
+		if len(phases) > 2 {
+			// The same warm-up and gated measured phase, repeated on one server.
+			if len(phases)%2 != 0 {
+				return nil, "a trace of phases that are not a warm-up and a gated measured phase"
+			}
+			for i, ph := range phases {
+				if ph.Concurrency != phases[1].Concurrency || (i > 0 && ph.Start != "after_drain") {
+					return nil, "a trace of phases that are not a warm-up and a gated measured phase"
+				}
+			}
+			last = phases[1].Name
+		}
+		if phases[len(phases)-1].Concurrency <= 0 || phases[len(phases)-1].Start == "at" {
 			return nil, "a trace of phases that are not a warm-up and a gated measured phase"
 		}
 		w.clients = phases[len(phases)-1].Concurrency
@@ -389,7 +417,19 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 		return nil, "a session mode the reduced form does not model"
 	}
 	var ins, outs, warmOuts []int
+	warmPrompt := 0
 	prefixed := 0
+	phaseIndex := map[string]int{}
+	for i, ph := range phases {
+		phaseIndex[ph.Name] = i
+	}
+	groups := map[string]int{} // the requests of the measured phase in each prefix group
+	for _, r := range tr.Records {
+		if string(r.Phase) == last && r.PrefixGroup != "" {
+			groups[r.PrefixGroup]++
+		}
+	}
+	repPasses := make([]repPassRaw, max(len(phases)/2-1, 0))
 	for _, r := range tr.Records {
 		switch {
 		case !rounds && (r.RoundIndex > 0 || r.ThinkTimeUs != nil && *r.ThinkTimeUs > 0):
@@ -399,14 +439,37 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 		case r.TextTokens+r.ImageTokens+r.AudioTokens+r.VideoTokens > 0 && r.TextTokens != r.InputTokens:
 			return nil, "multimodal requests"
 		}
+		if k := phaseIndex[string(r.Phase)]; k >= 2 {
+			pass := &repPasses[k/2-1]
+			if k%2 == 0 { // the copies of the warm-up
+				if r.InputTokens != 0 || r.PrefixGroup == "" {
+					return nil, "a warm-up phase that is not copies of a cached request"
+				}
+				pass.warmRequests++
+				pass.warmOutput = r.OutputTokens
+			} else { // the prompts of the first pass, sent again with their whole length as a prefix
+				if r.InputTokens != 0 || r.PrefixLength <= 0 || r.OutputTokens < 1 {
+					return nil, "a repeated pass that is not the first pass's prompts as prefixes"
+				}
+				pass.prompts = append(pass.prompts, r.PrefixLength)
+				pass.outs = append(pass.outs, max(r.OutputTokens, 1))
+			}
+			continue
+		}
 		if string(r.Phase) != last {
 			if r.InputTokens != 0 || r.PrefixGroup == "" {
 				return nil, "a warm-up phase that is not copies of a cached request"
 			}
 			warmOuts = append(warmOuts, r.OutputTokens)
+			warmPrompt = r.PrefixLength
 			continue
 		}
-		if r.PrefixGroup != "" {
+		// A request sent as its whole prompt held in a prefix group of its own (a benchmark client's repeated prompt, cold in this
+		// phase) is that prompt; only a group that several requests share is a shared prefix.
+		size := r.InputTokens
+		if r.InputTokens == 0 && r.PrefixLength > 0 && groups[r.PrefixGroup] <= 1 {
+			size = r.PrefixLength
+		} else if r.PrefixGroup != "" {
 			prefixed++
 		}
 		if r.DeadlineUs > 0 { // the shortest time a request has before its deadline
@@ -414,7 +477,7 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 				w.deadline = d
 			}
 		}
-		ins = append(ins, max(r.InputTokens, 1))
+		ins = append(ins, max(size, 1))
 		outs = append(outs, max(r.OutputTokens, 1))
 	}
 	if len(ins) == 0 {
@@ -435,7 +498,22 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 				return nil, "a warm-up phase of different requests"
 			}
 		}
-		w.warm = &warmPhase{clients: w.clients, requests: len(warmOuts), output: o}
+		w.warm = &warmPhase{clients: w.clients, requests: len(warmOuts), output: o, prompt: warmPrompt}
+	}
+	for _, rp := range repPasses {
+		a, b := append([]int(nil), rp.prompts...), append([]int(nil), ins...)
+		oa, ob := append([]int(nil), rp.outs...), append([]int(nil), outs...)
+		sort.Ints(a)
+		sort.Ints(b)
+		sort.Ints(oa)
+		sort.Ints(ob)
+		if !slices.Equal(a, b) || !slices.Equal(oa, ob) {
+			return nil, "a repeated pass of requests that are not the first pass's"
+		}
+		if rp.warmRequests != len(warmOuts) || (len(warmOuts) > 0 && rp.warmOutput != warmOuts[0]) {
+			return nil, "a repeated pass whose warm-up is not the first pass's"
+		}
+		w.reps = append(w.reps, repPass{warmRequests: rp.warmRequests, warmOutput: rp.warmOutput, prompts: rp.prompts})
 	}
 	w.setLaws(workload.LawOfSamples(ins), workload.LawOfSamples(outs))
 	return w, ""
@@ -498,6 +576,17 @@ type reducedAnswer struct {
 	calls   func() int // the prices asked for
 	// start is when the measured phase begins, after a warm-up that drains before it.
 	start float64
+	// passes are the phases of a trace that repeats, in order, each with its requests and means; the Result pools them as run does
+	// (only the first warm-up is left out of the window), and the evaluator states each pass's own.
+	passes []passStat
+}
+
+// passStat is one phase of a repeating trace.
+type passStat struct {
+	name                string
+	n                   int
+	ttft, tpot, seconds float64
+	cached              float64 // the prompt tokens the phase finds in the prefix cache
 }
 
 // reduceEngine reads the pool's plan and host facts from the adopted engine, asks the engine for
@@ -577,6 +666,12 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	}
 	logrus.Infof("estimate: engine summary %+v for %d clients (host delays: gateway %d us, host demand %v, token %d us, completion %d us)",
 		sum, w.clients, d.router.GatewayLatencyUs, h.Total(), hf.OutputTokenProcessingTime, hf.PostDecodeFixedOverhead)
+	// A measured summary of a loop that no bound holds back reads a little below its clients: the clients in transit
+	// between a request's end and its next arrival are in neither count. With almost every client in the engine and
+	// next to none waiting, nothing bounds the loop, and it runs all its clients.
+	if !sum.ClosedForm && sum.PreemptionsPer == 0 && sum.Waiting <= 0.1*sum.Running && sum.Running+sum.Waiting >= 0.95*float64(w.clients) && sum.Running < float64(w.clients) {
+		sum.Running = float64(w.clients)
+	}
 	ld.Timeout = float64(requestTimeoutSecs)
 	ld.Identical = !abl.noSummary && w.open == nil && w.promptSD == 0 && w.outputSD == 0 && sum.PreemptionsPer == 0
 	ld.Lockstep = ld.Identical && sum.Running >= float64(w.clients)*0.95
@@ -686,12 +781,23 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		return nil, "a step the engine refused to price: " + err.Error()
 	}
 	a := &reducedAnswer{w: w, load: ld, summary: sum, res: res, priced: priced, calls: calls}
+	cachingOn := false
+	if w.warm != nil {
+		pc, ok := drv.Engine().(engine.PrefixCaching)
+		if !ok {
+			return nil, "an engine that does not state whether it keeps prompts for a later request"
+		}
+		cachingOn = pc.PrefixCaching()
+	}
 	if wp := w.warm; wp != nil {
 		// The warm-up copies hold their prompt in the prefix cache: a one-token prefill and the
 		// request's decode steps. The measured phase starts when it drains.
 		wl := ld
 		wl.Clients, wl.Requests = float64(wp.clients), float64(max(wp.requests, wp.clients))
 		wl.PromptMean, wl.PromptSD, wl.OutputMean, wl.OutputSD = 1, 0, float64(wp.output), 0
+		if !cachingOn { // the engine keeps no prompt: each copy prefills the whole request
+			wl.PromptMean = float64(max(wp.prompt, 1))
+		}
 		wl.Lockstep = false
 		wr, err := estimate.Solve(wl, p, estimate.Summary{})
 		if err != nil {
@@ -699,7 +805,67 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		}
 		a.start = wr.Duration
 	}
+	if len(w.reps) > 0 {
+		if why := d.repeatPasses(a, w, ld, p, sum, inst.TotalKvCapacityTokens(), int(drv.Snapshot().KVBlockSize), cachingOn); why != "" {
+			return nil, why
+		}
+	}
 	return a, ""
+}
+
+// repeatPasses solves the passes after the first of a trace that repeats: each warm-up is cached copies of one request, and each
+// measured phase sends the first pass's prompts again, which the first pass left in the prefix cache when the pool held them (a
+// pool that cannot hold them all evicts each before it comes round again in the order they were sent: no hit). A hit is the whole
+// blocks of the prompt less its last token, which the engine always computes.
+func (d deployFacts) repeatPasses(a *reducedAnswer, w *reducedWorkload, ld estimate.Load, p estimate.Pricer, sum engine.ScheduleSummary, kvTokens int64, block int, cachingOn bool) string {
+	first := passStat{name: "main", n: w.requests, ttft: a.res.TTFTMean, tpot: a.res.TPOTMean, seconds: a.res.Duration}
+	a.passes = []passStat{first}
+	held := cachingOn && float64(w.requests)*w.promptMean+float64(w.clients)*(w.promptMean+w.outMean) <= float64(kvTokens)
+	hit := 0.0
+	if held && block > 0 {
+		hit = math.Floor((w.promptMean-1)/float64(block)) * float64(block)
+	}
+	for i, rp := range w.reps {
+		sfx := strconv.Itoa(i + 2)
+		if rp.warmRequests > 0 && w.warm != nil {
+			wl := ld
+			wl.Clients, wl.Requests = float64(w.warm.clients), float64(max(rp.warmRequests, w.warm.clients))
+			wl.PromptMean, wl.PromptSD, wl.OutputMean, wl.OutputSD = 1, 0, float64(rp.warmOutput), 0
+			if !cachingOn {
+				wl.PromptMean = float64(max(w.warm.prompt, 1))
+			}
+			wl.Lockstep, wl.Identical = false, false
+			wr, err := estimate.Solve(wl, p, estimate.Summary{})
+			if err != nil {
+				return "a warm-up phase the reduced form refuses: " + err.Error()
+			}
+			a.passes = append(a.passes, passStat{name: "warmup" + sfx, n: rp.warmRequests, ttft: wr.TTFTMean, tpot: wr.TPOTMean, seconds: wr.Duration})
+		}
+		pl := ld
+		if hit > 0 {
+			pl.Cached, pl.PromptMean = hit, math.Max(w.promptMean-hit, 1)
+		}
+		r, err := estimate.Solve(pl, p, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: !ablationsOfEnv().noSummary})
+		if err != nil {
+			return "a repeated pass the reduced form refuses: " + err.Error()
+		}
+		a.passes = append(a.passes, passStat{name: "main" + sfx, n: w.requests, ttft: r.TTFTMean, tpot: r.TPOTMean, seconds: r.Duration, cached: hit})
+		if r.TTFTP90 > a.res.TTFTP90 {
+			a.res.TTFTP90, a.res.TTFTP95, a.res.TTFTP99 = r.TTFTP90, r.TTFTP95, r.TTFTP99
+		}
+		a.res.TPOTP90 = math.Max(a.res.TPOTP90, r.TPOTP90)
+	}
+	// The Result pools the phases after the first warm-up, request by request.
+	n, ttft, tpot, secs := 0.0, 0.0, 0.0, 0.0
+	for _, ps := range a.passes {
+		n += float64(ps.n)
+		ttft += float64(ps.n) * ps.ttft
+		tpot += float64(ps.n) * ps.tpot
+		secs += ps.seconds
+	}
+	a.res.TTFTMean, a.res.TPOTMean, a.res.Duration = ttft/n, tpot/n, secs
+	a.res.Served = int(n)
+	return ""
 }
 
 // kernelErr gives the kernel pricer the Err of every pricer: the kernel refuses no step.
@@ -795,13 +961,31 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 		stats["warmup_requests"] = float64(w.warm.requests)
 		regime += ", after a warm-up phase of cached copies of one request"
 	}
+	pooledNote := ""
+	if len(a.passes) > 0 {
+		// Each phase's own means, in seconds, so that a pass statistic (the median of the passes' means) can be read from the
+		// Result; the pooled figures above are the Result's own, which pool every request after the first warm-up.
+		var mt, mp []float64
+		for _, ps := range a.passes {
+			stats["phase_"+ps.name+"_requests"], stats["phase_"+ps.name+"_ttft_mean_s"], stats["phase_"+ps.name+"_tpot_mean_s"] = float64(ps.n), ps.ttft, ps.tpot
+			if strings.HasPrefix(ps.name, "main") {
+				stats["phase_"+ps.name+"_cached_tokens"] = ps.cached
+				mt, mp = append(mt, ps.ttft), append(mp, ps.tpot)
+			}
+		}
+		sort.Float64s(mt)
+		sort.Float64s(mp)
+		stats["pass_count"], stats["pass_median_ttft_mean_s"], stats["pass_median_tpot_mean_s"] = float64(len(mt)), mt[len(mt)/2], mp[len(mp)/2]
+		regime += fmt.Sprintf(", over %d passes of the same prompts", len(mt))
+		pooledNote = "; the pooled TTFT, TPOT and their percentiles above the mean are the largest pass's, not the mixture's (the mixture's tail cannot be recovered from the passes' summaries); the pooled means and the median of the pass means are the form's own"
+	}
 	res.Window.Requests = n
 	lq := a.load.WaitingQueue(r, float64(w.clients))
 	kvInUse := math.Min(a.summary.Running, float64(w.clients)) * (w.promptMean + 0.5*w.outMean)
 	kvInUse = math.Min(kvInUse, a.load.KVTokens)
 	res.Evaluator = &result.Evaluator{Command: "estimate", Form: result.FormReduced, Regime: regime,
 		Path: "the reduced queueing form of the pool (sim/estimate), priced by the pool's kernel; the engine's schedule summary " +
-			summaryKind(a) + cohortNote(a.res) + ablationNote(),
+			summaryKind(a) + cohortNote(a.res) + ablationNote() + pooledNote,
 		Statistics: stats,
 		Summary: batchSummary(a, map[string]float64{"running": a.summary.Running, "waiting": a.summary.Waiting,
 			"preemptions_per_request": a.summary.PreemptionsPer,

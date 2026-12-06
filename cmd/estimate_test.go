@@ -211,7 +211,6 @@ func TestEstimateAnswersAnUnmodelledRegimeByTheTimedForm(t *testing.T) {
 		args []string
 	}{
 		{"two instances behind the router", estClosedLoop(4, "--num-instances", "2")},
-		{"an open loop", append([]string{"--scenario", estDenseScenario, "--rate", "20", "--num-requests", "24"}, strings.Fields(estFixedLengths)...)},
 		{"a disaggregated prefill and decode pair", []string{"--scenarios", "../examplescenarios", "--scenario", "glm-5-h200-3p1d-ib.yaml", "--concurrency", "4", "--num-requests", "16",
 			"--prompt-tokens=512", "--prompt-tokens-stdev=0", "--prompt-tokens-min=512", "--prompt-tokens-max=512", "--output-tokens=32", "--output-tokens-stdev=0", "--output-tokens-min=32", "--output-tokens-max=32"}},
 	} {
@@ -845,6 +844,94 @@ func TestEstimateAnswersADataParallelGroupOfManyClientsPerRankByTheReducedForm(t
 	for _, id := range []string{"tpot_mean_ms", "output_tok_s"} {
 		if a, b := estFigure(t, run, id), estFigure(t, est, id); math.Abs(b/a-1) > 0.05 {
 			t.Errorf("%s: estimate %.4g, run %.4g (%+.1f percent, more than 5 percent apart)", id, b, a, 100*(b/a-1))
+		}
+	}
+}
+
+// writeRepeatedTrace writes a benchmark client's three passes on one server: each a warm-up of copies of request 0 and a measured
+// phase of the same n prompts, every pass sending each prompt as a prefix group of its own, so the first pass computes what the later ones find.
+func writeRepeatedTrace(t *testing.T, conc, n int) (header, data string) {
+	t.Helper()
+	dir := t.TempDir()
+	cols := "request_id,client_id,tenant_id,slo_class,session_id,round_index,prefix_group,prefix_length,streaming,input_tokens,output_tokens," +
+		"text_tokens,image_tokens,audio_tokens,video_tokens,reason_ratio,model,deadline_us,arrival_time_us,first_chunk_time_us,last_chunk_time_us,status,think_time_us,phase\n"
+	var b strings.Builder
+	b.WriteString(cols)
+	id := 0
+	row := func(session, group string, plen, in int, phase string) {
+		fmt.Fprintf(&b, "%d,bench,,,%s,0,%s,%d,true,%d,64,0,0,0,0,0,,0,0,0,0,ok,,%s\n", id, session, group, plen, in, phase)
+		id++
+	}
+	const prompt = 2048
+	h := "trace_version: 4\ntime_unit: microseconds\nmode: generated\nphases:\n"
+	for pass := 0; pass < 3; pass++ {
+		sfx, start := "", "    start: after_drain\n"
+		if pass > 0 {
+			sfx = fmt.Sprint(pass + 1)
+		} else {
+			start = ""
+		}
+		h += fmt.Sprintf("  - name: warmup%s\n%s    concurrency: %d\n  - name: main%s\n    start: after_drain\n    concurrency: %d\n", sfx, start, conc, sfx, conc)
+		for j := 0; j < conc; j++ {
+			row(fmt.Sprintf("warmup%s-%d", sfx, j), "request-0-prompt", prompt, 0, "warmup"+sfx)
+		}
+		for i := 0; i < n; i++ {
+			row(fmt.Sprintf("main%s-%d", sfx, i), fmt.Sprintf("prompt-%d", i), prompt, 0, "main"+sfx) // every pass names the prompt it sends
+		}
+	}
+	header, data = dir+"/t.yaml", dir+"/t.csv"
+	if err := os.WriteFile(header, []byte(h), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(data, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return header, data
+}
+
+// A trace that repeats its passes on one server is answered by the reduced form, which prices the later passes as prefix hits when
+// the engine caches prompts and as the first pass's cold prompts when its configuration turns the cache off.
+func TestEstimateRepeatedPassesFollowThePrefixCacheTheEngineHas(t *testing.T) {
+	h, d := writeRepeatedTrace(t, 8, 64)
+	base := []string{"--trace-header", h, "--trace-data", d, "--session-mode", "fixed"}
+	src, err := os.ReadFile("../examplescenarios/" + estDenseScenario)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const at = "      block_size: 16\n"
+	if !strings.Contains(string(src), at) {
+		t.Fatalf("the scenario has no %q to edit", at)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/"+estDenseScenario, []byte(strings.Replace(string(src), at, at+"      enable_prefix_caching: false\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		hit  bool
+	}{
+		{"caching on", append([]string{"--scenario", estDenseScenario}, base...), true},
+		{"caching off", append([]string{"--scenarios", dir, "--scenario", estDenseScenario}, base...), false},
+	} {
+		est, rep := legResult(t, "estimate", tc.args), legResult(t, "replay", tc.args)
+		ev := est.Evaluator
+		if ev == nil || ev.Form != result.FormReduced || ev.Statistics["pass_count"] != 3 {
+			t.Fatalf("%s: three passes are answered by the reduced form: %+v", tc.name, ev)
+		}
+		if est.Requests.Generated != rep.Requests.Generated {
+			t.Errorf("%s: estimate counts %d requests, replay %d", tc.name, est.Requests.Generated, rep.Requests.Generated)
+		}
+		cold, again := ev.Statistics["phase_main_ttft_mean_s"], ev.Statistics["phase_main2_ttft_mean_s"]
+		cached := ev.Statistics["phase_main2_cached_tokens"]
+		switch {
+		case tc.hit && !(cached > 0 && again < 0.5*cold):
+			t.Errorf("%s: a held prompt set must be a hit in pass 2 (cached %g tokens, TTFT %g s after %g s)", tc.name, cached, again, cold)
+		case !tc.hit && (cached != 0 || math.Abs(again/cold-1) > 0.05):
+			t.Errorf("%s: with the cache off pass 2 is as cold as pass 1 (cached %g tokens, TTFT %g s after %g s)", tc.name, cached, again, cold)
+		}
+		if a, b := estFigure(t, rep, "ttft_mean_ms"), estFigure(t, est, "ttft_mean_ms"); math.Abs(b/a-1) > 0.30 {
+			t.Errorf("%s: pooled TTFT is %.1f ms by estimate and %.1f ms by replay", tc.name, b, a)
 		}
 	}
 }

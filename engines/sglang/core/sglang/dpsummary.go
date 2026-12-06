@@ -132,3 +132,8 @@ func allEqual(v []int) bool {
 	}
 	return len(v) > 0
 }
+
+// PrefixCaching implements engine.PrefixCaching.
+func (g *DPGroup) PrefixCaching() bool { return g.ranks[0].PrefixCaching() }
+
+var _ engine.PrefixCaching = (*DPGroup)(nil)

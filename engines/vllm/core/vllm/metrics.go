@@ -157,6 +157,11 @@ func (e *Engine) finishStep(b core.Batch, emitted map[string]int, drafts []metri
 // prefixCaching reports whether the scheduler's prefix-cache lookups run.
 func (e *Engine) prefixCaching() bool { return e.s.PrefixCaching() }
 
+// PrefixCaching implements engine.PrefixCaching: enable_prefix_caching as resolved (on unless the configuration turns it off).
+func (e *Engine) PrefixCaching() bool { return e.prefixCaching() }
+
+var _ engine.PrefixCaching = (*Engine)(nil)
+
 // Metrics implements engine.Engine: every series core/metrics keeps, as Prometheus exposes
 // it, grouped into families by name.
 func (e *Engine) Metrics(now engine.Time) engine.Metrics {

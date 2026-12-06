@@ -308,3 +308,38 @@ func TestAPromptCutToAChunkTakesThePassesOfTheChunk(t *testing.T) {
 		t.Fatalf("TTFT with the prompt cut to a quarter chunk is %.2f times the whole prompt's, want about %.0f (%g vs %g)", got, want, b.TTFTMean, a.TTFTMean)
 	}
 }
+
+// ctxPricer charges a step for the context its prompt tokens attend to.
+type ctxPricer struct{ fixed, perCtx float64 }
+
+func (p ctxPricer) Seconds(s StepShape) float64 { return p.fixed + p.perCtx*s.PreCtxSum }
+
+// A prompt that is mostly held in the prefix cache prefills only what is not held, yet its chunk attends to the whole prompt:
+// its time to first token is far below the cold prompt's, and above that of a prompt of the same fresh length with no cache.
+func TestAPrefixHitShortensThePrefillButNotItsContext(t *testing.T) {
+	cold := baseLoad()
+	cold.PromptMean, cold.OutputMean, cold.TokenBudget = 4096, 2, 8192
+	hit := cold
+	hit.PromptMean, hit.Cached = 16, 4080
+	bare := cold
+	bare.PromptMean = 16
+	p := ctxPricer{0.01, 1e-6}
+	rc, err := Solve(cold, p, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rh, err := Solve(hit, p, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rb, err := Solve(bare, p, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !(rh.TTFTMean < 0.7*rc.TTFTMean) {
+		t.Errorf("a hit of 4080 of 4096 tokens: TTFT %g, the cold prompt's %g", rh.TTFTMean, rc.TTFTMean)
+	}
+	if !(rh.TTFTMean > rb.TTFTMean) {
+		t.Errorf("the hit chunk attends to the cached context: TTFT %g, a bare 16-token prompt's %g", rh.TTFTMean, rb.TTFTMean)
+	}
+}
