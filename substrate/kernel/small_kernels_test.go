@@ -9,7 +9,7 @@ import (
 
 // The engine's count of small-kernel passes is whole: the layer's own elementwise nodes carry their share and the rest is added, in
 // a step with prefill tokens and in no other. The head prices the residual norms and the shared-expert nodes of Qwen3.5 at about
-// 2.8 passes over the hidden state a token and layer (logged), not the engine's 19, so the term adds the difference.
+// 5.1 passes over the hidden state a token and layer (logged, measured from the step), not the engine's 19, so the term adds the difference.
 func TestTheSmallKernelPassesAreTheEnginesWholeCountLessWhatTheGraphPrices(t *testing.T) {
 	d, err := load.Embedded()
 	if err != nil {

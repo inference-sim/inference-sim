@@ -12,7 +12,7 @@ global:
   weight_dtype: bf16
   architecture: Qwen3_5MoeForConditionalGeneration
   quant_method: modelopt_mixed
-  small_kernel_passes: {sglang: 18, vllm: 16}
+  small_kernel_passes: {sglang: 18, vllm: 18}
 layer_kinds:
 - id: gdn_moe
   nodes:
