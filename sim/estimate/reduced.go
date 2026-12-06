@@ -416,7 +416,8 @@ const packCap = 32
 // turn, so a step carries min(k prompts, budget left) prompt tokens, priced as such a step.
 // With a budget below one prompt it is the one-prompt-a-step rate, chunk by chunk.
 func (l Load) promptRate(p Pricer, m, k float64) float64 {
-	k = math.Max(1, math.Min(math.Round(k), packCap))
+	// No more prompts wait than the loop has clients: past them the rate is that of all of them waiting.
+	k = math.Max(1, math.Min(math.Min(math.Round(k), packCap), math.Round(l.Clients)))
 	left := l.budget(m)
 	each := l.PromptMean // the tokens one prompt takes in a step
 	if l.MaxChunk >= 1 {
