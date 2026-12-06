@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
@@ -22,8 +23,11 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/load"
 
 	sim "github.com/inference-sim/inference-sim/sim"
+	simworkload "github.com/inference-sim/inference-sim/sim/workload"
 
 	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
+	sglangsched "github.com/inference-sim/inference-sim/engines/sglang/core/sched"
+	coresglang "github.com/inference-sim/inference-sim/engines/sglang/core/sglang"
 	sglanglower "github.com/inference-sim/inference-sim/engines/sglang/lower"
 	sglangrules "github.com/inference-sim/inference-sim/engines/sglang/rules"
 	"github.com/inference-sim/inference-sim/engines/sglang/sglangengine"
@@ -471,4 +475,60 @@ func (e sglangHostDemand) PeerWriteDemand(p plan.PoolPlan, t engine.Transfer, by
 		return kernel.TransferDemand{}, errHostEnvironment("a peer WRITE outside a disaggregated run")
 	}
 	return sglangPD.peerWriteDemand(e.pool, p, t, bytes)
+}
+
+// sglangPrefixReplay is the SGLang engine's own prefix cache as blis estimate drives it (one request's
+// cache calls at a time, on page keys or, where states sit at any token, on tokens), or false for
+// another engine.
+func sglangPrefixReplay(eng engine.Engine, rend *simworkload.AgentXRenderer) (agxPrefixReplay, bool, error) {
+	e, ok := eng.(interface {
+		PrefixReplay() (*coresglang.PrefixReplay, error)
+	})
+	if !ok {
+		return nil, false, nil
+	}
+	r, err := e.PrefixReplay()
+	if err != nil {
+		return nil, true, err
+	}
+	return &sglangReplay{r: r, rend: rend}, true, nil
+}
+
+type sglangReplay struct {
+	r    *coresglang.PrefixReplay
+	rend *simworkload.AgentXRenderer
+}
+
+func (s *sglangReplay) CanAdmit() bool                        { return s.r.CanAdmit() }
+func (s *sglangReplay) Decode(id string, committed int) error { return s.r.Decode(id, committed) }
+
+func (s *sglangReplay) Admit(id string, shape simworkload.AgentXPromptShape, out int, prev *simworkload.AgentXPrompt) (int, []int64, error) {
+	var keys []int64
+	if u := s.r.PageTokens(); u > 1 {
+		keys = shape.PageKeys(u, 0)
+	} else {
+		keys = s.rend.Tokens(shape, 0, prev)
+	}
+	c, err := s.r.Admit(id, keys, shape.Len(), out)
+	if errors.Is(err, sglangsched.ErrNoRoom) {
+		return 0, nil, errAgxNoRoom
+	}
+	if s.r.PageTokens() > 1 {
+		keys = nil
+	}
+	return c, keys, err
+}
+
+func (s *sglangReplay) Finish(id string, shape simworkload.AgentXPromptShape, out int, keys []int64) error {
+	n := shape.Len()
+	if u := s.r.PageTokens(); u > 1 {
+		return s.r.Finish(id, shape.PageKeys(u, out), n+out)
+	}
+	// The prompt's tokens followed by the output's 1, 2, ...: the prompt is not rendered twice.
+	seq := make([]int64, 0, n+out)
+	seq = append(seq, keys[:n]...)
+	for k := 0; k < out; k++ {
+		seq = append(seq, int64(k+1))
+	}
+	return s.r.Finish(id, seq, n+out)
 }
