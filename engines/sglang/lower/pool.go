@@ -54,6 +54,10 @@ func Args(in PoolInput) (map[string]any, error) {
 	if args == nil {
 		args = map[string]any{}
 	}
+	// SGLang refuses a removed option before it reads the model or the parallelism.
+	if err := config.CheckRemoved(args); err != nil {
+		return nil, err
+	}
 	// The pool's role is the server's disaggregation_mode: llm-d launches a prefill pool with
 	// --disaggregation-mode prefill and a decode pool with decode. A block that states another mode
 	// disagrees with its pool and is refused.
