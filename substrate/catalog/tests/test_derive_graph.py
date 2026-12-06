@@ -6178,7 +6178,8 @@ def test_eagle3_default_capture_layers_follow_the_targets_depth():
 
 
 @pytest.mark.parametrize("edit,why", [
-    ({"draft_vocab_size": 32000}, "draft_vocab_size differs"),
+    ({"draft_vocab_size": 200065}, "outside"),
+    ({"draft_vocab_size": 0}, "outside"),
     ({"num_hidden_layers": 2}, "draft layers"),
     ({"attention_bias": True}, "attention_bias"),
     ({"norm_before_fc": True}, "norm_before_fc"),
@@ -6190,6 +6191,45 @@ def test_eagle3_refuses_what_it_does_not_price(tmp_path, edit, why):
     import derive_graph  # noqa: E402
     with pytest.raises(derive_graph.DeriveError, match=why):
         _derive_raw({**EAGLE3_CFG, **edit}, tmp_path, "minimax-m3-eagle3")
+
+
+def test_eagle3_over_a_reduced_vocabulary_prices_its_own_head(tmp_path):
+    """A drafter that predicts over draft_vocab_size < vocab_size owns an lm_head of that width and reads
+    the target's full-vocabulary embedding; it no longer aliases the target's head."""
+    g = _derive_raw({**EAGLE3_CFG, "draft_vocab_size": 32000}, tmp_path, "minimax-m3-eagle3")
+    head = [n for n in g["speculator"]["head"] if n["role"] == "eagle3_lm_head"][0]
+    assert head["n"] == 32000 and "aliases" not in head
+    assert [n for n in g["speculator"]["embedding"] if n["role"] == "eagle3_embed_tokens"][0]["rows"] == 200064
+    full = _derive_raw(EAGLE3_CFG, tmp_path, "minimax-m3-eagle3")
+    assert [n for n in full["speculator"]["head"] if n["role"] == "eagle3_lm_head"][0]["aliases"] == "head.lm_head"
+
+
+def test_gpt_oss_states_its_token_embedding_at_the_base_width(tmp_path):
+    """gpt-oss stores its token embedding unquantized (bf16 [vocab_size, hidden_size]; the MXFP4
+    block covers the experts only). The graph states the lookup over the whole vocabulary at the
+    base width and the reduction of its rows, so that its EAGLE3 head, which reads the target's
+    table, names a node of this graph. The layers are the MoE handler's, unchanged."""
+    d = ROOT / "models" / "gpt-oss-120b"
+    if not d.is_dir():
+        pytest.skip("gpt-oss-120b is not in the catalog")
+    raw = config_of(d)
+    g = _derive_raw(raw, tmp_path, "gpt-oss-120b")
+    t = text_config(raw)
+    vocab, hidden = int(t["vocab_size"]), int(t["hidden_size"])
+    emb = g.get("embedding") or []
+    assert [(n["op"], n["role"]) for n in emb] == [("Gather", "embed_tokens"), ("AllReduce", "embed_out")]
+    gather = emb[0]
+    assert gather["rows"] == vocab and gather["row_bytes"] == 2 * hidden and gather["shard"] == "rows"
+    assert gather["out_bytes_per_token"] == 2 * hidden and gather["rows_per_token"] == 1
+    # The committed graph is this derivation's, and every alias the catalog's EAGLE3 head names on the
+    # target resolves to a node of it.
+    committed = graph_of(d)
+    assert committed["embedding"] == emb and committed["layer_kinds"] == g["layer_kinds"]
+    head = ROOT / "models" / "eagle3-gpt-oss-120b-bf16"
+    if head.is_dir():
+        roles = {"embedding." + n["role"] for n in emb}
+        aliases = [n["aliases"] for n in graph_of(head)["speculator"]["embedding"] if n.get("aliases")]
+        assert aliases and set(aliases) <= roles
 
 
 def test_eagle3_with_no_capture_layers_and_no_recorded_target_is_refused(tmp_path):

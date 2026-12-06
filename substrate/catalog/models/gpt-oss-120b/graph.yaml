@@ -147,6 +147,16 @@ stack:
   - swa_moe
   - full_moe
   repeat: 18
+embedding:
+- op: Gather
+  role: embed_tokens
+  rows: 201088
+  row_bytes: 5760
+  rows_per_token: 1
+  out_bytes_per_token: 5760
+  shard: rows
+- op: AllReduce
+  role: embed_out
 head:
 - op: Elementwise
   role: final_norm
