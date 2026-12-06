@@ -3,13 +3,18 @@
 package lower
 
 import (
+	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/internal/vendorfacts"
 
+	"github.com/inference-sim/inference-sim/engines/sglang/config"
+	"github.com/inference-sim/inference-sim/engines/sglang/internal/testgz"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
 // SGLang serves Kimi K2.5 (KimiK25ForConditionalGeneration): a DeepSeek-V3 text model with
@@ -70,9 +75,8 @@ func TestKimiK25NamesTheMxint4PriceSubstitutionOnBlackwellOnly(t *testing.T) {
 }
 
 // The int4 fact is the checkpoint's, not the class's: the ModelOpt NVFP4 checkpoints of the same class (kimi-k2.5-nvfp4,
-// kimi-k2.6-nvfp4: bf16 globals with NVFP4 expert nodes) were read as int4 when the fact was keyed on the
-// architecture, which also skipped the mixed-width refusal. They stay refused by that cause until their port
-// lands, and SGLang's predicate on their own config.json says they are not int4.
+// kimi-k2.6-nvfp4: bf16 globals with NVFP4 expert nodes) are not int4 by SGLang's predicate on their own config.json.
+// They are read as what their quantization_config states, ModelOpt with an FP4 algorithm (modelopt_fp4).
 func TestKimiNVFP4CheckpointsAreNotReadAsInt4(t *testing.T) {
 	for _, name := range []string{"kimi-k2.5-nvfp4", "kimi-k2.6-nvfp4"} {
 		k, err := vendorfacts.KimiInt4("../../../substrate/catalog/models", name)
@@ -80,13 +84,40 @@ func TestKimiNVFP4CheckpointsAreNotReadAsInt4(t *testing.T) {
 			t.Fatalf("%s: SGLang's predicate on config.json says int4 %v (%v); the fixture is not an NVFP4 checkpoint", name, k, err)
 		}
 		f, err := ModelFactsOf(catalogGraph(t, name))
-		if f.IsKimiInt4 {
-			t.Errorf("%s: read as a compressed-tensors int4 checkpoint", name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
-		var nl *NotLowered
-		if !errors.As(err, &nl) || !strings.Contains(nl.Name, "nvfp4 weight_dtype on nodes of a bf16 graph") {
-			t.Errorf("%s: err %v, want the mixed-width refusal", name, err)
+		if f.IsKimiInt4 || f.QuantMethod == nil || *f.QuantMethod != "modelopt_fp4" {
+			t.Errorf("%s: int4 %v, quant method %v; want not int4 and modelopt_fp4", name, f.IsKimiInt4, f.QuantMethod)
 		}
+	}
+}
+
+// The facts the lowering reads from the Kimi K2.5 NVFP4 graph are the facts SGLang's ModelConfig derives from the
+// checkpoint (the oracle's model_facts, case kimik25nvfp4-gb300-tp4). The text model's own type (text_config.model_type,
+// deepseek_v3 in this checkpoint, kimi_k2 in the int4 one) is not a graph fact: its one reader, model_boundary_reduction,
+// gives the same answer for both, so it is left out of the comparison.
+func TestKimiK25NVFP4FactsAreTheOracles(t *testing.T) {
+	want := oracleFactsOfCase(t, "kimik25nvfp4-gb300-tp4")
+	got, err := ModelFactsOf(catalogGraph(t, "kimi-k2.5-nvfp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.TextModelType, want.TextModelType = "", ""
+	got.MixedPrecisionMoEQuantAlgos, want.MixedPrecisionMoEQuantAlgos = nil, nil
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("facts %+v\nSGLang derives %+v", got, want)
+	}
+}
+
+// A ModelOpt graph that stores fp8 nodes beside its nvfp4 ones is another ModelOpt algorithm (MIXED_PRECISION or FP8),
+// not modelopt_fp4: it is not read as one.
+func TestAModelOptGraphWithFP8NodesIsNotReadAsNVFP4(t *testing.T) {
+	g := catalogGraph(t, "kimi-k2.5-nvfp4")
+	g.LayerKinds[0].Nodes[1].WeightDType = model.DTypeFP8
+	f, err := ModelFactsOf(g)
+	if err == nil && f.QuantMethod != nil && *f.QuantMethod == "modelopt_fp4" {
+		t.Errorf("a modelopt graph with fp8 nodes read as modelopt_fp4")
 	}
 }
 
@@ -179,4 +210,29 @@ func TestKimiK25NamesTheTowerItDoesNotHold(t *testing.T) {
 	if !noted("kimi-k2.5") || noted("deepseek-r1-0528") {
 		t.Errorf("vision_tower note: kimi-k2.5 %v, deepseek-r1-0528 %v; want true, false", noted("kimi-k2.5"), noted("deepseek-r1-0528"))
 	}
+}
+
+// oracleFactsOfCase is the model_facts the oracle recorded for one named ServerArgs case.
+func oracleFactsOfCase(t *testing.T, name string) config.ModelFacts {
+	t.Helper()
+	b, err := testgz.ReadFile("../config/testdata/serverargs.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d struct {
+		Cases []struct {
+			Name       string            `json:"name"`
+			ModelFacts config.ModelFacts `json:"model_facts"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range d.Cases {
+		if c.Name == name {
+			return c.ModelFacts
+		}
+	}
+	t.Fatalf("the oracle recorded no case %s", name)
+	return config.ModelFacts{}
 }

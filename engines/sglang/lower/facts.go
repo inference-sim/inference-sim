@@ -176,7 +176,14 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	// A compressed-tensors int4 graph states its method (quant_method), so its bf16 attention nodes are the
 	// method's ignore list, not an unread method; the int4 branch below decides whether its layout is one taken.
 	ctInt4 := g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors"
-	if t.fp8Block == nil && !ctInt4 {
+	// A ModelOpt checkpoint whose quantized nodes are all NVFP4 states its method too: its bf16 nodes are the
+	// method's ignore list. SGLang reads its quantization_config as modelopt_fp4 (_parse_modelopt_quant_config).
+	moFP4 := modelOptFP4(g)
+	if moFP4 {
+		m := "modelopt_fp4"
+		f.QuantMethod = &m
+	}
+	if t.fp8Block == nil && !ctInt4 && !moFP4 {
 		var mixed model.DType
 		g.EachNode(func(_ string, n model.Node) {
 			if n.WeightDType != "" && n.WeightDType != g.Global.WeightDType {
@@ -225,6 +232,30 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 func int4Group32(g *model.Graph) bool {
 	s := g.Global.WeightScale
 	return g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors" && s != nil && s.Elements == 32
+}
+
+// modelOptFP4 is _parse_modelopt_quant_config (configs/model_config.py:2107-2138) returning modelopt_fp4 for the
+// checkpoint's own config.json: quant_method modelopt with an FP4 quant_algo. The graph carries both facts:
+// quant_method, which the deriver writes from config.json's quantization_config only (a checkpoint whose
+// method is in hf_quant_config.json alone states none here, and SGLang's model_facts then state none either),
+// and the stored width of every quantized node, which is nvfp4 under quant_algo NVFP4 (bf16, fp16 and fp32
+// nodes are the method's unquantized modules). A ModelOpt graph that
+// also stores fp8 nodes is another algorithm (MIXED_PRECISION or FP8) and is not read as this one.
+func modelOptFP4(g *model.Graph) bool {
+	if g.Global.QuantMethod != "modelopt" || g.Global.WeightDType != model.DTypeBF16 {
+		return false
+	}
+	fp4, other := false, false
+	g.EachNode(func(_ string, n model.Node) {
+		switch n.WeightDType {
+		case "", model.DTypeBF16, model.DTypeFP16, model.DTypeFP32:
+		case model.DTypeNVFP4:
+			fp4 = true
+		default:
+			other = true
+		}
+	})
+	return fp4 && !other
 }
 
 // towerDims is the depth and width of the graph's one priced vision tower: the layers its stack repeats and
