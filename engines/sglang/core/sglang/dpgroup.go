@@ -61,8 +61,10 @@ type DPGroup struct {
 	// DPBudget (data_parallel_controller.py:123-156): the requests and tokens each rank is believed
 	// to hold, read from the ranks' loads at most every budgetRefreshUs and raised by each dispatch.
 	budReqs, budToks []int
-	lastRefresh      engine.Time
-	refreshed        bool
+	// rankPreempted counts the preemptions each rank's scheduler has made.
+	rankPreempted []int
+	lastRefresh   engine.Time
+	refreshed     bool
 
 	inflight []*dpIter
 	nextID   engine.BatchID
@@ -90,7 +92,7 @@ func NewDP(cfg sched.Config, dp int, method string, pricer Pricer, list fields.F
 	if cfg.DisaggregationMode == "prefill" || cfg.DisaggregationMode == "decode" {
 		return nil, fmt.Errorf("sglang: DP attention on a %s node of a disaggregated pair is not modelled", cfg.DisaggregationMode)
 	}
-	g := &DPGroup{pricer: pricer, method: method, rankOf: map[string]int{}, budReqs: make([]int, dp), budToks: make([]int, dp)}
+	g := &DPGroup{pricer: pricer, method: method, rankOf: map[string]int{}, budReqs: make([]int, dp), budToks: make([]int, dp), rankPreempted: make([]int, dp)}
 	for i := 0; i < dp; i++ {
 		e, err := New(cfg, pricer, list)
 		if err != nil {
@@ -206,6 +208,7 @@ func (g *DPGroup) Schedule(now engine.Time) (engine.Batch, error) {
 			return engine.Batch{}, err
 		}
 		out.Preempted = append(out.Preempted, rb.Preempted...)
+		g.rankPreempted[i] += len(rb.Preempted)
 		out.Finished = append(out.Finished, rb.Finished...)
 		for _, f := range rb.Finished {
 			delete(g.rankOf, f.ID)

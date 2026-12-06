@@ -533,7 +533,9 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	}
 	var grid, tok []float64
 	for _, m := range gridOf(maxM, 12) {
-		n, perr := rule.PrefillTokens(m, waiting)
+		// Only the clients that are not decoding can be waiting: with fewer of them than prompts to fill the
+		// budget the budget is what they take (a group's ranks cut each prompt to the rank's own chunk).
+		n, perr := rule.PrefillTokens(m, waiting[:max(min(len(waiting), w.clients-m), 1)])
 		if perr != nil {
 			return nil, "an engine whose prefill rule cannot be read: " + perr.Error()
 		}
