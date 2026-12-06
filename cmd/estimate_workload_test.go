@@ -59,7 +59,9 @@ func TestEstimateAnswersAnOpenLoopByTheReducedForm(t *testing.T) {
 
 // writeSessionTrace writes s sessions of r rounds each, every round recorded at time zero (no round
 // waits after the one before), with absolute prompts.
-func writeSessionTrace(t *testing.T, s, r int) (header, data string) { return writeStaggeredSessionTrace(t, s, r, 0) }
+func writeSessionTrace(t *testing.T, s, r int) (header, data string) {
+	return writeStaggeredSessionTrace(t, s, r, 0)
+}
 
 // writeStaggeredSessionTrace is writeSessionTrace with session i starting at i x stagger microseconds.
 func writeStaggeredSessionTrace(t *testing.T, s, r int, stagger int64) (header, data string) {
