@@ -875,11 +875,13 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		elementwise += k.mlaContextBytes(l, kv[i].perToken, s)
 		gatherBytes, hostSeconds := k.gatherTraffic(l, s)
 		elementwise += gatherBytes
-		// The small kernels of a step with prefill tokens that no other class prices (norms past the two counted,
-		// activation quantisation, gates and their combine, copies and fills), counted per token and layer from the
-		// engine's own code (plan.PrefillSmallKernelPasses): memory-bound passes over the hidden state.
-		if s.prefillTokens > 0 && k.low.PrefillSmallKernelPasses > 0 {
-			elementwise += float64(s.prefillTokens) * k.low.PrefillSmallKernelPasses * float64(k.hiddenSize) * price.ActivationBytes
+		// The small kernels of a step with prefill tokens (norms, activation quantisation, gates and their combine, copies and
+		// fills): the engine's whole count in passes over the hidden state a token and layer (plan.PrefillSmallKernelPasses),
+		// of which the layer's own elementwise nodes already carry their share; the rest is added, memory-bound.
+		if s.prefillTokens > 0 && k.low.PrefillSmallKernelPasses > 0 && tokensF > 0 {
+			engineBytes := float64(s.prefillTokens) * k.low.PrefillSmallKernelPasses * float64(k.hiddenSize) * price.ActivationBytes
+			pricedBytes := (tokensF*l.ElementwiseBytesPerToken/k.tp + tokensF*l.ElementwiseReplicatedBytesPerToken) * float64(s.prefillTokens) / tokensF
+			elementwise += math.Max(engineBytes-pricedBytes, 0)
 		}
 
 		// A recurrent state update, priced by its own measured floor and rate. The cost
@@ -904,7 +906,6 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		// over a second. See recurrentSeconds.
 		if l.RecurrentKind != "" {
 			recurrentSeconds += k.recurrentSeconds(l, s)
-			recurrentSeconds += float64(s.prefillTokens) * k.low.PrefillRecurrentNanos * 1e-9
 		}
 
 		// One layer's KV read. Only charged here when attention has no measured form for

@@ -304,22 +304,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	}
 	p.Cache.Record = record
 	p.Cache.StateElementBytes = cacheDTypeBytes(eng.MambaCacheDType, model.DTypeFP32)
-	// The small kernels of a Qwen3.5 decoder layer in a step with prefill tokens, counted in passes over the hidden
-	// state per token and layer, beyond the four the cost model counts for the two residual norms. vLLM
-	// 0fda86a: the two norms are GemmaRMSNorm.forward_cuda (layernorm.py:176-181), which runs the fused add
-	// rms-norm kernel (csrc/layernorm_kernels.cu:108: reads the input and the residual, writes both), four
-	// passes each, so four beyond the counted ones; the fp8 linears quantise their input with the per-token-group
-	// kernel: about five in all, as in SGLang; the shared expert's gate is folded into the router's GEMM
-	// (moe_runner.py:292-294) and its output is added to the routed output in a separate add (qwen3_next.py:285):
-	// three passes; there is no separate hidden-state copy: 4 + 5 + 3 = 12, plus one for the routing fills and index
-	// puts, 13 beyond the counted four, 17 in all. The count is the one the pinned code gives, not the SGLang trace's.
-	if strings.HasPrefix(g.Name, "qwen3.5") {
-		p.PrefillSmallKernelPasses = 13
-		// The same FLA Triton kernels run in vLLM's GDN path: the SGLang trace's measured time, on h200.
-		if in.Chip != nil && in.Chip.Name == "h200" {
-			p.PrefillRecurrentNanos = 26
-		}
-	}
+	// The engine's count of the small kernels a decoder layer makes a prefill token, in passes over the hidden state, is catalog
+	// data per architecture (global.small_kernel_passes, counted from vLLM 0fda86a's code for the model).
+	p.PrefillSmallKernelPasses = g.Global.SmallKernelPasses["vllm"]
 	out.DefaultCacheRecord = in.Rules.ResolveCacheDType(arch, c.family, lay.TP, "")
 	if s := eng.Speculative; s != nil {
 		out.Drafter = s.DraftModel

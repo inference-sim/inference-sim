@@ -87,14 +87,11 @@ type PoolPlan struct {
 	// word for it, as the engine resolves it (SGLang's dsa_prefill_backend: flashmla_sparse, flashmla_kv,
 	// trtllm, ...). Empty is not stated; the cost model then prices from the cache format and the engine.
 	SparsePrefill string
-	// PrefillSmallKernelPasses is the number of passes over the hidden state, per token and decoder layer, that
-	// the small kernels of a step with prefill tokens make beyond the four the cost model counts for the two
-	// residual norms (norms, activation quantisation, gates and their combine, copies and fills), counted from
-	// the engine's own code for the model's decoder layer. 0 is not counted: the cost model prices four.
+	// PrefillSmallKernelPasses is the engine's whole count of passes over the hidden state, per token and decoder layer, that the
+	// small kernels of a step with prefill tokens make (norms, activation quantisation, gates and their combine, copies and
+	// fills), from the model graph's global.small_kernel_passes for this engine. The cost model prices the part its graph's
+	// elementwise nodes already carry and adds the rest. 0 is not counted: the nodes' bytes are priced and nothing is added.
 	PrefillSmallKernelPasses float64
-	// PrefillRecurrentNanos is the measured time, in nanoseconds per prefill token and recurrent layer, of the
-	// linear-attention chunk kernels beyond what the cost model's recurrent class prices. 0 is none stated.
-	PrefillRecurrentNanos float64
 	// Collectives says which collectives the engine's layers run.
 	Collectives CollectivePlan
 	// Sharding is how the engine divides each node of the pool's model graph across the

@@ -249,25 +249,10 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	// The kernel requires the recurrent state's width stated even for a model with no recurrent
 	// layer (SUB-6); a model with one states it from mamba_ssm_dtype (qwen35.go).
 	p.Cache.StateElementBytes = 4
-	// The small kernels of a Qwen3.5 decoder layer in a step with prefill tokens, counted in passes over the hidden
-	// state per token and layer, beyond the four the cost model counts for the two residual norms. SGLang
-	// c4af57ff: the two norms are fused add-rmsnorm (layernorm.py forward_cuda, flashinfer fused_add_rmsnorm),
-	// four passes each, eight in all, so four beyond the counted ones; four per-token-group fp8 quantisations
-	// (sgl-kernel per_token_group_quant_8bit: three of hidden width at a read, a write and the scales, one of a
-	// narrow input) about five; the shared-expert gate, sigmoid, multiply and add are one fused kernel
-	// (_fused_gate_sigmoid_mul_add_kernel): three; one 128-bit copy of the hidden state a layer: two; fills and
-	// index puts of the MoE routing: one. 4 + 5 + 3 + 2 + 1 = 15 beyond the counted four, 19 in all, against the
-	// 23 passes the kernel inventory of the SGLang CI trace of Qwen3.5-397B-FP8 on h200 measures (22.7 ms
-	// corrected by the measured step, at the 4.0 TB/s those kernels reach).
-	if strings.HasPrefix(g.Name, "qwen3.5") {
-		p.PrefillSmallKernelPasses = 15
-		// The FLA chunk kernels of the gated delta rule (chunk_gated_delta_rule_fwd_kernel_h, kkt_solve,
-		// fwd_o, recompute_w_u): 14.4 ms an 8,192-token step on 45 recurrent layers, of which the cost
-		// model prices 4.4: 26 ns a prefill token and layer more, measured on h200, not derived.
-		if chip != nil && chip.Name == "h200" {
-			p.PrefillRecurrentNanos = 26
-		}
-	}
+	// The engine's count of the small kernels a decoder layer makes a prefill token (norms, quantisation, gates, copies), in
+	// passes over the hidden state, is catalog data per architecture (global.small_kernel_passes, counted from SGLang
+	// c4af57ff's code for the model); the cost model prices what its own graph nodes carry and adds the rest.
+	p.PrefillSmallKernelPasses = g.Global.SmallKernelPasses["sglang"]
 	if hasRecurrent {
 		if err := lowerRecurrent(a, g, &p.Cache, note); err != nil {
 			return nil, err
