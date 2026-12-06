@@ -615,3 +615,111 @@ func TestSGLangDraftingPoolIsNotJudgedByVLLMsMTPRule(t *testing.T) {
 		t.Fatalf("a SGLang scenario is refused by vLLM's rule on MTP for V4.1:\n%s", lastLines(stderr, 3))
 	}
 }
+
+// A GPT-OSS pool runs learned attention sinks on trtllm_mha (B200) or fa3 (H200); neither the backend nor the sink
+// term is what is priced, so the Result names both as machine-readable substitutions on the point, with the backend
+// the engine resolved as the stated value.
+func TestSGLangResultNamesTheSinkAttentionAsSubstitutions(t *testing.T) {
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for scenario, backend := range map[string]string{"gpt-oss-120b-b200-sglang-tp8.yaml": "trtllm_mha", "gpt-oss-120b-h200-sglang-tp8.yaml": "fa3"} {
+		out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", scenario, "--rate", "4", "--num-requests", "4", "--seed", "1")
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", scenario, err, lastLines(stderr, 5))
+		}
+		doc := sglangResult(t, out)
+		reports, _ := doc["reports"].(map[string]any)
+		kern, _ := reports["kernel"].(map[string]any)
+		pool, _ := kern["colocated"].(map[string]any)
+		list, _ := pool["substitutions"].([]any)
+		by := map[string]map[string]any{}
+		for _, s := range list {
+			m := s.(map[string]any)
+			by[fmt.Sprint(m["setting"])] = m
+		}
+		if b := by["attention_backend"]; b == nil || b["stated"] != backend {
+			t.Errorf("%s: the attention backend %s is not a substitution on the Result: %v", scenario, backend, b)
+		}
+		if s := by["attention_sinks"]; s == nil || s["priced"] != "none" {
+			t.Errorf("%s: the sink term is not a substitution on the Result: %v", scenario, s)
+		}
+	}
+}
+
+// GPT-OSS with EAGLE3 and a separate draft checkpoint (lmsys/EAGLE3-gpt-oss-120b-bf16) drafts with that checkpoint's
+// catalog graph: the drafter's weights are resident beside the target's and its passes are priced, so the Result
+// states no unpriced speculator, holds more weight bytes than the plain pool, and at an acceptance length of one (no
+// token gained) a step costs more than the plain pool's.
+func TestSGLangEagle3SeparateDrafterIsPriced(t *testing.T) {
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type point struct {
+		weights, tpot float64
+		unpriced      bool
+	}
+	run := func(scenario string, extra ...string) point {
+		args := append([]string{"run", "--scenarios", dir, "--scenario", scenario, "--rate", "4", "--num-requests", "8", "--seed", "1"}, extra...)
+		out, stderr, err := runKernelCLI(t, args...)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", scenario, err, lastLines(stderr, 5))
+		}
+		doc := sglangResult(t, out)
+		var p point
+		metrics, _ := doc["metrics"].(map[string]any)
+		tpot, _ := metrics["tpot_mean_ms"].(map[string]any)
+		p.tpot, _ = tpot["value"].(float64)
+		reports, _ := doc["reports"].(map[string]any)
+		kern, _ := reports["kernel"].(map[string]any)
+		pool, _ := kern["colocated"].(map[string]any)
+		mem, _ := pool["memory"].(map[string]any)
+		perGPU, _ := mem["per_gpu"].(map[string]any)
+		p.weights, _ = perGPU["weights_bytes"].(float64)
+		list, _ := pool["assumptions"].([]any)
+		for _, a := range list {
+			if m, ok := a.(map[string]any); ok && m["Name"] == "speculator" {
+				p.unpriced = true
+			}
+		}
+		return p
+	}
+	plain := run("gpt-oss-120b-b200-sglang-tp8.yaml")
+	e3 := run("gpt-oss-120b-b200-sglang-eagle3.yaml", "--speculative-acceptance-length", "1.0")
+	if e3.unpriced {
+		t.Error("the EAGLE3 pool states its speculator unpriced: the separate drafter's graph was not grafted")
+	}
+	if !(e3.weights > plain.weights) {
+		t.Errorf("weights per GPU: EAGLE3 %.0f, plain %.0f; the drafter's weights are not resident", e3.weights, plain.weights)
+	}
+	if !(e3.tpot > plain.tpot) {
+		t.Errorf("TPOT at acceptance length 1: EAGLE3 %.3f ms, plain %.3f ms; the draft passes cost nothing", e3.tpot, plain.tpot)
+	}
+}
+
+// An EAGLE3 draft path whose repository names no catalog model is refused by that cause, naming the drafter the
+// path names, before anything is priced: the drafter's graph is what prices its passes.
+func TestSGLangEagle3UnknownDrafterIsRefusedByName(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "testdata", "kernel", "sglang", "gpt-oss-120b-b200-sglang-eagle3.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	body := strings.Replace(string(src), "lmsys/EAGLE3-gpt-oss-120b-bf16", "org/EAGLE3-Unknown-Head", 1)
+	if body == string(src) {
+		t.Fatal("the scenario states no draft path to replace")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "unknown.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "unknown.yaml", "--rate", "4", "--num-requests", "4",
+		"--seed", "1", "--speculative-acceptance-length", "1.0")
+	if err == nil {
+		t.Fatal("a draft path naming no catalog model was run")
+	}
+	if msg := string(stderr); !strings.Contains(msg, "draft model") || !strings.Contains(msg, "eagle3-unknown-head") || !strings.Contains(msg, "is not in the data") {
+		t.Errorf("the refusal does not name the missing drafter: %s", lastLines(stderr, 3))
+	}
+}

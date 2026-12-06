@@ -38,7 +38,7 @@ func TestTheEnginesShardingRulesAreWhatTheGraphsStated(t *testing.T) {
 		if err != nil {
 			continue
 		}
-		if _, ok := archTable[g.Global.Architecture]; !ok {
+		if _, ok := archTable[g.Global.Architecture]; !ok && !drafterArchitectures[g.Global.Architecture] {
 			continue
 		}
 		s := shardingOf(g)

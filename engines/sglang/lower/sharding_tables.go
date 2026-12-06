@@ -53,6 +53,21 @@ var decoderTP = map[string]plan.TPLayout{
 // low-rank down-projections, the compressor and the mHC mixing are replicated, and the layouts the
 // graphs state are held by testdata/graph-sharding/pre-strip.tsv.
 var decoderTPByArch = map[string]map[string]plan.TPLayout{
+	// The EAGLE3 head (LlamaForCausalLMEagle3, models/llama_eagle3.py@c4af57ff) drafts over the target's
+	// tensor-parallel group: its decoder layer is Llama's, tensor-parallel (:46-80), its fc that folds the target's
+	// hidden states is a plain torch Linear, whole on every rank (:163-167), and its lm_head is a vocabulary-parallel
+	// ParallelLMHead over draft_vocab_size (:309-314). Its norms run whole on every rank.
+	"LlamaForCausalLMEagle3": {
+		"Elementwise/eagle3_fc_norm":    "replicated",
+		"Elementwise/eagle3_final_norm": "replicated",
+		"Elementwise/final_norm":        "replicated",
+		"Elementwise/hidden_norm":       "replicated",
+		"Elementwise/input_norm":        "replicated",
+		"Elementwise/post_attn_norm":    "replicated",
+		"GEMM/eagle3_fc":                "replicated",
+		"GEMM/eagle3_lm_head":           "column",
+		"GEMM/lm_head":                  "column",
+	},
 	"DeepseekV4ForCausalLM": {
 		"Elementwise/compressor_compress":             "replicated",
 		"Elementwise/compressor_compress_store":       "replicated",
@@ -163,6 +178,10 @@ var decoderTPByArch = map[string]map[string]plan.TPLayout{
 
 // collectiveEmit is the condition under which each collective exists, by where it sits, whether its layer
 // and the model run routed experts, op and role; collectiveEmitByArch lists the architectures that differ.
+// drafterArchitectures are the architectures of separate drafter checkpoints this lowering shards (their rules are
+// in decoderTPByArch and collectiveEmitByArch); a drafter of another architecture is refused by name.
+var drafterArchitectures = map[string]bool{"LlamaForCausalLMEagle3": true}
+
 var collectiveEmit = map[string]emitCondition{
 	"layer|false|false|AllReduce|attn_out":         "tensor_parallel",
 	"layer|false|false|AllReduce|mlp_out":          "tensor_parallel",
@@ -176,6 +195,20 @@ var collectiveEmit = map[string]emitCondition{
 }
 
 var collectiveEmitByArch = map[string]map[string]emitCondition{
+	// The EAGLE3 head's embedding is a VocabParallelEmbedding (models/llama_eagle3.py:144-148@c4af57ff), its rows
+	// reduced over the tensor-parallel group; as a speculator it reads the target's table.
+	"LlamaForCausalLMEagle3": {
+		"embedding|false|false|AllReduce|embed_out":                   "tensor_parallel",
+		"speculator.embedding|false|false|AllReduce|eagle3_embed_out": "tensor_parallel",
+	},
+	// GptOssForCausalLM builds a VocabParallelEmbedding with use_attn_tp_group=is_dp_attention_enabled()
+	// (models/gpt_oss.py:664-669@c4af57ff): each rank looks up its vocabulary shard and the partial rows are
+	// all-reduced across the attention group, which is the whole tensor-parallel group without attention data
+	// parallelism. The plan's tensor-parallel width is that group's (Args), so the reduction runs where it is wider
+	// than one rank, and the cost model shards the table and sizes the reduction over it.
+	"GptOssForCausalLM": {
+		"embedding|false|true|AllReduce|embed_out": "tensor_parallel",
+	},
 	"DeepseekV4ForCausalLM": {
 		"embedding|false|true|AllReduce|embed_out":                   "tensor_parallel",
 		"head|false|true|AllGather|head_in":                          "sequence_parallel",

@@ -30,7 +30,9 @@ type PoolInput struct {
 	Deployment *deployment.Deployment
 	PoolIndex  int
 	Model      *model.Graph
-	Chip       *hardware.Chip
+	// Draft is the catalog graph of a separate drafter checkpoint (DrafterOf names it), nil for none.
+	Draft *model.Graph
+	Chip  *hardware.Chip
 }
 
 // Args are the pool's ServerArgs as the lowering and the engine both read them: the engine block's
@@ -189,16 +191,26 @@ func Pool(in PoolInput) (*plan.Lowered, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Lower(&res.Args, in.Model, in.Chip)
+	return LowerWithDraft(&res.Args, in.Model, in.Draft, in.Chip)
 }
 
-// Lower is Pool over arguments already resolved.
+// Lower is Pool over arguments already resolved, for a pool with no separate drafter checkpoint.
 func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Lowered, error) {
+	return LowerWithDraft(a, g, nil, chip)
+}
+
+// LowerWithDraft is Lower for a pool whose drafter may be a checkpoint of its own: draft is that checkpoint's
+// catalog graph, which must be the one the arguments name (DrafterOf), or nil when they name none.
+func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.Chip) (*plan.Lowered, error) {
 	if err := check(a); err != nil {
 		return nil, err
 	}
 	out := &plan.Lowered{}
 	p := &out.Plan
+	out.Drafter = DrafterOf(a.SpeculativeAlgorithm, a.SpeculativeDraftModelPath)
+	if err := checkDrafter(g, draft, out.Drafter); err != nil {
+		return nil, err
+	}
 	// The identity of the code that does the host and the launch work (Table DC): the engine-path
 	// coefficients are keyed by it, so a release that changes that code is priced by its own.
 	p.Host = HostPlan(a)
@@ -275,7 +287,8 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	}
 	// Any other attention: the same slot is missing, so the backend SGLang resolves is not what is
 	// priced either. The pool names the backends it resolved, so a result can name the substitution.
-	if a.DsaPrefillBackend == nil && a.DsaDecodeBackend == nil && holdsEngineAttention(g) {
+	// A model with learned attention sinks states its attention backend below, with the sink term it is priced without.
+	if a.DsaPrefillBackend == nil && a.DsaDecodeBackend == nil && holdsEngineAttention(g) && !archTable[g.Global.Architecture].attentionSinks {
 		prefill, decode := AttentionBackends(a)
 		value := prefill
 		if decode != prefill {
@@ -395,6 +408,23 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 				"in a pool that is not KV-bound")
 	}
 
+	// Learned attention sinks (ModelConfig.has_attention_sinks): one logit a head that joins each softmax
+	// denominator, a parameter of num_heads per rank handed to the attention backend (models/gpt_oss.py:430-436,
+	// 498-508@c4af57ff). The backends that take them (trtllm_mha on SM100 and fa3 on SM90, the defaults
+	// _gpt_oss_overrides resolves; any backend model_hook.py:522-546 accepts) run the sink inside the attention
+	// kernel, with no launch of its own. The plan has no attention-backend slot: the substrate prices this
+	// attention from the graph's sliding-window and full attention nodes with the registry's part-wide attention
+	// pair, which no measurement of these kernels with sinks keys. Both are therefore substitutions the pool
+	// states, so every Result names them (as the DSA backends are named above).
+	if archTable[g.Global.Architecture].attentionSinks {
+		backend := "unstated"
+		if a.AttentionBackend != nil {
+			backend = *a.AttentionBackend
+		}
+		override("attention_backend", backend, sinkAttentionPricedAs, sinkAttentionReason)
+		override("attention_sinks", "one learned logit a head in each softmax", "none", sinkTermReason)
+	}
+
 	// The routed experts' kernel (layers/quantization/fp8.py:2962-2972@297e54fd): under
 	// moe_runner_backend auto, a block-fp8 MoE runs Triton's fused_moe unless the DeepEP-family
 	// all-to-all selects DeepGEMM; the all-to-all backends are refused above (config).
@@ -476,7 +506,7 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 					"2048 tokens; the first layer's input norm follows no all-reduce and is counted as fused too")
 		}
 	}
-	runs, err := collectiveRuns(a, g)
+	runs, err := collectiveRuns(a, g, draft)
 	if err != nil {
 		return nil, err
 	}
@@ -485,16 +515,27 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	// Under attention data parallelism the language-model head is still vocabulary-parallel over the whole
 	// tensor-parallel group, not one attention group, unless enable_dp_lm_head moves it onto the groups
 	// (glm4_moe.py:996, deepseek_v2.py:3453@c4af57ff: use_attn_tp_group=get_parallel().enable_dp_lm_head).
-	p.Sharding = nodeLayouts(g, ParallelOf(a).AttnDPEnabled && !a.EnableDpLmHead)
+	p.Sharding = nodeLayouts(g, draft, ParallelOf(a).AttnDPEnabled && !a.EnableDpLmHead)
 	p.Collectives.MoEGroupWidth, p.Collectives.MoEDispatches = moeGroup(a)
-	draft := 1
+	draftWidth := 1
 	if p.Drafts.Chain > 0 {
-		draft = p.Drafts.Chain + 1
+		draftWidth = p.Drafts.Chain + 1
 	}
-	p.Cache.WindowHolds = windowHolds(g, int(p.PageTokens), draft)
+	p.Cache.WindowHolds = windowHolds(g, int(p.PageTokens), draftWidth)
 	p.SparsePrefillHeadPad, p.SparsePrefillGather = sparsePrefillForm(g, chip, p.Cache.Record, a.DsaPrefillBackend)
 	return out, nil
 }
+
+// sinkAttentionPricedAs, sinkAttentionReason and sinkTermReason are the substitutions a pool with learned
+// attention sinks states for its attention backend and its sink term.
+const (
+	sinkAttentionPricedAs = "the part-wide attention pair over the graph's sliding-window and full attention nodes"
+	sinkAttentionReason   = "the plan has no attention-backend slot, so the kernel the backend names is not what is priced: " +
+		"the substrate prices the attention from the graph's windowed and full nodes with the registry's part-wide pair, " +
+		"a transfer from kernels measured without sinks, not a measurement of this backend"
+	sinkTermReason = "the sink adds one logit a head to each softmax denominator inside the attention kernel and launches " +
+		"nothing; the price carries no term for it"
+)
 
 // dsaPricedAs and dsaReason are the substitution a DSA pool states for its attention backends.
 const (
@@ -674,6 +715,12 @@ func mxfp4Experts(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, not
 	}
 	switch g.Global.Architecture {
 	case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
+	case "GptOssForCausalLM":
+		// GPT-OSS builds TopK(top_k, renormalize=True) (models/gpt_oss.py:215-219@c4af57ff); under the
+		// flashinfer_mxfp4 runner the top-k is materialized, not bypassed (layers/moe/topk.py
+		// bind_runner_backend: is_flashinfer_mxfp4 and not is_fp4_experts) and the kernel takes the ids
+		// (_trtllm_mxfp4_moe_runner routing_method_type TopK, moe_runner/flashinfer_trtllm.py:332), so
+		// selection is a launch of its own, as for DeepSeek-V4.
 	default:
 		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on " + g.Global.Architecture + " (its routing is not stated)", Issue: issueLower}
 	}
@@ -746,6 +793,56 @@ func routedExpertsDType(g *model.Graph) model.DType {
 		return ""
 	}
 	return d
+}
+
+// checkDrafter holds a separate drafter's catalog graph to the one the arguments name (DrafterOf): the plan
+// states collectives and layouts for its sections (collectiveRuns, nodeLayouts) as the cost model grafts it. A
+// target that states a speculator of its own beside a separate drafter is refused: which of the two drafts is not
+// modelled here.
+func checkDrafter(g, draft *model.Graph, name string) error {
+	switch {
+	case name == "" && draft == nil:
+		return nil
+	case draft == nil:
+		return fmt.Errorf("the pool drafts with the separate checkpoint %q, whose catalog graph was not given", name)
+	case draft.Name != name:
+		return fmt.Errorf("the pool drafts with %q and the drafter graph given is %q", name, draft.Name)
+	case draft.Speculator == nil:
+		return fmt.Errorf("the drafter %s states no speculator, so its graph does not describe a drafter", draft.Name)
+	case g.Speculator != nil:
+		return &NotLowered{Name: "a separate drafter checkpoint beside the target's own speculator", Issue: issueLower}
+	case !drafterArchitectures[draft.Global.Architecture]:
+		return &NotLowered{Name: "a drafter checkpoint of architecture " + draft.Global.Architecture + " (its sharding is not stated)", Issue: issueLower}
+	}
+	return nil
+}
+
+// DrafterOf names the catalog model whose graph is the pool's drafter: the repository a separate EAGLE3 draft
+// checkpoint's speculative_draft_model_path ends in, lower-cased, which the host hands back to the environment to
+// fetch the graph (the kernel grafts it onto the target as its speculator). SGLang loads that checkpoint as the
+// draft model of its EAGLE3 worker (speculative_hook.py:131-141, models/llama_eagle3.py@c4af57ff). "" is no
+// separate drafter: the pool does not speculate, or its draft ships inside the target (EAGLE, NEXTN), whose graph
+// states it as its own speculator.
+func DrafterOf(algorithm, draftPath *string) string {
+	if algorithm == nil || draftPath == nil || *draftPath == "" || !strings.EqualFold(*algorithm, "EAGLE3") {
+		return ""
+	}
+	return DrafterName(*draftPath)
+}
+
+// DrafterName is the catalog name a draft checkpoint's path names: its last element, lower-cased.
+func DrafterName(draftPath string) string { return strings.ToLower(path.Base(draftPath)) }
+
+// DrafterOfBlock is DrafterOf over a pool's stated engine block, before any resolution: the draft path is
+// never defaulted to a separate checkpoint, so the stated block names the drafter the resolved one does.
+func DrafterOfBlock(in PoolInput) (string, error) {
+	args, err := Args(in)
+	if err != nil {
+		return "", err
+	}
+	alg, _ := args["speculative_algorithm"].(string)
+	dp, _ := args["speculative_draft_model_path"].(string)
+	return DrafterOf(&alg, &dp), nil
 }
 
 // DraftPasses states how the drafter's passes run when the resolved arguments speculate, and

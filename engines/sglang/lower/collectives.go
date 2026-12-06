@@ -41,15 +41,16 @@ func emits(tp, dp int, c emitCondition) (bool, error) {
 
 // collectiveRuns states, for every collective node of the model (its layer kinds, head,
 // embedding and the speculator's embedding and head), whether SGLang runs it. The condition of each
-// is the engine's own rule (sharding.emitCondition).
-func collectiveRuns(a *config.ServerArgs, g *model.Graph) ([]plan.CollectiveRun, error) {
+// is the engine's own rule (sharding.emitCondition). A separate drafter checkpoint (draft, nil for none)
+// joins as the cost model grafts it: its layer kinds under plan.DraftKindPrefix and its speculator as the
+// pool's, each node under the rules of the drafter's own architecture.
+func collectiveRuns(a *config.ServerArgs, g, draft *model.Graph) ([]plan.CollectiveRun, error) {
 	// The attention group's tensor width and the number of groups: with attention data parallelism
 	// tp_size spans every group (ParallelOf).
 	p := ParallelOf(a)
 	tp, dp := max(p.AttnTPSize, 1), max(a.DpSize, p.AttnDPSize, 1)
-	s := shardingOf(g)
 	var runs []plan.CollectiveRun
-	section := func(name, class string, nodes []model.Node) error {
+	err := eachSection(g, draft, func(s sharding, name, class string, nodes []model.Node) error {
 		layerMoE := layerRunsRoutedExperts(nodes)
 		for _, n := range nodes {
 			if !n.Op.Collective() {
@@ -66,34 +67,52 @@ func collectiveRuns(a *config.ServerArgs, g *model.Graph) ([]plan.CollectiveRun,
 			runs = append(runs, plan.CollectiveRun{Section: name, Op: string(n.Op), Role: n.Role, Runs: r})
 		}
 		return nil
-	}
-	for _, lk := range g.LayerKinds {
-		if err := section(plan.LayerSection(lk.ID), "layer", lk.Nodes); err != nil {
-			return nil, err
-		}
-	}
-	parts := []struct {
-		name, class string
-		nodes       []model.Node
-	}{{plan.SectionHead, "head", g.Head}, {plan.SectionEmbedding, "embedding", g.Embedding}}
-	if sp := g.Speculator; sp != nil {
-		parts = append(parts, struct {
-			name, class string
-			nodes       []model.Node
-		}{plan.SectionDraftEmbedding, "speculator.embedding", sp.Embedding}, struct {
-			name, class string
-			nodes       []model.Node
-		}{plan.SectionDraftHead, "speculator.head", sp.Head}, struct {
-			name, class string
-			nodes       []model.Node
-		}{plan.SectionDraftSeqHead, "speculator.sequential_head", sp.SequentialHead})
-	}
-	for _, p := range parts {
-		if err := section(p.name, p.class, p.nodes); err != nil {
-			return nil, err
-		}
+	})
+	if err != nil {
+		return nil, err
 	}
 	return runs, nil
+}
+
+// eachSection calls fn for each section of the model as the plan names it, with the sharding rules that hold
+// for it and its class in those rules: the target's layer kinds, head and embedding, then the speculator's
+// embedding and heads. With a separate drafter (draft non-nil) the drafter's layer kinds follow the target's,
+// named under plan.DraftKindPrefix, and its speculator is the pool's, all under the drafter's own rules.
+func eachSection(g, draft *model.Graph, fn func(s sharding, name, class string, nodes []model.Node) error) error {
+	s := shardingOf(g)
+	for _, lk := range g.LayerKinds {
+		if err := fn(s, plan.LayerSection(lk.ID), "layer", lk.Nodes); err != nil {
+			return err
+		}
+	}
+	if err := fn(s, plan.SectionHead, "head", g.Head); err != nil {
+		return err
+	}
+	if err := fn(s, plan.SectionEmbedding, "embedding", g.Embedding); err != nil {
+		return err
+	}
+	sp := g.Speculator
+	if draft != nil {
+		s, sp = shardingOf(draft), draft.Speculator
+		for _, lk := range draft.LayerKinds {
+			if err := fn(s, plan.LayerSection(plan.DraftKindPrefix+lk.ID), "layer", lk.Nodes); err != nil {
+				return err
+			}
+		}
+	}
+	if sp == nil {
+		return nil
+	}
+	for _, part := range []struct {
+		name, class string
+		nodes       []model.Node
+	}{{plan.SectionDraftEmbedding, "speculator.embedding", sp.Embedding}, {plan.SectionDraftHead, "speculator.head", sp.Head},
+		{plan.SectionDraftSeqHead, "speculator.sequential_head", sp.SequentialHead}} {
+		if err := fn(s, part.name, part.class, part.nodes); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // moeGroup states the group an MoE layer's dispatch and combine span, and whether they run. With
@@ -132,10 +151,9 @@ func windowHolds(g *model.Graph, page, draft int) []plan.WindowHold {
 
 // nodeLayouts states how the engine divides each node of the model across the tensor-parallel
 // ranks (sharding.tpLayout), for the nodes it states a layout for.
-func nodeLayouts(g *model.Graph, worldHead bool) []plan.NodeLayout {
-	s := shardingOf(g)
+func nodeLayouts(g, draft *model.Graph, worldHead bool) []plan.NodeLayout {
 	var out []plan.NodeLayout
-	section := func(name string, nodes []model.Node) {
+	_ = eachSection(g, draft, func(s sharding, name, _ string, nodes []model.Node) error {
 		for i, n := range nodes {
 			if n.Op.Collective() {
 				continue
@@ -148,16 +166,7 @@ func nodeLayouts(g *model.Graph, worldHead bool) []plan.NodeLayout {
 				out = append(out, plan.NodeLayout{Section: name, Position: i, Op: string(n.Op), TP: l})
 			}
 		}
-	}
-	for _, lk := range g.LayerKinds {
-		section(plan.LayerSection(lk.ID), lk.Nodes)
-	}
-	section(plan.SectionHead, g.Head)
-	section(plan.SectionEmbedding, g.Embedding)
-	if sp := g.Speculator; sp != nil {
-		section(plan.SectionDraftEmbedding, sp.Embedding)
-		section(plan.SectionDraftHead, sp.Head)
-		section(plan.SectionDraftSeqHead, sp.SequentialHead)
-	}
+		return nil
+	})
 	return out
 }

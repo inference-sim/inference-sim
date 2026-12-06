@@ -68,9 +68,13 @@ func sglangRepos(dir string, data *load.Data) latencykernel.Repos {
 		Rules:         latencykernel.RulesFrom(sglangrules.Lookup),
 		RulesKind:     sglangrules.Kind,
 		RulesVersions: sglangrules.Versions,
-		DraftModel:    func(*deployment.Deployment, int) (string, error) { return "", nil },
+		// A separate EAGLE3 draft checkpoint is a catalog model of its own, which the kernel grafts onto the
+		// target as its speculator; the engine names it from the pool's stated engine block.
+		DraftModel: func(dep *deployment.Deployment, pool int) (string, error) {
+			return sglanglower.DrafterOfBlock(sglanglower.PoolInput{Deployment: dep, PoolIndex: pool})
+		},
 		Lower: func(in latencykernel.Inputs) (*plan.Lowered, error) {
-			return sglanglower.Pool(sglanglower.PoolInput{Deployment: in.Deployment, PoolIndex: in.PoolIndex, Model: in.Model, Chip: in.Chip})
+			return sglanglower.Pool(sglanglower.PoolInput{Deployment: in.Deployment, PoolIndex: in.PoolIndex, Model: in.Model, Draft: in.Draft, Chip: in.Chip})
 		},
 	}
 }
@@ -86,7 +90,7 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	if err != nil {
 		return sglangengine.Pool{}, err
 	}
-	pin := sglanglower.PoolInput{Deployment: in.Deployment, PoolIndex: in.PoolIndex, Model: in.Model, Chip: in.Chip}
+	pin := sglanglower.PoolInput{Deployment: in.Deployment, PoolIndex: in.PoolIndex, Model: in.Model, Draft: in.Draft, Chip: in.Chip}
 	// How a drafter's passes run is the engine's statement, not the catalog's: the pool's lowering
 	// states it in its plan (Drafts.FirstPassRows, PassRequests) and the kernel is told it here, as
 	// the vLLM host does from its settings. A pool that does not speculate states none.
