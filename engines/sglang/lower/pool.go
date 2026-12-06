@@ -374,6 +374,23 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 				"is priced inside that step")
 	}
 
+	// Learned attention sinks (ModelConfig.has_attention_sinks): one logit a head that joins each softmax
+	// denominator, passed to the attention backend (models/gpt_oss.py:430-436, 502-506@c4af57ff). The backends
+	// that take them (trtllm_mha on SM100, fa3 on SM90, the GPT-OSS defaults) run them inside the attention
+	// kernel, with no launch of their own. The plan names no attention kernel; the substrate prices attention
+	// by the graph's sliding-window and full forms from the registry, which were measured on kernels without
+	// sinks, so both the sink term and the backend are a transfer the note names.
+	if archTable[g.Global.Architecture].attentionSinks {
+		backend := "unstated"
+		if a.AttentionBackend != nil {
+			backend = *a.AttentionBackend
+		}
+		note("attention_sinks", backend,
+			"the attention runs SGLang's "+backend+" backend with learned sinks (one logit a head in each softmax, inside the kernel); "+
+				"the plan names no attention kernel and the substrate prices it on the registry's sliding-window and full attention forms, "+
+				"measured on kernels without sinks: a transfer, and the sink term is not priced")
+	}
+
 	// The routed experts' kernel (layers/quantization/fp8.py:2962-2972@297e54fd): under
 	// moe_runner_backend auto, a block-fp8 MoE runs Triton's fused_moe unless the DeepEP-family
 	// all-to-all selects DeepGEMM; the all-to-all backends are refused above (config).

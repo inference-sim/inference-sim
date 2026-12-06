@@ -5,6 +5,7 @@ package lower
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
@@ -50,12 +51,19 @@ func TestGptOssLowersAndResolvesAsSGLangDoes(t *testing.T) {
 	}
 }
 
-// An attention backend GPT-OSS cannot run (no sliding window and sinks) is SGLang's own refusal.
+// An attention backend GPT-OSS cannot run (no sliding window and sinks) is SGLang's own refusal, raised by
+// handle_model_specific_adjustments with its own message (model_hook.py:523-551), not a refusal of the
+// architecture; the backend it resolves by default on the same part is accepted.
 func TestGptOssRefusesAnAttentionBackendWithoutSinks(t *testing.T) {
-	d := pool(t, 8, "context_length: 32768\nattention_backend: flashinfer\n")
-	_, err := Resolve(PoolInput{Deployment: d, Model: catalogGraph(t, "gpt-oss-120b"), Chip: chipFile(t, "h200")})
-	if err == nil {
-		t.Fatal("flashinfer was accepted for GPT-OSS")
+	in := func(block string) PoolInput {
+		return PoolInput{Deployment: pool(t, 8, "context_length: 32768\n"+block), Model: catalogGraph(t, "gpt-oss-120b"), Chip: chipFile(t, "h200")}
+	}
+	if _, err := Resolve(in("")); err != nil {
+		t.Fatalf("GPT-OSS at its default backend: %v", err)
+	}
+	_, err := Resolve(in("attention_backend: flashinfer\n"))
+	if err == nil || !strings.Contains(err.Error(), "GptOssForCausalLM requires one of") || !strings.Contains(err.Error(), "Prefill: flashinfer") {
+		t.Fatalf("flashinfer for GPT-OSS: err %v, want SGLang's backend refusal naming flashinfer", err)
 	}
 }
 
@@ -127,5 +135,30 @@ func TestGptOssEagle3WithASeparateDraftLowers(t *testing.T) {
 		if low.Plan.Drafts.Chain != 3 {
 			t.Errorf("%s: draft chain %d, want 3", chip, low.Plan.Drafts.Chain)
 		}
+	}
+}
+
+// The attention sinks and the backend that runs them are not priced as such: the plan says so in a note on every
+// GPT-OSS pool, naming the backend, so a Result states the transfer. A model without sinks carries no such note.
+func TestGptOssNamesItsSinkAttentionTransfer(t *testing.T) {
+	noteOf := func(graph, chip string) (string, bool) {
+		low, err := Pool(PoolInput{Deployment: pool(t, 8, "context_length: 32768\nmem_fraction_static: 0.85\n"), Model: catalogGraph(t, graph), Chip: chipFile(t, chip)})
+		if err != nil {
+			t.Fatalf("%s on %s: %v", graph, chip, err)
+		}
+		for _, n := range low.Notes {
+			if n.Name == "attention_sinks" {
+				return n.Value, true
+			}
+		}
+		return "", false
+	}
+	for chip, want := range map[string]string{"b200": "trtllm_mha", "h200": "fa3"} {
+		if v, ok := noteOf("gpt-oss-120b", chip); !ok || v != want {
+			t.Errorf("gpt-oss-120b on %s: attention_sinks note %q (present %v), want %q", chip, v, ok, want)
+		}
+	}
+	if _, ok := noteOf("deepseek-r1-0528", "h200"); ok {
+		t.Error("deepseek-r1-0528 states a sink-attention transfer it does not have")
 	}
 }
