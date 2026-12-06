@@ -207,6 +207,11 @@
    "revision": "e1fa7c83283f2e1d5a12cb4adea37c3f829e28f8",
    "licence": "apache-2.0"
   },
+  "gpt-oss-120b": {
+   "repo": "openai/gpt-oss-120b",
+   "revision": "b5c939de8f754692c1647ca79fbf85e8c1e70f8a",
+   "licence": "Apache-2.0"
+  },
   "kimi-k2.5": {
    "repo": "moonshotai/Kimi-K2.5",
    "revision": "4d01dfe0332d63057c186e0b262165819efb6611",
@@ -1938,6 +1943,149 @@
    "model": "yi-34b",
    "chip": "B200",
    "args": {}
+  },
+  {
+   "name": "gptoss-b200-tp8",
+   "model": "gpt-oss-120b",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "chunked_prefill_size": 16384,
+    "page_size": 64,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs"
+   }
+  },
+  {
+   "name": "gptoss-b200-tp8-mem93",
+   "model": "gpt-oss-120b",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "chunked_prefill_size": 16384,
+    "page_size": 64,
+    "mem_fraction_static": 0.93,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs"
+   }
+  },
+  {
+   "name": "gptoss-h200-tp8",
+   "model": "gpt-oss-120b",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "chunked_prefill_size": 8192,
+    "page_size": 1,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs"
+   }
+  },
+  {
+   "name": "gptoss-h200-tp8-mem93",
+   "model": "gpt-oss-120b",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "chunked_prefill_size": 8192,
+    "page_size": 1,
+    "mem_fraction_static": 0.93,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs"
+   }
+  },
+  {
+   "name": "gptoss-h200-tp8-ep8",
+   "model": "gpt-oss-120b",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "ep_size": 8,
+    "page_size": 1,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs"
+   }
+  },
+  {
+   "name": "gptoss-b200-tp8-eagle3",
+   "model": "gpt-oss-120b",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "chunked_prefill_size": 16384,
+    "page_size": 64,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "speculative_algorithm": "EAGLE3",
+    "speculative_draft_model_path": "serverargs-models/eagle3-gpt-oss-120b-bf16",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   }
+  },
+  {
+   "name": "gptoss-b200-tp8-eagle3-mem85",
+   "model": "gpt-oss-120b",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "chunked_prefill_size": 16384,
+    "page_size": 64,
+    "mem_fraction_static": 0.85,
+    "max_running_requests": 48,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "speculative_algorithm": "EAGLE3",
+    "speculative_draft_model_path": "serverargs-models/eagle3-gpt-oss-120b-bf16",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   }
+  },
+  {
+   "name": "gptoss-h200-tp8-eagle3",
+   "model": "gpt-oss-120b",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "chunked_prefill_size": 8192,
+    "page_size": 1,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "speculative_algorithm": "EAGLE3",
+    "speculative_draft_model_path": "serverargs-models/eagle3-gpt-oss-120b-bf16",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   }
+  },
+  {
+   "name": "gptoss-h200-tp8-eagle3-mem85",
+   "model": "gpt-oss-120b",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "chunked_prefill_size": 8192,
+    "page_size": 1,
+    "mem_fraction_static": 0.85,
+    "max_running_requests": 48,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "speculative_algorithm": "EAGLE3",
+    "speculative_draft_model_path": "serverargs-models/eagle3-gpt-oss-120b-bf16",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   }
   },
   {
    "name": "kimik25-h200-tp8",

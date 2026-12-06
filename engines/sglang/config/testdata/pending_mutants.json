@@ -163,28 +163,6 @@
    "issue": "inference-sim/blis-sglang#53"
   },
   {
-   "id": "config/attention.go:mlaBackendPageConstraints:||->&&#2:if (is(a, \"trtllm_mha\") || is(d, \"trtllm_mha\") || is(p, \"trtllm_mha\") || is(sd, \"trtllm_mha\")) && !in(16, 32, 64, 128) {",
-   "needs": {
-    "value": [
-     "attention_backend",
-     "trtllm_mha"
-    ]
-   },
-   "stage": "S17",
-   "issue": "inference-sim/blis-sglang#53"
-  },
-  {
-   "id": "config/attention.go:mlaBackendPageConstraints:||->&&#3:if (is(a, \"trtllm_mha\") || is(d, \"trtllm_mha\") || is(p, \"trtllm_mha\") || is(sd, \"trtllm_mha\")) && !in(16, 32, 64, 128) {",
-   "needs": {
-    "value": [
-     "attention_backend",
-     "trtllm_mha"
-    ]
-   },
-   "stage": "S17",
-   "issue": "inference-sim/blis-sglang#53"
-  },
-  {
    "id": "config/attention.go:mlaBackendPageConstraints:||->&&#1:if (is(a, \"hpc_ops\") || is(d, \"hpc_ops\") || is(p, \"hpc_ops\")) && !in(64) {",
    "needs": {
     "value": [
@@ -315,22 +293,6 @@
    "issue": "inference-sim/inference-sim#2344"
   },
   {
-   "id": "config/hooks.go:handleEncoderDisaggregation:>->>=#1:if r.model.Architecture == \"KimiK3ForConditionalGeneration\" && r.cfg.TpSize > 1 {",
-   "needs": {
-    "architecture": "KimiK3ForConditionalGeneration"
-   },
-   "stage": "T1 rest",
-   "issue": "inference-sim/inference-sim#2344"
-  },
-  {
-   "id": "config/memory.go:disableBreakableIfIncompatible:!=->==#1:r.model.UsesKDAAttention && r.model.Architecture != \"Glm5NextForConditionalGeneration\",",
-   "needs": {
-    "architecture": "Glm5NextForConditionalGeneration"
-   },
-   "stage": "T1 rest",
-   "issue": "inference-sim/inference-sim#2344"
-  },
-  {
    "id": "config/memory.go:applyDeepEPAdjustments:!=->==#2:if pre.MaxBs != nil && *pre.MaxBs != 0 {",
    "needs": {
     "field": "cuda_graph_config"
@@ -342,14 +304,6 @@
    "id": "config/memory.go:reserveForGraphMB:&&->||#1:if r.cfg.DisaggregationMode != \"prefill\" && dec.Backend != backendDisabled {",
    "needs": {
     "field": "cuda_graph_config"
-   },
-   "stage": "T1 rest",
-   "issue": "inference-sim/inference-sim#2344"
-  },
-  {
-   "id": "config/models.go:deepseekFamilyOverrides:!=->==#1:if r.model.DSAIndexKpool != nil {",
-   "needs": {
-    "model_fact": "dsa_index_kpool_above_1"
    },
    "stage": "T1 rest",
    "issue": "inference-sim/inference-sim#2344"
@@ -387,36 +341,6 @@
    },
    "stage": "T1 rest",
    "issue": "inference-sim/inference-sim#2344"
-  },
-  {
-   "id": "config/speculative.go:handleEagleFamily:&&->||#1:if eagleDraftInTarget[r.model.Architecture] && r.cfg.SpeculativeDraftModelPath == nil {",
-   "needs": {
-    "field": "speculative_draft_model_path"
-   },
-   "stage": "T1 rest",
-   "issue": "inference-sim/inference-sim#2344"
-  },
-  {
-   "id": "config/speculative.go:handleEagleFamily:||->&&#1:if p, d := r.attentionBackends(); (is(p, \"trtllm_mha\") || is(d, \"trtllm_mha\")) && topk > 1 {",
-   "needs": {
-    "value": [
-     "attention_backend",
-     "trtllm_mha"
-    ]
-   },
-   "stage": "S17",
-   "issue": "inference-sim/blis-sglang#53"
-  },
-  {
-   "id": "config/speculative.go:handleEagleFamily:>->>=#1:if p, d := r.attentionBackends(); (is(p, \"trtllm_mha\") || is(d, \"trtllm_mha\")) && topk > 1 {",
-   "needs": {
-    "value": [
-     "attention_backend",
-     "trtllm_mha"
-    ]
-   },
-   "stage": "S17",
-   "issue": "inference-sim/blis-sglang#53"
   }
  ],
  "equivalent": [

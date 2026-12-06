@@ -6167,7 +6167,8 @@ def test_eagle3_default_capture_layers_follow_the_targets_depth():
 
 
 @pytest.mark.parametrize("edit,why", [
-    ({"draft_vocab_size": 32000}, "draft_vocab_size differs"),
+    ({"draft_vocab_size": 200065}, "outside"),
+    ({"draft_vocab_size": 0}, "outside"),
     ({"num_hidden_layers": 2}, "draft layers"),
     ({"attention_bias": True}, "attention_bias"),
     ({"norm_before_fc": True}, "norm_before_fc"),
@@ -6179,6 +6180,19 @@ def test_eagle3_refuses_what_it_does_not_price(tmp_path, edit, why):
     import derive_graph  # noqa: E402
     with pytest.raises(derive_graph.DeriveError, match=why):
         _derive_raw({**EAGLE3_CFG, **edit}, tmp_path, "minimax-m3-eagle3")
+
+
+def test_eagle3_over_a_reduced_vocabulary_prices_its_own_head(tmp_path):
+    """A drafter that predicts over draft_vocab_size < vocab_size owns an lm_head of that width and reads
+    the target's full-vocabulary embedding; it no longer aliases the target's head. SGLang at c4af57ff:
+    srt/models/llama_eagle3.py:306-316 builds ParallelLMHead(draft_vocab_size, hidden_size) and a logits
+    processor over draft_vocab_size, and :350-352 loads d2t as the draft-to-target id map (hot_token_id)."""
+    g = _derive_raw({**EAGLE3_CFG, "draft_vocab_size": 32000}, tmp_path, "minimax-m3-eagle3")
+    head = [n for n in g["speculator"]["head"] if n["role"] == "eagle3_lm_head"][0]
+    assert head["n"] == 32000 and "aliases" not in head
+    assert [n for n in g["speculator"]["embedding"] if n["role"] == "eagle3_embed_tokens"][0]["rows"] == 200064
+    full = _derive_raw(EAGLE3_CFG, tmp_path, "minimax-m3-eagle3")
+    assert [n for n in full["speculator"]["head"] if n["role"] == "eagle3_lm_head"][0]["aliases"] == "head.lm_head"
 
 
 def test_eagle3_with_no_capture_layers_and_no_recorded_target_is_refused(tmp_path):

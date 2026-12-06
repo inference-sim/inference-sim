@@ -176,6 +176,11 @@ var collectiveEmit = map[string]emitCondition{
 }
 
 var collectiveEmitByArch = map[string]map[string]emitCondition{
+	// GptOssForCausalLM builds a VocabParallelEmbedding (models/gpt_oss.py:664 at the pin): each rank looks up its
+	// vocabulary shard and the partial rows are all-reduced across the tensor-parallel group.
+	"GptOssForCausalLM": {
+		"embedding|false|true|AllReduce|embed_out": "tensor_parallel",
+	},
 	"DeepseekV4ForCausalLM": {
 		"embedding|false|true|AllReduce|embed_out":                   "tensor_parallel",
 		"head|false|true|AllGather|head_in":                          "sequence_parallel",
