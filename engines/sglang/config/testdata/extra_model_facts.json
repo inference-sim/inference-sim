@@ -1,0 +1,6 @@
+{
+ "_comment": "Facts of a checkpoint's configuration that the oracle's recording of serverargs.json.gz predates (run_serverargs.py model_facts): the architecture's checkpoints all state them alike. is_kimi_int4: the compressed-tensors group_0 weights are 4-bit integers in groups of 32; the recorded resolution (moe_runner_backend flashinfer_trtllm on SM100) holds it to SGLang.",
+ "KimiK25ForConditionalGeneration": {
+  "is_kimi_int4": true
+ }
+}

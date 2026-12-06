@@ -77,6 +77,11 @@ type ModelFacts struct {
 	// MixedPrecisionMoEQuantAlgos is _mixed_precision_moe_quant_algos(hf_config): the quant_algo
 	// of the checkpoint's expert layers, upper case (model_overrides/qwen3_moe.py:17-26).
 	MixedPrecisionMoEQuantAlgos []string `json:"mixed_precision_moe_quant_algos"`
+	// IsKimiInt4 is is_kimi_k2_k25_thinking_int4 of _deepseek_moe_quant_resolution (overrides.py:959-965): the
+	// checkpoint's compressed-tensors group_0 weights are 4-bit integers in groups of 32 (strategy group). The
+	// oracle's recording predates this fact: the config tests read it from testdata/extra_model_facts.json,
+	// which the checkpoint's own configuration gives.
+	IsKimiInt4 bool `json:"is_kimi_int4"`
 }
 
 func (m ModelFacts) useMLA() bool { return m.AttentionArch == "MLA" }

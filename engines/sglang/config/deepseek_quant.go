@@ -33,7 +33,7 @@ func (r *resolver) deepseekMoeQuantResolution() {
 			quantization = &q
 		}
 	}
-	runnerQuant := quantization == nil
+	runnerQuant := quantization == nil || r.model.IsKimiInt4
 	if quantization != nil {
 		switch *quantization {
 		case "fp8", "modelopt_fp8", "modelopt_fp4", "modelopt_mixed":
