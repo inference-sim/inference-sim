@@ -10,8 +10,8 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "957510d7f5a2d262a131a731c47fcee9ba01dfe06005a9a6cdc10b00ffe11461",
-      "combined_hash": "957510d7f5a2d262a131a731c47fcee9ba01dfe06005a9a6cdc10b00ffe11461"
+      "hash": "4d1628a7fe52bba09e50567b987df4abae4a09038dab81c4bdcef187ce2315df",
+      "combined_hash": "4d1628a7fe52bba09e50567b987df4abae4a09038dab81c4bdcef187ce2315df"
     },
     "registry": {
       "source": "path",
@@ -1709,6 +1709,15 @@
           {
             "KernelMatch": "",
             "Method": "assumed",
+            "Name": "moe_runner_backend",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "auto: the routed experts run SGLang's Triton fused MoE (layers/moe/fused_moe_triton); the plan names the fused_moe_kernel variant, whose registry ramp is measured on vLLM's build of that kernel, and where no such entry applies to the chip the substrate prices the experts on the dense block-FP8 GEMM ramp; neither is a measurement of SGLang's kernel",
+            "Set": "blis-latency-kernel"
+          },
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
             "Name": "flashinfer_allreduce_fusion",
             "Primitive": "",
             "Running": "",
@@ -2197,7 +2206,7 @@
           }
         },
         "method_counts": {
-          "assumed": 47,
+          "assumed": 48,
           "measured": 110,
           "not_charged": 1,
           "transferred": 2,
@@ -2219,7 +2228,7 @@
             "stated": "fa3"
           }
         ],
-        "total": 174
+        "total": 175
       }
     }
   },

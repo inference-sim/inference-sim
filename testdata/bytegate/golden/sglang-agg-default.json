@@ -10,8 +10,8 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "957510d7f5a2d262a131a731c47fcee9ba01dfe06005a9a6cdc10b00ffe11461",
-      "combined_hash": "957510d7f5a2d262a131a731c47fcee9ba01dfe06005a9a6cdc10b00ffe11461"
+      "hash": "4d1628a7fe52bba09e50567b987df4abae4a09038dab81c4bdcef187ce2315df",
+      "combined_hash": "4d1628a7fe52bba09e50567b987df4abae4a09038dab81c4bdcef187ce2315df"
     },
     "registry": {
       "source": "path",
@@ -1657,6 +1657,15 @@
           {
             "KernelMatch": "",
             "Method": "assumed",
+            "Name": "attention_backend",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "fa3: the plan has no attention-backend slot: the substrate prices attention by the graph's attention kind with the registry's part-wide attention entries for the chip, whatever kernel the backend names; where those entries are measured, they are measured on vLLM's attention kernels, so the price of the backend SGLang runs is a transfer or an assumption, not a measurement of it",
+            "Set": "blis-latency-kernel"
+          },
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
             "Name": "max_running_requests",
             "Primitive": "",
             "Running": "",
@@ -2077,7 +2086,7 @@
           }
         },
         "method_counts": {
-          "assumed": 42,
+          "assumed": 43,
           "literature": 1,
           "measured": 114,
           "not_charged": 1,
@@ -2085,7 +2094,7 @@
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 172
+        "total": 173
       }
     }
   },
