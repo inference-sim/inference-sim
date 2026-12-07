@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
@@ -18,7 +19,7 @@ const BlockSizeIssue = "https://github.com/inference-sim/inference-sim/issues/24
 
 // DefaultBlockSize is CacheConfig.DEFAULT_BLOCK_SIZE at the pin (64): the size the platform's selection
 // starts from, and the one it keeps when the attention backends accept it and prefer no other.
-func DefaultBlockSize() int { return blockSizes.DefaultBlockSize }
+func DefaultBlockSize() int { return blockSizes().DefaultBlockSize }
 
 // MaxBlockSizeTP is the widest tensor-parallel width the block-size oracle ran (its TP_WIDTHS are
 // every width from 1 to 16). The per-rank head counts it feeds vLLM's selection shrink with the width, and
@@ -106,8 +107,11 @@ type blockSizeFile struct {
 }
 
 var (
-	blockSizes         = mustLoadBlockSizes(blockSizeTable, "blocksize_table.json")
-	recordedBlockSizes = mustLoadBlockSizes(blockSizeRecordedTable, "blocksize_table_recorded.json")
+	// Each table is parsed once, on its first use, not at start-up.
+	blockSizes         = sync.OnceValue(func() blockSizeFile { return mustLoadBlockSizes(blockSizeTable, "blocksize_table.json") })
+	recordedBlockSizes = sync.OnceValue(func() blockSizeFile {
+		return mustLoadBlockSizes(blockSizeRecordedTable, "blocksize_table_recorded.json")
+	})
 )
 
 func mustLoadBlockSizes(raw []byte, name string) blockSizeFile {
@@ -255,7 +259,7 @@ func selectorEnv(name string) bool {
 // not run. A table recorded at another commit is not read: a build that moves the pin must re-run
 // oracle/blocksize first.
 func ResolveBlockSize(in BlockSizeInput) (BlockSize, error) {
-	return resolveAtCommit(blockSizes, upstream.Commit, in)
+	return resolveAtCommit(blockSizes(), upstream.Commit, in)
 }
 
 func resolveAtCommit(t blockSizeFile, commit string, in BlockSizeInput) (BlockSize, error) {
@@ -272,7 +276,7 @@ func resolveAtCommit(t blockSizeFile, commit string, in BlockSizeInput) (BlockSi
 // with figures recorded from the engines it was recorded against, whose default block size was 16
 // where the pin's is 64.
 func ResolveBlockSizeAsRecorded(in BlockSizeInput) (BlockSize, error) {
-	return resolveBlockSizeFrom(recordedBlockSizes, in)
+	return resolveBlockSizeFrom(recordedBlockSizes(), in)
 }
 
 func resolveBlockSizeFrom(blockSizes blockSizeFile, in BlockSizeInput) (BlockSize, error) {

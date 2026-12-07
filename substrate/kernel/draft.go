@@ -493,6 +493,20 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 	// (deepseek_v41/nvidia/flash_mla_mega_attn.py:76-80, 143) -- so both pad. SM120 runs
 	// FlashInfer instead.
 	k.padFlashMLA = deepseekV4Family(g) && k.layout.TP > 1 && k.family != 12
+	// A DSA model's sparse prefill: the head pad of the kernel the engine chose (plan.SparsePrefillHeadPad,
+	// which applies only where tensor parallelism splits the heads) and whether it runs as a gather of the
+	// selected cache entries (plan.SparsePrefillGather).
+	if pad := k.low.SparsePrefillHeadPad; dsaFamily(g) && k.layout.TP > 1 && len(pad) > 0 {
+		k.dsaPad = func(h float64) float64 {
+			for _, s := range pad {
+				if s.Below == 0 || h < s.Below {
+					return s.Heads
+				}
+			}
+			return h
+		}
+	}
+	k.gatherSparsePrefill = dsaFamily(g) && k.low.SparsePrefillGather
 
 	// The eager regions of a breakable capture: one per attention layer -- each layer's
 	// indexer and attention are one @eager_break_during_capture region

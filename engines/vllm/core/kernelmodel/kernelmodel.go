@@ -71,6 +71,8 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
@@ -301,7 +303,7 @@ func identityOf(in latencykernel.Inputs, engine engineconfig.Engine, pk scenario
 		smCount:         in.Chip.SMCount,
 		experts:         experts,
 		expertsPerTok:   topK,
-		defaultWindow:   in.Model.Global.DefaultWindow(),
+		defaultWindow:   defaultWindowOf(in.Model),
 		role:            pool.Role,
 		firstNode:       first,
 		poolNodes:       pool.Nodes,
@@ -427,6 +429,9 @@ func fromInputs(in latencykernel.Inputs) (*Model, error) {
 // that assembled in by hand passes nil.
 func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load.Data) (*Model, error) {
 	if err := checkSpeculativeMethod(in, engine); err != nil {
+		return nil, err
+	}
+	if err := checkParallelAgainstModel(in); err != nil {
 		return nil, err
 	}
 	pool := in.Deployment.Pools[in.PoolIndex]
@@ -637,6 +642,14 @@ func (m *Model) WorldSize() int { return m.id.rankGPUs }
 
 // UsesMLA is model_config.use_mla (vllmUsesMLA).
 func (m *Model) UsesMLA() bool { return vllmUsesMLA(m.graph) }
+
+// vocabSize is the graph's vocab_size, zero for a model opened without a graph.
+func (m *Model) vocabSize() int {
+	if m.graph == nil {
+		return 0
+	}
+	return m.graph.Global.VocabSize
+}
 
 // vllmUsesMLA is model_config.use_mla for graph g: some attention layer stores a latent KV
 // (multi-head latent attention, dense or sparse), and vLLM's model type list counts the model
@@ -1264,6 +1277,7 @@ func (m *Model) Deployment() Deployment {
 		MoE:            m.id.experts > 0,
 		Experts:        m.id.experts,
 		ExpertsPerTok:  m.id.expertsPerTok,
+		VocabSize:      m.vocabSize(),
 		Quantization:   e.Quantization,
 		CacheDType:     e.CacheDType,
 		// The chip's total memory, which is what vLLM resolves its batch defaults from.
@@ -1298,8 +1312,11 @@ type Deployment struct {
 	// model rather than waived for this backend.
 	Experts       int
 	ExpertsPerTok int
-	Quantization  string
-	CacheDType    string
+	// VocabSize is the graph's vocab_size, a checkpoint fact: the ids a prompt may carry. Zero when the
+	// graph states none.
+	VocabSize    int
+	Quantization string
+	CacheDType   string
 	// PrefixCachingDisabled is the engine's --no-enable-prefix-caching, already resolved
 	// from the scenario's tri-state against vLLM's default of ON.
 	PrefixCachingDisabled bool
@@ -1474,6 +1491,31 @@ func checkSpeculativeMethod(in latencykernel.Inputs, engine engineconfig.Engine)
 	return nil
 }
 
+// parallelModelRules are the release rules that read the model graph beside a pool's parallel
+// widths and that a run is refused on (ModelConfig.verify_with_parallel_config,
+// vllm/config/model.py:1634-1656@0fda86a35419): a tensor width that does not divide the model's
+// attention heads, and expert parallelism on a model with no routed experts.
+var parallelModelRules = []string{"tp-divides-attention-heads", "expert-parallelism-needs-experts"}
+
+// checkParallelAgainstModel refuses the pool's layout where the release's rules in
+// parallelModelRules do, with the engine's own message.
+func checkParallelAgainstModel(in latencykernel.Inputs) error {
+	set, ok := in.Rules.(pack.RuleSet)
+	if !ok || in.Model == nil || in.Deployment == nil {
+		return nil
+	}
+	one := *in.Deployment
+	one.Pools = []deployment.Pool{in.Deployment.Pools[in.PoolIndex]}
+	for _, p := range set.Check(pack.Input{Deployment: &one, Model: in.Model}).Errors() {
+		for _, r := range parallelModelRules {
+			if p.Rule == r {
+				return fmt.Errorf("%s", p.Message)
+			}
+		}
+	}
+	return nil
+}
+
 // museSparkArchitecture is the architecture of the Muse-Spark checkpoints (the catalog graphs'
 // global.architecture).
 const museSparkArchitecture = "MuseSparkForConditionalGeneration"
@@ -1578,4 +1620,11 @@ func rackHandoffAssumptions(id identity) []string {
 	return []string{"kv_handoff_path: " + envMNNVL + "=y is not stated, so a handoff between nodes is priced over " +
 		"the NIC at the cluster fabric's rate even inside one NVLink rack; NIXL uses multi-node NVLink only with " +
 		"that flag and VMM-registered KV (docs/features/nixl_connector_usage.md:401@5df63a72)"}
+}
+
+// defaultWindowOf is the window an unstated max_model_len takes, by vLLM's rule over the graph's
+// position facts (engineconfig.MaxModelLenWindow); zero when the graph states none.
+func defaultWindowOf(g *model.Graph) int {
+	_, def, _ := engineconfig.MaxModelLenWindow(g)
+	return def
 }

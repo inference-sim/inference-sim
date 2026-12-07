@@ -186,25 +186,38 @@ func TestSGLangPageVLLMsRuleWouldRefuseIsJudgedBySGLang(t *testing.T) {
 	}
 }
 
-// SGLang's context length, when the block states none, is the model's own window: the engine reads
-// it from the graph, and a model whose graph states none is refused by the engine, which says so.
-// The host no longer demands the field itself.
-func TestSGLangMissingContextLengthIsTheEnginesToRefuse(t *testing.T) {
-	dir := sglangGateScenarios(t, func(_, s string) string {
-		var keep []string
-		for _, l := range strings.Split(s, "\n") {
-			if !strings.Contains(l, "context_length:") {
+// SGLang's context length, when the block states none, is the one SGLang derives from the
+// checkpoint's position facts (get_context_length; for llama-3.1-8b-instruct, its 131072 positions
+// under llama3 RoPE), so the run starts. A stated context_length above that derived length is refused
+// by the engine, as SGLang refuses it (_derive_context_length, model_config.py:1488-1510@c4af57ff).
+// The host demands nothing itself.
+func TestSGLangContextLengthIsTheEnginesToDeriveAndRefuse(t *testing.T) {
+	for _, c := range []struct {
+		line    string
+		refused bool
+	}{{"", false}, {"      context_length: 131072", false}, {"      context_length: 131073", true}} {
+		dir := sglangGateScenarios(t, func(_, s string) string {
+			var keep []string
+			for _, l := range strings.Split(s, "\n") {
+				if strings.Contains(l, "context_length:") {
+					if c.line == "" {
+						continue
+					}
+					l = c.line
+				}
 				keep = append(keep, l)
 			}
+			return strings.Join(keep, "\n")
+		}, "sglang-llama-stated")
+		_, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-llama-stated.yaml", "--rate", "4", "--num-requests", "4", "--seed", "1")
+		if (err != nil) != c.refused {
+			t.Errorf("context_length line %q: refused %v, want %v\n%s", c.line, err != nil, c.refused, lastLines(stderr, 3))
+			continue
 		}
-		return strings.Join(keep, "\n")
-	}, "sglang-llama-stated")
-	_, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-llama-stated.yaml", "--rate", "4", "--num-requests", "4", "--seed", "1")
-	if err == nil {
-		t.Fatal("a model with no stated window and no context_length ran")
-	}
-	if !strings.Contains(stderr, "engine sglang "+blissglang.Upstream.Version) || strings.Contains(stderr, "the SGLang engine block must state context_length") {
-		t.Errorf("the refusal is the host's, not the engine's:\n%s", lastLines(stderr, 3))
+		if c.refused && (!strings.Contains(stderr, "engine sglang "+blissglang.Upstream.Version) ||
+			!strings.Contains(stderr, "greater than the derived context_length (131072)")) {
+			t.Errorf("the refusal is not the engine's, for the derived length:\n%s", lastLines(stderr, 3))
+		}
 	}
 }
 

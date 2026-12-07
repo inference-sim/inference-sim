@@ -12,6 +12,14 @@ global:
   weight_dtype: bf16
   architecture: Qwen4ExpForConditionalGeneration
   quant_method: modelopt
+  positions:
+    length_keys:
+      max_position_embeddings: 262144
+    model_type: qwen4_exp_text
+    rope:
+      key: rope_parameters
+      blocks:
+      - rope_type: default
 layer_kinds:
 - id: gdn_moe
   nodes:

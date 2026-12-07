@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -39,7 +40,6 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	specmodel "github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
-	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 )
 
 // The one place inference-sim builds the vLLM engine (#2021 B2). The engine's configuration -- the
@@ -875,6 +875,12 @@ func checkParallelism(moe bool) error {
 	return build.CheckParallelism(kernelScenario, model, dataParallelism, enableExpertParallel, moe)
 }
 
+// checkDataParallelism refuses data parallelism a dense model cannot run, and leaves expert
+// parallelism to the engine (build.CheckParallelism with no expert parallelism stated).
+func checkDataParallelism(moe bool) error {
+	return build.CheckParallelism(kernelScenario, model, dataParallelism, false, moe)
+}
+
 // The engine's types that the rest of cmd names: the kernel for one pool, the scenario's
 // deployment shape, and the routing overrides handed to the pools; and the compatibility
 // engine's configuration types, which only the build site opens (the host holds the engine's
@@ -1362,7 +1368,7 @@ func EngineReleases() []stack.Upstream {
 //     stack.json records and every Result's engine record states, and the tree the engine's rules
 //     were ported from.
 //   - KernelBehaviourVersion and KernelBehaviourCommit are the release whose engine behaviour the
-//     cost model runs (the substrate's EngineBehaviourVersion). They are a separate pin from the
+//     cost model runs (blisvllm.BehaviourVersion). They are a separate pin from the
 //     engine tree the rules came from, and need not name the same release.
 //
 // Roles are the engine's own declaration (core/vllm.Roles), not a list held here. A vLLM pool can
@@ -1377,8 +1383,8 @@ func vllmEngineModel() engineReport {
 		Kind:                   upstream.Kind,
 		Version:                upstream.Version,
 		Commit:                 upstream.Commit,
-		KernelBehaviourVersion: latencykernel.EngineBehaviourVersion,
-		KernelBehaviourCommit:  latencykernel.EngineBehaviourCommit,
+		KernelBehaviourVersion: blisvllm.BehaviourVersion,
+		KernelBehaviourCommit:  blisvllm.BehaviourCommit,
 		Roles:                  coreengine.Roles(),
 	}
 }
@@ -2114,4 +2120,38 @@ func (s *adoptedSGLangRun) acceptanceInputs(in build.AcceptanceInputs) build.Acc
 	in.DraftSampler, in.Verifier = acceptance.DraftSampler(d.DraftSampler), acceptance.Verifier(d.Verifier)
 	in.DefaultDraftSampler, in.DefaultVerifier = acceptance.DraftSampler(d.DefaultDraftSampler), acceptance.Verifier(d.DefaultVerifier)
 	return in
+}
+
+// vllmPrefixReplay is the vLLM engine's own KV cache manager as blis estimate drives it (one
+// request's cache calls at a time, on block keys): a single engine's, or a data-parallel group's
+// ranks' behind the group's own load balancer; or false for another engine.
+func vllmPrefixReplay(eng engine.Engine) (agxPrefixReplay, bool, error) {
+	r, ok, err := build.PrefixReplay(eng)
+	if !ok || err != nil {
+		return nil, ok, err
+	}
+	return &vllmReplay{r: r}, true, nil
+}
+
+type vllmReplay struct{ r build.CacheReplay }
+
+func (v *vllmReplay) At(now int64) {
+	if t, ok := v.r.(interface{ At(int64) }); ok {
+		t.At(now)
+	}
+}
+func (v *vllmReplay) CanAdmit() bool                        { return v.r.CanAdmit() }
+func (v *vllmReplay) Decode(id string, committed int) error { return v.r.Decode(id, committed) }
+
+func (v *vllmReplay) Admit(id string, shape workload.AgentXPromptShape, out int, _ *workload.AgentXPrompt) (int, []int64, error) {
+	c, err := v.r.Admit(id, shape.BlockKeys(v.r.HashBlockTokens(), v.r.Lookahead(), out), shape.Len())
+	if errors.Is(err, build.ErrNoRoom) {
+		err = errAgxNoRoom
+	}
+	return c, nil, err
+}
+
+func (v *vllmReplay) Finish(id string, shape workload.AgentXPromptShape, out int, _ []int64) error {
+	// The last sampled token is never computed: its KV is not written.
+	return v.r.Finish(id, shape.Len()+max(out-1, 0))
 }

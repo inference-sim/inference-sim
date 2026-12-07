@@ -150,6 +150,12 @@
           },
           "type": "array"
         },
+        "tokenizer": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "tp": {
           "items": {
             "type": "integer"
@@ -689,6 +695,7 @@
                 "busy_share",
                 "cache_hit_rate",
                 "decode_busy_share",
+                "decode_step_mean_ms",
                 "e2e_mean_ms",
                 "e2e_p50_ms",
                 "e2e_p90_ms",
@@ -760,6 +767,7 @@
                 "busy_share",
                 "cache_hit_rate",
                 "decode_busy_share",
+                "decode_step_mean_ms",
                 "e2e_mean_ms",
                 "e2e_p50_ms",
                 "e2e_p90_ms",
@@ -831,6 +839,7 @@
                 "busy_share",
                 "cache_hit_rate",
                 "decode_busy_share",
+                "decode_step_mean_ms",
                 "e2e_mean_ms",
                 "e2e_p50_ms",
                 "e2e_p90_ms",
@@ -1059,6 +1068,46 @@
       ],
       "type": "object"
     },
+    "result.Evaluator": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "form": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "per_request": {
+          "type": "string"
+        },
+        "regime": {
+          "type": "string"
+        },
+        "statistics": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "summary": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "command",
+        "form",
+        "path",
+        "per_request",
+        "regime"
+      ],
+      "type": "object"
+    },
     "result.Figure": {
       "additionalProperties": false,
       "properties": {
@@ -1169,6 +1218,7 @@
               "busy_share",
               "cache_hit_rate",
               "decode_busy_share",
+              "decode_step_mean_ms",
               "e2e_mean_ms",
               "e2e_p50_ms",
               "e2e_p90_ms",
@@ -1922,6 +1972,9 @@
         "estimate": {
           "$ref": "#/$defs/result.Estimate"
         },
+        "evaluator": {
+          "$ref": "#/$defs/result.Evaluator"
+        },
         "frame": {
           "$ref": "#/$defs/result.Frame"
         },
@@ -1943,6 +1996,7 @@
               "busy_share",
               "cache_hit_rate",
               "decode_busy_share",
+              "decode_step_mean_ms",
               "e2e_mean_ms",
               "e2e_p50_ms",
               "e2e_p90_ms",

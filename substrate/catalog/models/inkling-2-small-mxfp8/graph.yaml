@@ -12,6 +12,9 @@ global:
   weight_dtype: fp8
   architecture: Inkling2ForConditionalGeneration
   quant_method: fp8
+  positions:
+    length_keys:
+      model_max_length: 1048576
 layer_kinds:
 - id: swa_mxfp8
   nodes:

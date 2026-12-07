@@ -54,6 +54,10 @@ CollectivePlan.AllReduce # kernel: TestEachResolvedPlanSettingMovesAPrice
 CollectivePlan.SequenceParallelModel # kernel: TestEachResolvedPlanSettingMovesAPrice
 CollectivePlan.SequenceParallelMoE # kernel: TestEachResolvedPlanSettingMovesAPrice
 CollectivePlan.Runs # kernel: TestACollectiveThePlanSaysDoesNotRunIsNotPriced
+CollectivePlan.Added # kernel: TestACollectiveTheEngineAddsToALayerKindIsPriced
+AddedCollective.Section # kernel: TestACollectiveTheEngineAddsToALayerKindIsPriced
+AddedCollective.Op # kernel: TestACollectiveTheEngineAddsToALayerKindIsPriced
+AddedCollective.BytesPerToken # kernel: TestACollectiveTheEngineAddsToALayerKindIsPriced
 CollectiveRun.Op # kernel: TestACollectiveThePlanSaysDoesNotRunIsNotPriced
 CollectiveRun.Role # kernel: TestACollectiveThePlanSaysDoesNotRunIsNotPriced
 CollectiveRun.Runs # kernel: TestACollectiveThePlanSaysDoesNotRunIsNotPriced
@@ -112,3 +116,9 @@ NodeMoves.Moves # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 GroupMoves.Moves # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 PoolPlan.WeightOffload # kernel: TestEachResolvedPlanSettingMovesAPrice
 WeightOffload.Bytes # kernel: TestEachResolvedPlanSettingMovesAPrice
+PoolPlan.SparsePrefillGather # kernel: TestTheSparsePrefillGatherMovesTheStepPrice
+PoolPlan.MLAPrefillAbsorbed # kernel: TestAnAbsorbedMLAPrefillPlanKeepsTheCacheWidth
+PoolPlan.SparsePrefillHeadPad # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
+PoolPlan.PrefillSmallKernelPasses # kernel: TestTheSmallKernelPassesAreTheEnginesWholeCountLessWhatTheGraphPrices
+HeadPad.Below # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
+HeadPad.Heads # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice

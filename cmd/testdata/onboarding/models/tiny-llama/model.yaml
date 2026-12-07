@@ -1,0 +1,5 @@
+name: tiny-llama
+source:
+  provider: synthetic
+  repo: inference-sim/inference-sim/cmd/testdata/onboarding
+  revision: fixture

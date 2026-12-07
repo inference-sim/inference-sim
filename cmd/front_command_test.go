@@ -739,3 +739,52 @@ func TestFrontMarksCertifiedPairsAndStatesTheCoverage(t *testing.T) {
 		t.Errorf("the shipped artifact reports %+v", sh.Certification)
 	}
 }
+
+// Design §15.5: a stage is fitted to the values of one evaluator, its artifact names it, and blis front refuses a Result from another.
+func TestFrontRefusesAResultFromAnotherEvaluatorThanTheArtifactNames(t *testing.T) {
+	out, errOut, err := runKernelCLI(t, "estimate", "--scenario", "llama-3.1-70b-instruct-h200-fp8-vllm-tp4.yaml",
+		"--seed", "7", "--num-requests", "40", "--concurrency", "4")
+	if err != nil {
+		t.Fatalf("estimate: %v\n%s", err, errOut)
+	}
+	est := parseResult(t, out)
+	if est.Evaluator == nil || est.Evaluator.Command != "estimate" {
+		t.Fatalf("the Result of blis estimate does not name its evaluator: %+v", est.Evaluator)
+	}
+	run, _ := aRealResult(t, "4")
+	dir := t.TempDir()
+	var files []string
+	for i, p := range []struct{ x, itl, ttft float64 }{{160, 11, 120}, {300, 25, 400}} {
+		files = append(files, writeFrontResult(t, dir, variant(t, est, "e"+strconv.Itoa(i), p.x, p.itl, p.ttft)))
+	}
+	// The artifact in the repository names no evaluator: it was fitted on blis run's values, so it is a run stage.
+	var buf bytes.Buffer
+	err = runFront(&buf, frontOptions{Artifact: frontArtifactFixture, Epsilon: 0.05, Context: llamaSizes(t), Files: files})
+	if err == nil || !strings.Contains(err.Error(), "estimate") || !strings.Contains(err.Error(), "run") || buf.Len() != 0 {
+		t.Errorf("an estimate Result under a run stage: err %v, output %q", err, buf.String())
+	}
+	// A run Result is read by it, as before.
+	runFile := writeFrontResult(t, dir, variant(t, run, "r0", 160, 11, 120))
+	if err := runFront(&buf, frontOptions{Artifact: frontArtifactFixture, Epsilon: 0.05, Context: llamaSizes(t), Files: []string{runFile}}); err != nil {
+		t.Errorf("a run Result under a run stage: %v", err)
+	}
+	// An artifact that names estimate reads the estimate Results and refuses the run Result.
+	est2 := t.TempDir()
+	entries, _ := os.ReadDir(frontArtifactFixture)
+	for _, e := range entries {
+		b, _ := os.ReadFile(filepath.Join(frontArtifactFixture, e.Name()))
+		if e.Name() == "artifact.json" {
+			b = bytes.Replace(b, []byte(`"kind"`), []byte(`"evaluator": "estimate", "kind"`), 1)
+		}
+		if err := os.WriteFile(filepath.Join(est2, e.Name()), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	buf.Reset()
+	if err := runFront(&buf, frontOptions{Artifact: est2, Epsilon: 0.05, Context: llamaSizes(t), Files: files}); err != nil {
+		t.Errorf("an estimate Result under an estimate stage: %v", err)
+	}
+	if err := runFront(&buf, frontOptions{Artifact: est2, Epsilon: 0.05, Context: llamaSizes(t), Files: []string{runFile}}); err == nil || !strings.Contains(err.Error(), "run") {
+		t.Errorf("a run Result under an estimate stage was accepted: %v", err)
+	}
+}
