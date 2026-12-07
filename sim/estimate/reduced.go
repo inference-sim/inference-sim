@@ -151,6 +151,8 @@ type Result struct {
 	Served int
 	// Cohort says the closed loop of identical requests was run step by step (the cohort form).
 	Cohort bool
+	// Trajectory says the open loop was run step by step from empty (the trajectory form): too short for the steady form.
+	Trajectory bool
 	// DecodeStep is the mean length of the steps that ran decode tokens only (run's decode_step_mean_ms).
 	DecodeStep float64
 	TTFTMax    float64 // the last request's first token: of a static batch, the batch's time to first token
