@@ -473,29 +473,29 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 
 // estimateAgentic answers an agentic replay by the reduced form and writes the Result, or returns
 // why the reduced form does not answer it.
-func (s *replaySession) estimateAgentic(d deployFacts) string {
+func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 	if s.agx.spec != nil && s.agx.spec.Load != nil {
 		// aiperf's constant-load scenario recycles sessions to hold the load, which the session model does not follow: on the
 		// catalog's agentx-constant-load-uncapped preset its time to first token was 711 s against replay's 0.47 s.
-		return "an agentic replay under constant load (sessions recycled to hold it), which the session model does not follow"
+		return causeOf(agenticGap, "an agentic replay under constant load (sessions recycled to hold it), which the session model does not follow")
 	}
 	// A disaggregated pair holds the prompts' prefix cache on its prefill node, and its service law is the pair form's.
 	node := 0
 	if d.isPair() {
-		if why := d.pairBlocker(); why != "" {
+		if why := d.pairBlocker(); why.some() {
 			return why
 		}
 		pre, _ := d.pairNodes()
 		if len(pre) == 0 {
-			return "a disaggregated deployment without both a prefill and a decode instance"
+			return refusedCause("a disaggregated deployment without both a prefill and a decode instance")
 		}
 		node = pre[0]
-	} else if why := d.blocker(); why != "" {
+	} else if why := d.blocker(); why.some() {
 		return why
 	}
 	drv := d.cs.Instances()[node].Driver()
 	if drv == nil {
-		return "an instance with no engine"
+		return refusedCause("an instance with no engine")
 	}
 	hf := drv.HostFacts()
 	block := int(hf.Plan.PageTokens)
@@ -551,7 +551,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 		if replaying {
 			r, ok, err := agxEngineReplay(drv.Engine(), rend)
 			if err != nil {
-				return "an agentic replay whose engine cache the estimate cannot replay: " + err.Error()
+				return causeOf(agenticGap, "an agentic replay whose engine cache the estimate cannot replay: "+err.Error())
 			}
 			if ok {
 				rp = r
@@ -560,7 +560,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 		recs, ps, pe, stats, peak, err := s.agx.agxStreamOf(svc, cache, rp)
 		logrus.Infof("estimate: agentic pass %d: %d sends, cache peak %d tokens, %d streams evicted, engine cache replayed %v", iter, len(recs), cache.peak, cache.evictions, rp != nil)
 		if err != nil {
-			return "an agentic replay its driver refuses: " + err.Error()
+			return causeOf(agenticGap, "an agentic replay its driver refuses: "+err.Error())
 		}
 		var m []agxRec
 		for _, r := range recs {
@@ -577,7 +577,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 			continue
 		}
 		if len(m) == 0 || pe <= ps {
-			return "an agentic replay with no measured request"
+			return causeOf(agenticGap, "an agentic replay with no measured request")
 		}
 		win = float64(pe-ps) / 1e6
 		measured = len(m)
@@ -595,8 +595,8 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 			fresh += math.Max(b.prompt-b.cached, 1) / float64(len(lawOf.buckets))
 		}
 		w.probePrompt, w.budgetGrid = fresh, grid
-		var why string
-		if a, why = d.reduce(w); why != "" {
+		var why estimateCause
+		if a, why = d.reduce(w); why.some() {
 			return why
 		}
 		grid = w.budgetGrid // the engine's prefill rule, read once for the replay's prompts
@@ -662,7 +662,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 	a.res.Duration = win
 	d.emitReduced(a, emitContext{frame: replayFrameGenerator(s.agx), run: replayRunControls(s.agx, s.traceData, s.allRequests, d.cs.Horizon()),
 		cap: len(s.allRequests)})
-	return ""
+	return estimateCause{}
 }
 
 // agenticLawOf reduces the measured requests to 16 buckets of equal count by the tokens they

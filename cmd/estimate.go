@@ -199,11 +199,11 @@ type emitContext struct {
 // estimate is the evaluator of blis estimate for a generated source.
 func (s *inferenceSession) estimate() {
 	d := s.facts()
-	why := ""
+	var why estimateCause
 	var w *reducedWorkload
 	switch {
 	case s.phaseGate != nil || len(s.spec.Phases) > 0:
-		why = "a phased workload"
+		why = causeOf(gapPhasedWorkload, "a phased workload")
 	default:
 		w, why = s.reduceWorkload()
 	}
@@ -214,14 +214,14 @@ func (s *inferenceSession) estimate() {
 		ctx.overrides = append(ctx.overrides, sim.ScenarioOverride{Setting: "workload_seed", Scenario: fmt.Sprint(seed),
 			Run: fmt.Sprint(s.spec.Seed), Source: "--workload-spec (its seed: field; --seed not given)"})
 	}
-	if why == "" {
-		if why = d.estimateReduced(w, ctx); why == "" {
+	if !why.some() {
+		if why = d.estimateReduced(w, ctx); !why.some() {
 			return
 		}
 	}
 	gap := refuseUnlessOpenGap(why, false)
 	restoreGC()
-	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why,
+	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why.text,
 		Path:       "the instances' event loop, as run drives it, for the open gap " + gap + "; no section for a request",
 		PerRequest: result.NoPerRequestStatement})
 }
@@ -230,50 +230,50 @@ func (s *inferenceSession) estimate() {
 func (s *replaySession) estimate() {
 	d := s.facts()
 	var w *reducedWorkload
-	var why string
+	var why estimateCause
 	switch {
 	case s.agx != nil:
-		if why = s.estimateAgentic(d); why == "" {
+		if why = s.estimateAgentic(d); !why.some() {
 			return
 		}
 	default:
 		w, why = s.reduceTrace()
 	}
-	if why == "" {
+	if !why.some() {
 		ctx := emitContext{frame: replayFrameGenerator(nil), run: replayRunControls(nil, s.traceData, s.allRequests, s.cs.Horizon()),
 			cap: len(s.allRequests)}
-		if why = d.estimateReduced(w, ctx); why == "" {
+		if why = d.estimateReduced(w, ctx); !why.some() {
 			return
 		}
 	}
 	gap := refuseUnlessOpenGap(why, s.agx != nil)
 	restoreGC()
-	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why,
+	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why.text,
 		Path:       "the instances' event loop, as replay drives it, for the open gap " + gap + "; no section for a request",
 		PerRequest: result.NoPerRequestStatement})
 }
 
 // estimateReduced answers a reduced workload by the reduced form and writes the Result, or returns
 // why the reduced form does not answer it (the caller then answers by the timed form).
-func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string {
+func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) estimateCause {
 	if d.isPair() { // a disaggregated pair: its two engines and the handoff (estimate_pd.go)
 		return d.estimatePD(w, ctx)
 	}
-	if why := d.blocker(); why != "" {
+	if why := d.blocker(); why.some() {
 		return why
 	}
 	a, why := d.reduceEngine(w)
-	if why != "" {
+	if why.some() {
 		return why
 	}
 	// A replay applies --timeout only when it is given (a trace's own deadlines otherwise, deadlineRisk).
-	if why := a.timeoutRisk(); why != "" && !w.noRunTimeout {
+	if why := a.timeoutRisk(); why.some() && !w.noRunTimeout {
 		return why
 	}
-	if why := a.deadlineRisk(); why != "" {
+	if why := a.deadlineRisk(); why.some() {
 		return why
 	}
-	if why := a.transientRisk(); why != "" {
+	if why := a.transientRisk(); why.some() {
 		return why
 	}
 	// A horizon that ends the run first: the run counts the requests that complete by it, so the form
@@ -283,7 +283,7 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 	// longer, and its window opens at the first session's start.
 	if h := d.cs.Horizon(); h != math.MaxInt64 && float64(h)/1e6 < a.start+a.res.Duration+w.rampMean {
 		if w.open != nil || w.warm != nil {
-			return "a horizon that ends the run before the form's predicted end"
+			return causeOf(gapHorizon, "a horizon that ends the run before the form's predicted end")
 		}
 		// A closed loop whose clients all start together completes, by time t, about rate x t less half
 		// the requests in service (each one's k-th completion falls near k service times, its phase
@@ -296,13 +296,13 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 		}
 		n := int(math.Floor(lam*left - inService/2))
 		if n < 1 {
-			return "a horizon that ends the run before its first request completes"
+			return causeOf(gapHorizon, "a horizon that ends the run before its first request completes")
 		}
 		cut := *w
 		cut.requests, cut.generated = n, n
 		cut.clients = min(cut.clients, n)
-		var why string
-		if a, why = d.reduceEngine(&cut); why != "" {
+		var why estimateCause
+		if a, why = d.reduceEngine(&cut); why.some() {
 			return why
 		}
 		w = &cut
@@ -315,78 +315,81 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 	}
 	a.res.Duration += w.rampMean
 	d.emitReduced(a, ctx)
-	return ""
+	return estimateCause{}
 }
 
 // blocker names why the deployment is not one engine instance the reduced form models, or "" when
 // it is. Every other regime is answered by the timed form.
-func (d deployFacts) blocker() string {
+func (d deployFacts) blocker() estimateCause {
 	switch {
 	case d.config.NumInstances != 1 || len(d.cs.Instances()) != 1:
-		return fmt.Sprintf("%d instances behind the router", d.config.NumInstances)
+		return causeOf(gapRouter, fmt.Sprintf("%d instances behind the router", d.config.NumInstances))
 	case d.config.PrefillInstances+d.config.DecodeInstances+d.config.SharedInstances+d.config.EncodeInstances > 0 || kernelPDOpened != nil:
-		return "a disaggregated prefill and decode deployment"
+		return refusedCause("a disaggregated prefill and decode deployment")
 	case d.kvOffload.Enabled || d.decodeOffl.Enabled:
-		return "a KV offload tier"
+		return causeOf(gapKVOffload, "a KV offload tier")
 	case d.autoscalerUs > 0 || len(d.config.NodePools) > 0:
-		return "an autoscaler or node pools"
+		return causeOf(gapAutoscaler, "an autoscaler or node pools")
 	case len(adapterIDsOf(d.lora)) > 0:
-		return "LoRA adapters"
+		return causeOf(gapLoRA, "LoRA adapters")
 	case len(sloPriorityOverrides) > 0:
-		return "request priorities"
+		return causeOf(gapPriorities, "request priorities")
 	}
-	return ""
+	return estimateCause{}
 }
 
 // reduceWorkload reduces the generated source to the statistics of one closed loop (SIM-28), or
 // names what in the source the reduced form does not model.
-func (s *inferenceSession) reduceWorkload() (*reducedWorkload, string) {
+func (s *inferenceSession) reduceWorkload() (*reducedWorkload, estimateCause) {
 	sp := s.spec
 	if sp.WarmupRequests > 0 || sp.WarmupUs > 0 || runProto.durationUs > 0 || runProto.warmupRequests > 0 || runProto.warmupUs > 0 {
-		return nil, "a measurement window with a warm-up or a duration"
+		return nil, causeOf(gapMeasurementWindow, "a measurement window with a warm-up or a duration")
 	}
 	if s.maxRequests <= 0 {
-		return nil, "a request count bounded only by the horizon"
+		return nil, causeOf(gapHorizon, "a request count bounded only by the horizon")
 	}
 	w := &reducedWorkload{requests: int(s.maxRequests)}
 	openLoop := len(sp.Clients) > 0 && sp.Clients[0].Concurrency <= 0
 	for i, c := range sp.Clients {
 		switch {
 		case (c.Concurrency <= 0) != openLoop:
-			return nil, "open-loop and closed-loop clients together"
+			return nil, causeOf(gapMixedLoops, "open-loop and closed-loop clients together")
 		case c.ThinkTimeUs > 0 || c.RampUpUs > 0:
-			return nil, "think time or ramp-up between a closed loop's requests"
+			return nil, causeOf(gapThinkTime, "think time or ramp-up between a closed loop's requests")
 		case c.Reasoning != nil || c.PrefixGroup != "" || c.Lifecycle != nil || c.Network != nil || c.Multimodal != nil || c.Adapter != "":
-			return nil, "clients with sessions, a shared prefix, a lifecycle, a network, multimodal input or an adapter"
+			return nil, causeOf(gapClientFeatures, "clients with sessions, a shared prefix, a lifecycle, a network, multimodal input or an adapter")
 		case i > 0 && (!reflect.DeepEqual(c.InputDist, sp.Clients[0].InputDist) || !reflect.DeepEqual(c.OutputDist, sp.Clients[0].OutputDist)):
-			return nil, "clients with different length distributions"
+			return nil, causeOf(gapClientLengths, "clients with different length distributions")
 		}
 		w.clients += c.Concurrency
 	}
 	if openLoop {
 		o, why := generatedOpenLoop(sp, w.requests)
-		if why != "" {
+		if why.some() {
 			return nil, why
 		}
 		w.open, w.clients = o, 1
 	}
-	if w.clients < 1 || len(sp.Cohorts) > 0 {
-		return nil, "no closed loop of clients"
+	if len(sp.Cohorts) > 0 {
+		return nil, causeOf(gapCohorts, "no closed loop of clients")
+	}
+	if w.clients < 1 {
+		return nil, refusedCause("no closed loop of clients")
 	}
 	prompt, err := workload.LawOf(sp.Clients[0].InputDist)
 	if err != nil {
-		return nil, "a prompt distribution with no exact law: " + err.Error()
+		return nil, causeOf(gapLengthLaw, "a prompt distribution with no exact law: "+err.Error())
 	}
 	output, err := workload.LawOf(sp.Clients[0].OutputDist)
 	if err != nil {
-		return nil, "an output distribution with no exact law: " + err.Error()
+		return nil, causeOf(gapLengthLaw, "an output distribution with no exact law: "+err.Error())
 	}
 	// A loop of more clients than requests sends only the requests: the others never send, so the
 	// loop is one of as many clients as requests (the count of requests is never raised).
 	w.clients = min(w.clients, w.requests)
 	w.generated = w.requests
 	w.setLaws(prompt, output)
-	return w, ""
+	return w, estimateCause{}
 }
 
 // reduceTrace reduces a replayed trace to the statistics of one closed loop (SIM-28): it reads
@@ -395,10 +398,10 @@ func (s *inferenceSession) reduceWorkload() (*reducedWorkload, string) {
 // sessions, states; each is a one-round session. A trace phase before it is a warm-up of copies of
 // one request whose prompt the engine holds. Anything else (recorded arrivals, sessions with
 // rounds, a shared prefix, deadlines) the reduced form does not model.
-func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
+func (s *replaySession) reduceTrace() (*reducedWorkload, estimateCause) {
 	tr := s.traceData
 	if len(tr.Records) == 0 {
-		return nil, "a trace with no record"
+		return nil, refusedCause("a trace with no record")
 	}
 	phases := tr.Header.Phases
 	w := &reducedWorkload{generated: len(tr.Records), noRunTimeout: !s.cmd.Flags().Changed("timeout")}
@@ -408,17 +411,17 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 		if len(phases) > 2 {
 			// The same warm-up and gated measured phase, repeated on one server.
 			if len(phases)%2 != 0 {
-				return nil, "a trace of phases that are not a warm-up and a gated measured phase"
+				return nil, causeOf(gapPhasedWorkload, "a trace of phases that are not a warm-up and a gated measured phase")
 			}
 			for i, ph := range phases {
 				if ph.Concurrency != phases[1].Concurrency || (i > 0 && ph.Start != "after_drain") {
-					return nil, "a trace of phases that are not a warm-up and a gated measured phase"
+					return nil, causeOf(gapPhasedWorkload, "a trace of phases that are not a warm-up and a gated measured phase")
 				}
 			}
 			last = phases[1].Name
 		}
 		if phases[len(phases)-1].Concurrency <= 0 || phases[len(phases)-1].Start == "at" {
-			return nil, "a trace of phases that are not a warm-up and a gated measured phase"
+			return nil, causeOf(gapPhasedWorkload, "a trace of phases that are not a warm-up and a gated measured phase")
 		}
 		w.clients = phases[len(phases)-1].Concurrency
 	}
@@ -427,12 +430,12 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 	case "closed-loop":
 		switch {
 		case len(phases) > 0:
-			return nil, "sessions replayed with their own think times"
+			return nil, causeOf(gapThinkTime, "sessions replayed with their own think times")
 		case replayConcurrentSessions <= 0:
 			// Every session sends its rounds one after another: a closed loop of the sessions when no
 			// round waits (no think time, every session starting together, absolute prompts).
 			c, ramp, why := sessionsAsClosedLoop(tr)
-			if why != "" {
+			if why.some() {
 				return nil, why
 			}
 			w.clients, w.rampMean, rounds = c, ramp, true
@@ -449,7 +452,7 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 				break
 			}
 			o, why := recordedArrivals(tr)
-			if why != "" {
+			if why.some() {
 				return nil, why
 			}
 			if o == nil { // every record at one instant: a static batch, a closed loop of one request per client
@@ -460,7 +463,7 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 			rounds = true
 		}
 	default:
-		return nil, "a session mode the reduced form does not model"
+		return nil, refusedCause("a session mode the reduced form does not model")
 	}
 	var ins, outs, warmOuts []int
 	warmPrompt := 0
@@ -479,23 +482,23 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 	for _, r := range tr.Records {
 		switch {
 		case !rounds && (r.RoundIndex > 0 || r.ThinkTimeUs != nil && *r.ThinkTimeUs > 0):
-			return nil, "sessions with rounds"
+			return nil, causeOf(gapSessionRounds, "sessions with rounds")
 		case r.DeadlineUs > 0 && r.DeadlineUs <= r.ArrivalTimeUs:
-			return nil, "requests with deadlines"
+			return nil, causeOf(gapExpiredDeadline, "requests with deadlines")
 		case r.TextTokens+r.ImageTokens+r.AudioTokens+r.VideoTokens > 0 && r.TextTokens != r.InputTokens:
-			return nil, "multimodal requests"
+			return nil, causeOf(gapMultimodal, "multimodal requests")
 		}
 		if k := phaseIndex[string(r.Phase)]; k >= 2 {
 			pass := &repPasses[k/2-1]
 			if k%2 == 0 { // the copies of the warm-up
 				if r.InputTokens != 0 || r.PrefixGroup == "" {
-					return nil, "a warm-up phase that is not copies of a cached request"
+					return nil, causeOf(gapPhasedWorkload, "a warm-up phase that is not copies of a cached request")
 				}
 				pass.warmRequests++
 				pass.warmOutput = r.OutputTokens
 			} else { // the prompts of the first pass, sent again with their whole length as a prefix
 				if r.InputTokens != 0 || r.PrefixLength <= 0 || r.OutputTokens < 1 {
-					return nil, "a repeated pass that is not the first pass's prompts as prefixes"
+					return nil, causeOf(gapPhasedWorkload, "a repeated pass that is not the first pass's prompts as prefixes")
 				}
 				pass.prompts = append(pass.prompts, r.PrefixLength)
 				pass.outs = append(pass.outs, max(r.OutputTokens, 1))
@@ -504,7 +507,7 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 		}
 		if string(r.Phase) != last {
 			if r.InputTokens != 0 || r.PrefixGroup == "" {
-				return nil, "a warm-up phase that is not copies of a cached request"
+				return nil, causeOf(gapPhasedWorkload, "a warm-up phase that is not copies of a cached request")
 			}
 			warmOuts = append(warmOuts, r.OutputTokens)
 			warmPrompt = r.PrefixLength
@@ -527,10 +530,10 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 		outs = append(outs, max(r.OutputTokens, 1))
 	}
 	if len(ins) == 0 {
-		return nil, "a trace with no measured request"
+		return nil, causeOf(gapPhasedWorkload, "a trace with no measured request")
 	}
 	if prefixed*100 > len(ins) {
-		return nil, "requests that share a prefix"
+		return nil, causeOf(gapSharedPrefix, "requests that share a prefix")
 	}
 	w.requests = len(ins)
 	if replayTotalSessions > 0 && s.cmd.Flag("session-mode").Value.String() == "closed-loop" {
@@ -541,7 +544,7 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 		o := warmOuts[0]
 		for _, x := range warmOuts {
 			if x != o {
-				return nil, "a warm-up phase of different requests"
+				return nil, causeOf(gapPhasedWorkload, "a warm-up phase of different requests")
 			}
 		}
 		w.warm = &warmPhase{clients: w.clients, requests: len(warmOuts), output: o, prompt: warmPrompt}
@@ -554,15 +557,15 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, string) {
 		sort.Ints(oa)
 		sort.Ints(ob)
 		if !slices.Equal(a, b) || !slices.Equal(oa, ob) {
-			return nil, "a repeated pass of requests that are not the first pass's"
+			return nil, causeOf(gapPhasedWorkload, "a repeated pass of requests that are not the first pass's")
 		}
 		if rp.warmRequests != len(warmOuts) || (len(warmOuts) > 0 && rp.warmOutput != warmOuts[0]) {
-			return nil, "a repeated pass whose warm-up is not the first pass's"
+			return nil, causeOf(gapPhasedWorkload, "a repeated pass whose warm-up is not the first pass's")
 		}
 		w.reps = append(w.reps, repPass{warmRequests: rp.warmRequests, warmOutput: rp.warmOutput, prompts: rp.prompts})
 	}
 	w.setLaws(workload.LawOfSamples(ins), workload.LawOfSamples(outs))
-	return w, ""
+	return w, estimateCause{}
 }
 
 // ablationEnv names the parts of the design a measurement removes: BLIS_ESTIMATE_ABLATION is a
@@ -645,11 +648,11 @@ type passStat struct {
 // reduceEngine reads the pool's plan and host facts from the adopted engine, asks the engine for
 // its summary of how it schedules the load (SIM-30), and solves the form. It returns a reason
 // when the engine offers no summary or the plan states something the form does not model.
-func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
+func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, estimateCause) {
 	inst := d.cs.Instances()[d.at]
 	drv := inst.Driver()
 	if drv == nil {
-		return nil, "an instance with no engine"
+		return nil, refusedCause("an instance with no engine")
 	}
 	// The engine the form asks how it schedules and prices: the instance's own, or, for a node of a
 	// disaggregated pair, its unpaired twin (engine.PairNode), whose schedule is the node's own.
@@ -659,16 +662,16 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	}
 	hf := drv.HostFacts()
 	if !hf.Planned {
-		return nil, "an engine that states no plan"
+		return nil, causeOf(gapEngineUnreadable, "an engine that states no plan")
 	}
 	if hf.StreamInterval > 1 {
-		return nil, "an API server that streams every few tokens"
+		return nil, causeOf(gapStreamInterval, "an API server that streams every few tokens")
 	}
 	if len(hf.Plan.Tiers) > 0 {
-		return nil, "a KV tier below GPU memory"
+		return nil, causeOf(gapKVOffload, "a KV tier below GPU memory")
 	}
 	if hf.Environment == nil {
-		return nil, "an engine with no cost model to price it"
+		return nil, causeOf(gapEngineUnreadable, "an engine with no cost model to price it")
 	}
 	ld := estimate.Load{
 		Clients: float64(w.clients), Requests: float64(w.requests),
@@ -691,7 +694,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	ld.AcceptLen = 1 + alpha*ld.DraftTokens
 	h, err := hf.Environment.HostDemand(hf.Plan, int(math.Round(w.promptMean)))
 	if err != nil {
-		return nil, "a host demand the cost model refuses: " + err.Error()
+		return nil, causeOf(gapEngineUnreadable, "a host demand the cost model refuses: "+err.Error())
 	}
 	if w.remotePrompt { // a decode node receives its request from its peer, past the API server's admission
 		h = kernel.HostDemand{}
@@ -722,12 +725,12 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		// The engine states the loads its schedule is not reduced for (a data-parallel group's bursts).
 		if lim, ok := eng.(engine.ReducedFormLimit); ok {
 			if why := lim.ReducedFormRefusal(load); why != "" {
-				return nil, why
+				return nil, causeOf(gapEngineFormLimit, why)
 			}
 		}
 		sum, err = sim.SummarizeEngine(eng, load)
 		if err != nil {
-			return nil, "an engine with no schedule summary: " + err.Error()
+			return nil, causeOf(gapEngineUnreadable, "an engine with no schedule summary: "+err.Error())
 		}
 	}
 	logrus.Infof("estimate: the engine's pool %d tokens, max_num_seqs %d, max_num_batched_tokens %d", inst.TotalKvCapacityTokens(), hf.Plan.Batch.Requests, hf.Plan.Batch.Tokens)
@@ -753,18 +756,18 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	// interpolated: no scheduler rule is written here (SIM-30).
 	rule, err := sim.NewPrefillRule(eng)
 	if err != nil {
-		return nil, "an engine whose prefill rule cannot be read: " + err.Error()
+		return nil, causeOf(gapPrefillRuleUnread, "an engine whose prefill rule cannot be read: "+err.Error())
 	}
 	mixes, err := rule.MixesDecode()
 	if err != nil {
-		return nil, "an engine whose prefill rule cannot be read: " + err.Error()
+		return nil, causeOf(gapPrefillRuleUnread, "an engine whose prefill rule cannot be read: "+err.Error())
 	}
 	if ld.Identical || w.open != nil { // the cohort and trajectory forms read how the engine packs and how far ahead it forms steps
 		if ld.InFlight, err = rule.InFlight(); err != nil {
-			return nil, "an engine whose prefill rule cannot be read: " + err.Error()
+			return nil, causeOf(gapPrefillRuleUnread, "an engine whose prefill rule cannot be read: "+err.Error())
 		}
 		if ld.ChunksPrompts, err = rule.ChunksPrompts(); err != nil {
-			return nil, "an engine whose prefill rule cannot be read: " + err.Error()
+			return nil, causeOf(gapPrefillRuleUnread, "an engine whose prefill rule cannot be read: "+err.Error())
 		}
 	}
 	maxM := int(math.Min(ld.MaxSeqs, float64(w.clients)))
@@ -796,7 +799,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 			}
 			n, perr := rule.PrefillTokens(m, wait)
 			if perr != nil {
-				return nil, "an engine whose prefill rule cannot be read: " + perr.Error()
+				return nil, causeOf(gapPrefillRuleUnread, "an engine whose prefill rule cannot be read: "+perr.Error())
 			}
 			grid, tok = append(grid, float64(m)), append(tok, float64(n))
 		}
@@ -806,7 +809,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	// What a lone prompt takes of a step: below the budget when the engine cuts each prompt to a chunk of its own
 	// (a data-parallel group's rank), which a budget shared by many prompts does not show.
 	if one, perr := rule.PrefillTokens(0, []int{int(math.Round(w.promptMean))}); perr != nil {
-		return nil, "an engine whose prefill rule cannot be read: " + perr.Error()
+		return nil, causeOf(gapPrefillRuleUnread, "an engine whose prefill rule cannot be read: "+perr.Error())
 	} else if float64(one) < math.Min(tok[0], w.promptMean) {
 		ld.MaxChunk = float64(one)
 	}
@@ -834,7 +837,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	} else {
 		sp, err := sim.NewStepPricer(eng)
 		if err != nil {
-			return nil, "an engine whose step price cannot be read: " + err.Error()
+			return nil, causeOf(gapStepUnpriced, "an engine whose step price cannot be read: "+err.Error())
 		}
 		ep := estimate.NewGroupPricer(sp.StepSecondsPacked, sum.Imbalance)
 		ep.Pool = float64(inst.TotalKvCapacityTokens())
@@ -860,7 +863,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if o := w.open; o != nil {
 		var op estimate.Open
 		if op, err = d.openSide(w, hf); err != nil {
-			return nil, "a host demand the cost model refuses: " + err.Error()
+			return nil, causeOf(gapEngineUnreadable, "a host demand the cost model refuses: "+err.Error())
 		}
 		ol := ld
 		ol.PreEngine = float64(d.router.GatewayLatencyUs)/1e6 + w.preExtra // each length's own host delay is in op.Host
@@ -877,19 +880,19 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		res, err = estimate.Solve(ld, pricer, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: given})
 	}
 	if err != nil {
-		return nil, "a load the reduced form refuses: " + err.Error()
+		return nil, causeOf(gapLoadRefused, "a load the reduced form refuses: "+err.Error())
 	}
 	logrus.Infof("estimate: solved decode batch %.1f of %d clients; decode step %.2f ms, chunk step %.2f ms, mean step %.2f ms, chunk %.0f tokens in %.2f passes, lambda %.2f/s",
 		res.State.M, w.clients, res.State.StepDec*1e3, res.State.StepMix*1e3, res.State.Step*1e3, res.State.Chunk, res.State.Passes, res.State.Lambda)
 	if err := p.Err(); err != nil {
-		return nil, "a step the engine refused to price: " + err.Error()
+		return nil, causeOf(gapStepUnpriced, "a step the engine refused to price: "+err.Error())
 	}
 	a := &reducedAnswer{w: w, load: ld, summary: sum, res: res, priced: priced, calls: calls, byLength: byLength}
 	cachingOn := false
 	if w.warm != nil {
 		pc, ok := eng.(engine.PrefixCaching)
 		if !ok {
-			return nil, "an engine that does not state whether it keeps prompts for a later request"
+			return nil, causeOf(gapEngineUnreadable, "an engine that does not state whether it keeps prompts for a later request")
 		}
 		cachingOn = pc.PrefixCaching()
 	}
@@ -905,23 +908,23 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		wl.Lockstep = false
 		wr, err := estimate.Solve(wl, p, estimate.Summary{})
 		if err != nil {
-			return nil, "a warm-up phase the reduced form refuses: " + err.Error()
+			return nil, causeOf(gapLoadRefused, "a warm-up phase the reduced form refuses: "+err.Error())
 		}
 		a.start = wr.Duration
 	}
 	if len(w.reps) > 0 {
-		if why := d.repeatPasses(a, w, ld, p, sum, inst.TotalKvCapacityTokens(), int(drv.Snapshot().KVBlockSize), cachingOn); why != "" {
+		if why := d.repeatPasses(a, w, ld, p, sum, inst.TotalKvCapacityTokens(), int(drv.Snapshot().KVBlockSize), cachingOn); why.some() {
 			return nil, why
 		}
 	}
-	return a, ""
+	return a, estimateCause{}
 }
 
 // repeatPasses solves the passes after the first of a trace that repeats: each warm-up is cached copies of one request, and each
 // measured phase sends the first pass's prompts again, which the first pass left in the prefix cache when the pool held them (a
 // pool that cannot hold them all evicts each before it comes round again in the order they were sent: no hit). A hit is the whole
 // blocks of the prompt less its last token, which the engine always computes.
-func (d deployFacts) repeatPasses(a *reducedAnswer, w *reducedWorkload, ld estimate.Load, p estimate.Pricer, sum engine.ScheduleSummary, kvTokens int64, block int, cachingOn bool) string {
+func (d deployFacts) repeatPasses(a *reducedAnswer, w *reducedWorkload, ld estimate.Load, p estimate.Pricer, sum engine.ScheduleSummary, kvTokens int64, block int, cachingOn bool) estimateCause {
 	first := passStat{name: "main", n: w.requests, ttft: a.res.TTFTMean, tpot: a.res.TPOTMean, seconds: a.res.Duration}
 	a.passes = []passStat{first}
 	held := cachingOn && float64(w.requests)*w.promptMean+float64(w.clients)*(w.promptMean+w.outMean) <= float64(kvTokens)
@@ -941,7 +944,7 @@ func (d deployFacts) repeatPasses(a *reducedAnswer, w *reducedWorkload, ld estim
 			wl.Lockstep, wl.Identical = false, false
 			wr, err := estimate.Solve(wl, p, estimate.Summary{})
 			if err != nil {
-				return "a warm-up phase the reduced form refuses: " + err.Error()
+				return causeOf(gapLoadRefused, "a warm-up phase the reduced form refuses: "+err.Error())
 			}
 			a.passes = append(a.passes, passStat{name: "warmup" + sfx, n: rp.warmRequests, ttft: wr.TTFTMean, tpot: wr.TPOTMean, seconds: wr.Duration})
 		}
@@ -951,7 +954,7 @@ func (d deployFacts) repeatPasses(a *reducedAnswer, w *reducedWorkload, ld estim
 		}
 		r, err := estimate.Solve(pl, p, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: !ablationsOfEnv().noSummary})
 		if err != nil {
-			return "a repeated pass the reduced form refuses: " + err.Error()
+			return causeOf(gapLoadRefused, "a repeated pass the reduced form refuses: "+err.Error())
 		}
 		a.passes = append(a.passes, passStat{name: "main" + sfx, n: w.requests, ttft: r.TTFTMean, tpot: r.TPOTMean, seconds: r.Duration, cached: hit})
 		if r.TTFTP90 > a.res.TTFTP90 {
@@ -969,7 +972,7 @@ func (d deployFacts) repeatPasses(a *reducedAnswer, w *reducedWorkload, ld estim
 	}
 	a.res.TTFTMean, a.res.TPOTMean, a.res.Duration = ttft/n, tpot/n, secs
 	a.res.Served = int(n)
-	return ""
+	return estimateCause{}
 }
 
 // heldPromptPricer prices the steps of a decode node of a disaggregated pair, which holds the prompt its peer
@@ -992,9 +995,9 @@ func (kernelErr) Err() error { return nil }
 
 // timeoutRisk names why the answer may be wrong because requests would time out, which the
 // reduced form does not model: a request whose time in the system nears the deadline.
-func (a *reducedAnswer) timeoutRisk() string {
+func (a *reducedAnswer) timeoutRisk() estimateCause {
 	if requestTimeoutSecs <= 0 || a.res.Cohort { // the cohort form ends a request at its deadline as run does
-		return ""
+		return estimateCause{}
 	}
 	st := a.res.State
 	e2e, share := a.res.TTFTP90+st.Decodes*st.Step+a.load.CompletionHost, 0.5
@@ -1004,9 +1007,9 @@ func (a *reducedAnswer) timeoutRisk() string {
 		e2e, share = a.res.TTFTMax+st.Decodes*st.Step+a.load.CompletionHost, 0.9
 	}
 	if e2e > share*float64(requestTimeoutSecs) {
-		return fmt.Sprintf("requests that approach the %d s deadline", requestTimeoutSecs)
+		return causeOf(gapDeadline, fmt.Sprintf("requests that approach the %d s deadline", requestTimeoutSecs))
 	}
-	return ""
+	return estimateCause{}
 }
 
 // openLoopSteadyShare is the largest share of an open loop's arrival span that a request's time in the system may
@@ -1042,14 +1045,14 @@ func outputLengths(w *reducedWorkload) []float64 {
 
 // transientRisk names why an open loop's answer may be wrong because the run is too short for the steady form and
 // the trajectory form did not answer it.
-func (a *reducedAnswer) transientRisk() string {
+func (a *reducedAnswer) transientRisk() estimateCause {
 	if a.w == nil || a.w.agentic != nil || a.res.Trajectory {
-		return ""
+		return estimateCause{}
 	}
 	if share := transientShare(a.w, a.res, a.load); share > openLoopSteadyShare {
-		return fmt.Sprintf("an open loop too short to reach its steady state (rate x E2E / requests = %.2g, above %.2g)", share, openLoopSteadyShare)
+		return causeOf(gapOpenLoopTransient, fmt.Sprintf("an open loop too short to reach its steady state (rate x E2E / requests = %.2g, above %.2g)", share, openLoopSteadyShare))
 	}
-	return ""
+	return estimateCause{}
 }
 
 // reducedFigures are the headline figures the reduced form states, by registry identifier. Every

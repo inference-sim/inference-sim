@@ -959,15 +959,15 @@ func TestTimeoutRiskOfALockstepLoopIsItsSlowestRequest(t *testing.T) {
 		a.res.State.Decodes, a.res.State.Step = 1000, 0.08 // 80 s of decode steps
 		return a
 	}
-	if why := mk(100).timeoutRisk(); why != "" {
+	if why := mk(100).timeoutRisk(); why.some() {
 		t.Errorf("a slowest request of 180 s against a 300 s deadline is no risk: %q", why)
 	}
-	if why := mk(200).timeoutRisk(); why == "" {
+	if why := mk(200).timeoutRisk(); !why.some() {
 		t.Errorf("a slowest request of 280 s against a 300 s deadline is a risk")
 	}
 	b := mk(40)
 	b.load.Lockstep, b.res.TTFTP90 = false, 80
-	if why := b.timeoutRisk(); why == "" {
+	if why := b.timeoutRisk(); !why.some() {
 		t.Errorf("a loop with spread whose 90th percentile request spends 160 s keeps the margin against its tail")
 	}
 }

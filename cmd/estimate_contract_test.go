@@ -231,3 +231,87 @@ func TestEstimateAnswersWhatRunAnswersByTheReducedForm(t *testing.T) {
 		t.Logf("open gap: %s", g)
 	}
 }
+
+// writeCauseTrace writes a trace of n rows (header and data files) for the workload-input cases below: row(i) gives the
+// columns request_id..status in the order of the data file's header, less the leading request_id.
+func writeCauseTrace(t *testing.T, n int, row func(i int) string) (header, data string) {
+	t.Helper()
+	dir := t.TempDir()
+	var b strings.Builder
+	b.WriteString("request_id,client_id,tenant_id,slo_class,session_id,round_index,prefix_group,prefix_length,streaming,input_tokens,output_tokens," +
+		"text_tokens,image_tokens,audio_tokens,video_tokens,reason_ratio,model,deadline_us,arrival_time_us,first_chunk_time_us,last_chunk_time_us,status,think_time_us\n")
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "%d,%s\n", i, row(i))
+	}
+	header, data = filepath.Join(dir, "t.yaml"), filepath.Join(dir, "t.csv")
+	if err := os.WriteFile(header, []byte("trace_version: 4\ntime_unit: microseconds\nmode: generated\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(data, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return header, data
+}
+
+// A workload input that run or replay answers is never refused by estimate: the reduced form answers it, or the input
+// falls into a named open gap (the event loop answers it, and the Result's evaluator path names the gap). The inputs
+// here reach the reduced path's workload branches: a prefix, think time, a shared prefix, sessions with rounds, a deadline
+// no later than the arrival, and multimodal input. Each is a regime run answers that estimate has no reduced form for yet,
+// so each names its open gap; a case that gains a reduced form must leave this table.
+func TestEstimateNeverRefusesAWorkloadInputRunAnswers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("each case runs run or replay and estimate")
+	}
+	gen := func(extra ...string) []string {
+		return append([]string{"--scenario", estDenseScenario, "--num-requests", "20", "--seed", "3"}, extra...)
+	}
+	traceArgs := func(n int, row func(int) string, extra ...string) []string {
+		h, d := writeCauseTrace(t, n, row)
+		return append([]string{"--scenario", estDenseScenario, "--trace-header", h, "--trace-data", d}, extra...)
+	}
+	// request_id is the row's first column; client..status follow, with the columns the case sets.
+	plain := func(i int, session string, round int, group string, plen, in int, mm string, deadline, arrival int64, think string) string {
+		return fmt.Sprintf("bench,,,%s,%d,%s,%d,true,%d,64,%s,0,,%d,%d,0,0,ok,%s", session, round, group, plen, in, mm, deadline, arrival, think)
+	}
+	cases := []struct {
+		name, verb, gap string
+		args            []string
+	}{
+		{"a prefix, closed loop", "run", gapClientFeatures, gen("--concurrency", "8", "--prefix-tokens", "2048")},
+		{"a prefix, open loop", "run", gapClientFeatures, gen("--rate", "8", "--prefix-tokens", "2048")},
+		{"think time", "run", gapThinkTime, gen("--concurrency", "8", "--think-time-ms", "50")},
+		{"a shared-prefix trace", "replay", gapSharedPrefix, traceArgs(20, func(i int) string {
+			return plain(i, fmt.Sprintf("s%d", i), 0, "g", 128, 512, "0,0,0,0", 0, 0, "")
+		}, "--session-mode", "fixed")},
+		{"a trace of sessions with rounds", "replay", gapSessionRounds, traceArgs(24, func(i int) string {
+			return plain(i, fmt.Sprintf("s%d", i/3), i%3, "", 0, 512, "0,0,0,0", 0, 0, "")
+		}, "--session-mode", "closed-loop", "--concurrent-sessions", "4")},
+		{"a trace whose deadline is its arrival", "replay", gapExpiredDeadline, traceArgs(20, func(i int) string {
+			return plain(i, fmt.Sprintf("s%d", i), 0, "", 0, 512, "0,0,0,0", 1000, 1000, "")
+		}, "--session-mode", "fixed")},
+		{"a multimodal trace", "replay", gapMultimodal, traceArgs(20, func(i int) string {
+			return plain(i, fmt.Sprintf("s%d", i), 0, "", 0, 512, "256,256,0,0", 0, 0, "")
+		}, "--session-mode", "fixed")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if _, runErr, err := blisLeg(t, c.verb, c.args...); err != nil {
+				t.Fatalf("the case is not one %s answers (%s)", c.verb, fatalCause(runErr))
+			}
+			out, errOut, err := blisLeg(t, "estimate", c.args...)
+			if err != nil {
+				t.Fatalf("%s answers and estimate refuses: %s", c.verb, fatalCause(errOut))
+			}
+			ev := parseResult(t, out).Evaluator
+			if ev == nil {
+				t.Fatal("the Result states no evaluator")
+			}
+			if ev.Form == result.FormReduced {
+				t.Fatalf("a reduced form now answers this input: remove its open gap %s from this case", c.gap)
+			}
+			if g := openGapNamed(errOut); g != c.gap || !strings.Contains(ev.Path, "open gap "+c.gap) {
+				t.Errorf("want the open gap %s (stderr %q, path %q)", c.gap, openGapNamed(errOut), ev.Path)
+			}
+		})
+	}
+}

@@ -39,25 +39,25 @@ func (d deployFacts) isPair() bool {
 }
 
 // pairBlocker names why a disaggregated deployment is not a pair the pair form answers, or "".
-func (d deployFacts) pairBlocker() string {
+func (d deployFacts) pairBlocker() estimateCause {
 	c := d.config
 	switch {
 	case c.PrefillInstances < 1 || c.DecodeInstances < 1:
-		return "a disaggregated deployment without both a prefill and a decode instance"
+		return refusedCause("a disaggregated deployment without both a prefill and a decode instance")
 	case c.SharedInstances+c.EncodeInstances > 0 || c.PrefillInstances+c.DecodeInstances != len(d.cs.Instances()):
-		return "a disaggregated deployment with instances that are neither prefill nor decode"
+		return refusedCause("a disaggregated deployment with instances that are neither prefill nor decode")
 	case c.InstanceEndpoint == nil:
-		return "a disaggregated deployment that does not place its instances"
+		return refusedCause("a disaggregated deployment that does not place its instances")
 	case d.kvOffload.Enabled || d.decodeOffl.Enabled:
-		return "a KV offload tier"
+		return causeOf(gapKVOffload, "a KV offload tier")
 	case d.autoscalerUs > 0 || len(c.NodePools) > 0:
-		return "an autoscaler or node pools"
+		return causeOf(gapAutoscaler, "an autoscaler or node pools")
 	case len(adapterIDsOf(d.lora)) > 0:
-		return "LoRA adapters"
+		return causeOf(gapLoRA, "LoRA adapters")
 	case len(sloPriorityOverrides) > 0:
-		return "request priorities"
+		return causeOf(gapPriorities, "request priorities")
 	}
-	return ""
+	return estimateCause{}
 }
 
 // pairNodes are the instance indices of each role, in instance order.
@@ -91,7 +91,7 @@ type pairLink struct {
 }
 
 // handoffOf prices the handoff of a prompt of promptTokens from instance pi to instance di.
-func (d deployFacts) handoffOf(pi, di, promptTokens int, pre, dec []int) (pairHandoff, string) {
+func (d deployFacts) handoffOf(pi, di, promptTokens int, pre, dec []int) (pairHandoff, estimateCause) {
 	insts := d.cs.Instances()
 	at := func(i int) plan.Endpoint { return d.config.InstanceEndpoint(insts[i].ID()) }
 	var moves []struct {
@@ -103,11 +103,11 @@ func (d deployFacts) handoffOf(pi, di, promptTokens int, pre, dec []int) (pairHa
 		drv := insts[n.self].Driver()
 		node, ok := drv.Engine().(engine.PairNode)
 		if !ok {
-			return pairHandoff{}, "a node of a disaggregated pair that does not state its handoff"
+			return pairHandoff{}, causeOf(gapEngineUnreadable, "a node of a disaggregated pair that does not state its handoff")
 		}
 		ts, err := node.HandoffMoves(promptTokens, at(n.self), at(n.peer))
 		if err != nil {
-			return pairHandoff{}, "a handoff the pair's node refuses to state: " + err.Error()
+			return pairHandoff{}, causeOf(gapLoadRefused, "a handoff the pair's node refuses to state: "+err.Error())
 		}
 		if len(ts) > 0 {
 			moves = append(moves, struct {
@@ -118,7 +118,7 @@ func (d deployFacts) handoffOf(pi, di, promptTokens int, pre, dec []int) (pairHa
 		}
 	}
 	if len(moves) == 0 {
-		return pairHandoff{}, "a disaggregated pair whose nodes state no handoff"
+		return pairHandoff{}, causeOf(gapEngineUnreadable, "a disaggregated pair whose nodes state no handoff")
 	}
 	h := pairHandoff{links: map[string]pairLink{}}
 	// The pairs whose handoffs cross a link: those whose prefill (or decode) node sits where this pair's does.
@@ -136,7 +136,7 @@ func (d deployFacts) handoffOf(pi, di, promptTokens int, pre, dec []int) (pairHa
 		for _, t := range m.ts {
 			demand, err := sim.TransferDemandOf(m.eng, m.drv.HostFacts().Environment, t)
 			if err != nil {
-				return pairHandoff{}, "a handoff the cost model refuses: " + err.Error()
+				return pairHandoff{}, causeOf(gapLoadRefused, "a handoff the cost model refuses: "+err.Error())
 			}
 			flow := cluster.FlowOf(demand)
 			sec := float64(cluster.AloneTicks(flow)) / 1e6
@@ -162,7 +162,7 @@ func (d deployFacts) handoffOf(pi, di, promptTokens int, pre, dec []int) (pairHa
 		}
 		h.alone += last
 	}
-	return h, ""
+	return h, estimateCause{}
 }
 
 // seconds is the handoff's mean time when handoffs arrive at rate requests a second over all the
@@ -180,7 +180,7 @@ func (h pairHandoff) seconds(rate float64, shared bool) float64 {
 }
 
 // reduce is the reduced form's answer for the deployment: the pair form for a disaggregated pair, else one engine's.
-func (d deployFacts) reduce(w *reducedWorkload) (*reducedAnswer, string) {
+func (d deployFacts) reduce(w *reducedWorkload) (*reducedAnswer, estimateCause) {
 	if d.isPair() {
 		return d.reducePair(w)
 	}
@@ -189,64 +189,64 @@ func (d deployFacts) reduce(w *reducedWorkload) (*reducedAnswer, string) {
 
 // estimatePD answers a disaggregated pair by the pair form and writes the Result, or returns why
 // the pair form does not answer it.
-func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) string {
+func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) estimateCause {
 	a, why := d.reducePair(w)
-	if why != "" {
+	if why.some() {
 		return why
 	}
-	if why := a.timeoutRisk(); why != "" && !w.noRunTimeout {
+	if why := a.timeoutRisk(); why.some() && !w.noRunTimeout {
 		return why
 	}
-	if why := a.deadlineRisk(); why != "" {
+	if why := a.deadlineRisk(); why.some() {
 		return why
 	}
-	if why := a.transientRisk(); why != "" {
+	if why := a.transientRisk(); why.some() {
 		return why
 	}
 	if h := d.cs.Horizon(); h != math.MaxInt64 && float64(h)/1e6 < a.start+a.res.Duration+w.rampMean {
-		return "a horizon that ends the run before the form's predicted end"
+		return causeOf(gapHorizon, "a horizon that ends the run before the form's predicted end")
 	}
 	d.emitReduced(a, ctx)
-	return ""
+	return estimateCause{}
 }
 
 // reducePair is the pair form's answer for a reduced workload, the counterpart of reduceEngine for a
 // disaggregated pair (an agentic replay's service law asks it as it asks reduceEngine): its time to
 // first token from the client's send, its time per output token and its window are the pair's.
-func (d deployFacts) reducePair(w *reducedWorkload) (*reducedAnswer, string) {
-	if why := d.pairBlocker(); why != "" {
+func (d deployFacts) reducePair(w *reducedWorkload) (*reducedAnswer, estimateCause) {
+	if why := d.pairBlocker(); why.some() {
 		return nil, why
 	}
 	pre, dec := d.pairNodes()
 	if len(pre) == 0 || len(dec) == 0 {
-		return nil, "a disaggregated deployment without both a prefill and a decode instance"
+		return nil, refusedCause("a disaggregated deployment without both a prefill and a decode instance")
 	}
-	twin := func(i int) (engine.Engine, string) {
+	twin := func(i int) (engine.Engine, estimateCause) {
 		drv := d.cs.Instances()[i].Driver()
 		if drv == nil {
-			return nil, "an instance with no engine"
+			return nil, refusedCause("an instance with no engine")
 		}
 		node, ok := drv.Engine().(engine.PairNode)
 		if !ok {
-			return nil, "a node of a disaggregated pair that states no unpaired twin"
+			return nil, causeOf(gapEngineUnreadable, "a node of a disaggregated pair that states no unpaired twin")
 		}
 		t, err := node.UnpairedTwin(true)
 		if err != nil {
-			return nil, "a node of a disaggregated pair whose unpaired twin is refused: " + err.Error()
+			return nil, causeOf(gapEngineUnreadable, "a node of a disaggregated pair whose unpaired twin is refused: "+err.Error())
 		}
-		return t, ""
+		return t, estimateCause{}
 	}
 	pd, dd := d, d
-	var why string
+	var why estimateCause
 	pd.at, dd.at = pre[0], dec[0]
-	if pd.unpaired, why = twin(pre[0]); why != "" {
+	if pd.unpaired, why = twin(pre[0]); why.some() {
 		return nil, why
 	}
-	if dd.unpaired, why = twin(dec[0]); why != "" {
+	if dd.unpaired, why = twin(dec[0]); why.some() {
 		return nil, why
 	}
 	hand, why := d.handoffOf(pre[0], dec[0], int(math.Round(w.promptMean)), pre, dec)
-	if why != "" {
+	if why.some() {
 		return nil, why
 	}
 	gateway := float64(d.router.GatewayLatencyUs) / 1e6
@@ -279,9 +279,9 @@ func (d deployFacts) reducePair(w *reducedWorkload) (*reducedAnswer, string) {
 	shared := d.config.PDTransferContention || hand.writes
 	for pass := 0; ; pass++ {
 		if pass == pdPassLimit {
-			return nil, "a disaggregated pair whose two nodes' forms do not agree on the cycle"
+			return nil, causeOf(gapLoadRefused, "a disaggregated pair whose two nodes' forms do not agree on the cycle")
 		}
-		if ap, why = pd.reduceEngine(&wp); why != "" {
+		if ap, why = pd.reduceEngine(&wp); why.some() {
 			return nil, why
 		}
 		// The prefill node's time for a request, from its send to its prompt's end; the handoff and the decode follow.
@@ -289,7 +289,7 @@ func (d deployFacts) reducePair(w *reducedWorkload) (*reducedAnswer, string) {
 		logrus.Infof("estimate: pair pass %d: prefill node TTFT mean %.4f p90 %.4f, duration %.3f s for %d requests, after %.4f s",
 			pass, ap.res.TTFTMean, ap.res.TTFTP90, ap.res.Duration, wp.requests, wp.afterExtra)
 		wd.preExtra = prefillTime - gateway + xfer
-		if ad, why = dd.reduceEngine(&wd); why != "" {
+		if ad, why = dd.reduceEngine(&wd); why.some() {
 			return nil, why
 		}
 		e2e := ad.res.TTFTMean + (w.outMean-1)*ad.res.TPOTMean + ad.load.CompletionHost
@@ -337,5 +337,5 @@ func (d deployFacts) reducePair(w *reducedWorkload) (*reducedAnswer, string) {
 	a.stats = map[string]float64{"pd_prefill_instances": np, "pd_decode_instances": nd,
 		"pd_prefill_time_s": prefillTime, "pd_handoff_s": xfer, "pd_handoff_alone_s": hand.alone,
 		"pd_cycle_s": cycle, "pd_handoff_links": float64(len(links))}
-	return &a, ""
+	return &a, estimateCause{}
 }

@@ -25,10 +25,10 @@ type openArrivals struct {
 // recordedArrivals reduces a trace's recorded arrival times to an open loop's rate and spread. It
 // returns nil and no reason when every record arrives at one instant (a static batch), and a reason
 // when the times cannot be read as an open loop.
-func recordedArrivals(tr *workload.TraceV2) (*openArrivals, string) {
+func recordedArrivals(tr *workload.TraceV2) (*openArrivals, estimateCause) {
 	n := len(tr.Records)
 	if n == 0 {
-		return nil, "a trace with no record"
+		return nil, refusedCause("a trace with no record")
 	}
 	ts := make([]int64, n)
 	for i, r := range tr.Records {
@@ -37,7 +37,7 @@ func recordedArrivals(tr *workload.TraceV2) (*openArrivals, string) {
 	slices.Sort(ts)
 	span := float64(ts[n-1]-ts[0]) / 1e6
 	if span <= 0 {
-		return nil, ""
+		return nil, estimateCause{}
 	}
 	mean := span / float64(n-1)
 	var ss float64
@@ -49,7 +49,7 @@ func recordedArrivals(tr *workload.TraceV2) (*openArrivals, string) {
 	if n > 2 {
 		scv = ss / float64(n-2) / (mean * mean)
 	}
-	return &openArrivals{rate: float64(n-1) / span, scv: math.Min(scv, 25), span: span}, ""
+	return &openArrivals{rate: float64(n-1) / span, scv: math.Min(scv, 25), span: span}, estimateCause{}
 }
 
 // sessionsAsClosedLoop reads a closed-loop replay with no session pool as a closed loop: each session
@@ -58,22 +58,22 @@ func recordedArrivals(tr *workload.TraceV2) (*openArrivals, string) {
 // sessions are a closed loop of as many clients, each request its own. Sessions that start at
 // different times are a loop that ramps up: it returns the clients, the mean start after the first
 // session's, or why the replay is not such a loop.
-func sessionsAsClosedLoop(tr *workload.TraceV2) (int, float64, string) {
+func sessionsAsClosedLoop(tr *workload.TraceV2) (int, float64, estimateCause) {
 	if tr.Header.SessionContextGrowth == "accumulate" {
-		return 0, 0, "sessions whose rounds accumulate their context"
+		return 0, 0, causeOf(gapSessionReplay, "sessions whose rounds accumulate their context")
 	}
 	first := map[string]int64{}
 	earliest := int64(math.MaxInt64)
 	for _, r := range tr.Records {
 		switch {
 		case r.SessionID == "":
-			return 0, 0, "records outside a session, sent at their recorded times"
+			return 0, 0, causeOf(gapSessionReplay, "records outside a session, sent at their recorded times")
 		case r.ThinkTimeUs != nil && *r.ThinkTimeUs > 0:
-			return 0, 0, "sessions replayed with their own think times"
+			return 0, 0, causeOf(gapThinkTime, "sessions replayed with their own think times")
 		}
 		if t, ok := first[r.SessionID]; ok {
 			if r.ArrivalTimeUs != t {
-				return 0, 0, "sessions replayed with their own think times"
+				return 0, 0, causeOf(gapThinkTime, "sessions replayed with their own think times")
 			}
 			continue
 		}
@@ -84,15 +84,15 @@ func sessionsAsClosedLoop(tr *workload.TraceV2) (int, float64, string) {
 	for _, t := range first {
 		sum += float64(t - earliest)
 	}
-	return len(first), sum / float64(max(len(first), 1)) / 1e6, ""
+	return len(first), sum / float64(max(len(first), 1)) / 1e6, estimateCause{}
 }
 
 // generatedOpenLoop reduces a generated workload whose clients send at a rate to an open loop: the
 // aggregate rate, the arrival process's spread (Poisson 1, a gamma or Weibull law its cv squared, a
 // constant 0) and the span the requests take at that rate.
-func generatedOpenLoop(sp *workload.WorkloadSpec, requests int) (*openArrivals, string) {
+func generatedOpenLoop(sp *workload.WorkloadSpec, requests int) (*openArrivals, estimateCause) {
 	if sp.AggregateRate <= 0 {
-		return nil, "an open loop with no rate"
+		return nil, refusedCause("an open loop with no rate")
 	}
 	scv := -1.0
 	for _, c := range sp.Clients {
@@ -104,22 +104,22 @@ func generatedOpenLoop(sp *workload.WorkloadSpec, requests int) (*openArrivals, 
 			v = 0
 		case "gamma", "weibull":
 			if c.Arrival.CV == nil || c.Arrival.Shape != nil || c.Arrival.Scale != nil {
-				return nil, "an arrival law stated by its fitted parameters"
+				return nil, causeOf(gapArrivalProcess, "an arrival law stated by its fitted parameters")
 			}
 			v = *c.Arrival.CV * *c.Arrival.CV
 		default:
-			return nil, "an arrival process the reduced form does not model: " + c.Arrival.Process
+			return nil, causeOf(gapArrivalProcess, "an arrival process the reduced form does not model: "+c.Arrival.Process)
 		}
 		if c.CustomSamplerFactory != nil {
-			return nil, "an arrival sampler built by the program"
+			return nil, causeOf(gapArrivalProcess, "an arrival sampler built by the program")
 		}
 		if scv >= 0 && v != scv {
-			return nil, "clients with different arrival processes"
+			return nil, causeOf(gapArrivalProcess, "clients with different arrival processes")
 		}
 		scv = v
 	}
 	rate := sp.AggregateRate
-	return &openArrivals{rate: rate, scv: math.Max(scv, 0), span: float64(max(requests-1, 0)) / rate}, ""
+	return &openArrivals{rate: rate, scv: math.Max(scv, 0), span: float64(max(requests-1, 0)) / rate}, estimateCause{}
 }
 
 // openSide states an open loop's arrival side for the reduced form: the rate and spread, at most 16
@@ -183,15 +183,15 @@ func (d deployFacts) openSide(w *reducedWorkload, hf sim.HostFacts) (estimate.Op
 // deadlineRisk names why the answer may be wrong because a trace's recorded deadlines would cut
 // requests short, which the reduced form does not model: a slow request's time in the system (its
 // 99th-percentile first token and its decode) nears the shortest deadline.
-func (a *reducedAnswer) deadlineRisk() string {
+func (a *reducedAnswer) deadlineRisk() estimateCause {
 	if a.w.deadline <= 0 {
-		return ""
+		return estimateCause{}
 	}
 	st := a.res.State
 	if e2e := a.res.TTFTP99 + st.Decodes*st.Step + a.load.CompletionHost; e2e > 0.9*a.w.deadline {
-		return "requests that approach their recorded deadlines"
+		return causeOf(gapDeadline, "requests that approach their recorded deadlines")
 	}
-	return ""
+	return estimateCause{}
 }
 
 // recordedClosedLoop reads a trace a closed loop recorded: every session's rounds start together, and
