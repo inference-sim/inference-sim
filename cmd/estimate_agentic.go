@@ -28,6 +28,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 
 	sim "github.com/inference-sim/inference-sim/sim"
+	"github.com/inference-sim/inference-sim/sim/fpmath"
 	simworkload "github.com/inference-sim/inference-sim/sim/workload"
 )
 
@@ -267,9 +268,9 @@ type agxLaw struct {
 func (l agxLaw) towards(n agxLaw, xs []float64) float64 {
 	var s float64
 	for _, x := range xs {
-		s += math.Log(math.Max(n.ttft(x), 1e-9) / math.Max(l.ttft(x), 1e-9))
+		s += fpmath.Log(math.Max(n.ttft(x), 1e-9) / math.Max(l.ttft(x), 1e-9))
 	}
-	return s/float64(max(len(xs), 1)) + math.Log(math.Max(n.tpot, 1e-12)/math.Max(l.tpot, 1e-12))
+	return s/float64(max(len(xs), 1)) + fpmath.Log(math.Max(n.tpot, 1e-12)/math.Max(l.tpot, 1e-12))
 }
 
 // mean is the geometric mean of two laws.
@@ -321,7 +322,6 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 	var live []*agxLive
 	lastPrompt := map[agxStreamKey]*simworkload.AgentXPrompt{}
 	var waiting []agxWait
-	// progress takes every live request's decode to where it is at now.
 	// progress takes every live request's decode to where it is at now, in strides of
 	// agxDecodeStride tokens (the KV a decode takes grows by blocks).
 	// Its prefill runs evenly from its admission to its first token, its decode from there to its
@@ -541,7 +541,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 	}
 	for iter := 0; iter < agxPasses; iter++ {
 		svc := func(prompt, cached, out int) int64 {
-			return int64(1e6 * (ttftOf(float64(prompt-cached)) + float64(max(out-1, 0))*tpot))
+			return int64(1e6 * (ttftOf(float64(prompt-cached)) + float64(float64(max(out-1, 0))*tpot)))
 		}
 		cache := newAgxCache(pool, block, stateGrid)
 		var rp agxPrefixReplay
@@ -621,7 +621,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 		}
 		hist = append(hist, float64(measured))
 		if n := len(hist); n >= 3 && (hist[n-1]-hist[n-2])*(hist[n-2]-hist[n-3]) < 0 &&
-			math.Abs(math.Log(hist[n-1]/hist[n-2])) > math.Log(1.5) {
+			math.Abs(fpmath.Log(hist[n-1]/hist[n-2])) > fpmath.Log(1.5) {
 			bracketing = true
 		}
 		if bracketing && fast.ttft != nil && slow.ttft != nil {
