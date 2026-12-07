@@ -10,10 +10,10 @@
 // takes a pack from this module and passes it on; the latency kernel takes it from its caller.
 //
 // It is a package of its own, separate from the engine model, so a cost model can import the
-// packs without importing the engine. 0.34.0+0fda86a35419 is the one release, the one the engine
+// packs without importing the engine. 0.35.0+3b3ffc977c2a is the one release, the one the engine
 // executes (blis-vllm's Upstream, internal/upstream); the oracle recordings it is checked
-// against in CI were taken at vLLM v0.33.0 (upstream.OracleVersion) until a maintainer
-// re-records them. A scenario that declares another release is refused.
+// against in CI are taken at the same commit (upstream.OracleVersion). The pack's Go package is
+// still named v0_33 until it is renamed. A scenario that declares another release is refused.
 package rulepack
 
 import (
