@@ -439,17 +439,40 @@ func TestSGLangPreModelLoadMemoryIsTheChipsOwn(t *testing.T) {
 	}
 }
 
-// A chip whose pre-load memory is not measured is refused by name before the run starts.
-func TestSGLangChipWithoutPreModelLoadFigureIsRefused(t *testing.T) {
-	const name = "glm-5-h200-fp8-sglang-tp8.yaml"
-	dir := sglangScenarioCopy(t, name, func(s string) string {
-		return strings.Replace(s, "hardware: h200", "hardware: a100-80", 1)
-	})
-	_, data := sglangTestSpec(t, name)
-	spec := engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "1.0.0+c4af57ff93f3", Roots: contractRoots(filepath.Join(dir, name)), Seed: 1}
-	_, err := sglangHost{data: data}.Open(spec)
-	if err == nil || !strings.Contains(err.Error(), "not lowered") || !strings.Contains(err.Error(), "a100") {
-		t.Fatalf("an unlisted chip must be refused by name; got %v", err)
+// SGLang starts on the A100 (SM80) and the L40S (SM89), and the pool BLIS opens there holds what SGLang reads
+// free before it loads the weights: nvidia-smi's total less the 1.15 GiB CUDA and SGLang's start-up hold
+// (assumed from SGLang's own logs on the H100 and the RTX 5090, cmd/sglang_engine.go). The L40S's catalog
+// states 48 GiB where its nvidia-smi total is 46068 MiB; the free figure is the device's, not the catalog's.
+func TestSGLangOpensOnSM80AndSM89WithTheirFreeMemory(t *testing.T) {
+	// The tp-8 scenario with its model swapped for a dense bf16 one, which every part lowers.
+	const name = "gpt-oss-120b-h200-sglang-tp8.yaml"
+	for _, tc := range []struct {
+		chip     string
+		smiMiB   float64
+		capMajor int
+	}{
+		{chip: "a100-80", smiMiB: 81920, capMajor: 8},
+		{chip: "a100-sxm", smiMiB: 81920, capMajor: 8},
+		{chip: "l40s", smiMiB: 46068, capMajor: 8},
+	} {
+		t.Run(tc.chip, func(t *testing.T) {
+			dir := sglangScenarioCopy(t, name, func(s string) string {
+				s = strings.Replace(s, "model: gpt-oss-120b", "model: llama-3.1-70b-instruct", 1)
+				return strings.Replace(s, "hardware: h200", "hardware: "+tc.chip, 1)
+			})
+			_, data := sglangTestSpec(t, name)
+			spec := engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "1.0.0+c4af57ff93f3", Roots: contractRoots(filepath.Join(dir, name)), Seed: 1}
+			pool, err := sglangHost{data: data}.Open(spec)
+			if err != nil {
+				t.Fatalf("SGLang starts Llama-3.1-70B at tp 8 on %s; BLIS refused it: %v", tc.chip, err)
+			}
+			if pool.Chip.Capability[0] != tc.capMajor || pool.Chip.MemoryMiB != tc.smiMiB {
+				t.Errorf("chip as SGLang reads it = %+v, want capability major %d and nvidia-smi %v MiB", pool.Chip, tc.capMajor, tc.smiMiB)
+			}
+			if want := tc.smiMiB/1024 - 1.15; math.Abs(pool.PreModelLoadGiB-want) > 1e-6 {
+				t.Errorf("free before the weights load = %.4f GiB, want %.4f (nvidia-smi total less 1.15 GiB held)", pool.PreModelLoadGiB, want)
+			}
+		})
 	}
 }
 

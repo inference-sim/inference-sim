@@ -189,7 +189,8 @@ func (r *resolver) deepseekV4Overrides() {
 		switch {
 		case r.model.HasNVFP4MoEMeta:
 			r.declare(src, "moe_runner_backend", "flashinfer_trtllm_routed")
-		case r.cfg.MoeA2aBackend == "none" && r.model.IsFP4Experts && (r.chip.isSM90() || r.chip.isSM100()):
+		case r.cfg.MoeA2aBackend == "none" && r.model.IsFP4Experts && (r.chip.isSM90() || r.chip.isSM100() || r.chip.isSM120()):
+			// deepseek_v4.py:83-95: SM90, SM100 or SM120.
 			// SGLANG_DSV4_FP4_DEQUANT is off.
 			r.declare(src, "moe_runner_backend", "flashinfer_mxfp4")
 		}

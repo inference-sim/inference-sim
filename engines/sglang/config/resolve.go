@@ -34,6 +34,10 @@ func (c Chip) sm() int       { return c.Capability[0]*10 + c.Capability[1] }
 func (c Chip) isSM90() bool  { return c.sm() == 90 }
 func (c Chip) isSM100() bool { return c.Capability[0] == 10 }
 
+// isSM120 is is_sm120_supported (utils/device.py:302-305): compute capability major 12 with CUDA 12.8 or
+// newer, which SGLang's CUDA 13.0 image is.
+func (c Chip) isSM120() bool { return c.Capability[0] == 12 }
+
 // isHopperWithCUDA123 is the platform fact is_hopper_with_cuda_12_3: SM90 with CUDA 12.3 or
 // newer. SGLang's CUDA image ships CUDA 13.0 (docker/Dockerfile:1@297e54fd).
 func (c Chip) isHopperWithCUDA123() bool { return c.isSM90() }
