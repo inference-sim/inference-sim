@@ -13,7 +13,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
@@ -165,12 +165,12 @@ func TestKernelCaptureTokensAreVLLMs(t *testing.T) {
 			}
 			in := enginefacts.CUDAGraphCaptureInput{Mode: c.Case.Mode, MaxNumBatchedTokens: c.Case.MaxBatched,
 				MaxCaptureSize: c.Case.MaxCapture, CaptureSizes: c.Case.Sizes}
-			p, _, err := v0_33.Pack().CUDAGraphCaptureSizes(in)
+			p, _, err := v0_35.Pack().CUDAGraphCaptureSizes(in)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if p.Max != c.Resolved.Max || !slices.Equal(p.Sizes, c.Resolved.Sizes) {
-				t.Errorf("the v0_33 pack gives max %d sizes %v; vLLM max %d sizes %v", p.Max, p.Sizes, c.Resolved.Max, c.Resolved.Sizes)
+				t.Errorf("the v0_35 pack gives max %d sizes %v; vLLM max %d sizes %v", p.Max, p.Sizes, c.Resolved.Max, c.Resolved.Sizes)
 			}
 		})
 		checked++

@@ -1326,7 +1326,7 @@ jobs:
           VLLM_SOURCE_REQUIRED: "1"
         run: |
           set -euo pipefail
-          go test -count=1 -v -run MatchSource ./engines/vllm/core/rulepack/v0_33/
+          go test -count=1 -v -run MatchSource ./engines/vllm/core/rulepack/v0_35/
           go test -count=1 -v -run TestEveryEntryNamesAConnectorVLLMRegisters ./engines/vllm/registry/
 
       # Tier 5: every vllm:* family, every config field, kernel table and surface item the

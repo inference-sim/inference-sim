@@ -112,8 +112,8 @@ It takes `AttentionConfig.resolve_indexer_kv_dtype`, `dsa_indexer_uses_fp4`, V4.
 `oracle/lower/extract.py` does, and runs them unmodified over a stub platform
 (`oracle/indexer/replacements.json`; `python3 -I oracle/lower/check_replacements.py
 oracle/indexer/oracle.py oracle/indexer/replacements.json` checks the list). Its table, every dtype on
-SM9x and SM10x, is `core/rulepack/v0_33/testdata/vllm_indexer_kv_dtype.json`; CI fails if it differs from
-`python -I oracle/indexer/oracle.py <vllm checkout> check core/rulepack/v0_33/testdata/vllm_indexer_kv_dtype.json`
+SM9x and SM10x, is `core/rulepack/v0_35/testdata/vllm_indexer_kv_dtype.json`; CI fails if it differs from
+`python -I oracle/indexer/oracle.py <vllm checkout> check core/rulepack/v0_35/testdata/vllm_indexer_kv_dtype.json`
 (`print` writes it), and `TestIndexerKVDTypeIsWhatVLLMsOwnFunctionsGive` compares the pack with it.
 
 ## Block-size oracle
@@ -368,5 +368,5 @@ scheduler scenarios do not yet build at the later commit, so one dispatch cannot
 `golden-dcp` there; moving `OracleCommit` is the L16 migration (inference-sim#2787).
 
 What no scenario at either commit runs, and the pack refuses by name (`dcp-window-groups`,
-`dcp-speculation`, `engines/vllm/core/rulepack/v0_33/pack.go`): a DCP width above 1 beside a
+`dcp-speculation`, `engines/vllm/core/rulepack/v0_35/pack.go`): a DCP width above 1 beside a
 sliding-window, chunked-local or circular-buffer KV group, and beside speculative decoding.

@@ -128,21 +128,33 @@ func TestDisablingTheHybridManagerUnifiesTheKVGroups(t *testing.T) {
 	}
 }
 
-// vLLM v0.32.0 does not start a DeepSeek V4 or V4.1 engine with the hybrid manager off: the
-// promotion of the sliding-window MLA specs raises TypeError, so the factory refuses the
-// deployment with that reason and says what to do, and a user's flag is neither dropped nor
-// priced as a layout vLLM never builds. Without the flag the same pools build.
+// With the hybrid manager off, vLLM 3b3ffc97 does not start a DeepSeek V4.1 engine: its
+// circular-buffer compressor cannot share the promoted full-attention block table, and
+// unify_hybrid_kv_cache_specs raises "Failed to promote local KV cache specs to one unified type."
+// (vllm/v1/core/kv_cache_planning.py:669-670@3b3ffc97). DeepSeek V4 has no ring: vLLM promotes
+// every sliding-window MLA layer to full attention and groups all layers, of several page layouts,
+// into one group (_promote_local_kv_cache_specs, :615-672@3b3ffc97), which this port does not
+// build, so the factory refuses it as not modelled. Either way the refusal says what to do, a
+// user's flag is neither dropped nor priced as a layout this port does not build, and without the
+// flag the same pools build.
 func TestDisablingTheHybridManagerOnDeepSeekIsVLLMsOwnStartupFailure(t *testing.T) {
-	for _, scenario := range []string{"d034-032.yaml", "d010-032.yaml"} {
-		t.Run(scenario, func(t *testing.T) {
-			if _, err := newEngine(withEngineLines(t, scenario, "")); err != nil {
+	for _, c := range []struct {
+		scenario string
+		frags    []string
+	}{
+		{"d034-032.yaml", []string{"vLLM does not start", "ValueError",
+			"Failed to promote local KV cache specs to one unified type.", "kv_cache_planning.py:669-670@3b3ffc97"}}, // DeepSeek V4.1
+		{"d010-032.yaml", []string{"is not modelled", "_promote_local_kv_cache_specs"}}, // DeepSeek V4
+	} {
+		t.Run(c.scenario, func(t *testing.T) {
+			if _, err := newEngine(withEngineLines(t, c.scenario, "")); err != nil {
 				t.Fatalf("without the flag: %v", err)
 			}
-			_, err := newEngine(withEngineLines(t, scenario, "      disable_hybrid_kv_cache_manager: true\n"))
+			_, err := newEngine(withEngineLines(t, c.scenario, "      disable_hybrid_kv_cache_manager: true\n"))
 			if err == nil {
-				t.Fatal("built, want vLLM's start-up failure")
+				t.Fatal("built, want a refusal")
 			}
-			for _, frag := range []string{"vLLM does not start", "TypeError", "bounded_replay", "drop disable_hybrid_kv_cache_manager"} {
+			for _, frag := range append(c.frags, "drop disable_hybrid_kv_cache_manager") {
 				if !strings.Contains(err.Error(), frag) {
 					t.Errorf("the refusal lacks %q: %v", frag, err)
 				}

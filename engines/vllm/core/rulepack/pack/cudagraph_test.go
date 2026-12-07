@@ -10,7 +10,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 )
@@ -36,7 +36,7 @@ func stride(m int) []int {
 }
 
 func TestCUDAGraphCaptureSizes(t *testing.T) {
-	p := v0_33.Pack()
+	p := v0_35.Pack()
 	for _, c := range []struct {
 		name     string
 		in       enginefacts.CUDAGraphCaptureInput
@@ -87,7 +87,7 @@ func TestCUDAGraphCaptureSizes(t *testing.T) {
 // Properties over many stated maxima: the sizes are ascending, at least 1, within both
 // the stated maximum and max_num_batched_tokens, and the last is the maximum that runs.
 func TestCUDAGraphCaptureSizesProperties(t *testing.T) {
-	p := v0_33.Pack()
+	p := v0_35.Pack()
 	for m := 1; m <= 1100; m++ {
 		for _, mnbt := range []int{1, 7, 64, 100, 512, 8192} {
 			c, _, err := p.CUDAGraphCaptureSizes(enginefacts.CUDAGraphCaptureInput{MaxNumBatchedTokens: mnbt, MaxCaptureSize: ip(m)})
@@ -140,7 +140,7 @@ func TestCUDAGraphCaptureSizesAreVLLMs032(t *testing.T) {
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.Fatal(err)
 	}
-	p := v0_33.Pack()
+	p := v0_35.Pack()
 	stated := 0
 	for _, c := range f.Capture {
 		k := c.Case

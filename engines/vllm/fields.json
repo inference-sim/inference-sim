@@ -6795,8 +6795,8 @@
         "traces": [
           "core/kernelmodel/engine_settings_test.go",
           "core/kernelmodel/indexer_record_test.go",
-          "core/rulepack/v0_33/indexer_kv_dtype_test.go",
-          "core/rulepack/v0_33/testdata/vllm_indexer_kv_dtype.json"
+          "core/rulepack/v0_35/indexer_kv_dtype_test.go",
+          "core/rulepack/v0_35/testdata/vllm_indexer_kv_dtype.json"
         ]
       },
       "value_classes": {

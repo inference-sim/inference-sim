@@ -70,14 +70,18 @@ const release = "vLLM " + Version
 // that registers others).
 var (
 	// registeredConnectors: KVConnectorFactory.register_connector
-	// (vllm/distributed/kv_transfer/kv_connector/factory.py:153-285@0fda86a3; UMBPStoreConnector is new
-	// since 5df63a72).
+	// (vllm/distributed/kv_transfer/kv_connector/factory.py:185-292@3b3ffc97; UMBPStoreConnector is new
+	// since 5df63a72, PrefillBenchConnector since 0fda86a3, factory.py:256-260@3b3ffc97).
 	registeredConnectors = []string{"DecodeBenchConnector", "ExampleConnector", "ExampleHiddenStatesConnector",
 		"FlexKVConnectorV1", "HF3FSKVConnector", "HiSparseConnector", "LMCacheConnectorV1", "LMCacheMPConnector",
 		"MoRIIOConnector", "MooncakeConnector", "MooncakeStoreConnector", "MultiConnector", "NixlConnector",
-		"NixlPullConnector", "NixlPushConnector", "OffloadingConnector", "SimpleCPUOffloadConnector", "UMBPStoreConnector"}
-	// registeredSpecs: OffloadingSpecFactory.register_spec (vllm/v1/kv_offload/factory.py:62-68@3b3ffc97).
-	registeredSpecs = []string{"CPUOffloadingSpec", "TieringOffloadingSpec"}
+		"NixlPullConnector", "NixlPushConnector", "OffloadingConnector", "PrefillBenchConnector",
+		"SimpleCPUOffloadConnector", "UMBPStoreConnector"}
+	// registeredSpecs: OffloadingSpecFactory.register_spec (vllm/v1/kv_offload/factory.py:61-73@3b3ffc97;
+	// FSOffloadingSpec is new since 0fda86a3, and not modelled, buildOffload).
+	registeredSpecs = []string{"CPUOffloadingSpec", "FSOffloadingSpec", "TieringOffloadingSpec"}
+	// registeredFSBackends: FSWorkerFactory.register_backend (vllm/v1/kv_offload/fs/factory.py:112-114@3b3ffc97).
+	registeredFSBackends = []string{"gds"}
 	// registeredTiers: SecondaryTierFactory.register_tier (vllm/v1/kv_offload/tiering/factory.py:146-174@3b3ffc97).
 	registeredTiers = []string{"example", "fs", "kvcr", "obj", "p2p"}
 	// registeredPolicies: CachePolicyFactory.register_cache_policy
@@ -203,6 +207,8 @@ type offloadKeys struct {
 	spec, specModulePath, policy, policyModulePath string
 	tiers                                          []map[string]any
 	backpressure                                   map[string]any
+	// fsBackend and fsBackendModulePath are FSOffloadingSpec's backend keys.
+	fsBackend, fsBackendModulePath string
 }
 
 // offloadNotVisible refuses an offloading spec, eviction policy, secondary tier or backpressure class
@@ -226,6 +232,16 @@ func offloadNotVisible(at string, k offloadKeys) error {
 		}
 		return &CodeNotVisibleError{Setting: at + ".eviction_policy", Value: policy,
 			Loads: loads + " (vllm/v1/kv_offload/cpu/policies/factory.py:38-81@3b3ffc97)"}
+	}
+	// FSOffloadingSpec imports fs_backend from fs_backend_module_path when its registry does not hold
+	// the name (gds is the one in-tree backend; vllm/v1/kv_offload/fs/factory.py:63-87, 112-114@3b3ffc97).
+	if spec == "FSOffloadingSpec" {
+		if backend := defaultOr(k.fsBackend, "gds"); !slices.Contains(registeredFSBackends, backend) && k.fsBackendModulePath != "" {
+			return &CodeNotVisibleError{Setting: at + ".fs_backend_module_path", Value: k.fsBackendModulePath,
+				Loads: fmt.Sprintf("vLLM imports FS offloading backend %q from this module "+
+					"(vllm/v1/kv_offload/fs/factory.py:63-87@3b3ffc97)", backend)}
+		}
+		return nil
 	}
 	// Only TieringOffloadingSpec reads secondary_tiers and backpressure (tiering/spec.py:329-330, 584-593,
 	// 367-413@3b3ffc97); CPUOffloadingSpec ignores them.

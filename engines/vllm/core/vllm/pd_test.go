@@ -2,6 +2,7 @@ package vllm
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/enginetest"
@@ -450,5 +451,35 @@ func TestPDMambaHandoffStopsOneTokenShortAndTheDecoderFinishes(t *testing.T) {
 	}
 	if got != output {
 		t.Errorf("the decoder returned %d output tokens, want %d", got, output)
+	}
+}
+
+// Under pipeline parallelism vLLM's NIXL pull worker refuses a hybrid (HMA) layout with MLA or
+// CSA-linear caches and every Mamba hybrid, and starts a pull decoder
+// (NixlBaseConnectorWorker.__init__, nixl/base_worker.py:837-875@3b3ffc97; ea0e80845d). The rule
+// reads use_mla; a block that does not state it keeps the stricter refusal (nixl.CheckWorker).
+func TestPDPipelineParallelRefusalsAreVLLMsWorker(t *testing.T) {
+	const pp2 = "pipeline_parallel_size: 2\nasync_scheduling: true\n"
+	const swa = "kv_layers:\n" +
+		"- {count: 1, spec: sliding_window, sliding_window: 32, num_kv_heads: 1, head_size: 64}\n" +
+		"- {count: 1, spec: full, num_kv_heads: 1, head_size: 64}\n"
+	for _, c := range []struct {
+		name, extra, want string // want "" is started
+	}{
+		{"hybrid without MLA", both + pp2 + swa + "use_mla: false\n", ""},
+		{"hybrid with MLA", both + pp2 + swa + "use_mla: true\n", "without MLA or CSA-linear"},
+		{"hybrid, use_mla unstated", both + pp2 + swa, "are stated"},
+		{"Mamba hybrid", both + pp2 + mambaLayers + "mamba_model: true\nuse_mla: false\n", "Mamba/SSM"},
+		{"pull decoder", consumer + pp2 + "use_mla: false\n", ""},
+		{"pull decoder, use_mla unstated", consumer + pp2, "transfer mode is stated"},
+		{"hybrid with MLA at pp 1", both + "async_scheduling: true\n" + swa + "use_mla: true\n", ""},
+	} {
+		_, err := build(t, c.extra)()
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%s: refused, which vLLM starts: %v", c.name, err)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%s: err %v, want a refusal containing %q", c.name, err, c.want)
+		}
 	}
 }

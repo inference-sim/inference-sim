@@ -23,7 +23,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/placement"
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
 
@@ -125,6 +125,11 @@ type Config struct {
 	// The deployment states the connector (pd_transfer.connector) and the pool's role; a caller
 	// restates them here. Unstated is no connector.
 	KVTransfer *connectorConfig `yaml:"kv_transfer,omitempty"`
+	// UseMLA is model_config.use_mla, the model's: vLLM's NIXL pull worker refuses a pipeline-parallel
+	// hybrid layout with MLA caches (base_worker.py:839-848@3b3ffc97). The caller states it from the
+	// graph. Unstated, the factory cannot tell, and a pipeline-parallel NIXL pool keeps the stricter
+	// refusal (nixl.CheckWorker).
+	UseMLA *bool `yaml:"use_mla,omitempty"`
 	// KVOffload is the pool's KV offload connector and its CPU tier (offload.go). The deployment
 	// states it (offload: connector, tiers, eviction_policy); a caller restates it here with the
 	// bytes a block its memory model sizes. Unstated is no offload.
@@ -148,6 +153,9 @@ func decodeConfig(node yaml.Node) (Config, error) {
 	if node.Kind == 0 {
 		return c, fmt.Errorf("vllm: the engine block is empty")
 	}
+	if err := checkStatedParallelDrafting(node); err != nil {
+		return c, err
+	}
 	// The block is written in vLLM's own setting names (blis-vllm#93); Config decodes the Go-shaped
 	// block, with the factory's own extras beside it.
 	inner, err := engineconfig.FromVLLM(&node)
@@ -165,6 +173,35 @@ func decodeConfig(node yaml.Node) (Config, error) {
 	}
 	c.statedZero = statedZeroFields(node)
 	return c, nil
+}
+
+// checkStatedParallelDrafting refuses speculative_config.parallel_drafting true for a method whose
+// speculator does not draft in parallel (draft_model, eagle3, ...) with vLLM's own message
+// (SpeculativeConfig.__post_init__, vllm/config/speculative.py:2026-2029@3b3ffc97; sched.CheckParallelDrafting).
+// vLLM checks it before any other refusal this factory makes for the method. Any other stated
+// parallel_drafting stays an unknown key of the engine block (not modelled, #2487): at the pin it
+// has no effect, the methods that support it always draft in parallel (:2030-2034@3b3ffc97).
+func checkStatedParallelDrafting(node yaml.Node) error {
+	if node.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value != "speculative_config" || node.Content[i+1].Kind != yaml.MappingNode {
+			continue
+		}
+		var sc struct {
+			Method           string `yaml:"method"`
+			ParallelDrafting *bool  `yaml:"parallel_drafting"`
+		}
+		if err := node.Content[i+1].Decode(&sc); err != nil || sc.ParallelDrafting == nil {
+			return nil // the strict decoder reports a malformed block
+		}
+		if err := sched.CheckParallelDrafting(sched.SpecOptions{Method: sc.Method,
+			ParallelDrafting: *sc.ParallelDrafting}); err != nil {
+			return fmt.Errorf("vllm: speculative_config: %w (vllm/config/speculative.py:2026-2029@3b3ffc97)", err)
+		}
+	}
+	return nil
 }
 
 // statedZeroFields lists the scheduler fields a block states as 0, which the decoded integer
@@ -197,6 +234,10 @@ type settings struct {
 	// vLLM's NIXL worker checks it against.
 	connector *connectorConfig
 	pp        int
+	// useMLA is Config.UseMLA (nil: unstated); disableHybrid is disable_hybrid_kv_cache_manager.
+	// The NIXL worker's pipeline-parallel refusals read both (pdLayout).
+	useMLA        *bool
+	disableHybrid bool
 	// offload is the pool's KV offload, nil for none; specMethod the drafter's method.
 	offload    *offloadConfig
 	specMethod string
@@ -543,6 +584,7 @@ func resolve(c Config) (settings, error) {
 		s.hashSeed = &v
 	}
 	s.connector, s.pp = c.KVTransfer, pp
+	s.useMLA, s.disableHybrid = c.UseMLA, e.DisableHybridKVCacheManager != nil && *e.DisableHybridKVCacheManager
 	s.offload, s.specMethod = c.KVOffload, method
 	if s.offload != nil {
 		o := *s.offload
@@ -928,7 +970,7 @@ func fullCUDAGraphs(mode string) bool {
 	return false
 }
 
-// checkRules runs the v0.33.0 rules pack (core/rulepack/v0_33) over the engine block, the startup check
+// checkRules runs the pin's rules pack (core/rulepack/v0_35) over the engine block, the startup check
 // inference-sim issue 2021 B11 step 2 gives the engine: the values the release accepts and the refusals it makes.
 // The block is one pool's engine, and it is all the engine is given: the model graph, the cluster
 // and the pool's parallel widths other than pipeline_parallel_size are not in it. So a refusal
@@ -939,7 +981,7 @@ func fullCUDAGraphs(mode string) bool {
 // requires dp above 1" (vllm/config/engram.py@3b3ffc97), is left to the caller that validates
 // the whole document set, as is every rule that needs the model graph, which checks nothing
 // without one. Warnings are not refusals. pp is the pool's pipeline_parallel_size.
-func checkRules(e engineconfig.Engine, pp int) error { return checkRulesWith(v0_33.Pack(), e, pp) }
+func checkRules(e engineconfig.Engine, pp int) error { return checkRulesWith(v0_35.Pack(), e, pp) }
 
 // blockShapes are the parallel shapes checkRules runs the pack under: the tensor and data widths
 // each at 1 and at 2, so that a clause turning on either width, whichever way, is silent in one of

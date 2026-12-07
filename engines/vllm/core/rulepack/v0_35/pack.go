@@ -3,10 +3,11 @@
 // c197a5ad5b2091f003ad2c3d016f3ef9738a6459), then re-derived against vLLM v0.33.0
 // (4ba787ec9959e566d3b587a796dff07673324da5). The earlier packs are gone; git history has them.
 
-// Package v0_33 is the rules pack for vLLM 0.33.0 (tag v0.33.0, commit 4ba787ec), the
-// release blis-vllm executes.
+// Package v0_35 is the rules pack for vLLM 0.35.0+3b3ffc977c2a (commit 3b3ffc97), the release
+// blis-vllm executes (Version). It was the v0_33 pack, re-checked against 3b3ffc97 by
+// source_test.go and renamed; what moved from v0.33.0 to the pin is in git log.
 //
-// It began as a copy of v0_32. What moved between the two releases, each checked in the
+// The v0_33 pack began as a copy of v0_32. What moved between the two releases, each checked in the
 // engine source by source_test.go:
 //
 //   - The cache dtypes gain the ROCm octave dtypes octave_k3v4, octave_k3v3 and
@@ -35,7 +36,7 @@
 // decoration: a reader deciding whether to waive a rule needs to know what the rule
 // is protecting, and a CI job that waives rules by name needs the list to be
 // self-describing.
-package v0_33
+package v0_35
 
 import (
 	"errors"
@@ -539,51 +540,45 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			},
 		},
 		{
-			Name: "dcp-nvfp4-latent-cache",
-			Because: "an NVFP4 latent KV cache (nvfp4_ds_mla) is refused under decode-context parallelism: the chunked-context " +
-				"prefill gather is not validated under DCP (VllmConfig.validate_nvfp4_kv_cache_with_mla, " +
-				"vllm/config/vllm.py:3737-3750@0fda86a35419)",
-			Check: func(in pack.Input, out *validate.Problems) {
-				forEachPool(in, func(at string, pool engineconfig.Pool) {
-					if pool.Parallel.DCP > 1 && pool.Engine.CacheDType == "nvfp4_ds_mla" {
-						out.RuleErrorf("dcp-nvfp4-latent-cache",
-							"%s.engine.cache_dtype nvfp4_ds_mla is not supported with decode context parallelism "+
-								"(dcp %d): the chunked-context prefill gather is not validated under DCP; engine %s refuses it at startup",
-							at, pool.Parallel.DCP, Version)
-					}
-				})
-			},
-		},
-		{
 			Name: "dcp-gqa-heads",
-			Because: "for a model whose attention is not latent, decode-context parallelism needs the tensor width to exceed the " +
-				"model's KV heads, the decode-context width not to exceed the tensor width over the KV heads, and the query heads " +
-				"per KV head to divide by it; the engine refuses a layout that breaks any at startup " +
-				"(ModelConfig.verify_with_parallel_config, vllm/config/model.py:1669-1698@0fda86a35419)",
+			Because: "for a model whose attention is not latent, a decode-context width above the prefill-context width needs " +
+				"dcp to divide by pcp, the tensor width to exceed the model's KV heads, dcp // pcp not to exceed the tensor " +
+				"width over the KV heads, and the query heads per KV head to divide by dcp // pcp; the engine refuses a layout " +
+				"that breaks any at startup (ModelConfig.verify_with_parallel_config, vllm/config/model.py:1714-1786@3b3ffc97; " +
+				"no model of the release declares supports_multi_kv_head_dcp, so no DCP group spans KV heads)",
 			Check: func(in pack.Input, out *validate.Problems) {
 				q, kv, ok := nonLatentHeads(in)
 				if !ok {
 					return
 				}
 				forEachPool(in, func(at string, pool engineconfig.Pool) {
-					tp, dcp := pool.Parallel.TP, pool.Parallel.DCP
-					if dcp <= 1 || tp < 1 {
+					tp, pcp, dcp := pool.Parallel.TP, max(pool.Parallel.PCP, 1), max(pool.Parallel.DCP, 1)
+					if dcp <= pcp || tp < 1 {
 						return
 					}
+					dcpOverTP, replicas := dcp/pcp, tp/kv
 					switch {
+					case dcp%pcp != 0:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: dcp_size=%d must be divisible by pcp_size=%d when dcp_size > pcp_size; engine %s "+
+								"refuses it at startup", at, dcp, pcp, Version)
 					case tp <= kv:
 						out.RuleErrorf("dcp-gqa-heads",
 							"%s.parallel: decode context parallelism for GQA/MQA requires tp (%d) to be greater than the model's "+
-								"total number of KV heads (%d); engine %s refuses it at startup: increase tp or set dcp to 1",
-							at, tp, kv, Version)
-					case dcp > tp/kv:
+								"total number of KV heads (%d) when dcp (%d) > pcp (%d); engine %s refuses it at startup: increase "+
+								"tp or reduce dcp", at, tp, kv, dcp, pcp, Version)
+					case dcpOverTP > replicas:
 						out.RuleErrorf("dcp-gqa-heads",
-							"%s.parallel: dcp (%d) exceeds the maximum supported value (%d) for tp (%d) and %d model KV heads; "+
-								"engine %s refuses it at startup", at, dcp, tp/kv, tp, kv, Version)
-					case (q/kv)%dcp != 0:
+							"%s.parallel: dcp (%d) exceeds the maximum supported value (%d) for tp (%d), pcp (%d) and %d model "+
+								"KV heads; engine %s refuses it at startup", at, dcp, replicas*pcp, tp, pcp, kv, Version)
+					case (q/kv)%dcpOverTP != 0 && pcp == 1:
 						out.RuleErrorf("dcp-gqa-heads",
 							"%s.parallel: the model's number of query heads per KV head (%d) must be divisible by dcp (%d) for GQA/MQA; "+
 								"engine %s refuses it at startup", at, q/kv, dcp, Version)
+					case (q/kv)%dcpOverTP != 0:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: the model's number of query heads per KV head (%d) must be divisible by dcp_size // "+
+								"pcp_size (%d) for GQA/MQA; engine %s refuses it at startup", at, q/kv, dcpOverTP, Version)
 					}
 				})
 			},

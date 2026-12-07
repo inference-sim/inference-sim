@@ -10,12 +10,12 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
-	v0_33 "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	v0_35 "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 )
 
 func isGlm5Next(g *model.Graph) bool {
 	a := g.Global.Architecture
-	return a == v0_33.ArchGlm5NextCausal || a == v0_33.ArchGlm5NextConditional
+	return a == v0_35.ArchGlm5NextCausal || a == v0_35.ArchGlm5NextConditional
 }
 
 // glm5NextIndexerQuantBlock is the width one fp32 scale covers in the indexer's key cache

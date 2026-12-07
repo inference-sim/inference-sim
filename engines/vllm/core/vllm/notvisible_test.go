@@ -61,6 +61,12 @@ var notVisibleCases = []struct {
 	{"secondary tier from a module path", "kv_connector_extra_config.secondary_tiers[].module_path",
 		offloadWith(tiering + ", secondary_tiers: [{type: MyTier, module_path: my_pkg.tier}]"),
 		"kv_offload.secondary_tiers[0].module_path", "my_pkg.tier"},
+	{"FS backend from a module path", "kv_connector_extra_config.fs_backend_module_path (fs_backend names the class)",
+		offloadWith(", spec: FSOffloadingSpec, fs_backend: MyBackend, fs_backend_module_path: my_pkg.fs"),
+		"kv_offload.fs_backend_module_path", "my_pkg.fs"},
+	{"FS backend from a module path, in the MultiConnector child", "",
+		childWith(", spec_name: FSOffloadingSpec, fs_backend: MyBackend, fs_backend_module_path: my_pkg.fs"),
+		"kv_transfer.kv_connector_extra_config.connectors[1].kv_connector_extra_config.fs_backend_module_path", "my_pkg.fs"},
 	{"a secondary tier no release registers", "",
 		offloadWith(tiering + ", secondary_tiers: [{type: MyTier}]"), "kv_offload.secondary_tiers[0].type", "MyTier"},
 	{"eviction policy from a module path", "kv_connector_extra_config.cache_policy_module_path",
@@ -248,5 +254,32 @@ func TestTheRegisteredNamesAreTheSurfaceList(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: the engine takes %v as in-tree, surface.json lists %v", c.category, got, want)
 		}
+	}
+}
+
+// PrefillBenchConnector and FSOffloadingSpec are registered in-tree at vLLM 3b3ffc97
+// (kv_connector/factory.py:256-260, kv_offload/factory.py:71-73@3b3ffc97), so they are not code BLIS
+// lacks; the engine does not model them and refuses each by name (surface.json: refused, #2640 and
+// #2889). fs_backend_module_path beside the registered gds backend loads nothing.
+func TestTheRegisteredComponentsTheEngineDoesNotBuildAreRefusedByName(t *testing.T) {
+	for _, c := range []struct{ name, block, want string }{
+		{"PrefillBenchConnector", "kv_transfer: {connector: PrefillBenchConnector, kv_role: kv_producer}\n", `"PrefillBenchConnector" is not modelled`},
+		{"FSOffloadingSpec", offloadWith(", spec: FSOffloadingSpec"), `"FSOffloadingSpec" is not modelled`},
+		{"FSOffloadingSpec, gds beside a module path", offloadWith(", spec: FSOffloadingSpec, fs_backend: gds, fs_backend_module_path: my_pkg.fs"),
+			"issues/2889"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := build(t, c.block)()
+			if err == nil {
+				t.Fatal("built, want refused")
+			}
+			var nv *CodeNotVisibleError
+			if errors.As(err, &nv) {
+				t.Fatalf("refused as code_not_visible, want not modelled: %v", err)
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Errorf("refusal %v does not contain %q", err, c.want)
+			}
+		})
 	}
 }

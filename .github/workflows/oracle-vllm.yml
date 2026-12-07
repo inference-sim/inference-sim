@@ -122,7 +122,7 @@ jobs:
       # resolution and record-width code, run unmodified over a stub platform (FID-1, FID-8).
       - name: the indexer cache dtype table is vLLM's own
         run: |
-          python -I oracle/indexer/oracle.py vllm-source check core/rulepack/v0_33/testdata/vllm_indexer_kv_dtype.json
+          python -I oracle/indexer/oracle.py vllm-source check core/rulepack/v0_35/testdata/vllm_indexer_kv_dtype.json
           python3 -I oracle/lower/check_replacements.py oracle/indexer/oracle.py oracle/indexer/replacements.json
       # Tier 5: the families vLLM's own Prometheus logger registers at runtime agree with the
       # manifest the source scan wrote (type and labels).
