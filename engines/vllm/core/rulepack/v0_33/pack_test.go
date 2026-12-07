@@ -1110,7 +1110,7 @@ func TestResolveCacheDType(t *testing.T) {
 		{ArchGlmMoeDsa, 9, 8, "auto", "auto"},
 		{ArchGlmMoeDsa, 12, 8, "auto", "auto"},
 		// Glm5NextModelConfig: an unstated (auto) dtype becomes plain fp8 on SM10x for both
-		// registered architectures (vllm/model_executor/models/config.py:209-224, :1894-1895@0fda86a3).
+		// registered architectures (vllm/model_executor/models/config.py:211-226, :2016-2017@3b3ffc97).
 		{ArchGlm5NextConditional, 10, 8, "", "fp8"},
 		{ArchGlm5NextConditional, 10, 4, "auto", "fp8"},
 		{ArchGlm5NextCausal, 10, 8, "auto", "fp8"},
@@ -1246,7 +1246,7 @@ func TestDataParallelLoadBalancing(t *testing.T) {
 
 // The FlashInfer MoE-EP backends dispatch and combine themselves, so v0.32.0 binds
 // all2all_backend passthrough to them: it refuses any other explicit backend beside one,
-// and refuses passthrough beside any other MoE backend (vllm/config/kernel.py:194-227@5df63a72).
+// and refuses passthrough beside any other MoE backend (vllm/config/kernel.py:224-257@3b3ffc97).
 // The default backend is rebound, not refused.
 func TestMoEEPBackendBindsPassthrough(t *testing.T) {
 	ep := deployment.Parallelism{TP: 8, DP: 1, EnableExpertParallel: true}
@@ -1263,7 +1263,7 @@ func TestMoEEPBackendBindsPassthrough(t *testing.T) {
 		{"the DeepGEMM EP megakernel stating passthrough", "flashinfer_moe_ep_mega_deep_gemm", "passthrough", false},
 		{"the DeepGEMM EP megakernel beside another backend", "flashinfer_moe_ep_mega_deep_gemm", "deepep_low_latency", true},
 		// ParallelConfig renames the removed pplx and naive to allgather_reducescatter
-		// (vllm/config/parallel.py:532-538@5df63a72) before the binding runs, from
+		// (vllm/config/parallel.py:136-142@3b3ffc97) before the binding runs, from
 		// VllmConfig's post-init (vllm/config/vllm.py:1777), so both start.
 		{"an EP megakernel beside the removed pplx", "flashinfer_moe_ep_cutedsl", "pplx", false},
 		{"an EP megakernel beside the removed naive", "flashinfer_moe_ep_mega_deep_gemm", "naive", false},
@@ -1443,7 +1443,7 @@ func TestQwen4ExpQSABackendRefusals(t *testing.T) {
 }
 
 // DeepSeek-V4.1's compressed and indexer caches take the page their sparse backends accept: 64 tokens
-// on SM90, 128 on SM100 (deepseek_v41/sparse_mla.py:117; mla/indexer.py:325 at 0fda86a3). The window
+// on SM90, 128 on SM100 (deepseek_v41/sparse_mla.py:117; mla/indexer.py:325 at 3b3ffc97). The window
 // ring is 32 tokens on both, and V4's caches are 256 on both. #2470.
 func TestV41SparseCachesPageByChipFamily(t *testing.T) {
 	p := Pack()

@@ -942,7 +942,7 @@ func TestSequenceParallelSplitsMatchSource(t *testing.T) {
 	}
 	// v0.32.0 puts the reduction behind reduce_results and an optional parallel group
 	// (vllm/model_executor/layers/vocab_parallel_embedding.py:581-586@3b3ffc97). The
-	// drafter builds its embedding with neither argument (dspark.py:96-100@5df63a72), so the
+	// drafter builds its embedding with neither argument (dspark.py:118-122@3b3ffc97), so the
 	// defaults decide: reduce_results=True and no group, which is the tensor-parallel
 	// all-reduce.
 	vocab := readSource(t, root, "vllm", "model_executor", "layers", "vocab_parallel_embedding.py")

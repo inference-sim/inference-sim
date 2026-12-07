@@ -17,7 +17,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
-// eosToken is tests/v1/core/utils.py:49@4ba787ec, which the GPU mock samples last.
+// eosToken is tests/v1/core/utils.py:54@3b3ffc97, which the GPU mock samples last.
 const eosToken = 50256
 
 type scenario struct {
@@ -126,7 +126,7 @@ func histogramBounds(t *testing.T, maxModelLen int) []Bucketed {
 		out = append(out, Bucketed{Family: name, Bounds: b[name]})
 	}
 	// request_tokens: a 1-2-5 series capped at max_model_len (vllm/v1/metrics/buckets.py:172-203,
-	// 223-228@4ba787ec).
+	// 223-228@3b3ffc97).
 	tokens := build125(maxModelLen)
 	for _, name := range []string{"vllm:request_prompt_tokens", "vllm:request_generation_tokens",
 		"vllm:request_max_num_generation_tokens", "vllm:request_params_max_tokens",

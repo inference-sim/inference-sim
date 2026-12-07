@@ -17,19 +17,19 @@ type DSAIndexerKVDTypes struct {
 	// (vllm/config/attention.py:13@3b3ffc97): a value outside it is refused when the
 	// configuration is built, for every model.
 	Literal []string
-	// Accepted is DSA_INDEXER_KV_DTYPES, in order (vllm/v1/attention/backends/mla/indexer.py:22@0fda86a3).
+	// Accepted is DSA_INDEXER_KV_DTYPES, in order (vllm/v1/attention/backends/mla/indexer.py:63@3b3ffc97).
 	Accepted []string
 	// Default is the dtype "auto" resolves to, the default dsa_indexer_uses_fp4 passes to
-	// resolve_indexer_kv_dtype (:69).
+	// resolve_indexer_kv_dtype (:68).
 	Default string
 	// FP4 is the member that needs a Blackwell datacenter GPU, and FP4Family that GPU's
-	// compute-capability major: is_device_capability_family(100) is major 10 (:94-98).
+	// compute-capability major: is_device_capability_family(100) is major 10 (:103-108).
 	FP4       string
 	FP4Family int
 }
 
 // MXFP4BlockSize is the values one UE8M0 scale byte covers in MXFP4
-// (vllm/models/deepseek_v4/common/ops/fused_indexer_q.py:20@0fda86a3).
+// (vllm/models/deepseek_v4/common/ops/fused_indexer_q.py:20@3b3ffc97).
 const MXFP4BlockSize = 32
 
 // IndexerQuantBlockSize is the values one fp32 scale covers in the FP8 indexer cache, 128 in

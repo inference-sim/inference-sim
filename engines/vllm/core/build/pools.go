@@ -189,7 +189,7 @@ func openPools(scenario string, repos kernelmodel.Repos, kernelOpen bool, top To
 		return nil, fmt.Errorf("scenario %q: %v", scenario, err)
 	}
 	// Each pool's own connector, else the deployment's: the prefill and decode engines are separate
-	// servers with separate --kv-transfer-config (vllm/engine/arg_utils.py:789, 1881 at v0.33.0).
+	// servers with separate --kv-transfer-config (vllm/engine/arg_utils.py:787, 1935 at 3b3ffc97).
 	roleIndex, err := kernelmodel.RolePools(scenario, repos)
 	if err != nil {
 		return nil, fmt.Errorf("scenario %q: %v", scenario, err)
