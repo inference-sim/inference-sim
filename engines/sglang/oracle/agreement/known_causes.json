@@ -3,7 +3,7 @@
   {
    "class": "beyond_oracle_depth",
    "cause": "loaded weights leave no GPU memory for the KV cache under --mem-fraction-static=<x>. Raise --mem-fraction-static above <x> (minimum viable = 1 - available/pre)",
-   "cases": 52,
+   "cases": 51,
    "pr_cases": 2
   },
   {
@@ -979,6 +979,7 @@
   "layouts-0376",
   "layouts-0377",
   "layouts-0392",
+  "layouts-0396",
   "layouts-0397",
   "layouts-0469",
   "layouts-0479",
