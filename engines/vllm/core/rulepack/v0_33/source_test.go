@@ -344,8 +344,10 @@ func TestNumericConstantsMatchSource(t *testing.T) {
 		}
 	}
 
-	triton := readSource(t, root, "vllm", "v1", "kv_offload", "cpu",
-		"swap_blocks_triton.py")
+	// The Triton fast path's constants moved with the per-platform CPU offload worker
+	// (e086d460a5) into vllm/v1/kv_offload/cpu/platforms/cuda.py.
+	triton := readSource(t, root, "vllm", "v1", "kv_offload", "cpu", "platforms",
+		"cuda.py")
 	if m := regexp.MustCompile(`NUM_SMS = (\d+)`).FindStringSubmatch(triton); m != nil {
 		if m[1] != itoa(p.TritonFetchSMs) {
 			t.Errorf("TritonFetchSMs: pack has %d, the engine declares %s",
@@ -548,7 +550,8 @@ func TestRefusalMessagesMatchSource(t *testing.T) {
 		{"engram-config-valid", engram, "dp_shared_memory requires data_parallel_size > 1."},
 		{"max-model-len-within-context-window", modelCfg, "is greater \"\n                f\"than the derived max_model_len"},
 		{"dbo-thresholds-at-least-microbatches", parallel, "be at least the number of microbatches"},
-		{"engram-excludes-dbo", cfg, "DeepSeek V4.1 Engram does not support DBO or microbatching"},
+		{"engram-excludes-dbo", cfg, "f\"{model_config.architecture} Engram does not support DBO or \"\n                \"microbatching. \""},
+		{"engram-excludes-dbo", cfg, "\"DeepseekV41ForCausalLM\",\n                \"HYV4FlashForCausalLM\",\n                \"HYV4FlashVLForConditionalGeneration\",\n            )\n            and getattr(model_config.hf_text_config, \"engram_layer_ids\", None)"},
 		{"moonep-requirements", cfg, "The moonep all2all backend currently supports unquantized"},
 		{"moonep-requirements", cfg, "The moonep all2all backend does not support EPLB yet"},
 		{"cp-kv-cache-interleave-fits-block", cfg, `has_connector("NixlPullConnector")`},
