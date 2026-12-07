@@ -54,9 +54,8 @@ import (
 // every value of every factor, and each model's first case the engine starts
 // (BLIS_AGREEMENT_FULL=1 runs every case, nightly).
 
-// agreementEngines are the engines whose verdicts are recorded. vLLM's recording
-// (engines/vllm/oracle/agreement) is not committed yet; it joins this list with it.
-var agreementEngines = []string{"sglang"}
+// agreementEngines are the engines whose verdicts are recorded.
+var agreementEngines = []string{"sglang", "vllm"}
 
 var updateAgreementGaps = flag.Bool("update-agreement-gaps", false, "rewrite each engine's oracle/agreement/known_causes.json from a full run")
 
