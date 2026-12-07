@@ -105,6 +105,9 @@ type archFacts struct {
 	compressedKV bool
 	// mlpHiddenAct is hf_config.mlp_hidden_act where SGLang's resolution reads it (_nemotron_h_overrides).
 	mlpHiddenAct string
+	// noTextModelType is a multimodal class whose hf_text_config states no model_type ("", the oracle's
+	// model_facts for MiniMax-M3).
+	noTextModelType bool
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -139,6 +142,13 @@ var archTable = map[string]archFacts{
 	// GPT-OSS: sliding-window and full attention with learned sinks over MXFP4 experts (the oracle's
 	// model_facts, cases gptoss-*).
 	"GptOssForCausalLM": {modelType: "gpt_oss", textModelType: "gpt_oss", attentionSinks: true},
+	// MiniMax-M3: dense and block-sparse attention layers over routed experts behind a vision tower (the
+	// oracle's model_facts, cases minimaxm3-*). Its vision_config names its dimensions otherwise than the
+	// num_hidden_layers and hidden_size adjust_mem_fraction_for_vlm reads, so SGLang reads that function's
+	// defaults, 24 layers of 1024 (arg_groups/memory_hook.py:440-441). The MXFP8 checkpoint is a [1, 32]
+	// block with one scale per 32 weights.
+	"MiniMaxM3SparseForConditionalGeneration": {modelType: "minimax_m3_vl", noTextModelType: true, nestedHidden: true,
+		multimodal: true, visionLayers: 24, visionHidden: 1024, fp8Block: []int{1, 32}, scaleElements: 32},
 	// Nemotron-H: a hybrid of Mamba2 and attention layers over latent routed experts.
 	"NemotronHForCausalLM": {modelType: "nemotron_h", mlpHiddenAct: "relu2"},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
@@ -167,6 +177,9 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	}
 	if t.nestedHidden {
 		f.HiddenSize = nil
+	}
+	if t.noTextModelType {
+		f.TextModelType = ""
 	}
 	if t.textOnlyMultimodal {
 		f.IsMultimodal = true
@@ -248,7 +261,12 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		if s := g.Global.WeightScale; t.fp8Block == nil || s != nil && s.Elements != cmp.Or(t.scaleElements, t.fp8Block[0]*t.fp8Block[1]) {
 			return config.ModelFacts{}, &NotLowered{Name: "fp8 weights of another block scale", Issue: issueLower}
 		}
+		// An MXFP8 checkpoint states quant_method mxfp8 (MiniMax-M3); the others fp8.
 		m := "fp8"
+		if g.Global.QuantMethod == "mxfp8" {
+			m = "mxfp8"
+			f.ModelQuantization = ptr(m)
+		}
 		f.QuantMethod, f.QuantWeightBlockSize = &m, slices.Clone(t.fp8Block)
 	default:
 		return config.ModelFacts{}, &NotLowered{Name: "weight format " + string(g.Global.WeightDType), Issue: issueLower}

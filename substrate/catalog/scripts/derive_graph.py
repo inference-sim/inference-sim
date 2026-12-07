@@ -5932,6 +5932,8 @@ def handler_minimax_m3(cfg, raw, model):
         extras["head"] = [norm("final_norm"),
                           {**gemm("lm_head", vocab, hidden),
                            "weight_dtype": base_dtype(cfg, raw, model)}]
+    # No committed MiniMax-M3 config scales its RoPE: the context window is max_position_embeddings.
+    extras.update(unscaled_context_window(cfg, raw, model))
     return kinds, compress(sequence), extras
 
 
