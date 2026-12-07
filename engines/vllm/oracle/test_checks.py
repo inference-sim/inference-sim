@@ -11,6 +11,7 @@ manifest, the mutants) are blis-vllm's own.
 
 Usage: python3 -I oracle/test_checks.py   (stdlib only; exits non-zero on a failure)
 """
+import fnmatch
 import json
 import os
 import shutil
@@ -96,8 +97,11 @@ class CheckMocks(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         shutil.copy(os.path.join(HERE, "mocks.json"), self.dir)
+        # Every harness file harness.json names (run_*.py, cpu_build.py), as check_mocks reads them.
+        with open(os.path.join(HERE, "harness.json")) as f:
+            patterns = json.load(f)["harness_files"]
         for f in os.listdir(HERE):
-            if f.startswith("run_") and f.endswith(".py"):
+            if any(fnmatch.fnmatch(f, p) for p in patterns):
                 shutil.copy(os.path.join(HERE, f), self.dir)
 
     def tearDown(self):

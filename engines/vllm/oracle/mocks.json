@@ -1,5 +1,5 @@
 {
-  "version": "gpu-mock/13+fd69f0fe6790",
+  "version": "gpu-mock/14+41e1ea105d0f",
   "description": "Everything the oracle replaces. Only the GPU, the clock, transports and external services may be replaced; check_mocks.py fails if an entry names decision code.",
   "mocks": [
     {
@@ -266,6 +266,16 @@
       "how": "oracle/run_tiering.py only: a sequence's \"env\" (such as VLLM_P2P_HANDSHAKE_TIMEOUT_S or VLLM_P2P_MAX_PEERS) is set in os.environ for that sequence and restored after it; vllm.envs reads each when used",
       "sites": [
         "run_tiering.py:os.environ[]"
+      ]
+    },
+    {
+      "symbol": "vllm.triton_utils.importing.HAS_TRITON",
+      "kind": "environment",
+      "how": "set True right after vllm/triton_utils/importing.py computes it, when Triton's CPU backend is installed, as vLLM's CPU build of the pinned commit computes it: the installed wheel is the CUDA build, whose version does not say cpu, so importing.py does not count triton-cpu, and CpuPlatform refuses x86 without Triton (vllm/platforms/cpu.py:255-256@3b3ffc97). Only that start-up check and the model-runner choice read it; no Triton kernel runs (oracle/cpu_build.py, loaded by a .pth the oracle environment writes)",
+      "sites": [
+        "cpu_build.py:module.HAS_TRITON",
+        "cpu_build.py:spec.loader",
+        "cpu_build.py:sys.meta_path"
       ]
     }
   ]

@@ -118,6 +118,13 @@ runs:
         # The CUDA wheel's version does not say cpu, so vLLM is told its platform: the CPU one
         # (vllm/platforms/__init__.py:174-176@3b3ffc97). No GPU kernel is loaded.
         echo "VLLM_TARGET_DEVICE=cpu" >> "$GITHUB_ENV"
+        # For the same reason vLLM counts triton-cpu only on a version that says cpu, and refuses
+        # x86 without it (vllm/platforms/cpu.py:255-256@3b3ffc97): oracle/cpu_build.py answers
+        # HAS_TRITON as the CPU build does, loaded at start by a .pth (every script runs -I, which
+        # reads .pth files). oracle/mocks.json lists it.
+        purelib="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+        printf 'import importlib.util as _u; _s = _u.spec_from_file_location("blis_cpu_build", "%s"); _s.loader.exec_module(_u.module_from_spec(_s))\n' \
+          "$GITHUB_WORKSPACE/engines/vllm/oracle/cpu_build.py" > "$purelib/blis_oracle_cpu_build.pth"
     # The scheduler helper's default model, as configuration only (no weights), at a pinned
     # revision, so a change on the Hub cannot change a run.
     - name: fetch the helper model's configuration at its pinned revision
