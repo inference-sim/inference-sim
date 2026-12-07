@@ -56,6 +56,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -247,14 +248,16 @@ type identity struct {
 	// unstated or auto max_model_len starts from; 0 when the graph states none.
 	defaultWindow int
 
-	// The pool's extent in the cluster, which places its instances. A deployment's pools fill
-	// the cluster's nodes exactly (blis-schemas' placement contract); BLIS places them in
-	// declaration order, so pool i occupies the nodes after pools 0..i-1.
-	role        deployment.Role
-	firstNode   int
-	poolNodes   int
-	gpusPerNode int
-	gpusPerRack int
+	// The pool's extent in the cluster, which places its instances. Without explicit GPU
+	// allocations, pools fill the cluster's nodes exactly and pool i occupies the nodes after
+	// pools 0..i-1. Explicit placements use their physical node indices instead.
+	role          deployment.Role
+	firstNode     int
+	poolNodes     int
+	gpusPerNode   int
+	gpusPerRack   int
+	gpuPlacements []deployment.GPUPlacement
+	explicitNodes []int
 	// rackHandoff is whether a KV handoff between two nodes of one NVLink rack runs over NVLink.
 	// NIXL moves KV over multi-node NVLink only when UCX_CUDA_IPC_ENABLE_MNNVL=y and the KV cache is
 	// registered as VMM; otherwise it can only use RDMA or TCP across nodes
@@ -306,6 +309,8 @@ func identityOf(in latencykernel.Inputs, engine engineconfig.Engine, pk scenario
 		poolNodes:       pool.Nodes,
 		gpusPerNode:     pk.GPUsPerNode,
 		gpusPerRack:     pk.GPUsPerRack,
+		gpuPlacements:   append([]deployment.GPUPlacement(nil), pool.GPUPlacements...),
+		explicitNodes:   explicitNodes(pool.GPUPlacements),
 		rackHandoff:     engine.Env[envMNNVL] == "y",
 		packaging:       pk,
 		rankGPUs:        max(1, pl.PP) * max(1, pl.TP) * max(1, pl.PCP),
@@ -680,6 +685,9 @@ var notDeepseekMLA = map[string]string{
 // GPUs divided by the GPUs one rank occupies. A simulator running one replica per rank may run
 // at most this many in the pool.
 func (m *Model) RankCapacity() int {
+	if len(m.id.gpuPlacements) > 0 {
+		return len(m.id.gpuPlacements) / m.id.rankGPUs
+	}
 	return m.id.poolNodes * m.id.gpusPerNode / m.id.rankGPUs
 }
 
@@ -700,7 +708,9 @@ func (m *Model) PlacementOf(rank int) kernel.Placement { return m.placementAt(ra
 // placementAt places the pool's n-th unit of width GPUs, the units packed onto the nodes in order.
 func (m *Model) placementAt(n, width int) kernel.Placement {
 	node := m.id.firstNode
-	if m.id.gpusPerNode > 0 {
+	if len(m.id.gpuPlacements) > 0 {
+		node = m.id.gpuPlacements[n*width].Node
+	} else if m.id.gpusPerNode > 0 {
 		node += n * width / m.id.gpusPerNode
 	}
 	return kernel.Placement{Node: node, Rack: m.handoffRack(node), Pool: m.id.role}
@@ -779,12 +789,18 @@ func (m *Model) GroupLayoutError() error { _, _, err := m.groupLayout(); return 
 // runs a group as one instance may run at most this many in the pool (RankCapacity counts ranks, for a host that
 // runs one instance for each).
 func (m *Model) GroupCapacity() int {
+	if len(m.id.gpuPlacements) > 0 {
+		return len(m.id.gpuPlacements) / m.GroupGPUs()
+	}
 	return groupCapacityOf(m.id.poolNodes, m.GroupGPUs(), m.id.gpusPerNode)
 }
 
 // GroupPlacementOf places the pool's g-th group on the node holding its first GPU (groupLayout): the groups that
 // fit in a node fill it before the next, and a wider group starts at a whole node.
 func (m *Model) GroupPlacementOf(g int) kernel.Placement {
+	if len(m.id.gpuPlacements) > 0 {
+		return m.placementAt(g, m.GroupGPUs())
+	}
 	node := m.id.firstNode + groupNodeOf(g, m.GroupGPUs(), m.id.gpusPerNode)
 	return kernel.Placement{Node: node, Rack: m.handoffRack(node), Pool: m.id.role}
 }
@@ -793,6 +809,9 @@ func (m *Model) GroupPlacementOf(g int) kernel.Placement {
 // rack of the pool's g-th group, how many nodes the group spans, and whether the rack was declared.
 func (m *Model) EndpointGroupPlacement(g int) (kernel.Placement, int, bool) {
 	p := m.GroupPlacementOf(g)
+	if len(m.id.gpuPlacements) > 0 {
+		return p, 1, m.id.gpusPerRack > 0
+	}
 	if m.id.gpusPerNode <= 0 {
 		return p, 0, m.id.gpusPerRack > 0
 	}
@@ -802,22 +821,55 @@ func (m *Model) EndpointGroupPlacement(g int) (kernel.Placement, int, bool) {
 
 // EnginePlacement is where the pool sits, in the engine's terms (core/placement): the chip and fabric the
 // scenario names, the parallel widths the kernel resolved, the pool's nodes and the rack of each, and
-// the node of the pool's first replica (PlacementOf(0), counted from the pool's first node). A
-// Placement is what the engine states its transfers against, and the plan they are priced against.
+// the pool-local node of its first replica. Nodes are numbered from the pool's first node for
+// whole-node placement, or in order of first appearance in the explicit GPU allocation. A Placement
+// is what the engine states its transfers against, and the plan they are priced against.
 func (m *Model) EnginePlacement() placement.Placement { return m.EnginePlacementOf(0) }
 
 // EnginePlacementOf is the placement of the pool's rank-th replica: EnginePlacement with the node its ranks fill
-// (PlacementOf), counted from the pool's first node. A host that builds one engine for each instance states it
+// (PlacementOf), in the pool's node numbering. A host that builds one engine for each instance states it
 // with the engine's SetPlacement (placement.Placeable).
 func (m *Model) EnginePlacementOf(rank int) placement.Placement {
 	return m.enginePlacement(m.PlacementOf(rank))
 }
 
 // EngineGroupPlacementOf is the placement of the pool's g-th group: EnginePlacement with the node the
-// group's first rank fills (GroupPlacementOf), counted from the pool's first node. The group's own
+// group's first rank fills (GroupPlacementOf), in the pool's node numbering. The group's own
 // engine states where each of its ranks sits from it (core/vllm's DPGroup.SetPlacement).
 func (m *Model) EngineGroupPlacementOf(g int) placement.Placement {
 	return m.enginePlacement(m.GroupPlacementOf(g))
+}
+
+func explicitNodes(devices []deployment.GPUPlacement) []int {
+	var nodes []int
+	seen := make(map[int]bool)
+	for _, device := range devices {
+		if !seen[device.Node] {
+			seen[device.Node] = true
+			nodes = append(nodes, device.Node)
+		}
+	}
+	return nodes
+}
+
+// PoolNode maps a physical node to the pool's endpoint numbering.
+func (m *Model) PoolNode(physical int) (int, bool) {
+	if len(m.id.explicitNodes) > 0 {
+		index := slices.Index(m.id.explicitNodes, physical)
+		return index, index >= 0
+	}
+	return physical - m.id.firstNode, physical >= m.id.firstNode
+}
+
+// PhysicalNode maps a pool endpoint node back to the cluster.
+func (m *Model) PhysicalNode(local int) (int, bool) {
+	if nodes := m.id.explicitNodes; len(nodes) > 0 {
+		if local < 0 || local >= len(nodes) {
+			return 0, false
+		}
+		return nodes[local], true
+	}
+	return m.id.firstNode + local, local >= 0
 }
 
 func (m *Model) enginePlacement(at kernel.Placement) placement.Placement {
@@ -825,6 +877,18 @@ func (m *Model) enginePlacement(at kernel.Placement) placement.Placement {
 	p := placement.Placement{Hardware: m.id.hardware, Fabric: m.id.fabric, Tensor: m.id.tpRanks,
 		Pipeline: m.PipelineStages(), Data: r.DataParallel(), Expert: r.ExpertParallel(),
 		RanksPerNode: m.id.gpusPerNode, Nodes: m.id.poolNodes}
+	p.Node, _ = m.PoolNode(at.Node)
+	if nodes := m.id.explicitNodes; len(nodes) > 0 {
+		for _, node := range nodes {
+			rack := node
+			if m.id.gpusPerRack > 0 && m.id.gpusPerNode > 0 {
+				rack = node * m.id.gpusPerNode / m.id.gpusPerRack
+			}
+			p.NodeRacks = append(p.NodeRacks, rack)
+		}
+		p.Nodes = len(nodes)
+		return p
+	}
 	for n := 0; n < m.id.poolNodes; n++ {
 		rack := m.id.firstNode + n
 		if m.id.gpusPerRack > 0 && m.id.gpusPerNode > 0 {
@@ -832,7 +896,6 @@ func (m *Model) enginePlacement(at kernel.Placement) placement.Placement {
 		}
 		p.NodeRacks = append(p.NodeRacks, rack)
 	}
-	p.Node = at.Node - m.id.firstNode
 	return p
 }
 
@@ -842,6 +905,9 @@ func (m *Model) enginePlacement(at kernel.Placement) placement.Placement {
 // rankGPUs <= gpusPerNode, so check both ends of its GPU allocation.
 func (m *Model) EndpointPlacement(rank int) (kernel.Placement, int, bool) {
 	p := m.PlacementOf(rank)
+	if len(m.id.gpuPlacements) > 0 {
+		return p, 1, m.id.gpusPerRack > 0
+	}
 	firstGPU := rank * m.id.rankGPUs
 	lastGPU := firstGPU + m.id.rankGPUs - 1
 	if m.id.gpusPerNode <= 0 {

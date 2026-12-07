@@ -253,6 +253,21 @@ func TestSGLangDisaggregatedPairIsAnswered(t *testing.T) {
 	}
 }
 
+func TestSGLangDisaggregatedPairRefusesExplicitGPUPlacement(t *testing.T) {
+	dir := sglangGateScenarios(t, func(_, text string) string {
+		return strings.NewReplacer(
+			"- role: prefill\n", "- role: prefill\n    gpu_placements: [{node: 0, gpu: 0}]\n",
+			"- role: decode\n", "- role: decode\n    gpu_placements: [{node: 0, gpu: 1}]\n",
+		).Replace(text)
+	}, "sglang-llama-pd")
+	copyRouterFragment(t, dir)
+	out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "sglang-llama-pd.yaml", "--num-instances", "2",
+		"--prefill-instances", "1", "--decode-instances", "1", "--rate", "4", "--num-requests", "6", "--seed", "1")
+	if err == nil || !strings.Contains(stderr, "SGLang P/D does not support gpu_placements") || out != "" {
+		t.Fatalf("want a named startup refusal with no Result, got %v\n%s\n%s", err, lastLines(stderr, 3), lastLines(out, 1))
+	}
+}
+
 // A decode node whose KV pool runs out while its requests decode would retract one to its backup, which the engine does
 // not model. The run ends cleanly at that moment: no panic, a Result, every request with a fate (dropped as unservable),
 // and the cause named, not an issue number. Saturating the pair (rate 400, 1,500-token prompts, 3,000-token outputs)
