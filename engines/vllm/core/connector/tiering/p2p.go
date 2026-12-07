@@ -255,12 +255,12 @@ func (t *P2PTier) OnRequestFinished(c *ReqContext) {
 	delete(t.failedReqIDs, id)
 	if src != nil {
 		if s, ok := t.sessions.get(src.peer); ok {
-			s.finishRequest(id)
+			s.finishRequest(id, false)
 		}
 		return
 	}
 	if s, ok := t.kvToSession.pop(id); ok {
-		s.finishRequest(id)
+		s.finishRequest(id, false)
 	}
 }
 
@@ -457,7 +457,7 @@ func (t *P2PTier) reapDeadSessions() {
 	for _, p := range dead {
 		fault := ""
 		if s, _ := t.sessions.get(p); s != nil {
-			fault = s.server.peerFault
+			fault = s.dataPlaneFault()
 		}
 		t.teardown(p)
 		if fault != "" {
@@ -553,8 +553,8 @@ func (t *P2PTier) pollOnce() {
 	for _, s := range t.sessions.values() {
 		r := s.poll()
 		for _, l := range r.loads {
-			t.finished = append(t.finished, JobResult{ID: l.jobID, Success: l.ok})
-			if !l.ok {
+			t.finished = append(t.finished, JobResult{ID: l.jobID, Success: l.ok, DeferredRelease: l.release})
+			if !l.ok && !l.requestFinished {
 				t.failedReqIDs[l.kvID] = true
 			}
 		}
@@ -565,7 +565,7 @@ func (t *P2PTier) pollOnce() {
 			if t.reapedStores.has(id) {
 				// A fetch for a reaped id is answered at once with a failure, and the id stays
 				// unbound (:1042-1059).
-				s.finishRequest(id)
+				s.finishRequest(id, false)
 				b, _ := t.unboundStores.pop(id)
 				for _, x := range b {
 					t.finished = append(t.finished, JobResult{ID: x.job})

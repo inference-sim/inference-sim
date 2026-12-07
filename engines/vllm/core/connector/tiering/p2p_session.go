@@ -31,9 +31,11 @@ type p2pSession struct {
 	sendReady bool
 	queued    []P2PMsg
 	// deathReason is the first cause _mark_dead recorded; "" is none.
-	deathReason    string
-	peerFaultAt    float64
-	peerFaultSeen  bool
+	deathReason   string
+	peerFaultAt   float64
+	peerFaultSeen bool
+	// abortAckFault is _abort_ack_fault (16777da347 #64256); "" is None.
+	abortAckFault  string
 	connectedAt    float64
 	connected      bool
 	lastActivityAt float64
@@ -88,10 +90,32 @@ func (s *p2pSession) addStoredBlocks(id string, keys []Key, blockIDs []int, job 
 	s.server.addStoredBlocks(id, keys, blockIDs, job, 0, false)
 }
 
-// finishRequest is finish_request (session.py:266-275).
-func (s *p2pSession) finishRequest(id string) {
-	s.client.finish(id)
+// finishRequest is finish_request (session.py:289-299@3b3ffc97).
+func (s *p2pSession) finishRequest(id string, notifyPeer bool) {
+	s.client.finish(id, notifyPeer)
 	s.server.finish(id)
+}
+
+// abortLoads is abort_loads (session.py:301-303@3b3ffc97).
+func (s *p2pSession) abortLoads() { s.client.abortLoads() }
+
+// dataPlaneFault is data_plane_fault (session.py@3b3ffc97): the transport's peer fault, or an AbortAck
+// that never arrived; "" is None.
+func (s *p2pSession) dataPlaneFault() string {
+	if s.server.peerFault != "" {
+		return s.server.peerFault
+	}
+	return s.abortAckFault
+}
+
+// escalateAbortAckTimeout is _escalate_abort_ack_timeout (session.py@3b3ffc97): the peer is faulted once
+// one of its AbortAcks times out.
+func (s *p2pSession) escalateAbortAckTimeout() {
+	if !s.client.hasExpiredAbortAck || s.abortAckFault != "" {
+		return
+	}
+	s.abortAckFault = "abort ack timed out"
+	s.disconnect(s.abortAckFault)
 }
 
 func (s *p2pSession) registerLookup(id string, k Key) probe { return s.client.registerLookup(id, k) }
@@ -119,6 +143,7 @@ func (s *p2pSession) poll() sessionPoll {
 	stores := s.server.collectResults()
 	s.server.drainPendingAborts()
 	s.escalatePeerFault()
+	s.escalateAbortAckTimeout()
 	if _, ok := s.client.expiredLookup(); ok {
 		s.disconnect("lookup response timed out")
 	}
@@ -209,7 +234,9 @@ func (s *p2pSession) dispatch(m P2PMsg) error {
 	case p2pTransferDone:
 		s.client.onTransferDone(m.KVRequestID, m.Success, m.RoundSeq)
 	case p2pAbortAck:
-		s.client.onAbortAck(m.KVRequestID, m.RoundSeq)
+		if err := s.client.onAbortAck(m.KVRequestID, m.RoundSeq); err != nil {
+			return err
+		}
 	case p2pLookup:
 		s.server.onLookup(m.KVRequestID, m.Keys, m.RoundSeq)
 	case p2pLookupResp:
@@ -275,9 +302,16 @@ func (s *p2pSession) send(m P2PMsg) {
 	s.doSend(m)
 }
 
-// doSend is _do_send (session.py:703-722): a failed send kills the connection.
+// doSend is _do_send (session.py:782-815@3b3ffc97): a fetch the client retired or let expire is not
+// sent, nor a terminal fetch that would close a newer live round; a failed send kills the connection.
 func (s *p2pSession) doSend(m P2PMsg) {
 	if s.conn == nil {
+		return
+	}
+	if m.Type == p2pFetch && len(m.BlockIndexes) > 0 && (!s.conn.Alive() || !s.client.markFetchSent(m)) {
+		return
+	}
+	if m.Type == p2pFetch && len(m.BlockIndexes) == 0 && !s.client.canSendTerminalFetch(m.KVRequestID) {
 		return
 	}
 	if err := s.conn.Send(m); err != nil {
