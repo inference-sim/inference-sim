@@ -103,6 +103,8 @@ inference-sim:
   "cmd: TestParity_RunStdout_DeterministicAndEagerLazyIdentical": ["test (workload & cmd,*"]
   "cmd: TestCatalogOnboarding_ASyntheticMemberOfAFamilyRunsFromCatalogDataAlone": ["test (workload & cmd,*"]
   "cmd: TestOneCostOwner_EstimateResolvesRunsPlanAndPricesItsSteps": ["test (workload & cmd,*"]
+  "cmd: TestEngineAgreement": ["test (workload & cmd,*"]
+  "cmd: TestMethodCoverage_EveryPriceRestsOnACoefficientWithAMethod": ["test (workload & cmd,*"]
 accuracy-dashboard:
   "orchestrator/test_build_summary.py": [orchestrator]
   ".github/workflows/api-nightly.yml job publish": [publish]
