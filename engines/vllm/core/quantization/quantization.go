@@ -31,11 +31,13 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 )
 
-// Upstream is the vLLM commit the recorded answers are for.
-const Upstream = "4ba787ec9959e566d3b587a796dff07673324da5"
+// Upstream is the vLLM commit the recorded answers are for: the pin, which the quantization
+// oracle (oracle/quantization) records at.
+const Upstream = upstream.Commit
 
 // unlisted is the stated value oracle.py uses for "a string no vLLM release names"; vLLM's answer to
 // it is its answer to every value the oracle did not list.
