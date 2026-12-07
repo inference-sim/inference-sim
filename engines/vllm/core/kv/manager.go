@@ -946,20 +946,16 @@ func tableOf(st *reqState, g *group) []*Block {
 	return st.slots[g.id].blocks
 }
 
-// cacheable is get_num_cacheable_tokens (kv_cache_coordinator.py:346-352 for one group,
-// :779-794 for several): the computed tokens less the ones a multi-module MTP drafter may
-// re-prefill; a hybrid coordinator also rounds down to the block, and an EAGLE group keeps
-// one block past it.
+// cacheable is get_num_cacheable_tokens (kv_cache_coordinator.py:332-334@3b3ffc97 for one
+// group, :702-708@3b3ffc97 for several): the computed tokens, rounded down to the scheduler block
+// by a hybrid coordinator (partial hash hits, which keep it unrounded, are not modelled). Since
+// 7fb48d1567 no tokens a multi-module MTP drafter may re-prefill are held back and no EAGLE group
+// caches past the boundary: the block hashes cover the drafter's lookahead instead.
 func (m *Manager) cacheable(g *group, numTokens int) int {
 	if len(m.groups) == 1 {
-		return max(0, numTokens-m.reprefillable)
+		return numTokens
 	}
-	aligned := numTokens / m.blockSize * m.blockSize
-	if g.eagle && aligned > 0 {
-		finalized := max(0, numTokens-m.reprefillable)
-		return min(finalized, finalized/m.blockSize*m.blockSize+g.blockSize)
-	}
-	return aligned
+	return numTokens / m.blockSize * m.blockSize
 }
 
 // skippedTokens is get_num_skipped_tokens (single_type_kv_cache_manager.py:712-723, :1135-1171

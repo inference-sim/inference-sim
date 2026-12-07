@@ -215,7 +215,8 @@ func scenarioConfig(t *testing.T, sc scenario) Config {
 	var spec Spec
 	if c.Speculative != nil {
 		spec = ResolveSpec(SpecOptions{Method: c.Speculative.Method, NumTokens: c.Speculative.NumTokens,
-			ParallelDrafting: c.Speculative.ParallelDrafting, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft)})
+			ParallelDrafting: c.Speculative.ParallelDrafting, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft),
+			DraftModelType: draftModelType(t, c.Speculative.Draft)})
 	}
 	return Config{
 		PrefixMatchUnit:   c.CacheConfig.PrefixMatchUnit,
@@ -483,6 +484,19 @@ func draftNextnLayers(t *testing.T, draft string) int {
 	}
 	readJSON(t, filepath.Join("..", "..", "oracle", "drafts", draft, "config.json"), &c)
 	return c.Layers
+}
+
+// draftModelType is a drafter checkpoint's model_type, "" for none.
+func draftModelType(t *testing.T, draft string) string {
+	t.Helper()
+	if draft == "" {
+		return ""
+	}
+	var c struct {
+		ModelType string `json:"model_type"`
+	}
+	readJSON(t, filepath.Join("..", "..", "oracle", "drafts", draft, "config.json"), &c)
+	return c.ModelType
 }
 
 func sortedStrings(in []string) []string {
@@ -889,7 +903,8 @@ func TestKVStartupCheckAgainstVLLM(t *testing.T) {
 			lookahead := 0
 			if c.Speculative != nil {
 				lookahead = ResolveSpec(SpecOptions{Method: c.Speculative.Method,
-					NumTokens: c.Speculative.NumTokens, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft)}).PrefillLookahead
+					NumTokens: c.Speculative.NumTokens, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft),
+					DraftModelType: draftModelType(t, c.Speculative.Draft)}).PrefillLookahead
 				o.TagDraftGroups = trailingDrafter(c.Speculative.Method)
 			}
 			limits := kv.RequestLimits{MaxModelLen: c.MaxModelLen,
