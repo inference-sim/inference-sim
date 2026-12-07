@@ -7,30 +7,6 @@
    "pr_cases": 2
   },
   {
-   "class": "cause_differs",
-   "cause": "pool 0's engine block: SGLang refuses this configuration: --moe-a2a-backend: flashinfer was removed in SGLang 1.0; use flashinfer_nvlink_one_sided.",
-   "cases": 75,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_differs",
-   "cause": "pool 0's engine block: SGLang refuses this configuration: --attention-backend: tokenspeed_mla was removed in SGLang 1.0; use cutedsl_mla with --kv-cache-dtype fp8_e4m3 (trtllm_mla for prefill), and --speculative-attention-mode decode with speculative decoding.",
-   "cases": 41,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_differs",
-   "cause": "pool 0's engine block: SGLang refuses this configuration: --attention-backend: compressed was removed in SGLang 1.0; use dsv4.",
-   "cases": 39,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_differs",
-   "cause": "pool 0's engine block: SGLang refuses this configuration: --attention-backend: nsa was removed in SGLang 1.0; use dsa.",
-   "cases": 30,
-   "pr_cases": 0
-  },
-  {
    "class": "cause_is_blis_gap",
    "cause": "architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
    "cases": 270,
@@ -362,9 +338,21 @@
   },
   {
    "class": "cause_is_blis_gap",
+   "cause": "architecture PixtralForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
    "cause": "moe_runner_backend=hpc_ops is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 4,
    "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "architecture SarvamMLAForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 3,
+   "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
@@ -388,6 +376,12 @@
    "class": "cause_is_blis_gap",
    "cause": "moe_runner_backend=lora_cutedsl is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "architecture MistralLarge3ForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 2,
    "pr_cases": 0
   },
   {
@@ -941,13 +935,7 @@
   "eagle3-gpt-oss-120b-bf16",
   "kimi-k3-dspark",
   "kimi-k3.1-dspark",
-  "mimo-v2-flash",
-  "mistral-large-3-675b-instruct-2512",
-  "mistral-large-3-675b-instruct-2512-nvfp4",
-  "mistral-large-4-1t-a52b",
-  "mistral-large-4-1t-a52b-nvfp4",
-  "muse-spark-open-dspark",
-  "sarvam-105b"
+  "muse-spark-open-dspark"
  ],
  "started": [
   "layouts-0017",
