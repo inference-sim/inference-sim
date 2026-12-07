@@ -49,7 +49,9 @@ func TestAMooncakePDPoolNamesTheTransferEngineSubstitution(t *testing.T) {
 		}
 		return false
 	}
-	if !has(func(a *config.ServerArgs) { a.DisaggregationMode, a.DisaggregationTransferBackend = "prefill", "mooncake" }) {
+	if !has(func(a *config.ServerArgs) {
+		a.DisaggregationMode, a.DisaggregationTransferBackend = "prefill", "mooncake"
+	}) {
 		t.Error("a Mooncake prefill pool names no transfer-engine substitution")
 	}
 	if has(func(a *config.ServerArgs) { a.DisaggregationMode, a.DisaggregationTransferBackend = "prefill", "nixl" }) {
