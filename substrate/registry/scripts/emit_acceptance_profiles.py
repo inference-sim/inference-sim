@@ -634,7 +634,7 @@ def collect(golden: Path = GOLDEN, catalog: Path = CATALOG):
 
 
 # The values a profile key takes for a sampler and a verifier (acceptance.DraftSampler,
-# acceptance.Verifier; the verifier in vLLM v0.33.0's vocabulary).
+# acceptance.Verifier; the verifier in vLLM 3b3ffc97's vocabulary).
 DRAFT_SAMPLERS = ("greedy", "probabilistic")
 VERIFIERS = ("standard", "block", "fly")
 # The marker a profile states for a setting its source left at the engine's default. The lookup
@@ -646,8 +646,8 @@ ENGINE_DEFAULT = "default"
 # Verifiers InferenceX's vocabulary lists that no engine release the catalog models implements,
 # each with the release that lacks it. A curve measured with one is refused with this reason.
 UNIMPLEMENTED = {
-    "relaxed": "InferenceX lists it without defining it, and vLLM v0.33.0's RejectionSampleMethod "
-               "is standard, synthetic, block or fly (vllm/config/speculative.py:83), so no engine "
+    "relaxed": "InferenceX lists it without defining it, and vLLM 3b3ffc97's RejectionSampleMethod "
+               "is standard, synthetic, block or fly (vllm/config/speculative.py:122@3b3ffc97), so no engine "
                "release this repository models implements it",
 }
 
