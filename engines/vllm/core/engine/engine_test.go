@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
@@ -126,4 +127,109 @@ func TestCoreAppliesTransfersAndQueuedAborts(t *testing.T) {
 	if r := s.Request("pulled"); r != nil && r.Status < sched.FinishedStopped {
 		t.Errorf("the queued abort was not applied with the next output: %v", r.Status)
 	}
+}
+
+// Without data parallelism EngineCore itself throttles prefills to every prefill_schedule_interval-th
+// executed step (_should_throttle_prefills, vllm/v1/engine/core.py:706-710@3b3ffc97), counting only
+// steps that scheduled tokens (num_executed_steps, core.py:280-283, 722-724@3b3ffc97), as vLLM's
+// test_prefill_interval_counts_only_executed_steps (tests/v1/engine/test_engine_core.py@3b3ffc97)
+// checks. Two empty steps (a request parked for its remote KV) come first and do not advance the
+// count; then a decoding request holds a new prefill until the count is a multiple of the interval.
+func TestPrefillIntervalCountsOnlyExecutedSteps(t *testing.T) {
+	s, err := sched.New(sched.Config{KVTransfer: true, MaxNumSeqs: 4, MaxNumBatchedTokens: 64, BlockSize: 4, NumBlocks: 40,
+		MaxModelLen: 128, EnableChunkedPrefill: true, Policy: sched.FCFS, ReserveFullSequence: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetConnector(recvConnector{}, sched.ConnectorConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(id string, prompt []int64, remote bool) {
+		r := &sched.Request{ID: id, Prompt: prompt, MaxTokens: 64, EOS: eosToken}
+		if remote {
+			r.Transfer = &sched.TransferParams{DoRemotePrefill: true, HasRemote: true, RemoteBlocks: 2}
+		}
+		if err := s.Add(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := &Core{Sched: s, QueueSize: 1, GPU: decodeGPU{}, PrefillScheduleInterval: 3}
+	add("parked", []int64{11, 12, 13, 14, 15, 16, 17, 18}, true)
+	first := map[string]int{}
+	for step := 1; step <= 8; step++ {
+		switch step {
+		case 3:
+			add("a", []int64{1, 2, 3, 4, 5, 6, 7, 8}, false)
+		case 4:
+			add("b", []int64{21, 22, 23, 24, 25, 26, 27, 28}, false)
+		}
+		for id, n := range c.Step().Scheduled.Out.Scheduled {
+			if _, ok := first[id]; !ok && n > 0 {
+				first[id] = step
+			}
+		}
+	}
+	// Steps 1-2 run nothing; a prefills at step 3 (executed step 1); b waits through executed
+	// steps 2 and 3 and prefills at step 6, when the count before it is 3.
+	if first["a"] != 3 || first["b"] != 6 {
+		t.Errorf("first scheduled a at step %d, b at step %d; want 3 and 6", first["a"], first["b"])
+	}
+	if _, ok := first["parked"]; ok {
+		t.Error("the parked request ran tokens")
+	}
+}
+
+// With a batch queue (step_with_batch_queue, core.py:801-809@3b3ffc97) the same law holds: a
+// prefill held behind a decode runs only in a batch before which the executed batches number a
+// multiple of the interval, and a batch that scheduled nothing is not counted.
+func TestPrefillIntervalWithABatchQueue(t *testing.T) {
+	const interval = 3
+	s, err := sched.New(sched.Config{MaxNumSeqs: 4, MaxNumBatchedTokens: 64, BlockSize: 4, NumBlocks: 40,
+		MaxModelLen: 128, EnableChunkedPrefill: true, Policy: sched.FCFS, ReserveFullSequence: true,
+		MaxConcurrentBatches: 2, DecodeStagger: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Core{Sched: s, QueueSize: 2, GPU: decodeGPU{}, PrefillScheduleInterval: interval}
+	executed, empty := 0, 0
+	seen := map[string]bool{}
+	for step := 1; step <= 20; step++ {
+		if step == 1 || step == 4 || step == 9 {
+			id := fmt.Sprint("r", step)
+			if err := s.Add(&sched.Request{ID: id, Prompt: []int64{1, 2, 3, int64(step)}, MaxTokens: 32, EOS: eosToken}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		res := c.Step()
+		if res.Scheduled == nil {
+			continue
+		}
+		for id, n := range res.Scheduled.Out.Scheduled {
+			if n > 0 && !seen[id] {
+				seen[id] = true
+				if id != "r1" && executed%interval != 0 {
+					t.Errorf("%s first prefilled after %d executed batches, not a multiple of %d", id, executed, interval)
+				}
+			}
+		}
+		if Executed(*res.Scheduled) {
+			executed++
+		} else {
+			empty++
+		}
+	}
+	if len(seen) != 3 || empty == 0 {
+		t.Fatalf("setup: %d requests ran, %d empty batches; want 3 and at least one", len(seen), empty)
+	}
+}
+
+// decodeGPU samples one non-EOS token for every request that samples.
+type decodeGPU struct{}
+
+func (decodeGPU) Output(b Batch) map[string][]int64 {
+	out := map[string][]int64{}
+	for _, id := range b.Samples {
+		out[id] = []int64{7}
+	}
+	return out
 }
