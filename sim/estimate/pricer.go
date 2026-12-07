@@ -66,7 +66,7 @@ func (p *KernelPricer) whole(s StepShape, n int) float64 {
 		k.preComputed = max(int(math.Round(s.PreCtxSum/s.NPre/float64(k.preTokens)-float64(k.preTokens)/2)), 0)
 		k.prePrompt = k.preComputed + k.preTokens
 	}
-	if v, ok := p.memo[k]; ok {
+	if v, ok := p.memo[k]; ok && memoOn {
 		return float64(v) / 1e6
 	}
 	reqs := make([]kernel.ReqShape, 0, n+k.nPre)
@@ -352,7 +352,7 @@ func (p *EnginePricer) ask(n, ctx, prompts, ptoks, prior int) float64 {
 	if n == 0 && prompts == 0 {
 		return 0
 	}
-	if v, ok := p.memo[k]; ok {
+	if v, ok := p.memo[k]; ok && memoOn {
 		return v
 	}
 	v, err := p.price(n, ctx, prompts, ptoks, prior)
