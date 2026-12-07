@@ -21,12 +21,17 @@
    ]
   },
   {
-   "m": "complete_store",
-   "ctx": "a",
-   "keys": [
-    "r1"
-   ],
-   "success": true
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "r1"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
+   ]
   },
   {
    "m": "reset_cache"
@@ -56,12 +61,17 @@
    ]
   },
   {
-   "m": "complete_store",
-   "ctx": "a",
-   "keys": [
-    "r3"
-   ],
-   "success": true
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "r3"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
+   ]
   },
   {
    "m": "lookup",
@@ -73,7 +83,7 @@
    "ctx": "a"
   },
   {
-   "m": "get_stats"
+   "m": "on_step_end"
   }
  ]
 }

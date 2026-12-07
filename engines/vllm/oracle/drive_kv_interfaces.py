@@ -17,10 +17,10 @@ A sequence:
               "max_model_len": n, "window_chunks": [n or null, ...]},   (or "policy": {"capacity": n})
      "calls": [{"m": "<method>", "ctx": "<request>", "key": "<label>", "keys": [...], ...}, ...]}
 A key label "name" or "name/<group>" is the OffloadKey sha256(name) + the group as 4 big-endian
-bytes (make_offload_key, vllm/v1/kv_offload/base.py:30-32@4ba787ec). Besides the interface methods a
+bytes (make_offload_key, vllm/v1/kv_offload/base.py:39-41@3b3ffc97). Besides the interface methods a
 sequence may "pos" (set a key's end position on a request, as the scheduler does), and, for a policy
 alone, "ref" (set a chunk's ref_cnt, as the manager does). A policy "insert" names the storing
-request ("ctx"), as the manager does from v0.33.0 (cpu/manager.py:360-361@4ba787ec).
+request ("ctx"), as the manager does. call_manager lists the manager calls at the pin.
 
 Usage:
     python -I oracle/drive_kv_interfaces.py <vllm checkout> <sequence dir> <out dir> [--check <golden dir>]
@@ -124,20 +124,37 @@ def run_sequence(vllm_root: str, path: str) -> dict:
 
 
 def call_manager(mgr, m: str, c: dict, ctx, ks, ScheduleEndContext) -> None:
-    if m in ("lookup", "get_load_source"):
-        getattr(mgr, m)(key_of(c["key"]), ctx(c))
-    elif m in ("prepare_load", "touch", "complete_load", "prepare_store"):
-        getattr(mgr, m)(ks(c), ctx(c))
-    elif m == "complete_store":
-        mgr.complete_store(ks(c), ctx(c), success=c.get("success", True))
+    """One call at the OffloadingManager interface (vllm/v1/kv_offload/base.py:376-596@3b3ffc97).
+    "on_step_end" completes its "transfers" (each {"ctx", "keys", "trigger": a StoreTrigger name, or
+    null for a load, "success"}); a prepare_store's "trigger" defaults to ON_COMPUTE, the eager store
+    the connector makes; an on_schedule_end's "live" names the requests whose committed plan stays
+    live (025fef082a). touch has no counterpart at the pin (5d55ef1590)."""
+    from vllm.v1.kv_offload.base import CompletedTransfer, StepEndContext, StoreTrigger  # noqa: E402
+
+    if m == "lookup":
+        mgr.lookup(key_of(c["key"]), ctx(c))
+    elif m == "commit_hits":
+        mgr.commit_hits(ks(c), ctx(c))
+    elif m == "prepare_load":
+        mgr.prepare_load(ks(c), ctx(c))
+    elif m == "prepare_store":
+        mgr.prepare_store(ks(c), ctx(c), trigger=StoreTrigger[c.get("trigger", "ON_COMPUTE")])
+    elif m == "on_step_end":
+        mgr.on_step_end(StepEndContext(transfers=tuple(
+            CompletedTransfer(keys=ks(t), req_context=ctx(t),
+                              trigger=None if t.get("trigger") is None else StoreTrigger[t["trigger"]],
+                              success=t.get("success", True))
+            for t in c.get("transfers", []))))
     elif m in ("on_new_request", "on_request_finished"):
         getattr(mgr, m)(ctx(c))
     elif m == "on_schedule_end":
-        mgr.on_schedule_end(ScheduleEndContext(new_req_ids=c.get("new", []), preempted_req_ids=c.get("preempted", [])))
-    elif m == "take_events":
-        list(mgr.take_events())
-    elif m in ("has_pending_work", "reset_cache", "on_reset_flushed", "get_stats", "config_info"):
+        mgr.on_schedule_end(ScheduleEndContext(new_req_ids=c.get("new", []), preempted_req_ids=c.get("preempted", []),
+                                               live_plan_req_ids=c.get("live", [])))
+    elif m in ("on_workers_ready", "reset_cache", "on_reset_flushed", "config_info"):
         getattr(mgr, m)()
+    elif m == "touch":
+        raise SystemExit("manager call touch: vLLM removed it (5d55ef1590 \"[KV Offload] Remove unused touch from "
+                         "CachePolicy and OffloadingManager (#63900)\"); the sequence cannot be expressed at the pin")
     else:
         raise SystemExit("unknown manager call %r" % m)
 
@@ -150,7 +167,7 @@ def call_policy(pol, m: str, c: dict, ctx, ks, chunks: dict, ChunkStatus) -> Non
         pol.insert(key_of(c["key"]), ch, ctx(c))
     elif m in ("get", "remove", "mark_evictable", "mark_non_evictable"):
         getattr(pol, m)(key_of(c["key"]))
-    elif m in ("touch", "on_store_miss", "on_request_access"):
+    elif m in ("on_store_miss", "on_request_access"):
         getattr(pol, m)(ks(c), ctx(c))
     elif m == "on_request_finished":
         groups = tuple(tuple(key_of(k) for k in g) for g in c["groups"])
@@ -159,6 +176,9 @@ def call_policy(pol, m: str, c: dict, ctx, ks, chunks: dict, ChunkStatus) -> Non
         pol.evict(c["n"], {key_of(k) for k in c.get("protected", [])})
     elif m == "clear":
         pol.clear()
+    elif m == "touch":
+        raise SystemExit("policy call touch: vLLM removed it (5d55ef1590 \"[KV Offload] Remove unused touch from "
+                         "CachePolicy and OffloadingManager (#63900)\"); the sequence cannot be expressed at the pin")
     else:
         raise SystemExit("unknown policy call %r" % m)
 
