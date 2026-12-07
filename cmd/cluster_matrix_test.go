@@ -130,7 +130,7 @@ var matrixClasses = []matrixClass{
 		why: "the model does not fit the device at this tensor-parallel size"},
 	{id: "kv_heads_not_divisible", re: regexp.MustCompile(`does not divide the \d+ KV heads of`), step: "tp",
 		why: "the tensor-parallel size does not divide the KV head count of a projection that cannot replicate a head"},
-	{id: "heads_not_divisible", re: regexp.MustCompile(`is not divisible by tensor_parallel_size`), step: "tp",
+	{id: "heads_not_divisible", re: regexp.MustCompile(`is not divisible by tensor_parallel_size|must be divisible by tensor parallel size`), step: "tp",
 		why: "the tensor-parallel size does not divide the head count"},
 	{id: "recurrent_heads_not_divisible", re: regexp.MustCompile(`tensor parallelism \d+ does not divide the \d+ heads of the \w+ layer`), step: "tp",
 		why: "the tensor-parallel size does not divide the heads of a gated-delta-rule, KDA or Mamba-2 layer, which vLLM and SGLang shard by heads and never replicate"},
@@ -148,6 +148,8 @@ var matrixClasses = []matrixClass{
 		why: "data-parallel ranks of a dense model are not placed; vLLM runs them, BLIS asks for independent instances instead"},
 	{id: "upstream_refuses_parallelism", re: regexp.MustCompile(`requires data parallelism 1 and prefill-context parallelism 1 \(got dp \d+, pcp \d+\): .* which vLLM refuses to build with more`),
 		why: "vLLM refuses this data or prefill-context parallelism for the model on this chip (an upstream rule, quoted in the refusal)"},
+	{id: "upstream_ep_needs_experts", re: regexp.MustCompile(`Number of experts in the model must be greater than 0 when expert parallelism is enabled`),
+		why: "vLLM refuses expert parallelism for a model with no experts (an upstream rule, quoted in the refusal)"},
 	{id: "upstream_no_kv_connector", re: regexp.MustCompile(`supports_kv_connector False`),
 		why: "vLLM's own attention backend for this model supports no KV connector, so it cannot serve P/D"},
 }

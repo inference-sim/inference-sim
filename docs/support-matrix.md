@@ -9,8 +9,8 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 | | cells |
 |---|---|
 | cells | 4896 |
-| simulate | 3256 |
-| refused, a limit (capacity or upstream) | 8 |
+| simulate | 3252 |
+| refused, a limit (capacity or upstream) | 12 |
 | refused, a defect | 1632 |
 
 ## By engine and chip
@@ -25,8 +25,8 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 | sglang | h200 | 128 | 0 | 280 |
 | vllm | b200 | 400 | 0 | 8 |
 | vllm | b300 | 400 | 0 | 8 |
-| vllm | gb200-nvl72 | 400 | 0 | 8 |
-| vllm | gb300 | 400 | 0 | 8 |
+| vllm | gb200-nvl72 | 398 | 2 | 8 |
+| vllm | gb300 | 398 | 2 | 8 |
 | vllm | h100 | 392 | 8 | 8 |
 | vllm | h200 | 400 | 0 | 8 |
 
