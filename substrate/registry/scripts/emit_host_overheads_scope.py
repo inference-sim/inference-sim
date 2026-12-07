@@ -11,7 +11,9 @@ part the catalog holds; adding a part to the catalog is then a rerun of this scr
 lines (#241 had to make one). Their values and prose stay in the file: this script owns the scope and the
 code keys only, and does not touch a part list of an entry that is scoped to a model or a tokenizer. An entry that another
 entry of the same name scopes to one chip (host_launch_per_kernel on b200 and b300, which carry their own
-fitted values) lists the catalog's parts without those chips, so no part is scoped twice (VAL-4).
+fitted values) lists the catalog's parts without those chips, so no part is scoped twice (VAL-4). A fitted entry, or a transferred
+one, that lists several parts keeps them (they are the parts its fit or its transfer rule covers) and takes them
+from the assumed entry of the same name the same way.
 
 It also owns the keys every entry of the file carries (code_keys.py; M3.2 Table W row 6): `scope.host_cpu`,
 the host CPUs of the chips the entry names, and `code_ids`, the CodeIDs of the two engines' code-path tables
@@ -49,6 +51,12 @@ def _engines_of(block: str, ids: dict[str, dict[str, str]]) -> list[str]:
     return [m.group(1)] if m else sorted(next(iter(ids.values())))
 
 
+def _states_its_parts(block: str) -> bool:
+    """A fitted or transferred entry names the parts its data or its transfer rule covers (VAL-10), so the
+    catalog's part list does not rewrite it. Only the assumed remainder follows the catalog."""
+    return bool(re.search(r"^      (fitted: true|method: transferred)$", block, re.M))
+
+
 def render(text: str, catalog_parts: list[str], cpus: dict[str, str] | None = None,
            ids: dict[str, dict[str, str]] | None = None) -> str:
     cpus = code_keys.chip_host_cpus() if cpus is None else cpus
@@ -61,9 +69,9 @@ def render(text: str, catalog_parts: list[str], cpus: dict[str, str] | None = No
         s = SCOPE.search(block)
         if name in PART_WIDE and s and not s.group(4):
             chips = [c.strip() for c in s.group(2).split(",")]
-            if len(chips) == 1:
+            if len(chips) == 1 or _states_its_parts(block):
                 for eng in _engines_of(block, ids):
-                    own.setdefault((name, eng), set()).add(chips[0])
+                    own.setdefault((name, eng), set()).update(chips)
     out, last = [], 0
     for name, start, end, block in blocks:
         out.append(text[last:start])
@@ -71,7 +79,7 @@ def render(text: str, catalog_parts: list[str], cpus: dict[str, str] | None = No
         if not s:
             raise SystemExit(f"{name}: no scope line this writer can read")
         chips = s.group(2)
-        if name in PART_WIDE and not s.group(4) and len(s.group(2).split(",")) > 1:
+        if name in PART_WIDE and not s.group(4) and len(s.group(2).split(",")) > 1 and not _states_its_parts(block):
             taken = set().union(*(own.get((name, eng), set()) for eng in _engines_of(block, ids)))
             chips = ", ".join(p for p in catalog_parts if p not in taken)
         cpu = ", ".join(code_keys.host_cpu_of([c.strip() for c in chips.split(",")], cpus))

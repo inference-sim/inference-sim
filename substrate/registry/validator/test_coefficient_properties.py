@@ -1143,3 +1143,64 @@ def test_the_evidence_ratchet_counts_a_new_fitted_entry_with_no_record():
         assert len(fitted_without(field, ENTRIES)) == committed, (
             f"the committed count of fitted entries without {field} differs from the ratchet: "
             f"lower MAX_FITTED_WITHOUT[{field!r}] to match")
+
+
+# --------------------------------------------------------------------------------------
+# A fitted entry's scope is the parts its fit data covers (VAL-10)
+# --------------------------------------------------------------------------------------
+
+def parts_its_fit_recorded(body: dict) -> set[str] | None:
+    """The chips of the residual points the fit script named in `measures.harness` records, or None
+    when the entry names no script, or its script records no chip per point."""
+    import importlib.util
+    m = re.search(r"scripts/(fit_\w+)\.py", (body.get("measures") or {}).get("harness", ""))
+    if not m:
+        return None
+    path = REPO / "scripts" / f"{m.group(1)}.py"
+    spec = importlib.util.spec_from_file_location(m.group(1), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rows = getattr(mod, "RESIDUALS", None)
+    if not rows:
+        return None
+    known = {p.stem for p in (CATALOG / "hardware").glob("*.yaml")}
+    chips = {f for row in rows.values() for f in row if isinstance(f, str) and f in known}
+    return chips or None
+
+
+def scope_beyond_fit_data(body: dict) -> set[str]:
+    """The parts a measured or calibrated entry claims that its fit data does not cover."""
+    if body.get("method") not in ("measured", "calibrated"):
+        return set()
+    covered = parts_its_fit_recorded(body)
+    if covered is None:
+        return set()
+    return set((body.get("scope") or {}).get("hardware", [])) - covered
+
+
+def test_a_calibrated_entry_is_scoped_to_the_parts_its_fit_data_covers():
+    """A calibrated value never measured on a part must not be reported as calibrated there.
+
+    The vLLM host_admission_per_request was once one calibrated entry over ten parts and both
+    host CPU architectures, from residuals on four x86 parts (B200, B300, H100, H200); the
+    other six parts and Grace read as measured in provenance (X12). Where the fit script records
+    a chip per point, the entry's scope may not list a part it has no point on."""
+    checked = 0
+    for setname, name, body in ENTRIES:
+        if parts_its_fit_recorded(body) is None or body.get("method") not in ("measured", "calibrated"):
+            continue
+        checked += 1
+        assert not scope_beyond_fit_data(body), (
+            f"{setname}: {name} ({body['method']}) is scoped to {sorted(scope_beyond_fit_data(body))}, "
+            f"parts its fit script records no point on; scope the {body['method']} entry to the fitted "
+            f"parts and give the rest a transferred or assumed entry")
+    assert checked >= 1, "no entry names a fit script that records a chip per point; the check is vacuous"
+
+
+def test_the_check_flags_the_broad_vllm_admission_entry_it_was_written_for():
+    old = {"method": "calibrated",
+           "measures": {"harness": "median of the residuals (scripts/fit_host_admission.py)"},
+           "scope": {"hardware": ["a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100",
+                                  "h200", "l40s", "rtx6000pro-server"], "host_cpu": ["x86", "grace"]}}
+    assert scope_beyond_fit_data(old) == {"a100-80", "a100-sxm", "gb200-nvl72", "gb300", "l40s",
+                                          "rtx6000pro-server"}

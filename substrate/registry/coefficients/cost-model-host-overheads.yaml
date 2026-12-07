@@ -72,13 +72,14 @@ coefficients:
       # engine: vllm
       method: calibrated
       fitted: true
-      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
+      scope: {hardware: [b200, b300, h100, h200], host_cpu: [x86]}
       code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
       measures:
         time: device_and_host
         execution: eager
         harness: "client-observed mean TTFT of InferenceX fit-role points of this code identity at concurrency 1 and 1,024-token prompts (the cost is length independent: the 8,192-token points were read and their excess is prefill pricing, so the stated range spans both lengths), minus BLIS's prediction for the same point with this entry's value taken as zero (the prefill step and first decode step the cost model prices); the median of the residuals (scripts/fit_host_admission.py)"
       fit_range:
+        - {dim: requests, low: 1.0, high: 1.0}
         - {dim: context_tokens, low: 0.0, high: 8192.0}
       validated:
         - "fit-role points of this code identity at concurrency 2 and 4 with 1,024-token prompts (n=12 and 41, not used by the fit): median residual 23.7 and 33.0 ms, which is the part of the shortfall that grows with concurrency and is not in this entry"
@@ -100,6 +101,51 @@ coefficients:
         belongs to the prefill step's price. The part of the shortfall that grows with concurrency (23.7 ms at
         concurrency 2 and 33.0 ms at 4 on 1k prompts) is not in this entry. Reproduce with
         scripts/fit_host_admission.py.
+        SCOPE (VAL-10): the four parts and the one host CPU architecture (x86) that have residuals: B200 (7 points), B300 (9),
+        H100 (1) and H200 (5). The other parts and the Grace parts carry the same value as separate entries below, as
+        transferred and assumed, because no fit-role point measured this cost on them.
+  - host_admission_per_request:
+      value: 16000.0
+      units: us_per_request
+      # engine: vllm
+      method: transferred
+      fitted: false
+      scope: {hardware: [a100-80, a100-sxm, l40s, rtx6000pro-server], host_cpu: [x86]}
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
+      fit_range:
+        - {dim: requests, low: 1.0, high: 1.0}
+        - {dim: context_tokens, low: 0.0, high: 8192.0}
+      transferred_from: "hardware=b200,b300,h100,h200"
+      transfer_rule: "the same engine code identity on the same host CPU architecture (x86): the cost is Python work in the API server and engine core with no accelerator part in it, so the value fitted on B200, B300, H100 and H200 is used unchanged; the spread across the fitted parts (B300 about 12 ms, H200 about 15, B200 about 17) is inside the interval below, and the value is not checked on any of these four parts"
+      ci95: [13200, 18600]
+      sources:
+        - {kind: measured_case, cite: "InferenceX fit-role points of this code identity at concurrency 1 with 1,024-token prompts on b200 (7), b300 (9), h100 (1) and h200 (5) (scripts/fit_host_admission.py); none is on this entry's parts", role: primary}
+      rationale: >
+        TRANSFERRED from the calibrated entry of this name scoped to b200, b300, h100 and h200 (design section 9.2), at
+        the same value, 16 ms per request, so no price moved when the one broad entry was split. A100 (two variants), L40S
+        and RTX 6000 Pro server have no InferenceX fit-role point of this code identity at concurrency 1 that BLIS
+        answers, so the cost was never measured on them. What carries it over is that the work is host CPU work in the
+        engine's Python path and these parts use the same CPU architecture as the fitted ones. That is a judgement, not a
+        check: the host CPU model and core count of these machines are not in the data, and the four fitted parts differ
+        by about 5 ms among themselves. A fit-role point of this code identity on one of these parts would replace this
+        entry with a calibrated one.
+  - host_admission_per_request:
+      value: 16000.0
+      units: us_per_request
+      # engine: vllm
+      method: assumed
+      fitted: false
+      scope: {hardware: [gb200-nvl72, gb300], host_cpu: [grace]}
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
+      sources:
+        - {kind: discussion, cite: "the value fitted on B200, B300, H100 and H200 (x86 hosts); no fit-role point of this code identity at concurrency 1 on a Grace host", role: primary}
+      rationale: >
+        ASSUMED (design section 9.2): the 16 ms per request fitted on four x86 parts (the calibrated entry of this name),
+        carried to the Grace-hosted parts, GB200 NVL72 and GB300, at the same value so no price moved when the one broad
+        entry was split. It is not transferred: Grace is a different CPU architecture from the x86 hosts the value was
+        fitted on, and Python-path cost can differ between them, so no rule that moves the value across architectures is
+        stated or checked here. It is an assumption of this size until a fit-role point of this code identity at
+        concurrency 1 on a Grace host measures it.
   - host_admission_per_request:
       value: 40000.0
       units: us_per_request

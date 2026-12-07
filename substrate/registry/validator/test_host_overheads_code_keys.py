@@ -36,8 +36,12 @@ ADDED_AFTER_SNAPSHOT = {
         "SGLang's 40 ms on every part but B200, split from vLLM's entry when SGLang's B200 value was measured",
     ("host_admission_per_request", ("b200",), (), "calibrated"):
         "SGLang's admission delay on B200, fitted on fit-role concurrency-1 units only",
-    ("host_admission_per_request", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), (), "calibrated"):
-        "vLLM's admission delay, fitted on fit-role concurrency-1 units only; replaces the assumed 40 ms the snapshot holds",
+    ("host_admission_per_request", ("b200", "b300", "h100", "h200"), (), "calibrated"):
+        "vLLM's admission delay, fitted on fit-role concurrency-1 units only, scoped to the four parts with residuals; replaces the assumed 40 ms the snapshot holds",
+    ("host_admission_per_request", ("a100-80", "a100-sxm", "l40s", "rtx6000pro-server"), (), "transferred"):
+        "the same value on the x86 parts with no residual, transferred from the calibrated entry (VAL-10: a calibrated scope is the parts its fit covers)",
+    ("host_admission_per_request", ("gb200-nvl72", "gb300"), (), "assumed"):
+        "the same value on the Grace parts, assumed: a different CPU architecture from the fitted x86 parts (VAL-10)",
     ("host_launch_eager_per_kernel", ("h200",), ("deepseek-v4-pro",), "calibrated"):
         "row 29: DeepSeek-V4-Pro's uncompiled prefill dispatch on H200, fitted on fit-role units only",
     ("host_launch_blocking_per_kernel", ("h200",), ("kimi-k3",), "calibrated"):
@@ -76,7 +80,9 @@ REPLACED_AFTER_SNAPSHOT = {
 # entry; scripts/emit_host_overheads_scope.py writes the key from it).
 ALL_PARTS = ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server")
 ENGINE_SCOPED = {
-    ("host_admission_per_request", ALL_PARTS, "calibrated"): ["vllm"],
+    ("host_admission_per_request", ("b200", "b300", "h100", "h200"), "calibrated"): ["vllm"],
+    ("host_admission_per_request", ("a100-80", "a100-sxm", "l40s", "rtx6000pro-server"), "transferred"): ["vllm"],
+    ("host_admission_per_request", ("gb200-nvl72", "gb300"), "assumed"): ["vllm"],
     ("host_admission_per_request", tuple(p for p in ALL_PARTS if p != "b200"), "assumed"): ["sglang"],
     ("host_admission_per_request", ("b200",), "calibrated"): ["sglang"],
 }
