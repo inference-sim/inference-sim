@@ -70,7 +70,7 @@ def main() -> int:
             # "base" or "text" (title or body) when either changed since the last posted round.
             "edited": plan.get("edited") or [],
             # The agent runs nothing, so CI's results on this head are its evidence of what runs.
-            "ci": {"status": snap["ci"], "failing": state.ci_failing(view.get("statusCheckRollup") or [])},
+            "ci": state.ci_context(view.get("statusCheckRollup") or []),
             "requests": plan["requests"],
         }
         with open(os.path.join(a.out, "context.json"), "w") as f:

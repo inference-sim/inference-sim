@@ -13,7 +13,7 @@ The prompt names a directory, `$AR`. It holds:
 
 | File | What it is |
 |---|---|
-| `context.json` | The round: `mode` (`start` or `step`), the PR (number, title, author, base, head), `state` (the findings so far, the last reviewed head, and `last_error`: why the last result was refused, if it was; don't repeat it), `new_comments` (what arrived since the last round that needs you: a reply in a finding's thread, a mention of `@claude`, the author's comment once there are findings, a request that sets the depth, or another review; from people with write access and other bots only), `requesters`, `requests` (the text of every `/auto-review` request, oldest first), `ci` (CI on the head: `status`, and the names of `failing` checks), and in `step` `edited` (`base` and/or `text` when the PR's base or its title or body changed since the last round) |
+| `context.json` | The round: `mode` (`start` or `step`), the PR (number, title, author, base, head), `state` (the findings so far, the last reviewed head, and `last_error`: why the last result was refused, if it was; don't repeat it), `new_comments` (what arrived since the last round that needs you: a reply in a finding's thread, a mention of `@claude`, the author's comment once there are findings, a request that sets the depth, or another review; from people with write access and other bots only), `requesters`, `requests` (the text of every `/auto-review` request, oldest first), `ci` (CI on the head: `status`, and the names of `failing` and `cancelled` checks; a check past its timeout is cancelled), and in `step` `edited` (`base` and/or `text` when the PR's base or its title or body changed since the last round) |
 | `others.json` | Everything other reviewers already said: reviews, inline comments and comments by people with write access, and reports by other bots. Each has an `id` |
 | `pr-body.md` | The PR description |
 | `issues/<N>.md` | Each issue the PR closes, with the design refinements from its thread |
@@ -57,7 +57,7 @@ Write `$AR/result.json`, and nothing else in `$AR`:
 - **`ref`**: for a new finding that records a point another reviewer already made, the `id` of their comment in `others.json` (see "Other reviewers"). Keep it unchanged on later rounds. Leave it out otherwise.
 - **`waits_on`**: for a finding that can be fixed only by a change on the base, what it waits for: `{"prs": [2778], "paths": [".claude/skills/x/SKILL.md"]}` (PRs in this repository that must merge, files that must exist on the base). When all of it is on the base, the loop wakes and you re-check the finding. Keep it on later rounds, or change it if what is needed changed.
 - **`replies`**: answers to entries in `new_comments` or `others.json`, by their `id`. Don't write replies for status changes: the workflow posts those in the finding's thread from `note`.
-- **`summary`**: empty when nothing changed that the author needs to read (for example, a round where only an acknowledged comment arrived).
+- **`summary`**: empty when nothing changed that the author needs to read (for example, a round where only an acknowledged comment arrived). A new **Not checked** line is something to read: a round that has one writes it, and nothing else if nothing else changed.
 
 ## The bar (what to report)
 
@@ -117,7 +117,7 @@ Most missed problems sit in files the review did read. Every review, at every de
 - **Check that nothing was dropped.** For each deleted or renamed test, check, case or file, find what replaces it. For a set the PR must cover (the files a workflow compares, the IDs a rule requires, every engine or mode), check each member, not only the ones it cites.
 - **Check every concrete claim in the PR body.** Each test name, path and flag exists at the head as stated; a hash given as the head matches `pr.head`; each status line ("CI green", "gates done") matches `ci` and the head. You can't see the PR's other commits, so any other hash goes under **Not checked**, never into a finding.
 - **Look past the changed lines.** In a document, compare each new rule with every other statement about the same thing in that document. In code, Grep the repository for comments, docs, guard tests and other readers of the same value. A contradiction is a finding.
-- **Explain each failing check.** For each name in `ci.failing`, find what the check tests (its code is in `pr-head/`) and which change trips it. It is a finding unless you show the failure is not this PR's (a stale base, a flaky job). Commit messages are checked this way: you can't read them, but the check that reads them can fail.
+- **Explain each failing or cancelled check.** For each name in `ci.failing` and `ci.cancelled`, find what the check tests (its code is in `pr-head/`) and which change trips it. It is a finding unless you show the failure is not this PR's (a stale base, a flaky job). Commit messages are checked this way: you can't read them, but the check that reads them can fail.
 - **Say what you could not check.** A step that depends on another repository, or on a PR that is not in the inputs, is not proven either way. Name it under **Not checked** in `summary` (one line each), so a person checks it.
 
 ## Other reviewers

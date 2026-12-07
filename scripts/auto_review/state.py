@@ -9,6 +9,7 @@ which is how scripts/auto_review_test.go exercises them:
     python3 scripts/auto_review/state.py approval  < {state, live}   -> {"action": ...}
     python3 scripts/auto_review/state.py validate  < {state, result, reply_ids} -> clean result
     python3 scripts/auto_review/state.py ci        < statusCheckRollup list -> {"ci": ...}
+    python3 scripts/auto_review/state.py cicontext < statusCheckRollup list -> {"status", "failing", "cancelled"}
     python3 scripts/auto_review/state.py rangediff < {"text": ...}   -> {"identical": bool}
     python3 scripts/auto_review/state.py render    < {state, live}   -> {"body": ...}
     python3 scripts/auto_review/state.py marker    < {"body": ...}   -> state or null
@@ -359,6 +360,12 @@ def ci_failing(rollup: list[dict[str, Any]]) -> list[str]:
 def ci_cancelled(rollup: list[dict[str, Any]]) -> list[str]:
     """The names of the checks on the head that were cancelled, except this workflow's own."""
     return _ci_named(rollup, {"CANCELLED"})
+
+
+def ci_context(rollup: list[dict[str, Any]]) -> dict[str, Any]:
+    """CI on the head as the review round sees it: its status and the names of the failed and the
+    cancelled checks (a check past its timeout is cancelled), so the round can explain each."""
+    return {"status": ci_status(rollup), "failing": ci_failing(rollup), "cancelled": ci_cancelled(rollup)}
 
 
 def ci_status(rollup: list[dict[str, Any]]) -> str:
@@ -756,6 +763,8 @@ def main(argv: list[str]) -> int:
             out = {"qa": on, "reason": why, "lines": lines, "diff": reviewable_diff(data.get("diff", ""))}
         elif cmd == "ci":
             out = {"ci": ci_status(data)}
+        elif cmd == "cicontext":
+            out = ci_context(data)
         elif cmd == "rangediff":
             out = {"identical": range_diff_identical(data["text"])}
         elif cmd == "render":

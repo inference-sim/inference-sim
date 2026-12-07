@@ -315,6 +315,25 @@ func TestAutoReview_CIStatus(t *testing.T) {
 	}
 }
 
+// The review round sees each failed and each cancelled check by name (a check past its timeout
+// ends cancelled), so it can explain every red check, and triage hands it exactly that.
+func TestAutoReview_RoundSeesFailedAndCancelledChecks(t *testing.T) {
+	done := func(name, concl string) map[string]any {
+		return map[string]any{"__typename": "CheckRun", "name": name, "workflowName": "CI", "status": "COMPLETED", "conclusion": concl}
+	}
+	got, _, out := arState(t, "cicontext", []any{done("build", "SUCCESS"), done("lint", "FAILURE"), done("test", "CANCELLED")})
+	if got["status"] != "fail" || fmt.Sprint(got["failing"]) != "[lint]" || fmt.Sprint(got["cancelled"]) != "[test]" {
+		t.Errorf("round's CI = %v, want status fail, failing [lint], cancelled [test]\n%s", got, out)
+	}
+	raw, err := os.ReadFile(filepath.Join("auto_review", "triage.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"ci": state.ci_context(`) {
+		t.Error("triage.py does not hand the round state.ci_context")
+	}
+}
+
 func TestAutoReview_RangeDiff(t *testing.T) {
 	same := "1:  aaaaaaa = 1:  bbbbbbb feat: x\n2:  ccccccc = 2:  ddddddd test: y\n"
 	changed := "1:  aaaaaaa = 1:  bbbbbbb feat: x\n2:  ccccccc ! 2:  ddddddd test: y\n    @@ ...\n"
