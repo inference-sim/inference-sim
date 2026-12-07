@@ -15,11 +15,12 @@ import (
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
 // captureOracleCase is one row of core/lower/testdata/vllm_lower.json "capture": a deployment's
 // stated batch limits, cudagraph mode and capture knobs, and what vLLM's own
-// VllmConfig._set_cudagraph_sizes (vllm/config/vllm.py@5df63a72, run by oracle/lower/extract.py)
+// VllmConfig._set_cudagraph_sizes (vllm/config/vllm.py:2587-3003@3b3ffc97, run by oracle/lower/extract.py)
 // resolves them to.
 type captureOracleCase struct {
 	Case struct {
@@ -54,7 +55,7 @@ func loadCaptureOracle(t *testing.T) []captureOracleCase {
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.Fatal(err)
 	}
-	if f.Commit != "4ba787ec9959e566d3b587a796dff07673324da5" {
+	if f.Commit != upstream.OracleCommit {
 		t.Fatalf("the oracle file is for commit %s, not the pinned release", f.Commit)
 	}
 	return f.Capture
@@ -114,55 +115,20 @@ func openCapture(t *testing.T, c captureOracleCase, hardware string) *latencyker
 	return k
 }
 
-// headDerivedCapture is testdata/capture_head_derived.json: the maximum vLLM main head
-// (0fda86a) resolves for the oracle cases that state neither max_cudagraph_capture_size nor
-// cudagraph_capture_sizes. The oracle was recorded at v0.33.0, where that default is one shared
-// token ladder; at the head it is a prefill token grid plus a decode request grid per platform,
-// so the recorded maximum is stale for the cases listed. The file is derived from the head's
-// source by running its own resolver (testdata/derive_capture_head.py, which names the harness),
-// and the oracle was not re-run: a maintainer re-records the oracle at the head and deletes it.
-func headDerivedCapture(t *testing.T) map[string]int {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "capture_head_derived.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var f struct {
-		Derivation string `json:"derivation"`
-		Commit     string `json:"vllm_commit"`
-		Cases      map[string]struct {
-			Max int `json:"max"`
-		} `json:"cases"`
-	}
-	if err := json.Unmarshal(raw, &f); err != nil {
-		t.Fatal(err)
-	}
-	if f.Derivation != "derived from source, oracle not re-run" || f.Commit != "0fda86a35419c9c70dbfada224c838c10fbb62ad" {
-		t.Fatalf("capture_head_derived.json is %q at %s", f.Derivation, f.Commit)
-	}
-	out := map[string]int{}
-	for n, c := range f.Cases {
-		out[n] = c.Max
-	}
-	return out
-}
-
 // The kernel's CUDA graph capture ceiling is vLLM's own for every configuration the oracle holds
 // that an engine block can state, on a Hopper part (h200) and a data-center Blackwell part
 // (b200). The value class: max_cudagraph_capture_size stated as 2048, as 2, off the stride
 // (1000, which vLLM truncates to 992), equal to max_num_batched_tokens, and in [8, 256), where
 // vLLM's capture stride is 8 (64, 100 which it truncates to 96, and 128), and cudagraph_mode
-// and cudagraph_capture_sizes as stated; or neither stated, where the expectation is
-// headDerivedCapture's, the head's platform split (a prefill token grid and a decode request
-// grid, 8192 and max_num_seqs on Blackwell, one shared ladder to 512 elsewhere).
+// and cudagraph_capture_sizes as stated; or neither stated, where vLLM resolves the platform split
+// (a prefill token grid and a decode request grid, 8192 and max_num_seqs on Blackwell, one shared
+// ladder to 512 elsewhere; _split_cudagraph_capture_sizes, vllm/config/vllm.py:2820-3003@3b3ffc97).
 func TestKernelCaptureTokensAreVLLMs(t *testing.T) {
 	cases := loadCaptureOracle(t)
 	if len(cases) < 40 {
 		t.Fatalf("only %d oracle capture cases", len(cases))
 	}
 	var checked, stated2048, stated2, off, small int
-	derived := headDerivedCapture(t)
-	usedDerived := 0
 	for _, c := range cases {
 		switch {
 		case c.Resolved.Error != nil:
@@ -186,10 +152,6 @@ func TestKernelCaptureTokensAreVLLMs(t *testing.T) {
 			k := openCapture(t, c, hw)
 			got := k.CaptureTokens()
 			want := c.Resolved.Max
-			if d, ok := derived[c.Case.Name]; ok {
-				want = d
-				usedDerived++
-			}
 			if got != want {
 				t.Errorf("CaptureTokens %d, vLLM resolves max_cudagraph_capture_size %d", got, want)
 			}
@@ -224,9 +186,6 @@ func TestKernelCaptureTokensAreVLLMs(t *testing.T) {
 				small++
 			}
 		}
-	}
-	if usedDerived != len(derived) {
-		t.Errorf("%d head-derived cases, %d used: the derived file names a case the oracle no longer holds", len(derived), usedDerived)
 	}
 	// 64, 100 and 128 are three values on two parts.
 	if checked < 40 || stated2048 < 2 || stated2 < 2 || off < 2 || small < 6 {

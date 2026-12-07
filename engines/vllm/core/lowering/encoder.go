@@ -14,7 +14,7 @@ import (
 //
 // language_model_only true makes every modality's limit 0 (vllm/config/multimodal.py:729-733@3b3ffc97),
 // so _mark_tower_model builds the tower as a StageMissingLayer with no weights and the scheduler gives
-// the encoder no budget (model_executor/models/interfaces.py:339-396@v0.33.0): the tower is not
+// the encoder no budget (model_executor/models/interfaces.py:384-436@3b3ffc97): the tower is not
 // resident. Unset or false is vLLM's default, which keeps it.
 //
 // A resident tower divides by its weights over the tensor-parallel ranks (mm_encoder_tp_mode's default,

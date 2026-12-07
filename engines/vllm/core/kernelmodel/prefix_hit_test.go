@@ -16,10 +16,9 @@ import (
 
 func boolPtr(b bool) *bool { return &b }
 
-// DeepSeek-V4.1 with DSpark: DSpark drops no EAGLE block at vLLM v0.33.0
-// (needs_eagle_block_drop, vllm/config/speculative.py:2122-2129@4ba787ec), so no group is an
-// EAGLE group and the replay boundary stays at the prompt's end, as without speculation. v0.31.0
-// tagged the window group of DSpark's draft layers and dropped its block. With SWA bounded replay
+// DeepSeek-V4.1 with DSpark: no drafter drops an EAGLE block at vLLM 3b3ffc97 (7fb48d1567 removed
+// EAGLE block dropping), so the replay boundary stays at the prompt's end, as without
+// speculation. With SWA bounded replay
 // the window groups leave the lookup and a hit replays its last 128 tokens; without it they cut
 // the hit to a retained window tail.
 func TestPrefixHit_DeepSeekV41LayoutFollowsTheDraftsWindowCache(t *testing.T) {
@@ -45,39 +44,49 @@ func TestPrefixHit_DeepSeekV41LayoutFollowsTheDraftsWindowCache(t *testing.T) {
 	}
 }
 
-// Each feature vLLM v0.33.0's V2 model runner does not support (vllm/config/vllm.py:3053-3087@4ba787ec)
-// that a deployment can state forces the V1 runner, which turns SWA bounded replay off
-// (deepseek_v41/attention.py:520-526), and so does prefill context parallelism
-// (attention.py:528-537) under the V2 runner.
-func TestPrefixHit_V1RunnerAndPCPTurnBoundedReplayOff(t *testing.T) {
-	r := repos()
-	r.Scenarios = "../../testdata/scenarios"
+// Bounded replay at the pin (deepseek_v41/attention.py:632-639@3b3ffc97): prefill context
+// parallelism turns it off only without prefix caching, and nothing the deployment states picks
+// another model runner (aac1b2a4f3 removed Model Runner V1): suffix speculation and dual batch
+// overlap, which forced V1 at v0.33.0, keep it on.
+func TestPrefixHit_PCPWithoutPrefixCachingTurnsBoundedReplayOff(t *testing.T) {
 	for _, tt := range []struct {
-		name   string
-		edit   func(p *deployment.Pool)
-		runner string
+		name    string
+		edit    func(p *deployment.Pool)
+		bounded bool
 	}{
-		{"V1-only speculative method", func(p *deployment.Pool) {
+		{"suffix speculation", func(p *deployment.Pool) {
 			editPoolEngine(t, p, func(e *engineconfig.Engine) {
 				e.Speculative = &engineconfig.Speculative{Method: "suffix", NumSpecTokens: 3}
 			})
-		}, "v1"},
+		}, true},
 		{"dual batch overlap", func(p *deployment.Pool) {
 			editPoolEngine(t, p, func(e *engineconfig.Engine) { e.DBO = &engineconfig.DBO{Enabled: true} })
-		}, "v1"},
-		{"prefill context parallelism", func(p *deployment.Pool) { p.Parallel.PCP = 2 }, "v2"},
+		}, true},
+		{"prefill context parallelism with prefix caching", func(p *deployment.Pool) { p.Parallel.PCP = 2 }, true},
+		{"prefill context parallelism without prefix caching", func(p *deployment.Pool) {
+			p.Parallel.PCP = 2
+			editPoolEngine(t, p, func(e *engineconfig.Engine) { e.EnablePrefixCaching = boolPtr(false) })
+		}, false},
+		{"no prefix caching at pcp 1", func(p *deployment.Pool) {
+			editPoolEngine(t, p, func(e *engineconfig.Engine) { e.EnablePrefixCaching = boolPtr(false) })
+		}, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			pool := poolWith(t, engineconfig.Engine{BlockSize: 64})
 			tt.edit(&pool)
-			m := &Model{k: fixedDeployment{pool: pool}, engine: mustDecode(t, pool), id: identity{prefix: prefixLayout{
-				known: true, v41: true, window: 128, windowBlock: 32, pcp: max(pool.Parallel.PCP, 1)}}}
+			e := mustDecode(t, pool)
+			m := &Model{k: fixedDeployment{pool: pool}, engine: e, id: identity{prefix: prefixLayout{
+				known: true, v41: true, window: 128, windowBlock: 32, pcp: max(pool.Parallel.PCP, 1),
+				prefixCaching: e.EnablePrefixCaching == nil || *e.EnablePrefixCaching}}}
 			got := m.PrefixHit(nil)
-			if got.Runner != tt.runner {
-				t.Errorf("runner %q (forced by %v), want %q", got.Runner, got.RunnerForcedBy, tt.runner)
+			if got.Runner != "v2" || len(got.RunnerForcedBy) != 0 {
+				t.Errorf("runner %q (forced by %v); the pin has one runner", got.Runner, got.RunnerForcedBy)
 			}
-			if got.BoundedReplay == nil || *got.BoundedReplay || got.Hit.ReplayTokens != 0 || got.Hit.Window != 128 {
-				t.Errorf("got %+v, want bounded replay off and the window group in the lookup", got)
+			if got.BoundedReplay == nil || *got.BoundedReplay != tt.bounded {
+				t.Fatalf("got %+v, want bounded replay %v", got, tt.bounded)
+			}
+			if tt.bounded != (got.Hit.ReplayTokens == 128) || tt.bounded == (got.Hit.Window == 128) {
+				t.Errorf("layout %+v does not follow bounded replay %v", got.Hit, tt.bounded)
 			}
 		})
 	}
@@ -92,31 +101,31 @@ type fixedDeployment struct {
 func (f fixedDeployment) Deployment() deployment.Pool { return f.pool }
 
 // A pool's engine.swa_bounded_replay is vLLM's CacheConfig.swa_bounded_replay: false turns
-// the replay off, true still yields to the V1 runner (attention.py:519-526), and the
-// --swa-bounded-replay override replaces both. Each resolution names what decided it.
+// the replay off, true still yields to PCP without prefix caching (attention.py:632-639@3b3ffc97),
+// and the --swa-bounded-replay override replaces both. Each resolution names what decided it.
 func TestPrefixHit_ThePoolsStatedBoundedReplayIsTheCacheConfig(t *testing.T) {
 	for _, tt := range []struct {
-		name         string
-		stated       *bool
-		v1, override *bool
-		bounded      bool
-		from         string
+		name          string
+		stated        *bool
+		pcp, override *bool
+		bounded       bool
+		from          string
 	}{
-		{"unstated", nil, nil, nil, true, "v0.31.0 default"},
+		{"unstated", nil, nil, nil, true, "the default (vllm/config/cache.py:376@3b3ffc97)"},
 		{"stated false", boolPtr(false), nil, nil, false, "engine.swa_bounded_replay"},
 		{"stated true", boolPtr(true), nil, nil, true, "engine.swa_bounded_replay"},
-		{"stated true under the V1 runner", boolPtr(true), boolPtr(true), nil, false,
-			"V1 model runner (attention.py:520-526)"},
-		{"stated false under the V1 runner", boolPtr(false), boolPtr(true), nil, false, "engine.swa_bounded_replay"},
+		{"stated true under PCP without prefix caching", boolPtr(true), boolPtr(true), nil, false,
+			"prefill context parallelism without prefix caching (deepseek_v41/attention.py:632-639@3b3ffc97)"},
+		{"stated false under PCP without prefix caching", boolPtr(false), boolPtr(true), nil, false, "engine.swa_bounded_replay"},
 		{"the flag over a stated false", boolPtr(false), nil, boolPtr(true), true, "--swa-bounded-replay"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			pool := poolWith(t, engineconfig.Engine{BlockSize: 64, SWABoundedReplay: tt.stated})
-			if tt.v1 != nil {
-				editPoolEngine(t, &pool, func(e *engineconfig.Engine) { e.DBO = &engineconfig.DBO{Enabled: true} })
+			layout := prefixLayout{known: true, v41: true, window: 128, windowBlock: 32, pcp: 1, prefixCaching: true}
+			if tt.pcp != nil {
+				layout.pcp, layout.prefixCaching = 2, false
 			}
-			m := &Model{k: fixedDeployment{pool: pool}, engine: mustDecode(t, pool), id: identity{prefix: prefixLayout{
-				known: true, v41: true, window: 128, windowBlock: 32, pcp: 1}}}
+			m := &Model{k: fixedDeployment{pool: pool}, engine: mustDecode(t, pool), id: identity{prefix: layout}}
 			got := m.PrefixHit(tt.override)
 			if got.BoundedReplay == nil || *got.BoundedReplay != tt.bounded || got.BoundedReplayFrom != tt.from {
 				t.Fatalf("bounded replay %v from %q, want %v from %q", got.BoundedReplay,
@@ -139,28 +148,25 @@ func mustDecode(t testing.TB, pool deployment.Pool) engineconfig.Engine {
 	return e
 }
 
-// An MTP drafter drops the last block of a prefix hit at vLLM v0.33.0 only beside a KV
-// connector. Without one, with prefix caching on, each block's hash covers the tokens the
-// drafter reads past it (num_hash_lookahead_tokens, vllm/config/vllm.py:677-692@4ba787ec) and the
-// scheduler turns the drop off (vllm/v1/core/sched/scheduler.py:342-345), so a colocated pool's
-// hit keeps its last block. An offload connector, or a P/D connector on a prefill or decode pool,
-// keeps the legacy hashes and the drop. glm-5 is MLA only: one full-attention group kind.
-func TestPrefixHit_MTPDropsTheLastBlockOnlyBesideAKVConnector(t *testing.T) {
+// No drafter drops the last block of a prefix hit at vLLM 3b3ffc97, with or without a KV
+// connector: EAGLE block dropping is removed and every block's hash covers the tokens a drafter
+// reads past it (7fb48d1567, #66234; _resolve_num_hash_lookahead_tokens,
+// vllm/config/vllm.py:757-766@3b3ffc97). glm-5 is MLA only: one full-attention group kind.
+func TestPrefixHit_MTPDropsNoBlock(t *testing.T) {
 	r := repos()
 	r.Scenarios = "../../testdata/scenarios"
 	for _, tt := range []struct {
 		name string
 		edit func(d *deployment.Deployment)
-		drop bool
 	}{
-		{"colocated, no connector", func(*deployment.Deployment) {}, false},
+		{"colocated, no connector", func(*deployment.Deployment) {}},
 		{"an offload connector", func(d *deployment.Deployment) {
 			d.Offload = &deployment.Offload{Connector: "OffloadingConnector"}
-		}, true},
+		}},
 		{"a P/D connector on a prefill pool", func(d *deployment.Deployment) {
 			d.PDTransfer = &deployment.PDTransfer{Connector: "NixlConnector"}
 			d.Pools[0].Role = deployment.RolePrefill
-		}, true},
+		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			in, err := latencykernel.OpenInputs("glm-5-h200-tp8-mtp3.yaml", r, 0)
@@ -175,43 +181,60 @@ func TestPrefixHit_MTPDropsTheLastBlockOnlyBesideAKVConnector(t *testing.T) {
 			m := &Model{k: fixedDeployment{pool: pool}, engine: e,
 				id: identity{prefix: prefixLayoutOf(in.Model, in.Deployment, in.PoolIndex, pool, e, func() int { f, _ := in.Chip.CapabilityMajor(); return f }(), pagingOf(in.Rules))}}
 			got := m.PrefixHit(nil)
-			if want := (sim.KVPrefixHit{FullEagle: tt.drop}); got.Hit != want {
+			if want := (sim.KVPrefixHit{}); got.Hit != want {
 				t.Errorf("got %+v (%s), want %+v", got.Hit, got.Note, want)
 			}
 		})
 	}
 }
 
-// vLLM v0.33.0 picks the model runner by its own list (vllm/config/vllm.py:3053-3087@4ba787ec).
-// ngram and the Mamba cache mode "all", which v0.31.0's list sent to V1, now run on V2. suffix,
-// custom_class and dual batch overlap still force V1.
-func TestModelRunner_V033List(t *testing.T) {
+// vLLM 3b3ffc97 has one GPU model runner (aac1b2a4f3): every feature that forced V1 at v0.33.0
+// (suffix, custom_class, dual batch overlap) runs on it.
+func TestModelRunner_OneRunnerAtThePin(t *testing.T) {
 	spec := func(method string) func(e *engineconfig.Engine) {
 		return func(e *engineconfig.Engine) {
 			e.Speculative = &engineconfig.Speculative{Method: method, NumSpecTokens: 3}
 		}
 	}
 	for _, tt := range []struct {
-		name   string
-		edit   func(e *engineconfig.Engine)
-		runner string
+		name string
+		edit func(e *engineconfig.Engine)
 	}{
-		{"no feature", func(*engineconfig.Engine) {}, "v2"},
-		{"ngram", spec("ngram"), "v2"},
-		{"ngram_gpu", spec("ngram_gpu"), "v2"},
-		{"eagle3", spec("eagle3"), "v2"},
-		{"mamba cache mode all", func(e *engineconfig.Engine) { e.MambaCacheMode = "all" }, "v2"},
-		{"suffix", spec("suffix"), "v1"},
-		{"custom_class", spec("custom_class"), "v1"},
-		{"dual batch overlap", func(e *engineconfig.Engine) { e.DBO = &engineconfig.DBO{Enabled: true} }, "v1"},
+		{"no feature", func(*engineconfig.Engine) {}},
+		{"ngram", spec("ngram")},
+		{"eagle3", spec("eagle3")},
+		{"suffix", spec("suffix")},
+		{"custom_class", spec("custom_class")},
+		{"dual batch overlap", func(e *engineconfig.Engine) { e.DBO = &engineconfig.DBO{Enabled: true} }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e := engineconfig.Engine{BlockSize: 64}
 			tt.edit(&e)
 			got, forcedBy := (&Model{engine: e}).ModelRunner()
-			if got != tt.runner {
-				t.Errorf("runner %q (forced by %v), want %q", got, forcedBy, tt.runner)
+			if got != "v2" || len(forcedBy) != 0 {
+				t.Errorf("runner %q (forced by %v), want v2", got, forcedBy)
 			}
 		})
+	}
+}
+
+// The decode threshold is max_decode_query_len (vllm/v1/attention/backend.py:597-615@3b3ffc97): a
+// standalone draft model's verify carries one more slot than an EAGLE or MTP verify of the same
+// draft length, so at K = 9 it is 11 and not 10; below the kernel's floor of 8 it is the floor.
+func TestTheDecodeThresholdCountsTheDrafterSlots(t *testing.T) {
+	for _, tt := range []struct {
+		method string
+		k      int
+		want   int
+	}{
+		{"eagle3", 9, 10},
+		{"draft_model", 9, 11},
+		{"draft_model", 3, DecodeThreshold},
+	} {
+		pool := poolWith(t, engineconfig.Engine{BlockSize: 64,
+			Speculative: &engineconfig.Speculative{Method: tt.method, NumSpecTokens: tt.k}})
+		if got := decodeThresholdOf(fixedDeployment{pool: pool}); got != tt.want {
+			t.Errorf("%s K=%d: threshold %d, want %d", tt.method, tt.k, got, tt.want)
+		}
 	}
 }
