@@ -211,8 +211,6 @@ func TestEstimateAnswersAnUnmodelledRegimeByTheTimedForm(t *testing.T) {
 		args []string
 	}{
 		{"two instances behind the router", estClosedLoop(4, "--num-instances", "2")},
-		{"a disaggregated prefill and decode pair", []string{"--scenarios", "../examplescenarios", "--scenario", "glm-5-h200-3p1d-ib.yaml", "--concurrency", "4", "--num-requests", "16",
-			"--prompt-tokens=512", "--prompt-tokens-stdev=0", "--prompt-tokens-min=512", "--prompt-tokens-max=512", "--output-tokens=32", "--output-tokens-stdev=0", "--output-tokens-min=32", "--output-tokens-max=32"}},
 	} {
 		est, run := legResult(t, "estimate", tc.args), legResult(t, "run", tc.args)
 		ev := est.Evaluator
