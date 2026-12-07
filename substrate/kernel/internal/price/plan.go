@@ -312,6 +312,9 @@ type PlannedLayer struct {
 	// ExpertInner is the routed experts' inner width, n, which a kernel that pads each
 	// tensor-parallel slice of it pads.
 	ExpertInner int
+	// ExpertMatrices is the weight matrices of one routed expert: 3 gated, 2 ungated
+	// (Node.Ungated); 0 where the layer runs no routed experts.
+	ExpertMatrices int
 	// SharedFormat is the shared experts' compute format. SharedTokenSharded is whether
 	// the model's sequence parallelism runs them on a token shard with their whole weight,
 	// as DeepSeek-V4.1 does; otherwise they are tensor-parallel sharded like a projection.
@@ -928,10 +931,11 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 				// hidden state: a latent projection runs before the ROUTED experts only
 				// (Nemotron-H passes it as routed_input_transform, vllm/model_executor/
 				// models/nemotron_h.py), so latent_size does not narrow it.
-				shared := 3 * float64(n.N) * float64(n.K) * float64(max(n.Experts, 1))
+				m := expertMatrices(n)
+				shared := float64(m) * float64(n.N) * float64(n.K) * float64(max(n.Experts, 1))
 				pl.SharedExpertFLOPsPerToken += 2 * shared
 				pl.SharedExpertWeightBytes += shared * ew
-				pl.SharedExpertWeightBytes += biasBytes(n, float64(2*n.N+n.K)*float64(max(n.Experts, 1)))
+				pl.SharedExpertWeightBytes += biasBytes(n, float64((m-1)*n.N+n.K)*float64(max(n.Experts, 1)))
 				if err := setFormat(&pl.SharedFormat, &sharedSet, o.Format(n),
 					"shared-expert"); err != nil {
 					return pl, err
@@ -939,26 +943,30 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 				pl.SharedTokenSharded = tokenSharded
 				break
 			}
-			// A gated expert holds three matrices; the node's N is the inner width. The
-			// reduction is latent_size where the graph states one: a projection to that
-			// narrower space runs before the routed experts, so K for their matmuls is the
-			// latent width, not the hidden size (blis-schemas Node.LatentSize).
+			// A gated expert holds three matrices, an ungated one two (an up projection and a
+			// down projection, Node.Ungated: Ergo's relu2_no_mul experts,
+			// vllm/models/ergo/nvidia/moe.py:155@3b3ffc97, whose fused_moe activation
+			// applies to the whole up output, fused_moe/activation.py:45); the node's N is
+			// the inner width. The reduction is latent_size where the graph states one: a
+			// projection to that narrower space runs before the routed experts, so K for
+			// their matmuls is the latent width, not the hidden size (blis-schemas
+			// Node.LatentSize).
 			//
-			// COVERAGE LIMIT: every expert is priced as gated. A non-gated expert (relu2,
-			// as Nemotron-H's are) holds two matrices, and blis-schemas v0.3.0 has no field
-			// that says which an expert is, so such a model's experts are over-stated by
-			// half.
+			// COVERAGE LIMIT: a graph that does not state ungated is priced as gated:
+			// Nemotron-H's relu2 experts are over-stated by half until its graphs state it.
 			k := n.K
 			if n.LatentSize > 0 {
 				k = n.LatentSize
 			}
-			perExpert := 3 * float64(n.N) * float64(k)
+			matrices := expertMatrices(n)
+			pl.ExpertMatrices = matrices
+			perExpert := float64(matrices) * float64(n.N) * float64(k)
 			pl.ExpertFLOPsPerTokenPerExpert += 2 * perExpert
 			// Only the WEIGHT terms take a node's dtype override: activations and
 			// collectives cross at the served width whatever the weights are stored as.
 			pl.ExpertWeightBytesPerExpert += perExpert * ew
 			// A routed expert's bias: N for each of the gate and the up projection, K for the down.
-			pl.ExpertBiasShardedBytesPerExpert += biasBytes(n, float64(2*n.N))
+			pl.ExpertBiasShardedBytesPerExpert += biasBytes(n, float64((matrices-1)*n.N))
 			pl.ExpertBiasReplicatedBytesPerExpert += biasBytes(n, float64(n.K))
 			pl.TopK = max(pl.TopK, n.TopK)
 			pl.Experts = max(pl.Experts, n.Experts)
@@ -973,7 +981,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 				if n.SharedIntermediateSize > 0 {
 					inner = n.SharedIntermediateSize
 				}
-				shared := 3 * float64(inner) * float64(n.K) * float64(n.SharedExperts)
+				shared := float64(matrices) * float64(inner) * float64(n.K) * float64(n.SharedExperts)
 				pl.SharedExpertFLOPsPerToken += 2 * shared
 				pl.SharedExpertWeightBytes += shared * ew
 				if err := setFormat(&pl.SharedFormat, &sharedSet, o.Format(n),
@@ -1156,4 +1164,13 @@ func biasBytes(n model.Node, elements float64) float64 {
 		return 0
 	}
 	return elements * model.StoredBytes(n.BiasDType, nil)
+}
+
+// expertMatrices is the weight matrices of one expert of a GroupedGEMM node: a gated expert's gate,
+// up and down projections, or an ungated expert's up and down (Node.Ungated).
+func expertMatrices(n model.Node) int {
+	if n.Ungated {
+		return 2
+	}
+	return 3
 }
