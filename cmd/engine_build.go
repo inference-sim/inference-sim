@@ -29,6 +29,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kernelmodel"
 	cengine "github.com/inference-sim/inference-sim/engines/vllm/core/runconfig"
 	vllmsched "github.com/inference-sim/inference-sim/engines/vllm/core/sched"
+	corevllm "github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 	coreengine "github.com/inference-sim/inference-sim/engines/vllm/vllmengine"
 	simworkload "github.com/inference-sim/inference-sim/sim/workload"
 
@@ -2093,23 +2094,47 @@ func (s *adoptedSGLangRun) acceptanceInputs(in build.AcceptanceInputs) build.Acc
 }
 
 // vllmPrefixReplay is the vLLM engine's own KV cache manager as blis estimate drives it (one
-// request's cache calls at a time, on block keys), or false for another engine.
+// request's cache calls at a time, on block keys): a single engine's, or a data-parallel group's
+// ranks' behind the group's own load balancer; or false for another engine.
 func vllmPrefixReplay(eng engine.Engine) (agxPrefixReplay, bool, error) {
-	e, ok := eng.(interface {
+	var r vllmCacheReplay
+	var err error
+	switch e := eng.(type) {
+	case interface {
 		PrefixReplay() (*vllmsched.CacheReplay, error)
-	})
-	if !ok {
+	}:
+		r, err = e.PrefixReplay()
+	case interface {
+		PrefixReplay() (*corevllm.DPCacheReplay, error)
+	}:
+		r, err = e.PrefixReplay()
+	default:
 		return nil, false, nil
 	}
-	r, err := e.PrefixReplay()
 	if err != nil {
 		return nil, true, err
 	}
 	return &vllmReplay{r: r}, true, nil
 }
 
-type vllmReplay struct{ r *vllmsched.CacheReplay }
+// vllmCacheReplay is what the estimate asks of a vLLM cache replay (sched.CacheReplay,
+// vllm.DPCacheReplay).
+type vllmCacheReplay interface {
+	CanAdmit() bool
+	Admit(id string, keys []int64, promptTokens int) (int, error)
+	Decode(id string, committed int) error
+	Finish(id string, seqTokens int) error
+	HashBlockTokens() int
+	Lookahead() int
+}
 
+type vllmReplay struct{ r vllmCacheReplay }
+
+func (v *vllmReplay) At(now int64) {
+	if t, ok := v.r.(interface{ At(int64) }); ok {
+		t.At(now)
+	}
+}
 func (v *vllmReplay) CanAdmit() bool                        { return v.r.CanAdmit() }
 func (v *vllmReplay) Decode(id string, committed int) error { return v.r.Decode(id, committed) }
 
@@ -2122,5 +2147,6 @@ func (v *vllmReplay) Admit(id string, shape simworkload.AgentXPromptShape, out i
 }
 
 func (v *vllmReplay) Finish(id string, shape simworkload.AgentXPromptShape, out int, _ []int64) error {
-	return v.r.Finish(id, shape.Len()+out)
+	// The last sampled token is never computed: its KV is not written.
+	return v.r.Finish(id, shape.Len()+max(out-1, 0))
 }
