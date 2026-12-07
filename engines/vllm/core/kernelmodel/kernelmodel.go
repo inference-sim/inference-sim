@@ -1006,7 +1006,7 @@ func (m *Model) V032Pieces() []string {
 
 // HasRecurrentLayers reports whether the pool's model graph has a recurrent (Mamba-style) layer,
 // which is when vLLM runs MambaModelConfig.verify_and_update_config for it
-// (vllm/model_executor/models/config.py:507-521, 672-708@5df63a72; ModelConfig.is_hybrid,
+// (vllm/model_executor/models/config.py:1196-1210, 1341-1368@3b3ffc97; ModelConfig.is_hybrid,
 // vllm/config/model.py:2313-2322@3b3ffc97). A Mamba-only architecture also has recurrent layers.
 func (m *Model) HasRecurrentLayers() bool {
 	has := false
