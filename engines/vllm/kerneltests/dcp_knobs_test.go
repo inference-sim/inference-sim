@@ -143,7 +143,7 @@ func TestEachDCPLayoutLaunchesTheCombineTheEngineRuns(t *testing.T) {
 func TestUnderPCPTheCombineIsAnLSEGatherAndAnAllReduce(t *testing.T) {
 	decode := decodeBatch(8, 1, 8192)
 	// GlmMoeDsaForCausalLM's hook defaults the combine to a2a, which the engine refuses beside PCP
-	// ("MRV2 PCP + DCP requires dcp_comm_backend='ag_rs'", vllm/v1/worker/gpu/pcp_manager.py:211-216@0fda86a35419),
+	// ("MRV2 PCP + DCP requires dcp_comm_backend='ag_rs'", vllm/v1/worker/gpu/pcp_manager.py:217-222@3b3ffc97),
 	// so a PCP layout of this model states ag_rs, as a deployment that starts does.
 	base := mustDCPVariant(t, dcpSparseFixture, 2, 4, 4, withBackend("ag_rs")).StepTime(decode).NoOverlap
 	for _, prim := range []string{"all_reduce_fp16_4rank", "all_gather_fp16_4rank"} {
@@ -483,7 +483,7 @@ func TestAStatedInterleaveMustFitTheBlock(t *testing.T) {
 		{"MooncakeConnector", 64, 128, false},
 		// The head asserts the fit after the NIXL resolution, which only an unstated size takes, so a
 		// stated misfit is refused under NIXL too (VllmConfig.validate_block_size runs after
-		// adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3706-3724@0fda86a35419); v0.31.0 skipped it.
+		// adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3842-3860@3b3ffc97); v0.31.0 skipped it.
 		{"NixlConnector", 64, 128, false},
 		{"MultiConnector", 64, 128, false},
 		{"MooncakeConnector", 0, 128, false},

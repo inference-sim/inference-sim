@@ -372,7 +372,7 @@ func (e *lookupEngine) Schedule(now engine.Time) (engine.Batch, error) {
 // engine reports it (Scheduled.PrefixLookup): a request the engine did not look up counts
 // neither its prompt nor a hit, and a resumption's lookup is not counted again, as vLLM's
 // prefix-cache stats count only a request's first (PrefixCacheStats.record,
-// vllm/v1/metrics/stats.py:138-155@5df63a72).
+// vllm/v1/metrics/stats.py:139-156@3b3ffc97).
 func TestEngineDriver_RecordsEachRequestsFirstPrefixLookup(t *testing.T) {
 	fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 4, TokenBudget: 64, StepBaseUs: 100})
 	if err != nil {
@@ -655,7 +655,7 @@ func TestEngineDriver_PipelinedStepGatesOnTheRunnerStepPPBack(t *testing.T) {
 }
 
 // An empty runner step still waits on its slot pp steps back (the wait_event on the main stream,
-// pp_utils.py:152@5df63a72), so the next forward starts no earlier. Batch 0 a decode [8,20] ending
+// pp_utils.py:348@3b3ffc97), so the next forward starts no earlier. Batch 0 a decode [8,20] ending
 // at 28, batch 1 a non-final chunk [1,8] ending at 36, then an empty step that waits on batch 0,
 // then batch 2 [20,8], whose own slot (batch 1) sampled nothing: batch 2 starts at 28, ends at 56,
 // not 44.

@@ -211,7 +211,7 @@ func TestResult_TPOTIsPerTokenAndTheStepIntervalIsPerStep(t *testing.T) {
 	// that step's interval. The step samples the request's last token, so vLLM v0.33.0 proposes no
 	// drafts after it (Scheduler._drafts_unused, vllm/v1/core/sched/scheduler.py:502-544@4ba787ec).
 	// DSpark then stores its context K/V with eager launches and replays no graph
-	// (vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:546-553@4ba787ec), where a drafting step
+	// (vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:633-640@3b3ffc97), where a drafting step
 	// stores it inside its captured graph (:190-206, replayed at :617-619). The eager launches cost
 	// more than the skipped query pass, so that step can take longer than a drafting one, and such
 	// requests can put the TPOT tail above the step-interval tail.

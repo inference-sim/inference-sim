@@ -614,7 +614,7 @@ func TestMoEBackendsMatchSource(t *testing.T) {
 	src := readSource(t, root, "vllm", "config", "kernel.py")
 	assertSameSet(t, "MoEBackends", Pack().MoEBackends, literalMembers(t, src, "MoEBackend"))
 	// MEGA_MOE_BACKENDS = NATIVE_MEGA_MOE_BACKENDS | FLASHINFER_MOE_EP_BACKENDS
-	// (vllm/config/kernel.py:148-169@5df63a72). FLASHINFER_MOE_EP_BACKENDS names its members
+	// (vllm/config/kernel.py:175-196@3b3ffc97). FLASHINFER_MOE_EP_BACKENDS names its members
 	// through two module constants, which are resolved here, so a renamed or added member
 	// changes the comparison rather than slipping past it.
 	if !strings.Contains(src, "\nMEGA_MOE_BACKENDS = NATIVE_MEGA_MOE_BACKENDS | FLASHINFER_MOE_EP_BACKENDS\n") {
@@ -835,14 +835,14 @@ func TestModelSequenceParallelCollectivesMatchSource(t *testing.T) {
 	// and the shared expert, unfused there, all-reduces its own hidden-width output.
 	for _, c := range []struct{ what, text string }{
 		{"mega-MoE requiring expert parallelism", "MegaMoE currently requires expert parallel."},
-		// The model spells it use_native_mega_moe (deepseek_v4/nvidia/model.py:227,331@4ba787ec),
+		// The model spells it use_native_mega_moe (deepseek_v4/nvidia/model.py:234,339@3b3ffc97),
 		// moe_backend in NATIVE_MEGA_MOE_BACKENDS, the one-member set {deep_gemm_mega_moe}
 		// that TestMoEBackendsMatchSource checks.
 		{"the shared expert reducing itself under native mega-MoE", "reduce_results=self.use_native_mega_moe,"},
 		{"native mega-MoE being the native backend set", "self.use_native_mega_moe = moe_backend in NATIVE_MEGA_MOE_BACKENDS"},
 		{"the shared expert fusing only under sequence parallelism or tp 1", "and (self.use_sequence_parallel or self.tp_size == 1)"},
 		// v0.33.0 passes the unfused shared expert into the MegaMoE call, which adds it
-		// (deepseek_v4/nvidia/model.py:519-521@4ba787ec; DeepGemmMegaMoE.forward, below).
+		// (deepseek_v4/nvidia/model.py:527-529@3b3ffc97; DeepGemmMegaMoE.forward, below).
 		{"the unfused shared expert handed to the mega-MoE call", "hidden_states, topk_weights, topk_ids, self.shared_experts\n"},
 		{"a fused shared expert leaving no unfused one", "if self.experts.has_fused_shared_experts:\n            self.shared_experts = None"},
 	} {
@@ -941,7 +941,7 @@ func TestSequenceParallelSplitsMatchSource(t *testing.T) {
 		t.Error("the DSpark drafter no longer embeds before it shards its stream")
 	}
 	// v0.32.0 puts the reduction behind reduce_results and an optional parallel group
-	// (vllm/model_executor/layers/vocab_parallel_embedding.py:558-563@5df63a72). The
+	// (vllm/model_executor/layers/vocab_parallel_embedding.py:581-586@3b3ffc97). The
 	// drafter builds its embedding with neither argument (dspark.py:96-100@5df63a72), so the
 	// defaults decide: reduce_results=True and no group, which is the tensor-parallel
 	// all-reduce.

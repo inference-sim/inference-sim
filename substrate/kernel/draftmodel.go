@@ -63,7 +63,7 @@ func withDrafter(target, draft *model.Graph) (*model.Graph, error) {
 	// The grafted graph keeps the TARGET's global dtype and scale, so a drafter node that
 	// states no weight dtype of its own is stamped with the DRAFTER checkpoint's global ones:
 	// the drafter loads its own checkpoint at its own quantization (get_draft_quant_config,
-	// vllm/model_executor/models/utils.py:985-1007@v0.32.0), whatever the target's is.
+	// vllm/model_executor/models/utils.py:1173-1195@3b3ffc97), whatever the target's is.
 	stamp := func(n *model.Node) {
 		if n.Op != model.OpGEMM && n.Op != model.OpGroupedGEMM || n.Aliases != "" ||
 			n.WeightDType != "" {

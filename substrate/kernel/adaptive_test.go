@@ -197,7 +197,7 @@ func TestAdaptiveVerificationTrimsAtLowAcceptance(t *testing.T) {
 }
 
 // A tie keeps the smallest budget, as np.argmax keeps the first maximum
-// (adaptive_verification.py:344@5df63a72): with nothing predicted to survive and a flat verify
+// (adaptive_verification.py:469@3b3ffc97): with nothing predicted to survive and a flat verify
 // cost, every budget ties and the engine verifies no drafts.
 func TestAdaptiveBudgetTiesKeepTheFirst(t *testing.T) {
 	k := adaptiveKernel(t, true, 1)

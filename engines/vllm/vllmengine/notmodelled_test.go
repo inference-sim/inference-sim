@@ -156,10 +156,10 @@ var atDefault = map[string]string{
 // noDefaultValue lists the refused keys that vLLM leaves unstated (None), so no stated value is the
 // default and every stated one is a choice. Each cites the line that makes it None.
 var noDefaultValue = map[string]string{
-	"attention_config.use_trtllm_attention": "vllm/config/attention.py:74@5df63a72",
-	"attention_config.mla_prefill_backend":  "vllm/config/attention.py:81@5df63a72",
+	"attention_config.use_trtllm_attention": "vllm/config/attention.py:77@3b3ffc97",
+	"attention_config.mla_prefill_backend":  "vllm/config/attention.py:84@3b3ffc97",
 	"speculative_config.kv_cache_dtype":     "vllm/config/speculative.py:428@5df63a72",
-	"prefix_match_unit":                     "vllm/config/cache.py:90@5df63a72",
+	"prefix_match_unit":                     "vllm/config/cache.py:204@3b3ffc97",
 }
 
 // pricedByTheKernel is the allow-list: keys the latency kernel prices through the lowering of the

@@ -14,7 +14,7 @@ import (
 )
 
 // Key is an OffloadKey: a block hash with its KV cache group index appended as 4 big-endian
-// bytes (make_offload_key, vllm/v1/kv_offload/base.py:39-41@0fda86a3), as a string.
+// bytes (make_offload_key, vllm/v1/kv_offload/base.py:39-41@3b3ffc97), as a string.
 type Key string
 
 func makeKey(hash []byte, group int) Key {
@@ -79,7 +79,7 @@ func ChunkBytes(workerBytesPerBlock int64, worldSize, blocksPerChunk int, pageSi
 }
 
 // OffloadGroup is one KV cache group as the CPU tier's info reads it (OffloadingGroupConfig,
-// vllm/v1/kv_offload/config.py:11-21@0fda86a3): its tokens a block and, for a sliding-window group,
+// vllm/v1/kv_offload/config.py:56-66@3b3ffc97): its tokens a block and, for a sliding-window group,
 // the chunks a request keeps (nil for a full-attention group).
 type OffloadGroup struct {
 	TokensPerBlock int  `json:"tokens_per_block"`
@@ -87,7 +87,7 @@ type OffloadGroup struct {
 }
 
 // ConfigInfo is CPUOffloadingManager.config_info's one series (vllm/v1/kv_offload/cpu/common.py:34-72
-// and cpu/manager.py:508-511@0fda86a3): the vllm:kv_offload_config_info labels, the tier's chunks,
+// and cpu/manager.py:660-663@3b3ffc97): the vllm:kv_offload_config_info labels, the tier's chunks,
 // blocks a chunk, bytes, and the tokens it holds for requests of maxModelLen tokens ("None" when
 // maxModelLen is not known). A tiering manager adds its tier label (tiering/manager.py:1366-1383),
 // which core/connector/tiering answers.

@@ -52,7 +52,7 @@ func capExampleFails(t *testing.T, dir string, args ...string) string {
 // num reads a number from the Result by its dotted path.
 // promptHitRate is the share of prompt tokens the engine served from a cache: its own prefix-cache hit
 // rate plus the share an offload tier served (vLLM's prompt_tokens_cached is local plus external,
-// PrefillStats, vllm/v1/core/sched/scheduler.py:1251-1257@4ba787ec). Since blis-vllm#248 the engine
+// PrefillStats, vllm/v1/core/sched/scheduler.py:1336-1342@3b3ffc97). Since blis-vllm#248 the engine
 // counts the prompts a connector loads asynchronously in the prefix-cache queries, so the engine's
 // own hit rate alone no longer includes what a tier keeps.
 func (d capDoc) promptHitRate() float64 {

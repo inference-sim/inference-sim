@@ -101,7 +101,7 @@ func TestAnEngineBuildsFromAnUnstatedDeploymentWithOneSetOfValues(t *testing.T) 
 }
 
 // The block-size oracle's table is recorded at the pin, so an unstated block_size resolves to the size
-// the pinned vLLM picks (default 64, vllm/config/cache.py:185@0fda86a3) and the engine builds with it
+// the pinned vLLM picks (default 64, vllm/config/cache.py:185@3b3ffc97) and the engine builds with it
 // (inference-sim/inference-sim#2425), instead of being refused.
 func TestAnUnstatedBlockSizeResolvesAtThePin(t *testing.T) {
 	Register()

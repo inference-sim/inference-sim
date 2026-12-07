@@ -314,7 +314,7 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 	}
 	if cpu <= 0 {
 		return nil, fmt.Errorf("offload states no %s tier: the OffloadingConnector's tier is host DRAM "+
-			"(cpu_bytes_to_use, required by vLLM, cpu/spec.py:101-105@4ba787ec)", cpuTier)
+			"(cpu_bytes_to_use, required by vLLM, cpu/spec.py:174-178@3b3ffc97)", cpuTier)
 	}
 	opts, err := engineconfig.DecodeConnectorOptions(o.ConnectorOptions)
 	if err != nil {
@@ -423,7 +423,7 @@ func deviceTierOf(m *kernelmodel.Model, i int, t deployment.Tier) (map[string]an
 // pipeline rank 0's, not the binding stage's: the scheduler's KV cache config, which its
 // OffloadingConnector sizes the CPU tier from (worker_kv_bytes_per_block, offloading/config.py:
 // 137-147), is a copy of worker 0's (generate_scheduler_kv_cache_config, vllm/v1/core/
-// kv_cache_utils.py:1109; vllm/v1/engine/core.py:334@4ba787ec), whose KV tensor is the shared
+// kv_cache_utils.py:1109; vllm/v1/engine/core.py:368@3b3ffc97), whose KV tensor is the shared
 // block count times rank 0's own bytes a block (get_kv_cache_configs step 5, :2807-2818).
 func offloadBytesPerBlock(m *kernelmodel.Model) (int64, error) {
 	runs, err := m.KVLayers()
@@ -661,7 +661,7 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 	if p.model.HasRecurrentLayers() {
 		// A hybrid model's block size is vLLM's aligned one even over a stated size: the platform
 		// raises the attention block until its page covers the recurrent state's
-		// (update_block_size_for_backend, vllm/platforms/interface.py:759-800@4ba787ec), which
+		// (update_block_size_for_backend, vllm/platforms/interface.py:806-847@3b3ffc97), which
 		// resolved.BlockSize holds as the larger of that and the stated size.
 		deleteKey(&block, "block_size")
 	}
@@ -992,7 +992,7 @@ const (
 // states pd_transfer.connector: MultiConnector and an offload block: a NIXL child in the pool's
 // kv_role, then the OffloadingConnector as kv_both. The schema does not state the children or their
 // order (the startup warning says so), so llm-d's composition is assumed, NIXL first, the first
-// connector that reports tokens loading them (multi_connector.py:505-527@0fda86a3). A pool that
+// connector that reports tokens loading them (multi_connector.py:527-549@3b3ffc97). A pool that
 // states its own kv_transfer in its engine block states the order itself.
 func multiChildren(role string) *yaml.Node {
 	var n yaml.Node

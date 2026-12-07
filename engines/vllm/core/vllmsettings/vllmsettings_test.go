@@ -199,7 +199,7 @@ func TestOfPoolDecodesThePoolsBlock(t *testing.T) {
 }
 
 // speculative.enable_adaptive_verification reaches the kernel as stated, and an unstated flag
-// is vLLM's default, off (vllm/config/speculative.py:551@5df63a72).
+// is vLLM's default, off (vllm/config/speculative.py:629@3b3ffc97).
 func TestOfCarriesAdaptiveVerification(t *testing.T) {
 	on, off := true, false
 	for _, c := range []struct {

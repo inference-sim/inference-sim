@@ -501,7 +501,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				// The engine computes this rank's n/tp output columns from its slice of the
 				// whole weight, so it reads a tp-th of it, and all-gathers the columns
 				// (_project_local_columns and gather_columns,
-				// vllm/models/muse_spark/nvidia/model.py:158-168, 646-660@0f6b2619).
+				// vllm/models/muse_spark/nvidia/model.py:182-192, 723-737@3b3ffc97).
 				n /= k.tp
 				on, cross := k.columnGatherSeconds(tokensF * float64(g.N) * price.ActivationBytes)
 				shardGatherOn += on

@@ -10,7 +10,7 @@
 // engine source by source_test.go:
 //
 //   - The cache dtypes gain the ROCm octave dtypes octave_k3v4, octave_k3v3 and
-//     octave_k3v3_compact (vllm/config/cache.py:44-66@4ba787ec). cache_dtype is now
+//     octave_k3v3_compact (vllm/config/cache.py:44-66@3b3ffc97). cache_dtype is now
 //     CacheDType | str, a name a plugin registers with register_kv_cache_dtype (:129); the pack
 //     accepts the in-tree names and refuses any other by name.
 //   - The MoE backends gain aiter_triton_mxfp4_mxfp4, ROCm (vllm/config/kernel.py:122-146@4ba787ec).
@@ -57,7 +57,7 @@ import (
 
 // ArchGlmMoeDsa is the architecture name of GLM-5, 5.2, 5.2-fp8 and 5.3, the architectures[0] of
 // their configuration: the key the cache-dtype hook is registered under
-// (vllm/model_executor/models/config.py:1896@0fda86a3).
+// (vllm/model_executor/models/config.py:2018@3b3ffc97).
 const ArchGlmMoeDsa = "GlmMoeDsaForCausalLM"
 
 // ArchPixtral is the architecture string Mistral-Large-4's checkpoints declare
@@ -65,7 +65,7 @@ const ArchGlmMoeDsa = "GlmMoeDsaForCausalLM"
 const ArchPixtral = "PixtralForConditionalGeneration"
 
 // ArchGlm5NextCausal and ArchGlm5NextConditional are the two architectures GLM-5.3-Flash's
-// cache-dtype hook is registered under (vllm/model_executor/models/config.py:1894-1895@0fda86a3).
+// cache-dtype hook is registered under (vllm/model_executor/models/config.py:2016-2017@3b3ffc97).
 const (
 	ArchGlm5NextCausal      = "Glm5NextForCausalLM"
 	ArchGlm5NextConditional = "Glm5NextForConditionalGeneration"
@@ -96,16 +96,16 @@ var mtpMethods = []string{"deepseek_mtp", "dots3_note_mtp", "mimo_mtp", "mimo_v2
 // mlaPrefillBackends are the in-tree members of the engine's MLAPrefillBackendEnum
 // (vllm/v1/attention/backends/mla/prefill/registry.py:37-65@5df63a72). attention_config parses
 // mla_prefill_backend by looking the upper-cased name up in it and refuses one it lacks
-// (vllm/config/attention.py:195-201@5df63a72). A plugin can add a member under a new name
+// (vllm/config/attention.py:320-326@3b3ffc97). A plugin can add a member under a new name
 // (registry.py:190), and vllm serve loads plugins while it builds its parser, before it parses
-// the flag (vllm/engine/arg_utils.py:3202-3204@5df63a72), so a name outside this set may be a
+// the flag (vllm/engine/arg_utils.py:3340-3342@3b3ffc97), so a name outside this set may be a
 // plugin's. CUSTOM is the member an out-of-tree backend can take instead.
 var mlaPrefillBackends = []string{"FLASH_ATTN", "FLASHINFER", "TRTLLM_RAGGED", "TOKENSPEED_MLA",
 	"ROCM_AITER_FA", "ROCM_AITER_FLYDSL_FP8", "CPU", "ZEN_CPU", "CUSTOM"}
 
 // pythonIdentifier reports whether name could be a Python identifier, which
 // MLAPrefillBackendEnum.register requires of a backend a plugin adds
-// (vllm/v1/attention/backends/mla/prefill/registry.py:89-90@0fda86a3). It is str.isidentifier for
+// (vllm/v1/attention/backends/mla/prefill/registry.py:89-90@3b3ffc97). It is str.isidentifier for
 // ASCII: a letter or an underscore, then letters, digits or underscores. A name with any non-ASCII
 // character is taken to be one, since Python admits Unicode letters this check does not classify;
 // that errs toward the warning, never refusing a name vLLM could serve.
@@ -156,7 +156,7 @@ func Pack() *pack.Pack {
 		CUDAGraphModes: set("NONE", "PIECEWISE", "FULL", "FULL_DECODE_ONLY",
 			"FULL_AND_PIECEWISE"),
 
-		// Transcribed from the CacheDType literal (vllm/config/cache.py:44-66@0fda86a3):
+		// Transcribed from the CacheDType literal (vllm/config/cache.py:44-66@3b3ffc97):
 		// twenty-two members, v0.32.0's nineteen and the ROCm octave dtypes octave_k3v4,
 		// octave_k3v3 and octave_k3v3_compact. cache_dtype is now CacheDType | str, a
 		// name a plugin registers with register_kv_cache_dtype (:130); this pack accepts
@@ -351,7 +351,7 @@ func Pack() *pack.Pack {
 		All2AllBackendRenames: map[string]string{
 			"pplx": "allgather_reducescatter", "naive": "allgather_reducescatter",
 			// A deprecated alias: the CUDA communicator runs it as flashinfer_nvlink_two_sided
-			// (vllm/distributed/device_communicators/cuda_communicator.py:275-284@0fda86a3).
+			// (vllm/distributed/device_communicators/cuda_communicator.py:281-290@3b3ffc97).
 			"flashinfer_all2allv": "flashinfer_nvlink_two_sided"},
 		SelfCommunicatingMoEBackends: set("flashinfer_moe_ep_cutedsl", "flashinfer_moe_ep_mega_deep_gemm"),
 
@@ -429,7 +429,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 							at, field, value, p.Version)
 					}
 					// CompilationConfig upper-cases a string before it parses the mode
-					// (vllm/config/compilation.py:873-879@5df63a72), so "full" is FULL.
+					// (vllm/config/compilation.py:1072-1078@3b3ffc97), so "full" is FULL.
 					check("cudagraph_mode", strings.ToUpper(e.CUDAGraphMode), p.CUDAGraphModes)
 					check("cache_dtype", e.CacheDType, p.CacheDTypes)
 					check("mamba_cache_dtype", e.MambaCacheDType, p.MambaDTypes)
@@ -478,10 +478,10 @@ func ruleList(p *pack.Pack) []pack.Rule {
 		{
 			Name: "mla-prefill-backend-known",
 			Because: "attention_config parses mla_prefill_backend by looking the upper-cased name up in " +
-				"MLAPrefillBackendEnum and refuses one it lacks at startup (vllm/config/attention.py:195-201@5df63a72); " +
+				"MLAPrefillBackendEnum and refuses one it lacks at startup (vllm/config/attention.py:320-326@3b3ffc97); " +
 				"a name a plugin could register, which vllm serve does before it parses the flag, is a warning, and " +
 				"one no plugin can register, because MLAPrefillBackendEnum.register refuses a name that is not a " +
-				"Python identifier (vllm/v1/attention/backends/mla/prefill/registry.py:85-86@5df63a72), is an error",
+				"Python identifier (vllm/v1/attention/backends/mla/prefill/registry.py:89-90@3b3ffc97), is an error",
 			Check: func(in pack.Input, out *validate.Problems) {
 				known := set(mlaPrefillBackends...)
 				forEachEngine(in, func(at string, e engineconfig.Engine) {
@@ -506,7 +506,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			Name: "dcp-divides-tp",
 			Because: "decode-context parallelism reuses the tensor-parallel ranks when prefill-context parallelism is off, " +
 				"so the engine refuses a dcp that does not divide tp at startup; with prefill-context parallelism on, dcp " +
-				"must be off, span the pcp axis, or span the whole tp x pcp block (vllm/config/parallel.py:590-599@5df63a72)",
+				"must be off, span the pcp axis, or span the whole tp x pcp block (vllm/config/parallel.py:766-775@3b3ffc97)",
 			Check: func(in pack.Input, out *validate.Problems) {
 				forEachPool(in, func(at string, pool engineconfig.Pool) {
 					pl := pool.Parallel
@@ -579,7 +579,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 		{
 			Name: "tp-divides-attention-heads",
 			Because: "the engine refuses a tensor width that does not divide the model's total attention heads " +
-				"(ModelConfig.verify_with_parallel_config, vllm/config/model.py:1646-1652@0fda86a35419)",
+				"(ModelConfig.verify_with_parallel_config, vllm/config/model.py:1692-1698@3b3ffc97)",
 			Check: func(in pack.Input, out *validate.Problems) {
 				heads := totalAttentionHeads(in)
 				if heads <= 0 {
@@ -614,7 +614,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 		{
 			Name: "dcp-window-groups",
 			Because: "decode-context parallelism beside a sliding-window, chunked-local or circular-buffer KV group is not modelled: " +
-				"v0.33.0 asserts \"DCP not support sliding window attn now\" (single_type_kv_cache_manager.py:984@4ba787ec), and the " +
+				"v0.33.0 asserts \"DCP not support sliding window attn now\" (single_type_kv_cache_manager.py:1168@3b3ffc97), and the " +
 				"modelled commit runs such a group with dcp_sharded false, which no scheduler oracle scenario at either commit exercises " +
 				"(oracle/scenarios/dcp holds full-attention and latent-attention groups only); the engine refuses it until it is " +
 				"modelled (https://github.com/inference-sim/inference-sim/issues/2799)",
@@ -1158,13 +1158,13 @@ func ruleList(p *pack.Pack) []pack.Rule {
 		},
 		{
 			Name:    "flashinfer-mega-deep-gemm-model",
-			Because: "this release refuses moe_backend flashinfer_moe_ep_mega_deep_gemm at startup for a model that is not DeepSeek-V4 or DeepSeek-V4.1 (validate_flashinfer_moe_ep_model, vllm/config/kernel.py:230-241@5df63a72, called from set_platform_defaults, :443-446), so such a pool does not run; a graph that names no architecture draws a warning, since the refusal turns on the architecture",
+			Because: "this release refuses moe_backend flashinfer_moe_ep_mega_deep_gemm at startup for a model that is not DeepSeek-V4 or DeepSeek-V4.1 (validate_flashinfer_moe_ep_model, vllm/config/kernel.py:260-271@3b3ffc97, called from set_platform_defaults, :443-446), so such a pool does not run; a graph that names no architecture draws a warning, since the refusal turns on the architecture",
 			Check: func(in pack.Input, out *validate.Problems) {
 				if in.Model == nil {
 					return
 				}
 				arch := in.Model.Global.Architecture
-				// FLASHINFER_MOE_EP_ARCHITECTURES (kernel.py:182-188@5df63a72).
+				// FLASHINFER_MOE_EP_ARCHITECTURES (kernel.py:212-218@3b3ffc97).
 				if arch == "DeepseekV4ForCausalLM" || arch == "DeepSeekV4MTPModel" || arch == enginefacts.ArchDeepseekV41 {
 					return
 				}

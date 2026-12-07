@@ -21,7 +21,7 @@ import (
 // the graph here so the comparison does not depend on that change, and its 36 x 128 bias
 // elements); the multimodal tower, which these graphs do not hold (#2461 item 2). The MXFP4 experts are allocated at
 // vLLM's padded shapes (#273): hidden up to a multiple of 256 and each rank's intermediate up to
-// 128 (fused_moe/oracle/mxfp4.py:837-879@v0.33.0), on Hopper and Blackwell alike.
+// 128 (fused_moe/oracle/mxfp4.py:974-1016@3b3ffc97), on Hopper and Blackwell alike.
 
 const gib = 1 << 30
 
@@ -79,7 +79,7 @@ func gptOSS120B(tp int) []ckptModule {
 // kimiK25NVFP4: nvidia/Kimi-K2.5-NVFP4@0fd0a5e6. ModelOpt NVFP4 on the dense MLP, the routed and
 // shared experts; the latent attention and the head are BF16 (excluded). The fused A-projection
 // [q_lora + kv_lora + rope, hidden] is replicated (DeepSeekV2FusedQkvAProjLinear, disable_tp,
-// deepseek_v2.py:953-968@4ba787ec); q_b, kv_b and o split.
+// deepseek_v2.py:892-907@3b3ffc97); q_b, kv_b and o split.
 func kimiK25NVFP4() []ckptModule {
 	const L, H, V = 61, 7168, 163840
 	const qLora, kvLora, rope, nope, vDim, heads = 1536, 512, 64, 128, 128, 64

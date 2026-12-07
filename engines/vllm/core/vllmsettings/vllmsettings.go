@@ -107,7 +107,7 @@ type Speculative struct {
 	DraftModel string
 	// EnableAdaptiveVerification is vLLM's speculative_config.enable_adaptive_verification: the
 	// verifier runs a confidence-chosen draft budget rather than every scheduled draft
-	// (vllm/config/speculative.py:668-670@0fda86a3). A plain bool, so a copy of the struct is a
+	// (vllm/config/speculative.py:629-631@3b3ffc97). A plain bool, so a copy of the struct is a
 	// deep copy (Clone).
 	EnableAdaptiveVerification bool
 }
@@ -223,7 +223,7 @@ func Of(e engineconfig.Engine) Settings {
 		s.Speculative = &Speculative{Method: e.Speculative.Method,
 			NumSpecTokens: e.Speculative.NumSpecTokens, DraftModel: e.Speculative.DraftModel,
 			// Tri-state in the engine block, nil being vLLM's default false
-			// (vllm/config/speculative.py:668@0fda86a3).
+			// (vllm/config/speculative.py:629@3b3ffc97).
 			EnableAdaptiveVerification: e.Speculative.EnableAdaptiveVerification != nil &&
 				*e.Speculative.EnableAdaptiveVerification}
 	}

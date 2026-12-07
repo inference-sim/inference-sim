@@ -12,7 +12,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 )
 
-// ModelConfig.verify_with_parallel_config (vllm/config/model.py:1634-1656@0fda86a35419) refuses a
+// ModelConfig.verify_with_parallel_config (vllm/config/model.py:1680-1702@3b3ffc97) refuses a
 // tensor width that does not divide the model's total attention heads, and expert parallelism on a
 // model with no routed experts, each with its own message. The pack refuses the same layouts with
 // those messages, and stays silent on the nearest layouts vLLM starts.

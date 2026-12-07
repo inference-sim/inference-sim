@@ -204,7 +204,7 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 				Prompt: r.Prompt, MaxTokens: mt, EOS: eosToken}
 			if r.LoRA != "" {
 				// Adapter ids number from 1 in name order, as the oracle numbers them, and the block
-				// key carries the adapter's name and path (kv_cache_utils.py:578-595@5df63a72).
+				// key carries the adapter's name and path (kv_cache_utils.py:630-647@3b3ffc97).
 				req.LoRA = adapterID(sc, r.LoRA)
 				req.LoRAName = r.LoRA
 				req.Keys.Extra = []kv.ExtraKey{{"lora", r.LoRA, "/adapters/" + r.LoRA}}

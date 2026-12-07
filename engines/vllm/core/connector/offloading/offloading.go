@@ -7,7 +7,7 @@
 // reachable_block_mask the store path calls).
 
 // Package offloading is the scheduler side of vLLM's OffloadingConnector
-// (vllm/distributed/kv_transfer/kv_connector/v1/offloading_connector.py:53@4ba787ec) over the CPU
+// (vllm/distributed/kv_transfer/kv_connector/v1/offloading_connector.py:56@3b3ffc97) over the CPU
 // tier: OffloadingConnectorScheduler (offloading/scheduler.py:563-2101) with
 // CPUOffloadingManager and its LRU policy (vllm/v1/kv_offload/cpu/manager.py:47,
 // cpu/policies/lru.py:16). It decides which prompt chunks a request finds offloaded (a hit
@@ -219,7 +219,7 @@ type loadRange struct {
 	key    Key
 }
 
-// LookupResult is LookupResult (vllm/v1/kv_offload/base.py:155-161@0fda86a3).
+// LookupResult is LookupResult (vllm/v1/kv_offload/base.py:168-174@3b3ffc97).
 type LookupResult int
 
 const (
@@ -1354,7 +1354,7 @@ func (s *Scheduler) HasPendingPushWork() bool { return len(s.jobs) > 0 || s.mana
 
 // Completion is one job's count in OffloadingWorkerMetadata.completed_jobs: how many workers
 // reported it (offloading/common.py:76-104, merged across workers as KVOutputAggregator merges
-// them, vllm/distributed/kv_transfer/kv_connector/utils.py:144-150@5df63a72).
+// them, vllm/distributed/kv_transfer/kv_connector/utils.py:226-232@3b3ffc97).
 type Completion struct {
 	Job, Workers int
 }

@@ -58,7 +58,7 @@ type Finish struct {
 	// Preemptions is how many times the request was preempted.
 	Preemptions int
 	// MaxTokens is the request's max_tokens as the engine received it (SamplingParams
-	// .max_tokens, observed when non-zero, loggers.py:1339-1342@0fda86a3).
+	// .max_tokens, observed when non-zero, loggers.py:1339-1342@3b3ffc97).
 	MaxTokens int
 	// CachedTokens is the request's cached prompt tokens as its first output reported them
 	// (RequestState.num_cached_tokens, output_processor.py:793-797@0fda86a3); Model fills it.
@@ -86,7 +86,7 @@ type Step struct {
 	Finished []Finish
 	// Forgotten are the requests a client aborted (AsyncLLM.abort): the frontend drops the request
 	// state before any output carries the abort back (OutputProcessor.abort_requests,
-	// output_processor.py:552-613@5df63a72), so the request is in no finish-reason sample and
+	// output_processor.py:637-698@3b3ffc97), so the request is in no finish-reason sample and
 	// the events it held (a preemption, its prefill stats) are never counted. A request the
 	// engine itself ends (a pause in abort mode, a shutdown with no timeout) arrives instead as
 	// a Finished entry with Reason "abort", and is counted.
@@ -142,11 +142,11 @@ type histogram struct {
 }
 
 // finishReasons are FinishReason's strings, every one of which vLLM pre-registers at zero
-// (loggers.py:833-840@0fda86a3; vllm/v1/engine/__init__.py:69-91@0fda86a3).
+// (loggers.py:833-840@3b3ffc97; vllm/v1/engine/__init__.py:77-99@3b3ffc97).
 var finishReasons = []string{"stop", "length", "abort", "error", "repetition"}
 
 // promptSources and hitSources are PromptTokenStats.ALL_SOURCES and CacheHitSource
-// (vllm/v1/metrics/stats.py; vllm/v1/metrics/cache_hit_source.py:18-24@0fda86a3).
+// (vllm/v1/metrics/stats.py; vllm/v1/metrics/cache_hit_source.py:18-24@3b3ffc97).
 var (
 	promptSources = []string{"local_compute", "local_cache_hit", "external_kv_transfer"}
 	hitSources    = []string{"device", "host", "p2p", "disk", "external_unspecified"}
@@ -309,7 +309,7 @@ func (m *Model) Step(s Step) {
 		delete(m.cached, f.ID)
 		m.counters["vllm:request_success_total{finished_reason="+f.Reason+"}"]++
 		m.observe("vllm:request_prompt_tokens", float64(f.PromptTokens))
-		// The prompt tokens computed rather than cached (loggers.py:1312-1318@4ba787ec): the
+		// The prompt tokens computed rather than cached (loggers.py:1326-1332@3b3ffc97): the
 		// first-admission cache hit the request's PrefillStats recorded.
 		m.observe("vllm:request_prefill_kv_computed_tokens", float64(f.PromptTokens-max(f.CachedTokens, 0)))
 		m.observe("vllm:request_generation_tokens", float64(f.GenerationTokens))

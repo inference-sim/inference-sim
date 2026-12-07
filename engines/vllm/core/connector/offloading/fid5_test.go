@@ -121,7 +121,7 @@ func TestThePortAnswersEveryOffloadInterfaceCallAsVLLMDoes(t *testing.T) {
 			}
 			if tiering {
 				// From v0.33.0 a TieringOffloadingManager's get_stats adds its own tracker's series
-				// (vllm/v1/kv_offload/tiering/manager.py:1205-1229@4ba787ec), and its config_info a tier
+				// (vllm/v1/kv_offload/tiering/manager.py:1848-1872@3b3ffc97), and its config_info a tier
 				// label, so its manager calls are the tiering layer's to answer, not the CPU tier's.
 				t.Skip("TieringOffloadingManager calls: replayed by core/connector/tiering against its manager with no secondary tiers over the CPU primary tier")
 			}
@@ -249,7 +249,7 @@ func replaySpec(t *testing.T, calls []fid5Call) *builtTier {
 	return built
 }
 
-// cpuStatNames are the CPU tier's get_stats metrics (vllm/v1/kv_offload/cpu/common.py:14-17@4ba787ec).
+// cpuStatNames are the CPU tier's get_stats metrics (vllm/v1/kv_offload/cpu/common.py:14-17@3b3ffc97).
 const (
 	statUsage = "vllm:kv_offload_cpu_cache_usage_perc"
 	statWrite = "vllm:kv_offload_cpu_cache_write_usage_perc"

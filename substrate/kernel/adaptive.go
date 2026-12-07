@@ -12,10 +12,10 @@ import (
 )
 
 // Adaptive verification (speculative_config.enable_adaptive_verification, vLLM v0.32.0,
-// vllm/config/speculative.py:668-670@0fda86a3): the verifier runs a draft budget the engine
+// vllm/config/speculative.py:629-631@3b3ffc97): the verifier runs a draft budget the engine
 // chooses each step, rather than every draft the scheduler budgeted. The scheduler still
 // budgets 1 + K tokens a request (nothing under vllm/v1/core reads the flag), the drafter still
-// runs full blocks (vllm/v1/attention/selector.py:148-157@0fda86a3), and only the target's
+// runs full blocks (vllm/v1/attention/selector.py:148-157@3b3ffc97), and only the target's
 // forward runs the trimmed width.
 
 // adaptiveVerify is the resolved adaptive-verification state; nil when the engine does not
@@ -33,11 +33,11 @@ type adaptiveVerify struct {
 }
 
 // adaptiveProfileContext is VLLM_ADAPTIVE_VERIFICATION_PROFILE_CONTEXT_LEN's default, the
-// context each profiled request carries (vllm/envs.py:65, 1179-1180@0fda86a3).
+// context each profiled request carries (vllm/envs.py:69, 1159-1160@3b3ffc97).
 const adaptiveProfileContext = 8192
 
 // maxChunkBytes is the rejection sampler's chunk, MAX_CHUNK_BYTES
-// (vllm/v1/worker/gpu/spec_decode/rejection_sampler.py:32@0fda86a3).
+// (vllm/v1/worker/gpu/spec_decode/rejection_sampler.py:32@3b3ffc97).
 const maxChunkBytes = 1 << 30
 
 // resolveAdaptive settles adaptive verification from the engine settings and the run's
@@ -56,7 +56,7 @@ func (k *Kernel) resolveAdaptive(acc *acceptance.Resolution) error {
 	}
 	if k.layout.PP > 1 {
 		return fmt.Errorf("speculative.enable_adaptive_verification: vLLM refuses adaptive " +
-			"verification with pipeline parallelism (vllm/config/vllm.py:3469-3478@0fda86a3)")
+			"verification with pipeline parallelism (vllm/config/vllm.py:3591-3600@3b3ffc97)")
 	}
 	survival := acc.PerPositionRates
 	if len(survival) != n || acc.RatesDerived {
@@ -72,13 +72,13 @@ func (k *Kernel) resolveAdaptive(acc *acceptance.Resolution) error {
 				strconv.FormatFloat(acc.AcceptanceLength, 'f', -1, 64)+" at num_spec_tokens "+
 				strconv.Itoa(n)+" and no per-position rates, so survival is vLLM's minimum-variance "+
 				"schedule for it (SpeculativeConfig._acceptance_length_to_rates, "+
-				"vllm/config/speculative.py:682-689@0fda86a3), the same for every request; natural "+
+				"vllm/config/speculative.py:643-650@3b3ffc97), the same for every request; natural "+
 				"acceptance spreads more, so the trimmed budget is a lower bound")
 	} else {
 		survival = append([]float64(nil), survival...)
 		k.assume("adaptive_verification_survival", fmt.Sprint(survival),
 			"the run's stated per-position acceptance rates, the same for every request, stand in "+
-				"for the engine's online per-request estimate (adaptive_verification.py:434-438@0fda86a3)")
+				"for the engine's online per-request estimate (adaptive_verification.py:434-438@3b3ffc97)")
 	}
 	k.adaptive = &adaptiveVerify{survival: survival,
 		maxTotalLogits: max(1, maxChunkBytes/max(k.graph.Global.VocabSize*4, 1))}
@@ -90,7 +90,7 @@ func (k *Kernel) resolveAdaptive(acc *acceptance.Resolution) error {
 		"the engine profiles its draft and verify cost curves by timing dummy steps at the capture "+
 			"sizes and tail sizes, each request at "+strconv.Itoa(adaptiveProfileContext)+" tokens of "+
 			"context (batches_to_profile, set_initial_cost_curves, "+
-			"vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:313-356@0fda86a3); the kernel "+
+			"vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:313-356@3b3ffc97); the kernel "+
 			"prices the same dummy steps (NoOverlap) and builds the tables as the engine does "+
 			"(build_cost_tables_from_curves, :163-211), so the budget follows this kernel's prices, "+
 			"not measured timings; the drafter's cost is the step priced with it less without it")
@@ -98,7 +98,7 @@ func (k *Kernel) resolveAdaptive(acc *acceptance.Resolution) error {
 }
 
 // profileAdaptive builds the cost tables from the dummy steps batches_to_profile runs
-// (adaptive_verification.py:188-210@5df63a72), each priced by this kernel as _dummy_run shapes
+// (adaptive_verification.py:313-335@3b3ffc97), each priced by this kernel as _dummy_run shapes
 // it (vllm/v1/worker/gpu/model_runner.py:841-876@5df63a72).
 func (k *Kernel) profileAdaptive() error {
 	maxTokens := k.batchedTokens
@@ -160,7 +160,7 @@ func (k *Kernel) profileAdaptive() error {
 	draftCurve, verifyCurve = medianCurve(draftCurve), medianCurve(verifyCurve)
 	if len(draftCurve) == 0 || len(verifyCurve) == 0 {
 		return fmt.Errorf("speculative.enable_adaptive_verification: \"Adaptive verification could " +
-			"not profile step costs\" (adaptive_verification.py:241-246@5df63a72): the deployment " +
+			"not profile step costs\" (adaptive_verification.py:366-371@3b3ffc97): the deployment " +
 			"captures no full decode graph to profile the drafter under")
 	}
 	k.adaptive.draftCost = costTable(draftCurve, k.maxNumSeqs, 0, 0)
