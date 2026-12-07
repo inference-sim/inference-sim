@@ -11670,3 +11670,303 @@ def test_a_per_layer_qk_norm_spanning_the_whole_width_follows_the_qkv_projection
         assert "qk_norm_whole_rope" not in {n.get("role") for n in kind["nodes"]}
     with pytest.raises(Exception, match="qk_norm_type"):
         _derived_edited(tmp_path, "minimax-m2.5", lambda raw: raw.update(qk_norm_type="per_head"))
+
+
+# --- Amazon Ergo and its DSpark drafter ---------------------------------------------------
+# The four config.json files are pinned by hash and not committed (the Amazon Ergo Open Weight
+# License is not on the allow-list, X12); the keys below are theirs at the pinned revisions, and
+# the first test holds each committed graph to a derivation of them.
+
+ERGO_TARGETS = ("ergo", "ergo-mxfp8", "ergo-bf16")
+ERGO_DSPARK = MODELS / "ergo-dspark"
+ERGO_QUANT = {
+    "ergo": {"quant_method": "mxfp4"},
+    "ergo-mxfp8": {"quant_method": "mxfp8", "activation_scheme": "dynamic",
+                   "weight_block_size": [1, 32]},
+    "ergo-bf16": None,
+}
+
+
+def _ergo_cfg(name: str = "ergo", **edit) -> dict:
+    raw = {
+        "architectures": ["ErgoForCausalLM"], "bos_token_id": 2, "eos_token_id": 1,
+        "first_dense_intermediate_size": 32768, "global_attention_every_n_layers": 4,
+        "global_attention_scale": None, "head_dim": 128, "hidden_size": 8192,
+        "intermediate_size": 4096, "local_attention_window": 512,
+        "max_position_embeddings": 1048576, "model_flavor": "55b", "model_type": "ergo",
+        "moe_expert_output_rms_norm": True, "moe_intermediate_size": 4096, "moe_latent_size": 0,
+        "moe_load_balance_strategy": "deepseek", "moe_routed_scaling_factor": 2.8284271247461903,
+        "moe_routing_method": "sigmoid_topk", "num_attention_heads": 64, "num_dense_blocks": 1,
+        "num_experts": 256, "num_experts_per_tok": 8, "num_hidden_layers": 64,
+        "num_key_value_heads": 8, "pad_token_id": 0, "rms_norm_eps": 1e-12,
+        "rope_theta": 1000000.0, "shared_intermediate_size": 8192, "source_tp_size": 1,
+        "tie_word_embeddings": False, "torch_dtype": "bfloat16", "vocab_size": 262144,
+    }
+    if ERGO_QUANT[name]:
+        raw["quantization_config"] = dict(ERGO_QUANT[name])
+    for key, value in edit.items():
+        if value is None:
+            raw.pop(key, None)
+        else:
+            raw[key] = value
+    return raw
+
+
+def _ergo_dspark_cfg(**edit) -> dict:
+    raw = {
+        "architectures": ["DSparkDraftModel"], "attention_bias": False, "attention_dropout": 0.0,
+        "auto_map": {"AutoModel": "dspark.DSparkDraftModel"}, "block_size": 8,
+        "bos_token_id": 2, "confidence_head_with_markov": True,
+        "dflash_config": {"attention_mode": "gqa", "confidence_head_alpha": 1.0,
+                          "confidence_head_with_markov": True, "enable_confidence_head": True,
+                          "markov_head_type": "vanilla", "markov_rank": 256, "mask_token_id": 4,
+                          "projector_type": "dspark", "target_layer_ids": [1, 16, 31, 46, 61]},
+        "draft_vocab_size": 262144, "dtype": "bfloat16", "enable_confidence_head": True,
+        "eos_token_id": 1, "head_dim": 128, "hidden_act": "silu", "hidden_size": 8192,
+        "initializer_range": 0.02, "intermediate_size": 16384,
+        "layer_types": ["sliding_attention"] * 5, "markov_head_type": "vanilla",
+        "markov_rank": 256, "max_position_embeddings": 1048576, "max_window_layers": 5,
+        "model_type": "qwen3", "num_attention_heads": 64, "num_hidden_layers": 5,
+        "num_key_value_heads": 8, "num_target_layers": 64, "pad_token_id": 0,
+        "rms_norm_eps": 1e-12, "rope_parameters": {"rope_theta": 1000000, "rope_type": "default"},
+        "rope_theta": 1000000, "sliding_window": 32768, "tie_word_embeddings": False,
+        "transformers_version": "5.12.1", "use_cache": True, "use_sliding_window": True,
+        "vocab_size": 262144,
+    }
+    for key, value in edit.items():
+        where, _, name = key.rpartition("__")
+        target = {"": raw, "dflash": raw["dflash_config"]}[where]
+        if value is None:
+            target.pop(name, None)
+        else:
+            target[name] = value
+    return raw
+
+
+def test_ergo_committed_graphs_are_the_derivation_of_the_pinned_keys(tmp_path):
+    """Each committed graph equals a fresh derivation of the keys above, and records the hash its
+    model.yaml pins; no entry commits its config.json."""
+    cases = [(n, _ergo_cfg(n)) for n in ERGO_TARGETS] + [("ergo-dspark", _ergo_dspark_cfg())]
+    for name, raw in cases:
+        entry = MODELS / name
+        assert not has_config(entry), name
+        committed = graph_of(entry)
+        pin = yaml.safe_load((entry / "model.yaml").read_text())["config"]["sha256"]
+        assert committed["derived_from"]["sha256"] == pin, name
+        derived = _derive_raw(raw, tmp_path, name)
+        committed["derived_from"].pop("sha256")
+        derived["derived_from"].pop("sha256")
+        assert committed == derived, name
+
+
+def _ergo_graphs(tmp_path, name: str) -> list[dict]:
+    """The committed graph and a fresh derivation of the pinned keys: each law below holds of
+    both, so a deriver change that breaks one fails here and not only in the equality test."""
+    raw = _ergo_dspark_cfg() if name == "ergo-dspark" else _ergo_cfg(name)
+    return [graph_of(MODELS / name), _derive_raw(raw, tmp_path, name)]
+
+
+def _ergo_kinds(g: dict) -> dict:
+    return {k["id"]: k for k in g["layer_kinds"]}
+
+
+def _ergo_role(kind: dict, role: str) -> dict:
+    found = [n for n in kind["nodes"] if n.get("role") == role]
+    assert len(found) == 1, (kind["id"], role)
+    return found[0]
+
+
+def test_ergo_layer_pattern_is_dense_then_moe_with_one_global_layer_in_four(tmp_path):
+    """64 layers. Layer i is sliding-window (512, RoPE) when (i + 1) % 4 != 0 and global NoPE
+    otherwise (configs.py:68-69@3b3ffc97): 16 global layers, 3, 7, ..., 63. Layer 0 is the dense
+    ReLU-squared MLP (num_dense_blocks 1, configs.py:71-72) and layers 1-63 are MoE."""
+    for g in (g for name in ERGO_TARGETS for g in _ergo_graphs(tmp_path, name)):
+        seq = layer_sequence(g["stack"])
+        assert len(seq) == 64
+        assert seq[0] == "swa_dense"
+        assert [i for i, k in enumerate(seq) if k.startswith("full")] == list(range(3, 64, 4))
+        assert all(k.endswith("_moe") for k in seq[1:])
+        kinds = _ergo_kinds(g)
+        assert set(kinds) == {"swa_dense", "swa_moe", "full_moe"}
+        for kid, kind in kinds.items():
+            attn = [n for n in kind["nodes"] if n["op"] == "Attention"]
+            assert len(attn) == 1
+            a = attn[0]
+            assert (a["n_q"], a["n_kv"], a["d_h"]) == (64, 8, 128)
+            if kid.startswith("swa"):
+                assert (a["kind"], a["window"]) == ("swa", 512)
+            else:
+                assert a["kind"] == "gqa" and "window" not in a
+            assert _ergo_role(kind, "qkv_proj")["n"] == (64 + 2 * 8) * 128
+            assert _ergo_role(kind, "qk_norm_rope")["bytes_per_token"] == 2 * (64 + 8) * 128 * 2
+            assert kind["edges"] == [[i, i + 1] for i in range(len(kind["nodes"]) - 1)]
+        dense = kinds["swa_dense"]
+        assert (_ergo_role(dense, "mlp_up")["n"], _ergo_role(dense, "mlp_down")["k"]) == (32768, 32768)
+        assert not [n for n in dense["nodes"] if n["op"] == "GroupedGEMM"]
+        # The fp32 residual boundaries: 2 B branch + 4 B read + 4 B write + 2 B next input, and the
+        # MoE layer's post-FFN boundary also reads the shared expert's output.
+        assert _ergo_role(dense, "post_ffn_norm")["bytes_per_token"] == 12 * 8192
+        assert _ergo_role(kinds["swa_moe"], "post_ffn_norm")["bytes_per_token"] == 14 * 8192
+        # The table every local layer shares, fp32, once; the embedding is fp32 too.
+        emb = {n["role"]: n for n in g["embedding"]}
+        assert emb["rope_cos_sin_cache"] == {"op": "Gather", "role": "rope_cos_sin_cache",
+                                             "rows": 1048576, "row_bytes": 128 * 4,
+                                             "resident_only": True}
+        assert emb["embed_tokens"]["row_bytes"] == 8192 * 4
+        # The head is the bf16 lm_head alone: the last layer's boundary applies the final norm.
+        assert g["head"] == [{"op": "GEMM", "role": "lm_head", "n": 262144, "k": 8192,
+                              "weight_dtype": "bf16"}]
+
+
+def test_ergo_routed_experts_are_ungated_and_only_they_are_quantized(tmp_path):
+    """256 routed experts at top 8, moe_intermediate_size 4096, ungated (relu2_no_mul,
+    vllm/models/ergo/nvidia/moe.py:155@3b3ffc97), MXFP4 in Amazon-FMR/Ergo, MXFP8 (E4M3 with a U8
+    scale per 32) in Ergo-mxfp8 and bf16 in Ergo-bf16; one ungated shared expert of 8192; a bf16
+    router of 256 rows; every other weight bf16 in every checkpoint."""
+    want = {"ergo": ("mxfp4", None), "ergo-mxfp8": ("fp8", {"elements": 32, "bytes": 1}),
+            "ergo-bf16": (None, None)}
+    for name, (width, scale) in want.items():
+      for g in _ergo_graphs(tmp_path, name):
+        assert g["global"]["weight_dtype"] == "bf16" and "weight_scale" not in g["global"]
+        for kid in ("swa_moe", "full_moe"):
+            kind = _ergo_kinds(g)[kid]
+            ex = _ergo_role(kind, "experts")
+            assert (ex["op"], ex["shared"], ex["n"], ex["k"], ex["experts"], ex["top_k"]) == \
+                ("GroupedGEMM", False, 4096, 8192, 256, 8)
+            assert ex["ungated"] is True
+            assert ex.get("weight_dtype") == width and ex.get("weight_scale") == scale
+            assert (_ergo_role(kind, "shared_up")["n"], _ergo_role(kind, "shared_down")["k"]) == (8192, 8192)
+            assert "shared_gate_up" not in {n.get("role") for n in kind["nodes"]}
+            router = _ergo_role(kind, "router")
+            assert (router["n"], router["k"], router["weight_dtype"]) == (256, 8192, "bf16")
+            for n in kind["nodes"]:
+                if n["op"] == "GEMM":
+                    assert n.get("weight_dtype", "bf16") == "bf16", (name, n["role"])
+            assert _ergo_role(kind, "moe_route_rows")["bytes_per_token"] == (8 + 1) * 8192 * 2
+            assert _ergo_role(kind, "post_expert_norm")["bytes_per_token"] == (8 + 1) * 8192 * 2
+            assert _ergo_role(kind, "expert_output_norm_scale")["row_bytes"] == 8192 * 4
+
+
+def _ergo_params(g: dict) -> collections.Counter:
+    """Stored parameters of the stack and head by dtype, two matrices an ungated expert."""
+    kinds = _ergo_kinds(g)
+    out = collections.Counter()
+    for kid in layer_sequence(g["stack"]):
+        for n in kinds[kid]["nodes"]:
+            dt = n.get("weight_dtype", g["global"]["weight_dtype"])
+            if n["op"] == "GEMM":
+                out[dt] += n["n"] * n["k"]
+            elif n["op"] == "GroupedGEMM":
+                out[dt] += n["experts"] * (2 if n.get("ungated") else 3) * n["n"] * n["k"]
+            elif n["op"] == "Gather":
+                out["fp32"] += n["rows"] * n["row_bytes"] // 4
+    for n in g["head"]:
+        out[n.get("weight_dtype", g["global"]["weight_dtype"])] += n["n"] * n["k"]
+    emb = {n["role"]: n for n in g["embedding"]}["embed_tokens"]
+    out["fp32"] += emb["rows"] * emb["row_bytes"] // 4
+    return out
+
+
+def test_ergo_weights_equal_the_checkpoints_safetensors_counts(tmp_path):
+    """The provider's API record of each pinned revision counts the safetensors parameters by
+    dtype. Ergo-mxfp8: F8_E4M3 1,082,331,758,592 (the routed experts, two matrices each: three
+    would be 1.62e12), U8 33,822,867,456 (one scale in 32), BF16 20,935,868,416 (attention, the
+    dense MLP, the shared experts, the routers and lm_head), F32 2,283,306,752 (the embedding and
+    the per-expert norm scales the graph states, plus 3,702,528 norm, residual and bias vectors it
+    does not). Ergo-bf16 holds the experts in BF16: 1,103,267,627,008."""
+    vectors = 64 * 6 * 8192 + 64 * 2 * 128 + 63 * (256 + 8192) + 8192
+    assert vectors == 3_702_528
+    for g in _ergo_graphs(tmp_path, "ergo-mxfp8"):
+        m = _ergo_params(g)
+        assert m["fp8"] == 1_082_331_758_592
+        scale = _ergo_role(_ergo_kinds(g)["swa_moe"], "experts")["weight_scale"]
+        assert m["fp8"] * scale["bytes"] // scale["elements"] == 33_822_867_456
+        assert m["bf16"] == 20_935_868_416
+        assert m["fp32"] + vectors == 2_283_306_752
+    for g in _ergo_graphs(tmp_path, "ergo-bf16"):
+        b = _ergo_params(g)
+        assert b["bf16"] == 1_103_267_627_008 and b["fp32"] + vectors == 2_283_306_752
+    for g in _ergo_graphs(tmp_path, "ergo"):
+        assert _ergo_params(g)["mxfp4"] == 1_082_331_758_592
+
+
+def test_ergo_dspark_drafts_a_block_of_8_from_target_layers_2_17_32_47_62(tmp_path):
+    """Ergo-dspark: five causal sliding-window GQA layers (window 32768) drafting block_size 8
+    positions in one pass. dflash_config.target_layer_ids [1, 16, 31, 46, 61] are captured one
+    later (eagle3_utils.py:57-60@3b3ffc97), and the fc reads five hidden-wide bf16 states. It
+    ships no lm_head and no embedding: 3,238,110,721 parameters, which the graph's weights
+    match once its norms and confidence head are added and the context K/V copy is left out."""
+    raw = _ergo_dspark_cfg()
+    assert raw["dflash_config"]["target_layer_ids"] == [1, 16, 31, 46, 61]
+    for g in _ergo_graphs(tmp_path, "ergo-dspark"):
+        _check_ergo_dspark(g, raw)
+
+
+def _check_ergo_dspark(g: dict, raw: dict) -> None:
+    sp = g["speculator"]
+    assert sp["aux_hidden_state_layers"] == [2, 17, 32, 47, 62]
+    assert "aux_hidden_state_bytes_per_token" not in sp
+    assert (sp["method"], sp["num_spec_tokens"], sp["drafting"]) == ("dspark", 8, "parallel_block")
+    assert sp["shares_target_head"] is True
+    assert sp["stack"] == {"pattern": ["dspark_layer"], "repeat": 5}
+    kinds = _ergo_kinds(g)
+    layer, context = kinds["dspark_layer"], kinds["dspark_context"]
+    attn = [n for n in layer["nodes"] if n["op"] == "Attention"][0]
+    assert (attn["kind"], attn["window"], attn["n_q"], attn["n_kv"], attn["d_h"]) == ("swa", 32768, 64, 8, 128)
+    assert _ergo_role(layer, "mlp_gate_up")["n"] == 2 * 16384
+    assert _ergo_role(context, "dspark_fc")["k"] == 5 * 8192
+    assert _ergo_role(context, "dspark_context_kv")["n"] == 5 * 2 * 8 * 128
+    seq = {n["role"]: n for n in sp["sequential_head"]}
+    assert (seq["markov_w1"]["rows"], seq["markov_w1"]["row_bytes"]) == (262144, 256 * 2)
+    assert (seq["markov_w2"]["n"], seq["markov_w2"]["k"]) == (262144, 256)
+    own = 5 * sum(n["n"] * n["k"] for n in layer["nodes"] if n["op"] == "GEMM")
+    own += _ergo_role(context, "dspark_fc")["n"] * _ergo_role(context, "dspark_fc")["k"]
+    own += 262144 * 256 * 2
+    norms, confidence = 5 * (2 * 8192 + 2 * 128) + 2 * 8192, (8192 + 256) + 1
+    assert own + norms + confidence == 3_238_110_721
+    # Its hidden width and target depth are its targets'.
+    for t in ERGO_TARGETS:
+        assert graph_of(MODELS / t)["global"]["hidden_size"] == g["global"]["hidden_size"]
+        assert len(layer_sequence(graph_of(MODELS / t)["stack"])) == raw["num_target_layers"]
+
+
+def test_ergo_dspark_and_its_targets_name_each_other():
+    d = yaml.safe_load((ERGO_DSPARK / "model.yaml").read_text())
+    assert d["targets"] == list(ERGO_TARGETS)
+    for t in ERGO_TARGETS:
+        card = yaml.safe_load((MODELS / t / "model.yaml").read_text())
+        assert card["drafters"] == ["ergo-dspark"]
+        assert card["licence"]["id"] == d["licence"]["id"] == "LicenseRef-amazon-ergo-open-weight-license"
+        assert card["source"]["revision"] in card["licence"]["evidence"]
+        assert "speculator" not in graph_of(MODELS / t)
+
+
+@pytest.mark.parametrize("edit, match", [
+    ({"num_experts": 0}, "dense Ergo"),
+    ({"moe_expert_output_rms_norm": False}, "moe_expert_output_rms_norm"),
+    ({"moe_latent_size": 1024}, "moe_latent_size"),
+    ({"moe_routing_method": "softmax_topk"}, "moe_routing_method"),
+    ({"tie_word_embeddings": True}, "tie_word_embeddings"),
+    ({"use_qk_norm": True}, "does not read"),
+    ({"quantization_config": {"quant_method": "fp8", "weight_block_size": [128, 128]}}, "quant_method"),
+    ({"quantization_config": {"quant_method": "mxfp4", "modules_to_not_convert": ["lm_head"]}}, "ignore list"),
+    ({"quantization_config": {"quant_method": "mxfp8", "weight_block_size": [1, 16]}}, "1 x 32"),
+])
+def test_ergo_refuses_a_config_it_would_misprice(tmp_path, edit, match):
+    with pytest.raises(Exception, match=match):
+        _derive_raw(_ergo_cfg(**edit), tmp_path, "ergo")
+
+
+@pytest.mark.parametrize("edit, match", [
+    ({"model_type": "deepseek_v4"}, "model_type"),
+    ({"dflash__causal": False}, "does not read"),
+    ({"dflash__attention_mode": "mla"}, "attention_mode"),
+    ({"dflash__markov_head_type": "rnn"}, "markov_head_type"),
+    ({"is_causal": False}, "is_causal"),
+    ({"layer_types": ["full_attention"] * 5}, "layer_types"),
+    ({"draft_vocab_size": 32000}, "draft_vocab_size"),
+    ({"dflash__target_layer_ids": [1, 16, 31, 46, 70]}, "reach past"),
+])
+def test_ergo_dspark_refuses_a_config_it_would_misprice(tmp_path, edit, match):
+    with pytest.raises(Exception, match=match):
+        _derive_raw(_ergo_dspark_cfg(**edit), tmp_path, "ergo-dspark")
