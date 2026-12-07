@@ -106,3 +106,30 @@ func TestDecodeContextBesideUnvalidatedGroupsAndSpeculationIsRefused(t *testing.
 		t.Errorf("dcp 2 with no speculation was refused by the speculation rule:\n%s", p.Error())
 	}
 }
+
+// With a prefill-context width the GQA head rule reads dcp // pcp, and does not apply when dcp does
+// not exceed pcp (ModelConfig.verify_with_parallel_config, vllm/config/model.py:1714-1786@3b3ffc97).
+func TestTheGQAHeadRuleReadsThePrefillContextWidth(t *testing.T) {
+	graph := func(q, kv int) *model.Graph {
+		g := moe224Graph()
+		g.LayerKinds[0].Nodes[0].NumQHeads, g.LayerKinds[0].Nodes[0].NumKVHeads = q, kv
+		return g
+	}
+	for _, c := range []struct {
+		tp, pcp, dcp, q, kv int
+		refused             bool
+	}{
+		{8, 2, 2, 32, 8, false},  // dcp not above pcp: no rule
+		{8, 2, 4, 32, 8, true},   // tp not above the KV heads
+		{16, 2, 4, 32, 4, false}, // dcp // pcp 2 of 4 replicas, 8 queries a KV head
+		{16, 2, 6, 32, 4, true},  // dcp not divisible by pcp
+		{16, 2, 12, 32, 4, true}, // dcp // pcp 6 above 4 replicas
+		{16, 2, 4, 12, 4, true},  // 3 queries a KV head do not divide by dcp // pcp 2
+		{16, 1, 2, 12, 4, true},  // without pcp: 3 queries a KV head do not divide by dcp 2
+	} {
+		p := run(t, dep(colocated(deployment.Parallelism{TP: c.tp, PP: 1, DP: 1, PCP: c.pcp, DCP: c.dcp}, engineconfig.Engine{})), graph(c.q, c.kv))
+		if got := fired(p, "dcp-gqa-heads"); got != c.refused {
+			t.Errorf("%+v: dcp-gqa-heads fired %v, vLLM refuses %v", c, got, c.refused)
+		}
+	}
+}

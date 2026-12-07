@@ -540,34 +540,44 @@ func ruleList(p *pack.Pack) []pack.Rule {
 		},
 		{
 			Name: "dcp-gqa-heads",
-			Because: "for a model whose attention is not latent, decode-context parallelism needs the tensor width to exceed the " +
-				"model's KV heads, the decode-context width not to exceed the tensor width over the KV heads, and the query heads " +
-				"per KV head to divide by it; the engine refuses a layout that breaks any at startup " +
-				"(ModelConfig.verify_with_parallel_config, vllm/config/model.py:1669-1698@0fda86a35419)",
+			Because: "for a model whose attention is not latent, a decode-context width above the prefill-context width needs " +
+				"dcp to divide by pcp, the tensor width to exceed the model's KV heads, dcp // pcp not to exceed the tensor " +
+				"width over the KV heads, and the query heads per KV head to divide by dcp // pcp; the engine refuses a layout " +
+				"that breaks any at startup (ModelConfig.verify_with_parallel_config, vllm/config/model.py:1714-1786@3b3ffc97; " +
+				"no model of the release declares supports_multi_kv_head_dcp, so no DCP group spans KV heads)",
 			Check: func(in pack.Input, out *validate.Problems) {
 				q, kv, ok := nonLatentHeads(in)
 				if !ok {
 					return
 				}
 				forEachPool(in, func(at string, pool engineconfig.Pool) {
-					tp, dcp := pool.Parallel.TP, pool.Parallel.DCP
-					if dcp <= 1 || tp < 1 {
+					tp, pcp, dcp := pool.Parallel.TP, max(pool.Parallel.PCP, 1), max(pool.Parallel.DCP, 1)
+					if dcp <= pcp || tp < 1 {
 						return
 					}
+					dcpOverTP, replicas := dcp/pcp, tp/kv
 					switch {
+					case dcp%pcp != 0:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: dcp_size=%d must be divisible by pcp_size=%d when dcp_size > pcp_size; engine %s "+
+								"refuses it at startup", at, dcp, pcp, Version)
 					case tp <= kv:
 						out.RuleErrorf("dcp-gqa-heads",
 							"%s.parallel: decode context parallelism for GQA/MQA requires tp (%d) to be greater than the model's "+
-								"total number of KV heads (%d); engine %s refuses it at startup: increase tp or set dcp to 1",
-							at, tp, kv, Version)
-					case dcp > tp/kv:
+								"total number of KV heads (%d) when dcp (%d) > pcp (%d); engine %s refuses it at startup: increase "+
+								"tp or reduce dcp", at, tp, kv, dcp, pcp, Version)
+					case dcpOverTP > replicas:
 						out.RuleErrorf("dcp-gqa-heads",
-							"%s.parallel: dcp (%d) exceeds the maximum supported value (%d) for tp (%d) and %d model KV heads; "+
-								"engine %s refuses it at startup", at, dcp, tp/kv, tp, kv, Version)
-					case (q/kv)%dcp != 0:
+							"%s.parallel: dcp (%d) exceeds the maximum supported value (%d) for tp (%d), pcp (%d) and %d model "+
+								"KV heads; engine %s refuses it at startup", at, dcp, replicas*pcp, tp, pcp, kv, Version)
+					case (q/kv)%dcpOverTP != 0 && pcp == 1:
 						out.RuleErrorf("dcp-gqa-heads",
 							"%s.parallel: the model's number of query heads per KV head (%d) must be divisible by dcp (%d) for GQA/MQA; "+
 								"engine %s refuses it at startup", at, q/kv, dcp, Version)
+					case (q/kv)%dcpOverTP != 0:
+						out.RuleErrorf("dcp-gqa-heads",
+							"%s.parallel: the model's number of query heads per KV head (%d) must be divisible by dcp_size // "+
+								"pcp_size (%d) for GQA/MQA; engine %s refuses it at startup", at, q/kv, dcpOverTP, Version)
 					}
 				})
 			},
