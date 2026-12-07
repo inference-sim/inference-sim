@@ -148,6 +148,9 @@ func decodeConfig(node yaml.Node) (Config, error) {
 	if node.Kind == 0 {
 		return c, fmt.Errorf("vllm: the engine block is empty")
 	}
+	if err := checkStatedParallelDrafting(node); err != nil {
+		return c, err
+	}
 	// The block is written in vLLM's own setting names (blis-vllm#93); Config decodes the Go-shaped
 	// block, with the factory's own extras beside it.
 	inner, err := engineconfig.FromVLLM(&node)
@@ -165,6 +168,35 @@ func decodeConfig(node yaml.Node) (Config, error) {
 	}
 	c.statedZero = statedZeroFields(node)
 	return c, nil
+}
+
+// checkStatedParallelDrafting refuses speculative_config.parallel_drafting true for a method whose
+// speculator does not draft in parallel (draft_model, eagle3, ...) with vLLM's own message
+// (SpeculativeConfig.__post_init__, vllm/config/speculative.py:2026-2029@3b3ffc97; sched.CheckParallelDrafting).
+// vLLM checks it before any other refusal this factory makes for the method. Any other stated
+// parallel_drafting stays an unknown key of the engine block (not modelled, #2487): at the pin it
+// has no effect, the methods that support it always draft in parallel (:2030-2034@3b3ffc97).
+func checkStatedParallelDrafting(node yaml.Node) error {
+	if node.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value != "speculative_config" || node.Content[i+1].Kind != yaml.MappingNode {
+			continue
+		}
+		var sc struct {
+			Method           string `yaml:"method"`
+			ParallelDrafting *bool  `yaml:"parallel_drafting"`
+		}
+		if err := node.Content[i+1].Decode(&sc); err != nil || sc.ParallelDrafting == nil {
+			return nil // the strict decoder reports a malformed block
+		}
+		if err := sched.CheckParallelDrafting(sched.SpecOptions{Method: sc.Method,
+			ParallelDrafting: *sc.ParallelDrafting}); err != nil {
+			return fmt.Errorf("vllm: speculative_config: %w (vllm/config/speculative.py:2026-2029@3b3ffc97)", err)
+		}
+	}
+	return nil
 }
 
 // statedZeroFields lists the scheduler fields a block states as 0, which the decoded integer
