@@ -856,6 +856,16 @@
     status: new
   - repo: inference-sim
     check: >-
+      Engine agreement: for every catalog model on every engine, over seeded all-pairs covering
+      arrays of chip, layout and every option that decides start-up (the engine's own choice lists at
+      the pin), BLIS starts exactly the scenarios the pinned engine's start-up accepts, and refuses
+      the others with the engine's cause. The engine's verdicts are recorded at the pinned commit;
+      every disagreement is listed by case and the list only shrinks
+    runs: pull_request
+    status: ci
+    test: 'cmd: TestEngineAgreement'
+  - repo: inference-sim
+    check: >-
       A synthetic model of a family the catalog holds, added as catalog data only, runs on an engine
       exactly when its family runs there (T-M1)
     runs: pull_request
