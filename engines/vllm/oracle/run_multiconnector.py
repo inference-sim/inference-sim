@@ -226,7 +226,7 @@ class Harness:
         record.update(kv_state(self.scheduler))
         record.update(connector_state_of(self.scheduler))
         off = record["offload"]
-        off["jobs"] = sorted(self.cs._jobs)
+        off["jobs"] = sorted(self.cs._job_statuses)
         off["pending_push"] = self.cs.has_pending_push_work()
         off["cpu"] = cpu_state(self.cs.manager)
         record["pending_push"] = self.multi.has_pending_push_work()
@@ -266,7 +266,6 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
     import run_offloading as off  # noqa: E402
-    from run_scheduler import v2_runner_env  # noqa: E402
 
     with open(scenario_path) as f:
         sc = json.load(f)
@@ -286,26 +285,22 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     groups = cfg.get("kv_groups")
     if groups and len(groups) > 1 and any(r.get("invalid_blocks") for r in sc["requests"]):
         sys.exit(f"{scenario_path}: invalid_blocks beside several KV cache groups: NIXL's worker reports no "
-                 "block-level failure under HMA (nixl/base_worker.py:3248-3252@4ba787ec)")
+                 "block-level failure under HMA (nixl/base_worker.py:640-647@3b3ffc97)")
     spec = cfg.get("speculative")
     async_sched = bool(cfg.get("async_scheduling", False))
     if int(cfg.get("pipeline_parallel_size", 1)) > 1:
-        sys.exit(f"{scenario_path}: pipeline_parallel_size > 1 is not run beside the NIXL child "
-                 "(nixl/base_worker.py:868-890@4ba787ec)")
-    v2 = bool(cfg.get("use_v2_model_runner", False)) or (bool(spec) and spec["method"] == "dspark")
+        sys.exit(f"{scenario_path}: pipeline_parallel_size > 1: this runner drives one stage beside the NIXL "
+                 "child (oracle/run_connector.py runs NIXL with PP)")
+    # A scenario's use_v2_model_runner selects nothing: the pin has one model runner (aac1b2a4f3
+    # "[Core] Remove Model Runner V1 (#63373)").
     from run_enginecore import set_async  # noqa: E402
 
-    restore_env = v2_runner_env(v2)
-    try:
-        vllm_config = off.build_config(cfg, model)
-        # The CPU platform turns async scheduling off (vllm/platforms/cpu.py:329-331); tier 3's
-        # set_async sets the scenario's value back and returns vLLM's own max_concurrent_batches,
-        # before the Scheduler reads both (defer_block_free, scheduler.py:184-192).
-        batch_queue_size = set_async(vllm_config, async_sched, v2) if async_sched else 1
-        scheduler = helpers.create_scheduler(vllm_config, num_blocks=cfg["num_blocks"],
-                                             kv_cache_config=off.kv_cache_config(cfg, vllm_config))
-    finally:
-        restore_env()
+    vllm_config = off.build_config(cfg, model)
+    # The CPU platform turns async scheduling off (vllm/platforms/cpu.py:358-360@3b3ffc97); tier 3's
+    # set_async sets the scenario's value back and returns vLLM's own max_concurrent_batches,
+    # before the Scheduler reads both (defer_block_free, scheduler.py:188-220@3b3ffc97).
+    batch_queue_size = set_async(vllm_config, async_sched) if async_sched else 1
+    scheduler = off.create_scheduler(helpers, cfg, vllm_config)
     assert scheduler.max_model_len == cfg["max_model_len"]
     assert type(scheduler.connector).__name__ == "MultiConnector"
 
@@ -393,7 +388,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             scheduler.finish_requests(aborts, RequestStatus.FINISHED_ABORTED)
         record["aborted"] = aborts
         mro = ModelRunnerOutput(
-            req_ids=req_ids, req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
+            req_ids=req_ids,
             sampled_token_ids=sampled, logprobs=None, prompt_logprobs_dict={}, pooler_output=[],
             kv_connector_output=kv_out)
         engine_outputs = scheduler.update_from_output(out, mro)
