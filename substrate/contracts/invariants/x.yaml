@@ -874,7 +874,7 @@
     status: new
   - repo: inference-sim
     check: >-
-      Engine agreement (SGLang; vLLM's verdicts are not recorded yet): for every catalog model, over
+      Engine agreement (SGLang and vLLM): for every catalog model, over
       seeded all-pairs covering arrays of chip, layout and every option that decides start-up (the
       engine's own choice lists at the pin), BLIS never starts what the pinned engine's start-up
       refuses, and the cases it disagrees on are a ratchet of named causes with counts that only fall

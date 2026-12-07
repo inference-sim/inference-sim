@@ -32,7 +32,7 @@
     known_bad: 'contracts/spec/coefficient: TestRationaleRequiredForEveryMethodButMeasured'
   - repo: inference-sim
     check: >-
-      Every coefficient a price uses, on every catalog model and chip SGLang starts, has one method
+      Every coefficient a price uses, on every catalog model and chip an engine starts, has one method
       of §9.2, and the method mix is reported (T-M3)
     runs: pull_request
     status: ci
