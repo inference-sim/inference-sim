@@ -168,7 +168,7 @@
   }
  ],
  "provenance": {
-  "blis_vllm_commit": "6d343ed039d4ffbe212a5d823745e623f16b0cd5",
+  "blis_vllm_commit": "b04c6dea6e02ed917c8bdf4df0aeb2dcf192c4ec",
   "kind": "direct",
   "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
   "mock_version": "gpu-mock/15+e58bd69faafe",
@@ -216,7 +216,7 @@
    "oracle/kv_interfaces.py": "62308b3fc498e6ebf3d94b9ad656a00512c9da2161c6f0462137664224893999",
    "oracle/mocks.json": "6cfbdd50a5b51e07e514075ee12a897572475c2769ebdaac6ed3c8a99d076e7e",
    "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
-   "oracle/run_scheduler.py": "258528dbe19346b92bee371784fcae5ddb96e86ce70b46f76e3638ff212d3dd0",
+   "oracle/run_scheduler.py": "911288871554a5eef56cee71a36d4179dfc3aa1018074f47a1304a3207623107",
    "oracle/run_tiering.py": "2a656e97aa2a3c4f0e9cfcaf4dd1a531cbca9a8b7dfa4bd1dac5f0f9c7aa6a7f",
    "oracle/scenarios/tiering/p2p-abort-ack-timeout.json": "3986bdabcbdf3303e102d25907d27492d08fa58571a0c72ba7d6f57128577f33"
   },

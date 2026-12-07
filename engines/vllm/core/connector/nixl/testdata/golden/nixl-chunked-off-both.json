@@ -22,7 +22,7 @@
   }
  },
  "provenance": {
-  "blis_vllm_commit": "6d343ed039d4ffbe212a5d823745e623f16b0cd5",
+  "blis_vllm_commit": "b04c6dea6e02ed917c8bdf4df0aeb2dcf192c4ec",
   "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
   "mock_version": "gpu-mock/15+e58bd69faafe",
   "mocks": [
@@ -66,7 +66,7 @@
    "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
    "oracle/run_connector.py": "5f2cb4e85a8edb2f4cc19ff3a42d7bbe6880c489af124f96e30a14cb6f787501",
    "oracle/run_enginecore.py": "a2ca4d1abf0988fa9834c05b28de543c941d5e083f2a791d8d4c7058e72a431d",
-   "oracle/run_scheduler.py": "258528dbe19346b92bee371784fcae5ddb96e86ce70b46f76e3638ff212d3dd0",
+   "oracle/run_scheduler.py": "911288871554a5eef56cee71a36d4179dfc3aa1018074f47a1304a3207623107",
    "oracle/scenarios/connector/nixl-chunked-off-both.json": "0195bb408e45a2eb94f33fe2015daedbf2738d0b3e7623e4e13112b0d4d9a54b"
   },
   "platform": "linux-x86_64",
