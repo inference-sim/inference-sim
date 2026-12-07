@@ -185,6 +185,8 @@ var drafterArchitectures = map[string]bool{"LlamaForCausalLMEagle3": true}
 var collectiveEmit = map[string]emitCondition{
 	"layer|false|false|AllReduce|attn_out":         "tensor_parallel",
 	"layer|false|false|AllReduce|mlp_out":          "tensor_parallel",
+	"layer|false|false|AllReduce|mixer_out":        "tensor_parallel",
+	"layer|false|false|AllGather|mtp_fc_out":       "tensor_parallel",
 	"layer|false|true|AllReduce|attn_out":          "tensor_parallel",
 	"layer|false|true|AllReduce|mlp_out":           "tensor_parallel_unless_sp_moe",
 	"layer|true|true|All2All|moe_dispatch_combine": "expert_parallel",

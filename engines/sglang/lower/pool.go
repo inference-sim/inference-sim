@@ -442,7 +442,11 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 		}
 		p.MoE.Experts, p.MoE.Routing = experts, routing
 		if experts == plan.ExpertsTriton {
-			note("moe_runner_backend", a.MoeRunnerBackend, tritonExpertsReason)
+			if routedExpertsDType(g) == model.DTypeBF16 {
+				note("moe_runner_backend", a.MoeRunnerBackend, tritonBF16ExpertsReason)
+			} else {
+				note("moe_runner_backend", a.MoeRunnerBackend, tritonExpertsReason)
+			}
 		}
 		if a.MoeRunnerBackend == "flashinfer_trtllm" {
 			if routedExpertsDType(g) == model.DTypeINT4 {
@@ -562,6 +566,16 @@ const tritonExpertsReason = "the routed experts run SGLang's Triton fused MoE (l
 	"applies to the chip the substrate prices the experts on the dense block-FP8 GEMM ramp; neither is a measurement of " +
 	"SGLang's kernel"
 
+// tritonBF16ExpertsReason is the substitution note for unquantized routed experts on SGLang's Triton fused MoE:
+// UnquantizedFusedMoEMethod runs fused_experts, the same fused_moe_kernel with no weight quantization
+// (create_moe_runner falls through to MoeRunnerBackend.TRITON, layers/quantization/unquant.py:1679-1702@c4af57ff). The registry measures that kernel's
+// grouped ramp only for FP8 weights, so the substrate prices bf16 routed experts on the bf16 GEMM ramp of their
+// weight format.
+const tritonBF16ExpertsReason = "the routed experts run SGLang's Triton fused MoE on unquantized bf16 weights " +
+	"(UnquantizedFusedMoEMethod, layers/quantization/unquant.py:1679-1702@c4af57ff); the registry measures that kernel's grouped ramp only " +
+	"for FP8 weights, so the substrate prices the experts on the bf16 GEMM ramp of their weight format, not a " +
+	"measurement of SGLang's kernel"
+
 // holdsEngineAttention is whether any node of the graph is an attention that holds the engine's KV cache.
 func holdsEngineAttention(g *model.Graph) bool {
 	holds := false
@@ -622,7 +636,13 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, no
 			}
 			return plan.KernelImpl{}, plan.RoutingSeparate, nil
 		}
-		if g.Global.WeightDType != model.DTypeFP8 {
+		// Block-FP8 experts run Fp8MoEMethod's Triton path and unquantized bf16 experts UnquantizedFusedMoEMethod's
+		// (MixtralForCausalLM and Qwen3MoeForCausalLM checkpoints are bf16 and name no runner, so auto is Triton
+		// on SM90, and on SM100 for Mixtral, which no model override names; the oracle's mixtral-* and qwen3moe-h200-*
+		// cases resolve moe_runner_backend auto).
+		switch routedExpertsDType(g) {
+		case model.DTypeFP8, model.DTypeBF16:
+		default:
 			return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend + " on " + string(g.Global.WeightDType) + " experts", Issue: issueLower}
 		}
 		return plan.ExpertsTriton, plan.RoutingSeparate, nil
@@ -646,7 +666,7 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, no
 			// forms; the substrate prices it from the routed experts' bf16 format and the grouped-GEMM
 			// ramp the registry holds for the chip. Only an architecture whose routing is stated below
 			// reaches it.
-			if g.Global.Architecture != "Qwen3_5MoeForConditionalGeneration" {
+			if a := g.Global.Architecture; a != "Qwen3_5MoeForConditionalGeneration" && a != "Qwen3MoeForCausalLM" {
 				return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_trtllm on " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
 			}
 		default:
@@ -668,6 +688,15 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, no
 			return plan.KernelImpl{}, plan.RoutingFused, nil
 		case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingSeparate, nil
+		case "Qwen3MoeForCausalLM":
+			// Qwen3MoeSparseMoeBlock builds TopK(top_k, renormalize=norm_topk_prob, use_grouped_topk=False) with a
+			// plain softmax and binds RoutingMethodType.Renormalize (models/qwen3_moe.py:255-268, 308-315@c4af57ff); it
+			// has no shared expert, so num_shared_topk_slots is 0, and the bypass test (_can_bypass_trtllm_routing,
+			// layers/moe/topk.py) holds iff renormalize is true. norm_topk_prob is getattr(config, "norm_topk_prob",
+			// True) (:255), false only for a GGUF checkpoint (:256-257), which no graph states. ASSUMED: the checkpoint
+			// does not set it false; the graph does not carry it (qwen3-30b-a3b's config.json states true). If it were
+			// false SGLang would select the experts in a launch of its own (RoutingSeparate).
+			return plan.KernelImpl{}, plan.RoutingFused, nil
 		case "Qwen3_5MoeForConditionalGeneration":
 			// Qwen2MoeSparseMoeBlock builds TopK(top_k, renormalize=norm_topk_prob) with a plain softmax
 			// (no grouped top-k, no correction bias) and binds RoutingMethodType.RenormalizeNaive
@@ -684,7 +713,7 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, no
 		}
 		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_trtllm on " + g.Global.Architecture +
 			" (whether SGLang bypasses its own top-k depends on the router's method, scoring and renormalisation, which the graph does not carry; " +
-			"a plain Renormalize softmax router, such as Qwen3 MoE's, bypasses it only when norm_topk_prob holds)", Issue: issueLower}
+			"a plain Renormalize softmax router, such as Qwen3-Next's, bypasses it only when norm_topk_prob holds)", Issue: issueLower}
 	}
 	return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend, Issue: issueLower}
 }

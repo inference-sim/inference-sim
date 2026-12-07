@@ -140,6 +140,15 @@ var archTable = map[string]archFacts{
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
 	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128}, nestedHidden: true,
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
+	// Dense Qwen3.5 (qwen3.8-27b): the same hybrid with a dense MLP; the oracle's model_facts (cases qwen35dense-*)
+	// read the vision tower as 24 layers of width 1152.
+	"Qwen3_5ForConditionalGeneration": {modelType: "qwen3_5", fp8Block: []int{128, 128}, nestedHidden: true,
+		multimodal: true, textModelType: "qwen3_5_text", visionLayers: 24, visionHidden: 1152},
+	// Mixtral and Qwen3 MoE: grouped-query attention over routed experts, bf16 checkpoints (the oracle's model_facts,
+	// cases mixtral-* and qwen3moe-*). Mixtral has no model override (arg_groups/model_overrides/ names none); Qwen3
+	// MoE takes the Qwen3 family's (model_overrides/qwen3_moe.py:32-43@c4af57ff).
+	"MixtralForCausalLM":  {modelType: "mixtral"},
+	"Qwen3MoeForCausalLM": {modelType: "qwen3_moe", fp8Block: []int{128, 128}},
 }
 
 // ModelFactsOf is the model as SGLang's resolution reads it, from the catalog graph. The graph
