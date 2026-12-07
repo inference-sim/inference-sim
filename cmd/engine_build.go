@@ -31,7 +31,6 @@ import (
 	vllmsched "github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 	corevllm "github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 	coreengine "github.com/inference-sim/inference-sim/engines/vllm/vllmengine"
-	simworkload "github.com/inference-sim/inference-sim/sim/workload"
 
 	"math"
 	"time"
@@ -2138,7 +2137,7 @@ func (v *vllmReplay) At(now int64) {
 func (v *vllmReplay) CanAdmit() bool                        { return v.r.CanAdmit() }
 func (v *vllmReplay) Decode(id string, committed int) error { return v.r.Decode(id, committed) }
 
-func (v *vllmReplay) Admit(id string, shape simworkload.AgentXPromptShape, out int, _ *simworkload.AgentXPrompt) (int, []int64, error) {
+func (v *vllmReplay) Admit(id string, shape workload.AgentXPromptShape, out int, _ *workload.AgentXPrompt) (int, []int64, error) {
 	c, err := v.r.Admit(id, shape.BlockKeys(v.r.HashBlockTokens(), v.r.Lookahead(), out), shape.Len())
 	if errors.Is(err, vllmsched.ErrNoRoom) {
 		err = errAgxNoRoom
@@ -2146,7 +2145,7 @@ func (v *vllmReplay) Admit(id string, shape simworkload.AgentXPromptShape, out i
 	return c, nil, err
 }
 
-func (v *vllmReplay) Finish(id string, shape simworkload.AgentXPromptShape, out int, _ []int64) error {
+func (v *vllmReplay) Finish(id string, shape workload.AgentXPromptShape, out int, _ []int64) error {
 	// The last sampled token is never computed: its KV is not written.
 	return v.r.Finish(id, shape.Len()+max(out-1, 0))
 }
