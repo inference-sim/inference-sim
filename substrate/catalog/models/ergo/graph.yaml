@@ -130,11 +130,6 @@ layer_kinds:
     n: 256
     k: 8192
     weight_dtype: bf16
-  - op: Gather
-    role: expert_output_norm_scale
-    rows: 256
-    row_bytes: 32768
-    resident_only: true
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -191,8 +186,6 @@ layer_kinds:
     - 15
   - - 15
     - 16
-  - - 16
-    - 17
 - id: full_moe
   nodes:
   - op: GEMM
@@ -239,11 +232,6 @@ layer_kinds:
     n: 256
     k: 8192
     weight_dtype: bf16
-  - op: Gather
-    role: expert_output_norm_scale
-    rows: 256
-    row_bytes: 32768
-    resident_only: true
   - op: GroupedGEMM
     shared: false
     role: experts
@@ -300,8 +288,6 @@ layer_kinds:
     - 15
   - - 15
     - 16
-  - - 16
-    - 17
 stack:
   prologue:
   - swa_dense
@@ -329,6 +315,11 @@ embedding:
 - op: Elementwise
   role: input_norm
   bytes_per_token: 49152
+- op: Gather
+  role: expert_output_norm_scale
+  rows: 16128
+  row_bytes: 32768
+  resident_only: true
 - op: Gather
   role: rope_cos_sin_cache
   rows: 1048576

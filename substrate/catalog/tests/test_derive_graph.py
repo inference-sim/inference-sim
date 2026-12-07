@@ -11844,7 +11844,9 @@ def test_ergo_routed_experts_are_ungated_and_only_they_are_quantized(tmp_path):
                     assert n.get("weight_dtype", "bf16") == "bf16", (name, n["role"])
             assert _ergo_role(kind, "moe_route_rows")["bytes_per_token"] == (8 + 1) * 8192 * 2
             assert _ergo_role(kind, "post_expert_norm")["bytes_per_token"] == (8 + 1) * 8192 * 2
-            assert _ergo_role(kind, "expert_output_norm_scale")["row_bytes"] == 8192 * 4
+        scale_table = {n["role"]: n for n in g["embedding"]}["expert_output_norm_scale"]
+        assert (scale_table["rows"], scale_table["row_bytes"], scale_table["resident_only"]) == \
+            (63 * 256, 8192 * 4, True)
 
 
 def _ergo_params(g: dict) -> collections.Counter:
@@ -11858,12 +11860,11 @@ def _ergo_params(g: dict) -> collections.Counter:
                 out[dt] += n["n"] * n["k"]
             elif n["op"] == "GroupedGEMM":
                 out[dt] += n["experts"] * (2 if n.get("ungated") else 3) * n["n"] * n["k"]
-            elif n["op"] == "Gather":
-                out["fp32"] += n["rows"] * n["row_bytes"] // 4
     for n in g["head"]:
         out[n.get("weight_dtype", g["global"]["weight_dtype"])] += n["n"] * n["k"]
-    emb = {n["role"]: n for n in g["embedding"]}["embed_tokens"]
-    out["fp32"] += emb["rows"] * emb["row_bytes"] // 4
+    emb = {n["role"]: n for n in g["embedding"]}
+    for role in ("embed_tokens", "expert_output_norm_scale"):
+        out["fp32"] += emb[role]["rows"] * emb[role]["row_bytes"] // 4
     return out
 
 

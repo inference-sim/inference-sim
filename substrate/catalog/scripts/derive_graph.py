@@ -9687,8 +9687,10 @@ def handler_ergo(cfg, raw, model):
         charges every rank all top_k rows; no node scales its bytes by the expert-parallel
         width (as for Muse Spark).
       * expert_output_norm_scale, one fp32 hidden-wide row per local expert slot
-        (moe.py:195-211), is stated as a replicated resident table: 8 MiB a layer at 256 x
-        8192. Under EP a rank holds only its local experts' rows; the Gather cannot state a
+        (moe.py:195-211), is stated as one replicated resident table in the embedding section
+        (8 MiB a layer at 256 x 8192, 504 MiB over 63 layers): a layer-kind node must launch work,
+        and this table launches none. Under PP every stage would hold its own layers' rows, and
+        the table is not split by stage. Under EP a rank holds only its local experts' rows; the Gather cannot state a
         division by the expert-parallel width, so it overstates them there.
       * The finalize's per-route read of those scale rows, the residual coefficients, the
         router bias and the norm weights are vectors no node states.
@@ -9804,8 +9806,6 @@ def handler_ergo(cfg, raw, model):
             # (reduce_results = not tp_experts, moe.py:222-229).
             collective("AllReduce", "shared_out"),
             at_base(gemm("router", experts, hidden)),
-            {"op": "Gather", "role": "expert_output_norm_scale", "rows": experts,
-             "row_bytes": hidden * fp32, "resident_only": True},
             experts_node,
             collective("All2All", "moe_dispatch_combine"),
             # TP-sharded experts: the top_k partial route rows and the shared expert's partial
@@ -9841,6 +9841,12 @@ def handler_ergo(cfg, raw, model):
         # embedding, write the bf16 projection input (model.py:153-154).
         traffic("input_norm", hidden * fp32 + hidden * act),
     ]
+    # expert_output_norm_scale, one fp32 hidden-wide row per expert slot of every MoE layer
+    # (moe.py:195-211), read inside the finalize kernel: resident only, and stated once here
+    # for all MoE layers, because a layer-kind node must launch work of its own.
+    embedding.append({"op": "Gather", "role": "expert_output_norm_scale",
+                      "rows": (layers - dense_blocks) * experts, "row_bytes": hidden * fp32,
+                      "resident_only": True})
     if any(k["id"].startswith("swa") for k in kinds):
         # The one RoPE table every local layer shares: get_rope caches by its arguments
         # (_ROPE_DICT, rotary_embedding/__init__.py:27, 70-71), and Ergo asks for fp32 cos/sin
