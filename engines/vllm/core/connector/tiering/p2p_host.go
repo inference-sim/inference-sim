@@ -125,7 +125,7 @@ func (n *P2PNetwork) RunAll() {
 }
 
 // Control is the control transport of the instance bound at local ("host:port"): ZmqTransport
-// (control/zmq.py:160-403@0fda86a3) over the network's sockets. It binds the instance's ROUTER.
+// (control/zmq.py:160-407@3b3ffc97) over the network's sockets. It binds the instance's ROUTER.
 func (n *P2PNetwork) Control(local string) P2PControl {
 	if n.routers[local] != nil {
 		panic(fmt.Sprintf("tiering: address %s already in use", local))

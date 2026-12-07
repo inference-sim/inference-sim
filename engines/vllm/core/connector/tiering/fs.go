@@ -19,7 +19,7 @@ import (
 
 // FileStore is the file system a tier's root_dir names: the set of block files present. Two
 // instances whose fs tiers name the same root_dir on a shared file system share one FileStore,
-// which is how vLLM shares KV between them (FileSystemTierManager, fs/manager.py:96-104@4ba787ec).
+// which is how vLLM shares KV between them (FileSystemTierManager, fs/manager.py:72-80@3b3ffc97).
 type FileStore interface {
 	Exists(path string) bool
 	// Publish puts a block file in place (os.replace of the written temp file, io.py:124-132).

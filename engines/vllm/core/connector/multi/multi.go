@@ -6,7 +6,7 @@
 // (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py:142@3b3ffc97): an ordered list
 // of child connectors behind the one Connector the scheduler calls. Each hook goes to every child
 // in order; the one choice the wrapper makes is which child loads a request's KV: the first, in
-// the configured order, that reports matched tokens (get_num_new_matched_tokens, :505-527). It
+// the configured order, that reports matched tokens (get_num_new_matched_tokens, :527-549). It
 // saves to all of them. The worker side, which moves the bytes, is the transport.
 //
 // It composes the scheduler sides this repository models, NIXL (core/connector/nixl) and the
@@ -26,7 +26,7 @@ type Child struct {
 	Conn sched.Connector
 	// Producer is whether the child's own kv_role is a producer role (KVTransferConfig.is_kv_producer
 	// of the child's config, multi_connector.py:181-197@3b3ffc97): the default of requires_kv_delivery
-	// for a child that does not state it (base.py:196-206@5df63a72).
+	// for a child that does not state it (base.py:227-237@3b3ffc97).
 	Producer bool
 }
 
@@ -64,7 +64,7 @@ type Connector struct {
 func New(children []Child) (*Connector, error) {
 	if len(children) == 0 {
 		return nil, fmt.Errorf("multi: MultiConnector needs at least one child connector " +
-			"(kv_connector_extra_config connectors, multi_connector.py:285-308@0fda86a3)")
+			"(kv_connector_extra_config connectors, multi_connector.py:308-330@3b3ffc97)")
 	}
 	c := &Connector{children: append([]Child(nil), children...), chosen: map[string]int{}, hma: true,
 		caps: sched.Capabilities{HybridGroups: true, Drafters: true, ConcurrentBatches: true, PackedGroups: true,

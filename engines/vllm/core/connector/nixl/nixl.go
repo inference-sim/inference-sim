@@ -6,7 +6,7 @@
 
 // Package nixl is the scheduler side of vLLM's NIXL connector in its pull mode
 // (NixlConnector = NixlPullConnector, vllm/distributed/kv_transfer/kv_connector/factory.py:
-// 183-195@0fda86a3): what the engine decides about a P/D request. On the decoder
+// 183-195@3b3ffc97): what the engine decides about a P/D request. On the decoder
 // (kv_consumer) a request with do_remote_prefill waits in WAITING_FOR_REMOTE_KVS while its
 // prompt's KV is pulled; on the prefiller (kv_producer) a request with do_remote_decode keeps
 // its blocks after it finishes until the decoder has read them. The worker side, which moves
@@ -177,7 +177,7 @@ func (s *Scheduler) OnNewRequest(r *sched.Request) {
 // truncateForPrefill is _truncate_request_for_prefill (base_scheduler.py:411-444): the
 // prefiller drops the trailing backoff prompt tokens, which the decoder recomputes, and samples
 // one token, once per request. The request's block hashes were computed when it was built
-// (Request.__init__, vllm/v1/request.py:225-230@4ba787ec) and are not recomputed, as in vLLM.
+// (Request.__init__, vllm/v1/request.py:245-250@3b3ffc97) and are not recomputed, as in vLLM.
 func (s *Scheduler) truncateForPrefill(r *sched.Request) {
 	b := s.cfg.PrefillBackoff
 	if b == 0 || r.Transfer.PSideTruncated || len(r.Prompt) <= b {

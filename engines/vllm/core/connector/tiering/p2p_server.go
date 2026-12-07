@@ -6,7 +6,7 @@ package tiering
 
 import "fmt"
 
-// The server role's deadlines (server.py:41-51@0fda86a3), in seconds.
+// The server role's deadlines (server.py:41-51@3b3ffc97), in seconds.
 const (
 	p2pStoreTimeoutS         = 30.0
 	p2pCancelDrainTimeoutS   = 10.0

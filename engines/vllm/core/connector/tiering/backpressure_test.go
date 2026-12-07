@@ -8,7 +8,7 @@ import (
 )
 
 // The backpressure detector on virtual time (EMABackpressureDetector,
-// vllm/v1/kv_offload/tiering/backpressure.py at vLLM v0.33.0). Every time here is the
+// vllm/v1/kv_offload/tiering/backpressure.py@3b3ffc97). Every time here is the
 // simulator's clock, which the test sets.
 
 type vclock struct{ now float64 }
