@@ -64,7 +64,11 @@ def offloading_config(spec: dict, name: str):
         engine_id="blis-fid5-" + name,
         model=OffloadingModelConfig(name="blis-fid5", dtype="float16", max_model_len=spec.get("max_model_len", 0)),
         cache=OffloadingCacheConfig(tokens_per_hash=16, blocks_per_chunk=spec.get("blocks_per_chunk", 1)),
-        parallel=OffloadingParallelConfig(rank=0, world_size=world, tp_size=world, pp_size=1, pcp_size=1, dcp_size=1,
+        # One node holds every worker, as vLLM's own tests build it (tests/v1/kv_offload/conftest.py:75-89@3b3ffc97;
+        # local_world_size from df763962fc "[KV Offload] Give each rank its own CPU region outside the
+        # replicated layout (#59547)").
+        parallel=OffloadingParallelConfig(rank=0, world_size=world, local_world_size=world, tp_size=world,
+                                          pp_size=1, pcp_size=1, dcp_size=1,
                                           data_parallel_index=0, data_parallel_size=1, data_parallel_rank_local=None,
                                           is_parallelism_agnostic=False),
     )
