@@ -233,8 +233,8 @@ func (e *Engine) SetKVBytesPerToken(n int64) {
 }
 
 // completePD is Complete of a P/D node: the rest of the iteration, once the pass has ended.
-func (e *Engine) completePD(f *flight) (engine.Result, error) {
-	c, err := e.sc.CompletePD(f.step)
+func (e *Engine) completePD(f *flight, accepted map[string]int) (engine.Result, error) {
+	c, err := e.sc.CompletePD(f.step, accepted)
 	if err != nil {
 		return engine.Result{}, err
 	}

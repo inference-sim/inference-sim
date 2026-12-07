@@ -139,11 +139,14 @@ func (s *Scheduler) launchPDOnce() (l *Launched) {
 // sending queue; a decode node processes the pass's tokens. The completion's Finished lists every
 // request that finished in it. For a decode node Emitted counts the first token of each request
 // the launch admitted (step.Prebuilt) with the pass's tokens, and FirstTokens names them.
-func (s *Scheduler) CompletePD(step PDStep) (c Completion, err error) {
+func (s *Scheduler) CompletePD(step PDStep, accepted map[string]int) (c Completion, err error) {
 	if s.pd == nil || step.Launched == nil {
 		return c, errors.New("sched: CompletePD needs the pass LaunchPD launched")
 	}
 	defer s.recoverRefusal(&err)
+	// A decode node's verify pass commits the drafts the target accepted, as Complete's does.
+	s.accepted = accepted
+	defer func() { s.accepted = nil }()
 	s.pd.record = false
 	s.pd.now = s.step
 	s.pd.be.SetNow(s.step)

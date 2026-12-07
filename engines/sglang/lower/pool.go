@@ -303,6 +303,12 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 	if a.DisaggregationMode != "null" && a.DisaggregationTransferBackend == "mooncake" {
 		note("disaggregation_transfer_backend", "mooncake", mooncakeReason)
 	}
+	// A speculating P/D node moves the drafter's KV rows with the target's in each write
+	// (draft_token_to_kv_pool, disaggregation/prefill.py:380-449@c4af57ff); a write is priced at the
+	// pool's KV bytes of a token.
+	if a.DisaggregationMode != "null" && a.SpeculativeAlgorithm != nil {
+		note("pd_draft_kv", *a.SpeculativeAlgorithm, pdDraftKVReason)
+	}
 
 	// Batch limits and the page.
 	if a.PageSize == nil || a.MemFractionStatic == nil {
@@ -872,3 +878,6 @@ func DraftPasses(a *config.ServerArgs) (first plan.FirstPassRows, passes plan.Pa
 
 // mooncakeReason names the substitutions of a P/D node on the Mooncake transfer backend.
 const mooncakeReason = "mooncake-transfer-engine: the external transfer engine's synchronous batch transfer is priced as a peer write over the pool's fabric, one chunk at a time on each of SGLang's transfer queues (mooncake/conn.py:3134-3572@c4af57ff); mooncake-session-port: the queue is chosen by the decode node's peer port, standing for the transfer engine's RPC port, which no record states"
+
+// pdDraftKVReason names the substitution of a speculating P/D node's transfer.
+const pdDraftKVReason = "pd-draft-kv: SGLang moves the drafter's KV rows (draft_token_to_kv_pool) in the same writes as the target's (disaggregation/prefill.py:380-449@c4af57ff); each write is priced at the pool's KV bytes per token, which holds the drafter's rows only where the pool's plan counts its layers; the first draft's seed (hidden state, top-k, DSA indices; build_eagle_disagg_draft_input, speculative/eagle_disaggregation.py:50-162@c4af57ff) travels in the metadata row, priced as the control message that carries it"
