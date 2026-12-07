@@ -1,5 +1,5 @@
 # Original to blis-vllm.
-"""Oracle for the lowering in core/lower: vLLM v0.32.0's own functions, run unmodified.
+"""Oracle for the lowering in core/lower: the pinned vLLM's own functions, run unmodified.
 
 The functions that decide a CUDA-graph capture, a padded launch and a drafter's context rows
 are plain Python over small objects, but the modules that hold them import torch and CUDA
@@ -14,10 +14,12 @@ Usage:
     python -I oracle/lower/extract.py <vllm source root> print            the cases and vLLM answers, as JSON
     python -I oracle/lower/extract.py <vllm source root> check <file>     fail unless <file> is what print gives
 
-<vllm source root> is a directory holding vllm/ at commit 4ba787ec9959e566d3b587a796dff07673324da5, run with a
+<vllm source root> is a directory holding vllm/ at commit 3b3ffc977c2acdaebfd3b02ac61ad88584266408, run with a
 Python that has torch installed (the oracle environment, oracle/requirements.lock).
 """
+import __future__
 import ast
+import bisect
 import dataclasses
 import enum
 import itertools
@@ -29,7 +31,9 @@ import types
 from collections import defaultdict
 from itertools import groupby, product
 
-COMMIT = "4ba787ec9959e566d3b587a796dff07673324da5"
+COMMIT = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
+# EngramConfig's literal field defaults, read from the source by load().
+ENGRAM_DEFAULTS = {}
 
 
 def parse(root, rel):
@@ -55,10 +59,13 @@ def method(tree, cls, *names):
     return out
 
 
-def run(nodes, ns, rel):
+def run(nodes, ns, rel, future_annotations=False):
+    """Run the definitions in ns; future_annotations compiles them as a module that opens with
+    `from __future__ import annotations` does (its annotations are not evaluated)."""
     mod = ast.Module(body=nodes, type_ignores=[])
     ast.fix_missing_locations(mod)
-    exec(compile(mod, rel, "exec"), ns)
+    flags = __future__.annotations.compiler_flag if future_annotations else 0
+    exec(compile(mod, rel, "exec", flags=flags, dont_inherit=True), ns)
 
 
 class Quiet:
@@ -92,10 +99,50 @@ def load(root):
     run([cls], ns, "cudagraph_utils.py")
     be = parse(root, "vllm/v1/attention/backend.py")
     run(pick(be, "max_decode_query_len"), ns, "backend.py")
+    # The drafting slots max_decode_query_len adds, SpeculativeConfig.max_num_new_slots_for_drafting
+    # (vllm/config/speculative.py:2110-2119@3b3ffc97): the speculator config's property, 0 on the base
+    # SpeculatorConfig (spec_decode/speculator_config.py:166-169) and 1 on the standalone autoregressive
+    # draft model's (spec_decode/standalone_ar/config.py:24-27@3b3ffc97), each run as written.
+    for rel, cls, key in (("vllm/v1/worker/gpu/spec_decode/speculator_config.py", "SpeculatorConfig", "default"),
+                          ("vllm/v1/worker/gpu/spec_decode/standalone_ar/config.py",
+                           "StandaloneARSpeculatorConfig", "standalone_ar")):
+        fn = method(parse(root, rel), cls, "max_num_new_slots_for_drafting")[0]
+        fn.decorator_list = []
+        run([fn], ns, rel)
+        ns["slots_" + key] = ns.pop("max_num_new_slots_for_drafting")
     vc = parse(root, "vllm/config/vllm.py")
-    sizes = method(vc, "VllmConfig", "_set_cudagraph_sizes")[0]
-    sizes.decorator_list = []
-    run([sizes], ns, "vllm/config/vllm.py")
+    # The capture grids and their defaults (vllm/config/compilation.py:52-161@3b3ffc97), as written.
+    ns.update(bisect=bisect, math=math, Iterable=object, Mapping=object, Callable=object)
+    run(pick(comp, "decode_cudagraph_capture_shapes", "decode_cudagraph_capture_max_tokens", "_walk_grid",
+             "prefill_cudagraph_capture_grid", "varlen_decode_cudagraph_capture_grid",
+             "decode_cudagraph_capture_grid", "CUDAGraphCaptureDefaults", "validate_cudagraph_capture_grid"),
+        ns, "vllm/config/compilation.py", future_annotations=True)
+    # VllmConfig's resolution of the capture sizes: _set_cudagraph_sizes (vllm/config/vllm.py:2587-2818),
+    # _split_cudagraph_capture_sizes (:2820-3003), and the three query-length and size methods they
+    # call (:789-863@3b3ffc97), in a class of their own; set_cudagraph_sizes gives an instance the
+    # case's configuration fields.
+    vmeth = method(vc, "VllmConfig", "_set_cudagraph_sizes", "_split_cudagraph_capture_sizes",
+                   "get_decode_cudagraph_query_lens", "get_draft_decode_cudagraph_request_sizes",
+                   "get_varlen_decode_cudagraph_token_sizes")
+    for fn in vmeth:
+        fn.decorator_list = []
+    run([ast.ClassDef(name="VllmConfigSizes", bases=[], keywords=[], decorator_list=[], type_params=[],
+                      body=vmeth)], ns, "vllm/config/vllm.py", future_annotations=True)
+    # The platform's capture defaults and grids: the base Platform's (vllm/platforms/interface.py:
+    # 1517-1552@3b3ffc97) and CudaPlatformBase's get_cudagraph_capture_defaults (platforms/cuda.py:
+    # 640-652@3b3ffc97), each class holding only those methods, as written; set_cudagraph_sizes
+    # builds the case's platform on CudaPlatform.
+    iface = parse(root, "vllm/platforms/interface.py")
+    run([ast.ClassDef(name="Platform", bases=[], keywords=[], decorator_list=[], type_params=[],
+                      body=method(iface, "Platform", "get_cudagraph_capture_defaults",
+                                  "get_prefill_cudagraph_capture_grid", "get_decode_cudagraph_capture_grid",
+                                  "get_varlen_decode_cudagraph_capture_grid"))],
+        ns, "vllm/platforms/interface.py", future_annotations=True)
+    cu = parse(root, "vllm/platforms/cuda.py")
+    run([ast.ClassDef(name="CudaPlatform", bases=[ast.Name("Platform", ast.Load())], keywords=[],
+                      decorator_list=[], type_params=[],
+                      body=method(cu, "CudaPlatformBase", "get_cudagraph_capture_defaults"))],
+        ns, "vllm/platforms/cuda.py", future_annotations=True)
     br = [n for n in vc.body if isinstance(n, ast.Assign)
           and any(getattr(t, "id", "") == "DEFAULT_BREAKABLE_CUDAGRAPH_ARCHITECTURES" for t in n.targets)]
     assert len(br) == 1
@@ -106,6 +153,18 @@ def load(root):
         fn.decorator_list = []  # model_validator, a pydantic registration; the body is run as written
         run([fn], ns, "vllm/config/engram.py")
         ns["engram_" + name] = ns.pop(name)
+    # EngramConfig's literal field defaults, as the class writes them (vllm/config/engram.py:47-110@3b3ffc97);
+    # a case's config namespace holds these for every field the case does not state.
+    ecls = next(n for n in eg.body if isinstance(n, ast.ClassDef) and n.name == "EngramConfig")
+    defaults = {}
+    for n in ecls.body:
+        if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.value is not None:
+            try:
+                defaults[n.target.id] = ast.literal_eval(n.value)
+            except ValueError:
+                pass
+    ENGRAM_DEFAULTS.clear()
+    ENGRAM_DEFAULTS.update(defaults)
     en = parse(root, "vllm/models/deepseek_v41/common/engram.py")
     fn = method(en, "ParallelEngramEmbedding", "_get_shard_info")[0]
     fn.decorator_list = []
@@ -159,55 +218,85 @@ class Platform:
 
 
 def set_cudagraph_sizes(ns, c):
-    """VllmConfig._set_cudagraph_sizes over case c; returns the resolved mode, max and sizes."""
+    """VllmConfig._set_cudagraph_sizes over case c; returns the resolved mode, max and sizes (every
+    graph's token count) and the prefill token and decode request grids it splits them into."""
     comp = types.SimpleNamespace(
         cudagraph_mode=ns["CUDAGraphMode"][c["mode"]],
         max_cudagraph_capture_size=c.get("max_capture"),
         cudagraph_capture_sizes=list(c["sizes"]) if c.get("sizes") is not None else None,
+        # The split capture settings (CompilationConfig, vllm/config/compilation.py@3b3ffc97); no case
+        # states them, so each holds its default None.
+        prefill_cudagraph_capture_token_sizes=None, max_prefill_cudagraph_capture_tokens=None,
+        decode_cudagraph_capture_request_sizes=None, max_decode_cudagraph_capture_requests=None,
+        max_decode_cudagraph_capture_tokens=None,
         post_init_cudagraph_sizes=lambda: None,
     )
     spec = None
     if c.get("spec_tokens"):
-        spec = types.SimpleNamespace(uses_dynamic_speculative_decoding=lambda: False)
-    self_ = types.SimpleNamespace(
+        spec = types.SimpleNamespace(uses_dynamic_speculative_decoding=lambda: False,
+                                     enable_adaptive_verification=bool(c.get("varlen")),
+                                     speculator_config=types.SimpleNamespace(one_token_draft_decodes=False))
+    self_ = ns["VllmConfigSizes"]()
+    fields = dict(
         model_config=types.SimpleNamespace(enforce_eager=bool(c.get("enforce_eager"))),
         compilation_config=comp,
         scheduler_config=types.SimpleNamespace(max_num_seqs=c["max_num_seqs"],
                                                max_num_batched_tokens=c["max_num_batched_tokens"]),
         performance_mode=c.get("performance_mode", "balanced"),
         uniform_decode_query_len=1 + c.get("spec_tokens", 0),
+        num_speculative_tokens=c.get("spec_tokens", 0),
         speculative_config=spec,
     )
+    for k, v in fields.items():
+        setattr(self_, k, v)
     sys.modules["vllm"] = types.ModuleType("vllm")
     m = types.ModuleType("vllm.platforms")
-    m.current_platform = Platform(bool(c.get("blackwell")))
+    m.current_platform = type("CasePlatform", (Platform, ns["CudaPlatform"]), {})(bool(c.get("blackwell")))
     sys.modules["vllm.platforms"] = m
+    # The platform methods import their grids from vllm.config.compilation; the module holds the
+    # definitions taken from it above.
+    cm = types.ModuleType("vllm.config.compilation")
+    for name in ("CUDAGraphCaptureDefaults", "prefill_cudagraph_capture_grid", "decode_cudagraph_capture_grid",
+                 "varlen_decode_cudagraph_capture_grid"):
+        setattr(cm, name, ns[name])
+    sys.modules["vllm.config"] = types.ModuleType("vllm.config")
+    sys.modules["vllm.config.compilation"] = cm
+    ns["current_platform"] = m.current_platform
     try:
-        ns["_set_cudagraph_sizes"](self_)
+        self_._set_cudagraph_sizes()
     except (ValueError, AssertionError) as e:
         # The refusals the function makes at start-up: a stated maximum that disagrees with the
         # stated sizes, no sizes, a ceiling below 1.
         return {"max": None, "sizes": None, "error": f"{type(e).__name__}: {e}"}
-    return {"max": comp.max_cudagraph_capture_size, "sizes": list(comp.cudagraph_capture_sizes), "error": None}
+    return {"max": comp.max_cudagraph_capture_size, "sizes": list(comp.cudagraph_capture_sizes),
+            "prefill_sizes": list(comp.prefill_cudagraph_capture_token_sizes or []),
+            "decode_request_sizes": list(comp.decode_cudagraph_capture_request_sizes or []),
+            "max_decode_tokens": comp.max_decode_cudagraph_capture_tokens,
+            "mode": comp.cudagraph_mode.name, "error": None, "_config": self_}
 
 
 def manager(ns, c, resolved):
     M = ns["Manager"]
     m = M.__new__(M)
-    m.cudagraph_mode = ns["CUDAGraphMode"][c["graph_mode"]]
+    cfg = resolved["_config"]
+    # The attributes CudaGraphManager.__init__ sets that _init_candidates and dispatch read
+    # (vllm/v1/worker/gpu/cudagraph_utils.py:158-226@3b3ffc97); the target model runner hands it
+    # vllm_config.get_decode_cudagraph_query_lens(uniform_decode_query_len) (model_runner.py:826).
+    m.vllm_config = cfg
+    cfg.model_config.max_model_len = c.get("max_model_len", 1 << 20)
+    m.decode_request_sizes = None
     m.max_num_reqs = c["max_num_seqs"]
-    m.decode_query_len = 1 + c.get("spec_tokens", 0)
+    m.compilation_config = cfg.compilation_config
+    m.cudagraph_mode = ns["CUDAGraphMode"][c["graph_mode"]]
+    query_lens = cfg.get_decode_cudagraph_query_lens(cfg.uniform_decode_query_len)
+    m.decode_max_reqs = {q: min(n, m.max_num_reqs) for q, n in sorted(query_lens.items())}
+    m.decode_query_len = max(m.decode_max_reqs)
     m.varlen_decode = bool(c.get("varlen"))
+    m.ubatch_runner = None
     m.lora_capture_cases = [0]
     m._lora_dispatch_map, m._max_lora_case = {}, 0
-    m.ubatch_runner = None
     m._graphs_captured = True
-    m._candidates, m._capture_descs = {}, {}
-    m.compilation_config = types.SimpleNamespace(cudagraph_capture_sizes=resolved["sizes"],
-                                                 max_cudagraph_capture_size=resolved["max"])
-    m.vllm_config = types.SimpleNamespace(
-        speculative_config=None, num_speculative_tokens=c.get("spec_tokens", 0),
-        cache_config=types.SimpleNamespace(use_kda_recoverssm=bool(c.get("kda"))))
+    m._candidates, m._decode_descs, m._capture_descs = {}, {}, {}
     m._init_candidates()
     return m
 
@@ -281,7 +370,7 @@ def cases(ns):
     out = []
     for c in CAPTURE_CASES:
         r = set_cudagraph_sizes(ns, c)
-        row = {"case": c, "resolved": r, "dispatch": []}
+        row = {"case": c, "resolved": {k: v for k, v in r.items() if k != "_config"}, "dispatch": []}
         if r["error"] is None and r["sizes"] and c["graph_mode"] != "NONE":
             m = manager(ns, c, r)
             q = 1 + c.get("spec_tokens", 0)
@@ -422,9 +511,11 @@ SHARD_CASES = [dict(tp=tp, tp_rank=r, edp=edp, dp_rank=d, shared=sh)
 def engram_cases(ns):
     out = {"resolve": [], "shard": [], "parallel_size": []}
     for c in ENGRAM_CASES:
-        cfg = types.SimpleNamespace(dp_shared_memory=c["stated"], cpu_offload=c["cpu_offload"], use_thp=c["use_thp"],
-                                    embedding_across_dp=False)
-        pc = types.SimpleNamespace(data_parallel_size=c["dp"], enable_elastic_ep=c["elastic"], tensor_parallel_size=8)
+        cfg = types.SimpleNamespace(**dict(ENGRAM_DEFAULTS, dp_shared_memory=c["stated"],
+                                           cpu_offload=c["cpu_offload"], use_thp=c["use_thp"],
+                                           embedding_across_dp=False))
+        pc = types.SimpleNamespace(data_parallel_size=c["dp"], enable_elastic_ep=c["elastic"], tensor_parallel_size=8,
+                                   pipeline_parallel_size=1)
         row = {"case": c}
         try:
             # The config's own validator runs on the stated values, when the config is built; the
@@ -478,7 +569,7 @@ def drafter_cases(ns):
         else:
             target = ns["DPSyncState"](
                 num_tokens_across_dp=torch.tensor([c["target"], c["target"]], dtype=torch.int32),
-                uniform_token_count=None, eager=c["sync"]["eager"], num_reqs=c["sync"]["reqs"])
+                uniform_token_count=None, max_query_len=None, eager=c["sync"]["eager"], num_reqs=c["sync"]["reqs"])
             batch_sync, num_batch_tokens = ns["_build_uniform_batch_dp_sync"](None, target, c["reqs"], nq)
             desc, _ = ns["dispatch_cg_and_sync_dp"](m, c["reqs"], num_batch_tokens, nq, dp_size=2, dp_rank=0,
                                                     dp_sync_state=batch_sync)
@@ -542,10 +633,13 @@ def dbo_cases(ns):
 
 def decode_len_cases(ns):
     out = []
-    for spec, par, v2 in itertools.product([None, 0, 1, 3, 7], [False, True], [False, True]):
-        sc = None if spec is None else types.SimpleNamespace(num_speculative_tokens=spec, parallel_drafting=par)
-        cfg = types.SimpleNamespace(speculative_config=sc, use_v2_model_runner=v2)
-        out.append({"spec": spec, "parallel_drafting": par, "v2": v2, "got": ns["max_decode_query_len"](cfg)})
+    for spec, speculator in itertools.product([None, 0, 1, 3, 7], ["default", "standalone_ar"]):
+        sc = None
+        if spec is not None:
+            slots = ns["slots_" + speculator](types.SimpleNamespace())
+            sc = types.SimpleNamespace(num_speculative_tokens=spec, max_num_new_slots_for_drafting=slots)
+        cfg = types.SimpleNamespace(speculative_config=sc)
+        out.append({"spec": spec, "speculator": speculator, "got": ns["max_decode_query_len"](cfg)})
     return out
 
 
@@ -617,9 +711,8 @@ def kv_pool_cases(root):
     from vllm.v1.attention.backend import MultipleOf
     from vllm.v1.attention.backends.utils import (_DEFAULT_LAYOUT_PREFERENCE, _layout_from_name,
                                                   get_supported_kv_cache_layouts, resolve_kv_cache_layout)
-    from vllm.v1.core.kv_cache_planning import (_get_kv_cache_bytes_per_block, _get_per_layer_spec,
-                                                get_kv_cache_groups)
-    from vllm.v1.core.single_type_kv_cache_manager import register_all_kvcache_specs
+    from vllm.v1.core.kv_cache_planning import _get_kv_cache_bytes_per_block, get_kv_cache_groups
+    from vllm.v1.core.single_type_kv_cache_manager import SlidingWindowManager
     from vllm.v1.kv_cache_interface import AttentionSpec
     from vllm.v1.worker.utils import customize_attention_spec
 
@@ -632,9 +725,13 @@ def kv_pool_cases(root):
     def backend(*sizes):
         """A backend that declares these kernel block sizes and customizes nothing: the part of
         the backends' interface customize_attention_spec reads."""
+        # get_supported_kernel_block_sizes_for_layers is the base AttentionBackend's, which returns
+        # get_supported_kernel_block_sizes (vllm/v1/attention/backend.py:79-87@3b3ffc97).
         return type("DeclaredBackend", (), {
             "customize_spec": classmethod(lambda cls, spec: spec),
-            "get_supported_kernel_block_sizes": classmethod(lambda cls, spec=None: list(sizes))})
+            "get_supported_kernel_block_sizes": classmethod(lambda cls, spec=None: list(sizes)),
+            "get_supported_kernel_block_sizes_for_layers": classmethod(
+                lambda cls, spec, layer_names: cls.get_supported_kernel_block_sizes(spec))})
 
     variants = [
         ("no kernel block size", None),
@@ -650,17 +747,20 @@ def kv_pool_cases(root):
 
     def one(name, tp, block, layers, backend_cls, label, v4, indexer_sparse_logits=False, capacity_grid=()):
         cfg = {"block_size": block, "kv_layers": layers}
+        # Each layer is a KVCacheLayerConfig (run_scheduler.layer_specs at 3b3ffc97); its spec is the
+        # layout these functions price.
         specs = rs.layer_specs(cfg)
         if indexer_sparse_logits:
             # vllm/models/deepseek_v41/attention.py:1231-1236: the indexer's key cache, with
             # indexer_sparse_logits on (vllm/config/attention.py:89, default off).
-            for k, sp in specs.items():
-                if sp.head_size == 132:
-                    specs[k] = replace(sp, block_stride_alignment=math.lcm(512, sp.alignment))
+            for k, lc in specs.items():
+                if lc.spec.head_size == 132:
+                    specs[k] = replace(lc, spec=replace(lc.spec, block_stride_alignment=math.lcm(512, lc.spec.alignment)))
         elif backend_cls is not None:
-            for k, sp in specs.items():
-                if isinstance(sp, AttentionSpec):
-                    specs[k] = customize_attention_spec(backend_cls, sp)
+            # vllm/v1/worker/utils.py:486-496@3b3ffc97 takes the layer's name.
+            for k, lc in specs.items():
+                if isinstance(lc.spec, AttentionSpec):
+                    specs[k] = replace(lc, spec=customize_attention_spec(backend_cls, lc.spec, k))
         cc = CacheConfig(block_size=block, cache_dtype="fp8")
         vc = types.SimpleNamespace(
             cache_config=cc, kv_transfer_config=None, speculative_config=None,
@@ -669,20 +769,19 @@ def kv_pool_cases(root):
             model_config=types.SimpleNamespace(max_model_len=4096),
             parallel_config=types.SimpleNamespace(decode_context_parallel_size=1, tensor_parallel_size=tp),
             num_prefill_lookahead_tokens=0)
-        register_all_kvcache_specs(vc)
         layout = resolve_kv_cache_layout(vc, [supported_v4 if v4 else supported], specs.values())
         groups = get_kv_cache_groups(vc, specs)
         lbnhc = _get_kv_cache_bytes_per_block(groups, _layout_from_name("LBNHC"))
         blhnc = _get_kv_cache_bytes_per_block(groups, _layout_from_name("BLHNC"))
         runs = []
         for r, run in enumerate(layers):
-            sp = specs[f"run{r}.layer0"]
+            sp = specs[f"run{r}.layer0"].spec
             runs.append(dict(run, page_size_bytes=sp.page_size_bytes, stride_alignment=sp.get_block_stride_alignment()))
         pages = []
         for g in groups:
             rle = []
             for layer in g.layer_names:
-                sp = _get_per_layer_spec(g, layer)
+                sp = g.kv_cache_specs[layer]
                 key = [sp.page_size_bytes, sp.get_block_stride_alignment()]
                 if rle and rle[-1][1:] == key:
                     rle[-1][0] += 1
@@ -703,9 +802,12 @@ def kv_pool_cases(root):
         sliding-window spec tagged with extra_retained_tokens = num_prefill_lookahead_tokens - 1
         (:1636-1641), a pool of nblocks blocks, max_in_flight_tokens as the config states it."""
         from vllm.v1.core.kv_cache_utils import get_kv_cache_capacity
-        from vllm.v1.kv_cache_interface import KVCacheConfig, SlidingWindowSpec
-        tagged = {k: (replace(sp, extra_retained_tokens=extra) if isinstance(sp, SlidingWindowSpec) else sp)
-                  for k, sp in specs.items()}
+        from vllm.v1.kv_cache_interface import KVCacheConfig
+        # The sliding-window managers tagged as get_global_kv_cache_groups tags them
+        # (vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97).
+        tagged = {k: (replace(lc, manager_config=lc.manager_config.replace_params(extra_retained_tokens=extra))
+                      if isinstance(lc.manager_config.params, SlidingWindowManager.Params) else lc)
+                  for k, lc in specs.items()}
         cv = types.SimpleNamespace(**vars(vc))
         cv.model_config = types.SimpleNamespace(max_model_len=mml)
         cv.max_in_flight_tokens = inflight
@@ -778,8 +880,11 @@ def moe_parallel_cases(root, ns):
     mns["get_pcp_group"] = lambda: types.SimpleNamespace(rank_in_group=fm.pcp_rank)
     out = []
     for tp, dp, pcp, ep, backend in itertools.product((1, 2, 4, 8), (1, 2, 3, 4, 8, 9), (1, 2), (False, True), MOE_BACKENDS):
+        # mori_ep_v2: ParallelConfig's default None (vllm/config/parallel.py:372@3b3ffc97), which make reads
+        # as bool (fused_moe/config.py:1301@3b3ffc97); only resolve_mori_all2all sets it, for the mori backend.
         cfg = types.SimpleNamespace(enable_expert_parallel=ep, all2all_backend=backend, enable_eplb=False,
-                                    tensor_parallel_size=tp, data_parallel_size=dp, prefill_context_parallel_size=pcp)
+                                    tensor_parallel_size=tp, data_parallel_size=dp, prefill_context_parallel_size=pcp,
+                                    mori_ep_v2=None)
         sp = mns["use_sequence_parallel_moe"](cfg)
         seen = set()
         counts = {e: [] for e in MOE_EXPERTS}
