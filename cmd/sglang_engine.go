@@ -41,42 +41,6 @@ import (
 // engineKindSGLang is the SGLang engine kind.
 const engineKindSGLang = "sglang"
 
-// sglangContextOverheadGiB is the device memory CUDA and the driver hold before a model loads, on
-// each chip: the total the driver reports less the free figure vLLM's start-up logs on that chip
-// (the substrate catalog/hardware/<chip>.yaml, _comment_memory, each with its InferenceX run). On
-// the H200 vLLM reads 137.64 GiB free of the 139.8 GiB, 2.16 GiB. SGLang reads the same free figure
-// before it loads the weights (get_available_gpu_memory, tp_worker.py@297e54fd), but no SGLang log
-// states it, so it is vLLM's measurement carried over. A chip with no entry is refused until its
-// figure is measured.
-//
-// The b200 figure is SGLang's own: its start-up line `Load weight begin. avail mem=176.17 GB` (TP1) and
-// 176.23 (TP0) against the catalog's 178.35 GiB gives 2.12 to 2.18 GiB, taken as the midpoint 2.15
-// (vLLM's line gives 2.42). The b300 figure is the b200 SGLang figure plus vLLM's b300 minus b200
-// difference (2.45 - 2.42): no SGLang log states it.
-var sglangContextOverheadGiB = map[string]float64{
-	"h100":        79.19 - 76.0,
-	"h200":        2.16,
-	"b200":        2.15,
-	"b300":        2.18,
-	"gb200-nvl72": 184.0 - 180.15,
-	"gb300":       276.62 - 273.04,
-	// SM120, SM80 and SM89. No SGLang or vLLM log states the free memory on these parts. SGLang's own
-	// start-up line states it on two others, against nvidia-smi's memory.total in the same job log
-	// (SGLang nightly run 43035132369): the RTX 5090 (SM120, GB202) `Load weight begin. avail mem=30.68 GB`
-	// of 32607 MiB = 31.84 GiB, 1.16 GiB held; the H100 `avail mem=78.51 GB` of 81559 MiB = 79.65 GiB,
-	// 1.14 GiB held. rtx6000pro-server is the same GB202 die and SM120 as the 5090, and its catalog memory
-	// is nvidia-smi's total, so the 5090's 1.16 is transferred to it as is. The A100 and the L40S have no
-	// figure of their own: the 1.15 GiB they take is ASSUMED, the mean of the two measured parts, which
-	// agree within 0.02 GiB across SM90 and SM120. The a100 catalog memory is nvidia-smi's 81920 MiB, so
-	// 1.15 is what it holds; the l40s catalog states 48.0 GiB where nvidia-smi reports 46068 MiB = 44.99
-	// GiB (ECC on, https://thundergolfer.com/blog/nvidia-gpu-memory-capacity), so its entry also holds
-	// the 3.01 GiB the device does not expose.
-	"rtx6000pro-server": 31.84 - 30.68,
-	"a100-80":           1.15,
-	"a100-sxm":          1.15,
-	"l40s":              48.0 - 46068.0/1024 + 1.15,
-}
-
 type sglangHost struct{ data *load.Data }
 
 // sglangRepos is the roots and engine hooks a SGLang scenario opens with.
@@ -133,9 +97,11 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	if err != nil {
 		return sglangengine.Pool{}, err
 	}
-	overhead, ok := sglangContextOverheadGiB[in.Chip.Name]
-	if !ok {
-		return sglangengine.Pool{}, fmt.Errorf("sglang engine: the memory CUDA holds before a model loads is not measured on the chip %q (inference-sim/inference-sim#2344)", in.Chip.Name)
+	// The memory SGLang reads free before the weights load is SGLang's own engine-path figure, which the
+	// engine module states per chip with its method (engines/sglang/lower PreModelLoadGiB).
+	preLoad, _, _, err := sglanglower.PreModelLoadGiB(in.Chip)
+	if err != nil {
+		return sglangengine.Pool{}, err
 	}
 	facts, err := sglanglower.ModelFactsOf(in.Model)
 	if err != nil {
@@ -158,7 +124,7 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	}
 	pool := sglangengine.Pool{
 		Kernel: k, Chip: chip, Model: facts, Args: args,
-		PreModelLoadGiB: in.Chip.MemoryGiB - overhead,
+		PreModelLoadGiB: preLoad,
 		ContextLen:      ctx, VocabSize: in.Model.Global.VocabSize, Graph: in.Model,
 		HostKVTier: hostKVTier(in.Deployment.PoolOffload(in.PoolIndex)),
 		// The catalog carries no tokenizer. The simulator assigns each request its output and ends
