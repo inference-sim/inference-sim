@@ -297,6 +297,13 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 		note("attention_backend", value, attentionReason)
 	}
 
+	// A P/D node on Mooncake moves its KV with the external mooncake transfer engine, which is not
+	// SGLang's code (core/disagg/mooncake.go): its writes are priced as peer writes over the pool's
+	// fabric, and its transfer queue is chosen by the decode node's peer port.
+	if a.DisaggregationMode != "null" && a.DisaggregationTransferBackend == "mooncake" {
+		note("disaggregation_transfer_backend", "mooncake", mooncakeReason)
+	}
+
 	// Batch limits and the page.
 	if a.PageSize == nil || a.MemFractionStatic == nil {
 		return nil, fmt.Errorf("page_size and mem_fraction_static must resolve")
@@ -862,3 +869,6 @@ func DraftPasses(a *config.ServerArgs) (first plan.FirstPassRows, passes plan.Pa
 	}
 	return plan.FirstPassScheduled, plan.PassRequestsSampling, true
 }
+
+// mooncakeReason names the substitutions of a P/D node on the Mooncake transfer backend.
+const mooncakeReason = "mooncake-transfer-engine: the external transfer engine's synchronous batch transfer is priced as a peer write over the pool's fabric, one chunk at a time on each of SGLang's transfer queues (mooncake/conn.py:3134-3572@c4af57ff); mooncake-session-port: the queue is chosen by the decode node's peer port, standing for the transfer engine's RPC port, which no record states"

@@ -59,8 +59,14 @@ type peerNode struct {
 	rooms map[int64]string
 }
 
-func newPeerNode(mode string) *peerNode {
-	return &peerNode{mode: mode, be: disagg.NewPeerBackend(""), placed: map[string]plan.Endpoint{},
+// newPeerNode makes the peer machinery of a node over its transfer backend: Mooncake's transfer
+// queues (disagg.NewMooncakeBackend) or NIXL's writes, which start at once.
+func newPeerNode(mode, transfer string) *peerNode {
+	be := disagg.NewPeerBackend("")
+	if transfer == "mooncake" {
+		be = disagg.NewMooncakeBackend("", disagg.MooncakeQueues)
+	}
+	return &peerNode{mode: mode, be: be, placed: map[string]plan.Endpoint{},
 		writes: map[engine.TransferID]disagg.Write{}, rooms: map[int64]string{}}
 }
 

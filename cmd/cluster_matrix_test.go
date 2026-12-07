@@ -231,8 +231,8 @@ func matrixScenario(c matrixCell) (name, doc string) {
 	default:
 		engine = fmt.Sprintf("    engine:\n      mem_fraction_static: 0.85\n      context_length: %d\n", matrixMaxModelLen)
 		if c.Mode != "agg" {
-			// llm-d runs SGLang's P/D over NIXL (its guide's --disaggregation-transfer-backend nixl); SGLang's own
-			// default, mooncake, is refused until inference-sim/inference-sim#2446.
+			// llm-d runs SGLang's P/D over NIXL (its guide's --disaggregation-transfer-backend nixl), not SGLang's
+			// own default, mooncake.
 			engine += "      disaggregation_transfer_backend: nixl\n"
 		}
 	}
