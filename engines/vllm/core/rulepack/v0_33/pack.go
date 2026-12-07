@@ -1088,12 +1088,18 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			Name:    "max-model-len-within-context-window",
 			Because: "this release refuses a stated max_model_len above the window it derives from the model configuration, unless the configuration's model_max_length admits it or VLLM_ALLOW_LONG_MAX_MODEL_LEN is set (vllm/config/model.py); a warning because the schema sees neither",
 			Check: func(in pack.Input, out *validate.Problems) {
-				if in.Model == nil || in.Model.Global.ContextWindow < 1 {
+				if in.Model == nil {
 					return
 				}
-				w := in.Model.Global.ContextWindow
+				w, _, stated := engineconfig.MaxModelLenWindow(in.Model)
+				if !stated {
+					return
+				}
 				forEachEngine(in, func(at string, e engineconfig.Engine) {
 					if n, ok := e.MaxModelLen.Stated(); ok && n > w {
+						if admits, _ := engineconfig.AdmitsMaxModelLen(in.Model, n); admits {
+							return
+						}
 						out.RuleWarnf("max-model-len-within-context-window",
 							"%s.engine.max_model_len %d exceeds the model's %d-token window; engine %s refuses it at startup unless model_max_length admits it or VLLM_ALLOW_LONG_MAX_MODEL_LEN is set",
 							at, n, w, p.Version)

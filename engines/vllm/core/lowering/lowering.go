@@ -30,6 +30,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 
 	blisvllm "github.com/inference-sim/inference-sim/engines/vllm"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 )
@@ -824,7 +825,7 @@ func lowerMaxModelLen(mml vllmsettings.MaxModelLen, g *model.Graph, note func(na
 	if n, ok := mml.Stated(); ok {
 		return n
 	}
-	n := g.Global.DefaultWindow()
+	_, n, _ := engineconfig.MaxModelLenWindow(g)
 	switch {
 	case mml.Auto() && n > 0:
 		note("max_model_len", strconv.Itoa(n),

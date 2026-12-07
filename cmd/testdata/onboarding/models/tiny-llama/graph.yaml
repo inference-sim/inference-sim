@@ -11,6 +11,16 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: LlamaForCausalLM
+  positions:
+    length_keys:
+      max_position_embeddings: 4096
+    model_type: llama
+    rope:
+      key: rope_scaling
+      blocks:
+      - rope_type: llama3
+        factor: 8.0
+        original_max_position_embeddings: 8192
 layer_kinds:
 - id: dense
   nodes:

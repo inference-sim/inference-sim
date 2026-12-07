@@ -10218,6 +10218,57 @@ def declared_quant_method(cfg: dict[str, Any], raw: dict[str, Any]) -> str:
     return method.strip().lower() if isinstance(method, str) else ""
 
 
+# The configuration keys an engine reads a context length from: SGLang's CONTEXT_LENGTH_KEYS
+# (srt/hf_transformers/common.py:679-691@c4af57ff) and vLLM's possible_keys
+# (transformers_utils/model_arch_config_convertor.py:380-410@0fda86a). The catalog records whichever
+# the text config states; each engine applies its own order and rule.
+POSITION_LENGTH_KEYS = ("max_position_embeddings", "n_positions", "max_seq_len", "seq_length",
+                        "model_max_length", "max_target_positions", "max_sequence_length",
+                        "max_seq_length", "seq_len")
+# The scalar members of a RoPE block that decide a context length. LongRoPE's per-dimension factor
+# lists are not facts any engine's length rule reads.
+ROPE_LENGTH_MEMBERS = ("rope_type", "type", "factor", "original_max_position_embeddings")
+
+
+def rope_block(block: dict[str, Any]) -> dict[str, Any]:
+    return {m: block[m] for m in ROPE_LENGTH_MEMBERS if block.get(m) is not None}
+
+
+def position_facts(raw: dict[str, Any], model: str) -> dict[str, Any]:
+    """`global.positions`: the text config's position facts as the vendor config states them, namely
+    its model_type, its stated length keys and its RoPE blocks. These are checkpoint facts only. Each
+    engine derives the context length it admits from them by its own rule, so no derived length is
+    written here (SUB-15). The RoPE block comes from rope_scaling, or from rope_parameters where the
+    config uses that spelling, and the key it came from is recorded. A rope_parameters keyed by layer
+    type is nested, and each layer type's block is recorded under its layer type."""
+    text = text_config(raw)
+    keys = {}
+    for k in POSITION_LENGTH_KEYS:
+        v = text.get(k)
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or int(v) != v or v < 1:
+            raise DeriveError(f"{model}: {k} is {v!r}, not a positive whole number")
+        keys[k] = int(v)
+    out: dict[str, Any] = {"length_keys": keys}
+    mt = text.get("model_type")
+    if isinstance(mt, str) and mt:
+        out["model_type"] = mt
+    for where in ("rope_scaling", "rope_parameters"):
+        block = text.get(where)
+        if block is None and text is not raw:
+            block = raw.get(where)
+        if not isinstance(block, dict) or not block:
+            continue
+        nested = {lt: b for lt, b in block.items() if isinstance(b, dict)}
+        if nested:
+            out["rope"] = {"key": where, "nested": True,
+                           "blocks": [{"layer_type": lt, **rope_block(b)} for lt, b in nested.items() if b]}
+        else:
+            out["rope"] = {"key": where, "blocks": [rope_block(block)]}
+        break
+    return out
+
 EXTRA_GLOBAL_KEYS = frozenset({"architecture", "weight_scale", "context_window",
                                "default_context_window",
                                "pipeline_boundary_bytes_per_token"})
@@ -10614,6 +10665,7 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
         raise DeriveError(f"{model}: handler restates global {sorted(clash)}, which "
                           f"derive() computes itself")
     graph["global"].update(extra_global)
+    graph["global"]["positions"] = position_facts(raw, model)
     scale = int_group_scale(cfg, raw, model)
     if scale and graph["global"]["weight_dtype"] in ("int4", "int8"):
         if graph["global"].get("weight_scale") not in (None, scale):

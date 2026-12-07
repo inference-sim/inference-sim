@@ -298,7 +298,7 @@ func identityOf(in latencykernel.Inputs, engine engineconfig.Engine, pk scenario
 		smCount:         in.Chip.SMCount,
 		experts:         experts,
 		expertsPerTok:   topK,
-		defaultWindow:   in.Model.Global.DefaultWindow(),
+		defaultWindow:   defaultWindowOf(in.Model),
 		role:            pool.Role,
 		firstNode:       first,
 		poolNodes:       pool.Nodes,
@@ -1512,4 +1512,11 @@ func rackHandoffAssumptions(id identity) []string {
 	return []string{"kv_handoff_path: " + envMNNVL + "=y is not stated, so a handoff between nodes is priced over " +
 		"the NIC at the cluster fabric's rate even inside one NVLink rack; NIXL uses multi-node NVLink only with " +
 		"that flag and VMM-registered KV (docs/features/nixl_connector_usage.md:401@5df63a72)"}
+}
+
+// defaultWindowOf is the window an unstated max_model_len takes, by vLLM's rule over the graph's
+// position facts (engineconfig.MaxModelLenWindow); zero when the graph states none.
+func defaultWindowOf(g *model.Graph) int {
+	_, def, _ := engineconfig.MaxModelLenWindow(g)
+	return def
 }

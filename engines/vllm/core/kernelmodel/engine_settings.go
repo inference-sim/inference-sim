@@ -85,7 +85,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 	if maxLen == 0 {
 		// An unstated window is the model's own, which the graph states
 		// (vllm/config/model.py _get_and_verify_max_len@5df63a72).
-		maxLen = in.Model.Global.DefaultWindow()
+		_, maxLen, _ = engineconfig.MaxModelLenWindow(in.Model)
 	}
 	backend := e.All2AllBackend
 	if in.Rules != nil {
@@ -118,7 +118,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		fam, _ := in.Chip.CapabilityMajor()
 		window, _ := e.MaxModelLen.Stated()
 		if window == 0 && !e.MaxModelLen.Auto() {
-			window = in.Model.Global.DefaultWindow()
+			_, window, _ = engineconfig.MaxModelLenWindow(in.Model)
 		}
 		r.mamba, r.mambaErr = planMamba(in.Model, r.engine, mambaEnv{tp: max(pool.Parallel.TP, 1),
 			dcp: max(pool.Parallel.DCP, 1), pcp: max(pool.Parallel.PCP, 1), capability: fam, maxModelLen: window})
