@@ -498,10 +498,10 @@ func TestMuseSparkDeploymentsBuildAndRun(t *testing.T) {
 }
 
 // What vLLM refuses to start, the engine refuses, with vLLM's reason. On Hopper
-// Muse-Spark's MoE layers take the route-major Marlin path, which raises "MuseSpark1x
-// Triton/Marlin currently requires DP1 and PCP1" at model construction, so every H200 DP8 x EP8
+// Muse-Spark's MoE layers take the route-major Marlin path, which raises "Muse Spark
+// Triton/Marlin currently requires DP1 and PCP1." at model construction, so every H200 DP8 x EP8
 // arm is refused, with and without the DSpark drafter and at either window
-// (vllm/models/muse_spark/nvidia/muse_moe_runner.py:140-146@0f6b2619). The Blackwell DP8 arm
+// (vllm/models/muse_spark/nvidia/muse_moe_runner.py:165-171@3b3ffc97). The Blackwell DP8 arm
 // (TestMuseSparkDeploymentsBuildAndRun) takes the TRT-LLM path and builds, which is the control.
 func TestMuseSparkOnHopperWithDataParallelismIsRefused(t *testing.T) {
 	Register()
@@ -511,7 +511,7 @@ func TestMuseSparkOnHopperWithDataParallelismIsRefused(t *testing.T) {
 			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, s)}
 			_, err := engine.New(spec)
 			if err == nil || !strings.Contains(err.Error(), "requires data parallelism 1") ||
-				!strings.Contains(err.Error(), "MuseSpark1x Triton/Marlin currently requires DP1 and PCP1") {
+				!strings.Contains(err.Error(), "Muse Spark Triton/Marlin currently requires DP1 and PCP1.") {
 				t.Errorf("err %v, want vLLM's Muse-Spark refusal on Hopper", err)
 			}
 		})
