@@ -96,6 +96,9 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		MaxNumBatchedTokens: e.MaxNumBatchedTokens,
 		DeviceMemoryBytes:   int64(in.Chip.MemoryGiB * float64(int64(1)<<30)),
 		DeviceName:          in.Chip.Name,
+		// current_platform.is_device_capability((12, 1)): a GB10 stays on the small tier
+		// (vllm/engine/arg_utils.py:3045-3047@3b3ffc97, 2631afd3fe).
+		GB10: in.Chip.ComputeCapability == "12.1",
 		// use_batched_dp_moe (vllm/config/parallel.py:1020-1032@3b3ffc97; 944ec109da adds mooncake_ep).
 		BatchedDPMoE: (backend == "deepep_low_latency" || backend == "nixl_ep" || backend == "mooncake_ep" || backend == "alltoall_batched") &&
 			pool.Parallel.EnableExpertParallel && pool.Parallel.DP > 1,

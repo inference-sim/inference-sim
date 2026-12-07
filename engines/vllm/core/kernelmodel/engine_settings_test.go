@@ -321,6 +321,24 @@ func TestEngineKeepsOrRefusesAStatedMemoryUtilization(t *testing.T) {
 	}
 }
 
+// A GB10 (compute capability 12.1) has the memory of a large GPU but stays on vLLM's small tier,
+// 256 sequences for the server (vllm/engine/arg_utils.py:3045-3047, 3067-3090@3b3ffc97,
+// 2631afd3fe); another chip of the same memory gets the large tier, 1024.
+func TestEngineKeepsAGB10OnTheSmallBatchTier(t *testing.T) {
+	for _, c := range []struct {
+		cc   string
+		want int
+	}{{"12.1", 256}, {"12.0", 1024}} {
+		in := latencykernel.Inputs{Scenario: &scenario.Scenario{Engine: &scenario.Engine{Kind: "vllm", Version: upstream.Version}},
+			Deployment: &deployment.Deployment{Pools: []deployment.Pool{{}}},
+			Chip:       &hardware.Chip{MemoryGiB: 119, ComputeCapability: c.cc}, Model: &model.Graph{}}
+		e := resolveEngine(in, engineconfig.Engine{}).engine
+		if e.MaxNumSeqs != c.want {
+			t.Errorf("compute capability %s: max_num_seqs %d, want %d", c.cc, e.MaxNumSeqs, c.want)
+		}
+	}
+}
+
 // A pool wider than the block-size oracle ran (core/vllm.MaxBlockSizeTP) is refused, citing #2425,
 // when its block_size is unstated: the per-rank head counts that feed vLLM's backend selection
 // change with the width. A pool at or under the limit is unaffected. The width reaches the
