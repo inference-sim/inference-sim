@@ -144,6 +144,23 @@ func TestRestoreGCPutsBackWhatTheProcessHad(t *testing.T) {
 	}
 }
 
+// A second start before the first collection (an embedded caller, or a test running the command twice in one process) must not
+// record the held policy as the process's own: the restore then puts back what the process had, never the collector-off policy.
+func TestASecondStartBeforeACollectionStillRestoresWhatTheProcessHad(t *testing.T) {
+	prevPct := debug.SetGCPercent(50)
+	prevLimit := debug.SetMemoryLimit(3 << 30)
+	defer func() { debug.SetGCPercent(prevPct); debug.SetMemoryLimit(prevLimit) }()
+	startGC()
+	startGC()
+	restoreGC()
+	if got := debug.SetGCPercent(50); got != 50 {
+		t.Errorf("GC percent %d after two starts and a restore, want the 50 the process had", got)
+	}
+	if got := debug.SetMemoryLimit(-1); got != 3<<30 {
+		t.Errorf("memory limit %d after two starts and a restore, want the 3 GiB the process had", got)
+	}
+}
+
 // The collector is off only while the heap is small: the first collection (which the memory limit starts) puts the process's own
 // settings back. Left under the limit with the collector off, a run whose live heap passes 768 MiB collects continuously (an
 // InferenceX trace replay took more than 34 minutes where the default policy took 209 s).

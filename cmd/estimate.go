@@ -1300,9 +1300,10 @@ var gcHeld atomic.Bool
 // finalizer runs at the first collection puts the process's own settings back (restoreGC): the collector is off only while the
 // heap is small, and never thrashes.
 func startGC() {
-	gcHeld.Store(true)
-	priorGCPercent = debug.SetGCPercent(-1)
-	priorMemoryLimit = debug.SetMemoryLimit(768 << 20)
+	if gcHeld.CompareAndSwap(false, true) { // the priors are the process's own only on the first hold
+		priorGCPercent = debug.SetGCPercent(-1)
+		priorMemoryLimit = debug.SetMemoryLimit(768 << 20)
+	}
 	armGCSentinel()
 }
 
