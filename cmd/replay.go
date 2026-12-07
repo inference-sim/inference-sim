@@ -685,7 +685,7 @@ func (s *replaySession) runLoop(ev *result.Evaluator) {
 	sessionMgr, poolDriver, kvOffloadCfg, cs, router := s.sessionMgr, s.poolDriver, s.kvOffloadCfg, s.cs, s.router
 	satTracer, thinkUsByReqID, startTime := s.satTracer, s.thinkUsByReqID, s.started
 	_, _, _ = cmd, requests, thinkUsByReqID
-	if err := cs.Run(); err != nil {
+	if err := clusterEventLoop(cs); err != nil {
 		logrus.Fatalf("Replay simulation failed: %v", err)
 	}
 	if agx != nil {

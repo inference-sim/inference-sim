@@ -1250,7 +1250,7 @@ func (s *inferenceSession) runLoop(ev *result.Evaluator) {
 	gw := s.gw
 	satTracer, thinkUsByReqID, startTime := s.satTracer, s.thinkUsByReqID, s.started
 	_, _, _, _ = cmd, decodeOffloadCfg, sessionMgr, wl
-	if err := cs.Run(); err != nil {
+	if err := clusterEventLoop(cs); err != nil {
 		logrus.Fatalf("Simulation failed: %v", err)
 	}
 	applyMeasurementWindow(cs, runProto)
