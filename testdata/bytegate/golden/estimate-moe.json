@@ -1223,9 +1223,9 @@
       "arrival_scv": 0,
       "arrival_span_s": 4.875,
       "clients": 1,
-      "output_mean": 514.2195352158766,
+      "output_mean": 514.2195352158764,
       "output_sd": 250.75961362772432,
-      "prompt_mean": 514.2195352158766,
+      "prompt_mean": 514.2195352158764,
       "prompt_sd": 250.75961362772432,
       "requests": 40
     },
@@ -1233,18 +1233,18 @@
       "decode_step_intervals": 20529,
       "host_path_s": 0.016648213305929412,
       "inter_token_intervals": 20529,
-      "kv_occupancy": 0.00017929017984211882,
+      "kv_occupancy": 0.0001792901798421187,
       "kv_pool_tokens": 4.302128e+06,
-      "kv_tokens_in_use": 771.3293028238149,
-      "own_prefill_s": 0.030556664633645855,
+      "kv_tokens_in_use": 771.3293028238145,
+      "own_prefill_s": 0.030556664633645852,
       "preemptions_per_request": 0,
       "recurrence_steps": 1365,
       "request_rate": 3.2719169197407787,
-      "running": 80.76854778277543,
-      "running_little": 80.73261955980036,
+      "running": 80.7685477827754,
+      "running_little": 80.73261955980033,
       "step_alignment_s": 0,
       "waiting": 0,
-      "waiting_little": 0.0359282229750779
+      "waiting_little": 0.03592822297507787
     },
     "per_request": "absent: the evaluator answers the aggregates and simulates no section for a request"
   },
@@ -1260,7 +1260,7 @@
   },
   "metrics": {
     "e2e_mean_ms": {
-      "value": 5974.133074118258,
+      "value": 5974.1330741182555,
       "samples": 40,
       "scope": "cluster"
     },
@@ -1275,12 +1275,12 @@
       "scope": "cluster"
     },
     "output_tok_s": {
-      "value": 1682.4835977340656,
+      "value": 1682.4835977340651,
       "samples": 40,
       "scope": "cluster"
     },
     "output_tok_s_per_gpu": {
-      "value": 841.2417988670328,
+      "value": 841.2417988670326,
       "samples": 40,
       "scope": "cluster"
     },
@@ -1290,7 +1290,7 @@
       "scope": "cluster"
     },
     "total_tokens_per_second_per_gpu": {
-      "value": 1682.4835977340656,
+      "value": 1682.4835977340651,
       "samples": 40,
       "scope": "cluster"
     },
@@ -1305,7 +1305,7 @@
       "scope": "cluster"
     },
     "ttft_mean_ms": {
-      "value": 58.1856650000011,
+      "value": 58.185665000001094,
       "samples": 40,
       "scope": "cluster"
     },

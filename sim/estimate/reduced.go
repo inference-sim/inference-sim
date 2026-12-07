@@ -10,6 +10,7 @@ package estimate
 
 import (
 	"errors"
+	"github.com/inference-sim/inference-sim/sim/fpmath"
 	"math"
 	"sort"
 )
@@ -201,7 +202,7 @@ func (l Load) budget(m float64) float64 {
 	if l.Budget != nil {
 		return math.Max(l.Budget(m), 1)
 	}
-	return math.Max(l.TokenBudget-m*(1+l.DraftTokens), 1)
+	return math.Max(l.TokenBudget-float64(m*(1+l.DraftTokens)), 1)
 }
 
 // times prices the decode-only and the chunk-carrying step at decode batch m.
@@ -217,7 +218,7 @@ func (l Load) times(p Pricer, m float64) (dec, mix, c, passes float64) {
 	if l.NoMix {
 		d = StepShape{}
 	}
-	d.NPre, d.PreTokens, d.PreCtxSum = 1, c, c*(l.PromptMean/2+l.Cached)
+	d.NPre, d.PreTokens, d.PreCtxSum = 1, c, float64(c*(l.PromptMean/2+l.Cached))
 	mix = p.Seconds(d)
 	return dec, mix, c, passes
 }
@@ -247,10 +248,10 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 	// the prompts it brings packs more than one chunk into a step, as many as the budget the decoding requests leave holds, and
 	// the step costs what the chunks add to a decode step.
 	phi := math.Min(m*passes/D, math.Max(1, math.Floor(l.budget(m)/math.Max(c, 1))))
-	ts := ((1-phi)*dec + phi*mix) * (1 + kappa)
+	ts := (float64((1-phi)*dec) + float64(phi*mix)) * (1 + kappa)
 	if l.NoMix { // a prefill step is a step of its own between a request's decode steps
 		phi = m * passes / D
-		ts = (dec + phi*mix) * (1 + kappa)
+		ts = (dec + float64(phi*mix)) * (1 + kappa)
 	}
 	if l.OutputMean <= 1 { // no request decodes (each samples only its first token): every step is a chunk step
 		phi, ts = 1, mix*(1+kappa)
@@ -283,11 +284,11 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 		// What company costs a request (the wait for the step under way and the step its token is seen after) is bounded by its
 		// own service, the prefill and its decode steps: a request cannot wait longer for one other than that other's service, so a
 		// second client never lowers the rate of a loop shorter than those steps (E4).
-		p += math.Min((0.5+l.hostLag())*ts, p+D*ts) * math.Min(math.Max(run-1, 0), 1)
+		p += math.Min(float64((0.5+l.hostLag())*ts), p+float64(D*ts)) * math.Min(math.Max(run-1, 0), 1)
 		return p
 	}
 	runOf := func(k int) float64 { return math.Min(float64(k), bound) }
-	engineRate := func(k int) float64 { run := runOf(k); return run / (D*ts + prefillOf(run)) }
+	engineRate := func(k int) float64 { run := runOf(k); return run / (float64(D*ts) + prefillOf(run)) }
 	nw := network{
 		clients: int(math.Round(l.Clients)),
 		z:       l.PreEngine + l.TokenHost + l.CompletionHost,
@@ -298,10 +299,10 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 	mm := r.lambda * D * ts
 	// The running requests split between their prefill (with its alignment) and their decode in
 	// proportion to the two times, at each population of the engine.
-	served := r.engineMean(func(k int) float64 { run := runOf(k); p := prefillOf(run); return run * p / (D*ts + p) })
+	served := r.engineMean(func(k int) float64 { run := runOf(k); p := prefillOf(run); return float64(run*p) / (float64(D*ts) + p) })
 	atEngine := r.lPrefill / math.Max(r.lambda, 1e-300)
 	st := State{M: mm, U: served, W: r.lDelay + r.lAdmit, Q: math.Max(r.lPrefill-mm-served, 0), Lambda: r.lambda,
-		PrefillTime: math.Max(atEngine-D*ts, 0),
+		PrefillTime: math.Max(atEngine-float64(D*ts), 0),
 		PromptSvc:   1 / math.Max(math.Max(rates[1], math.Min(r.lambda, rates[packCap])), 1e-300),
 		StepDec:     dec, StepMix: mix, Step: ts, Chunk: c, Passes: passes, Decodes: D, Cap: bound, Kappa: kappa, Phi: phi}
 	if l.AdmissionServers > 0 {
@@ -377,12 +378,12 @@ func (l Load) steadyShape(p Pricer, st State) []sample {
 		rates[k] = l.promptRate(p, st.M, float64(k))
 	}
 	mu := func(k int) float64 { return rates[min(k, packCap+1)] }
-	z := math.Max(l.PreEngine+st.Decodes*st.Step, 1e-12)
+	z := math.Max(l.PreEngine+float64(st.Decodes*st.Step), 1e-12)
 	out := make([]sample, 0, n+1)
 	logp, mx := 0.0, 0.0
 	logs := make([]float64, n+1)
 	for k := 1; k <= n; k++ {
-		logp += math.Log(float64(n-k+1)) - math.Log(z*mu(k))
+		logp += fpmath.Log(float64(n-k+1)) - fpmath.Log(z*mu(k))
 		logs[k] = logp
 		mx = math.Max(mx, logp)
 	}
@@ -393,10 +394,10 @@ func (l Load) steadyShape(p Pricer, st State) []sample {
 		if k > 0 {
 			v -= 0.5 / mu(k+1)
 		}
-		w := math.Exp(logs[k] - mx)
+		w := fpmath.Exp(logs[k] - mx)
 		out = append(out, sample{v, w})
 		sum += w
-		mean += w * v
+		mean += float64(w * v)
 	}
 	scale := st.PrefillTime / (mean / sum)
 	for i := range out {
@@ -436,9 +437,9 @@ func (l Load) promptRate(p Pricer, m, k float64) float64 {
 	prompts := math.Max(1, math.Ceil(tokens/each-1e-9))
 	ctx := l.PromptMean + l.Cached + l.OutputMean/2
 	shape := StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx,
-		NPre: prompts, PreTokens: tokens, PreCtxSum: tokens * (l.PromptMean/2 + l.Cached)}
+		NPre: prompts, PreTokens: tokens, PreCtxSum: float64(tokens * (l.PromptMean/2 + l.Cached))}
 	if l.NoMix {
-		shape = StepShape{NPre: prompts, PreTokens: tokens, PreCtxSum: tokens * (l.PromptMean/2 + l.Cached)}
+		shape = StepShape{NPre: prompts, PreTokens: tokens, PreCtxSum: float64(tokens * (l.PromptMean/2 + l.Cached))}
 	}
 	step := p.Seconds(shape)
 	return tokens / l.PromptMean / step
@@ -478,14 +479,14 @@ func (l Load) wave(p Pricer, st State) ([]float64, float64) {
 		if l.Requests <= l.Clients*(1+1e-9) {
 			m = mb
 		}
-		cum = math.Max(cum+(b-a)*l.waveService(p, m, mb, l.Clients-a), l.admissionStart(b)+l.waveService(p, m, mb, 1))
+		cum = math.Max(cum+float64((b-a)*l.waveService(p, m, mb, l.Clients-a)), l.admissionStart(b)+l.waveService(p, m, mb, 1))
 	}
 	at := func() float64 { return l.PreEngine + cum + l.TokenHost }
 	whole := min(n, int(math.Floor(admit+1e-9)))
 	capT := 0.0
 	for j := 1; j <= whole; j++ {
 		advance(float64(j-1), float64(j))
-		out[j-1] = at() + l.hostLag()*st.Step*math.Min(float64(n-1), 1) // the token is seen a step later when there is company (prefillOf)
+		out[j-1] = at() + float64(float64(l.hostLag()*st.Step)*math.Min(float64(n-1), 1)) // the token is seen a step later when there is company (prefillOf)
 		capT = out[j-1]
 	}
 	if whole < n {
@@ -532,13 +533,14 @@ func (l Load) outputs(st State, wave []float64, last float64, shape []sample) Re
 	wm /= float64(len(wave))
 	res := Result{State: st, TPOTMean: l.meanStep(st) / l.AcceptLen, DecodeStep: st.StepDec}
 	res.TPOTP90 = l.tpotP90(st, res.TPOTMean)
-	res.TTFTMean = share*wm + (1-share)*steady
+	// float64() rounds the first product so arm64 does not fuse it into an FMA: the mean is the same double on every architecture.
+	res.TTFTMean = float64(share*wm) + float64((1-share)*steady)
 	res.TTFTP90, res.TTFTP95, res.TTFTP99, res.TTFTMax = quantile(dist, 0.9), quantile(dist, 0.95), quantile(dist, 0.99), quantile(dist, 1)
 	// The wait at the prefill path is part of every steady request's cycle, which the solved rate
 	// left out: a client's cycle is C / lambda and the wait lengthens it, so the rate falls to match
 	// (a client is never busy more than all the time).
 	lam := 1 / (1/math.Max(st.Lambda, 1e-12) + l.prefillQueue(st)/math.Max(l.Clients, 1))
-	res.Duration = (l.Requests-l.Clients)/lam + last + st.Decodes*st.Step + l.TokenHost + l.CompletionHost
+	res.Duration = (l.Requests-l.Clients)/lam + last + float64(st.Decodes*st.Step) + l.TokenHost + l.CompletionHost
 	res.Throughput = l.Requests * (l.PromptMean + l.OutputMean) / res.Duration
 	return res
 }
@@ -589,7 +591,7 @@ func (l Load) lockstep(p Pricer, st State) Result {
 	wave, last := l.wave(p, atStart)
 	dec, _, _, _ := l.times(p, l.Clients)
 	D := math.Max((l.OutputMean-1)/l.AcceptLen, 1e-9)
-	cycle := last + D*dec + l.CompletionHost
+	cycle := last + float64(D*dec) + l.CompletionHost
 	dist := make([]sample, len(wave))
 	mean := 0.0
 	for i, v := range wave {
@@ -609,7 +611,7 @@ func (l Load) lockstep(p Pricer, st State) Result {
 		tp := make([]sample, len(wave))
 		res.TPOTMean = 0
 		for j, v := range wave {
-			x := dec/l.AcceptLen + (last-v)*perToken
+			x := dec/l.AcceptLen + float64((last-v)*perToken)
 			tp[j] = sample{x, 1 / float64(len(wave))}
 			res.TPOTMean += x / float64(len(wave))
 		}
@@ -617,7 +619,7 @@ func (l Load) lockstep(p Pricer, st State) Result {
 		// The wave's own spread is the interference here (the later prefill steps); only the speculative
 		// variance of the decode steps is left to add.
 		spec := specSD(l.DraftTokens, l.AcceptLen) / (l.AcceptLen * math.Sqrt(math.Max(st.Decodes, 1)))
-		res.TPOTP90 = quantile(tp, 0.9) * (1 + z90*spec)
+		res.TPOTP90 = quantile(tp, 0.9) * (1 + float64(z90*spec))
 	}
 	res.Duration = l.Requests / l.Clients * cycle
 	res.Throughput = l.Requests * (l.PromptMean + l.OutputMean) / res.Duration
@@ -643,7 +645,7 @@ func (l Load) tpotP90(st State, mean float64) float64 {
 	chunk := math.Sqrt(math.Max(st.Phi, 0)*D) * extra / (D * l.AcceptLen)
 	rel := chunk / math.Max(mean, 1e-300)
 	spec := specSD(l.DraftTokens, l.AcceptLen) / (l.AcceptLen * math.Sqrt(D))
-	return mean * (1 + z90*math.Sqrt(rel*rel+spec*spec))
+	return mean * (1 + float64(z90*math.Sqrt(float64(rel*rel)+float64(spec*spec))))
 }
 
 // specSD is the standard deviation of the tokens a decode step emits, 1 + min(G, K) with G the
@@ -676,10 +678,10 @@ func specSD(k, al float64) float64 {
 		if j < K {
 			pr *= 1 - p
 		}
-		m1 += pr * float64(1+j)
-		m2 += pr * float64(1+j) * float64(1+j)
+		m1 += float64(pr * float64(1+j))
+		m2 += float64(float64(pr*float64(1+j)) * float64(1+j))
 	}
-	return math.Sqrt(math.Max(m2-m1*m1, 0))
+	return math.Sqrt(math.Max(m2-float64(m1*m1), 0))
 }
 
 // Queue is the state's split of the clients at the engine into those running and those waiting,
@@ -701,7 +703,7 @@ func (l Load) WaitingQueue(r Result, clients float64) Queue {
 	if clients > 0 {
 		q.Alignment = 0.5 * st.StepDec * math.Min(st.M+st.U, 1) * (clients - 1) / clients
 	}
-	q.Waiting = st.Lambda * math.Max(r.TTFTMean-q.Host-q.Prefill-q.Alignment, 0)
+	q.Waiting = float64(st.Lambda * math.Max(r.TTFTMean-q.Host-q.Prefill-q.Alignment, 0))
 	if clients > 0 { // the mean TTFT carries the start-up wave, which the steady rate does not: never more than the clients
 		q.Waiting = math.Min(q.Waiting, clients)
 	}
@@ -753,5 +755,5 @@ func (l Load) meanStep(st State) float64 {
 		return st.Step
 	}
 	f := 1 - l.Clients/(2*n)
-	return st.StepDec + f*(st.Step-st.StepDec)
+	return st.StepDec + float64(f*(st.Step-st.StepDec))
 }

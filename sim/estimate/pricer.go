@@ -47,7 +47,7 @@ func (p *KernelPricer) Seconds(s StepShape) float64 {
 	if frac == 0 {
 		return a
 	}
-	return a + frac*(p.whole(s, int(lo)+1)-a)
+	return a + float64(frac*(p.whole(s, int(lo)+1)-a))
 }
 
 // whole prices the batch of n decoding requests at the shape's per-request width and context,
@@ -94,9 +94,9 @@ type LinearPricer struct{ A, B, C, D, F float64 }
 
 // Seconds implements Pricer.
 func (p LinearPricer) Seconds(s StepShape) float64 {
-	v := p.A + p.B*s.NDec + p.D*s.CtxDecSum
+	v := p.A + float64(p.B*s.NDec) + float64(p.D*s.CtxDecSum)
 	if s.NPre > 0 {
-		v += p.F*s.NPre + p.C*s.PreTokens
+		v += float64(p.F*s.NPre) + float64(p.C*s.PreTokens)
 	}
 	return v
 }
@@ -142,9 +142,9 @@ func leastSquares(x [][]float64, y []float64) []float64 {
 	for i, r := range x {
 		for a := 0; a < k; a++ {
 			for b := 0; b < k; b++ {
-				m[a][b] += r[a] * r[b]
+				m[a][b] += float64(r[a] * r[b])
 			}
-			m[a][k] += r[a] * y[i]
+			m[a][k] += float64(r[a] * y[i])
 		}
 	}
 	for c := 0; c < k; c++ {
@@ -162,7 +162,7 @@ func leastSquares(x [][]float64, y []float64) []float64 {
 			if r != c {
 				f := m[r][c] / m[c][c]
 				for j := c; j <= k; j++ {
-					m[r][j] -= f * m[c][j]
+					m[r][j] -= float64(f * m[c][j])
 				}
 			}
 		}
@@ -237,7 +237,7 @@ func (p *EnginePricer) Seconds(s StepShape) float64 {
 	if frac == 0 {
 		return a
 	}
-	return a + frac*(p.whole(s, int(lo)+1)-a)
+	return a + float64(frac*(p.whole(s, int(lo)+1)-a))
 }
 
 // whole prices n decoding requests with the step's prompts. Asking the engine costs a twin built and
@@ -272,7 +272,7 @@ func (p *EnginePricer) decodeOnly(n, ctx int) float64 {
 	if lo == hi {
 		return a
 	}
-	return a + float64(n-lo)/float64(hi-lo)*(p.ask(hi, ctx, 0, 0, 0)-a)
+	return a + float64(float64(n-lo)/float64(hi-lo)*(p.ask(hi, ctx, 0, 0, 0)-a))
 }
 
 // increment is what `prompts` prompts of ptoks tokens add to a step of n decoding requests: the
@@ -295,7 +295,7 @@ func (p *EnginePricer) increment(n, ctx, prompts, ptoks, prior int) float64 {
 		if lo == hi {
 			return a
 		}
-		return a + float64(prompts-lo)/float64(hi-lo)*(at(nn, hi)-a)
+		return a + float64(float64(prompts-lo)/float64(hi-lo)*(at(nn, hi)-a))
 	}
 	if n <= 0 {
 		return byPrompts(0)
@@ -308,7 +308,7 @@ func (p *EnginePricer) increment(n, ctx, prompts, ptoks, prior int) float64 {
 	if lo == hi {
 		return a
 	}
-	return a + float64(n-lo)/float64(hi-lo)*(byPrompts(hi)-a)
+	return a + float64(float64(n-lo)/float64(hi-lo)*(byPrompts(hi)-a))
 }
 
 // nodeAround returns the nodes of the geometric grid with `per` nodes per doubling (at least one

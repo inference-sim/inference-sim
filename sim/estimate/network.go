@@ -1,6 +1,10 @@
 package estimate
 
-import "math"
+import (
+	"math"
+
+	"github.com/inference-sim/inference-sim/sim/fpmath"
+)
 
 // The client cycle as a closed queueing network with a product-form solution: the C clients go
 // round three stations.
@@ -45,7 +49,7 @@ type netResult struct {
 func logQueue(n int, rate func(int) float64) []float64 {
 	out := make([]float64, n+1)
 	for k := 1; k <= n; k++ {
-		out[k] = out[k-1] - math.Log(rate(k))
+		out[k] = out[k-1] - fpmath.Log(rate(k))
 	}
 	return out
 }
@@ -53,9 +57,9 @@ func logQueue(n int, rate func(int) float64) []float64 {
 // logDelay returns log(Z^k / k!), k = 0..n.
 func logDelay(n int, z float64) []float64 {
 	out := make([]float64, n+1)
-	lz := math.Log(math.Max(z, 1e-300))
+	lz := fpmath.Log(math.Max(z, 1e-300))
 	for k := 1; k <= n; k++ {
-		out[k] = out[k-1] + lz - math.Log(float64(k))
+		out[k] = out[k-1] + lz - fpmath.Log(float64(k))
 	}
 	return out
 }
@@ -73,9 +77,9 @@ func logConv(a, b []float64) []float64 {
 		}
 		s := 0.0
 		for j := 0; j <= k; j++ {
-			s += math.Exp(terms[j] - mx)
+			s += fpmath.Exp(terms[j] - mx)
 		}
-		out[k] = mx + math.Log(s)
+		out[k] = mx + fpmath.Log(s)
 	}
 	return out
 }
@@ -116,7 +120,7 @@ func logAdd(x, y float64) float64 {
 	if x < y {
 		x, y = y, x
 	}
-	return x + math.Log1p(math.Exp(y-x))
+	return x + math.Log1p(fpmath.Exp(y-x))
 }
 
 // meanAt is a station's mean population: sum_k k f(k) G_rest(C-k) / G(C), with the logs given.
@@ -124,7 +128,7 @@ func meanAt(f, rest []float64, logG float64) float64 {
 	n := len(f) - 1
 	m := 0.0
 	for k := 1; k <= n; k++ {
-		m += float64(k) * math.Exp(f[k]+rest[n-k]-logG)
+		m += float64(float64(k) * fpmath.Exp(f[k]+rest[n-k]-logG))
 	}
 	return m
 }
@@ -159,14 +163,14 @@ func (nw network) solve() netResult {
 		return s
 	}
 	logG := logGat(n)
-	r := netResult{lambda: math.Exp(logGat(n-1) - logG)}
+	r := netResult{lambda: fpmath.Exp(logGat(n-1) - logG)}
 	r.lPrefill = meanAt(pre, da, logG)
-	r.lDelay = r.lambda * nw.z
+	r.lDelay = float64(r.lambda * nw.z)
 	r.lAdmit = math.Max(float64(n)-r.lDelay-r.lPrefill, 0)
 	r.engineMean = func(g func(int) float64) float64 {
 		s := 0.0
 		for k := 1; k <= n; k++ {
-			s += g(k) * math.Exp(pre[k]+da[n-k]-logG)
+			s += float64(g(k) * fpmath.Exp(pre[k]+da[n-k]-logG))
 		}
 		return s
 	}

@@ -3,6 +3,7 @@
 package estimate
 
 import (
+	"github.com/inference-sim/inference-sim/sim/fpmath"
 	"math"
 	"sort"
 )
@@ -92,7 +93,7 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 		sum := 0.0
 		for i := range gaps {
 			u := radicalInverse(i+1, 2)
-			gaps[i] = -math.Log(1 - u)
+			gaps[i] = -fpmath.Log(1 - u)
 			sum += gaps[i]
 		}
 		span := gap * float64(n-1)
@@ -168,7 +169,7 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 			chunks = append(chunks, chunk{r, tok})
 			shape.NPre++
 			shape.PreTokens += tok
-			shape.PreCtxSum += tok * (r.cached + r.prior + tok/2)
+			shape.PreCtxSum += float64(tok * (r.cached + r.prior + tok/2))
 			left -= tok
 		}
 		for _, r := range prefilling {
@@ -177,7 +178,7 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 		held := 0.0
 		if l.KVTokens > 0 {
 			for _, r := range running {
-				held += r.prompt + r.cached + r.g*l.AcceptLen
+				held += r.prompt + r.cached + float64(r.g*l.AcceptLen)
 			}
 		}
 		for len(waiting) > 0 && waiting[0].arrive <= admitBy && float64(len(running)) < R && left >= 1 {
@@ -196,7 +197,7 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 		if !l.NoMix || shape.NPre == 0 {
 			shape.NDec, shape.DecTokens = m, m*(1+l.DraftTokens)
 			for _, r := range decoding {
-				shape.CtxDecSum += r.prompt + r.cached + 1 + r.g*l.AcceptLen
+				shape.CtxDecSum += r.prompt + r.cached + 1 + float64(r.g*l.AcceptLen)
 			}
 		}
 		if shape.NDec == 0 && shape.NPre == 0 {
@@ -254,7 +255,7 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 	for _, r := range reqs {
 		tt := r.first - r.send
 		ttft = append(ttft, sample{tt, w})
-		ttftSum += tt * w
+		ttftSum += float64(tt * w)
 		byLen[r.length] += tt
 		cnt[r.length]++
 		per := 0.0
@@ -262,7 +263,7 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 			per = (r.done - r.first) / (r.out - 1)
 		}
 		tpot = append(tpot, sample{per, w})
-		tpotSum += per * w
+		tpotSum += float64(per * w)
 		tokens += r.prompt + r.cached + r.out
 	}
 	for k := range byLen {
@@ -291,7 +292,7 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 func radicalInverse(i, b int) float64 {
 	v, f := 0.0, 1/float64(b)
 	for ; i > 0; i /= b {
-		v += float64(i%b) * f
+		v += float64(float64(i%b) * f)
 		f /= float64(b)
 	}
 	return v

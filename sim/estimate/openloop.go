@@ -27,6 +27,7 @@ package estimate
 
 import (
 	"errors"
+	"github.com/inference-sim/inference-sim/sim/fpmath"
 	"math"
 	"sort"
 )
@@ -95,7 +96,7 @@ func (l Load) openAt(p Pricer, rate, fixed, m float64, pl promptLaw, w float64) 
 	}
 	price := func(tokens, computed float64) float64 {
 		return p.Seconds(StepShape{NDec: nd, DecTokens: nd * (1 + l.DraftTokens), CtxDecSum: nd * ctx,
-			NPre: 1, PreTokens: tokens, PreCtxSum: tokens * (computed + tokens/2)})
+			NPre: 1, PreTokens: tokens, PreCtxSum: float64(tokens * (computed + tokens/2))})
 	}
 	decOf := func(b float64) float64 {
 		if b <= 0 {
@@ -114,14 +115,14 @@ func (l Load) openAt(p Pricer, rate, fixed, m float64, pl promptLaw, w float64) 
 	} else if m > 0 && m < poissonBelow {
 		// E[dec(fixed + K)], K Poisson with mean m; a step with no request decoding is no step (for
 		// fixed 0 the law is of the steps run, given at least one decodes).
-		pk := math.Exp(-m)
+		pk := fpmath.Exp(-m)
 		var sum, mass float64
 		for k := 0; k < 4*poissonBelow; k++ {
 			if k > 0 {
 				pk *= m / float64(k)
 			}
 			if b := fixed + float64(k); b > 0 {
-				sum += pk * decOf(b)
+				sum += float64(pk * decOf(b))
 				mass += pk
 			}
 		}
@@ -129,7 +130,7 @@ func (l Load) openAt(p Pricer, rate, fixed, m float64, pl promptLaw, w float64) 
 			s.dec += w * sum / mass
 		}
 	} else {
-		s.dec += w * decOf(n)
+		s.dec += float64(w * decOf(n))
 	}
 	base := s.dec
 	if l.NoMix {
@@ -166,7 +167,7 @@ func (l Load) openAt(p Pricer, rate, fixed, m float64, pl promptLaw, w float64) 
 		if x >= 1 {
 			frac = math.Floor(x) / x
 		}
-		s.rho *= w + (1-w)*frac
+		s.rho *= w + float64((1-w)*frac)
 	}
 	if s.dec > 0 {
 		s.ts = s.dec / math.Max(1-s.rho, 1e-3)
@@ -224,7 +225,7 @@ func (a law) compressTo(n int) law {
 		w := x.w
 		for w > 1e-300 {
 			take := math.Min(w, step-mass)
-			sum += take * x.v
+			sum += float64(take * x.v)
 			mass += take
 			w -= take
 			if mass >= step*(1-1e-12) {
@@ -273,7 +274,7 @@ func (a law) scale(c float64) law {
 func (a law) mean() float64 {
 	var m float64
 	for _, x := range a {
-		m += x.v * x.w
+		m += float64(x.v * x.w) // rounded: no FMA, same bits on every architecture
 	}
 	return m
 }
@@ -292,7 +293,7 @@ func expLaw(p, mean float64) law {
 		if a >= 1 {
 			return 0
 		}
-		return (1 - a) * (1 - math.Log(1-a))
+		return float64((1 - a) * (1 - fpmath.Log(1-a)))
 	}
 	for k := 0; k < n; k++ {
 		a, b := float64(k)/n, float64(k+1)/n
@@ -333,17 +334,17 @@ func (c *convolutions) compound(mu float64) law {
 		return law{{0, 1}}
 	}
 	const most = 24
-	pk := math.Exp(-mu)
+	pk := fpmath.Exp(-mu)
 	out := law{{0, pk}}
 	acc := pk
 	for k := 1; k <= most && 1-acc > 1e-4; k++ {
-		pk *= mu / float64(k)
+		pk = float64(pk * (mu / float64(k)))
 		w := pk
 		if k == most || 1-acc-pk <= 1e-4 {
 			w = 1 - acc // the tail folded into the last count
 		}
 		for _, x := range c.power(k) {
-			out = append(out, sample{x.v, w * x.w})
+			out = append(out, sample{x.v, float64(w * x.w)})
 		}
 		acc += pk
 	}
@@ -401,7 +402,7 @@ func SolveOpenByLength(l Load, o Open, p Pricer) (Result, []float64, error) {
 	}
 	if full := l.openAt(p, 0, held, 0, pl, 1); full.work > 0 || full.dec > 0 {
 		// n requests decode D steps of dec each, and the n prompts' work in between: n / (D dec + n G)
-		capRate = bound / (D*full.dec + bound*full.work)
+		capRate = bound / (float64(D*full.dec) + float64(bound*full.work))
 		if full.work > 0 {
 			capRate = math.Min(capRate, 0.98/full.work)
 		}
@@ -410,7 +411,9 @@ func SolveOpenByLength(l Load, o Open, p Pricer) (Result, []float64, error) {
 	pw := math.Min(o.ArrivalSCV, 1) // the weight of Poisson arrivals against evenly spaced ones
 	saturated := rate > capRate*(1+1e-9)
 	// Little's law for the decoding requests: m = eff x D x step(1 + m), by bisection on [0, bound - 1].
-	f := func(m float64) float64 { return eff*D*l.openAt(p, eff, self, math.Min(m, bound-1), pl, pw).ts - m }
+	f := func(m float64) float64 {
+		return float64(float64(eff*D)*l.openAt(p, eff, self, math.Min(m, bound-1), pl, pw).ts) - m
+	}
 	lo, hi := 0.0, math.Max(bound-1, 0)
 	if held == 0 { // no request decodes: the decode batch is empty
 		hi = 0
@@ -465,12 +468,12 @@ func SolveOpenByLength(l Load, o Open, p Pricer) (Result, []float64, error) {
 	for i := range lens {
 		ownMean += sumOf(sm.chunks[i]) / nlen
 	}
-	inSystem := m + eff*ownMean // the requests in the pool, by Little
+	inSystem := m + float64(eff*ownMean) // the requests in the pool, by Little
 	// The time from reaching the engine to the first token seen, for each prompt length: the rest of
 	// the step found, the prompt's own steps with the company that arrived in the step found, and the
 	// step after its last. An idle pool steps it at once, alone, with nothing after it to wait for.
 	lag := l.hostLag()
-	busyP := 1 - math.Exp(-inSystem) // Poisson arrivals: the time-average chance some request is there
+	busyP := 1 - fpmath.Exp(-inSystem) // Poisson arrivals: the time-average chance some request is there
 	if len(found) == 0 {
 		busyP = 0
 	}
@@ -498,7 +501,7 @@ func SolveOpenByLength(l Load, o Open, p Pricer) (Result, []float64, error) {
 			case inSystem < 1 || len(found) == 0:
 				even = law{{own, 1}}
 			case gap >= sm.dec+own:
-				even = uniformLaw(sm.dec).shift(own + lag*sm.dec)
+				even = uniformLaw(sm.dec).shift(own + float64(lag*sm.dec))
 			default:
 				for _, x := range found {
 					comp := firsts.power(int(math.Floor(eff * x.v)))
@@ -578,13 +581,13 @@ func SolveOpenByLength(l Load, o Open, p Pricer) (Result, []float64, error) {
 	sd := math.Sqrt(eff*T*s.work2) / math.Max(1-s.rho, 1e-3) / (D * l.AcceptLen)
 	rel := sd / math.Max(res.TPOTMean, 1e-300)
 	spec := specSD(l.DraftTokens, l.AcceptLen) / (l.AcceptLen * math.Sqrt(math.Max(D, 1)))
-	res.TPOTP90 = res.TPOTMean * (1 + z90*math.Sqrt(rel*rel+spec*spec))
+	res.TPOTP90 = res.TPOTMean * (1 + float64(z90*math.Sqrt(float64(rel*rel)+float64(spec*spec))))
 	// The window runs from the first arrival to the last completion: the arrivals' span, or the pool's
 	// time to complete them past capacity, and the last request's own time in the system.
 	// The last request decodes as the others drain: no prompt arrives after it, and the batch falls
 	// from the m it met to none, half of it on average.
 	drain := l.openAt(p, 0, self, m/2, pl, pw)
-	e2e := ttft - backlogMax/2 + (l.OutputMean-1)*drain.ts/l.AcceptLen + l.CompletionHost
+	e2e := ttft - backlogMax/2 + float64((l.OutputMean-1)*drain.ts)/l.AcceptLen + l.CompletionHost
 	span := o.Span
 	if saturated {
 		span = math.Max(span, (l.Requests-1)/capRate)
@@ -614,8 +617,8 @@ func erlangC(c int, lam, s float64) (float64, float64) {
 	}
 	b := 1.0 // Erlang B by recursion, then C
 	for k := 1; k <= c; k++ {
-		b = a * b / (float64(k) + a*b)
+		b = float64(a*b) / (float64(k) + float64(a*b))
 	}
-	pc := b / (1 - rho*(1-b))
+	pc := b / (1 - float64(rho*(1-b)))
 	return pc, pc * s / (float64(c) * (1 - rho))
 }

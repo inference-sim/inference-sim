@@ -8,6 +8,7 @@ package workload
 
 import (
 	"fmt"
+	"github.com/inference-sim/inference-sim/sim/fpmath"
 	"math"
 	"sort"
 )
@@ -24,7 +25,7 @@ type LengthLaw struct {
 func (l LengthLaw) Mean() float64 {
 	m := 0.0
 	for i, v := range l.Values {
-		m += float64(v) * l.Probs[i]
+		m += float64(float64(v) * l.Probs[i]) // float64(): round the product, so arm64 does not fuse it into an FMA and the sum matches amd64
 	}
 	return m
 }
@@ -34,7 +35,7 @@ func (l LengthLaw) SD() float64 {
 	m, s := l.Mean(), 0.0
 	for i, v := range l.Values {
 		d := float64(v) - m
-		s += d * d * l.Probs[i]
+		s += float64(float64(d*d) * l.Probs[i]) // as in Mean: no FMA
 	}
 	return math.Sqrt(s)
 }
@@ -90,7 +91,7 @@ func LawOf(spec DistSpec) (LengthLaw, error) {
 		return lawFromCDF(cdf, lo, hi, true)
 	case "exponential":
 		mean := p["mean"]
-		cdf := func(x float64) float64 { return 1 - math.Exp(-x/mean) }
+		cdf := func(x float64) float64 { return 1 - fpmath.Exp(-x/mean) }
 		return lawFromCDF(cdf, int(p["min"]), int(p["max"]), false)
 	case "lognormal":
 		mu, sg := p["mu"], p["sigma"]
@@ -98,7 +99,7 @@ func LawOf(spec DistSpec) (LengthLaw, error) {
 			if x <= 0 {
 				return 0
 			}
-			return stdNormalCDF((math.Log(x) - mu) / sg)
+			return stdNormalCDF((fpmath.Log(x) - mu) / sg)
 		}
 		return lawFromCDF(cdf, int(p["min"]), int(p["max"]), false)
 	case "empirical":
@@ -168,7 +169,7 @@ func lawFromCDF(cdf func(float64) float64, lo, hi int, clampFirst bool) (LengthL
 	return l, nil
 }
 
-func stdNormalCDF(z float64) float64 { return 0.5 * math.Erfc(-z/math.Sqrt2) }
+func stdNormalCDF(z float64) float64 { return 0.5 * fpmath.Erfc(-z/math.Sqrt2) }
 
 // LawOfSamples is the law of the lengths a trace records: each distinct length with the share of
 // the records that have it. A trace is read whole, every record, so its law is exact for the trace

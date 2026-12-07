@@ -158,7 +158,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 			}{r, tok})
 			shape.NPre++
 			shape.PreTokens += tok
-			shape.PreCtxSum += tok * (l.Cached + r.prior + tok/2)
+			shape.PreCtxSum += float64(tok * (l.Cached + r.prior + tok/2))
 			left -= tok
 		}
 		for _, r := range prefilling {
@@ -178,7 +178,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		if !l.NoMix || shape.NPre == 0 {
 			shape.NDec, shape.DecTokens = m, m*(1+l.DraftTokens)
 			for _, r := range decoding {
-				shape.CtxDecSum += l.PromptMean + l.Cached + 1 + r.g*l.AcceptLen
+				shape.CtxDecSum += l.PromptMean + l.Cached + 1 + float64(r.g*l.AcceptLen)
 			}
 		}
 		if shape.NDec == 0 && shape.NPre == 0 {
@@ -267,13 +267,13 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		}
 		tt := r.first - r.send
 		ttft = append(ttft, sample{tt, w})
-		ttftSum += tt * w
+		ttftSum += float64(tt * w)
 		per := 0.0
 		if l.OutputMean > 1 {
 			per = (r.done - r.first) / (l.OutputMean - 1)
 		}
 		tpot = append(tpot, sample{per, w})
-		tpotSum += per * w
+		tpotSum += float64(per * w)
 	}
 	res := Result{State: st, Cohort: true, Steps: stepsRun}
 	if served < n {
