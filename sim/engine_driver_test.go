@@ -466,7 +466,7 @@ func (u *unevenStages) StageTimes(b engine.Batch) []engine.Duration {
 }
 
 // A decode under pipeline parallelism samples from the step pp batches back: vLLM's non-last rank
-// waits on that step's sampled tokens before its forward (pp_utils.py:125-152@5df63a72). With
+// waits on that step's sampled tokens before its forward (pp_utils.py:323-347@3b3ffc97). With
 // stage splits [8,20], [1,8], [20,8] and two stages, batch 2 runs batch 0's request and so may
 // not start before batch 0 leaves the last stage at 28: it ends at 56, not 44.
 func TestEngineDriver_PipelinedDecodeWaitsForItsPreviousToken(t *testing.T) {
@@ -529,18 +529,18 @@ func TestEngineDriver_OneStageBatchDoesNotOvertakeThePipeline(t *testing.T) {
 // vLLM's non-last pipeline rank, before step T's forward, waits on step T-pp's sampled-token
 // broadcast whenever that step sampled for a request still live, whatever step T runs
 // (PPHandler.get_prev_sampled_outputs: the slot pp steps back, minus freed requests and those
-// that sampled nothing, vllm/v1/worker/gpu/pp_utils.py:125-152, 37-53; model_runner.py:1732
-// @5df63a72). A non-final prefill chunk samples nothing, so it holds no later step back, and a
+// that sampled nothing, vllm/v1/worker/gpu/pp_utils.py:323-347, 42-58; model_runner.py:1883
+// @3b3ffc97). A non-final prefill chunk samples nothing, so it holds no later step back, and a
 // request preempted after step T-pp is freed before step T (finish_requests, model_runner.py:
-// 1152-1166). Splits [8,20], [1,8], [20,8] at pp 2:
+// 1152-1166@5df63a72). Splits [8,20], [1,8], [20,8] at pp 2:
 //   - a decode of a at batch 0 holds batch 2 back even though batch 2 runs c: ends 28, 36, 56;
 //   - a non-final chunk of a at batch 0 does not hold a's next chunk at batch 2: 28, 36, 44;
 //   - a decode of a at batch 0, preempted at batch 1, does not hold batch 2: 28, 36, 44.
 //
 // Whether step T-pp sampled for a request is computed + scheduled >= prefill_len, less a final
 // prefill chunk whose one token reaches the length cap (compute_need_sampled_mask, pp_utils.py:
-// 37-51@5df63a72). prefill_len is the prompt plus the outputs before the request's admission
-// (states.py:104-110@5df63a72), and the cap is prompt + max_tokens (states.py:104):
+// 42-56@3b3ffc97). prefill_len is the prompt plus the outputs before the request's admission
+// (states.py:104-110@3b3ffc97), and the cap is prompt + max_tokens (states.py:104):
 //   - a final chunk that reaches prefill_len exactly samples, so it holds batch 2: 56;
 //   - a final chunk of a max_tokens-1 request (every P/D prefill leg) samples nothing: 44;
 //   - a resumed request's recompute of its prompt alone, short of prompt + outputs, samples
@@ -548,7 +548,7 @@ func TestEngineDriver_OneStageBatchDoesNotOvertakeThePipeline(t *testing.T) {
 //   - a request finished (aborted or timed out) before batch 1's schedule is freed by it
 //     (finished_req_ids, model_runner.py:1152-1166@5df63a72), so batch 2 does not wait: 44;
 //   - finished before batch 2's own schedule, it is freed only after batch 2 consumed batch 0's
-//     slot (update_pp_decode_requests runs before finish_requests, model_runner.py:1732-1733): 56.
+//     slot (update_pp_decode_requests runs before finish_requests, model_runner.py:1883-1884@3b3ffc97): 56.
 func TestEngineDriver_PipelinedStepWaitsOnTheSampledStepPPBack(t *testing.T) {
 	decode := engine.Scheduled{ID: "a", Tokens: 1, Computed: 8, PromptLen: 8}
 	chunk := engine.Scheduled{ID: "a", Tokens: 4, Computed: 0, PromptLen: 12}
@@ -612,7 +612,7 @@ func (r *ringStages) RunnerSteps() int { return r.steps }
 
 // vLLM's slot ring advances on every execute_model call, a schedule that ran nothing included:
 // update_pp_decode_requests pops the slot pp steps back and reserves an empty one before the early
-// return (model_runner.py:1729-1747; pp_utils.py:125-137@5df63a72). So at pp 2, with batch 0 (a
+// return (model_runner.py:1729-1747@5df63a72; pp_utils.py:323-333@3b3ffc97). So at pp 2, with batch 0 (a
 // decode), an empty schedule, batch 1 and batch 2, batch 1 is runner step 2 and waits on batch 0,
 // and batch 2 is runner step 3 and waits on the empty step's slot, which is nothing. Splits [8,20],
 // [1,8], [20,8]: ends 28, 37, 57. An engine that counts no runner steps keeps the driver's own

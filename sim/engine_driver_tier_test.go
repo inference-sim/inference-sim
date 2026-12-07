@@ -135,7 +135,7 @@ func (e *emptyTiered) TransferDone(id engine.TransferID, ok bool, now engine.Tim
 
 // A copy a schedule that ran no forward pass starts still waits on the compute stream, which
 // holds the batch already in flight (SingleDirectionOffloadingHandler.transfer_async's wait on
-// the current stream, vllm/v1/kv_offload/cpu/gpu_worker.py:665-670@5df63a72): with a 50 us batch
+// the current stream, vllm/v1/kv_offload/cpu/worker.py:618-622@3b3ffc97): with a 50 us batch
 // in flight from 0, a 100 us store an empty schedule at 0 starts runs 50-150, not 0-100.
 func TestEngineDriver_TierTransferOfAnEmptyScheduleWaitsForTheBatchInFlight(t *testing.T) {
 	fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 1, TokenBudget: 8, InFlight: 2, StepBaseUs: 50})

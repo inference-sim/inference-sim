@@ -93,7 +93,7 @@ type EngineDriverConfig struct {
 // chunks is about 20,000 steps).
 const DefaultStallSteps = 1_000_000
 
-// EngineDriver drives one engine.Engine from the host's event loop. It is the 0.33.0 engine's
+// EngineDriver drives one engine.Engine from the host's event loop. It is the engine.Engine
 // counterpart of Simulator: the same events reach it (arrivals, steps, timeouts), and it records
 // the same report, but every engine decision is the engine's, through the contract only.
 type EngineDriver struct {
@@ -235,7 +235,7 @@ type driverReq struct {
 	// timeout is the request's pending client-deadline event, nil without one (dropReq).
 	timeout *driverTimeoutEvent
 	// prefillLen is the runner's prefill_len for the request, its prompt plus the outputs before
-	// its last admission (states.py:104-110@0fda86a3); 0 until the driver times a batch for it.
+	// its last admission (states.py:104-110@3b3ffc97); 0 until the driver times a batch for it.
 	prefillLen   int
 	scheduledIdx int
 	lastEnd      int64 // the end of the last step that emitted a token for the request
@@ -904,8 +904,8 @@ func (d *EngineDriver) timeBatchClasses(b engine.Batch, now int64, withClasses b
 	start = max(now, d.stageFreeAt[0])
 	// vLLM's V2 runner holds a non-last pipeline rank's step T until step T-pp's sampled tokens
 	// are broadcast (update_pp_decode_requests before the forward, model_runner.py:1171-1179,
-	// 1732; PPHandler.get_prev_sampled_outputs' wait_event on the slot pp steps back,
-	// pp_utils.py:125-152@5df63a72). The wait is on the step, not on a shared request: it is
+	// 1732@5df63a72; PPHandler.get_prev_sampled_outputs' wait_event on the slot pp steps back,
+	// pp_utils.py:323-347@3b3ffc97). The wait is on the step, not on a shared request: it is
 	// skipped only when that step sampled for no request still live, its requests all non-final
 	// prefill chunks (compute_need_sampled_mask, pp_utils.py:37-53) or freed since (a preempted
 	// request's slot is freed by finish_requests, model_runner.py:1152-1166). So the first stage of
@@ -950,7 +950,7 @@ func (d *EngineDriver) ppWait(pp int) int64 {
 // scheduled >= prefill_len, and is not a final prefill chunk whose one token reaches its length
 // cap (compute_need_sampled_mask, pp_utils.py:42-56@3b3ffc97). prefill_len is the prompt plus the
 // outputs before the request's admission, so a resumed request's recompute samples only at its
-// end (states.py:104-110@5df63a72); the cap is max_tokens, 1 for a disaggregated prefill.
+// end (states.py:104-110@3b3ffc97); the cap is max_tokens, 1 for a disaggregated prefill.
 func (d *EngineDriver) noteStaged(b engine.Batch, end int64, pp int) {
 	if rs, ok := d.eng.(runnerStepper); ok {
 		d.runnerSteps = rs.RunnerSteps()
@@ -1004,8 +1004,8 @@ type runnerStepper interface{ RunnerSteps() int }
 
 // noteEmptyStep records a schedule that ran nothing as a pipelined runner step when the engine
 // counts one. vLLM's execute_model still pops the slot pp steps back, waits on it and reserves an
-// empty one before it returns early (update_pp_decode_requests, model_runner.py:1729-1747;
-// pp_utils.py:125-152@5df63a72; no sample_tokens follows, core.py:733-735), so the step pp after
+// empty one before it returns early (update_pp_decode_requests, model_runner.py:1729-1747@5df63a72;
+// pp_utils.py:323-347@3b3ffc97; no sample_tokens follows, core.py:811-813@3b3ffc97), so the step pp after
 // it waits on nothing, and its wait_event holds the main stream for the next forward.
 func (d *EngineDriver) noteEmptyStep(b engine.Batch) {
 	rs, ok := d.eng.(runnerStepper)
@@ -1326,7 +1326,7 @@ func (d *EngineDriver) finishUnrun(fs []engine.Finished, now int64) {
 
 // finish ends a request the engine finished at end. One the engine failed before it emitted
 // anything (engine.FinishError: vLLM answers it with an error, no token, vllm/v1/engine/
-// __init__.py:56-57@5df63a72) is unservable, as a request the engine refuses at Add is: it is
+// __init__.py:85-86@3b3ffc97) is unservable, as a request the engine refuses at Add is: it is
 // dropped, not completed, so it adds no latency sample. Any other finish is a completion.
 func (d *EngineDriver) finish(r *driverReq, f engine.Finished, end int64) {
 	if f.Reason != engine.FinishError || r.emitted > 0 {
@@ -1471,7 +1471,7 @@ func (d *EngineDriver) KVEventsCarryIdentity() bool {
 }
 
 // KVEventsRefusal is why a router cannot index the engine's KV events, for an engine that says
-// (a KVEventsRefusal method, the vLLM engine's v0.33.0 engine for a full-attention group at a block size
+// (a KVEventsRefusal method, the vLLM engine for a full-attention group at a block size
 // other than its hash block size); nil otherwise.
 func (d *EngineDriver) KVEventsRefusal() error {
 	if q, ok := d.eng.(interface{ KVEventsRefusal() error }); ok {

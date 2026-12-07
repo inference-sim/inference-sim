@@ -12,7 +12,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
-// vllmEngine is a vLLM v0.33.0 engine of the given block pool and request bound at a fixed step price.
+// vllmEngine is a vLLM engine of the given block pool and request bound at a fixed step price.
 func vllmEngine(t *testing.T, maxSeqs, blocks int, priceUs int64) *vllm.Engine {
 	t.Helper()
 	src := "block_size: 16\nmax_num_seqs: " + itoa(maxSeqs) + "\nmax_num_batched_tokens: 512\nmax_model_len: 512\nnum_gpu_blocks: " +
