@@ -263,7 +263,8 @@ def run_outputproc(vllm_root, run, value):
     if "abort_step" in apply:
         script["abort"] = {"step": value, "ids": apply["abort_step"]}
         value = 1
-    proc = OutputProcessor(None, log_stats=False, stream_interval=value)
+    # collect_stats: log_stats renamed in vLLM a688ceac39 (vllm/v1/engine/output_processor.py:592-600@3b3ffc97)
+    proc = OutputProcessor(None, collect_stats=False, stream_interval=value)
     # script: {"requests": {id: {"prompt": n, "tokens": [[token ids of step 0], ...]}}}
     for rid in sorted(script["requests"]):
         params = SamplingParams(max_tokens=1 << 20, detokenize=False, output_kind=RequestOutputKind.DELTA,
@@ -356,6 +357,11 @@ def run_handshake(vllm_root, run, value):
         def __init__(self, parallel_config, enable_wave_coordination, **kw):
             seen["coordinators"].append({"wave": enable_wave_coordination})
             self.proc = types.SimpleNamespace(pid=1, sentinel=0, exitcode=None, name="coordinator")
+
+        def wait_for_startup(self):
+            # launch_core_engines waits for the coordinator process after starting the engines
+            # (vllm/v1/engine/utils.py:1300-1303@3b3ffc97, vLLM 0b4382cd01); no process is started here.
+            pass
 
         def get_engine_socket_addresses(self):
             return "ipc://coordinator-in", "ipc://coordinator-out"
