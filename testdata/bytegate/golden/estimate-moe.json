@@ -1216,7 +1216,7 @@
     "command": "estimate",
     "form": "reduced",
     "regime": "one vllm instance under open-loop arrivals at 8 requests/s (gap spread 0)",
-    "path": "the reduced queueing form of the pool (sim/estimate), priced by the pool's kernel; the engine's schedule summary was not asked: an open loop's running set is the form's own fixed point of Little's law at the arrival rate",
+    "path": "the reduced queueing form of the pool (sim/estimate), priced by the pool's kernel; the engine's schedule summary was not asked: a loop too short for its steady state is run step by step from empty (the trajectory form), and its running set is the mean of that run's steps",
     "statistics": {
       "arrival_rate": 8,
       "arrival_scv": 0,
@@ -1239,8 +1239,8 @@
       "preemptions_per_request": 0,
       "recurrence_steps": 1365,
       "request_rate": 3.2719169197407787,
-      "running": 80.7685477827754,
-      "running_little": 80.73261955980033,
+      "running": 14.474725274725275,
+      "running_little": 14.438797051750196,
       "step_alignment_s": 0,
       "waiting": 0,
       "waiting_little": 0.03592822297507787
