@@ -232,28 +232,57 @@ func TestEstimateAnswersWhatRunAnswersByTheReducedForm(t *testing.T) {
 		if wantGap != "" {
 			t.Errorf("%s: the open gap %s is registered for this case, but estimate answered it by the reduced form: remove it", c.name, wantGap)
 		}
-		est, run := parseResult(t, estOut), parseResult(t, runOut)
-		if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
-			t.Errorf("%s: want the reduced form, got %+v", c.name, est.Evaluator)
-			continue
-		}
-		// No parity gap is registered: a wrong fast answer fails here. A regime the form cannot answer right names its cause
-		// (an open gap) instead of answering.
-		for _, id := range []string{"ttft_mean_ms", "tpot_mean_ms", "output_tok_s"} {
-			tol := contractBounds[id]
-			a, okA := run.Metrics[id]
-			b, okB := est.Metrics[id]
-			if !okA || !okB || a.Value <= 0 {
-				t.Errorf("%s: %s is not stated by both (%s %v, estimate %v)", c.name, id, c.verb, okA, okB)
-				continue
-			}
-			if math.Abs(b.Value/a.Value-1) > tol {
-				t.Errorf("%s: %s is %.4g by estimate and %.4g by %s (more than %.0f percent apart)", c.name, id, b.Value, a.Value, c.verb, 100*tol)
-			}
-		}
+		checkReducedWithinBounds(t, c, runOut, estOut)
 	}
 	for _, g := range gaps {
 		t.Logf("open gap: %s", g)
+	}
+}
+
+// checkReducedWithinBounds fails the test unless estimate's Result states the reduced form and its headline figures are run's (or
+// replay's) within the registered bounds. No parity gap is registered: a wrong fast answer fails here. A regime the form cannot
+// answer right names its cause (an open gap) instead of answering.
+func checkReducedWithinBounds(t *testing.T, c contractCase, runOut, estOut string) {
+	t.Helper()
+	est, run := parseResult(t, estOut), parseResult(t, runOut)
+	if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
+		t.Errorf("%s: want the reduced form, got %+v", c.name, est.Evaluator)
+		return
+	}
+	for _, id := range []string{"ttft_mean_ms", "tpot_mean_ms", "output_tok_s"} {
+		tol := contractBounds[id]
+		a, okA := run.Metrics[id]
+		b, okB := est.Metrics[id]
+		if !okA || !okB || a.Value <= 0 {
+			t.Errorf("%s: %s is not stated by both (%s %v, estimate %v)", c.name, id, c.verb, okA, okB)
+			continue
+		}
+		if math.Abs(b.Value/a.Value-1) > tol {
+			t.Errorf("%s: %s is %.4g by estimate and %.4g by %s (more than %.0f percent apart)", c.name, id, b.Value, a.Value, c.verb, 100*tol)
+		}
+	}
+}
+
+// The README's estimate example (a speculating compressed-attention model whose 8192-token budget holds a dozen prompts a step)
+// answers a closed loop by the reduced form within the bounds at every client count: the prefill path takes the prompts waiting
+// together, so a prompt queues only behind load beyond the path's packed capacity, and a step carries the chunks that arrive in it
+// at the price the engine gives a step of that many.
+func TestEstimateClosedLoopsOnTheReadmeScenarioAreWithinBounds(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs run and estimate on a scenario")
+	}
+	base := []string{"--scenarios", "../examplescenarios", "--scenario", "deepseek-v4.1-flash-h100-tp8-dspark5.yaml"}
+	for _, k := range []struct{ clients, requests string }{{"16", "800"}, {"32", "1600"}, {"64", "640"}, {"128", "6400"}} {
+		c := contractCase{"readme-closed/" + k.clients + "-clients", "run", append(append([]string{}, base...), "--concurrency", k.clients, "--num-requests", k.requests)}
+		runOut, runErr, err := blisLeg(t, c.verb, c.args...)
+		if err != nil {
+			t.Fatalf("%s: run refused: %s", c.name, fatalCause(runErr))
+		}
+		estOut, estErr, err := estimateLegStubbed(t, c.args)
+		if err != nil {
+			t.Fatalf("%s: estimate failed: %s", c.name, fatalCause(estErr))
+		}
+		checkReducedWithinBounds(t, c, runOut, estOut)
 	}
 }
 
