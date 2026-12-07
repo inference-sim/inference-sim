@@ -492,6 +492,15 @@ type Node struct {
 	// changes both the expert FLOP count and the all-to-all volume, which is why it
 	// is a node parameter rather than a global one.
 	LatentSize int `yaml:"latent_size,omitempty"`
+	// Ungated, on a GroupedGEMM node, says each expert is two matrices, an up projection of N
+	// rows and a down projection back, around an activation of one input (ReLU squared), where
+	// a gated expert holds a third, the gate, and its activation multiplies two inputs. So an
+	// ungated expert holds 2 N K weights and does 2 N K multiply-adds a routed token, against
+	// 3 N K for a gated one. Absent means gated, the meaning every graph had before the field
+	// existed. Ergo's routed experts are ungated: FusedMoEFactory(activation="relu2_no_mul"),
+	// vllm/models/ergo/nvidia/moe.py:143-166 at vllm-project/vllm 3b3ffc97, whose checkpoint
+	// names up_proj and down_proj and no gate (ckpt_names, :157).
+	Ungated bool `yaml:"ungated,omitempty"`
 
 	// Attention.
 	//

@@ -1207,6 +1207,11 @@ def weight_dtype(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> str:
         if architecture_of(raw, model) in KIMI_K3_ARCHS:
             kimi_k3_expert_width(cfg, raw, model)
             return base_dtype(cfg, raw, model)
+        # Ergo's mxfp4 and mxfp8 blocks quantize its routed experts and nothing else
+        # (ergo_expert_width); the experts carry the narrow width and the global one is the base.
+        if architecture_of(raw, model) == ERGO_ARCH:
+            ergo_expert_width(cfg, raw, model)
+            return base_dtype(cfg, raw, model)
         # Laguna's NVFP4 block targets routed experts (and, on Laguna-XS, the shared expert) by
         # regex and leaves every other linear at the base width (laguna_widths).
         if architecture_of(raw, model) == LAGUNA_ARCH:
@@ -1435,6 +1440,10 @@ def mxfp8_scale(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> dict[st
         # allocates a scale of input_size / MXFP8_BLOCK_SIZE per row, modelopt.py:2279-2326);
         # the pinned headers store them F8_E4M3 with a U8 scale of columns / 32.
         return {"elements": 32, "bytes": 1}
+    if architecture_of(raw, model) == ERGO_ARCH:
+        # Ergo's MXFP8 is its routed experts' alone, and the expert node states the scale
+        # (ergo_expert_width); the global width is the bf16 base, which holds no scale.
+        return None
     if str(quant.get("quant_method", "")).lower() != "mxfp8":
         return None
     block = quant.get("weight_block_size")
@@ -9543,6 +9552,502 @@ def _handler_mistral_large4(cfg, raw, model):
     return kinds, compress(sequence), extras
 
 
+# --- Amazon Ergo ------------------------------------------------------------------------
+# Every citation in this section is vllm-project/vllm at 3b3ffc977c2acdaebfd3b02ac61ad88584266408,
+# where ErgoForCausalLM is native (model_executor/models/registry.py:102 -> vllm/models/ergo,
+# vllm/models/ergo/__init__.py:9).
+ERGO_ARCH = "ErgoForCausalLM"
+ERGO_SOURCE = "vllm/models/ergo@3b3ffc97"
+
+# The ErgoForCausalLM config keys this deriver reads, and the ones it reads only to refuse a
+# value the model code does not build. Any other key is refused: ErgoConfig keeps unknown keys
+# (configs.py:42-66), and one the model code reads later would change the graph unseen.
+ERGO_KEYS = frozenset({
+    "architectures", "model_type", "bos_token_id", "eos_token_id", "pad_token_id",
+    "torch_dtype", "dtype", "vocab_size", "hidden_size", "num_hidden_layers",
+    "num_attention_heads", "num_key_value_heads", "head_dim", "max_position_embeddings",
+    "rope_theta", "rms_norm_eps", "global_attention_every_n_layers", "local_attention_window",
+    "global_attention_scale", "num_experts", "num_experts_per_tok", "num_dense_blocks",
+    "first_dense_intermediate_size", "moe_intermediate_size", "shared_intermediate_size",
+    "moe_routed_scaling_factor", "moe_expert_output_rms_norm", "tie_word_embeddings",
+    "quantization_config",
+    # Read by nothing under vllm/models/ergo: intermediate_size (the dense and expert widths
+    # are first_dense_intermediate_size and moe_intermediate_size, moe.py:74-87, 147),
+    # model_flavor, source_tp_size and moe_load_balance_strategy (training-side; EPLB is the
+    # engine's parallel_config, moe.py:118-126). moe_routing_method and moe_latent_size are
+    # refused below unless they state what the code builds.
+    "intermediate_size", "model_flavor", "source_tp_size", "moe_load_balance_strategy",
+    "moe_routing_method", "moe_latent_size",
+})
+
+
+def ergo_expert_width(cfg: dict[str, Any], raw: dict[str, Any],
+                      model: str) -> tuple[str | None, dict[str, int] | None]:
+    """The stored width of an Ergo checkpoint's routed experts, and its scale layout where the
+    format does not fix one; (None, None) for an unquantized checkpoint.
+
+    Both pre-quantized Ergo checkpoints quantize the routed experts and nothing else, whatever
+    config.json omits. quant_method mxfp4 loads as Mxfp4Config
+    (model_executor/layers/quantization/__init__.py:184; GptOssMxfp4Config claims model_type
+    gpt_oss only, quantization/mxfp4.py:136-154), which gives every LinearBase
+    UnquantizedLinearMethod and quantizes RoutedExperts alone (mxfp4.py:99-121). quant_method
+    mxfp8 loads as ModelOptMxFp8Config (__init__.py:193), and Ergo hands its linears no quant
+    config at all for it (non_expert_linear_quant_config, nvidia/moe.py:53-61: "Pre-quantized
+    Ergo MXFP8 checkpoints only quantize routed experts; attention, dense FFN and shared-expert
+    linears stay BF16 even though config.json omits ignored_layers"). The router, the embedding
+    and the head are built with no quant config in either (moe.py:133-139, nvidia/model.py:
+    123-128, 196-200). MXFP4's E8M0 scale per 32 is the format's own (DType.IntrinsicScale);
+    MXFP8 is E4M3 with a U8 scale per 32 (MXFP8_BLOCK_SIZE, MXFP8_SCALE_DTYPE,
+    quantization/utils/mxfp8_utils.py:12-13), which the expert node states."""
+    quant = raw_quant(raw, model) or raw_quant(cfg, model)
+    if not quant:
+        return None, None
+    method = str(quant.get("quant_method", "")).lower()
+    if method == "mxfp4":
+        unread = sorted(set(quant) - {"quant_method"})
+        if unread:
+            raise DeriveError(f"{model}: an mxfp4 block states {unread}; Mxfp4Config reads an "
+                              f"ignore list this handler does not place")
+        return "mxfp4", None
+    if method == "mxfp8":
+        if quant.get("weight_block_size") != [1, 32]:
+            raise DeriveError(f"{model}: an mxfp8 checkpoint states weight_block_size "
+                              f"{quant.get('weight_block_size')!r}; MXFP8 is a 1 x 32 block")
+        unread = sorted(set(quant) - {"quant_method", "activation_scheme", "weight_block_size"})
+        if unread:
+            raise DeriveError(f"{model}: an mxfp8 block states {unread}; this handler places "
+                              f"MXFP8 on the routed experts alone")
+        return "fp8", {"elements": 32, "bytes": 1}
+    raise DeriveError(f"{model}: quant_method {quant.get('quant_method')!r}; Ergo's MoE treats "
+                      f"Mxfp4Config and ModelOptMxFp8Config as pre-quantized experts "
+                      f"(moe.py:129-131, 161-165) and this handler prices those two")
+
+
+def handler_ergo(cfg, raw, model):
+    """Amazon Ergo (ErgoForCausalLM, vllm/models/ergo/nvidia/model.py@3b3ffc97): a GQA MoE
+    decoder with a 3:1 sliding-window/global attention pattern, ungated ReLU-squared experts
+    with a per-expert output norm, one shared expert, and an fp32 residual stream.
+
+    The layer (ErgoDecoderLayer, model.py:36-112):
+
+      * attention (ErgoAttention, nvidia/attention.py:23-106): a fused QKV projection of
+        (nq + 2 nkv) d_h rows (:36-44), one fused kernel for the per-head fp32 Q and K RMSNorm
+        and the RoPE (fused_qk_norm_rope, :91-103), GQA, and the row-parallel wo. Layer i is a
+        sliding-window layer with RoPE when (i + 1) % global_attention_every_n_layers != 0 and
+        a global NoPE layer otherwise (ErgoConfig.is_local_layer, configs.py:68-69;
+        rotary_emb is None on a global layer, attention.py:56-70); the window is
+        local_attention_window, counted as vLLM counts it, current token included
+        (per_layer_sliding_window, :81-84). global_attention_scale multiplies the softmax scale
+        (:71-73) and adds no work;
+      * two residual boundaries a layer, each one fused kernel (residual_norm,
+        nvidia/ops/norm.py:104-144; model.py:87-112): it reads the branch output and the fp32
+        residual stream, writes the stream back, and writes the next projection's normed input
+        in the model dtype. The post-FFN one of an MoE layer also reads the shared expert's
+        output and applies its norm (shared, shared_scale). The last layer's post-FFN boundary
+        applies the final norm (next_norm = self.norm, model.py:160-164), so the head has no
+        norm of its own; layer 0's attention_norm runs once on the fp32 embedding
+        (model.py:153-154), stated with the embedding;
+      * the FFN: on the first num_dense_blocks layers a dense ReLU-squared MLP of
+        first_dense_intermediate_size (ErgoMLP, moe.py:64-94: up, ReLUSquaredActivation,
+        down; configs.py:71-72); on the rest the MoE (ErgoMoE, moe.py:97-312): the shared
+        expert, an up and a down projection of shared_intermediate_size around ReLU squared,
+        TP-sharded (:214-231); the router, a GateLinear of [num_experts x hidden] at bf16
+        (params_dtype=torch.bfloat16, :133-139) with an fp32 score bias that is no node; the
+        routed experts, num_experts at top num_experts_per_tok, ungated
+        (activation="relu2_no_mul", :143-166), sigmoid-scored with the bias and routed scaling
+        (routing selection, no node, MOE_FAMILIES); and the finalize that RMS-normalises each
+        route with its own expert's scale before the weighted sum (fused_post_expert_finalize,
+        :265-290; model_executor/layers/fused_moe/post_expert_norm.py:139-180).
+      * the reductions an MoE layer runs depend on the mode, each its own node. Under tensor
+        parallelism without expert parallelism the experts are TP-sharded, their GEMM2 rows
+        are partial sums and RMS is not linear in them, so the top_k route rows and the
+        shared expert's partial row are all-reduced together BEFORE the norm (pack_routes,
+        ops/moe.py:34-56, [K + 1, T, H]; moe.py:168-178, 271-277), and nothing else reduces
+        (skip_final_all_reduce, shared_down_proj reduce_results False, :178, 226). Under
+        expert parallelism the experts are whole on a rank: with a dispatch (data
+        parallelism) the all-to-all moves the routes; without one, each rank's finalized
+        output is partial over its experts and is all-reduced once (moe_combine), and the
+        shared expert's down projection all-reduces its own output (shared_out). Ergo refuses
+        TP-sharded experts beside data or sequence parallelism (:172-177).
+
+    Embedding and head: the token table is fp32 (VocabParallelEmbedding(params_dtype=
+    torch.float32), model.py:123-128), so its rows and its vocabulary-parallel all-reduce are
+    4 B an element. The LM head is a ParallelLMHead built with no quant config and no
+    params_dtype (model.py:196-200), so its weight is bf16 in every checkpoint. ErgoConfig sets
+    head_dtype float32 (configs.py:64-65), which on CUDA runs the head as torch.mm of the bf16
+    weight with out_dtype float32 (LogitsProcessor._apply_head,
+    model_executor/layers/logits_processor.py:145-185): the weight read stays bf16 and only the
+    logits are fp32, which no node of the head states.
+
+    The checkpoints' widths are ergo_expert_width's: MXFP4 or MXFP8 routed experts beside bf16
+    everywhere else, or bf16 throughout.
+
+    KNOWN GAPS, recorded rather than priced:
+      * Under EP the finalize reads only the rank's local routes, where post_expert_norm
+        charges every rank all top_k rows; no node scales its bytes by the expert-parallel
+        width (as for Muse Spark).
+      * expert_output_norm_scale, one fp32 hidden-wide row per local expert slot
+        (moe.py:195-211), is stated as a replicated resident table: 8 MiB a layer at 256 x
+        8192. Under EP a rank holds only its local experts' rows; the Gather cannot state a
+        division by the expert-parallel width, so it overstates them there.
+      * The finalize's per-route read of those scale rows, the residual coefficients, the
+        router bias and the norm weights are vectors no node states.
+      * The strict-thinking logits processor vLLM adds for tokenizer_mode ergo
+        (model_executor/models/config.py, strict_thinking.py) runs on the sampled rows'
+        logits, outside the graph."""
+    def whole(v, key):
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise DeriveError(f"{model}: {key} is {v!r}, not a whole number")
+        return v
+
+    def positive(key):
+        v = whole(require_key(cfg, key, model), key)
+        if v < 1:
+            raise DeriveError(f"{model}: {key} is {v}; this architecture needs at least 1")
+        return v
+
+    unread = sorted(set(cfg) - ERGO_KEYS)
+    if unread:
+        raise DeriveError(f"{model}: the config states {unread}, which this handler does not read")
+    hidden = positive("hidden_size")
+    layers = positive("num_hidden_layers")
+    nq = positive("num_attention_heads")
+    nkv = positive("num_key_value_heads")
+    dh = positive("head_dim")
+    vocab = positive("vocab_size")
+    experts = whole(cfg.get("num_experts", 0), "num_experts")
+    if experts < 1:
+        raise DeriveError(f"{model}: num_experts {experts}; vLLM refuses a dense Ergo model "
+                          f"(model.py:61-62)")
+    top_k = positive("num_experts_per_tok")
+    if top_k > experts:
+        raise DeriveError(f"{model}: top-{top_k} routing over {experts} experts")
+    dense_blocks = whole(cfg.get("num_dense_blocks", 1), "num_dense_blocks")
+    if not 0 <= dense_blocks < layers:
+        raise DeriveError(f"{model}: num_dense_blocks {dense_blocks} for {layers} layers")
+    dense_ffn = positive("first_dense_intermediate_size") if dense_blocks else 0
+    moe_ffn = positive("moe_intermediate_size")
+    shared_ffn = positive("shared_intermediate_size")
+    every = positive("global_attention_every_n_layers")
+    window = positive("local_attention_window")
+    if cfg.get("moe_expert_output_rms_norm", True) is not True:
+        raise DeriveError(f"{model}: moe_expert_output_rms_norm is off, which vLLM refuses "
+                          f"(moe.py:113-114)")
+    if cfg.get("moe_routing_method", "sigmoid_topk") != "sigmoid_topk":
+        raise DeriveError(f"{model}: moe_routing_method {cfg.get('moe_routing_method')!r}; vLLM "
+                          f"builds sigmoid top-k routing whatever it says (moe.py:143-158)")
+    if int(cfg.get("moe_latent_size") or 0):
+        raise DeriveError(f"{model}: moe_latent_size is set; vLLM's Ergo builds no latent "
+                          f"projection, so the config describes another model")
+    if cfg.get("tie_word_embeddings"):
+        raise DeriveError(f"{model}: tie_word_embeddings is set; ErgoForCausalLM builds its own "
+                          f"lm_head and never ties it (model.py:196-200)")
+    base = base_dtype(cfg, raw, model)
+    if base != "bf16":
+        raise DeriveError(f"{model}: the model dtype is {base}; the fp32 residual boundaries "
+                          f"are priced against bf16 activations")
+    act = DTYPE_WIDTHS[base]
+    fp32 = DTYPE_WIDTHS["fp32"]
+    expert_width, expert_scale = ergo_expert_width(cfg, raw, model)
+
+    def traffic(role, nbytes):
+        return dict(norm(role), bytes_per_token=int(nbytes))
+
+    def at_base(node):
+        # Built with no quant config in every checkpoint (the router, the head).
+        node["weight_dtype"] = base
+        return node
+
+    # One residual boundary: read the branch (and the shared expert's output), read and write
+    # the fp32 stream, write the next normed input.
+    def boundary(role, shared=False):
+        return traffic(role, hidden * act * (2 if shared else 1) + 2 * hidden * fp32 + hidden * act)
+
+    def attention_nodes(local):
+        attn = {"op": "Attention", "holds_engine_kv": True, "kind": "swa" if local else "gqa",
+                "n_q": nq, "n_kv": nkv, "d_h": dh}
+        if local:
+            attn["window"] = window
+        return [
+            gemm("qkv_proj", (nq + 2 * nkv) * dh, hidden),
+            # The fused per-head Q and K norm and, on a local layer, the RoPE, in place on q
+            # and k: read and written once.
+            traffic("qk_norm_rope", 2 * (nq + nkv) * dh * act),
+            attn,
+            gemm("o_proj", hidden, nq * dh),
+            collective("AllReduce", "attn_out"),
+            boundary("post_attn_norm"),
+        ]
+
+    def dense_nodes():
+        return [
+            gemm("mlp_up", dense_ffn, hidden),
+            # ReLU squared: read the up projection's output, write it.
+            traffic("mlp_act", 2 * dense_ffn * act),
+            gemm("mlp_down", hidden, dense_ffn),
+            collective("AllReduce", "mlp_out"),
+            boundary("post_ffn_norm"),
+        ]
+
+    def moe_nodes():
+        experts_node = {"op": "GroupedGEMM", "shared": False, "role": "experts", "n": moe_ffn,
+                        "k": hidden, "experts": experts, "top_k": top_k, "ungated": True}
+        if expert_width:
+            experts_node["weight_dtype"] = expert_width
+        if expert_scale:
+            experts_node["weight_scale"] = dict(expert_scale)
+        return [
+            gemm("shared_up", shared_ffn, hidden),
+            traffic("shared_act", 2 * shared_ffn * act),
+            gemm("shared_down", hidden, shared_ffn),
+            # Under EP the shared expert's row-parallel down projection reduces its own output
+            # (reduce_results = not tp_experts, moe.py:222-229).
+            collective("AllReduce", "shared_out"),
+            at_base(gemm("router", experts, hidden)),
+            {"op": "Gather", "role": "expert_output_norm_scale", "rows": experts,
+             "row_bytes": hidden * fp32, "resident_only": True},
+            experts_node,
+            collective("All2All", "moe_dispatch_combine"),
+            # TP-sharded experts: the top_k partial route rows and the shared expert's partial
+            # row, all-reduced together before the norm.
+            dict(collective("AllReduce", "moe_route_rows"),
+                 bytes_per_token=(top_k + 1) * hidden * act),
+            # The finalize: read each route's row, norm it with its expert's scale, weight it,
+            # and write the sum at the activation width (round_routes, moe.py:278-290).
+            traffic("post_expert_norm", top_k * hidden * act + hidden * act),
+            dict(collective("AllReduce", "moe_combine"), bytes_per_token=hidden * act),
+            boundary("post_ffn_norm", shared=True),
+        ]
+
+    kinds, sequence, seen = [], [], set()
+    for i in range(layers):
+        local = (i + 1) % every != 0
+        moe_layer = i >= dense_blocks
+        kid = ("swa" if local else "full") + ("_moe" if moe_layer else "_dense")
+        sequence.append(kid)
+        if kid in seen:
+            continue
+        seen.add(kid)
+        nodes = attention_nodes(local) + (moe_nodes() if moe_layer else dense_nodes())
+        kinds.append({"id": kid, "nodes": nodes, "edges": chain(nodes)})
+
+    embed = {"op": "Gather", "role": "embed_tokens", "rows": vocab, "row_bytes": hidden * fp32,
+             "rows_per_token": 1, "out_bytes_per_token": hidden * fp32, "shard": "rows"}
+    embedding = [
+        embed,
+        # The vocabulary-parallel lookup's partials, all-reduced at the table's fp32 width.
+        dict(collective("AllReduce", "embed_out"), bytes_per_token=hidden * fp32),
+        # Layer 0's attention_norm, the one norm no residual boundary fuses: read the fp32
+        # embedding, write the bf16 projection input (model.py:153-154).
+        traffic("input_norm", hidden * fp32 + hidden * act),
+    ]
+    if any(k["id"].startswith("swa") for k in kinds):
+        # The one RoPE table every local layer shares: get_rope caches by its arguments
+        # (_ROPE_DICT, rotary_embedding/__init__.py:27, 70-71), and Ergo asks for fp32 cos/sin
+        # over max_position_embeddings positions (attention.py:56-70), cast to fp32 at build
+        # (rotary_embedding/base.py:59-64). The fused QK-norm/RoPE kernel indexes it, so it is
+        # resident only: 1,048,576 x 128 x 4 B = 512 MiB a rank.
+        embedding.append({"op": "Gather", "role": "rope_cos_sin_cache",
+                          "rows": positive("max_position_embeddings"),
+                          "row_bytes": dh * fp32, "resident_only": True})
+    extras = {
+        "global": {"architecture": raw["architectures"][0]},
+        "embedding": embedding,
+        # The final norm is the last layer's post-FFN boundary.
+        "head": [at_base(gemm("lm_head", vocab, hidden))],
+    }
+    return kinds, compress(sequence), extras
+
+
+# The dflash_config keys a Qwen3 DSpark drafter's configuration may state. Read by vLLM's
+# Qwen3DSparkModel (model_executor/models/qwen3_dspark.py@3b3ffc97 and the qwen3_dflash.py it
+# extends) or by this handler: target_layer_ids (the capture layers, eagle3_utils.py:49-86),
+# mask_token_id (qwen3_dflash.py:487-492). The rest are read by no vLLM code at 3b3ffc97 and are
+# accepted only at the value that describes what vLLM builds: attention_mode gqa (DFlash attention
+# is GQA only), projector_type dspark, markov_head_type vanilla (DSparkMarkovHead is the one head,
+# qwen3_dspark.py:47-82), and the confidence-head flags, which the top-level keys decide
+# (qwen3_dspark.py:220-231). Any other key may change the attention (causal, use_swa,
+# swa_window_size, attention_sink_bias, attention_value_scale, _resolve_layer_attention and
+# DFlashQwen3DecoderLayer, qwen3_dflash.py:140-187, 328-345) or the capture (layer_ids,
+# use_aux_hidden_state), and is refused.
+QWEN3_DSPARK_KEYS = frozenset({
+    "attention_mode", "confidence_head_alpha", "confidence_head_with_markov",
+    "enable_confidence_head", "markov_head_type", "markov_rank", "mask_token_id",
+    "projector_type", "target_layer_ids",
+})
+
+
+def handler_dspark_draft(cfg, raw, model):
+    """DSparkDraftModel: vLLM rewrites the architecture by model_type (config/speculative.py:
+    809-816@3b3ffc97, "Qwen3 DSpark drafts reuse the DeepSeek-V4 DSpark architecture name"), and
+    this deriver prices the Qwen3 one. Any other model_type is refused rather than priced as it."""
+    if raw.get("model_type") != "qwen3":
+        raise DeriveError(f"{model}: DSparkDraftModel with model_type {raw.get('model_type')!r}; "
+                          f"vLLM rewrites only model_type qwen3 to Qwen3DSparkModel "
+                          f"(config/speculative.py:809-816@3b3ffc97), and that is the one this "
+                          f"deriver prices")
+    return handler_qwen3_dspark(cfg, raw, model)
+
+
+def handler_qwen3_dspark(cfg, raw, model):
+    """A Qwen3 DSpark drafter (Qwen3DSparkForCausalLM, model_executor/models/qwen3_dspark.py@
+    3b3ffc97, registry.py:724, over DFlashQwen3Model, qwen3_dflash.py:420-), a checkpoint of its
+    own that a deployment names as its speculative draft model with method dspark. Amazon's
+    Ergo-dspark is the case in hand.
+
+    The graph is the drafter, stated as the speculator a kernel prices beside the target.
+    num_hidden_layers DFlash layers (DFlashQwen3DecoderLayer, qwen3_dflash.py:298-372): the input
+    norm, a fused QKV projection, the per-head Q and K norms and RoPE (DFlashQwen3Attention,
+    :193-296), the attention and o_proj, the post-attention norm and the Qwen3 SwiGLU MLP of
+    intermediate_size. The stack runs ONCE a step over block_size positions a request
+    (DSparkSpeculatorConfig.resolve_num_speculative_tokens, v1/worker/gpu/spec_decode/dspark/
+    config.py:131-137). Every layer here is sliding-window attention over sliding_window tokens,
+    and CAUSAL: the config states no is_causal and no dflash_config.causal, so a layer's
+    causality is whether its layer_types entry is sliding_attention (_dflash_layer_causal,
+    qwen3_dflash.py:88-99), and speculative.py sets no default for this architecture (it does
+    for DSparkMiniMaxDraftModel only, :1290-1299). So each query reads its window, current
+    token included, and not the whole block.
+
+    Before the pass, the context stack runs over the target's scheduled tokens: the fc
+    projection of one captured state per target_layer_ids entry (a replicated linear,
+    _get_dflash_fc_input_size, :128-137), the hidden norm, ONE projection of every layer's K and
+    V (the layers' K and V rows concatenated after loading, _build_context_kv_buffers,
+    :515-541, so those rows are resident twice), and each layer's K norm, RoPE and cache insert
+    (precompute_and_store_context_kv). After the pass: the final norm and the target's lm_head
+    (the checkpoint ships none; has_own_lm_head is not set, qwen3_dspark.py:321-353), then the
+    Markov head once per draft position (DSparkMarkovHead, qwen3_dspark.py:47-94), both of whose
+    weights are replicated.
+
+    The captured states are dflash_config.target_layer_ids plus one, in the engine's convention
+    (get_eagle3_aux_layers_from_config, eagle3_utils.py:49-86). Ergo's target captures its fp32
+    residual stream cast to the model dtype (aux_hidden_states.append(residual.to(self.dtype)),
+    vllm/models/ergo/nvidia/model.py:156-159), one bf16 hidden-wide state: the default width.
+
+    NOT PRICED, each small or outside the graph: the token lookup, which reads the target's table
+    (the checkpoint ships no embed_tokens; for Ergo that table is fp32, cast to the draft's
+    dtype, qwen3_dflash.py:506-508); the draft's own RoPE table (get_rope at the model dtype over
+    max_position_embeddings positions, qwen3_dflash.py:247-251), resident once; the confidence
+    head (proj [1, hidden + markov_rank] fp32 with a bias, qwen3_dspark.py:165-190), consulted by
+    adaptive verification alone; the norms' weight vectors."""
+    def whole(v, key):
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise DeriveError(f"{model}: {key} is {v!r}, not a whole number")
+        return v
+
+    def positive(key):
+        v = whole(require_key(cfg, key, model), key)
+        if v < 1:
+            raise DeriveError(f"{model}: {key} is {v}; this architecture needs at least 1")
+        return v
+
+    draft = cfg.get("dflash_config")
+    if not isinstance(draft, dict):
+        raise DeriveError(f"{model}: no dflash_config; the engine reads the capture layers and "
+                          f"the mask token from it")
+    unread = sorted(set(draft) - QWEN3_DSPARK_KEYS)
+    if unread:
+        raise DeriveError(f"{model}: dflash_config states {unread}, which this handler does not "
+                          f"read; each changes the draft the engine builds")
+    for key, want in (("attention_mode", "gqa"), ("projector_type", "dspark"),
+                      ("markov_head_type", "vanilla")):
+        if draft.get(key, want) != want or cfg.get(key, want) != want:
+            raise DeriveError(f"{model}: {key} is {draft.get(key, cfg.get(key))!r}; vLLM's Qwen3 "
+                              f"DSpark builds {want} only")
+    hidden = positive("hidden_size")
+    layers = positive("num_hidden_layers")
+    nq = positive("num_attention_heads")
+    nkv = positive("num_key_value_heads")
+    dh = head_dim(cfg, model)
+    vocab = positive("vocab_size")
+    ffn = positive("intermediate_size")
+    markov = positive("markov_rank")
+    block = positive("block_size")
+    window = positive("sliding_window")
+    if draft.get("markov_rank", markov) != markov:
+        raise DeriveError(f"{model}: dflash_config.markov_rank and markov_rank differ")
+    if cfg.get("draft_vocab_size", vocab) != vocab:
+        raise DeriveError(f"{model}: draft_vocab_size differs from vocab_size; the engine then maps "
+                          f"draft ids to target ids, which this handler does not price")
+    if cfg.get("hidden_act", "silu") != "silu":
+        raise DeriveError(f"{model}: hidden_act {cfg.get('hidden_act')!r}; this handler prices the "
+                          f"SwiGLU Qwen3MLP")
+    if cfg.get("attention_bias"):
+        raise DeriveError(f"{model}: attention_bias is set; this handler prices bias-free projections")
+    for key in ("is_causal", "add_swa_attention_sink_bias", "dspark_draft_topk",
+                "eagle_aux_hidden_state_layer_ids", "dspark_target_layer_ids", "target_layer_ids",
+                "target_hidden_size", "logit_scale"):
+        if cfg.get(key) is not None:
+            raise DeriveError(f"{model}: {key} is set, which changes the draft this handler prices")
+    layer_types = cfg.get("layer_types")
+    if layer_types is None or len(layer_types) != layers or set(layer_types) != {"sliding_attention"}:
+        raise DeriveError(f"{model}: layer_types {layer_types!r}; this handler prices a draft whose "
+                          f"every layer is causal sliding-window attention")
+    if not 0 <= whole(draft.get("mask_token_id"), "dflash_config.mask_token_id") < vocab:
+        raise DeriveError(f"{model}: the mask token is outside the vocabulary")
+    target_layers = positive("num_target_layers")
+    targets = draft.get("target_layer_ids") or ()
+    aux_layers = draft_aux_hidden_state_layers(cfg, model, target_layers, states=len(targets))
+    if raw_quant(cfg, model) or raw_quant(raw, model):
+        raise DeriveError(f"{model}: a quantized Qwen3 DSpark checkpoint; this handler prices the "
+                          f"unquantized one")
+    base = base_dtype(cfg, raw, model)
+    act = DTYPE_WIDTHS[base]
+
+    def traffic(role, nbytes):
+        return dict(norm(role), bytes_per_token=int(nbytes))
+
+    attention = {"op": "Attention", "holds_engine_kv": True, "kind": "swa", "n_q": nq,
+                 "n_kv": nkv, "d_h": dh, "window": window}
+    layer = [
+        norm("input_norm"),
+        gemm("qkv_proj", (nq + 2 * nkv) * dh, hidden),
+        # The per-head Q and K norms and RoPE over q and k.
+        traffic("qk_norm_rope", 2 * (nq + nkv) * dh * act),
+        attention,
+        gemm("o_proj", hidden, nq * dh),
+        collective("AllReduce", "attn_out"),
+        norm("post_attn_norm"),
+        gemm("mlp_gate_up", 2 * ffn, hidden),
+        gemm("mlp_down", hidden, ffn),
+        collective("AllReduce", "mlp_out"),
+    ]
+    context = [
+        gemm("dspark_fc", hidden, hidden * len(targets)),
+        traffic("dspark_hidden_norm", 2 * hidden * act),
+        gemm("dspark_context_kv", layers * 2 * nkv * dh, hidden),
+    ]
+    for d in range(layers):
+        # The K norm, RoPE and the cache insert over the projected K and V.
+        context.append(traffic(f"dspark_context_kv_insert_{d}", 2 * 2 * nkv * dh * act))
+    kinds = [{"id": "dspark_layer", "nodes": layer, "edges": chain(layer)},
+             {"id": "dspark_context", "nodes": context, "edges": chain(context)}]
+    head = [traffic("final_norm", 2 * hidden * act), gemm("lm_head", vocab, hidden)]
+    extras = {
+        "global": {"architecture": raw["architectures"][0]},
+        "head": head,
+        "speculator": {
+            "method": "dspark",
+            "num_spec_tokens": block,
+            "drafting": "parallel_block",
+            # The checkpoint ships no lm_head, and the engine loads a head into the draft
+            # only when the weights hold one (has_own_lm_head): the draft reads the target's.
+            "shares_target_head": True,
+            "stack": {"pattern": ["dspark_layer"], "repeat": layers},
+            "context_stack": {"pattern": ["dspark_context"], "repeat": 1},
+            "head": [traffic("dspark_final_norm", 2 * hidden * act),
+                     {**gemm("dspark_lm_head", vocab, hidden), "aliases": "head.lm_head"}],
+            "sequential_head": [
+                {"op": "Gather", "role": "markov_w1", "rows": vocab,
+                 "row_bytes": markov * act, "rows_per_token": 1,
+                 "out_bytes_per_token": markov * act},
+                gemm("markov_w2", vocab, markov),
+            ],
+            "aux_hidden_state_layers": aux_layers,
+        },
+    }
+    return kinds, {"pattern": ["dspark_layer"], "repeat": layers}, extras
+
+
 HANDLERS = {
     "LlamaForCausalLM": handler_dense_placed,
     "LlamaForCausalLMEagle3": handler_llama_eagle3,
@@ -9607,6 +10112,11 @@ HANDLERS = {
     "MuseSparkDSparkModel": handler_muse_spark_dspark,
     "K3DSparkModel": handler_k3_dspark,
     "DSparkMiniMaxDraftModel": handler_minimax_dspark,
+    # Amazon Ergo (vllm/models/ergo@3b3ffc97); see handler_ergo.
+    "ErgoForCausalLM": handler_ergo,
+    # A Qwen3 DSpark drafter states DeepSeek-V4's DSpark class name; vLLM rewrites it by
+    # model_type (config/speculative.py:809-816@3b3ffc97). See handler_dspark_draft.
+    "DSparkDraftModel": handler_dspark_draft,
     # A DFlash2 drafter, a Qwen3-style draft head with grouped convolutions and a candidate
     # selector (vLLM v0.33.0 registry.py:666, model_executor/models/qwen3_dflash2.py).
     "DFlash2DraftModel": handler_dflash2,
