@@ -975,10 +975,13 @@ func (s *Scheduler) registerSharedPrefixJunction(st *reqState, boundary, hit int
 	st.req.SetSharedPrefixBoundary(boundary)
 }
 
-// recordAllocations tracks reuse across the GPU block pool shared by all groups.
-func (s *Scheduler) recordAllocations(groups [][]int) {
-	for _, ids := range groups {
-		for _, id := range ids {
+// recordAllocations adds each KV cache group's blocks past its local prefix to the step's write
+// candidates (_current_batch_write_candidate_block_ids), null slots excluded: the blocks a step may
+// write, whose pending stores it must flush first (offloading/scheduler.py:1298-1309, 1473-1481
+// @3b3ffc97, bf6047487b #68860).
+func (s *Scheduler) recordAllocations(groups [][]int, localPrefix int) {
+	for kvg, ids := range groups {
+		for _, id := range ids[min(s.numPrefixBlocks(kvg, localPrefix), len(ids)):] {
 			if id != 0 {
 				s.allocated[id] = true
 			}
@@ -986,13 +989,34 @@ func (s *Scheduler) recordAllocations(groups [][]int) {
 	}
 }
 
-// AfterAlloc tracks the whole GPU block table before selecting the groups for a
-// restore. The vLLM 0.33 oracle counts full-attention prefix hits as allocations.
-// The model still does that; vLLM 0.34 excludes those touched blocks
-// (offloading/scheduler.py:1055-1082@0fda86a3).
+// numPrefixBlocks is _num_prefix_blocks (scheduler.py:1284-1291@3b3ffc97): the leading blocks of a
+// KV cache group a local hit covers, leading nulls included; 0 for a Mamba group, whose state stays a
+// write candidate, and for a group the connector does not offload.
+func (s *Scheduler) numPrefixBlocks(kvGroup, localPrefix int) int {
+	gi := kvGroup
+	if s.cfg.KVGroups != nil {
+		gi = -1
+		for i, g := range s.cfg.KVGroups {
+			if g == kvGroup {
+				gi = i
+			}
+		}
+	}
+	if gi < 0 || gi >= len(s.groups) || s.groups[gi].Mamba {
+		return 0
+	}
+	return localPrefix / s.groups[gi].BlockSize
+}
+
+// AfterAlloc is update_state_after_alloc (scheduler.py:1292-1441@3b3ffc97). With no external hit
+// the blocks past the local prefix are write candidates; with one, the load's destination blocks.
 func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, external int) {
-	s.recordAllocations(blocks.Groups)
 	if external == 0 {
+		local := 0
+		if st := s.reqs[r.ID]; st != nil {
+			local = st.localHit
+		}
+		s.recordAllocations(blocks.Groups, local)
 		// The core dropped a committed hit, or there was none: release whatever the commit took
 		// (scheduler.py:1310-1315@3b3ffc97).
 		if st := s.reqs[r.ID]; st != nil {
@@ -1051,6 +1075,8 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 		}
 	}
 	job.CPU = s.manager.PrepareLoad(keys, st.access)
+	// Null slots preserve transfer offsets and are excluded from fences (:1415-1418).
+	s.recordAllocations([][]int{job.GPU}, 0)
 	job.ID = s.newJob()
 	s.loadJobs = append(s.loadJobs, job)
 	st.jobs[job.ID] = true
@@ -1104,7 +1130,7 @@ func (s *Scheduler) unwatch(job int, blocks []int) {
 }
 
 // updateReqStates is _update_req_states (offloading/scheduler.py:1212-1251@0fda86a3).
-func (s *Scheduler) updateReqStates(step sched.StepOutput) {
+func (s *Scheduler) updateReqStates(step sched.StepOutput, full map[string]bool) {
 	ends := map[string][]int{}
 	for _, rq := range step.Reqs {
 		st := s.reqs[rq.ID]
@@ -1117,7 +1143,13 @@ func (s *Scheduler) updateReqStates(step sched.StepOutput) {
 		if rq.NewBlocks == nil {
 			continue
 		}
-		s.recordAllocations(rq.NewBlocks)
+		// A full table (a new or resumed request) skips its local prefix, which the core may have
+		// shortened after the lookup (:1462-1472@3b3ffc97).
+		local := 0
+		if full[rq.ID] {
+			local = min(st.localHit, st.req.NumComputed)
+		}
+		s.recordAllocations(rq.NewBlocks, local)
 		newBlocks := selected(s.cfg, rq.NewBlocks)
 		if len(s.swa) > 0 {
 			e := make([]int, len(s.swa))
@@ -1430,16 +1462,21 @@ func anyIn(mask []bool, from, n int) bool {
 // on_schedule_end, with the requests the step scheduled for the first time and those it preempted.
 func (s *Scheduler) BuildMeta(step sched.StepOutput) any {
 	end := ScheduleEnd{PreemptedReqIDs: step.Preempted}
+	full := map[string]bool{}
 	for _, rq := range step.Reqs {
+		if rq.Resumed {
+			full[rq.ID] = true
+		}
 		// scheduled_new_reqs: a request's first schedule. A resumed request is a cached one.
 		if st := s.reqs[rq.ID]; st != nil && !st.scheduled {
 			st.scheduled = true
+			full[rq.ID] = true
 			if !rq.Resumed {
 				end.NewReqIDs = append(end.NewReqIDs, rq.ID)
 			}
 		}
 	}
-	s.updateReqStates(step)
+	s.updateReqStates(step, full)
 	for _, id := range step.Preempted {
 		if st := s.reqs[id]; st != nil {
 			for j := range st.jobs {

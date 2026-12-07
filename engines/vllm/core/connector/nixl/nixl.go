@@ -159,11 +159,25 @@ func CheckPipelineParallel(l WorkerLayout) error {
 	return nil
 }
 
-// CheckWorker is CheckPipelineParallel for the pull worker of a layout with no MLA, CSA-linear or
-// Mamba caches, which the pin accepts under PP whether it needs HMA or decodes (ea0e80845d #65336).
-// A caller that may hold those caches states them through CheckPipelineParallel.
+// CheckWorker is the refusal for a caller that cannot state the layout's MLA, CSA-linear or Mamba
+// caches: under PP it refuses every hybrid (HMA) layout and every decoder, as vLLM's pull worker
+// did before ea0e80845d (#65336). That is a superset of the pin's refusals (CheckPipelineParallel),
+// so no layout vLLM refuses is accepted; a caller that knows the caches calls CheckPipelineParallel.
 func CheckWorker(pp int, hmaRequired, kvConsumer bool) error {
-	return CheckPipelineParallel(WorkerLayout{PP: pp, HMARequired: hmaRequired, KVConsumer: kvConsumer})
+	if pp <= 1 {
+		return nil
+	}
+	if hmaRequired {
+		return fmt.Errorf("nixl: NixlConnector (pull) with pipeline_parallel_size %d and a hybrid KV cache layout (HMA) "+
+			"is refused unless its MLA, CSA-linear and Mamba caches are stated (CheckPipelineParallel; vLLM refuses MLA "+
+			"and CSA-linear, vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:839-854@3b3ffc97)", pp)
+	}
+	if kvConsumer {
+		return fmt.Errorf("nixl: a NIXL decoder (kv_consumer) with pipeline_parallel_size %d is refused unless the "+
+			"connector's transfer mode is stated (CheckPipelineParallel; vLLM refuses a push decoder, "+
+			"vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:865-873@3b3ffc97)", pp)
+	}
+	return nil
 }
 
 // Scheduler is NixlPullConnectorScheduler for one engine.
