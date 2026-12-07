@@ -70,6 +70,8 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
@@ -422,6 +424,9 @@ func fromInputs(in latencykernel.Inputs) (*Model, error) {
 // that assembled in by hand passes nil.
 func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load.Data) (*Model, error) {
 	if err := checkSpeculativeMethod(in, engine); err != nil {
+		return nil, err
+	}
+	if err := checkParallelAgainstModel(in); err != nil {
 		return nil, err
 	}
 	pool := in.Deployment.Pools[in.PoolIndex]
@@ -1416,6 +1421,31 @@ func checkSpeculativeMethod(in latencykernel.Inputs, engine engineconfig.Engine)
 	if !in.Rules.SpeculativeMethodAccepted(sp.Method) {
 		return fmt.Errorf("engine.speculative_config.method %q is not accepted by engine %s; it accepts %s",
 			sp.Method, in.Rules.EngineVersion(), strings.Join(in.Rules.SpeculativeMethodNames(), ", "))
+	}
+	return nil
+}
+
+// parallelModelRules are the release rules that read the model graph beside a pool's parallel
+// widths and that a run is refused on (ModelConfig.verify_with_parallel_config,
+// vllm/config/model.py:1634-1656@0fda86a35419): a tensor width that does not divide the model's
+// attention heads, and expert parallelism on a model with no routed experts.
+var parallelModelRules = []string{"tp-divides-attention-heads", "expert-parallelism-needs-experts"}
+
+// checkParallelAgainstModel refuses the pool's layout where the release's rules in
+// parallelModelRules do, with the engine's own message.
+func checkParallelAgainstModel(in latencykernel.Inputs) error {
+	set, ok := in.Rules.(pack.RuleSet)
+	if !ok || in.Model == nil || in.Deployment == nil {
+		return nil
+	}
+	one := *in.Deployment
+	one.Pools = []deployment.Pool{in.Deployment.Pools[in.PoolIndex]}
+	for _, p := range set.Check(pack.Input{Deployment: &one, Model: in.Model}).Errors() {
+		for _, r := range parallelModelRules {
+			if p.Rule == r {
+				return fmt.Errorf("%s", p.Message)
+			}
+		}
 	}
 	return nil
 }
