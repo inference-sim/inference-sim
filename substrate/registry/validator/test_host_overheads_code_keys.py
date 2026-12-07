@@ -54,6 +54,8 @@ ADDED_AFTER_SNAPSHOT = {
         "DeepSeek-V4.1's frontend admission rate, re-keyed from the model name to its tokenizer (same value and evidence)",
     ("host_admission_per_request", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("tokenizer:c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b",), "not_charged"):
         "DeepSeek-V4.1's zero fixed admission cost, re-keyed from the model name to its tokenizer (same value and evidence)",
+    ("host_admission_per_token_rust_frontend", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("tokenizer:c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b",), "assumed"):
+        "the Rust frontend's rate, re-keyed by the DeepSeek-V4.1 tokenizer (design 9); the value is unchanged",
 }
 
 
@@ -64,6 +66,8 @@ REPLACED_AFTER_SNAPSHOT = {
     ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("deepseek-v4.1-flash",), "assumed"):
         "re-keyed by the DeepSeek-V4.1 tokenizer (design 9): the value is carried to that key unchanged",
     ("host_admission_per_request", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("deepseek-v4.1-flash",), "not_charged"):
+        "re-keyed by the DeepSeek-V4.1 tokenizer (design 9): the value is carried to that key unchanged",
+    ("host_admission_per_token_rust_frontend", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("deepseek-v4.1-flash",), "assumed"):
         "re-keyed by the DeepSeek-V4.1 tokenizer (design 9): the value is carried to that key unchanged",
 }
 

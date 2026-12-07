@@ -74,6 +74,7 @@ blis-substrate:
   "ci.yml job required": [required]
   "catalog/tests/test_contract_deriver_reads_only_the_checkpoint.py: every graph is written byte-identical from its checkpoint alone, with no engine package, no network and no engine file": [catalog]
   "kernel: TestContract_TheEngineThatBuiltAPlanChangesNoPrice": [cost model]
+  "kernel: TestContract_AHostCostIsKeyedByCodeIdentityAndHostCPUNotByName": [cost model]
 blis-vllm:
   "oracle/check_mocks.py": [oracle-tier2]
   "oracle/check_lock.py": [oracle-tier2]
