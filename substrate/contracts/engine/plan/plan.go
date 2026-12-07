@@ -92,6 +92,10 @@ type PoolPlan struct {
 	// cache entries from HBM (bound by those bytes, no head factor), as the engine's chosen kernel runs
 	// it; false is the head-scaled form.
 	SparsePrefillGather bool
+	// MLAPrefillAbsorbed is a dense latent (MLA) layer's prefill running in the absorbed form, at the
+	// cache width, as decode does; false is the multi-head form, at the graph's prefill widths, with the
+	// cached prefix's latents re-expanded each step. The engine's kernel choice decides it.
+	MLAPrefillAbsorbed bool
 	// PrefillSmallKernelPasses is the engine's whole count of passes over the hidden state, per token and decoder layer, that the
 	// small kernels of a step with prefill tokens make (norms, activation quantisation, gates and their combine, copies and
 	// fills), as the engine's lowering counts them for the architecture and quantization. The cost model prices the part its

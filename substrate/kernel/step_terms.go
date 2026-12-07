@@ -521,7 +521,7 @@ func (k *Kernel) noteShardedProjections() {
 // decode runs in; vLLM prefills a dense latent layer in the multi-head form (MLACommonImpl.forward_mha,
 // vllm/model_executor/layers/attention/mla_attention.py at v0.33.0), q and k 192 wide, v 128, a mean
 // of 160. Sparse MLA keeps the cache width: it runs another kernel and has its own measured forms, and so
-// does an engine that is not vLLM (see Kernel.multiHeadMLAPrefill).
+// does a plan whose engine prefills in the absorbed form (plan.MLAPrefillAbsorbed).
 func (k *Kernel) prefillHeadWidth(l *price.PlannedLayer) float64 {
 	if k.multiHeadMLAPrefill && l.AttnKind == model.AttentionMLA && l.AttnPrefillQKDim > 0 && l.AttnPrefillVDim > 0 {
 		return float64(l.AttnPrefillQKDim+l.AttnPrefillVDim) / 2

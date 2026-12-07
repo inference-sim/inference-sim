@@ -161,6 +161,16 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 	low.Plan.Cache.Paging = paging
 	low.Plan.Cache.WindowHolds = windowHolds(in, &low.Plan, c.pool.Parallel.PP, paging, g, draftGraph)
 	low.Plan.Stages = ppStages(len(g.Stack.Expand()), c.pool.Parallel.PP)
+	// The behaviour lowered here is vLLM v0.31.0's, whatever release the scenario declares; the
+	// rules pack follows the declared release. Where they differ, a behaviour that changed between
+	// the two is priced at v0.31.0, and that is disclosed rather than left for a reader to infer
+	// from the version string.
+	if v := in.Scenario.EngineRelease(); v != blisvllm.BehaviourVersion {
+		low.Release = append(low.Release, plan.Note{Name: "engine_version", Value: blisvllm.BehaviourVersion,
+			Reason: "the scenario declares vLLM " + v + " and its rules pack is that release's, but " +
+				"the engine behaviour this kernel encodes -- backend selection, defaults, " +
+				"refusals -- is v" + blisvllm.BehaviourVersion + "'s (README, Sources of truth)"})
+	}
 	return low, nil
 }
 

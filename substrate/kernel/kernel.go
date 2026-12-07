@@ -49,12 +49,9 @@ const scorerKernel = "block_index_scores"
 
 // Kernel prices one deployment. Obtain one from New; the zero value is not usable.
 type Kernel struct {
-	// multiHeadMLAPrefill is whether this engine prefills a dense latent layer in the multi-head form
-	// (the graph's prefill widths and the cached latents' re-expansion): vLLM does, for every dense MLA
-	// backend (MLACommonImpl.forward_mha, v0.33.0). SGLang's choice depends on its backend, the cached
-	// prefix and graph capture (attention_backend_handler.py at v0.5.23: MHA one-shot or chunked-KV
-	// without a prefix or past chunked_prefix_cache_threshold, the absorbed method otherwise, and always
-	// under a captured prefill), which is not modelled, so another engine keeps the cache width.
+	// multiHeadMLAPrefill is whether the plan prefills a dense latent layer in the multi-head form
+	// (the graph's prefill widths and the cached latents' re-expansion), the negation of the plan's
+	// MLAPrefillAbsorbed: the engine's lowering states the form its kernel runs.
 	multiHeadMLAPrefill bool
 
 	// Resolved configuration, frozen at construction.
@@ -382,6 +379,8 @@ type Kernel struct {
 	// overrides are the settings the engine's lowering resolved to other than stated
 	// (plan.Lowered.Overrides), reported in Resolved as received.
 	overrides []plan.Override
+	// releaseNotes are the engine's notes on the release it models (plan.Lowered.Release).
+	releaseNotes []plan.Note
 
 	// Fixed occupancy, computed once.
 	fixed kernel.MemoryBreakdown

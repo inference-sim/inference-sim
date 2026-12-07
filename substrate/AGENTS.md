@@ -98,9 +98,10 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
 
 - **X1** (partial; target ci by M3) What a user would hand llm-d, vLLM or SGLang is what they hand BLIS, in the upstream's own field names, types, defaults and errors.
   - `new`, pull_request: Every scenario key outside the engine and router blocks is on a fixed list of environment facts
-- **X2** (new; target ci by M4) Outside its tests, blis-substrate contains no engine name, no engine version and no engine's policy.
+- **X2** (partial; target ci by M4) Outside its tests, blis-substrate contains no engine name, no engine version and no engine's policy.
   - `new`, pull_request: No engine identifier in non-test Go identifiers, string literals or registry keys: engine names, engine version strings, upstream source-path citations, and engine-only setting names. The word list is committed in the substrate (invariants/engine-words.txt). A bot regenerates it from each engine release's field list in a pull request, leaving out words the architecture vocabulary also uses, such as dtype or quantization. The count per directory may only go down, measured against the word list of the same version, until it reaches zero
   - `new`, pull_request: The cost model's public functions accept only plans, step shapes, transfers, and catalog and registry handles
+  - `ci`, pull_request: A contract test that a plan is priced the same, with the same registry entries, whichever engine name or release the scenario states (one no engine module has included), whatever the pool's engine block says, and whatever the plan records for readers; and that a plan with any field at its zero value is priced or refused naming what it lacks, never a crash (`kernel: TestContract_TheEngineThatBuiltAPlanChangesNoPrice`)
   - `new`, pull_request: Coefficient scope keys come from a fixed set with no engine key
   - `new`, pull_request: Model graphs use only architecture vocabulary
 - **X3** (partial; target ci by M4) Scheduling, KV management, KV connectors and tiering decisions, default resolution, and lowering a model to kernel implementations belong to blis-vllm or blis-sglang.

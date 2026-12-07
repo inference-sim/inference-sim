@@ -335,9 +335,8 @@ func construct(in Inputs) (*Kernel, error) {
 
 	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip,
 		groupingAnswers: in.KVGrouping, groupingSink: in.groupingSink,
-		multiHeadMLAPrefill: in.Scenario == nil || in.Scenario.Engine == nil ||
-			in.Scenario.Engine.Kind == "" || in.Scenario.Engine.Kind == legacyRulesKind,
-		family: family, architecture: g.Global.Architecture, graph: g,
+		multiHeadMLAPrefill: !in.Lowered.Plan.MLAPrefillAbsorbed,
+		family:              family, architecture: g.Global.Architecture, graph: g,
 		switching: sw, drafterName: drafter,
 		statedFirstPassRows: in.DraftFirstPassRows, statedPassRequests: in.DraftPassRequests}
 	// The engine's resolved settings, the plan its lowering handed over.
@@ -520,15 +519,9 @@ func construct(in Inputs) (*Kernel, error) {
 	if err := k.liftTiers(coeffs, in); err != nil {
 		return nil, err
 	}
-	// The engine behaviour priced here is vLLM v0.31.0's, whatever release the scenario
-	// declares; the rules pack follows the declared release. Where they differ, a behaviour
-	// that changed between the two is priced at v0.31.0, and that is disclosed rather than
-	// left for a reader to infer from the version string.
-	if v := in.Scenario.EngineRelease(); v != EngineBehaviourVersion {
-		k.assume("engine_version", EngineBehaviourVersion,
-			"the scenario declares vLLM "+v+" and its rules pack is that release's, but "+
-				"the engine behaviour this kernel encodes -- backend selection, defaults, "+
-				"refusals -- is v"+EngineBehaviourVersion+"'s (README, Sources of truth)")
+	// The engine's notes on the release it models, after the cost model's own assumptions.
+	for _, n := range k.releaseNotes {
+		k.assume(n.Name, n.Value, n.Reason)
 	}
 	// Last before provenance: the adaptive budget's cost curves are this kernel's own step
 	// prices, so every pricing term is settled first (adaptive.go).
@@ -2749,13 +2742,6 @@ func codeMatchOf(name string, r resolve.Resolved) string {
 // set can take this name, since registry sets are named for their coefficient family, so a
 // consumer can tell the two apart without parsing anything else.
 const KernelAssumptionSet = "blis-latency-kernel"
-
-// EngineBehaviourVersion is the vLLM release whose engine behaviour this kernel encodes.
-const EngineBehaviourVersion = "0.31.0"
-
-// EngineBehaviourCommit is the commit of vLLM's EngineBehaviourVersion tag. A comment citing
-// vllm/<path>:<lines> means those lines at this commit.
-const EngineBehaviourCommit = "db9527a46873454610df6dbedf79a36d6bf1a7f6"
 
 // optional reads a coefficient the kernel can price without, returning zero when the
 // scenario's sets do not carry it. Where the deployment needs it, its absence is recorded as

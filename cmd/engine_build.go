@@ -42,7 +42,6 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	specmodel "github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
-	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 )
 
 // The one place inference-sim builds the vLLM engine (#2021 B2). The engine's configuration -- the
@@ -1365,7 +1364,7 @@ func EngineReleases() []stack.Upstream {
 //     stack.json records and every Result's engine record states, and the tree the engine's rules
 //     were ported from.
 //   - KernelBehaviourVersion and KernelBehaviourCommit are the release whose engine behaviour the
-//     cost model runs (the substrate's EngineBehaviourVersion). They are a separate pin from the
+//     cost model runs (blisvllm.BehaviourVersion). They are a separate pin from the
 //     engine tree the rules came from, and need not name the same release.
 //
 // Roles are the engine's own declaration (core/vllm.Roles), not a list held here. A vLLM pool can
@@ -1380,8 +1379,8 @@ func vllmEngineModel() engineReport {
 		Kind:                   upstream.Kind,
 		Version:                upstream.Version,
 		Commit:                 upstream.Commit,
-		KernelBehaviourVersion: latencykernel.EngineBehaviourVersion,
-		KernelBehaviourCommit:  latencykernel.EngineBehaviourCommit,
+		KernelBehaviourVersion: blisvllm.BehaviourVersion,
+		KernelBehaviourCommit:  blisvllm.BehaviourCommit,
 		Roles:                  coreengine.Roles(),
 	}
 }

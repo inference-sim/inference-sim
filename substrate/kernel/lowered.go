@@ -13,6 +13,7 @@ import (
 func cloneLowered(l plan.Lowered) plan.Lowered {
 	l.Overrides = slices.Clone(l.Overrides)
 	l.Notes = slices.Clone(l.Notes)
+	l.Release = slices.Clone(l.Release)
 	l.Plan.Graphs.Buckets = slices.Clone(l.Plan.Graphs.Buckets)
 	l.Plan.Launches = slices.Clone(l.Plan.Launches)
 	l.Plan.Cache.WindowHolds = slices.Clone(l.Plan.Cache.WindowHolds)
@@ -99,6 +100,7 @@ func (k *Kernel) adoptLowered(l plan.Lowered) error {
 		}
 	}
 	k.overrides = l.Overrides
+	k.releaseNotes = l.Release
 	for _, n := range l.Notes {
 		k.assume(n.Name, n.Value, n.Reason)
 	}

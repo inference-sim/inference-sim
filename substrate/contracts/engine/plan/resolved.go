@@ -484,6 +484,10 @@ type Lowered struct {
 	// Notes are the values the engine took where the deployment stated none, each with the rule
 	// that set it.
 	Notes []Note
+	// Release are the engine's notes on the upstream release it models, such as a behaviour that is
+	// another release's than the one the scenario declares. The cost model reports them after its own
+	// assumptions, as it received them, and prices nothing from them.
+	Release []Note
 	// ServedLayout is the engine's statement of the format each class of weights is served in,
 	// which the cost model checks against the catalog graph and refuses when they differ; nil
 	// states none. It is a check, not a price: the plan's WeightFormat and the graph's own
