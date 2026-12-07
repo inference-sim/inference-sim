@@ -200,7 +200,15 @@ def run_case(case: dict, chip: dict, models: str) -> dict:
         msg = str(e).replace(model_path, "<model>")
         out["refused"] = {"type": type(e).__name__, "message": msg.splitlines()[0] if msg else ""}
         out["refused_at"] = refusal_site(e)
-        out["model_facts"] = model_facts(sa)
+        # The facts are read for the Go resolution, after SGLang's verdict. Reading them builds
+        # ModelConfig, which runs its own checks (_verify_quantization, _derive_context_length): on
+        # a case SGLang refused before it built one (validate_removed_options runs first,
+        # arg_groups/pipeline.py:54@c4af57ff), that check is not SGLang's refusal and must not
+        # replace it. Such a case records no facts.
+        try:
+            out["model_facts"] = model_facts(sa)
+        except Exception:
+            pass
         return out
     out["model_facts"] = model_facts(sa)
     view = resolved_view(sa)
