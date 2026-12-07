@@ -1048,7 +1048,7 @@ def test_the_h100_host_link_is_the_cpu_tier_fit_not_a_second_number():
 # per-launch blocking rate that one deployment cannot identify (it also carries that run's eager dispatch cost);
 # a second deployment that states the variable lowers this back.
 # Lowered by one, 76 -> 75: gpt-oss-120b's frontend tokenizer rate is keyed by its tokenizer, not its model.
-MAX_SINGLE_MODEL_ENTRIES = 75
+MAX_SINGLE_MODEL_ENTRIES = 73
 
 
 def single_model_entries(entries):

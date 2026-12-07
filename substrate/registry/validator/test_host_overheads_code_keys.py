@@ -50,6 +50,10 @@ ADDED_AFTER_SNAPSHOT = {
         "the frontend's tokenizer rate of this tokenizer, timed on an Apple M5 Max (internal experiments) and assumed on serving hosts; the generic assumed entry stays for other tokenizers",
     ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("tokenizer:b6c497a7469b33ced9c38afb1ad6e47f03f5e5dc05f15930799210ec050c5103",), "assumed"):
         "the frontend's tokenizer rate of this tokenizer, timed on an Apple M5 Max (internal experiments) and assumed on serving hosts; the generic assumed entry stays for other tokenizers",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("tokenizer:c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b",), "assumed"):
+        "DeepSeek-V4.1's frontend admission rate, re-keyed from the model name to its tokenizer (same value and evidence)",
+    ("host_admission_per_request", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("tokenizer:c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b",), "not_charged"):
+        "DeepSeek-V4.1's zero fixed admission cost, re-keyed from the model name to its tokenizer (same value and evidence)",
 }
 
 
@@ -57,6 +61,10 @@ ADDED_AFTER_SNAPSHOT = {
 REPLACED_AFTER_SNAPSHOT = {
     ("host_admission_per_request", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), (), "assumed"):
         "vLLM's assumed 40 ms, replaced by the measured entry",
+    ("host_admission_per_token", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("deepseek-v4.1-flash",), "assumed"):
+        "re-keyed by the DeepSeek-V4.1 tokenizer (design 9): the value is carried to that key unchanged",
+    ("host_admission_per_request", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("deepseek-v4.1-flash",), "not_charged"):
+        "re-keyed by the DeepSeek-V4.1 tokenizer (design 9): the value is carried to that key unchanged",
 }
 
 

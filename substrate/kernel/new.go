@@ -2871,9 +2871,9 @@ func (k *Kernel) assume(name, value, reason string) {
 }
 
 // scopeString is an entry's scope as Provenance records it: the part (the deployment's, where
-// the entry lists several), its model where it states one, and the scope a copied value came
-// from, so a reader can tell a model's own value, and a copy of another part's, from a
-// part-wide one.
+// the entry lists several), its model and its tokenizer where it states them, and the scope a
+// copied value came from, so a reader can tell a model's or a tokenizer's own value, and a copy
+// of another part's, from a part-wide one.
 func scopeString(e coefficient.Entry, chip string) string {
 	s := e.Scope
 	part := ""
@@ -2895,6 +2895,18 @@ func scopeString(e coefficient.Entry, chip string) string {
 		out = "model: " + s.Model[0]
 	default:
 		out = "unscoped"
+	}
+	if len(s.Tokenizer) > 0 {
+		// The tokenizer's own value: its file's SHA-256, shortened to the 12 hex digits a reader compares.
+		tok := s.Tokenizer[0]
+		if len(tok) > 12 {
+			tok = tok[:12]
+		}
+		if out == "unscoped" {
+			out = "tokenizer: " + tok
+		} else {
+			out += ", tokenizer: " + tok
+		}
 	}
 	if e.TransferredFrom != "" {
 		out += "; transferred from " + e.TransferredFrom

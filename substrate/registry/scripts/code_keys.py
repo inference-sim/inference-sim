@@ -89,7 +89,7 @@ def code_ids_of(name: str, ids: dict[str, dict[str, str]], engines: list[str] | 
     return sorted(set(path.values()))
 
 
-SCOPE_LINE = re.compile(r"^(      scope: \{hardware: \[)([^\]]*)(\])(, model: \[[^\]]*\])?(, host_cpu: \[[^\]]*\])?(\})$")
+SCOPE_LINE = re.compile(r"^(      scope: \{hardware: \[)([^\]]*)(\])(, (?:model|tokenizer): \[[^\]]*\])?(, host_cpu: \[[^\]]*\])?(\})$")
 
 
 def keyed_scope(line: str, cpus: dict[str, str]) -> str:
