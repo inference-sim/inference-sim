@@ -404,8 +404,10 @@ def engine_core(scheduler, vllm_config, batch_queue_size: int, async_sched: bool
     core.check_for_draft_tokens = drafts
     core.async_scheduling = async_sched
     # The prefill throttle's inputs (core.py:280-283@3b3ffc97), which _should_throttle_prefills
-    # reads (core.py:706-710@3b3ffc97).
-    core.prefill_schedule_interval = vllm_config.scheduler_config.prefill_schedule_interval
+    # reads (core.py:706-710@3b3ffc97). A caller's core that already holds an interval (run_dp.py's
+    # DP core, from the scenario) keeps it.
+    if not hasattr(core, "prefill_schedule_interval"):
+        core.prefill_schedule_interval = vllm_config.scheduler_config.prefill_schedule_interval
     core.num_executed_steps = 0
     core._weight_version = "default"
     core.aborts_queue = _queue.Queue()
