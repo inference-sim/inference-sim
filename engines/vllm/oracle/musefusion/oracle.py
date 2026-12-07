@@ -1,44 +1,48 @@
 # Original to blis-vllm.
-"""Muse Spark fusion oracle: which of the three fused kernels vLLM v0.33.0 builds for a Muse Spark
+"""Muse Spark fusion oracle: which of the three fused kernels the pinned vLLM builds for a Muse Spark
 deployment, and for which step sizes it runs them.
 
-vLLM v0.33.0 (4ba787ec9959e566d3b587a796dff07673324da5) runs Muse Spark through
-vllm/models/muse_spark/nvidia/. Three of its fused kernels replace nodes the catalog graph states
-as separate launches:
+vLLM at 3b3ffc977c2acdaebfd3b02ac61ad88584266408 runs Muse Spark through
+vllm/models/muse_spark/nvidia/ (class names without the "1x" since vLLM c3a347a548, "Muse Spark
+Open Cleanup"). Three of its fused kernels replace nodes the catalog graph states as separate
+launches (every line below @3b3ffc97):
 
   qk_norm_rope_kv_insert   QK-norm, RoPE and the KV-cache write as one launch
-                           (MuseSpark1xAttention, model.py:1138-1146; the op,
+                           (MuseSparkAttention, model.py:1263-1271; the op,
                            common/ops/fused_qk_norm_rope_kv.py:23-38)
   moe_finalize_all_reduce  the MoE finalize, its post-expert norm and the expert-parallel combine
                            all-reduce as one launch (MusePostExpertFinalize._create_all_reduce and
-                           __call__, nvidia/muse_moe_runner.py:200-274)
+                           __call__, nvidia/muse_moe_runner.py:185-339)
   column_gather_boundary   the sharded unpooler's all-gather, the gated residual and the next
-                           RMSNorm as one launch (MuseSpark1xModel._configure_column_gather,
-                           nvidia/model.py:1577-1610; _all_gather_norm_residual_then_norm, :214-252)
+                           RMSNorm as one launch (MuseSparkModel._configure_column_gather,
+                           nvidia/model.py:1791-1821; _all_gather_norm_residual_then_norm, :238-283)
 
-None of the three is a torch.compile pass: MuseSpark1xModel is @ignore_torch_compile
-(model.py:1500-1501), so each is decided by Python at model build and at each call. This oracle
+None of the three is a torch.compile pass: MuseSparkModel is @ignore_torch_compile
+(model.py:1713-1714), so each is decided by Python at model build and at each call. This oracle
 runs those decisions as vLLM wrote them on a CPU, for each case of DEPLOYMENTS:
 
   the attention backend          CudaPlatform.get_valid_backends (platforms/cuda.py), through the
                                  block-size oracle's loader (oracle/blocksize/oracle.py, imported,
                                  not changed), for the Muse layer shapes
   supports_fused_kv_insert       common/ops/fused_qk_norm_rope_kv.py:23-38, on that backend class
-  FusedMoEParallelConfig.make    model_executor/layers/fused_moe/config.py:1116-1246, for the layout
-  needs_pre_norm_all_reduce      models/muse_spark/common/moe.py:114-119
+  FusedMoEParallelConfig.make    model_executor/layers/fused_moe/config.py:1193-1324, for the layout
+  needs_pre_norm_all_reduce      models/muse_spark/common/moe.py:151-156
   MusePostExpertFinalize._create_all_reduce, with the workspace factory
                                  maybe_create_moe_finalize_all_reduce and _create_on_all_tp_ranks
-                                 (nvidia/ops/mnnvl_fusions.py:32-58, 105-126) run as written
-  MuseSpark1xModel._configure_column_gather, with maybe_create_all_gather_dual_norm
+                                 (nvidia/ops/mnnvl_fusions.py:32-58, 125-146) run as written
+  MuseSparkModel._configure_column_gather, with maybe_create_all_gather_dual_norm
                                  (mnnvl_fusions.py:61-82) run as written
-  MuseSpark1xMoE.shards_unpooler and MuseSpark1xDecoderLayer._defers_column_gather
-                                 (model.py:638-644, :1493-1497), for each step size in TOKENS
+  MuseSparkMoE.shards_unpooler and MuseSparkDecoderLayer._defers_column_gather
+                                 (model.py:707-721, :1705-1709), for each step size in TOKENS, with
+                                 the layer's sp_active (model.py:1595-1597), False without MegaMoE
 
 Four decisions sit inline in __init__ bodies that cannot be built on a CPU without a process group
 per rank, so they are set from the values the code computes, each cited where it is set below
-(INLINE): MuseSpark1xAttention's fused_qk_norm_rope_kv_insert conjunction (model.py:1138-1146)
-over the model's own config, MuseSpark1xMoE's replicated_tokens and tep_default (:505-517),
-min_sharded_unpooler_tokens (:535-539), and MuseSpark1xModel.fuse_across_layers (:1533).
+(INLINE): MuseSparkAttention's fused_qk_norm_rope_kv_insert conjunction (model.py:1263-1271)
+over the model's own config, MuseSparkMoE's replicated_tokens and use_tep_optimizations
+(:565-581; shard_unpooler and the runner's fuse_all_reduce, :690, are that flag; no MegaMoE, so
+use_mega_moe and use_hybrid_moe are False, :426, :451, :546), min_sharded_unpooler_tokens (:593-597), and
+MuseSparkModel.fuse_across_layers (:1745).
 
 What a CPU cannot know is replaced (REPLACEMENTS, printed with the table): the GPU (the block-size
 oracle's Sim platform at the case's compute capability), FlashInfer's MNNVL workspaces (a stand-in
@@ -65,14 +69,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BLOCKSIZE = os.path.join(os.path.dirname(HERE), "blocksize")
 sys.path.insert(0, BLOCKSIZE)
 
-COMMIT = "4ba787ec9959e566d3b587a796dff07673324da5"
+COMMIT = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
 MODEL = "muse-spark-open-816b-a42b-nvfp4"
 CATALOG = os.environ.get("BLIS_ORACLE_CATALOG", "")
 
 # The step sizes the token-dependent checks are run at: each side of every bound the code compares
-# a step's tokens with (_MULTI_NODE_SHARDED_UNPOOLER_MIN_TOKENS 32, model.py:154;
+# a step's tokens with (_MULTI_NODE_SHARDED_UNPOOLER_MIN_TOKENS 32, model.py:178@3b3ffc97;
 # _MULTI_NODE_FUSED_ALL_REDUCE_MAX_TOKENS 128 and _FUSED_ALL_REDUCE_MAX_TOKENS 256,
-# muse_moe_runner.py:151-152; _SHARDED_PROJECTION_MAX_TOKENS 256, model.py:151).
+# muse_moe_runner.py:176-177@3b3ffc97; _SHARDED_PROJECTION_MAX_TOKENS 256, model.py:173@3b3ffc97).
 TOKENS = [1, 31, 32, 128, 129, 256, 257]
 
 REPLACEMENTS = []
@@ -87,7 +91,7 @@ def deployments():
         if tp == 1 and spans:
             continue  # a group of one rank spans nothing
         if cap == 9 and multicast:
-            continue  # read only on capability family 100 (mnnvl_fusions.py:35-38)
+            continue  # read only on capability family 100 (mnnvl_fusions.py:34-38@3b3ffc97)
         if cap == 9 and kv == "nvfp4":
             continue  # no attention backend takes an NVFP4 KV cache on SM90, so vLLM does not start
         out.append(dict(cap=cap, tp=tp, pp=pp, dp=dp, pcp=1, dcp=1, ep=ep, kv_cache_dtype=kv,
@@ -134,7 +138,7 @@ def load(vllm_dir):
         sys.modules[name] = m
     REPLACEMENTS.append(("flashinfer.comm MNNVL workspaces",
                          "a stand-in that records it was built; whether one can be is the case's multicast "
-                         "input, read by vLLM's own _create_on_all_tp_ranks (mnnvl_fusions.py:32-58)"))
+                         "input, read by vLLM's own _create_on_all_tp_ranks (mnnvl_fusions.py:32-58@3b3ffc97)"))
 
     import torch
     from unittest import mock
@@ -183,7 +187,7 @@ def load(vllm_dir):
                          "flag the decisions read is the same on every rank"))
     spans = {"on": False}
     runner.tp_group_spans_nodes = model.tp_group_spans_nodes = lambda: spans["on"]
-    REPLACEMENTS.append(("tp_group_spans_nodes", "the case's spans_nodes input (mnnvl_fusions.py:20-23)"))
+    REPLACEMENTS.append(("tp_group_spans_nodes", "the case's spans_nodes input (mnnvl_fusions.py:20-23@3b3ffc97)"))
     return types.SimpleNamespace(v=v, blocksize=blocksize, torch=torch, ParallelConfig=ParallelConfig,
                                  FusedMoEParallelConfig=FusedMoEParallelConfig, qkv_ops=qkv_ops,
                                  common_moe=common_moe, runner=runner, model=model, tp_group=tp_group,
@@ -207,7 +211,7 @@ def attention_backends(L, cfg, d, facts):
     vc.parallel_config.decode_context_parallel_size = d["dcp"]
     out = []
     with v.set_current_vllm_config(vc):
-        # config.layer_types: sliding_attention and full_attention layers (model.py:1101-1110).
+        # config.layer_types: sliding_attention and full_attention layers (model.py:1234@3b3ffc97).
         for window in sorted(set(t == "sliding_attention" for t in cfg.layer_types)):
             sel = AttentionSelectorConfig(head_size=cfg.head_dim, dtype=L.torch.bfloat16,
                                           kv_cache_dtype=d["kv_cache_dtype"], block_size=None, use_mla=False,
@@ -219,7 +223,7 @@ def attention_backends(L, cfg, d, facts):
 
 
 def qk_fused(L, cfg, d):
-    """MuseSpark1xAttention.fused_qk_norm_rope_kv_insert for the target model's layers, and whether
+    """MuseSparkAttention.fused_qk_norm_rope_kv_insert for the target model's layers, and whether
     vLLM finds an attention backend under every setting of the facts."""
     answers = {}
     for setting in itertools.product((False, True), repeat=len(L.v.stubs.FACTS)):
@@ -232,9 +236,9 @@ def qk_fused(L, cfg, d):
             supported = all(L.qkv_ops.supports_fused_kv_insert(types.SimpleNamespace(
                 attn_backend=b, kv_sharing_target_layer_name=None, kv_cache_dtype=d["kv_cache_dtype"]))
                 for b in backends)
-        # INLINE, model.py:1138-1146 on the target model (is_draft False): use_qk_norm is True
-        # (:975), qk_norm is built has_weight=False (:997-1007), attention temperature tuning is a
-        # drafter's only (:1112-1118), head_dim is config.head_dim, and the default dtype is the
+        # INLINE, model.py:1263-1271@3b3ffc97 on the target model (is_draft False): use_qk_norm is True
+        # (:1092), qk_norm is built has_weight=False (:1114-1120), attention temperature tuning is a
+        # drafter's only (:1237-1242), head_dim is config.head_dim, and the default dtype is the
         # model's bfloat16.
         inline = (cfg.head_dim in (64, 128, 256))
         answers[tuple(sorted(facts.items()))] = bool(supported and inline)
@@ -252,7 +256,7 @@ def moe_finalize(L, cfg, d):
     L.tp_group.world_size = d["tp"]
     L.multicast["on"] = d["multicast"]
     L.spans["on"] = d["spans_nodes"]
-    # The fields make reads (fused_moe/config.py:1198-1246, the rest of make), at ParallelConfig's own defaults; a
+    # The fields make reads (fused_moe/config.py:1193-1324@3b3ffc97), at ParallelConfig's own defaults; a
     # real ParallelConfig cannot be built on a machine with no GPUs (its world-size check).
     fields = L.ParallelConfig.__dataclass_fields__
     pc = types.SimpleNamespace(enable_expert_parallel=d["ep"], all2all_backend=fields["all2all_backend"].default,
@@ -267,10 +271,10 @@ def moe_finalize(L, cfg, d):
     norm = types.SimpleNamespace(hidden_size=cfg.moe_hidden_size, variance_size_override=None,
                                  variance_epsilon=cfg.post_norm_eps, fused_gain_center=1.0,
                                  applies_weight_before_norm=True)
-    # INLINE, model.py:505-517 and :613-617: the runner is asked to fuse when tep_default holds
-    # (the config states no muse_spark_tep_fused_moe_all_reduce).
+    # INLINE, model.py:565-581 and :690@3b3ffc97: the runner is asked to fuse when
+    # use_tep_optimizations (tep_default) holds.
     fuse = tep_default(d)
-    # The workspace cache lives for one engine process (muse_moe_runner.py:154); each case is
+    # The workspace cache lives for one engine process (muse_moe_runner.py:179@3b3ffc97); each case is
     # an engine of its own.
     L.runner._FUSED_ALL_REDUCE_WORKSPACES.clear()
     fin = object.__new__(L.runner.MusePostExpertFinalize)
@@ -283,10 +287,11 @@ def moe_finalize(L, cfg, d):
 
 
 def tep_default(d):
-    """INLINE, model.py:505-517: replicated_tokens (tp above 1, no MegaMoE, no sequence parallelism
-    of either kind, data parallelism 1, no batch invariance), on CUDA with capability 10.0 or above.
-    MegaMoE needs moe_backend deep_gemm_mega_moe (:392) and sequence parallelism follows it (:361-370);
-    the sequence-parallel MoE needs data parallelism above 1 (config/parallel.py:768-785)."""
+    """INLINE, model.py:565-581@3b3ffc97: use_tep_optimizations is replicated_tokens (tp above 1, no
+    MegaMoE, no sequence parallelism of either kind, data parallelism 1, no batch invariance), on CUDA
+    with capability 10.0 or above. MegaMoE needs moe_backend deep_gemm_mega_moe (:426, :451) and sequence
+    parallelism follows it (:395-404); the sequence-parallel MoE needs data parallelism above 1
+    (config/parallel.py:990-1009@3b3ffc97)."""
     return d["tp"] > 1 and d["dp"] == 1 and d["cap"] >= 10
 
 
@@ -298,18 +303,24 @@ def column_gather(L, cfg, d):
     L.multicast["on"] = d["multicast"]
     L.spans["on"] = d["spans_nodes"]
     M = L.model
-    shard = tep_default(d)  # INLINE: shard_unpooler, model.py:521-523, with no config override
+    # INLINE: shard_unpooler is use_tep_optimizations, model.py:575-581@3b3ffc97, with no config override.
+    shard = tep_default(d)
+    from vllm.models.common.ops.sequence_parallel import is_sequence_parallel_active
 
     def norm():
         return types.SimpleNamespace(has_weight=True, variance_epsilon=cfg.rms_norm_eps, fused_gain_center=1.0)
 
     layers = []
     for _ in range(2):
-        moe = object.__new__(M.MuseSpark1xMoE)
+        moe = object.__new__(M.MuseSparkMoE)
         moe.shard_unpooler = shard
-        # INLINE, model.py:535-539.
+        # INLINE, model.py:426-451 and :546@3b3ffc97: no MegaMoE (moe_backend is not deep_gemm_mega_moe),
+        # so no hybrid MoE either (its TRT-LLM threshold is 0, mega_moe.py:63-77@3b3ffc97).
+        moe.use_mega_moe = False
+        moe.use_hybrid_moe = False
+        # INLINE, model.py:593-597@3b3ffc97.
         moe.min_sharded_unpooler_tokens = 32 if shard and d["spans_nodes"] else 1
-        layer = object.__new__(M.MuseSpark1xDecoderLayer)
+        layer = object.__new__(M.MuseSparkDecoderLayer)
         torch_module_init(layer)
         layer.feed_forward = moe
         layer.self_attn = types.SimpleNamespace(pre_qkv_proj_norm=norm())
@@ -318,12 +329,17 @@ def column_gather(L, cfg, d):
         layers.append(layer)
     m = types.SimpleNamespace(layers=layers, start_layer=0, end_layer=len(layers), norm=norm(),
                               config=types.SimpleNamespace(hidden_size=cfg.hidden_size),
-                              fuse_across_layers=d["pp"] == 1)  # INLINE, model.py:1533
+                              fuse_across_layers=d["pp"] == 1)  # INLINE, model.py:1745@3b3ffc97
     M._dual_norm_constants = lambda post, pre: {}
-    M.MuseSpark1xModel._configure_column_gather(m)
+    M.MuseSparkModel._configure_column_gather(m)
     fused = layers[0].all_gather_dual_norm is not None
-    sharded = [n for n in TOKENS if layers[0].feed_forward.shards_unpooler(n)]
-    deferred = [n for n in TOKENS if M.MuseSpark1xDecoderLayer._defers_column_gather(layers[0], n)]
+    # The layer's sp_active (model.py:1595-1597@3b3ffc97): is_sequence_parallel is False without
+    # MegaMoE (is_sequence_parallel_enabled, model.py:395-404@3b3ffc97).
+    def sp(n):
+        return is_sequence_parallel_active(False, n, 1)
+
+    sharded = [n for n in TOKENS if layers[0].feed_forward.shards_unpooler(n, sp(n))]
+    deferred = [n for n in TOKENS if M.MuseSparkDecoderLayer._defers_column_gather(layers[0], n, sp(n))]
     return fused, sharded, deferred
 
 
