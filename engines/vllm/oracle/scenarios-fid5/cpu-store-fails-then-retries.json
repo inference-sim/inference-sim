@@ -27,24 +27,34 @@
    "key": "k1"
   },
   {
-   "m": "get_stats"
+   "m": "on_step_end"
   },
   {
-   "m": "complete_store",
-   "ctx": "a",
-   "keys": [
-    "k1"
-   ],
-   "success": false
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "k1"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": false
+    }
+   ]
   },
   {
-   "m": "complete_store",
-   "ctx": "a",
-   "keys": [
-    "k2",
-    "k3"
-   ],
-   "success": true
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "k2",
+      "k3"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
+   ]
   },
   {
    "m": "lookup",
@@ -57,12 +67,14 @@
    "key": "k2"
   },
   {
-   "m": "get_load_source",
+   "m": "commit_hits",
    "ctx": "a",
-   "key": "k2"
+   "keys": [
+    "k2"
+   ]
   },
   {
-   "m": "get_stats"
+   "m": "on_step_end"
   },
   {
    "m": "prepare_store",
@@ -73,13 +85,18 @@
    ]
   },
   {
-   "m": "complete_store",
-   "ctx": "a",
-   "keys": [
-    "k1",
-    "k4"
-   ],
-   "success": true
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "k1",
+      "k4"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
+   ]
   },
   {
    "m": "lookup",
@@ -91,13 +108,13 @@
    "ctx": "a"
   },
   {
-   "m": "has_pending_work"
+   "m": "on_step_end"
   },
   {
-   "m": "take_events"
+   "m": "on_step_end"
   },
   {
-   "m": "get_stats"
+   "m": "on_step_end"
   }
  ]
 }

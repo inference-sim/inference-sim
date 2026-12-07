@@ -83,9 +83,11 @@ CLOCK = VirtualClock()
 NET = {"held": False}
 SUFFIX = ".tiering.json"
 WAIT_S = 30.0
+# The SecondaryTierManager interface (vllm/v1/kv_offload/tiering/base.py:254-570@3b3ffc97); it has no
+# touch since 5d55ef1590 "[KV Offload] Remove unused touch from CachePolicy and OffloadingManager (#63900)".
 TIER_METHODS = ("lookup", "submit_store", "submit_load", "get_finished_jobs", "has_pending_work", "take_events",
-                "touch", "on_new_request", "on_request_finished", "serve_external_requests", "on_schedule_end",
-                "drain_jobs")
+                "on_new_request", "on_request_finished", "report_demand", "serve_external_requests",
+                "on_schedule_end", "drain_jobs")
 
 
 def tier_monitor():
@@ -116,6 +118,12 @@ def tier_monitor():
             return self.tiers.index(t)
 
         def job(self, j) -> dict:
+            # A promotion's keys and CPU chunks are allocated when it materializes, which may follow its
+            # submission (c0e35334b8 "Lazy CPU block allocation for FS tier (#60128)"): an unmaterialized
+            # job is recorded by the keys it requests and no chunks.
+            if not j.is_materialized():
+                return {"id": int(j.job_id), "keys": self.keys(j.requested_keys), "chunk_ids": None,
+                        "promotion": bool(j.is_promotion), **self.context(j.req_context)}
             return {"id": int(j.job_id), "keys": self.keys(j.keys), "chunk_ids": [int(c) for c in j.chunk_ids],
                     "promotion": bool(j.is_promotion), **self.context(j.req_context)}
 
@@ -130,11 +138,10 @@ def tier_monitor():
                 out["key"] = self.key(a["key"])
             elif m in ("submit_store", "submit_load"):
                 out["job"] = self.job(a["job_metadata"])
-            elif m == "touch":
-                out["keys"] = self.keys(a["keys"])
             elif m == "on_schedule_end":
                 ctx = a["context"]
                 out["new"], out["preempted"] = sorted(ctx.new_req_ids), sorted(ctx.preempted_req_ids)
+                out["live"] = sorted(ctx.live_plan_req_ids)
             return out
 
         def ret(self, iface, m, v, f):
@@ -170,7 +177,7 @@ def mapper(tier):
 def wait_transport(tier) -> None:
     """Read-only waits: the tier's I/O is done (fs: the pool is idle; obj: the fake NIXL agent
     finishes the transfers in flight), and its lookup worker posted what was flushed."""
-    from vllm.v1.kv_offload.tiering.async_lookup import LookupPhase
+    from vllm.v1.kv_offload.async_lookup import LookupPhase
     if tier.tier_type == "p2p":
         wait_p2p(tier)
         return

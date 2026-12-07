@@ -17,7 +17,7 @@
    "m": "config_info"
   },
   {
-   "m": "get_stats"
+   "m": "on_step_end"
   }
  ]
 }

@@ -3,11 +3,18 @@
 
 A framework's trace is the sequence of calls made at its interface, each with its arguments and
 vLLM's answer. Two interfaces are traced here: OffloadingManager (vllm/v1/kv_offload/base.py:
-283-510@4ba787ec), as the connector's scheduler side calls it, and CachePolicy
-(vllm/v1/kv_offload/cpu/policies/base.py:48-160@4ba787ec), as the manager calls it. Each spec's
-get_manager is recorded with what the spec derived from its config (OffloadingSpec, base.py:692-757).
+376-596@3b3ffc97), as the connector's scheduler side calls it, and CachePolicy
+(vllm/v1/kv_offload/cpu/policies/base.py:65-167@3b3ffc97), as the manager calls it. Each spec's
+get_manager is recorded with what the spec derived from its config (OffloadingSpec).
 
-OffloadingManager's lock (base.py:284-304) is not traced: it is a context manager that only
+At the pin the manager completes transfers and reports its pending work, events and stats in one
+call, on_step_end (2bb7eba339 "[KV Offload] Report pending work, events and stats from on_step_end
+(#70192)"; it replaced complete_load, complete_store, take_events, has_pending_work and get_stats at
+the interface), commits a load's keys with commit_hits (cc5f57ab40 "[KV Offload] Replace
+get_load_source with commit_hits (#70759)"), and has no touch (5d55ef1590 "[KV Offload] Remove unused
+touch from CachePolicy and OffloadingManager (#63900)").
+
+OffloadingManager's lock (base.py:377-396@3b3ffc97) is not traced: it is a context manager that only
 excludes other threads, and decides nothing.
 
 Interface calls are observed with sys.monitoring (PEP 669): events on the code objects of the
@@ -18,12 +25,11 @@ on_store_miss) is the callee's business, not a call at the interface, and is not
 
 No traced method decides on the clock: the CPU manager, the LRU policy and a tiering manager with
 no secondary tiers decide on keys, counts and ranks alone. The scheduler that calls them runs with
-the clock replacement oracle/mocks.json lists (FID-1). From v0.33.0 the tiering manager times each
-primary-tier lookup with time.monotonic and reports the duration in get_stats
-(vllm:kv_offload_tiering_lookup_sync_delay_seconds, tiering/manager.py:626-635 and
-tiering/metrics.py:294-320@4ba787ec). A value of a family whose name ends in _seconds or _time is
-read from the clock, so get_stats records such a histogram by its number of observations and such
-a counter or gauge as "clock"; every other value is recorded as it is.
+the clock replacement oracle/mocks.json lists (FID-1). The tiering manager times its lookups with the
+clock and reports the durations in its stats (vllm:kv_offload_tiering_lookup_sync_*). A value of a
+family whose name ends in _seconds or _time is read from the clock, so on_step_end's stats record
+such a histogram by its number of observations and such a counter or gauge as "clock"; every other
+value is recorded as it is.
 
 The trace format, which core/connector/offloading/fid5_test.go replays against the port:
     {"spec": [call...], "manager": [call...], "policy": [call...]}
@@ -33,11 +39,11 @@ An OffloadKey is its bytes in hex, a ReqContext is "c<n>" in order of first use,
 
 import sys
 
-MANAGER_METHODS = ("on_new_request", "lookup", "get_load_source", "prepare_load", "touch", "complete_load",
-                   "prepare_store", "complete_store", "on_request_finished", "take_events", "on_schedule_end",
-                   "has_pending_work", "reset_cache", "on_reset_flushed", "get_stats", "config_info", "shutdown")
-POLICY_METHODS = ("get", "insert", "remove", "touch", "on_store_miss", "on_request_access", "on_request_finished",
-                  "evict", "clear", "mark_evictable", "mark_non_evictable")
+MANAGER_METHODS = ("on_new_request", "lookup", "commit_hits", "prepare_load", "prepare_store", "on_request_finished",
+                   "on_step_end", "on_schedule_end", "on_workers_ready", "reset_cache", "on_reset_flushed",
+                   "config_info", "shutdown")
+POLICY_METHODS = ("get", "insert", "remove", "on_store_miss", "on_request_access", "on_request_finished",
+                  "evict", "clear", "on_retention_changed", "mark_evictable", "mark_non_evictable")
 CO_GENERATOR = 0x20
 
 
@@ -107,23 +113,27 @@ class Monitor:
         if "req_context" in a:
             out.update(self.context(a["req_context"]))
         if iface == "manager":
-            if m in ("lookup", "get_load_source"):
+            if m == "lookup":
                 out["key"] = self.key(a["key"])
-            elif m in ("touch", "complete_load"):
+            elif m == "commit_hits":
                 out["keys"] = self.keys(a["keys"])
             elif m in ("prepare_load", "prepare_store"):
-                # From v0.33.0 both rank the request's keys by the positions it holds now
-                # (cpu/manager.py:163-189 and :360-361@4ba787ec).
+                # Both rank the request's keys by the positions it holds now.
                 ks = list(a["keys"])
                 out["keys"], out["positions"] = self.keys(ks), self.positions(a["req_context"], ks)
-            elif m == "complete_store":
-                out["keys"], out["success"] = self.keys(a["keys"]), bool(a.get("success", True))
+                if m == "prepare_store":
+                    out["trigger"] = a["trigger"].name
+            elif m == "on_step_end":
+                out["transfers"] = [{**self.context(t.req_context), "keys": self.keys(t.keys),
+                                     "trigger": None if t.trigger is None else t.trigger.name,
+                                     "success": bool(t.success)} for t in a["context"].transfers]
             elif m == "on_request_finished":
                 c = a["req_context"]
                 out["positions"] = {self.key(k): v for k, v in c._offload_key_positions.items()}
             elif m == "on_schedule_end":
                 ctx = a["context"]
                 out["new"], out["preempted"] = sorted(ctx.new_req_ids), sorted(ctx.preempted_req_ids)
+                out["live"] = sorted(ctx.live_plan_req_ids)
         elif iface == "policy":
             if m in ("get", "remove", "mark_evictable", "mark_non_evictable"):
                 out["key"] = self.key(a["key"])
@@ -134,9 +144,11 @@ class Monitor:
             elif m == "on_request_access":
                 ks = list(a["keys"])
                 out["keys"], out["positions"] = self.keys(ks), self.positions(a["req_context"], ks)
-            elif m in ("touch", "on_store_miss"):
+            elif m == "on_store_miss":
                 ks = list(a["keys"])
                 out["keys"] = self.keys(ks)
+            elif m == "on_retention_changed":
+                out["key"], out["retained"] = self.key(a["key"]), bool(a["retained"])
             elif m == "on_request_finished":
                 groups = [list(g) for g in a["key_groups"]]
                 out["groups"] = [self.keys(g) for g in groups]
@@ -168,28 +180,30 @@ class Monitor:
         if iface == "manager":
             if m == "lookup":
                 return v.name
-            if m == "get_load_source":
-                return v.name
+            if m == "commit_hits":
+                return {self.key(k): src.name for k, src in v.items()}
             if m == "on_new_request":
                 return {"policy": v.policy.name}
             if m == "prepare_load":
                 return [int(i) for i in v.block_ids]
             if m == "prepare_store":
                 return {"keys_to_store": self.keys(v.keys_to_store), "ids": [int(i) for i in v.store_spec.block_ids],
-                        "evicted": self.keys(v.evicted_keys)}
-            if m == "has_pending_work":
-                return bool(v)
+                        "evicted": self.keys(v.evicted_keys), "retry": self.keys(v.keys_to_retry)}
             if m == "config_info":
                 return [dict(x) for x in v]
-            if m == "get_stats":
-                return {name: {repr(lv): self.stat(name, val) for lv, val in sorted(vals.items(), key=lambda kv: repr(kv[0]))}
-                        for name, vals in sorted(v._values.items())}
+            if m == "on_step_end":
+                return {"pending": bool(v.pending), "events": [self.event(e) for e in v.events],
+                        "stats": None if v.stats is None else self.stats(v.stats)}
             return repr(v)
         if m == "get":
             return self.chunk(v)
         if m == "evict":
             return [{"key": self.key(k), "id": int(ch.chunk_id)} for k, ch in v]
         return repr(v)
+
+    def stats(self, st) -> dict:
+        return {name: {repr(lv): self.stat(name, val) for lv, val in sorted(vals.items(), key=lambda kv: repr(kv[0]))}
+                for name, vals in sorted(st._values.items())}
 
     def event(self, e) -> dict:
         return {"keys": self.keys(e.keys), "medium": e.medium.name, "removed": bool(e.removed),

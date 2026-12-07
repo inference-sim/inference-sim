@@ -22,14 +22,19 @@
    ]
   },
   {
-   "m": "complete_store",
-   "ctx": "a",
-   "keys": [
-    "t1",
-    "t2",
-    "t3"
-   ],
-   "success": true
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "t1",
+      "t2",
+      "t3"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
+   ]
   },
   {
    "m": "touch",
@@ -50,12 +55,17 @@
    ]
   },
   {
-   "m": "complete_store",
-   "ctx": "b",
-   "keys": [
-    "t4"
-   ],
-   "success": true
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "b",
+     "keys": [
+      "t4"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
+   ]
   },
   {
    "m": "lookup",
