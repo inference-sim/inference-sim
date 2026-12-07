@@ -1,5 +1,10 @@
 {
   "families": {
+    "vllm:<kvcr \"kvcr_unserved_blocks\">": {
+      "class": "unavailable",
+      "enabled_by": "TieringOffloadingSpec with a KVCR secondary tier",
+      "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:141@3b3ffc97), named literally in vLLM because the external kvcr package does not export it; the tier requires that package, which no source installs"
+    },
     "vllm:<kvcr DURATION_METRIC>": {
       "class": "unavailable",
       "enabled_by": "TieringOffloadingSpec with a KVCR secondary tier",
@@ -192,6 +197,16 @@
       "enabled_by": "OffloadingConnector, CPUOffloadingSpec",
       "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:459-478@5df63a72)"
     },
+    "vllm:kv_offload_cpu_cache_resident_perc": {
+      "class": "unavailable",
+      "enabled_by": "OffloadingConnector, CPUOffloadingSpec",
+      "reason": "the share of the CPU pool that holds KV, added after the old pin (vLLM #71179) (vllm/v1/kv_offload/cpu/spec.py:94@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)"
+    },
+    "vllm:kv_offload_cpu_cache_retained_perc": {
+      "class": "unavailable",
+      "enabled_by": "OffloadingConnector, CPUOffloadingSpec",
+      "reason": "the share of the CPU pool under a retention lease, added after the old pin (vLLM #71179) (vllm/v1/kv_offload/cpu/spec.py:83@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)"
+    },
     "vllm:kv_offload_cpu_cache_usage_perc": {
       "class": "exact",
       "enabled_by": "OffloadingConnector, CPUOffloadingSpec",
@@ -201,6 +216,26 @@
       "class": "exact",
       "enabled_by": "OffloadingConnector, CPUOffloadingSpec",
       "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:459-478@5df63a72)"
+    },
+    "vllm:kv_offload_cpu_chunk_evictions": {
+      "class": "unavailable",
+      "enabled_by": "OffloadingConnector, CPUOffloadingSpec",
+      "reason": "CPU chunk capacity evictions by ever_used, added after the old pin (vLLM #68178) (vllm/v1/kv_offload/cpu/spec.py:124@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)"
+    },
+    "vllm:kv_offload_cpu_chunk_idle_before_evict_seconds": {
+      "class": "unavailable",
+      "enabled_by": "OffloadingConnector, CPUOffloadingSpec",
+      "reason": "CPU chunk idle time before eviction, added after the old pin (vLLM #68178) (vllm/v1/kv_offload/cpu/spec.py:112@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)"
+    },
+    "vllm:kv_offload_cpu_chunk_lifetime_seconds": {
+      "class": "unavailable",
+      "enabled_by": "OffloadingConnector, CPUOffloadingSpec",
+      "reason": "CPU chunk lifetime to eviction, added after the old pin (vLLM #68178) (vllm/v1/kv_offload/cpu/spec.py:120@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)"
+    },
+    "vllm:kv_offload_cpu_chunk_time_to_first_demand_seconds": {
+      "class": "unavailable",
+      "enabled_by": "OffloadingConnector, CPUOffloadingSpec",
+      "reason": "CPU chunk time to first demand, added after the old pin (vLLM #68178) (vllm/v1/kv_offload/cpu/spec.py:132@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)"
     },
     "vllm:kv_offload_load_bytes": {
       "class": "derived",
@@ -307,10 +342,20 @@
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec",
       "reason": "a tier's transfer bytes, times, delays, latency estimate and job failures: they follow the transfers blis-vllm starts, given the durations and outcomes the simulator supplies"
     },
+    "vllm:kv_offload_tiering_lookup_keys_queried": {
+      "class": "unavailable",
+      "enabled_by": "OffloadingConnector, TieringOffloadingSpec",
+      "reason": "keys covered by timed tier lookups, added after the old pin (vLLM #67535) (vllm/v1/kv_offload/tiering/spec.py:150@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)"
+    },
     "vllm:kv_offload_tiering_lookup_sync_delay_seconds": {
       "class": "derived",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec",
       "reason": "a tier's transfer bytes, times, delays, latency estimate and job failures: they follow the transfers blis-vllm starts, given the durations and outcomes the simulator supplies"
+    },
+    "vllm:kv_offload_tiering_lookup_sync_time_seconds": {
+      "class": "unavailable",
+      "enabled_by": "OffloadingConnector, TieringOffloadingSpec",
+      "reason": "blocking time in tier lookups, added after the old pin (vLLM #67535) (vllm/v1/kv_offload/tiering/spec.py:142@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)"
     },
     "vllm:kv_offload_tiering_primary_read_usage_perc": {
       "class": "exact",
