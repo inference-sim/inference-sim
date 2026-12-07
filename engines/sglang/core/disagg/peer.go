@@ -38,6 +38,12 @@ type PeerBackend struct {
 	writes    []Write
 	nextWrite uint64
 	writeRoom map[uint64]int64
+
+	// name is the backend's name; queues are a Mooncake node's transfer queues (NewMooncakeBackend),
+	// none for NIXL, whose writes start at once; writeQueue is the queue of each write started.
+	name       string
+	queues     []mooncakeQueue
+	writeQueue map[uint64]int
 }
 
 // Message is one control message the backend wants delivered to the node at To. Bytes is its size
@@ -100,7 +106,12 @@ func NewPeerBackend(self string) *PeerBackend {
 // SetSelf changes the address the node answers at, before it has sent a message.
 func (b *PeerBackend) SetSelf(addr string) { b.self = addr }
 
-func (b *PeerBackend) Name() string                      { return "nixl" }
+func (b *PeerBackend) Name() string {
+	if b.name != "" {
+		return b.name
+	}
+	return "nixl"
+}
 func (b *PeerBackend) SetNow(int)                        {}
 func (b *PeerBackend) AttachMetadata(m *MetadataBuffers) { b.bufs = m }
 
@@ -194,19 +205,20 @@ func (b *PeerBackend) WriteLanded(id uint64, ok bool) error {
 		return fmt.Errorf("disagg: no write %d is in flight", id)
 	}
 	delete(b.writeRoom, id)
-	r := b.rooms[room]
-	if r == nil || r.sender == nil {
-		return nil
+	if r := b.rooms[room]; r != nil && r.sender != nil {
+		s := r.sender
+		s.pending--
+		if !ok {
+			f := Failed
+			s.concluded = &f
+			s.wakeUp()
+		} else {
+			s.finishIfDone()
+		}
 	}
-	s := r.sender
-	s.pending--
-	if !ok {
-		f := Failed
-		s.concluded = &f
-		s.wakeUp()
-		return nil
+	if b.queues != nil {
+		b.writeLandedQueued(id)
 	}
-	s.finishIfDone()
 	return nil
 }
 
@@ -261,6 +273,19 @@ func (s *peerSender) Send(pages []int64, numKVTokens int, seg Segment) {
 	m := s.r.meta
 	if m == nil {
 		panic(fmt.Sprintf("disagg: a send for room %d before the decode node's METADATA was delivered", s.id))
+	}
+	if s.b.queues != nil {
+		// Mooncake: the chunk waits on its transfer queue (mooncake.go).
+		c := mooncakeChunk{room: s.id, last: seg.Last}
+		if len(pages) > 0 {
+			s.b.nextWrite++
+			id := s.b.nextWrite
+			c.write = &Write{ID: id, Room: s.id, To: m.from, Pages: len(pages), Tokens: numKVTokens}
+			s.b.writeRoom[id] = s.id
+			s.pending++
+		}
+		s.b.enqueue(s.b.shardOf(m.from), c)
+		return
 	}
 	if len(pages) > 0 {
 		s.b.nextWrite++

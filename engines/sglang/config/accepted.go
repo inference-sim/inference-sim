@@ -36,7 +36,7 @@ var acceptedFields = map[string][]any{
 	"hicache_storage_backend":         {nil, "file"},
 	"hicache_ratio":                   nil,
 	"disaggregation_mode":             {"null", "prefill", "decode"},
-	"disaggregation_transfer_backend": {"nixl"},
+	"disaggregation_transfer_backend": {"nixl", "mooncake"},
 	// The settings of the prefill and decode nodes' normal loops, which the scheduler reads
 	// (core/sched/disagg*.go, replayed against oracle/scenarios-pd): the reservation, the poll
 	// cadence, the decode rows beyond the running set, the early allocation policy (the only
@@ -270,7 +270,7 @@ func checkAccepted(args *ServerArgs, in Input) error {
 			Reason: "Resolve models speculative decoding with speculative_num_steps, speculative_eagle_topk and speculative_num_draft_tokens all stated",
 			Issue:  issueRest}
 	}
-	if args.DisaggregationMode != "null" && args.DisaggregationTransferBackend != "nixl" {
+	if args.DisaggregationMode != "null" && args.DisaggregationTransferBackend != "nixl" && args.DisaggregationTransferBackend != "mooncake" {
 		return &NotModelled{Name: "disaggregation_transfer_backend", Value: args.DisaggregationTransferBackend,
 			Reason: "Resolve models P/D disaggregation over nixl", Issue: refusalIssue("disaggregation_transfer_backend", args.DisaggregationTransferBackend)}
 	}

@@ -188,12 +188,12 @@ func TestResolveRefusesWhatItDoesNotModelByName(t *testing.T) {
 			t.Errorf("%s=%v: got %v, want NotModelled naming it and %s", tc.field, tc.value, err, tc.issue)
 		}
 	}
-	// P/D over the default transfer backend, mooncake, is refused citing its own issue.
+	// P/D over the default transfer backend, mooncake, is resolved (the backend is ported,
+	// core/disagg/mooncake.go); mooncake_tcp stays refused above.
 	in := Input{Args: map[string]any{"model_path": "<model>", "disaggregation_mode": "prefill"}, Chip: c.Chip, Model: c.ModelFacts}
-	_, err := Resolve(in)
-	var nm *NotModelled
-	if !errors.As(err, &nm) || nm.Name != "disaggregation_transfer_backend" || nm.Issue != "inference-sim/inference-sim#2446" {
-		t.Errorf("P/D over mooncake: got %v, want NotModelled naming disaggregation_transfer_backend and #2446", err)
+	res, err := Resolve(in)
+	if err != nil || res.Args.DisaggregationTransferBackend != "mooncake" {
+		t.Errorf("P/D over the default backend: got %v, want it resolved as mooncake", err)
 	}
 }
 

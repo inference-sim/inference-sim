@@ -95,7 +95,11 @@ func New(cfg sched.Config, pricer Pricer, list fields.FieldList) (*Engine, error
 	var opts []sched.Option
 	var pd *peerNode
 	if m := cfg.DisaggregationMode; m == "prefill" || m == "decode" {
-		pd = newPeerNode(m)
+		transfer := ""
+		if cfg.PD != nil {
+			transfer = cfg.PD.TransferBackend
+		}
+		pd = newPeerNode(m, transfer)
 		opts = append(opts, sched.WithBackend(pd.be))
 	}
 	sc, err := Build(cfg, 0, opts...)

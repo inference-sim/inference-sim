@@ -36,3 +36,26 @@ func TestAPoolNamesItsAttentionBackendAndTritonExpertsSubstitutions(t *testing.T
 		}
 	}
 }
+
+// A P/D node on Mooncake moves its KV with the external mooncake transfer engine, which BLIS prices as
+// a peer write: the pool names that substitution, and a node on NIXL, or a colocated pool, does not.
+func TestAMooncakePDPoolNamesTheTransferEngineSubstitution(t *testing.T) {
+	has := func(set func(a *config.ServerArgs)) bool {
+		for _, n := range lowerWith(t, set).Notes {
+			if n.Name == "disaggregation_transfer_backend" && n.Value == "mooncake" &&
+				strings.Contains(n.Reason, "mooncake-transfer-engine") {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(func(a *config.ServerArgs) { a.DisaggregationMode, a.DisaggregationTransferBackend = "prefill", "mooncake" }) {
+		t.Error("a Mooncake prefill pool names no transfer-engine substitution")
+	}
+	if has(func(a *config.ServerArgs) { a.DisaggregationMode, a.DisaggregationTransferBackend = "prefill", "nixl" }) {
+		t.Error("a NIXL prefill pool names the Mooncake substitution")
+	}
+	if has(nil) {
+		t.Error("a colocated pool names the Mooncake substitution")
+	}
+}
