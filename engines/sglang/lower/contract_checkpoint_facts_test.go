@@ -362,7 +362,7 @@ func TestContract_EveryLoweredQuantizationIsSGLangsReadingOfTheVendorConfig(t *t
 		if show(got.QuantScaleFmt) != show(want.scaleFmt) {
 			d = append(d, fmt.Sprintf("quant_scale_fmt: lowered %s, SGLang %s", show(got.QuantScaleFmt), show(want.scaleFmt)))
 		}
-		if fmt.Sprint(got.MixedPrecisionMoEQuantAlgos) != fmt.Sprint(want.expertAlgo) && !(len(got.MixedPrecisionMoEQuantAlgos) == 0 && len(want.expertAlgo) == 0) {
+		if fmt.Sprint(got.MixedPrecisionMoEQuantAlgos) != fmt.Sprint(want.expertAlgo) && (len(got.MixedPrecisionMoEQuantAlgos) != 0 || len(want.expertAlgo) != 0) {
 			d = append(d, fmt.Sprintf("mixed_precision_moe_quant_algos: lowered %v, SGLang %v", got.MixedPrecisionMoEQuantAlgos, want.expertAlgo))
 		}
 		if len(d) > 0 {

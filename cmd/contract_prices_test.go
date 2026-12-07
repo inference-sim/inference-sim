@@ -34,20 +34,6 @@ type coverageResult struct {
 	} `json:"reports"`
 }
 
-// leastTrusted is the method of the highest rank among the counted methods: the least trusted.
-func leastTrusted(counts map[string]int) string {
-	worst, rank := "", 0
-	for m, n := range counts {
-		if n == 0 {
-			continue
-		}
-		if r, ranked := vocab.Method(m).Rank(); ranked && r > rank {
-			worst, rank = m, r
-		}
-	}
-	return worst
-}
-
 // methodCoverageProblems are the ways one Result breaks T-M3.
 func methodCoverageProblems(raw []byte) (problems []string, counts map[string]int) {
 	var r coverageResult
