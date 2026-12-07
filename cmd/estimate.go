@@ -759,7 +759,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 	if err != nil {
 		return nil, "an engine whose prefill rule cannot be read: " + err.Error()
 	}
-	if ld.Identical { // the cohort form reads how the engine packs and how far ahead it forms steps
+	if ld.Identical || w.open != nil { // the cohort and trajectory forms read how the engine packs and how far ahead it forms steps
 		if ld.InFlight, err = rule.InFlight(); err != nil {
 			return nil, "an engine whose prefill rule cannot be read: " + err.Error()
 		}
@@ -863,6 +863,13 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		ol.PreEngine = float64(d.router.GatewayLatencyUs)/1e6 + w.preExtra // each length's own host delay is in op.Host
 		res, byLength, err = estimate.SolveOpenByLength(ol, op, pricer)
 		sum.Running = res.State.M + res.State.U
+		// A loop too short for the steady state (its requests' time in the system a large share of the span they arrive
+		// over) is run step by step from empty instead.
+		if err == nil && w.agentic == nil && transientShare(w, res, ol) > openLoopSteadyShare {
+			if tr, tb, ok := estimate.SolveOpenTrajectory(ol, op, estimate.TrajectoryLengths{Outputs: outputLengths(w)}, pricer, res.State, w.requests); ok {
+				res, byLength = tr, tb
+			}
+		}
 	} else {
 		res, err = estimate.Solve(ld, pricer, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: given})
 	}
@@ -1006,15 +1013,37 @@ func (a *reducedAnswer) timeoutRisk() string {
 // come within 4 percent. Throughput over the window drifts first (19 percent at 0.18), so the bound sits below it.
 const openLoopSteadyShare = 0.15
 
-// transientRisk names why an open loop's answer may be wrong because the run is too short for the steady form: its
-// requests' time in the system is a large share of the span over which they arrive (rate x E2E / requests).
+// transientShare is the share of an open loop's arrival span that a request's time in the system takes, by the
+// answer res: rate x E2E / requests.
+func transientShare(w *reducedWorkload, res estimate.Result, l estimate.Load) float64 {
+	if w == nil || w.open == nil || w.requests < 1 || !(w.open.rate > 0) {
+		return 0
+	}
+	e2e := res.TTFTMean + (w.outMean-1)*res.TPOTMean + l.CompletionHost
+	return w.open.rate * e2e / float64(w.requests)
+}
+
+// outputLengths are the output law's equally likely lengths the trajectory form assigns (at most 16 quantiles).
+func outputLengths(w *reducedWorkload) []float64 {
+	q := w.outputQ
+	if len(q) == 0 {
+		return []float64{w.outMean}
+	}
+	stride := max(len(q)/16, 1)
+	var out []float64
+	for i := stride / 2; i < len(q); i += stride {
+		out = append(out, float64(max(q[i], 1)))
+	}
+	return out
+}
+
+// transientRisk names why an open loop's answer may be wrong because the run is too short for the steady form and
+// the trajectory form did not answer it.
 func (a *reducedAnswer) transientRisk() string {
-	w := a.w
-	if w == nil || w.open == nil || w.agentic != nil || w.requests < 1 || !(w.open.rate > 0) {
+	if a.w == nil || a.w.agentic != nil || a.res.Trajectory {
 		return ""
 	}
-	e2e := a.res.TTFTMean + (w.outMean-1)*a.res.TPOTMean + a.load.CompletionHost
-	if share := w.open.rate * e2e / float64(w.requests); share > openLoopSteadyShare {
+	if share := transientShare(a.w, a.res, a.load); share > openLoopSteadyShare {
 		return fmt.Sprintf("an open loop too short to reach its steady state (rate x E2E / requests = %.2g, above %.2g)", share, openLoopSteadyShare)
 	}
 	return ""

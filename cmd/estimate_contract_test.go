@@ -68,27 +68,6 @@ var contractAgenticModels = []contractModel{
 var contractExpectedGaps = map[string]string{
 	"agentx-constant-load-256k/vllm/deepseek-v4.1-flash-h100-tp8-dspark5":     "agentic",
 	"agentx-constant-load-uncapped/vllm/deepseek-v4.1-flash-h100-tp8-dspark5": "agentic",
-	"chatbot/sglang/deepseek-v3-h200-fp8-sglang-tp8/open":                     "open-loop-transient",
-	"chatbot/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8/open":                     "open-loop-transient",
-	"chatbot/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2/open":              "open-loop-transient",
-	"contentgen/sglang/deepseek-v3-h200-fp8-sglang-tp8/open":                  "open-loop-transient",
-	"contentgen/sglang/qwen3.5-397b-a17b-b200-fp8-sglang-tp4/open":            "open-loop-transient",
-	"contentgen/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8/open":                  "open-loop-transient",
-	"contentgen/vllm/gpt-oss-120b-h100-fp4-vllm-tp2/open":                     "open-loop-transient",
-	"contentgen/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2/open":           "open-loop-transient",
-	"multidoc/sglang/deepseek-v3-h200-fp8-sglang-tp8/open":                    "deadline",
-	"multidoc/sglang/qwen3.5-397b-a17b-b200-fp8-sglang-tp4/open":              "open-loop-transient",
-	"multidoc/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8/open":                    "deadline",
-	"multidoc/vllm/gpt-oss-120b-h100-fp4-vllm-tp2/open":                       "open-loop-transient",
-	"multidoc/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2/open":             "open-loop-transient",
-	"sharegpt/sglang/deepseek-v3-h200-fp8-sglang-tp8/open":                    "open-loop-transient",
-	"sharegpt/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8/open":                    "open-loop-transient",
-	"sharegpt/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2/open":             "open-loop-transient",
-	"summarization/sglang/deepseek-v3-h200-fp8-sglang-tp8/open":               "open-loop-transient",
-	"summarization/sglang/qwen3.5-397b-a17b-b200-fp8-sglang-tp4/open":         "open-loop-transient",
-	"summarization/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8/open":               "open-loop-transient",
-	"summarization/vllm/gpt-oss-120b-h100-fp4-vllm-tp2/open":                  "open-loop-transient",
-	"summarization/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2/open":        "open-loop-transient",
 }
 
 // presetKind says how a catalog preset is invoked: a length shape (--workload), a client protocol (a workload
