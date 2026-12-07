@@ -199,10 +199,12 @@ func (c *Core) Step() StepResult {
 // on its own clock, as a simulator does through blis-schemas' engine.Engine, calls StepEnd once
 // that batch's output exists; Step calls it at once.
 //
-// With QueueSize 1, step() (core.py:657-687) schedules and then always blocks on the batch it
-// scheduled. With a batch queue, step_with_batch_queue (core.py:698-810) blocks unless the queue
-// has room and the batch ran tokens or the scheduler has more to schedule (core.py:754-759);
-// with no requests it blocks on the oldest queued batch, if any (core.py:760-766).
+// With QueueSize 1, step() (core.py:712-742@3b3ffc97) schedules and then always blocks on the
+// batch it scheduled. With a batch queue, step_with_batch_queue (core.py:774-900@3b3ffc97) blocks
+// unless the queue has room and the batch ran tokens or the scheduler should schedule more
+// (core.py:835-842); when it should not schedule it blocks on the oldest queued batch, if any
+// (core.py:844-848). _wait_for_new_request (core.py:744-751) is EngineCore's, false: a request
+// added while a step runs waits for the next step.
 func (c *Core) StepBegin() (res StepResult, block bool) {
 	if c.QueueSize <= 1 {
 		if !c.Sched.HasRequests() {
@@ -212,14 +214,19 @@ func (c *Core) StepBegin() (res StepResult, block bool) {
 		c.queue = append(c.queue, b)
 		return StepResult{Scheduled: &b, Executed: total(b) > 0}, true
 	}
-	if c.Sched.HasRequests() {
+	// should_schedule, not has_requests (core.py:800, 835-842@3b3ffc97; 249e652909): with PP an
+	// in-flight empty step no request needs holds the next schedule until it or a step with
+	// tokens returns, or a request arrives (sched.Config.SkipIdleSteps). No step is deferred
+	// (deferred_step, core.py:826-833@3b3ffc97): that needs structured-output tokens pending,
+	// which no request here has.
+	if c.Sched.ShouldSchedule() {
 		b := c.schedule()
 		res.Scheduled = &b
 		res.Executed = total(b) > 0
 		c.queue = append(c.queue, b)
-		if len(c.queue) < c.QueueSize && (res.Executed || c.Sched.HasRequests()) {
+		if len(c.queue) < c.QueueSize && (res.Executed || c.Sched.ShouldSchedule()) {
 			// Don't block on the next output unless the queue is full or there is nothing
-			// more to schedule (core.py:754-759).
+			// more to schedule (core.py:835-842@3b3ffc97).
 			return res, false
 		}
 	} else if len(c.queue) == 0 {

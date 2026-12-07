@@ -195,7 +195,7 @@ func run(t *testing.T, sc scenario) trace {
 		NumBlocks: c.NumBlocks, MaxModelLen: c.MaxModelLen, LongPrefillTokenThreshold: c.LongPrefillTokenThreshold,
 		EnableChunkedPrefill: chunked, Policy: sched.Policy(c.SchedulingPolicy), EnablePrefixCaching: caching,
 		ReserveFullSequence: true, Watermark: c.Watermark, Spec: spec, KVGroups: kvGroups(packed, layers, c.DisableHybridKVCacheManager),
-		Async: c.AsyncScheduling, DecodeStagger: pp, UseV2ModelRunner: v2, MaxConcurrentBatches: queue,
+		Async: c.AsyncScheduling, DecodeStagger: pp, UseV2ModelRunner: v2, MaxConcurrentBatches: queue, SkipIdleSteps: pp > 1, PipelineParallelSize: pp, PPMicrobatchMinTokens: 4096,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -534,8 +534,14 @@ func resolve(c Config) (settings, error) {
 		Async:                async,
 		DecodeStagger:        pp,
 		UseV2ModelRunner:     true,
-		KVGroups:             groups,
-		DCP:                  c.DecodeContextParallelSize,
+		// skip_idle_steps: PP without DP (vllm/v1/core/sched/scheduler.py:420-426@3b3ffc97).
+		SkipIdleSteps:        pp > 1 && max(c.DataParallelSize, 1) == 1,
+		PipelineParallelSize: pp,
+		// pp_microbatch_min_tokens is not an engine key here: vLLM's default
+		// (vllm/config/scheduler.py:118-121@3b3ffc97).
+		PPMicrobatchMinTokens: 4096,
+		KVGroups:              groups,
+		DCP:                   c.DecodeContextParallelSize,
 	}
 	s.queueSize = queue
 	s.layout = offloadLayoutFacts{plainGroup: len(c.KVLayers) == 0, pp: pp}

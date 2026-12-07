@@ -467,6 +467,51 @@ func (m *Manager) ComputedBlocks(hashes []BlockHash, numTokens int) ([][]*Block,
 	return blocks, n
 }
 
+// NumCachedTokens is get_num_cached_tokens (kv_cache_manager.py:264-284@3b3ffc97): how many of a
+// request's tokens the prefix cache already holds, the last token always recomputed. It only
+// probes: no reference, allocation or event. 0 with prefix caching off.
+func (m *Manager) NumCachedTokens(hashes []BlockHash, numTokens int) int {
+	_, n := m.ComputedBlocks(hashes, numTokens)
+	return n
+}
+
+// ExtendCachedPrefix is extend_cached_prefix (kv_cache_manager.py:286-303@3b3ffc97): n, a cached
+// prefix length of a request, extended by the hash blocks after it that every full-attention group
+// at the hash block size (prefix_probe_group_ids, :197-204) caches. n with no such group or with
+// prefix caching off.
+func (m *Manager) ExtendCachedPrefix(hashes []BlockHash, numTokens, n int) int {
+	if !m.caching {
+		return n
+	}
+	var ids []uint32
+	for _, g := range m.groups {
+		if g.spec.Kind == FullAttention && g.blockSize == m.hashBlockSize {
+			ids = append(ids, g.id)
+		}
+	}
+	if len(ids) == 0 {
+		return n
+	}
+	bs := m.hashBlockSize
+	// The last token is always recomputed.
+	maxBlocks := min(len(hashes), (numTokens-1)/bs)
+	nb := n / bs
+	for nb < maxBlocks && m.cachedInAll(hashes[nb], ids) {
+		nb++
+	}
+	return nb * bs
+}
+
+// cachedInAll is get_cached_block (block_pool.py:175-201@3b3ffc97) is not None: every group caches h.
+func (m *Manager) cachedInAll(h BlockHash, ids []uint32) bool {
+	for _, g := range ids {
+		if m.Pool.CachedIn(h, g) == nil {
+			return false
+		}
+	}
+	return true
+}
+
 // ComputedBlocksWithBoundary is ComputedBlocks with get_computed_blocks' third result, the
 // shared_prefix_boundary (kv_cache_manager.py:369-377@3b3ffc97): where a sparse-retention
 // group (Mamba) stops short of a longer hit another group has, num_new_computed_tokens plus

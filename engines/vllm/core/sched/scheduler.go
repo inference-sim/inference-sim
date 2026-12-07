@@ -86,6 +86,16 @@ type Config struct {
 	// many steps (next_decode_eligible_step, :52-58; scheduler.py:680-684).
 	DecodeStagger    int
 	UseV2ModelRunner bool
+	// SkipIdleSteps is skip_idle_steps (scheduler.py:420-426@3b3ffc97): pipeline_parallel_size > 1
+	// with data_parallel_size 1 (DP's busy loop runs a dummy batch on idle steps). An empty step no
+	// request needs then blocks ShouldSchedule until a step with tokens, that step's output or a new
+	// request (249e652909).
+	SkipIdleSteps bool
+	// PipelineParallelSize is pipeline_parallel_size; 0 means 1.
+	PipelineParallelSize int
+	// PPMicrobatchMinTokens is pp_microbatch_min_tokens (vllm/config/scheduler.py:118-121@3b3ffc97,
+	// default 4096; 0 disables): with PP the floor of a step's prefill microbatch (ppMicrobatchCap).
+	PPMicrobatchMinTokens int
 }
 
 // Status is RequestStatus (vllm/v1/request.py:370).
@@ -136,6 +146,8 @@ type Request struct {
 	hashes      []kv.BlockHash
 	root        kv.BlockHash // the chain's NONE_HASH under Keys.Seed, set with the first hash
 	numInFlight int
+	// prefillProbe is the waiting-prefill estimator's memo of this request's prefix-cache probe.
+	prefillProbe prefillProbe
 	// sharedPrefixBoundary is request.shared_prefix_boundary (vllm/v1/request.py:223@3b3ffc97):
 	// where a Mamba group's cached prefix stops short of another group's, set by the prefix
 	// lookup of a fresh admission and read by the aligned split.
@@ -249,6 +261,9 @@ type Output struct {
 	// on its batch (engine.Batch.SkipDrafts), a DPGroup ANDed across its ranks, and the cost model
 	// prices the step without the passes that propose.
 	SkipDrafts bool
+	// Step is schedule()'s current_step for this output: the output's identity, which
+	// update_from_output compares with the idle step (scheduler.py:2541-2545@3b3ffc97).
+	Step int
 }
 
 // Finished is one request update_from_output finished.
@@ -288,6 +303,11 @@ type Scheduler struct {
 	inflight map[*Request]bool
 	// currentStep is schedule()'s current_step (scheduler.py:366, :592).
 	currentStep int
+	// ppCap is pp_microbatch_cap (scheduler.py:466-468@3b3ffc97), nil when off.
+	ppCap *ppMicrobatchCap
+	// idleStep is _idle_step (scheduler.py:426@3b3ffc97): the Step of the in-flight empty output
+	// no request needs, 0 for none; it blocks ShouldSchedule.
+	idleStep int
 	// finishedPending is finished_req_ids: requests finished since the last schedule(),
 	// which keep has_requests() true until schedule() hands them to the runner
 	// (interface.py:199-202; scheduler.py:1649-1652, 2813-2815).
@@ -375,6 +395,7 @@ func New(cfg Config) (*Scheduler, error) {
 		BlockSize: cfg.BlockSize, HashBlockSize: s.KV.HashBlockSize(), MaxNumScheduledTokens: s.maxScheduled(),
 		LongPrefillTokenThreshold: cfg.LongPrefillTokenThreshold, HashLookahead: lookahead,
 		PartialHashHits: s.KV.EnablePartialHashHits()})
+	s.ppCap = newPPMicrobatchCap(cfg, s.mamba.Needed())
 	if cfg.KVEvents {
 		s.KV.Pool.EnableEvents()
 	}
@@ -394,6 +415,7 @@ func (s *Scheduler) TakeKVEvents() []kv.Event { return s.KV.Pool.TakeEvents() }
 
 // Add is add_request.
 func (s *Scheduler) Add(r *Request) error {
+	s.idleStep = 0 // add_request (scheduler.py:3367@3b3ffc97)
 	if _, dup := s.requests[r.ID]; dup {
 		return fmt.Errorf("sched: request %s added twice", r.ID)
 	}
@@ -633,6 +655,9 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	}
 	out := Output{Scheduled: make(map[string]int, len(s.running)), PrefixHit: map[string]int{}, SpecDecode: map[string][]int64{}}
 	tokenBudget := s.maxScheduled()
+	if s.ppCap != nil && tokenBudget > 0 {
+		tokenBudget = s.ppCap.apply(s, tokenBudget) // scheduler.py:777-778@3b3ffc97
+	}
 	inputBudget := s.cfg.MaxNumBatchedTokens
 	draftSlots := s.cfg.Spec.DraftSlots
 	k := s.cfg.Spec.NumTokens
@@ -666,7 +691,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 		if inputBudget <= draftSlots {
 			break
 		}
-		if r.Placeholders > 0 && r.NumComputed+2-r.Placeholders >= len(r.Prompt)+r.MaxTokens {
+		if r.needsNoMoreSteps() {
 			// Async: the step in flight already reaches max_tokens (:664-677).
 			reqIndex++
 			continue
@@ -1060,8 +1085,35 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			delete(s.inflight, r)
 		}
 	}
+	out.Step = s.currentStep
+	// An empty step that no running request's decode cadence needs is the idle step
+	// (scheduler.py:1934-1940@3b3ffc97).
+	if s.cfg.SkipIdleSteps && len(out.Scheduled) == 0 && !s.hasDecodeAwaitingCadence() {
+		s.idleStep = out.Step
+	}
 	return out
 }
+
+// needsNoMoreSteps is _needs_no_more_steps (scheduler.py:3637-3647@3b3ffc97): under async
+// scheduling, the steps in flight already reach max_tokens even if every draft is rejected.
+func (r *Request) needsNoMoreSteps() bool {
+	return r.Placeholders > 0 && r.NumComputed+2-r.Placeholders >= len(r.Prompt)+r.MaxTokens
+}
+
+// hasDecodeAwaitingCadence is _has_decode_awaiting_cadence (scheduler.py:3649-3655@3b3ffc97): a
+// running request still needs a decode but waits for its next_decode_eligible_step.
+func (s *Scheduler) hasDecodeAwaitingCadence() bool {
+	for _, r := range s.running {
+		if s.currentStep < r.nextDecodeStep && !r.needsNoMoreSteps() {
+			return true
+		}
+	}
+	return false
+}
+
+// ShouldSchedule is should_schedule (scheduler.py:3657-3658@3b3ffc97): whether the engine
+// schedules another step now rather than wait for one in flight.
+func (s *Scheduler) ShouldSchedule() bool { return s.idleStep == 0 && s.HasRequests() }
 
 // draftsUnused is Scheduler._drafts_unused (vllm/v1/core/sched/scheduler.py:502-544@4ba787ec):
 // whether the drafts proposed for r after a step that runs numNew tokens from computed are sure
@@ -1192,6 +1244,10 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 	var stopped []*Request
 	var skip map[string]bool
 	var fail []string
+	// A step with tokens can make schedule() produce work again (scheduler.py:2541-2545@3b3ffc97).
+	if len(out.Scheduled) > 0 || (out.Step != 0 && out.Step == s.idleStep) {
+		s.idleStep = 0
+	}
 	// Every GPU write this and earlier steps enqueued has completed: deferred blocks whose fence
 	// has passed go back to the pool (:2044-2048).
 	if s.deferBlockFree && len(out.Scheduled) > 0 {

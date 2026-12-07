@@ -177,7 +177,7 @@ func run(t *testing.T, sc scenario) trace {
 		MaxNumSeqs: c.MaxNumSeqs, MaxNumBatchedTokens: c.MaxNumBatchedTokens, BlockSize: c.BlockSize,
 		NumBlocks: c.NumBlocks, MaxModelLen: maxLen, LongPrefillTokenThreshold: c.LongPrefillTokenThreshold,
 		EnableChunkedPrefill: c.EnableChunkedPrefill == nil || *c.EnableChunkedPrefill, Policy: sched.Policy(c.SchedulingPolicy), EnablePrefixCaching: c.EnablePrefixCaching,
-		ReserveFullSequence: true, Async: c.AsyncScheduling, DecodeStagger: pp, UseV2ModelRunner: c.UseV2ModelRunner,
+		ReserveFullSequence: true, Async: c.AsyncScheduling, DecodeStagger: pp, UseV2ModelRunner: c.UseV2ModelRunner, SkipIdleSteps: pp > 1, PipelineParallelSize: pp, PPMicrobatchMinTokens: 4096,
 		Spec: spec, MaxConcurrentBatches: queue,
 	})
 	if err != nil {
