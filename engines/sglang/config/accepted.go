@@ -107,7 +107,11 @@ var acceptedFields = map[string][]any{
 	"tool_call_parser":                    nil,
 	"reasoning_parser":                    nil,
 	"context_length":                      nil,
-	"pp_size":                             {1},
+	// Pipeline parallelism (core/sched pp.go, lower Plan.Stages); a depth above 0 buffers the last stage's
+	// outputs, which the port does not model.
+	"pp_size":                 nil,
+	"pp_max_micro_batch_size": nil,
+	"pp_async_batch_depth":    {0},
 	// The hybrid (Mamba) pool settings of the Qwen3.5 family (qwen35.go): the strategy of the Mamba
 	// radix cache, the dtype of its SSM states, and the vision tower's attention backend.
 	"mamba_radix_cache_strategy": {"auto", "no_buffer", "extra_buffer", "extra_buffer_lazy"},
@@ -271,6 +275,12 @@ func checkAccepted(args *ServerArgs, in Input) error {
 		return &NotModelled{Name: "speculative_num_steps", Value: nil,
 			Reason: "Resolve models speculative decoding with speculative_num_steps, speculative_eagle_topk and speculative_num_draft_tokens all stated",
 			Issue:  issueRest}
+	}
+	// A prefill or decode node with pp_size above 1 runs event_loop_pp_disagg_prefill or _decode
+	// (_dispatch_event_loop_once, scheduler.py:7111-7135@c4af57ff), which the port does not run yet.
+	if args.PpSize > 1 && (args.DisaggregationMode == "prefill" || args.DisaggregationMode == "decode") {
+		return &NotModelled{Name: "pp_size", Value: args.PpSize,
+			Reason: "Resolve models pipeline parallelism on a colocated pool (event_loop_pp) only", Issue: refusalIssue("pp_size", args.PpSize)}
 	}
 	if args.DisaggregationMode != "null" && args.DisaggregationTransferBackend != "nixl" && args.DisaggregationTransferBackend != "mooncake" {
 		return &NotModelled{Name: "disaggregation_transfer_backend", Value: args.DisaggregationTransferBackend,

@@ -359,8 +359,8 @@ func (r *resolver) run() {
 	r.handleA2AMoE()
 	// handle_shared_experts_tp, handle_eplb_and_dispatch: no change here.
 	r.handleExpertDistributionMetrics()
-	// handle_elastic_ep, validate_experimental_sgl_marlin, _pipeline_parallel_overlap_disable
-	// (pp_size is 1): no change here.
+	// handle_elastic_ep, validate_experimental_sgl_marlin: no change here.
+	r.pipelineParallelOverlapDisable()
 	r.handleSpeculativeDecoding()
 	r.resolveBoundaryReduction()
 	// handle_layernorm_sp and the token-budget validations: no change here.
