@@ -429,3 +429,14 @@ func MetadataPayload(room int64, pages, prefix, aux int) []byte {
 	}
 	return p
 }
+
+// RoomOfPayload is the room a message of the backend names, which a node of several attention-DP ranks
+// routes the message by: each rank has its own backend, and the room is what the bootstrap server and
+// the decode node's transfer infos are keyed on.
+func RoomOfPayload(payload []byte) (int64, error) {
+	var w wire
+	if err := json.Unmarshal(payload, &w); err != nil {
+		return 0, fmt.Errorf("disagg: a peer message is not one of the backend's: %w", err)
+	}
+	return w.Room, nil
+}

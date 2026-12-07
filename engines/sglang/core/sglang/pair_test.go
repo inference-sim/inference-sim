@@ -51,8 +51,17 @@ func (q *pairQueue) Pop() any {
 	return x
 }
 
+// pdEng is what the pair drives: one P/D node, a single scheduler or an attention-DP group.
+type pdEng interface {
+	engine.Engine
+	engine.Peered
+	engine.PeerPlaced
+	SetPeerAddr(addr string) error
+	PeerWriteBytes(t engine.Transfer) (int64, bool)
+}
+
 type node struct {
-	e        *Engine
+	e        pdEng
 	addr     string
 	inFlight int   // batches launched and not completed
 	lastEnd  int64 // when the last launched batch ends: batches complete in launch order
@@ -129,9 +138,9 @@ func pdEngine(t *testing.T, mode string, page, tokens, rows, extra int) *Engine 
 	return e
 }
 
-func newPair(t *testing.T, pre, dec *Engine) *pair {
+func newPair(t *testing.T, pre, dec pdEng) *pair {
 	p := &pair{t: t, nodes: map[string]*node{}, landed: map[engine.TransferID]int64{}, stepLimit: 100000}
-	for addr, e := range map[string]*Engine{"p:1": pre, "d:1": dec} {
+	for addr, e := range map[string]pdEng{"p:1": pre, "d:1": dec} {
 		if err := e.SetPeerAddr(addr); err != nil {
 			t.Fatal(err)
 		}

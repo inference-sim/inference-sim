@@ -120,3 +120,25 @@ func TestAnAttentionDPStepStatesTheClassesOfTheRankThatSetsIt(t *testing.T) {
 		t.Error("the attention-DP group does not state class times")
 	}
 }
+
+// A node of a P/D pair may run DP attention: the factory builds an attention-DP group whose ranks are
+// P/D nodes behind the node's one address (SGLang's bootstrap server of a prefill node, the server of a
+// decode node). It was refused by name.
+func TestAPDNodeWithDPAttentionIsAGroupBehindOneAddress(t *testing.T) {
+	for mode, addr := range map[string]string{"prefill": "127.0.0.1:8998", "decode": "127.0.0.1:30000"} {
+		e, err := FactoryFor(newHost()).New(specOf(t, "model_path: m\ntp_size: 8\nattn_dp_size: 4\nmax_running_requests: 32\n"+
+			"disaggregation_mode: "+mode+"\ndisaggregation_transfer_backend: nixl\nnum_reserved_decode_tokens: 64\ndisaggregation_decode_polling_interval: 2\n"))
+		if err != nil {
+			t.Errorf("%s: %v", mode, err)
+			continue
+		}
+		g, ok := e.(*sglang.DPGroup)
+		if !ok || g.Ranks() != 4 {
+			t.Errorf("%s built %T, want a group of 4 ranks", mode, e)
+			continue
+		}
+		if p, ok := e.(engine.Peered); !ok || p.PeerAddr() != addr {
+			t.Errorf("%s node: peer address %v, want %q", mode, e, addr)
+		}
+	}
+}
