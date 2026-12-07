@@ -36,6 +36,46 @@ var chipMemoryMiB = map[string]float64{
 	"RTX6000PRO-SERVER": 97887,
 }
 
+// preLoadHold is the device memory CUDA, the driver and SGLang's own start-up (its distributed and
+// communicator setup) hold before the weights load: nvidia-smi's memory.total (chipMemoryMiB) less what
+// SGLang reads free at `Load weight begin. avail mem=` (get_available_gpu_memory, utils/device.py:432,
+// logged at model_executor/model_runner.py:1366@c4af57ff). It is SGLang's engine-path figure, so this module states it with its
+// method (design section 9) and the catalog carries none.
+type preLoadHold struct {
+	GiB    float64
+	Method string // measured, transferred or assumed
+	Source string
+}
+
+// preLoadHolds are SGLang's holds by catalog chip. measured: the median over SGLang's own nightly job
+// logs on the part (each run's avail mem against nvidia-smi's total in the same log; runs 33256748905 to
+// 43035132369; the range is the spread over runs and parallel widths, the larger at TP 8).
+var preLoadHolds = map[string]preLoadHold{
+	"H100":  {1.15, "measured", "SGLang nightly logs, NVIDIA H100 80GB HBM3: median 1.147 GiB over 80 runs (1.137-2.597)"},
+	"H200":  {2.44, "measured", "SGLang nightly logs, NVIDIA H200: median 2.441 GiB over 81 runs (2.401-2.561)"},
+	"B200":  {2.84, "measured", "SGLang nightly logs, NVIDIA B200: median 2.842 GiB over 133 runs (1.502-3.912)"},
+	"B300":  {3.01, "measured", "SGLang nightly logs, NVIDIA B300 SXM6 AC: median 3.014 GiB over 8 runs (2.964-3.014)"},
+	"GB300": {3.14, "measured", "SGLang nightly logs, NVIDIA GB300: median 3.137 GiB over 44 runs (3.077-3.207)"},
+	// No SGLang log runs these parts.
+	"GB200-NVL72":       {3.14, "transferred", "GB300's measured hold, the same Grace-Blackwell four-GPU tray and host software; rule: identity"},
+	"RTX6000PRO-SERVER": {1.16, "transferred", "the RTX 5090's measured hold (SGLang nightly logs: median 1.163 GiB over 9 runs), the same GB202 die and SM120; rule: identity"},
+	"A100-80":           {1.155, "assumed", "the mean of SGLang's measured holds on the H100 (1.15) and the RTX 5090 (1.16), single-part figures that agree across SM90 and SM120"},
+	"A100-SXM":          {1.155, "assumed", "as A100-80, the same part"},
+	"L40S":              {1.155, "assumed", "the mean of SGLang's measured holds on the H100 (1.15) and the RTX 5090 (1.16), single-part figures that agree across SM90 and SM120"},
+}
+
+// PreModelLoadGiB is the memory SGLang reads free on one GPU of the chip before it loads the weights:
+// nvidia-smi's total less SGLang's hold, with the hold's method and source. A chip with no hold is refused.
+func PreModelLoadGiB(c *hardware.Chip) (gib float64, method, source string, err error) {
+	name := strings.ToUpper(c.Name)
+	mib, ok := chipMemoryMiB[name]
+	h, held := preLoadHolds[name]
+	if !ok || !held {
+		return 0, "", "", &NotLowered{Name: "the memory SGLang reads free before the weights load on chip " + c.Name, Issue: issueLower}
+	}
+	return mib/1024 - h.GiB, h.Method, h.Source, nil
+}
+
 // ChipOf is the chip as SGLang's resolution reads it: the compute capability from the catalog chip
 // and the nvidia-smi memory the oracle's cases state for it.
 func ChipOf(c *hardware.Chip) (config.Chip, error) {

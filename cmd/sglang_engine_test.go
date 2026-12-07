@@ -390,25 +390,28 @@ func TestSGLangResultNamesTheDSAAttentionBackendsAsSubstitutions(t *testing.T) {
 	}
 }
 
-// The memory CUDA and the driver hold before a model loads is each chip's own: it is the total
-// the driver reports less the free figure vLLM's start-up logs on that chip (the substrate
-// catalog/hardware/<chip>.yaml _comment_memory), and the pool the host opens carries exactly that
-// much less than the chip's total. A chip with no such figure is refused by name.
-func TestSGLangPreModelLoadMemoryIsTheChipsOwn(t *testing.T) {
+// The memory a pool starts from is what SGLang itself reads free before it loads the weights: the
+// `Load weight begin. avail mem=` line of SGLang's own start-up, against the nvidia-smi total of the same job
+// (SGLang nightly job logs, the median over the runs on each part). It is SGLang's figure, not the
+// catalog's total less another engine's hold: on the H100 SGLang reads 78.50 GiB free, where vLLM's
+// start-up line reads 76.0 GiB of the driver's 79.19. A part with no SGLang log of its own takes a
+// transferred or assumed hold (engines/sglang/lower preLoadHolds), each named.
+func TestSGLangPreModelLoadMemoryIsWhatSGLangReadsFree(t *testing.T) {
 	const name = "glm-5-h200-fp8-sglang-tp8.yaml"
 	tests := []struct {
-		chip     string
-		logTotal float64
-		logFree  float64
-		perNode  int
-		fabric   string
+		chip    string
+		smiMiB  float64
+		free    float64 // GiB SGLang reads free (measured), or nvidia-smi less the named hold
+		perNode int
+		fabric  string
 	}{
-		{chip: "h100", logTotal: 79.19, logFree: 76.0},
-		{chip: "h200", logTotal: 139.8, logFree: 137.64},
-		{chip: "b200", logTotal: 178.35, logFree: 176.20},
-		{chip: "b300", logTotal: 267.69, logFree: 265.51},
-		{chip: "gb200-nvl72", logTotal: 184.0, logFree: 180.15, perNode: 4, fabric: "400g"},
-		{chip: "gb300", logTotal: 276.62, logFree: 273.04, perNode: 4, fabric: "800g"},
+		{chip: "h100", smiMiB: 81559, free: 78.50},
+		{chip: "h200", smiMiB: 143771, free: 137.96},
+		{chip: "b200", smiMiB: 183359, free: 176.22},
+		{chip: "b300", smiMiB: 275040, free: 265.58},
+		{chip: "gb300", smiMiB: 284208, free: 274.41, perNode: 4, fabric: "800g"},
+		// No SGLang log: GB300's hold, transferred (the same Grace-Blackwell tray).
+		{chip: "gb200-nvl72", smiMiB: 189471, free: 189471.0/1024 - 3.14, perNode: 4, fabric: "400g"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.chip, func(t *testing.T) {
@@ -426,23 +429,20 @@ func TestSGLangPreModelLoadMemoryIsTheChipsOwn(t *testing.T) {
 			if err != nil {
 				t.Fatalf("opening the pool on %s: %v", tc.chip, err)
 			}
-			held := tc.logTotal - tc.logFree
-			chipGiB := pool.Chip.MemoryMiB / 1024.0
-			if math.Abs(chipGiB-tc.logTotal) > 12 {
-				t.Fatalf("%s: nvidia-smi total %.2f GiB is not near the driver total %.2f GiB", tc.chip, chipGiB, tc.logTotal)
+			if pool.Chip.MemoryMiB != tc.smiMiB {
+				t.Fatalf("%s: SGLang reads %v MiB, nvidia-smi reports %v", tc.chip, pool.Chip.MemoryMiB, tc.smiMiB)
 			}
-			total := pool.PreModelLoadGiB + held
-			if math.Abs(total-tc.logTotal) > 0.01 {
-				t.Errorf("%s: PreModelLoadGiB %.4f + the logged %.2f GiB held = %.4f, want the driver total %.2f", tc.chip, pool.PreModelLoadGiB, held, total, tc.logTotal)
+			if math.Abs(pool.PreModelLoadGiB-tc.free) > 0.01 {
+				t.Errorf("%s: the pool starts from %.3f GiB free; SGLang reads %.2f GiB", tc.chip, pool.PreModelLoadGiB, tc.free)
 			}
 		})
 	}
 }
 
-// SGLang starts on the A100 (SM80) and the L40S (SM89), and the pool BLIS opens there holds what SGLang reads
-// free before it loads the weights: nvidia-smi's total less the 1.15 GiB CUDA and SGLang's start-up hold
-// (assumed from SGLang's own logs on the H100 and the RTX 5090, cmd/sglang_engine.go). The L40S's catalog
-// states 48 GiB where its nvidia-smi total is 46068 MiB; the free figure is the device's, not the catalog's.
+// SGLang starts on the A100 (SM80) and the L40S (SM89), and the pool BLIS opens there starts from
+// nvidia-smi's total less an assumed 1.155 GiB hold, the mean of SGLang's own figures on the H100 (1.15)
+// and the RTX 5090 (1.16): no SGLang log covers these parts. The L40S's catalog states 48 GiB where its
+// nvidia-smi total is 46068 MiB; the free figure is the device's, not the catalog's.
 func TestSGLangOpensOnSM80AndSM89WithTheirFreeMemory(t *testing.T) {
 	// The tp-8 scenario with its model swapped for a dense bf16 one, which every part lowers.
 	const name = "gpt-oss-120b-h200-sglang-tp8.yaml"
@@ -469,8 +469,8 @@ func TestSGLangOpensOnSM80AndSM89WithTheirFreeMemory(t *testing.T) {
 			if pool.Chip.Capability[0] != tc.capMajor || pool.Chip.MemoryMiB != tc.smiMiB {
 				t.Errorf("chip as SGLang reads it = %+v, want capability major %d and nvidia-smi %v MiB", pool.Chip, tc.capMajor, tc.smiMiB)
 			}
-			if want := tc.smiMiB/1024 - 1.15; math.Abs(pool.PreModelLoadGiB-want) > 1e-6 {
-				t.Errorf("free before the weights load = %.4f GiB, want %.4f (nvidia-smi total less 1.15 GiB held)", pool.PreModelLoadGiB, want)
+			if want := tc.smiMiB/1024 - 1.155; math.Abs(pool.PreModelLoadGiB-want) > 1e-6 {
+				t.Errorf("free before the weights load = %.4f GiB, want %.4f (nvidia-smi total less 1.155 GiB held)", pool.PreModelLoadGiB, want)
 			}
 		})
 	}
