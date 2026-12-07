@@ -243,6 +243,14 @@ jobs:
             packages: "./internal/bytegate"
             timeout: "10m"
             flag: bytegate
+          # The same gate with every exact memo off (build tag blis_nomemo; each memo package's
+          # memo_off.go): the Results must be the memo-on goldens byte for byte, so no memo or cache
+          # changes what a run reports. GOFLAGS carries the tag into the binary the gate builds.
+          - name: "byte gate, memos off"
+            packages: "./internal/bytegate"
+            timeout: "10m"
+            goflags: "-tags=blis_nomemo"
+            flag: bytegate
           # The same gate on arm64: the outputs must be identical across platforms (design X6),
           # and arm64 is where Go fuses a multiply and an add that amd64 does not.
           - name: "byte gate arm64"
@@ -384,6 +392,7 @@ jobs:
           BLIS_PERTURBATION_WORKERS: ${{ (matrix.large && needs.changes.outputs.large-workers) || '' }}
           PACKAGES: ${{ matrix.packages }}
           EXCLUDE: ${{ matrix.exclude }}
+          GOFLAGS: -modcacherw ${{ matrix.goflags || '' }}
         run: |
           set -euo pipefail
           # shellcheck disable=SC2086
