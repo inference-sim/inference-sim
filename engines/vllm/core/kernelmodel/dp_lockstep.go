@@ -126,7 +126,7 @@ func (m *Model) lockstepBatches(ranks [][]ReqShape, skipDrafts bool) []kernel.Ba
 	for i, reqs := range ranks {
 		// Each rank trims its own decoder replay tail, exactly as the single-rank path does
 		// (StepTimeOfStep): under DP every rank replays if any does (model_state.py:539-542,
-		// :614-631@0fda86a3), and m.replay.tail is nil-safe, so a pool with no replay is unchanged.
+		// :614-631@3b3ffc97), and m.replay.tail is nil-safe, so a pool with no replay is unchanged.
 		kbs[i] = m.replay.tail(kernel.Batch{Reqs: reqs, DecodeThreshold: m.decodeThreshold, SMBudget: m.smBudget,
 			SkipDrafts: skipDrafts})
 		dummy := len(reqs) == 0

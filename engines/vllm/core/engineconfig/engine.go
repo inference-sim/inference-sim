@@ -215,7 +215,7 @@ type Engine struct {
 	// environment and the configuration.
 	DisableHybridKVCacheManager *bool `yaml:"disable_hybrid_kv_cache_manager,omitempty"`
 	// LanguageModelOnly is MultiModalConfig.language_model_only (vllm/config/multimodal.py:330@3b3ffc97):
-	// every modality's limit is 0 (:696-700), and a multimodal model then builds no vision tower
+	// every modality's limit is 0 (:730-734), and a multimodal model then builds no vision tower
 	// or projector, so their weights are not resident. Tri-state: nil states nothing, which is
 	// vLLM's default, false. A text-only model has no MultiModalConfig and is unaffected.
 	LanguageModelOnly *bool `yaml:"language_model_only,omitempty"`

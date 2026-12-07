@@ -137,8 +137,8 @@ var acceptanceOverrides AcceptanceOverrides
 func SetAcceptanceOverrides(o AcceptanceOverrides) { acceptanceOverrides = o }
 
 // adaptiveVerification reports whether the pool's engine block turns DSpark adaptive
-// verification on (speculative.enable_adaptive_verification, vllm/config/speculative.py:668
-// @0fda86a3; unstated is false).
+// verification on (speculative.enable_adaptive_verification, vllm/config/speculative.py:629
+// @3b3ffc97; unstated is false).
 func adaptiveVerification(e engineconfig.Engine) bool {
 	sp := e.Speculative
 	return sp != nil && sp.EnableAdaptiveVerification != nil && *sp.EnableAdaptiveVerification

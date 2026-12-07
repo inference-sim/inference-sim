@@ -6,9 +6,10 @@
 // vLLM does not serve what `--quantization` names. ModelConfig._verify_quantization
 // (vllm/config/model.py:1370-1449@5df63a72) reads the checkpoint's quantization_config, asks every
 // quantization class whether it claims the checkpoint (override_quantization_method,
-// vllm/model_executor/layers/quantization/modelopt.py:449-455, 772-778, 1205-1211,
-// 1627-1633@5df63a72), and then either takes the claimed method whatever was stated (:1416-1437),
-// accepts a stated value equal to the checkpoint's method, or raises (:1440-1448). The method it
+// vllm/model_executor/layers/quantization/modelopt.py:492-498, 835-841, 1336-1342,
+// 2192-2198@3b3ffc97), and then either takes the claimed method whatever was stated
+// (vllm/config/model.py:1416-1437@5df63a72), accepts a stated value equal to the checkpoint's
+// method, or raises (vllm/config/model.py:1440-1448@5df63a72). The method it
 // settles on builds each layer's weights per the checkpoint's recipe: for a ModelOpt mixed-precision
 // checkpoint, per layer, from the `quantized_layers` mapping
 // (ModelOptMixedPrecisionConfig._resolve_quant_algo, modelopt.py:1692-1790@5df63a72).

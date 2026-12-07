@@ -876,7 +876,7 @@ func lowerEngram(in Input, pool deployment.Pool, eng vllmsettings.Settings, lay 
 // MoE backends and, for 128-block FP8 weights on SM90, moves Triton to the front at
 // expert-parallel width 1 and FlashInfer's CUTLASS experts above it
 // (model_executor/layers/fused_moe/oracle/fp8.py:85-136@3b3ffc97); a stated moe_backend is
-// taken as stated (:274-282). A stated backend outside those two is named by its own word, and
+// taken as stated (:274-282@4ba787ec). A stated backend outside those two is named by its own word, and
 // the cost model prices it by weight format and records that. Any other format or part states
 // none.
 func expertsKernel(g *model.Graph, c *lowerContext, stated string) (plan.KernelImpl, error) {

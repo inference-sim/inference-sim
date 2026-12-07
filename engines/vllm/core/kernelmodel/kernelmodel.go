@@ -1526,7 +1526,7 @@ const museSparkArchitecture = "MuseSparkForConditionalGeneration"
 // MuseSparkUnquantizedFusedMoE.__init__ for the layers the checkpoint excludes), and that path
 // calls _validate_route_major_deployment, which raises NotImplementedError "MuseSpark1x
 // Triton/Marlin currently requires DP1 and PCP1" (vllm/models/muse_spark/nvidia/muse_moe_runner.py
-// :140-146,569-581,745-751@0f6b2619). The model is not in the pinned v0.32.0 release; the
+// :165-171,607-619,791-797@3b3ffc97). The model is not in the pinned v0.32.0 release; the
 // compatibility engine takes it from the commit the catalog's Muse graphs were derived from, as
 // kvlayers.go does. Blackwell takes the TRT-LLM path, which has no such check.
 func checkMuseSparkParallel(arch string, chip *hardware.Chip, pl deployment.Parallelism) error {

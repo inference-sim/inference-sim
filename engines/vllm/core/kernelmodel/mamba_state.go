@@ -188,8 +188,8 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 		return refuse("%v", err)
 	}
 	state := conv*int64(convBytes) + ssm*int64(ssmBytes)
-	// Every geometry's own state; the model's page is the largest (platforms/interface.py:1119-1126
-	// @0fda86a3), and the smaller states are padded to it.
+	// Every geometry's own state; the model's page is the largest (platforms/interface.py:1140-1147
+	// @3b3ffc97), and the smaller states are padded to it.
 	states := map[geometry]int64{recurrentGeometry(n): state}
 	page := state
 	for _, x := range extra {
@@ -501,9 +501,9 @@ func extraGroupsForHeadShards(groups, tp int) int {
 
 // kdaPrefillBackend is resolve_kda_prefill_backend for the default additional_config (backend
 // "auto": the engine block cannot state kda_prefill_backend), vllm/models/kimi_k3/nvidia/kda.py:
-// 463-502@5df63a72. "auto" takes FlashKDA where the chip is compute capability 9, 10 or 12, the
+// 492-531@3b3ffc97. "auto" takes FlashKDA where the chip is compute capability 9, 10 or 12, the
 // head is 128 wide, the model computes in bfloat16, the recurrent state is bfloat16 or float32 and
-// the gate is bounded (is_flashkda_supported, :341-357), and otherwise triton. FlashInfer is chosen
+// the gate is bounded (is_flashkda_supported, :359-375), and otherwise triton. FlashInfer is chosen
 // only when named. The gate bound is the graph's missing fact (kdaGateLowerBoundAssumption).
 func kdaPrefillBackend(capability int, modelBF16 bool, headDim, ssmBytes int) string {
 	switch capability {
@@ -582,7 +582,7 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 		case !mla && !qsa && head > 256 && out.kernelErr == nil:
 			// Only FlashAttention 4 serves a head above 256 (FlashAttentionBackend.supports_head_size,
 			// flash_attn.py:536-546@3b3ffc97), whether the install has it is not stated, and on SM90 with
-			// an fp8 KV cache its kernel block at head size 512 is 64, not 16 (:408-451). Up to 256 every
+			// an fp8 KV cache its kernel block at head size 512 is 64, not 16 (:408-451@0fda86a3). Up to 256 every
 			// backend's smallest kernel block is 16 and no FlashAttention version changes it.
 			out.kernelErr = fmt.Errorf("layer kind %s: an attention head size %d beside recurrent layers: only FlashAttention 4 serves "+
 				"a head above 256, and its kernel block at fp8 KV on SM90 is 64 where it is 16 otherwise, which the install and the "+
