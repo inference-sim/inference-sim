@@ -498,6 +498,53 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     return out
 
 
+def hybrid_groups(cfg: dict, vllm_config) -> list:
+    """A "kv_groups" scenario's KV cache groups: one 1-head, 1-dim float32 layer per group, vLLM's
+    own AttentionSpec under the FullAttentionManager or the SlidingWindowManager, as the helper
+    builds its single full-attention group (tests/v1/core/utils.py:240-258@3b3ffc97). The tier-3
+    and tier-4 runners build the same groups with it."""
+    import torch  # noqa: E402
+    from vllm.v1.core.kv_cache_planning import can_share_block_table  # noqa: E402
+    from vllm.v1.core.single_type_kv_cache_manager import (  # noqa: E402
+        FullAttentionManager,
+        SlidingWindowManager,
+    )
+    from vllm.v1.kv_cache_interface import AttentionSpec, KVCacheGroup  # noqa: E402
+
+    # A launch tags every sliding window's manager with extra_retained_tokens, the tokens a
+    # multi-module MTP drafter may re-prefill (get_global_kv_cache_groups,
+    # vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97), before it groups them; the count
+    # is vLLM's own num_reprefillable_tokens on the config the helper just built.
+    extra_retained = vllm_config.num_reprefillable_tokens
+    layers = {}
+    for i, g in enumerate(cfg["kv_groups"]):
+        spec = AttentionSpec(block_size=cfg["block_size"], num_kv_heads=1, head_size=1, dtype=torch.float32)
+        if g["kind"] == "full":
+            layers[f"layer{i}"] = FullAttentionManager.layer_config(spec)
+        elif g["kind"] == "sliding_window":
+            layers[f"layer{i}"] = SlidingWindowManager.layer_config(
+                spec, sliding_window=g["sliding_window"], extra_retained_tokens=extra_retained)
+        else:
+            raise ValueError(f"unknown KV cache group kind {g['kind']!r}")
+    if cfg.get("disable_hybrid_kv_cache_manager"):
+        # disable_hybrid_kv_cache_manager (vllm/config/scheduler.py:223@3b3ffc97): vLLM promotes
+        # every sliding-window layer to full attention before grouping (get_kv_cache_groups,
+        # kv_cache_planning.py:956-957, unify_hybrid_kv_cache_specs, :714-738), so all layers
+        # form one group (:965-969). Both calls are vLLM's own.
+        from vllm.v1.core.kv_cache_planning import unify_hybrid_kv_cache_specs  # noqa: E402
+
+        unify_hybrid_kv_cache_specs(layers)
+        assert can_share_block_table(layers)
+        specs = [KVCacheGroup.from_layers(layers)]
+    elif can_share_block_table(layers):
+        # Layers that can share a block table form one group, as get_kv_cache_groups gives
+        # them (kv_cache_planning.py:965-969@3b3ffc97); otherwise each layer is its own group.
+        specs = [KVCacheGroup.from_layers(layers)]
+    else:
+        specs = [KVCacheGroup.from_layers({name: layer}) for name, layer in layers.items()]
+    return specs
+
+
 def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dict | None = None):
     """vLLM's real Scheduler for the scenario's configuration.
 
@@ -619,47 +666,8 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
         if not groups:
             return real_kv_cache_config(num_blocks=num_blocks, kv_cache_tensors=kv_cache_tensors,
                                         kv_cache_groups=kv_cache_groups, **kw)
-        import torch  # noqa: E402
-        from vllm.v1.core.kv_cache_planning import can_share_block_table  # noqa: E402
-        from vllm.v1.core.single_type_kv_cache_manager import (  # noqa: E402
-            FullAttentionManager,
-            SlidingWindowManager,
-        )
-        from vllm.v1.kv_cache_interface import AttentionSpec, KVCacheGroup  # noqa: E402
-
-        # A launch tags every sliding window's manager with extra_retained_tokens, the tokens a
-        # multi-module MTP drafter may re-prefill (get_global_kv_cache_groups,
-        # vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97), before it groups them; the count
-        # is vLLM's own num_reprefillable_tokens on the config the helper just built.
-        extra_retained = built["config"].num_reprefillable_tokens
-        layers = {}
-        for i, g in enumerate(groups):
-            spec = AttentionSpec(block_size=cfg["block_size"], num_kv_heads=1, head_size=1, dtype=torch.float32)
-            if g["kind"] == "full":
-                layers[f"layer{i}"] = FullAttentionManager.layer_config(spec)
-            elif g["kind"] == "sliding_window":
-                layers[f"layer{i}"] = SlidingWindowManager.layer_config(
-                    spec, sliding_window=g["sliding_window"], extra_retained_tokens=extra_retained)
-            else:
-                raise ValueError(f"unknown KV cache group kind {g['kind']!r}")
-        if cfg.get("disable_hybrid_kv_cache_manager"):
-            # disable_hybrid_kv_cache_manager (vllm/config/scheduler.py:223@3b3ffc97): vLLM promotes
-            # every sliding-window layer to full attention before grouping (get_kv_cache_groups,
-            # kv_cache_planning.py:956-957, unify_hybrid_kv_cache_specs, :714-738), so all layers
-            # form one group (:965-969). Both calls are vLLM's own.
-            from vllm.v1.core.kv_cache_planning import unify_hybrid_kv_cache_specs  # noqa: E402
-
-            unify_hybrid_kv_cache_specs(layers)
-            assert can_share_block_table(layers)
-            specs = [KVCacheGroup.from_layers(layers)]
-        elif can_share_block_table(layers):
-            # Layers that can share a block table form one group, as get_kv_cache_groups gives
-            # them (kv_cache_planning.py:965-969@3b3ffc97); otherwise each layer is its own group.
-            specs = [KVCacheGroup.from_layers(layers)]
-        else:
-            specs = [KVCacheGroup.from_layers({name: layer}) for name, layer in layers.items()]
         return real_kv_cache_config(num_blocks=num_blocks, kv_cache_tensors=kv_cache_tensors,
-                                    kv_cache_groups=specs, **kw)
+                                    kv_cache_groups=hybrid_groups(cfg, built["config"]), **kw)
 
     helpers.VllmConfig, helpers.SchedulerConfig = vllm_config, scheduler_config
     helpers.CacheConfig = cache_config
