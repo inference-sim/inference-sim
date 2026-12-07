@@ -919,7 +919,7 @@ func (m *Manager) RemainingBlocks(id string, numTokens, numComputed int) int {
 }
 
 // RemainingBlocksFor is RemainingBlocks with the main model's token count and the request's
-// prefill_end, which a Mamba align group reads (scheduler.py:3066-3075@5df63a72).
+// prefill_end, which a Mamba align group reads (scheduler.py:3918-3927@3b3ffc97).
 func (m *Manager) RemainingBlocksFor(id string, numTokens, main, numComputed, prefillEnd int) int {
 	return m.toAllocateMain(id, numTokens, main, make([][]*Block, len(m.groups)), numComputed, numComputed, true, prefillEnd)
 }

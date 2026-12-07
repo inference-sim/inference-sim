@@ -162,7 +162,7 @@ type Request struct {
 	// dropStale is drop_stale_output: the in-flight output a preemption made stale is dropped
 	// rather than delivered (scheduler.py:1603-1605), as a connector requiring KV delivery asks.
 	dropStale bool
-	// ReplayStart is replay_start (vllm/v1/request.py:209@5df63a72): where a bounded-replay
+	// ReplayStart is replay_start (vllm/v1/request.py:226@3b3ffc97): where a bounded-replay
 	// prefix hit's recomputed window begins, 0 when nothing is replayed (markPrefixReplay).
 	ReplayStart int
 }
@@ -236,7 +236,7 @@ type Output struct {
 	// later one (scheduler.py:1251-1257, 1496-1534@4ba787ec). Only the first is in NewIDs.
 	PrefixHit map[string]int
 	// PrefixExternal is num_external_computed_tokens of each such request: the tokens the KV
-	// connector supplies beyond the local hit (scheduler.py:1251-1257@4ba787ec). It is set, even
+	// connector supplies beyond the local hit (scheduler.py:1336-1342@3b3ffc97). It is set, even
 	// at zero, for every request in PrefixHit when a KV connector is configured, and nil
 	// without one.
 	PrefixExternal map[string]int
@@ -406,7 +406,7 @@ func (s *Scheduler) EnableKVEvents() {
 }
 
 // TakeKVEvents returns the KV cache events of the last step, in the order vLLM queues them
-// (kv_cache_manager.take_events, scheduler.py:2371@5df63a72).
+// (kv_cache_manager.take_events, scheduler.py:2962@3b3ffc97).
 func (s *Scheduler) TakeKVEvents() []kv.Event { return s.KV.Pool.TakeEvents() }
 
 // Add is add_request.
@@ -634,7 +634,7 @@ func (s *Scheduler) Schedule() Output { return s.ScheduleThrottled(false) }
 // 1113-1116).
 func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	s.currentStep++
-	// kv_cache_manager.new_step_starts (scheduler.py:632@5df63a72): a Mamba state cached in this
+	// kv_cache_manager.new_step_starts (scheduler.py:798@3b3ffc97): a Mamba state cached in this
 	// step is not yet filled, so no other request hits it until the next one.
 	s.KV.NewStepStarts()
 	// finished_req_ids are handed to the runner with this output (scheduler.py:1649-1652).
@@ -667,7 +667,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	draftSlots := s.cfg.Spec.DraftSlots
 	k := s.cfg.Spec.NumTokens
 	prefillScheduled := false
-	// drafts_needed (scheduler.py:731-734@4ba787ec): whether a request this step schedules can
+	// drafts_needed (scheduler.py:786-789@3b3ffc97): whether a request this step schedules can
 	// use the drafts proposed after it. It stays set if that request is preempted later in the
 	// step. It starts as not can_skip_drafts: only a drafter with its own forward pass, on the V2
 	// model runner, skips (:316-321).

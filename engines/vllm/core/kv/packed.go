@@ -162,7 +162,7 @@ func (b packedBucket) widestGroupBytes(n int) int {
 // packedGroups is _get_packed_kv_cache_groups (kv_cache_utils.py:1860-2014@5df63a72) for the
 // block-outermost layout, which the DeepSeek V4 indexer backends declare
 // (DeepseekV4IndexerBackend.supported_kv_cache_layouts, vllm/v1/attention/backends/mla/
-// indexer.py:347-351@5df63a72): the layers are bucketed by uniform type in order of first
+// indexer.py:302-306@3b3ffc97): the layers are bucketed by uniform type in order of first
 // appearance; a bucket with one layer of each of its page sizes per repeat is balanced, and the
 // balanced buckets mixing page sizes set a floor on the repeats per group, which
 // _approximate_gcd picks over every balanced bucket; each balanced bucket then splits into

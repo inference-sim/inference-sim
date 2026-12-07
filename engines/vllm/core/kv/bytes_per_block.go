@@ -218,7 +218,7 @@ func copyPageBytes(l Layer) int64 {
 // across the group's layers, the tokens a block covers, and the group's window.
 type GroupPage struct {
 	// BytesPerBlock is the sum of the group's layers' pages, each padded to its stride alignment
-	// in a layer-outer layout (_get_layer_block_stride, kv_cache_utils.py:1516-1518@5df63a72), and
+	// in a layer-outer layout (_get_layer_block_stride, kv_cache_planning.py:432-434@3b3ffc97), and
 	// unpadded in a block-outer one, where the pool rounds the widest group instead (BytesPerBlock).
 	BytesPerBlock int64
 	// BlockTokens is the group's own block size, or the engine's when it states none.

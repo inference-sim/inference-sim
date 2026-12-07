@@ -25,7 +25,7 @@ type Block struct {
 	HashTokens int
 	// extra holds the further hash keys that also reach this block, which a partial entry adds
 	// to a block that already has a primary hash (cached_block_hashes_by_block,
-	// block_pool.py:180-182@4ba787ec).
+	// block_pool.py:151-153@3b3ffc97).
 	extra [][]byte
 	// Null marks the pool's reserved null block, which never holds KV.
 	Null bool
@@ -410,11 +410,11 @@ func (p *Pool) evict(b *Block) bool {
 	return true
 }
 
-// MaybeEvictCached is _maybe_evict_cached_block (block_pool.py:751-772@0fda86a3): it drops
+// MaybeEvictCached is _maybe_evict_cached_block (block_pool.py:757-778@3b3ffc97): it drops
 // every cache entry that reaches b and reports whether there was one.
 func (p *Pool) MaybeEvictCached(b *Block) bool { return p.evict(b) }
 
-// IsBlockWritable is is_block_writable (block_pool.py:794-796@0fda86a3): a sole owner may
+// IsBlockWritable is is_block_writable (block_pool.py:800-802@3b3ffc97): a sole owner may
 // write a block that is not null and holds no cached hash.
 func (p *Pool) IsBlockWritable(b *Block) bool { return !b.Null && b.RefCnt == 1 && b.Hash == nil }
 

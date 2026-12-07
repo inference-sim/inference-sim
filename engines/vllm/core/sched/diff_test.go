@@ -20,7 +20,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
-// eosToken is tests/v1/core/utils.py:49@4ba787ec (EOS_TOKEN_ID), which the oracle's GPU mock
+// eosToken is tests/v1/core/utils.py:54@3b3ffc97 (EOS_TOKEN_ID), which the oracle's GPU mock
 // samples as each request's last assigned token.
 const eosToken = 50256
 
