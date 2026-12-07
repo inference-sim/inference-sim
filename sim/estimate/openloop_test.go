@@ -111,3 +111,35 @@ func TestAnArrivalFindsLongStepsInProportionToTheirLength(t *testing.T) {
 		t.Errorf("waiting %g s at rate 4, want more than 2.2 mean steps (%g s)", extra, 2.2*r.State.Step)
 	}
 }
+
+// decRecordingPricer prices as linearPricer and keeps the most decoding requests any priced step carries.
+type decRecordingPricer struct {
+	linearPricer
+	maxDec *float64
+}
+
+func (p decRecordingPricer) Seconds(s StepShape) float64 {
+	*p.maxDec = math.Max(*p.maxDec, s.NDec)
+	return p.linearPricer.Seconds(s)
+}
+
+// An open loop whose requests sample only their first token (a prefill node of a disaggregated pair) never decodes, so
+// the form asks for no step with requests in decode (an engine asked for one must bring that many into decode, which a
+// node whose requests end at their first token cannot), and its pool's rate is its prompt work's.
+func TestAnOpenLoopThatNeverDecodesPricesNoDecodingStep(t *testing.T) {
+	l := openLoad()
+	l.OutputMean = 1
+	var most float64
+	p := decRecordingPricer{linearPricer{0.004, 2e-5, 1e-6}, &most}
+	r, err := SolveOpen(l, Open{Rate: 20, ArrivalSCV: 1, Span: 100}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if most >= 1 {
+		t.Errorf("a priced step carries %g decoding requests; no request of this loop decodes", most)
+	}
+	alone := p.Seconds(StepShape{NPre: 1, PreTokens: l.PromptMean})
+	if r.TTFTMean < alone*(1-1e-9) || math.IsNaN(r.TTFTMean) {
+		t.Errorf("TTFT %g, below a lone prefill %g", r.TTFTMean, alone)
+	}
+}
