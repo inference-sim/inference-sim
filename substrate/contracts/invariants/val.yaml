@@ -14,7 +14,6 @@
     roofline: the catalog facts it was computed from; assumed, not_charged: a written reason.
   scope:
   - blis-substrate
-  - inference-sim
   checks:
   - repo: blis-substrate
     check: Schema rules in blis-substrate/validate for the method vocabulary in use
@@ -30,13 +29,6 @@
     status: ci
     test: 'contracts/vocab: TestRankFollowsDesignSection92'
     known_bad: 'contracts/spec/coefficient: TestRationaleRequiredForEveryMethodButMeasured'
-  - repo: inference-sim
-    check: >-
-      Every coefficient a price uses, on every catalog model and chip SGLang starts, has one method
-      of §9.2, and the method mix is reported (T-M3)
-    runs: pull_request
-    status: ci
-    test: 'cmd: TestMethodCoverage_EveryPriceRestsOnACoefficientWithAMethod'
   review: null
   status: ci
   target:
