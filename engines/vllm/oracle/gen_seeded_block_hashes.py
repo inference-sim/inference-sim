@@ -11,6 +11,7 @@ Usage: python -I oracle/gen_seeded_block_hashes.py <vllm checkout> > core/kv/tes
 """
 import json
 import os
+import subprocess
 import random
 import sys
 
@@ -44,7 +45,9 @@ def main() -> None:
                         **({"extra": extra} if extra else {}),
                         "none_hash_seed": kcu._NONE_HASH_SEED, "none_hash": bytes(kcu.NONE_HASH).hex(),
                         "hashes": hashes})
-    json.dump({"vllm_commit": "4ba787ec9959e566d3b587a796dff07673324da5", "cases": out}, sys.stdout, indent=1)
+    commit = subprocess.run(["git", "-C", sys.argv[1], "rev-parse", "HEAD"], check=True, capture_output=True,
+                            text=True).stdout.strip()  # the checkout the hashes were computed from
+    json.dump({"vllm_commit": commit, "cases": out}, sys.stdout, indent=1)
     sys.stdout.write("\n")
 
 
