@@ -268,7 +268,6 @@ func tierRun(t *testing.T, sc *tierScenario, steps int) []map[string]any {
 		// The jobs the step submitted, in its schedule and in its output (a batch that runs no model applies
 		// its output inside Schedule), before the transport settles.
 		tierJobs := tierJobRows(e)
-		settleTiers(e)
 		sort.Strings(fins)
 		rec["finished"] = fins
 		rec["aborted"] = []string{}
@@ -293,8 +292,10 @@ func tierRun(t *testing.T, sc *tierScenario, steps int) []map[string]any {
 		rec["offload"] = map[string]any{
 			"loads": loads, "stores": stores, "jobs": e.off.conn.Jobs(), "pending_push": e.off.conn.HasPendingPushWork(),
 			"cpu":       map[string]any{"chunks": cpu, "free": free, "evictable": evictable},
-			"tier_jobs": tierJobs, "tier_files": tierFileRows(e),
+			"tier_jobs": tierJobs,
 		}
+		settleTiers(e)
+		rec["offload"].(map[string]any)["tier_files"] = tierFileRows(e)
 		out = append(out, rec)
 	}
 	return out
