@@ -81,6 +81,9 @@ func (d deployFacts) pairNodes() (pre, dec []int) {
 type pairHandoff struct {
 	alone float64
 	links map[string]pairLink
+	// writes says the handoff is peer WRITEs (SGLang's push), which the run's cluster always shares among the
+	// transfers on a link (its arbiter admits every WRITE); a pull shares only under PDTransferContention.
+	writes bool
 }
 
 type pairLink struct {
@@ -143,6 +146,9 @@ func (d deployFacts) handoffOf(pi, di, promptTokens int, pre, dec []int) (pairHa
 				h.alone += sec
 			} else {
 				last = sec
+			}
+			if t.Kind == engine.TransferStore && t.Move.Kind == plan.TransferPeer {
+				h.writes = true
 			}
 			for _, l := range flow.Links {
 				if l.BytesPerSecond <= 0 {
@@ -267,7 +273,7 @@ func (d deployFacts) reducePair(w *reducedWorkload) (*reducedAnswer, string) {
 	wd.remotePrompt, wd.probePrompt = true, 1
 	var ap, ad *reducedAnswer
 	cycle, xfer, prefillTime := 0.0, hand.alone, 0.0
-	shared := d.config.PDTransferContention
+	shared := d.config.PDTransferContention || hand.writes
 	for pass := 0; ; pass++ {
 		if pass == pdPassLimit {
 			return nil, "a disaggregated pair whose two nodes' forms do not agree on the cycle"
