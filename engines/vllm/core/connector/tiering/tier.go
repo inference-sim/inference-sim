@@ -195,9 +195,11 @@ type ReqContext struct {
 // NewReqContext is a request's context with the default load filter (TierFilter.ALL).
 func NewReqContext(id string) *ReqContext { return &ReqContext{ReqID: id, Filter: AllTiers} }
 
-// ScheduleEnd is ScheduleEndContext (base.py:144-150).
+// ScheduleEnd is ScheduleEndContext (vllm/v1/kv_offload/base.py@3b3ffc97): the requests the step
+// scheduled for the first time, those it preempted, and those whose committed plan stays live
+// (live_plan_req_ids, 025fef082a #71363).
 type ScheduleEnd struct {
-	NewReqIDs, PreemptedReqIDs []string
+	NewReqIDs, PreemptedReqIDs, LivePlanReqIDs []string
 }
 
 // Event is OffloadingEvent (base.py:167-178): keys stored to (or removed from) a medium.
@@ -208,34 +210,95 @@ type Event struct {
 	Locality Locality
 }
 
-// TransferJob is TransferJob (tiering/base.py:71-80): a transfer between the primary tier's chunks
-// and a secondary tier. A promotion moves secondary → primary; otherwise primary → secondary (a
-// cascade).
+// TransferJob is TieringTransferJob (vllm/v1/kv_offload/tiering/manager.py:146-241@3b3ffc97), the
+// manager's TransferJob (tiering/base.py:85-117@3b3ffc97): a transfer between the primary tier's
+// chunks and a secondary tier. A promotion moves secondary → primary; otherwise primary → secondary
+// (a cascade). A cascade's keys and chunks are fixed when it is made; a promotion's are claimed in
+// the primary tier when the tier first materializes it (c0e35334b8 #60128), and until then Keys and
+// ChunkIDs are nil and only RequestedKeys are known.
 type TransferJob struct {
 	ID          int
-	Keys        []Key
-	ChunkIDs    []int
 	IsPromotion bool
 	Req         *ReqContext
+	// RequestedKeys are the keys the job was made for (requested_keys).
+	RequestedKeys []Key
+	// Keys and ChunkIDs are the materialized keys and their primary chunks (keys, chunk_ids); nil
+	// until materialized.
+	Keys     []Key
+	ChunkIDs []int
 	// SubmitTime is the virtual time the job was created (submit_time, time.monotonic()), from the
 	// manager's clock.
 	SubmitTime float64
+
+	materialized, allocFailed, cancelled bool
+	alloc                                func(keys []Key, c *ReqContext) ([]Key, []int, bool)
 }
 
-// JobResult is JobResult (tiering/base.py:83-95).
+// IsMaterialized is is_materialized.
+func (j *TransferJob) IsMaterialized() bool { return j.materialized }
+
+// Cancelled is is_cancelled.
+func (j *TransferJob) Cancelled() bool { return j.cancelled }
+
+// maybeCancel is maybe_cancel: a job not yet materialized is cancelled and never will be.
+func (j *TransferJob) maybeCancel() bool {
+	if j.cancelled || j.materialized {
+		return false
+	}
+	j.cancelled = true
+	return true
+}
+
+// Materialize is materialize: a promotion claims its primary chunks (prepare_write); false when it
+// is cancelled or the primary tier has no room, and then Keys and ChunkIDs stay nil. A cascade is
+// materialized when made. It may be called once.
+func (j *TransferJob) Materialize() bool {
+	if !j.IsPromotion {
+		return true
+	}
+	if j.cancelled {
+		return false
+	}
+	if j.materialized || j.allocFailed {
+		panic(fmt.Sprintf("tiering: TransferJob %d materialized more than once", j.ID))
+	}
+	keys, ids, ok := j.alloc(j.RequestedKeys, j.Req)
+	if !ok {
+		j.allocFailed = true
+		return false
+	}
+	j.Keys, j.ChunkIDs, j.materialized = keys, ids, true
+	return true
+}
+
+// Release is a JobResult's deferred_release event (threading.Event): the tier sets it once its I/O
+// can no longer write the failed keys' primary chunks.
+type Release struct{ set bool }
+
+// Set is Event.set.
+func (r *Release) Set() { r.set = true }
+
+// IsSet is Event.is_set.
+func (r *Release) IsSet() bool { return r.set }
+
+// JobResult is JobResult (tiering/base.py:150-167@3b3ffc97).
 type JobResult struct {
 	ID      int
 	Success bool
 	// SuccessfulKeys, for a promotion that partly failed, are the keys that loaded; nil means every
 	// key shares Success.
 	SuccessfulKeys []Key
-	// TransferBytes is transfer_bytes; 0 is unreported (None).
-	TransferBytes int64
+	// TransferBytes is transfer_bytes when HasTransferBytes (unset is None).
+	TransferBytes    int64
+	HasTransferBytes bool
 	// TransferTime is transfer_time in seconds, when HasTransferTime (unset is None, a tier that does
 	// not time its jobs). The fs tier times its jobs; the port's is zero, as the host's pool is not
 	// the simulator's (inference-sim/inference-sim#2437).
 	TransferTime    float64
 	HasTransferTime bool
+	// DeferredRelease, for a failed promotion, defers returning the failed keys' chunks to the free
+	// pool until the tier sets it (deferred_release); nil releases them at once.
+	DeferredRelease *Release
 }
 
 // Detector is the part of BackpressureDetector (tiering/backpressure.py) the manager calls.
@@ -247,43 +310,63 @@ type Detector interface {
 	Reset()
 }
 
-// Parent is ParentManager (tiering/base.py:98-132): what a tier serving a remote request may call
-// on the manager. The tier calling it is excluded from the fan-out.
+// ClaimResult is ClaimResult (tiering/base.py:120-147@3b3ffc97): the job pinning the claimed keys (nil
+// if none was pinned), and the keys reported pending, missing and rejected.
+type ClaimResult struct {
+	Job                        *TransferJob
+	Pending, Missing, Rejected []Key
+}
+
+// Parent is ParentManager (tiering/base.py:181-251@3b3ffc97): what a tier serving a remote request
+// may call on the manager. The tier calling it is excluded from the fan-out.
 type Parent interface {
 	OnNewRequest(c *ReqContext) Policy
 	Lookup(k Key, c *ReqContext) Lookup
-	CreateStoreJob(keys []Key, c *ReqContext) *TransferJob
+	// ClaimHits is claim_hits (3fabb1fa52 #70760).
+	ClaimHits(keys []Key, c *ReqContext, promote bool) ClaimResult
 	OnRequestFinished(c *ReqContext)
+	// OnDemand is on_demand: a consumer demanded the keys.
+	OnDemand(keys []Key)
 }
 
-// Tier is SecondaryTierManager (tiering/base.py:135-423): one non-primary tier.
+// TierRequest is SecondaryTierRequestContext (tiering/base.py:45-50@3b3ffc97): a tier's offload
+// policy for a request, and whether the request's newly stored chunks cascade to it.
+type TierRequest struct {
+	Policy         Policy
+	ReceivesStores bool
+}
+
+// Tier is SecondaryTierManager (tiering/base.py:254-570@3b3ffc97): one non-primary tier.
 type Tier interface {
 	// Type is tier_type, the name the tier was registered under.
 	Type() string
 	Medium() Medium
 	Locality() Locality
-	// HitSource is cache_hit_source (base.py:157-165): HOST for a CPU medium, DISK for STORAGE,
-	// EXTERNAL_UNSPECIFIED otherwise.
+	// HitSource is cache_hit_source: HOST for a CPU medium, DISK for STORAGE, EXTERNAL_UNSPECIFIED
+	// otherwise.
 	HitSource() string
 	// BlockBytes is block_size_bytes, one primary chunk's bytes (primary_kv_view.strides[0]).
 	BlockBytes() int64
 	// Backpressure is bp_detector; nil is none.
 	Backpressure() Detector
-	// OffThreadPolling is tolerates_off_thread_polling (base.py:167-175).
+	// OffThreadPolling is tolerates_off_thread_polling.
 	OffThreadPolling() bool
 
 	Lookup(k Key, c *ReqContext) Lookup
 	SubmitStore(j *TransferJob)
+	// SubmitLoad is submit_load: the tier materializes the promotion when it first needs its chunks.
 	SubmitLoad(j *TransferJob)
 	FinishedJobs() []JobResult
 	HasPendingWork() bool
 	TakeEvents() []Event
-	OnNewRequest(c *ReqContext) Policy
+	OnNewRequest(c *ReqContext) TierRequest
 	OnRequestFinished(c *ReqContext)
+	// ReportDemand is report_demand: demand seen outside ServeExternal, reported to the parent.
+	ReportDemand(p Parent)
 	ServeExternal(p Parent)
 	OnScheduleEnd(e ScheduleEnd)
-	// DrainJobs is drain_jobs (base.py:373-388): every submitted job ends before it returns, and its
-	// result is queued for FinishedJobs.
+	// DrainJobs is drain_jobs: every submitted job ends before it returns, its result is queued for
+	// FinishedJobs, and every deferred release is set.
 	DrainJobs()
 }
 

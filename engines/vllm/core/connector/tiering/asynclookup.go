@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/kv_offload/tiering/async_lookup.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
+// Derived from vllm/v1/kv_offload/async_lookup.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 
 package tiering
 
@@ -164,6 +164,27 @@ func (a *asyncLookup) markMiss(keys []Key) {
 			f := false
 			st.result = &f
 		}
+	}
+}
+
+// markPresent is mark_present (vllm/v1/kv_offload/async_lookup.py:234-260@3b3ffc97): a successful
+// store's keys are known present, superseding any probe started before it; a key no request holds
+// is dropped, and one with no entry is skipped.
+func (a *asyncLookup) markPresent(keys []Key) {
+	for _, k := range keys {
+		st := a.states[k]
+		if st == nil || (st.result != nil && *st.result) {
+			continue
+		}
+		if len(st.reqs) == 0 {
+			delete(a.states, k)
+			continue
+		}
+		st.generation = a.nextGen
+		a.nextGen++
+		t := true
+		st.result = &t
+		st.phase = phaseResolved
 	}
 }
 

@@ -158,6 +158,7 @@ type P2PTier struct {
 	finished         []JobResult
 	failedReqIDs     map[string]bool
 	failedServeCtxs  []*ReqContext
+	reaped           []*p2pSession
 }
 
 // NewP2PTier builds a p2p tier over the host's control and data transports.
@@ -204,8 +205,9 @@ func (t *P2PTier) Lookup(k Key, c *ReqContext) Lookup {
 		return Miss
 	}
 	if src.probe {
+		// Until the peer acks the handshake, prefill locally (8b286ac2b4 #64501).
 		s, ok := t.sessions.get(src.peer)
-		if !ok {
+		if !ok || !s.sendReady {
 			return Miss
 		}
 		switch s.registerLookup(src.kvID, k) {
@@ -221,17 +223,22 @@ func (t *P2PTier) Lookup(k Key, c *ReqContext) Lookup {
 
 // OnNewRequest is on_new_request (:437-463): a consumer opens its session to the producer, and a
 // producer for a remote decoder with an id asks for REQUEST_LEVEL.
-func (t *P2PTier) OnNewRequest(c *ReqContext) Policy {
+func (t *P2PTier) OnNewRequest(c *ReqContext) TierRequest {
 	if src := parseSource(c.Params); src != nil {
 		if t.getOrCreateSession(src.peer) == nil {
 			t.failedReqIDs[src.kvID] = true
 		}
 	}
-	if dst := parseDest(c.Params); dst != nil && dst.kvID != "" {
-		return RequestLevel
+	dst := parseDest(c.Params)
+	if dst != nil && dst.kvID != "" {
+		return TierRequest{Policy: RequestLevel, ReceivesStores: true}
 	}
-	return ChunkLevel
+	// A request without a remote decoder has no destination for its stored chunks
+	// (p2p/manager.py:482-516@3b3ffc97).
+	return TierRequest{Policy: ChunkLevel, ReceivesStores: dst != nil}
 }
+
+var _ Tier = (*P2PTier)(nil)
 
 // OnRequestFinished is on_request_finished (:465-500).
 func (t *P2PTier) OnRequestFinished(c *ReqContext) {
@@ -248,12 +255,12 @@ func (t *P2PTier) OnRequestFinished(c *ReqContext) {
 	delete(t.failedReqIDs, id)
 	if src != nil {
 		if s, ok := t.sessions.get(src.peer); ok {
-			s.finishRequest(id)
+			s.finishRequest(id, false)
 		}
 		return
 	}
 	if s, ok := t.kvToSession.pop(id); ok {
-		s.finishRequest(id)
+		s.finishRequest(id, false)
 	}
 }
 
@@ -286,6 +293,11 @@ func (t *P2PTier) SubmitStore(j *TransferJob) {
 
 // SubmitLoad is submit_load (:577-634).
 func (t *P2PTier) SubmitLoad(j *TransferJob) {
+	if !j.Materialize() {
+		// The promotion could not claim its chunks (p2p/manager.py:664-672@3b3ffc97).
+		t.finished = append(t.finished, JobResult{ID: j.ID, Success: true})
+		return
+	}
 	src := parseSource(j.Req.Params)
 	if src == nil {
 		t.finished = append(t.finished, JobResult{ID: j.ID})
@@ -333,6 +345,15 @@ func (t *P2PTier) DrainJobs() {
 }
 
 // ServeExternal is serve_external_requests (:681-698): the synthetic requests a reaped session
+// ReportDemand is report_demand (p2p/manager.py:830-833@3b3ffc97): each reaped and live session's
+// server reports the keys its peers demanded.
+func (t *P2PTier) ReportDemand(p Parent) {
+	for _, s := range append(t.reaped, t.sessions.values()...) {
+		s.server.reportDemand(p)
+	}
+	t.reaped = nil
+}
+
 // left are released first, then every session answers its peer's lookups.
 func (t *P2PTier) ServeExternal(p Parent) {
 	if len(t.failedServeCtxs) > 0 {
@@ -402,6 +423,8 @@ func (t *P2PTier) acceptNewPeers(conns []P2PConn) {
 // teardown is the reap common to _reap_dead_sessions and _reap_idle_sessions (:840-863, :980-993).
 func (t *P2PTier) teardown(peer string) *p2pSession {
 	s, _ := t.sessions.pop(peer)
+	// Its queued demands are reported yet (_reaped_sessions, p2p/manager.py:989@3b3ffc97).
+	t.reaped = append(t.reaped, s)
 	for _, id := range t.kvToSession.keys() {
 		if b, _ := t.kvToSession.get(id); b == s {
 			t.kvToSession.pop(id)
@@ -434,7 +457,7 @@ func (t *P2PTier) reapDeadSessions() {
 	for _, p := range dead {
 		fault := ""
 		if s, _ := t.sessions.get(p); s != nil {
-			fault = s.server.peerFault
+			fault = s.dataPlaneFault()
 		}
 		t.teardown(p)
 		if fault != "" {
@@ -530,8 +553,8 @@ func (t *P2PTier) pollOnce() {
 	for _, s := range t.sessions.values() {
 		r := s.poll()
 		for _, l := range r.loads {
-			t.finished = append(t.finished, JobResult{ID: l.jobID, Success: l.ok})
-			if !l.ok {
+			t.finished = append(t.finished, JobResult{ID: l.jobID, Success: l.ok, DeferredRelease: l.release})
+			if !l.ok && !l.requestFinished {
 				t.failedReqIDs[l.kvID] = true
 			}
 		}
@@ -542,7 +565,7 @@ func (t *P2PTier) pollOnce() {
 			if t.reapedStores.has(id) {
 				// A fetch for a reaped id is answered at once with a failure, and the id stays
 				// unbound (:1042-1059).
-				s.finishRequest(id)
+				s.finishRequest(id, false)
 				b, _ := t.unboundStores.pop(id)
 				for _, x := range b {
 					t.finished = append(t.finished, JobResult{ID: x.job})

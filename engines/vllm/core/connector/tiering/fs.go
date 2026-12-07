@@ -220,8 +220,13 @@ type fsJob struct {
 	store bool
 	// req is the request the job serves (TransferJob.req_context).
 	req string
+	// job is a load's promotion, materialized when the job runs (c0e35334b8 #60128).
+	job *TransferJob
 	// loaded is how many blocks a load read before the first missing file; len(paths) on success.
 	loaded int
+	// blocks is _job_block_counts' entry: the blocks a store wrote (a file already present is not
+	// written, b575d74ff9 #63524) or a load's materialized keys.
+	blocks int
 }
 
 // FSTier is FileSystemTierManager (fs/manager.py:86-353). Its block files are in Files. Its
@@ -240,7 +245,12 @@ type FSTier struct {
 	ran    []*fsJob
 	// Drain, if set, runs every queued job when the manager drains the tier (reset_cache).
 	Drain func(t *FSTier)
+	// draining is _draining: set while drain_jobs waits on the pool, when a load that has not
+	// materialized gives up (_materialize_under_lock).
+	draining bool
 }
+
+var _ Tier = (*FSTier)(nil)
 
 // NewFSTier builds an fs tier over files.
 func NewFSTier(cfg FSConfig, files FileStore) *FSTier {
@@ -256,16 +266,21 @@ func NewFSTier(cfg FSConfig, files FileStore) *FSTier {
 	return t
 }
 
-func (t *FSTier) Type() string                    { return "fs" }
-func (t *FSTier) Medium() Medium                  { return MediumStorage }
-func (t *FSTier) Locality() Locality              { return t.cfg.Locality }
-func (t *FSTier) HitSource() string               { return hitSourceOf(MediumStorage) }
-func (t *FSTier) BlockBytes() int64               { return t.cfg.BlockBytes }
-func (t *FSTier) Backpressure() Detector          { return t.cfg.Backpressure }
-func (t *FSTier) OffThreadPolling() bool          { return false }
-func (t *FSTier) HasPendingWork() bool            { return false }
-func (t *FSTier) ServeExternal(Parent)            {}
-func (t *FSTier) OnNewRequest(*ReqContext) Policy { return ChunkLevel }
+func (t *FSTier) Type() string           { return "fs" }
+func (t *FSTier) Medium() Medium         { return MediumStorage }
+func (t *FSTier) Locality() Locality     { return t.cfg.Locality }
+func (t *FSTier) HitSource() string      { return hitSourceOf(MediumStorage) }
+func (t *FSTier) BlockBytes() int64      { return t.cfg.BlockBytes }
+func (t *FSTier) Backpressure() Detector { return t.cfg.Backpressure }
+func (t *FSTier) OffThreadPolling() bool { return false }
+func (t *FSTier) HasPendingWork() bool   { return false }
+func (t *FSTier) ServeExternal(Parent)   {}
+func (t *FSTier) ReportDemand(Parent)    {}
+
+// OnNewRequest is SecondaryTierManager.on_new_request's default: chunk level, receiving stores.
+func (t *FSTier) OnNewRequest(*ReqContext) TierRequest {
+	return TierRequest{Policy: ChunkLevel, ReceivesStores: true}
+}
 
 // FileName is the block file a key is stored in.
 func (t *FSTier) FileName(k Key) string { return t.mapper.name(k) }
@@ -282,15 +297,16 @@ func (t *FSTier) Lookup(k Key, c *ReqContext) Lookup {
 	return Miss
 }
 
-// SubmitStore is submit_store (:222-236).
+// SubmitStore is submit_store (fs/manager.py:211-227@3b3ffc97).
 func (t *FSTier) SubmitStore(j *TransferJob) {
 	t.queued = append(t.queued, &fsJob{id: j.ID, paths: t.paths(j.Keys), keys: append([]Key(nil), j.Keys...), store: true,
 		req: reqOf(j)})
 }
 
-// SubmitLoad is submit_load (:238-276).
+// SubmitLoad is submit_load (fs/manager.py:229-283@3b3ffc97): the load materializes its promotion
+// when it runs, on the pool thread.
 func (t *FSTier) SubmitLoad(j *TransferJob) {
-	t.queued = append(t.queued, &fsJob{id: j.ID, paths: t.paths(j.Keys), keys: append([]Key(nil), j.Keys...), req: reqOf(j)})
+	t.queued = append(t.queued, &fsJob{id: j.ID, req: reqOf(j), job: j})
 }
 
 func reqOf(j *TransferJob) string {
@@ -315,7 +331,11 @@ type FSJob struct {
 func (t *FSTier) Jobs() []FSJob {
 	out := make([]FSJob, 0, len(t.queued))
 	for _, j := range t.queued {
-		out = append(out, FSJob{ID: j.id, Store: j.store, Chunks: len(j.keys), Req: j.req})
+		n := len(j.keys)
+		if j.job != nil {
+			n = len(j.job.RequestedKeys)
+		}
+		out = append(out, FSJob{ID: j.id, Store: j.store, Chunks: n, Req: j.req})
 	}
 	return out
 }
@@ -354,11 +374,21 @@ func (t *FSTier) Run(id int) {
 	}
 	j := t.queued[idx]
 	t.queued = append(t.queued[:idx], t.queued[idx+1:]...)
+	if j.job != nil {
+		// load_task: a load that cannot materialize (draining, or no primary room) reads nothing and
+		// succeeds.
+		if !t.draining && j.job.Materialize() {
+			j.keys = append([]Key(nil), j.job.Keys...)
+			j.paths = t.paths(j.keys)
+		}
+		j.blocks = len(j.keys)
+	}
 	j.loaded = len(j.paths)
 	if j.store {
 		for _, p := range j.paths {
 			if !t.files.Exists(p) {
 				t.files.Publish(p)
+				j.blocks++
 			}
 		}
 	} else {
@@ -389,17 +419,17 @@ func (t *FSTier) ResolveLookups() { t.lookup.resolve() }
 // PendingLookupBatches is how many flushed lookup batches have not resolved.
 func (t *FSTier) PendingLookupBatches() int { return t.lookup.submitted() }
 
-// FinishedJobs is get_finished_jobs (:278-325): the jobs that ran since the last call, in the
+// FinishedJobs is get_finished_jobs (fs/manager.py:285-337@3b3ffc97): the jobs that ran since the last call, in the
 // order they ran. A stored job is reported as a BlockStored event when events are on; a load that
 // stopped part-way keeps its first blocks and marks the rest a miss.
 func (t *FSTier) FinishedJobs() []JobResult {
 	var out []JobResult
 	for _, j := range t.ran {
-		res := JobResult{ID: j.id, Success: j.loaded == len(j.paths), HasTransferTime: true}
-		if n := int64(len(j.keys)); n > 0 {
-			res.TransferBytes = n * t.cfg.BlockBytes
-		}
+		res := JobResult{ID: j.id, Success: j.loaded == len(j.paths), HasTransferTime: true,
+			TransferBytes: int64(j.blocks) * t.cfg.BlockBytes, HasTransferBytes: true}
 		if j.store {
+			// A successful store makes previously absent keys known present (mark_present).
+			t.lookup.markPresent(j.keys)
 			if t.cfg.Events && len(j.keys) > 0 {
 				t.events = append(t.events, Event{Keys: j.keys, Medium: MediumStorage, Locality: t.cfg.Locality})
 			}
@@ -422,8 +452,10 @@ func (t *FSTier) TakeEvents() []Event {
 	return out
 }
 
-// DrainJobs is drain_jobs (:333-336).
+// DrainJobs is drain_jobs (fs/manager.py:368-372@3b3ffc97).
 func (t *FSTier) DrainJobs() {
+	t.draining = true
+	defer func() { t.draining = false }()
 	if t.Drain != nil {
 		t.Drain(t)
 	} else {

@@ -192,6 +192,9 @@ type cpuManager struct {
 	accesses map[string]*cacheAccess
 	// chunkStats are the chunk metrics since the last get_stats (_chunk_stats).
 	chunkStats chunkStats
+	// deferred are the chunks of failed promotion writes whose release a tier defers
+	// (CPUPrimaryTierOffloadingManager._deferred_release_chunk_ids, tiering/manager.py:310-312@3b3ffc97).
+	deferred map[int]bool
 }
 
 // chunkStats are the CPU chunk eviction and demand metrics (cpu/manager.py:219-226, 446-470,
@@ -204,7 +207,7 @@ type chunkStats struct {
 }
 
 func newCPUManager(numChunks int) *cpuManager {
-	return &cpuManager{numChunks: numChunks, lru: newLRU(), accesses: map[string]*cacheAccess{}}
+	return &cpuManager{numChunks: numChunks, lru: newLRU(), accesses: map[string]*cacheAccess{}, deferred: map[int]bool{}}
 }
 
 // reqAccess is ReqContext (vllm/v1/kv_offload/base.py@3b3ffc97) as the manager and the policy read

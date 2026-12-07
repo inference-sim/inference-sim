@@ -6,6 +6,8 @@
 
 package offloading
 
+import "fmt"
+
 // CPUPrimary is the CPU tier as a primary tier under TieringOffloadingManager
 // (CPUPrimaryTierOffloadingManager, vllm/v1/kv_offload/tiering/manager.py@3b3ffc97): the same
 // CPUOffloadingManager and LRU policy this package's scheduler uses, exported for
@@ -85,8 +87,14 @@ func (p *CPUPrimary) CompleteStore(keys []Key, success bool) { p.m.completeStore
 // OnRequestFinished is on_request_finished.
 func (p *CPUPrimary) OnRequestFinished(a *Access) { p.m.requestFinished(a.a) }
 
-// ResetCache is reset_cache.
-func (p *CPUPrimary) ResetCache() { p.m.resetCache() }
+// ResetCache is reset_cache; no tier may still hold a deferred release
+// (CPUPrimaryTierOffloadingManager.reset_cache, tiering/manager.py:362-367@3b3ffc97).
+func (p *CPUPrimary) ResetCache() {
+	if len(p.m.deferred) > 0 {
+		panic("offloading: reset_cache with deferred-release chunks: a tier may still write to them")
+	}
+	p.m.resetCache()
+}
 
 // ReqID is the request's id (ReqContext.req_id).
 func (a *Access) ReqID() string { return a.a.id }
@@ -131,3 +139,47 @@ func (p *CPUPrimary) SetConfigInfo(info map[string]any) { p.info = info }
 
 // ConfigInfo is config_info's one series: nil until SetConfigInfo.
 func (p *CPUPrimary) ConfigInfo() map[string]any { return p.info }
+
+// OnNewRequest is on_new_request (cpu/manager.py:252-257@3b3ffc97): the request's access state
+// starts. No request carries a retention lease (cpuManager), so the lease hook changes nothing.
+func (p *CPUPrimary) OnNewRequest(a *Access) { p.m.onNewRequest(a.a) }
+
+// IsEvictable is is_evictable (cpu/manager.py:244-248@3b3ffc97) for a cached key: no reader pins its
+// chunk.
+func (p *CPUPrimary) IsEvictable(k Key) bool {
+	c := p.m.lru.get(k)
+	return c != nil && c.refCnt == 0
+}
+
+// DeferWriteRelease is defer_write_release (tiering/manager.py:317-349@3b3ffc97): each key's pending
+// write fails as complete_write(False) fails it, but its chunk stays write-pending and out of the free
+// pool until ReleaseDeferredWrite. It returns the chunk ids.
+func (p *CPUPrimary) DeferWriteRelease(keys []Key) []int {
+	ids := make([]int, 0, len(keys))
+	for _, k := range keys {
+		c := p.m.lru.get(k)
+		if c == nil || c.ready() {
+			panic(fmt.Sprintf("offloading: defer_write_release: key %x is not a pending write", []byte(k)))
+		}
+		p.m.lru.remove(k)
+		p.m.deferred[c.id] = true
+		ids = append(ids, c.id)
+	}
+	return ids
+}
+
+// ReleaseDeferredWrite is release_deferred_write (tiering/manager.py:351-356@3b3ffc97): the chunks go
+// back to the free pool.
+func (p *CPUPrimary) ReleaseDeferredWrite(ids []int) {
+	for _, id := range ids {
+		if !p.m.deferred[id] {
+			panic(fmt.Sprintf("offloading: chunk %d has no deferred release", id))
+		}
+		delete(p.m.deferred, id)
+		p.m.writePending--
+		p.m.freeList = append(p.m.freeList, id)
+	}
+}
+
+// NumDeferredRelease is num_deferred_release_chunks.
+func (p *CPUPrimary) NumDeferredRelease() int { return len(p.m.deferred) }

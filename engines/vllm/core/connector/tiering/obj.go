@@ -128,16 +128,24 @@ func NewObjTier(cfg ObjConfig, bucket Bucket) *ObjTier {
 	return t
 }
 
-func (t *ObjTier) Type() string                    { return "obj" }
-func (t *ObjTier) Medium() Medium                  { return MediumStorage }
-func (t *ObjTier) Locality() Locality              { return t.cfg.Locality }
-func (t *ObjTier) HitSource() string               { return hitSourceOf(MediumStorage) }
-func (t *ObjTier) BlockBytes() int64               { return t.cfg.BlockBytes }
-func (t *ObjTier) Backpressure() Detector          { return nil }
-func (t *ObjTier) OffThreadPolling() bool          { return false }
-func (t *ObjTier) HasPendingWork() bool            { return false }
-func (t *ObjTier) ServeExternal(Parent)            {}
-func (t *ObjTier) OnNewRequest(*ReqContext) Policy { return ChunkLevel }
+func (t *ObjTier) Type() string           { return "obj" }
+func (t *ObjTier) Medium() Medium         { return MediumStorage }
+func (t *ObjTier) Locality() Locality     { return t.cfg.Locality }
+func (t *ObjTier) HitSource() string      { return hitSourceOf(MediumStorage) }
+func (t *ObjTier) BlockBytes() int64      { return t.cfg.BlockBytes }
+func (t *ObjTier) Backpressure() Detector { return nil }
+func (t *ObjTier) OffThreadPolling() bool { return false }
+func (t *ObjTier) HasPendingWork() bool   { return false }
+func (t *ObjTier) ServeExternal(Parent)   {}
+func (t *ObjTier) ReportDemand(Parent)    {}
+
+// OnNewRequest is on_new_request: the tier's region is registered at once (async_init off,
+// DeferredPrimaryRegionSetup, tiering/deferred_setup.py@3b3ffc97), so every request is admitted.
+func (t *ObjTier) OnNewRequest(*ReqContext) TierRequest {
+	return TierRequest{Policy: ChunkLevel, ReceivesStores: true}
+}
+
+var _ Tier = (*ObjTier)(nil)
 
 // ObjectName is the object key a key is stored under.
 func (t *ObjTier) ObjectName(k Key) string { return t.mapper.name(k) }
@@ -159,16 +167,20 @@ func (t *ObjTier) Lookup(k Key, c *ReqContext) Lookup {
 // transfer's later completion.
 func (t *ObjTier) RefuseNextSubmission() { t.refuse++ }
 
-// SubmitStore is submit_store (:296-302).
+// SubmitStore is submit_store (obj/manager.py:340-349@3b3ffc97): the job is kept for its lookup
+// invalidation and events.
 func (t *ObjTier) SubmitStore(j *TransferJob) {
-	if t.cfg.Events {
-		t.storeKeys[j.ID] = append([]Key(nil), j.Keys...)
-	}
+	t.storeKeys[j.ID] = append([]Key(nil), j.Keys...)
 	t.submit(j, true)
 }
 
-// SubmitLoad is submit_load (:304-309).
+// SubmitLoad is submit_load (obj/manager.py:351-366@3b3ffc97): the promotion materializes at once;
+// one that cannot, or that has no key to read, succeeds with no transfer.
 func (t *ObjTier) SubmitLoad(j *TransferJob) {
+	if !j.Materialize() || len(j.Keys) == 0 {
+		t.pending = append(t.pending, JobResult{ID: j.ID, Success: true})
+		return
+	}
 	t.loadKeys[j.ID] = append([]Key(nil), j.Keys...)
 	t.submit(j, false)
 }
@@ -245,12 +257,14 @@ func (t *ObjTier) poll() {
 			still = append(still, x)
 			continue
 		}
-		t.pending = append(t.pending, JobResult{ID: x.id, Success: x.ok})
+		// A completed transfer is timed by NIXL's telemetry (transfer_time, obj/manager.py:394-407@3b3ffc97);
+		// the port's time is zero, as the transfer's duration is the host's.
+		t.pending = append(t.pending, JobResult{ID: x.id, Success: x.ok, HasTransferTime: x.ok})
 	}
 	t.inflight = still
 }
 
-// FinishedJobs is get_finished_jobs (:375-404): the queued results (submission failures, then the
+// FinishedJobs is get_finished_jobs (obj/manager.py:438-472@3b3ffc97): the queued results (submission failures, then the
 // transfers that ended, in submission order). A successful store is reported as a BlockStored
 // event when events are on; a failed load marks all its keys a miss, since NIXL reports a
 // transfer as a whole.
@@ -259,10 +273,11 @@ func (t *ObjTier) FinishedJobs() []JobResult {
 	out := t.pending
 	t.pending = nil
 	for _, r := range out {
-		if t.cfg.Events {
-			keys, ok := t.storeKeys[r.ID]
-			delete(t.storeKeys, r.ID)
-			if ok && r.Success && len(keys) > 0 {
+		keys, ok := t.storeKeys[r.ID]
+		delete(t.storeKeys, r.ID)
+		if ok && r.Success {
+			t.lookup.markPresent(keys)
+			if t.cfg.Events && len(keys) > 0 {
 				t.events = append(t.events, Event{Keys: keys, Medium: MediumStorage, Locality: t.cfg.Locality})
 			}
 		}

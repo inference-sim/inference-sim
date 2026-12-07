@@ -24,6 +24,8 @@ type storeResult struct {
 type match struct {
 	local, remote []int
 	jobs          intSet
+	// keys are the matched keys (_MatchResult.keys, b3b07b1466 #70052).
+	keys []Key
 }
 
 type supply struct{ job, local int }
@@ -52,6 +54,7 @@ func (r *outRound) addStored(keys []Key, blockIDs []int, job int) match {
 		if remote, ok := r.demanded.pop(k); ok {
 			m.local = append(m.local, blockIDs[i])
 			m.remote = append(m.remote, remote)
+			m.keys = append(m.keys, k)
 		} else {
 			r.available.set(k, supply{job, blockIDs[i]})
 		}
@@ -73,6 +76,7 @@ func (r *outRound) addDemand(keys []Key, indexes []int) match {
 			m.local = append(m.local, s.local)
 			m.remote = append(m.remote, indexes[i])
 			m.jobs[s.job] = true
+			m.keys = append(m.keys, k)
 		} else {
 			r.demanded.set(k, indexes[i])
 		}
@@ -140,6 +144,16 @@ type p2pServer struct {
 	slowAborts          map[abortKey]bool
 	// peerFault is PollResult.peer_fault once reported; "" is None.
 	peerFault string
+	// demands are the keys a peer demanded, until reportDemand (_demands, server.py:298-299@3b3ffc97).
+	demands [][]Key
+}
+
+// reportDemand is report_demand (server.py:528-531@3b3ffc97).
+func (s *p2pServer) reportDemand(p Parent) {
+	for _, keys := range s.demands {
+		p.OnDemand(keys)
+	}
+	s.demands = nil
 }
 
 func (s *p2pServer) getOrCreate(id string) *serverReq {
@@ -183,6 +197,9 @@ func (s *p2pServer) addStoredBlocks(id string, keys []Key, blockIDs []int, job, 
 		rnd.lookupSupplied = true
 	}
 	m := rnd.addStored(keys, blockIDs, job)
+	if len(m.keys) > 0 {
+		s.demands = append(s.demands, m.keys)
+	}
 	if len(m.local) > 0 && rnd.demandReceived {
 		s.submitTransfer(id, m, rnd, round)
 	}
@@ -203,6 +220,9 @@ func (s *p2pServer) onFetch(id string, keys []Key, indexes []int, round int) err
 		st.outbound.set(round, req)
 	}
 	m := req.addDemand(keys, indexes)
+	if len(m.keys) > 0 {
+		s.demands = append(s.demands, m.keys)
+	}
 	if len(keys) == 0 {
 		// The terminal empty fetch closes the id: every round is drained without a TransferDone.
 		s.finishInboundLookups(id)
@@ -270,8 +290,8 @@ func (s *p2pServer) serveExternal(p Parent) {
 	}
 }
 
-// pollLookupKeys is _poll_lookup_keys (server.py:503-538): each unresolved key is looked up
-// through the parent, and the new hits are pinned in one store job.
+// pollLookupKeys is _poll_lookup_keys (server.py:533-575@3b3ffc97): each unresolved key is looked up
+// through the parent, and the new hits are claimed in one claim_hits.
 func (s *p2pServer) pollLookupKeys(lu *activeLookup, keys []Key, p Parent) {
 	var hits []Key
 	for _, k := range keys {
@@ -291,9 +311,22 @@ func (s *p2pServer) pollLookupKeys(lu *activeLookup, keys []Key, p Parent) {
 		}
 	}
 	if len(hits) > 0 {
-		// _pin_and_register_hits (server.py:601-626).
-		j := p.CreateStoreJob(hits, lu.ctx)
-		s.addStoredBlocks(lu.kvID, j.Keys, j.ChunkIDs, j.ID, lu.round, true)
+		// One claim_hits over the new hits (3fabb1fa52 #70760); _register_claim
+		// (server.py:621-643@3b3ffc97) parks the pinned keys as the lookup's round supply.
+		cl := p.ClaimHits(hits, lu.ctx, true)
+		if cl.Job != nil {
+			s.addStoredBlocks(lu.kvID, cl.Job.Keys, cl.Job.ChunkIDs, cl.Job.ID, lu.round, true)
+		}
+		// A HIT evicted before the claim could pin it is pending again.
+		for _, k := range cl.Pending {
+			delete(lu.resolved, k)
+			lu.pending.set(k, struct{}{})
+		}
+		// A key no tier holds, or that the primary cannot take back now, is not served.
+		for _, k := range append(append([]Key(nil), cl.Missing...), cl.Rejected...) {
+			lu.resolved[k] = false
+			lu.pending.pop(k)
+		}
 	}
 }
 

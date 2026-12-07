@@ -47,6 +47,9 @@ type P2PMsg struct {
 	RoundSeq     int
 	Hits         []bool
 	Success      bool
+	// fetchSeq identifies a fetch the client queued, as vLLM compares the message object
+	// (load.pending_fetch is msg, client.py:322-334@3b3ffc97); it does not travel.
+	fetchSeq int
 }
 
 // P2PConn is ControlConnection (control/base.py:55-113): a bidirectional channel to one peer.
