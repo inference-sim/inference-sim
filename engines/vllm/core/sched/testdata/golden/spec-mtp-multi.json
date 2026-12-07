@@ -17,9 +17,9 @@
   }
  },
  "provenance": {
-  "blis_vllm_commit": "75c60d4b4b3427f0f6955d86a182f7d524155f41",
-  "lockfile_sha256": "b506453042a0cc429fbcc68423217b73f3facb3894490cd7178930b4760a260b",
-  "mock_version": "gpu-mock/10+e852b1959401",
+  "blis_vllm_commit": "6a8db258e98acb1d8191df1c1d41429f00300e24",
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/15+e58bd69faafe",
   "mocks": [
    "vllm.v1.outputs.ModelRunnerOutput",
    "tests.v1.core.utils.create_scheduler",
@@ -31,7 +31,6 @@
    "spec-decode acceptance",
    "tests.v1.core.utils.VllmConfig",
    "tests.v1.core.utils.SchedulerConfig",
-   "vllm.config.vllm.HAS_TRITON",
    "KV event publisher",
    "tests.v1.core.utils.KVCacheConfig",
    "tests.v1.core.utils.CacheConfig",
@@ -39,7 +38,6 @@
    "vllm.v1.executor.abstract.Executor",
    "EngineCore construction",
    "vllm.platforms.cpu async override",
-   "use_v2_model_runner (CPU wheel without Triton)",
    "vllm.config.ParallelConfig.sync_dp_state",
    "DP coordinator stats transport",
    "DPLBAsyncMPClient construction",
@@ -53,44 +51,45 @@
    "nixl._api.nixl_agent (OBJ and UCX backends)",
    "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
    "time.monotonic",
-   "vLLM environment variables of a tiering sequence"
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
   ],
   "model": "facebook/opt-125m",
   "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
   "oracle_inputs": {
-   "oracle/mocks.json": "4126183cd3b79f9b0e65edf9bc83ea57ed622d27dcfed30c3e0da3fb283afa50",
-   "oracle/requirements.lock": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
-   "oracle/run_scheduler.py": "2ff07b88baf6950be94bb78bda03c5915cfe49ca06a58be0d8b1828101557b6a",
+   "oracle/mocks.json": "6cfbdd50a5b51e07e514075ee12a897572475c2769ebdaac6ed3c8a99d076e7e",
+   "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+   "oracle/run_scheduler.py": "258528dbe19346b92bee371784fcae5ddb96e86ce70b46f76e3638ff212d3dd0",
    "oracle/scenarios/spec-mtp-multi.json": "92221ab4f7989687dfffed870b0994bb467890c9f494a628e3662a46ad5c7515"
   },
   "platform": "linux-x86_64",
   "python": "3.12.16",
-  "requirements_lock_sha256": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
   "scenario_sha256": "92221ab4f7989687dfffed870b0994bb467890c9f494a628e3662a46ad5c7515",
   "seed": null,
   "tier": 2,
-  "vllm_commit": "4ba787ec9959e566d3b587a796dff07673324da5",
-  "vllm_distribution": "0.33.0+cpu",
-  "vllm_version": "0.33.0"
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
  },
  "steps": [
   {
    "blocks": {
     "m1": [
      [
-      "14db62ce42059421aa8d0026bc93c904566ce77486456436c377fb03e5f87b0700000000",
+      "b47af7b7149d80db5ba2396ae2e604b7152f98f41f6951bce8b625fd09a78e4700000000",
       1
      ],
      [
-      "4c93287fb04ef8e294bf93c1360524482224121a72915e0170398cb0a2b783fd00000000",
+      "dee1c1c1d7addb43a3befb8a95a6c922b4f39fdd8c635e7deb4ee6925f0cd9c000000000",
       1
      ],
      [
-      "c4c8edfdb591550255ae1d0f2deb526ecc3353c672d2998ef9571f57dac94c0300000000",
+      "bea85084224963ac510466cb1b21972c1e427813d325902c4dbc3aea0661b55600000000",
       1
      ],
      [
-      null,
+      "250ba86aa0f83b9e310b456017e10b4c14850f1fe7daec9e21e65ae1417f36da00000000",
       1
      ],
      [
@@ -117,31 +116,31 @@
    "blocks": {
     "m1": [
      [
-      "14db62ce42059421aa8d0026bc93c904566ce77486456436c377fb03e5f87b0700000000",
+      "b47af7b7149d80db5ba2396ae2e604b7152f98f41f6951bce8b625fd09a78e4700000000",
       1
      ],
      [
-      "4c93287fb04ef8e294bf93c1360524482224121a72915e0170398cb0a2b783fd00000000",
+      "dee1c1c1d7addb43a3befb8a95a6c922b4f39fdd8c635e7deb4ee6925f0cd9c000000000",
       1
      ],
      [
-      "c4c8edfdb591550255ae1d0f2deb526ecc3353c672d2998ef9571f57dac94c0300000000",
+      "bea85084224963ac510466cb1b21972c1e427813d325902c4dbc3aea0661b55600000000",
       1
      ],
      [
-      "338ac079447873b7e3d9c60e6e73318eae7ee2f53087a751116da1e9fd45f0f200000000",
+      "250ba86aa0f83b9e310b456017e10b4c14850f1fe7daec9e21e65ae1417f36da00000000",
       1
      ],
      [
-      "3b99c4d5089f325469320bd18c7c3c1ed279fe91f5a17cd1daa388e455661dab00000000",
+      "4e9876c194f614438d57a82056a5334efa1d503ecfec66713b0ea42d08d9da2300000000",
       1
      ],
      [
-      "bdc6ea4a9af868715e5fff22bc0cdd50efb53642fd77ed7faf268f0edbb0a76600000000",
+      "9eb5e47d6543b0ee1b8fa5c4c50dd087f1f7292e3a59d332b3ffb135c4b9033800000000",
       1
      ],
      [
-      "6bd799ddf2b266d17c56ebfd5996bc9e2c69e9228d7dcafaa291e46e5d7b90f300000000",
+      "54dd1e2dc8cc7fa04a04291395d0b4f7023449af231b35a0cbbe0ddc4d97b86800000000",
       1
      ],
      [
@@ -172,35 +171,35 @@
    "blocks": {
     "m1": [
      [
-      "14db62ce42059421aa8d0026bc93c904566ce77486456436c377fb03e5f87b0700000000",
+      "b47af7b7149d80db5ba2396ae2e604b7152f98f41f6951bce8b625fd09a78e4700000000",
       1
      ],
      [
-      "4c93287fb04ef8e294bf93c1360524482224121a72915e0170398cb0a2b783fd00000000",
+      "dee1c1c1d7addb43a3befb8a95a6c922b4f39fdd8c635e7deb4ee6925f0cd9c000000000",
       1
      ],
      [
-      "c4c8edfdb591550255ae1d0f2deb526ecc3353c672d2998ef9571f57dac94c0300000000",
+      "bea85084224963ac510466cb1b21972c1e427813d325902c4dbc3aea0661b55600000000",
       1
      ],
      [
-      "338ac079447873b7e3d9c60e6e73318eae7ee2f53087a751116da1e9fd45f0f200000000",
+      "250ba86aa0f83b9e310b456017e10b4c14850f1fe7daec9e21e65ae1417f36da00000000",
       1
      ],
      [
-      "3b99c4d5089f325469320bd18c7c3c1ed279fe91f5a17cd1daa388e455661dab00000000",
+      "4e9876c194f614438d57a82056a5334efa1d503ecfec66713b0ea42d08d9da2300000000",
       1
      ],
      [
-      "bdc6ea4a9af868715e5fff22bc0cdd50efb53642fd77ed7faf268f0edbb0a76600000000",
+      "9eb5e47d6543b0ee1b8fa5c4c50dd087f1f7292e3a59d332b3ffb135c4b9033800000000",
       1
      ],
      [
-      "6bd799ddf2b266d17c56ebfd5996bc9e2c69e9228d7dcafaa291e46e5d7b90f300000000",
+      "54dd1e2dc8cc7fa04a04291395d0b4f7023449af231b35a0cbbe0ddc4d97b86800000000",
       1
      ],
      [
-      "3c794ab55fb47cfef74882c66fe4afa938546394f44587c61217d06428d9c66800000000",
+      "feb0579e3805708d289c4da590eba2721f3fba89bff617fe474c040e622d981200000000",
       1
      ],
      [
@@ -234,39 +233,39 @@
    "blocks": {
     "m1": [
      [
-      "14db62ce42059421aa8d0026bc93c904566ce77486456436c377fb03e5f87b0700000000",
+      "b47af7b7149d80db5ba2396ae2e604b7152f98f41f6951bce8b625fd09a78e4700000000",
       2
      ],
      [
-      "4c93287fb04ef8e294bf93c1360524482224121a72915e0170398cb0a2b783fd00000000",
+      "dee1c1c1d7addb43a3befb8a95a6c922b4f39fdd8c635e7deb4ee6925f0cd9c000000000",
       2
      ],
      [
-      "c4c8edfdb591550255ae1d0f2deb526ecc3353c672d2998ef9571f57dac94c0300000000",
+      "bea85084224963ac510466cb1b21972c1e427813d325902c4dbc3aea0661b55600000000",
       2
      ],
      [
-      "338ac079447873b7e3d9c60e6e73318eae7ee2f53087a751116da1e9fd45f0f200000000",
+      "250ba86aa0f83b9e310b456017e10b4c14850f1fe7daec9e21e65ae1417f36da00000000",
       1
      ],
      [
-      "3b99c4d5089f325469320bd18c7c3c1ed279fe91f5a17cd1daa388e455661dab00000000",
+      "4e9876c194f614438d57a82056a5334efa1d503ecfec66713b0ea42d08d9da2300000000",
       1
      ],
      [
-      "bdc6ea4a9af868715e5fff22bc0cdd50efb53642fd77ed7faf268f0edbb0a76600000000",
+      "9eb5e47d6543b0ee1b8fa5c4c50dd087f1f7292e3a59d332b3ffb135c4b9033800000000",
       1
      ],
      [
-      "6bd799ddf2b266d17c56ebfd5996bc9e2c69e9228d7dcafaa291e46e5d7b90f300000000",
+      "54dd1e2dc8cc7fa04a04291395d0b4f7023449af231b35a0cbbe0ddc4d97b86800000000",
       1
      ],
      [
-      "3c794ab55fb47cfef74882c66fe4afa938546394f44587c61217d06428d9c66800000000",
+      "feb0579e3805708d289c4da590eba2721f3fba89bff617fe474c040e622d981200000000",
       1
      ],
      [
-      null,
+      "3de59e32e17ba1eb1e098baf3c55364ce27ffe6ed4648da3667c51834d3af89300000000",
       1
      ],
      [
@@ -280,23 +279,23 @@
     ],
     "m2": [
      [
-      "14db62ce42059421aa8d0026bc93c904566ce77486456436c377fb03e5f87b0700000000",
+      "b47af7b7149d80db5ba2396ae2e604b7152f98f41f6951bce8b625fd09a78e4700000000",
       2
      ],
      [
-      "4c93287fb04ef8e294bf93c1360524482224121a72915e0170398cb0a2b783fd00000000",
+      "dee1c1c1d7addb43a3befb8a95a6c922b4f39fdd8c635e7deb4ee6925f0cd9c000000000",
       2
      ],
      [
-      "c4c8edfdb591550255ae1d0f2deb526ecc3353c672d2998ef9571f57dac94c0300000000",
+      "bea85084224963ac510466cb1b21972c1e427813d325902c4dbc3aea0661b55600000000",
       2
      ],
      [
-      "b838a9fde1458efe7e602ce3b992ad106d5b9ba70cdda4e67bd1d66de02b79dc00000000",
+      "68e99a68ec3808c35ffe86433f6e4a1ae58182073c299d64f2279ad7583edb1100000000",
       1
      ],
      [
-      "1f1b8f4cf22bb409906cb76f3e604c37e6281becd317e231088a76a6bed94d1600000000",
+      "4b4489643f50b4fdf2ff917a8b7ae0f03e9aa428bce0c5643b60ae714d13f5d100000000",
       1
      ],
      [
@@ -332,27 +331,27 @@
    "blocks": {
     "m2": [
      [
-      "14db62ce42059421aa8d0026bc93c904566ce77486456436c377fb03e5f87b0700000000",
+      "b47af7b7149d80db5ba2396ae2e604b7152f98f41f6951bce8b625fd09a78e4700000000",
       1
      ],
      [
-      "4c93287fb04ef8e294bf93c1360524482224121a72915e0170398cb0a2b783fd00000000",
+      "dee1c1c1d7addb43a3befb8a95a6c922b4f39fdd8c635e7deb4ee6925f0cd9c000000000",
       1
      ],
      [
-      "c4c8edfdb591550255ae1d0f2deb526ecc3353c672d2998ef9571f57dac94c0300000000",
+      "bea85084224963ac510466cb1b21972c1e427813d325902c4dbc3aea0661b55600000000",
       1
      ],
      [
-      "b838a9fde1458efe7e602ce3b992ad106d5b9ba70cdda4e67bd1d66de02b79dc00000000",
+      "68e99a68ec3808c35ffe86433f6e4a1ae58182073c299d64f2279ad7583edb1100000000",
       1
      ],
      [
-      "1f1b8f4cf22bb409906cb76f3e604c37e6281becd317e231088a76a6bed94d1600000000",
+      "4b4489643f50b4fdf2ff917a8b7ae0f03e9aa428bce0c5643b60ae714d13f5d100000000",
       1
      ],
      [
-      null,
+      "990f3feb9abc83dfbbc6503dc78b7a0649125ef030fea9debe7bcf89d5ccf36e00000000",
       1
      ],
      [
@@ -366,11 +365,11 @@
     ],
     "m3": [
      [
-      "c57f0910c8e9c4c6881c779849547fb5de1a37f6b84f5cfc0ad3c8302b15f0a100000000",
+      "c95071dc623eb70916e9183ac3e44a403ad891f3ffd5781e6300153f90525b9600000000",
       1
      ],
      [
-      null,
+      "6d3929dfd7faa5013eb183eb2e1b7c90f91c57e4e885ade678e62176a692bbfe00000000",
       1
      ],
      [
@@ -406,31 +405,31 @@
    "blocks": {
     "m2": [
      [
-      "14db62ce42059421aa8d0026bc93c904566ce77486456436c377fb03e5f87b0700000000",
+      "b47af7b7149d80db5ba2396ae2e604b7152f98f41f6951bce8b625fd09a78e4700000000",
       1
      ],
      [
-      "4c93287fb04ef8e294bf93c1360524482224121a72915e0170398cb0a2b783fd00000000",
+      "dee1c1c1d7addb43a3befb8a95a6c922b4f39fdd8c635e7deb4ee6925f0cd9c000000000",
       1
      ],
      [
-      "c4c8edfdb591550255ae1d0f2deb526ecc3353c672d2998ef9571f57dac94c0300000000",
+      "bea85084224963ac510466cb1b21972c1e427813d325902c4dbc3aea0661b55600000000",
       1
      ],
      [
-      "b838a9fde1458efe7e602ce3b992ad106d5b9ba70cdda4e67bd1d66de02b79dc00000000",
+      "68e99a68ec3808c35ffe86433f6e4a1ae58182073c299d64f2279ad7583edb1100000000",
       1
      ],
      [
-      "1f1b8f4cf22bb409906cb76f3e604c37e6281becd317e231088a76a6bed94d1600000000",
+      "4b4489643f50b4fdf2ff917a8b7ae0f03e9aa428bce0c5643b60ae714d13f5d100000000",
       1
      ],
      [
-      "64124ff3a04a9d1dd04245fd831183d261dc33bd9f13deac5e61fe3f853e277000000000",
+      "990f3feb9abc83dfbbc6503dc78b7a0649125ef030fea9debe7bcf89d5ccf36e00000000",
       1
      ],
      [
-      null,
+      "969970b5a3c2901f077ceb4b6b61d2405a128055910d027336e64b6ea223332900000000",
       1
      ],
      [
@@ -440,19 +439,19 @@
     ],
     "m3": [
      [
-      "c57f0910c8e9c4c6881c779849547fb5de1a37f6b84f5cfc0ad3c8302b15f0a100000000",
+      "c95071dc623eb70916e9183ac3e44a403ad891f3ffd5781e6300153f90525b9600000000",
       1
      ],
      [
-      "a3d276bc887f4819e469ba0143ca89210c40bcd1fe21f0d01de816bcfccbe4d100000000",
+      "6d3929dfd7faa5013eb183eb2e1b7c90f91c57e4e885ade678e62176a692bbfe00000000",
       1
      ],
      [
-      "d769912500e3f84ccc97be896e218046d9c77fb46520b4192cee4d342fbfcc7c00000000",
+      "cdaeecbd8be23f1e1d01392fea9c7bda4fc788460b7dd38b420ccde76dca457900000000",
       1
      ],
      [
-      "806cffe58b76180ef77d0c035b7e724a83e05221080b5c12119fa14e3e737de200000000",
+      "c239ca228497612a0fde0a7f623b88940bf6f39413fb55d4e2de0f475d1bac3d00000000",
       1
      ],
      [
@@ -488,23 +487,23 @@
    "blocks": {
     "m3": [
      [
-      "c57f0910c8e9c4c6881c779849547fb5de1a37f6b84f5cfc0ad3c8302b15f0a100000000",
+      "c95071dc623eb70916e9183ac3e44a403ad891f3ffd5781e6300153f90525b9600000000",
       1
      ],
      [
-      "a3d276bc887f4819e469ba0143ca89210c40bcd1fe21f0d01de816bcfccbe4d100000000",
+      "6d3929dfd7faa5013eb183eb2e1b7c90f91c57e4e885ade678e62176a692bbfe00000000",
       1
      ],
      [
-      "d769912500e3f84ccc97be896e218046d9c77fb46520b4192cee4d342fbfcc7c00000000",
+      "cdaeecbd8be23f1e1d01392fea9c7bda4fc788460b7dd38b420ccde76dca457900000000",
       1
      ],
      [
-      "806cffe58b76180ef77d0c035b7e724a83e05221080b5c12119fa14e3e737de200000000",
+      "c239ca228497612a0fde0a7f623b88940bf6f39413fb55d4e2de0f475d1bac3d00000000",
       1
      ],
      [
-      null,
+      "8c7e13a2391183b9637d4d94d1dd040233f5185ee5e6d2810f48bebef8e537cd00000000",
       1
      ],
      [
@@ -542,23 +541,23 @@
    "blocks": {
     "m3": [
      [
-      "c57f0910c8e9c4c6881c779849547fb5de1a37f6b84f5cfc0ad3c8302b15f0a100000000",
+      "c95071dc623eb70916e9183ac3e44a403ad891f3ffd5781e6300153f90525b9600000000",
       1
      ],
      [
-      "a3d276bc887f4819e469ba0143ca89210c40bcd1fe21f0d01de816bcfccbe4d100000000",
+      "6d3929dfd7faa5013eb183eb2e1b7c90f91c57e4e885ade678e62176a692bbfe00000000",
       1
      ],
      [
-      "d769912500e3f84ccc97be896e218046d9c77fb46520b4192cee4d342fbfcc7c00000000",
+      "cdaeecbd8be23f1e1d01392fea9c7bda4fc788460b7dd38b420ccde76dca457900000000",
       1
      ],
      [
-      "806cffe58b76180ef77d0c035b7e724a83e05221080b5c12119fa14e3e737de200000000",
+      "c239ca228497612a0fde0a7f623b88940bf6f39413fb55d4e2de0f475d1bac3d00000000",
       1
      ],
      [
-      null,
+      "8c7e13a2391183b9637d4d94d1dd040233f5185ee5e6d2810f48bebef8e537cd00000000",
       1
      ],
      [

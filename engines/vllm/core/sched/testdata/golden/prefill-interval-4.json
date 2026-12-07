@@ -8,23 +8,23 @@
   "p1": {
    "output_tokens": 8,
    "reason": "stop",
-   "step": 15
+   "step": 9
   },
   "p2": {
    "output_tokens": 6,
    "reason": "stop",
-   "step": 17
+   "step": 15
   },
   "p3": {
    "output_tokens": 5,
    "reason": "stop",
-   "step": 20
+   "step": 15
   }
  },
  "provenance": {
-  "blis_vllm_commit": "75c60d4b4b3427f0f6955d86a182f7d524155f41",
-  "lockfile_sha256": "b506453042a0cc429fbcc68423217b73f3facb3894490cd7178930b4760a260b",
-  "mock_version": "gpu-mock/10+e852b1959401",
+  "blis_vllm_commit": "6a8db258e98acb1d8191df1c1d41429f00300e24",
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/15+e58bd69faafe",
   "mocks": [
    "vllm.v1.outputs.ModelRunnerOutput",
    "tests.v1.core.utils.create_scheduler",
@@ -36,7 +36,6 @@
    "spec-decode acceptance",
    "tests.v1.core.utils.VllmConfig",
    "tests.v1.core.utils.SchedulerConfig",
-   "vllm.config.vllm.HAS_TRITON",
    "KV event publisher",
    "tests.v1.core.utils.KVCacheConfig",
    "tests.v1.core.utils.CacheConfig",
@@ -44,7 +43,6 @@
    "vllm.v1.executor.abstract.Executor",
    "EngineCore construction",
    "vllm.platforms.cpu async override",
-   "use_v2_model_runner (CPU wheel without Triton)",
    "vllm.config.ParallelConfig.sync_dp_state",
    "DP coordinator stats transport",
    "DPLBAsyncMPClient construction",
@@ -58,25 +56,26 @@
    "nixl._api.nixl_agent (OBJ and UCX backends)",
    "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
    "time.monotonic",
-   "vLLM environment variables of a tiering sequence"
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
   ],
   "model": "facebook/opt-125m",
   "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
   "oracle_inputs": {
-   "oracle/mocks.json": "4126183cd3b79f9b0e65edf9bc83ea57ed622d27dcfed30c3e0da3fb283afa50",
-   "oracle/requirements.lock": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
-   "oracle/run_scheduler.py": "2ff07b88baf6950be94bb78bda03c5915cfe49ca06a58be0d8b1828101557b6a",
+   "oracle/mocks.json": "6cfbdd50a5b51e07e514075ee12a897572475c2769ebdaac6ed3c8a99d076e7e",
+   "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+   "oracle/run_scheduler.py": "258528dbe19346b92bee371784fcae5ddb96e86ce70b46f76e3638ff212d3dd0",
    "oracle/scenarios/prefill-interval-4.json": "ec74cd81b727ff91335ec201e60644f49a4a53aa935d8493038bed2eb0b7ac57"
   },
   "platform": "linux-x86_64",
   "python": "3.12.16",
-  "requirements_lock_sha256": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
   "scenario_sha256": "ec74cd81b727ff91335ec201e60644f49a4a53aa935d8493038bed2eb0b7ac57",
   "seed": null,
   "tier": 2,
-  "vllm_commit": "4ba787ec9959e566d3b587a796dff07673324da5",
-  "vllm_distribution": "0.33.0+cpu",
-  "vllm_version": "0.33.0"
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
  },
  "steps": [
   {
@@ -105,99 +104,6 @@
     "p0": 8
    },
    "step": 0
-  },
-  {
-   "blocks": {
-    "p0": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ]
-   },
-   "finished": [],
-   "free_blocks": 116,
-   "kv_usage": 0.025210084033613467,
-   "num_running": 1,
-   "num_waiting": 1,
-   "preempted": [],
-   "running": [
-    "p0"
-   ],
-   "scheduled": {
-    "p0": 1
-   },
-   "step": 1
-  },
-  {
-   "blocks": {
-    "p0": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ]
-   },
-   "finished": [],
-   "free_blocks": 116,
-   "kv_usage": 0.025210084033613467,
-   "num_running": 1,
-   "num_waiting": 1,
-   "preempted": [],
-   "running": [
-    "p0"
-   ],
-   "scheduled": {
-    "p0": 1
-   },
-   "step": 2
-  },
-  {
-   "blocks": {
-    "p0": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ]
-   },
-   "finished": [],
-   "free_blocks": 116,
-   "kv_usage": 0.025210084033613467,
-   "num_running": 1,
-   "num_waiting": 1,
-   "preempted": [],
-   "running": [
-    "p0"
-   ],
-   "scheduled": {
-    "p0": 1
-   },
-   "step": 3
   },
   {
    "blocks": {
@@ -248,6 +154,207 @@
     "p0": 1,
     "p1": 15
    },
+   "step": 1
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p1": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 108,
+   "kv_usage": 0.09243697478991597,
+   "num_running": 2,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "p0",
+    "p1"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p1": 15
+   },
+   "step": 2
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p1": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 108,
+   "kv_usage": 0.09243697478991597,
+   "num_running": 2,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "p0",
+    "p1"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p1": 1
+   },
+   "step": 3
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p1": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 108,
+   "kv_usage": 0.09243697478991597,
+   "num_running": 2,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "p0",
+    "p1"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p1": 1
+   },
    "step": 4
   },
   {
@@ -286,12 +393,32 @@
      [
       null,
       1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
      ]
     ]
    },
    "finished": [],
-   "free_blocks": 111,
-   "kv_usage": 0.0672268907563025,
+   "free_blocks": 106,
+   "kv_usage": 0.10924369747899154,
    "num_running": 2,
    "num_waiting": 0,
    "preempted": [],
@@ -300,7 +427,8 @@
     "p1"
    ],
    "scheduled": {
-    "p0": 1
+    "p0": 1,
+    "p1": 1
    },
    "step": 5
   },
@@ -340,12 +468,32 @@
      [
       null,
       1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
      ]
     ]
    },
    "finished": [],
-   "free_blocks": 111,
-   "kv_usage": 0.0672268907563025,
+   "free_blocks": 106,
+   "kv_usage": 0.10924369747899154,
    "num_running": 2,
    "num_waiting": 0,
    "preempted": [],
@@ -354,7 +502,8 @@
     "p1"
    ],
    "scheduled": {
-    "p0": 1
+    "p0": 1,
+    "p1": 1
    },
    "step": 6
   },
@@ -394,12 +543,32 @@
      [
       null,
       1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
      ]
     ]
    },
    "finished": [],
-   "free_blocks": 111,
-   "kv_usage": 0.0672268907563025,
+   "free_blocks": 106,
+   "kv_usage": 0.10924369747899154,
    "num_running": 2,
    "num_waiting": 0,
    "preempted": [],
@@ -408,7 +577,8 @@
     "p1"
    ],
    "scheduled": {
-    "p0": 1
+    "p0": 1,
+    "p1": 1
    },
    "step": 7
   },
@@ -464,12 +634,16 @@
      [
       null,
       1
+     ],
+     [
+      null,
+      1
      ]
     ]
    },
    "finished": [],
-   "free_blocks": 107,
-   "kv_usage": 0.10084033613445376,
+   "free_blocks": 106,
+   "kv_usage": 0.10924369747899154,
    "num_running": 2,
    "num_waiting": 0,
    "preempted": [],
@@ -479,7 +653,7 @@
    ],
    "scheduled": {
     "p0": 1,
-    "p1": 15
+    "p1": 1
    },
    "step": 8
   },
@@ -506,51 +680,18 @@
       null,
       1
      ]
-    ],
-    "p1": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
     ]
    },
-   "finished": [],
-   "free_blocks": 106,
-   "kv_usage": 0.10924369747899154,
-   "num_running": 2,
+   "finished": [
+    "p1"
+   ],
+   "free_blocks": 114,
+   "kv_usage": 0.04201680672268904,
+   "num_running": 1,
    "num_waiting": 0,
    "preempted": [],
    "running": [
-    "p0",
-    "p1"
+    "p0"
    ],
    "scheduled": {
     "p0": 1,
@@ -582,27 +723,7 @@
       1
      ]
     ],
-    "p1": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
+    "p2": [
      [
       null,
       1
@@ -618,141 +739,24 @@
     ]
    },
    "finished": [],
-   "free_blocks": 106,
-   "kv_usage": 0.10924369747899154,
+   "free_blocks": 111,
+   "kv_usage": 0.0672268907563025,
    "num_running": 2,
-   "num_waiting": 1,
+   "num_waiting": 0,
    "preempted": [],
    "running": [
     "p0",
-    "p1"
+    "p2"
    ],
    "scheduled": {
     "p0": 1,
-    "p1": 1
+    "p2": 10
    },
    "step": 10
   },
   {
    "blocks": {
     "p0": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ],
-    "p1": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ]
-   },
-   "finished": [],
-   "free_blocks": 105,
-   "kv_usage": 0.11764705882352944,
-   "num_running": 2,
-   "num_waiting": 2,
-   "preempted": [],
-   "running": [
-    "p0",
-    "p1"
-   ],
-   "scheduled": {
-    "p0": 1,
-    "p1": 1
-   },
-   "step": 11
-  },
-  {
-   "blocks": {
-    "p0": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ],
-    "p1": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
      [
       null,
       1
@@ -792,26 +796,107 @@
      [
       null,
       1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
      ]
     ]
    },
    "finished": [],
-   "free_blocks": 101,
-   "kv_usage": 0.1512605042016807,
-   "num_running": 4,
+   "free_blocks": 108,
+   "kv_usage": 0.09243697478991597,
+   "num_running": 3,
    "num_waiting": 0,
    "preempted": [],
    "running": [
     "p0",
-    "p1",
     "p2",
     "p3"
    ],
    "scheduled": {
     "p0": 1,
-    "p1": 1,
-    "p2": 10,
-    "p3": 4
+    "p2": 1,
+    "p3": 12
+   },
+   "step": 11
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p2": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p3": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "finished": [],
+   "free_blocks": 107,
+   "kv_usage": 0.10084033613445376,
+   "num_running": 3,
+   "num_waiting": 0,
+   "preempted": [],
+   "running": [
+    "p0",
+    "p2",
+    "p3"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p2": 1,
+    "p3": 1
    },
    "step": 12
   },
@@ -843,45 +928,11 @@
       1
      ]
     ],
-    "p1": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ],
     "p2": [
+     [
+      null,
+      1
+     ],
      [
       null,
       1
@@ -899,25 +950,36 @@
      [
       null,
       1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
      ]
     ]
    },
    "finished": [],
-   "free_blocks": 100,
-   "kv_usage": 0.15966386554621848,
-   "num_running": 4,
+   "free_blocks": 105,
+   "kv_usage": 0.11764705882352944,
+   "num_running": 3,
    "num_waiting": 0,
    "preempted": [],
    "running": [
     "p0",
-    "p1",
     "p2",
     "p3"
    ],
    "scheduled": {
     "p0": 1,
-    "p1": 1,
-    "p2": 1
+    "p2": 1,
+    "p3": 1
    },
    "step": 13
   },
@@ -949,45 +1011,11 @@
       1
      ]
     ],
-    "p1": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ],
     "p2": [
+     [
+      null,
+      1
+     ],
      [
       null,
       1
@@ -1005,237 +1033,44 @@
      [
       null,
       1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
      ]
     ]
    },
    "finished": [],
-   "free_blocks": 100,
-   "kv_usage": 0.15966386554621848,
-   "num_running": 4,
+   "free_blocks": 105,
+   "kv_usage": 0.11764705882352944,
+   "num_running": 3,
    "num_waiting": 0,
    "preempted": [],
    "running": [
     "p0",
-    "p1",
     "p2",
     "p3"
    ],
    "scheduled": {
     "p0": 1,
-    "p1": 1,
-    "p2": 1
+    "p2": 1,
+    "p3": 1
    },
    "step": 14
   },
   {
-   "blocks": {
-    "p2": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ],
-    "p3": [
-     [
-      null,
-      1
-     ]
-    ]
-   },
-   "finished": [
-    "p0",
-    "p1"
-   ],
-   "free_blocks": 114,
-   "kv_usage": 0.04201680672268904,
-   "num_running": 2,
-   "num_waiting": 0,
-   "preempted": [],
-   "running": [
-    "p2",
-    "p3"
-   ],
-   "scheduled": {
-    "p0": 1,
-    "p1": 1,
-    "p2": 1
-   },
-   "step": 15
-  },
-  {
-   "blocks": {
-    "p2": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ],
-    "p3": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ]
-   },
-   "finished": [],
-   "free_blocks": 112,
-   "kv_usage": 0.05882352941176472,
-   "num_running": 2,
-   "num_waiting": 0,
-   "preempted": [],
-   "running": [
-    "p2",
-    "p3"
-   ],
-   "scheduled": {
-    "p2": 1,
-    "p3": 8
-   },
-   "step": 16
-  },
-  {
-   "blocks": {
-    "p3": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ]
-   },
-   "finished": [
-    "p2"
-   ],
-   "free_blocks": 115,
-   "kv_usage": 0.03361344537815125,
-   "num_running": 1,
-   "num_waiting": 0,
-   "preempted": [],
-   "running": [
-    "p3"
-   ],
-   "scheduled": {
-    "p2": 1,
-    "p3": 1
-   },
-   "step": 17
-  },
-  {
-   "blocks": {
-    "p3": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ]
-   },
-   "finished": [],
-   "free_blocks": 115,
-   "kv_usage": 0.03361344537815125,
-   "num_running": 1,
-   "num_waiting": 0,
-   "preempted": [],
-   "running": [
-    "p3"
-   ],
-   "scheduled": {
-    "p3": 1
-   },
-   "step": 18
-  },
-  {
-   "blocks": {
-    "p3": [
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ],
-     [
-      null,
-      1
-     ]
-    ]
-   },
-   "finished": [],
-   "free_blocks": 115,
-   "kv_usage": 0.03361344537815125,
-   "num_running": 1,
-   "num_waiting": 0,
-   "preempted": [],
-   "running": [
-    "p3"
-   ],
-   "scheduled": {
-    "p3": 1
-   },
-   "step": 19
-  },
-  {
    "blocks": {},
    "finished": [
+    "p0",
+    "p2",
     "p3"
    ],
    "free_blocks": 119,
@@ -1245,9 +1080,11 @@
    "preempted": [],
    "running": [],
    "scheduled": {
+    "p0": 1,
+    "p2": 1,
     "p3": 1
    },
-   "step": 20
+   "step": 15
   }
  ]
 }
