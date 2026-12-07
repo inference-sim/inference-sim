@@ -552,7 +552,7 @@ func nonNilAny(m map[string]any) map[string]any {
 
 // TestDPNixlAgainstVLLM runs every data-parallel connector scenario (oracle/scenarios-dp-nixl)
 // through core.DP over one sched.Scheduler per rank with the NIXL scheduler installed, and compares
-// it, step by step and rank by rank, with the trace vLLM v0.32.0 produced with its real Scheduler
+// it, step by step and rank by rank, with the trace vLLM 3b3ffc97 produced with its real Scheduler
 // and NixlConnector scheduler side on every rank under its DP engine-core loop and load balancer
 // (oracle/run_dp.py, testdata/golden-dp-nixl/<name>.json): the routing, each rank's schedule,
 // transfers, KV and connector state, dummy batches, and the waves.
@@ -573,7 +573,7 @@ func TestDPNixlAgainstVLLM(t *testing.T) {
 			p.Provenance.ScenarioSHA256, p.Provenance.MockVersion = want.Provenance.ScenarioSHA256, want.Provenance.MockVersion
 			checkDPProvenance(t, path, p)
 			if d := dpnDivergence(want, runDPNixl(t, sc)); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 		})
 	}

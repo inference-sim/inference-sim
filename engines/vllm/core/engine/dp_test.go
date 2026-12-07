@@ -293,7 +293,7 @@ func checkDPProvenance(t *testing.T, scenarioPath string, tr dpTrace) {
 }
 
 // TestDPAgainstVLLM runs every DP scenario (oracle/scenarios-dp) through DP and compares it,
-// step by step and rank by rank, with the trace vLLM v0.32.0's own DP engine-core loop and
+// step by step and rank by rank, with the trace vLLM 3b3ffc97's own DP engine-core loop and
 // load balancer produced (testdata/golden-dp/<name>.json).
 func TestDPAgainstVLLM(t *testing.T) {
 	scenarios, err := filepath.Glob("../../oracle/scenarios-dp/*.json")
@@ -309,7 +309,7 @@ func TestDPAgainstVLLM(t *testing.T) {
 			readJSON(t, filepath.Join("testdata", "golden-dp", name+".json"), &want)
 			checkDPProvenance(t, path, want)
 			if d := dpDivergence(want, runDP(t, sc)); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 		})
 	}
@@ -369,7 +369,7 @@ func TestDPFuzzCorpusAgainstVLLM(t *testing.T) {
 		if d := dpDivergence(want, runDP(t, sc)); d != "" {
 			mismatches++
 			if mismatches <= 20 {
-				t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, d)
+				t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, d)
 			}
 		}
 	}
@@ -381,7 +381,7 @@ func TestDPFuzzCorpusAgainstVLLM(t *testing.T) {
 
 // TestDPAsyncAgainstVLLM runs every async DP scenario (oracle/scenarios-dp-async) through DP,
 // each rank running the AsyncScheduler and its batch queue, and compares it, step by step and
-// rank by rank, with the trace vLLM v0.32.0's DP engine-core loop produced with each rank's own
+// rank by rank, with the trace vLLM 3b3ffc97's DP engine-core loop produced with each rank's own
 // step_with_batch_queue (oracle/run_dp_async.py, testdata/golden-dp-async/<name>.json): the
 // routing, every rank's schedule, finishes, dummy batches and throttle, which steps applied an
 // output, each rank's queue length, and the waves.
@@ -402,7 +402,7 @@ func TestDPAsyncAgainstVLLM(t *testing.T) {
 			readJSON(t, filepath.Join("testdata", "golden-dp-async", name+".json"), &want)
 			checkDPProvenance(t, path, want)
 			if d := dpDivergence(want, runDP(t, sc)); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 		})
 	}

@@ -414,7 +414,7 @@ func readJSON(t *testing.T, path string, v any) {
 }
 
 // TestEngineCoreAgainstVLLM runs every tier-3 scenario (oracle/scenarios-t3) through Core
-// and compares it, batch by batch and step by step, with the trace vLLM v0.32.0's own
+// and compares it, batch by batch and step by step, with the trace vLLM 3b3ffc97's own
 // EngineCore.step_with_batch_queue produced (testdata/golden/<name>.json). The target is
 // zero mismatches.
 func TestEngineCoreAgainstVLLM(t *testing.T) {
@@ -435,7 +435,7 @@ func TestEngineCoreAgainstVLLM(t *testing.T) {
 				t.Fatalf("max_concurrent_batches: vLLM %d, blis-vllm %d", want.Provenance.Engine.MaxConcurrentBatches, q)
 			}
 			if d := earliestDivergence(want, got); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 		})
 	}
@@ -464,7 +464,7 @@ func TestEngineCoreFuzzCorpusAgainstVLLM(t *testing.T) {
 		if d := earliestDivergence(want, run(t, sc)); d != "" {
 			mismatches++
 			if mismatches <= 20 {
-				t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, d)
+				t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, d)
 			}
 		}
 	}
@@ -486,7 +486,7 @@ func TestScenarioFromEnv(t *testing.T) {
 	var want trace
 	readJSON(t, tp, &want)
 	if d := earliestDivergence(want, run(t, sc)); d != "" {
-		t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+		t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 	}
 }
 

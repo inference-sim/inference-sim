@@ -247,7 +247,7 @@ func (d *DP) EndStep(out []RankStep) {
 // per engine, its own exact in-flight count per engine (only the requests it routed) and its own
 // rotating scan start (core_client.py:1607-1640). The score scales a client's in-flight count by
 // the client count and the optimistic increment is the client count, because each client sees only
-// its share of the traffic (:1786, :1800@4ba787ec).
+// its share of the traffic (:1872, :1886@3b3ffc97).
 type LoadBalancer struct {
 	clients []*lbClient
 	// reqs is the client and engine each unfinished request was routed to.
