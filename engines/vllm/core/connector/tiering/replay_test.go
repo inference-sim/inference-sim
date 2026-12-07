@@ -6,9 +6,9 @@ package tiering_test
 
 import (
 	"crypto/sha256"
-	"fmt"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -96,6 +96,7 @@ func (t *recTier) Lookup(k tiering.Key, c *tiering.ReqContext) tiering.Lookup {
 	t.add("lookup", map[string]any{"key": hexKey(k)}, r.String())
 	return r
 }
+
 // SubmitStore and SubmitLoad record the job as the call is entered (PY_START), before the tier
 // materializes it.
 func (t *recTier) SubmitStore(j *tiering.TransferJob) {
