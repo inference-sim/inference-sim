@@ -53,8 +53,16 @@
       the T1 default-resolution tier
     runs: pull_request
     status: new
+  - repo: blis-sglang
+    check: >-
+      A contract test that the model facts the lowering hands the resolution hooks are SGLang's own
+      reading of each catalog checkpoint: the oracle's ModelConfig record where the oracle read it,
+      and the vendor config.json's quantization for every model the lowering accepts
+    runs: pull_request
+    status: ci
+    test: 'engines/sglang/lower: TestContract_EveryCheckpointSGLangReadLowersToSGLangsOwnFacts'
   review: null
-  status: new
+  status: partial
   target:
     status: ci
     milestone: 3
