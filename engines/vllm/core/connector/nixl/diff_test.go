@@ -163,7 +163,7 @@ func run(t *testing.T, sc scenario) trace {
 	var spec sched.Spec
 	if sp := c.Speculative; sp != nil {
 		spec = sched.ResolveSpec(sched.SpecOptions{Method: sp.Method, NumTokens: sp.NumTokens,
-			NextnPredictLayers: draftNextnLayers(t, sp.Draft)})
+			NextnPredictLayers: draftNextnLayers(t, sp.Draft), DraftModelType: draftModelType(t, sp.Draft)})
 	}
 	var layers []kv.Group
 	var packed []kv.Group
@@ -195,7 +195,7 @@ func run(t *testing.T, sc scenario) trace {
 		NumBlocks: c.NumBlocks, MaxModelLen: c.MaxModelLen, LongPrefillTokenThreshold: c.LongPrefillTokenThreshold,
 		EnableChunkedPrefill: chunked, Policy: sched.Policy(c.SchedulingPolicy), EnablePrefixCaching: caching,
 		ReserveFullSequence: true, Watermark: c.Watermark, Spec: spec, KVGroups: kvGroups(packed, layers, c.DisableHybridKVCacheManager),
-		Async: c.AsyncScheduling, DecodeStagger: pp, UseV2ModelRunner: v2, MaxConcurrentBatches: queue,
+		Async: c.AsyncScheduling, DecodeStagger: pp, UseV2ModelRunner: v2, MaxConcurrentBatches: queue, SkipIdleSteps: pp > 1, PipelineParallelSize: pp, PPMicrobatchMinTokens: 4096,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -980,4 +980,19 @@ func TestNIXLFuzzCorpusAgainstVLLM(t *testing.T) {
 		}
 	}
 	t.Logf("connector fuzz corpus: %d scenarios, %d mismatches", len(traces), mismatches)
+}
+
+// draftModelType is a drafter checkpoint's model_type (oracle/drafts/<name>), "" for none: a
+// minimax_m3_mtp drafter is single-module MTP whatever its module count
+// (use_multi_module_mtp, vllm/config/speculative.py:2132-2146@3b3ffc97).
+func draftModelType(t *testing.T, draft string) string {
+	t.Helper()
+	if draft == "" {
+		return ""
+	}
+	var c struct {
+		ModelType string `json:"model_type"`
+	}
+	readJSON(t, filepath.Join("..", "..", "..", "oracle", "drafts", draft, "config.json"), &c)
+	return c.ModelType
 }

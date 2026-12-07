@@ -22,12 +22,12 @@ func TestNgramResolvesNoLookaheadAndKeepsTheLastBlock(t *testing.T) {
 		t.Errorf("ngram K=3: %+v, want %+v", got, want)
 	}
 	for _, m := range []string{"ngram_gpu", "suffix"} {
-		if g := ResolveSpec(SpecOptions{Method: m, NumTokens: 3}); g.EagleBlockDrop || g.Lookahead != 0 || g.PrefillLookahead != 0 {
+		if g := ResolveSpec(SpecOptions{Method: m, NumTokens: 3}); g.HashLookahead != 0 || g.Lookahead != 0 || g.PrefillLookahead != 0 {
 			t.Errorf("%s resolves like an EAGLE-family method: %+v", m, g)
 		}
 	}
 	e := ResolveSpec(SpecOptions{Method: "eagle3", NumTokens: 3})
-	if !e.EagleBlockDrop || e.Lookahead != 3 || e.PrefillLookahead != 1 {
+	if e.HashLookahead != 1 || e.Lookahead != 3 || e.PrefillLookahead != 1 {
 		t.Errorf("eagle3 K=3: %+v; the pair above would pass for a table with no EAGLE rule", e)
 	}
 }

@@ -21,12 +21,13 @@ type Spec struct {
 	// PrefillLookahead is num_prefill_lookahead_tokens: prefill tokens past the computed
 	// range the drafter reads (vllm/config/vllm.py:643-665@5df63a72).
 	PrefillLookahead int
-	// EagleBlockDrop is use_eagle_block_drop (vllm/config/speculative.py:2147-2149@4ba787ec): the
-	// drafter's KV at a position depends on the next token, so the trailing prefix-cache block
-	// is volatile. It holds for eagle, eagle3 and mtp only (needs_eagle_block_drop, :2122-2129);
-	// dflash and dspark build that KV from the target's hidden state alone. The scheduler turns
-	// it off when the block hashes cover the lookahead instead (HashLookahead).
-	EagleBlockDrop bool
+	// HashLookahead is the speculator config's num_hash_lookahead_tokens
+	// (vllm/v1/worker/gpu/spec_decode/speculator_config.py:158-164@3b3ffc97): the next tokens the
+	// drafter's own KV at a position depends on, which prefix-cache block hashes must cover. It is
+	// num_prefill_lookahead_tokens for eagle, eagle3 and mtp (draft_kv_depends_on_lookahead,
+	// spec_decode/eagle/config.py:43-44@3b3ffc97) and 0 for the rest; dflash and dspark build that KV
+	// from the target's hidden state alone. vLLM 3b3ffc97 has no EAGLE block drop (7fb48d1567).
+	HashLookahead int
 	// DraftQueryPass is use_dflash() or use_dspark() (vllm/config/speculative.py@4ba787ec): the
 	// drafter runs a pass of num_lookahead_tokens query rows a request inside
 	// max_num_batched_tokens, which caps max_num_active_seqs (VllmConfig._set_max_num_scheduled_tokens,
@@ -54,8 +55,6 @@ type SpecOptions struct {
 	// SampleFromAnchor is a DSpark drafter's sample_from_anchor; nil means true, vLLM's
 	// default (vllm/config/vllm.py:639-641@4ba787ec).
 	SampleFromAnchor *bool
-	// DisableEagleBlockDrop is disable_eagle_block_drop.
-	DisableEagleBlockDrop bool
 }
 
 // ResolveSpec derives the scheduler's speculative-decoding numbers exactly as vLLM's
@@ -69,9 +68,7 @@ func ResolveSpec(o SpecOptions) Spec {
 		o.Method == "dflash" || o.Method == "dspark" // use_eagle, speculative.py:1944-1948
 	draftModel := o.Method == "draft_model" // uses_draft_model, :1963-1964
 	parallel := o.ParallelDrafting || o.Method == "dflash" || o.Method == "dspark"
-	needsDrop := useEagle && o.Method != "dflash" && o.Method != "dspark" // needs_eagle_block_drop
-	s := Spec{NumTokens: k, EagleBlockDrop: needsDrop && !o.DisableEagleBlockDrop,
-		DraftQueryPass: o.Method == "dflash" || o.Method == "dspark"}
+	s := Spec{NumTokens: k, DraftQueryPass: o.Method == "dflash" || o.Method == "dspark"}
 
 	// max_num_new_slots_for_drafting (vllm/config/speculative.py:2058-2097@4ba787ec). DFlash and
 	// DSpark draft in a separate query pass and take no slots; v0.32.0 gave them K and K-1.
@@ -104,6 +101,11 @@ func ResolveSpec(o SpecOptions) Spec {
 		// (vllm/v1/worker/gpu/spec_decode/multi_module_mtp/config.py:15-20@3b3ffc97).
 		if o.Method == "mtp" && min(max(o.NextnPredictLayers, 1), k) > 1 && o.DraftModelType != "minimax_m3_mtp" {
 			s.PrefillLookahead = k
+		}
+		// num_hash_lookahead_tokens (speculator_config.py:158-164@3b3ffc97): EagleSpeculatorConfig
+		// and its subclasses (eagle3, mtp, multi-module mtp) set draft_kv_depends_on_lookahead.
+		if o.Method != "dflash" && o.Method != "dspark" {
+			s.HashLookahead = s.PrefillLookahead
 		}
 	}
 	return s

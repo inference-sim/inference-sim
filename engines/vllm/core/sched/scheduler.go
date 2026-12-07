@@ -49,9 +49,9 @@ type Config struct {
 	NumBlocks                 int // the fixed KV capacity
 	EnablePrefixCaching       bool
 	// KVTransfer is whether the engine has a kv_transfer_config, a KV connector or offload that
-	// SetConnector will install. It keeps the block hashes legacy (num_hash_lookahead_tokens is
-	// 0 with a KV connector, vllm/config/vllm.py:688-690@4ba787ec), which is why it is known at
-	// construction: the hashes and the block drop are fixed before the first request.
+	// SetConnector will install. With one the block hashes cover the drafter's lookahead even with
+	// prefix caching off (num_hash_lookahead_tokens, vllm/config/vllm.py:757-766@3b3ffc97), which is
+	// why it is known at construction: the hashes are fixed before the first request.
 	KVTransfer bool
 	Watermark  float64
 	// ReserveFullSequence is scheduler_reserve_full_isl (vllm/config/scheduler.py:190,
@@ -86,6 +86,16 @@ type Config struct {
 	// many steps (next_decode_eligible_step, :52-58; scheduler.py:680-684).
 	DecodeStagger    int
 	UseV2ModelRunner bool
+	// SkipIdleSteps is skip_idle_steps (scheduler.py:420-426@3b3ffc97): pipeline_parallel_size > 1
+	// with data_parallel_size 1 (DP's busy loop runs a dummy batch on idle steps). An empty step no
+	// request needs then blocks ShouldSchedule until a step with tokens, that step's output or a new
+	// request (249e652909).
+	SkipIdleSteps bool
+	// PipelineParallelSize is pipeline_parallel_size; 0 means 1.
+	PipelineParallelSize int
+	// PPMicrobatchMinTokens is pp_microbatch_min_tokens (vllm/config/scheduler.py:118-121@3b3ffc97,
+	// default 4096; 0 disables): with PP the floor of a step's prefill microbatch (ppMicrobatchCap).
+	PPMicrobatchMinTokens int
 }
 
 // Status is RequestStatus (vllm/v1/request.py:370).
@@ -136,6 +146,8 @@ type Request struct {
 	hashes      []kv.BlockHash
 	root        kv.BlockHash // the chain's NONE_HASH under Keys.Seed, set with the first hash
 	numInFlight int
+	// prefillProbe is the waiting-prefill estimator's memo of this request's prefix-cache probe.
+	prefillProbe prefillProbe
 	// sharedPrefixBoundary is request.shared_prefix_boundary (vllm/v1/request.py:223@3b3ffc97):
 	// where a Mamba group's cached prefix stops short of another group's, set by the prefix
 	// lookup of a fresh admission and read by the aligned split.
@@ -249,6 +261,9 @@ type Output struct {
 	// on its batch (engine.Batch.SkipDrafts), a DPGroup ANDed across its ranks, and the cost model
 	// prices the step without the passes that propose.
 	SkipDrafts bool
+	// Step is schedule()'s current_step for this output: the output's identity, which
+	// update_from_output compares with the idle step (scheduler.py:2541-2545@3b3ffc97).
+	Step int
 }
 
 // Finished is one request update_from_output finished.
@@ -288,6 +303,11 @@ type Scheduler struct {
 	inflight map[*Request]bool
 	// currentStep is schedule()'s current_step (scheduler.py:366, :592).
 	currentStep int
+	// ppCap is pp_microbatch_cap (scheduler.py:466-468@3b3ffc97), nil when off.
+	ppCap *ppMicrobatchCap
+	// idleStep is _idle_step (scheduler.py:426@3b3ffc97): the Step of the in-flight empty output
+	// no request needs, 0 for none; it blocks ShouldSchedule.
+	idleStep int
 	// finishedPending is finished_req_ids: requests finished since the last schedule(),
 	// which keep has_requests() true until schedule() hands them to the runner
 	// (interface.py:199-202; scheduler.py:1649-1652, 2813-2815).
@@ -351,31 +371,19 @@ func New(cfg Config) (*Scheduler, error) {
 		}
 	}
 	wm := int(cfg.Watermark * float64(cfg.NumBlocks))
-	// num_hash_lookahead_tokens (vllm/config/vllm.py:678-692@4ba787ec): with the EAGLE block drop
-	// called for, prefix caching on and no KV connector, each block's hash covers the
-	// num_prefill_lookahead_tokens tokens after it, and the scheduler then turns the drop off
-	// (Scheduler.__init__, vllm/v1/core/sched/scheduler.py:275-280@3b3ffc97): the trailing block
-	// is safe to reuse once its hash covers what the drafter reads past it.
-	//
-	// Known deviation from the pinned vLLM (3b3ffc97): it removed the EAGLE block drop and hashes
-	// the lookahead on every path, kv_transfer_config included (vllm/config/vllm.py:757-766@3b3ffc97,
-	// vllm/v1/worker/gpu/spec_decode/speculator_config.py:159-164@3b3ffc97). This port keeps the drop beside
-	// a connector, so with an MTP or EAGLE drafter and an offload tier every request loads the shared
-	// prefix's last block from the tier, and the connector holds each
-	// request behind the previous one's load of that same chunk (_chunks_being_loaded,
-	// offloading/scheduler.py:795-815@3b3ffc97): the scheduling delay of such a run is multiplied. With the
-	// drop off in this port the delay returns to the no-tier value. Closing it is the port of that
-	// removal through the scheduler, the KV manager, the offload connector's drafter group and
-	// their vLLM oracle scenarios, not a local change.
+	// num_hash_lookahead_tokens (VllmConfig._resolve_num_hash_lookahead_tokens,
+	// vllm/config/vllm.py:757-766@3b3ffc97): each block's hash covers the drafter's lookahead
+	// tokens after it when prefix caching is on or a KV connector is configured. Every connector
+	// BLIS models takes lookahead block hashes (KVConnectorBase_V1.supports_lookahead_block_hashes,
+	// kv_connector/v1/base.py:209-215@3b3ffc97; 75be138428). vLLM has no EAGLE block drop (7fb48d1567).
 	lookahead := 0
-	if cfg.Spec.EagleBlockDrop && cfg.EnablePrefixCaching && !cfg.KVTransfer {
-		lookahead = cfg.Spec.PrefillLookahead
+	if cfg.EnablePrefixCaching || cfg.KVTransfer {
+		lookahead = cfg.Spec.HashLookahead
 	}
-	drop := cfg.Spec.EagleBlockDrop && lookahead == 0
 	s := &Scheduler{
 		cfg: cfg, hashLookahead: lookahead,
 		KV: kv.NewManagerWith(cfg.NumBlocks, cfg.BlockSize, cfg.MaxModelLen, cfg.EnablePrefixCaching, wm,
-			kv.Options{RetentionInterval: cfg.RetentionInterval, PrefixMatchUnit: cfg.PrefixMatchUnit, EagleBlockDrop: drop, PrefillLookahead: cfg.Spec.PrefillLookahead, HashLookahead: lookahead,
+			kv.Options{RetentionInterval: cfg.RetentionInterval, PrefixMatchUnit: cfg.PrefixMatchUnit, PrefillLookahead: cfg.Spec.PrefillLookahead, HashLookahead: lookahead,
 				Groups: cfg.KVGroups, DCP: cfg.DCP, MaxInFlightTokens: max(cfg.MaxConcurrentBatches, 1) * cfg.MaxNumBatchedTokens}),
 		requests: map[string]*Request{},
 		waiting:  queue{priority: cfg.Policy == Priority},
@@ -387,6 +395,7 @@ func New(cfg Config) (*Scheduler, error) {
 		BlockSize: cfg.BlockSize, HashBlockSize: s.KV.HashBlockSize(), MaxNumScheduledTokens: s.maxScheduled(),
 		LongPrefillTokenThreshold: cfg.LongPrefillTokenThreshold, HashLookahead: lookahead,
 		PartialHashHits: s.KV.EnablePartialHashHits()})
+	s.ppCap = newPPMicrobatchCap(cfg, s.mamba.Needed())
 	if cfg.KVEvents {
 		s.KV.Pool.EnableEvents()
 	}
@@ -406,6 +415,7 @@ func (s *Scheduler) TakeKVEvents() []kv.Event { return s.KV.Pool.TakeEvents() }
 
 // Add is add_request.
 func (s *Scheduler) Add(r *Request) error {
+	s.idleStep = 0 // add_request (scheduler.py:3367@3b3ffc97)
 	if _, dup := s.requests[r.ID]; dup {
 		return fmt.Errorf("sched: request %s added twice", r.ID)
 	}
@@ -436,10 +446,10 @@ func (s *Scheduler) Add(r *Request) error {
 // drafter. The rest is refused, citing connectorCapabilityIssue or connectorGroupIssue
 // (docs/feature-matrix.md, "KV connectors and offload").
 func (s *Scheduler) SetConnector(c Connector, conf ConnectorConfig) error {
-	if s.hashLookahead > 0 {
-		// The hashes and the block drop were fixed for an engine with no kv_transfer_config;
-		// with one, vLLM keeps the legacy hashes and the drop (Config.KVTransfer).
-		return fmt.Errorf("sched: a KV connector on a scheduler built with lookahead block hashes; set Config.KVTransfer")
+	if !s.cfg.KVTransfer && s.cfg.Spec.HashLookahead > 0 {
+		// The block hashes were fixed for an engine with no kv_transfer_config; with one they cover
+		// the drafter's lookahead even with prefix caching off (vllm/config/vllm.py:757-766@3b3ffc97).
+		return fmt.Errorf("sched: a KV connector on a scheduler built for no kv_transfer_config; set Config.KVTransfer")
 	}
 	var caps Capabilities
 	if cc, ok := c.(ConnectorCapabilities); ok {
@@ -645,6 +655,9 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	}
 	out := Output{Scheduled: make(map[string]int, len(s.running)), PrefixHit: map[string]int{}, SpecDecode: map[string][]int64{}}
 	tokenBudget := s.maxScheduled()
+	if s.ppCap != nil && tokenBudget > 0 {
+		tokenBudget = s.ppCap.apply(s, tokenBudget) // scheduler.py:777-778@3b3ffc97
+	}
 	inputBudget := s.cfg.MaxNumBatchedTokens
 	draftSlots := s.cfg.Spec.DraftSlots
 	k := s.cfg.Spec.NumTokens
@@ -678,7 +691,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 		if inputBudget <= draftSlots {
 			break
 		}
-		if r.Placeholders > 0 && r.NumComputed+2-r.Placeholders >= len(r.Prompt)+r.MaxTokens {
+		if r.needsNoMoreSteps() {
 			// Async: the step in flight already reaches max_tokens (:664-677).
 			reqIndex++
 			continue
@@ -1072,8 +1085,35 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			delete(s.inflight, r)
 		}
 	}
+	out.Step = s.currentStep
+	// An empty step that no running request's decode cadence needs is the idle step
+	// (scheduler.py:1934-1940@3b3ffc97).
+	if s.cfg.SkipIdleSteps && len(out.Scheduled) == 0 && !s.hasDecodeAwaitingCadence() {
+		s.idleStep = out.Step
+	}
 	return out
 }
+
+// needsNoMoreSteps is _needs_no_more_steps (scheduler.py:3637-3647@3b3ffc97): under async
+// scheduling, the steps in flight already reach max_tokens even if every draft is rejected.
+func (r *Request) needsNoMoreSteps() bool {
+	return r.Placeholders > 0 && r.NumComputed+2-r.Placeholders >= len(r.Prompt)+r.MaxTokens
+}
+
+// hasDecodeAwaitingCadence is _has_decode_awaiting_cadence (scheduler.py:3649-3655@3b3ffc97): a
+// running request still needs a decode but waits for its next_decode_eligible_step.
+func (s *Scheduler) hasDecodeAwaitingCadence() bool {
+	for _, r := range s.running {
+		if s.currentStep < r.nextDecodeStep && !r.needsNoMoreSteps() {
+			return true
+		}
+	}
+	return false
+}
+
+// ShouldSchedule is should_schedule (scheduler.py:3657-3658@3b3ffc97): whether the engine
+// schedules another step now rather than wait for one in flight.
+func (s *Scheduler) ShouldSchedule() bool { return s.idleStep == 0 && s.HasRequests() }
 
 // draftsUnused is Scheduler._drafts_unused (vllm/v1/core/sched/scheduler.py:502-544@4ba787ec):
 // whether the drafts proposed for r after a step that runs numNew tokens from computed are sure
@@ -1204,6 +1244,10 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 	var stopped []*Request
 	var skip map[string]bool
 	var fail []string
+	// A step with tokens can make schedule() produce work again (scheduler.py:2541-2545@3b3ffc97).
+	if len(out.Scheduled) > 0 || (out.Step != 0 && out.Step == s.idleStep) {
+		s.idleStep = 0
+	}
 	// Every GPU write this and earlier steps enqueued has completed: deferred blocks whose fence
 	// has passed go back to the pool (:2044-2048).
 	if s.deferBlockFree && len(out.Scheduled) > 0 {

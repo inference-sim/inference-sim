@@ -120,3 +120,37 @@ func TestMaxNumBlocksPerReq(t *testing.T) {
 		t.Error("an attention group has no Mamba block-table width")
 	}
 }
+
+// decode_hold (MambaManager.max_allocated_blocks_per_request, single_type_kv_cache_manager.py:
+// 1893-1914@3b3ffc97; 8e7295ed44): with prefix caching and retention interval 0, a Mamba group
+// whose block is finer than the attention block x DCP holds one block more for its decode state;
+// at equal blocks, with dense retention (None), or without prefix caching it holds none.
+func TestMambaDecodeHoldTakesABlockWhenTheGridIsCoarser(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		mamba int
+		l     RequestLimits
+		want  int
+	}{
+		{"equal blocks", 16, RequestLimits{AttnBlockSize: 16}, 0},
+		{"mamba below attention", 8, RequestLimits{AttnBlockSize: 16}, 1},
+		{"dcp coarsens attention", 16, RequestLimits{AttnBlockSize: 16, DCP: 2}, 1},
+		{"dense retention", 8, RequestLimits{AttnBlockSize: 16, DenseRetention: true}, 0},
+	} {
+		if got := MambaDecodeHold(c.mamba, c.l); got != c.want {
+			t.Errorf("%s: decode_hold %d, want %d", c.name, got, c.want)
+		}
+	}
+	// Through the start-up count: the three align-mode Mamba groups at 8-token blocks beside
+	// 16-token attention take 2 + 1 + 1 + 1 = 5 pages each, 63 + 3 x 5 = 78.
+	layers := startupLayers("align")
+	for i := range layers {
+		if layers[i].Spec == LayerMamba {
+			layers[i].BlockSize = 8
+		}
+	}
+	got, err := MaxRequestBlocks(layers, GroupOptions{}, hybridBlock, RequestLimits{MaxModelLen: 1000})
+	if err != nil || got != 78 {
+		t.Errorf("MaxRequestBlocks = %d (%v), want 78", got, err)
+	}
+}
