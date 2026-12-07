@@ -272,7 +272,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		// At most MINIMAX_QK_NORM_MAX_TOKEN_NUM (2048) tokens vLLM runs the reduction and the norm in one
 		// fused kernel, the Lamport all-reduce minimax_allreduce_rms_qk where it is built, else AITER's
 		// custom_fused_qknorm_ar on ROCm (minimax_qk_norm_fusion,
-		// model_executor/layers/minimax_rms_norm/rms_norm_tp.py:23, 209-252@0fda86a); otherwise the
+		// model_executor/layers/minimax_rms_norm/rms_norm_tp.py:23, 209-252@3b3ffc97); otherwise the
 		// variance kernel, the all-reduce and the apply kernel run apart (:153-206).
 		note("qk_norm_allreduce_fusion", "fused at most 2048 tokens",
 			"at most 2048 tokens a step, vLLM runs the QK norm's variance all-reduce and the norm in one fused kernel; "+
@@ -875,8 +875,8 @@ func lowerEngram(in Input, pool deployment.Pool, eng vllmsettings.Settings, lay 
 // where the lowering knows it: block-FP8 experts on an SM90 part. vLLM v0.33.0 orders the FP8
 // MoE backends and, for 128-block FP8 weights on SM90, moves Triton to the front at
 // expert-parallel width 1 and FlashInfer's CUTLASS experts above it
-// (model_executor/layers/fused_moe/oracle/fp8.py:79-130@4ba787ec); a stated moe_backend is
-// taken as stated (:274-282). A stated backend outside those two is named by its own word, and
+// (model_executor/layers/fused_moe/oracle/fp8.py:85-136@3b3ffc97); a stated moe_backend is
+// taken as stated (:274-282@4ba787ec). A stated backend outside those two is named by its own word, and
 // the cost model prices it by weight format and records that. Any other format or part states
 // none.
 func expertsKernel(g *model.Graph, c *lowerContext, stated string) (plan.KernelImpl, error) {
@@ -1112,7 +1112,7 @@ func dispatchKernel(backend string) plan.KernelImpl {
 	switch backend {
 	case "", "naive", "allgather_reducescatter", "passthrough":
 		// passthrough runs no framework all-to-all: the MoE backend dispatches and combines
-		// itself (vllm/config/parallel.py:357-359@0fda86a3).
+		// itself (vllm/config/parallel.py:365-367@3b3ffc97).
 		return plan.KernelImpl{}
 	case "deepep_high_throughput":
 		return plan.DispatchDeepEPHighThroughput

@@ -68,7 +68,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		if arch := architectureOf(in.Model); arch != "" {
 			if kv := in.Rules.ResolveCacheDType(arch, fam, max(in.Deployment.Pools[in.PoolIndex].Parallel.TP, 1), "auto"); kv != "auto" {
 				r.engine.CacheDType = kv
-				r.sources["cache_dtype"] = "vllm/model_executor/models/config.py:43-55@5df63a72 changes an unstated cache dtype to " + kv +
+				r.sources["cache_dtype"] = "vllm/model_executor/models/config.py:190-202@3b3ffc97 changes an unstated cache dtype to " + kv +
 					" for " + arch + " on compute capability " + strconv.Itoa(fam) + ".x (rules pack CacheDTypeResolutions)"
 			}
 		}
@@ -100,7 +100,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		BatchedDPMoE: (backend == "deepep_low_latency" || backend == "nixl_ep" || backend == "alltoall_batched") &&
 			pool.Parallel.EnableExpertParallel && pool.Parallel.DP > 1,
 		// The deployment schema has no performance_mode, so it is vLLM's default, balanced
-		// (vllm/config/vllm.py:433@5df63a72).
+		// (vllm/config/vllm.py:547@3b3ffc97).
 		ThroughputMode: false,
 		// The stated enable_chunked_prefill, else vLLM's default, on (core/vllm ResolveChunkedPrefill).
 		ChunkedPrefill: vllm.ResolveChunkedPrefill(e.EnableChunkedPrefill),
@@ -113,7 +113,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 	if hasRecurrent(in.Model) {
 		// A model with recurrent layers is a hybrid (or attention-free) model: the platform aligns
 		// its block size to the Mamba page instead of reading it from the attention backends
-		// (Platform.update_block_size_for_backend, vllm/platforms/interface.py:750-794@5df63a72), and
+		// (Platform.update_block_size_for_backend, vllm/platforms/interface.py:797-841@3b3ffc97), and
 		// the recurrent layers' spec is built with that block size.
 		fam, _ := in.Chip.CapabilityMajor()
 		window, _ := e.MaxModelLen.Stated()

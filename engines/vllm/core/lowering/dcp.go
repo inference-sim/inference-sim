@@ -17,7 +17,7 @@ import (
 )
 
 // The decode-context-parallel combine backends the engine release accepts: its DCPCommBackend
-// literal (vllm/config/parallel.py:48@0fda86a35419). Each launches a different set of collectives
+// literal (vllm/config/parallel.py:48@3b3ffc97). Each launches a different set of collectives
 // per decode layer; see dcpDecodeCollectives.
 const (
 	// DCPAllGatherReduceScatter is the engine default: a log-sum-exp all-gather, then an
@@ -64,7 +64,7 @@ type decodeContextInput struct {
 }
 
 // dcpModelDefaults is what a model's configuration hook passes to ParallelConfig.set_dcp_defaults
-// before the stock call (vllm/config/vllm.py:1620-1626@0fda86a35419), by the architecture the
+// before the stock call (vllm/config/vllm.py:1724-1730@3b3ffc97), by the architecture the
 // engine serves the checkpoint with (MODELS_CONFIG_MAP, vllm/model_executor/models/config.py): the
 // hooks and what they pass are listed by oracle/dcp/oracle.py, whose answers
 // (core/lowering/testdata/vllm_dcp.json) this table is held to.
@@ -133,7 +133,7 @@ func resolveDecodeContext(in decodeContextInput) (DecodeContext, []plan.Override
 	// Where PCP with DCP runs at all (the DSA layers that opt in; New refuses the rest), the
 	// combine is an all-gather and an all-reduce, and the engine refuses the all-to-all
 	// there outright: "MRV2 PCP + DCP requires dcp_comm_backend='ag_rs'"
-	// (vllm/v1/worker/gpu/pcp_manager.py:211-216@0fda86a35419).
+	// (vllm/v1/worker/gpu/pcp_manager.py:217-222@3b3ffc97).
 	if pcp > 1 && out.CommBackend == DCPAllToAll {
 		return DecodeContext{}, nil, fmt.Errorf(
 			"dcp_comm_backend a2a with pcp %d: the engine requires ag_rs when prefill- "+
@@ -183,7 +183,7 @@ func resolveDecodeContext(in decodeContextInput) (DecodeContext, []plan.Override
 		}
 	}
 	// The size must then fit the block: no larger, and dividing it, with or without a connector
-	// (VllmConfig.validate_block_size, vllm/config/vllm.py:3706-3724@0fda86a35419, which runs after
+	// (VllmConfig.validate_block_size, vllm/config/vllm.py:3842-3860@3b3ffc97, which runs after
 	// the resolution above).
 	if fits := out.Interleave <= in.blockSize && in.blockSize%out.Interleave == 0; !fits {
 		switch {

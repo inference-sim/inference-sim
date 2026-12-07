@@ -9,7 +9,7 @@ import (
 
 // The bounds vLLM v0.33.0 compares a step's tokens with before it splits Muse Spark's MoE
 // pooler and unpooler: _SHARDED_PROJECTION_MAX_TOKENS and _MULTI_NODE_SHARDED_UNPOOLER_MIN_TOKENS
-// (vllm/models/muse_spark/nvidia/model.py:173, :178@0fda86a3).
+// (vllm/models/muse_spark/nvidia/model.py:173, :178@3b3ffc97).
 const (
 	museShardedProjectionMaxTokens  units.Tokens = 256
 	museMultiNodeShardedUnpoolerMin units.Tokens = 32

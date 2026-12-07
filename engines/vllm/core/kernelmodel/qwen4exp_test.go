@@ -229,7 +229,7 @@ func TestKVLayersOfAQwen4ExpHybridAreTheEnginesSpecs(t *testing.T) {
 
 // Qwen4Exp builds two Mamba state layouts, Gated DeltaNet's and the per-layer embedding's short
 // convolution, and sizes the model's Mamba page as the larger (get_mamba_specs_from_config,
-// qwen4_exp/nvidia/model.py:880-900; platforms/interface.py:1049-1056@4ba787ec). Each layer keeps
+// qwen4_exp/nvidia/model.py:880-900; platforms/interface.py:1140-1147@3b3ffc97). Each layer keeps
 // its own state bytes, and both are padded to one page.
 func qwen4MambaGraph(arch string, short model.Node) *model.Graph {
 	main, scorer := qsaNodes()

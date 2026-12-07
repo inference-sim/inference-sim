@@ -346,7 +346,7 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 	// the graph states (its stack, which a deployment's speculative.draft_model grafts in) is
 	// mapped as the target's layers are, appended. A sliding-window-only drafter beside a hybrid
 	// target is Muse Spark's DSpark (five 2048-token windows, global_attn_cfg,
-	// vllm/models/muse_spark/nvidia/model.py:1101-1108@0f6b2619).
+	// vllm/models/muse_spark/nvidia/model.py:1226-1233@3b3ffc97).
 	sp := engine.Speculative
 	drafting := sp != nil && sp.NumSpecTokens > 0
 	if drafting && g.Speculator != nil {
@@ -479,7 +479,7 @@ func mlaLatent(r *KVLayerRun, n model.Node, hybridMLA bool) {
 
 // m3IndexerElemBytes is the element size of MiniMax-M3's indexer key cache, which has its own
 // dtype, attention_config.indexer_kv_dtype, not the cache dtype: "auto" (or unstated) is the
-// model's default, bf16 (vllm/models/minimax_m3/nvidia/model.py:505-509@5df63a72), and the
+// model's default, bf16 (vllm/models/minimax_m3/nvidia/model.py:959-963@3b3ffc97), and the
 // indexer refuses every dtype but bf16 and fp8/fp8_e4m3 (vllm/models/minimax_m3/common/indexer.py:
 // 118-127@5df63a72). The latency kernel prices the cache as the catalog graph states it, the
 // model's default entry (c.BytesPerEntry, one key of head_dim elements), so a stated dtype whose
@@ -561,9 +561,9 @@ func deepseekKVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 	if sp := e.Speculative; sp != nil {
 		k = sp.NumSpecTokens
 	}
-	// swa_bounded_replay defaults to true (vllm/config/cache.py:250@5df63a72) and V4.1 turns it off
-	// on the V1 model runner (attention.py:529-536); prefill context parallelism turns it off too
-	// (:537-547). V4 states no bounded replay.
+	// swa_bounded_replay defaults to true (vllm/config/cache.py:376@3b3ffc97) and V4.1 turns it off
+	// on the V1 model runner (attention.py:529-536@5df63a72); prefill context parallelism turns it off too
+	// (:537-547@5df63a72). V4 states no bounded replay.
 	replay := v41 && ds.runner == "v2" && max(pool.Parallel.PCP, 1) == 1
 	if e.SWABoundedReplay != nil && !*e.SWABoundedReplay {
 		replay = false

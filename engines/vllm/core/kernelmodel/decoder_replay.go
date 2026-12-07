@@ -51,12 +51,12 @@ import (
 // layer 20 wholly on the kept rows), the launch overhead of the replay graph against eager, a
 // request that asks for prompt logprobs (it keeps every row), and the cross-rank agreement of the
 // data-parallel replay batch (every rank trims its own tail, rather than the all-reduced batch
-// sized to the largest rank, model_state.py:614-631@0fda86a3). Under DP vLLM runs the replay on
+// sized to the largest rank, model_state.py:614-631@3b3ffc97). Under DP vLLM runs the replay on
 // every rank if any does, so a data-parallel pool prices it too (StepTimesAcrossDPOfStep).
 
 const (
 	// decoderReplayTrimThreshold is CompilationConfig.decoder_replay_trim_threshold's default
-	// (vllm/config/compilation.py:571@v0.32.0). The engine block has no key for it, so it is
+	// (vllm/config/compilation.py:711@3b3ffc97). The engine block has no key for it, so it is
 	// always the default.
 	decoderReplayTrimThreshold = 768
 )
@@ -234,7 +234,7 @@ func replayGraphSizes(e engineconfig.Engine, window, ceiling, maxNumSeqs int) ([
 	sizes = slices.Compact(sizes)
 	if mnbt := e.MaxNumBatchedTokens; mnbt > 0 && sizes[len(sizes)-1] > mnbt {
 		return nil, fmt.Errorf("decoder_replay_cudagraph_capture_sizes must not exceed max_num_batched_tokens "+
-			"(%d): vLLM refuses a size of %d at startup (vllm/models/deepseek_v41/nvidia/decoder_replay_cudagraph.py:42-46@v0.32.0)",
+			"(%d): vLLM refuses a size of %d at startup (vllm/models/deepseek_v41/nvidia/decoder_replay_cudagraph.py:45-49@3b3ffc97)",
 			mnbt, sizes[len(sizes)-1])
 	}
 	return sizes, nil

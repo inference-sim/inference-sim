@@ -17,7 +17,7 @@ import (
 // The graph's bytes_per_entry is the record under the dtype the graph's base description
 // assumes (model.Cache.BytesPerEntry), and which dtype runs is the consumer's to resolve. The
 // indexer's key cache has its own dtype, not kv_cache_dtype, so bytes_by_cache_dtype cannot
-// state it. "auto" is bf16 (vllm/models/minimax_m3/nvidia/model.py:505-509@5df63a72) and the
+// state it. "auto" is bf16 (vllm/models/minimax_m3/nvidia/model.py:959-963@3b3ffc97) and the
 // graph's 256 bytes are 128 bf16 values. fp8 and fp8_e4m3 store the same 128 values as
 // torch.float8_e4m3fn with no scale (MiniMaxM3IndexerCache, common/indexer.py:118-121 and
 // :145-154@5df63a72, a key-only MLAAttentionSpec of head_size 128 and that dtype; the score
@@ -31,7 +31,7 @@ import (
 // DeepSeek V4's and V4.1's indexer cache is stated at its FP8 record, head_dim fp8 values and one
 // fp32 scale per 128 (132 bytes at head_dim 128). Under indexer_kv_dtype mxfp4 vLLM stores two
 // values to the byte and one UE8M0 scale byte per 32 values, 68 bytes
-// (vllm/models/deepseek_v4/attention.py:1020-1029@4ba787ec, pack.IndexerRecordBytes), so the
+// (vllm/models/deepseek_v4/attention.py:984-993@3b3ffc97, pack.IndexerRecordBytes), so the
 // kernel is handed a graph whose entry is that record, in the layer that owns each index cache and in
 // every layer that reads it. Whether mxfp4 runs on the serving part is
 // the release's rule to resolve (pack.Pack.ResolveIndexerKVDType), which deepseekKVLayers applies.

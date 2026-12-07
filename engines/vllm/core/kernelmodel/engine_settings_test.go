@@ -94,7 +94,7 @@ func TestEngineResolvesUnstatedBatchSettingsAt032(t *testing.T) {
 }
 
 // At vLLM 0.32.0 an unstated max_num_batched_tokens is raised to max_model_len when the engine
-// block states enable_chunked_prefill false (vllm/engine/arg_utils.py:3136-3141@5df63a72), and
+// block states enable_chunked_prefill false (vllm/engine/arg_utils.py:3274-3279@3b3ffc97), and
 // stays the GPU's default when it states true or nothing.
 func TestEngineResolvesTheTokenBudgetFromEnableChunkedPrefill(t *testing.T) {
 	for _, c := range []struct {
@@ -163,7 +163,7 @@ func openWithoutBlockSize(t *testing.T, fixture string) (*Model, error) {
 }
 
 // An unstated block_size resolves at the pin as vLLM's own selection does from the pin's default
-// block size of 64 (vllm/config/cache.py:185@0fda86a3), with the source citing the pin's
+// block size of 64 (vllm/config/cache.py:185@3b3ffc97), with the source citing the pin's
 // update_block_size_for_backend lines, not the as-recorded v0.33.0 table (default 16). The sizes are
 // the pin table's: 64 for the single-backend fixtures, 256 for DeepSeek-V4's layer backends. The
 // as-recorded table stays tested against the logs it came from (blocksize_recorded_test.go).
@@ -188,7 +188,7 @@ func TestEngineResolvesAnUnstatedBlockSizeAtThePin(t *testing.T) {
 				t.Fatalf("Engine: block_size %d, %v; want %d", e.BlockSize, err, c.size)
 			}
 			src := m.EngineSources()["block_size"]
-			if !strings.Contains(src, "vllm/platforms/interface.py:796-810@0fda86a3") || strings.Contains(src, "4ba787ec") {
+			if !strings.Contains(src, "vllm/platforms/interface.py:814-828@3b3ffc97") || strings.Contains(src, "4ba787ec") {
 				t.Errorf("source %q, want it to cite the pin's update_block_size_for_backend and not v0.33.0", src)
 			}
 		})

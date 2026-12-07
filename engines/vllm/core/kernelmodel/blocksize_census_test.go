@@ -18,7 +18,7 @@ import (
 // generator filled it in ("not stated"). The classes, with their exact counts:
 //
 //	stated       the run stated the size. That is an OPERATOR'S FLAG, not vLLM's pick (vLLM picks a
-//	             size only when none is passed, vllm/platforms/interface.py:757-781@5df63a72), so
+//	             size only when none is passed, vllm/platforms/interface.py:804-828@3b3ffc97), so
 //	             it is not evidence of vLLM's choice. The resolution is compared with it anyway,
 //	             and every difference is named: reproduced / refused citing #2425 / differs, and a
 //	             difference not in statedDiffers fails the test. The rows whose server log shows the
@@ -28,7 +28,7 @@ import (
 //	             with, so this is not a claim about vLLM.
 //
 // No fixture is refused for being a hybrid model: the block size of a model with recurrent layers
-// is aligned to the recurrent page (interface.py:812-816@0fda86a3) and planMamba sizes it, including
+// is aligned to the recurrent page (interface.py:830-834@3b3ffc97) and planMamba sizes it, including
 // the head-size-256 attention layers that once were refused (nine fixtures), so Model.V032Pieces
 // names no hybrid-KV-groups piece for them.
 //

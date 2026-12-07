@@ -13,7 +13,7 @@ import (
 
 // quantizationOracle is the deepseek-v4-pro entry of core/quantization/resolved.json: what vLLM's own ModelConfig
 // (vllm/config/model.py:1370-1412@5df63a72, DeepseekV4FP8Config.override_quantization_method at
-// vllm/models/deepseek_v4/quant_config.py:140-157@5df63a72) resolves `quantization` to on the
+// vllm/models/deepseek_v4/quant_config.py:174-191@3b3ffc97) resolves `quantization` to on the
 // catalog's deepseek-v4-pro checkpoint, for each value a deployment could state.
 type quantizationOracle struct {
 	Commit string `json:"vllm"`

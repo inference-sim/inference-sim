@@ -383,7 +383,7 @@ func (m *Model) StageBudgets() ([]StageBudget, error) {
 const envProfilerEstimatesGraphs = "VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS"
 
 // profilerEstimatesGraphs reads VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS as vLLM v0.33.0 does,
-// bool(int(value)) with a default of 1 (vllm/envs.py:2219-2221@4ba787ec). When it is 1 the profiler
+// bool(int(value)) with a default of 1 (vllm/envs.py:2430-2432@3b3ffc97). When it is 1 the profiler
 // estimates the graph memory and the worker takes it out of the KV budget with the weights and the
 // peak activation; when it is 0 the estimate is dropped (cudagraph_memory_estimate_applied = 0, and
 // available_kv_cache_memory_bytes subtracts it, vllm/v1/worker/gpu_worker.py:720-724 and :753-757@4ba787ec)
@@ -400,7 +400,7 @@ func profilerEstimatesGraphs(env map[string]string) (bool, error) {
 	nonzero, ok := pythonIntNonzero(v)
 	if !ok {
 		return false, fmt.Errorf("kernelmodel: %s=%q is not a form this engine reads as vLLM's int() does "+
-			"(an optional sign and ASCII digits, single underscores between digits; vllm/envs.py:2219-2221@4ba787ec)",
+			"(an optional sign and ASCII digits, single underscores between digits; vllm/envs.py:2430-2432@3b3ffc97)",
 			envProfilerEstimatesGraphs, v)
 	}
 	return nonzero, nil

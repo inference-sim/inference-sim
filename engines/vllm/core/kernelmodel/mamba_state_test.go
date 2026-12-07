@@ -189,7 +189,7 @@ func TestHybridEngineBlockSizeIsAligned(t *testing.T) {
 }
 
 // A model with no attention layer has no attention backend, so the platform aligns nothing
-// (update_block_size_for_backend returns before it chooses a size, interface.py:763-766@5df63a72):
+// (update_block_size_for_backend returns before it chooses a size, interface.py:810-813@3b3ffc97):
 // the block size is the stated one or 16, the page is not padded, and in align mode the state block is it.
 func TestAttentionFreeModelKeepsItsBlockSize(t *testing.T) {
 	p := mustPlan(t, hybridGraph(mamba2, nil), engineconfig.Engine{}, 8)
@@ -266,8 +266,8 @@ func TestRecurrentLayersRefuseWhatTheyDoNotMap(t *testing.T) {
 
 // A 256-wide attention head beside recurrent layers is sized like a 128-wide one. At the modelled vLLM
 // no FlashAttention version chooses a kernel block for it: get_supported_kernel_block_sizes is
-// MultipleOf(16) (flash_attn.py:454-461@0fda86a3), as FlashInfer's and Triton's smallest are
-// (flashinfer.py:596-613, triton_attn.py:339-340), so whichever backend the install selects the
+// MultipleOf(16) (flash_attn.py:472-479@3b3ffc97), as FlashInfer's and Triton's smallest are
+// (flashinfer.py:596-613@0fda86a3, triton_attn.py:345-346@3b3ffc97), so whichever backend the install selects the
 // smallest kernel block is 16 and the platform keeps CacheConfig.DEFAULT_BLOCK_SIZE for an unstated
 // block_size, 64 at the pin, so the hybrid alignment starts from 64 (#2678; it took 16 before).
 // Laws, for every head size up to 256 and both stated and unstated block: the kernel block is 16, the
@@ -422,7 +422,7 @@ func TestKimiK3KVLayersAreVLLMs(t *testing.T) {
 // ssm fp32), and a block size of 16 stated by the deployment aligns to the 2080 tokens whose GQA page
 // (2 x 1 x 128 x 2 = 512 bytes a token) holds it. An unstated one starts the alignment from
 // CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin (Platform.update_block_size_for_backend phase 1 keeps it,
-// and _align_hybrid_block_size takes max(smallest kernel block, block_size), interface.py:1139-1145@0fda86a3),
+// and _align_hybrid_block_size takes max(smallest kernel block, block_size), interface.py:1159-1165@3b3ffc97),
 // so it aligns to the next multiple of 64, 2112 tokens (#2678).
 func TestNemotronUltraKVLayersAreVLLMs(t *testing.T) {
 	for _, stated := range []bool{true, false} {

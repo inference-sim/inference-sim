@@ -28,7 +28,7 @@ func isInkling2(g *model.Graph) bool {
 // withInkling2ExpertParallel is in with the priced pool's enable_expert_parallel on for Inkling 2.
 // Its routed experts are always expert-parallel across the tensor-parallel group, whatever the flag
 // says: Inkling2Experts takes ep_size and ep_rank from the tensor-parallel group and holds
-// num_experts / ep_size whole experts (vllm/models/inkling2/nvidia/moe.py:93-96@0fda86a3), and the
+// num_experts / ep_size whole experts (vllm/models/inkling2/nvidia/moe.py:98-101@3b3ffc97), and the
 // recipe's TP4 is TP4 attention with EP4 experts. Left to the flag, a pool that omits it would be
 // priced as every expert sliced over the ranks and padded for the Hopper repack. The expert group
 // is the tensor-parallel group only, so a pool with data or prefill-context parallelism, where the
@@ -100,7 +100,7 @@ func inkling2KVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 		}
 		if n.NumKVHeads%tp != 0 || tp > n.NumKVHeads {
 			return KVLayerRun{}, fmt.Errorf("layer kind %s: %d KV heads over tensor_parallel_size %d: Inkling 2 asserts tp_size <= num_kv_heads "+
-				"and whole heads per rank (attention.py:137, sconv_swa_attn.py:144@0fda86a3)", id, n.NumKVHeads, tp)
+				"and whole heads per rank (attention.py:204, sconv_swa_attn.py:144@3b3ffc97)", id, n.NumKVHeads, tp)
 		}
 		r := KVLayerRun{Count: 1, Spec: "full", NumKVHeads: n.NumKVHeads / tp, HeadSize: n.HeadDim, ElemBytes: 2, Draft: draft}
 		if n.AttentionKind == model.AttentionSWA {
