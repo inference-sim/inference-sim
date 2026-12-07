@@ -100,7 +100,7 @@ A PR with more changed lines than one round can read is reviewed in **parts**, o
 - **No part left** (`part` is null): read nothing new. Answer `new_comments` and re-check open findings at the lines they cite.
 - **Findings keep the bar and the proof.** A part is narrower, not shallower: the same severities, evidence and numbering across rounds.
 - **A finding that crosses parts** goes in the part where the fix belongs. If it can't be judged without an unread part, report what this part shows, label the rest "inferred", and name the unread part under **Not checked**.
-- **Coverage comes first in `summary`**: "Reviewed part `sim/estimate` at `abc1234` (14 files, 3,200 lines); 549 of 563 files not reviewed yet." Then the verdict.
+- **Coverage comes first in `summary`**: "Reviewed part `sim/cluster` at `abc1234` (14 files, 3,200 lines); 549 of 563 files not reviewed yet." Then the verdict.
 - **Not checked** lists `unread.areas` with their file counts, never file by file.
 
 ## Proving a finding
