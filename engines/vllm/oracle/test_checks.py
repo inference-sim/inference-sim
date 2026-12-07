@@ -12,6 +12,7 @@ manifest, the mutants) are blis-vllm's own.
 Usage: python3 -I oracle/test_checks.py   (stdlib only; exits non-zero on a failure)
 """
 import fnmatch
+import importlib.util
 import json
 import os
 import shutil
@@ -425,6 +426,35 @@ class KeyNamesFromSource(unittest.TestCase):
         got = self.answer()
         self.assertEqual(got["nested"]["cache_config"], {"block_size": True, "ignored": False})
         self.assertEqual(got["nested"]["no_such_group"], {"x": False})
+
+
+class GoldensHoldNoHarnessCrash(unittest.TestCase):
+    """oracle/install_traces.py refuses a recording of the harness crashing; no committed golden holds one."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("install_traces", os.path.join(HERE, "install_traces.py"))
+        self.it = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.it)
+
+    def test_a_planted_crash_is_found_and_a_vllm_refusal_is_not(self):
+        self.assertIsNotNone(self.it.crash({"groups_error": {"type": "ValueError",
+                                                             "message": "too many values to unpack (expected 1)"}}))
+        self.assertIsNotNone(self.it.crash({"steps": [{"error": {"type": "TypeError", "message": "x"}}]}))
+        self.assertIsNone(self.it.crash({"groups_error": {"type": "ValueError",
+                                                          "message": "Failed to promote local KV cache specs to one unified type."}}))
+
+    def test_no_committed_golden_holds_a_harness_crash(self):
+        engine = os.path.dirname(HERE)
+        found = []
+        for root, _, files in os.walk(os.path.join(engine, "core")):
+            if "/testdata/golden" not in root.replace(os.sep, "/") + "/":
+                continue
+            for f in files:
+                if f.endswith(".json") or f.endswith(".json.gz"):
+                    c = self.it.crash(goldengz.load(os.path.join(root, f[:-3] if f.endswith(".gz") else f)))
+                    if c:
+                        found.append(f"{f}: {c}")
+        self.assertEqual(found, [])
 
 
 if __name__ == "__main__":
