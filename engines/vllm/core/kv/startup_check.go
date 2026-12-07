@@ -33,6 +33,12 @@ type RequestLimits struct {
 	// 139-142@3b3ffc97), cdiv(cdiv(max_model_len, dcp), block_size) = cdiv(max_model_len,
 	// block_size x dcp). Only full-attention groups are sharded (dcpSharded).
 	DCP int
+	// DenseRetention is prefix_cache_retention_interval None (vllm/config/cache.py:289@3b3ffc97);
+	// false is its default 0. With 0 a Mamba group may hold a decode state (MambaDecodeHold).
+	DenseRetention bool
+	// AttnBlockSize is cache_config.block_size, the attention block size; 0 is the engine block
+	// size MaxRequestBlocks is given.
+	AttnBlockSize int
 }
 
 // MaxRequestBlocks is the pool blocks one request of limits.MaxModelLen tokens takes at most,
@@ -44,9 +50,9 @@ type RequestLimits struct {
 //   - a sliding window: its admission cap, cdiv(min(window - 1 + extra_retained +
 //     max_in_flight_tokens, max_model_len), block_size) + 1 (max_admission_blocks_per_request);
 //   - a circular buffer: its one ring block;
-//   - a Mamba group: its states, 1 + num_speculative_blocks pages in none mode, 2 +
-//     num_speculative_blocks + num_prefill_checkpoint_blocks in align mode
-//     (MambaSpec.max_memory_usage_bytes over page_size_bytes, kv_cache_interface.py:1077-1083).
+//   - a Mamba group: its states, 1 + num_speculative_blocks pages without prefix caching, 2 +
+//     decode_hold + num_speculative_blocks + num_prefill_checkpoint_blocks with it
+//     (MambaManager.max_allocated_blocks_per_request, single_type_kv_cache_manager.py:1884-1915@3b3ffc97).
 //
 // A group of several layers is UniformTypeKVCacheSpecs, the most pages any of its layers takes
 // (max_memory_usage_pages); the layers of one group share its block size and kind, so that is
@@ -65,7 +71,11 @@ func MaxRequestBlocks(layers []Layer, o GroupOptions, blockSize int, limits Requ
 		if bs <= 0 {
 			return 0, fmt.Errorf("kv: a KV cache group of block size %d", bs)
 		}
-		total += int64(groupRequestPages(g, bs, limits))
+		l := limits
+		if l.AttnBlockSize == 0 {
+			l.AttnBlockSize = blockSize
+		}
+		total += int64(groupRequestPages(g, bs, l))
 	}
 	return total, nil
 }
@@ -78,7 +88,7 @@ func groupRequestPages(g Group, blockSize int, limits RequestLimits) int {
 		return 1
 	case Mamba:
 		if mambaMode(g.MambaCacheMode) == "align" {
-			return 2 + g.MambaSpeculativeBlocks + g.MambaCheckpointBlocks
+			return 2 + MambaDecodeHold(blockSize, limits) + g.MambaSpeculativeBlocks + g.MambaCheckpointBlocks
 		}
 		return 1 + g.MambaSpeculativeBlocks
 	case SlidingWindow, SlidingWindowMLA:
@@ -90,6 +100,22 @@ func groupRequestPages(g Group, blockSize int, limits RequestLimits) int {
 		}
 		return cdiv(limits.MaxModelLen, blockSize)
 	}
+}
+
+// MambaDecodeHold is MambaManager.max_allocated_blocks_per_request's decode_hold
+// (vllm/v1/core/single_type_kv_cache_manager.py:1893-1914@3b3ffc97; 8e7295ed44): with prefix
+// caching, sparse retention (interval 0) holds the decode state at the last boundary of the common
+// block grid; when the attention block x DCP is coarser than the Mamba block of mambaBlockSize
+// tokens, the held state lags the running one and takes a third block. 1 then, else 0.
+func MambaDecodeHold(mambaBlockSize int, limits RequestLimits) int {
+	attn := limits.AttnBlockSize
+	if attn == 0 {
+		attn = mambaBlockSize
+	}
+	if !limits.DenseRetention && attn*max(limits.DCP, 1) > mambaBlockSize {
+		return 1
+	}
+	return 0
 }
 
 // MaxNumBlocksPerReq is MambaManager.max_num_blocks_per_req (single_type_kv_cache_manager.py:1926-1935@3b3ffc97)
