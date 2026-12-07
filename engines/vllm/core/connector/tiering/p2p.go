@@ -158,6 +158,7 @@ type P2PTier struct {
 	finished         []JobResult
 	failedReqIDs     map[string]bool
 	failedServeCtxs  []*ReqContext
+	reaped           []*p2pSession
 }
 
 // NewP2PTier builds a p2p tier over the host's control and data transports.
@@ -204,8 +205,9 @@ func (t *P2PTier) Lookup(k Key, c *ReqContext) Lookup {
 		return Miss
 	}
 	if src.probe {
+		// Until the peer acks the handshake, prefill locally (8b286ac2b4 #64501).
 		s, ok := t.sessions.get(src.peer)
-		if !ok {
+		if !ok || !s.sendReady {
 			return Miss
 		}
 		switch s.registerLookup(src.kvID, k) {
@@ -343,9 +345,14 @@ func (t *P2PTier) DrainJobs() {
 }
 
 // ServeExternal is serve_external_requests (:681-698): the synthetic requests a reaped session
-// ReportDemand is report_demand (p2p/manager.py:830-832@3b3ffc97): each session's server reports the
-// keys its peers demanded (server.py:528-531@3b3ffc97). The port's server keeps no demand record.
-func (t *P2PTier) ReportDemand(Parent) {}
+// ReportDemand is report_demand (p2p/manager.py:830-833@3b3ffc97): each reaped and live session's
+// server reports the keys its peers demanded.
+func (t *P2PTier) ReportDemand(p Parent) {
+	for _, s := range append(t.reaped, t.sessions.values()...) {
+		s.server.reportDemand(p)
+	}
+	t.reaped = nil
+}
 
 // left are released first, then every session answers its peer's lookups.
 func (t *P2PTier) ServeExternal(p Parent) {
@@ -416,6 +423,8 @@ func (t *P2PTier) acceptNewPeers(conns []P2PConn) {
 // teardown is the reap common to _reap_dead_sessions and _reap_idle_sessions (:840-863, :980-993).
 func (t *P2PTier) teardown(peer string) *p2pSession {
 	s, _ := t.sessions.pop(peer)
+	// Its queued demands are reported yet (_reaped_sessions, p2p/manager.py:989@3b3ffc97).
+	t.reaped = append(t.reaped, s)
 	for _, id := range t.kvToSession.keys() {
 		if b, _ := t.kvToSession.get(id); b == s {
 			t.kvToSession.pop(id)
