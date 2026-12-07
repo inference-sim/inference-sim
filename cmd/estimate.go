@@ -1309,10 +1309,10 @@ func startGC() {
 
 // gcSentinel is an object of a size class the allocator does not batch with others, so its finalizer runs when a collection
 // first finds it unreachable.
-type gcSentinel struct{ pad [64]byte }
+type gcSentinel [64]byte
 
 func armGCSentinel() {
-	runtime.SetFinalizer(&gcSentinel{}, func(*gcSentinel) { restoreGC() })
+	runtime.SetFinalizer(new(gcSentinel), func(*gcSentinel) { restoreGC() })
 }
 
 // restoreGC puts the collector back as startGC found it: a command that runs the event loop over many requests (the timed
