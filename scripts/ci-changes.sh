@@ -80,7 +80,7 @@ classify() {
   any_of own sim/llmd                       && mark llmd
   any_of own internal/bytegate              && mark bytegate
   any_of own internal/invariantscan internal/kernelfixtures internal/stack internal/stack/cmd/stackgen \
-         internal/stack/cmd/versions-doc internal/substratedata internal/val8 internal/protocol sim/check sim/saturation \
+         internal/stack/cmd/versions-doc internal/substratedata internal/val8 internal/protocol internal/ratchetcheck internal/ratchetcheck/cmd/ratchetcheck sim/check sim/saturation \
          sim/estimate sim/fpmath            && mark other
 
   # The stack job runs internal/stack's tests and its two generators.
