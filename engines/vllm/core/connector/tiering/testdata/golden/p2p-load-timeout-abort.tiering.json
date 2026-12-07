@@ -22,13 +22,14 @@
   },
   {
    "args": {
+    "live": [],
     "new": [
      "d"
     ],
     "preempted": []
    },
    "m": "on_schedule_end",
-   "ret": null
+   "ret": "True"
   },
   {
    "args": {
@@ -42,18 +43,6 @@
   {
    "args": {
     "ctx": "c1",
-    "keys": [
-     "6ab9f1eb8f7d3388f4f9d586f66e99fd54080df2c446f0e58668b09c08a16dd000000000"
-    ],
-    "req": "d",
-    "success": false
-   },
-   "m": "complete_store",
-   "ret": null
-  },
-  {
-   "args": {
-    "ctx": "c1",
     "key": "6ab9f1eb8f7d3388f4f9d586f66e99fd54080df2c446f0e58668b09c08a16dd000000000",
     "req": "d"
    },
@@ -62,11 +51,12 @@
   },
   {
    "args": {
+    "live": [],
     "new": [],
     "preempted": []
    },
    "m": "on_schedule_end",
-   "ret": null
+   "ret": "True"
   },
   {
    "args": {
@@ -190,10 +180,10 @@
   }
  ],
  "provenance": {
-  "blis_vllm_commit": "75c60d4b4b3427f0f6955d86a182f7d524155f41",
+  "blis_vllm_commit": "6d343ed039d4ffbe212a5d823745e623f16b0cd5",
   "kind": "direct",
-  "lockfile_sha256": "b506453042a0cc429fbcc68423217b73f3facb3894490cd7178930b4760a260b",
-  "mock_version": "gpu-mock/10+e852b1959401",
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/15+e58bd69faafe",
   "mocks": [
    "vllm.v1.outputs.ModelRunnerOutput",
    "tests.v1.core.utils.create_scheduler",
@@ -205,7 +195,6 @@
    "spec-decode acceptance",
    "tests.v1.core.utils.VllmConfig",
    "tests.v1.core.utils.SchedulerConfig",
-   "vllm.config.vllm.HAS_TRITON",
    "KV event publisher",
    "tests.v1.core.utils.KVCacheConfig",
    "tests.v1.core.utils.CacheConfig",
@@ -213,7 +202,6 @@
    "vllm.v1.executor.abstract.Executor",
    "EngineCore construction",
    "vllm.platforms.cpu async override",
-   "use_v2_model_runner (CPU wheel without Triton)",
    "vllm.config.ParallelConfig.sync_dp_state",
    "DP coordinator stats transport",
    "DPLBAsyncMPClient construction",
@@ -227,31 +215,32 @@
    "nixl._api.nixl_agent (OBJ and UCX backends)",
    "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
    "time.monotonic",
-   "vLLM environment variables of a tiering sequence"
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
   ],
   "model": "facebook/opt-125m",
   "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
   "oracle_inputs": {
-   "oracle/drive_kv_interfaces.py": "edb41c5303e50d8b3827ba87c3314e696d1984cf79a2830e3327cc0844a6a022",
+   "oracle/drive_kv_interfaces.py": "be1e3134c3301106c9f2a479c64756dd6e29091cd3d90fbbc17fd0c47610f48a",
    "oracle/fake_nixl/nixl/__init__.py": "ca247dfae8186f95a1755b77cd056200ab911ca15256299f4bff38ed366cf85d",
    "oracle/fake_nixl/nixl/_api.py": "7faa1f42756519afd3e941720ea5fa023bce86744c0fc665b6b7fb6590b06d3a",
-   "oracle/fake_zmq/__init__.py": "61ed6913d9232401428e2397815ab319f9b6724deb454ab6a8b456817b19126a",
-   "oracle/kv_interfaces.py": "4bcde8955836b6ef732f8c901fa94c89a5b7592dcf1db8f6322e3be451c81c10",
-   "oracle/mocks.json": "4126183cd3b79f9b0e65edf9bc83ea57ed622d27dcfed30c3e0da3fb283afa50",
-   "oracle/requirements.lock": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
-   "oracle/run_scheduler.py": "2ff07b88baf6950be94bb78bda03c5915cfe49ca06a58be0d8b1828101557b6a",
-   "oracle/run_tiering.py": "27ca9f6f4563d50b49b4bf801ee03da98ce00a049eead0ad4a2cfeb3783ef8b6",
+   "oracle/fake_zmq/__init__.py": "d6ec93b43467a27753c7acd006cf72ac83275d8ef41337e80b483b76a7033d53",
+   "oracle/kv_interfaces.py": "62308b3fc498e6ebf3d94b9ad656a00512c9da2161c6f0462137664224893999",
+   "oracle/mocks.json": "6cfbdd50a5b51e07e514075ee12a897572475c2769ebdaac6ed3c8a99d076e7e",
+   "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+   "oracle/run_scheduler.py": "258528dbe19346b92bee371784fcae5ddb96e86ce70b46f76e3638ff212d3dd0",
+   "oracle/run_tiering.py": "2a656e97aa2a3c4f0e9cfcaf4dd1a531cbca9a8b7dfa4bd1dac5f0f9c7aa6a7f",
    "oracle/scenarios/tiering/p2p-load-timeout-abort.json": "0f11a7e35a5f458554793c5e3e8d19b371a9f3be811036d020e3391abd6ceb49"
   },
   "platform": "linux-x86_64",
   "python": "3.12.16",
-  "requirements_lock_sha256": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
   "scenario_sha256": "0f11a7e35a5f458554793c5e3e8d19b371a9f3be811036d020e3391abd6ceb49",
   "seed": null,
   "tier": 2,
-  "vllm_commit": "4ba787ec9959e566d3b587a796dff07673324da5",
-  "vllm_distribution": "0.33.0+cpu",
-  "vllm_version": "0.33.0"
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
  },
  "spec": [
   {
@@ -330,6 +319,13 @@
   },
   {
    "args": {
+    "tier": 1
+   },
+   "m": "report_demand",
+   "ret": null
+  },
+  {
+   "args": {
     "ctx": "c1",
     "key": "6ab9f1eb8f7d3388f4f9d586f66e99fd54080df2c446f0e58668b09c08a16dd000000000",
     "req": "d",
@@ -348,9 +344,7 @@
   {
    "args": {
     "job": {
-     "chunk_ids": [
-      0
-     ],
+     "chunk_ids": null,
      "ctx": "c1",
      "id": 0,
      "keys": [
@@ -366,6 +360,7 @@
   },
   {
    "args": {
+    "live": [],
     "new": [
      "d"
     ],
@@ -386,6 +381,13 @@
    "args": {
     "tier": 0
    },
+   "m": "report_demand",
+   "ret": null
+  },
+  {
+   "args": {
+    "tier": 0
+   },
    "m": "serve_external_requests",
    "ret": null
   },
@@ -395,6 +397,13 @@
    },
    "m": "get_finished_jobs",
    "ret": []
+  },
+  {
+   "args": {
+    "tier": 1
+   },
+   "m": "report_demand",
+   "ret": null
   },
   {
    "args": {
@@ -414,6 +423,13 @@
    "args": {
     "tier": 0
    },
+   "m": "report_demand",
+   "ret": null
+  },
+  {
+   "args": {
+    "tier": 0
+   },
    "m": "serve_external_requests",
    "ret": null
   },
@@ -423,6 +439,13 @@
    },
    "m": "get_finished_jobs",
    "ret": []
+  },
+  {
+   "args": {
+    "tier": 1
+   },
+   "m": "report_demand",
+   "ret": null
   },
   {
    "args": {
@@ -442,6 +465,13 @@
    "args": {
     "tier": 0
    },
+   "m": "report_demand",
+   "ret": null
+  },
+  {
+   "args": {
+    "tier": 0
+   },
    "m": "serve_external_requests",
    "ret": null
   },
@@ -451,6 +481,13 @@
    },
    "m": "get_finished_jobs",
    "ret": []
+  },
+  {
+   "args": {
+    "tier": 1
+   },
+   "m": "report_demand",
+   "ret": null
   },
   {
    "args": {
@@ -470,6 +507,13 @@
    "args": {
     "tier": 0
    },
+   "m": "report_demand",
+   "ret": null
+  },
+  {
+   "args": {
+    "tier": 0
+   },
    "m": "serve_external_requests",
    "ret": null
   },
@@ -484,6 +528,13 @@
    "args": {
     "tier": 1
    },
+   "m": "report_demand",
+   "ret": null
+  },
+  {
+   "args": {
+    "tier": 1
+   },
    "m": "serve_external_requests",
    "ret": null
   },
@@ -493,6 +544,13 @@
    },
    "m": "get_finished_jobs",
    "ret": []
+  },
+  {
+   "args": {
+    "tier": 1
+   },
+   "m": "report_demand",
+   "ret": null
   },
   {
    "args": {
@@ -505,29 +563,8 @@
    "args": {
     "tier": 0
    },
-   "m": "serve_external_requests",
+   "m": "report_demand",
    "ret": null
-  },
-  {
-   "args": {
-    "tier": 1
-   },
-   "m": "get_finished_jobs",
-   "ret": []
-  },
-  {
-   "args": {
-    "tier": 1
-   },
-   "m": "serve_external_requests",
-   "ret": null
-  },
-  {
-   "args": {
-    "tier": 0
-   },
-   "m": "get_finished_jobs",
-   "ret": []
   },
   {
    "args": {
@@ -549,6 +586,55 @@
      "transfer_bytes": null
     }
    ]
+  },
+  {
+   "args": {
+    "tier": 1
+   },
+   "m": "report_demand",
+   "ret": null
+  },
+  {
+   "args": {
+    "tier": 1
+   },
+   "m": "serve_external_requests",
+   "ret": null
+  },
+  {
+   "args": {
+    "tier": 0
+   },
+   "m": "get_finished_jobs",
+   "ret": []
+  },
+  {
+   "args": {
+    "tier": 0
+   },
+   "m": "report_demand",
+   "ret": null
+  },
+  {
+   "args": {
+    "tier": 0
+   },
+   "m": "serve_external_requests",
+   "ret": null
+  },
+  {
+   "args": {
+    "tier": 1
+   },
+   "m": "get_finished_jobs",
+   "ret": []
+  },
+  {
+   "args": {
+    "tier": 1
+   },
+   "m": "report_demand",
+   "ret": null
   },
   {
    "args": {
@@ -576,6 +662,7 @@
   },
   {
    "args": {
+    "live": [],
     "new": [],
     "preempted": [],
     "tier": 1
