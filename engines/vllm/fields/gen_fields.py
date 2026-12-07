@@ -27,7 +27,7 @@ Name spaces. A configuration field is named as `vllm serve` accepts it, in snake
     declared init=False, or typed SkipValidation[...] (set by vLLM's own code, not by a user),
     is not a setting and gets no entry.
 An environment variable is named as it is read. The list holds every key of vllm/envs.py's
-environment_variables and every variable vLLM v0.32.0 reads by a literal name (READ RULE below).
+environment_variables and every variable the vLLM source reads by a literal name (READ RULE below).
 status.json's "extra_env" adds a variable a reviewer decides belongs in the list although no
 literal read names it.
 
