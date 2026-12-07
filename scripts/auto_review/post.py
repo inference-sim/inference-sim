@@ -151,18 +151,20 @@ class Poster:
         except (FileNotFoundError, json.JSONDecodeError):
             # Without it, which files were read is unknown: approving could pass unread code.
             return self.fail("the review left no record of which part of the PR it read")
-        self.st["sweep"] = ({"head": self.a.reviewed_head, "done": part.get("done") or [],
-                             "left": int(part.get("left") or 0), "areas": part.get("areas") or []}
-                            if part.get("parts") else None)
+        sweep = ({"head": self.a.reviewed_head, "done": part.get("done") or [],
+                  "left": int(part.get("left") or 0), "areas": part.get("areas") or []}
+                 if part.get("parts") else None)
+        self.publish(clean, sweep)
+        # Recorded only once the round has posted: a failed post (fail() saves the state) must not
+        # count as a round, mark a part as read, or use up an arrival.
         # Only a round that posts counts toward the limit, and a PR reviewed in parts counts once,
         # when its last part posts.
-        if not state.unread(self.st):
+        if not state.unread({"sweep": sweep}):
             self.st["rounds"] = int(self.st.get("rounds") or 0) + 1
         # The arrivals this round has seen: each wakes the agent once.
         self.st["waits_seen"] = list(self.plan.get("waits_keys") or [])
-        self.publish(clean)
         self.st.update({"active": True, "head": self.a.reviewed_head, "tree": self.a.reviewed_tree,
-                        "last_error": "", "superseded": None, "seen": self.plan.get("seen")})
+                        "last_error": "", "superseded": None, "seen": self.plan.get("seen"), "sweep": sweep})
         rc = self.finish()
         if state.unread(self.st):
             self.dispatch_next()
@@ -179,7 +181,7 @@ class Poster:
         except ghio.GhError as e:
             print(f"::warning::could not start the next part of the review: {e}")
 
-    def publish(self, clean: dict[str, Any]) -> None:
+    def publish(self, clean: dict[str, Any], sweep: dict[str, Any] | None = None) -> None:
         old = {f["id"]: f for f in self.st.get("findings", [])}
         # A point another reviewer made is tracked for approval but never posted: no agreement,
         # no restating. Only a reply that disputes it (in replies) is posted.
@@ -201,7 +203,7 @@ class Poster:
             lv = ghio.live(self.repo, self.pr)
             note = state.approval_note({"findings": clean["findings"], "head": self.a.reviewed_head,
                                         "approve_blocked": self.st.get("approve_blocked"),
-                                        "sweep": self.st.get("sweep")},
+                                        "sweep": sweep},
                                        lv, state.pr_people(self.plan), self.plan.get("others"))
             if note:
                 body = (body + "\n\n" + note).strip()

@@ -1052,7 +1052,7 @@ case "$*" in
     n=$(cat "$FAKE_DIR/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_DIR/n"
     m=MERGEABLE; if [ "$n" -le "$FAKE_UNKNOWN" ]; then m=UNKNOWN; fi
     echo "{\"state\":\"OPEN\",\"headRefOid\":\"$FAKE_HEAD\",\"mergeable\":\"$m\",\"statusCheckRollup\":${FAKE_CI:-[]}}";;
-  *"-X POST"*"/reviews"*) echo '{"id": 9}';;
+  *"-X POST"*"/reviews"*) if [ -n "$FAKE_FAIL_REVIEW" ]; then echo "HTTP 502" >&2; exit 1; fi; echo '{"id": 9}';;
   *--paginate*) echo '[[]]';;
   *"/comments"*) echo '{"id": 5}';;
   *) echo '{}';;
@@ -2068,12 +2068,17 @@ func TestAutoReview_NoApprovalWhileAPartIsUnread(t *testing.T) {
 // post.py records the part a round read, starts the next part at once, and counts a PR reviewed
 // in parts as one round, when its last part posts. A missing part record fails the round.
 func TestAutoReview_PostStartsTheNextPart(t *testing.T) {
-	run := func(record any) (calls string, st map[string]any, code int) {
+	run := func(record any, failReview ...bool) (calls string, st map[string]any, code int) {
 		t.Helper()
 		dir, env := fakeGh(t, "h1", 0)
+		if len(failReview) > 0 && failReview[0] {
+			env = append(env, "FAKE_FAIL_REVIEW=1")
+		}
 		ar := t.TempDir()
 		st0 := activeState("h0")
 		st0["rounds"] = 2
+		st0["sweep"] = map[string]any{"head": "h0", "done": []string{"k0"}, "left": 3, "areas": []any{}}
+		st0["waits_seen"] = []string{"old"}
 		plan := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
 			"state": st0, "new_comments": []any{}, "others": []any{}, "status_comment_id": nil, "base": "main"}
 		files := map[string]any{"plan.json": plan, "result.json": map[string]any{"summary": "Reviewed part `a`.", "findings": []any{}}}
@@ -2095,7 +2100,7 @@ func TestAutoReview_PostStartsTheNextPart(t *testing.T) {
 		if o, rc := runPy(t, bodies, "-c", dec); rc == 0 {
 			_ = json.Unmarshal([]byte(strings.TrimSpace(o)), &st)
 		}
-		if code != 0 && record != nil {
+		if code != 0 && record != nil && len(failReview) == 0 {
 			t.Fatalf("post.py exit %d: %s", code, out)
 		}
 		return calls, st, code
@@ -2117,5 +2122,17 @@ func TestAutoReview_PostStartsTheNextPart(t *testing.T) {
 	}
 	if _, _, code := run(nil); code == 0 {
 		t.Error("a round with no part record posted as if it knew what it read")
+	}
+	// A post that fails records nothing of the round: the part stays unread, and the round and
+	// its arrivals are not used up, so the next run reviews that part again.
+	calls, st, code := run(map[string]any{"parts": true, "done": []string{"k0", "k1"}, "left": 0, "areas": []any{}}, true)
+	sw, _ := st["sweep"].(map[string]any)
+	if code == 0 || sw == nil || sw["left"].(float64) != 3 || fmt.Sprint(sw["done"]) != "[k0]" ||
+		st["rounds"].(float64) != 2 || fmt.Sprint(st["waits_seen"]) != "[old]" {
+		t.Errorf("after a failed post: exit %d, sweep %v, rounds %v, waits_seen %v; want a failure and the old state",
+			code, st["sweep"], st["rounds"], st["waits_seen"])
+	}
+	if strings.Contains(calls, "workflow run") || strings.Contains(calls, "event=APPROVE") {
+		t.Errorf("a failed post dispatched or approved:\n%s", calls)
 	}
 }
