@@ -38,6 +38,8 @@ func (l layout) emits(c emitCondition) (bool, error) {
 		// Expert parallelism over a group that holds every token: no all-to-all moves them, so
 		// each rank's partial expert output is all-reduced across the tensor-parallel group.
 		return l.ExpertWidth > 1 && l.TP > 1 && !l.moeDispatches(), nil
+	case emitTensorParallelWithExpertParallel:
+		return ergoSharedOutRuns(l), nil
 	}
 	return false, fmt.Errorf("the graph states the condition %q, which this engine's lowering "+
 		"has no answer for; dropping the node or keeping it would invent a cost", c)
