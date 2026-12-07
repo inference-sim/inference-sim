@@ -332,7 +332,7 @@ func resolve(c Config) (settings, error) {
 	maxLen, ok := e.MaxModelLen.Stated()
 	if !ok {
 		// An unstated or auto window is the model's own, or one fitted to memory
-		// (vllm/config/model.py@5df63a72); either is the caller's to resolve. The engine will
+		// (vllm/config/model.py@3b3ffc97); either is the caller's to resolve. The engine will
 		// resolve an unstated one from the graph's context window, with the model values moved
 		// into graph fields (https://github.com/inference-sim/inference-sim/issues/2625).
 		return s, fmt.Errorf("vllm: max_model_len must be stated; an unstated or auto window is the model's "+
@@ -397,7 +397,7 @@ func resolve(c Config) (settings, error) {
 	case "priority":
 		policy = sched.Priority
 	default:
-		return s, fmt.Errorf("vllm: scheduling_policy %q; vLLM v0.32.0 accepts fcfs and priority "+
+		return s, fmt.Errorf("vllm: scheduling_policy %q; vLLM 3b3ffc97 accepts fcfs and priority "+
 			"(vllm/config/scheduler.py:20@3b3ffc97)", e.SchedulingPolicy)
 	}
 	watermark := 0.0
@@ -413,7 +413,7 @@ func resolve(c Config) (settings, error) {
 	}
 	if e.LongPrefillTokenThreshold > maxLen {
 		return s, fmt.Errorf("vllm: long_prefill_token_threshold %d is above max_model_len %d, which vLLM "+
-			"refuses (vllm/config/scheduler.py verify_max_model_len@5df63a72)", e.LongPrefillTokenThreshold, maxLen)
+			"refuses (vllm/config/scheduler.py verify_max_model_len@3b3ffc97)", e.LongPrefillTokenThreshold, maxLen)
 	}
 
 	spec := sched.Spec{}
@@ -1010,7 +1010,7 @@ func fullCUDAGraphs(mode string) bool {
 // parallel shape in blockShapes (tensor and data widths at 1 and at 2, with and without expert
 // parallelism), and only an error every run reports refuses. A clause that
 // turns on a width the block does not state, such as engram-config-valid's "dp_shared_memory
-// requires dp above 1" (vllm/config/engram.py@5df63a72), is left to the caller that validates
+// requires dp above 1" (vllm/config/engram.py@3b3ffc97), is left to the caller that validates
 // the whole document set, as is every rule that needs the model graph, which checks nothing
 // without one. Warnings are not refusals. pp is the pool's pipeline_parallel_size.
 func checkRules(e engineconfig.Engine, pp int) error { return checkRulesWith(v0_33.Pack(), e, pp) }
@@ -1087,7 +1087,7 @@ type offloadLayoutFacts struct {
 }
 
 // offloadLayout is the pair of layout flags the p2p and fs tiers read: is_parallelism_agnostic and
-// replicated_layout (vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py@0fda86a35419).
+// replicated_layout (vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py@3b3ffc97).
 //
 // is_parallelism_agnostic drops the parallel sizes from the layout the p2p handshake compares and the
 // fs tier names files by (FileMapper.from_offloading_spec, vllm/v1/kv_offload/file_mapper.py:100-127).
