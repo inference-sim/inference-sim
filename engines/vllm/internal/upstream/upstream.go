@@ -24,4 +24,9 @@ const (
 	OracleVersion = "0.35.0+3b3ffc977c2a"
 	OracleTag     = "v0.35.0+3b3ffc977c2a"
 	OracleCommit  = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
+
+	// OracleWheelVersion is the version vLLM's own wheel of OracleCommit states (its
+	// vllm/_version.py, the CI wheel oracle/requirements.txt installs), which every recording
+	// records as vllm_version.
+	OracleWheelVersion = "0.35.0rc1.dev438+g3b3ffc977"
 )

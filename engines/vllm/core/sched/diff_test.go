@@ -713,7 +713,7 @@ func checkProvenance(t *testing.T, scenarioPath string, tr trace) {
 	}
 	sum := sha256.Sum256(raw)
 	p := tr.Provenance
-	vllmVersion, vllmCommit := upstream.OracleVersion, upstream.OracleCommit
+	vllmVersion, vllmCommit := upstream.OracleWheelVersion, upstream.OracleCommit
 	if p.DerivedFromSource != "" {
 		// A derived trace is evidence of the source it was read from, never of an oracle run: it
 		// must say so, and it is held to the pinned commit it was read from, not the release the
@@ -725,8 +725,8 @@ func checkProvenance(t *testing.T, scenarioPath string, tr trace) {
 	}
 	for _, c := range []struct{ field, got, want string }{
 		{"scenario_sha256", p.ScenarioSHA256, hex.EncodeToString(sum[:])},
-		// A build may carry a local version label ("0.32.0+cpu"); the release is what counts.
-		{"vllm_version", strings.SplitN(p.VLLMVersion, "+", 2)[0], vllmVersion},
+		// A recording states the version vLLM's wheel of the pinned commit states, local label included.
+		{"vllm_version", p.VLLMVersion, vllmVersion},
 		{"vllm_commit", p.VLLMCommit, vllmCommit},
 		{"mock_version", p.MockVersion, mockVersion(t)},
 	} {

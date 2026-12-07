@@ -502,7 +502,7 @@ func TestFSTierEngineAgainstVLLM(t *testing.T) {
 			sum := sha256.Sum256(raw)
 			p := want.Provenance
 			if p.ScenarioSHA256 != hex.EncodeToString(sum[:]) || p.VLLMCommit != upstream.OracleCommit ||
-				strings.SplitN(p.VLLMVersion, "+", 2)[0] != upstream.OracleVersion || p.MockVersion != mocks.Version ||
+				p.VLLMVersion != upstream.OracleWheelVersion || p.MockVersion != mocks.Version ||
 				p.Tier != 4 || p.Kind != "tiered" {
 				t.Fatalf("golden provenance %+v does not match this scenario, vLLM %s and mock %s",
 					p, upstream.OracleVersion, mocks.Version)

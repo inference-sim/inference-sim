@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
-	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -120,7 +119,7 @@ func TestAdapterAgainstVLLM(t *testing.T) {
 				t.Fatal(err)
 			}
 			sum := sha256.Sum256(raw)
-			wantCommit, wantVersion := upstream.OracleCommit, upstream.OracleVersion
+			wantCommit, wantVersion := upstream.OracleCommit, upstream.OracleWheelVersion
 			if want.Provenance.DerivedFromSource != "" {
 				if want.Provenance.OracleRun == nil || *want.Provenance.OracleRun {
 					t.Fatalf("golden %s is derived from source and must record oracle_run false", name)
@@ -129,7 +128,7 @@ func TestAdapterAgainstVLLM(t *testing.T) {
 			}
 			if want.Provenance.ScenarioSHA256 != hex.EncodeToString(sum[:]) ||
 				want.Provenance.VLLMCommit != wantCommit ||
-				strings.SplitN(want.Provenance.VLLMVersion, "+", 2)[0] != wantVersion ||
+				want.Provenance.VLLMVersion != wantVersion ||
 				want.Provenance.MockVersion != mockVersion {
 				t.Fatalf("golden provenance %+v does not match this scenario, vLLM %s and mock %s",
 					want.Provenance, Version, mockVersion)
