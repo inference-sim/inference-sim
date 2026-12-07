@@ -5,6 +5,8 @@
 
 package sched
 
+import "fmt"
+
 // Spec is what speculative decoding changes in the scheduler and the KV cache manager. Its
 // zero value is speculative decoding off.
 type Spec struct {
@@ -45,6 +47,10 @@ type SpecOptions struct {
 	ParallelDrafting bool
 	// NextnPredictLayers is an MTP drafter's num_nextn_predict_layers; 0 means 1.
 	NextnPredictLayers int
+	// DraftModelType is the MTP drafter checkpoint's hf_config.model_type, "" when unknown.
+	// use_multi_module_mtp is false for "minimax_m3_mtp" whatever its module count
+	// (vllm/config/speculative.py:2132-2146@3b3ffc97), so that drafter reads one token ahead.
+	DraftModelType string
 	// SampleFromAnchor is a DSpark drafter's sample_from_anchor; nil means true, vLLM's
 	// default (vllm/config/vllm.py:639-641@4ba787ec).
 	SampleFromAnchor *bool
@@ -93,9 +99,31 @@ func ResolveSpec(o SpecOptions) Spec {
 	// speculative.py:1982-1987.
 	if useEagle {
 		s.PrefillLookahead = 1
-		if o.Method == "mtp" && min(max(o.NextnPredictLayers, 1), k) > 1 {
+		// use_multi_module_mtp (vllm/config/speculative.py:2132-2146@3b3ffc97) selects
+		// MultiModuleMTPSpeculatorConfig, whose prefill lookahead is K
+		// (vllm/v1/worker/gpu/spec_decode/multi_module_mtp/config.py:15-20@3b3ffc97).
+		if o.Method == "mtp" && min(max(o.NextnPredictLayers, 1), k) > 1 && o.DraftModelType != "minimax_m3_mtp" {
 			s.PrefillLookahead = k
 		}
 	}
 	return s
+}
+
+// parallelDraftingMethods are the methods whose speculator config sets parallel_drafting
+// (DFlashSpeculatorConfig and its subclasses DSpark, DFlash2, DSpine, LiLiCorr and XPress, and
+// DFlySpeculatorConfig; vllm/v1/worker/gpu/spec_decode/dflash/config.py:20@3b3ffc97,
+// dfly/config.py:20@3b3ffc97; SpeculatorConfig.parallel_drafting is False,
+// speculator_config.py:59@3b3ffc97).
+var parallelDraftingMethods = map[string]bool{"dflash": true, "dflash2": true, "dspark": true, "dspine": true,
+	"lilicorr": true, "xpress": true, "dfly": true}
+
+// CheckParallelDrafting is SpeculativeConfig.__post_init__'s parallel_drafting check
+// (vllm/config/speculative.py:2026-2029@3b3ffc97): parallel_drafting true is refused for a method
+// whose speculator does not draft in parallel, such as draft_model or eagle3. False or unset is
+// accepted (vLLM only warns that the field is deprecated).
+func CheckParallelDrafting(o SpecOptions) error {
+	if o.ParallelDrafting && !parallelDraftingMethods[o.Method] {
+		return fmt.Errorf("parallel_drafting is not supported by method '%s'.", o.Method)
+	}
+	return nil
 }

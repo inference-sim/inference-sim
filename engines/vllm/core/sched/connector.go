@@ -185,12 +185,34 @@ func (s *Scheduler) canFreeBlocks(r *Request) bool {
 // back to the pool, or, while a step in flight may still write them, wait in deferred_frees.
 func (s *Scheduler) freeRequestBlocks(r *Request) {
 	if s.canFreeBlocks(r) {
-		s.KV.Free(r.ID)
+		s.KV.FreeRequest(r.ID, s.freeInfo(r))
 		return
 	}
-	if blocks := s.KV.PopBlocks(r.ID); len(blocks) > 0 {
+	if blocks := s.KV.PopBlocksRequest(r.ID, s.freeInfo(r)); len(blocks) > 0 {
 		s.deferredFrees = append(s.deferredFrees, deferredFree{fence: s.schedSeq, blocks: blocks})
 	}
+}
+
+// freeInfo is what freeing r's blocks reads of it (cache_blocks_on_free,
+// single_type_kv_cache_manager.py:2658-2688@3b3ffc97).
+func (s *Scheduler) freeInfo(r *Request) kv.FreeInfo {
+	return kv.FreeInfo{NumComputed: r.NumComputed, InFlight: r.numInFlight, Hashes: r.hashes,
+		Finished: r.Status == FinishedStopped || r.Status == FinishedLength, Run: s.run(r)}
+}
+
+// freeRetained is _free_cow_retained_blocks (scheduler.py:3564-3574@3b3ffc97): blocks a step
+// holds for its own execution (the detached Mamba prefill checkpoints) go back to the pool, or,
+// while that step may still be in flight, wait in deferred_frees behind fence.
+func (s *Scheduler) freeRetained(blocks []*kv.Block, fence int) {
+	if !s.deferBlockFree || fence <= s.processedSeq {
+		s.KV.Pool.Free(blocks)
+		return
+	}
+	rev := make([]*kv.Block, len(blocks))
+	for i, b := range blocks {
+		rev[len(blocks)-1-i] = b
+	}
+	s.deferredFrees = append(s.deferredFrees, deferredFree{fence: fence, blocks: rev})
 }
 
 // drainDeferredFrees is _drain_deferred_frees (scheduler.py:2788-2800): the deferred blocks whose
@@ -335,7 +357,7 @@ func (s *Scheduler) freeRequest(r *Request, delayFree bool) {
 // SupportsHMA connector gets every group's (request_finished_all_groups); any other runs only
 // beside one group (SetConnector) and gets group 0's (:3045-3053).
 func (s *Scheduler) connectorFinished(r *Request) bool {
-	s.KV.RemoveSkipped(r.ID, max(0, r.NumComputed-r.numInFlight))
+	s.KV.RemoveSkipped(r.ID, max(0, r.NumComputed-r.numInFlight), len(r.Prompt))
 	ids := make([][]int, s.KV.NumGroups())
 	for g := range ids {
 		blocks := s.KV.GroupBlocks(g, r.ID)

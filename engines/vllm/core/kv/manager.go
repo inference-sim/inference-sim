@@ -258,16 +258,17 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 	if o.PrefixMatchUnit > 0 && enableCaching {
 		m.hashBlockSize = o.PrefixMatchUnit
 	}
+	if err := CheckRetention(specs, o.RetentionInterval); err != nil {
+		panic(err)
+	}
 	for _, g := range m.groups {
 		if g.spec.Kind == Mamba && g.spec.MambaCacheMode == "align" {
-			// MambaManager.__init__ (single_type_kv_cache_manager.py:1447-1450@4ba787ec); with EAGLE
-			// on the coordinator sets drop_eagle_checkpoint_block (kv_cache_coordinator.py:177-184).
+			// MambaManager.__init__ (single_type_kv_cache_manager.py:1941-1983@3b3ffc97).
 			a, err := newMambaAlign(m.Pool, g, mambaAlignConfig{HashBlockSize: m.hashBlockSize,
 				SchedulerBlockSize: m.blockSize, NumSpeculativeBlocks: g.spec.MambaSpeculativeBlocks,
 				NumPrefillCheckpointBlocks: g.spec.MambaCheckpointBlocks,
-				PrefillCheckpointAlignment: g.spec.MambaCheckpointAlignment, DropEagleCheckpointBlock: m.eagle,
-				HashLookahead:     o.HashLookahead,
-				RetentionInterval: o.RetentionInterval, ReplayEagle: m.eagle || anyFlagged(specs)})
+				PrefillCheckpointAlignment: g.spec.MambaCheckpointAlignment,
+				HashLookahead:              o.HashLookahead, RetentionInterval: o.RetentionInterval})
 			if err != nil {
 				panic(err)
 			}
@@ -294,6 +295,21 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 		}
 	}
 	return m
+}
+
+// CheckRetention is the Mamba part of _validate_prefix_cache_retention_interval
+// (kv_cache_coordinator.py:29-46@3b3ffc97): a positive prefix_cache_retention_interval is refused
+// for a model with a Mamba KV cache group (a5777563e9), with vLLM's message; nil and 0 pass.
+func CheckRetention(groups []Group, retention *int) error {
+	if retention == nil || *retention == 0 {
+		return nil
+	}
+	for _, g := range groups {
+		if g.Kind == Mamba {
+			return mambaRetentionError(*retention)
+		}
+	}
+	return nil
 }
 
 // blockSizes is resolve_kv_cache_block_sizes (vllm/v1/core/kv_cache_utils.py:816-916@4ba787ec)
@@ -432,8 +448,12 @@ func (m *Manager) PrefixCacheable(g int) bool { return m.groups[g].spec.cacheabl
 func (m *Manager) GroupSpec(g int) Group { return m.groups[g].spec }
 
 // RemoveSkipped is remove_skipped_blocks (kv_cache_manager.py:717-735@3b3ffc97): each sliding
-// window frees the request's blocks wholly below its window for processed computed tokens.
-func (m *Manager) RemoveSkipped(id string, processed int) { m.removeSkipped(id, processed) }
+// window frees the request's blocks wholly below its window for processed computed tokens, and a
+// Mamba group with prefix caching retires the states it no longer needs. numPrompt is
+// num_prompt_tokens, below 0 for None.
+func (m *Manager) RemoveSkipped(id string, processed, numPrompt int) {
+	m.removeSkipped(id, processed, numPrompt)
+}
 
 // ComputedBlocks is get_computed_blocks (kv_cache_manager.py:265-319): the longest prefix
 // every group can serve from cached blocks, capped so the last token is always recomputed
@@ -772,8 +792,8 @@ type Alloc struct {
 	// sequences (an asynchronous load's admission, kv_cache_manager.py:577-584).
 	Reserved int
 	// PrefillEnd is the scheduler's prefill_end, max(num_prompt_tokens, num_tokens - 1)
-	// (kv_cache_manager.py:577@3b3ffc97): a Mamba align group under retention 0 reserves a
-	// prefill checkpoint only on the chunk that reaches it.
+	// (kv_cache_manager.py:577@3b3ffc97), which a Mamba align group reads to tell a prefill
+	// chunk from a decode.
 	PrefillEnd int
 	// DelayCache is delay_cache_blocks: the blocks are not cached yet, because an
 	// asynchronous load fills them in a later step (:676-679).
@@ -809,7 +829,7 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 	}
 	if a.FullSequenceMustFit {
 		full := min(a.NumTokens, m.maxModelLen)
-		if m.toAllocateMain(id, full, full, newComputed, totalComputed, localComputed, true, a.PrefillEnd)+watermark > m.Pool.NumFree() {
+		if m.toAllocateMain(id, full, full, newComputed, totalComputed, localComputed, true, a.PrefillEnd, a.Run.NumPromptTokens)+watermark > m.Pool.NumFree() {
 			return false
 		}
 	}
@@ -817,8 +837,8 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 	needSlots := min(mainModel+a.Lookahead, m.maxModelLen)
 	// Out-of-window blocks are freed first, even if the allocation then fails, on the
 	// processed-token basis (:545-557).
-	m.removeSkipped(id, max(0, totalComputed-a.InFlight))
-	if m.toAllocateMain(id, needSlots, mainModel, newComputed, localComputed+a.External, localComputed, false, a.PrefillEnd)+watermark > m.Pool.NumFree()-a.Reserved {
+	m.removeSkipped(id, max(0, totalComputed-a.InFlight), a.Run.NumPromptTokens)
+	if m.toAllocateMain(id, needSlots, mainModel, newComputed, localComputed+a.External, localComputed, false, a.PrefillEnd, a.Run.NumPromptTokens)+watermark > m.Pool.NumFree()-a.Reserved {
 		return false
 	}
 	// Adopt the prefix hit in every group before allocating any new block, then allocate
@@ -889,11 +909,32 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 		}
 	}
 	if m.caching && !a.DelayCache {
+		// prepare_prefill_checkpoint in every Mamba group before caching
+		// (kv_cache_manager.py:682-692@3b3ffc97).
+		for _, g := range m.groups {
+			if g.align != nil {
+				g.align.preparePrefillCheckpoint(mambaReq{ID: id, Hashes: a.Hashes, NumPromptTokens: a.Run.NumPromptTokens,
+					Run: a.Run, SharedPrefixBoundary: a.Run.SharedPrefixBoundary}, localComputed+a.External, mainModel, a.PrefillEnd)
+			}
+		}
 		for _, g := range m.groups {
 			m.cache(g, id, a.Hashes, m.cacheable(g, min(mainModel, a.NumTokens)), a.Run)
 		}
 	}
 	return true
+}
+
+// TakeMambaPrefillCheckpoints is take_mamba_prefill_checkpoints (kv_cache_manager.py:957-976@3b3ffc97):
+// the detached prefill checkpoint blocks of this step, group after group, drained. The scheduler
+// releases them once the step that writes them has run.
+func (m *Manager) TakeMambaPrefillCheckpoints() []*Block {
+	var out []*Block
+	for _, g := range m.groups {
+		if g.align != nil {
+			out = append(out, g.align.takePendingPrefillCheckpoints()...)
+		}
+	}
+	return out
 }
 
 // claimRing is CircularBufferManager._claim_ring_block (single_type_kv_cache_manager.py:
@@ -918,10 +959,10 @@ func (m *Manager) RemainingBlocks(id string, numTokens, numComputed int) int {
 	return m.toAllocate(id, numTokens, make([][]*Block, len(m.groups)), numComputed, true)
 }
 
-// RemainingBlocksFor is RemainingBlocks with the main model's token count and the request's
-// prefill_end, which a Mamba align group reads (scheduler.py:3918-3927@3b3ffc97).
-func (m *Manager) RemainingBlocksFor(id string, numTokens, main, numComputed, prefillEnd int) int {
-	return m.toAllocateMain(id, numTokens, main, make([][]*Block, len(m.groups)), numComputed, numComputed, true, prefillEnd)
+// RemainingBlocksFor is RemainingBlocks with the main model's token count, the request's
+// prefill_end and num_prompt_tokens, which a Mamba align group reads (scheduler.py:3912-3929@3b3ffc97).
+func (m *Manager) RemainingBlocksFor(id string, numTokens, main, numComputed, prefillEnd, numPrompt int) int {
+	return m.toAllocateMain(id, numTokens, main, make([][]*Block, len(m.groups)), numComputed, numComputed, true, prefillEnd, numPrompt)
 }
 
 func (m *Manager) isRunning(id string) bool {
@@ -946,20 +987,16 @@ func tableOf(st *reqState, g *group) []*Block {
 	return st.slots[g.id].blocks
 }
 
-// cacheable is get_num_cacheable_tokens (kv_cache_coordinator.py:346-352 for one group,
-// :779-794 for several): the computed tokens less the ones a multi-module MTP drafter may
-// re-prefill; a hybrid coordinator also rounds down to the block, and an EAGLE group keeps
-// one block past it.
+// cacheable is get_num_cacheable_tokens (kv_cache_coordinator.py:332-334@3b3ffc97 for one
+// group, :702-708@3b3ffc97 for several): the computed tokens, rounded down to the scheduler block
+// by a hybrid coordinator (partial hash hits, which keep it unrounded, are not modelled). Since
+// 7fb48d1567 no tokens a multi-module MTP drafter may re-prefill are held back and no EAGLE group
+// caches past the boundary: the block hashes cover the drafter's lookahead instead.
 func (m *Manager) cacheable(g *group, numTokens int) int {
 	if len(m.groups) == 1 {
-		return max(0, numTokens-m.reprefillable)
+		return numTokens
 	}
-	aligned := numTokens / m.blockSize * m.blockSize
-	if g.eagle && aligned > 0 {
-		finalized := max(0, numTokens-m.reprefillable)
-		return min(finalized, finalized/m.blockSize*m.blockSize+g.blockSize)
-	}
-	return aligned
+	return numTokens / m.blockSize * m.blockSize
 }
 
 // skippedTokens is get_num_skipped_tokens (single_type_kv_cache_manager.py:712-723, :1135-1171
@@ -980,11 +1017,11 @@ func (g *group) skippedTokens(computed int) int {
 // removeSkipped is remove_skipped_blocks (single_type_kv_cache_manager.py:672-710): each
 // sliding-window group frees the blocks wholly below its window, tail first, into null slots
 // (_remove_blocks_in_range, :645-670).
-func (m *Manager) removeSkipped(id string, processed int) {
+func (m *Manager) removeSkipped(id string, processed, numPrompt int) {
 	st := m.reqs[id]
 	for _, g := range m.groups {
 		if g.align != nil {
-			g.align.removeSkippedBlocks(id, processed)
+			g.align.removeSkippedBlocks(id, processed, numPrompt)
 			continue
 		}
 		n := g.skippedTokens(processed)
@@ -1017,13 +1054,14 @@ func (m *Manager) removeSkipped(id string, processed int) {
 // recycling-aware cap, as the full-sequence gate does. A running request may need fewer
 // blocks than it holds, after rejected drafts (:220-223); it then needs none.
 func (m *Manager) toAllocate(id string, numTokens int, newComputed [][]*Block, totalComputed int, admission bool) int {
-	return m.toAllocateMain(id, numTokens, numTokens, newComputed, totalComputed, totalComputed, admission, 0)
+	return m.toAllocateMain(id, numTokens, numTokens, newComputed, totalComputed, totalComputed, admission, 0, -1)
 }
 
 // toAllocateMain is toAllocate with num_tokens_main_model, the tokens of the main model without
-// a drafter's lookahead slots, which a Mamba align group counts instead of numTokens.
+// a drafter's lookahead slots, which a Mamba align group counts instead of numTokens, and the
+// prefill_end and num_prompt_tokens (below 0 for None) it selects a prefill checkpoint by.
 func (m *Manager) toAllocateMain(id string, numTokens, main int, newComputed [][]*Block, totalComputed, localComputed int,
-	admission bool, prefillEnd int) int {
+	admission bool, prefillEnd, numPrompt int) int {
 	total := 0
 	st := m.reqs[id]
 	for i, g := range m.groups {
@@ -1037,11 +1075,9 @@ func (m *Manager) toAllocateMain(id string, numTokens, main int, newComputed [][
 			continue
 		}
 		if g.align != nil {
-			// prefill_end is 0 under dense retention (kv_cache_coordinator.py:227-228@5df63a72).
-			if r := m.retention; r == nil || *r != 0 {
-				prefillEnd = 0 // kv_cache_coordinator.py:233-234
-			}
-			total += g.align.numBlocksToAllocate(id, newComputed[i], totalComputed, localComputed, main, admission, prefillEnd)
+			// The coordinator passes prefill_end and num_prompt_tokens to a MambaManager
+			// (kv_cache_coordinator.py:210-223@3b3ffc97).
+			total += g.align.numBlocksToAllocate(id, newComputed[i], totalComputed, localComputed, main, prefillEnd, numPrompt)
 			continue
 		}
 		required := g.slotBlocks(numTokens)
@@ -1168,12 +1204,36 @@ func (m *Manager) reachableWindowBlocks(g *group, from, to int) []bool {
 	return mask
 }
 
+// FreeInfo is the part of a Request that freeing it reads: a Mamba group's cache_blocks_on_free
+// (single_type_kv_cache_manager.py:2658-2688@3b3ffc97).
+type FreeInfo struct {
+	// NumComputed and InFlight are num_computed_tokens and num_in_flight_tokens.
+	NumComputed, InFlight int
+	// Hashes are request.block_hashes.
+	Hashes []BlockHash
+	// Finished is whether the request finished stopped, length-capped or by repetition.
+	Finished bool
+	// Run carries num_prompt_tokens, shared_prefix_boundary and what a BlockStored event reports.
+	Run StoredRun
+}
+
+func (r FreeInfo) mamba(id string) mambaFreeReq {
+	return mambaFreeReq{mambaReq: mambaReq{ID: id, Hashes: r.Hashes, NumPromptTokens: r.Run.NumPromptTokens, Run: r.Run,
+		SharedPrefixBoundary: r.Run.SharedPrefixBoundary}, Processed: max(0, r.NumComputed-r.InFlight), Finished: r.Finished}
+}
+
 // Free releases the request's blocks, each group's tail first, so tail blocks are evicted
-// first (free, single_type_kv_cache_manager.py:581-589; kv_cache_coordinator.py:400-408).
-func (m *Manager) Free(id string) {
+// first (free, single_type_kv_cache_manager.py:726-734; kv_cache_coordinator.py:384-393@3b3ffc97),
+// for a request whose state nothing reads (FreeRequest with no FreeInfo).
+func (m *Manager) Free(id string) { m.FreeRequest(id, FreeInfo{}) }
+
+// FreeRequest is the coordinator's free (kv_cache_coordinator.py:384-393@3b3ffc97): each group
+// first caches what it keeps only once the request is freed (cache_blocks_on_free), then frees.
+func (m *Manager) FreeRequest(id string, r FreeInfo) {
 	st := m.reqs[id]
 	for _, g := range m.groups {
 		if g.align != nil {
+			g.align.cacheBlocksOnFree(r.mamba(id))
 			g.align.free(id)
 			continue
 		}
@@ -1199,14 +1259,19 @@ func trimNullHead(bs []*Block) []*Block {
 	return bs[n:]
 }
 
-// PopBlocks is pop_blocks_for_free (kv_cache_coordinator.py:414-431@4ba787ec): it drops the
-// request's bookkeeping in every group and returns its blocks without freeing them, each
-// group's in allocation order, group after group. The caller frees them later, reversed.
-func (m *Manager) PopBlocks(id string) []*Block {
+// PopBlocks is PopBlocksRequest for a request whose state nothing reads.
+func (m *Manager) PopBlocks(id string) []*Block { return m.PopBlocksRequest(id, FreeInfo{}) }
+
+// PopBlocksRequest is pop_blocks_for_free (kv_cache_coordinator.py:395-413@3b3ffc97): each group
+// caches what it keeps once the request is freed, then drops the request's bookkeeping and
+// returns its blocks without freeing them, each group's in allocation order, group after group.
+// The caller frees them later, reversed.
+func (m *Manager) PopBlocksRequest(id string, r FreeInfo) []*Block {
 	var out []*Block
 	st := m.reqs[id]
 	for _, g := range m.groups {
 		if g.align != nil {
+			g.align.cacheBlocksOnFree(r.mamba(id))
 			out = append(out, g.align.popBlocksForFree(id)...)
 			continue
 		}

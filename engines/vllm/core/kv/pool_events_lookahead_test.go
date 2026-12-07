@@ -56,7 +56,7 @@ func TestAPartialEntrysBlockStoredCarriesItsLookahead(t *testing.T) {
 	b := p.New(1)[0]
 	hashes := []BlockHash{BlockHash("a"), BlockHash("b"), BlockHash("c")}
 	run := StoredRun{Tokens: []int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}}
-	p.CachePartialBlock(0, b, hashes, 8, 4, run, false)
+	p.CachePartialBlock(0, b, hashes, 8, 4, run)
 	if ev := p.TakeEvents(); len(ev) != 1 || !reflect.DeepEqual(ev[0].Lookahead, [][]int64{{8, 9}}) {
 		t.Errorf("a partial entry at 8 tokens: lookahead_token_ids %v, want [[8 9]]", lookaheadOf(ev))
 	}

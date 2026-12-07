@@ -23,6 +23,8 @@ type alignRig struct {
 	a    *mambaAlign
 	// lastReturned is what allocate_new_blocks returned in the last allocate.
 	lastReturned []*Block
+	// lastCheckpoints are the detached prefill checkpoints the last allocate made.
+	lastCheckpoints []*Block
 }
 
 func newAlignRig(t *testing.T, numBlocks int, cfg mambaAlignConfig) *alignRig {
@@ -94,27 +96,32 @@ func (r *alignRig) hit(q *simReq) ([]*Block, int) {
 	return blocks[0], n
 }
 
-// allocate is allocate_slots (kv_cache_manager.py:371-618) with no lookahead, no connector,
-// no watermark, nothing in flight and dense retention (prefill_end 0).
+// allocate is allocate_slots (kv_cache_manager.py:540-704@3b3ffc97) with no lookahead, no
+// connector, no watermark and nothing in flight, then the end of schedule(), which frees the
+// step's detached prefill checkpoints (scheduler.py:1843-1854@3b3ffc97).
 func (r *alignRig) allocate(q *simReq, numNew int, hit []*Block, hitTokens int, mustFit bool) bool {
 	local := q.computed + hitTokens
 	total := local
+	prefillEnd := max(q.prompt, q.numTokens-1)
 	if mustFit {
 		full := q.numTokens
-		if r.a.numBlocksToAllocate(q.id, hit, total, local, full, true, 0) > r.pool.NumFree() {
+		if r.a.numBlocksToAllocate(q.id, hit, total, local, full, prefillEnd, q.prompt) > r.pool.NumFree() {
 			return false
 		}
 	}
 	main := total + numNew
-	r.a.removeSkippedBlocks(q.id, max(0, total))
-	if r.a.numBlocksToAllocate(q.id, hit, local, local, main, false, 0) > r.pool.NumFree() {
+	r.a.removeSkippedBlocks(q.id, max(0, total), q.prompt)
+	if r.a.numBlocksToAllocate(q.id, hit, local, local, main, prefillEnd, q.prompt) > r.pool.NumFree() {
 		return false
 	}
 	if len(hit) > 0 && !r.a.running(q.id) {
 		r.a.addLocalComputedBlocks(q.id, hit, local, 0)
 	}
 	r.lastReturned = r.a.allocateNewBlocks(q.id, main)
+	r.a.preparePrefillCheckpoint(q.mreq(), total, main, prefillEnd)
 	r.a.cacheBlocks(q.mreq(), min(total+numNew, q.numTokens))
+	r.lastCheckpoints = r.a.takePendingPrefillCheckpoints()
+	r.pool.Free(r.lastCheckpoints)
 	q.computed = total + numNew
 	return true
 }
@@ -148,7 +155,7 @@ func mustAllocate(t *testing.T, ok bool, what string) {
 func TestMambaAlign_PrefillDecodeRetiresStatesAndKeepsTheLastCached(t *testing.T) {
 	r := newAlignRig(t, 20, mambaAlignConfig{})
 	q := &simReq{id: "r1", prompt: 12, numTokens: 12, shared: 3}
-	if got := r.a.numBlocksToAllocate("r1", nil, 0, 0, 12, true, 0); got != 1 {
+	if got := r.a.numBlocksToAllocate("r1", nil, 0, 0, 12, 0, -1); got != 1 {
 		t.Fatalf("admission count for a 3-block prompt = %d, want 1 (physical cap)", got)
 	}
 	mustAllocate(t, r.allocate(q, 12, nil, 0, true), "prefill")
@@ -188,7 +195,7 @@ func TestMambaAlign_HitOnABlockCachedThisStepWaitsForTheNextStep(t *testing.T) {
 	if n != 12 || shape(hit) != "nnh" {
 		t.Fatalf("hit = %q for %d tokens, want nnh for 12", shape(hit), n)
 	}
-	if got := r.a.numBlocksToAllocate("r2", hit, n, n, 14, false, 0); got != r.pool.NumBlocks()+1 {
+	if got := r.a.numBlocksToAllocate("r2", hit, n, n, 14, 0, -1); got != r.pool.NumBlocks()+1 {
 		t.Fatalf("same-step hit count = %d, want num_gpu_blocks + 1 = %d", got, r.pool.NumBlocks()+1)
 	}
 	if r.allocate(q2, 2, hit, n, true) {
@@ -218,8 +225,8 @@ func TestMambaAlign_FreeAndReadmitHitsTheCachedState(t *testing.T) {
 	q.numTokens, q.computed = 13, 12
 	mustAllocate(t, r.allocate(q, 1, nil, 0, false), "decode")
 	r.a.free("r1")
-	if len(r.a.allocated)+len(r.a.lastStateBlockIdx)+len(r.a.numRetired)+len(r.a.checkpoints) != 0 {
-		t.Errorf("free left bookkeeping: %v %v %v %v", r.a.allocated, r.a.lastStateBlockIdx, r.a.numRetired, r.a.checkpoints)
+	if len(r.a.allocated)+len(r.a.lastStateBlockIdx)+len(r.a.numRetired)+len(r.a.pendingCkpt) != 0 {
+		t.Errorf("free left bookkeeping: %v %v %v %v", r.a.allocated, r.a.lastStateBlockIdx, r.a.numRetired, r.a.pendingCkpt)
 	}
 	if r.pool.NumFree() != 19 || len(r.g.reqBlocks) != 0 {
 		t.Fatalf("after free: %d free blocks, %d tables; want 19 and 0", r.pool.NumFree(), len(r.g.reqBlocks))
@@ -233,7 +240,7 @@ func TestMambaAlign_FreeAndReadmitHitsTheCachedState(t *testing.T) {
 	}
 	// required = cdiv(15,4) + 2 = 6; 6 - 3 hit blocks = 3 new, capped at 1 + 2 (first allocation)
 	// = 3; plus the free hit block: 4.
-	if got := r.a.numBlocksToAllocate("r1", hit, n, n, 15, false, 0); got != 4 {
+	if got := r.a.numBlocksToAllocate("r1", hit, n, n, 15, 0, -1); got != 4 {
 		t.Errorf("re-admission count = %d, want 4", got)
 	}
 	mustAllocate(t, r.allocate(q2, 3, hit, n, true), "re-admit")
@@ -248,7 +255,7 @@ func TestMambaAlign_FreeAndReadmitHitsTheCachedState(t *testing.T) {
 func TestMambaAlign_SpeculativeBlocksAndDecodeGrowth(t *testing.T) {
 	r := newAlignRig(t, 20, mambaAlignConfig{NumSpeculativeBlocks: 2})
 	q := &simReq{id: "r", prompt: 10, numTokens: 10}
-	if got := r.a.numBlocksToAllocate("r", nil, 0, 0, 10, true, 0); got != 3 {
+	if got := r.a.numBlocksToAllocate("r", nil, 0, 0, 10, 0, -1); got != 3 {
 		t.Fatalf("admission count = %d, want 3 (1 + 2 speculative)", got)
 	}
 	mustAllocate(t, r.allocate(q, 10, nil, 0, true), "prefill")
@@ -304,7 +311,7 @@ func TestMambaAlign_ChunkedPrefillRelocatesAScratchBlock(t *testing.T) {
 	if a.HashTokens != 8 {
 		t.Errorf("chunk 1 state covers %d tokens, want 8", a.HashTokens)
 	}
-	if got := r.a.numBlocksToAllocate("r", nil, 8, 8, 16, false, 0); got != 1 {
+	if got := r.a.numBlocksToAllocate("r", nil, 8, 8, 16, 0, -1); got != 1 {
 		t.Errorf("chunk 2 count = %d, want 1 (cap 1 for a running request)", got)
 	}
 	mustAllocate(t, r.allocate(q, 8, nil, 0, true), "chunk 2")
@@ -328,112 +335,117 @@ func TestMambaAlign_ChunkedPrefillRelocatesAScratchBlock(t *testing.T) {
 	}
 }
 
-// One prefill-checkpoint block with alignment 1: the prompt's last chunk reserves a block at
-// column cdiv(16,4) - 2 = 2 for the state at checkpoint position 12 (:1727-1766; valid per
-// kv_cache_interface.py:1124-1148). Nulls fill up to num_skipped - 1 = 2, so the table is
-// [n n X Y], and both X (12 tokens) and Y (16) are cached. Without a checkpoint block there is
-// one block, [n n n Y].
-func TestMambaAlign_CheckpointBlockReservedOnThePromptsLastChunk(t *testing.T) {
+// One prefill-checkpoint block with alignment 1: the prompt's only chunk exports its checkpoint,
+// the state at 12 tokens (_select_prefill_checkpoint, single_type_kv_cache_manager.py:2212-2250@3b3ffc97;
+// get_reusable_prefix_length (16 - 1) // 4 * 4), to a detached block outside the table
+// (prepare_prefill_checkpoint, :2459-2515@3b3ffc97). The admission gate counts it beside the one
+// table block, the table is [n n n Y], and once schedule() releases the checkpoint
+// (scheduler.py:1843-1854@3b3ffc97) it stays reachable from the free queue under the hash at 12
+// tokens. Without checkpoint blocks the gate counts the table block only.
+func TestMambaAlign_DetachedCheckpointOnThePromptsLastChunk(t *testing.T) {
 	r := newAlignRig(t, 20, mambaAlignConfig{NumPrefillCheckpointBlocks: 1, PrefillCheckpointAlignment: 1})
 	q := &simReq{id: "r", prompt: 16, numTokens: 16}
-	if got := r.a.numBlocksToAllocate("r", nil, 0, 0, 16, true, 0); got != 2 {
-		t.Fatalf("admission count = %d, want 2", got)
+	if got := r.a.numBlocksToAllocate("r", nil, 0, 0, 16, 16, 16); got != 2 {
+		t.Fatalf("admission count = %d, want 2 (a table block and the detached checkpoint)", got)
 	}
-	if len(r.a.checkpoints) != 0 {
-		t.Fatal("the admission gate must not record a checkpoint")
+	if len(r.a.pendingCkpt) != 0 {
+		t.Fatal("counting blocks must not allocate a checkpoint")
 	}
 	mustAllocate(t, r.allocate(q, 16, nil, 0, true), "prefill")
-	r.want("r", "nnhh", 17)
-	if ck := r.a.checkpoints["r"]; ck != (mambaCheckpoint{12, 2}) {
-		t.Errorf("checkpoint = %+v, want position 12 at column 2", ck)
+	r.want("r", "nnnh", 18)
+	if len(r.lastCheckpoints) != 1 {
+		t.Fatalf("%d detached checkpoints, want 1", len(r.lastCheckpoints))
 	}
-	tbl := r.g.reqBlocks["r"]
-	if tbl[2].HashTokens != 12 || tbl[3].HashTokens != 16 {
-		t.Errorf("states cover %d and %d tokens, want 12 and 16", tbl[2].HashTokens, tbl[3].HashTokens)
+	ck := r.lastCheckpoints[0]
+	if ck.HashTokens != 12 || r.pool.CachedIn(BlockHash("r/2"), 0) != ck || ck.RefCnt != 0 {
+		t.Errorf("the checkpoint covers %d tokens with %d references; want 12 tokens, reachable under the hash at 12 tokens, free",
+			ck.HashTokens, ck.RefCnt)
 	}
-	if r.pool.CachedIn(BlockHash("r/2"), 0) != tbl[2] {
-		t.Error("the checkpoint state is not reachable under the hash at 12 tokens")
+	if tbl := r.g.reqBlocks["r"]; tbl[3].HashTokens != 16 {
+		t.Errorf("the table's state covers %d tokens, want 16", tbl[3].HashTokens)
 	}
 
 	none := newAlignRig(t, 20, mambaAlignConfig{PrefillCheckpointAlignment: 1})
 	q = &simReq{id: "r", prompt: 16, numTokens: 16}
+	if got := none.a.numBlocksToAllocate("r", nil, 0, 0, 16, 16, 16); got != 1 {
+		t.Fatalf("admission count without checkpoint blocks = %d, want 1", got)
+	}
 	mustAllocate(t, none.allocate(q, 16, nil, 0, true), "prefill without checkpoint blocks")
 	none.want("r", "nnnh", 18)
+	if len(none.lastCheckpoints) != 0 {
+		t.Error("a group without checkpoint blocks exported a checkpoint")
+	}
 }
 
 // With alignment 16 the checkpoint must sit a multiple of 16 tokens past the chunk start
 // (is_mamba_prefill_checkpoint_valid): position 12 of a 16-token prompt does not, so there is
-// none; position 16 of a 20-token prompt does, at column 3: [n n n X Y].
+// none; position 16 of a 20-token prompt does.
 func TestMambaAlign_CheckpointAlignment16(t *testing.T) {
 	r := newAlignRig(t, 20, mambaAlignConfig{NumPrefillCheckpointBlocks: 1, PrefillCheckpointAlignment: 16})
 	q := &simReq{id: "short", prompt: 16, numTokens: 16}
 	mustAllocate(t, r.allocate(q, 16, nil, 0, true), "16-token prompt")
 	r.want("short", "nnnh", 18)
-	if len(r.a.checkpoints) != 0 {
-		t.Errorf("checkpoint recorded for an unaligned position: %v", r.a.checkpoints)
+	if len(r.lastCheckpoints) != 0 {
+		t.Errorf("checkpoint exported at an unaligned position: %v", r.lastCheckpoints)
 	}
 	q = &simReq{id: "long", prompt: 20, numTokens: 20}
 	mustAllocate(t, r.allocate(q, 20, nil, 0, true), "20-token prompt")
-	r.want("long", "nnnhh", 16)
-	if ck := r.a.checkpoints["long"]; ck != (mambaCheckpoint{16, 3}) {
-		t.Errorf("checkpoint = %+v, want position 16 at column 3", ck)
+	r.want("long", "nnnnh", 17)
+	if len(r.lastCheckpoints) != 1 || r.lastCheckpoints[0].HashTokens != 16 {
+		t.Errorf("checkpoints %v, want one at 16 tokens", r.lastCheckpoints)
 	}
 }
 
-// Chunked prefill with a checkpoint: chunk 1 (8 of 20 tokens) reserves column 0 for position
-// 4, so the table is [X Y]; chunk 2 first retires X (remove_skipped_blocks), then reserves
-// column 3 for position 16: nulls up to num_skipped - 1 = 3 leave one gap at index 2, so the
-// table is [n Y n X' Y'] (:1827-1834: prev_len 2, num_skipped_blocks 5 - 0 - 1 = 4).
+// Chunked prefill with a checkpoint under dense retention: chunk 1 (8 of 20 tokens) exports the
+// state at 4 tokens (the chunk's own reusable prefix, the dense candidate), and its table is
+// [n Y]; chunk 2 exports the prompt's at 16, and its table is [n Y n n Y'] (the block-slot
+// invariant: slot i holds the state after (i + 1) * 4 tokens).
 func TestMambaAlign_ChunkedPrefillWithCheckpoint(t *testing.T) {
 	r := newAlignRig(t, 20, mambaAlignConfig{NumPrefillCheckpointBlocks: 1, PrefillCheckpointAlignment: 1})
 	q := &simReq{id: "r", prompt: 20, numTokens: 20}
 	mustAllocate(t, r.allocate(q, 8, nil, 0, true), "chunk 1")
-	r.want("r", "hh", 17)
-	if ck := r.a.checkpoints["r"]; ck != (mambaCheckpoint{4, 0}) {
-		t.Fatalf("chunk 1 checkpoint = %+v, want position 4 at column 0", ck)
+	r.want("r", "nh", 18)
+	if len(r.lastCheckpoints) != 1 || r.lastCheckpoints[0].HashTokens != 4 {
+		t.Fatalf("chunk 1 checkpoints %v, want one at 4 tokens", r.lastCheckpoints)
 	}
 	mustAllocate(t, r.allocate(q, 12, nil, 0, true), "chunk 2")
-	r.want("r", "nhnhh", 16)
-	if ck := r.a.checkpoints["r"]; ck != (mambaCheckpoint{16, 3}) {
-		t.Errorf("chunk 2 checkpoint = %+v, want position 16 at column 3", ck)
+	r.want("r", "nhnnh", 17)
+	if len(r.lastCheckpoints) != 1 || r.lastCheckpoints[0].HashTokens != 16 {
+		t.Errorf("chunk 2 checkpoints %v, want one at 16 tokens", r.lastCheckpoints)
 	}
 }
 
-// get_mamba_prefill_checkpoint_position and is_mamba_prefill_checkpoint_valid
-// (kv_cache_interface.py:1110-1148@5df63a72), read branch by branch.
+// get_reusable_prefix_length and is_mamba_prefill_checkpoint_valid
+// (kv_cache_interface.py:709-739@3b3ffc97), read branch by branch.
 func TestMambaPrefillCheckpointHelpers(t *testing.T) {
-	for _, c := range []struct {
-		n, hbs int
-		eagle  bool
-		want   int
-	}{
-		{16, 4, false, 12}, // (16-1)//4*4
-		{16, 4, true, 12},  // 16//4*4 - 4
-		{18, 4, false, 16},
-		{18, 4, true, 12},
-		{3, 4, false, 0},
-		{4, 4, true, 0}, // 4 - 4
-		{2, 4, true, 0}, // negative clamps to 0
+	for _, c := range []struct{ n, lookahead, align, want int }{
+		{16, 0, 4, 12}, // (16-1)//4*4
+		{18, 0, 4, 16},
+		{3, 0, 4, 0},
+		{98, 3, 16, 80}, // (98 - 3) // 16 * 16: the hash lookahead stays uncomputed
+		{98, 1, 16, 96},
+		{99, 3, 16, 96},
+		{0, 2, 4, 0}, // max(0, ...)
+		{7, 0, 1, 6},
 	} {
-		if got := mambaPrefillCheckpointPosition(c.n, c.hbs, c.eagle, 0); got != c.want {
-			t.Errorf("position(%d, %d, eagle=%v) = %d, want %d", c.n, c.hbs, c.eagle, got, c.want)
+		if got := reusablePrefixLength(c.n, c.lookahead, c.align); got != c.want {
+			t.Errorf("reusable(%d, lookahead %d, align %d) = %d, want %d", c.n, c.lookahead, c.align, got, c.want)
 		}
 	}
 	for _, c := range []struct {
-		name                      string
-		qs, qe, pos, hbs, mbs, al int
-		want                      bool
+		name                 string
+		qs, qe, pos, hbs, al int
+		want                 bool
 	}{
-		{"valid", 0, 16, 12, 4, 4, 1, true},
-		{"no alignment", 0, 16, 12, 4, 4, 0, false},
-		{"unaligned to 16", 0, 16, 12, 4, 4, 16, false},
-		{"start off the hash grid", 2, 16, 12, 4, 4, 1, false},
-		{"column not past the initial state", 4, 12, 8, 4, 8, 1, false},
-		{"column past the initial state", 4, 20, 8, 4, 8, 1, true},
-		{"too close to the start", 8, 20, 8, 4, 4, 1, false},
-		{"at the query end", 0, 12, 12, 4, 4, 1, false},
+		{"valid", 0, 16, 12, 4, 1, true},
+		{"no alignment", 0, 16, 12, 4, 0, false},
+		{"unaligned to 16", 0, 16, 12, 4, 16, false},
+		{"start off the hash grid", 2, 16, 12, 4, 1, false},
+		{"one hash block past the start", 4, 12, 8, 4, 1, true},
+		{"too close to the start", 8, 20, 8, 4, 1, false},
+		{"at the query end", 0, 12, 12, 4, 1, false},
 	} {
-		if got := mambaPrefillCheckpointValid(c.qs, c.qe, c.pos, c.hbs, c.mbs, c.al); got != c.want {
+		if got := mambaPrefillCheckpointValid(c.qs, c.qe, c.pos, c.hbs, c.al); got != c.want {
 			t.Errorf("%s: valid = %v, want %v", c.name, got, c.want)
 		}
 	}

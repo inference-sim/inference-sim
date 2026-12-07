@@ -326,6 +326,11 @@ func New(cfg Config) (*Scheduler, error) {
 	if cfg.Policy != FCFS && cfg.Policy != Priority {
 		return nil, fmt.Errorf("sched: unknown policy %q; vLLM accepts fcfs and priority", cfg.Policy)
 	}
+	// KVCacheCoordinator.__init__ refuses a positive retention interval beside a Mamba group
+	// (_validate_prefix_cache_retention_interval, kv_cache_coordinator.py:29-46@3b3ffc97).
+	if err := kv.CheckRetention(cfg.KVGroups, cfg.RetentionInterval); err != nil {
+		return nil, err
+	}
 	// VllmConfig._set_max_num_scheduled_tokens (vllm/config/vllm.py:2368-2396@4ba787ec) refuses a
 	// budget no larger than num_lookahead_tokens, which is at least every method's draft slots
 	// and covers the DFlash/DSpark draft pass's query rows. v0.32.0 compared the draft slots
@@ -378,9 +383,9 @@ func New(cfg Config) (*Scheduler, error) {
 		deferred: map[string]bool{},
 		recvDone: map[string]bool{}, recvFailed: map[string]bool{}, inflight: map[*Request]bool{},
 	}
-	s.mamba = NewMambaSplit(MambaSplitConfig{Groups: cfg.KVGroups, BlockSize: cfg.BlockSize,
-		HashBlockSize: s.KV.HashBlockSize(), MaxNumScheduledTokens: s.maxScheduled(),
-		LongPrefillTokenThreshold: cfg.LongPrefillTokenThreshold, EagleBlockDrop: drop, HashLookahead: lookahead,
+	s.mamba = NewMambaSplit(MambaSplitConfig{Groups: cfg.KVGroups, EnablePrefixCaching: cfg.EnablePrefixCaching,
+		BlockSize: cfg.BlockSize, HashBlockSize: s.KV.HashBlockSize(), MaxNumScheduledTokens: s.maxScheduled(),
+		LongPrefillTokenThreshold: cfg.LongPrefillTokenThreshold, HashLookahead: lookahead,
 		PartialHashHits: s.KV.EnablePartialHashHits()})
 	if cfg.KVEvents {
 		s.KV.Pool.EnableEvents()
@@ -1025,6 +1030,12 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 		s.buildConnectorMeta(&out, scheduledRunning, admitted)
 	}
 	out.SkipDrafts = !draftsNeeded // skip_drafts=not drafts_needed (:1748)
+	// The detached Mamba prefill checkpoints run with this step: the first non-empty step at or
+	// after it gets seq schedSeq + 1, and its completion implies they have run
+	// (scheduler.py:1843-1854@3b3ffc97).
+	if ckpts := s.KV.TakeMambaPrefillCheckpoints(); len(ckpts) > 0 {
+		s.freeRetained(ckpts, s.schedSeq+1)
+	}
 	// The fence advances only for steps that write KV (:1549-1552).
 	if s.deferBlockFree && len(out.Scheduled) > 0 {
 		s.schedSeq++
@@ -1093,7 +1104,8 @@ func (s *Scheduler) inflightReserved() int {
 	}
 	n := s.KV.SpecDecodeStepBlocks(extra)
 	for r := range s.inflight {
-		n += s.KV.RemainingBlocks(r.ID, min(r.NumTokens(), s.cfg.MaxModelLen)+extra, r.NumComputed)
+		full := min(r.NumTokens(), s.cfg.MaxModelLen)
+		n += s.KV.RemainingBlocksFor(r.ID, full+extra, full, r.NumComputed, r.prefillEnd(), len(r.Prompt))
 	}
 	return n
 }
