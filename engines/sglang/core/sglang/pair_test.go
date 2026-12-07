@@ -72,6 +72,7 @@ type pair struct {
 	// logs for the assertions
 	msgs      []msgLog
 	writes    []writeLog
+	started   []engine.Transfer
 	landed    map[engine.TransferID]int64
 	onFinish  func(n *node, f engine.Finished)
 	stepLimit int
@@ -194,6 +195,7 @@ func (p *pair) kick(n *node) {
 			if !ok {
 				p.t.Fatalf("no bytes for WRITE %d", tr.ID)
 			}
+			p.started = append(p.started, tr)
 			p.writes = append(p.writes, writeLog{n.addr, p.now, tr.Request, tr.ID, bytes, tr.Blocks, tr.Tokens})
 			p.at(p.now+writeTime, kTransfer, func() {
 				p.landed[tr.ID] = p.now
