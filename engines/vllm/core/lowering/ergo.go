@@ -188,12 +188,7 @@ func ergoExpertScale(g *model.Graph) int {
 //   - The FP32 logits of Ergo's head (head_dtype float32, models/ergo/configs.py:63): the head GEMM's
 //     weights stay BF16 (torch.mm out_dtype=fp32, logits_processor.py:145-185), and the logits gather is
 //     priced at BF16 width, half the bytes vLLM moves.
-//   - A DSpark or DFlash drafter's sliding-window layers run on DFlashSlidingWindowManager
-//     (attention.py:733-745, v1/core/single_type_kv_cache_manager.py:1346-1550): only the tail of
-//     window + K x in-flight steps is backed. The engine manages them as SlidingWindowManager, which
-//     backs a whole prefill chunk until the step frees it: the same blocks for a context within the
-//     window, more transiently above it (inference-sim/inference-sim#2646).
-func ergoTerms(g *model.Graph, draft *model.Graph, pl deploymentParallel, maxNumSeqs int, eng vllmsettings.Settings,
+func ergoTerms(g *model.Graph, pl deploymentParallel, maxNumSeqs int, eng vllmsettings.Settings,
 	note func(name, value, reason string)) error {
 	if eng.BatchShardedSampling {
 		switch {
@@ -217,20 +212,6 @@ func ergoTerms(g *model.Graph, draft *model.Graph, pl deploymentParallel, maxNum
 		note("ergo_fp32_logits", "logits priced at bf16",
 			"Ergo's head produces FP32 logits (head_dtype, models/ergo/configs.py:63@3b3ffc97); the logits gather is "+
 				"priced at BF16 width")
-	}
-	if draft != nil {
-		for _, lk := range draft.LayerKinds {
-			for _, n := range lk.Nodes {
-				if n.Op == model.OpAttention && n.AttentionKind == model.AttentionSWA {
-					note("draft_sliding_window_manager", "SlidingWindowManager",
-						"vLLM manages a DSpark or DFlash drafter's sliding-window layers with DFlashSlidingWindowManager, "+
-							"which backs only the window plus K x in-flight drafts below the last target token "+
-							"(v1/core/single_type_kv_cache_manager.py:1346@3b3ffc97); the engine runs SlidingWindowManager, "+
-							"equal within the window and more blocks held transiently above it (inference-sim/inference-sim#2646)")
-					return nil
-				}
-			}
-		}
 	}
 	return nil
 }

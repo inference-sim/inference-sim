@@ -385,17 +385,25 @@ func TestAP2PDecoderLoadsItsPromptFromThePrefiller(t *testing.T) {
 }
 
 // A symmetric consumer probes the producer, which answers from its own CPU tier: the prompt a
-// prior request left there crosses as WRITEs, and the consumer computes only the tail.
+// prior request left there crosses as WRITEs, and the consumer computes only the tail. A probe
+// never waits on a pending handshake (p2p/manager.py:463-468@3b3ffc97, 8b286ac2b4): the first
+// consumer request, which opens the session, MISSes and prefills its whole prompt locally, and
+// only a request scheduled after the producer acked the handshake fetches.
 func TestAP2PConsumerFetchesAPromptFromTheProducersCPUTier(t *testing.T) {
 	p, d := p2pEngine(t, 5710, prefillerAt), p2pEngine(t, 5711, decoderAt)
 	w := newP2PWorld(t, p, d)
 	w.placeAll(prefillerAt, decoderAt)
 	w.add(0, 0, req("a1", 96, 2))
-	w.add(500_000, 1, kvParams(req("b1", 100, 2), fromSource("kvs")))
+	// w01's prompt shares no block with a1's (req's tokens follow the id's length).
+	w.add(400_000, 1, kvParams(req("w01", 48, 1), fromSource("kvw")))
+	w.add(3_000_000, 1, kvParams(req("b1", 100, 2), fromSource("kvs")))
 	w.run(10_000_000)
 
 	if _, ok := w.nodes[1].finished["b1"]; !ok {
 		t.Fatal("the consumer's request did not finish")
+	}
+	if got := w.nodes[1].first["w01"]; got != 48 {
+		t.Errorf("the request that opened the session computed %d tokens first, want its whole prompt of 48 (no wait on the handshake)", got)
 	}
 	if got := w.nodes[1].first["b1"]; got != 4 {
 		t.Errorf("the consumer's first step computed %d tokens of b1, want the 4 past the producer's prompt", got)

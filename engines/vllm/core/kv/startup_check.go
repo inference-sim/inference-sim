@@ -92,8 +92,7 @@ func groupRequestPages(g Group, blockSize int, limits RequestLimits) int {
 		}
 		return 1 + g.MambaSpeculativeBlocks
 	case SlidingWindow, SlidingWindowMLA:
-		tokens := min(g.Window-1+limits.ExtraRetained+limits.MaxInFlightTokens, limits.MaxModelLen)
-		return cdiv(tokens, blockSize) + 1
+		return windowAdmissionBlocks(g, blockSize, limits.ExtraRetained, limits.MaxInFlightTokens, limits.MaxModelLen)
 	default:
 		if limits.DCP > 1 && g.dcpSharded() {
 			return cdiv(cdiv(limits.MaxModelLen, limits.DCP), blockSize)

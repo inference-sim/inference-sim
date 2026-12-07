@@ -57,6 +57,9 @@ type Group struct {
 	MambaSpeculativeBlocks   int
 	MambaCheckpointBlocks    int
 	MambaCheckpointAlignment int
+	// DFlash is a sliding window managed by DFlashSlidingWindowManager, a DSpark or DFlash
+	// drafter's (dflash.go); the zero value is the plain SlidingWindowManager.
+	DFlash DFlashParams
 }
 
 // ResolveGroups is the grouping of a model's layer specs that the scheduler sees
@@ -134,6 +137,9 @@ type slot struct {
 	has       bool
 	cached    int
 	hasCached bool
+	// nullPrefix is a DFlash window's _num_null_prefix_blocks: the length of the block-table
+	// prefix known to be all null (dflash.go).
+	nullPrefix int
 }
 
 // reqState holds a request's slot in every group, indexed by group.id.
@@ -301,6 +307,17 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 // (kv_cache_coordinator.py:29-46@3b3ffc97): a positive prefix_cache_retention_interval is refused
 // for a model with a Mamba KV cache group (a5777563e9), with vLLM's message; nil and 0 pass.
 func CheckRetention(groups []Group, retention *int) error {
+	if retention != nil {
+		for _, g := range groups {
+			if g.DFlash.On {
+				// Under sparse retention DFlashSlidingWindowManager.reachable_block_mask keeps only
+				// the boundary tails (single_type_kv_cache_manager.py:1519-1549@3b3ffc97), which is
+				// not ported.
+				return fmt.Errorf("kv: a DFlash or DSpark drafter's sliding window beside prefix_cache_retention_interval %d "+
+					"(a model with a Mamba group) is not modelled (inference-sim/inference-sim#2646)", *retention)
+			}
+		}
+	}
 	if retention == nil || *retention == 0 {
 		return nil
 	}
@@ -527,6 +544,12 @@ func (m *Manager) ComputedBlocksWithBoundary(hashes []BlockHash, numTokens int) 
 		return hit, n, 0
 	}
 	if len(m.groups) == 1 {
+		if g := m.groups[0]; g.spec.DFlash.On {
+			// UnitaryKVCacheCoordinator passes no num_request_tokens (kv_cache_coordinator.py:
+			// 574-591@3b3ffc97): the manager takes max_length.
+			hit, n := m.dflashHit(hashes, maxLen, maxLen, specGroup{spec: g.spec, ids: []int{0}})
+			return hit, n, 0
+		}
 		if g := m.groups[0]; g.spec.window() {
 			hit, n := m.windowHit(hashes, maxLen, specGroup{spec: g.spec, ids: []int{0}}, g.eagle)
 			return hit, n, 0
@@ -642,6 +665,10 @@ func (m *Manager) hybridHit(hashes []BlockHash, maxLen int) ([][]*Block, int, in
 			} else if sg.spec.Kind == FullAttention {
 				hit = m.fullHit(hashes, maxScan, sg.ids, drop)
 				got = len(hit[0]) * m.groups[first].blockSize
+			} else if sg.spec.DFlash.On {
+				// num_request_tokens is max_cache_hit_length + 1 for every group and pass
+				// (kv_cache_coordinator.py:737-738@3b3ffc97).
+				hit, got = m.dflashHit(hashes, maxScan, maxLen+1, sg)
 			} else {
 				hit, got = m.windowHit(hashes, maxScan, sg, drop)
 			}
@@ -932,6 +959,9 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 				if skipped := g.skippedTokens(total); skipped > 0 && total-skipped <= 0 {
 					continue
 				}
+				// A connector skips the nulls a DFlash window leaves below its tail and loads only
+				// the backed blocks (:483-487@3b3ffc97).
+				m.padUnbacked(id, g, min(g.unbacked(mainModel), cdiv(total, g.blockSize)))
 				if need := cdiv(total, g.blockSize) - len(m.GroupBlocks(int(g.id), id)); need > 0 {
 					sl := &m.ensure(id).slots[g.id]
 					sl.blocks, sl.has = append(sl.blocks, m.Pool.New(need)...), true
@@ -948,6 +978,8 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 			m.claimRing(g, id)
 			continue
 		}
+		// The nulls are new block-table entries the worker appends too (:524-529@3b3ffc97).
+		m.padUnbacked(id, g, g.unbacked(mainModel))
 		if need := g.slotBlocks(needSlots) - len(m.GroupBlocks(int(g.id), id)); need > 0 {
 			sl := &m.ensure(id).slots[g.id]
 			sl.blocks, sl.has = append(sl.blocks, m.Pool.New(need)...), true
@@ -1078,6 +1110,10 @@ func (m *Manager) removeSkipped(id string, processed, numPrompt int) {
 		}
 		bs := st.slots[g.id].blocks
 		last := min(n/g.blockSize, len(bs))
+		if g.spec.DFlash.On {
+			m.dflashRemove(&st.slots[g.id], last)
+			continue
+		}
 		var freed []*Block
 		for i := last - 1; i >= 0; i-- {
 			if bs[i] == m.Pool.null {
@@ -1125,20 +1161,27 @@ func (m *Manager) toAllocateMain(id string, numTokens, main int, newComputed [][
 			total += g.align.numBlocksToAllocate(id, newComputed[i], totalComputed, localComputed, main, prefillEnd, numPrompt)
 			continue
 		}
+		if admission && g.spec.DFlash.On {
+			// The coordinator takes the manager's reservation under the admission cap
+			// (kv_cache_coordinator.py:224-230@3b3ffc97).
+			total += m.dflashReserve(st, g, numTokens)
+			continue
+		}
 		required := g.slotBlocks(numTokens)
 		if admission && g.spec.window() {
-			// max_admission_blocks_per_request (kv_cache_interface.py:859-885).
-			capTokens := min(g.spec.Window-1+g.extraRetained+m.maxInFlight, m.maxModelLen)
-			required = min(required, cdiv(capTokens, g.blockSize)+1)
+			// max_admission_blocks_per_request (SlidingWindowManager.max_admission_blocks,
+			// single_type_kv_cache_manager.py:1101-1129@3b3ffc97).
+			required = min(required, windowAdmissionBlocks(g.spec, g.blockSize, g.extraRetained, m.maxInFlight, m.maxModelLen))
 		}
+		unbacked := g.unbacked(main)
 		if st != nil && st.slots[g.id].hasCached {
-			total += max(required-have, 0)
+			total += max(required-max(have, unbacked), 0)
 			continue
 		}
 		hit := newComputed[i]
 		skippedBlocks := g.skippedTokens(totalComputed) / g.blockSize
 		local := len(hit) + have
-		newBlocks := max(required-max(skippedBlocks, local), 0)
+		newBlocks := max(required-max(skippedBlocks, local, unbacked), 0)
 		evictable := 0
 		for _, b := range hit[min(max(0, skippedBlocks-have), len(hit)):] {
 			if b.RefCnt == 0 && !b.Null {
@@ -1230,6 +1273,12 @@ func (m *Manager) cache(g *group, id string, hashes []BlockHash, numTokens int, 
 // attention, and a window whose run covers its whole segment, as one at the scheduler block
 // size always does.
 func (m *Manager) reachableWindowBlocks(g *group, from, to int) []bool {
+	if g.spec.DFlash.On {
+		// Dense retention: only tails are ever backed, so a DFlash window caches all of them
+		// (DFlashSlidingWindowManager.reachable_block_mask, :1519-1549@3b3ffc97). CheckRetention
+		// refuses a retention interval beside one.
+		return nil
+	}
 	if !g.spec.window() || m.blockSize%g.blockSize != 0 {
 		return nil
 	}

@@ -105,6 +105,9 @@ type Layer struct {
 	// 16, kda_checkpoint.py:16). Read only in align mode.
 	NumPrefillCheckpointBlocks int
 	PrefillCheckpointAlignment int
+	// DFlash is set on a drafter's sliding-window layer when the drafter projects its context
+	// K/V (GroupOptions.DFlash): the layer is managed by DFlashSlidingWindowManager.
+	DFlash DFlashParams
 }
 
 // GroupsOfLayers is get_kv_cache_groups (kv_cache_utils.py:2159-2253@5df63a72) over a model's
@@ -114,8 +117,9 @@ type Layer struct {
 //     sliding windows of one size), is one group (:2185-2193);
 //   - otherwise, at one page size, each spec type is a bucket in order of first appearance,
 //     the group size is the fewest layers of a type (the most, when that is under 1.5 times
-//     the fewest), and a bucket of n layers is ceil(n / size) groups of its type, its last one
-//     padded (_get_kv_cache_groups_uniform_page_size, :1362-1502).
+//     the fewest), a bucket of only a drafter's sliding-window layers not counted, and a bucket of
+//     n layers is ceil(n / size) groups of its type, its last one padded
+//     (_get_kv_cache_groups_uniform_page_size, :1362-1502).
 //
 // With disableHybrid (unify_hybrid_kv_cache_specs, :1799-1822) sliding windows are promoted to
 // full attention when full attention is present, which leaves one group. Layers whose page
@@ -149,6 +153,12 @@ type GroupOptions struct {
 	// (kv_cache_planning.py:791-794@3b3ffc97). DeepSeek V4's layers imply it (see
 	// PoolBytesPerBlock); a model with Mamba layers states it here.
 	BlockOutermost bool
+	// DFlash is speculative_config.speculator_config.projects_context_kv (DFlash and every
+	// method that subclasses it, DSpark among them) with the manager's parameters: each drafter's
+	// sliding-window layer is then DFlashSlidingWindowManager's, not SlidingWindowManager's
+	// (Attention.get_kv_cache_config, vllm/model_executor/layers/attention/attention.py:
+	// 731-745@3b3ffc97). The zero value is a drafter that does not.
+	DFlash DFlashParams
 }
 
 // at is o with the engine's block size, when it states none.
@@ -196,6 +206,7 @@ func groupAndLayers(layers []Layer, o GroupOptions) ([]Group, [][]int, []Layer, 
 	if len(layers) == 0 {
 		return nil, nil, nil, errors.New("kv: a model with no KV cache layers")
 	}
+	layers = o.dflashLayers(layers)
 	for _, l := range layers {
 		if l.Spec == LayerMamba && l.MambaCacheMode != "" && l.MambaCacheMode != "none" && l.MambaCacheMode != "align" {
 			return nil, nil, nil, fmt.Errorf("kv: mamba_cache_mode %q is not modelled: only \"none\" and \"align\" are", l.MambaCacheMode)
@@ -250,8 +261,19 @@ func groupAndLayers(layers []Layer, o GroupOptions) ([]Group, [][]int, []Layer, 
 		}
 		of[g] = append(of[g], i)
 	}
+	// The group size is taken without the draft-only sliding-window buckets (a tail-only DFlash or
+	// DSpark drafter's): a small one would shrink it and pad the target's full-attention layers,
+	// while padding it costs only its window; every bucket counts when all are such
+	// (_get_kv_cache_groups_uniform_page_size, vllm/v1/core/kv_cache_planning.py:378-391@3b3ffc97;
+	// 4092096fef).
+	sizing := slices.DeleteFunc(slices.Clone(buckets), func(g Group) bool {
+		return g.window() && !slices.ContainsFunc(of[g], func(i int) bool { return !work[i].Draft })
+	})
+	if len(sizing) == 0 {
+		sizing = buckets
+	}
 	fewest, most := len(work), 0
-	for _, g := range buckets {
+	for _, g := range sizing {
 		fewest, most = min(fewest, len(of[g])), max(most, len(of[g]))
 	}
 	size := fewest
@@ -323,7 +345,7 @@ func promoteDeepseekLocal(layers []Layer, engine int) ([]Layer, error) {
 			} else {
 				l.Spec = LayerFull
 			}
-			l.Window, l.BoundedReplay = 0, false
+			l.Window, l.BoundedReplay, l.DFlash = 0, false, DFlashParams{}
 			if fullBlock != 0 {
 				l.BlockSize = fullBlock
 			}
@@ -387,7 +409,7 @@ func unifyHybrid(layers []Layer) ([]Layer, error) {
 	out := slices.Clone(layers)
 	for i, l := range out {
 		if l.Spec == LayerSlidingWindow {
-			out[i].Spec, out[i].Window = LayerFull, 0
+			out[i].Spec, out[i].Window, out[i].DFlash = LayerFull, 0, DFlashParams{}
 		}
 	}
 	return out, nil
