@@ -1363,16 +1363,19 @@ func (s *Scheduler) buildStores(step sched.StepOutput) []Job {
 				if !storing[gs.keys[k]] {
 					continue
 				}
+				// Null pages inside the chunk stay in the job as placeholders, so later blocks keep their
+				// offsets in the CPU chunk; a null page is not fenced (store_triggers/on_compute.py:212-238
+				// @3b3ffc97). The group's first block index is its first stored chunk's.
+				if first < 0 {
+					first = k * bpc
+				}
 				for b := 0; b < bpc; b++ {
 					bid := gs.blockIDs[k*bpc+b]
+					job.GPU = append(job.GPU, bid)
+					cnt++
 					if bid == 0 {
 						continue
 					}
-					if first < 0 {
-						first = k*bpc + b
-					}
-					job.GPU = append(job.GPU, bid)
-					cnt++
 					if g.sliding() {
 						fenced = append(fenced, bid)
 					} else {
