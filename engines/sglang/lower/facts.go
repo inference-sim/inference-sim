@@ -330,6 +330,20 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		m := g.Global.QuantMethod
 		f.QuantMethod = &m
 	}
+	switch {
+	case f.ModelQuantization != nil:
+	case f.QuantMethod != nil:
+		// ModelConfig.quantization is the checkpoint's quant_method when nothing overrides it
+		// (_verify_quantization, configs/model_config.py:2334-2425@c4af57ff). A stated --quantization is applied
+		// by the resolution (config.ModelConfigQuantization), which reads this as the checkpoint's own.
+		f.ModelQuantization = ptr(*f.QuantMethod)
+	case g.Global.QuantMethod == "" && storesNVFP4Only(g):
+		// A checkpoint whose config.json states no quantization but whose weights are NVFP4 carries a
+		// hf_quant_config.json with quant_algo NVFP4, which _parse_quant_hf_config reads through
+		// _parse_modelopt_quant_config (model_config.py:2060-2090, 2137-2138@c4af57ff) as modelopt_fp4.
+		// hf.quantization_config stays absent, so quant_method and quant_algo remain None.
+		f.ModelQuantization = ptr("modelopt_fp4")
+	}
 	return f, nil
 }
 
@@ -457,4 +471,20 @@ func modeloptServesItsOwn(g *model.Graph, q string) bool {
 		return true
 	}
 	return false
+}
+
+// storesNVFP4Only reports whether some node of g stores NVFP4 weights and none stores FP8: a single-algorithm
+// NVFP4 ModelOpt checkpoint. A graph that also stores FP8 may be MIXED_PRECISION or another method, which only
+// the checkpoint's quant_algo tells.
+func storesNVFP4Only(g *model.Graph) bool {
+	var nvfp4, fp8 bool
+	g.EachNode(func(_ string, n model.Node) {
+		switch n.WeightDType {
+		case model.DTypeNVFP4:
+			nvfp4 = true
+		case model.DTypeFP8:
+			fp8 = true
+		}
+	})
+	return nvfp4 && !fp8
 }

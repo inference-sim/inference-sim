@@ -60,3 +60,22 @@ func (r *resolver) modelConfigQuantization() *string {
 	panic(refusal{&UpstreamRefusal{Site: "sglang/srt/configs/model_config.py:_verify_quantization", Message: "Quantization method specified in the model config (" +
 		c + ") does not match the quantization method specified in the `quantization` argument (" + *user + ")."}})
 }
+
+// ModelConfigQuantization is ModelConfig.quantization for a checkpoint's facts and a stated
+// --quantization (nil when none), the value the resolution reads: the same rule modelConfigQuantization
+// applies, exposed so a comparison with SGLang's own ModelConfig can state the argument it was built
+// with. A stated method SGLang refuses against the checkpoint's is its error.
+func ModelConfigQuantization(facts ModelFacts, stated *string) (q *string, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			rf, ok := p.(refusal)
+			if !ok {
+				panic(p)
+			}
+			err = rf.err
+		}
+	}()
+	r := &resolver{model: facts}
+	r.cfg.Quantization = stated
+	return r.modelConfigQuantization(), nil
+}

@@ -172,6 +172,7 @@ func TestContract_EveryCheckpointSGLangReadLowersToSGLangsOwnFacts(t *testing.T)
 	answers := readAnswersByCase(t)
 	recorded := recordedFacts(t)
 	oracle := oracleCheckpoints(t)
+	stated := statedQuantizations(t)
 	compared, cases := 0, 0
 	for _, name := range catalogModelNames(t) {
 		ref, ok := catalogCheckpoint(t, name)
@@ -197,7 +198,17 @@ func TestContract_EveryCheckpointSGLangReadLowersToSGLangsOwnFacts(t *testing.T)
 			if !ok {
 				t.Fatalf("the oracle's answers have no case %s", c)
 			}
-			if d := factDifferences(got, want, recorded[c]); len(d) > 0 {
+			// ModelConfig.quantization is the checkpoint's method as the case's --quantization leaves it
+			// (_verify_quantization): the lowering states the checkpoint's, the resolution applies the argument.
+			// The case is compared as SGLang built it, with the argument it was given.
+			gotCase := got
+			q, err := config.ModelConfigQuantization(got, stated[c])
+			if err != nil {
+				t.Errorf("%s (oracle case %s): %v", name, c, err)
+				continue
+			}
+			gotCase.ModelQuantization = q
+			if d := factDifferences(gotCase, want, recorded[c]); len(d) > 0 {
 				t.Errorf("%s (the checkpoint of oracle case %s): the lowering states facts SGLang does not derive from it:\n  %s",
 					name, c, strings.Join(d, "\n  "))
 			}
@@ -440,4 +451,29 @@ func TestContract_ChangingOnlyTheQuantizationChangesTheFactsOrIsRefused(t *testi
 	if checked == 0 {
 		t.Fatal("no lowered catalog model to vary")
 	}
+}
+
+// statedQuantizations is, by oracle case, the --quantization the case's server arguments state, if any.
+func statedQuantizations(t *testing.T) map[string]*string {
+	t.Helper()
+	b, err := testgz.ReadFile("../config/testdata/serverargs.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d struct {
+		Cases []struct {
+			Name string `json:"name"`
+			Args struct {
+				Quantization *string `json:"quantization"`
+			} `json:"args"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]*string{}
+	for _, c := range d.Cases {
+		out[c.Name] = c.Args.Quantization
+	}
+	return out
 }
