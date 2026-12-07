@@ -32,6 +32,8 @@ var (
 	ListFiles = []string{
 		"substrate/kernel/testdata/nodes_without_a_launch.list",
 		"substrate/kernel/testdata/host_entries_scoped_to_a_model.list",
+		"cmd/testdata/layout-unnamed-refusals.list",
+		"cmd/testdata/estimate-out-of-bounds.list",
 	}
 )
 

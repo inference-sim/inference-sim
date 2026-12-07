@@ -59,3 +59,5 @@ sglang-dpattn-ep: run --scenario sglang-dsr1-h200-dpattn-ep.yaml --rate 8 --num-
 estimate-moe: estimate --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --rate 8 --num-requests 40 --seed 3
 moe-kv-events: run --scenario gpt-oss-120b-h100-fp4-vllm-tp2-kv-events.yaml --num-instances 2 --rate 20 --num-requests 60 --prefix-tokens 2048 --seed 6
 moe-bib: run --scenario minimax-m2.5-b200-fp4-vllm-tp2-ep4-dp2-bib.yaml --rate 4 --num-requests 30 --seed 2
+# estimate-packed reaches the reduced closed form's packed prefill step: this budget holds about a dozen prompts a step.
+estimate-packed: estimate --scenario deepseek-v4.1-flash-h100-tp8-dspark5.yaml --concurrency 16 --num-requests 64 --seed 3

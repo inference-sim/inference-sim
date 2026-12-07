@@ -129,15 +129,19 @@ type State struct {
 	// its packed rate needs to carry the loop's completion rate (at most the packing the form prices), so a saturated path's wait
 	// is the packed service's, not a lone prompt's.
 	PromptSvc float64
-	StepDec   float64 // decode-only step time
-	StepMix   float64 // chunk-carrying step time
-	Step      float64 // mean step time a decoding request sees
-	Chunk     float64 // mean prefill chunk
-	Passes    float64 // prefill steps per prompt
-	Decodes   float64 // decode steps per request
-	Cap       float64 // the running set's bound: request bound, budget, KV pool, the engine's set
-	Kappa     float64 // recompute factor applied to the step
-	Phi       float64 // share of decode steps that carry a prefill chunk
+	// PathRate is the prompts a second the prefill path carries at the most packing one step's budget allows: the budget the
+	// decoding requests leave, over a prompt's tokens in a step. It is below 1 / (a lone prompt's service) only where a step prices
+	// its prompts at more than their number (zero means the path takes one prompt a step).
+	PathRate float64
+	StepDec  float64 // decode-only step time
+	StepMix  float64 // chunk-carrying step time
+	Step     float64 // mean step time a decoding request sees
+	Chunk    float64 // mean prefill chunk
+	Passes   float64 // prefill steps per prompt
+	Decodes  float64 // decode steps per request
+	Cap      float64 // the running set's bound: request bound, budget, KV pool, the engine's set
+	Kappa    float64 // recompute factor applied to the step
+	Phi      float64 // share of decode steps that carry a prefill chunk
 }
 
 // Result is the reduced form's answer.
@@ -249,6 +253,14 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 	// the step costs what the chunks add to a decode step.
 	phi := math.Min(m*passes/D, math.Max(1, math.Floor(l.budget(m)/math.Max(c, 1))))
 	ts := (float64((1-phi)*dec) + float64(phi*mix)) * (1 + kappa)
+	if fit := l.chunksFit(m, c); fit > 1 && !l.NoMix && l.OutputMean > 1 {
+		// The budget holds several chunks, so the chunks that arrive in one step share it: the number a step carries is the
+		// arrivals in it (Poisson, at most what the budget holds), and a step with n chunks costs what the engine prices it at, which
+		// is less than n lone chunks' steps (the first chunk pays the step's fixed cost, the rest only their own tokens).
+		x := m * passes / D
+		ts, phi = l.packedStep(p, m, c, x, fit, dec)
+		ts *= 1 + kappa
+	}
 	if l.NoMix { // a prefill step is a step of its own between a request's decode steps
 		phi = m * passes / D
 		ts = (dec + float64(phi*mix)) * (1 + kappa)
@@ -305,10 +317,57 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 		PrefillTime: math.Max(atEngine-float64(D*ts), 0),
 		PromptSvc:   1 / math.Max(math.Max(rates[1], math.Min(r.lambda, rates[packCap])), 1e-300),
 		StepDec:     dec, StepMix: mix, Step: ts, Chunk: c, Passes: passes, Decodes: D, Cap: bound, Kappa: kappa, Phi: phi}
+	each := l.PromptMean
+	if l.MaxChunk >= 1 {
+		each = math.Min(each, l.MaxChunk)
+	}
+	if fit := int(math.Floor(l.budget(m)/each + 1e-9)); fit > 1 {
+		st.PathRate = rates[min(fit, packCap)]
+	}
 	if l.AdmissionServers > 0 {
 		st.A = math.Max(r.lAdmit/math.Max(r.lambda, 1e-300)-l.AdmissionService, 0)
 	}
 	return st, mm
+}
+
+// chunksFit is how many chunks of size c the budget left at decode batch m holds in one step: never more than the loop has clients
+// nor the packing the form prices (packCap).
+func (l Load) chunksFit(m, c float64) int {
+	fit := int(math.Floor(l.budget(m)/math.Max(c, 1) + 1e-9))
+	return max(min(fit, packCap, int(math.Round(l.Clients))), 1)
+}
+
+// packedStep is the mean step time and the mean chunks a step carries when chunks of size c arrive at x a step and a step holds
+// at most fit of them: the price of a step with n chunks (dec with none), averaged over the Poisson arrivals of the step, the
+// arrivals beyond fit waiting for the next step.
+func (l Load) packedStep(p Pricer, m, c, x float64, fit int, dec float64) (ts, chunks float64) {
+	ctx := l.PromptMean + l.Cached + l.OutputMean/2
+	priceOf := func(n int) float64 {
+		if n == 0 {
+			return dec
+		}
+		return p.Seconds(StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx,
+			NPre: float64(n), PreTokens: float64(n) * c, PreCtxSum: float64(float64(n)*c) * (l.PromptMean/2 + l.Cached)})
+	}
+	pmf, cum, last := fpmath.Exp(-x), 0.0, 0.0
+	for n := 0; n <= fit; n++ {
+		w := pmf
+		if n == fit {
+			w = math.Max(1-cum, 0) // the arrivals of fit or more fill the step
+		}
+		last = priceOf(n)
+		ts += float64(w * last) // rounded: no FMA, the same bits on every architecture
+		chunks += float64(w * float64(n))
+		cum += w
+		pmf *= x / float64(n+1)
+	}
+	// The arrivals beyond what a step holds are carried by the steps after it, so every chunk that arrives (up to what the budget
+	// carries in the mean) is carried: the chunks the truncation dropped come at the price of the step's last chunk.
+	if deficit := math.Min(x, float64(fit)) - chunks; deficit > 0 {
+		ts += float64(deficit * (last - priceOf(fit-1)))
+		chunks += deficit
+	}
+	return ts, chunks
 }
 
 // solve finds the decode batch the network reproduces: m = lambda(m) x D x step(m), by bisection
@@ -699,7 +758,7 @@ type Queue struct {
 // states the prefill path's and the token budget's queue. clients is the closed loop's size.
 func (l Load) WaitingQueue(r Result, clients float64) Queue {
 	st := r.State
-	q := Queue{Host: l.PreEngine + l.admissionService() + st.A + l.TokenHost, Prefill: st.Passes * st.StepMix}
+	q := Queue{Host: l.PreEngine + l.admissionService() + st.A + l.TokenHost, Prefill: float64(st.Passes * st.StepMix)}
 	if clients > 0 {
 		q.Alignment = 0.5 * st.StepDec * math.Min(st.M+st.U, 1) * (clients - 1) / clients
 	}
@@ -711,7 +770,7 @@ func (l Load) WaitingQueue(r Result, clients float64) Queue {
 }
 
 // prefillQueue is the time a steady prompt waits behind the prompts already at the prefill path, which takes one prompt's
-// passes at a time (the token budget holds a prompt's tokens, so prompts do not share a step): an M/D/1 wait at the rate the path
+// passes at a time (where the token budget holds one prompt's tokens; where it holds several, the path's capacity is its packed rate): an M/D/1 wait at the rate the path
 // can sustain, rho / (2 (1 - rho)) of a service, with the arrivals of the other clients only (one client alone never queues).
 // The network does not see the path's one-at-a-time service, so where it completes faster than the path can serve (rate above
 // 1 / service) the loop runs at the path's rate and the cycle it lengthens by is the wait too: the larger of the two, which is
@@ -729,7 +788,12 @@ func (l Load) prefillQueue(st State) float64 {
 		return 0
 	}
 	sat := math.Max(c*(packed-1/st.Lambda), 0)
+	// A step whose budget holds several prompts carries those waiting together, so the path's capacity is its packed rate where
+	// that is above a lone prompt's: a prompt then queues only behind the load beyond that capacity.
 	rho := math.Min(math.Min(st.Lambda, 1/svc)*svc*(c-1)/c, 0.95)
+	if st.PathRate > 1/svc {
+		rho = math.Min(math.Min(st.Lambda, st.PathRate)/st.PathRate*(c-1)/c, 0.95)
+	}
 	return math.Max(sat, math.Max(rho, 0)*svc/(2*(1-math.Max(rho, 0))))
 }
 

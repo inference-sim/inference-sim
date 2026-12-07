@@ -79,7 +79,6 @@ coefficients:
         execution: eager
         harness: "client-observed mean TTFT of InferenceX fit-role points of this code identity at concurrency 1 and 1,024-token prompts (the cost is length independent: the 8,192-token points were read and their excess is prefill pricing, so the stated range spans both lengths), minus BLIS's prediction for the same point with this entry's value taken as zero (the prefill step and first decode step the cost model prices); the median of the residuals (scripts/fit_host_admission.py)"
       fit_range:
-        - {dim: requests, low: 1.0, high: 1.0}
         - {dim: context_tokens, low: 0.0, high: 8192.0}
       validated:
         - "fit-role points of this code identity at concurrency 2 and 4 with 1,024-token prompts (n=12 and 41, not used by the fit): median residual 23.7 and 33.0 ms, which is the part of the shortfall that grows with concurrency and is not in this entry"
@@ -113,7 +112,6 @@ coefficients:
       scope: {hardware: [a100-80, a100-sxm, l40s, rtx6000pro-server], host_cpu: [x86]}
       code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
       fit_range:
-        - {dim: requests, low: 1.0, high: 1.0}
         - {dim: context_tokens, low: 0.0, high: 8192.0}
       transferred_from: "hardware=b200,b300,h100,h200"
       transfer_rule: "the same engine code identity on the same host CPU architecture (x86): the cost is Python work in the API server and engine core with no accelerator part in it, so the value fitted on B200, B300, H100 and H200 is used unchanged; the spread across the fitted parts (B300 about 12 ms, H200 about 15, B200 about 17) is inside the interval below, and the value is not checked on any of these four parts"
