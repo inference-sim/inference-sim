@@ -495,6 +495,7 @@ type sglangReplay struct {
 	rend *simworkload.AgentXRenderer
 }
 
+func (s *sglangReplay) At(int64)                              {}
 func (s *sglangReplay) CanAdmit() bool                        { return s.r.CanAdmit() }
 func (s *sglangReplay) Decode(id string, committed int) error { return s.r.Decode(id, committed) }
 
