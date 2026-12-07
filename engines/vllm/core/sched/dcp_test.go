@@ -75,7 +75,7 @@ func TestDecodeContextParallelismAgainstVLLM(t *testing.T) {
 			}
 			got := run(t, sc)
 			if d := earliestDivergence(want, got); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 			if want.ParallelRecord == nil {
 				t.Fatalf("golden %s records no parallel resolution", name)
@@ -90,8 +90,9 @@ func TestDecodeContextParallelismAgainstVLLM(t *testing.T) {
 // TestDecodeContextParallelismStartupAgainstVLLM holds core/kv's start-up check to vLLM's own
 // under decode context parallelism: vLLM's get_kv_cache_configs refuses a pool that cannot hold
 // one max_model_len request, and a DCP-sharded full-attention group's request is max_model_len /
-// DCP tokens a rank (FullAttentionSpec.max_memory_usage_bytes, vllm/v1/kv_cache_interface.py:
-// 643-648@4ba787ec). The scenarios state the memory at, and one page short of, that need, so a
+// DCP tokens a rank (max_memory_usage_bytes, vllm/v1/kv_cache_interface.py:786-793@3b3ffc97, over
+// SingleTypeKVCacheManager.max_allocated_blocks_per_request, vllm/v1/core/single_type_kv_cache_manager.py:
+// 122-142@3b3ffc97). The scenarios state the memory at, and one page short of, that need, so a
 // check that ignores DCP refuses the first and a check that over-divides accepts the second.
 func TestDecodeContextParallelismStartupAgainstVLLM(t *testing.T) {
 	scenarios, err := filepath.Glob("../../oracle/scenarios/dcp/*-startup-*.json")
@@ -168,7 +169,7 @@ func TestDecodeContextParallelismFuzzCorpusAgainstVLLM(t *testing.T) {
 		got := run(t, sc)
 		if d := earliestDivergence(want, got); d != "" {
 			mismatches++
-			t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, d)
+			t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, d)
 		} else if !reflect.DeepEqual(want.ParallelRecord, got.ParallelRecord) {
 			mismatches++
 			t.Errorf("%s: resolved sizes: oracle %+v, Go %+v", name, want.ParallelRecord, got.ParallelRecord)

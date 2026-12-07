@@ -183,7 +183,7 @@ func (r *Request) numTokensWithSpec() int { return r.NumTokens() + len(r.SpecTok
 //
 // With lookahead L > 0 (num_hash_lookahead_tokens, vllm/config/vllm.py:678-692@4ba787ec) a
 // block's hash also covers the L tokens after it, so it is emitted only once they exist
-// (get_request_block_hasher, vllm/v1/core/kv_cache_utils.py:953-1037@4ba787ec).
+// (get_request_block_hasher, vllm/v1/core/kv_cache_utils.py:1013-1099@3b3ffc97).
 func (r *Request) updateHashes(blockSize, lookahead int) {
 	for (len(r.hashes)+1)*blockSize <= r.NumTokens()-lookahead {
 		i := len(r.hashes)
@@ -344,7 +344,7 @@ func New(cfg Config) (*Scheduler, error) {
 			"(vllm/config/vllm.py:2557-2563@3b3ffc97)", cfg.MaxNumBatchedTokens, cfg.Spec.Lookahead)
 	}
 	// Then DFlash and DSpark lower max_num_active_seqs to the requests whose draft pass fits in
-	// max_num_batched_tokens, num_lookahead_tokens query rows each (:2377-2396).
+	// max_num_batched_tokens, num_lookahead_tokens query rows each (:2377-2396@4ba787ec).
 	if cfg.Spec.DraftQueryPass && cfg.Spec.Lookahead > 0 {
 		active := cfg.MaxNumActiveSeqs
 		if active == 0 {
@@ -361,13 +361,13 @@ func New(cfg Config) (*Scheduler, error) {
 	// (Scheduler.__init__, vllm/v1/core/sched/scheduler.py:275-280@3b3ffc97): the trailing block
 	// is safe to reuse once its hash covers what the drafter reads past it.
 	//
-	// Known deviation from the pinned vLLM (0fda86a3): it removed the EAGLE block drop and hashes
-	// the lookahead on every path, kv_transfer_config included (vllm/config/vllm.py:745-754,
-	// vllm/v1/worker/gpu/spec_decode/speculator_config.py:145-150). This port keeps the drop beside
+	// Known deviation from the pinned vLLM (3b3ffc97): it removed the EAGLE block drop and hashes
+	// the lookahead on every path, kv_transfer_config included (vllm/config/vllm.py:757-766@3b3ffc97,
+	// vllm/v1/worker/gpu/spec_decode/speculator_config.py:159-164@3b3ffc97). This port keeps the drop beside
 	// a connector, so with an MTP or EAGLE drafter and an offload tier every request loads the shared
 	// prefix's last block from the tier, and the connector holds each
 	// request behind the previous one's load of that same chunk (_chunks_being_loaded,
-	// offloading/scheduler.py:681-701): the scheduling delay of such a run is multiplied. With the
+	// offloading/scheduler.py:795-815@3b3ffc97): the scheduling delay of such a run is multiplied. With the
 	// drop off in this port the delay returns to the no-tier value. Closing it is the port of that
 	// removal through the scheduler, the KV manager, the offload connector's drafter group and
 	// their vLLM oracle scenarios, not a local change.
@@ -453,7 +453,7 @@ func (s *Scheduler) SetConnector(c Connector, conf ConnectorConfig) error {
 	if n := s.KV.NumGroups(); n > 1 {
 		if _, hma := c.(SupportsHMA); !hma || !caps.HybridGroups {
 			// vLLM turns the hybrid manager off for a connector that is not SupportsHMA
-			// (vllm/config/vllm.py:2170-2192@5df63a72) and asserts one group (scheduler.py:3045-3050).
+			// (vllm/config/vllm.py:2452-2474@3b3ffc97) and asserts one group (scheduler.py:3045-3050).
 			return fmt.Errorf("sched: a KV connector with %d KV cache groups is not modelled for this connector (%s)",
 				n, connectorCapabilityIssue)
 		}
@@ -547,7 +547,7 @@ func (s *Scheduler) MaxModelLen() int { return s.cfg.MaxModelLen }
 
 // BlockSize is the scheduler block size, in tokens: the KV cache's block size, or with groups of
 // several block sizes their LCM (resolve_kv_cache_block_sizes, vllm/v1/core/kv_cache_utils.py:
-// 804-861@5df63a72), which vLLM's EngineCore hands the Scheduler as block_size.
+// 859-916@3b3ffc97), which vLLM's EngineCore hands the Scheduler as block_size.
 func (s *Scheduler) BlockSize() int { return s.KV.BlockSize() }
 
 // PrefixCaching reports whether prefix-cache lookups run (enable_prefix_caching).
@@ -667,7 +667,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	draftSlots := s.cfg.Spec.DraftSlots
 	k := s.cfg.Spec.NumTokens
 	prefillScheduled := false
-	// drafts_needed (scheduler.py:786-789@3b3ffc97): whether a request this step schedules can
+	// drafts_needed (scheduler.py:731-734@4ba787ec): whether a request this step schedules can
 	// use the drafts proposed after it. It stays set if that request is preempted later in the
 	// step. It starts as not can_skip_drafts: only a drafter with its own forward pass, on the V2
 	// model runner, skips (:316-321).
@@ -675,7 +675,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	draftsNeeded := !canSkipDrafts
 
 	// The long-prefill cap applies only with chunked prefill on, and is waived when one
-	// request is all there is (vLLM head 0fda86a35419 scheduler.py:762-778): with chunked prefill
+	// request is all there is (scheduler.py:809-815, 3405-3415@3b3ffc97): with chunked prefill
 	// off a prompt is scheduled whole or not at all, so the cap would only starve it.
 	nr, nw := s.Counts()
 	eligible := nr + nw
@@ -1351,7 +1351,7 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 }
 
 // placeholderDrafts are k draft placeholders, -1 each: the AsyncScheduler's
-// _spec_token_placeholders (async_scheduler.py:16, 28-30@4ba787ec). The rejection sampler always
+// spec_token_placeholders (async_scheduler.py:22, 51@3b3ffc97). The rejection sampler always
 // rejects one, as a real draft it never verified (vllm/v1/sample/rejection_sampler.py:829-830).
 func placeholderDrafts(k int) []int64 {
 	d := make([]int64, k)

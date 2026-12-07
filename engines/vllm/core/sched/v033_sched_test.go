@@ -73,7 +73,7 @@ func TestABudgetNoLargerThanTheLookaheadIsRefused(t *testing.T) {
 	cfg := Config{MaxNumSeqs: 4, MaxNumBatchedTokens: 3, BlockSize: 4, NumBlocks: 16, MaxModelLen: 32,
 		Spec: ResolveSpec(SpecOptions{Method: "eagle3", NumTokens: 3})}
 	if _, err := New(cfg); err == nil {
-		t.Fatal("eagle3 K=3 with max_num_batched_tokens 3 started; vLLM v0.33.0 refuses it")
+		t.Fatal("eagle3 K=3 with max_num_batched_tokens 3 started; vLLM 3b3ffc97 refuses it")
 	}
 	cfg.MaxNumBatchedTokens = 4
 	if _, err := New(cfg); err != nil {

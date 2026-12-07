@@ -111,7 +111,7 @@ func (loadingHMA) LoadedGroups(_ *Request, all []int) []int { return all }
 // A connector is refused where it is not modelled for it, each refusal naming the issue that
 // brings it, and installed where its Capabilities state it is diff-tested: several KV cache
 // groups only for a SupportsHMA connector (vLLM turns the hybrid manager off for any other,
-// vllm/config/vllm.py:2257-2279@4ba787ec), drafters and the batch queue only where stated, and
+// vllm/config/vllm.py:2452-2474@3b3ffc97), drafters and the batch queue only where stated, and
 // never beside a group kind the connector oracle has not run (a bounded-replay window, a ring,
 // a group of its own block size) unless the connector states PackedGroups and the groups its load
 // restores (GroupLoader).

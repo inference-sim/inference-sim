@@ -13,7 +13,7 @@ import (
 )
 
 // Connector is the scheduler side of a KV connector (KVConnectorBase_V1's scheduler-role
-// methods, vllm/distributed/kv_transfer/kv_connector/v1/base.py@5df63a72), called at exactly
+// methods, vllm/distributed/kv_transfer/kv_connector/v1/base.py@3b3ffc97), called at exactly
 // the points vLLM's Scheduler calls them. The worker side, which moves the bytes, is not
 // modelled: its outcomes arrive in Update's TransferOutcome, as a KVConnectorOutput.
 type Connector interface {
@@ -48,7 +48,7 @@ type SupportsHMA interface {
 
 // TransferParams are a request's kv_transfer_params (Request.kv_transfer_params) as the
 // scheduler and the NIXL connector read and update them: what a P/D proxy hands each side
-// (vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_scheduler.py@4ba787ec).
+// (vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_scheduler.py@3b3ffc97).
 type TransferParams struct {
 	// DoRemotePrefill is do_remote_prefill: this engine decodes, and pulls the prompt's KV
 	// from a remote prefiller. The connector clears it once the pull is planned.
@@ -71,8 +71,8 @@ type TransferParams struct {
 }
 
 // GroupLoader is a connector that states which KV cache groups its load for a request restores
-// (get_loaded_kv_cache_group_ids, vllm/distributed/kv_transfer/kv_connector/v1/base.py:505-515
-// @4ba787ec), called after MatchedTokens returned a positive count. all is every group's index. A
+// (get_loaded_kv_cache_group_ids, vllm/distributed/kv_transfer/kv_connector/v1/base.py:597-607
+// @3b3ffc97), called after MatchedTokens returned a positive count. all is every group's index. A
 // connector that does not state it restores the prefix-cacheable groups, which no bounded-replay
 // group is.
 type GroupLoader interface {
@@ -116,7 +116,7 @@ type AllocatedBlocks struct {
 	Groups [][]int
 	// Unhashed are the ids of each group's blocks that hold no prefix-cache hash and are not the
 	// null block: the blocks a load fills (KVCacheBlocks.get_unhashed_block_ids_all_groups,
-	// vllm/v1/core/kv_cache_manager.py:117-125@5df63a72).
+	// vllm/v1/core/kv_cache_manager.py:118-126@3b3ffc97).
 	Unhashed [][]int
 }
 

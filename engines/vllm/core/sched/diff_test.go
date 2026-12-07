@@ -641,7 +641,7 @@ func kvGroups(t *testing.T, gs []struct {
 }
 
 // TestDifferentialAgainstVLLM runs every scenario under oracle/scenarios through the Go
-// scheduler and compares it, step by step, with the trace vLLM v0.32.0's own Scheduler
+// scheduler and compares it, step by step, with the trace vLLM 3b3ffc97's own Scheduler
 // produced for it (testdata/golden/<name>.json, written by oracle/run_scheduler.py). The
 // target is zero mismatches; a failure names the earliest step and field that differ.
 func TestDifferentialAgainstVLLM(t *testing.T) {
@@ -666,7 +666,7 @@ func TestDifferentialAgainstVLLM(t *testing.T) {
 				return
 			}
 			if d := earliestDivergence(want, run(t, sc)); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 		})
 	}
@@ -683,12 +683,12 @@ func checkGroupsRefusal(t *testing.T, sc scenario, want trace) {
 		kv.GroupOptions{DisableHybrid: sc.Config.DisableHybridKVCacheManager})
 	if want.GroupsError == nil {
 		if err != nil {
-			t.Fatalf("vLLM v0.32.0 groups these layers, core/kv refuses them: %v", err)
+			t.Fatalf("vLLM 3b3ffc97 groups these layers, core/kv refuses them: %v", err)
 		}
 		return
 	}
 	if err == nil {
-		t.Fatalf("vLLM v0.32.0 raises %s (%s) on these layers, core/kv groups them: %v",
+		t.Fatalf("vLLM 3b3ffc97 raises %s (%s) on these layers, core/kv groups them: %v",
 			want.GroupsError.Type, want.GroupsError.Message, groups)
 	}
 	keyword := regexp.MustCompile(`keyword argument '([^']+)'`).FindStringSubmatch(want.GroupsError.Message)
@@ -759,7 +759,7 @@ func readJSON(t *testing.T, path string, v any) {
 }
 
 // TestFuzzCorpusAgainstVLLM is the seeded fuzz test (#2021 B8). BLIS_VLLM_FUZZ_DIR names a
-// directory of scenarios from oracle/gen_fuzz.py with the trace vLLM v0.32.0's Scheduler
+// directory of scenarios from oracle/gen_fuzz.py with the trace vLLM 3b3ffc97's Scheduler
 // produced for each (<name>.trace.json, oracle/run_scheduler.py in directory mode); CI
 // generates both from fixed seeds. Every scenario must match at zero mismatches; a failure
 // names the seed and the earliest divergence, and the seed is then shrunk and kept under
@@ -783,7 +783,7 @@ func TestFuzzCorpusAgainstVLLM(t *testing.T) {
 		checkProvenance(t, filepath.Join(dir, name+".json"), want)
 		if d := earliestDivergence(want, run(t, sc)); d != "" {
 			mismatches++
-			t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, d)
+			t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, d)
 		}
 	}
 	t.Logf("fuzz corpus: %d scenarios, %d mismatches", len(traces), mismatches)
@@ -803,12 +803,12 @@ func TestScenarioFromEnv(t *testing.T) {
 	readJSON(t, tp, &want)
 	checkProvenance(t, sp, want)
 	if d := earliestDivergence(want, run(t, sc)); d != "" {
-		t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+		t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 	}
 }
 
 // TestKVPoolAgainstVLLM sizes the KV pool of every scenario stating kv_available_bytes over its
-// KV cache groups (kv.PoolBytesPerBlock) and compares the block count with the one vLLM v0.32.0's
+// KV cache groups (kv.PoolBytesPerBlock) and compares the block count with the one vLLM 3b3ffc97's
 // own get_kv_cache_config_from_groups gave on the same layers and memory (the golden's kv_pool,
 // oracle/run_scheduler.py layer_groups): the widest group's bytes per block, the shared pool's
 // count. gpt-oss-120b's two groups of 18 hold twice the blocks one group of every layer would.
@@ -839,7 +839,7 @@ func TestKVPoolAgainstVLLM(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got := sc.Config.KVAvailableBytes / per; got != want.KVPool.NumBlocks {
-				t.Errorf("KV pool of %d blocks (%d bytes a block), vLLM v0.32.0 sizes %d on %s",
+				t.Errorf("KV pool of %d blocks (%d bytes a block), vLLM 3b3ffc97 sizes %d on %s",
 					got, per, want.KVPool.NumBlocks, want.KVPool.Layout)
 			}
 		})
@@ -850,7 +850,7 @@ func TestKVPoolAgainstVLLM(t *testing.T) {
 	}
 }
 
-// TestKVStartupCheckAgainstVLLM holds core/kv's start-up check to vLLM v0.32.0's own on the
+// TestKVStartupCheckAgainstVLLM holds core/kv's start-up check to vLLM 3b3ffc97's own on the
 // scenarios that ask for it (kv_startup_check): the oracle runs vLLM's get_kv_cache_configs on the
 // scenario's layers and memory (vllm/v1/core/kv_cache_utils.py:2531-2690@5df63a72), whose
 // _check_enough_kv_cache_memory refuses a pool that cannot hold one max_model_len request across
@@ -898,7 +898,7 @@ func TestKVStartupCheckAgainstVLLM(t *testing.T) {
 			got := kv.CheckEnoughKVCacheMemory(layers, o, c.BlockSize, limits, c.KVAvailableBytes/per, per,
 				c.KVAvailableBytes)
 			if (got != nil) != want.KVPool.Startup.Refused {
-				t.Fatalf("start-up check: %v, vLLM v0.32.0 refused %v (%s)", got, want.KVPool.Startup.Refused,
+				t.Fatalf("start-up check: %v, vLLM 3b3ffc97 refused %v (%s)", got, want.KVPool.Startup.Refused,
 					want.KVPool.Startup.Message)
 			}
 			if got == nil {
@@ -909,7 +909,7 @@ func TestKVStartupCheckAgainstVLLM(t *testing.T) {
 			// vLLM's message up to its advice, which names its CPU backend: the numbers are the check.
 			head := want.KVPool.Startup.Message[:strings.Index(want.KVPool.Startup.Message, "Try increasing")]
 			if !strings.Contains(got.Error(), head) {
-				t.Errorf("start-up refusal\n  %v\nwant vLLM v0.32.0's\n  %s", got, head)
+				t.Errorf("start-up refusal\n  %v\nwant vLLM 3b3ffc97's\n  %s", got, head)
 			}
 		})
 	}
