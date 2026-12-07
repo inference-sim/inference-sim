@@ -18,12 +18,13 @@ import (
 )
 
 // The load-balance methods of the DP controller this port runs (LoadBalanceMethod,
-// data_parallel_controller.py:106-120@c4af57ff). follow_bootstrap_room belongs to a prefill node of a
-// disaggregated pair and is refused with it.
+// data_parallel_controller.py:106-120@c4af57ff). follow_bootstrap_room belongs to a node of a
+// disaggregated pair: a request goes to rank bootstrap_room mod dp (:890-899).
 const (
-	BalanceRoundRobin    = "round_robin"
-	BalanceTotalRequests = "total_requests"
-	BalanceTotalTokens   = "total_tokens"
+	BalanceRoundRobin          = "round_robin"
+	BalanceTotalRequests       = "total_requests"
+	BalanceTotalTokens         = "total_tokens"
+	BalanceFollowBootstrapRoom = "follow_bootstrap_room"
 )
 
 // budgetRefreshUs is the throttle of DataParallelController.refresh_load_budget: at most one read of
@@ -68,6 +69,9 @@ type DPGroup struct {
 
 	inflight []*dpIter
 	nextID   engine.BatchID
+
+	// pd is the P/D state of a group whose ranks are P/D nodes (dpgroup_pd.go); nil when colocated.
+	pd *dpPD
 }
 
 // dpIter is one lock-step iteration in flight: each rank's own batch that ran tokens.
@@ -82,17 +86,26 @@ func NewDP(cfg sched.Config, dp int, method string, pricer Pricer, list fields.F
 	if dp < 2 {
 		return nil, fmt.Errorf("sglang: a DP-attention group needs at least two ranks, got %d", dp)
 	}
+	pd := cfg.DisaggregationMode == "prefill" || cfg.DisaggregationMode == "decode"
 	switch method {
 	case BalanceRoundRobin, BalanceTotalRequests, BalanceTotalTokens:
-	case "follow_bootstrap_room":
-		return nil, fmt.Errorf("sglang: load_balance_method follow_bootstrap_room is a prefill node's and is not modelled with DP attention")
+	case BalanceFollowBootstrapRoom:
+		if !pd {
+			return nil, fmt.Errorf("sglang: load_balance_method follow_bootstrap_room routes by a P/D request's bootstrap room, which a colocated server's requests do not carry")
+		}
 	default:
 		return nil, fmt.Errorf("sglang: load_balance_method %q is not one the DP controller has", method)
 	}
-	if cfg.DisaggregationMode == "prefill" || cfg.DisaggregationMode == "decode" {
-		return nil, fmt.Errorf("sglang: DP attention on a %s node of a disaggregated pair is not modelled", cfg.DisaggregationMode)
+	if cfg.DisaggregationMode == "prefill" && method != BalanceFollowBootstrapRoom {
+		// The decode node's receiver reaches rank bootstrap_room mod dp only under follow_bootstrap_room;
+		// otherwise it asks the prefill node's bootstrap server which rank holds the room, which the port
+		// does not model.
+		return nil, fmt.Errorf("sglang: a prefill node with DP attention and load_balance_method %q: the decode node queries the prefill rank of each room, which is not modelled (follow_bootstrap_room is)", method)
 	}
 	g := &DPGroup{pricer: pricer, method: method, rankOf: map[string]int{}, budReqs: make([]int, dp), budToks: make([]int, dp), rankPreempted: make([]int, dp)}
+	if pd {
+		g.pd = newDPPD(cfg.DisaggregationMode)
+	}
 	for i := 0; i < dp; i++ {
 		e, err := New(cfg, pricer, list)
 		if err != nil {
@@ -135,6 +148,9 @@ func (g *DPGroup) SetDrafting(d engine.DraftSpec) {
 // and total_tokens_scheduler, data_parallel_controller.py:877-917@c4af57ff).
 func (g *DPGroup) pick(r engine.Request, now engine.Time) int {
 	switch g.method {
+	case BalanceFollowBootstrapRoom:
+		room, _ := roomOfRequest(r)
+		return int(room % int64(len(g.ranks)))
 	case BalanceRoundRobin:
 		k := g.rr % len(g.ranks)
 		g.rr = (g.rr + 1) % len(g.ranks)
@@ -177,6 +193,16 @@ func (g *DPGroup) Add(r engine.Request, now engine.Time) error {
 	if _, dup := g.rankOf[r.ID]; dup {
 		return fmt.Errorf("sglang: request %s is already in the engine", r.ID)
 	}
+	var room int64
+	if g.pd != nil {
+		var err error
+		if room, err = roomOfRequest(r); err != nil {
+			return err
+		}
+		if _, used := g.pd.roomRank[room]; used {
+			return fmt.Errorf("sglang: request %s: bootstrap room %d is already used", r.ID, room)
+		}
+	}
 	rr, reqs, toks := g.rr, append([]int(nil), g.budReqs...), append([]int(nil), g.budToks...)
 	k := g.pick(r, now)
 	if err := g.ranks[k].Add(r, now); err != nil {
@@ -185,7 +211,21 @@ func (g *DPGroup) Add(r engine.Request, now engine.Time) error {
 		return err
 	}
 	g.rankOf[r.ID] = k
+	if g.pd != nil {
+		g.pd.roomRank[room], g.pd.roomOf[r.ID] = k, room
+	}
 	return nil
+}
+
+// gone drops what the group keeps of a request that left it.
+func (g *DPGroup) gone(id string) {
+	delete(g.rankOf, id)
+	if g.pd != nil {
+		if room, ok := g.pd.roomOf[id]; ok {
+			delete(g.pd.roomRank, room)
+			delete(g.pd.roomOf, id)
+		}
+	}
 }
 
 // InFlightLimit is the ranks' own: one in the normal loop, two under overlap scheduling.
@@ -211,7 +251,10 @@ func (g *DPGroup) Schedule(now engine.Time) (engine.Batch, error) {
 		g.rankPreempted[i] += len(rb.Preempted)
 		out.Finished = append(out.Finished, rb.Finished...)
 		for _, f := range rb.Finished {
-			delete(g.rankOf, f.ID)
+			g.gone(f.ID)
+		}
+		if g.pd != nil {
+			out.TransfersStarted = append(out.TransfersStarted, g.renumber(i, rb.TransfersStarted)...)
 		}
 		if rb.ID != 0 {
 			it.rank[i] = rb.ID
@@ -287,16 +330,25 @@ func (g *DPGroup) Complete(id engine.BatchID, o engine.Outcome, end engine.Time)
 		out.KVEvents = append(out.KVEvents, res.KVEvents...)
 		out.Handoffs = append(out.Handoffs, res.Handoffs...)
 		for _, f := range res.Finished {
-			delete(g.rankOf, f.ID)
+			g.gone(f.ID)
 		}
 	}
 	g.inflight = g.inflight[1:]
 	return out, nil
 }
 
-// TransferDone: a colocated group starts no transfer.
+// TransferDone reports a rank's write landed, by the group's transfer ID; a colocated group starts no
+// transfer.
 func (g *DPGroup) TransferDone(id engine.TransferID, ok bool, now engine.Time) error {
-	return g.ranks[0].TransferDone(id, ok, now)
+	if g.pd == nil {
+		return g.ranks[0].TransferDone(id, ok, now)
+	}
+	rt, known := g.pd.transfer[id]
+	if !known {
+		return fmt.Errorf("%w: sglang: transfer %d is not a write of this group", engine.ErrUnknownTransfer, id)
+	}
+	delete(g.pd.transfer, id)
+	return g.ranks[rt.rank].TransferDone(rt.id, ok, now)
 }
 
 // Finish ends a request on the rank that holds it.
@@ -305,7 +357,7 @@ func (g *DPGroup) Finish(id string, why engine.FinishReason, now engine.Time) er
 	if !ok {
 		return nil
 	}
-	delete(g.rankOf, id)
+	g.gone(id)
 	return g.ranks[k].Finish(id, why, now)
 }
 

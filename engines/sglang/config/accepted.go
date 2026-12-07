@@ -25,7 +25,7 @@ var acceptedFields = map[string][]any{
 	"moe_a2a_backend": {"none", "deepep"},
 	// The DP controller's balancing methods an attention-DP group runs (data_parallel_controller.py:106-157,
 	// 877-917@c4af57ff); follow_bootstrap_room is a prefill node's.
-	"load_balance_method":             {"auto", "round_robin", "total_requests", "total_tokens"},
+	"load_balance_method":             {"auto", "round_robin", "total_requests", "total_tokens", "follow_bootstrap_room"},
 	"chunked_prefill_size":            nil,
 	"max_running_requests":            nil,
 	"page_size":                       nil,
@@ -181,7 +181,6 @@ var refusedFieldIssue = func() map[string]string {
 // models one value it refuses; a value absent here takes the field's issue.
 var refusedValueIssue = map[string]map[string]string{
 	"moe_a2a_backend":     {"mooncake": "inference-sim/inference-sim#2450"},
-	"load_balance_method": {"follow_bootstrap_room": "inference-sim/inference-sim#2861"},
 	"hicache_storage_backend": {
 		"mooncake": "inference-sim/inference-sim#2443", "aibrix": "inference-sim/inference-sim#2445", "eic": "inference-sim/inference-sim#2445",
 		"simm": "inference-sim/inference-sim#2445", "mori": "inference-sim/inference-sim#2445", "tensorcast": "inference-sim/inference-sim#2445",

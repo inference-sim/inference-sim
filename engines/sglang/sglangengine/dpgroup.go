@@ -18,7 +18,7 @@ import (
 // per group, each over the per-rank pool the resolution sized, behind the DP controller's balancer.
 // The pricer is told how many groups share the experts and whether the MoE input is gathered across
 // them (require_mlp_tp_gather), which sets the tokens each group's step hands the experts.
-func newDPGroup(r resolution, cfg sched.Config, pr *pricer, list fields.FieldList) (engine.Engine, error) {
+func newDPGroup(r resolution, cfg sched.Config, pr *pricer, list fields.FieldList) (*sglang.DPGroup, error) {
 	a := r.args
 	gather, err := lower.RequireMLPTPGather(&a)
 	if err != nil {

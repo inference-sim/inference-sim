@@ -216,17 +216,24 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 		return nil, err
 	}
 	pr := &pricer{k: r.pool.Kernel, buckets: buckets, width: width}
+	var eng pdNode
 	if a.AttnDpSize > 1 {
-		return newDPGroup(r, cfg, pr, list)
-	}
-	eng, err := sglang.New(cfg, pr, list)
-	if err != nil {
-		return nil, err
-	}
-	eng.SetHost(lower.HostPlan(&a))
-	eng.SetHostFacts(hostFactsOf(&a, cfg))
-	if r.sa.SpeculativeNumDraftTokens > 0 {
-		eng.SetDrafting(draftingOf(&a, r.pool.Graph))
+		g, err := newDPGroup(r, cfg, pr, list)
+		if err != nil {
+			return nil, err
+		}
+		eng = g
+	} else {
+		e, err := sglang.New(cfg, pr, list)
+		if err != nil {
+			return nil, err
+		}
+		e.SetHost(lower.HostPlan(&a))
+		e.SetHostFacts(hostFactsOf(&a, cfg))
+		if r.sa.SpeculativeNumDraftTokens > 0 {
+			e.SetDrafting(draftingOf(&a, r.pool.Graph))
+		}
+		eng = e
 	}
 	if a.DisaggregationMode == "prefill" || a.DisaggregationMode == "decode" {
 		// The address the peer reaches the node at: SGLang's bootstrap server of a prefill node
@@ -344,6 +351,15 @@ func draftingOf(a *config.ServerArgs, g *model.Graph) engine.DraftSpec {
 	return d
 }
 
+// pdNode is what the engine builds for a pool: one scheduler or an attention-DP group, either of which
+// can be a node of a P/D pair.
+type pdNode interface {
+	engine.Engine
+	SetPeerAddr(addr string) error
+	SetKVBytesPerToken(n int64)
+	SetPoolPlacement(nodes int, fabric string) error
+}
+
 type factory struct{ host Host }
 
 func (factory) Kind() string { return Kind }
@@ -357,8 +373,6 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 		return fmt.Errorf("sglangengine: tree drafting and tree verification (speculative_eagle_topk %d) are not modelled by the engine (inference-sim/inference-sim#2355)", *a.SpeculativeEagleTopk)
 	case a.DpSize > 1:
 		return fmt.Errorf("sglangengine: data-parallel replicas behind the DP controller (dp_size %d) are not modelled by the engine: state the pool's data parallelism as its attention groups", a.DpSize)
-	case a.AttnDpSize > 1 && (a.DisaggregationMode == "prefill" || a.DisaggregationMode == "decode"):
-		return fmt.Errorf("sglangengine: DP attention on a %s node of a disaggregated pair is not modelled by the engine", a.DisaggregationMode)
 	case a.PpSize > 1:
 		return fmt.Errorf("sglangengine: pipeline parallelism is not modelled by the engine (inference-sim/inference-sim#2358)")
 	case a.UsesMambaRadixCache && (a.EnableLinearReplayssm || a.EnableLinearReplayssmSpec):

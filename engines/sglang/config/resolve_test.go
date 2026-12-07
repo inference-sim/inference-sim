@@ -220,7 +220,6 @@ func TestResolveRefusalsNameTheIssueOfTheFeature(t *testing.T) {
 		{"hicache_storage_backend", "aibrix", "2445"},
 		{"hicache_storage_backend", "tensorcast", "2445"},
 		{"hicache_storage_backend_extra_config", "@storage.json", "2459"},
-		{"load_balance_method", "follow_bootstrap_room", "2861"},
 		{"enable_dp_lm_head", true, "2356"},
 		{"deepep_mode", "low_latency", "2357"},
 		{"enable_eplb", true, "2357"},
