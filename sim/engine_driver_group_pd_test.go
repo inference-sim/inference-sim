@@ -27,7 +27,7 @@ import (
 func externalDecodeDPGroup(t *testing.T, dp int) *vllm.DPGroup {
 	t.Helper()
 	src := fmt.Sprintf("block_size: 16\nmax_num_seqs: 8\nmax_num_batched_tokens: 256\nmax_model_len: 512\n"+
-		"num_gpu_blocks: 400\nuse_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\n"+
+		"num_gpu_blocks: 400\nasync_scheduling: false\npipeline_parallel_size: 1\n"+
 		"enable_prefix_caching: true\ndata_parallel_size: %d\ndata_parallel_external_lb: true\n"+
 		"placement: {hardware: H100, tensor: 1, ranks_per_node: 8, nodes: 1}\n"+
 		"kv_transfer: {connector: NixlConnector, kv_role: kv_consumer, kv_load_failure_policy: fail}\n", dp)
