@@ -168,6 +168,8 @@ type jobStatus struct {
 	store    bool
 	deferred []int // deferred_fence_block_ids
 	fenced   []int // fenced_block_ids
+	// failed is a job a worker reported in failed_jobs (fa3b9d1377 #69962).
+	failed bool
 }
 
 // groupState is RequestGroupState (scheduler.py:347-355).
@@ -196,6 +198,12 @@ type reqState struct {
 	loadRanges []loadRange
 	// memo is the last answer of lookupComplete and the inputs it was computed from.
 	memo lookupMemo
+	// loadSources are load_sources: the committed hit's keys with the tier each comes from
+	// (commit_hits, cc5f57ab40 #70759).
+	loadSources map[Key]string
+	// loadFailed is load_failed: a load of the request failed, so it never loads from the
+	// offloaded cache again (fa3b9d1377 #69962).
+	loadFailed bool
 }
 
 // lookupMemo is a request's last lookupComplete answer with everything the answer depends on:
@@ -248,32 +256,53 @@ type ScheduleEnd struct {
 	NewReqIDs, PreemptedReqIDs []string
 }
 
-// Manager is the OffloadingManager (vllm/v1/kv_offload/base.py:283-505@4ba787ec) as the
-// connector's scheduler side calls it (offloading/scheduler.py@4ba787ec). The CPU tier is one
-// (the default); TieringOffloadingManager, which fronts the CPU tier with secondary tiers, is
-// another, supplied through Config.Manager. Every call about one request gets that request's
-// Access.
+// StoreOutput is PrepareStoreOutput (vllm/v1/kv_offload/base.py@3b3ffc97): the keys stored, the
+// chunk ids they are stored to, the keys evicted for room, and the offered keys the manager could
+// not take now (keys_to_retry, e72fc9ae50 #66719), which the connector offers again.
+type StoreOutput struct {
+	Stored   []Key
+	ChunkIDs []int
+	Evicted  []Key
+	Retry    []Key
+}
+
+// Transfer is CompletedTransfer (vllm/v1/kv_offload/base.py@3b3ffc97): a load (Store false) or a
+// store of one request's keys that every worker finished, and whether it succeeded.
+type Transfer struct {
+	Keys    []Key
+	Access  *Access
+	Store   bool
+	Success bool
+}
+
+// Manager is the OffloadingManager (vllm/v1/kv_offload/base.py@3b3ffc97) as the connector's
+// scheduler side calls it (offloading/scheduler.py@3b3ffc97). The CPU tier is one (the default);
+// TieringOffloadingManager, which fronts the CPU tier with secondary tiers, is another, supplied
+// through Config.Manager. Every call about one request gets that request's Access.
 type Manager interface {
 	// OnNewRequest is on_new_request: how the request's chunks are offloaded.
 	OnNewRequest(a *Access) Policy
 	Lookup(k Key, a *Access) LookupResult
-	// LoadSource is get_load_source, asked only of a key whose lookup was a hit: the
-	// CacheHitSource member's name (vllm/v1/metrics/cache_hit_source.py@3b3ffc97), as HOST, of the
-	// tier it came from.
-	LoadSource(k Key, a *Access) string
+	// CommitHits is commit_hits (cc5f57ab40 #70759): the keys a load will read are committed, each
+	// with the CacheHitSource member's name (vllm/v1/metrics/cache_hit_source.py@3b3ffc97) of the
+	// tier it comes from; ok false (None) when they cannot all be served. An empty commit releases
+	// whatever an earlier commit of the request took.
+	CommitHits(keys []Key, a *Access) (sources map[Key]string, ok bool)
 	PrepareLoad(keys []Key, a *Access) []int
-	CompleteLoad(keys []Key, a *Access)
-	PrepareStore(keys []Key, a *Access) (stored []Key, chunkIDs []int, evicted []Key, ok bool)
-	CompleteStore(keys []Key, a *Access, success bool)
+	// PrepareStore is prepare_store with the ON_COMPUTE trigger; ok false is None.
+	PrepareStore(keys []Key, a *Access) (out StoreOutput, ok bool)
+	// OnStepEnd is on_step_end (2bb7eba339 #70192): the transfers the workers finished this step, in
+	// the order they completed; it answers StepResult.pending, whether the engine must keep stepping
+	// for the manager's own work.
+	OnStepEnd(ts []Transfer) (pending bool)
 	OnRequestFinished(a *Access)
-	// OnScheduleEnd is on_schedule_end, the last manager call of each step.
-	OnScheduleEnd(e ScheduleEnd)
-	// HasPendingWork is has_pending_work: while true the engine keeps stepping with no request.
-	HasPendingWork() bool
+	// OnScheduleEnd is on_schedule_end, the last manager call of each step; it answers the same
+	// pending flag.
+	OnScheduleEnd(e ScheduleEnd) (pending bool)
 }
 
 // cpuTier is the CPU tier as the connector's Manager (CPUOffloadingManager,
-// vllm/v1/kv_offload/cpu/manager.py@4ba787ec): each method is the cpuManager method it names. It
+// vllm/v1/kv_offload/cpu/manager.py@3b3ffc97): each method is the cpuManager method it names. It
 // never answers Retry, offloads at chunk level, and keeps no work of its own.
 type cpuTier struct{ m *cpuManager }
 
@@ -292,18 +321,43 @@ func (c cpuTier) Lookup(k Key, _ *Access) LookupResult {
 	return Miss
 }
 
-func (c cpuTier) LoadSource(Key, *Access) string { return c.m.loadSource() }
+func (c cpuTier) CommitHits(keys []Key, _ *Access) (map[Key]string, bool) {
+	src, ok := c.m.commitHits(keys)
+	if !ok {
+		return nil, false
+	}
+	out := make(map[Key]string, len(keys))
+	for _, k := range keys {
+		out[k] = src
+	}
+	return out, true
+}
+
 func (c cpuTier) PrepareLoad(keys []Key, a *Access) []int {
-	return c.m.prepareLoad(keys, a.a)
+	return c.m.prepareLoad(keys, a.a, true)
 }
-func (c cpuTier) CompleteLoad(keys []Key, _ *Access) { c.m.completeLoad(keys) }
-func (c cpuTier) PrepareStore(keys []Key, a *Access) (stored []Key, chunkIDs []int, evicted []Key, ok bool) {
-	return c.m.prepareStore(keys, a.a)
+
+func (c cpuTier) PrepareStore(keys []Key, a *Access) (StoreOutput, bool) {
+	o, ok := c.m.prepareStore(keys, a.a, true)
+	return StoreOutput{Stored: o.stored, ChunkIDs: o.chunkIDs, Evicted: o.evicted, Retry: o.retry}, ok
 }
-func (c cpuTier) CompleteStore(keys []Key, _ *Access, success bool) { c.m.completeStore(keys, success) }
-func (c cpuTier) OnRequestFinished(a *Access)                       { c.m.requestFinished(a.a) }
-func (c cpuTier) OnScheduleEnd(ScheduleEnd)                         {}
-func (c cpuTier) HasPendingWork() bool                              { return c.m.hasPendingWork() }
+
+func (c cpuTier) OnStepEnd(ts []Transfer) bool {
+	c.m.onStepEnd(internalTransfers(ts))
+	return false
+}
+
+func (c cpuTier) OnRequestFinished(a *Access)    { c.m.requestFinished(a.a) }
+func (c cpuTier) OnScheduleEnd(ScheduleEnd) bool { return false }
+
+// internalTransfers is the transfers as the CPU manager reads them.
+func internalTransfers(ts []Transfer) []transfer {
+	out := make([]transfer, len(ts))
+	for i, t := range ts {
+		out[i] = transfer{keys: t.Keys, store: t.Store, success: t.Success}
+	}
+	return out
+}
 
 // Scheduler is OffloadingConnectorScheduler for one engine.
 type Scheduler struct {
@@ -326,6 +380,9 @@ type Scheduler struct {
 	jobCounter int
 	jobs       map[int]*jobStatus
 	pendingOf  map[int]map[int]bool // _block_id_to_pending_jobs
+	// managerPending is _manager_results.pending: the manager's last answer from on_schedule_end or
+	// on_step_end, true until the first, so the engine steps once to ask (scheduler.py:242-265@3b3ffc97).
+	managerPending bool
 }
 
 // New builds the connector's scheduler side.
@@ -348,7 +405,8 @@ func New(cfg Config) (*Scheduler, error) {
 		}
 	}
 	s := &Scheduler{cfg: cfg, manager: mgr, cpu: cpu, reqs: map[string]*reqState{},
-		flush: map[int]bool{}, allocated: map[int]bool{}, jobs: map[int]*jobStatus{}, pendingOf: map[int]map[int]bool{}}
+		flush: map[int]bool{}, allocated: map[int]bool{}, jobs: map[int]*jobStatus{}, pendingOf: map[int]map[int]bool{},
+		managerPending: true}
 	if cfg.PrefixCaching {
 		s.loading = &keySet{m: map[Key]bool{}}
 	}
@@ -609,12 +667,53 @@ func (s *Scheduler) MatchedTokensOrDefer(r *sched.Request, local int) (int, bool
 	}
 	s.updateKeys(st)
 	st.localHit = local
+	if st.loadFailed {
+		// skip_reading_external_kv / load_failed (scheduler.py:1080-1090@3b3ffc97): no hit.
+		return 0, false, false
+	}
 	n, deferred, boundary := s.lookupComplete(st)
 	if deferred {
 		return 0, false, true
 	}
+	if n > 0 {
+		n = s.commitLoad(st, n)
+	}
 	s.registerSharedPrefixJunction(st, boundary, n)
 	return n, n > 0, false
+}
+
+// commitLoad is _commit_load (scheduler.py:1116-1139@3b3ffc97): the keys the load reads are
+// committed (commit_hits); a refused commit is no hit.
+func (s *Scheduler) commitLoad(st *reqState, hit int) int {
+	keys := s.keysToCommit(st, st.localHit+hit)
+	if len(keys) == 0 {
+		return 0
+	}
+	sources, ok := s.manager.CommitHits(keys, st.access)
+	if !ok {
+		st.loadSources = nil
+		return 0
+	}
+	st.loadSources = sources
+	return hit
+}
+
+// keysToCommit is _keys_to_commit (scheduler.py:1141-1166@3b3ffc97): each group's keys from the
+// local hit's chunk, a sliding group's only within its load window, up to cached tokens.
+func (s *Scheduler) keysToCommit(st *reqState, cached int) []Key {
+	var keys []Key
+	for gi, g := range s.groups {
+		start := st.localHit / g.tokensPerChunk
+		n := cdiv(cached, g.tokensPerChunk)
+		if g.sliding() {
+			start = max(start, n-g.loadWindowChunks(cached))
+		}
+		gk := st.groups[gi].keys
+		for c := start; c < n && c < len(gk); c++ {
+			keys = append(keys, gk[c])
+		}
+	}
+	return keys
 }
 
 // prefixLookup is _maximal_prefix_lookup (scheduler.py:549-579@3b3ffc97): the leading run of
@@ -894,6 +993,12 @@ func (s *Scheduler) recordAllocations(groups [][]int) {
 func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, external int) {
 	s.recordAllocations(blocks.Groups)
 	if external == 0 {
+		// The core dropped a committed hit, or there was none: release whatever the commit took
+		// (scheduler.py:1310-1315@3b3ffc97).
+		if st := s.reqs[r.ID]; st != nil {
+			s.manager.CommitHits(nil, st.access)
+			st.loadSources = nil
+		}
 		return
 	}
 	blocks.Groups = selected(s.cfg, blocks.Groups)
@@ -1153,6 +1258,8 @@ func (s *Scheduler) buildStores(step sched.StepOutput) []Job {
 		tokens := s.offloadable(r, after)
 		prompt := s.offloadable(r, r.NumPromptTokens())
 		var newKeys []Key
+		// keyChunks is each offered key's group and chunk (candidates.key_chunks).
+		var keyChunks [][2]int
 		ranges := make([]storeRange, len(s.groups))
 		for gi, g := range s.groups {
 			gs := st.groups[gi]
@@ -1207,19 +1314,39 @@ func (s *Scheduler) buildStores(step sched.StepOutput) []Job {
 					continue
 				}
 				newKeys = append(newKeys, gs.keys[k])
+				keyChunks = append(keyChunks, [2]int{gi, k})
 			}
 		}
 		if len(newKeys) == 0 {
 			s.advanceStored(st, tokens)
 			continue
 		}
-		stored, chunkIDs, _, ok := s.manager.PrepareStore(newKeys, st.access)
+		so, ok := s.manager.PrepareStore(newKeys, st.access)
 		if !ok {
-			// "cannot store chunks" (:1735-1740): nothing advances; the chunks are offered again.
+			// "cannot store chunks" (store_triggers/on_compute.py:162-165@3b3ffc97): nothing
+			// advances; the chunks are offered again.
 			continue
 		}
+		if len(so.Retry) > 0 {
+			// Each group's range ends at its first chunk to retry, which is offered again on the next
+			// step (on_compute.py:167-192@3b3ffc97, e72fc9ae50 #66719).
+			at := make(map[Key][2]int, len(newKeys))
+			for i, k := range newKeys {
+				at[k] = keyChunks[i]
+			}
+			for _, k := range so.Retry {
+				gc, offered := at[k]
+				if !offered {
+					panic("offloading: a key to retry was not offered")
+				}
+				ranges[gc[0]].end = min(ranges[gc[0]].end, gc[1])
+			}
+		}
+		stored, chunkIDs := so.Stored, so.ChunkIDs
 		if len(stored) == 0 {
-			s.advanceStored(st, tokens)
+			for gi, gs := range st.groups {
+				gs.nextStored = max(gs.nextStored, ranges[gi].end)
+			}
 			continue
 		}
 		storing := map[Key]bool{}
@@ -1344,40 +1471,52 @@ func (s *Scheduler) BuildMeta(step sched.StepOutput) any {
 	s.loadJobs = nil
 	s.flush = map[int]bool{}
 	s.allocated = map[int]bool{}
-	s.manager.OnScheduleEnd(end)
+	s.managerPending = s.manager.OnScheduleEnd(end)
 	return m
 }
 
-// HasPendingPushWork is has_pending_push_work (scheduler.py:2198-2216@4ba787ec): jobs in flight,
-// or work the manager keeps of its own (a secondary tier's transfers or lookups).
-func (s *Scheduler) HasPendingPushWork() bool { return len(s.jobs) > 0 || s.manager.HasPendingWork() }
+// HasPendingPushWork is has_pending_push_work (scheduler.py:1713-1729@3b3ffc97): jobs in flight,
+// or the pending flag the manager last reported (on_schedule_end or on_step_end). The port has no
+// cache-reset fence.
+func (s *Scheduler) HasPendingPushWork() bool { return len(s.jobs) > 0 || s.managerPending }
 
 // Completion is one job's count in OffloadingWorkerMetadata.completed_jobs: how many workers
-// reported it (offloading/common.py:76-104, merged across workers as KVOutputAggregator merges
-// them, vllm/distributed/kv_transfer/kv_connector/utils.py:226-232@3b3ffc97).
+// reported it (offloading/common.py, merged across workers as KVOutputAggregator merges them,
+// vllm/distributed/kv_transfer/kv_connector/utils.py@3b3ffc97), and whether a worker reported it
+// in failed_jobs (fa3b9d1377 #69962).
 type Completion struct {
 	Job, Workers int
+	Failed       bool
 }
 
-// Completed is update_connector_output's worker metadata (scheduler.py:1952-1988): each job the
-// workers reported, in job-id order (the transport's order, oracle/mocks.json). A job completes
-// once every worker has.
+// Completed is update_connector_output's worker metadata (scheduler.py:1742-1874@3b3ffc97): each
+// job the workers reported, in job-id order (the transport's order, oracle/mocks.json). A job
+// completes once every worker has; the step's completed transfers go to the manager's on_step_end
+// in that order, which it calls every step, and a request whose last job completed is removed
+// after it.
 func (s *Scheduler) Completed(done []Completion) {
+	var transfers []Transfer
+	var doneReqs []string
 	for _, c := range done {
 		j := c.Job
 		js := s.jobs[j]
 		if js == nil || c.Workers < 1 || c.Workers > js.pending {
 			panic(fmt.Sprintf("offloading: job %d reported by %d worker(s), %d pending", j, c.Workers, s.pendingOfJob(j)))
 		}
+		if c.Failed {
+			js.failed = true
+		}
 		js.pending -= c.Workers
 		if js.pending > 0 {
 			continue
 		}
 		st := s.reqs[js.req]
-		if js.store {
-			s.manager.CompleteStore(js.keys, st.access, true)
-		} else {
-			s.manager.CompleteLoad(js.keys, st.access)
+		if !js.store && js.failed {
+			// The request will not load from the offloaded cache again.
+			st.loadFailed = true
+		}
+		transfers = append(transfers, Transfer{Keys: js.keys, Access: st.access, Store: js.store, Success: !js.failed})
+		if !js.store {
 			s.loading.del(js.keys)
 		}
 		if len(s.pendingOf) > 0 {
@@ -1389,17 +1528,20 @@ func (s *Scheduler) Completed(done []Completion) {
 		delete(s.jobs, j)
 		delete(st.jobs, j)
 		if st.signaled && len(st.jobs) == 0 {
-			delete(s.reqs, js.req)
+			doneReqs = append(doneReqs, js.req)
 		}
+	}
+	s.managerPending = s.manager.OnStepEnd(transfers)
+	for _, id := range doneReqs {
+		delete(s.reqs, id)
 	}
 }
 
-// AfterOutput is update_connector_output (scheduler.py:1910-1988): the worker metadata is the
-// jobs the workers completed this step ([]Completion, in job-id order).
+// AfterOutput is update_connector_output (scheduler.py:1731-1874@3b3ffc97): the worker metadata is
+// the jobs the workers completed this step ([]Completion, in job-id order; none when it is not one).
 func (s *Scheduler) AfterOutput(o sched.TransferOutcome) {
-	if done, ok := o.WorkerMeta.([]Completion); ok {
-		s.Completed(done)
-	}
+	done, _ := o.WorkerMeta.([]Completion)
+	s.Completed(done)
 }
 
 func (s *Scheduler) pendingOfJob(j int) int {
@@ -1462,7 +1604,10 @@ func (s *Scheduler) ExternalHitSources(r *sched.Request, external int) map[strin
 		if lo >= hi {
 			continue
 		}
-		src := s.manager.LoadSource(lr.key, st.access)
+		src, ok := st.loadSources[lr.key]
+		if !ok {
+			src = unspecifiedSource
+		}
 		edges = append(edges, edge{lo, 1, src}, edge{hi, -1, src})
 	}
 	// The sweep below reads the active sources only at the first edge of a new position, before
@@ -1563,7 +1708,8 @@ func (s *Scheduler) buildBoundaryStores(step sched.StepOutput) []Job {
 			}
 			key := makeKey(r.BlockHashes()[e.Boundary/s.cfg.TokensPerHash-1], gi)
 			st.access.a.positions[key] = e.Boundary
-			stored, chunkIDs, _, ok := s.manager.PrepareStore([]Key{key}, st.access)
+			so, ok := s.manager.PrepareStore([]Key{key}, st.access)
+			stored, chunkIDs := so.Stored, so.ChunkIDs
 			if !ok || len(stored) == 0 {
 				continue
 			}

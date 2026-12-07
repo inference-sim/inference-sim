@@ -20,7 +20,7 @@ type scripted struct {
 	asked   []Key        // every key looked up, in order
 	policy  Policy
 	pending bool
-	source  string // get_load_source's answer; "" is the CPU tier's
+	source  string // commit_hits's source; "" is the CPU tier's
 	calls   []string
 	ends    []ScheduleEnd
 	stores  [][]Key // every prepare_store's keys
@@ -40,14 +40,17 @@ func (m *scripted) Lookup(k Key, a *Access) LookupResult {
 	return m.cpuTier.Lookup(k, a)
 }
 
-func (m *scripted) LoadSource(k Key, a *Access) string {
-	if m.source != "" {
-		return m.source
+func (m *scripted) CommitHits(keys []Key, a *Access) (map[Key]string, bool) {
+	out, ok := m.cpuTier.CommitHits(keys, a)
+	if ok && m.source != "" {
+		for k := range out {
+			out[k] = m.source
+		}
 	}
-	return m.cpuTier.LoadSource(k, a)
+	return out, ok
 }
 
-func (m *scripted) PrepareStore(keys []Key, a *Access) ([]Key, []int, []Key, bool) {
+func (m *scripted) PrepareStore(keys []Key, a *Access) (StoreOutput, bool) {
 	m.stores = append(m.stores, append([]Key(nil), keys...))
 	return m.cpuTier.PrepareStore(keys, a)
 }
@@ -57,12 +60,16 @@ func (m *scripted) OnRequestFinished(a *Access) {
 	m.cpuTier.OnRequestFinished(a)
 }
 
-func (m *scripted) OnScheduleEnd(e ScheduleEnd) {
+func (m *scripted) OnScheduleEnd(e ScheduleEnd) bool {
 	m.calls = append(m.calls, "on_schedule_end")
 	m.ends = append(m.ends, e)
+	return m.pending
 }
 
-func (m *scripted) HasPendingWork() bool { return m.pending }
+func (m *scripted) OnStepEnd(ts []Transfer) bool {
+	m.cpuTier.OnStepEnd(ts)
+	return m.pending
+}
 
 const protoBlock = 16
 
@@ -122,7 +129,7 @@ func offloaded(t *testing.T, conn *Scheduler, r *sched.Request, n int) []Key {
 	st := conn.reqs[r.ID]
 	conn.updateKeys(st)
 	keys := st.groups[0].keys[:n]
-	if _, _, _, ok := conn.cpu.prepareStore(keys, st.access.a); !ok {
+	if _, ok := conn.cpu.prepareStore(keys, st.access.a, true); !ok {
 		t.Fatal("the CPU tier has no room")
 	}
 	conn.cpu.completeStore(keys, true)
@@ -194,7 +201,7 @@ func TestARetryInASlidingWindowBreaksTheRunAndDefers(t *testing.T) {
 	for i := range ks {
 		ks[i] = makeKey([]byte{byte(i), 1, 2, 3, 4, 5, 6, 7}, 0)
 	}
-	conn.cpu.prepareStore(ks, a.a)
+	conn.cpu.prepareStore(ks, a.a, true)
 	conn.cpu.completeStore(ks, true)
 
 	// Window 2 over five hits: the last run ends at 5.
@@ -304,38 +311,42 @@ func TestAnUntrackedRequestIsStartedAndFinishedOnTheManager(t *testing.T) {
 	}
 }
 
-// has_pending_work keeps the engine stepping with no request and no job in flight
-// (has_pending_push_work, :2198-2216@4ba787ec).
+// The manager's pending flag keeps the engine stepping with no request and no job in flight: it is
+// true until the manager first answers, then the last answer of on_schedule_end or on_step_end
+// (has_pending_push_work and _ManagerResults, scheduler.py:242-265, 1713-1729@3b3ffc97).
 func TestManagerPendingWorkKeepsTheEngineStepping(t *testing.T) {
 	s, conn, m := protoSetup(t, 0)
+	if !conn.HasPendingPushWork() || !s.HasRequests() {
+		t.Fatal("a new connector is idle, want one step to ask the manager")
+	}
+	conn.BuildMeta(sched.StepOutput{})
 	if conn.HasPendingPushWork() || s.HasRequests() {
 		t.Fatal("idle engine with no pending work steps, want idle")
 	}
 	m.pending = true
+	conn.AfterOutput(sched.TransferOutcome{})
 	if !conn.HasPendingPushWork() || !s.HasRequests() {
 		t.Fatal("manager has pending work: the engine is idle, want it stepping")
 	}
 }
 
-// get_external_cache_hit_sources splits the accepted hit by each loaded key's tier, the
-// outermost where keys overlap, and the uncovered rest as EXTERNAL_UNSPECIFIED
-// (scheduler.py:1304-1349@4ba787ec).
+// get_external_cache_hit_sources splits the accepted hit by the tier commit_hits gave each loaded
+// key, and the uncovered rest as EXTERNAL_UNSPECIFIED (scheduler.py:1221-1282@3b3ffc97).
 func TestExternalHitSourcesSplitTheHitByTier(t *testing.T) {
 	s, conn, m := protoSetup(t, 0)
 	r := add(t, s, "b", prompt(4*protoBlock+5, 100))
 	offloaded(t, conn, r, 3)
 	w := newWorker()
-	stepOnce(t, s, w, 0)
 	m.source = "DISK"
+	stepOnce(t, s, w, 0)
 	got := conn.ExternalHitSources(r, 3*protoBlock)
 	if len(got) != 1 || got["DISK"] != 3*protoBlock {
 		t.Errorf("sources %v, want all %d tokens from DISK", got, 3*protoBlock)
 	}
-	m.source = ""
 	// Two tokens past the loaded keys are covered by none.
 	got = conn.ExternalHitSources(r, 3*protoBlock+2)
-	if got["HOST"] != 3*protoBlock || got[unspecifiedSource] != 2 {
-		t.Errorf("sources %v, want %d HOST and 2 EXTERNAL_UNSPECIFIED", got, 3*protoBlock)
+	if got["DISK"] != 3*protoBlock || got[unspecifiedSource] != 2 {
+		t.Errorf("sources %v, want %d DISK and 2 EXTERNAL_UNSPECIFIED", got, 3*protoBlock)
 	}
 }
 

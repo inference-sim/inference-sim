@@ -136,7 +136,6 @@ func (t *ObjTier) BlockBytes() int64               { return t.cfg.BlockBytes }
 func (t *ObjTier) Backpressure() Detector          { return nil }
 func (t *ObjTier) OffThreadPolling() bool          { return false }
 func (t *ObjTier) HasPendingWork() bool            { return false }
-func (t *ObjTier) Touch([]Key, *ReqContext)        {}
 func (t *ObjTier) ServeExternal(Parent)            {}
 func (t *ObjTier) OnNewRequest(*ReqContext) Policy { return ChunkLevel }
 

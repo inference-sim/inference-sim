@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 // Derived from vllm/v1/kv_offload/tiering/manager.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
-// CPUPrimaryTierOffloadingManager (:114-173): the CPU tier's OffloadingManager methods, and the
-// read/write aliases the tiering manager calls them by.
+// CPUPrimaryTierOffloadingManager: the CPU tier's OffloadingManager methods, and the read/write
+// aliases the tiering manager calls them by.
 
 package offloading
 
-import "fmt"
-
 // CPUPrimary is the CPU tier as a primary tier under TieringOffloadingManager
-// (CPUPrimaryTierOffloadingManager, vllm/v1/kv_offload/tiering/manager.py:114-173@4ba787ec): the
-// same CPUOffloadingManager and LRU policy this package's scheduler uses, exported for
+// (CPUPrimaryTierOffloadingManager, vllm/v1/kv_offload/tiering/manager.py@3b3ffc97): the same
+// CPUOffloadingManager and LRU policy this package's scheduler uses, exported for
 // core/connector/tiering. Each method is the cpuManager method it names; nothing here decides.
 type CPUPrimary struct {
 	m    *cpuManager
@@ -20,26 +18,29 @@ type CPUPrimary struct {
 // NewCPUPrimary is a CPU tier of numChunks chunks.
 func NewCPUPrimary(numChunks int) *CPUPrimary { return &CPUPrimary{m: newCPUManager(numChunks)} }
 
-// Access is one request's access state in the CPU tier (_RequestCacheAccess and the ReqContext's
-// key positions); the caller keeps one per request.
+// Access is one request's ReqContext as the CPU tier and the connector read it: its id and its
+// keys' token positions; the caller keeps one per request. The CPU tier keeps the request's
+// access state by its id (2b43e59e83 #70021).
 type Access struct {
 	a      *reqAccess
-	id     string
 	state  any
 	params map[string]any
 }
 
-// NewAccess is a request's access state.
-func NewAccess() *Access { return &Access{a: newReqAccess()} }
+// NewAccess is the ReqContext of the request id.
+func NewAccess(id string) *Access { return &Access{a: newReqAccess(id)} }
 
 // SetPosition is ReqContext.set_offload_key_position.
 func (a *Access) SetPosition(k Key, end int) { a.a.positions[k] = end }
 
-// MakeKey is make_offload_key (vllm/v1/kv_offload/base.py:30-32).
+// MakeKey is make_offload_key (vllm/v1/kv_offload/base.py@3b3ffc97).
 func MakeKey(hash []byte, group int) Key { return makeKey(hash, group) }
 
 // NumChunks is the tier's capacity.
 func (p *CPUPrimary) NumChunks() int { return p.m.numChunks }
+
+// NumAvailable is get_num_available_chunks: free plus idle cached chunks.
+func (p *CPUPrimary) NumAvailable() int { return p.m.numAvailable() }
 
 // Lookup is lookup: found, and whether the chunk is ready (HIT) or its store in flight
 // (HIT_PENDING).
@@ -53,45 +54,31 @@ func (p *CPUPrimary) Lookup(k Key) (found, ready bool) {
 	return false, false
 }
 
-// LoadSource is get_load_source.
-func (p *CPUPrimary) LoadSource() string { return p.m.loadSource() }
+// CommitHits is commit_hits (cpu/manager.py:268-278@3b3ffc97): every key present, the host's.
+func (p *CPUPrimary) CommitHits(keys []Key) (source string, ok bool) { return p.m.commitHits(keys) }
 
 // PrepareLoad is prepare_load.
-func (p *CPUPrimary) PrepareLoad(keys []Key, a *Access) []int { return p.m.prepareLoad(keys, a.a) }
+func (p *CPUPrimary) PrepareLoad(keys []Key, a *Access) []int { return p.m.prepareLoad(keys, a.a, true) }
 
-// PrepareRead is prepare_read (tiering/manager.py:150-158): _prepare_load with record_access
-// False (cpu/manager.py:221-242), which pins the chunks as prepare_load does and records no access.
-func (p *CPUPrimary) PrepareRead(keys []Key) []int {
-	m := p.m
-	ids := make([]int, len(keys))
-	for i, k := range keys {
-		c := m.lru.chunks.get(k)
-		if c == nil || !c.ready() {
-			panic(fmt.Sprintf("offloading: chunk %x is not ready for reading", []byte(k)))
-		}
-		if c.refCnt == 0 {
-			m.lru.markNonEvictable(k)
-			m.numEvictable--
-		}
-		c.refCnt++
-		ids[i] = c.id
-	}
-	return ids
-}
+// PrepareRead is prepare_read: _prepare_load with record_access False (cpu/manager.py:287-309@3b3ffc97),
+// which pins the chunks as prepare_load does and records no access or demand.
+func (p *CPUPrimary) PrepareRead(keys []Key) []int { return p.m.prepareLoad(keys, nil, false) }
+
+// OnDemand is on_demand (cpu/manager.py:228-237@3b3ffc97): a consumer demanded the keys.
+func (p *CPUPrimary) OnDemand(keys []Key) { p.m.onDemand(keys) }
 
 // CompleteLoad is complete_load, and complete_read.
 func (p *CPUPrimary) CompleteLoad(keys []Key) { p.m.completeLoad(keys) }
 
-// PrepareStore is prepare_store, and prepare_write.
-func (p *CPUPrimary) PrepareStore(keys []Key, a *Access) (stored []Key, chunkIDs []int, evicted []Key, ok bool) {
-	return p.m.prepareStore(keys, a.a)
+// PrepareStore is prepare_store, and prepare_write; allowPartial is prepare_store's own call,
+// which may store part of the offer and return the rest as keys to retry (e72fc9ae50 #66719).
+func (p *CPUPrimary) PrepareStore(keys []Key, a *Access, allowPartial bool) (StoreOutput, bool) {
+	o, ok := p.m.prepareStore(keys, a.a, allowPartial)
+	return StoreOutput{Stored: o.stored, ChunkIDs: o.chunkIDs, Evicted: o.evicted, Retry: o.retry}, ok
 }
 
 // CompleteStore is complete_store, and complete_write.
 func (p *CPUPrimary) CompleteStore(keys []Key, success bool) { p.m.completeStore(keys, success) }
-
-// Touch is touch.
-func (p *CPUPrimary) Touch(keys []Key) { p.m.touch(keys) }
 
 // OnRequestFinished is on_request_finished.
 func (p *CPUPrimary) OnRequestFinished(a *Access) { p.m.requestFinished(a.a) }
@@ -100,10 +87,10 @@ func (p *CPUPrimary) OnRequestFinished(a *Access) { p.m.requestFinished(a.a) }
 func (p *CPUPrimary) ResetCache() { p.m.resetCache() }
 
 // ReqID is the request's id (ReqContext.req_id).
-func (a *Access) ReqID() string { return a.id }
+func (a *Access) ReqID() string { return a.a.id }
 
-// State is the per-request value a composing manager keeps with the request (ReqContext's
-// set_state/get_state scratch space, vllm/v1/kv_offload/base.py:98-112@4ba787ec), nil until set.
+// State is the per-request value a composing manager keeps with the request (the connector's
+// scratch space on ReqContext), nil until set.
 func (a *Access) State() any { return a.state }
 
 // SetState sets State.
@@ -113,20 +100,28 @@ func (a *Access) SetState(v any) { a.state = v }
 func (a *Access) Params() map[string]any { return a.params }
 
 // newAccess is a request's access state, for the request id.
-func newAccess(id string) *Access { return &Access{a: newReqAccess(), id: id} }
+func newAccess(id string) *Access { return NewAccess(id) }
 
-// CPUStats are the CPU tier's get_stats values (cpu/manager.py:512-545@0fda86a3): its cache usage
-// and the shares of it in writes and reads, and the chunk counts of the prepare_store calls since the
-// last Stats.
+// CPUStats are the CPU tier's get_stats values (cpu/manager.py:664-712@3b3ffc97): its cache usage,
+// the shares of it in writes and reads, the resident and retained shares, the chunk counts of the
+// prepare_store calls since the last Stats, and the chunk eviction and demand counts.
 type CPUStats struct {
-	Usage, Write, Read float64
-	Allocations        []int
+	Usage, Write, Read, Resident, Retained float64
+	Allocations                            []int
+	// EvictionsUsed and EvictionsUnused are vllm:kv_offload_cpu_chunk_evictions by ever_used;
+	// Lifetime, IdleBeforeEvict and FirstDemand are the observations of the chunk lifetime,
+	// idle-before-evict and time-to-first-demand histograms.
+	EvictionsUsed, EvictionsUnused         int
+	Lifetime, IdleBeforeEvict, FirstDemand int
 }
 
-// Stats is get_stats; the allocation sizes start again.
-func (p *CPUPrimary) Stats() CPUStats {
-	st := p.m.stats()
-	return CPUStats{Usage: st.usage, Write: st.write, Read: st.read, Allocations: st.allocations}
+// Stats is get_stats; the allocation sizes and chunk counts start again.
+func (p *CPUPrimary) Stats() CPUStats { return exportStats(p.m.stats()) }
+
+func exportStats(st cpuStats) CPUStats {
+	return CPUStats{Usage: st.usage, Write: st.write, Read: st.read, Resident: st.resident, Retained: st.retained,
+		Allocations: st.allocations, EvictionsUsed: st.chunks.evictionsUsed, EvictionsUnused: st.chunks.evictionsUnused,
+		Lifetime: st.chunks.lifetime, IdleBeforeEvict: st.chunks.idleBeforeEvict, FirstDemand: st.chunks.toFirst}
 }
 
 // SetConfigInfo states the tier's config_info series (ConfigInfo), which the spec's sizes give.

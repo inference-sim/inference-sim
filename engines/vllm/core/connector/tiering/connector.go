@@ -33,7 +33,7 @@ func tkeys(ks []offloading.Key) []Key {
 
 func access(c *ReqContext) *offloading.Access {
 	if c.Primary == nil {
-		c.Primary = offloading.NewAccess()
+		c.Primary = offloading.NewAccess(c.ReqID)
 	}
 	return c.Primary.(*offloading.Access)
 }
@@ -49,20 +49,23 @@ func (c cpuPrimary) Lookup(k Key, _ *ReqContext) Lookup {
 	}
 	return Hit
 }
-func (c cpuPrimary) LoadSource(Key, *ReqContext) string { return c.p.LoadSource() }
+
+// LoadSource is the CPU tier's commit_hits source for a present key: the host's
+// (cpu/manager.py:268-278@3b3ffc97).
+func (c cpuPrimary) LoadSource(Key, *ReqContext) string { return "HOST" }
 func (c cpuPrimary) PrepareLoad(ks []Key, r *ReqContext) []int {
 	return c.p.PrepareLoad(okeys(ks), access(r))
 }
 func (c cpuPrimary) PrepareRead(ks []Key, _ *ReqContext) []int { return c.p.PrepareRead(okeys(ks)) }
 func (c cpuPrimary) CompleteLoad(ks []Key, _ *ReqContext)      { c.p.CompleteLoad(okeys(ks)) }
 func (c cpuPrimary) PrepareStore(ks []Key, r *ReqContext) ([]Key, []int, []Key, bool) {
-	s, ids, ev, ok := c.p.PrepareStore(okeys(ks), access(r))
-	return tkeys(s), ids, tkeys(ev), ok
+	// The tiering manager's prepare_store and prepare_write store the whole offer or nothing.
+	o, ok := c.p.PrepareStore(okeys(ks), access(r), false)
+	return tkeys(o.Stored), o.ChunkIDs, tkeys(o.Evicted), ok
 }
 func (c cpuPrimary) CompleteStore(ks []Key, _ *ReqContext, ok bool) {
 	c.p.CompleteStore(okeys(ks), ok)
 }
-func (c cpuPrimary) Touch(ks []Key, _ *ReqContext)   { c.p.Touch(okeys(ks)) }
 func (c cpuPrimary) OnRequestFinished(r *ReqContext) { c.p.OnRequestFinished(access(r)) }
 func (c cpuPrimary) ResetCache()                     { c.p.ResetCache() }
 func (c cpuPrimary) TakeEvents() []Event             { return nil }
@@ -110,34 +113,53 @@ func (c Connector) Lookup(k offloading.Key, a *offloading.Access) offloading.Loo
 	return offloading.Miss
 }
 
-func (c Connector) LoadSource(k offloading.Key, a *offloading.Access) string {
-	return c.M.LoadSource(Key(k), ctx(a))
+// CommitHits is commit_hits as this port's tiering manager answers it: every key must be present in
+// the primary tier, each with the tier it came from (get_load_source's answer). The pin's
+// TieringOffloadingManager.commit_hits also reconciles and pins the request's plan
+// (tiering/manager.py:994-1080@3b3ffc97), which this port does not model.
+func (c Connector) CommitHits(keys []offloading.Key, a *offloading.Access) (map[offloading.Key]string, bool) {
+	if len(keys) == 0 {
+		return nil, false
+	}
+	r := ctx(a)
+	out := make(map[offloading.Key]string, len(keys))
+	for _, k := range keys {
+		if c.M.primary.Lookup(Key(k), r) == Miss {
+			return nil, false
+		}
+		out[k] = c.M.LoadSource(Key(k), r)
+	}
+	return out, true
 }
 
 func (c Connector) PrepareLoad(keys []offloading.Key, a *offloading.Access) []int {
 	return c.M.PrepareLoad(tkeys(keys), ctx(a))
 }
 
-func (c Connector) CompleteLoad(keys []offloading.Key, a *offloading.Access) {
-	c.M.CompleteLoad(tkeys(keys), ctx(a))
+// OnStepEnd is on_step_end over this port's tiering manager: each completed transfer is
+// complete_load or complete_store in order, and the answer is the manager's pending work.
+func (c Connector) OnStepEnd(ts []offloading.Transfer) bool {
+	for _, t := range ts {
+		if t.Store {
+			c.M.CompleteStore(tkeys(t.Keys), ctx(t.Access), t.Success)
+		} else {
+			c.M.CompleteLoad(tkeys(t.Keys), ctx(t.Access))
+		}
+	}
+	return c.M.HasPendingWork()
 }
 
-func (c Connector) PrepareStore(keys []offloading.Key, a *offloading.Access) ([]offloading.Key, []int, []offloading.Key, bool) {
+func (c Connector) PrepareStore(keys []offloading.Key, a *offloading.Access) (offloading.StoreOutput, bool) {
 	s, ids, ev, ok := c.M.PrepareStore(tkeys(keys), ctx(a))
-	return okeys(s), ids, okeys(ev), ok
-}
-
-func (c Connector) CompleteStore(keys []offloading.Key, a *offloading.Access, success bool) {
-	c.M.CompleteStore(tkeys(keys), ctx(a), success)
+	return offloading.StoreOutput{Stored: okeys(s), ChunkIDs: ids, Evicted: okeys(ev)}, ok
 }
 
 func (c Connector) OnRequestFinished(a *offloading.Access) { c.M.OnRequestFinished(ctx(a)) }
 
-func (c Connector) OnScheduleEnd(e offloading.ScheduleEnd) {
+func (c Connector) OnScheduleEnd(e offloading.ScheduleEnd) bool {
 	c.M.OnScheduleEnd(ScheduleEnd{NewReqIDs: e.NewReqIDs, PreemptedReqIDs: e.PreemptedReqIDs})
+	return c.M.HasPendingWork()
 }
-
-func (c Connector) HasPendingWork() bool { return c.M.HasPendingWork() }
 
 // Stats is the CPU tier's get_stats (cpu/manager.py:512-545@0fda86a3): its usage, the allocation sizes
 // since the last call, and the write and read shares of the usage.

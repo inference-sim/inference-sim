@@ -57,10 +57,11 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 			rng := rand.New(rand.NewSource(seed))
 			m := newCPUManager(30 + rng.Intn(40))
 			type req struct {
-				a   *reqAccess
-				pos int
+				a        *reqAccess
+				pos      int
+				finished bool
 			}
-			newReq := func() *req { return &req{a: newReqAccess()} }
+			newReq := func() *req { return &req{a: newReqAccess(nextTestID())} }
 			reqs := []*req{newReq(), newReq(), newReq()}
 			var stores, loads []Key
 			probes, hitsNil := 0, 0
@@ -80,12 +81,12 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 							keys = append(keys, k)
 						}
 					}
-					if r.a.finished {
+					if r.finished {
 						continue
 					}
-					stored, _, _, ok := m.prepareStore(keys, r.a)
+					out, ok := m.prepareStore(keys, r.a, false)
 					if ok {
-						stores = append(stores, stored...)
+						stores = append(stores, out.stored...)
 					}
 				case op == 4 && len(stores) > 0: // a store completes, or fails
 					i := rng.Intn(len(stores))
@@ -94,13 +95,13 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 				case op == 5: // a load of ready chunks
 					var keys []Key
 					for k, c := range m.lru.chunks.m {
-						if c.ready() && len(keys) < 1+rng.Intn(3) && !r.a.finished {
+						if c.ready() && len(keys) < 1+rng.Intn(3) && !r.finished {
 							keys = append(keys, k)
 						}
 					}
 					slices.SortFunc(keys, compareKeys)
 					if len(keys) > 0 {
-						m.prepareLoad(keys, r.a)
+						m.prepareLoad(keys, r.a, true)
 						loads = append(loads, keys...)
 					}
 				case op == 6 && len(loads) > 0:
@@ -109,6 +110,7 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 					loads = slices.Delete(loads, i, i+1)
 				case op == 7: // a request finishes and is replaced
 					m.requestFinished(r.a)
+					r.finished = true
 					for i := range reqs {
 						if reqs[i] == r {
 							reqs[i] = newReq()
@@ -122,7 +124,7 @@ func TestLazyHeapEvictsAsAFullSortWould(t *testing.T) {
 						}
 					}
 					slices.SortFunc(keys, compareKeys)
-					m.touch(keys)
+					m.lru.updateRecency(keys)
 				case op == 9 && rng.Intn(40) == 0: // reset_cache
 					m.resetCache()
 					stores, loads = nil, nil
@@ -184,14 +186,14 @@ func TestEvictionCostGrowsWithTheEvictedChunksNotTheTier(t *testing.T) {
 		p.insert(makeKey([]byte{byte(i >> 16), byte(i >> 8), byte(i)}, 0), &chunk{refCnt: 0, id: i}, nil)
 	}
 	logn := math.Log2(n)
-	p.heap.compared = 0
+	p.heaps[0].compared = 0
 	const k = 10
 	out := p.evict(k, nil)
 	if len(out) != k {
 		t.Fatalf("evicted %d chunks, want %d", len(out), k)
 	}
-	if bound := int(4 * k * logn); p.heap.compared > bound {
-		t.Fatalf("evicting %d of %d chunks compared %d heap entries, want at most %d (O(k log n))", k, n, p.heap.compared, bound)
+	if bound := int(4 * k * logn); p.heaps[0].compared > bound {
+		t.Fatalf("evicting %d of %d chunks compared %d heap entries, want at most %d (O(k log n))", k, n, p.heaps[0].compared, bound)
 	}
 	// The oldest chunks went first.
 	for i, e := range out {
@@ -200,16 +202,16 @@ func TestEvictionCostGrowsWithTheEvictedChunksNotTheTier(t *testing.T) {
 		}
 	}
 	// Steady state: a touch, an insert and an eviction of one chunk, a thousand times.
-	p.heap.compared = 0
+	p.heaps[0].compared = 0
 	const cycles = 1000
 	for c := 0; c < cycles; c++ {
-		p.touch([]Key{makeKey([]byte{0, byte(c >> 8), byte(c)}, 0)})
+		p.updateRecency([]Key{makeKey([]byte{0, byte(c >> 8), byte(c)}, 0)})
 		p.insert(makeKey([]byte{1, byte(c >> 8), byte(c)}, 1), &chunk{refCnt: 0, id: n + c}, nil)
 		if len(p.evict(1, nil)) != 1 {
 			t.Fatal("no chunk evicted")
 		}
 	}
-	if bound := int(8 * cycles * logn); p.heap.compared > bound {
-		t.Errorf("%d touch, insert and evict cycles at %d chunks compared %d heap entries, want at most %d", cycles, n, p.heap.compared, bound)
+	if bound := int(8 * cycles * logn); p.heaps[0].compared > bound {
+		t.Errorf("%d touch, insert and evict cycles at %d chunks compared %d heap entries, want at most %d", cycles, n, p.heaps[0].compared, bound)
 	}
 }

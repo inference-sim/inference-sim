@@ -124,10 +124,6 @@ func (t *recTier) TakeEvents() []tiering.Event {
 	t.add("take_events", nil, eventsJSON(ev))
 	return ev
 }
-func (t *recTier) Touch(ks []tiering.Key, c *tiering.ReqContext) {
-	t.Tier.Touch(ks, c)
-	t.add("touch", map[string]any{"keys": hexKeys(ks)}, nil)
-}
 func (t *recTier) OnNewRequest(c *tiering.ReqContext) tiering.Policy {
 	p := t.Tier.OnNewRequest(c)
 	t.add("on_new_request", nil, map[string]any{"policy": p.String()})
@@ -621,8 +617,6 @@ func replay(t *testing.T, scenarioPath, tracePath string) {
 			ret = mgr.LoadSource(keyOf(c.Key), ctx(c))
 		case "prepare_load":
 			ret = mgr.PrepareLoad(keys(c), ctx(c))
-		case "touch":
-			mgr.Touch(keys(c), ctx(c))
 		case "complete_load":
 			mgr.CompleteLoad(keys(c), ctx(c))
 		case "prepare_store":

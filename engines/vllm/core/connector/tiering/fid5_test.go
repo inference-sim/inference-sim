@@ -131,7 +131,7 @@ func replayFID5(t *testing.T, tr fid5Trace) {
 		if ctxs[name] == nil {
 			var req string
 			arg(c, "req", &req)
-			ctxs[name] = &tiering.ReqContext{ReqID: req, Filter: tiering.AllTiers, Primary: offloading.NewAccess()}
+			ctxs[name] = &tiering.ReqContext{ReqID: req, Filter: tiering.AllTiers, Primary: offloading.NewAccess(req)}
 		}
 		r := ctxs[name]
 		if _, ok := c.Args["positions"]; ok {
@@ -166,8 +166,6 @@ func replayFID5(t *testing.T, tr fid5Trace) {
 			got = m.LoadSource(key(h), ctx(c))
 		case "prepare_load":
 			got = m.PrepareLoad(keys(c), ctx(c))
-		case "touch":
-			m.Touch(keys(c), ctx(c))
 		case "complete_load":
 			m.CompleteLoad(keys(c), ctx(c))
 		case "prepare_store":

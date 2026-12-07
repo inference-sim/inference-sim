@@ -29,7 +29,6 @@ type Primary interface {
 	PrepareStore(keys []Key, c *ReqContext) (stored []Key, chunkIDs []int, evicted []Key, ok bool)
 	// CompleteStore is complete_store, which is also complete_write.
 	CompleteStore(keys []Key, c *ReqContext, success bool)
-	Touch(keys []Key, c *ReqContext)
 	OnRequestFinished(c *ReqContext)
 	ResetCache()
 	TakeEvents() []Event
@@ -354,14 +353,6 @@ func (m *Manager) flushPendingPromotions() {
 
 // PrepareLoad is prepare_load (manager.py:765-785).
 func (m *Manager) PrepareLoad(keys []Key, c *ReqContext) []int { return m.primary.PrepareLoad(keys, c) }
-
-// Touch is touch (manager.py:787-798).
-func (m *Manager) Touch(keys []Key, c *ReqContext) {
-	m.primary.Touch(keys, c)
-	for _, t := range m.tiers {
-		t.Touch(keys, c)
-	}
-}
 
 // CompleteLoad is complete_load (manager.py:800-812).
 func (m *Manager) CompleteLoad(keys []Key, c *ReqContext) { m.primary.CompleteLoad(keys, c) }

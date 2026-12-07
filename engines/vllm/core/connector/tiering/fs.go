@@ -264,7 +264,6 @@ func (t *FSTier) BlockBytes() int64               { return t.cfg.BlockBytes }
 func (t *FSTier) Backpressure() Detector          { return t.cfg.Backpressure }
 func (t *FSTier) OffThreadPolling() bool          { return false }
 func (t *FSTier) HasPendingWork() bool            { return false }
-func (t *FSTier) Touch([]Key, *ReqContext)        {}
 func (t *FSTier) ServeExternal(Parent)            {}
 func (t *FSTier) OnNewRequest(*ReqContext) Policy { return ChunkLevel }
 

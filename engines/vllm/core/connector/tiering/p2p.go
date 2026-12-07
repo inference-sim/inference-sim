@@ -192,8 +192,6 @@ func (t *P2PTier) BlockBytes() int64      { return t.cfg.BlockBytes }
 func (t *P2PTier) Backpressure() Detector { return nil }  // refused for p2p (:291-304)
 func (t *P2PTier) OffThreadPolling() bool { return true } // :230
 func (t *P2PTier) TakeEvents() []Event    { return nil }
-func (t *P2PTier) Touch([]Key, *ReqContext) {
-}
 
 // HasPendingWork is has_pending_work (:647-653): always, so the engine keeps polling the peers.
 func (t *P2PTier) HasPendingWork() bool { return true }

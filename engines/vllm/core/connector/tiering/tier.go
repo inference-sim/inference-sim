@@ -278,7 +278,6 @@ type Tier interface {
 	FinishedJobs() []JobResult
 	HasPendingWork() bool
 	TakeEvents() []Event
-	Touch(keys []Key, c *ReqContext)
 	OnNewRequest(c *ReqContext) Policy
 	OnRequestFinished(c *ReqContext)
 	ServeExternal(p Parent)
