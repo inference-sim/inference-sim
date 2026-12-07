@@ -76,8 +76,15 @@ type Core struct {
 	// queue holds the in-flight batches, oldest first.
 	queue  []Batch
 	nextID int
-	// Throttle reports whether this step defers prefills (_should_throttle_prefills,
-	// core.py:652-655 and 2318-2325); nil never throttles.
+	// PrefillScheduleInterval is scheduler_config.prefill_schedule_interval (core.py:281@3b3ffc97):
+	// without Throttle, prefills run only on every Nth executed step; 0 or 1 never throttles.
+	PrefillScheduleInterval int
+	// numExecutedSteps is num_executed_steps (core.py:282-283@3b3ffc97): the steps that scheduled
+	// tokens; an empty schedule does not count.
+	numExecutedSteps int
+	// Throttle overrides _should_throttle_prefills, as DPEngineCoreProc does to align the ranks on
+	// their shared step counter (core.py:2875-2882@3b3ffc97); nil is EngineCore's own
+	// (core.py:706-710@3b3ffc97).
 	Throttle func() bool
 	// aborts are the client aborts queued for the next applied output (Abort).
 	aborts []string
@@ -105,11 +112,24 @@ func (c *Core) InFlight() int { return len(c.queue) }
 // HasWork is has_work without the DP wave (core.py:1534-1540).
 func (c *Core) HasWork() bool { return c.Sched.HasRequests() || len(c.queue) > 0 }
 
+// shouldThrottle is _should_throttle_prefills (core.py:706-710@3b3ffc97): defer prefills unless
+// the executed steps so far are a multiple of the interval; Throttle, when set, overrides it.
+func (c *Core) shouldThrottle() bool {
+	if c.Throttle != nil {
+		return c.Throttle()
+	}
+	interval := c.PrefillScheduleInterval
+	return interval > 1 && c.numExecutedSteps%interval != 0
+}
+
 func (c *Core) schedule() Batch {
-	throttle := c.Throttle != nil && c.Throttle()
-	out := c.Sched.ScheduleThrottled(throttle)
+	out := c.Sched.ScheduleThrottled(c.shouldThrottle())
 	b := Batch{ID: c.nextID, Out: out}
 	c.nextID++
+	// A step that scheduled tokens counts (core.py:722-724, 806-809@3b3ffc97).
+	if total(b) > 0 {
+		c.numExecutedSteps++
+	}
 	for i, id := range out.Order {
 		if r := out.Reqs[i]; r != nil && !r.IsPrefillChunk {
 			b.Samples = append(b.Samples, id)

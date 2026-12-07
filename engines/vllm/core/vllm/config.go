@@ -540,10 +540,6 @@ func resolve(c Config) (settings, error) {
 		UseV2ModelRunner:     v2,
 		KVGroups:             groups,
 		DCP:                  c.DecodeContextParallelSize,
-		// An engine that is not DP-coordinated applies prefill_schedule_interval itself
-		// (vllm/v1/core/sched/scheduler.py:395-425@4ba787ec); a data-parallel group's engine core
-		// throttles instead (DPGroup, core.Wave), so its ranks' Schedulers keep the interval at 1.
-		LocalPrefillInterval: localPrefillInterval(e.PrefillScheduleInterval, c.DataParallelSize),
 	}
 	s.queueSize, s.v2Runner = queue, v2
 	s.layout = offloadLayoutFacts{plainGroup: len(c.KVLayers) == 0, pp: pp}
@@ -1068,15 +1064,6 @@ func checkRulesWith(rs pack.RuleSet, e engineconfig.Engine, pp int) error {
 	}
 	return fmt.Errorf("vllm: the engine block fails vLLM %s's rules: %s", rs.EngineVersion(),
 		strings.Join(lines, "; "))
-}
-
-// localPrefillInterval is the Scheduler's local_prefill_interval: the stated prefill_schedule_interval
-// when data_parallel_size is 1, otherwise 1 (vllm/v1/core/sched/scheduler.py:395-413@4ba787ec).
-func localPrefillInterval(interval, dataParallelSize int) int {
-	if dataParallelSize > 1 {
-		return 1
-	}
-	return max(interval, 1)
 }
 
 // offloadLayoutFacts are what the offloading connector's layout gates read of the pool: plainGroup

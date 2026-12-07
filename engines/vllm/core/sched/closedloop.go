@@ -20,7 +20,7 @@ func (s *Scheduler) UnboundFor(clients, peakTokens, maxPrompt int) (running int,
 	if clients < 1 || peakTokens < 1 || maxPrompt < 1 || peakTokens > c.MaxModelLen {
 		return 0, false
 	}
-	if c.KVTransfer || s.connector != nil || c.MaxLoRAs > 0 || c.DCP > 1 || c.LocalPrefillInterval > 1 ||
+	if c.KVTransfer || s.connector != nil || c.MaxLoRAs > 0 || c.DCP > 1 ||
 		c.UseV2ModelRunner && c.DecodeStagger > 1 {
 		return 0, false
 	}
