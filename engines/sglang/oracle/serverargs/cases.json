@@ -221,6 +221,11 @@
    "repo": "openai/gpt-oss-120b",
    "revision": "b5c939de8f754692c1647ca79fbf85e8c1e70f8a",
    "licence": "Apache-2.0"
+  },
+  "eagle3-gpt-oss-120b-bf16": {
+   "repo": "lmsys/EAGLE3-gpt-oss-120b-bf16",
+   "revision": "21e624039fdac60defaaa74344e03da5627a8678",
+   "licence": "LicenseRef-unstated"
   }
  },
  "cases": [
