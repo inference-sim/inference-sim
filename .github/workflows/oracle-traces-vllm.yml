@@ -69,6 +69,14 @@ jobs:
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading oracle/out/scenarios-offloading
           mkdir -p oracle/out/scenarios-offloading-tiering
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading-tiering oracle/out/scenarios-offloading-tiering
+          # Tier 1: the engine-args resolution cases (core/vllm/testdata/engineargs.json).
+          python -I oracle/run_engineargs.py vllm-source oracle/engineargs-cases.json > oracle/out/engineargs.json
+          # The inertness proofs, each re-run at the pin into its own file and copied out; a proof
+          # whose result changes is reviewed, not just installed (VLM-3).
+          mkdir -p oracle/out/inertness
+          for f in oracle/inertness/*.json; do
+            python -I oracle/inertness.py vllm-source "$f" --write && cp "$f" oracle/out/inertness/ || echo "inertness failed: $f"
+          done
           mkdir -p oracle/out/scenarios-offloading-mamba
           python -I oracle/run_offloading_mamba.py vllm-source oracle/scenarios/offloading-mamba oracle/out/scenarios-offloading-mamba
           mkdir -p oracle/out/scenarios-multi
