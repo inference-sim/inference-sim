@@ -298,6 +298,8 @@ type Scope struct {
 	// Tokenizer is the SHA-256 of the model's tokenizer file as its catalog entry pins it, or "" when
 	// it pins none (coefficient.Point.Tokenizer).
 	Tokenizer string
+	// SameCheckpoint are the model's other catalog names (coefficient.Point.SameCheckpoint).
+	SameCheckpoint []string
 	// CodeIDs are the CodeIDs the engine states for its engine-path code, by code path
 	// (coefficient.CodePathHost, CodePathGraphs). An entry that lists CodeIDs is admitted only when
 	// it lists the one stated for the path its name prices; a path the engine states none for
@@ -455,7 +457,8 @@ func (s Scope) String() string {
 // Admits reports whether an entry's scope covers this deployment (coefficient.Scope.Admits).
 func (s Scope) Admits(e coefficient.Scope) bool {
 	return e.Admits(coefficient.Point{Hardware: s.Hardware, Model: s.Model, TP: s.TP, EP: s.EP,
-		NodesSpanned: s.NodesSpanned, Fabric: s.Fabric, HostCPU: s.HostCPU, Tokenizer: s.Tokenizer})
+		NodesSpanned: s.NodesSpanned, Fabric: s.Fabric, HostCPU: s.HostCPU, Tokenizer: s.Tokenizer,
+		SameCheckpoint: s.SameCheckpoint})
 }
 
 // Value returns a coefficient by name. A missing coefficient is an error rather than a

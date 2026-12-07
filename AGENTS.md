@@ -89,6 +89,8 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
   - `new`, nightly: The nightly job also reports an issue closed outside a merge
 - **X29** (new; target ci by M1) Each engine module, the substrate, the router fork and inference-sim document themselves in one README.md.
   - `new`, practice: GitHub Pages is not enabled and no workflow generates or deploys documentation
+- **SUB-3** (partial; target ci by M4) The catalog holds declared facts only: figures read from a published source, each with a citation a reader can follow.
+  - `ci`, pull_request: A contract test that a catalog entry copied under another name, with the same checkpoint facts, is planned, priced and refused by every engine exactly as the original, coefficient for coefficient (`cmd: TestContract_ACatalogEntryCopiedUnderAnotherNamePlansAndPricesTheSame`)
 - **SUB-12** (partial; target ci by M2) Every loader of a BLIS document refuses unknown keys, duplicate keys, numbers that do not convert exactly, non-finite numbers and recursive aliases.
   - `new`, pull_request: The shared set of malformed documents, run against the repository's loaders
 - **SUB-14** (new; target ci by M2) The memory breakdown closes.

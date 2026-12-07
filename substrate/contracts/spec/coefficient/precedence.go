@@ -2,6 +2,7 @@ package coefficient
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -22,6 +23,10 @@ type Point struct {
 	// Tokenizer is the SHA-256 of the model's tokenizer file as its catalog entry pins it, or "" when
 	// the entry pins none.
 	Tokenizer string
+	// SameCheckpoint are the other catalog names of the model's checkpoint: entries whose graph is
+	// the model's in every field but the name. A model-scoped entry names a checkpoint by one of its
+	// catalog names, and covers the checkpoint under any of them (design §9).
+	SameCheckpoint []string
 }
 
 // Admits reports whether the scope covers the point. A dimension the scope does not state
@@ -33,7 +38,7 @@ func (s Scope) Admits(p Point) bool {
 	if len(s.Hardware) > 0 && !containsFold(s.Hardware, p.Hardware) {
 		return false
 	}
-	if len(s.Model) > 0 && !containsFold(s.Model, p.Model) {
+	if len(s.Model) > 0 && !containsFold(s.Model, p.Model) && !slices.ContainsFunc(p.SameCheckpoint, func(m string) bool { return containsFold(s.Model, m) }) {
 		return false
 	}
 	if len(s.TP) > 0 && !containsInt(s.TP, p.TP) {

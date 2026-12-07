@@ -86,6 +86,11 @@ type Data struct {
 	running map[string]map[coefficient.KernelImpl]bool
 	// observers are asked at report time whether a coefficient was read outside its fit range.
 	observers []ExtrapolationObserver
+
+	// sameCheckpoint maps each catalog model to the other catalog names of its checkpoint
+	// (SameCheckpoint), computed once.
+	sameCheckpointOnce sync.Once
+	sameCheckpoint     map[string][]string
 }
 
 // Embedded opens the embedded catalog and registry with no overlay.
