@@ -1,5 +1,5 @@
 {
-  "version": "gpu-mock/14+41e1ea105d0f",
+  "version": "gpu-mock/15+e58bd69faafe",
   "description": "Everything the oracle replaces. Only the GPU, the clock, transports and external services may be replaced; check_mocks.py fails if an entry names decision code.",
   "mocks": [
     {
@@ -275,7 +275,8 @@
       "sites": [
         "cpu_build.py:module.HAS_TRITON",
         "cpu_build.py:spec.loader",
-        "cpu_build.py:sys.meta_path"
+        "cpu_build.py:sys.meta_path",
+        "cpu_build.py:_Finder.busy"
       ]
     }
   ]

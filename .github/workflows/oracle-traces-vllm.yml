@@ -30,6 +30,10 @@ jobs:
         uses: ./.github/actions/oracle-env-vllm
       - name: the mocks replace no decision code
         run: python -I oracle/check_mocks.py oracle/mocks.json
+      # On this x86 runner vLLM's CPU platform needs HAS_TRITON (oracle/cpu_build.py); its test
+      # imports vllm.triton_utils with the installed triton-cpu and fails unless it is True.
+      - name: vLLM counts triton-cpu as its CPU build does
+        run: python -I oracle/test_cpu_build.py
       - name: run every scenario that has a golden trace
         env:
           ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock

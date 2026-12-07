@@ -55,14 +55,10 @@ class _Finder(importlib.abc.MetaPathFinder):
         return spec
 
 
-MARK = "_blis_oracle_cpu_build"
-
-
 def install() -> None:
     """Put one finder first on sys.meta_path, however often this module is loaded."""
-    if not getattr(sys, MARK, False):
+    if not any(type(f).__name__ == "_Finder" for f in sys.meta_path):
         sys.meta_path.insert(0, _Finder())
-        setattr(sys, MARK, True)
 
 
 install()
