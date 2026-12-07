@@ -531,7 +531,7 @@ def entries(ea: dict, ad: dict) -> list:
     rb_rate = f"{rb['rate']:.2f}"
     out.append(lines(
         "host_admission_per_token_rust_frontend", rust, "us_per_token", "assumed", False,
-        scope_all, [("discussion", f"{FASTOKENS}: 'on average achieves a 10x+ faster "
+        scope_tok, [("discussion", f"{FASTOKENS}: 'on average achieves a 10x+ faster "
                      f"tokenization compared to the tokenizers library'", "primary"),
                     ("discussion", "vllm-project/vllm#47583 benchmark: DeepSeek-V3 "
                      "tokenizer cold encode 35.66 ms at 32K, 160.40 ms at 128K tokens",
@@ -542,10 +542,13 @@ def entries(ea: dict, ad: dict) -> list:
                      f"validation); an upper bound of {rb_rate} us/token, not a derivation",
                      "supporting")],
         f"ASSUMED: A VENDOR CLAIM APPLIED TO THE PYTHON-PATH VALUE. The per-prompt-token "
-        f"admission cost when the pool serves through vLLM's Rust frontend (blis-schemas "
-        f"engine.frontend: rust; vLLM launches vllm-rs only with VLLM_USE_RUST_FRONTEND=1, "
-        f"vllm/envs.py:169 and vllm/entrypoints/cli/serve.py:64 at v0.31.0), which renders "
-        f"and tokenizes in Rust and loads its tokenizer through fastokens. Value = "
+        f"admission cost when the pool serves through the engine's native (Rust) frontend "
+        f"(engine.frontend: rust in the deployment), which renders and tokenizes in Rust and "
+        f"loads its tokenizer through fastokens. KEYED BY CODE IDENTITY, HOST CPU AND "
+        f"TOKENIZER (design 9): code_ids are the frontend call closure, host_cpu the CPU class "
+        f"it is applied on, and the tokenizer the SHA-256 of the checkpoint's tokenizer.json "
+        f"(the catalog's model.yaml pins it), so every checkpoint shipping this tokenizer is "
+        f"covered and the catalog's name for the model does not choose it. Value = "
         f"host_admission_per_token ({ad['value']} us, the Python path) / {FASTOKENS_SPEEDUP}, "
         f"fastokens' stated average speedup over HF tokenizers = {rust} us/token. RANGE "
         f"{PY_PATH_LOW_US / FASTOKENS_SPEEDUP:.2f}-{rust} us/token: the low end divides the "
@@ -553,7 +556,7 @@ def entries(ea: dict, ad: dict) -> list:
         f"token) instead, and the README says '10x+' and that the gap widens with prompt "
         f"length, so this value is the slow end. NOT MEASURED on any serving node, not fitted, "
         f"and NOT derived from any InferenceX TTFT. ONE-SIDED CHECK, not used to set it: the "
-        f"client export of the H200 DeepSeek-V4.1-Flash rows (vLLM v0.33.0, which logged "
+        f"client export of the H200 DeepSeek-V4.1-Flash rows (the engine logged "
         f"'Launching Rust frontend' and 'loading tokenizer with fastokens'; development "
         f"split validation, in-sample) shows that at {rb['gpus']} GPUs and {rb['c']} client "
         f"some request with a prompt of at least {rb['isl']:,.0f} tokens ({rb['a']} of TTFT = "
