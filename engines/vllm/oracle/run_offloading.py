@@ -67,7 +67,7 @@ offloading-admission-counters.json).
 
 A scenario that states spec_name TieringOffloadingSpec with secondary tiers (oracle/scenarios/
 offloading-tiering) runs run_tiered: the same Scheduler, connector and worker mock, over the
-TieringOffloadingManager that spec builds (tiering/spec.py:331-380@4ba787ec), and its fs tier, vLLM's
+TieringOffloadingManager that spec builds (tiering/spec.py:393-442@3b3ffc97), and its fs tier, vLLM's
 own code over a real directory (the file system is the transport, nothing in vLLM is replaced).
 Each fs tier is configured with one load-priority I/O thread and no store-priority thread
 (n_read_threads 1, n_write_threads 0), so the thread runs a step's loads, then its stores, each in
@@ -211,7 +211,7 @@ def build_config(cfg: dict, model: str):
         watermark=cfg.get("watermark", 0.0))
     # Dense retention (prefix_cache_retention_interval None), the policy core/kv models: the
     # Scheduler's KV cache config and the connector (scheduler.py:233) then agree, as at launch,
-    # where both read cache_config (vllm/v1/core/kv_cache_planning.py:738-740@4ba787ec).
+    # where both read cache_config (vllm/v1/core/kv_cache_planning.py:605-607@3b3ffc97).
     cache_config = CacheConfig(block_size=cfg["block_size"], gpu_memory_utilization=0.9, cache_dtype="auto",
                                enable_prefix_caching=cfg.get("enable_prefix_caching", True),
                                prefix_cache_retention_interval=None)
@@ -349,7 +349,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
 
     init_none_hash(sha256)
     # The engine core builds the hasher with vllm_config.num_hash_lookahead_tokens
-    # (vllm/v1/engine/core.py:220-230@4ba787ec), so an EAGLE-family drafter with prefix caching
+    # (vllm/v1/engine/core.py:258-268@3b3ffc97), so an EAGLE-family drafter with prefix caching
     # and no KV connector hashes the tokens past each block; the harness does the same.
     hasher = get_request_block_hasher(scheduler.hash_block_size, sha256,
                                       scheduler.vllm_config.num_hash_lookahead_tokens)
@@ -507,7 +507,7 @@ def prefill_stats(scheduler, out, seen: set) -> dict:
     that sets "record_admission_stats" (read only; no decision is made here): [num_prompt_tokens,
     num_local_cached_tokens, num_external_cached_tokens]. A request is admitted when it is scheduled
     to run, or parked in WAITING_FOR_REMOTE_KVS by an asynchronous load: the stats are set at the
-    admission, before the load parks it (vllm/v1/core/sched/scheduler.py:1251-1257@4ba787ec).
+    admission, before the load parks it (vllm/v1/core/sched/scheduler.py:1336-1342@3b3ffc97).
     """
     from vllm.v1.request import RequestStatus  # noqa: E402
 

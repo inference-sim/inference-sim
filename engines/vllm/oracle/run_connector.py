@@ -12,7 +12,7 @@ which side of the transfer this engine is:
     meanwhile is reported too; with a batch queue, the first output processed from then on), and optionally that it failed as a whole ("recv_failed") or
     which of the pulled blocks failed
     ("invalid_blocks", by index into the request's blocks the pull fills: its unhashed ones,
-    what NIXL hands its worker, nixl/pull_scheduler.py:150-155@4ba787ec);
+    what NIXL hands its worker, nixl/pull_scheduler.py:152-157@3b3ffc97);
   - "remote_decode" (this engine is the prefiller, kv_producer): the request's blocks are kept
     after it finishes until the decoder has read them; the scenario gives how many steps after
     the finish the worker's output reports the send done ("send_delay", at least 1).
@@ -42,7 +42,7 @@ full attention and sliding windows, built from vLLM's own spec classes and hande
 helper's create_scheduler as its kv_cache_config) and a drafter ("speculative", tier 2's: vLLM's
 own SpeculativeConfig, a configuration-only draft checkpoint under oracle/drafts, with the
 GPU mock's acceptance plan per request, "accepted", and the drafter's proposals after every
-step that ran, as EngineCore.post_step hands them over, vllm/v1/engine/core.py:689-696@5df63a72).
+step that ran, as EngineCore.post_step hands them over, vllm/v1/engine/core.py:765-772@3b3ffc97).
 NIXL is SupportsHMA (nixl/connector.py:78), so vLLM keeps the hybrid KV cache manager on with
 it (vllm/config/vllm.py:2170-2192); a block-level load failure ("invalid_blocks") is refused
 beside several groups, because NIXL's worker never reports one there (nixl/base_worker.py:
@@ -158,7 +158,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         vllm_config = dataclasses.replace(vllm_config, cache_config=CacheConfig(
             block_size=block_size, gpu_memory_utilization=0.9, cache_dtype="auto", enable_prefix_caching=True))
     if "disable_hybrid_kv_cache_manager" in cfg:
-        # The flag is a SchedulerConfig field (vllm/config/scheduler.py:182@5df63a72). The helper's
+        # The flag is a SchedulerConfig field (vllm/config/scheduler.py:223@3b3ffc97). The helper's
         # VllmConfig has already resolved it to False for NIXL (vllm/config/vllm.py:2170-2207), so
         # the config is built again by vLLM's own constructors with the scenario's value, as
         # `vllm serve --disable-hybrid-kv-cache-manager` builds it; nothing is written into an object.
@@ -226,7 +226,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     verify_steps = {r["id"]: 0 for r in sc["requests"]}
 
     # The engine core builds the hasher with vllm_config.num_hash_lookahead_tokens
-    # (vllm/v1/engine/core.py:220-230@4ba787ec), so an EAGLE-family drafter with prefix caching
+    # (vllm/v1/engine/core.py:258-268@3b3ffc97), so an EAGLE-family drafter with prefix caching
     # and no KV connector hashes the tokens past each block; the harness does the same.
     hasher = get_request_block_hasher(scheduler.hash_block_size, sha256,
                                       scheduler.vllm_config.num_hash_lookahead_tokens)
@@ -354,7 +354,7 @@ def pulled_blocks(out) -> dict:
     """The blocks a decoder's worker is asked to read for each pull planned in a schedule, per KV
     cache group: the length of each group's local_block_ids in the step's NixlConnectorMetadata
     (reqs_to_recv), the unhashed blocks update_state_after_alloc clipped to what the prefiller keeps
-    (get_exchange_clipped_blocks, nixl/base_scheduler.py:265-303; pull_scheduler.py:149-156@4ba787ec).
+    (get_exchange_clipped_blocks, nixl/base_scheduler.py:265-303; pull_scheduler.py:151-158@3b3ffc97).
     Recorded for scenarios that state "kv_layers"."""
     meta = out.kv_connector_metadata
     return {rid: [len(g) for g in m.local_block_ids] for rid, m in sorted(getattr(meta, "reqs_to_recv", {}).items())}
@@ -380,7 +380,7 @@ def apply_scenario_config(vllm_config, cfg: dict) -> None:
 
 def add_kv_params(req, r: dict, block_size: int) -> None:
     """The KV-transfer parameters a P/D proxy hands each side, set on the Request (as
-    create_request builds them, tests/v1/kv_connector/unit/utils.py:247-265@4ba787ec)."""
+    create_request builds them, tests/v1/kv_connector/unit/utils.py:343-361@3b3ffc97)."""
     if r.get("remote_prefill"):
         req.kv_transfer_params = dict(
             do_remote_prefill=True, do_remote_decode=False, remote_engine_id="prefiller",
@@ -425,7 +425,7 @@ def transport_report(scheduler, by_id: dict, step: int, load_started: dict, fini
     reports the transfer when it completes, and the scheduler then frees the blocks it held for
     it (scheduler.py:3222-3231). The blocks a pull fills are, per KV cache group, the request's
     unhashed blocks of each group (get_unhashed_block_ids_all_groups, kv_cache_manager.py:
-    114-124, which NIXL hands its worker, pull_scheduler.py:149-156@5df63a72); a block-level
+    114-124, which NIXL hands its worker, pull_scheduler.py:151-158@3b3ffc97); a block-level
     failure names blocks of the one group (refused beside several)."""
     from vllm.v1.outputs import KVConnectorOutput  # noqa: E402
     from vllm.v1.request import RequestStatus  # noqa: E402

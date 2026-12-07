@@ -181,7 +181,7 @@ class Harness:
     def note_pulls(self, step: int) -> None:
         """A request the scheduler has just parked for remote KV starts a pull (NIXL's) only if
         the real MultiConnector assigned it to the NIXL child: the child that returned tokens
-        for it, multi_connector.py:465-469@4ba787ec. One the offloading child won is parked for
+        for it, multi_connector.py:541-545@3b3ffc97. One the offloading child won is parked for
         its CPU load and the NIXL worker, told 0 external tokens, only notifies the prefiller."""
         from vllm.v1.request import RequestStatus  # noqa: E402
 
@@ -313,7 +313,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
 
     init_none_hash(sha256)
     # The engine core builds the hasher with vllm_config.num_hash_lookahead_tokens
-    # (vllm/v1/engine/core.py:220-230@4ba787ec), so an EAGLE-family drafter with prefix caching
+    # (vllm/v1/engine/core.py:258-268@3b3ffc97), so an EAGLE-family drafter with prefix caching
     # and no KV connector hashes the tokens past each block; the harness does the same.
     hasher = get_request_block_hasher(scheduler.hash_block_size, sha256,
                                       scheduler.vllm_config.num_hash_lookahead_tokens)

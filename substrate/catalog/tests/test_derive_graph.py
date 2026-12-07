@@ -5800,7 +5800,7 @@ def test_modelopt_takes_the_base_width_only_where_the_handler_places_each_node(t
 
 def test_modelopt_exclusions_match_as_vllm_matches_them():
     """vLLM's ModelOpt config reads `ignore`, else `exclude_modules`, and never
-    modules_to_not_convert (modelopt.py:358-359@0f6b2619); a module is excluded when an
+    modules_to_not_convert (modelopt.py:397-398@3b3ffc97); a module is excluded when an
     entry equals it, is a substring of it, or matches it as a wildcard, and a trailing
     `*` also names the module itself (modelopt.py:187-220, 263-281@v0.32.0)."""
     D = deriver()
@@ -5976,7 +5976,7 @@ def test_muse_spark_post_expert_finalize_writes_the_activation_dtype():
 def test_muse_spark_dspark_ffn_width_is_the_multiplier_times_hidden(tmp_path):
     """The draft layer's MLP is intermediate_size_mlp, which vLLM's config computes as
     int(ffn_dim_multiplier * hidden_size) and does not read from the file
-    (configs/muse_spark.py:247@0f6b2619; model.py:1360-1366), not intermediate_size."""
+    (configs/muse_spark.py:252@3b3ffc97; model.py:1360-1366), not intermediate_size."""
     raw = config_of(MUSE_DSPARK)
     bad = json.loads(json.dumps(raw))
     bad.update(ffn_dim_multiplier=1.5, intermediate_size=12345, intermediate_size_mlp=999)
@@ -5995,7 +5995,7 @@ def test_muse_spark_dspark_ffn_width_is_the_multiplier_times_hidden(tmp_path):
 def test_muse_spark_attention_cannot_replicate_a_kv_head(tmp_path):
     """Muse Spark projects Q, K, V and the output gate through one fused linear that slices by
     head group and asserts total_num_kv_heads % tp_size == 0 (MuseSpark1xQKVOGateParallelLinear,
-    vllm/models/muse_spark/common/layers.py:368-371@0f6b2619): the target always uses it
+    vllm/models/muse_spark/common/layers.py:369-372@3b3ffc97): the target always uses it
     (use_o_gate True off the drafter, nvidia/model.py:977), the drafter where its configuration
     turns the gate on. Every attention node says so, and a drafter without the gate is refused."""
     for m in (MUSE, MUSE_NVFP4, MUSE_DSPARK):
@@ -9897,7 +9897,7 @@ def _resident_bytes(g: dict, node: dict, served: str | None = None) -> float:
 def test_mla_a_projections_are_whole_on_every_rank(tmp_path, name, roles):
     """vLLM replicates the A-projections of DeepSeek-V2/V3's latent attention: the fused one is
     a MergedColumnParallelLinear with disable_tp=True, the KV one without a q_lora_rank a
-    ReplicatedLinear (deepseek_v2.py:953-968, 1059@4ba787ec). Split over the ranks, Kimi-K2.5's
+    ReplicatedLinear (deepseek_v2.py:892-907, 998@3b3ffc97). Split over the ranks, Kimi-K2.5's
     1.72 GiB of them was planned at a quarter on a TP4 rank. The up-projections after them do
     split."""
     g = _derived_edited(tmp_path, name)
@@ -11591,7 +11591,7 @@ def _sarvam_graph() -> dict:
 
 def test_a_float32_checkpoint_is_priced_at_the_width_the_engines_serve():
     """dtype=auto downcasts a float32 config to 2 bytes in both engines: bf16 in vLLM
-    (vllm/config/model.py:2642-2644@0fda86a35419), fp16 in SGLang
+    (vllm/config/model.py:2728-2730@3b3ffc97), fp16 in SGLang
     (configs/model_config.py:2566-2582@c4af57ff). Sarvam-105B's checkpoint is F32 on disk
     and would otherwise price every weight, and its base-dtype router, at 4 bytes."""
     d = deriver()

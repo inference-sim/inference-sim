@@ -26,7 +26,7 @@ MLA = "TestMLAPrefillBackendKnown"
 
 # (id, the clause it breaks, file, exact old text, new text, the tests that must catch it)
 MUTANTS = [
-    # dcp-divides-tp (vllm/config/parallel.py:590-599@5df63a72).
+    # dcp-divides-tp (vllm/config/parallel.py:766-775@3b3ffc97).
     ("C1", "dcp-divides-tp: with pcp off, tp % dcp must be 0", PACK,
      "case pcp == 1 && tp%dcp != 0:", "case pcp == 1 && tp%dcp != 0 && false:", DCP),
     ("C2", "dcp-divides-tp: the modulus is tp by dcp, not dcp by tp", PACK,
@@ -88,7 +88,7 @@ MUTANTS = [
      "\t\t\t\tDataParallelRouteNeedsPipelineParallelOne: true},",
      "enginefacts.ArchDeepseekV4: pack.SequenceParallelCondition{ExpertParallel: true,\n"
      "\t\t\t\tTensorParallelAboveOne: true},", "TestModelSequenceParallelRulesMatchSource"),
-    # mla-prefill-backend-known (vllm/config/attention.py:195-201@5df63a72; the members are
+    # mla-prefill-backend-known (vllm/config/attention.py:320-326@3b3ffc97; the members are
     # MLAPrefillBackendEnum's, vllm/v1/attention/backends/mla/prefill/registry.py:37-65).
     ("C20", "mla-prefill-backend-known: the rule fires", PACK,
      "case e.MLAPrefillBackend == \"\" || known[name]:", "case true:", MLA),

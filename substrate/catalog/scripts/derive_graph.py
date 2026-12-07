@@ -1520,7 +1520,7 @@ def base_dtype(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> str:
         raise DeriveError(f"{model}: unrecognized dtype {declared!r}")
     # A float32 checkpoint is served at 2 bytes under dtype=auto: vLLM downcasts it to the
     # platform's preferred dtype, bf16 on CUDA (_resolve_auto_dtype,
-    # vllm/config/model.py:2642-2644@0fda86a35419), SGLang to fp16, the same width
+    # vllm/config/model.py:2728-2730@3b3ffc97), SGLang to fp16, the same width
     # (_get_and_verify_dtype, python/sglang/srt/configs/model_config.py:2566-2582@c4af57ff).
     # The bf16 label is vLLM's; an SGLang lowering of an fp32 checkpoint would need fp16.
     if name == "fp32":
@@ -1869,7 +1869,7 @@ MOE_FAMILIES: dict[str, dict[str, Any]] = {
     # the un-projected hidden states (:681-689).
     "KimiK3ForConditionalGeneration": {"router": "base", "shared": "gated"},
     "KimiK31ForConditionalGeneration": {"router": "base", "shared": "gated"},
-    # LongcatMoe (longcat_flash.py:155-242@4ba787ec): a GateLinear in float32 over the routed and
+    # LongcatMoe (longcat_flash.py:152-239@3b3ffc97): a GateLinear in float32 over the routed and
     # the zero-computation experts together (LongcatRouter, :124-152), and no shared expert.
     "LongcatFlashNgramForCausalLM": {"router": "fp32", "shared": "gated",
                                      "router_counts_zero_experts": True},
@@ -2092,7 +2092,7 @@ HEAD_AT_BASE_ARCHS = frozenset({
 # (inference-sim/inference-sim#2408).
 NODE_BIAS_ROLES = {
     # OPT's four linears carry a bias whenever enable_bias is true, its default, which
-    # handler_opt refuses to see set false (opt.py:76-92, 121-135@4ba787ec).
+    # handler_opt refuses to see set false (opt.py:76-92, 121-135@3b3ffc97).
     "OPTForCausalLM": {"qkv_proj": None, "o_proj": None, "fc1": None, "fc2": None},
     "GptOssForCausalLM": {"qkv_proj": "attention_bias", "o_proj": "attention_bias",
                           "router": None, "experts": None},
@@ -2130,7 +2130,7 @@ def ct_matches(name: str, entry: str) -> bool:
 def ct_ignores(quant: dict[str, Any], name: str, model: str) -> bool:
     """Whether a compressed-tensors block leaves the vLLM module `name` unquantized by its
     `ignore` list. A fused module is ignored only when every shard is, and vLLM refuses one
-    whose shards disagree (should_ignore_layer, compressed_tensors/utils.py:53-71@4ba787ec)."""
+    whose shards disagree (should_ignore_layer, compressed_tensors/utils.py:53-71@3b3ffc97)."""
     entries = [str(e) for e in quant.get("ignore") or ()]
     base, _, proj = name.rpartition(".")
     shards = [f"{base}.{s}" for s in FUSED_SHARDS.get(proj, ())] or [name]
@@ -2416,7 +2416,7 @@ def chain(nodes: list[dict[str, Any]]) -> list[list[int]]:
 # replicated_a: the A-projections are replicated on every tensor-parallel rank, so each rank
 #   holds their whole weight and does their whole work. vLLM builds the fused one as
 #   DeepSeekV2FusedQkvAProjLinear, a MergedColumnParallelLinear with disable_tp=True
-#   (model_executor/models/deepseek_v2.py:953-968@4ba787ec), and the separate ones and the
+#   (model_executor/models/deepseek_v2.py:892-907@3b3ffc97), and the separate ones and the
 #   KV A-projection without a q_lora_rank as ReplicatedLinear (:494, :518, :1059). Only the
 #   up-projections after them (q_b_proj, kv_b_proj) split over the ranks. Stated for the
 #   DeepSeek-V2 and V3 classes here; the GLM DSA, glm5next and Kimi-K3 paths build their
@@ -2439,7 +2439,7 @@ MLA_LAYOUTS = {
     # mapper (models/mistral_large_3.py@4ba787ec9959), so it builds DeepseekV2MLAAttention.
     "MistralLarge3ForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     # LongCat-Flash builds both of each layer's attentions as DeepseekV2MLAAttention
-    # (vllm/model_executor/models/longcat_flash.py:240-258@4ba787ec).
+    # (vllm/model_executor/models/longcat_flash.py:237-255@3b3ffc97).
     "LongcatFlashNgramForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     # fused_index_norm: deepseek_v32 calls fused_norm_rope ONCE per layer,
     # unconditionally on the shared code path, passing the q norm, the kv norm, the rope
@@ -3176,7 +3176,7 @@ def handler_moe(cfg, raw, model):
     # The DeepSeek family's MTP layer also runs its own input stage before the decoder block,
     # once a draft token: enorm over the token embedding, hnorm over the previous hidden state,
     # and eh_proj, an nn.Linear(2 x hidden -> hidden) over the two concatenated
-    # (DeepSeekMultiTokenPredictorLayer, model_executor/models/deepseek_mtp.py:85-130@4ba787ec;
+    # (DeepSeekMultiTokenPredictorLayer, model_executor/models/deepseek_mtp.py:80-125@3b3ffc97;
     # GLM-5's in vllm/models/deepseek_v32/nvidia/mtp.py:72-75). It is a plain nn.Linear, built
     # with no quant config and no tensor-parallel split, so it is BF16 on every rank whatever the
     # checkpoint's quantization. A mirror of a decoder kind has none of it, so these families
@@ -3364,7 +3364,7 @@ def handler_longcat_flash_ngram(cfg, raw, model):
     that picks a zero-computation expert gets its hidden state back scaled by the router weight
     (zero_expert_type identity) and runs no expert for that slot, but vLLM remaps the slot to
     expert 0 with weight 0 and runs it through the grouped GEMM all the same
-    (router/zero_expert_router.py:70-100@4ba787ec), so the GEMM prices all moe_topk slots; the
+    (router/zero_expert_router.py:70-100@3b3ffc97), so the GEMM prices all moe_topk slots; the
     identity output is its own elementwise pass.
 
     The input embedding is the token embedding averaged with k x (n - 1) hashed n-gram
@@ -3457,7 +3457,7 @@ def handler_longcat_flash_ngram(cfg, raw, model):
         "global": {
             "architecture": raw["architectures"][0],
             # vLLM derives max_model_len from max_position_embeddings and applies no further
-            # factor for rope_type yarn (config/model.py:2589-2610@4ba787ec); the tokenizer's
+            # factor for rope_type yarn (config/model.py:2880-2901@3b3ffc97); the tokenizer's
             # model_max_length is read for pooling models only (:2147-2160).
             "context_window": int(require_key(cfg, "max_position_embeddings", model)),
         },
@@ -7572,7 +7572,7 @@ def handler_muse_spark(cfg, raw, model):
         # (:597-605). The checkpoint's legacy modules_to_not_convert is not read. The
         # Omni WeightsMapper, which vLLM applies to the list (model_loader/utils.py:379),
         # rewrites only "model.language_model." and "model.layers.N.mlp..." spellings
-        # (common/omni.py:48-80@0f6b2619), which the committed list does not use.
+        # (common/omni.py:44-76@3b3ffc97), which the committed list does not use.
         excluded = modelopt_exclusions(quant)
         bf16_experts = {i for i in range(layers) if modelopt_excluded(
             f"model.layers.{i}.feed_forward.experts", excluded)}
@@ -7618,7 +7618,7 @@ def handler_muse_spark(cfg, raw, model):
         # The target always projects Q, K, V and the output gate in one fused linear that
         # slices by head group and cannot replicate a KV head (use_o_gate is True off the
         # drafter, model.py:977; MuseSpark1xQKVOGateParallelLinear asserts
-        # total_num_kv_heads % tp_size == 0, common/layers.py:368-371@0f6b2619).
+        # total_num_kv_heads % tp_size == 0, common/layers.py:369-372@3b3ffc97).
         attn = {"op": "Attention", "holds_engine_kv": True, "kind": "swa" if win else "gqa", "n_q": nq,
                 "n_kv": nkv, "d_h": dh, "kv_heads_not_replicated": True}
         if win:
@@ -7660,7 +7660,7 @@ def handler_muse_spark(cfg, raw, model):
             # It accumulates in fp32 but stores its output buffer's dtype
             # (fused_finalize.py:142-143@0f6b2619), and that buffer is allocated like the
             # GEMM2 rows, at the activation width (_run_post_gemm2_hook,
-            # model_executor/layers/fused_moe/modular_kernel.py:543-548@0f6b2619).
+            # model_executor/layers/fused_moe/modular_kernel.py:638-643@3b3ffc97).
             traffic("post_expert_norm", rows + latent * act),
             dict(collective("AllReduce", "moe_combine"),
                  bytes_per_token=latent * act),
@@ -7745,7 +7745,7 @@ def handler_muse_spark_dspark(cfg, raw, model):
     vocab = whole(require(cfg, "vocab_size", model), "vocab_size")
     # The draft MLP's width is intermediate_size_mlp, which vLLM's config computes from
     # the multiplier and does not read from the file (int(ffn_dim_multiplier *
-    # hidden_size), configs/muse_spark.py:247@0f6b2619, default multiplier 1.0 at :116;
+    # hidden_size), configs/muse_spark.py:252@3b3ffc97, default multiplier 1.0 at :116;
     # LlamaMLP(intermediate_size=config.intermediate_size_mlp), model.py:1360-1366).
     mult = cfg.get("ffn_dim_multiplier", 1.0)
     if isinstance(mult, bool) or not isinstance(mult, (int, float)) or mult <= 0:
@@ -9331,7 +9331,7 @@ def handler_mistral_large3(cfg, raw, model):
     # The graph names the text model, MistralLarge3ForCausalLM, not the Pixtral wrapper the file's
     # vision encoder puts around it. The engine's per-architecture hooks are keyed by that name, and
     # the Pixtral hook that turns an unstated cache dtype into fp8_ds_mla is Mistral-Large-4's
-    # (MistralLarge4ForCausalLM.verify_and_update_config, models/config.py:147-178@0fda86a3, reached
+    # (MistralLarge4ForCausalLM.verify_and_update_config, models/config.py:149-180@3b3ffc97, reached
     # for a mistral_large_4 text model only); a Large-3 checkpoint, which has no sparse indexer, is
     # not served that cache.
     extras = {"global": {"architecture": "MistralLarge3ForCausalLM",
@@ -10736,7 +10736,7 @@ def declared_quant_method(cfg: dict[str, Any], raw: dict[str, Any]) -> str:
 
 # The configuration keys an engine reads a context length from: SGLang's CONTEXT_LENGTH_KEYS
 # (srt/hf_transformers/common.py:679-691@c4af57ff) and vLLM's possible_keys
-# (transformers_utils/model_arch_config_convertor.py:380-410@0fda86a). The catalog records whichever
+# (transformers_utils/model_arch_config_convertor.py:401-431@3b3ffc97). The catalog records whichever
 # the text config states; each engine applies its own order and rule.
 POSITION_LENGTH_KEYS = ("max_position_embeddings", "n_positions", "max_seq_len", "seq_length",
                         "model_max_length", "max_target_positions", "max_sequence_length",

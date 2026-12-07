@@ -252,18 +252,18 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     # The front end's load balancer, with the state get_core_engine_for_request reads.
     # api_server_count clients, each its own DPLBAsyncMPClient with its own copy of the counts,
     # its own in-flight count and its own rotating start, as each API-server process holds them
-    # (core_client.py:1747-1750@4ba787ec). A scenario states client_count (default 1); a request
+    # (core_client.py:1833-1836@3b3ffc97). A scenario states client_count (default 1); a request
     # states the "client" it reaches, else the next client in turn (the kernel's spread of
     # connections over the processes sharing the listening socket, serve.py:298@4ba787ec).
     client_count = int(cfg.get("client_count", 1))
     # Under internal balancing one DPLBAsyncMPClient manages every rank; under hybrid one per node
     # manages that node's ranks only; under external one DPAsyncMPClient per rank sends every request
     # to its rank. A client manages local ranks only when local_engines_only is set
-    # (vllm/config/parallel.py:652-657@4ba787ec; DPAsyncMPClient.engine_ranks_managed,
-    # core_client.py:740-746@4ba787ec), and a request names the front end the router chose: its
+    # (vllm/config/parallel.py:858-863@3b3ffc97; DPAsyncMPClient.engine_ranks_managed,
+    # core_client.py:779-785@3b3ffc97), and a request names the front end the router chose: its
     # "endpoint". Several clients per front end are not scenario here (client_count is 1).
     # The scenario states vLLM's own flags, resolved as EngineArgs.create_engine_config does
-    # (vllm/engine/arg_utils.py:2447-2538@4ba787ec): external (or the multi-port launcher) is one
+    # (vllm/engine/arg_utils.py:2499-2590@3b3ffc97): external (or the multi-port launcher) is one
     # rank per front end; hybrid with 1 < data_parallel_size_local < dp is one front end per node;
     # anything else is the internal balancer over every rank.
     size_local = cfg.get("data_parallel_size_local")
@@ -284,7 +284,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         managed = list(range(first, first + local)) if balancing != "internal" else list(range(dp))
         engines = [bytes([i, 0]) for i in managed]
         # External balancing is a DPAsyncMPClient per rank, whose get_core_engine_for_request returns
-        # its one core engine (core_client.py:1558-1560@4ba787ec). It is run here as the same
+        # its one core engine (core_client.py:1646-1648@3b3ffc97). It is run here as the same
         # DPLBAsyncMPClient over that one engine, which also returns it; vLLM's DPAsyncMPClient is not
         # built (its state is not among oracle/mocks.json's), so the external routing is the
         # one-engine case of the balancer, not DPAsyncMPClient's own method.
@@ -320,7 +320,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         idx = len(history) - 1 - stats_lag
         for client in clients:
             # The coordinator's counts cover every engine; the client slices the ones it manages
-            # (core_client.py:1588-1600@4ba787ec).
+            # (core_client.py:1676-1688@3b3ffc97).
             m = managed_of[clients.index(client)]
             if idx >= 0:
                 client.lb_engines = [list(c) for c in history[idx][m[0]:m[-1] + 1]]
