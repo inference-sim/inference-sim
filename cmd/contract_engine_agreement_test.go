@@ -280,12 +280,14 @@ func agreementScenario(engine string, c agreementCase, gpusPerNode int) (string,
 	nodes := (gpus + gpn - 1) / gpn
 	// A drafter is named by its catalog entry, as a scenario names it; the oracle reads its configuration
 	// from the directory "<models>/" stands for.
-	raw, err := json.Marshal(c.Engine)
-	if err != nil {
+	var raw bytes.Buffer
+	enc := json.NewEncoder(&raw)
+	enc.SetEscapeHTML(false) // so "<models>/" is written as it reads, and is found
+	if err := enc.Encode(c.Engine); err != nil {
 		return "", err
 	}
 	var engineBlock map[string]any
-	if err := json.Unmarshal([]byte(strings.ReplaceAll(string(raw), "<models>/", "")), &engineBlock); err != nil {
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(raw.String(), "<models>/", "")), &engineBlock); err != nil {
 		return "", err
 	}
 	block, err := yaml.Marshal(engineBlock)
@@ -490,9 +492,9 @@ func readAgreementCauses(t *testing.T, engine string) agreementCauses {
 }
 
 // causeKey is a BLIS refusal with what names the case taken out: the scenario's file, the pool's
-// index and the engine's build, and each stated memory figure, so cases refused for one rule
+// index, the engine's build, the line of the scenario a field is on, and each stated memory figure, so cases refused for one rule
 // share a key.
-var causeCaseParts = regexp.MustCompile(`^refused: |scenario "[^"]*": |\S+\.yaml: |pool \d+: |engine \w+ \S+\+\S+: (\w+ engine: )?`)
+var causeCaseParts = regexp.MustCompile(`^refused: |scenario "[^"]*":? |\S+\.yaml: |pool \d+: |engine \w+ \S+\+\S+: (\w+ engine: )?|line \d+: `)
 var causeDecimal = regexp.MustCompile(`(=|above |fit )\d+\.\d+`)
 
 func causeKey(blis string) string {
