@@ -592,7 +592,7 @@
   "kv_cache_manager:DFlashSlidingWindowManager": {
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2646",
-   "why": "the sliding-window manager of a dflash or dspark drafter; dflash is refused"
+   "why": "ported for a dspark drafter's sliding window (core/kv/dflash.go, vLLM's own DFlashSlidingWindowManager test cases in core/kv/dflash_test.go); not marked modelled because no oracle scenario can drive it: oracle/run_scheduler.py layer_specs builds every sliding_window run under SlidingWindowManager, and the selection by projects_context_kv (vllm/model_executor/layers/attention/attention.py:731-745@3b3ffc97) needs a runner change and a CI recording; dflash itself is refused"
   },
   "kv_cache_manager:FullAttentionManager": {
    "status": "modelled",
