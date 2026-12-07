@@ -52,7 +52,6 @@ func Block(cfg runconfig.SimConfig, o Options) (yaml.Node, error) {
 	// An unstated window is the model's, which a caller resolves: the longest sequence the cache holds
 	// stands in for "no cap".
 	line("max_model_len: %d", cmp.Or(cfg.MaxModelLen, max(cfg.TotalKVBlocks-1, 1)*max(cfg.BlockSizeTokens, 1)))
-	line("use_v2_model_runner: false")
 	line("async_scheduling: false")
 	line("pipeline_parallel_size: 1")
 	line("enable_prefix_caching: %t", !cfg.PrefixCachingDisabled)

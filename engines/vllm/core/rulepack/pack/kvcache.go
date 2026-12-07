@@ -22,10 +22,10 @@ type KVCachePacking struct {
 	Modeled bool
 	// StateCacheBuckets is whether a kind: state cache is its own bucket, a
 	// CircularBufferManager layer the packer may split down to one state per group to fit the
-	// block the other buckets need (vLLM head 0fda86a35419 kv_cache_planning.py:965-1013).
+	// block the other buckets need (vllm/v1/core/kv_cache_planning.py:850-898@3b3ffc97).
 	StateCacheBuckets bool
 	// LoneWindowIsState is whether a sliding-window bucket splits like a state bucket
-	// when no balanced mixed-page bucket fixes a repeat pattern (head is_state_bucket, kv_cache_planning.py:971-977).
+	// when no balanced mixed-page bucket fixes a repeat pattern (is_state_bucket, kv_cache_planning.py:850-855@3b3ffc97).
 	LoneWindowIsState bool
 	// BlockStrideAlignment is whether the block's bytes round up to the least common
 	// multiple of every layer's block_stride_alignment (head _get_kv_cache_bytes_per_block, kv_cache_planning.py:542-561).
@@ -63,8 +63,8 @@ func (k KVCachePacking) String() string {
 //
 // It follows vLLM's get_kv_cache_groups for the paths stated caches take. Every layer of
 // one uniform type is one group (_get_kv_cache_groups_uniform_type). Layers with more than
-// one page size are packed by _get_packed_kv_cache_groups (vLLM head
-// 0fda86a35419 vllm/v1/core/kv_cache_planning.py:896-1017): bucketed by _bucket_layers
+// one page size are packed by _get_packed_kv_cache_groups
+// (vllm/v1/core/kv_cache_planning.py:776-896@3b3ffc97): bucketed by _bucket_layers
 // (same manager config, block size and dcp sharding), balanced buckets
 // split into groups of the same number of pattern repeats, chosen by _approximate_gcd to
 // minimise padding, and state buckets split to fit the block the others need. The block

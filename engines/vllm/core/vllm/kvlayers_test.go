@@ -120,7 +120,7 @@ func TestTheTrailingDrafterGroupIsFlagged(t *testing.T) {
 	}{
 		{"mtp, the last layer marked draft", ", draft: true", mtp, []bool{false, true, false}},
 		{"mtp, no layer marked", "", mtp, []bool{false, false, false}},
-		{"dspark", ", draft: true", "speculative_config: {method: dspark, num_speculative_tokens: 2}\nuse_v2_model_runner: true\n", []bool{false, false, false}},
+		{"dspark", ", draft: true", "speculative_config: {method: dspark, num_speculative_tokens: 2}\n", []bool{false, false, false}},
 		{"no drafter", "", "", []bool{false, false, false}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

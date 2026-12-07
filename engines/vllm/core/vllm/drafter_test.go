@@ -44,7 +44,7 @@ func TestFactoryBuildsMTPWithItsStatedLookahead(t *testing.T) {
 func TestFactoryBuildsAsyncDrafters(t *testing.T) {
 	for _, extra := range []string{
 		"async_scheduling: true\nspeculative_config: {method: mtp, num_speculative_tokens: 2}\nmtp_nextn_predict_layers: 1\n",
-		"async_scheduling: true\nuse_v2_model_runner: true\nspeculative_config: {method: dspark, num_speculative_tokens: 2}\n",
+		"async_scheduling: true\nspeculative_config: {method: dspark, num_speculative_tokens: 2}\n",
 	} {
 		e, err := build(t, extra)()
 		if err != nil {

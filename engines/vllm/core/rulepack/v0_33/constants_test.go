@@ -16,7 +16,7 @@ func TestAll2AllBackendMembership(t *testing.T) {
 		"allgather_reducescatter", "deepep_high_throughput", "deepep_low_latency",
 		"deepep_v2", "flashinfer_all2allv", "flashinfer_nvlink_one_sided",
 		"flashinfer_nvlink_two_sided", "mori_high_throughput", "mori_low_latency",
-		"mori", "moonep", "naive", "nixl_ep", "passthrough", "pplx",
+		"mori", "moonep", "naive", "nixl_ep", "mooncake_ep", "passthrough", "pplx",
 		"alltoall_batched", "auto",
 	}
 	assertSet(t, "All2AllBackends", Pack().All2AllBackends, want)
@@ -29,7 +29,7 @@ func TestSPMoEBackendMembership(t *testing.T) {
 	want := []string{
 		"allgather_reducescatter", "deepep_high_throughput", "deepep_low_latency",
 		"deepep_v2", "flashinfer_nvlink_one_sided", "mori_high_throughput",
-		"mori_low_latency", "mori", "nixl_ep", "passthrough",
+		"mori_low_latency", "mori", "nixl_ep", "mooncake_ep", "passthrough",
 	}
 	p := Pack()
 	if p.SPMoEBackends["moonep"] {
@@ -72,8 +72,8 @@ func TestSmallVocabularies(t *testing.T) {
 	assertSet(t, "SchedulerPolicies", p.SchedulerPolicies,
 		[]string{"fcfs", "priority"})
 	assertSet(t, "OffloadSpecs", p.OffloadSpecs,
-		[]string{"CPUOffloadingSpec", "TieringOffloadingSpec"})
-	// Thirty-five quantization methods and eighteen connectors. As with the cache dtypes the
+		[]string{"CPUOffloadingSpec", "FSOffloadingSpec", "TieringOffloadingSpec"})
+	// Thirty-five quantization methods and nineteen connectors. As with the cache dtypes the
 	// count is the guard: a narrower set warns on an in-tree method or connector the
 	// engine ships, which trains a reader to ignore the warning. The members spot-checked
 	// are the ones the report corpus and offload paths exercise.
@@ -89,11 +89,11 @@ func TestSmallVocabularies(t *testing.T) {
 	if p.Quantizations["fp_quant"] {
 		t.Error("fp_quant left the QuantizationMethods literal")
 	}
-	if len(p.Connectors) != 18 {
-		t.Errorf("Connectors: size = %d, want 18", len(p.Connectors))
+	if len(p.Connectors) != 19 {
+		t.Errorf("Connectors: size = %d, want 19", len(p.Connectors))
 	}
 	for _, want := range []string{"NixlConnector", "HiSparseConnector", "LMCacheConnectorV1",
-		"OffloadingConnector", "MultiConnector", "UMBPStoreConnector"} {
+		"OffloadingConnector", "MultiConnector", "UMBPStoreConnector", "PrefillBenchConnector"} {
 		if !p.Connectors[want] {
 			t.Errorf("Connectors: missing %q", want)
 		}
@@ -156,18 +156,18 @@ func TestAsyncCompatibleSpecIsEveryAcceptedMethod(t *testing.T) {
 	}
 }
 
-// The speculative sets are the engine's whole literal, not a curated subset: 39 accepted
-// methods (custom_class removed, dfly and nemotron3_5_transcribe_mtp added), every one of
+// The speculative sets are the engine's whole literal, not a curated subset: 40 accepted
+// methods (custom_class removed; dfly, nemotron3_5_transcribe_mtp and nemotron_shortcut_mtp added), every one of
 // which keeps async scheduling on. The members spot-checked are the ones the v0.31
 // campaign models need: DeepSeek-V4.1's dspark and GLM-5.3-Flash's glm5_next_mtp, which
 // v0.29.0 does not accept.
 func TestSpeculativeMethods(t *testing.T) {
 	p := Pack()
-	if len(p.SpeculativeMethods) != 39 {
-		t.Errorf("SpeculativeMethods: size = %d, want 39", len(p.SpeculativeMethods))
+	if len(p.SpeculativeMethods) != 40 {
+		t.Errorf("SpeculativeMethods: size = %d, want 40", len(p.SpeculativeMethods))
 	}
 	for _, m := range []string{"dspark", "glm5_next_mtp", "mtp", "deepseek_mtp", "suffix",
-		"dfly", "nemotron3_5_transcribe_mtp"} {
+		"dfly", "nemotron3_5_transcribe_mtp", "nemotron_shortcut_mtp"} {
 		if !p.SpeculativeMethods[m] {
 			t.Errorf("%q should be accepted", m)
 		}

@@ -95,8 +95,8 @@ func TestChunkedPrefillOffRefusals(t *testing.T) {
 		{"hybrid KV cache groups", "kv_layers: [{count: 2, spec: full, num_kv_heads: 1, head_size: 8}, " +
 			"{count: 2, spec: sliding_window, sliding_window: 16, num_kv_heads: 1, head_size: 8}]\n",
 			"with hybrid KV cache groups", "kv_layers: [{count: 4, spec: full, num_kv_heads: 1, head_size: 8}]\n"},
-		{"pipeline parallelism", "pipeline_parallel_size: 2\nasync_scheduling: true\nuse_v2_model_runner: true\n",
-			"with pipeline parallelism", "pipeline_parallel_size: 1\nasync_scheduling: true\nuse_v2_model_runner: true\n"},
+		{"pipeline parallelism", "pipeline_parallel_size: 2\nasync_scheduling: true\n",
+			"with pipeline parallelism", "pipeline_parallel_size: 1\nasync_scheduling: true\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			err := buildErr(t, merge(off, c.extra))
@@ -204,7 +204,7 @@ func TestChunkedPrefillOffBuildsWhatTheOracleCovers(t *testing.T) {
 		"long-prefill cap":    "long_prefill_token_threshold: 16\nscheduling_policy: priority\n",
 		"KV events":           "enable_prefix_caching: true\nkv_events_config: {enable_kv_cache_events: true}\n",
 		"async scheduling":    "async_scheduling: true\n",
-		"async on the V2 run": "async_scheduling: true\nuse_v2_model_runner: true\n",
+		"async on the V2 run": "async_scheduling: true\n",
 		"uniform KV layers": "kv_layers: [{count: 4, spec: full, num_kv_heads: 1, head_size: 8}, " +
 			"{count: 2, spec: indexer, num_kv_heads: 1, head_size: 8}]\n",
 	} {

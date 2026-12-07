@@ -55,7 +55,7 @@ var engineKeys = map[string][]string{
 	"env":                                      nil,
 	"async_scheduling":                         {"async_scheduling"},
 	"frontend":                                 nil,
-	"disable_cascade_attn":                     {"disable_cascade_attn"},
+	"disable_cascade_attn":                     nil, // gone from vLLM 3b3ffc97 (6875771693); the rules pack refuses it
 	"enable_prefix_caching":                    {"enable_prefix_caching"},
 	"swa_bounded_replay":                       {"swa_bounded_replay"},
 	"enable_scale_out":                         {"enable_scale_out"},
@@ -172,7 +172,6 @@ var noDefaultValue = map[string]string{
 // outlive the kernel reading the key.
 var pricedByTheKernel = map[string]string{
 	"all2all_backend":                   "all2all_backend: allgather_reducescatter\n#2655",
-	"disable_cascade_attn":              "disable_cascade_attn: false\n#2626",
 	"enforce_eager":                     "enforce_eager: true\n#2617",
 	"mamba_cache_dtype":                 "mamba_cache_dtype: float32\n#2628",
 	"moe_backend":                       "moe_backend: triton\n#2394",

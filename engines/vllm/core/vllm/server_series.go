@@ -14,10 +14,12 @@ import (
 
 // The server time series (a simulator's --server-series-interval-s) is the vllm:* series a
 // benchmark client scrapes from /metrics, binned on the simulation clock. PrometheusStatLogger
-// .record sets or increments each of them once per engine step (loggers.py:1138-1177,
-// 1259-1275@4ba787ec), from the SchedulerStats that make_stats builds at the end of
-// update_from_output (scheduler.py:2660-2672, 3259-3309@4ba787ec) and the IterationStats of
-// that step's outputs. A step's change therefore lands at the instant its output is applied,
+// .record sets or increments each of them once per engine step (loggers.py:1152-1345@3b3ffc97),
+// from the SchedulerStats that make_stats builds at the end of update_from_output
+// (scheduler.py:3753-3809@3b3ffc97) and the IterationStats of that step's outputs.
+// vllm:num_preemptions counts SchedulerStats.num_preempted_reqs, which the scheduler counts when
+// it preempts (scheduler.py:1997, 3783@3b3ffc97; 2be71b1831), not when the request resumes; the
+// preemption counter's own rule is core/metrics'. A step's change therefore lands at the instant its output is applied,
 // its end, and core/metrics' Model records exactly that change per step: the series bins the
 // Model's own values, so its bins sum to the engine's Metrics.
 //

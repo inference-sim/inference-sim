@@ -294,11 +294,11 @@ func TestPDConformance(t *testing.T) {
 		{"prefiller", producer, func(r *engine.Request) { r.RemoteDecode = true }},
 		{"decoder", consumer, func(r *engine.Request) { r.RemotePrefill, r.Peer = true, peer }},
 		// The measured Muse P/D arm runs vLLM's default async scheduling: two batches in flight.
-		{"prefiller async", producer + "async_scheduling: true\nuse_v2_model_runner: true\n", func(r *engine.Request) { r.RemoteDecode = true }},
-		{"decoder async", consumer + "async_scheduling: true\nuse_v2_model_runner: true\n", func(r *engine.Request) { r.RemotePrefill, r.Peer = true, peer }},
+		{"prefiller async", producer + "async_scheduling: true\n", func(r *engine.Request) { r.RemoteDecode = true }},
+		{"decoder async", consumer + "async_scheduling: true\n", func(r *engine.Request) { r.RemotePrefill, r.Peer = true, peer }},
 		{"prefiller mamba", producer + mambaLayers, func(r *engine.Request) { r.RemoteDecode = true }},
 		{"decoder mamba", consumer + mambaLayers, func(r *engine.Request) { r.RemotePrefill, r.Peer = true, peer }},
-		{"decoder hybrid async", consumer + "async_scheduling: true\nuse_v2_model_runner: true\nkv_layers:\n" +
+		{"decoder hybrid async", consumer + "async_scheduling: true\nkv_layers:\n" +
 			"- {count: 1, spec: full, num_kv_heads: 1, head_size: 64}\n" +
 			"- {count: 1, spec: sliding_window, sliding_window: 32, num_kv_heads: 1, head_size: 64}\n",
 			func(r *engine.Request) { r.RemotePrefill, r.Peer = true, peer }},
@@ -327,7 +327,7 @@ func TestPDRefusals(t *testing.T) {
 	for _, c := range []struct{ name, extra string }{
 		{"unknown connector", "kv_transfer: {connector: LMCacheConnectorV1, kv_role: kv_producer}\n"},
 		{"unknown role", "kv_transfer: {connector: NixlConnector, kv_role: decoder}\n"},
-		{"consumer at pp 2", consumer + "pipeline_parallel_size: 2\nasync_scheduling: true\nuse_v2_model_runner: true\n"},
+		{"consumer at pp 2", consumer + "pipeline_parallel_size: 2\nasync_scheduling: true\n"},
 	} {
 		if _, err := build(t, c.extra)(); err == nil {
 			t.Errorf("%s: built, want refused", c.name)
@@ -335,7 +335,7 @@ func TestPDRefusals(t *testing.T) {
 	}
 	// vLLM refuses a decoder at pp 2 by testing kv_role == "kv_consumer" alone (base_worker.py:886@4ba787ec),
 	// so a kv_both pool at pp 2 starts.
-	if _, err := build(t, both+"pipeline_parallel_size: 2\nasync_scheduling: true\nuse_v2_model_runner: true\n")(); err != nil {
+	if _, err := build(t, both+"pipeline_parallel_size: 2\nasync_scheduling: true\n")(); err != nil {
 		t.Errorf("kv_both at pp 2 refused, which vLLM starts: %v", err)
 	}
 	plain := mustEngine(t, "")

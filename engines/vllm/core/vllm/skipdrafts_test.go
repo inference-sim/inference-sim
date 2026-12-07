@@ -21,7 +21,7 @@ func (p skipRecorder) StepTime(b engine.Batch) engine.Duration {
 func skipEngine(t *testing.T, dp int, seen *[]bool) engine.Engine {
 	t.Helper()
 	src := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 8\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-		"use_v2_model_runner: true\nasync_scheduling: false\npipeline_parallel_size: 1\n" +
+		"async_scheduling: false\npipeline_parallel_size: 1\n" +
 		"speculative_config: {method: eagle3, num_speculative_tokens: 2}\n"
 	if dp > 1 {
 		src += "data_parallel_size: 2\n"

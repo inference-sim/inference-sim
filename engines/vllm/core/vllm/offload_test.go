@@ -35,7 +35,7 @@ func TestOffloadConformance(t *testing.T) {
 		// and a drafter beside it.
 		{"async", cpuTier + tightGPU + "async_scheduling: true\n", true},
 		{"pp2 async v2", "kv_offload: {connector: OffloadingConnector, cpu_bytes: 1638400, bytes_per_block: 4096, workers: 2}\n" +
-			tightGPU + "async_scheduling: true\nuse_v2_model_runner: true\npipeline_parallel_size: 2\n", true},
+			tightGPU + "async_scheduling: true\npipeline_parallel_size: 2\n", true},
 		{"async eagle3", cpuTier + tightGPU + "async_scheduling: true\nspeculative_config: {method: eagle3, num_speculative_tokens: 3}\n", true},
 		{"sync eagle3", cpuTier + tightGPU + "speculative_config: {method: eagle3, num_speculative_tokens: 3}\n", true},
 	} {

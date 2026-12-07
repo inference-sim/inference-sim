@@ -34,7 +34,6 @@ type t3Scenario struct {
 		SchedulingPolicy     string `json:"scheduling_policy"`
 		PipelineParallelSize int    `json:"pipeline_parallel_size"`
 		AsyncScheduling      bool   `json:"async_scheduling"`
-		UseV2ModelRunner     bool   `json:"use_v2_model_runner"`
 		Speculative          *struct {
 			Method    string `json:"method"`
 			NumTokens int    `json:"num_speculative_tokens"`
@@ -121,9 +120,9 @@ func driveBatchQueue(t *testing.T, sc t3Scenario) t3Golden {
 		policy = "fcfs"
 	}
 	src := fmt.Sprintf("block_size: %d\nmax_num_seqs: %d\nmax_num_batched_tokens: %d\nmax_model_len: %d\n"+
-		"num_gpu_blocks: %d\nuse_v2_model_runner: %t\nasync_scheduling: %t\npipeline_parallel_size: %d\n"+
+		"num_gpu_blocks: %d\nasync_scheduling: %t\npipeline_parallel_size: %d\n"+
 		"scheduling_policy: %s\nenable_prefix_caching: %t\n",
-		c.BlockSize, c.MaxNumSeqs, c.MaxNumBatchedTokens, c.MaxModelLen, c.NumBlocks, c.UseV2ModelRunner,
+		c.BlockSize, c.MaxNumSeqs, c.MaxNumBatchedTokens, c.MaxModelLen, c.NumBlocks,
 		c.AsyncScheduling, max(c.PipelineParallelSize, 1), policy, c.EnablePrefixCaching)
 	if sp := c.Speculative; sp != nil {
 		src += fmt.Sprintf("speculative_config: {method: %s, num_speculative_tokens: %d}\n", sp.Method, sp.NumTokens)

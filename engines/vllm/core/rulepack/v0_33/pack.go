@@ -83,15 +83,21 @@ func set[T comparable](vs ...T) map[T]bool {
 }
 
 // mtpMethods is the engine's MTPModelTypes literal, in declaration order
-// (vllm/config/speculative.py:38-67@4ba787ec; v0.33.0 adds step5_mtp). Every name but
+// (vllm/config/speculative.py:76-106@3b3ffc97; v0.33.0 adds step5_mtp, the pin
+// nemotron3_5_transcribe_mtp and nemotron_shortcut_mtp). Every name but
 // mtp is accepted and rewritten to mtp with a deprecation warning
 // (vllm/config/speculative.py), so each is a name a launch line may carry.
 var mtpMethods = []string{"deepseek_mtp", "dots3_note_mtp", "mimo_mtp", "mimo_v2_mtp",
 	"glm4_moe_mtp", "glm4_moe_lite_mtp", "glm_ocr_mtp", "ernie_mtp", "nemotron_h_mtp",
-	"exaone_moe_mtp", "exaone4_5_mtp", "qwen3_next_mtp", "qwen4_exp_mtp", "qwen3_5_mtp",
+	"nemotron3_5_transcribe_mtp", "nemotron_shortcut_mtp", "exaone_moe_mtp", "exaone4_5_mtp", "qwen3_next_mtp", "qwen4_exp_mtp", "qwen3_5_mtp",
 	"longcat_flash_mtp", "bailing_hybrid_v3_mtp", "minimax_m3_mtp", "bailing_hybrid_mtp",
 	"mtp", "kimi_k3_mtp", "pangu_ultra_moe_mtp", "step3p5_mtp", "step5_mtp", "hy_v3_mtp", "hy_v4_mtp",
-	"gemma4_mtp", "inkling_mtp", "glm5_next_mtp", "nemotron3_5_transcribe_mtp"}
+	"gemma4_mtp", "inkling_mtp", "glm5_next_mtp"}
+
+// engramRefusesDBO are the architectures whose Engram layers vLLM refuses beside dual-batch
+// overlap or microbatching (vllm/config/vllm.py:1607-1622@3b3ffc97; the two HY-V4-Flash ones came
+// with 6841d5fd5a).
+var engramRefusesDBO = set(enginefacts.ArchDeepseekV41, "HYV4FlashForCausalLM", "HYV4FlashVLForConditionalGeneration")
 
 // mlaPrefillBackends are the in-tree members of the engine's MLAPrefillBackendEnum
 // (vllm/v1/attention/backends/mla/prefill/registry.py:37-65@5df63a72). attention_config parses
@@ -133,21 +139,22 @@ func Pack() *pack.Pack {
 	p := &pack.Pack{
 		Version: Version,
 
-		// Transcribed from the engine's All2AllBackend literal. Seventeen members:
-		// the previous fourteen and alltoall_batched, auto and mori. A name outside this
-		// set is priced with the wrong volume basis.
+		// Transcribed from the engine's All2AllBackend literal (vllm/config/parallel.py:53-72
+		// @3b3ffc97). Eighteen members: v0.33.0's seventeen and mooncake_ep (944ec109da). A name
+		// outside this set is priced with the wrong volume basis.
 		All2AllBackends: set("naive", "allgather_reducescatter", "pplx",
 			"deepep_high_throughput", "deepep_low_latency", "deepep_v2",
 			"flashinfer_all2allv", "flashinfer_nvlink_one_sided",
 			"flashinfer_nvlink_two_sided", "mori_high_throughput",
-			"mori_low_latency", "mori", "moonep", "nixl_ep", "alltoall_batched",
+			"mori_low_latency", "mori", "moonep", "nixl_ep", "mooncake_ep", "alltoall_batched",
 			"passthrough", "auto"),
 		// The subset for which the engine makes the MoE input sequence-parallel,
 		// which replaces the layer's all-reduce with a reduce-scatter/all-gather
-		// pair. passthrough joined it in this release; moonep is not a member.
+		// pair (use_sequence_parallel_moe, vllm/config/parallel.py:990-1009@3b3ffc97). mooncake_ep
+		// joined it at the pin (944ec109da); moonep is not a member.
 		SPMoEBackends: set("allgather_reducescatter", "deepep_high_throughput",
 			"deepep_low_latency", "deepep_v2", "flashinfer_nvlink_one_sided",
-			"mori_high_throughput", "mori_low_latency", "mori", "nixl_ep", "passthrough"),
+			"mori_high_throughput", "mori_low_latency", "mori", "nixl_ep", "mooncake_ep", "passthrough"),
 
 		// The engine exposes no allreduce-backend name; see v0_29. Unchanged.
 		AllReduceBackends: set("custom", "nccl"),
@@ -173,14 +180,16 @@ func Pack() *pack.Pack {
 		// this, not against CacheDTypes, which lacks float32.
 		MambaDTypes: set("auto", "float32", "float16", "bfloat16"),
 
-		// The MoEBackend literal of vllm/config/kernel.py (:122-146@4ba787ec; v0.33.0 adds
-		// aiter_triton_mxfp4_mxfp4, ROCm), and its MEGA_MOE_BACKENDS
+		// The InTreeMoEBackend literal of vllm/config/kernel.py (:128-156@3b3ffc97; v0.33.0 added
+		// aiter_triton_mxfp4_mxfp4, the pin aiter_flydsl_mxfp4_bf16 and aiter_triton_mxfp8_mxfp8,
+		// ROCm; 9172ffc42e renamed the literal, as an out-of-tree platform can add names through
+		// Platform.get_moe_backends, which CUDA does not), and its MEGA_MOE_BACKENDS
 		// (NATIVE_MEGA_MOE_BACKENDS | FLASHINFER_MOE_EP_BACKENDS).
 		MoEBackends: set("auto", "triton", "batched_triton", "deep_gemm", "deep_gemm_mega_moe", "cutlass",
 			"flashinfer_trtllm", "flashinfer_cutlass", "flashinfer_cutedsl", "flashinfer_moe_ep_cutedsl",
 			"flashinfer_b12x", "b12x", "flashinfer_moe_ep_mega_deep_gemm",
 			"marlin", "humming", "triton_unfused", "aiter", "aiter_mega_moe", "aiter_triton_mxfp4_bf16", "aiter_triton_mxfp4_mxfp4",
-			"flydsl", "hpc", "emulation", "rdna3", "rdna3_int4_int8"),
+			"aiter_flydsl_mxfp4_bf16", "aiter_triton_mxfp8_mxfp8", "flydsl", "hpc", "emulation", "rdna3", "rdna3_int4_int8"),
 		MegaMoEBackends: set("deep_gemm_mega_moe", "flashinfer_moe_ep_cutedsl",
 			"flashinfer_moe_ep_mega_deep_gemm"),
 
@@ -308,7 +317,9 @@ func Pack() *pack.Pack {
 			"extract_hidden_states", "dflash", "dfly", "ngram_gpu", "dspark"},
 			mtpMethods...)...),
 
-		OffloadSpecs: set("CPUOffloadingSpec", "TieringOffloadingSpec"),
+		// OffloadingSpecFactory's registrations (vllm/v1/kv_offload/factory.py:62-74@3b3ffc97);
+		// FSOffloadingSpec, the GDS file-system spec, came at the pin (5446e33049).
+		OffloadSpecs: set("CPUOffloadingSpec", "FSOffloadingSpec", "TieringOffloadingSpec"),
 
 		// The QuantizationMethods literal: the previous release's without fp_quant, and with
 		// inkling2, lut_b_moe, modelopt_int8, mxfp4_hadamard32, nvfp4_weight_only and w4afp8.
@@ -320,14 +331,14 @@ func Pack() *pack.Pack {
 			"fp8_per_channel", "int8_per_channel_weight_only", "nvfp4_per_token", "mxfp8",
 			"inkling2", "lut_b_moe", "modelopt_int8", "mxfp4_hadamard32", "nvfp4_weight_only", "w4afp8"),
 
-		// The KVConnectorFactory registrations: v0.29.0's sixteen, HiSparseConnector and
-		// UMBPStoreConnector.
+		// The KVConnectorFactory registrations: v0.29.0's sixteen, HiSparseConnector,
+		// UMBPStoreConnector and PrefillBenchConnector (c215ee6636).
 		Connectors: set("DecodeBenchConnector", "ExampleConnector",
 			"ExampleHiddenStatesConnector", "FlexKVConnectorV1", "HF3FSKVConnector",
 			"HiSparseConnector", "LMCacheConnectorV1", "LMCacheMPConnector",
 			"MoRIIOConnector", "MooncakeConnector", "MooncakeStoreConnector",
 			"MultiConnector", "NixlConnector", "NixlPullConnector", "NixlPushConnector",
-			"OffloadingConnector", "SimpleCPUOffloadConnector", "UMBPStoreConnector"),
+			"OffloadingConnector", "PrefillBenchConnector", "SimpleCPUOffloadConnector", "UMBPStoreConnector"),
 
 		EvictionPolicies: set("lru", "arc"),
 
@@ -339,9 +350,9 @@ func Pack() *pack.Pack {
 		TritonFetchPageBytes: 28 * 1024,
 		TritonFetchSMs:       12,
 
-		// CascadeAttnOptIn stays false: v0.32.0 removed cascade attention. disable_cascade_attn is
-		// a deprecated no-op (vllm/config/model.py:312-314@5df63a72) and the runner hard-sets it off
-		// (vllm/v1/worker/gpu_model_runner.py:531-533).
+		// CascadeAttnOptIn stays false: v0.32.0 removed cascade attention. disable_cascade_attn,
+		// a deprecated no-op since (vllm/config/model.py:312-314@5df63a72), left ModelConfig at
+		// the pin (6875771693), so the flag no longer parses.
 
 		// all2all_backend: All2AllBackend = "allgather_reducescatter" (vllm/config/parallel.py),
 		// and the two accepted names it replaces with that one ("has been removed. Falling
@@ -355,9 +366,10 @@ func Pack() *pack.Pack {
 			"flashinfer_all2allv": "flashinfer_nvlink_two_sided"},
 		SelfCommunicatingMoEBackends: set("flashinfer_moe_ep_cutedsl", "flashinfer_moe_ep_mega_deep_gemm"),
 
-		// _NGRAM_LAYER_FIELDS (vllm/config/engram.py), and EngramConfig.cpu_offload: bool = True.
+		// _NGRAM_LAYER_FIELDS (vllm/config/engram.py:21-28@3b3ffc97; Qwen4MoeForConditionalGeneration
+		// came with Qwen4 MoE, 937ab3837e), and EngramConfig.cpu_offload: bool = True.
 		EngramArchitectures: set(enginefacts.ArchDeepseekV41, "Qwen4ExpForCausalLM",
-			"Qwen4ExpForConditionalGeneration", "HYV4FlashForCausalLM",
+			"Qwen4ExpForConditionalGeneration", "Qwen4MoeForConditionalGeneration", "HYV4FlashForCausalLM",
 			"HYV4FlashVLForConditionalGeneration"),
 		EngramCPUOffloadDefault: true,
 
@@ -869,6 +881,19 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			},
 		},
 		{
+			Name:    "disable-cascade-attn-removed",
+			Because: "this release has no disable_cascade_attn: the deprecated no-op left ModelConfig (6875771693) and the engine's argument parser has no --disable-cascade-attn, so a stated value does not start",
+			Check: func(in pack.Input, out *validate.Problems) {
+				forEachEngine(in, func(at string, e engineconfig.Engine) {
+					if e.DisableCascadeAttn != nil {
+						out.RuleErrorf("disable-cascade-attn-removed",
+							"%s.engine.disable_cascade_attn: engine %s has no disable_cascade_attn; cascade attention was removed",
+							at, p.Version)
+					}
+				})
+			},
+		},
+		{
 			Name:    "mamba-cache-mode-matches-model",
 			Because: "this release has no mamba_cache_mode: Mamba prefix caching follows enable_prefix_caching (vllm/config/cache.py, #63830), and the engine's argument parser has no --mamba-cache-mode, so a stated mode does not start",
 			Check: func(in pack.Input, out *validate.Problems) {
@@ -970,29 +995,30 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			},
 		},
 		{
-			Name:    "engram-excludes-dbo",
-			Because: "this release refuses dual-batch overlap and microbatching at startup for a DeepseekV41ForCausalLM with Engram layers (vllm/config/vllm.py: \"DeepSeek V4.1 Engram does not support DBO or microbatching\"); a graph with Engram lookups that names no architecture draws a warning, since the refusal turns on the architecture",
+			Name: "engram-excludes-dbo",
+			Because: "this release refuses dual-batch overlap and microbatching at startup for a DeepseekV41ForCausalLM, HYV4FlashForCausalLM or HYV4FlashVLForConditionalGeneration with Engram layers (vllm/config/vllm.py:1607-1622@3b3ffc97: \"<architecture> Engram does not support DBO or microbatching\"); a graph with Engram lookups that names no architecture draws a warning, since the refusal turns on the architecture. " +
+				"Qwen4Exp's Engram pool refuses it only with a peer group, which this rule does not read",
 			Check: func(in pack.Input, out *validate.Problems) {
 				if !modelHasEngram(in) {
 					return
 				}
 				arch := in.Model.Global.Architecture
-				if arch != "" && arch != enginefacts.ArchDeepseekV41 {
+				if arch != "" && !engramRefusesDBO[arch] {
 					return
 				}
 				forEachEngine(in, func(at string, e engineconfig.Engine) {
 					if e.DBO == nil || !e.DBO.Enabled {
 						return
 					}
-					if arch == enginefacts.ArchDeepseekV41 {
+					if arch != "" {
 						out.RuleErrorf("engram-excludes-dbo",
 							"%s.engine.dbo: enabled on a %s with Engram lookups; engine %s refuses dual-batch overlap with Engram",
 							at, arch, p.Version)
 						return
 					}
 					out.RuleWarnf("engram-excludes-dbo",
-						"%s.engine.dbo: enabled on a model with Engram lookups that names no architecture; engine %s refuses this for %s",
-						at, p.Version, enginefacts.ArchDeepseekV41)
+						"%s.engine.dbo: enabled on a model with Engram lookups that names no architecture; engine %s refuses this for %v",
+						at, p.Version, sortedKeys(engramRefusesDBO))
 				})
 			},
 		},

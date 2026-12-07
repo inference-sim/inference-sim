@@ -8,7 +8,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
-const asyncTight = "async_scheduling: true\nuse_v2_model_runner: true\nblock_size: 4\nmax_num_seqs: 3\n" +
+const asyncTight = "async_scheduling: true\nblock_size: 4\nmax_num_seqs: 3\n" +
 	"max_num_batched_tokens: 16\nnum_gpu_blocks: 18\nmax_model_len: 64\n"
 
 // both is a kv_both pool beside concurrent batches, built through the production factory.

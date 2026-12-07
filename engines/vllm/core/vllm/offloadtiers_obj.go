@@ -21,10 +21,10 @@ import (
 const objIssue = issueSim + "2436"
 
 // objKeys are the obj tier's keys in secondary_tiers (ObjectStoreSecondaryTierManager.__init__,
-// tiering/obj/manager.py:133-144@0fda86a3), and device_class, the simulator's. type is the
-// factory's (tiering/factory.py:59-63).
+// tiering/obj/manager.py:134-146@3b3ffc97), and device_class, the simulator's. type is the
+// factory's (tiering/factory.py:59-63). access_mode is read by checkTierAccessMode.
 var objKeys = map[string]bool{"type": true, "store_config": true, "prefix": true, "io_threads": true,
-	"enable_kv_events": true, "locality": true, "device_class": true}
+	"enable_kv_events": true, "locality": true, "device_class": true, "access_mode": true}
 
 // objStoreKeys are ObjStoreConfig's fields (tiering/obj/config.py:42-49@3b3ffc97); bucket and
 // endpoint_override have no default.
@@ -61,8 +61,11 @@ func buildObj(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 		if !objKeys[k] {
 			// vLLM passes every other key to ObjectStoreSecondaryTierManager, which takes no such
 			// argument (create_secondary_tier, tiering/factory.py:59-96).
-			return nil, at("%q is not a key of the obj tier (obj/manager.py:133-144@0fda86a3)", k)
+			return nil, at("%q is not a key of the obj tier (obj/manager.py:134-146@3b3ffc97)", k)
 		}
+	}
+	if err := checkTierAccessMode(raw); err != nil {
+		return nil, at("%v", err)
 	}
 	if raw["backpressure"] != nil || topBackpressure != nil {
 		return nil, at("store backpressure is not modelled (%s)", issueSim+"2484")

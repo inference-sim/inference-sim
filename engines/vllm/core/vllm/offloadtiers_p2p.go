@@ -62,10 +62,11 @@ import (
 const p2pIssue = issueSim + "2439"
 
 // p2pKeys are the p2p tier's keys in secondary_tiers (P2PSecondaryTierManager.__init__,
-// tiering/p2p/manager.py:232-246@4ba787ec). type is the factory's (tiering/factory.py:59-63).
-// backpressure is refused by name, not read. locality is not a p2p key.
+// tiering/p2p/manager.py:249-261@3b3ffc97). type is the factory's (tiering/factory.py:59-63).
+// backpressure is refused by name, not read. locality is not a p2p key. access_mode is read by
+// checkTierAccessMode.
 var p2pKeys = map[string]bool{"type": true, "host": true, "port": true, "backends": true, "num_threads": true,
-	"unbound_store_timeout_s": true}
+	"unbound_store_timeout_s": true, "access_mode": true}
 
 // p2pEnvNames are the engine environment variables the p2p tier reads (vllm/envs.py:258-262@3b3ffc97).
 var p2pEnvNames = []string{"VLLM_P2P_SIDE_CHANNEL_HOST", "VLLM_P2P_SIDE_CHANNEL_PORT", "VLLM_P2P_MAX_PEERS",
@@ -183,9 +184,12 @@ func buildP2P(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 		}
 		if !p2pKeys[k] {
 			// vLLM passes every other key to P2PSecondaryTierManager, whose **kwargs are reserved
-			// (tiering/p2p/manager.py:232-246); the engine refuses what it cannot say it models.
-			return nil, at("%q is not a key of the p2p tier (p2p/manager.py:232-246@4ba787ec)", k)
+			// (tiering/p2p/manager.py:249-261@3b3ffc97); the engine refuses what it cannot say it models.
+			return nil, at("%q is not a key of the p2p tier (p2p/manager.py:249-261@3b3ffc97)", k)
 		}
+	}
+	if err := checkTierAccessMode(raw); err != nil {
+		return nil, at("%v", err)
 	}
 	if raw["backpressure"] != nil || topBackpressure != nil {
 		// The p2p tier itself refuses a detector (p2p/manager.py:314-327@3b3ffc97).
