@@ -267,10 +267,21 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 // estimateAgentic answers an agentic replay by the reduced form and writes the Result, or returns
 // why the reduced form does not answer it.
 func (s *replaySession) estimateAgentic(d deployFacts) string {
-	if why := d.blocker(); why != "" {
+	// A disaggregated pair holds the prompts' prefix cache on its prefill node, and its service law is the pair form's.
+	node := 0
+	if d.isPair() {
+		if why := d.pairBlocker(); why != "" {
+			return why
+		}
+		pre, _ := d.pairNodes()
+		if len(pre) == 0 {
+			return "a disaggregated deployment without both a prefill and a decode instance"
+		}
+		node = pre[0]
+	} else if why := d.blocker(); why != "" {
 		return why
 	}
-	drv := d.cs.Instances()[0].Driver()
+	drv := d.cs.Instances()[node].Driver()
 	if drv == nil {
 		return "an instance with no engine"
 	}
@@ -279,7 +290,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 	if block <= 0 {
 		block = 16
 	}
-	pool := int(d.cs.Instances()[0].TotalKvCapacityTokens())
+	pool := int(d.cs.Instances()[node].TotalKvCapacityTokens())
 	stateGrid, stateSlots := 0, 0 // a hybrid model's recurrent-state grid and slots, as the engine states them
 	if g, ok := drv.Engine().(interface {
 		PrefixStateGrid() int
@@ -335,7 +346,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 		}
 		w.probePrompt, w.budgetGrid = fresh, grid
 		var why string
-		if a, why = d.reduceEngine(w); why != "" {
+		if a, why = d.reduce(w); why != "" {
 			return why
 		}
 		grid = w.budgetGrid // the engine's prefill rule, read once for the replay's prompts

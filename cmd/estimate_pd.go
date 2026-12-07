@@ -173,6 +173,14 @@ func (h pairHandoff) seconds(rate float64, shared bool) float64 {
 	return h.alone / math.Max(1-rho, 0.05)
 }
 
+// reduce is the reduced form's answer for the deployment: the pair form for a disaggregated pair, else one engine's.
+func (d deployFacts) reduce(w *reducedWorkload) (*reducedAnswer, string) {
+	if d.isPair() {
+		return d.reducePair(w)
+	}
+	return d.reduceEngine(w)
+}
+
 // estimatePD answers a disaggregated pair by the pair form and writes the Result, or returns why
 // the pair form does not answer it.
 func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) string {
