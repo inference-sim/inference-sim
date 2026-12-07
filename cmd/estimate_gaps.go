@@ -34,6 +34,7 @@ var estimateOpenGaps = []estimateOpenGap{
 	{"request priorities", "priorities"},
 	{"a horizon that ends the run", "horizon"},
 	{"requests that approach the", "deadline"},
+	{"an open loop too short to reach its steady state", "open-loop-transient"},
 }
 
 // openGapOf names the open gap whose cause why gives, or "" when why is no open gap's.

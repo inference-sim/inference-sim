@@ -9,8 +9,11 @@ package cmd
 //     run's within the reduced form's registered bounds;
 //   - where run refuses, estimate refuses with the same cause.
 //
-// The only exception is an open gap (estimate_gaps.go), which the test names and reports in its log and
-// never skips silently; a gap that closes, or a case that falls into a gap not registered for it, fails.
+// The only exception is an open gap (estimate_gaps.go): a regime with no reduced form yet, which estimate names
+// rather than answer wrongly. The test registers the gap each case falls into and reports it in its log, never
+// skipping it silently; a gap that closes, or a case that falls into a gap not registered for it, fails. There are
+// no parity gaps: a reduced answer outside the bounds fails. Every preset here is one engine instance; the router
+// and autoscaler gaps concern only multi-instance deployments, which are out of this matrix's scope.
 // The matrix is keyed on the catalog's preset files, so a preset added to the catalog joins it.
 
 import (
@@ -63,31 +66,29 @@ var contractAgenticModels = []contractModel{
 // contractExpectedGaps are the open gaps each case falls into today, by case name; a case not listed must answer by a
 // reduced form. The list shrinks as gaps close, and is then empty.
 var contractExpectedGaps = map[string]string{
-	"multidoc/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8/open": "deadline",
-	"multidoc/sglang/deepseek-v3-h200-fp8-sglang-tp8/open": "deadline",
-}
-
-// contractParityGaps are the cases the reduced form answers outside its registered bounds today, each with the gap's
-// name: an open loop of the presets whose lengths spread widely, where the form's time per output token runs high
-// (open-loop-length-spread), and the constant-load agentic preset (agentic-constant-load). Their misses are logged by
-// name; a listed case that comes within the bounds fails, so the list only shrinks.
-var contractParityGaps = map[string]string{
-	"agentx-constant-load-uncapped/vllm/deepseek-v4.1-flash-h100-tp8-dspark5": "agentic-constant-load",
-}
-
-func init() {
-	for _, c := range []string{
-		"contentgen/sglang/deepseek-v3-h200-fp8-sglang-tp8", "contentgen/sglang/qwen3.5-397b-a17b-b200-fp8-sglang-tp4",
-		"contentgen/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8", "contentgen/vllm/gpt-oss-120b-h100-fp4-vllm-tp2",
-		"contentgen/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2", "multidoc/sglang/qwen3.5-397b-a17b-b200-fp8-sglang-tp4",
-		"multidoc/vllm/gpt-oss-120b-h100-fp4-vllm-tp2", "multidoc/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2",
-		"sharegpt/sglang/deepseek-v3-h200-fp8-sglang-tp8", "sharegpt/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8",
-		"sharegpt/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2", "summarization/sglang/deepseek-v3-h200-fp8-sglang-tp8",
-		"summarization/sglang/qwen3.5-397b-a17b-b200-fp8-sglang-tp4", "summarization/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8",
-		"summarization/vllm/gpt-oss-120b-h100-fp4-vllm-tp2", "summarization/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2",
-	} {
-		contractParityGaps[c+"/open"] = "open-loop-length-spread"
-	}
+	"agentx-constant-load-256k/vllm/deepseek-v4.1-flash-h100-tp8-dspark5":     "agentic",
+	"agentx-constant-load-uncapped/vllm/deepseek-v4.1-flash-h100-tp8-dspark5": "agentic",
+	"chatbot/sglang/deepseek-v3-h200-fp8-sglang-tp8/open":                     "open-loop-transient",
+	"chatbot/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8/open":                     "open-loop-transient",
+	"chatbot/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2/open":              "open-loop-transient",
+	"contentgen/sglang/deepseek-v3-h200-fp8-sglang-tp8/open":                  "open-loop-transient",
+	"contentgen/sglang/qwen3.5-397b-a17b-b200-fp8-sglang-tp4/open":            "open-loop-transient",
+	"contentgen/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8/open":                  "open-loop-transient",
+	"contentgen/vllm/gpt-oss-120b-h100-fp4-vllm-tp2/open":                     "open-loop-transient",
+	"contentgen/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2/open":           "open-loop-transient",
+	"multidoc/sglang/deepseek-v3-h200-fp8-sglang-tp8/open":                    "deadline",
+	"multidoc/sglang/qwen3.5-397b-a17b-b200-fp8-sglang-tp4/open":              "open-loop-transient",
+	"multidoc/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8/open":                    "deadline",
+	"multidoc/vllm/gpt-oss-120b-h100-fp4-vllm-tp2/open":                       "open-loop-transient",
+	"multidoc/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2/open":             "open-loop-transient",
+	"sharegpt/sglang/deepseek-v3-h200-fp8-sglang-tp8/open":                    "open-loop-transient",
+	"sharegpt/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8/open":                    "open-loop-transient",
+	"sharegpt/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2/open":             "open-loop-transient",
+	"summarization/sglang/deepseek-v3-h200-fp8-sglang-tp8/open":               "open-loop-transient",
+	"summarization/sglang/qwen3.5-397b-a17b-b200-fp8-sglang-tp4/open":         "open-loop-transient",
+	"summarization/vllm/deepseek-v4-pro-b200-fp4-vllm-tp8/open":               "open-loop-transient",
+	"summarization/vllm/gpt-oss-120b-h100-fp4-vllm-tp2/open":                  "open-loop-transient",
+	"summarization/vllm/llama-3.1-70b-instruct-b200-fp8-vllm-tp2/open":        "open-loop-transient",
 }
 
 // presetKind says how a catalog preset is invoked: a length shape (--workload), a client protocol (a workload
@@ -232,7 +233,8 @@ func TestEstimateAnswersWhatRunAnswersByTheReducedForm(t *testing.T) {
 			t.Errorf("%s: want the reduced form, got %+v", c.name, est.Evaluator)
 			continue
 		}
-		pgap, missed := contractParityGaps[c.name], 0
+		// No parity gap is registered: a wrong fast answer fails here. A regime the form cannot answer right names its cause
+		// (an open gap) instead of answering.
 		for _, id := range []string{"ttft_mean_ms", "tpot_mean_ms", "output_tok_s"} {
 			tol := contractBounds[id]
 			a, okA := run.Metrics[id]
@@ -241,19 +243,9 @@ func TestEstimateAnswersWhatRunAnswersByTheReducedForm(t *testing.T) {
 				t.Errorf("%s: %s is not stated by both (%s %v, estimate %v)", c.name, id, c.verb, okA, okB)
 				continue
 			}
-			if math.Abs(b.Value/a.Value-1) <= tol {
-				continue
+			if math.Abs(b.Value/a.Value-1) > tol {
+				t.Errorf("%s: %s is %.4g by estimate and %.4g by %s (more than %.0f percent apart)", c.name, id, b.Value, a.Value, c.verb, 100*tol)
 			}
-			missed++
-			msg := fmt.Sprintf("%s: %s is %.4g by estimate and %.4g by %s (more than %.0f percent apart)", c.name, id, b.Value, a.Value, c.verb, 100*tol)
-			if pgap != "" {
-				gaps = append(gaps, msg+" [parity gap "+pgap+"]")
-			} else {
-				t.Error(msg)
-			}
-		}
-		if pgap != "" && missed == 0 {
-			t.Errorf("%s: the parity gap %s is registered for this case, but every figure is within the bounds: remove it", c.name, pgap)
 		}
 	}
 	for _, g := range gaps {

@@ -28,7 +28,7 @@ func TestEstimateAnswersADisaggregatedPairByThePairForm(t *testing.T) {
 		args []string
 	}{
 		{"vllm 3P1D, 16 clients", pdArgs("../examplescenarios", "glm-5-h200-3p1d-ib.yaml", 3, 1, "2048", "256", "--concurrency", "16", "--num-requests", "200")},
-		{"vllm 3P1D, 4 requests/s", pdArgs("../examplescenarios", "glm-5-h200-3p1d-ib.yaml", 3, 1, "2048", "256", "--rate", "4", "--num-requests", "200")},
+		{"vllm 3P1D, 4 requests/s", pdArgs("../examplescenarios", "glm-5-h200-3p1d-ib.yaml", 3, 1, "2048", "256", "--rate", "4", "--num-requests", "400")},
 		{"sglang 8P8D, 16 clients", pdArgs("../testdata/bytegate/scenarios", "sglang-llama-pd.yaml", 8, 8, "2048", "256", "--concurrency", "16", "--num-requests", "160")},
 	} {
 		est, run := legResult(t, "estimate", tc.args), legResult(t, "run", tc.args)
