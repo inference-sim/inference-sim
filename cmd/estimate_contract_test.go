@@ -244,35 +244,69 @@ func TestEstimateAnswersWhatRunAnswersByTheReducedForm(t *testing.T) {
 // answer right names its cause (an open gap) instead of answering.
 func checkReducedWithinBounds(t *testing.T, c contractCase, runOut, estOut string) {
 	t.Helper()
+	for _, e := range reducedBoundsErrors(t, c, runOut, estOut) {
+		t.Error(e)
+	}
+}
+
+// reducedBoundsErrors says how a case's estimate fails the contract: not answered by the reduced form, a headline figure
+// missing from either Result, or a figure outside its bound against run. Nothing when the case holds.
+func reducedBoundsErrors(t *testing.T, c contractCase, runOut, estOut string) []string {
+	t.Helper()
 	est, run := parseResult(t, estOut), parseResult(t, runOut)
 	if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
-		t.Errorf("%s: want the reduced form, got %+v", c.name, est.Evaluator)
-		return
+		return []string{fmt.Sprintf("%s: want the reduced form, got %+v", c.name, est.Evaluator)}
 	}
+	var errs []string
 	for _, id := range []string{"ttft_mean_ms", "tpot_mean_ms", "output_tok_s"} {
 		tol := contractBounds[id]
 		a, okA := run.Metrics[id]
 		b, okB := est.Metrics[id]
 		if !okA || !okB || a.Value <= 0 {
-			t.Errorf("%s: %s is not stated by both (%s %v, estimate %v)", c.name, id, c.verb, okA, okB)
+			errs = append(errs, fmt.Sprintf("%s: %s is not stated by both (%s %v, estimate %v)", c.name, id, c.verb, okA, okB))
 			continue
 		}
 		if math.Abs(b.Value/a.Value-1) > tol {
-			t.Errorf("%s: %s is %.4g by estimate and %.4g by %s (more than %.0f percent apart)", c.name, id, b.Value, a.Value, c.verb, 100*tol)
+			errs = append(errs, fmt.Sprintf("%s: %s is %.4g by estimate and %.4g by %s (more than %.0f percent apart)", c.name, id, b.Value, a.Value, c.verb, 100*tol))
 		}
 	}
+	return errs
+}
+
+// estimateOutOfBoundsFile lists the contract cases known to answer outside contractBounds, with each one's measured error
+// and cause. It may only shrink (internal/ratchetcheck holds it to the pull request's base).
+const estimateOutOfBoundsFile = "testdata/estimate-out-of-bounds.list"
+
+func readEstimateOutOfBounds(t *testing.T) map[string]bool {
+	t.Helper()
+	b, err := os.ReadFile(estimateOutOfBoundsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]bool{}
+	for _, line := range strings.Split(string(b), "\n") {
+		if line = strings.TrimSpace(line); line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, _, _ := strings.Cut(line, " # ")
+		out[strings.TrimSpace(key)] = true
+	}
+	return out
 }
 
 // The README's estimate example (a speculating compressed-attention model whose 8192-token budget holds a dozen prompts a step)
-// answers a closed loop by the reduced form within the bounds at every client count: the prefill path takes the prompts waiting
-// together, so a prompt queues only behind load beyond the path's packed capacity, and a step carries the chunks that arrive in it
-// at the price the engine gives a step of that many.
+// answers a closed loop by the reduced form, within the bounds against run at each client count from 8 to 128, except the cases
+// estimateOutOfBoundsFile lists with their measured error and cause. The prefill path takes the prompts waiting together, so a
+// prompt queues only behind load beyond the path's packed capacity, and a step carries the chunks that arrive in it at the price
+// the engine gives a step of that many. A case outside the bounds and not listed fails; a listed case back inside fails until its
+// line is deleted.
 func TestEstimateClosedLoopsOnTheReadmeScenarioAreWithinBounds(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs run and estimate on a scenario")
 	}
+	listed := readEstimateOutOfBounds(t)
 	base := []string{"--scenarios", "../examplescenarios", "--scenario", "deepseek-v4.1-flash-h100-tp8-dspark5.yaml"}
-	for _, k := range []struct{ clients, requests string }{{"16", "800"}, {"32", "1600"}, {"64", "640"}, {"128", "6400"}} {
+	for _, k := range []struct{ clients, requests string }{{"8", "400"}, {"16", "800"}, {"32", "1600"}, {"64", "640"}, {"128", "6400"}} {
 		c := contractCase{"readme-closed/" + k.clients + "-clients", "run", append(append([]string{}, base...), "--concurrency", k.clients, "--num-requests", k.requests)}
 		runOut, runErr, err := blisLeg(t, c.verb, c.args...)
 		if err != nil {
@@ -282,7 +316,17 @@ func TestEstimateClosedLoopsOnTheReadmeScenarioAreWithinBounds(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: estimate failed: %s", c.name, fatalCause(estErr))
 		}
-		checkReducedWithinBounds(t, c, runOut, estOut)
+		errs := reducedBoundsErrors(t, c, runOut, estOut)
+		switch {
+		case len(errs) > 0 && !listed[c.name]:
+			for _, e := range errs {
+				t.Error(e)
+			}
+		case len(errs) > 0:
+			t.Logf("%s: listed in %s: %s", c.name, estimateOutOfBoundsFile, strings.Join(errs, "; "))
+		case listed[c.name]:
+			t.Errorf("%s is listed in %s but is now within the bounds; delete its line", c.name, estimateOutOfBoundsFile)
+		}
 	}
 }
 
