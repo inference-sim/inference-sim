@@ -68,6 +68,13 @@ var decoderTPByArch = map[string]map[string]plan.TPLayout{
 		"GEMM/eagle3_lm_head":           "column",
 		"GEMM/lm_head":                  "column",
 	},
+	// Nemotron-H (models/nemotron_h.py@c4af57ff): the Mamba2 mixer's in_proj is column-parallel
+	// (MergedColumnParallelLinear or ColumnParallelLinear, layers/attention/mamba/mamba.py:283-315) and
+	// the shared expert's up_proj is a ColumnParallelLinear (NemotronHMLP, nemotron_h.py:126-133).
+	"NemotronHForCausalLM": {
+		"GEMM/recurrent_in_proj": "column",
+		"GEMM/shared_up":         "column",
+	},
 	"DeepseekV4ForCausalLM": {
 		"Elementwise/compressor_compress":             "replicated",
 		"Elementwise/compressor_compress_store":       "replicated",
@@ -208,6 +215,13 @@ var collectiveEmitByArch = map[string]map[string]emitCondition{
 	// than one rank, and the cost model shards the table and sizes the reduction over it.
 	"GptOssForCausalLM": {
 		"embedding|false|true|AllReduce|embed_out": "tensor_parallel",
+	},
+	// Nemotron-H's Mamba2 mixer builds its out_proj with reduce_results=False (NemotronHMambaDecoderLayer,
+	// models/nemotron_h.py:624-650@c4af57ff; RowParallelLinear, layers/attention/mamba/mamba.py:424-434): its
+	// partial sums are all-reduced over the tensor-parallel group after the mixer, in a layer without routed
+	// experts of a model with them.
+	"NemotronHForCausalLM": {
+		"layer|false|true|AllReduce|mixer_out": "tensor_parallel",
 	},
 	"DeepseekV4ForCausalLM": {
 		"embedding|false|true|AllReduce|embed_out":                   "tensor_parallel",

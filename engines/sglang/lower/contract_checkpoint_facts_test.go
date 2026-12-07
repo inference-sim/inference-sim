@@ -414,6 +414,12 @@ func TestContract_ChangingOnlyTheQuantizationChangesTheFactsOrIsRefused(t *testi
 				// changing the quantization.
 				continue
 			}
+			if orig.method == "modelopt_mixed" && v.method == "modelopt" && v.dtype == orig.dtype {
+				// A ModelOpt block over nodes stored in both NVFP4 and FP8 is MIXED_PRECISION whichever of
+				// the two names it states: _parse_modelopt_quant_config reads both as modelopt_mixed
+				// (configs/model_config.py:2126-2135@c4af57ff), so the quantization has not changed.
+				continue
+			}
 			h := catalogGraph(t, name)
 			h.Global.WeightDType, h.Global.QuantMethod, h.Global.WeightScale = v.dtype, v.method, v.scale
 			got, err := ModelFactsOf(h)
