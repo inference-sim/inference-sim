@@ -19,8 +19,8 @@ import (
 // and fails if it differs (ci.yml, oracle-tier2), so these tests compare the port with the release
 // and not with a copy of it.
 type oracleFile struct {
-	Commit    string   `json:"commit"`
-	Breakable []string `json:"breakable"`
+	Commit    string        `json:"commit"`
+	Breakable []string      `json:"breakable"`
 	Capture   []captureCase `json:"capture"`
 	DecodeLen []struct {
 		Spec       *int   `json:"spec"`
