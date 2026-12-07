@@ -494,3 +494,23 @@ func TestALoopThatNeverDecodesIsPricedByItsChunkSteps(t *testing.T) {
 		}
 	}
 }
+
+// The decode-only step the queue form states is the pricer's price of a decode step at the decode batch it states, at any number of
+// clients. A pricer that depends on the batch (one decode request costs more than none) makes a wrong price show: a 1 percent
+// error in the stated step is a 1 percent error against the pricer, the one cost owner.
+func TestTheStatedDecodeStepIsThePricersPriceAtTheStatedBatch(t *testing.T) {
+	p := linearPricer{0.004, 2e-4, 1e-6}
+	for _, c := range []float64{1, 16, 64, 256} {
+		l := baseLoad()
+		l.Clients, l.Requests, l.PreEngine, l.PromptSD, l.OutputSD = c, 10*c, 0.05, 200, 300 // spread lengths: the queue form answers
+		r, err := Solve(l, p, Summary{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := r.State.M
+		want := p.Seconds(StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * (l.PromptMean + l.Cached + l.OutputMean/2)})
+		if got := r.DecodeStep; math.Abs(got/want-1) > 1e-6 {
+			t.Errorf("%g clients: the decode step is %g s, the pricer's price at the stated batch %.3f is %g s", c, got, m, want)
+		}
+	}
+}

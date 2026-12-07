@@ -152,3 +152,33 @@ func oneClientTrace(t *testing.T) (header, data string) {
 	}
 	return header, data
 }
+
+// Test 14 at closed loops of several sizes. At one client the reduced form answers by its cohort form, which prices a step on its
+// own; from a loop of 16 clients the queue form answers, and states the decode-only step it prices at the batch it solves. In a
+// loop of identical requests with a prompt of 16 tokens and 1024 output tokens, nearly every step is a decode of every client,
+// so run's mean decode-only step is the price of that batch: estimate's decode step agrees with it to well under 1 percent (0.6
+// at most in the loops below), and a 1 percent error in the queue form's decode price is the margin the bound leaves.
+func TestOneCostOwner_EstimatePricesTheDecodeStepAtSeveralConcurrencies(t *testing.T) {
+	if testing.Short() {
+		t.Skip("each loop runs run and estimate")
+	}
+	for _, c := range []int{1, 16, 64} {
+		t.Run(fmt.Sprintf("%d clients", c), func(t *testing.T) {
+			args := []string{"--scenario", estDenseScenario, "--concurrency", fmt.Sprint(c), "--num-requests", fmt.Sprint(4 * c),
+				"--prompt-tokens=16", "--prompt-tokens-stdev=0", "--prompt-tokens-min=16", "--prompt-tokens-max=16",
+				"--output-tokens=1024", "--output-tokens-stdev=0", "--output-tokens-min=1024", "--output-tokens-max=1024"}
+			_, bDec := stepPrices(t, legResult(t, "run", args))
+			est := legResult(t, "estimate", args)
+			if ev := est.Evaluator; ev == nil || ev.Form != result.FormReduced {
+				t.Fatalf("estimate answers by %+v, not by the reduced form", ev)
+			}
+			_, eDec := stepPrices(t, est)
+			if bDec <= 0 || eDec <= 0 {
+				t.Fatalf("a decode step price is absent: run %.6g ms, estimate %.6g ms", bDec, eDec)
+			}
+			if d := math.Abs(eDec/bDec - 1); d > 0.01 {
+				t.Errorf("the decode step costs %.6g ms in run and %.6g ms in estimate (%.2f percent apart; at most 1)", bDec, eDec, 100*d)
+			}
+		})
+	}
+}
