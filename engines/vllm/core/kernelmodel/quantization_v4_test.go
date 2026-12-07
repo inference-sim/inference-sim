@@ -12,7 +12,7 @@ import (
 )
 
 // quantizationOracle is the deepseek-v4-pro entry of core/quantization/resolved.json: what vLLM's own ModelConfig
-// (vllm/config/model.py:1370-1412@5df63a72, DeepseekV4FP8Config.override_quantization_method at
+// (vllm/config/model.py:1491-1553@3b3ffc97, DeepseekV4FP8Config.override_quantization_method at
 // vllm/models/deepseek_v4/quant_config.py:174-191@3b3ffc97) resolves `quantization` to on the
 // catalog's deepseek-v4-pro checkpoint, for each value a deployment could state.
 type quantizationOracle struct {
@@ -42,8 +42,8 @@ func loadQuantizationOracle(t *testing.T) quantizationOracle {
 		t.Fatal(err)
 	}
 	o, ok := doc.Checkpoints["deepseek-v4-pro"]
-	if !ok || doc.Commit != "4ba787ec9959e566d3b587a796dff07673324da5" {
-		t.Fatalf("the oracle file has no deepseek-v4-pro entry at 5df63a72 (vllm %s)", doc.Commit)
+	if !ok || doc.Commit != "3b3ffc977c2acdaebfd3b02ac61ad88584266408" {
+		t.Fatalf("the oracle file has no deepseek-v4-pro entry at 3b3ffc97 (vllm %s)", doc.Commit)
 	}
 	o.Commit, o.Model = doc.Commit, "deepseek-v4-pro"
 	return o
