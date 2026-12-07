@@ -1,3 +1,5 @@
+// Original to blis-vllm.
+
 package sched
 
 // CacheReplay drives a fresh scheduler's own KV cache manager (prefix lookup, the block pool, every
