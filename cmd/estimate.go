@@ -23,11 +23,13 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -51,8 +53,7 @@ var estimateCmd = &cobra.Command{
 		// The start-up allocates a few tens of megabytes once and the reduced form little more, so the
 		// collector does nothing useful there: it stays off, under a memory limit, until the timed
 		// form's event loop starts (restoreGC).
-		debug.SetGCPercent(-1)
-		debug.SetMemoryLimit(768 << 20)
+		startGC()
 		// The kind of source the options name picks the start-up that builds it; a source that
 		// names none, or two, or a kind estimate does not take, goes to the generated start-up,
 		// whose one resolver refuses it with the cause every command gives (SIM-24).
@@ -1236,11 +1237,47 @@ func interpolate(xs, ys []float64, x float64) float64 {
 	return ys[i-1] + f*(ys[i]-ys[i-1])
 }
 
-// restoreGC puts the collector back as the process had it: a command that runs the event loop over
-// many requests (the timed form) allocates for as long as it runs.
+// The collector's settings as the process had them before startGC, which restoreGC puts back (a GC percent of 100 and no
+// memory limit unless the environment's GOGC or GOMEMLIMIT say otherwise).
+var priorGCPercent, priorMemoryLimit = 100, int64(math.MaxInt64)
+
+// gcHeld says startGC's settings are in force and restoreGC has not put the prior ones back.
+var gcHeld atomic.Bool
+
+// startGC keeps the collector off for the reduced form's start-up, which allocates a few tens of megabytes. The 768 MiB was
+// chosen in the start-up change (commit 1bd96adf5) from a sample, not derived: over the 251 reduced points of that sample the
+// median resident size was 181 MiB and the largest 778 MiB with the collector on. No design section or measurement fixes 768
+// beyond that sample.
+//
+// The limit only starts the first collection; it is not a policy to live under. A path whose live heap passes it (the engine's
+// twin run over a trace of tens of thousands of requests holds more than a gigabyte) would otherwise run with the collector
+// always on, each cycle tracing a heap that stays above the limit, at the runtime's cap of half the CPU: an InferenceX replay
+// point took more than 34 minutes at 19 GB where the same point took 209 s with the default policy. So a sentinel object whose
+// finalizer runs at the first collection puts the process's own settings back (restoreGC): the collector is off only while the
+// heap is small, and never thrashes.
+func startGC() {
+	gcHeld.Store(true)
+	priorGCPercent = debug.SetGCPercent(-1)
+	priorMemoryLimit = debug.SetMemoryLimit(768 << 20)
+	armGCSentinel()
+}
+
+// gcSentinel is an object of a size class the allocator does not batch with others, so its finalizer runs when a collection
+// first finds it unreachable.
+type gcSentinel struct{ pad [64]byte }
+
+func armGCSentinel() {
+	runtime.SetFinalizer(&gcSentinel{}, func(*gcSentinel) { restoreGC() })
+}
+
+// restoreGC puts the collector back as startGC found it: a command that runs the event loop over many requests (the timed
+// form) allocates for as long as it runs, under the settings GOGC and GOMEMLIMIT gave the process.
 func restoreGC() {
-	debug.SetGCPercent(100)
-	debug.SetMemoryLimit(math.MaxInt64)
+	if !gcHeld.CompareAndSwap(true, false) { // once per startGC: the sentinel and the timed form's start both ask
+		return
+	}
+	debug.SetGCPercent(priorGCPercent)
+	debug.SetMemoryLimit(priorMemoryLimit)
 }
 
 // ablationNote names the parts of the design a research switch removed, for the Result's evaluator

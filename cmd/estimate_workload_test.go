@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 )
@@ -120,5 +123,46 @@ func TestEstimateAnswersARampedUpSessionLoop(t *testing.T) {
 	wantReducedNear(t, "ramped sessions", est, rep, map[string]float64{"output_tok_s": 0.10, "tpot_mean_ms": 0.20})
 	if st := est.Evaluator.Statistics; st["clients"] != 8 || st["requests"] != 160 {
 		t.Errorf("a client per session and a request per round: %v", st)
+	}
+}
+
+// The collector settings the process had before estimate's start-up are the ones restored after it.
+func TestRestoreGCPutsBackWhatTheProcessHad(t *testing.T) {
+	prevPct := debug.SetGCPercent(50)
+	prevLimit := debug.SetMemoryLimit(3 << 30)
+	defer func() { debug.SetGCPercent(prevPct); debug.SetMemoryLimit(prevLimit) }()
+	startGC()
+	if got := debug.SetMemoryLimit(-1); got != 768<<20 {
+		t.Errorf("start-up limit %d, want 768 MiB", got)
+	}
+	restoreGC()
+	if got := debug.SetGCPercent(50); got != 50 {
+		t.Errorf("GC percent %d after restore, want the 50 the process had", got)
+	}
+	if got := debug.SetMemoryLimit(-1); got != 3<<30 {
+		t.Errorf("memory limit %d after restore, want the 3 GiB the process had", got)
+	}
+}
+
+// The collector is off only while the heap is small: the first collection (which the memory limit starts) puts the process's own
+// settings back. Left under the limit with the collector off, a run whose live heap passes 768 MiB collects continuously (an
+// InferenceX trace replay took more than 34 minutes where the default policy took 209 s).
+func TestTheFirstCollectionEndsTheStartUpPolicy(t *testing.T) {
+	prevPct := debug.SetGCPercent(50)
+	prevLimit := debug.SetMemoryLimit(math.MaxInt64)
+	defer func() { debug.SetGCPercent(prevPct); debug.SetMemoryLimit(prevLimit) }()
+	startGC()
+	if got := debug.SetGCPercent(-1); got != -1 {
+		t.Fatalf("start-up left GC percent %d, want it off", got)
+	}
+	for i := 0; i < 5; i++ {
+		runtime.GC() // a collection runs the sentinel's finalizer
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := debug.SetGCPercent(50); got != 50 {
+		t.Errorf("GC percent %d after a collection, want the 50 the process had", got)
+	}
+	if got := debug.SetMemoryLimit(-1); got != math.MaxInt64 {
+		t.Errorf("memory limit %d after a collection, want none", got)
 	}
 }
