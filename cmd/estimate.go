@@ -818,9 +818,18 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, estimateC
 	ld.Budget = func(m float64) float64 { return interpolate(grid, tok, m) }
 	// What a lone prompt takes of a step: below the budget when the engine cuts each prompt to a chunk of its own
 	// (a data-parallel group's rank), which a budget shared by many prompts does not show.
-	if one, perr := rule.PrefillTokens(0, []int{int(math.Round(w.promptMean))}); perr != nil {
+	// A closed loop asks about the rounded mean, so a lone prompt that takes all of it (514 of a mean of 514.2) is no cut. An open
+	// loop keeps the comparison with the unrounded mean: its answers against run are measured with it, and changing it moves them
+	// (a separate change, with its own measurement).
+	one, perr := rule.PrefillTokens(0, []int{int(math.Round(w.promptMean))})
+	if perr != nil {
 		return nil, causeOf(gapPrefillRuleUnread, "an engine whose prefill rule cannot be read: "+perr.Error())
-	} else if float64(one) < math.Min(tok[0], w.promptMean) {
+	}
+	asked := math.Round(w.promptMean)
+	if w.open != nil {
+		asked = w.promptMean
+	}
+	if float64(one) < math.Min(tok[0], asked) {
 		ld.MaxChunk = float64(one)
 	}
 	ld.NoMix = !mixes
@@ -888,6 +897,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, estimateC
 			}
 		}
 	} else {
+		ld.PromptLaw = promptLengths(w, ld)
 		res, err = estimate.Solve(ld, pricer, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: given})
 	}
 	if err != nil {
@@ -916,7 +926,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, estimateC
 		if !cachingOn { // the engine keeps no prompt: each copy prefills the whole request
 			wl.PromptMean = float64(max(wp.prompt, 1))
 		}
-		wl.Lockstep = false
+		wl.Lockstep, wl.PromptLaw = false, nil
 		wr, err := estimate.Solve(wl, p, estimate.Summary{})
 		if err != nil {
 			return nil, causeOf(gapLoadRefused, "a warm-up phase the reduced form refuses: "+err.Error())
@@ -952,7 +962,7 @@ func (d deployFacts) repeatPasses(a *reducedAnswer, w *reducedWorkload, ld estim
 			if !cachingOn {
 				wl.PromptMean = float64(max(w.warm.prompt, 1))
 			}
-			wl.Lockstep, wl.Identical = false, false
+			wl.Lockstep, wl.Identical, wl.PromptLaw = false, false, nil
 			wr, err := estimate.Solve(wl, p, estimate.Summary{})
 			if err != nil {
 				return causeOf(gapLoadRefused, "a warm-up phase the reduced form refuses: "+err.Error())
@@ -962,6 +972,7 @@ func (d deployFacts) repeatPasses(a *reducedAnswer, w *reducedWorkload, ld estim
 		pl := ld
 		if hit > 0 {
 			pl.Cached, pl.PromptMean = hit, math.Max(w.promptMean-hit, 1)
+			pl.PromptLaw = nil // the prompts less the hit are no longer the law's lengths
 		}
 		r, err := estimate.Solve(pl, p, estimate.Summary{Running: sum.Running, PreemptionsPer: sum.PreemptionsPer, Given: !ablationsOfEnv().noSummary})
 		if err != nil {
@@ -1038,6 +1049,35 @@ func transientShare(w *reducedWorkload, res estimate.Result, l estimate.Load) fl
 	}
 	e2e := res.TTFTMean + (w.outMean-1)*res.TPOTMean + l.CompletionHost
 	return w.open.rate * e2e / float64(w.requests)
+}
+
+// promptLengths are the prompt law's equally likely lengths the closed form prices over (at most 16 of its quantiles, as the
+// open loop's arrival side states them), scaled to the load's mean so that the counts built on the mean stay the same; nil
+// where the prompts have one length (the mean is then the law) or the load's prompts are not the law's (a decode node's held
+// prompt).
+func promptLengths(w *reducedWorkload, ld estimate.Load) []float64 {
+	q := w.promptQ
+	if w.remotePrompt || ld.PromptMean != w.promptMean || len(q) < 2 {
+		return nil
+	}
+	stride := max(len(q)/16, 1)
+	var lens []float64
+	sum := 0.0
+	for i := stride / 2; i < len(q); i += stride {
+		lens = append(lens, float64(max(q[i], 1)))
+		sum += lens[len(lens)-1]
+	}
+	if len(lens) < 2 || !(sum > 0) {
+		return nil
+	}
+	scale := ld.PromptMean * float64(len(lens)) / sum
+	if slices.Min(lens) == slices.Max(lens) {
+		return nil
+	}
+	for i := range lens {
+		lens[i] = math.Max(float64(lens[i]*scale), 1)
+	}
+	return lens
 }
 
 // outputLengths are the output law's equally likely lengths the trajectory form assigns (at most 16 quantiles).
