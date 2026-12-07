@@ -4,7 +4,7 @@
 // sync_cudagraph_and_dp_padding (:44-210) and dispatch_cg_and_sync_dp (:213-325). Also
 // vllm/v1/worker/gpu/model_runner.py (gather_batch_req_state, :1270-1355; _dummy_run, :815-905),
 // vllm/v1/worker/utils.py (get_uniform_decode_token_count, :967-975),
-// vllm/v1/attention/backend.py (max_decode_query_len, :569-586) and
+// vllm/v1/attention/backend.py (max_decode_query_len, :597-615) and
 // vllm/v1/worker/gpu/spec_decode/dflash/speculator.py (_num_graph_context_tokens, :315-317, and the
 // context store, :470-491).
 
@@ -157,19 +157,27 @@ func GraphContextTokens(steps, maxNumTokens, reqs int) int {
 	return min(reqs*(steps+1), maxNumTokens)
 }
 
-// MaxDecodeQueryLen is max_decode_query_len (vllm/v1/attention/backend.py:572-589@4ba787ec): the
+// MaxDecodeQueryLen is max_decode_query_len (vllm/v1/attention/backend.py:597-615@3b3ffc97): the
 // widest request a spec-as-decode attention builder treats as a decode, and so the threshold
-// above which a request launches the prefill kernels. It is 1 + num_speculative_tokens, and
-// model runner V1's parallel drafter appends that many mask slots again.
-func MaxDecodeQueryLen(specTokens *int, parallelDrafting, v2Runner bool) int {
+// above which a request launches the prefill kernels. It is 1 + num_speculative_tokens plus the
+// speculator's max_num_new_slots_for_drafting (DraftingSlots).
+func MaxDecodeQueryLen(specTokens *int, draftingSlots int) int {
 	if specTokens == nil {
 		return 1
 	}
-	q := 1 + *specTokens
-	if parallelDrafting && !v2Runner {
-		q += *specTokens
+	return 1 + *specTokens + draftingSlots
+}
+
+// DraftingSlots is SpeculativeConfig.max_num_new_slots_for_drafting
+// (vllm/config/speculative.py:2110-2119@3b3ffc97): the speculator config's, 1 for the standalone
+// autoregressive draft model, method draft_model (spec_decode/standalone_ar/config.py:24-27@3b3ffc97;
+// speculator_config.py:370), whose input retains one unsliced token, and 0 for every other
+// speculator (speculator_config.py:166-169@3b3ffc97).
+func DraftingSlots(method string) int {
+	if method == "draft_model" {
+		return 1
 	}
-	return q
+	return 0
 }
 
 // DrafterInput describes a parallel-block drafter's step (DFlash).

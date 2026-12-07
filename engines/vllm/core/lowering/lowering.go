@@ -290,6 +290,12 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 
 	// The served weight format.
 	quantization := eng.Quantization
+	if eng.OnlineMoE() != "" {
+		// Online quantization of the routed experts only: the linear layers are served as stored
+		// (quantization_config states no linear spec), and the experts' format is the plan's MoE
+		// (ergoServedExperts).
+		quantization = ""
+	}
 	if deepseekV4Family(g) && g.Global.WeightDType == model.DTypeFP8 && quantization != "" {
 		if quantization != "deepseek_v4_fp8" {
 			override("quantization", quantization, "deepseek_v4_fp8",
@@ -320,6 +326,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		return nil, err
 	}
 	p.Cache.ElementBytes = cacheDTypeBytes(eng.CacheDType, served)
+	p.Cache.SlidingWindowElementBytes = skippedSlidingWindowBytes(eng, served)
 	record := in.Rules.ResolveCacheDType(arch, c.family, lay.TP, eng.CacheDType)
 	if stated := eng.CacheDType; stated != "" && record != stated {
 		override("cache_dtype", stated, record, "the attention backend of "+arch+
@@ -577,7 +584,8 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 				"the cudagraph capture ceiling and the MLA context-gather chunk")
 	}
 	p.Batch.Requests = seqs
-	batchedDPMoE := (backend == "deepep_low_latency" || backend == "nixl_ep" || backend == "alltoall_batched") &&
+	// use_batched_dp_moe (vllm/config/parallel.py:1020-1032@3b3ffc97; 944ec109da adds mooncake_ep).
+	batchedDPMoE := (backend == "deepep_low_latency" || backend == "nixl_ep" || backend == "mooncake_ep" || backend == "alltoall_batched") &&
 		pl.EnableExpertParallel && lay.DP > 1
 	defaultBatched := defaultMaxNumBatchedTokens(c.chip)
 	if batchedDPMoE {
@@ -676,7 +684,17 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if lay.ModelSequenceParallel {
 		p.TokenShardedRoles = tokenShardedRoles(arch)
 	}
-	if r, why := routingMode(g, &c, eng.MoEBackend); r != plan.RoutingNotStated || why != "" {
+	if err := ergoTerms(g, in.Draft, deploymentParallel{TP: pl.TP}, eng.MaxNumSeqs, eng, note); err != nil {
+		return nil, err
+	}
+	r, why := routingMode(g, &c, eng.MoEBackend)
+	if er, ewhy, ok, err := ergoMoE(g, &c, eng); err != nil {
+		return nil, err
+	} else if ok {
+		r, why = er, ewhy
+		p.MoE.ServedExperts = ergoServedExperts(eng.OnlineMoE())
+	}
+	if r != plan.RoutingNotStated || why != "" {
 		p.MoE.Routing = r
 		if why != "" {
 			note("moe_routing", string(r), why)

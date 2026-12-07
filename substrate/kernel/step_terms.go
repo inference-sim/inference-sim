@@ -309,8 +309,8 @@ func (k *Kernel) expertPadding(l *price.PlannedLayer) float64 {
 	switch l.RoutedFormat.DType {
 	case model.DTypeMXFP4:
 		// The experts' reduction width, the hidden size or a latent one, from the work the plan
-		// states for one gated expert: 2 FLOPs x 3 matrices x inner x hidden.
-		hidden := l.ExpertFLOPsPerTokenPerExpert / (6 * float64(l.ExpertInner))
+		// states for one expert: 2 FLOPs x its matrices (3 gated, 2 ungated) x inner x hidden.
+		hidden := l.ExpertFLOPsPerTokenPerExpert / (2 * float64(max(l.ExpertMatrices, 1)) * float64(l.ExpertInner))
 		if hidden <= 0 {
 			return 1
 		}

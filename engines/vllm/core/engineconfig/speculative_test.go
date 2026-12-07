@@ -31,6 +31,8 @@ func TestSpeculativeKnobs(t *testing.T) {
 		{"an unknown draft sample method", Speculative{DraftSampleMethod: "beam"}, "speculative_config.draft_sample_method"},
 		{"block rejection sampling", Speculative{RejectionSampleMethod: "block"}, ""},
 		{"an unknown rejection sample method", Speculative{RejectionSampleMethod: "strict"}, "speculative_config.rejection_sample_method"},
+		// vLLM 3b3ffc97 accepts fly (c1dc2e9cf9); its acceptance is not priced, so it is refused by name.
+		{"FLy rejection sampling", Speculative{RejectionSampleMethod: "fly"}, "speculative_config.rejection_sample_method"},
 		{"adaptive verification", Speculative{EnableAdaptiveVerification: ptrBool(true)}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {

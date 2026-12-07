@@ -259,7 +259,7 @@ func openWithMemoryUtilization(t *testing.T, line string) (*Model, error) {
 // and the KV budget is sized from the resolved value, so the kernel and Engine agree.
 func TestEngineResolvesAnUnstatedMemoryUtilization(t *testing.T) {
 	for _, c := range []struct{ release, source string }{
-		{upstream.Version, "vllm/config/cache.py:186,490-496@0fda86a3"},
+		{upstream.Version, "vllm/config/cache.py:186,494-500@3b3ffc97"},
 	} {
 		t.Run(c.release, func(t *testing.T) {
 			m, err := openWithMemoryUtilization(t, "")
@@ -814,7 +814,7 @@ func TestEngineResolvesAnUnstatedBlockSizeForGemma4(t *testing.T) {
 				if err != nil || e.BlockSize != 16 {
 					t.Fatalf("Engine: block_size %d (%v), want 16", e.BlockSize, err)
 				}
-				if src := m.EngineSources()["block_size"]; !strings.Contains(src, "interface.py:750-794@4ba787ec") || !strings.Contains(src, model) {
+				if src := m.EngineSources()["block_size"]; !strings.Contains(src, "interface.py:797-841@3b3ffc97") || !strings.Contains(src, model) {
 					t.Errorf("block_size source %q, want the rule with its citation and %s", src, model)
 				}
 				if got := m.Lowered().Plan.PageTokens; got != 16 {

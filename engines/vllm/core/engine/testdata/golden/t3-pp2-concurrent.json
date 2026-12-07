@@ -135,7 +135,7 @@
   }
  },
  "provenance": {
-  "blis_vllm_commit": "6d343ed039d4ffbe212a5d823745e623f16b0cd5",
+  "blis_vllm_commit": "b04c6dea6e02ed917c8bdf4df0aeb2dcf192c4ec",
   "engine": {
    "async_scheduling": false,
    "max_concurrent_batches": 2,
@@ -185,7 +185,7 @@
    "oracle/mocks.json": "6cfbdd50a5b51e07e514075ee12a897572475c2769ebdaac6ed3c8a99d076e7e",
    "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
    "oracle/run_enginecore.py": "a2ca4d1abf0988fa9834c05b28de543c941d5e083f2a791d8d4c7058e72a431d",
-   "oracle/run_scheduler.py": "258528dbe19346b92bee371784fcae5ddb96e86ce70b46f76e3638ff212d3dd0",
+   "oracle/run_scheduler.py": "911288871554a5eef56cee71a36d4179dfc3aa1018074f47a1304a3207623107",
    "oracle/scenarios-t3/t3-pp2-concurrent.json": "33c437c03a7bd6386137b4303d4148aaa9131f45d0ac8927168237404c123ba1"
   },
   "platform": "linux-x86_64",

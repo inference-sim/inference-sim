@@ -62,6 +62,18 @@
 # fitted per CPU or per engine: every entry lists both engines' CodeIDs and every CPU of its
 # parts, so the keying moved each value to its new key and changed none.
 # scripts/emit_host_overheads_scope.py derives both keys; do not edit them by hand.
+#
+# AT vLLM 3b3ffc977c2a (the pin after 0fda86a35419) every vLLM entry moved to the new CodeIDs with its value unchanged.
+# That is a transfer to new code, not a measurement of it (scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json).
+# The graphs path (83cd605daf97 -> 898e7d15b852) changed only in CUDAGraphWrapper.__call__, which now patches
+# empty_cache during capture; replay and launch run the same code. The host path (1226cbf6d263 -> c8c35a81ddb3) changed
+# in 7 of 14 functions: Scheduler.schedule and update_from_output add work every step (Mamba prefill checkpoints,
+# encoder-cache events, packed logprobs), _free_request, EngineCore.preprocess_add_request and
+# InputProcessor.process_inputs add feature-gated checks, and OutputProcessor.process_outputs and
+# RequestState.make_request_output carry cached-token counts. That is the risk the host entries carry: the points a
+# calibrated entry cites as "of this code identity" are points of 1226cbf6d263, and no point at c8c35a81ddb3 exists.
+# The refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (H); refit-engine-path-vllm is registered at the
+# new CodeIDs.
 kind: CoefficientSet
 name: cost-model-host-overheads
 
@@ -73,7 +85,7 @@ coefficients:
       method: calibrated
       fitted: true
       scope: {hardware: [b200, b300, h100, h200], host_cpu: [x86]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
+      code_ids: [c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       measures:
         time: device_and_host
         execution: eager
@@ -110,7 +122,7 @@ coefficients:
       method: transferred
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, l40s, rtx6000pro-server], host_cpu: [x86]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
+      code_ids: [c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       fit_range:
         - {dim: context_tokens, low: 0.0, high: 8192.0}
       transferred_from: "hardware=b200,b300,h100,h200"
@@ -134,7 +146,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [gb200-nvl72, gb300], host_cpu: [grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
+      code_ids: [c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       sources:
         - {kind: discussion, cite: "the value fitted on B200, B300, H100 and H200 (x86 hosts); no fit-role point of this code identity at concurrency 1 on a Grace host", role: primary}
       rationale: >
@@ -204,7 +216,7 @@ coefficients:
       method: not_charged
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a, c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       sources:
         - {kind: discussion, cite: "validator/testdata/anchors/v41_frontend_bench.json: a frontend microbenchmark of internal experiments (script sha256 338a7feffa10): median of 5 timings per step of json.loads of the chat request body, the serving engine's DeepSeek-V4.1 chat encoder at its pinned release (verbatim, thinking mode), HF tokenizers encode with the DeepSeek-V4.1 tokenizer.json @5254448, sha256 over pickled (parent, 64-token block); synthetic conversations of random vocabulary ids (seed 42)", role: primary}
       rationale: >
@@ -215,7 +227,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a, c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       sources:
         - kind: discussion
           cite: "BLIS trained-physics (removed; git 2dcf24014edd) queueing (alpha_1 = a per-input-token term in a fitted queueing form), used as an order-of-magnitude anchor only"
@@ -244,7 +256,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a, c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       sources:
         - {kind: discussion, cite: "validator/testdata/anchors/v41_frontend_bench.json: a frontend microbenchmark of internal experiments (script sha256 338a7feffa10): median of 5 timings per step of json.loads of the chat request body, the serving engine's DeepSeek-V4.1 chat encoder at its pinned release (verbatim, thinking mode), HF tokenizers encode with the DeepSeek-V4.1 tokenizer.json @5254448, sha256 over pickled (parent, 64-token block); synthetic conversations of random vocabulary ids (seed 42)", role: primary}
       rationale: >
@@ -255,7 +267,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [757622126525aeeb131756849d93298070ff3f0319c455ec8c5bb0f6b1cebbe8], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a, c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       ci95: [1.18, 1.44]
       sources:
         - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of MiniMaxAI/MiniMax-M2.5, transformers 5 and tokenizers; 1.12 us/token at 1,046 tokens and 1.44 at 8,366", role: primary}
@@ -282,7 +294,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [bb1f1626cf01448f1e3b6036d0a061ffc66c91d9046aada14ea23a5441b5ad6e], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a, c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       ci95: [1.18, 1.37]
       sources:
         - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of MiniMaxAI/MiniMax-M3, transformers 5 and tokenizers; 1.17 us/token at 1,046 tokens and 1.28 at 8,366", role: primary}
@@ -309,7 +321,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a, c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       ci95: [1.05, 1.3]
       sources:
         - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of openai/gpt-oss-120b, transformers 5 and tokenizers; 1.05 us/token at 1,044 tokens and 1.17 at 8,473", role: primary}
@@ -336,7 +348,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [b6c497a7469b33ced9c38afb1ad6e47f03f5e5dc05f15930799210ec050c5103], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a, c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       ci95: [0.51, 1.01]
       sources:
         - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenization_kimi.py tiktoken class of moonshotai/Kimi-K2.5 with its tiktoken.model, transformers 5 and tokenizers; 0.56 us/token at 1,037 tokens and 0.53 at 8,354", role: primary}
@@ -363,7 +375,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a, c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       sources:
         - {kind: discussion, cite: "crusoecloud/fastokens 7923de6c76753347d4090c444e22f6c95a15f01b README.md (blob e0bb3b7811029d8c7d7f97823ad179c87cc9a715): 'on average achieves a 10x+ faster tokenization compared to the tokenizers library'", role: primary}
         - {kind: discussion, cite: "vllm-project/vllm#47583 benchmark: DeepSeek-V3 tokenizer cold encode 35.66 ms at 32K, 160.40 ms at 128K tokens", role: supporting}
@@ -376,7 +388,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a, c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       sources:
         - kind: discussion
           cite: "BLIS trained-physics (removed; git 2dcf24014edd) output_token_processing = 45.907545 (fitted on H100 against a different step-time form), used as an order-of-magnitude anchor only"
@@ -401,7 +413,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a, c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       sources:
         - kind: discussion
           cite: "BLIS trained-physics (removed; git 2dcf24014edd) post_decode_fixed = 777.3455 (fitted on H100 against a different step-time form), used as an order-of-magnitude anchor only"
@@ -423,7 +435,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
+      code_ids: [898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       sources:
         - kind: vendor_doc
           cite: "CUDA kernel launch overhead is conventionally quoted at 5-10 us for an eager launch; no measurement of vLLM's per-layer launch count is published"
@@ -444,7 +456,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [h200], model: [deepseek-v4.1-flash], host_cpu: [x86]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
+      code_ids: [898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       sources:
         - {kind: discussion, cite: "an internal DeepSeek-V4.1-Flash H200 enforce-eager serving run's report (not redistributed), sha256 f250d35ee0fb; derived inputs in validator/testdata/anchors/v41_h200_enforce_eager_anchor.json: mean ITL c1-c64", role: primary}
         - {kind: discussion, cite: "validator/testdata/anchors/v41_kernel_eager_basis.json: the kernel's own device time and launch count for the anchor's step, blis-latency-kernel 07ed4245beb80e1597393a629adf9adbbb4bf55a", role: supporting}
@@ -458,7 +470,7 @@ coefficients:
       transfer_rule: "the value derived on the H200 nodes is carried unchanged to the other parts, on the assumption that their host CPU and CUDA driver dispatch an op and launch a kernel as fast as the H200 nodes behind the anchor"
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, l40s, rtx6000pro-server], model: [deepseek-v4.1-flash], host_cpu: [x86, grace]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
+      code_ids: [898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       sources:
         - {kind: discussion, cite: "an internal DeepSeek-V4.1-Flash H200 enforce-eager serving run's report (not redistributed), sha256 f250d35ee0fb; derived inputs in validator/testdata/anchors/v41_h200_enforce_eager_anchor.json: mean ITL c1-c64", role: primary}
         - {kind: discussion, cite: "validator/testdata/anchors/v41_kernel_eager_basis.json: the kernel's own device time and launch count for the anchor's step, blis-latency-kernel 07ed4245beb80e1597393a629adf9adbbb4bf55a", role: supporting}
@@ -470,7 +482,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
+      code_ids: [898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       sources:
         - kind: vendor_doc
           cite: "CUDA graph replay is conventionally quoted at 5-10 us for the whole graph; no vLLM-specific measurement is published"
@@ -489,7 +501,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [a100-80, a100-sxm, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
+      code_ids: [898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       ci95: [3.1, 3.3]
       sources:
         - {kind: discussion, cite: "Residual of two published Granite-5 capacity runs against this cost model: H200 8x TP=8 at 8257-token context (measured ITL 6.02 ms) and H100 8x TP=8 at 707-token context (measured ITL 6.13 ms), both at one concurrent request", role: primary}
@@ -545,7 +557,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [b200], host_cpu: [x86]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
+      code_ids: [898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       ci95: [2.2, 2.95]
       sources:
         - {kind: discussion, cite: "InferenceX concurrency 1-4 fit-role units on b200 (119 units, Kimi-K2.5, MiniMax-M2.5 and MiniMax-M3): the per-launch value that minimises the mean absolute TPOT error of the committed kernel on those units; scripts/fit_host_launch_per_chip.py", role: primary}
@@ -578,7 +590,7 @@ coefficients:
       method: assumed
       fitted: false
       scope: {hardware: [b300], host_cpu: [x86]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
+      code_ids: [898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       ci95: [1.9, 2.5]
       sources:
         - {kind: discussion, cite: "InferenceX concurrency 1-4 fit-role units on b300 (113 units, DeepSeek-V4-Pro, Kimi-K2.5, MiniMax-M2.5 and MiniMax-M3): the per-launch value that minimises the mean absolute TPOT error of the committed kernel on those units; scripts/fit_host_launch_per_chip.py", role: primary}
@@ -611,7 +623,7 @@ coefficients:
       method: calibrated
       fitted: true
       scope: {hardware: [h200], model: [deepseek-v4-pro], host_cpu: [x86]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
+      code_ids: [898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       measures:
         time: device_and_host
         execution: eager
@@ -651,7 +663,7 @@ coefficients:
       method: calibrated
       fitted: true
       scope: {hardware: [h200], model: [kimi-k3], host_cpu: [x86]}
-      code_ids: [83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
+      code_ids: [898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e, ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4]
       measures:
         time: device_and_host
         execution: eager
