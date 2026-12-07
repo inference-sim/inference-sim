@@ -1634,9 +1634,9 @@ func resolvePoolConfig(global engineConfig, overrides poolOverrides) engineConfi
 //
 //   - A move between pools (plan.TransferPeer) is a decode engine's pull. The KV is the prefill
 //     pool's, so the prefill pool's kernel states it (Kernel.PDTransferDemand) between the two
-//     placements; the move's endpoints are each in their own pool's numbering, and a placement
-//     is the pool's first node plus the endpoint's node. The KV moves in whole blocks, so the
-//     tokens priced are the blocks' capacity.
+//     placements. Each endpoint uses its own pool's numbering: whole-node pools use offsets
+//     from their first node, and explicit pools number physical nodes in allocation order.
+//     The KV moves in whole blocks, so the tokens priced are the blocks' capacity.
 //   - A move to or from a tier (plan.TransferToTier, plan.TransferFromTier) is an offload copy.
 //     The kernel prices it as a time (Kernel.TierTime) and not as a demand, so the tier's link
 //     is recovered from that price: the floor is the price of no bytes, and the rate is what a
@@ -1753,6 +1753,8 @@ func poolEndpoint(m *kernelmodel.Model, at kernel.Placement) (plan.Endpoint, err
 	return plan.Endpoint{Node: node, Rack: at.Rack - poolOrigin(m).Rack}, nil
 }
 
+// placement reverses poolEndpoint. The host derives instance endpoints from the same validated
+// placements, so a node outside the mapping indicates an inconsistent endpoint, not a layout choice.
 func placement(m *kernelmodel.Model, at plan.Endpoint) (kernel.Placement, error) {
 	node, ok := m.PhysicalNode(at.Node)
 	if !ok {

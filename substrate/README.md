@@ -28,8 +28,6 @@ Deployment pools may optionally state ordered `gpu_placements` with zero-based `
 
 Explicit placement is supported for vLLM and colocated SGLang. Disaggregated SGLang (P/D) requires whole-node placement and rejects `gpu_placements`.
 
-Explicit allocations are supported by vLLM and by colocated SGLang runs. SGLang prefill/decode disaggregation remains unsupported.
-
 ## Connections
 
 - **Imports nothing from the rest of the module.** It depends only on the Go standard library, the YAML parser and its own packages (`internal/repocheck` enforces the direction: substrate, then the engines, then `sim/` and `cmd/`).

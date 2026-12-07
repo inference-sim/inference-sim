@@ -808,19 +808,20 @@ func (m *Model) EndpointGroupPlacement(g int) (kernel.Placement, int, bool) {
 
 // EnginePlacement is where the pool sits, in the engine's terms (core/placement): the chip and fabric the
 // scenario names, the parallel widths the kernel resolved, the pool's nodes and the rack of each, and
-// the node of the pool's first replica (PlacementOf(0), counted from the pool's first node). A
-// Placement is what the engine states its transfers against, and the plan they are priced against.
+// the pool-local node of its first replica. Nodes are numbered from the pool's first node for
+// whole-node placement, or in order of first appearance in the explicit GPU allocation. A Placement
+// is what the engine states its transfers against, and the plan they are priced against.
 func (m *Model) EnginePlacement() placement.Placement { return m.EnginePlacementOf(0) }
 
 // EnginePlacementOf is the placement of the pool's rank-th replica: EnginePlacement with the node its ranks fill
-// (PlacementOf), counted from the pool's first node. A host that builds one engine for each instance states it
+// (PlacementOf), in the pool's node numbering. A host that builds one engine for each instance states it
 // with the engine's SetPlacement (placement.Placeable).
 func (m *Model) EnginePlacementOf(rank int) placement.Placement {
 	return m.enginePlacement(m.PlacementOf(rank))
 }
 
 // EngineGroupPlacementOf is the placement of the pool's g-th group: EnginePlacement with the node the
-// group's first rank fills (GroupPlacementOf), counted from the pool's first node. The group's own
+// group's first rank fills (GroupPlacementOf), in the pool's node numbering. The group's own
 // engine states where each of its ranks sits from it (core/vllm's DPGroup.SetPlacement).
 func (m *Model) EngineGroupPlacementOf(g int) placement.Placement {
 	return m.enginePlacement(m.GroupPlacementOf(g))

@@ -30,9 +30,11 @@ func TestInstanceEndpoint_ExplicitSparseNodes(t *testing.T) {
 	const name = "glm-5-h200-3p1d-ib.yaml"
 	body := readFile(t, filepath.Join(pdScenarios, name))
 	body = strings.NewReplacer(
+		"model: glm-5\n", "model: llama-3.1-8b-instruct\n",
+		"      quantization: fp8\n", "",
 		"  nodes: 4\n", "  nodes: 3\n",
 		"    nodes: 3\n", "    nodes: 2\n    gpu_placements: [{node: 2, gpu: 0}, {node: 0, gpu: 0}]\n",
-		"    nodes: 1\n", "    nodes: 1\n    gpu_placements: [{node: 2, gpu: 1}]\n",
+		"    nodes: 1\n", "    nodes: 1\n    gpu_placements: [{node: 0, gpu: 1}]\n",
 		"      tp: 8\n", "      tp: 1\n",
 	).Replace(body)
 	dir := t.TempDir()
@@ -73,8 +75,26 @@ func TestInstanceEndpoint_ExplicitSparseNodes(t *testing.T) {
 		}
 	}
 	at := endpoint("instance_2")
-	if got, err := placement(decode, at); err != nil || at.Node != 0 || got.Node != 2 {
-		t.Fatalf("decode endpoint %+v maps to %+v, %v; want local 0, physical 2", at, got, err)
+	if got, err := placement(decode, at); err != nil || at.Node != 0 || got.Node != 0 {
+		t.Fatalf("decode endpoint %+v maps to %+v, %v; want local 0, physical 0", at, got, err)
+	}
+
+	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name,
+		"--num-instances", "3", "--prefill-instances", "2", "--decode-instances", "1",
+		"--rate", "5", "--num-requests", "8", "--seed", "3", "--pd-transfer-contention")
+	if err != nil || !completedIs(stdout, 8) {
+		t.Fatalf("explicit P/D run: %v\n%s\n%s", err, stdout, lastLines(stderr, 5))
+	}
+	pd, _ := resultDoc(t, stdout)["breakdowns"].(map[string]any)["pd"].(map[string]any)
+	var links []string
+	for key := range pd {
+		if link, ok := strings.CutPrefix(key, "link_peak_concurrent_transfers_"); ok {
+			links = append(links, link)
+		}
+	}
+	slices.Sort(links)
+	if want := []string{"nic-egress-node-2", "nic-ingress-node-0", "nvlink-node-0"}; !slices.Equal(links, want) {
+		t.Errorf("explicit P/D transfer links = %v, want %v", links, want)
 	}
 }
 
