@@ -774,6 +774,9 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 			maxM = min(maxM, w.maxRunning)
 		}
 	}
+	if w.outMean <= 1 { // requests that sample only their first token (a pair's prefill node) never decode
+		maxM = 0
+	}
 	// enough waiting prompts of the mean length to fill any budget, so the answer is the budget
 	probe := w.promptMean
 	if w.probePrompt > 0 { // the tokens a prompt prefills, when a prefix cache holds the rest

@@ -394,7 +394,12 @@ func SolveOpenByLength(l Load, o Open, p Pricer) (Result, []float64, error) {
 	// steps at that batch, the steps lengthened by the prompt work), and the rate at which prompt work
 	// fills every step.
 	capRate := math.Inf(1)
-	if full := l.openAt(p, 0, bound, 0, pl, 1); full.work > 0 || full.dec > 0 {
+	held := bound
+	self := 1.0            // the arriving request, which decodes in the steps after its prefill
+	if l.OutputMean <= 1 { // requests that sample only their first token (a pair's prefill node) never decode
+		held, self = 0, 0
+	}
+	if full := l.openAt(p, 0, held, 0, pl, 1); full.work > 0 || full.dec > 0 {
 		// n requests decode D steps of dec each, and the n prompts' work in between: n / (D dec + n G)
 		capRate = bound / (D*full.dec + bound*full.work)
 		if full.work > 0 {
@@ -405,8 +410,11 @@ func SolveOpenByLength(l Load, o Open, p Pricer) (Result, []float64, error) {
 	pw := math.Min(o.ArrivalSCV, 1) // the weight of Poisson arrivals against evenly spaced ones
 	saturated := rate > capRate*(1+1e-9)
 	// Little's law for the decoding requests: m = eff x D x step(1 + m), by bisection on [0, bound - 1].
-	f := func(m float64) float64 { return eff*D*l.openAt(p, eff, 1, math.Min(m, bound-1), pl, pw).ts - m }
+	f := func(m float64) float64 { return eff*D*l.openAt(p, eff, self, math.Min(m, bound-1), pl, pw).ts - m }
 	lo, hi := 0.0, math.Max(bound-1, 0)
+	if held == 0 { // no request decodes: the decode batch is empty
+		hi = 0
+	}
 	if f(hi) > 0 {
 		lo = hi
 	} else {
@@ -421,7 +429,7 @@ func SolveOpenByLength(l Load, o Open, p Pricer) (Result, []float64, error) {
 	}
 	m := 0.5 * (lo + hi)
 	seen := math.Min(1+m, bound)
-	s := l.openAt(p, eff, 1, seen-1, pl, pw)
+	s := l.openAt(p, eff, self, seen-1, pl, pw)
 	sm := l.openAt(p, eff, 0, m, pl, pw) // the steps an arriving prompt finds: the others decoding
 
 	// What a chunk adds to a step (its marginal price; with no mixing, its whole step), over the
@@ -575,7 +583,7 @@ func SolveOpenByLength(l Load, o Open, p Pricer) (Result, []float64, error) {
 	// time to complete them past capacity, and the last request's own time in the system.
 	// The last request decodes as the others drain: no prompt arrives after it, and the batch falls
 	// from the m it met to none, half of it on average.
-	drain := l.openAt(p, 0, 1, m/2, pl, pw)
+	drain := l.openAt(p, 0, self, m/2, pl, pw)
 	e2e := ttft - backlogMax/2 + (l.OutputMean-1)*drain.ts/l.AcceptLen + l.CompletionHost
 	span := o.Span
 	if saturated {
