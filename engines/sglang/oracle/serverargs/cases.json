@@ -226,6 +226,23 @@
    "repo": "lmsys/EAGLE3-gpt-oss-120b-bf16",
    "revision": "21e624039fdac60defaaa74344e03da5627a8678",
    "licence": "LicenseRef-unstated"
+  },
+  "deepseek-v4-pro": {
+   "repo": "deepseek-ai/DeepSeek-V4-Pro",
+   "revision": "b5968e9190ef611bbf34a7229255be88a0e937c1",
+   "licence": "MIT"
+  },
+  "glm-5.2-fp8": {
+   "repo": "zai-org/GLM-5.2-FP8",
+   "revision": "f33c6dc501ee5a2c7e35155653b1b1abbc320951",
+   "licence": "MIT",
+   "checkpoint_files": true
+  },
+  "glm-5.2-nvfp4": {
+   "repo": "nvidia/GLM-5.2-NVFP4",
+   "revision": "53e0691e21895a3863a606dfd12910c69eba94ab",
+   "licence": "MIT",
+   "checkpoint_files": true
   }
  },
  "cases": [
@@ -2254,6 +2271,262 @@
     "host": "0.0.0.0",
     "port": 8888,
     "max_total_tokens": 4096
+   }
+  },
+  {
+   "name": "dsv4pro-gb300-nightly-b747ba0eec",
+   "model": "deepseek-v4-pro",
+   "chip": "GB300",
+   "args": {
+    "chunked_prefill_size": 8192,
+    "context_length": 32768,
+    "dp_size": 1,
+    "kv_cache_dtype": "fp8_e4m3",
+    "max_prefill_tokens": 16384,
+    "max_running_requests": 256,
+    "mem_fraction_static": 0.85,
+    "moe_runner_backend": "flashinfer_mxfp4",
+    "page_size": 256,
+    "schedule_policy": "fcfs",
+    "tp_size": 4
+   }
+  },
+  {
+   "name": "glm52fp8-b200-nightly-8c11f3ae6c",
+   "model": "glm-5.2-fp8",
+   "chip": "B200",
+   "args": {
+    "attention_backend": "dsa",
+    "context_length": 32768,
+    "dp_size": 1,
+    "kv_cache_dtype": "fp8_e4m3",
+    "max_prefill_tokens": 16384,
+    "mem_fraction_static": 0.8,
+    "moe_runner_backend": "flashinfer_trtllm",
+    "page_size": 64,
+    "schedule_policy": "fcfs",
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "glm52fp4-gb300-nightly-03349e57dd",
+   "model": "glm-5.2-nvfp4",
+   "chip": "GB300",
+   "args": {
+    "attn_dp_size": 4,
+    "context_length": 32768,
+    "dp_size": 1,
+    "kv_cache_dtype": "fp8_e4m3",
+    "max_prefill_tokens": 16384,
+    "max_running_requests": 48,
+    "mem_fraction_static": 0.9,
+    "moe_runner_backend": "flashinfer_trtllm",
+    "page_size": 64,
+    "schedule_policy": "fcfs",
+    "speculative_algorithm": "EAGLE",
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 2,
+    "speculative_num_steps": 1,
+    "tp_size": 4
+   }
+  },
+  {
+   "name": "glm52fp4-gb300-nightly-330e54ece5",
+   "model": "glm-5.2-nvfp4",
+   "chip": "GB300",
+   "args": {
+    "attention_backend": "dsa",
+    "chunked_prefill_size": 16384,
+    "context_length": 32768,
+    "dp_size": 1,
+    "kv_cache_dtype": "fp8_e4m3",
+    "max_prefill_tokens": 16384,
+    "max_running_requests": 48,
+    "mem_fraction_static": 0.9,
+    "moe_runner_backend": "flashinfer_trtllm",
+    "page_size": 64,
+    "schedule_policy": "fcfs",
+    "speculative_algorithm": "EAGLE",
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4,
+    "speculative_num_steps": 3,
+    "tp_size": 4
+   }
+  },
+  {
+   "name": "glm52fp4-gb300-nightly-7830ba4097",
+   "model": "glm-5.2-nvfp4",
+   "chip": "GB300",
+   "args": {
+    "chunked_prefill_size": 16384,
+    "context_length": 32768,
+    "dp_size": 1,
+    "kv_cache_dtype": "fp8_e4m3",
+    "max_prefill_tokens": 16384,
+    "max_running_requests": 48,
+    "mem_fraction_static": 0.9,
+    "moe_runner_backend": "flashinfer_trtllm",
+    "page_size": 64,
+    "schedule_policy": "fcfs",
+    "speculative_algorithm": "EAGLE",
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4,
+    "speculative_num_steps": 3,
+    "tp_size": 4
+   }
+  },
+  {
+   "name": "glm52fp4-gb300-nightly-e9fb6206d1",
+   "model": "glm-5.2-nvfp4",
+   "chip": "GB300",
+   "args": {
+    "attention_backend": "dsa",
+    "attn_dp_size": 4,
+    "context_length": 32768,
+    "dp_size": 1,
+    "kv_cache_dtype": "fp8_e4m3",
+    "max_prefill_tokens": 16384,
+    "max_running_requests": 48,
+    "mem_fraction_static": 0.9,
+    "moe_runner_backend": "flashinfer_trtllm",
+    "page_size": 64,
+    "schedule_policy": "fcfs",
+    "speculative_algorithm": "EAGLE",
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 2,
+    "speculative_num_steps": 1,
+    "tp_size": 4
+   }
+  },
+  {
+   "name": "kimik25-b200-nightly-48082fb5ac",
+   "model": "kimi-k2.5",
+   "chip": "B200",
+   "args": {
+    "attention_backend": "trtllm_mla",
+    "context_length": 32768,
+    "dp_size": 1,
+    "max_prefill_tokens": 16384,
+    "moe_runner_backend": "flashinfer_trtllm",
+    "page_size": 64,
+    "schedule_policy": "fcfs",
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "qwen35-fp8-b200-nightly-84dedf57cd",
+   "model": "qwen3.5-397b-a17b-fp8",
+   "chip": "B200",
+   "args": {
+    "attention_backend": "triton",
+    "context_length": 32768,
+    "dp_size": 1,
+    "max_prefill_tokens": 16384,
+    "mem_fraction_static": 0.8,
+    "moe_runner_backend": "flashinfer_trtllm",
+    "page_size": 1,
+    "schedule_policy": "fcfs",
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "qwen35-fp8-b200-nightly-8c5211b500",
+   "model": "qwen3.5-397b-a17b-fp8",
+   "chip": "B200",
+   "args": {
+    "context_length": 32768,
+    "dp_size": 1,
+    "max_prefill_tokens": 16384,
+    "mem_fraction_static": 0.8,
+    "moe_runner_backend": "flashinfer_trtllm",
+    "schedule_policy": "fcfs",
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "qwen35-fp8-gb300-nightly-3fbdaeb3fc",
+   "model": "qwen3.5-397b-a17b-fp8",
+   "chip": "GB300",
+   "args": {
+    "attention_backend": "trtllm_mha",
+    "attn_dp_size": 4,
+    "context_length": 32768,
+    "dp_size": 1,
+    "max_prefill_tokens": 16384,
+    "max_running_requests": 48,
+    "mem_fraction_static": 0.8,
+    "moe_runner_backend": "flashinfer_trtllm",
+    "page_size": 64,
+    "schedule_policy": "fcfs",
+    "speculative_algorithm": "EAGLE",
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 2,
+    "speculative_num_steps": 1,
+    "tp_size": 4
+   }
+  },
+  {
+   "name": "qwen35-fp8-gb300-nightly-50fcf40c33",
+   "model": "qwen3.5-397b-a17b-fp8",
+   "chip": "GB300",
+   "args": {
+    "attention_backend": "trtllm_mha",
+    "chunked_prefill_size": 16384,
+    "context_length": 32768,
+    "dp_size": 1,
+    "max_prefill_tokens": 16384,
+    "max_running_requests": 48,
+    "mem_fraction_static": 0.8,
+    "page_size": 64,
+    "schedule_policy": "fcfs",
+    "speculative_algorithm": "EAGLE",
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4,
+    "speculative_num_steps": 3,
+    "tp_size": 4
+   }
+  },
+  {
+   "name": "qwen35-fp8-gb300-nightly-8ae35acfb3",
+   "model": "qwen3.5-397b-a17b-fp8",
+   "chip": "GB300",
+   "args": {
+    "attention_backend": "trtllm_mha",
+    "attn_dp_size": 4,
+    "context_length": 32768,
+    "dp_size": 1,
+    "max_prefill_tokens": 16384,
+    "max_running_requests": 48,
+    "mem_fraction_static": 0.8,
+    "page_size": 64,
+    "schedule_policy": "fcfs",
+    "speculative_algorithm": "EAGLE",
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 2,
+    "speculative_num_steps": 1,
+    "tp_size": 4
+   }
+  },
+  {
+   "name": "qwen35-fp8-gb300-nightly-edbd6674ed",
+   "model": "qwen3.5-397b-a17b-fp8",
+   "chip": "GB300",
+   "args": {
+    "attention_backend": "trtllm_mha",
+    "chunked_prefill_size": 16384,
+    "context_length": 32768,
+    "dp_size": 1,
+    "max_prefill_tokens": 16384,
+    "max_running_requests": 48,
+    "mem_fraction_static": 0.8,
+    "moe_runner_backend": "flashinfer_trtllm",
+    "page_size": 64,
+    "schedule_policy": "fcfs",
+    "speculative_algorithm": "EAGLE",
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4,
+    "speculative_num_steps": 3,
+    "tp_size": 4
    }
   }
  ]

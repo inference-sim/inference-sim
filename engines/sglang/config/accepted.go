@@ -88,7 +88,15 @@ var acceptedFields = map[string][]any{
 	// dsv4 is the backend SGLang's resolution sets for DeepSeek-V4 whatever the user states
 	// (model_overrides/deepseek_v4.py _deepseek_v4_overrides: overrides["attention_backend"] = "dsv4"),
 	// so stating it changes no resolved value; the InferenceX recipes state it.
-	"attention_backend":                   {nil, "flashinfer", "fa3", "dsa", "dsv4"},
+	// A stated trtllm_mla, trtllm_mha or triton backend runs the same resolution steps as a resolved one
+	// (attention_hook.py:110-278, speculative_hook.py:1371-1375@c4af57ff), which config ports; the oracle's
+	// nightly cases state each on the chips the nightly runs (B200, GB300). The plan prices attention by the
+	// graph's attention kind, so the backend is a substitution each Result names (lower: attention_backend).
+	"attention_backend": {nil, "flashinfer", "fa3", "dsa", "dsv4", "trtllm_mla", "trtllm_mha", "triton"},
+	// The MoE runners the lowering prices: auto, and the runners SGLang's resolution selects itself on the
+	// accepted models (flashinfer_trtllm, flashinfer_mxfp4, triton). A stated runner takes the place of auto in
+	// handle_moe_kernel_config (moe_hook.py:68-178@c4af57ff), which config ports; any other runner is refused here.
+	"moe_runner_backend":                  {"auto", "flashinfer_trtllm", "flashinfer_mxfp4", "triton"},
 	"stream_interval":                     nil,
 	"decode_log_interval":                 nil,
 	"flashinfer_allreduce_fusion_backend": {nil, "auto"},

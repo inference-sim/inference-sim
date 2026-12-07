@@ -337,7 +337,10 @@
   {
    "id": "config/speculative.go:handleSpeculativeDecoding:>=->>#1:case len(d) >= 5 && d[:5] == \"lora_\":",
    "needs": {
-    "field": "moe_runner_backend"
+    "value": [
+     "moe_runner_backend",
+     "lora_triton"
+    ]
    },
    "stage": "T1 rest",
    "issue": "inference-sim/inference-sim#2344"
