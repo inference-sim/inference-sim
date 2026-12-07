@@ -17,7 +17,7 @@ type BatchInput struct {
 
 	// DeviceMemoryBytes and DeviceName are the GPU's total memory and name, which vLLM reads
 	// from the platform (current_platform.get_device_total_memory and get_device_name,
-	// :2988-2990).
+	// :3126-3128).
 	DeviceMemoryBytes int64
 	DeviceName        string
 	// BatchedDPMoE is ParallelConfig.use_batched_dp_moe: all2all_backend deepep_low_latency,
@@ -54,7 +54,7 @@ const (
 		"vllm/config/scheduler.py:41@3b3ffc97; vllm/engine/arg_utils.py:3112-3116)"
 )
 
-const gib = int64(1) << 30 // GiB_bytes (vllm/utils/mem_constants.py:18@0fda86a3)
+const gib = int64(1) << 30 // GiB_bytes (vllm/utils/mem_constants.py:18@3b3ffc97)
 
 // ResolveBatch resolves max_num_seqs and max_num_batched_tokens as vLLM v0.32.0's vllm serve
 // does, in the OpenAI-API-server usage context (vllm/entrypoints/cli/serve.py:192@3b3ffc97).

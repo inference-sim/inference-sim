@@ -50,7 +50,7 @@ import (
 
 // eosToken is the token the engine samples for a request's last assigned output token, which
 // stops it as vLLM's check_stop does (vllm/v1/core/sched/utils.py:104-107@3b3ffc97). It is the
-// shared GPU mock's (tests/v1/core/utils.py:54@0fda86a3) and outside every prompt's
+// shared GPU mock's (tests/v1/core/utils.py:54@3b3ffc97) and outside every prompt's
 // vocabulary an engine.Request can carry, so a prompt token can never stop a request.
 const eosToken = int64(1) << 40
 
@@ -426,7 +426,7 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 
 // loraExtraKey is the LoRA component of a block's hash key: ("lora", lora_name, lora_path), what
 // _gen_lora_extra_hash_keys returns (vllm/v1/core/kv_cache_utils.py:630-647@3b3ffc97, the key added
-// to a block's extras at :648). vLLM keys on the name and the path, not on lora_int_id, so
+// to a block's extras at :698). vLLM keys on the name and the path, not on lora_int_id, so
 // re-pointing a name at another adapter does not hit the blocks computed with the first.
 //
 // A LoRARequest always has a path (vllm/lora/request.py:43-44@3b3ffc97). An engine.Request from a
@@ -441,7 +441,7 @@ func loraExtraKey(name, path string) []kv.ExtraKey {
 }
 
 // loraID is a stable positive lora_int_id per adapter name, in order of first use
-// (vllm/lora/request.py:25, 38-39@0fda86a3 requires one above zero).
+// (vllm/lora/request.py:27, 40-41@3b3ffc97 requires one above zero).
 func (e *Engine) loraID(name string) int {
 	if e.adapters == nil {
 		e.adapters = map[string]int{}

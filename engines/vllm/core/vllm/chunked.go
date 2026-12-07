@@ -35,7 +35,7 @@ const chunkedOffKnown = "oracle/scenarios/chunked-prefill-off*.json and oracle/s
 // ResolveChunkedPrefill is the enable_chunked_prefill that runs: the stated value, else True, the
 // default of a causal decoder (SchedulerConfig, vllm/config/scheduler.py:165@3b3ffc97;
 // EngineArgs sets it to ModelConfig.is_chunked_prefill_supported, true for a generative decoder,
-// vllm/engine/arg_utils.py:2987-2994, vllm/config/model.py:2479-2525@3b3ffc97).
+// vllm/engine/arg_utils.py:3125-3132, vllm/config/model.py:2479-2525@3b3ffc97).
 //
 // The other places that change it do not apply to a causal decoder with a KV cache, which is
 // all this engine runs: an encoder-decoder model turns it off (scheduler.py:290-296), a model

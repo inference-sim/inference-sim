@@ -201,7 +201,7 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 	}
 	root, ok := raw["root_dir"].(string)
 	if !ok || root == "" {
-		return nil, at("root_dir must be stated: FileSystemTierManager requires it (fs/manager.py:112@0fda86a3)")
+		return nil, at("root_dir must be stated: FileSystemTierManager requires it (fs/manager.py:91@3b3ffc97)")
 	}
 	for _, k := range []string{"n_read_threads", "n_write_threads"} {
 		if v, stated := raw[k]; stated {

@@ -834,7 +834,7 @@ var unreadSettings = []unreadSetting{
 	// SpeculativeConfig.rejection_sample_method: "standard" (vllm/config/speculative.py:606@3b3ffc97).
 	// Only "synthetic" fixes the acceptance length (:532-548). It is accepted with
 	// synthetic_acceptance_length, the run's supplied acceptance profile, which vLLM resolves to the
-	// rates the acceptance resolver derives; stated alone it is refused, as vLLM refuses it (:575).
+	// rates the acceptance resolver derives; stated alone it is refused, as vLLM refuses it (:662).
 	// "block", which recorded runs state, decides which drafts are accepted, and acceptance is an
 	// input.
 	{"speculative.rejection_sample_method", "speculative_config.rejection_sample_method", issueBase + "106",
@@ -878,7 +878,7 @@ var unreadSettings = []unreadSetting{
 			}
 			return e.KVEvents.Publisher != def
 		}},
-	// KVEventsConfig.topic: "" (vllm/config/kv_events.py:45@5df63a72).
+	// KVEventsConfig.topic: "" (vllm/config/kv_events.py:46@3b3ffc97).
 	{"kv_events.topic", "kv_events_config.topic", issueSim + "2618",
 		func(e engineconfig.Engine) bool { return e.KVEvents != nil && e.KVEvents.Topic != "" }},
 }

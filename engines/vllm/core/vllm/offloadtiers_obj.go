@@ -69,7 +69,7 @@ func buildObj(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 	}
 	store, ok := raw["store_config"].(map[string]any)
 	if !ok {
-		return nil, at("store_config must be stated: ObjectStoreSecondaryTierManager requires it (obj/manager.py:138@0fda86a3)")
+		return nil, at("store_config must be stated: ObjectStoreSecondaryTierManager requires it (obj/manager.py:139@3b3ffc97)")
 	}
 	for _, k := range sortedAnyKeys(store) {
 		if !objStoreKeys[k] {
@@ -79,10 +79,10 @@ func buildObj(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 	}
 	bucket, _ := store["bucket"].(string)
 	if bucket == "" {
-		return nil, at("store_config bucket must be stated: ObjStoreConfig has no default (obj/config.py:42@0fda86a3)")
+		return nil, at("store_config bucket must be stated: ObjStoreConfig has no default (obj/config.py:42@3b3ffc97)")
 	}
 	if e, _ := store["endpoint_override"].(string); e == "" {
-		return nil, at("store_config endpoint_override must be stated: ObjStoreConfig has no default (obj/config.py:43@0fda86a3)")
+		return nil, at("store_config endpoint_override must be stated: ObjStoreConfig has no default (obj/config.py:43@3b3ffc97)")
 	}
 	prefix := ""
 	if v, stated := raw["prefix"]; stated {

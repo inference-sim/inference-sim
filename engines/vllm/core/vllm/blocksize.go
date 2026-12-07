@@ -191,7 +191,7 @@ type BlockSizeInput struct {
 
 // SpeculationAddsAttentionLayers reports whether a pool's speculative_config adds attention
 // layers to the model, so that their backends join the block-size selection. vLLM selects the
-// size after the model and the drafter are loaded (uniproc_executor.py:74-75,
+// size after the model and the drafter are loaded (uniproc_executor.py:71-72,
 // multiproc_executor.py:889-890@3b3ffc97), from every attention layer in the static forward
 // context (Platform._find_non_ssm_backends, vllm/platforms/interface.py:703-726@3b3ffc97). A
 // drafter with a model loads layers into it (the EAGLE family, MTP, DFlash and DSpark by
@@ -248,7 +248,7 @@ func selectorEnv(name string) bool {
 //
 // vLLM picks the size in Platform.update_block_size_for_backend
 // (vllm/platforms/interface.py:814-828@3b3ffc97). When the user did not state block_size, it calls
-// _preferred_block_size_for_backends (:710-776) with CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin
+// _preferred_block_size_for_backends (:728-794) with CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin
 // (vllm/config/cache.py:185). One backend gives its get_preferred_block_size; several give a
 // preference only if all agree on it and accept it, else the default stands; otherwise the
 // smallest size they all accept is searched for.
