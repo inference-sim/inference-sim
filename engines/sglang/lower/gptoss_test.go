@@ -4,6 +4,7 @@ package lower
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -170,10 +171,10 @@ func TestGptOssEagle3WithASeparateDraftLowers(t *testing.T) {
 	}
 }
 
-// The attention sinks and the backend that runs them are not priced as such: every GPT-OSS pool states both as
-// substitutions (Lowered.Overrides, which a Result lists as its substitutions), naming the backend it resolved on
-// the part. A model without sinks states neither.
-func TestGptOssStatesItsSinkAttentionAsSubstitutions(t *testing.T) {
+// The backend that runs the attention sinks is not what is priced: every GPT-OSS pool states it as a substitution
+// (Lowered.Overrides, which a Result lists as its substitutions), naming the backend it resolved on the part. The
+// sinks themselves are priced from the graph and are no substitution. A model without sinks states neither.
+func TestGptOssStatesItsSinkAttentionBackendAsASubstitution(t *testing.T) {
 	overridesOf := func(graph, chip string) map[string]plan.Override {
 		low, err := Pool(PoolInput{Deployment: pool(t, 8, "context_length: 32768\nmem_fraction_static: 0.85\n"), Model: catalogGraph(t, graph), Chip: chipFile(t, chip)})
 		if err != nil {
@@ -190,8 +191,8 @@ func TestGptOssStatesItsSinkAttentionAsSubstitutions(t *testing.T) {
 		if b, ok := o["attention_backend"]; !ok || b.Requested != want || !strings.Contains(b.Resolved, "part-wide attention pair") {
 			t.Errorf("gpt-oss-120b on %s: attention_backend substitution %+v (present %v), want %q priced as the part-wide pair", chip, b, ok, want)
 		}
-		if s, ok := o["attention_sinks"]; !ok || s.Resolved != "none" {
-			t.Errorf("gpt-oss-120b on %s: attention_sinks substitution %+v (present %v), want the sink term priced as none", chip, s, ok)
+		if s, ok := o["attention_sinks"]; ok {
+			t.Errorf("gpt-oss-120b on %s: states the priced sink term as a substitution %+v", chip, s)
 		}
 	}
 	o := overridesOf("deepseek-r1-0528", "h200")
@@ -200,5 +201,74 @@ func TestGptOssStatesItsSinkAttentionAsSubstitutions(t *testing.T) {
 	}
 	if _, ok := o["attention_backend"]; ok {
 		t.Error("deepseek-r1-0528 states an attention-backend substitution for sinks it does not have")
+	}
+}
+
+// A separate drafter's graph is held to what the plan can state for it, and every other case is refused by name:
+// a drafter graph that states no speculator does not describe a drafter; a target that ships a speculator of its
+// own beside a separate drafter is not lowered (which of the two drafts is not modelled); and a drafter of an
+// architecture whose sharding no table states is not lowered, naming that architecture. The catalog drafter of
+// the same pool lowers.
+func TestGptOssEagle3DrafterRefusalsNameTheirCause(t *testing.T) {
+	block := "context_length: 32768\nmem_fraction_static: 0.85\nspeculative_algorithm: EAGLE3\nspeculative_draft_model_path: lmsys/EAGLE3-gpt-oss-120b-bf16\n" +
+		"speculative_num_steps: 3\nspeculative_eagle_topk: 1\nspeculative_num_draft_tokens: 4\n"
+	const drafter = "eagle3-gpt-oss-120b-bf16"
+	base := func() PoolInput {
+		return PoolInput{Deployment: pool(t, 8, block), Model: catalogGraph(t, "gpt-oss-120b"), Draft: catalogGraph(t, drafter), Chip: chipFile(t, "b200")}
+	}
+	if _, err := Pool(base()); err != nil {
+		t.Fatalf("the catalog drafter: %v", err)
+	}
+	noSpec := base()
+	d := *noSpec.Draft
+	d.Speculator = nil
+	noSpec.Draft = &d
+	if _, err := Pool(noSpec); err == nil || !strings.Contains(err.Error(), "states no speculator") {
+		t.Errorf("a drafter graph without a speculator: err %v, want a refusal saying it states none", err)
+	}
+	beside := base()
+	g := *beside.Model
+	g.Speculator = beside.Draft.Speculator
+	beside.Model = &g
+	var nl *NotLowered
+	if _, err := Pool(beside); !errors.As(err, &nl) || !strings.Contains(nl.Name, "beside the target's own speculator") {
+		t.Errorf("a separate drafter beside the target's speculator: err %v, want NotLowered naming it", err)
+	}
+	arch := base()
+	a := *arch.Draft
+	a.Global.Architecture = "MistralForCausalLMEagle3"
+	arch.Draft = &a
+	if _, err := Pool(arch); !errors.As(err, &nl) || !strings.Contains(nl.Name, "MistralForCausalLMEagle3") {
+		t.Errorf("a drafter of an architecture without sharding rules: err %v, want NotLowered naming it", err)
+	}
+}
+
+// Under attention data parallelism GPT-OSS's token embedding is vocabulary-parallel over one attention group
+// (VocabParallelEmbedding with use_attn_tp_group=is_dp_attention_enabled(), models/gpt_oss.py:664-669@c4af57ff), so
+// its all-reduce runs over that group: with 2 groups of 4 ranks each group reduces it, and with 8 groups of one rank
+// nothing is reduced. Without attention DP the group is the whole tp 8.
+func TestGptOssEmbeddingReducesOverTheAttentionGroup(t *testing.T) {
+	for _, c := range []struct {
+		tp, dp int
+		runs   bool
+	}{{8, 1, true}, {4, 2, true}, {1, 8, false}} {
+		d := pool(t, c.tp, "context_length: 32768\nmem_fraction_static: 0.85\n")
+		d.Pools[0].Parallel.DP = c.dp
+		low, err := Pool(PoolInput{Deployment: d, Model: catalogGraph(t, "gpt-oss-120b"), Chip: chipFile(t, "b200")})
+		if err != nil {
+			t.Fatalf("tp %d dp %d: %v", c.tp, c.dp, err)
+		}
+		found := false
+		for _, r := range low.Plan.Collectives.Runs {
+			if r.Section == plan.SectionEmbedding && r.Role == "embed_out" {
+				found = true
+				if r.Runs != c.runs {
+					t.Errorf("tp %d dp %d: the embedding all-reduce runs %v, want %v", c.tp, c.dp, r.Runs, c.runs)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("tp %d dp %d: the plan states no embedding all-reduce", c.tp, c.dp)
+		}
 	}
 }

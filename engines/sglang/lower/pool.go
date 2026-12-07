@@ -412,17 +412,17 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 	// denominator, a parameter of num_heads per rank handed to the attention backend (models/gpt_oss.py:430-436,
 	// 498-508@c4af57ff). The backends that take them (trtllm_mha on SM100 and fa3 on SM90, the defaults
 	// _gpt_oss_overrides resolves; any backend model_hook.py:522-546 accepts) run the sink inside the attention
-	// kernel, with no launch of its own. The plan has no attention-backend slot: the substrate prices this
-	// attention from the graph's sliding-window and full attention nodes with the registry's part-wide attention
-	// pair, which no measurement of these kernels with sinks keys. Both are therefore substitutions the pool
-	// states, so every Result names them (as the DSA backends are named above).
+	// kernel, with no launch of its own; the graph states the sinks and the cost model prices them. The plan has
+	// no attention-backend slot: the substrate prices this attention from the graph's sliding-window and full
+	// attention nodes with the registry's part-wide attention pair, which no measurement of these kernels keys.
+	// The backend is therefore a substitution the pool states, so every Result names it (as the DSA backends are
+	// named above).
 	if archTable[g.Global.Architecture].attentionSinks {
 		backend := "unstated"
 		if a.AttentionBackend != nil {
 			backend = *a.AttentionBackend
 		}
 		override("attention_backend", backend, sinkAttentionPricedAs, sinkAttentionReason)
-		override("attention_sinks", "one learned logit a head in each softmax", "none", sinkTermReason)
 	}
 
 	// The routed experts' kernel (layers/quantization/fp8.py:2962-2972@297e54fd): under
@@ -526,15 +526,13 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 	return out, nil
 }
 
-// sinkAttentionPricedAs, sinkAttentionReason and sinkTermReason are the substitutions a pool with learned
-// attention sinks states for its attention backend and its sink term.
+// sinkAttentionPricedAs and sinkAttentionReason are the substitution a pool with learned attention sinks states
+// for its attention backend.
 const (
 	sinkAttentionPricedAs = "the part-wide attention pair over the graph's sliding-window and full attention nodes"
 	sinkAttentionReason   = "the plan has no attention-backend slot, so the kernel the backend names is not what is priced: " +
 		"the substrate prices the attention from the graph's windowed and full nodes with the registry's part-wide pair, " +
 		"a transfer from kernels measured without sinks, not a measurement of this backend"
-	sinkTermReason = "the sink adds one logit a head to each softmax denominator inside the attention kernel and launches " +
-		"nothing; the price carries no term for it"
 )
 
 // dsaPricedAs and dsaReason are the substitution a DSA pool states for its attention backends.

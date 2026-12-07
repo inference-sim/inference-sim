@@ -616,10 +616,10 @@ func TestSGLangDraftingPoolIsNotJudgedByVLLMsMTPRule(t *testing.T) {
 	}
 }
 
-// A GPT-OSS pool runs learned attention sinks on trtllm_mha (B200) or fa3 (H200); neither the backend nor the sink
-// term is what is priced, so the Result names both as machine-readable substitutions on the point, with the backend
-// the engine resolved as the stated value.
-func TestSGLangResultNamesTheSinkAttentionAsSubstitutions(t *testing.T) {
+// A GPT-OSS pool runs learned attention sinks on trtllm_mha (B200) or fa3 (H200). The sinks are priced (the graph
+// states them), so the Result names no sink substitution; the backend is not what is priced, so the Result names it
+// as a machine-readable substitution on the point, with the backend the engine resolved as the stated value.
+func TestSGLangResultNamesTheSinkAttentionBackendAsASubstitution(t *testing.T) {
 	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
 	if err != nil {
 		t.Fatal(err)
@@ -642,8 +642,8 @@ func TestSGLangResultNamesTheSinkAttentionAsSubstitutions(t *testing.T) {
 		if b := by["attention_backend"]; b == nil || b["stated"] != backend {
 			t.Errorf("%s: the attention backend %s is not a substitution on the Result: %v", scenario, backend, b)
 		}
-		if s := by["attention_sinks"]; s == nil || s["priced"] != "none" {
-			t.Errorf("%s: the sink term is not a substitution on the Result: %v", scenario, s)
+		if s, ok := by["attention_sinks"]; ok {
+			t.Errorf("%s: the Result names the priced sink term as a substitution: %v", scenario, s)
 		}
 	}
 }
