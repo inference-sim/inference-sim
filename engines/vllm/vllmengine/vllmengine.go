@@ -699,11 +699,13 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 		// The model runs vLLM's Mamba hook, which resolves mamba_cache_mode (core/vllm checkMambaCache).
 		setIfAbsent(&block, "mamba_model", "true")
 	}
-	runner, _ := p.model.ModelRunner()
-	setIfAbsent(&block, "use_v2_model_runner", fmt.Sprint(runner == "v2"))
+	// No runner is stated: Model Runner V1 is removed and V2 is the only runner (aac1b2a4f3).
 	if n := p.model.MTPDraftLayers(); n > 0 {
-		// An MTP drafter's prefill lookahead turns on its checkpoint's layer count
-		// (vllm/config/vllm.py:655-675@4ba787ec), which the catalog's model graph holds.
+		// An MTP drafter's prefill lookahead turns on its module count, n_predict, which vLLM's MTP
+		// config conversions take from the checkpoint's num_nextn_predict_layers: the
+		// MultiModuleMTPSpeculatorConfig's num_speculative_tokens, else the one token a hidden-state
+		// drafter reads (vllm/config/vllm.py:733-748; vllm/config/speculative.py:2128-2146@3b3ffc97).
+		// The catalog's model graph holds the layer count.
 		setIfAbsent(&block, "mtp_nextn_predict_layers", fmt.Sprint(n))
 	}
 	// vLLM's P/D deployment over its p2p tier states the OffloadingConnector as its only KV connector

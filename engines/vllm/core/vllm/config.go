@@ -40,23 +40,27 @@ import (
 //     async scheduling (vllm/config/vllm.py:659-666@3b3ffc97). The parallel block is not part of
 //     the engine block a Spec carries, so the caller restates it here, and it must be stated: an
 //     unstated one would build a one-batch engine for a pool that pipelines.
-//   - MTPNextnPredictLayers is an MTP drafter checkpoint's num_nextn_predict_layers, which sets
-//     the prefill lookahead the scheduler reserves: num_speculative_tokens for multi-module MTP
-//     (min(layers, K) > 1), else one (VllmConfig.num_prefill_lookahead_tokens,
-//     vllm/config/vllm.py:644-664; use_multi_module_mtp, vllm/config/speculative.py:1982-1988
-//     @5df63a72). It is the model's, not the deployment's, so the caller states it from the
-//     checkpoint's config.json; an MTP drafter without it is refused.
+//   - MTPNextnPredictLayers is an MTP drafter's module count, the draft config's n_predict, which
+//     vLLM's MTP config conversions set from the checkpoint's num_nextn_predict_layers
+//     (vllm/config/speculative.py:875-1002@3b3ffc97). It sets the prefill lookahead the scheduler
+//     reserves: num_speculative_tokens for multi-module MTP (min(n_predict, K) > 1), else one
+//     (VllmConfig.num_prefill_lookahead_tokens, vllm/config/vllm.py:733-748; the speculator
+//     configs, vllm/v1/worker/gpu/spec_decode/speculator_config.py:150-154 and
+//     multi_module_mtp/config.py:15-20; use_multi_module_mtp, vllm/config/speculative.py:2132-2146
+//     @3b3ffc97). use_multi_module_mtp also excludes index_share_for_mtp_iteration and MiniMax-M3's
+//     MTP, which this engine does not read (the drafter is not one the factory builds with them).
+//     It is the model's, not the deployment's, so the caller states it from the checkpoint's
+//     config.json; an MTP drafter without it is refused.
 //
-// UseV2ModelRunner is whether the V2 model runner runs (VllmConfig.use_v2_model_runner,
-// vllm/config/vllm.py:703-739@5df63a72). vLLM resolves an unset VLLM_USE_V2_MODEL_RUNNER from
-// whether Triton is installed and which features are on, so it is a fact of the serving image
-// the caller states, here or as the env key; see resolveV2Runner.
+// There is no model-runner setting: Model Runner V1 is removed and V2 is the only runner
+// (aac1b2a4f3, #63373), so nothing resolves from use_v2_model_runner, Triton or a list of
+// features V1 lacks. The env key VLLM_USE_V2_MODEL_RUNNER is read as the platform reads it
+// (checkV2RunnerEnv).
 type Config struct {
 	engineconfig.Engine   `yaml:",inline"`
-	NumGPUBlocks          int   `yaml:"num_gpu_blocks"`
-	PipelineParallelSize  *int  `yaml:"pipeline_parallel_size"`
-	UseV2ModelRunner      *bool `yaml:"use_v2_model_runner,omitempty"`
-	MTPNextnPredictLayers int   `yaml:"mtp_nextn_predict_layers,omitempty"`
+	NumGPUBlocks          int  `yaml:"num_gpu_blocks"`
+	PipelineParallelSize  *int `yaml:"pipeline_parallel_size"`
+	MTPNextnPredictLayers int  `yaml:"mtp_nextn_predict_layers,omitempty"`
 	// DecodeContextParallelSize is the pool's parallel.dcp, restated as pipeline_parallel_size is
 	// (the parallel block is not part of the engine block): the ranks that shard a full-attention
 	// group's token positions (vllm/config/parallel.py:553-557@3b3ffc97). Above 1 each such
@@ -187,7 +191,6 @@ func statedZeroFields(node yaml.Node) []string {
 type settings struct {
 	sched     sched.Config
 	queueSize int
-	v2Runner  bool
 	// layout is what the offloading connector's layout gates read (offloadLayout).
 	layout offloadLayoutFacts
 	// connector is the pool's P/D connector, nil for none; pp is pipeline_parallel_size, which
@@ -421,8 +424,9 @@ func resolve(c Config) (settings, error) {
 	if sp := e.Speculative; sp != nil && sp.NumSpecTokens > 0 {
 		method = sp.Method
 		if !specMethodModelled(method) {
-			// draft_model's draft slots depend on parallel_drafting (PARD, K slots, or one;
-			// vllm/config/speculative.py:1907-1926@5df63a72), which is not a deployment field.
+			// draft_model's numbers come from its speculator config (StandaloneARSpeculatorConfig:
+			// lookahead K, one draft slot; vllm/v1/worker/gpu/spec_decode/standalone_ar/config.py:20-27
+			// @3b3ffc97), but tier 2 does not diff-test it, nor the other methods.
 			return s, fmt.Errorf("vllm: speculative method %q is not built by this factory; it builds eagle, "+
 				"eagle3, mtp, dspark and ngram, whose scheduler numbers the engine block fully states (docs/feature-matrix.md)", method)
 		}
@@ -436,16 +440,16 @@ func resolve(c Config) (settings, error) {
 			NextnPredictLayers: c.MTPNextnPredictLayers})
 	}
 
-	v2, err := resolveV2Runner(c)
-	if err != nil {
+	if err := checkV2RunnerEnv(c); err != nil {
 		return s, err
 	}
 	if e.SWABoundedReplay != nil && !*e.SWABoundedReplay {
 		// CacheConfig.swa_bounded_replay: true (vllm/config/cache.py:376@3b3ffc97). False makes
 		// DeepSeek-V4.1's sliding-window MLA specs prefix-cacheable with no replay window
 		// (SlidingWindowMLASpec.prefix_cacheable and prefix_replay_tokens,
-		// vllm/v1/kv_cache_interface.py:968-974), which is the layout the V1 runner and prefill
-		// context parallelism force (vllm/models/deepseek_v41/attention.py:529-547). It is carried
+		// vllm/v1/kv_cache_interface.py:968-974@4ba787ec), which is also the layout prefill context
+		// parallelism without prefix caching and ROCm force
+		// (vllm/models/deepseek_v41/attention.py:632-653@3b3ffc97). It is carried
 		// by the layers: each kv_layers run states its own bounded_replay, which the host sets
 		// from this flag, and the groups, the pool and the lookup follow the runs. A run that
 		// still states a bounded replay contradicts the flag.
@@ -456,32 +460,24 @@ func resolve(c Config) (settings, error) {
 			}
 		}
 	}
-	if method == "dspark" && !v2 {
-		// DSpark is implemented only by the V2 model runner (vllm/config/vllm.py:2976-2979@5df63a72),
-		// which is the runner as resolved, not either statement of it alone.
-		return s, fmt.Errorf("vllm: dspark speculative decoding runs only on the V2 model runner")
-	}
-	if err := checkAdaptiveVerification(e, pp, v2); err != nil {
+	// The V2 runner, the only one, runs DSpark and takes async scheduling with any drafter and with
+	// PP: the V1 runner's refusals of DSpark and adaptive verification and its async drafter and PP
+	// incompatibilities are gone (aac1b2a4f3, vllm/config/vllm.py:1852-1891@3b3ffc97).
+	if err := checkAdaptiveVerification(e, pp); err != nil {
 		return s, err
 	}
-	async := resolveAsync(e.AsyncScheduling, method, pp, v2)
-	if async && e.AsyncScheduling != nil && !v2 && !asyncSpecMethod(method) {
-		// vLLM v0.33.0 refuses a stated async_scheduling with a drafter that is not EAGLE-family,
-		// ngram_gpu, draft_model, DSpark or DFlash only on the V1 model runner; the V2 runner takes
-		// any (v1_async_sched_incompat, vllm/config/vllm.py:1651-1680@4ba787ec). The unstated
-		// default falls back to synchronous instead (resolveAsync).
-		return s, fmt.Errorf("vllm: async scheduling is not supported by the V1 model runner with %s-based "+
-			"speculative decoding: on V1 it is only supported with EAGLE, MTP, draft_model, ngram_gpu, DSpark or "+
-			"DFlash drafters (vllm/config/vllm.py:1651-1680@4ba787ec)", method)
-	}
-	if err := engine.CheckConfig(pp, async, v2); err != nil {
+	async := resolveAsync(e.AsyncScheduling)
+	if err := engine.CheckConfig(pp, async, true); err != nil {
 		return s, fmt.Errorf("vllm: %w", err)
 	}
-	queue := engine.MaxConcurrentBatches(pp, async, v2)
+	// max_concurrent_batches is pp + async_scheduling_depth - 1 with async scheduling, else pp
+	// (vllm/config/vllm.py:659-666@3b3ffc97). The engine block has no async_scheduling_depth key,
+	// so it is its default 2 (vllm/config/scheduler.py:304@3b3ffc97): pp + 1.
+	queue := engine.MaxConcurrentBatches(pp, async, true)
 	// Async scheduling with a drafter runs the AsyncScheduler's placeholder drafts
 	// (async_scheduler.py:18-62@3b3ffc97), diff-tested with MTP and DSpark against vLLM's own
 	// EngineCore through the batch queue (core/engine/testdata/golden/t3-async-mtp*.json,
-	// t3-async-dspark.json, t3-async-ngram.json). The V2 runner takes any drafter with it, ngram
+	// t3-async-dspark.json, t3-async-ngram.json). The runner takes any drafter with it, ngram
 	// included, stated or resolved on.
 	// max_concurrent_batches > 1 runs vLLM's batch queue: the adapter keeps step_with_batch_queue's
 	// loop state (an empty schedule occupies a slot, a full queue blocks on the oldest batch, and a
@@ -537,7 +533,7 @@ func resolve(c Config) (settings, error) {
 		MaxConcurrentBatches: queue,
 		Async:                async,
 		DecodeStagger:        pp,
-		UseV2ModelRunner:     v2,
+		UseV2ModelRunner:     true,
 		KVGroups:             groups,
 		DCP:                  c.DecodeContextParallelSize,
 		// An engine that is not DP-coordinated applies prefill_schedule_interval itself
@@ -545,7 +541,7 @@ func resolve(c Config) (settings, error) {
 		// throttles instead (DPGroup, core.Wave), so its ranks' Schedulers keep the interval at 1.
 		LocalPrefillInterval: localPrefillInterval(e.PrefillScheduleInterval, c.DataParallelSize),
 	}
-	s.queueSize, s.v2Runner = queue, v2
+	s.queueSize = queue
 	s.layout = offloadLayoutFacts{plainGroup: len(c.KVLayers) == 0, pp: pp}
 	if v, ok := e.Env["PYTHONHASHSEED"]; ok {
 		s.hashSeed = &v
@@ -597,12 +593,12 @@ func resolve(c Config) (settings, error) {
 	if pp > 1 && !async {
 		// Synchronous pipeline parallelism runs vLLM's batch queue at max_concurrent_batches = pp
 		// without the async scheduler (vllm/config/vllm.py:659-666@3b3ffc97). The adapter's loop
-		// matches step_with_batch_queue (core.py:698-810@5df63a72) with async scheduling on the V2
-		// runner (TestBatchQueueAgainstVLLM: t3-async-v2-pp2, t3-v2-pp2-async-stagger), but not
+		// matches step_with_batch_queue (core.py:698-810@5df63a72) with async scheduling
+		// (TestBatchQueueAgainstVLLM: t3-async-v2-pp2, t3-v2-pp2-async-stagger), but not
 		// without it (t3-pp2-concurrent and t3-pp4-sync diverge), so it is refused rather than run.
 		return settings{}, fmt.Errorf("vllm: synchronous pipeline parallelism (pp %d, async_scheduling off) is not "+
 			"built yet: the adapter's batch queue matches vLLM's step_with_batch_queue only with async scheduling "+
-			"on the V2 runner (https://github.com/inference-sim/inference-sim/issues/2605)", pp)
+			"(https://github.com/inference-sim/inference-sim/issues/2605)", pp)
 	}
 	// The release's own accepted values and refusals, for what the checks above do not cover.
 	if err := checkRules(e, pp); err != nil {
@@ -615,52 +611,30 @@ func resolve(c Config) (settings, error) {
 	return s, nil
 }
 
-// effectiveMambaCacheMode is the mamba_cache_mode that runs for a stated one. CacheConfig's
-// initializer is "none" (vllm/config/cache.py:189@5df63a72). For a model that runs
-// MambaModelConfig.verify_and_update_config the hook sets "align" when prefix caching is on and
-// the stated mode is "none", and sets "none" when prefix caching is off and the stated mode is not
-// (vllm/model_executor/models/config.py:685-706@5df63a72). It cannot tell a stated "none" from the
-// initializer, so a stated "none" with prefix caching on runs as "align", and a stated "align"
-// with it off runs as "none". Prefix caching defaults on (cache.py:141). For any other model no hook
-// runs and the stated value, or the initializer, stands: only the Mamba layers' specs and
-// backends read it, and the config validators that assert on "align" (vllm/config/vllm.py:3277-3281).
-func effectiveMambaCacheMode(stated string, prefixCaching, hook bool) string {
-	if stated == "" {
-		stated = "none"
-	}
-	if !hook {
-		return stated
-	}
-	if prefixCaching {
-		return "align"
-	}
-	return "none"
-}
-
-// checkMambaCache refuses mamba_cache_mode and mamba_ssm_cache_dtype only where no layer of the
-// model reads them, or the value that runs is one this engine does not build: each is compared
-// with what an unstated value resolves to for this model and this enable_prefix_caching, not
-// with the field's initializer (X1).
+// checkMambaCache refuses a stated mamba_cache_mode, and mamba_ssm_cache_dtype only where no
+// layer of the model reads it, compared with what an unstated value resolves to for this model
+// (X1).
 //
-// mamba_cache_mode: for a model with recurrent layers the hook resolves every stated value to the
-// mode that prefix caching picks, "align" with it on and "none" with it off, and the KV cache
-// groups carry that mode (kv.Group.MambaCacheMode), so nothing is refused. For another model the
-// stated value stands, no layer reads it, and "align" is away from the default "none": it splits
-// prefill chunks on block boundaries only for Mamba layers
-// (vllm/v1/core/sched/scheduler.py:375-379@5df63a72), which this model lacks.
+// mamba_cache_mode: the release has no such field (9a4930a797, #63830). Whether a recurrent
+// layer's state is cached block by block follows enable_prefix_caching alone: MambaModelConfig
+// sets mamba_block_size to block_size under prefix caching and to max_model_len otherwise
+// (vllm/model_executor/models/config.py:1361-1368@3b3ffc97), and the scheduler splits prefill
+// chunks on block boundaries when the model has Mamba layers and prefix caching is on
+// (need_mamba_block_aligned_split, vllm/v1/core/sched/scheduler.py:463-465@3b3ffc97). The KV cache groups
+// carry the mode that runs (kv.Group.MambaCacheMode), which the caller derives from prefix
+// caching. A stated value is refused, as vLLM's argument parser refuses the flag.
 //
-// mamba_ssm_cache_dtype: the initializer is "auto" (cache.py:185). NemotronH and Qwen3.5 replace a
-// stated "auto" with the checkpoint's value (config.py:724-732, 864-866) and keep any other stated
-// value. A model with recurrent layers sizes its state at the dtype that runs (the engine block's
-// kv_layers state bytes), so any stated value is built; a model without them reads none, and a
-// stated value away from the default would be dropped.
+// mamba_ssm_cache_dtype: the initializer is "auto" (vllm/config/cache.py:315@3b3ffc97). NemotronH
+// and Qwen3.5 replace a stated "auto" with the checkpoint's value and keep any other stated value
+// (vllm/model_executor/models/config.py:1415-1431, 1585-1601@3b3ffc97). A model with recurrent
+// layers sizes its state at the dtype that runs (the engine block's kv_layers state bytes), so any
+// stated value is built; a model without them reads none, and a stated value away from the
+// default would be dropped.
 func checkMambaCache(c Config, prefixCaching bool) error {
 	e := c.Engine
-	stated := effectiveMambaCacheMode(e.MambaCacheMode, prefixCaching, c.MambaModel)
-	if def := effectiveMambaCacheMode("", prefixCaching, c.MambaModel); stated != def {
-		return fmt.Errorf("vllm: mamba_cache_mode %q runs as %q, away from the default %q for this model with enable_prefix_caching %t; "+
-			"this model has no recurrent layer to read it, so a stated value would be dropped (%s)",
-			e.MambaCacheMode, stated, def, prefixCaching, issueSim+"2597")
+	if e.MambaCacheMode != "" {
+		return fmt.Errorf("vllm: mamba_cache_mode %q: vLLM 3b3ffc97 has no mamba_cache_mode (9a4930a797); whether a "+
+			"recurrent layer's state is cached follows enable_prefix_caching (%t here)", e.MambaCacheMode, prefixCaching)
 	}
 	if v := e.MambaSSMCacheDType; v != "" && v != "auto" && v != c.MambaSSMCacheDTypeDefault && !c.MambaModel {
 		return fmt.Errorf("vllm: mamba_ssm_cache_dtype %q differs from the default %q, and this model has no recurrent layer "+
@@ -683,69 +657,27 @@ func specMethodModelled(method string) bool {
 	return slices.Contains([]string{"eagle", "eagle3", "mtp", "dspark", "ngram"}, method)
 }
 
-// resolveV2Runner is VllmConfig.use_v2_model_runner (vllm/config/vllm.py:703-739@5df63a72) for
-// what a deployment states: use_v2_model_runner, else the VLLM_USE_V2_MODEL_RUNNER env key.
-// Unstated, vLLM decides from whether Triton is installed (:724-728) and the features on
-// (:730-737), which this engine cannot see, so it refuses rather than guess.
-//
-// The env key is read as the release the engine is pinned to reads it: Model Runner V1 has been
-// removed, and Platform.validate_environ accepts the value 1 (a warning that it is redundant) and
-// raises for any other (vllm/platforms/interface.py:1672-1682, called from
-// EngineArgs.create_engine_config), so 1 is the V2 runner and every other value is refused.
-//
-// vLLM itself no longer reads the env key to choose a runner: use_v2_model_runner is this engine
-// block's restatement, so when both are stated they must agree, and a disagreement is refused
-// rather than one silently winning.
-func resolveV2Runner(c Config) (bool, error) {
-	var fromEnv *bool
-	if v, ok := c.Env["VLLM_USE_V2_MODEL_RUNNER"]; ok {
-		if v != "1" {
-			return false, fmt.Errorf("vllm: env VLLM_USE_V2_MODEL_RUNNER=%q is no longer supported: Model Runner V1 has been "+
-				"removed; vLLM accepts only 1 and raises for any other value (vllm/platforms/interface.py:1672-1676)", v)
-		}
-		b := true
-		fromEnv = &b
+// checkV2RunnerEnv reads the env key VLLM_USE_V2_MODEL_RUNNER as the pinned release reads it:
+// Model Runner V1 is removed, and Platform.validate_environ accepts the value 1 (a warning that it
+// is redundant) and raises for any other (vllm/platforms/interface.py:1690-1706@3b3ffc97, called
+// from EngineArgs.create_engine_config). No value chooses a runner.
+func checkV2RunnerEnv(c Config) error {
+	if v, ok := c.Env["VLLM_USE_V2_MODEL_RUNNER"]; ok && v != "1" {
+		return fmt.Errorf("vllm: env VLLM_USE_V2_MODEL_RUNNER=%q is no longer supported: Model Runner V1 has been "+
+			"removed; vLLM accepts only 1 and raises for any other value (vllm/platforms/interface.py:1696-1701@3b3ffc97)", v)
 	}
-	switch {
-	case c.UseV2ModelRunner != nil && fromEnv != nil && *c.UseV2ModelRunner != *fromEnv:
-		return false, fmt.Errorf("vllm: use_v2_model_runner %t and env VLLM_USE_V2_MODEL_RUNNER=%s disagree; vLLM reads "+
-			"only the env key (vllm/config/vllm.py:720-722@5df63a72), so state one, or both alike",
-			*c.UseV2ModelRunner, c.Env["VLLM_USE_V2_MODEL_RUNNER"])
-	case c.UseV2ModelRunner != nil:
-		return *c.UseV2ModelRunner, nil
-	case fromEnv != nil:
-		return *fromEnv, nil
-	}
-	return false, fmt.Errorf("vllm: use_v2_model_runner must be stated (or env VLLM_USE_V2_MODEL_RUNNER): " +
-		"vLLM resolves it from whether the image has Triton (vllm/config/vllm.py:720-737@5df63a72)")
-}
-
-// asyncSpecMethod is whether the V1 model runner runs async scheduling with a drafter of this
-// method: none, an EAGLE-family method (EagleModelTypes: eagle, eagle3, extract_hidden_states, the
-// MTP types, DFlash), ngram_gpu, draft_model or DSpark (vllm/config/vllm.py:1651-1662@4ba787ec;
-// vllm/config/speculative.py:107-112@3b3ffc97). The V2 runner runs it with any.
-func asyncSpecMethod(method string) bool {
-	switch method {
-	case "", "eagle", "eagle3", "extract_hidden_states", "mtp", "dflash", "dspark", "draft_model", "ngram_gpu":
-		return true
-	}
-	return false
+	return nil
 }
 
 // resolveAsync is SchedulerConfig.async_scheduling as VllmConfig resolves it
-// (vllm/config/vllm.py:1651-1719@4ba787ec): a stated value stands (vLLM refuses an incompatible
-// one, which CheckConfig and resolve's own checks catch), and an unstated one is on unless, on
-// the V1 runner, the draft method is not one asyncSpecMethod names or PP is above 1. Pooling models, executor backends without async support and ROCm DeepEP
-// DBO are not deployments this engine models.
-func resolveAsync(stated *bool, method string, pp int, v2 bool) bool {
+// (vllm/config/vllm.py:1852-1891@3b3ffc97): a stated value stands, and an unstated one is on.
+// vLLM turns an unstated one off only for a pooling model, an executor backend without async
+// support and ROCm DeepEP high-throughput DBO, which are not deployments this engine models; no
+// drafter and no pipeline parallelism turns it off (the V1 runner's incompatibilities went with
+// it, aac1b2a4f3).
+func resolveAsync(stated *bool) bool {
 	if stated != nil {
 		return *stated
-	}
-	if !v2 && !asyncSpecMethod(method) {
-		return false
-	}
-	if pp > 1 && !v2 {
-		return false
 	}
 	return true
 }
@@ -787,8 +719,8 @@ func refuseUnmodelled(e engineconfig.Engine) error {
 		// sizes does not exist. A 1 is what an unset max_loras resolves to (core/lora, vllm/config/lora.py).
 		return fmt.Errorf("vllm: max_cpu_loras %d sizes the adapter cache of a LoRA engine; set max_loras", e.MaxCPULoRAs)
 	}
-	// mamba_cache_mode and mamba_ssm_cache_dtype are checked on their resolved values (checkMambaCache),
-	// and swa_bounded_replay after the model runner is resolved (resolve).
+	// mamba_cache_mode (gone from the release) and mamba_ssm_cache_dtype (on its resolved value) are
+	// checked by checkMambaCache, and swa_bounded_replay against the layers (resolve).
 	return nil
 }
 
@@ -842,8 +774,8 @@ var unreadSettings = []unreadSetting{
 			return e.Speculative != nil && e.Speculative.RejectionSampleMethod == "synthetic" &&
 				e.Speculative.SyntheticAcceptanceLength == nil
 		}},
-	// mamba_cache_mode and mamba_ssm_cache_dtype are not listed: a model hook rewrites them, so what
-	// differs from the default is decided on the resolved value (checkMambaCache).
+	// mamba_cache_mode and mamba_ssm_cache_dtype are not listed: checkMambaCache refuses the first,
+	// which the release no longer has, and decides the second on the value a model hook resolves.
 	// ParallelConfig.dbo_decode_token_threshold: 32 (vllm/config/parallel.py:404@3b3ffc97)..
 	{"dbo.dbo_decode_token_threshold", "dbo_decode_token_threshold", issueSim + "2428",
 		func(e engineconfig.Engine) bool {
@@ -900,7 +832,7 @@ func refuseUnreadSettings(e engineconfig.Engine) error {
 	return nil
 }
 
-// readEnv are the engine environment variables this engine reads (resolveV2Runner).
+// readEnv are the engine environment variables this engine reads (checkV2RunnerEnv).
 var readEnv = append([]string{"PYTHONHASHSEED", "VLLM_USE_V2_MODEL_RUNNER", "UCX_CUDA_IPC_ENABLE_MNNVL", "VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS",
 	"PYTORCH_CUDA_ALLOC_CONF", "CUDA_LAUNCH_BLOCKING"}, p2pEnvNames...)
 
@@ -959,21 +891,19 @@ func unreadEnv(env map[string]string) []string {
 	return out
 }
 
-// checkAdaptiveVerification refuses speculative.enable_adaptive_verification where vLLM v0.32.0
-// refuses it at startup, for what the engine block states: the V1 model runner does not support
-// it (VllmConfig._get_v1_model_runner_unsupported_features, vllm/config/vllm.py:2980-2981@5df63a72),
-// and _validate_adaptive_verification (:3001-3032@5df63a72) refuses it with LoRA, without full
-// CUDA graphs and with pipeline parallelism. The verify width it trims is step time, which is
-// the latency kernel's (docs/feature-matrix.md, "DSpark adaptive verification").
-func checkAdaptiveVerification(e engineconfig.Engine, pp int, v2 bool) error {
+// checkAdaptiveVerification refuses speculative.enable_adaptive_verification where vLLM refuses
+// it at startup, for what the engine block states: _validate_adaptive_verification
+// (vllm/config/vllm.py:3557-3600@3b3ffc97) refuses it with LoRA, without full CUDA graphs and with
+// pipeline parallelism. It also refuses it with an empty decode_cudagraph_capture_request_sizes,
+// a key the engine block does not have. The V1 runner, which refused it outright, is removed
+// (aac1b2a4f3). The verify width it trims is step time, which is the latency kernel's
+// (docs/feature-matrix.md, "DSpark adaptive verification").
+func checkAdaptiveVerification(e engineconfig.Engine, pp int) error {
 	sp := e.Speculative
 	if sp == nil || sp.EnableAdaptiveVerification == nil || !*sp.EnableAdaptiveVerification {
 		return nil
 	}
 	switch {
-	case !v2:
-		return fmt.Errorf("vllm: speculative_config.enable_adaptive_verification: adaptive draft verification runs only " +
-			"on the V2 model runner, and vLLM refuses it on V1 (vllm/config/vllm.py:2980-2981@5df63a72)")
 	case e.MaxLoRAs > 0:
 		// LoRAConfig exists whenever LoRA is enabled, which max_loras states here
 		// (vllm/engine/arg_utils.py:2765-2787@3b3ffc97).

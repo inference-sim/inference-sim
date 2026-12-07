@@ -102,7 +102,7 @@ func TestAnAbortedRequestIsFreed(t *testing.T) {
 // and on abort.
 func TestADataParallelRequestIsFreed(t *testing.T) {
 	src := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 32\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-		"use_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
+		"async_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
 	e, err := build(t, src)()
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +240,7 @@ func TestAFinishedIDIsNotReusedWhileAQueuedBatchNamesIt(t *testing.T) {
 // iteration in flight names it.
 func TestADataParallelFinishedIDIsNotReusedWhileAQueuedIterationNamesIt(t *testing.T) {
 	src := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 32\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-		"use_v2_model_runner: false\nasync_scheduling: true\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
+		"async_scheduling: true\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
 	e, err := build(t, src)()
 	if err != nil {
 		t.Fatal(err)

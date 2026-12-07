@@ -163,7 +163,7 @@ func TestPDConformanceDeepSeekV41Groups(t *testing.T) {
 // parallelism (nixl/base_worker.py:871-876@4ba787ec).
 func TestPDRefusalsBesideDeepSeekV41Layers(t *testing.T) {
 	for _, c := range []struct{ name, extra, want string }{
-		{"producer at pp 2", producer + dsv41Layers + "pipeline_parallel_size: 2\nasync_scheduling: true\nuse_v2_model_runner: true\n", ""},
+		{"producer at pp 2", producer + dsv41Layers + "pipeline_parallel_size: 2\nasync_scheduling: true\n", ""},
 	} {
 		_, err := build(t, c.extra)()
 		if err == nil || (c.want != "" && !strings.Contains(err.Error(), c.want)) {

@@ -10,7 +10,7 @@ import (
 )
 
 const dpBlock = "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 32\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-	"use_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\n"
+	"async_scheduling: false\npipeline_parallel_size: 1\n"
 
 func frontendEngine(t *testing.T, extra string) engine.Engine {
 	t.Helper()

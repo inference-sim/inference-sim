@@ -797,7 +797,7 @@ func p2pEngineOfWorld(t *testing.T, port int, at plan.Endpoint, world int, extra
 // (session.py _on_connect, "config fingerprint mismatch"), so the decoder computes the whole prompt
 // and no WRITE is made (inference-sim#2214). vLLM does not refuse the deployment.
 func TestAP2PDecoderOfAnotherTensorParallelismRecomputesItsPrompt(t *testing.T) {
-	for _, runner := range []string{"use_v2_model_runner: false\n", "use_v2_model_runner: true\n"} {
+	for _, runner := range []string{"", ""} {
 		p, d := p2pEngineOfWorld(t, 5710, prefillerAt, 4, runner), p2pEngineOfWorld(t, 5711, decoderAt, 8, runner)
 		w := newP2PWorld(t, p, d)
 		w.placeAll(prefillerAt, decoderAt)

@@ -123,7 +123,7 @@ func dpGroupDivergence(t *testing.T, sc dpGoldenScenario, want dpGoldenTrace) st
 		policy = "fcfs"
 	}
 	src := fmt.Sprintf("block_size: %d\nmax_num_seqs: %d\nmax_num_batched_tokens: %d\nmax_model_len: %d\n"+
-		"num_gpu_blocks: %d\nuse_v2_model_runner: false\nasync_scheduling: %t\npipeline_parallel_size: 1\n"+
+		"num_gpu_blocks: %d\nasync_scheduling: %t\npipeline_parallel_size: 1\n"+
 		"scheduling_policy: %s\nenable_prefix_caching: %t\ndata_parallel_size: %d\nprefill_schedule_interval: %d\n"+
 		"dp_sync_interval: %d\ndp_stats_interval_us: %d\n",
 		c.BlockSize, c.MaxNumSeqs, c.MaxNumBatchedTokens, maxLen, c.NumBlocks, c.AsyncScheduling, policy, c.EnablePrefixCaching,
@@ -264,7 +264,7 @@ func dpGroupDivergence(t *testing.T, sc dpGoldenScenario, want dpGoldenTrace) st
 // The DP group keeps every law of the engine contract (blis-schemas enginetest).
 func TestDPGroupConformance(t *testing.T) {
 	src := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 32\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-		"use_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
+		"async_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
 	tr := enginetest.TestEngine(t, build(t, src), arrivals(req("a", 12, 4), req("b", 20, 6), req("c", 8, 3), req("d", 30, 2)),
 		enginetest.Options{})
 	for id, f := range tr.Finished {
@@ -288,7 +288,7 @@ func (tokenPricer) StepTime(b engine.Batch) engine.Duration { return engine.Dura
 // the maximum over ranks, never their sum or one rank's alone.
 func TestDPGroupStepIsTheSlowestRank(t *testing.T) {
 	src := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 64\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-		"use_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
+		"async_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
 	var node yaml.Node
 	if err := yaml.Unmarshal([]byte(src), &node); err != nil {
 		t.Fatal(err)
@@ -323,7 +323,7 @@ func TestDPGroupStepIsTheSlowestRank(t *testing.T) {
 // contract (blis-schemas enginetest), two lockstep iterations' batches in flight.
 func TestDPGroupBatchQueueConformance(t *testing.T) {
 	src := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 32\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-		"use_v2_model_runner: false\nasync_scheduling: true\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
+		"async_scheduling: true\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
 	tr := enginetest.TestEngine(t, build(t, src), arrivals(req("a", 12, 4), req("b", 20, 6), req("c", 8, 3), req("d", 30, 2)),
 		enginetest.Options{})
 	if len(tr.Finished) != 4 {

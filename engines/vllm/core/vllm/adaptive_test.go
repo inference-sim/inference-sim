@@ -33,7 +33,7 @@ func (p trimPricer) VerifiedDrafts(b engine.Batch) []int {
 	return out
 }
 
-const adaptiveBlock = "use_v2_model_runner: true\nspeculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n"
+const adaptiveBlock = "speculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n"
 
 func buildPriced(t testing.TB, extra string, p Pricer) func() (engine.Engine, error) {
 	t.Helper()

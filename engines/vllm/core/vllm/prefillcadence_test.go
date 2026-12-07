@@ -55,7 +55,7 @@ func TestPrefillScheduleIntervalIsTheLocalCadenceWithoutDataParallelism(t *testi
 func decodeBlock(t *testing.T, block string) Config {
 	t.Helper()
 	src := "block_size: 16\nmax_num_seqs: 4\nmax_num_batched_tokens: 64\nmax_model_len: 512\n" +
-		"num_gpu_blocks: 64\npipeline_parallel_size: 1\nuse_v2_model_runner: false\n" + block
+		"num_gpu_blocks: 64\npipeline_parallel_size: 1\n" + block
 	var n yaml.Node
 	if err := yaml.Unmarshal([]byte(src), &n); err != nil {
 		t.Fatal(err)
@@ -67,22 +67,19 @@ func decodeBlock(t *testing.T, block string) Config {
 	return cfg
 }
 
-// vLLM v0.33.0 checks a drafter against async scheduling only on the V1 model runner
-// (vllm/config/vllm.py:1651-1719@4ba787ec). On V1, a stated async_scheduling with ngram is refused
-// with vLLM's reason and an unstated one runs synchronously; on V2, where vLLM runs ngram with async
-// scheduling (resolved on when unstated), that combination builds, with async scheduling on unless
-// the block turns it off (TestBatchQueueAgainstVLLM replays t3-async-ngram through the engine's batch queue).
-func TestAsyncSchedulingWithNgramFollowsTheModelRunner(t *testing.T) {
+// vLLM 3b3ffc97 runs ngram with async scheduling: the V1 runner, the only one that checked a
+// drafter against it, is removed (aac1b2a4f3), and an unstated async_scheduling resolves on
+// (vllm/config/vllm.py:1852-1891@3b3ffc97). So the combination builds stated on, stated off or
+// unstated (TestBatchQueueAgainstVLLM replays t3-async-ngram through the engine's batch queue).
+func TestAsyncSchedulingWithNgramBuilds(t *testing.T) {
 	const ngram = "speculative_config: {method: ngram, num_speculative_tokens: 3}\n"
 	for _, c := range []struct {
 		name, block string
 		refuse      []string // empty: builds
 	}{
-		{"V1 stated", "use_v2_model_runner: false\nasync_scheduling: true\n" + ngram, []string{"not supported by the V1 model runner", "ngram"}},
-		{"V1 unstated", "use_v2_model_runner: false\n" + ngram, nil},
-		{"V2 stated", "use_v2_model_runner: true\nasync_scheduling: true\n" + ngram, nil},
-		{"V2 unstated", "use_v2_model_runner: true\n" + ngram, nil},
-		{"V2 stated off", "use_v2_model_runner: true\nasync_scheduling: false\n" + ngram, nil},
+		{"stated", "async_scheduling: true\n" + ngram, nil},
+		{"unstated", "" + ngram, nil},
+		{"stated off", "async_scheduling: false\n" + ngram, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// The whole block, so that async_scheduling can be left unstated (base states it).
