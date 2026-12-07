@@ -344,3 +344,29 @@ func TestTheHybridCoordinatorAsksTheDFlashWindowForTheRequestsEnd(t *testing.T) 
 			len(hit[0]), len(hit[1]), !hit[1][8].Null, hit[1][7].Null)
 	}
 }
+
+// A bucket of only a drafter's sliding-window layers does not size the groups
+// (_get_kv_cache_groups_uniform_page_size, vllm/v1/core/kv_cache_planning.py:378-391@3b3ffc97;
+// 4092096fef): 4 full-attention, 12 window and 1 DSpark draft-window layers are groups of 4, one
+// full, three window and one draft group, not 17 groups of one layer.
+func TestADraftOnlyWindowBucketDoesNotSizeTheGroups(t *testing.T) {
+	var layers []Layer
+	for range 4 {
+		layers = append(layers, Layer{Spec: LayerFull, KVHeads: 1, HeadSize: 1})
+		for range 3 {
+			layers = append(layers, Layer{Spec: LayerSlidingWindow, Window: 8, KVHeads: 1, HeadSize: 1})
+		}
+	}
+	layers = append(layers, Layer{Spec: LayerSlidingWindow, Window: 8, KVHeads: 1, HeadSize: 1, Draft: true})
+	groups, members, err := groupLayers(layers, GroupOptions{BlockSize: 4,
+		DFlash: DFlashParams{On: true, NumSpeculativeTokens: 2, MaxInFlightSteps: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 5 {
+		t.Fatalf("%d groups %v, want 5", len(groups), groups)
+	}
+	if last := groups[4]; !last.DFlash.On || len(members[4]) != 1 {
+		t.Errorf("last group %+v with %d layers, want the drafter's window alone", last, len(members[4]))
+	}
+}

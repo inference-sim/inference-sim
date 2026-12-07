@@ -117,8 +117,9 @@ type Layer struct {
 //     sliding windows of one size), is one group (:2185-2193);
 //   - otherwise, at one page size, each spec type is a bucket in order of first appearance,
 //     the group size is the fewest layers of a type (the most, when that is under 1.5 times
-//     the fewest), and a bucket of n layers is ceil(n / size) groups of its type, its last one
-//     padded (_get_kv_cache_groups_uniform_page_size, :1362-1502).
+//     the fewest), a bucket of only a drafter's sliding-window layers not counted, and a bucket of
+//     n layers is ceil(n / size) groups of its type, its last one padded
+//     (_get_kv_cache_groups_uniform_page_size, :1362-1502).
 //
 // With disableHybrid (unify_hybrid_kv_cache_specs, :1799-1822) sliding windows are promoted to
 // full attention when full attention is present, which leaves one group. Layers whose page
@@ -260,8 +261,19 @@ func groupAndLayers(layers []Layer, o GroupOptions) ([]Group, [][]int, []Layer, 
 		}
 		of[g] = append(of[g], i)
 	}
+	// The group size is taken without the draft-only sliding-window buckets (a tail-only DFlash or
+	// DSpark drafter's): a small one would shrink it and pad the target's full-attention layers,
+	// while padding it costs only its window; every bucket counts when all are such
+	// (_get_kv_cache_groups_uniform_page_size, vllm/v1/core/kv_cache_planning.py:378-391@3b3ffc97;
+	// 4092096fef).
+	sizing := slices.DeleteFunc(slices.Clone(buckets), func(g Group) bool {
+		return g.window() && !slices.ContainsFunc(of[g], func(i int) bool { return !work[i].Draft })
+	})
+	if len(sizing) == 0 {
+		sizing = buckets
+	}
 	fewest, most := len(work), 0
-	for _, g := range buckets {
+	for _, g := range sizing {
 		fewest, most = min(fewest, len(of[g])), max(most, len(of[g]))
 	}
 	size := fewest
