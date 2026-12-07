@@ -141,13 +141,19 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	if err != nil {
 		return sglangengine.Pool{}, err
 	}
-	ctx := in.Model.Global.ContextWindow
+	// The context length SGLang settles: the stated context_length within the one it derives from
+	// the checkpoint's position facts, else that derived one (engines/sglang lower.ContextLength).
+	stated := 0
 	if v, ok := args["context_length"]; ok {
 		if n, isInt := v.(int); isInt && n > 0 {
-			ctx = n
+			stated = n
 		}
 	}
-	if ctx <= 0 {
+	ctx, known, err := sglanglower.ContextLength(in.Model, stated)
+	if err != nil {
+		return sglangengine.Pool{}, err
+	}
+	if !known || ctx <= 0 {
 		return sglangengine.Pool{}, fmt.Errorf("sglang engine: the model graph states no context window and the engine block no context_length (inference-sim/inference-sim#2344)")
 	}
 	pool := sglangengine.Pool{

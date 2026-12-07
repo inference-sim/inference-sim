@@ -145,6 +145,11 @@ type GlobalShape struct {
 	// original_max_position_embeddings to avoid degrading short sequences. Zero means it
 	// equals ContextWindow.
 	DefaultContextWindow int `yaml:"default_context_window,omitempty"`
+	// Positions are the checkpoint's position facts as its vendor configuration states them: the
+	// length keys of the text configuration and its RoPE scaling block. No engine rule is applied
+	// to them here. Each engine derives the context length it admits from them by its own
+	// upstream's rule (SUB-15). Nil means the graph predates the field.
+	Positions *Positions `yaml:"positions,omitempty"`
 
 	// Architecture is the model class the engine serves the checkpoint with, the
 	// configuration's architectures[0], such as "DeepseekV41ForCausalLM". It is the one
@@ -633,3 +638,41 @@ type Node struct {
 // Bool returns a pointer to b, for the fields that must be stated either way: HoldsEngineKV
 // and Shared.
 func Bool(b bool) *bool { return &b }
+
+// Positions are a checkpoint's position facts (GlobalShape.Positions).
+type Positions struct {
+	// LengthKeys are the text configuration's stated length keys, by their configuration names,
+	// among those any engine reads a context length from (max_position_embeddings, n_positions,
+	// max_seq_len, seq_length, model_max_length, max_target_positions, max_sequence_length,
+	// max_seq_length, seq_len). A key the configuration leaves out is absent.
+	LengthKeys map[string]int `yaml:"length_keys"`
+	// ModelType is the text configuration's model_type; empty when unstated.
+	ModelType string `yaml:"model_type,omitempty"`
+	// Rope is the configuration's RoPE block. Nil means the configuration states none, or an
+	// empty one.
+	Rope *Rope `yaml:"rope,omitempty"`
+}
+
+// Rope is a configuration's RoPE block, reduced to the members that decide a length.
+type Rope struct {
+	// Key is the configuration key the block was read from: rope_scaling, or rope_parameters
+	// where the configuration uses that spelling.
+	Key string `yaml:"key"`
+	// Nested is true when the block is keyed by layer type, one block per type. Blocks then holds
+	// one entry per layer type; otherwise it holds the one block.
+	Nested bool        `yaml:"nested,omitempty"`
+	Blocks []RopeBlock `yaml:"blocks"`
+}
+
+// RopeBlock is one RoPE parameter block, as stated.
+type RopeBlock struct {
+	// LayerType is the layer type a nested block is keyed by; empty for an unnested one.
+	LayerType string `yaml:"layer_type,omitempty"`
+	// RopeType and Type are the block's rope_type and its older spelling type; empty when unstated.
+	RopeType string `yaml:"rope_type,omitempty"`
+	Type     string `yaml:"type,omitempty"`
+	// Factor is the stated scaling factor; nil when unstated.
+	Factor *float64 `yaml:"factor,omitempty"`
+	// OriginalMaxPositionEmbeddings is the stated original_max_position_embeddings; nil when unstated.
+	OriginalMaxPositionEmbeddings *int `yaml:"original_max_position_embeddings,omitempty"`
+}

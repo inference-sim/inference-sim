@@ -12,6 +12,16 @@ global:
   weight_dtype: bf16
   architecture: GptOssForCausalLM
   quant_method: mxfp4
+  positions:
+    length_keys:
+      max_position_embeddings: 131072
+    model_type: gpt_oss
+    rope:
+      key: rope_scaling
+      blocks:
+      - rope_type: yarn
+        factor: 32.0
+        original_max_position_embeddings: 4096
 layer_kinds:
 - id: swa_moe
   nodes:

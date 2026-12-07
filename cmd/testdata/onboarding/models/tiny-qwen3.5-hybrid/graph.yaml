@@ -11,6 +11,14 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: Qwen3_5MoeForConditionalGeneration
+  positions:
+    length_keys:
+      max_position_embeddings: 4096
+    model_type: qwen3_5_moe_text
+    rope:
+      key: rope_parameters
+      blocks:
+      - rope_type: default
 layer_kinds:
 - id: gdn_moe
   nodes:

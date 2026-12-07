@@ -11,6 +11,10 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: LlamaForCausalLMEagle3
+  positions:
+    length_keys:
+      max_position_embeddings: 131072
+    model_type: llama
 layer_kinds:
 - id: eagle3_layer
   nodes:

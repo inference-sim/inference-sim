@@ -12,6 +12,10 @@ global:
   weight_dtype: bf16
   architecture: MiniMaxM2ForCausalLM
   quant_method: modelopt
+  positions:
+    length_keys:
+      max_position_embeddings: 196608
+    model_type: minimax_m2
 layer_kinds:
 - id: attn_moe
   nodes:

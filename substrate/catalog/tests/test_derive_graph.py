@@ -6396,6 +6396,9 @@ def _kimi_k25_nvfp4_raw(prefix: str = "language_model.model.layers.", **over) ->
     ignore = ["language_model.lm_head"] + [f"{prefix}{i}.self_attn*" for i in range(61)] + [
         "mm_projector*", "vision_tower*"]
     raw["quantization_config"] = {**_modelopt_block(ignore), **over}
+    # NVIDIA's pinned configuration names its text decoder deepseek_v3 where moonshotai's names it
+    # kimi_k2; the graph records the text model_type among its position facts.
+    raw["text_config"]["model_type"] = "deepseek_v3"
     return raw
 
 
