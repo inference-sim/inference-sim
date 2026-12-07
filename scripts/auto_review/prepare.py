@@ -60,12 +60,18 @@ def main() -> int:
     rebase_only = False
     same_code = False  # the new commits are the old ones replayed unchanged
     old = (ctx.get("state") or {}).get("head")
-    # The files earlier parts read, at the old head. A file changed since is read again.
-    done = list(((ctx.get("state") or {}).get("sweep") or {}).get("done") or []) if ctx["mode"] == "step" else []
+    # The files earlier parts read, at the old head. A file changed since is read again, and a new
+    # base, which changes every file's diff, starts the parts again.
+    # A review in parts with files left stays in parts, even when the PR shrinks to fit one round,
+    # until every file is read; when it starts again from nothing, the size decides afresh.
+    sweep = ((ctx.get("state") or {}).get("sweep") or {}) if ctx["mode"] == "step" else {}
+    done, in_parts = list(sweep.get("done") or []), int(sweep.get("left") or 0) > 0
+    if "base" in (ctx.get("edited") or []):
+        done, in_parts = [], False
     if ctx["mode"] == "step" and old and old != head:
         if not has_commit(old):
             ctx["note"] = f"The last reviewed head {old[:7]} is no longer available; review the whole PR again."
-            done = []
+            done, in_parts = [], False
         elif git("merge-base", "--is-ancestor", old, head, check=False).returncode == 0:
             with open(os.path.join(a.ar, "delta.diff"), "w") as f:
                 f.write(git("diff", old, head).stdout)
@@ -78,7 +84,7 @@ def main() -> int:
                 f.write(rd)
             same_code = state.range_diff_identical(rd)
             if not same_code:
-                done = []
+                done, in_parts = [], False
             # A new base changes the diff even when the commits are the same.
             rebase_only = same_code and not ctx.get("new_comments") and not ctx.get("edited")
 
@@ -91,7 +97,7 @@ def main() -> int:
     new_code = ctx["mode"] == "start" or (old is not None and old != head and not same_code)
     qa, why = state.qa_wanted(ctx["mode"], new_code, lines, ctx.get("requests") or [])
 
-    r = state.next_part(full, done, a.part_lines or state.PART_LINES)
+    r = state.next_part(full, done, a.part_lines or state.PART_LINES, in_parts)
     ctx["size"] = {"lines": r["lines"], "parts": r["parts"]}
     record: dict = {"parts": r["parts"]}
     if r["parts"]:

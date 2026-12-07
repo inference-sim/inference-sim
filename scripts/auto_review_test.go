@@ -1052,6 +1052,7 @@ case "$*" in
     n=$(cat "$FAKE_DIR/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_DIR/n"
     m=MERGEABLE; if [ "$n" -le "$FAKE_UNKNOWN" ]; then m=UNKNOWN; fi
     echo "{\"state\":\"OPEN\",\"headRefOid\":\"$FAKE_HEAD\",\"mergeable\":\"$m\",\"statusCheckRollup\":${FAKE_CI:-[]}}";;
+  "workflow run"*) if [ -n "$FAKE_FAIL_DISPATCH" ]; then echo "HTTP 403" >&2; exit 1; fi; echo;;
   *"-X POST"*"/reviews"*) if [ -n "$FAKE_FAIL_REVIEW" ]; then echo "HTTP 502" >&2; exit 1; fi; echo '{"id": 9}';;
   *--paginate*) echo '[[]]';;
   *"/comments"*) echo '{"id": 5}';;
@@ -1906,6 +1907,10 @@ func TestAutoReview_LargePRIsReviewedInParts(t *testing.T) {
 	if got, _, out := arState(t, "part", map[string]any{"diff": diff, "budget": 1000}); got["parts"] != false {
 		t.Errorf("a PR within the budget is reviewed in parts: %v\n%s", got, out)
 	}
+	if got, _, out := arState(t, "part", map[string]any{"diff": diff, "budget": 1000, "in_parts": true}); got["parts"] != true ||
+		got["part"] == nil || got["left"].(float64) != 0 {
+		t.Errorf("a review in parts with files left, now within the budget, is not given them as its last part: %v\n%s", got, out)
+	}
 	var done []any
 	var read []string
 	var parts [][]string
@@ -1985,11 +1990,11 @@ func TestAutoReview_PrepareGivesOnePartAndRereadsChangedFiles(t *testing.T) {
 		record map[string]any
 		diff   string
 	}
-	run := func(mode, head, old string, done []any) round {
+	run := func(mode, head, old string, done []any, left int, edited ...string) round {
 		t.Helper()
 		ar, rec := t.TempDir(), filepath.Join(t.TempDir(), "part-record.json")
 		ctx, _ := json.Marshal(map[string]any{"mode": mode, "pr": map[string]any{"head": head}, "requests": []any{},
-			"state": map[string]any{"head": old, "sweep": map[string]any{"head": old, "done": done}}})
+			"edited": edited, "state": map[string]any{"head": old, "sweep": map[string]any{"head": old, "done": done, "left": left}}})
 		if err := os.WriteFile(filepath.Join(ar, "context.json"), ctx, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -2008,7 +2013,7 @@ func TestAutoReview_PrepareGivesOnePartAndRereadsChangedFiles(t *testing.T) {
 		r.diff = readFileOrFail(t, filepath.Join(ar, "part.diff"))
 		return r
 	}
-	first := run("start", h1, "", nil)
+	first := run("start", h1, "", nil, 0)
 	if p := first.ctx["part"].(map[string]any); fmt.Sprint(p["paths"]) != "[a/x/one.go]" {
 		t.Fatalf("first part = %v, want [a/x/one.go]", p["paths"])
 	}
@@ -2018,7 +2023,7 @@ func TestAutoReview_PrepareGivesOnePartAndRereadsChangedFiles(t *testing.T) {
 	if first.record["left"].(float64) != 1 {
 		t.Errorf("after the first part, %v files are left, want 1", first.record["left"])
 	}
-	second := run("step", h1, h1, first.record["done"].([]any))
+	second := run("step", h1, h1, first.record["done"].([]any), 1)
 	if p := second.ctx["part"].(map[string]any); fmt.Sprint(p["paths"]) != "[b/y/two.go]" {
 		t.Fatalf("second part = %v, want [b/y/two.go]", p["paths"])
 	}
@@ -2029,9 +2034,23 @@ func TestAutoReview_PrepareGivesOnePartAndRereadsChangedFiles(t *testing.T) {
 	write(work, "a/x/one.go", strings.Repeat("a\n", 61))
 	git(work, "commit", "-q", "-am", "change one")
 	h2 := git(work, "rev-parse", "HEAD")
-	third := run("step", h2, h1, second.record["done"].([]any))
+	third := run("step", h2, h1, second.record["done"].([]any), 0)
 	if p, _ := third.ctx["part"].(map[string]any); p == nil || fmt.Sprint(p["paths"]) != "[a/x/one.go]" {
 		t.Errorf("after a change to a read file, the part is %v, want [a/x/one.go]", third.ctx["part"])
+	}
+	// A new base changes every file's diff: the parts start again.
+	if again := run("step", h1, h1, second.record["done"].([]any), 0, "base"); fmt.Sprint(again.ctx["part"].(map[string]any)["paths"]) != "[a/x/one.go]" {
+		t.Errorf("after a new base, the part is %v, want the first part again", again.ctx["part"])
+	}
+	// The PR shrinks to fit one round while a part is unread: the review stays in parts, and the
+	// unread file is read.
+	write(work, "a/x/one.go", strings.Repeat("a\n", 30))
+	git(work, "commit", "-q", "-am", "trim one")
+	h3 := git(work, "rev-parse", "HEAD")
+	shrunk := run("step", h3, h1, first.record["done"].([]any), 1)
+	p, _ := shrunk.ctx["part"].(map[string]any)
+	if shrunk.record["parts"] != true || p == nil || !strings.Contains(fmt.Sprint(p["paths"]), "b/y/two.go") {
+		t.Errorf("a PR that shrank mid-review left parts or skipped the unread file: record %v, part %v", shrunk.record, shrunk.ctx["part"])
 	}
 }
 
@@ -2136,3 +2155,55 @@ func TestAutoReview_PostStartsTheNextPart(t *testing.T) {
 		t.Errorf("a failed post dispatched or approved:\n%s", calls)
 	}
 }
+
+// The next part is started from every round that leaves files unread, a rebase that replays the
+// same commits included; a dispatch that fails is recorded and fails the job.
+func TestAutoReview_NextPartAlwaysStarts(t *testing.T) {
+	run := func(rebaseOnly bool, failDispatch bool) (calls string, st map[string]any, code int) {
+		t.Helper()
+		dir, env := fakeGh(t, "h1", 0)
+		if failDispatch {
+			env = append(env, "FAKE_FAIL_DISPATCH=1")
+		}
+		ar := t.TempDir()
+		st0 := activeState("h0")
+		st0["sweep"] = map[string]any{"head": "h0", "done": []string{"k0"}, "left": 3, "areas": []any{}}
+		plan := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
+			"state": st0, "new_comments": []any{}, "others": []any{}, "status_comment_id": nil, "base": "main"}
+		files := map[string]any{"plan.json": plan, "result.json": map[string]any{"summary": "Reviewed part `a`.", "findings": []any{}},
+			"part-record.json": map[string]any{"parts": true, "done": []string{"k0", "k1"}, "left": 2, "areas": []any{}}}
+		for name, v := range files {
+			b, _ := json.Marshal(v)
+			if err := os.WriteFile(filepath.Join(ar, name), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u",
+			"--reviewed-head", "h1", "--reviewed-tree", "t", "--review-outcome", "success", "--dispatch-ref", "main",
+			"--rebase-only", strconv.FormatBool(rebaseOnly))
+		_ = out
+		calls = readFileOrFail(t, filepath.Join(dir, "calls"))
+		bodies := readFileOrFail(t, filepath.Join(dir, "bodies"))
+		// The last status saved is the one that counts.
+		parts := strings.Split(bodies, state0Prefix)
+		dec := "import json,sys; sys.path.insert(0,'auto_review'); import state\n" +
+			"print(json.dumps(state.decode_marker(sys.stdin.read())))"
+		if o, rc := runPy(t, state0Prefix+parts[len(parts)-1], "-c", dec); rc == 0 {
+			_ = json.Unmarshal([]byte(strings.TrimSpace(o)), &st)
+		}
+		return calls, st, code
+	}
+	if calls, _, code := run(true, false); code != 0 || !strings.Contains(calls, "workflow run auto-review.yml") {
+		t.Errorf("a rebase-only round with files unread did not start the next part (exit %d):\n%s", code, calls)
+	}
+	if calls, _, code := run(false, false); code != 0 || !strings.Contains(calls, "workflow run auto-review.yml") {
+		t.Errorf("a part with files left did not start the next part (exit %d):\n%s", code, calls)
+	}
+	_, st, code := run(false, true)
+	if code == 0 || !strings.Contains(fmt.Sprint(st["last_error"]), "next part of the review could not be started") {
+		t.Errorf("a failed dispatch: exit %d, last_error %q; want a failure recorded in the status", code, st["last_error"])
+	}
+}
+
+// state.MARKER_PREFIX: where each saved status comment's state starts.
+const state0Prefix = "<!-- auto-review-state:v1 "

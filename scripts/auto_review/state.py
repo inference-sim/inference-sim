@@ -26,7 +26,10 @@ as github-actions[bot]: a visible summary plus a hidden marker holding this JSON
      "superseded": {"reviewed", "by"}|null, "base": the PR's base branch,
      "stopped_by": login of the `/auto-review stop` that stopped it, or "",
      "waits_seen": [wait_key], "seen": {"base", "text"} the base and text_key the last posted
-     round reviewed}
+     round reviewed,
+     "sweep": a large PR's review in parts (next_part), or null: {"head" (the last part's),
+              "done": [path_key of each file a part has read], "left": files unread, "areas":
+              [{"area", "files"}] of those}}
 """
 
 from __future__ import annotations
@@ -597,21 +600,24 @@ def label(paths: list[str]) -> str:
     return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
-def next_part(diff: str, done: list[str], budget: int = PART_LINES) -> dict[str, Any]:
+def next_part(diff: str, done: list[str], budget: int = PART_LINES, in_parts: bool = False) -> dict[str, Any]:
     """Which part of a PR this round reviews. `done` holds the path_key of each file an earlier
-    part read at the reviewed head (with any file changed since already removed).
+    part read at the reviewed head (with any file changed since already removed); `in_parts` says
+    the review is in parts and has files left.
 
-    {"lines": reviewable lines, "parts": false} for a PR small enough for one round. Otherwise
+    {"lines": reviewable lines, "parts": false} for a PR small enough for one round whose review
+    is not already in parts. A review in parts stays in parts until every file is read, even when
+    the PR shrinks to fit one round: the files no part has read are then the last part. Otherwise
     {"parts": true, "part": {"area", "paths", "lines"} or None when nothing is left to read,
     "done": the keys read once this part is posted, "left": files still unread after it,
     "areas": [{"area", "files"}] of those}."""
     files = diff_files(diff)
     lines = sum(n for _, n in files)
-    if lines <= budget:
-        return {"lines": lines, "parts": False}
     seen = set(done)
-    todo = [f for f in files if path_key(f[0]) not in seen]
     keys = {path_key(p) for p, _ in files}
+    if lines <= budget and not in_parts:
+        return {"lines": lines, "parts": False}
+    todo = [f for f in files if path_key(f[0]) not in seen]
     plan = parts(todo, budget)
     part = plan[0] if plan else []
     after = [p for p, _ in todo if p not in set(part)]
@@ -897,7 +903,8 @@ def main(argv: list[str]) -> int:
             on, why = qa_wanted(data["mode"], data.get("new_code", False), lines, data.get("requests", []))
             out = {"qa": on, "reason": why, "lines": lines, "diff": reviewable_diff(data.get("diff", ""))}
         elif cmd == "part":
-            out = next_part(data["diff"], data.get("done") or [], int(data.get("budget") or PART_LINES))
+            out = next_part(data["diff"], data.get("done") or [], int(data.get("budget") or PART_LINES),
+                            bool(data.get("in_parts")))
         elif cmd == "ci":
             out = {"ci": ci_status(data)}
         elif cmd == "cicontext":

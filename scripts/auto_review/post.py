@@ -123,7 +123,8 @@ class Poster:
             self.st.update({"head": self.a.reviewed_head, "tree": self.a.reviewed_tree, "last_error": "",
                             "seen": self.plan.get("seen")})
             print("rebase only: the PR's own changes are unchanged; no re-review")
-            return self.finish()
+            # The files the parts read are unchanged too; the parts left still need a round.
+            return self.finish_and_continue()
         if self.a.review_outcome != "success":
             return self.fail(f"the review job ended `{self.a.review_outcome or 'unknown'}`")
         try:
@@ -165,21 +166,30 @@ class Poster:
         self.st["waits_seen"] = list(self.plan.get("waits_keys") or [])
         self.st.update({"active": True, "head": self.a.reviewed_head, "tree": self.a.reviewed_tree,
                         "last_error": "", "superseded": None, "seen": self.plan.get("seen"), "sweep": sweep})
-        rc = self.finish()
-        if state.unread(self.st):
-            self.dispatch_next()
-        return rc
+        return self.finish_and_continue()
 
-    def dispatch_next(self) -> None:
-        """Start the round that reviews the next part. A dispatch with GITHUB_TOKEN starts a
-        workflow; wait_ci keeps a new head waiting for CI, as an event-driven run does. If the
-        dispatch fails, the next event on the PR starts that round (state.decide)."""
+    def finish_and_continue(self) -> int:
+        """finish(), then start the round that reviews the next part, if any is unread. A dispatch
+        with GITHUB_TOKEN starts a workflow; wait_ci keeps a new head waiting for CI, as an
+        event-driven run does. A failed dispatch is recorded in the status comment and fails the
+        job (R1); the next event on the PR then starts that round (state.decide)."""
+        rc = self.finish()
+        if rc != 0 or not state.unread(self.st):
+            return rc
         try:
             ghio.run(["gh", "workflow", "run", "auto-review.yml", "--repo", self.repo,
                       "--ref", self.a.dispatch_ref, "-f", f"pr={self.pr}", "-f", "wait_ci=true"])
             print(f"dispatched the next part: {state.unread(self.st)} files left")
+            return 0
         except ghio.GhError as e:
-            print(f"::warning::could not start the next part of the review: {e}")
+            reason = f"the next part of the review could not be started ({str(e)[:200]})"
+            print(f"::error::auto-review: {reason}")
+            self.st["last_error"] = reason
+            try:
+                self.save_status(ghio.live(self.repo, self.pr))
+            except ghio.GhError as e2:
+                print(f"::error::could not record the failure in the status comment: {e2}")
+            return 1
 
     def publish(self, clean: dict[str, Any], sweep: dict[str, Any] | None = None) -> None:
         old = {f["id"]: f for f in self.st.get("findings", [])}
