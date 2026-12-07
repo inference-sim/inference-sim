@@ -49,7 +49,7 @@ func TestMambaNoneAllocatesSpeculativeBlocks(t *testing.T) {
 }
 
 // Mamba keeps only the last computed token's state: get_num_skipped_tokens is
-// num_computed_tokens - 1 (single_type_kv_cache_manager.py:1971-1977@4ba787ec), and
+// num_computed_tokens - 1 (single_type_kv_cache_manager.py:2592-2598@3b3ffc97), and
 // remove_skipped_blocks frees the blocks wholly below it (:682-720). At block size 4, after 10
 // computed tokens 9 are skipped: blocks 0 and 1 are freed into null slots, block 2 stays.
 func TestMambaNoneFreesBlocksBelowTheLastToken(t *testing.T) {

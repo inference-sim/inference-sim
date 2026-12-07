@@ -23,7 +23,7 @@ func (c *loadingConnector) Finished(r *Request, _ []int) bool {
 func (c *loadingConnector) AfterOutput(TransferOutcome) {}
 
 // An abort that names a request twice finishes it once, as vLLM's finish_requests takes the
-// ids as a set (vllm/v1/core/sched/scheduler.py:2982-2983@4ba787ec). Counted twice, the second
+// ids as a set (vllm/v1/core/sched/scheduler.py:3444-3445@3b3ffc97). Counted twice, the second
 // copy would see the first's FINISHED_ABORTED status and free blocks the in-flight load is
 // still writing, report the request finished twice and tell the connector twice.
 func TestAbortNamingARequestTwiceFinishesItOnce(t *testing.T) {

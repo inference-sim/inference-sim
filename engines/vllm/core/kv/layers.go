@@ -53,7 +53,7 @@ const (
 // Layer is one attention layer's KV cache spec, at the engine's one block size.
 type Layer struct {
 	Spec LayerSpec
-	// Draft is KVCacheSpec.is_draft (vllm/v1/kv_cache_interface.py:215@4ba787ec): the layer is a
+	// Draft is KVCacheSpec.is_draft (vllm/v1/kv_cache_interface.py:778@3b3ffc97): the layer is a
 	// drafter's, registered by an attention module the model runner marks is_draft_layer
 	// (vllm/v1/worker/gpu/attn_utils.py:150, 168-213@4ba787ec).
 	Draft bool
@@ -79,7 +79,7 @@ type Layer struct {
 	// kept out of prefix caching (vllm/v1/kv_cache_interface.py:1003-1009@5df63a72).
 	BoundedReplay bool
 	// StrideAlignment is the spec's get_block_stride_alignment(), the bytes a stride between
-	// physical blocks must be a multiple of (vllm/v1/kv_cache_interface.py:183-193@5df63a72),
+	// physical blocks must be a multiple of (vllm/v1/kv_cache_interface.py:222-232@3b3ffc97),
 	// which sizes the KV pool (PoolBytesPerBlock); 0 is 1.
 	StrideAlignment int
 	// BlockOutermost marks a layer whose attention backend supports only block-outermost layouts
@@ -387,7 +387,7 @@ func unifyPageSizes(layers []Layer, engine int) ([]Layer, error) {
 // checkEqualPages refuses what vLLM's uniform-page-size grouping assumes and this port does not
 // unify: the attention layers are of one page in elements per token at the engine's one block
 // size, and a Mamba layer's page, padded to the attention page at start-up
-// (vllm/platforms/interface.py:1130-1138@4ba787ec), is that page. Mamba against attention can be
+// (vllm/platforms/interface.py:1240-1248@3b3ffc97), is that page. Mamba against attention can be
 // compared only where the engine's block size and every attention layer's element size are
 // known; otherwise the padded page is taken as stated. Unequal pages are unify_kv_cache_spec_page_size's
 // (:1304-1366), which pads a smaller Mamba page and scales an attention block: not modelled.

@@ -113,10 +113,10 @@ func layersOfCase(t *testing.T, c ocCase) []Layer {
 // Two assumptions behind the DeepSeek-V4 rows. The pool is the packed fp8_ds_mla layout: vLLM maps
 // cache_dtype auto and fp8 to it when use_fp8_ds_mla_layout holds
 // (vllm/models/deepseek_v4/attention.py:94-132@5df63a72), which is the case with the default
-// attention backend (FlashMLA; _select_dsv4_attn_cls, vllm/models/deepseek_v4/nvidia/model.py:1013-1044@5df63a72,
+// attention backend (FlashMLA; _select_dsv4_attn_cls, vllm/models/deepseek_v4/nvidia/model.py:545-576@3b3ffc97,
 // picks another class only on SM12x). An explicit FLASHINFER_MLA_SPARSE_DSV4 backend on SM100 selects
 // DeepseekV4FlashInferMLAAttention, whose use_fp8_ds_mla_layout is False
-// (vllm/models/deepseek_v4/nvidia/flashinfer_sparse.py:206@5df63a72) and whose rows are plain
+// (vllm/models/deepseek_v4/nvidia/flashinfer_sparse.py:205@3b3ffc97) and whose rows are plain
 // per-tensor fp8, which these cases do not cover; attention_backend is not_modelled with the rule
 // leave_unset, so no run states it. And the layer counts and head sizes are the catalog's, so the
 // comparison is of the page and pool arithmetic, not of the catalog.

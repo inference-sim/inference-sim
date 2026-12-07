@@ -185,7 +185,7 @@ type Options struct {
 	HashLookahead int
 	// Groups are the KV cache groups; none means one full-attention group.
 	Groups []Group
-	// MaxInFlightTokens is max_in_flight_tokens (vllm/config/vllm.py:600-609@4ba787ec):
+	// MaxInFlightTokens is max_in_flight_tokens (vllm/config/vllm.py:668-677@3b3ffc97):
 	// max_concurrent_batches times max_num_batched_tokens.
 	MaxInFlightTokens int
 	// RetentionInterval is CacheConfig.prefix_cache_retention_interval for a model with a Mamba
@@ -194,10 +194,10 @@ type Options struct {
 	// group reads it.
 	RetentionInterval *int
 	// PrefixMatchUnit is cache_config.prefix_match_unit: the hash block size when set
-	// (resolve_kv_cache_block_sizes, vllm/v1/core/kv_cache_utils.py:890-893@4ba787ec), 0 unset.
+	// (resolve_kv_cache_block_sizes, vllm/v1/core/kv_cache_utils.py:932-935@3b3ffc97), 0 unset.
 	PrefixMatchUnit int
 	// DCP is parallel_config.decode_context_parallel_size, the ranks that shard a full-attention
-	// group's token positions (vllm/config/parallel.py:385-389@4ba787ec); 0 and 1 are off. A
+	// group's token positions (vllm/config/parallel.py:553-557@3b3ffc97); 0 and 1 are off. A
 	// sharded group's block spans block_size x DCP tokens (resolve_dcp_kv_block_size,
 	// vllm/v1/core/kv_cache_utils.py:740-742@4ba787ec; SingleTypeKVCacheManager.__init__,
 	// single_type_kv_cache_manager.py:107-109), and the scheduler and hash block sizes follow
@@ -209,10 +209,10 @@ type Options struct {
 // group's token positions across the DCP ranks, so its block spans block_size x dcp. This port
 // shards full attention, the group kind the oracle checks (oracle/scenarios/dcp). Any other kind is
 // replicated: blocks of block_size, as vLLM runs a group whose spec is not dcp_sharded
-// (resolve_dcp_kv_block_size, kv_cache_utils.py:730-732@0fda86a35419). That is vLLM's own treatment of
+// (resolve_dcp_kv_block_size, kv_cache_utils.py:780-782@3b3ffc97). That is vLLM's own treatment of
 // a Mamba group (it keeps its full per-rank state) and of the windows a model states replicated, but
 // the oracle's vLLM v0.33.0 asserts "DCP not support sliding window attn now"
-// (single_type_kv_cache_manager.py:984@4ba787ec), so a window or ring beside DCP is not checked
+// (single_type_kv_cache_manager.py:1168@3b3ffc97), so a window or ring beside DCP is not checked
 // against it, and Mamba beside DCP needs the copy-on-write path mamba_manager_align.go lists as
 // unported (#2290).
 func (g Group) dcpSharded() bool { return g.Kind == FullAttention }
@@ -380,7 +380,7 @@ func (m *Manager) NumGroups() int { return len(m.groups) }
 
 // PrefixIndexable reports whether KV cache group g is one a router's prefix index takes: a full
 // attention group. vLLM tags each event with its group's kv_cache_spec_kind
-// (KVCacheManager.take_events, vllm/v1/core/kv_cache_manager.py:716-737@0fda86a3), and llm-d's
+// (KVCacheManager.take_events, vllm/v1/core/kv_cache_manager.py:781-802@3b3ffc97), and llm-d's
 // indexer skips the stores and removals of a sliding-window or ring group.
 func (m *Manager) PrefixIndexable(g uint32) bool {
 	return int(g) < len(m.groups) && m.groups[g].spec.Kind == FullAttention
@@ -431,7 +431,7 @@ func (m *Manager) PrefixCacheable(g int) bool { return m.groups[g].spec.cacheabl
 // GroupSpec is group g's spec.
 func (m *Manager) GroupSpec(g int) Group { return m.groups[g].spec }
 
-// RemoveSkipped is remove_skipped_blocks (kv_cache_manager.py:652-670@0fda86a3): each sliding
+// RemoveSkipped is remove_skipped_blocks (kv_cache_manager.py:717-735@3b3ffc97): each sliding
 // window frees the request's blocks wholly below its window for processed computed tokens.
 func (m *Manager) RemoveSkipped(id string, processed int) { m.removeSkipped(id, processed) }
 
@@ -448,7 +448,7 @@ func (m *Manager) ComputedBlocks(hashes []BlockHash, numTokens int) ([][]*Block,
 }
 
 // ComputedBlocksWithBoundary is ComputedBlocks with get_computed_blocks' third result, the
-// shared_prefix_boundary (kv_cache_manager.py:320-328@4ba787ec): where a sparse-retention
+// shared_prefix_boundary (kv_cache_manager.py:369-377@3b3ffc97): where a sparse-retention
 // group (Mamba) stops short of a longer hit another group has, num_new_computed_tokens plus
 // the longest single-group hit beyond it (num_uncached_common_prefix_tokens,
 // kv_cache_coordinator.py:932-940), 0 when there is none.
@@ -772,7 +772,7 @@ type Alloc struct {
 	// sequences (an asynchronous load's admission, kv_cache_manager.py:577-584).
 	Reserved int
 	// PrefillEnd is the scheduler's prefill_end, max(num_prompt_tokens, num_tokens - 1)
-	// (kv_cache_manager.py:520@5df63a72): a Mamba align group under retention 0 reserves a
+	// (kv_cache_manager.py:577@3b3ffc97): a Mamba align group under retention 0 reserves a
 	// prefill checkpoint only on the chunk that reaches it.
 	PrefillEnd int
 	// DelayCache is delay_cache_blocks: the blocks are not cached yet, because an
@@ -1216,7 +1216,7 @@ func (m *Manager) PopBlocks(id string) []*Block {
 	return out
 }
 
-// NewStepStarts is new_step_starts (kv_cache_manager.py:933-935@0fda86a3), which the scheduler
+// NewStepStarts is new_step_starts (kv_cache_manager.py:1025-1027@3b3ffc97), which the scheduler
 // calls at the start of each step: a Mamba align group forgets the hashes cached in the last
 // step, so a request hitting one of them is no longer deferred.
 func (m *Manager) NewStepStarts() {
@@ -1268,7 +1268,7 @@ func (m *Manager) TakeBoundaryStateOffloads() []BoundaryRequest {
 }
 
 // EnablePartialHashHits is the coordinator's enable_partial_hash_hits
-// (kv_cache_coordinator.py:641-663@0fda86a3). It is always false here: a manager whose Mamba
+// (kv_cache_coordinator.py:647-669@3b3ffc97). It is always false here: a manager whose Mamba
 // block exceeds the hash block size, the only case where vLLM enables it, is refused at
 // construction.
 func (m *Manager) EnablePartialHashHits() bool { return false }

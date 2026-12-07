@@ -69,7 +69,7 @@ type Event struct {
 	// Group is the event's group_idx: the KV cache group whose blocks it reports.
 	Group uint32
 	// Lookahead is BlockStored's lookahead_token_ids (vLLM v0.33.0,
-	// vllm/distributed/kv_events.py:56-98@4ba787ec): for each stored block, the tokens after it
+	// vllm/distributed/kv_events.py:59-101@3b3ffc97): for each stored block, the tokens after it
 	// that its hash covers, all_token_ids[block_end : block_end + num_hash_lookahead_tokens]
 	// (_lookahead_token_ids, vllm/v1/core/block_pool.py:368-371), fewer where the request has not
 	// reached them. It is nil when the pool hashes no lookahead. BlockStored's extra_keys, which

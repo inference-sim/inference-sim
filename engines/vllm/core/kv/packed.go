@@ -98,7 +98,7 @@ func (t specType) group() Group {
 		MambaCheckpointBlocks: t.mamba.ckpt, MambaCheckpointAlignment: t.mamba.align}
 }
 
-// approximateGCD is _approximate_gcd (kv_cache_planning.py:861-893@0fda86a3): the d in
+// approximateGCD is _approximate_gcd (kv_cache_planning.py:741-773@3b3ffc97): the d in
 // [lowerBound, max(values)] that pads the values up to multiples of d the least, the larger d
 // on a tie.
 func approximateGCD(values []int, lowerBound int) int {

@@ -59,16 +59,16 @@ type Config struct {
 	ReserveFullSequence bool
 	// Spec is speculative decoding; its zero value is off. ResolveSpec derives it.
 	Spec Spec
-	// MaxLoRAs is LoRAConfig.max_loras (vllm/config/lora.py:35@5df63a72); 0 = LoRA off.
+	// MaxLoRAs is LoRAConfig.max_loras (vllm/config/lora.py:42@3b3ffc97); 0 = LoRA off.
 	MaxLoRAs int
-	// KVEvents is kv_events_config.enable_kv_cache_events (vllm/config/kv_events.py:14@5df63a72):
+	// KVEvents is kv_events_config.enable_kv_cache_events (vllm/config/kv_events.py:65@3b3ffc97):
 	// the KV cache records BlockStored and BlockRemoved events, taken each step by
 	// TakeKVEvents.
 	KVEvents bool
 	// KVGroups are a hybrid model's KV cache groups (full attention, sliding windows); none
 	// means one full-attention group.
 	KVGroups []kv.Group
-	// DCP is decode_context_parallel_size (vllm/config/parallel.py:385-389@4ba787ec): the ranks that
+	// DCP is decode_context_parallel_size (vllm/config/parallel.py:553-557@3b3ffc97): the ranks that
 	// shard a full-attention group's token positions. Above 1 each such group's block spans
 	// BlockSize x DCP tokens, and the scheduler and hash block sizes follow (kv.Options.DCP). 0 and
 	// 1 are off.
@@ -101,7 +101,7 @@ const (
 	Running
 	Preempted
 	// WaitingForRemoteKVs is a request whose prompt KV a connector is loading
-	// asynchronously (vllm/v1/request.py:432@0fda86a3).
+	// asynchronously (vllm/v1/request.py:434@3b3ffc97).
 	WaitingForRemoteKVs
 	FinishedStopped
 	FinishedLength
@@ -141,7 +141,7 @@ type Request struct {
 	hashes      []kv.BlockHash
 	root        kv.BlockHash // the chain's NONE_HASH under Keys.Seed, set with the first hash
 	numInFlight int
-	// sharedPrefixBoundary is request.shared_prefix_boundary (vllm/v1/request.py:206@5df63a72):
+	// sharedPrefixBoundary is request.shared_prefix_boundary (vllm/v1/request.py:223@3b3ffc97):
 	// where a Mamba group's cached prefix stops short of another group's, set by the prefix
 	// lookup of a fresh admission and read by the aligned split.
 	sharedPrefixBoundary int
@@ -246,9 +246,9 @@ type Output struct {
 	// KVConnectorMetadata is kv_connector_metadata: what a MetaBuilder connector's
 	// build_connector_meta returned for the step (scheduler.py:1527-1530), nil otherwise.
 	KVConnectorMetadata any
-	// SkipDrafts is skip_drafts (vllm/v1/core/sched/output.py:334@4ba787ec): no request this
+	// SkipDrafts is skip_drafts (vllm/v1/core/sched/output.py:357@3b3ffc97): no request this
 	// step schedules can use the drafts proposed after it, so the V2 model runner proposes none
-	// (K=0, vllm/v1/worker/gpu/model_runner.py:2117-2135@4ba787ec), on every DP rank only when
+	// (K=0, vllm/v1/worker/gpu/model_runner.py:2250-2268@3b3ffc97), on every DP rank only when
 	// all ranks allow it (vllm/v1/worker/gpu/dp_utils.py:75-88). It is set only for a drafter
 	// with its own forward pass (num_lookahead_tokens > 0) on the V2 runner. The engine states it
 	// on its batch (engine.Batch.SkipDrafts), a DPGroup ANDed across its ranks, and the cost model
@@ -341,7 +341,7 @@ func New(cfg Config) (*Scheduler, error) {
 	// (vllm/config/vllm.py:2285-2290@5df63a72).
 	if cfg.Spec.NumTokens > 0 && cfg.MaxNumBatchedTokens <= cfg.Spec.Lookahead {
 		return nil, fmt.Errorf("sched: max_num_batched_tokens %d leaves no room beside %d lookahead tokens "+
-			"(vllm/config/vllm.py:2370-2376@4ba787ec)", cfg.MaxNumBatchedTokens, cfg.Spec.Lookahead)
+			"(vllm/config/vllm.py:2557-2563@3b3ffc97)", cfg.MaxNumBatchedTokens, cfg.Spec.Lookahead)
 	}
 	// Then DFlash and DSpark lower max_num_active_seqs to the requests whose draft pass fits in
 	// max_num_batched_tokens, num_lookahead_tokens query rows each (:2377-2396).
@@ -358,7 +358,7 @@ func New(cfg Config) (*Scheduler, error) {
 	// num_hash_lookahead_tokens (vllm/config/vllm.py:678-692@4ba787ec): with the EAGLE block drop
 	// called for, prefix caching on and no KV connector, each block's hash covers the
 	// num_prefill_lookahead_tokens tokens after it, and the scheduler then turns the drop off
-	// (Scheduler.__init__, vllm/v1/core/sched/scheduler.py:243-248@4ba787ec): the trailing block
+	// (Scheduler.__init__, vllm/v1/core/sched/scheduler.py:275-280@3b3ffc97): the trailing block
 	// is safe to reuse once its hash covers what the drafter reads past it.
 	//
 	// Known deviation from the pinned vLLM (0fda86a3): it removed the EAGLE block drop and hashes
@@ -777,7 +777,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 				// The request was the lowest-priority running one and preempted itself. The
 				// requests after it have higher priority and may fit in the blocks it just freed;
 				// it left s.running, so reqIndex already names the next one
-				// (vllm/v1/core/sched/scheduler.py:983-992@4ba787ec). v0.32.0 stopped here.
+				// (vllm/v1/core/sched/scheduler.py:1021-1030@3b3ffc97). v0.32.0 stopped here.
 				continue
 			}
 			break
@@ -804,7 +804,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	}
 
 	// The LoRAs every running request holds, scheduled this step or not: one left out of this
-	// step can join a later batch (vllm/v1/core/sched/scheduler.py:1029-1038@0fda86a3; v0.32.0
+	// step can join a later batch (vllm/v1/core/sched/scheduler.py:1089-1098@3b3ffc97; v0.32.0
 	// counted only the scheduled ones).
 	scheduledLoRAs := map[int]bool{}
 	if s.cfg.MaxLoRAs > 0 {
@@ -1086,7 +1086,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			// The next step's drafts are num_spec_tokens_to_schedule placeholders (:28-31,
 			// :48-50): the worker proposes the real ones itself, and EngineCore.post_step
 			// never calls update_draft_token_ids under async scheduling
-			// (vllm/v1/engine/core.py:689-696@5df63a72). num_spec_tokens_to_schedule is
+			// (vllm/v1/engine/core.py:765-772@3b3ffc97). num_spec_tokens_to_schedule is
 			// num_spec_tokens without dynamic speculative decoding (scheduler.py:1486-1490),
 			// which no deployment this engine builds turns on.
 			if k := s.cfg.Spec.NumTokens; k > 0 {
@@ -1170,7 +1170,7 @@ func (s *Scheduler) run(r *Request) kv.StoredRun {
 		SharedPrefixBoundary: r.sharedPrefixBoundary}
 }
 
-// prefillEnd is max(num_prompt_tokens, num_tokens - 1) (kv_cache_manager.py:540@0fda86a3).
+// prefillEnd is max(num_prompt_tokens, num_tokens - 1) (kv_cache_manager.py:577@3b3ffc97).
 func (r *Request) prefillEnd() int { return max(len(r.Prompt), r.NumTokens()-1) }
 
 // mambaSplitRequest is the request's part of the aligned split's input.
@@ -1297,7 +1297,7 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 				break
 			}
 		}
-		// Scheduler._update_request_with_output (vllm/v1/core/sched/scheduler.py:2744-2770@4ba787ec),
+		// Scheduler._update_request_with_output (vllm/v1/core/sched/scheduler.py:3187-3213@3b3ffc97),
 		// which v0.33.0 moved here from AsyncScheduler: a stop trims the tokens after it and
 		// uncounts them from num_computed_tokens, so a resumable request resumes from what it
 		// kept; every returned token, trimmed or not, resolves its placeholder; stale output

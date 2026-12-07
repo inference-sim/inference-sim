@@ -66,7 +66,7 @@ func TestDSparkCapsActiveRequestsAtItsDraftPass(t *testing.T) {
 	}
 }
 
-// The budget must exceed num_lookahead_tokens (vllm/config/vllm.py:2370-2376@4ba787ec). EAGLE-3
+// The budget must exceed num_lookahead_tokens (vllm/config/vllm.py:2557-2563@3b3ffc97). EAGLE-3
 // with K=3 takes no draft slots but writes 3 lookahead slots, so a budget of 3 is refused;
 // v0.32.0 compared the draft slots (0) and started it.
 func TestABudgetNoLargerThanTheLookaheadIsRefused(t *testing.T) {

@@ -89,7 +89,7 @@ type dpTrace struct {
 
 // runDP drives a DP scenario exactly as oracle/run_dp.py drives vLLM's DP engine-core loop.
 // frontLocal is the ranks behind one front end under the flags, as EngineArgs.create_engine_config
-// resolves them (vllm/engine/arg_utils.py:2447-2538@4ba787ec): one for external (or hybrid with one rank per node), the node's for
+// resolves them (vllm/engine/arg_utils.py:2499-2590@3b3ffc97): one for external (or hybrid with one rank per node), the node's for
 // hybrid with 1 < size_local < dp, and every rank (the internal balancer) otherwise.
 func frontLocal(hybrid, external bool, sizeLocal, dp int) int {
 	switch {

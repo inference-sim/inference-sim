@@ -20,7 +20,7 @@ import (
 type RequestLimits struct {
 	// MaxModelLen is model_config.max_model_len.
 	MaxModelLen int
-	// MaxInFlightTokens is max_in_flight_tokens (vllm/config/vllm.py:589-598@5df63a72):
+	// MaxInFlightTokens is max_in_flight_tokens (vllm/config/vllm.py:668-677@3b3ffc97):
 	// max_concurrent_batches x max_num_batched_tokens, what a sliding window holds beyond its
 	// window while those tokens settle.
 	MaxInFlightTokens int
@@ -173,7 +173,7 @@ func CheckEnoughKVCacheMemory(layers []Layer, o GroupOptions, blockSize int, lim
 		estimatedMsg = fmt.Sprintf("Based on the available memory, the estimated maximum model length is %d. ", estimated)
 	}
 	if bytesPerBlock > 0 {
-		// format_gib (vllm/utils/mem_utils.py:30-31@5df63a72): GiB rounded to two places; the
+		// format_gib (vllm/utils/mem_utils.py:31-32@3b3ffc97): GiB rounded to two places; the
 		// available memory is the pool's less the null block.
 		gib := func(b int64) string { return pyFloat(math.Round(float64(b)/(1<<30)*100) / 100) }
 		return fmt.Errorf("kv: To serve at least one request with the model's max seq len (%d), (%v GiB KV cache is "+
@@ -189,7 +189,7 @@ func CheckEnoughKVCacheMemory(layers []Layer, o GroupOptions, blockSize int, lim
 }
 
 // pyFloat is a float as Python's repr prints it for these figures: shortest digits, and ".0" on a
-// whole number (format_gib returns round(x, 2), vllm/utils/mem_utils.py:31-32@0fda86a3).
+// whole number (format_gib returns round(x, 2), vllm/utils/mem_utils.py:31-32@3b3ffc97).
 func pyFloat(f float64) string {
 	s := strconv.FormatFloat(f, 'f', -1, 64)
 	if !strings.Contains(s, ".") {

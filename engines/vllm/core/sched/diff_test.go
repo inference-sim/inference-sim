@@ -281,7 +281,7 @@ func run(t *testing.T, sc scenario) trace {
 			req := &Request{ID: r.ID, Priority: r.Priority, ArrivalTime: float64(r.ArrivalStep),
 				Prompt: r.Prompt, MaxTokens: mt, EOS: eosToken}
 			if r.LoRA != "" {
-				// vLLM's LoRA block key (kv_cache_utils.py:590-607@4ba787ec), with the oracle's
+				// vLLM's LoRA block key (kv_cache_utils.py:630-647@3b3ffc97), with the oracle's
 				// adapter path.
 				req.LoRA = indexOfString(adapters, r.LoRA) + 1
 				req.LoRAName = r.LoRA
@@ -409,7 +409,7 @@ func run(t *testing.T, sc scenario) trace {
 
 // eventsJSON writes KV events as the oracle does: a block hash is the integer vLLM publishes
 // by default, the low 64 bits of the hash read big-endian (VLLM_KV_EVENTS_USE_INT_BLOCK_HASHES,
-// vllm/envs.py:2024-2026 and kv_cache_utils.py:82-85@4ba787ec), in decimal.
+// vllm/envs.py:2024-2026 and kv_cache_utils.py:80-83@3b3ffc97), in decimal.
 func eventsJSON(evs []kv.Event) []any {
 	out := []any{}
 	h := func(b kv.BlockHash) any {
@@ -972,7 +972,7 @@ func retentionInterval(t *testing.T, layers []kvLayerRun, raw json.RawMessage) *
 
 // newOrRefusePartialHashHits is New, except for a scenario whose prefix_match_unit puts the hash
 // block below the Mamba block: vLLM enables fine-grained partial hash hits there
-// (kv_cache_coordinator.py:694-716@4ba787ec), which blis-vllm refuses by name, so the scenario
+// (kv_cache_coordinator.py:647-669@3b3ffc97), which blis-vllm refuses by name, so the scenario
 // is skipped with the refusal asserted.
 func newOrRefusePartialHashHits(t *testing.T, unit int, cfg Config) (*Scheduler, error) {
 	t.Helper()

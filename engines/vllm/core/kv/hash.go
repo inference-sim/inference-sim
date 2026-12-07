@@ -27,7 +27,7 @@ type ExtraKey []string
 type BlockKeys struct {
 	// Seed is the PYTHONHASHSEED the engine process was started with; nil is unset. NONE_HASH, the
 	// parent of every prefix's first block, is derived from it when it is set
-	// (resolve_none_hash_seed, kv_cache_utils.py:115-130@0fda86a3), an empty string included: an
+	// (resolve_none_hash_seed, kv_cache_utils.py:115-130@3b3ffc97), an empty string included: an
 	// empty variable is set. Nil is DEFAULT_NONE_HASH_SEED.
 	Seed *string
 	// Extra applies to every block (the LoRA key).
