@@ -129,6 +129,14 @@
     runs: pull_request
     status: ci
     test: 'cmd: TestContract_ACatalogEntryCopiedUnderAnotherNamePlansAndPricesTheSame'
+  - repo: blis-substrate
+    check: >-
+      A contract test that every compute node of every catalog graph, stated once more in its layer,
+      adds at least one kernel launch per layer of its kind to a step's price, except the listed
+      nodes that launch nothing (a ratchet that may only shrink)
+    runs: pull_request
+    status: ci
+    test: 'kernel: TestContract_EveryGraphNodeLaunchesGPUWork'
   review: null
   status: partial
   target:
