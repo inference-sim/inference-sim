@@ -9,7 +9,7 @@ import (
 // A request whose prompt loads back from the CPU tier is counted like any other: its prompt is in
 // prompt_tokens_total when its first token comes, the tokens the tier supplied are
 // prompt_tokens_by_source{external_kv_transfer}, and computed + local hit + external == total
-// (PromptTokenStats, vllm/v1/metrics/stats.py:426-471@4ba787ec). The scheduler sets the request's
+// (PromptTokenStats, vllm/v1/metrics/stats.py:452-497@3b3ffc97). The scheduler sets the request's
 // PrefillStats at its first lookup, before the asynchronous load parks it
 // (vllm/v1/core/sched/scheduler.py:1250-1257), so the load that lands later is no exception.
 func TestOffloadLoadedPromptIsCountedBySource(t *testing.T) {

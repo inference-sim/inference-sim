@@ -9,7 +9,7 @@ import "strings"
 
 // BatchInput is what vLLM v0.32.0 resolves an unstated max_num_seqs and max_num_batched_tokens
 // from (EngineArgs._set_default_max_num_seqs_and_batched_tokens_args,
-// vllm/engine/arg_utils.py:3097-3186@5df63a72, with get_batch_defaults, :2893-2985). Zero in
+// vllm/engine/arg_utils.py:3235-3324@3b3ffc97, with get_batch_defaults, :2893-2985). Zero in
 // MaxNumSeqs or MaxNumBatchedTokens is unstated.
 type BatchInput struct {
 	MaxNumSeqs          int
@@ -24,7 +24,7 @@ type BatchInput struct {
 	// nixl_ep or alltoall_batched, with expert parallelism, at data_parallel_size above 1
 	// (vllm/config/parallel.py use_batched_dp_moe).
 	BatchedDPMoE bool
-	// ThroughputMode is performance_mode "throughput" (vllm/config/vllm.py:535@0fda86a3,
+	// ThroughputMode is performance_mode "throughput" (vllm/config/vllm.py:547@3b3ffc97,
 	// default "balanced"). The deployment schema has no field for it, so a deployment always
 	// resolves as balanced.
 	ThroughputMode bool
@@ -51,13 +51,13 @@ const (
 		"_set_default_max_num_seqs_and_batched_tokens_args, :3097-3186)"
 	sourceBatchedDP = "vLLM v0.32.0 default under a batched data-parallel MoE " +
 		"(SchedulerConfig.DEFAULT_MAX_NUM_BATCHED_TOKENS_FOR_BATCHED_DP, " +
-		"vllm/config/scheduler.py:42@5df63a72; vllm/engine/arg_utils.py:3112-3116)"
+		"vllm/config/scheduler.py:41@3b3ffc97; vllm/engine/arg_utils.py:3112-3116)"
 )
 
 const gib = int64(1) << 30 // GiB_bytes (vllm/utils/mem_constants.py:18@0fda86a3)
 
 // ResolveBatch resolves max_num_seqs and max_num_batched_tokens as vLLM v0.32.0's vllm serve
-// does, in the OpenAI-API-server usage context (vllm/entrypoints/cli/serve.py:191@5df63a72).
+// does, in the OpenAI-API-server usage context (vllm/entrypoints/cli/serve.py:192@3b3ffc97).
 // A stated value is kept, and checked by the engine as it is today (config.go resolve).
 func ResolveBatch(in BatchInput) BatchResolution {
 	// get_batch_defaults, OPENAI_API_SERVER column (vllm/engine/arg_utils.py:2923-2952):

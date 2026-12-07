@@ -18,7 +18,7 @@ import (
 )
 
 // modelledTiers are the secondary tier types TieringOffloadingSpec registers
-// (SecondaryTierFactory.register_tier, vllm/v1/kv_offload/tiering/factory.py:146-174@0fda86a3)
+// (SecondaryTierFactory.register_tier, vllm/v1/kv_offload/tiering/factory.py:146-174@3b3ffc97)
 // that the engine builds beside the CPU tier, each run by the connector's TieringOffloadingManager
 // (offloading.Config.Manager). buildOffload refuses every other registered type by name; a type
 // vLLM does not register is refused first, as code_not_visible. surface.json marks exactly these
@@ -31,7 +31,7 @@ var modelledTiers = map[string]bool{"fs": true, "obj": true, "p2p": true}
 // it moves no bytes and reads no clock. Each job between the CPU tier and a secondary tier is
 // reported as a Transfer among the next batch's TransfersStarted: a cascade as a store to the
 // tier's catalog device, a promotion as a load from it, both on the node that holds the CPU tier.
-// Its Tier is vLLM's tier label ("<index>:<type>", tiering/metrics.py:65-67@0fda86a3), its Move.Tier
+// Its Tier is vLLM's tier label ("<index>:<type>", tiering/metrics.py:69-71@3b3ffc97), its Move.Tier
 // the device_class the tier block names, and its bytes the job's chunks at the CPU tier's chunk
 // size over every worker's copy (the fs tier reads and writes the primary view's chunks whole,
 // fs/manager.py:169-173). When the simulator reports the transfer done, the job runs (FSTier.Run),
@@ -248,7 +248,7 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 }
 
 // tierBackpressure is the tier's detector: the top-level backpressure block and the tier's own merged
-// field by field, the tier's winning (TieringOffloadingSpec.__init__, tiering/spec.py:360-382@0fda86a3),
+// field by field, the tier's winning (TieringOffloadingSpec.__init__, tiering/spec.py:391-413@3b3ffc97),
 // then built as the factory builds it. nil when neither states one; a tier that states
 // "backpressure: {}" has a block of defaults, which still names no class and is refused as vLLM
 // refuses it.
@@ -277,7 +277,7 @@ func tierBackpressure(raw, top map[string]any, locality string, clock func() flo
 	return d, nil
 }
 
-// threads is a thread count key, vLLM's default 16 unstated (fs/manager.py:113-114@0fda86a3).
+// threads is a thread count key, vLLM's default 16 unstated (fs/manager.py:91-92@3b3ffc97).
 func threads(raw map[string]any, k string) int {
 	if v, ok := raw[k].(int); ok {
 		return v

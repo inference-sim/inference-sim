@@ -13,7 +13,7 @@ import (
 
 // multiBlock states vLLM's MultiConnector over the named children, in the order vLLM tries them: the
 // first that reports matched tokens loads a request's KV (vllm/distributed/kv_transfer/kv_connector/v1/
-// multi_connector.py:451-473@4ba787ec). Each child is a KVTransferConfig object under
+// multi_connector.py:527-549@3b3ffc97). Each child is a KVTransferConfig object under
 // kv_connector_extra_config.connectors (:244-249), the offloading child with its CPU tier as
 // cpu_bytes_to_use; kv_offload carries only what vLLM derives from the model.
 func multiBlock(order string) string {

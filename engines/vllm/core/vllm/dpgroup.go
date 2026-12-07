@@ -171,7 +171,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 
 // publish is the coordinator's stats update at now: the balancer's counts become the ranks'
 // [waiting, running, kv_cache_usage] at the first routing of each publication interval
-// (coordinator.py:152-160, 265-267; core_client.py:1659-1672@0fda86a3).
+// (coordinator.py:152-160, 265-267; core_client.py:1675-1688@3b3ffc97).
 func (g *DPGroup) publish(now engine.Time) {
 	epoch := int64(now) / g.statsIntervalUs
 	if epoch == g.epoch {

@@ -25,7 +25,7 @@ import (
 // value until the next: each bin carries the time-weighted mean of that step function and, as
 // <name>_last, the value set by the last step that ended in the bin or before it. Counters are
 // each bin's increments. vLLM labels each engine core's series engine="<index>"
-// (loggers.py:499-506@4ba787ec), so a data-parallel group reports one engine per rank.
+// (loggers.py:513-520@3b3ffc97), so a data-parallel group reports one engine per rank.
 
 // seriesGauges and seriesCounters are the Model series the server series bins, in
 // ServerSeriesEngine's order.

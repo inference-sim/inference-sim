@@ -56,7 +56,7 @@ type connectorConfig struct {
 	// Role is kv_role.
 	Role kvRole `yaml:"kv_role"`
 	// LoadFailurePolicy is kv_load_failure_policy, "fail" unstated
-	// (vllm/config/kv_transfer.py:117@0fda86a3).
+	// (vllm/config/kv_transfer.py:117@3b3ffc97).
 	LoadFailurePolicy string `yaml:"kv_load_failure_policy,omitempty"`
 	// ExtraConfig is kv_connector_extra_config. Only MultiConnector reads one here: its "connectors"
 	// list of child KVTransferConfig objects, in the order vLLM tries them
@@ -64,13 +64,13 @@ type connectorConfig struct {
 	// offload runs, a NIXL child and the OffloadingConnector.
 	ExtraConfig *multiExtraConfig `yaml:"kv_connector_extra_config,omitempty"`
 	// ModulePath is kv_connector_module_path, the module vLLM imports the connector class from ahead
-	// of its registry (vllm/distributed/kv_transfer/kv_connector/factory.py:112-133@0fda86a3). A
+	// of its registry (vllm/distributed/kv_transfer/kv_connector/factory.py:112-133@3b3ffc97). A
 	// stated one is refused as code BLIS does not have (refuseNotVisible).
 	ModulePath *string `yaml:"kv_connector_module_path,omitempty"`
 }
 
 // nixlNames are the names vLLM's connector factory resolves to the NIXL pull scheduler
-// (vllm/distributed/kv_transfer/kv_connector/factory.py:209-221@0fda86a3), as registry/connectors.yaml
+// (vllm/distributed/kv_transfer/kv_connector/factory.py:209-221@3b3ffc97), as registry/connectors.yaml
 // lists them.
 var nixlNames = map[string]bool{"NixlConnector": true, "NixlPullConnector": true}
 
@@ -151,7 +151,7 @@ func buildConnector(s *sched.Scheduler, c *connectorConfig, pp int, spec sched.S
 	cfg.PrefillBackoff = nixl.Backoff(spec, hasMamba, s.KV.PrefixReplayTokens() > 0)
 	for g := 0; g < s.KV.NumGroups(); g++ {
 		// blocks_per_sw reads the window of a SlidingWindowSpec (SlidingWindowMLASpec is one) and the
-		// group's own block size (base_scheduler.py:143-153@5df63a72).
+		// group's own block size (base_scheduler.py:155-165@3b3ffc97).
 		grp := nixl.Group{BlockSize: s.KV.GroupBlockSize(g)}
 		if spec := s.KV.GroupSpec(g); spec.Kind == kv.SlidingWindow || spec.Kind == kv.SlidingWindowMLA {
 			grp.Window = spec.Window
@@ -316,7 +316,7 @@ func (p *pd) handoffs(s *sched.Scheduler, fins []sched.Finished) []engine.Handof
 
 // done records a transfer's end for the next applied output: a hold read (finished_sending) or a
 // load landed (finished_recving). A failed load is reported as vLLM's NIXL worker reports one, in
-// finished_recving and failed_recving both (nixl/base_worker.py:3467-3476, 3584@0fda86a3), and the
+// finished_recving and failed_recving both (nixl/base_worker.py:2487-2496, 2595@3b3ffc97), and the
 // scheduler's kv_load_failure_policy decides what follows: "fail" (the default) finishes the
 // request as an error, which the simulator sees in a result; "recompute" recomputes its prompt here
 // (scheduler.py:2370-2374, 3684-3705, 3898-3911@0fda86a3).

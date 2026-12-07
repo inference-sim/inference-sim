@@ -49,7 +49,7 @@ import (
 )
 
 // eosToken is the token the engine samples for a request's last assigned output token, which
-// stops it as vLLM's check_stop does (vllm/v1/core/sched/utils.py:104-107@0fda86a3). It is the
+// stops it as vLLM's check_stop does (vllm/v1/core/sched/utils.py:104-107@3b3ffc97). It is the
 // shared GPU mock's (tests/v1/core/utils.py:54@0fda86a3) and outside every prompt's
 // vocabulary an engine.Request can carry, so a prompt token can never stop a request.
 const eosToken = int64(1) << 40
@@ -333,7 +333,7 @@ func histogramBounds(maxModelLen int) []metrics.Bucketed {
 	return out
 }
 
-// build125 is build_1_2_5_buckets (vllm/v1/metrics/buckets.py:172-203@0fda86a3).
+// build125 is build_1_2_5_buckets (vllm/v1/metrics/buckets.py:172-203@3b3ffc97).
 func build125(maxValue int) []float64 {
 	var out []float64
 	for scale := 1; ; scale *= 10 {
@@ -362,7 +362,7 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 	}
 	maxLen := e.maxModelLen()
 	// The input processor refuses an empty prompt, and one that leaves no room for an output
-	// token (vllm/v1/engine/input_processor.py:579-616@0fda86a3).
+	// token (vllm/v1/engine/input_processor.py:622-659@3b3ffc97).
 	if len(r.Prompt) == 0 {
 		return fmt.Errorf("vllm: request %s: the prompt cannot be empty", r.ID)
 	}
@@ -380,7 +380,7 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 	if len(r.Output) == 0 {
 		return fmt.Errorf("vllm: request %s has no assigned output: a generating request samples at least one token", r.ID)
 	}
-	// An unset max_tokens generates up to max_model_len (input_processor.py:490-494@0fda86a3).
+	// An unset max_tokens generates up to max_model_len (input_processor.py:523-527@3b3ffc97).
 	maxTokens := r.MaxOutputTokens
 	if maxTokens <= 0 {
 		maxTokens = maxLen - len(r.Prompt)
@@ -407,7 +407,7 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 	if r.Adapter != "" {
 		if e.maxLoRAs == 0 {
 			// The input processor refuses an adapter when LoRA is off
-			// (vllm/v1/engine/input_processor.py:267-275@0fda86a3).
+			// (vllm/v1/engine/input_processor.py:295-303@3b3ffc97).
 			return fmt.Errorf("vllm: request %s names adapter %q but LoRA is not enabled (max_loras unset)", r.ID, r.Adapter)
 		}
 		// The LoRA block key keys the hash on the adapter's name and path (loraExtraKey).
@@ -425,11 +425,11 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 }
 
 // loraExtraKey is the LoRA component of a block's hash key: ("lora", lora_name, lora_path), what
-// _gen_lora_extra_hash_keys returns (vllm/v1/core/kv_cache_utils.py:580-597@0fda86a3, the key added
+// _gen_lora_extra_hash_keys returns (vllm/v1/core/kv_cache_utils.py:630-647@3b3ffc97, the key added
 // to a block's extras at :648). vLLM keys on the name and the path, not on lora_int_id, so
 // re-pointing a name at another adapter does not hit the blocks computed with the first.
 //
-// A LoRARequest always has a path (vllm/lora/request.py:41-42@0fda86a3). An engine.Request from a
+// A LoRARequest always has a path (vllm/lora/request.py:43-44@3b3ffc97). An engine.Request from a
 // host that supplies none gets the name in its place: which blocks hit is then unchanged (the key
 // is per adapter either way), but the hash a KV event publishes differs from vLLM's, and
 // docs/feature-matrix.md ("KV events") says so for that case.
@@ -555,7 +555,7 @@ func (e *Engine) scheduleQueued(now engine.Time) (engine.Batch, error) {
 	e.idleWake = 0
 	if !executed && e.polls() && len(e.pending) == 0 {
 		// A step that ran no model sleeps 1 ms before the loop steps again
-		// (vllm/v1/engine/core.py:1688-1693@4ba787ec).
+		// (vllm/v1/engine/core.py:1957-1962@3b3ffc97).
 		e.idleWake = now + idlePollUs
 	}
 	return b, nil
@@ -681,7 +681,7 @@ func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 		}
 		e.adapterEvents = ev
 	}
-	// skip_drafts (vllm/v1/core/sched/output.py:334@4ba787ec): the drafter proposes nothing after
+	// skip_drafts (vllm/v1/core/sched/output.py:357@3b3ffc97): the drafter proposes nothing after
 	// this step. On one engine the scheduler's flag is the step's; a DPGroup ANDs its ranks'.
 	b.SkipDrafts = cb.Out.SkipDrafts
 	b.Preempted = append([]string(nil), cb.Out.Preempted...)
@@ -774,7 +774,7 @@ type TransferPricer interface {
 
 // GroupTransferPricer is a TransferPricer that prices an offload job by its GPU blocks in each
 // KV cache group, groupBlocks in scheduler group order (GPULoadStoreSpec.group_sizes,
-// vllm/v1/kv_offload/base.py:438-469@5df63a72): vLLM's CPU offload worker copies each group's
+// vllm/v1/kv_offload/base.py:615-646@3b3ffc97): vLLM's CPU offload worker copies each group's
 // blocks over that group's layers only (gpu_worker.py:395-416), so a hybrid model's job moves
 // fewer bytes than its blocks times the pool's stride.
 type GroupTransferPricer interface {
@@ -923,7 +923,7 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 			if trimmed {
 				// Under adaptive verification the rejection sampler runs over the compacted
 				// logits, each request's span of cu_num_logits holding only the drafts the
-				// budget admitted (reallocate_drafts, adaptive_verification.py:456-461@4ba787ec),
+				// budget admitted (reallocate_drafts, adaptive_verification.py:562-567@3b3ffc97),
 				// so it can accept no draft past them (rejection_sampler_utils.py:358-366@4ba787ec).
 				// The scheduler still rolls back the rest of the K it scheduled as rejected
 				// (vllm/v1/core/sched/scheduler.py:2352-2362@4ba787ec).
@@ -1048,7 +1048,7 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 		}
 	}
 	if e.specTokens > 0 && !e.async && len(pb.b.Out.Scheduled) > 0 {
-		// EngineCore.post_step (vllm/v1/engine/core.py:699-706@4ba787ec): without async
+		// EngineCore.post_step (vllm/v1/engine/core.py:765-772@3b3ffc97): without async
 		// scheduling, after a step that ran, the drafter proposes num_speculative_tokens drafts
 		// for every request it ran, as the shared GPU mock does (oracle/mocks.json). Only their
 		// count reaches a decision; their acceptance is the outcome's (#2021 B3). Under async
@@ -1135,7 +1135,7 @@ func (e *Engine) inFlight(id string) bool {
 // request wait for an instant; the one wake is its engine loop's poll after a schedule that ran
 // nothing while requests remain and no batch is in flight (idlePollUs), such as a schedule whose
 // only running request preempted itself, which skips the WAITING phase
-// (vllm/v1/core/sched/scheduler.py:1041@0fda86a3) that the next schedule then runs.
+// (vllm/v1/core/sched/scheduler.py:1102@3b3ffc97) that the next schedule then runs.
 func (e *Engine) NextWake(now engine.Time) (engine.Time, bool) {
 	at, ok := engine.Time(0), false
 	if e.idleWake > now && len(e.pending) == 0 {
@@ -1181,7 +1181,7 @@ func (e *Engine) Snapshot() engine.State {
 
 // KVCacheCapacity is the KV cache size this engine core logs at start-up, "GPU KV cache size: N
 // tokens, Maximum concurrency for M tokens per request: Cx" (update_kv_cache_capacity,
-// vllm/v1/core/kv_cache_utils.py:1112-1130@0fda86a3). It is not the pool's blocks times the block
+// vllm/v1/core/kv_cache_utils.py:1207-1225@3b3ffc97). It is not the pool's blocks times the block
 // size (Snapshot): a request holds blocks in every KV cache group of a hybrid model, so the pool
 // holds that many requests' worth of max_model_len tokens, which the log prints. It is the zero
 // Capacity when the pool's size is not stated. It is not part of the engine contract: a simulator
@@ -1237,7 +1237,7 @@ func (e *Engine) indexable(evs []kv.Event) []kv.Event {
 }
 
 // kvEvents is the scheduler's KV events in the contract's form: a hash is vLLM's published
-// 64-bit integer (maybe_convert_block_hash, vllm/v1/core/kv_cache_utils.py:80-83@0fda86a3),
+// 64-bit integer (maybe_convert_block_hash, vllm/v1/core/kv_cache_utils.py:80-83@3b3ffc97),
 // written in decimal, one event per block. Each stored block carries what vLLM's BlockStored
 // reports about it: the adapter's name and id, the extra keys that keyed its hash (the adapter's
 // ("lora", name, path) on every block, the cache salt, a plain string, on the request's first), and

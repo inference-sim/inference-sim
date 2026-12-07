@@ -184,7 +184,7 @@ func driveBatchQueue(t *testing.T, sc t3Scenario) t3Golden {
 			next++
 		}
 		if len(got.Finished) == len(reqs) && e.(*Engine).core.InFlight() == 0 && next == len(reqs) {
-			// has_work is false (vllm/v1/engine/core.py:1534-1540@5df63a72): the oracle stops.
+			// has_work is false (vllm/v1/engine/core.py:1866-1872@3b3ffc97): the oracle stops.
 			break
 		}
 		// One loop step, as step_with_batch_queue runs it (vllm/v1/engine/core.py:698-810@5df63a72):

@@ -95,7 +95,7 @@ var notVisibleCases = []struct {
 // TestAPathLoaderTheBlockHasNoKeyForIsRefusedByStrictParsing runs. Each is a surface.json item.
 var refusedByStrictParsing = map[string]string{
 	// SpeculatorConfig.speculator_class, a qualified name a speculator registered through
-	// register_speculative_method supplies (vllm/v1/worker/gpu/spec_decode/__init__.py:36@0fda86a3).
+	// register_speculative_method supplies (vllm/v1/worker/gpu/spec_decode/__init__.py:36@3b3ffc97).
 	"speculative_config.speculator_config.speculator_class (qualified name)": "speculator_config",
 }
 

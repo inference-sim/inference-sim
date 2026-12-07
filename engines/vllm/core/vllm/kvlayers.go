@@ -84,7 +84,7 @@ func KVGroupsWith(runs []KVLayerRun, o kv.GroupOptions) ([]kv.Group, error) {
 // every layer's page, block_size x the layers' elements a token x each layer's dtype bytes. A
 // layer that states its element size keeps it -- MiniMax-M3's indexer key cache, whose dtype is
 // attention_config.indexer_kv_dtype rather than the cache dtype (bf16 unless stated,
-// vllm/models/minimax_m3/nvidia/model.py:960-964@0fda86a3) -- and the others share what remains
+// vllm/models/minimax_m3/nvidia/model.py:959-963@3b3ffc97) -- and the others share what remains
 // of kernelPerBlock. One group of every layer is then kernelPerBlock exactly, so it keeps the
 // memory model's count. A remainder that is not a whole number of bytes for each of the other
 // layers' elements is refused, naming both, rather than sized from a guessed dtype. Layers that

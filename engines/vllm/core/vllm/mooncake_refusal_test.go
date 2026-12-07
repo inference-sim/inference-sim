@@ -16,7 +16,7 @@ import (
 //     vllm/distributed/kv_transfer/kv_connector/factory.py:225-234@4ba787ec. The engine models
 //     NixlConnector and NixlPullConnector and refuses every other name (buildConnector).
 //   - Through the NIXL connector: its backends come from kv_connector_extra_config
-//     (vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:623-625@4ba787ec), which can
+//     (vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:595-597@3b3ffc97), which can
 //     name MOONCAKE. The engine block's kv_transfer has four keys (connectorConfig: connector,
 //     kv_role, kv_load_failure_policy, and kv_connector_extra_config, which only a MultiConnector reads, for its
 //     "connectors" children) and the block is decoded with KnownFields(true), so no other key of the

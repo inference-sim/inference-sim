@@ -79,7 +79,7 @@ type blockSizeCombination struct {
 type blockSizeModelFlags struct {
 	// IsMMPrefixLM: the model's attention carries a bidirectional multimodal prefix, which narrows the
 	// backends that may be selected. It holds for a Gemma-4 model unless multimodal inputs are
-	// configuration-disabled (ModelConfig._supports_multimodal_for_mm_prefix, vllm/config/model.py:1047-1072@0fda86a3), which the rows do not cover.
+	// configuration-disabled (ModelConfig._supports_multimodal_for_mm_prefix, vllm/config/model.py:1082-1107@3b3ffc97), which the rows do not cover.
 	IsMMPrefixLM bool `json:"is_mm_prefix_lm"`
 }
 
@@ -149,9 +149,9 @@ const recordedRunsCommit = "4ba787ec9959e566d3b587a796dff07673324da5"
 var blockSizeCites = map[string]blockSizeCite{
 	recordedRunsCommit: {
 		release:   "vLLM v0.33.0",
-		update:    "vllm/platforms/interface.py:750-794@4ba787ec",
+		update:    "vllm/platforms/interface.py:797-841@3b3ffc97",
 		preferred: ":700-746",
-		defaultAt: "vllm/config/cache.py:71@4ba787ec",
+		defaultAt: "vllm/config/cache.py:72@3b3ffc97",
 		mmPrefix:  "vllm/config/model.py:999-1021@4ba787ec",
 	},
 	upstream.Commit: {
@@ -192,8 +192,8 @@ type BlockSizeInput struct {
 // SpeculationAddsAttentionLayers reports whether a pool's speculative_config adds attention
 // layers to the model, so that their backends join the block-size selection. vLLM selects the
 // size after the model and the drafter are loaded (uniproc_executor.py:74-75,
-// multiproc_executor.py:700-701@5df63a72), from every attention layer in the static forward
-// context (Platform._find_non_ssm_backends, vllm/platforms/interface.py:674-697@5df63a72). A
+// multiproc_executor.py:889-890@3b3ffc97), from every attention layer in the static forward
+// context (Platform._find_non_ssm_backends, vllm/platforms/interface.py:703-726@3b3ffc97). A
 // drafter with a model loads layers into it (the EAGLE family, MTP, DFlash and DSpark by
 // SpeculativeConfig.use_eagle, vllm/config/speculative.py:1944-1948@5df63a72; draft_model). The
 // n-gram proposers and suffix decoding have no model to load (NgramProposer.load_model,
@@ -247,7 +247,7 @@ func selectorEnv(name string) bool {
 // returns an error naming why, and https://github.com/inference-sim/inference-sim/issues/2425.
 //
 // vLLM picks the size in Platform.update_block_size_for_backend
-// (vllm/platforms/interface.py:796-810@0fda86a3). When the user did not state block_size, it calls
+// (vllm/platforms/interface.py:814-828@3b3ffc97). When the user did not state block_size, it calls
 // _preferred_block_size_for_backends (:710-776) with CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin
 // (vllm/config/cache.py:185). One backend gives its get_preferred_block_size; several give a
 // preference only if all agree on it and accept it, else the default stands; otherwise the

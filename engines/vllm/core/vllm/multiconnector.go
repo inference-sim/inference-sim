@@ -13,7 +13,7 @@ import (
 
 // vLLM's MultiConnector through engine.Engine: a NIXL connector and the OffloadingConnector behind
 // one connector, as llm-d's P/D with KV offload runs them
-// (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py:135@5df63a72). The engine block
+// (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py:142@3b3ffc97). The engine block
 // states it as vLLM does. kv_transfer names MultiConnector, and its kv_connector_extra_config
 // carries "connectors": a list of child KVTransferConfig objects in the order vLLM tries them, each
 // with its own kv_connector, kv_role and kv_connector_extra_config; vLLM builds each child with
@@ -37,7 +37,7 @@ import (
 // workers, copies) stays in the engine block's kv_offload, which a MultiConnector therefore still
 // needs; stating a vLLM key in both places is refused. vLLM's kv_offloading_size cannot stand for the
 // offloading child: it replaces kv_connector with the OffloadingConnector
-// (vllm/config/vllm.py:1105-1130@5df63a72), so a NIXL connector stated beside kv_offload without
+// (vllm/config/vllm.py:1279-1304@3b3ffc97), so a NIXL connector stated beside kv_offload without
 // MultiConnector is refused.
 
 const multiConnector = "MultiConnector"
@@ -82,12 +82,12 @@ type childConfig struct {
 }
 
 // childExtra holds the OffloadingConnector's kv_connector_extra_config keys the engine models, under
-// vLLM's names (offloading/config.py:98-134, cpu/spec.py:96-139, kv_offload/base.py:617-623@5df63a72).
+// vLLM's names (offloading/config.py:98-134, cpu/spec.py:96-139, kv_offload/base.py:877-883@3b3ffc97).
 type childExtra struct {
 	SpecName      string `yaml:"spec_name,omitempty"`
 	CPUBytesToUse int64  `yaml:"cpu_bytes_to_use,omitempty"`
 	BlockSize     int    `yaml:"block_size,omitempty"`
-	// BlocksPerChunk is blocks_per_chunk (offloading/config.py:121-135@4ba787ec), as offloadConfig's.
+	// BlocksPerChunk is blocks_per_chunk (offloading/config.py:107-121@3b3ffc97), as offloadConfig's.
 	BlocksPerChunk    *int   `yaml:"blocks_per_chunk,omitempty"`
 	EvictionPolicy    string `yaml:"eviction_policy,omitempty"`
 	OffloadPromptOnly *bool  `yaml:"offload_prompt_only,omitempty"`
@@ -148,12 +148,12 @@ func childOrder(c *connectorConfig) (pair, error) {
 				"beside the offloading connector (modelled: NixlConnector, NixlPullConnector, %s; registry/connectors.yaml)",
 				k.KVConnector, offloadChild)
 		}
-		// KVTransferConfig refuses a kv_connector without a kv_role (kv_transfer.py:141-145@0fda86a3).
+		// KVTransferConfig refuses a kv_connector without a kv_role (kv_transfer.py:141-145@3b3ffc97).
 		switch k.KVRole {
 		case roleProducer, roleConsumer, roleBoth:
 		default:
 			return p, fmt.Errorf("vllm: kv_transfer.kv_connector_extra_config.connectors: child %q kv_role %q: want kv_producer, "+
-				"kv_consumer or kv_both (vLLM requires a kv_role beside a kv_connector, vllm/config/kv_transfer.py:141-145@0fda86a3)",
+				"kv_consumer or kv_both (vLLM requires a kv_role beside a kv_connector, vllm/config/kv_transfer.py:141-145@3b3ffc97)",
 				k.KVConnector, k.KVRole)
 		}
 	}
@@ -184,7 +184,7 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 		if off != nil {
 			return nil, fmt.Errorf("vllm: kv_transfer connector %q beside kv_offload: vLLM runs a NIXL connector and an "+
 				"offload tier together only as a %s (kv_offloading_size replaces kv_connector with the "+
-				"OffloadingConnector, vllm/config/vllm.py:1260-1285@0fda86a3); state kv_transfer.connector: %s "+
+				"OffloadingConnector, vllm/config/vllm.py:1279-1304@3b3ffc97); state kv_transfer.connector: %s "+
 				"with kv_connector_extra_config.connectors: [NixlConnector, %s]", c.Connector, multiConnector, multiConnector, offloadChild)
 		}
 		return nil, nil
@@ -220,7 +220,7 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 	}
 	if x.CPUBytesToUse <= 0 {
 		return nil, fmt.Errorf("vllm: the %s child's kv_connector_extra_config.cpu_bytes_to_use must be stated: vLLM requires it "+
-			"(vllm/v1/kv_offload/cpu/spec.py:119-123@0fda86a3)", offloadChild)
+			"(vllm/v1/kv_offload/cpu/spec.py:174-178@3b3ffc97)", offloadChild)
 	}
 	merged.Spec, merged.CPUBytes, merged.BlockSize = x.SpecName, x.CPUBytesToUse, x.BlockSize
 	merged.BlocksPerChunk = x.BlocksPerChunk

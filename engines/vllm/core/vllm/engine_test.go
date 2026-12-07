@@ -320,7 +320,7 @@ func TestFactoryRefuses(t *testing.T) {
 		{"an all2all backend v0.32.0 does not accept", Version, "all2all_backend: carrier_pigeon\n", "all2all-backend-known"},
 		{"a moe backend v0.32.0 does not accept", Version, "moe_backend: flashinfer_moe_ep_mega_cutedsl\n", "moe_backend"},
 		// No plugin can register an MLA prefill backend that is not a Python identifier
-		// (vllm/v1/attention/backends/mla/prefill/registry.py:85-86@5df63a72), so vLLM refuses it
+		// (vllm/v1/attention/backends/mla/prefill/registry.py:89-90@3b3ffc97), so vLLM refuses it
 		// at startup whatever plugins are loaded, and so does the factory.
 		{"an MLA prefill backend no plugin can register", Version, "attention_config: {mla_prefill_backend: flash-attn}\n", "mla-prefill-backend-known"},
 	} {
@@ -375,7 +375,7 @@ func TestFactoryAccepts(t *testing.T) {
 			"speculative_config: {method: dspark, num_speculative_tokens: 3}\n"},
 		{"adaptive verification on V2 with full graphs", "use_v2_model_runner: true\ncompilation_config: {cudagraph_mode: FULL_DECODE_ONLY}\n" +
 			"speculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n"},
-		// vLLM upper-cases the mode before it parses it (vllm/config/compilation.py:873-879@5df63a72).
+		// vLLM upper-cases the mode before it parses it (vllm/config/compilation.py:1072-1078@3b3ffc97).
 		{"adaptive verification with a lowercase full mode", "use_v2_model_runner: true\ncompilation_config: {cudagraph_mode: full_decode_only}\n" +
 			"speculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n"},
 		// The factory sees one engine block and not the pool's parallel block, so EPLB beside
@@ -390,7 +390,7 @@ func TestFactoryAccepts(t *testing.T) {
 		{"an out-of-tree quantization method", "quantization: my_out_of_tree_method\n"},
 		// mla-prefill-backend-known is a warning too (vllm serve loads plugins before it parses the
 		// flag, and a plugin can register a new backend name: vllm/engine/arg_utils.py:3202,
-		// vllm/v1/attention/backends/mla/prefill/registry.py:190@5df63a72), which the rules pack's
+		// vllm/v1/attention/backends/mla/prefill/registry.py:194@3b3ffc97), which the rules pack's
 		// own tests cover. The factory then refuses any stated mla_prefill_backend as unmodelled
 		// (TestEveryNotModelledFieldIsRefusedOrExplained).
 	} {
@@ -515,7 +515,7 @@ func TestAnotherReleaseIsRefused(t *testing.T) {
 	}
 }
 
-// Input checks are the input processor's (vllm/v1/engine/input_processor.py:565-602@4ba787ec):
+// Input checks are the input processor's (vllm/v1/engine/input_processor.py:622-659@3b3ffc97):
 // an empty prompt, a prompt that fills the window, an adapter while LoRA is off, and a
 // duplicate ID are refused.
 func TestAddRefuses(t *testing.T) {
