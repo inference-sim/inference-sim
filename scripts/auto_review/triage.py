@@ -62,7 +62,9 @@ def main() -> int:
                    "base": view.get("baseRefName"), "head": view["headRefOid"]},
             "state": {"head": (st or {}).get("head"), "findings": (st or {}).get("findings", []),
                       # Why the last round's result was refused, so this round does not repeat it.
-                      "last_error": (st or {}).get("last_error") or ""},
+                      "last_error": (st or {}).get("last_error") or "",
+                      # A large PR's review in parts: which files earlier parts read (prepare.py).
+                      "sweep": (st or {}).get("sweep")},
             "new_comments": [{k: c.get(k) for k in ("id", "source", "author", "body", "createdAt", "location", "inReplyTo", "state")}
                              for c in plan["new_comments"]],
             "requesters": plan["requesters"],

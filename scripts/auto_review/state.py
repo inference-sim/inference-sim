@@ -9,6 +9,7 @@ which is how scripts/auto_review_test.go exercises them:
     python3 scripts/auto_review/state.py approval  < {state, live}   -> {"action": ...}
     python3 scripts/auto_review/state.py validate  < {state, result, reply_ids} -> clean result
     python3 scripts/auto_review/state.py ci        < statusCheckRollup list -> {"ci": ...}
+    python3 scripts/auto_review/state.py part      < {"diff", "done", "budget"} -> next_part
     python3 scripts/auto_review/state.py cicontext < statusCheckRollup list -> {"status", "failing", "cancelled"}
     python3 scripts/auto_review/state.py rangediff < {"text": ...}   -> {"identical": bool}
     python3 scripts/auto_review/state.py render    < {state, live}   -> {"body": ...}
@@ -82,7 +83,7 @@ CI_BASES = ("main", "feature/**", "llm-d-r")
 # Posted text is for the author: lines naming the loop's own input files are dropped (words alone
 # are not: a PR can be about a skill), and paths in the agent's checkout are made relative to the
 # repository.
-INTERNAL_RE = re.compile(r"\b(result|context|others|qa)\.json\b|\bqa-note\.txt\b|\b(full|delta|qa)\.diff\b"
+INTERNAL_RE = re.compile(r"\b(result|context|others|qa)\.json\b|\bqa-note\.txt\b|\b(full|delta|qa|part)\.diff\b"
                          r"|\b(range-diff|base-files)\.txt\b", re.IGNORECASE)
 CHECKOUT_RE = re.compile(r"[^\s`'\"(]*/pr-head/")
 MAX_TITLE = 120
@@ -102,7 +103,7 @@ def empty_state() -> dict[str, Any]:
     return {"v": 1, "active": False, "head": None, "tree": "", "requesters": [], "findings": [],
             "handled_up_to": "", "approve_blocked": None, "refused": "", "last_error": "", "run": "",
             "rounds": 0, "paused": False, "superseded": None, "base": "", "stopped_by": "", "waits_seen": [],
-            "author_override": ""}
+            "author_override": "", "sweep": None}
 
 
 def encode_marker(state: dict[str, Any]) -> str:
@@ -250,7 +251,9 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     # head whose change hangs a test must still be reviewed. Approval still waits for "pass".
     settled = (snap.get("ci") in ("pass", "fail", "cancelled") or bool(snap.get("force"))
                or not ci_covers(pr.get("base") or "main"))
-    if (moved and settled) or claims or arrived or edited:
+    # A large PR is reviewed in parts; the next part runs as soon as the last one posts.
+    next_part_due = not moved and unread(st) > 0
+    if (moved and settled) or claims or arrived or edited or next_part_due:
         if int(st.get("rounds") or 0) >= int(snap.get("max_rounds") or MAX_ROUNDS):
             if claims:
                 # Leave them unread: a paused loop must not approve past them.
@@ -266,6 +269,8 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
                        + " changed")
         if arrived:
             why.append("what " + ", ".join(f"#{i}" for i in arrived) + " waits for is on the base")
+        if next_part_due:
+            why.append(f"the next part: {unread(st)} changed files not reviewed yet")
         return out("step", "; ".join(why))
     if moved:
         return out("none", f"waiting for CI on {pr['head'][:7]}")
@@ -324,13 +329,19 @@ def approval_action(st: dict[str, Any], live: dict[str, Any]) -> str:
     open_ = any(blocking_open(f) for f in st.get("findings", []))
     approved = approved_now(live.get("my_reviews", []))
     ready = (not open_ and live.get("ci") == "pass" and live.get("mergeable") == "MERGEABLE"
-             and st.get("head") == live.get("head"))
+             and st.get("head") == live.get("head") and not unread(st))
     blocked = (st.get("approve_blocked") or {}).get("head") == live.get("head")
     if ready and not approved and not blocked:
         return "approve"
     if open_ and approved:
         return "withdraw"
     return "none"
+
+
+def unread(st: dict[str, Any]) -> int:
+    """Files of a large PR that no part of its review has read yet at the reviewed head (sweep).
+    A review of part of a PR is not a review of the PR: nothing is approved while any is left."""
+    return int((st.get("sweep") or {}).get("left") or 0)
 
 
 def ci_covers(base: str) -> bool:
@@ -428,6 +439,8 @@ def approval_note(st: dict[str, Any], live: dict[str, Any], people: list[str] | 
         why.append(s)
     if st.get("head") and head and st["head"] != head:
         why.append(f"the PR moved to `{head[:7]}` after this review")
+    if unread(st):
+        why.append(f"{unread(st)} changed files are not reviewed yet; the next part of the review starts now")
     ci = live.get("ci")
     names = lambda key: ": " + ", ".join(f"`{n}`" for n in live[key]) if live.get(key) else ""
     if ci == "pending":
@@ -492,6 +505,124 @@ def reviewable_diff(diff: str) -> str:
         if not skip:
             out.append(ln)
     return "\n".join(out)
+
+
+# A PR with more reviewable lines than this (review_lines) is reviewed in parts of at most this
+# many lines, one part per round, so each round reads all of what it reviews. The repository
+# variable AUTO_REVIEW_PART_LINES overrides it.
+PART_LINES = 10000
+
+
+def diff_files(diff: str) -> list[tuple[str, int]]:
+    """(path, changed lines) for each reviewable file of a diff, in path order (QA_SKIP_RE drops
+    generated and bulk-data files, as in review_lines)."""
+    out: dict[str, int] = {}
+    path, skip = "", False
+    for ln in diff.split("\n"):
+        if ln.startswith("diff --git "):
+            path = ln.split(" b/", 1)[-1]
+            skip = bool(QA_SKIP_RE.search(path))
+            if not skip:
+                out.setdefault(path, 0)
+        elif skip or ln.startswith(("+++", "---")):
+            continue
+        elif ln.startswith(("+", "-")):
+            out[path] += 1
+    return sorted(out.items())
+
+
+def diff_for(diff: str, paths: set[str]) -> str:
+    """The part of a diff that changes these paths."""
+    out, keep = [], False
+    for ln in diff.split("\n"):
+        if ln.startswith("diff --git "):
+            keep = ln.split(" b/", 1)[-1] in paths
+        if keep:
+            out.append(ln)
+    return "\n".join(out)
+
+
+def area(path: str) -> str:
+    """The directory a file is grouped by: its first two directory levels, or "." at the top."""
+    return "/".join(path.split("/")[:-1][:2]) or "."
+
+
+def path_key(path: str) -> str:
+    """A short, stable stand-in for a path, so the status comment can hold hundreds of them."""
+    return hashlib.sha256(path.encode()).hexdigest()[:10]
+
+
+def parts(files: list[tuple[str, int]], budget: int) -> list[list[str]]:
+    """Split files (path order) into parts of at most `budget` changed lines. An area that fits a
+    part is kept together; a larger one is split between its files. A file larger than the budget
+    is a part of its own."""
+    groups: list[list[tuple[str, int]]] = []
+    for f in files:
+        if groups and area(groups[-1][-1][0]) == area(f[0]):
+            groups[-1].append(f)
+        else:
+            groups.append([f])
+    out: list[list[str]] = []
+    size = budget + 1  # the next file starts a new part
+    for g in groups:
+        if size + sum(n for _, n in g) > budget and sum(n for _, n in g) <= budget:
+            size = budget + 1
+        for path, n in g:
+            # A file larger than the budget starts a part, and fills it.
+            if size + n > budget:
+                out.append([])
+                size = 0
+            out[-1].append(path)
+            size += n
+    return out
+
+
+def common_dir(paths: list[str]) -> str:
+    """The deepest directory every path is in, or "." for none."""
+    split = [p.split("/")[:-1] for p in paths]
+    common: list[str] = []
+    for segs in zip(*split):
+        if len(set(segs)) != 1:
+            break
+        common.append(segs[0])
+    return "/".join(common) or "."
+
+
+def label(paths: list[str]) -> str:
+    """A part's name for people: the directory all its files share, or its first areas."""
+    common = common_dir(paths)
+    if common != ".":
+        return common
+    names = list(dict.fromkeys(area(p) for p in paths))
+    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+def next_part(diff: str, done: list[str], budget: int = PART_LINES) -> dict[str, Any]:
+    """Which part of a PR this round reviews. `done` holds the path_key of each file an earlier
+    part read at the reviewed head (with any file changed since already removed).
+
+    {"lines": reviewable lines, "parts": false} for a PR small enough for one round. Otherwise
+    {"parts": true, "part": {"area", "paths", "lines"} or None when nothing is left to read,
+    "done": the keys read once this part is posted, "left": files still unread after it,
+    "areas": [{"area", "files"}] of those}."""
+    files = diff_files(diff)
+    lines = sum(n for _, n in files)
+    if lines <= budget:
+        return {"lines": lines, "parts": False}
+    seen = set(done)
+    todo = [f for f in files if path_key(f[0]) not in seen]
+    keys = {path_key(p) for p, _ in files}
+    plan = parts(todo, budget)
+    part = plan[0] if plan else []
+    after = [p for p, _ in todo if p not in set(part)]
+    areas: dict[str, int] = {}
+    for p in after:
+        areas[area(p)] = areas.get(area(p), 0) + 1
+    sizes = dict(files)
+    return {"lines": lines, "parts": True,
+            "part": {"area": label(part), "paths": part, "lines": sum(sizes[p] for p in part)} if part else None,
+            "done": sorted((seen & keys) | {path_key(p) for p in part}), "left": len(after),
+            "areas": [{"area": a, "files": n} for a, n in sorted(areas.items())]}
 
 
 def qa_wanted(mode: str, new_code: bool, lines: int, requests: list[dict[str, Any]]) -> tuple[bool, str]:
@@ -712,6 +843,10 @@ def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
         if st.get("base") and not ci_covers(st["base"]):
             lines += ["", f"CI does not run for PRs into `{st['base']}`, so a new commit is reviewed "
                           "at the next comment on this PR."]
+        if unread(st):
+            areas = ", ".join(f"`{a['area']}` ({a['files']})" for a in (st.get("sweep") or {}).get("areas") or [])
+            lines += ["", f"This PR is reviewed in parts: {unread(st)} changed files are not reviewed yet"
+                          + (f" ({areas})" if areas else "") + "."]
         blocked = st.get("approve_blocked") or {}
         if blocked.get("head") and blocked["head"] == st.get("head"):
             lines += ["", f"Ready to approve, but this workflow could not approve: {blocked.get('reason')}. "
@@ -761,6 +896,8 @@ def main(argv: list[str]) -> int:
             lines = review_lines(data.get("diff", ""))
             on, why = qa_wanted(data["mode"], data.get("new_code", False), lines, data.get("requests", []))
             out = {"qa": on, "reason": why, "lines": lines, "diff": reviewable_diff(data.get("diff", ""))}
+        elif cmd == "part":
+            out = next_part(data["diff"], data.get("done") or [], int(data.get("budget") or PART_LINES))
         elif cmd == "ci":
             out = {"ci": ci_status(data)}
         elif cmd == "cicontext":
