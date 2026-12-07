@@ -562,8 +562,8 @@ func deepseekKVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 		k = sp.NumSpecTokens
 	}
 	// swa_bounded_replay defaults to true (vllm/config/cache.py:376@3b3ffc97) and V4.1 turns it off
-	// on the V1 model runner (attention.py:529-536); prefill context parallelism turns it off too
-	// (:537-547). V4 states no bounded replay.
+	// on the V1 model runner (attention.py:529-536@5df63a72); prefill context parallelism turns it off too
+	// (:537-547@5df63a72). V4 states no bounded replay.
 	replay := v41 && ds.runner == "v2" && max(pool.Parallel.PCP, 1) == 1
 	if e.SWABoundedReplay != nil && !*e.SWABoundedReplay {
 		replay = false

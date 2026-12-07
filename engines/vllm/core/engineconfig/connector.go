@@ -40,12 +40,12 @@ type ConnectorOptions struct {
 	KVLoadFailurePolicy string `yaml:"kv_load_failure_policy,omitempty"`
 	// SecondaryTiers are TieringOffloadingSpec's tiers that sit on no catalog device, stated as vLLM
 	// states them in kv_connector_extra_config.secondary_tiers (tiering/spec.py:367-369@3b3ffc97): a
-	// p2p tier, the host memory of a peer instance (tiering/p2p/manager.py:232-246). A tier on a
+	// p2p tier, the host memory of a peer instance (tiering/p2p/manager.py:232-246@4ba787ec). A tier on a
 	// device (fs, obj) is one of the offload block's tiers instead.
 	SecondaryTiers []map[string]any `yaml:"secondary_tiers,omitempty"`
 }
 
-// kvLoadFailurePolicies is vLLM v0.32.0's closed literal (vllm/config/kv_transfer.py:117@3b3ffc97).
+// kvLoadFailurePolicies is vLLM's closed literal (vllm/config/kv_transfer.py:117@3b3ffc97).
 var kvLoadFailurePolicies = map[string]bool{"recompute": true, "fail": true}
 
 // DecodeConnectorOptions opens an offload's connector options strictly, as Decode opens an

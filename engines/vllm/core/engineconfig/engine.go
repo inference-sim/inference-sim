@@ -76,7 +76,7 @@ type Engine struct {
 	// auto-detects.
 	UseTRTLLMAttention *bool `yaml:"use_trtllm_attention,omitempty"`
 	// MLAPrefillBackend is attention_config.mla_prefill_backend: FLASH_ATTN, FLASHINFER or
-	// TRTLLM_RAGGED in v0.32.0 (vllm/config/attention.py:84@3b3ffc97). Empty selects
+	// TRTLLM_RAGGED (vllm/config/attention.py:84@3b3ffc97). Empty selects
 	// automatically. Which names a release accepts is its rules pack's to say.
 	MLAPrefillBackend string `yaml:"mla_prefill_backend,omitempty"`
 	// IndexerKVDType is attention_config.indexer_kv_dtype, the sparse-attention indexer's key
@@ -341,7 +341,7 @@ type Engine struct {
 	// DCPKVCacheInterleaveSize is the deprecated name cp_kv_cache_interleave_size replaced
 	// (vllm/config/parallel.py:564-569@3b3ffc97). Above 1 it overrides cp_kv_cache_interleave_size
 	// where the engine core resolves the interleave for a KV-transfer instance
-	// (VllmConfig.adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3672-3683); on an engine
+	// (VllmConfig.adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3795-3806); on an engine
 	// with no KV connector it changes nothing. Zero is unstated, which is the field's default of 1.
 	DCPKVCacheInterleaveSize int `yaml:"dcp_kv_cache_interleave_size,omitempty"`
 }

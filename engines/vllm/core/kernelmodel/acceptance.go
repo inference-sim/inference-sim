@@ -37,7 +37,7 @@ const Engine = "vllm"
 
 // vLLM's defaults for the drafting and verification settings: SpeculativeConfig.draft_sample_method
 // "greedy" (vllm/config/speculative.py:687@3b3ffc97) and rejection_sample_method "standard"
-// (vllm/config/speculative.py:606@3b3ffc97), at v0.33.0.
+// (vllm/config/speculative.py:606@3b3ffc97).
 const (
 	DefaultDraftSampler = acceptance.DraftGreedy
 	DefaultVerifier     = acceptance.VerifierStandard

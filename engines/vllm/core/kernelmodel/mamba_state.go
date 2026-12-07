@@ -235,7 +235,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	if !attn.present {
 		// No attention layer, so no attention backend: update_block_size_for_backend returns
 		// before it chooses or aligns a block size (interface.py:810-813@3b3ffc97), and the
-		// block_size is the stated one or CacheConfig.DEFAULT_BLOCK_SIZE (cache.py:72,345).
+		// block_size is the stated one or CacheConfig.DEFAULT_BLOCK_SIZE (cache.py:72,345@5df63a72).
 		plan.blockSize, plan.source = e.BlockSize, "stated"
 		if plan.blockSize <= 0 {
 			plan.blockSize, plan.source = 16, "CacheConfig.DEFAULT_BLOCK_SIZE (vllm/config/cache.py:72@5df63a72): the model has no "+
@@ -269,7 +269,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 			plan.assumptions = append(plan.assumptions, fmt.Sprintf("block_size = %d before the hybrid alignment: unstated, and every "+
 				"non-MLA CUDA attention backend accepts a 16-token block and any multiple of it up to the head size, and prefers none other, so vLLM keeps "+
 				"CacheConfig.DEFAULT_BLOCK_SIZE, %d at the pin (vllm/platforms/interface.py:728-794@3b3ffc97, vllm/config/cache.py:185), "+
-				"and the alignment starts from it (:1139-1145); the block-size oracle does not run for a model with recurrent layers", block, block))
+				"and the alignment starts from it (:1159-1165); the block-size oracle does not run for a model with recurrent layers", block, block))
 		}
 	}
 	if attn.kernelErr != nil {
@@ -409,7 +409,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 	if n.RecurrentKind == model.RecurrentShortConv {
 		// short_conv_state_shape at tensor-parallel width 1 (the state is replicated), with the
 		// dilated window (conv_kernel - 1) x dilation plus the speculative rows
-		// (qwen4_exp/nvidia/model.py:913-932@3b3ffc97; mamba_utils.py:248-260).
+		// (qwen4_exp/nvidia/model.py:913-932@3b3ffc97; mamba_utils.py:256-268).
 		if n.IntermediateSize <= 0 || n.ConvKernel <= 0 {
 			return 0, 0, fmt.Errorf("the short_conv node states no intermediate_size or conv_kernel")
 		}

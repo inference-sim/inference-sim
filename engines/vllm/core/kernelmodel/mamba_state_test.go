@@ -267,7 +267,7 @@ func TestRecurrentLayersRefuseWhatTheyDoNotMap(t *testing.T) {
 // A 256-wide attention head beside recurrent layers is sized like a 128-wide one. At the modelled vLLM
 // no FlashAttention version chooses a kernel block for it: get_supported_kernel_block_sizes is
 // MultipleOf(16) (flash_attn.py:472-479@3b3ffc97), as FlashInfer's and Triton's smallest are
-// (flashinfer.py:596-613, triton_attn.py:339-340), so whichever backend the install selects the
+// (flashinfer.py:596-613@0fda86a3, triton_attn.py:345-346@3b3ffc97), so whichever backend the install selects the
 // smallest kernel block is 16 and the platform keeps CacheConfig.DEFAULT_BLOCK_SIZE for an unstated
 // block_size, 64 at the pin, so the hybrid alignment starts from 64 (#2678; it took 16 before).
 // Laws, for every head size up to 256 and both stated and unstated block: the kernel block is 16, the
