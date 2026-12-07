@@ -114,12 +114,53 @@ type pd struct {
 	peer map[string]plan.Endpoint
 }
 
+// nixlFacts are the model and cache-manager facts the NIXL worker's pipeline-parallel refusals read
+// beside the KV cache groups: model_config.use_mla (nil when the engine block does not state it)
+// and disable_hybrid_kv_cache_manager.
+type nixlFacts struct {
+	mla           *bool
+	disableHybrid bool
+}
+
+// checkNixlWorker is what NixlBaseConnectorWorker.__init__ refuses for the pool's parallel layout
+// (vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:633-657, 834-875@3b3ffc97):
+//
+//   - _is_hma_required: the hybrid manager is on and some group's manager is not the
+//     FullAttentionManager (every kind but full attention: sliding window, sliding-window MLA, the
+//     circular buffer and Mamba);
+//   - _has_mamba: some layer is a MambaSpec; _is_csa_linear: some group is under the
+//     CircularBufferManager;
+//   - the engine runs the pull worker only (nixlNames), so _supports_pp_hma is False and no push
+//     stage is built; a stage of Mamba layers alone is refused for push only, so it is not read.
+//
+// Without use_mla the pull rule cannot be applied, and the stricter nixl.CheckWorker refuses.
+func checkNixlWorker(k *kv.Manager, c *connectorConfig, pp int, f nixlFacts) error {
+	l := nixl.WorkerLayout{PP: pp, KVConsumer: c.Role == roleConsumer}
+	for g := 0; g < k.NumGroups(); g++ {
+		switch k.GroupSpec(g).Kind {
+		case kv.FullAttention:
+		case kv.Mamba:
+			l.Mamba, l.HMARequired = true, true
+		case kv.CircularBuffer:
+			l.CSALinear, l.HMARequired = true, true
+		default:
+			l.HMARequired = true
+		}
+	}
+	l.HMARequired = l.HMARequired && !f.disableHybrid
+	if f.mla == nil {
+		return nixl.CheckWorker(pp, l.HMARequired, l.KVConsumer)
+	}
+	l.MLA = *f.mla
+	return nixl.CheckPipelineParallel(l)
+}
+
 // buildConnector installs the engine block's connector on the scheduler, refusing one it does
 // not model and what vLLM's NIXL worker refuses at start-up for the parallel layout.
 //
 // install is how the connector reaches the scheduler: SetConnector for an engine that runs it
 // alone, or the MultiConnector's list (multiconnector.go) beside an offload.
-func buildConnector(s *sched.Scheduler, c *connectorConfig, pp int, spec sched.Spec, hybrid bool, at plan.Endpoint, install installer) (*pd, error) {
+func buildConnector(s *sched.Scheduler, c *connectorConfig, pp int, spec sched.Spec, facts nixlFacts, at plan.Endpoint, install installer) (*pd, error) {
 	if c == nil {
 		return nil, nil
 	}
@@ -140,7 +181,7 @@ func buildConnector(s *sched.Scheduler, c *connectorConfig, pp int, spec sched.S
 	default:
 		return nil, fmt.Errorf("vllm: kv_transfer.kv_load_failure_policy %q: want fail or recompute", c.LoadFailurePolicy)
 	}
-	if err := nixl.CheckWorker(pp, hybrid, c.Role == roleConsumer); err != nil {
+	if err := checkNixlWorker(s.KV, c, pp, facts); err != nil {
 		return nil, fmt.Errorf("vllm: %w", err)
 	}
 	cfg := nixl.Default()

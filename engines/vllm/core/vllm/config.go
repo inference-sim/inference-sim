@@ -125,6 +125,11 @@ type Config struct {
 	// The deployment states the connector (pd_transfer.connector) and the pool's role; a caller
 	// restates them here. Unstated is no connector.
 	KVTransfer *connectorConfig `yaml:"kv_transfer,omitempty"`
+	// UseMLA is model_config.use_mla, the model's: vLLM's NIXL pull worker refuses a pipeline-parallel
+	// hybrid layout with MLA caches (base_worker.py:839-848@3b3ffc97). The caller states it from the
+	// graph. Unstated, the factory cannot tell, and a pipeline-parallel NIXL pool keeps the stricter
+	// refusal (nixl.CheckWorker).
+	UseMLA *bool `yaml:"use_mla,omitempty"`
 	// KVOffload is the pool's KV offload connector and its CPU tier (offload.go). The deployment
 	// states it (offload: connector, tiers, eviction_policy); a caller restates it here with the
 	// bytes a block its memory model sizes. Unstated is no offload.
@@ -229,6 +234,10 @@ type settings struct {
 	// vLLM's NIXL worker checks it against.
 	connector *connectorConfig
 	pp        int
+	// useMLA is Config.UseMLA (nil: unstated); disableHybrid is disable_hybrid_kv_cache_manager.
+	// The NIXL worker's pipeline-parallel refusals read both (pdLayout).
+	useMLA        *bool
+	disableHybrid bool
 	// offload is the pool's KV offload, nil for none; specMethod the drafter's method.
 	offload    *offloadConfig
 	specMethod string
@@ -575,6 +584,7 @@ func resolve(c Config) (settings, error) {
 		s.hashSeed = &v
 	}
 	s.connector, s.pp = c.KVTransfer, pp
+	s.useMLA, s.disableHybrid = c.UseMLA, e.DisableHybridKVCacheManager != nil && *e.DisableHybridKVCacheManager
 	s.offload, s.specMethod = c.KVOffload, method
 	if s.offload != nil {
 		o := *s.offload

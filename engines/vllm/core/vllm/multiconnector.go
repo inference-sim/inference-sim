@@ -234,10 +234,10 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 // buildConnectors installs the engine's connector on the scheduler: the NIXL connector alone, the
 // offloading connector alone, or both behind a MultiConnector in the order the block states.
 func (e *Engine) buildConnectors(s *sched.Scheduler, st settings) error {
-	hybrid := len(st.sched.KVGroups) > 1
+	facts := nixlFacts{mla: st.useMLA, disableHybrid: st.disableHybrid}
 	if st.connector == nil || st.connector.Connector != multiConnector {
 		var err error
-		if e.pd, err = buildConnector(s, st.connector, st.pp, st.sched.Spec, hybrid, e.at, s.SetConnector); err != nil {
+		if e.pd, err = buildConnector(s, st.connector, st.pp, st.sched.Spec, facts, e.at, s.SetConnector); err != nil {
 			return err
 		}
 		e.gpu.pd = e.pd
@@ -265,7 +265,7 @@ func (e *Engine) buildConnectors(s *sched.Scheduler, st settings) error {
 	default:
 		return fmt.Errorf("vllm: kv_transfer.kv_role %q: want kv_producer, kv_consumer or kv_both", st.connector.Role)
 	}
-	if e.pd, err = buildConnector(s, &nc, st.pp, st.sched.Spec, hybrid, e.at, func(c sched.Connector, cf sched.ConnectorConfig) error {
+	if e.pd, err = buildConnector(s, &nc, st.pp, st.sched.Spec, facts, e.at, func(c sched.Connector, cf sched.ConnectorConfig) error {
 		// The MultiConnector's own roles and load-failure policy are kv_transfer's (scheduler.py:176-194).
 		nixlConn, conf = c, cf
 		conf.Consumer, conf.Producer = st.connector.Role.consumer(), st.connector.Role.producer()

@@ -358,6 +358,9 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 		"workers":         m.WorldSize(),
 		"mla":             m.UsesMLA(),
 		"copies":          m.OffloadCopies(),
+		// A GPU's device runtime maps the CPU tier as the shared region (CUDA's capabilities,
+		// vllm/v1/kv_offload/cpu/platforms/cuda.py:171@3b3ffc97), which page-aligns each rank's slot.
+		"shared_region": true,
 	}
 	if o.Spec != "" {
 		c["spec"] = o.Spec
@@ -734,6 +737,11 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 			fillOffloadChild(kt, tier)
 		}
 		setNodeIfAbsent(&block, "kv_offload", off)
+	}
+	if _, kt := mapGet(&block, "kv_transfer"); kt {
+		// model_config.use_mla, which vLLM's NIXL worker reads for its pipeline-parallel refusals
+		// (base_worker.py:839-848@3b3ffc97; core/vllm Config.UseMLA).
+		setIfAbsent(&block, "use_mla", fmt.Sprint(p.model.UsesMLA()))
 	}
 	if _, kt := mapGet(&block, "kv_transfer"); kt || p.offload != nil {
 		// A pool that can start a transfer states them against its placement and is priced against the plan

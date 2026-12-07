@@ -84,6 +84,13 @@ type offloadConfig struct {
 	// Workers unstated. The oracle runs num_copies = world size only (its CPU platform has no
 	// shared region, cpu/spec.py:161-166); 1 changes only the chunk count.
 	Copies int `yaml:"copies,omitempty"`
+	// SharedRegion is the device runtime's capabilities.shared_region: the worker CPU buffer is the
+	// shared mmap region (CUDA and XPU; vllm/v1/kv_offload/cpu/platforms/cuda.py:171@3b3ffc97), so
+	// CPUOffloadingSpec page-aligns each rank's slot of a chunk (SHARED_REGION_PER_RANK,
+	// cpu/spec.py:204-210@3b3ffc97, df763962fc). The host states it for a GPU deployment. Unstated
+	// is the oracle's CPU platform (no shared region), except that copies 1, the replicated
+	// layout, exists only on a shared region (cpu/spec.py:184@3b3ffc97).
+	SharedRegion *bool `yaml:"shared_region,omitempty"`
 	// ModulePath is kv_connector_module_path; SpecModulePath, CachePolicyModulePath, SecondaryTiers and
 	// Backpressure are kv_connector_extra_config's spec_module_path (vllm/v1/kv_offload/factory.py:30-51),
 	// cache_policy_module_path (cpu/spec.py:135-137), secondary_tiers and backpressure
@@ -253,7 +260,22 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 		return nil, fmt.Errorf("vllm: kv_offload.copies %d: the CPU tier holds one copy of a block per worker (%d) or "+
 			"one for the replicated latent layout (cpu/spec.py:183-191, 272-273@3b3ffc97)", copies, world)
 	}
-	chunks := offloading.NumChunks(c.CPUBytes, c.BytesPerBlock, copies, bpc, page)
+	// CPUOffloadingSpec's sizing (cpu/spec.py:181-229@3b3ffc97): copies 1 is the replicated layout,
+	// which the host states only when one host holds every worker (kernelmodel OffloadCopies), so
+	// local_world_size is the world size and region_copies 1. TieringOffloadingSpec keeps one shared
+	// row a chunk (SHARED_REGION_PER_RANK False, tiering/spec.py:107@3b3ffc97).
+	replicated := copies == 1 && world > 1
+	shared := replicated
+	if c.SharedRegion != nil {
+		// Without a shared region vLLM keeps world_size copies whatever replicated_layout says
+		// (replicated_layout and _uses_shared_region, cpu/spec.py:184@3b3ffc97).
+		shared = *c.SharedRegion
+		replicated = replicated && shared
+	}
+	perRankShared := shared && (c.Spec != "TieringOffloadingSpec" || replicated)
+	chunks, chunkBytes, _ := offloading.CPUSizing(offloading.CPUSizingInput{CPUBytes: c.CPUBytes,
+		WorkerBytesPerBlock: c.BytesPerBlock, WorldSize: world, LocalWorldSize: world, BlocksPerChunk: bpc,
+		Alignment: page, Replicated: replicated, SharedRegion: perRankShared})
 	if chunks < 1 {
 		return nil, fmt.Errorf("vllm: kv_offload.cpu_bytes %d holds no chunk of %d block(s) of %d bytes for %d "+
 			"worker copies (cpu/spec.py:107-121@5df63a72)", c.CPUBytes, bpc, c.BytesPerBlock, copies)
@@ -265,7 +287,7 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 	for i, g := range kvGroups {
 		eagle[i] = spec.EagleBlockDrop && s.KV.GroupSpec(g).Eagle
 	}
-	tiers, err := buildTiers(c, bpc, bs, offloading.ChunkBytes(c.BytesPerBlock, copies, bpc, page), chunks, tierNamespace(s, bpc, world, layout, c.MLA))
+	tiers, err := buildTiers(c, bpc, bs, chunkBytes, chunks, tierNamespace(s, bpc, world, layout, c.MLA))
 	if err != nil {
 		return nil, err
 	}
