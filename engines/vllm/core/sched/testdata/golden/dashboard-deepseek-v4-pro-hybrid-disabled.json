@@ -10,7 +10,7 @@
   "num_blocks": 531
  },
  "provenance": {
-  "blis_vllm_commit": "6a8db258e98acb1d8191df1c1d41429f00300e24",
+  "blis_vllm_commit": "6d343ed039d4ffbe212a5d823745e623f16b0cd5",
   "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
   "mock_version": "gpu-mock/15+e58bd69faafe",
   "mocks": [
