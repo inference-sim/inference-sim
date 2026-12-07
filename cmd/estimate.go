@@ -844,6 +844,9 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, string) {
 		ep := estimate.NewGroupPricer(sp.StepSecondsPacked, sum.Imbalance)
 		ep.Pool = float64(inst.TotalKvCapacityTokens())
 		ep.MaxDec = sum.Running
+		if w.open != nil { // an open loop has no summary: its decode batch is bounded as the form's is
+			ep.MaxDec = float64(maxM)
+		}
 		p, priced, calls = ep, func() int { return ep.Priced }, func() int { return ep.Calls }
 	}
 	var pricer estimate.Pricer = p
