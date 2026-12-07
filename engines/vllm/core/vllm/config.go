@@ -34,10 +34,10 @@ import (
 // beside them:
 //
 //   - NumGPUBlocks is the KV cache's block count. vLLM derives it from the GPU memory left after
-//     loading the model (vllm/v1/core/kv_cache_utils.py:1003-1035@5df63a72); that is a cost
+//     loading the model (vllm/v1/core/kv_cache_planning.py:99-138@3b3ffc97); that is a cost
 //     model's answer, not this engine's, so the caller states it (#2021 B5).
 //   - PipelineParallelSize is the pool's parallel.pp, which sets max_concurrent_batches with
-//     async scheduling (vllm/config/vllm.py:577-588@5df63a72). The parallel block is not part of
+//     async scheduling (vllm/config/vllm.py:659-666@3b3ffc97). The parallel block is not part of
 //     the engine block a Spec carries, so the caller restates it here, and it must be stated: an
 //     unstated one would build a one-batch engine for a pool that pipelines.
 //   - MTPNextnPredictLayers is an MTP drafter checkpoint's num_nextn_predict_layers, which sets
@@ -69,8 +69,8 @@ type Config struct {
 	DataParallelSize int `yaml:"data_parallel_size,omitempty"`
 	// APIServerCount is vLLM's api_server_count: the API-server processes in front of a
 	// data-parallel group, each a DPLBAsyncMPClient that balances the ranks with its own in-flight
-	// counts scaled by this count, from its own scan start (vllm/v1/engine/core_client.py:1747-1750,
-	// 1786, 1800@4ba787ec). Requests reach the clients in turn. Unstated or 1 is one client, which
+	// counts scaled by this count, from its own scan start (vllm/v1/engine/core_client.py:1833-1836,
+	// 1872, 1886@3b3ffc97). Requests reach the clients in turn. Unstated or 1 is one client, which
 	// sees every request; vLLM's own default for an internal balancer is the group's size
 	// (vllm/entrypoints/cli/serve.py:124-127@3b3ffc97), which a caller states. A single engine has
 	// no balancer, so the count does not change it.
@@ -90,13 +90,13 @@ type Config struct {
 	DataParallelMultiPortExternalLB bool `yaml:"data_parallel_multi_port_external_lb,omitempty"`
 	// MambaModel is whether the model runs vLLM's MambaModelConfig hook: a Mamba or hybrid
 	// attention/Mamba model (ModelConfig.is_hybrid, vllm/config/model.py:2313-2322@3b3ffc97, or a
-	// Mamba architecture, vllm/model_executor/models/config.py:1073-1095@5df63a72). It is the model's,
+	// Mamba architecture, vllm/model_executor/models/config.py:2037@3b3ffc97). It is the model's,
 	// not the deployment's, so the caller states it from the graph's recurrent layers. Unstated is a
 	// model without recurrent layers. checkMambaCache reads it.
 	MambaModel bool `yaml:"mamba_model,omitempty"`
 	// MambaSSMCacheDTypeDefault is what the model's hook resolves mamba_ssm_cache_dtype "auto" to:
 	// NemotronH's checkpoint value or float32 (config.py:1415-1431@3b3ffc97) and Qwen3.5's checkpoint
-	// value (:850-866). It is the checkpoint's, so the caller states it; empty means the model's hook
+	// value (:1588-1601). It is the checkpoint's, so the caller states it; empty means the model's hook
 	// rewrites nothing and the default stays "auto".
 	MambaSSMCacheDTypeDefault string `yaml:"mamba_ssm_cache_dtype_default,omitempty"`
 	// KVLayers are the model's attention layers by KV cache spec, which vLLM groups into the
@@ -109,7 +109,7 @@ type Config struct {
 	DPStatsIntervalUs int64 `yaml:"dp_stats_interval_us,omitempty"`
 	// KVAvailableBytes is the memory one rank's KV cache was sized from, when the caller sized
 	// num_gpu_blocks from memory: the start-up check then states vLLM's numbers in GiB
-	// (kv_cache_utils.py:1031-1040@5df63a72). Unstated, it states them in blocks.
+	// (kv_cache_planning.py:130-138@3b3ffc97). Unstated, it states them in blocks.
 	KVAvailableBytes int64 `yaml:"kv_available_bytes,omitempty"`
 	// Placement is where the pool sits: its chip, network, layout and the node this engine is on. The
 	// engine states every transfer it starts against it (engine.Transfer.Move) and builds the plan
@@ -204,7 +204,7 @@ type settings struct {
 	dp dpSettings
 	// hashSeed is PYTHONHASHSEED when the deployment sets it (nil: unset), which roots every
 	// request's block-hash chain (resolve_none_hash_seed, vllm/v1/core/kv_cache_utils.py:115-130
-	// @0fda86a3). It changes the hashes a KV-event stream publishes, never which blocks hit.
+	// @3b3ffc97). It changes the hashes a KV-event stream publishes, never which blocks hit.
 	hashSeed *string
 	// maxCPULoRAs is the capacity of the worker's adapter cache (max_cpu_loras, resolved); 0 when LoRA is off.
 	maxCPULoRAs int
@@ -308,15 +308,15 @@ func resolve(c Config) (settings, error) {
 	}
 	if c.NumGPUBlocks < 2 {
 		// One block is the null block (vllm/v1/core/block_pool.py:164-165@3b3ffc97); with
-		// none left vLLM refuses to start (kv_cache_utils.py:1009-1017@5df63a72).
+		// none left vLLM refuses to start (kv_cache_planning.py:107-112@3b3ffc97).
 		return s, fmt.Errorf("vllm: num_gpu_blocks %d leaves no block for KV: the caller sizes the cache, "+
 			"as vLLM sizes it from the memory left after the model loads", c.NumGPUBlocks)
 	}
 	if c.PipelineParallelSize == nil || *c.PipelineParallelSize < 1 {
 		// The pool's parallel.pp is not in the engine block, and it changes how many batches
-		// vLLM keeps in flight (vllm/config/vllm.py:577-588@5df63a72), so it is not assumed.
+		// vLLM keeps in flight (vllm/config/vllm.py:659-666@3b3ffc97), so it is not assumed.
 		return s, fmt.Errorf("vllm: pipeline_parallel_size must be stated, at least 1: it is the pool's parallel.pp, " +
-			"which is not in the engine block, and it sets max_concurrent_batches (vllm/config/vllm.py:577-588@5df63a72)")
+			"which is not in the engine block, and it sets max_concurrent_batches (vllm/config/vllm.py:659-666@3b3ffc97)")
 	}
 	pp := *c.PipelineParallelSize
 
@@ -324,7 +324,7 @@ func resolve(c Config) (settings, error) {
 	if blockSize <= 0 {
 		// CacheConfig.block_size defaults to None, which the platform resolves from the
 		// attention backends (vllm/config/cache.py:188-190@3b3ffc97;
-		// vllm/platforms/interface.py:703-781@5df63a72): a fact of the model and the GPU, not
+		// vllm/platforms/interface.py:729-828@3b3ffc97): a fact of the model and the GPU, not
 		// of the deployment, so the caller states it.
 		return s, fmt.Errorf("vllm: block_size must be stated; vLLM resolves an unstated one from the " +
 			"attention backends of the model and GPU, which the caller knows")
@@ -340,22 +340,22 @@ func resolve(c Config) (settings, error) {
 	}
 	// vLLM refuses to start when the KV cache cannot hold one max_model_len sequence: a
 	// full-attention group needs cdiv(max_model_len, block_size) blocks
-	// (FullAttentionSpec.max_memory_usage_bytes, vllm/v1/kv_cache_interface.py:602-607@5df63a72),
+	// (SingleTypeKVCacheManager.max_allocated_blocks_per_request, vllm/v1/core/single_type_kv_cache_manager.py:121-141@3b3ffc97),
 	// checked against the blocks left beside the null block
-	// (vllm/v1/core/kv_cache_utils.py:2627-2647, 1003-1040@5df63a72). A request the cache could
+	// (vllm/v1/core/kv_cache_planning.py:1426-1447, 99-138@3b3ffc97). A request the cache could
 	// never hold would otherwise wait for ever.
 	// A model stating its KV layers is checked over its KV cache groups instead, with vLLM's own
 	// message (checkKVLayersFit, check_enough_kv_cache_memory): a hybrid model's groups share the
 	// pool, so one full-attention group's need is not the whole of it.
 	// Under decode context parallelism the block spans block_size x dcp tokens: the spec divides
-	// max_model_len by dcp first (FullAttentionSpec.max_memory_usage_bytes,
-	// vllm/v1/kv_cache_interface.py:643-648@4ba787ec), cdiv(cdiv(L, dcp), block_size) =
+	// max_model_len by dcp first (SingleTypeKVCacheManager.max_allocated_blocks_per_request,
+	// vllm/v1/core/single_type_kv_cache_manager.py:121-141@3b3ffc97), cdiv(cdiv(L, dcp), block_size) =
 	// cdiv(L, block_size x dcp). The scheduler's pool holds the same spans (kv.Options.DCP), so a
 	// request this check lets through fits.
 	span := blockSize * max(c.DecodeContextParallelSize, 1)
 	if need := (maxLen + span - 1) / span; len(c.KVLayers) == 0 && need > c.NumGPUBlocks-1 {
 		return s, fmt.Errorf("vllm: num_gpu_blocks %d cannot hold one max_model_len %d sequence (%d blocks of %d "+
-			"beside the null block), which vLLM refuses at startup (vllm/v1/core/kv_cache_utils.py:2638-2647@5df63a72)",
+			"beside the null block), which vLLM refuses at startup (vllm/v1/core/kv_cache_planning.py:1443-1447@3b3ffc97)",
 			c.NumGPUBlocks, maxLen, need, span)
 	}
 	seqs, budget := e.MaxNumSeqs, e.MaxNumBatchedTokens
@@ -383,7 +383,7 @@ func resolve(c Config) (settings, error) {
 		{"max_num_active_seqs", e.MaxNumActiveSeqs}, {"long_prefill_token_threshold", e.LongPrefillTokenThreshold},
 		{"max_loras", e.MaxLoRAs}} {
 		if f.value < 0 {
-			return s, fmt.Errorf("vllm: %s %d is negative, which vLLM refuses (vllm/config/scheduler.py:48-79@5df63a72, "+
+			return s, fmt.Errorf("vllm: %s %d is negative, which vLLM refuses (vllm/config/scheduler.py:47-104@3b3ffc97, "+
 				"vllm/config/lora.py:42@3b3ffc97)", f.name, f.value)
 		}
 	}
@@ -428,9 +428,9 @@ func resolve(c Config) (settings, error) {
 		}
 		if method == "mtp" && c.MTPNextnPredictLayers < 1 {
 			// The prefill lookahead depends on the drafter checkpoint's layer count
-			// (vllm/config/vllm.py:644-664@5df63a72), which only its config.json holds.
+			// (vllm/config/vllm.py:733-748; vllm/v1/worker/gpu/spec_decode/multi_module_mtp/config.py:15-20@3b3ffc97), which only its config.json holds.
 			return s, fmt.Errorf("vllm: an mtp drafter needs mtp_nextn_predict_layers, its checkpoint's " +
-				"num_nextn_predict_layers, which sets the prefill lookahead (vllm/config/vllm.py:644-664@5df63a72)")
+				"num_nextn_predict_layers, which sets the prefill lookahead (vllm/config/vllm.py:733-748@3b3ffc97)")
 		}
 		spec = sched.ResolveSpec(sched.SpecOptions{Method: method, NumTokens: sp.NumSpecTokens,
 			NextnPredictLayers: c.MTPNextnPredictLayers})
@@ -479,7 +479,7 @@ func resolve(c Config) (settings, error) {
 	}
 	queue := engine.MaxConcurrentBatches(pp, async, v2)
 	// Async scheduling with a drafter runs the AsyncScheduler's placeholder drafts
-	// (async_scheduler.py:25-58@5df63a72), diff-tested with MTP and DSpark against vLLM's own
+	// (async_scheduler.py:18-62@3b3ffc97), diff-tested with MTP and DSpark against vLLM's own
 	// EngineCore through the batch queue (core/engine/testdata/golden/t3-async-mtp*.json,
 	// t3-async-dspark.json, t3-async-ngram.json). The V2 runner takes any drafter with it, ngram
 	// included, stated or resolved on.
@@ -557,7 +557,7 @@ func resolve(c Config) (settings, error) {
 		o.env = e.Env
 		s.offload = &o
 	}
-	// max_cpu_loras: None resolves to max_loras (vllm/config/lora.py:120-121@4ba787ec); the worker's
+	// max_cpu_loras: None resolves to max_loras (vllm/config/lora.py:157-158@3b3ffc97); the worker's
 	// adapter cache (core/lora) has that capacity. Validate has refused a value below max_loras.
 	if maxLoRAs > 0 {
 		s.maxCPULoRAs = max(e.MaxCPULoRAs, maxLoRAs)
@@ -596,7 +596,7 @@ func resolve(c Config) (settings, error) {
 	}
 	if pp > 1 && !async {
 		// Synchronous pipeline parallelism runs vLLM's batch queue at max_concurrent_batches = pp
-		// without the async scheduler (vllm/config/vllm.py:577-588@5df63a72). The adapter's loop
+		// without the async scheduler (vllm/config/vllm.py:659-666@3b3ffc97). The adapter's loop
 		// matches step_with_batch_queue (core.py:698-810@5df63a72) with async scheduling on the V2
 		// runner (TestBatchQueueAgainstVLLM: t3-async-v2-pp2, t3-v2-pp2-async-stagger), but not
 		// without it (t3-pp2-concurrent and t3-pp4-sync diverge), so it is refused rather than run.
@@ -827,12 +827,12 @@ var unreadSettings = []unreadSetting{
 	// CompilationConfig.custom_ops: [] (vllm/config/compilation.py:611@3b3ffc97).
 	{"custom_ops", "compilation_config.custom_ops", issueSim + "2627", func(e engineconfig.Engine) bool { return len(e.CustomOps) > 0 }},
 	// SpeculativeConfig.kv_cache_dtype: None, the draft keeps the target's layout
-	// (vllm/config/speculative.py:428@5df63a72). A stated "auto" is a value, not None: it overrides
-	// the draft's cache_config.cache_dtype (:382), so it differs from the default.
+	// (vllm/config/speculative.py:513@3b3ffc97). A stated "auto" is a value, not None: it overrides
+	// the draft's cache_config.cache_dtype (:437), so it differs from the default.
 	{"speculative.kv_cache_dtype", "speculative_config.kv_cache_dtype", issueSim + "2627",
 		func(e engineconfig.Engine) bool { return e.Speculative != nil && e.Speculative.KVCacheDType != "" }},
 	// SpeculativeConfig.rejection_sample_method: "standard" (vllm/config/speculative.py:606@3b3ffc97).
-	// Only "synthetic" fixes the acceptance length (:532-548). It is accepted with
+	// Only "synthetic" fixes the acceptance length (:609-626). It is accepted with
 	// synthetic_acceptance_length, the run's supplied acceptance profile, which vLLM resolves to the
 	// rates the acceptance resolver derives; stated alone it is refused, as vLLM refuses it (:662).
 	// "block", which recorded runs state, decides which drafts are accepted, and acceptance is an
@@ -865,7 +865,7 @@ var unreadSettings = []unreadSetting{
 			return e.EPLB != nil && e.EPLB.StepInterval != 0 && e.EPLB.StepInterval != 3000
 		}},
 	// KVEventsConfig.publisher: None, resolved in __post_init__ to "zmq" when enable_kv_cache_events
-	// is set and "null" otherwise (vllm/config/kv_events.py:19, 51-52@5df63a72), so the default depends on
+	// is set and "null" otherwise (vllm/config/kv_events.py:18, 56-58, 80-82@3b3ffc97), so the default depends on
 	// that setting.
 	{"kv_events.publisher", "kv_events_config.publisher", issueSim + "2618",
 		func(e engineconfig.Engine) bool {
@@ -976,7 +976,7 @@ func checkAdaptiveVerification(e engineconfig.Engine, pp int, v2 bool) error {
 			"on the V2 model runner, and vLLM refuses it on V1 (vllm/config/vllm.py:2980-2981@5df63a72)")
 	case e.MaxLoRAs > 0:
 		// LoRAConfig exists whenever LoRA is enabled, which max_loras states here
-		// (vllm/engine/arg_utils.py:2650-2669@5df63a72).
+		// (vllm/engine/arg_utils.py:2765-2787@3b3ffc97).
 		return fmt.Errorf("vllm: speculative_config.enable_adaptive_verification: \"Adaptive verification is not currently " +
 			"compatible with LoRA\" (vllm/config/vllm.py:3561-3566@3b3ffc97)")
 	case !fullCUDAGraphs(e.CUDAGraphMode):

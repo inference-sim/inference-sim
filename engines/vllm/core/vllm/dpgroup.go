@@ -22,12 +22,12 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
 
-// DPGroup is a data-parallel group of vLLM v0.32.0 engine ranks behind one endpoint, through
+// DPGroup is a data-parallel group of vLLM 3b3ffc97 engine ranks behind one endpoint, through
 // blis-schemas' engine.Engine: what vLLM's internal load balancer exposes (one front end, every
 // rank behind it, data_parallel_load_balancing internal). A request is routed to a rank by the
-// balancer (DPLBAsyncMPClient.get_core_engine_for_request, core_client.py:1642-1697@5df63a72);
+// balancer (DPLBAsyncMPClient.get_core_engine_for_request, core_client.py:1837-1898@3b3ffc97);
 // every rank steps in lockstep, one pass of DPEngineCoreProc.run_busy_loop
-// (core.py:2328-2405@5df63a72) per batch, its waves, dummy batches and prefill throttle being
+// (core.py:2885-2969@3b3ffc97) per batch, its waves, dummy batches and prefill throttle being
 // core/engine.DP's, which tier 3 diff-tests against vLLM (oracle/run_dp.py).
 //
 // One contract batch is one lockstep iteration: every rank's scheduled requests, IDs unique
@@ -37,7 +37,7 @@ import (
 // otherwise.
 //
 // With a batch queue (async scheduling, max_concurrent_batches 2), each rank's step is its own
-// step_with_batch_queue (core.py:698-812@5df63a72), diff-tested inside the DP loop against vLLM
+// step_with_batch_queue (core.py:774-903@3b3ffc97), diff-tested inside the DP loop against vLLM
 // (oracle/run_dp.py, core/engine/testdata/golden-dp-async): a rank's batch stays queued past the
 // iteration that scheduled it, and the iteration's Complete applies the output each rank's step
 // blocked on, which is that rank's oldest queued batch, scheduled this iteration or earlier.
@@ -152,7 +152,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 		e.queued = func(id string) bool { return g.inFlight(rank, id) }
 		if e.pd != nil {
 			// Each rank is its own engine core with its own connector (vLLM gives each its own
-			// engine_id and side-channel port, nixl/base_scheduler.py:77-81@0fda86a3), so each states
+			// engine_id and side-channel port, nixl/base_scheduler.py:79-85@3b3ffc97), so each states
 			// its own transfers. The group tells them apart by ID alone (TransferDone).
 			e.pd.stride, e.pd.lane = n, i
 		}
@@ -171,7 +171,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 
 // publish is the coordinator's stats update at now: the balancer's counts become the ranks'
 // [waiting, running, kv_cache_usage] at the first routing of each publication interval
-// (coordinator.py:152-160, 265-267; core_client.py:1675-1688@3b3ffc97).
+// (coordinator.py:157-165, 270-272; core_client.py:1675-1688@3b3ffc97).
 func (g *DPGroup) publish(now engine.Time) {
 	epoch := int64(now) / g.statsIntervalUs
 	if epoch == g.epoch {
@@ -263,7 +263,7 @@ func (g *DPGroup) add(r engine.Request, now engine.Time, route func() (int, erro
 // tokens applies it at once: it has no forward pass to wait for. A rank whose step blocks on a
 // batch that runs tokens waits for it: with one batch in flight (step()) that is the batch it
 // just scheduled, with a batch queue (step_with_batch_queue) the one it queued the iteration
-// before (vllm/v1/engine/core.py:764-776@4ba787ec). The iteration ends, with its dummy batches
+// before (vllm/v1/engine/core.py:838-850@3b3ffc97). The iteration ends, with its dummy batches
 // and the wave's all-reduce, when no rank waits any longer.
 //
 // No iteration starts while one is under way, while an iteration of dummy batches is still
@@ -282,7 +282,7 @@ func (g *DPGroup) Schedule(now engine.Time) (engine.Batch, error) {
 	open := &dpOpen{steps: steps, waits: make([]bool, len(steps))}
 	waiting := false
 	// skip_drafts across the group: the drafters propose nothing only when every rank allows it
-	// (dp_utils.py:75-88@4ba787ec). A rank that runs a dummy batch passes an empty scheduler
+	// (dp_utils.py:76-107@3b3ffc97). A rank that runs a dummy batch passes an empty scheduler
 	// output, whose skip_drafts is false (SchedulerOutput.make_empty,
 	// vllm/v1/worker/gpu/model_runner.py:897-929), so it keeps the group drafting.
 	skipDrafts := true

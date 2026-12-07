@@ -152,7 +152,7 @@ var blockSizeCites = map[string]blockSizeCite{
 		update:    "vllm/platforms/interface.py:797-841@3b3ffc97",
 		preferred: ":700-746",
 		defaultAt: "vllm/config/cache.py:72@3b3ffc97",
-		mmPrefix:  "vllm/config/model.py:999-1021@4ba787ec",
+		mmPrefix:  "vllm/config/model.py:1082-1104@3b3ffc97",
 	},
 	upstream.Commit: {
 		release:   "vLLM " + upstream.Tag,
@@ -196,9 +196,9 @@ type BlockSizeInput struct {
 // context (Platform._find_non_ssm_backends, vllm/platforms/interface.py:703-726@3b3ffc97). A
 // drafter with a model loads layers into it (the EAGLE family, MTP, DFlash and DSpark by
 // SpeculativeConfig.use_eagle, vllm/config/speculative.py:1944-1948@5df63a72; draft_model). The
-// n-gram proposers and suffix decoding have no model to load (NgramProposer.load_model,
-// vllm/v1/spec_decode/ngram_proposer.py:175-177; NgramProposerGPU.load_model, :468-469;
-// SuffixDecodingProposer.load_model, suffix_decoding.py:100-102@5df63a72), so the selection sees
+// n-gram proposers and suffix decoding have no model to load (the model runner loads only a
+// DraftModelSpeculator, vllm/v1/worker/gpu/model_runner.py:445-447; NgramGPUSpeculator and
+// SuffixSpeculator are BaseSpeculators, vllm/v1/worker/gpu/spec_decode/speculator.py:74@3b3ffc97), so the selection sees
 // only the target's layers. No speculation, or zero tokens, adds none. Any other method is taken
 // to add layers, which refuses rather than guesses.
 func SpeculationAddsAttentionLayers(method string, numSpecTokens int) bool {

@@ -17,7 +17,7 @@ import (
 // states it as vLLM does. kv_transfer names MultiConnector, and its kv_connector_extra_config
 // carries "connectors": a list of child KVTransferConfig objects in the order vLLM tries them, each
 // with its own kv_connector, kv_role and kv_connector_extra_config; vLLM builds each child with
-// KVTransferConfig(**ktc) (multi_connector.py:235-240@5df63a72), and the wrapper's own kv_role and
+// KVTransferConfig(**ktc) (multi_connector.py:317-321@3b3ffc97), and the wrapper's own kv_role and
 // kv_load_failure_policy are the top-level object's (vllm/v1/core/sched/scheduler.py:176-194@5df63a72).
 // So a MultiConnector config handed to vLLM is the one handed here:
 //
@@ -47,7 +47,7 @@ const offloadChild = "OffloadingConnector"
 
 // multiExtraConfig is a MultiConnector's kv_connector_extra_config.
 type multiExtraConfig struct {
-	// Connectors are the children, first tried first (multi_connector.py:289-308@0fda86a3).
+	// Connectors are the children, first tried first (multi_connector.py:312-330@3b3ffc97).
 	Connectors []childConfig `yaml:"connectors"`
 }
 
@@ -82,7 +82,7 @@ type childConfig struct {
 }
 
 // childExtra holds the OffloadingConnector's kv_connector_extra_config keys the engine models, under
-// vLLM's names (offloading/config.py:98-134, cpu/spec.py:96-139, kv_offload/base.py:877-883@3b3ffc97).
+// vLLM's names (offloading/config.py:107-143, cpu/spec.py:173-241, kv_offload/base.py:877-883@3b3ffc97).
 type childExtra struct {
 	SpecName      string `yaml:"spec_name,omitempty"`
 	CPUBytesToUse int64  `yaml:"cpu_bytes_to_use,omitempty"`
@@ -95,7 +95,7 @@ type childExtra struct {
 	// from outside the release is refused (refuseNotVisible) and a secondary tier is refused by its
 	// type (buildOffload): spec_module_path (vllm/v1/kv_offload/factory.py:30-51),
 	// cache_policy_module_path (cpu/spec.py:135-137), secondary_tiers and backpressure
-	// (tiering/spec.py:285-313@5df63a72).
+	// (tiering/spec.py:367-413@3b3ffc97).
 	SpecModulePath        string           `yaml:"spec_module_path,omitempty"`
 	CachePolicyModulePath string           `yaml:"cache_policy_module_path,omitempty"`
 	SecondaryTiers        []map[string]any `yaml:"secondary_tiers,omitempty"`

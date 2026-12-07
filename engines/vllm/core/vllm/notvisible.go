@@ -86,7 +86,7 @@ var (
 	// registeredPublishers: EventPublisherFactory._registry (vllm/distributed/kv_events.py:611-614@3b3ffc97).
 	registeredPublishers = []string{"null", "zmq"}
 	// backpressureClasses: the classes a short backpressure_cls or policy_cls resolves to in
-	// vllm/v1/kv_offload/tiering/backpressure.py@5df63a72 (tiering/factory.py:20-35).
+	// vllm/v1/kv_offload/tiering/backpressure.py@3b3ffc97 (tiering/factory.py:20-35).
 	backpressureClasses = []string{"DropAccountingPolicy", "DropStorePolicy", "EMABackpressureDetector", "ThrottledDropPolicy"}
 )
 
@@ -121,7 +121,7 @@ func refuseNotVisible(c Config) error {
 	if ev := c.KVEvents; ev != nil && ev.Publisher != "" && !slices.Contains(registeredPublishers, ev.Publisher) {
 		return &CodeNotVisibleError{Setting: "kv_events_config.publisher", Value: ev.Publisher,
 			Loads: release + " publishes through null or zmq only; another publisher is one a plugin registered with " +
-				"EventPublisherFactory.register_publisher (vllm/distributed/kv_events.py:566-598@5df63a72)"}
+				"EventPublisherFactory.register_publisher (vllm/distributed/kv_events.py:610-644@3b3ffc97)"}
 	}
 	if c.SchedulerCls != "" {
 		// A name under vllm. is a class the release ships; this engine still does not read the setting.
@@ -193,7 +193,7 @@ func connectorNotVisible(at, name string, modulePath *string) error {
 		}
 		return &CodeNotVisibleError{Setting: at + key, Value: name,
 			Loads: release + " registers no such connector, so only one an out-of-tree plugin registered could run " +
-				"(vllm/distributed/kv_transfer/kv_connector/factory.py:125-131@5df63a72)"}
+				"(vllm/distributed/kv_transfer/kv_connector/factory.py:134-143@3b3ffc97)"}
 	}
 	return nil
 }
@@ -227,8 +227,8 @@ func offloadNotVisible(at string, k offloadKeys) error {
 		return &CodeNotVisibleError{Setting: at + ".eviction_policy", Value: policy,
 			Loads: loads + " (vllm/v1/kv_offload/cpu/policies/factory.py:38-81@3b3ffc97)"}
 	}
-	// Only TieringOffloadingSpec reads secondary_tiers and backpressure (tiering/spec.py:241-250,
-	// 285-313@5df63a72); CPUOffloadingSpec ignores them.
+	// Only TieringOffloadingSpec reads secondary_tiers and backpressure (tiering/spec.py:329-330, 584-593,
+	// 367-413@3b3ffc97); CPUOffloadingSpec ignores them.
 	if spec != "TieringOffloadingSpec" {
 		return nil
 	}
@@ -263,7 +263,7 @@ func offloadNotVisible(at string, k offloadKeys) error {
 
 // backpressureNotVisible refuses a backpressure_cls or policy_cls that is a dotted path, which vLLM
 // imports, or a short name its backpressure module does not define (tiering/factory.py:20-35,
-// 72-89@5df63a72).
+// 72-89@3b3ffc97).
 func backpressureNotVisible(at string, bp map[string]any) error {
 	keys := make([]string, 0, len(bp))
 	for k := range bp {
@@ -283,7 +283,7 @@ func backpressureNotVisible(at string, bp map[string]any) error {
 			loads = "vllm/v1/kv_offload/tiering/backpressure.py defines no such class"
 		}
 		return &CodeNotVisibleError{Setting: at + "." + k, Value: name,
-			Loads: loads + " (vllm/v1/kv_offload/tiering/factory.py:20-35@5df63a72)"}
+			Loads: loads + " (vllm/v1/kv_offload/tiering/factory.py:20-35@3b3ffc97)"}
 	}
 	return nil
 }

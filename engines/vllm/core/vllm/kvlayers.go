@@ -75,7 +75,7 @@ func KVGroupsWith(runs []KVLayerRun, o kv.GroupOptions) ([]kv.Group, error) {
 }
 
 // KVPoolBlocks is the KV pool's block count over the layers' KV cache groups, as
-// get_kv_cache_config_from_groups sizes it (vllm/v1/core/kv_cache_planning.py:669-675@0fda86a3):
+// get_kv_cache_configs sizes it (vllm/v1/core/kv_cache_planning.py:1456-1461@3b3ffc97):
 // availableBytes, the memory the KV cache may take, over the widest group's bytes per block
 // (kv.PoolBytesPerBlock).
 //
@@ -122,7 +122,7 @@ func KVPoolBytesPerBlock(runs []KVLayerRun, disableHybrid bool, blockSize int, k
 // KVStagePoolBytesPerBlock is each pipeline stage's pool bytes per block: the model's KV cache
 // groups formed once over every layer and projected onto that stage's layers
 // (kv.StagePoolBytesPerBlock), as vLLM sizes each worker's pool (_project_kv_cache_groups_to_worker,
-// vllm/v1/core/kv_cache_utils.py:2486-2528, 2595-2603@5df63a72). stages[s] is the [lo, hi) of
+// vllm/v1/core/kv_cache_planning.py:1298-1333, 1395-1401@3b3ffc97). stages[s] is the [lo, hi) of
 // layers (one per layer, in model order, as KVLayers expands the runs) stage s holds. A stage
 // holding no KV layer has none, 0.
 //
@@ -190,8 +190,8 @@ func KVStageGroupCopyBytes(runs []KVLayerRun, stages [][2]int, disableHybrid boo
 
 // KVStagePoolBlocks is a pipeline-parallel pool's block count: each stage's available memory
 // over its pool bytes per block (KVStagePoolBytesPerBlock), and the smallest of them, which the
-// engine keeps for every worker (get_kv_cache_configs step 5, kv_cache_utils.py:2660-2680@
-// 5df63a72). availableBytes[s] is stage s's memory for the KV cache. A stage holding no KV
+// engine keeps for every worker (get_kv_cache_configs step 5, kv_cache_planning.py:1468-1483@
+// 3b3ffc97). availableBytes[s] is stage s's memory for the KV cache. A stage holding no KV
 // layer does not bound the others. It returns the pool and the stage that binds it.
 func KVStagePoolBlocks(runs []KVLayerRun, stages [][2]int, disableHybrid bool, blockSize int,
 	kernelPerBlock int64, availableBytes []int64) (int64, int, error) {
@@ -307,7 +307,7 @@ func TagsDraftGroups(method string) bool {
 }
 
 // checkKVLayersFit is vLLM's start-up check over a model's KV cache groups (get_kv_cache_configs,
-// vllm/v1/core/kv_cache_utils.py:2627-2646@5df63a72, kv.CheckEnoughKVCacheMemory): a rank's pool
+// vllm/v1/core/kv_cache_planning.py:1426-1447@3b3ffc97, kv.CheckEnoughKVCacheMemory): a rank's pool
 // must hold one request of max_model_len tokens in every group at once, each sliding window at
 // its admission cap of window - 1 + extra_retained_tokens + max_in_flight_tokens tokens.
 // inFlight is max_in_flight_tokens (max_concurrent_batches x max_num_batched_tokens,
@@ -330,8 +330,8 @@ func checkKVLayersFit(c Config, blockSize, maxModelLen, inFlight, prefillLookahe
 			return fmt.Errorf("vllm: kv_layers: %w", err)
 		}
 		// The pool's own bytes a block: the caller sized num_gpu_blocks from kv_available_bytes
-		// (num_blocks = available // page_size, get_kv_cache_config_from_groups,
-		// kv_cache_utils.py:1622-1628@5df63a72), at the cache dtype and per-rank width it prices.
+		// (num_blocks = available // page_size, get_kv_cache_configs,
+		// kv_cache_planning.py:1456-1461@3b3ffc97), at the cache dtype and per-rank width it prices.
 		// The layer runs' element bytes are the engine's defaults, not the served cache dtype, so
 		// they would put the needed and the available memory in different units.
 		perBlock = c.KVAvailableBytes / int64(c.NumGPUBlocks)

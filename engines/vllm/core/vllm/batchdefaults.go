@@ -9,7 +9,7 @@ import "strings"
 
 // BatchInput is what vLLM v0.32.0 resolves an unstated max_num_seqs and max_num_batched_tokens
 // from (EngineArgs._set_default_max_num_seqs_and_batched_tokens_args,
-// vllm/engine/arg_utils.py:3235-3324@3b3ffc97, with get_batch_defaults, :2893-2985). Zero in
+// vllm/engine/arg_utils.py:3235-3324@3b3ffc97, with get_batch_defaults, :2893-2985@5df63a72). Zero in
 // MaxNumSeqs or MaxNumBatchedTokens is unstated.
 type BatchInput struct {
 	MaxNumSeqs          int
@@ -49,9 +49,9 @@ const (
 	sourceBatchDefaults = "vLLM v0.32.0 OpenAI-API-server default for the GPU " +
 		"(EngineArgs.get_batch_defaults, vllm/engine/arg_utils.py:2893-2985@5df63a72; " +
 		"_set_default_max_num_seqs_and_batched_tokens_args, :3097-3186)"
-	sourceBatchedDP = "vLLM v0.32.0 default under a batched data-parallel MoE " +
+	sourceBatchedDP = "vLLM 3b3ffc97 default under a batched data-parallel MoE " +
 		"(SchedulerConfig.DEFAULT_MAX_NUM_BATCHED_TOKENS_FOR_BATCHED_DP, " +
-		"vllm/config/scheduler.py:41@3b3ffc97; vllm/engine/arg_utils.py:3112-3116)"
+		"vllm/config/scheduler.py:41@3b3ffc97; vllm/engine/arg_utils.py:3250-3254)"
 )
 
 const gib = int64(1) << 30 // GiB_bytes (vllm/utils/mem_constants.py:18@3b3ffc97)

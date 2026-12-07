@@ -67,7 +67,7 @@ type TierFiles = interface {
 
 // TierStorage gives each secondary tier the files its root_dir names. Engines that name one
 // root_dir through one TierStorage share its block files, as vLLM instances do over one shared
-// file system (fs/manager.py:86-104@4ba787ec); the caller keeps different models' files apart.
+// file system (fs/manager.py:62-80@3b3ffc97); the caller keeps different models' files apart.
 type TierStorage = func(rootDir string) TierFiles
 
 // tierSet is an offload's secondary tiers as the engine runs them.
@@ -211,7 +211,7 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 		}
 	}
 	if threads(raw, "n_read_threads")+threads(raw, "n_write_threads") == 0 {
-		// DualQueueThreadPool with no thread runs no job (fs/thread_pool.py:60-112@0fda86a3).
+		// DualQueueThreadPool with no thread runs no job (fs/thread_pool.py:60-115@3b3ffc97).
 		return nil, at("n_read_threads and n_write_threads are both 0: no thread would run a job")
 	}
 	var loc kvtier.Locality
@@ -455,7 +455,7 @@ func (e *Engine) ShareTierStorage(s TierStorage) {
 }
 
 // tierNamespace is what the fs tier's FileMapper reads from the spec (FileMapper.from_offloading_spec,
-// vllm/v1/kv_offload/file_mapper.py@4ba787ec), as the engine knows it: the hash and chunk sizes, each
+// vllm/v1/kv_offload/file_mapper.py@3b3ffc97), as the engine knows it: the hash and chunk sizes, each
 // KV cache group's block size, and the world size, collapsed by parallel_agnostic, which is the
 // connector's is_parallelism_agnostic or replicated_layout (offloadLayout). A block file's
 // name is then the same for every engine of one KV layout; the model is the TierStorage's to keep
@@ -491,7 +491,7 @@ func tierTransferTime(p Pricer, t engine.Transfer, bytes int64) (engine.Duration
 // TagKVTransferParams is the engine.Request.Tags key whose value is the JSON object of the request's
 // kv_transfer_params, as the client gave them (Request.kv_transfer_params, from
 // SamplingParams.extra_args): the offloading connector reads max_load_tokens and max_offload_tokens
-// from it (offloading/scheduler.py:383-410@4ba787ec) and hands it to its tiers (ReqContext), which read
+// from it (offloading/state.py:373-395@3b3ffc97) and hands it to its tiers (ReqContext), which read
 // kv_load_tiers and their own keys from it. An engine with no kv_offload ignores it, and a key vLLM's
 // offload connector does not read is ignored, as vLLM ignores it.
 const TagKVTransferParams = "kv_transfer_params"

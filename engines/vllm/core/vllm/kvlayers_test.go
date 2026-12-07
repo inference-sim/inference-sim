@@ -196,7 +196,7 @@ func TestMuseSparkPoolPerStageIsVLLMs(t *testing.T) {
 
 // A pipeline stage's pool is sized over the model's KV cache groups projected onto its layers,
 // not over groups formed from its own layers alone, and a stage of full attention only is sized
-// too (_project_kv_cache_groups_to_worker, vllm/v1/core/kv_cache_utils.py:2486-2528@5df63a72).
+// too (_project_kv_cache_groups_to_worker, vllm/v1/core/kv_cache_planning.py:1298-1333@3b3ffc97).
 // 20 full then 30 sliding-window layers group as one full group of 20 and two window groups of
 // 15; at pp 2 stage 0 holds 20 full + 5 window layers and pages max(20, 3, 2) = 20 layers a
 // block, stage 1 the other 25 window layers and pages max(0, 12, 13) = 13.

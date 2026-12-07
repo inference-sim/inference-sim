@@ -132,7 +132,7 @@ func TestPDThroughTheEngine(t *testing.T) {
 	}
 }
 
-// kv_both is both a producer and a consumer (vllm/config/kv_transfer.py:129-135@4ba787ec), and
+// kv_both is both a producer and a consumer (vllm/config/kv_transfer.py:151-169@3b3ffc97), and
 // which side a request is comes from its own kv_transfer_params. One kv_both engine therefore
 // serves a prefill leg as a kv_producer does (one token, blocks held as a handoff) and a decode
 // leg as a kv_consumer does (a load of the prompt's KV, then every token), and the legs behave as
@@ -185,7 +185,7 @@ func TestKVBothServesEitherLegAsThatRoleDoes(t *testing.T) {
 }
 
 // A pull the simulator reports failed ends as vLLM's kv_load_failure_policy says
-// (scheduler.py:2057-2061, 3132-3153, 3341-3354@5df63a72): under "fail", the default, the request
+// (scheduler.py:2587-2591, 4000-4021, 4230-4244@3b3ffc97): under "fail", the default, the request
 // finishes as an error; under "recompute" the decoder computes the prompt itself and the request
 // completes. An error finish the step that applied the outcome made, which ran nothing, is
 // reported in that schedule's Batch.Finished. Either way the transfer is then unknown and every

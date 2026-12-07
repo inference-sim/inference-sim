@@ -28,8 +28,8 @@ func cdiv(a, b int) int { return (a + b - 1) / b }
 // holds held of them already, summed over the engine's KV cache groups: every block of a
 // full-attention or MLA group, a ring's one, and of a sliding window the blocks that cover its
 // last window-1 tokens (the only ones the manager allocates, the rest being null), at most
-// cdiv(window, block)+1 (nixl/base_scheduler.py:262-300 and pull_scheduler.py:149-155 at vLLM
-// v0.32.0). A window of 128 tokens in 32-token blocks moves 4 blocks when the prompt ends on a
+// cdiv(window, block)+1 (nixl/base_scheduler.py:332-370 and pull_scheduler.py:151-157 at vLLM
+// 3b3ffc97). A window of 128 tokens in 32-token blocks moves 4 blocks when the prompt ends on a
 // block boundary and 5 when it does not.
 func connectorBlocks(e *Engine, tokens, held int) int {
 	n := 0

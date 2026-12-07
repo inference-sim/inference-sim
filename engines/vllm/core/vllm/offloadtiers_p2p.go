@@ -37,8 +37,8 @@ import (
 // Time. The tier's deadlines read a clock the engine sets from the instant of every call that
 // carries one (Add, Schedule, Complete, TransferDone, Finish, Deliver); it never goes back, and no
 // call reads the time package or starts a goroutine. vLLM's tier-poll thread (a round of
-// Manager.poll_tiers every tier_poll_interval_s, 1 ms unstated; tiering/manager.py:66-71,
-// 385-399@0fda86a3) is the engine's poll: Schedule runs a round when the interval has passed since
+// Manager.poll_tiers every tier_poll_interval_s, 1 ms unstated; tiering/manager.py:70-75,
+// 536-550@3b3ffc97) is the engine's poll: Schedule runs a round when the interval has passed since
 // the last, and NextWake asks the simulator for the next one.
 //
 // Substitutions, named (inference-sim/inference-sim#2439):

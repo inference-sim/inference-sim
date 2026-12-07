@@ -99,8 +99,8 @@ func runAsyncMix(t *testing.T, extra string) []int {
 }
 
 // A kv_both engine with more than one batch in flight defers a finished request's block free as
-// a consumer does (is_kv_consumer, vllm/config/kv_transfer.py:129-135@5df63a72; defer_block_free,
-// vllm/v1/core/sched/scheduler.py:184-194@5df63a72). This goes through core/vllm's
+// a consumer does (is_kv_consumer, vllm/config/kv_transfer.py:151-157@3b3ffc97; defer_block_free,
+// vllm/v1/core/sched/scheduler.py:208-216@3b3ffc97). This goes through core/vllm's
 // buildConnector, so a role mapping that gave kv_both neither flag fails here, which the tier-4
 // diff test's own mapping cannot show. The pool is tight, so when a block is released changes the
 // schedule; a kv_both engine must schedule exactly as a kv_consumer does.

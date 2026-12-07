@@ -151,7 +151,7 @@ func TestAPathVLLMDoesNotReadIsNotCodeNotVisible(t *testing.T) {
 }
 
 // The kvcr and example tiers are registered in-tree (vllm/v1/kv_offload/tiering/factory.py:146-174
-// @5df63a72); like fs, obj and p2p they are refused by type as not modelled, not as code BLIS lacks.
+// @3b3ffc97); like fs, obj and p2p they are refused by type as not modelled, not as code BLIS lacks.
 func TestEveryRegisteredSecondaryTierIsRefusedByItsType(t *testing.T) {
 	// The tiers the engine builds are the ones surface.json marks modelled; every other is refused.
 	for _, it := range surfaceItems(t, "secondary_tier") {

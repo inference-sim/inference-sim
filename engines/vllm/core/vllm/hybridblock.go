@@ -21,7 +21,7 @@ type HybridBlockInput struct {
 	// an MLA model, MLAAttentionSpec) of block_size 1 (interface.py:970-1038@5df63a72), in bytes.
 	AttnPage1Token int64
 	// MambaPage is the Mamba page, MambaSpec(block_size=-1).page_size_bytes: the state tensors'
-	// bytes (interface.py:1137-1153@3b3ffc97). Zero returns the input unchanged (:1057-1058).
+	// bytes (interface.py:1137-1153@3b3ffc97). Zero returns the input unchanged (:1154-1155).
 	MambaPage int64
 	// KernelBlockMin is the smallest kernel block of the first attention backend
 	// (get_supported_kernel_block_sizes, a MultipleOf's base), and BackendBlockLCM the least

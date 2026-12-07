@@ -55,10 +55,10 @@ func step(t *testing.T, e engine.Engine, now engine.Time) engine.Batch {
 	return b
 }
 
-// A batch states vLLM v0.33.0's skip_drafts, and the pricer is asked to price it so: a 20-token
+// A batch states vLLM 3b3ffc97's skip_drafts, and the pricer is asked to price it so: a 20-token
 // prompt at a budget of 8 runs two non-final chunks, whose drafts no step verifies, and then its
 // final chunk, which samples and drafts (Scheduler._drafts_unused,
-// vllm/v1/core/sched/scheduler.py:502-544@4ba787ec).
+// vllm/v1/core/sched/scheduler.py:547-588@3b3ffc97).
 func TestABatchStatesSkipDraftsAndIsPricedSo(t *testing.T) {
 	var seen []bool
 	e := skipEngine(t, 1, &seen)

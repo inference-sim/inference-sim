@@ -4,7 +4,7 @@
 // Also vllm/v1/core/sched/scheduler.py (add_request, finish_requests), vllm/v1/engine/input_processor.py
 // (the prompt-length check) and vllm/v1/metrics/loggers.py (the exported families).
 
-// Package vllm is vLLM v0.32.0's engine behind blis-schemas' engine.Engine: core/sched's
+// Package vllm is vLLM 3b3ffc97's engine behind blis-schemas' engine.Engine: core/sched's
 // Scheduler, core/engine's batch queue and core/metrics' stat logger, driven by a simulator
 // through the engine-neutral contract instead of by vLLM's EngineCore loop.
 //
@@ -18,7 +18,7 @@
 //     assigned output, one token per sampling request plus the drafts the outcome accepted,
 //     the last assigned token as the end-of-sequence token, as the shared GPU mock does
 //     (oracle/mocks.json).
-//   - Finish is finish_requests(ids, FINISHED_ABORTED) (scheduler.py:2649-2712@5df63a72).
+//   - Finish is finish_requests(ids, FINISHED_ABORTED) (scheduler.py:3426-3494@3b3ffc97).
 //
 // A scheduling setting this engine does not model is refused when the engine is built
 // (Factory), never ignored; settings that change only cost are the Pricer's: see config.go.
@@ -56,7 +56,7 @@ const eosToken = int64(1) << 40
 
 // idlePollUs is how long vLLM's engine loop waits before stepping again after a step that ran
 // no model while the scheduler still has requests: time.sleep(0.001)
-// (vllm/v1/engine/core.py:1603-1619@5df63a72). A schedule that preempted can run nothing and
+// (vllm/v1/engine/core.py:1947-1965@3b3ffc97). A schedule that preempted can run nothing and
 // still leave work its next schedule admits, so the engine asks to be stepped then.
 const idlePollUs = engine.Duration(1000)
 
@@ -70,7 +70,7 @@ type Pricer interface {
 // verifier runs, for a pool whose runner trims them: DSpark adaptive verification, where vLLM's
 // scheduler still budgets 1 + K tokens a decode and the V2 runner verifies only a
 // confidence-chosen budget of the drafts (get_num_tokens and reallocate_drafts,
-// vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:282-350,392-448@5df63a72).
+// vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:407-477,519-594@3b3ffc97).
 // VerifiedDrafts answers for the batch StepTime prices: one entry for each of b.Reqs, or nil
 // when every scheduled draft is verified. The engine caps each request's accepted drafts at its
 // entry (apply).
@@ -86,7 +86,7 @@ type FixedPricer engine.Duration
 // StepTime implements Pricer.
 func (f FixedPricer) StepTime(engine.Batch) engine.Duration { return max(engine.Duration(f), 1) }
 
-// Engine is one vLLM v0.32.0 engine instance.
+// Engine is one vLLM 3b3ffc97 engine instance.
 type Engine struct {
 	s       *sched.Scheduler
 	core    *core.Core
@@ -124,7 +124,7 @@ type Engine struct {
 	// maxLoRAs is max_loras, 0 when LoRA is off; specTokens is num_speculative_tokens.
 	maxLoRAs, specTokens int
 	// async is async scheduling: a decode's drafts are the AsyncScheduler's placeholders, which
-	// the worker fills with its own proposals (async_scheduler.py:25-58@5df63a72).
+	// the worker fills with its own proposals (async_scheduler.py:18-62@3b3ffc97).
 	async bool
 	// pp is pipeline_parallel_size: how many stages a batch runs through (StageTimes).
 	pp int
@@ -160,7 +160,7 @@ type Engine struct {
 	verified map[int]map[string]int
 	// emptyFinished are requests a schedule that ran no tokens finished (a failed load under
 	// kv_load_failure_policy "fail": update_from_output finishes it as an error,
-	// scheduler.py:2306-2325@5df63a72), not yet reported: the next Batch's Finished reports them.
+	// scheduler.py:2894-2916@3b3ffc97), not yet reported: the next Batch's Finished reports them.
 	emptyFinished []sched.Finished
 }
 
@@ -316,8 +316,8 @@ func (e *Engine) placementOf() placement.Placement {
 
 var _ engine.Placeable = (*Engine)(nil)
 
-// histogramBounds are the bucket bounds vLLM v0.32.0 registers for the request-token,
-// iteration-token, n and preemption histograms (vllm/v1/metrics/buckets.py:107-128, 172-240@4ba787ec).
+// histogramBounds are the bucket bounds vLLM 3b3ffc97 registers for the request-token,
+// iteration-token, n and preemption histograms (vllm/v1/metrics/buckets.py:107-128, 172-240@3b3ffc97).
 func histogramBounds(maxModelLen int) []metrics.Bucketed {
 	tokens := build125(maxModelLen)
 	out := []metrics.Bucketed{
@@ -460,8 +460,8 @@ func (e *Engine) maxModelLen() int {
 
 // Schedule implements engine.Engine.
 //
-// With one batch in flight it is schedule() of EngineCore.step (vllm/v1/engine/core.py:667-697
-// @4ba787ec), and the step completes when the simulator completes its batch.
+// With one batch in flight it is schedule() of EngineCore.step (vllm/v1/engine/core.py:712-742
+// @3b3ffc97), and the step completes when the simulator completes its batch.
 //
 // With a batch queue (max_concurrent_batches > 1: async scheduling or PP) it is
 // step_with_batch_queue's first half (core.py:708-770@4ba787ec), run only where vLLM's busy loop
@@ -657,7 +657,7 @@ func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 		if st := e.reqs[id]; st != nil && st.lookup.set && !st.lookup.reported {
 			// A lookup vLLM's prefix-cache stats count: at the request's admission with no
 			// computed tokens, when prefix caching is on (record_prefix_cache_stats,
-			// vllm/v1/core/sched/scheduler.py:1508-1511 and kv_cache_manager.py:251-264@4ba787ec).
+			// vllm/v1/core/sched/scheduler.py:1637-1640 and kv_cache_manager.py:260-262, 304-313@3b3ffc97).
 			// A request that waited for an asynchronous load reports it in the batch that first
 			// runs it, with the tokens the KV offload tier supplied (OffloadCachedTokens).
 			sc.CachedTokens = st.lookup.cached
@@ -672,7 +672,7 @@ func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 	e.adapterEvents = nil
 	if e.adapterCache != nil && core.Executed(cb) {
 		// The model runner makes the batch's adapters resident before it runs a forward pass
-		// (set_active_loras, vllm/v1/worker/lora_model_runner_mixin.py:93-111@4ba787ec); a schedule
+		// (_set_active_loras, vllm/v1/worker/gpu/model_runner.py:1982-1990@3b3ffc97); a schedule
 		// of no tokens runs none. The scheduler admitted at most max_loras adapters (core/sched),
 		// so the cache cannot refuse the batch.
 		ev, err := e.adapterCache.SetActive(e.batchAdapters(cb))
@@ -746,7 +746,7 @@ type StagePricer interface {
 // StageTimes implements engine.Pipelined: the batch's forward pass split by pipeline stage,
 // one entry per stage of pipeline_parallel_size, summing to StepTime. vLLM's batch queue keeps
 // max_concurrent_batches batches in flight so each stage works on one (vllm/config/vllm.py:
-// 577-588, vllm/v1/engine/core.py:708-820@4ba787ec), which a simulator honours by timing each
+// 659-666, vllm/v1/engine/core.py:774-901@3b3ffc97), which a simulator honours by timing each
 // batch through the stages. A pricer that does not split gives one stage, the whole step.
 func (e *Engine) StageTimes(b engine.Batch) []engine.Duration {
 	total := e.StepTime(b)
@@ -924,9 +924,9 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 				// Under adaptive verification the rejection sampler runs over the compacted
 				// logits, each request's span of cu_num_logits holding only the drafts the
 				// budget admitted (reallocate_drafts, adaptive_verification.py:562-567@3b3ffc97),
-				// so it can accept no draft past them (rejection_sampler_utils.py:358-366@4ba787ec).
+				// so it can accept no draft past them (rejection_sampler_utils.py:379-388@3b3ffc97).
 				// The scheduler still rolls back the rest of the K it scheduled as rejected
-				// (vllm/v1/core/sched/scheduler.py:2352-2362@4ba787ec).
+				// (vllm/v1/core/sched/scheduler.py:2669-2678@3b3ffc97).
 				real = min(real, verified[rid])
 			}
 			n += min(max(outcome.Accepted[rid], 0), real)
@@ -1023,8 +1023,8 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 	}
 	// The events since the last applied result: a schedule that ran no tokens can queue some (a
 	// decoder's admission of a remote prefill allocates the pull's blocks, evicting cached ones),
-	// and vLLM publishes them with that step's update_from_output (scheduler.py:2622-2637
-	// @4ba787ec). The contract carries KV events only in a Result, so they ride the next one, in
+	// and vLLM publishes them with that step's update_from_output (scheduler.py:2961-2976
+	// @3b3ffc97). The contract carries KV events only in a Result, so they ride the next one, in
 	// order, published that much later.
 	res.KVEvents = kvEvents(e.indexable(e.s.TakeKVEvents()))
 	res.Handoffs = e.pd.handoffs(e.s, fins)
@@ -1131,7 +1131,7 @@ func (e *Engine) inFlight(id string) bool {
 	return false
 }
 
-// NextWake implements engine.Engine. vLLM v0.32.0's scheduler, without a connector, makes no
+// NextWake implements engine.Engine. vLLM 3b3ffc97's scheduler, without a connector, makes no
 // request wait for an instant; the one wake is its engine loop's poll after a schedule that ran
 // nothing while requests remain and no batch is in flight (idlePollUs), such as a schedule whose
 // only running request preempted itself, which skips the WAITING phase
@@ -1155,13 +1155,13 @@ func (e *Engine) NextWake(now engine.Time) (engine.Time, bool) {
 func (e *Engine) InFlightLimit() int { return max(e.core.QueueSize, 1) }
 
 // RunnerSteps is how many execute_model calls the engine has made: one per schedule, whether
-// or not it ran tokens (core.py:724-729, 667-668@5df63a72). Each call advances a pipeline rank's
+// or not it ran tokens (core.py:800-805, 722-725@3b3ffc97). Each call advances a pipeline rank's
 // sampled-token ring before it returns early for a schedule that ran no tokens:
 // update_pp_decode_requests pops the slot pp steps back and reserves one, which stays empty
-// (model_runner.py:1729-1747, pp_utils.py:125-137@5df63a72). So a batch Schedule just returned is
+// (model_runner.py:1877-1902, pp_utils.py:323-333@3b3ffc97). So a batch Schedule just returned is
 // runner step RunnerSteps()-1, counting the empty schedules the contract does not put in flight,
 // and a request freed now is freed at runner step RunnerSteps(), the next schedule's
-// finished_req_ids (model_runner.py:1152-1166@5df63a72). It is not part of blis-schemas'
+// finished_req_ids (model_runner.py:1283-1299@3b3ffc97). It is not part of blis-schemas'
 // contract: a simulator gating a pipelined step on the step pp back looks for it by type
 // assertion.
 func (e *Engine) RunnerSteps() int { return e.core.Schedules() }
@@ -1202,8 +1202,8 @@ func (e *Engine) KVEventsCarryIdentity() bool { return true }
 // KVEventsRefusal reports why a router cannot index this engine's KV events, nil when it can. The
 // router keys every pod's blocks at the engine's block size (llm-d's indexer takes one block size;
 // the simulator's gateway is told the scenario's block_size). A full-attention group at another
-// block size (a packed group, _get_packed_kv_cache_groups, vllm/v1/core/kv_cache_utils.py:
-// 1860-2014@5df63a72) publishes BlockStored at its own block_size, which the router would key
+// block size (a packed group, _get_packed_kv_cache_groups, vllm/v1/core/kv_cache_planning.py:
+// 776-896@3b3ffc97) publishes BlockStored at its own block_size, which the router would key
 // wrongly. DeepSeek V4's deployments keep their full-attention group at the engine's block size
 // and are not refused. A simulator reads it by type-asserting interface{ KVEventsRefusal() error }
 // on the engine.Engine and refuses precise-prefix routing.

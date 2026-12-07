@@ -19,7 +19,7 @@ import (
 // The engine records its metrics in two halves, as vLLM does: a batch's admissions are its
 // schedule's PrefillStats (scheduler.py:1336-1342, 1637-1640@3b3ffc97), and its outputs,
 // finishes and the scheduler gauges are what update_from_output reports for it
-// (:2647-2674@4ba787ec). core/metrics takes both in one Step; the admissions wait here until
+// (:3003-3031@3b3ffc97). core/metrics takes both in one Step; the admissions wait here until
 // their batch completes.
 
 // scheduled is what a schedule decided that its batch's metrics step reports.

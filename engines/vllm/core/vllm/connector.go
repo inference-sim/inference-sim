@@ -31,7 +31,7 @@ import (
 // that admission as a TransferLoad among the batch's TransfersStarted, and the simulator reports
 // the pull's end with TransferDone, which is the worker's finished_recving (or, failed,
 // failed_recving). The outcome reaches the scheduler with the next applied output, as vLLM's
-// worker reports it in the next step's kv_connector_output (vllm/v1/outputs.py:215-233@5df63a72).
+// worker reports it in the next step's kv_connector_output (vllm/v1/outputs.py:246-268@3b3ffc97).
 
 // kvRole is a pool's kv_transfer_config.kv_role.
 type kvRole string
@@ -43,7 +43,7 @@ const (
 )
 
 // producer and consumer are KVTransferConfig.is_kv_producer and is_kv_consumer
-// (vllm/config/kv_transfer.py:129-135@5df63a72): kv_both is both. A kv_both engine is no fixed side
+// (vllm/config/kv_transfer.py:151-169@3b3ffc97): kv_both is both. A kv_both engine is no fixed side
 // of a transfer: which side a request is comes from its own kv_transfer_params, do_remote_decode
 // for a prefill leg and do_remote_prefill for a decode leg, which the host sets for each request.
 func (r kvRole) producer() bool { return r == roleProducer || r == roleBoth }
@@ -60,7 +60,7 @@ type connectorConfig struct {
 	LoadFailurePolicy string `yaml:"kv_load_failure_policy,omitempty"`
 	// ExtraConfig is kv_connector_extra_config. Only MultiConnector reads one here: its "connectors"
 	// list of child KVTransferConfig objects, in the order vLLM tries them
-	// (multi_connector.py:285-308@0fda86a3). multiconnector.go models the pair llm-d's P/D with
+	// (multi_connector.py:308-330@3b3ffc97). multiconnector.go models the pair llm-d's P/D with
 	// offload runs, a NIXL child and the OffloadingConnector.
 	ExtraConfig *multiExtraConfig `yaml:"kv_connector_extra_config,omitempty"`
 	// ModulePath is kv_connector_module_path, the module vLLM imports the connector class from ahead
@@ -164,9 +164,9 @@ func buildConnector(s *sched.Scheduler, c *connectorConfig, pp int, spec sched.S
 		matched: map[string]int{}, pulls: map[engine.TransferID]string{},
 		holds: map[engine.TransferID]string{}, pulling: map[string]bool{}, remote: map[string]bool{}, decode: map[string]bool{},
 		at: at, peer: map[string]plan.Endpoint{}, stride: 1}
-	// is_kv_consumer and is_kv_producer (vllm/config/kv_transfer.py:130-136@5df63a72) set
+	// is_kv_consumer and is_kv_producer (vllm/config/kv_transfer.py:151-169@3b3ffc97) set
 	// defer_block_free and requires_kv_delivery beside more than one batch in flight
-	// (vllm/v1/core/sched/scheduler.py:184-194@5df63a72).
+	// (vllm/v1/core/sched/scheduler.py:206-224@3b3ffc97).
 	if err := install(metered{p.nixl, p.matched}, sched.ConnectorConfig{RecomputeLoadFailures: recompute,
 		Consumer: c.Role.consumer(), Producer: c.Role.producer()}); err != nil {
 		return nil, fmt.Errorf("vllm: %w", err)
@@ -287,8 +287,8 @@ func (p *pd) handoffs(s *sched.Scheduler, fins []sched.Finished) []engine.Handof
 		tid := p.newID()
 		p.holds[tid] = f.ID
 		// The blocks held for the read are every transfer group's, clipped as the connector clips the
-		// remote_block_ids it advertises (get_exchange_clipped_blocks, nixl/base_scheduler.py:262-300
-		// @5df63a72): all of a full-attention or MLA group's, a sliding window's last blocks, a
+		// remote_block_ids it advertises (get_exchange_clipped_blocks, nixl/base_scheduler.py:320-361
+		// @3b3ffc97): all of a full-attention or MLA group's, a sliding window's last blocks, a
 		// ring's one. A sliding window's freed slots (the null block) hold nothing. Block ids are
 		// the pool's, so a block a prefix cache shares appears in every handoff that holds it.
 		ids := make([][]int, s.KV.NumGroups())
@@ -319,7 +319,7 @@ func (p *pd) handoffs(s *sched.Scheduler, fins []sched.Finished) []engine.Handof
 // finished_recving and failed_recving both (nixl/base_worker.py:2487-2496, 2595@3b3ffc97), and the
 // scheduler's kv_load_failure_policy decides what follows: "fail" (the default) finishes the
 // request as an error, which the simulator sees in a result; "recompute" recomputes its prompt here
-// (scheduler.py:2370-2374, 3684-3705, 3898-3911@0fda86a3).
+// (scheduler.py:2587-2591, 4000-4021, 4230-4244@3b3ffc97).
 func (p *pd) done(id engine.TransferID, ok bool) error {
 	if p == nil {
 		return engine.ErrUnknownTransfer
@@ -387,7 +387,7 @@ func (p *pd) aborted(id string) {
 // Transfers implements core/engine.TransferGPU: the worker's kv_connector_output for the step
 // being applied, which carries every transfer that ended since the last. A step that ran no
 // model still reports it: with a connector, vLLM's runner returns the connector's output without
-// a forward pass (kv_connector_no_forward, vllm/v1/worker/gpu_model_runner.py@5df63a72).
+// a forward pass (ActiveKVConnector.no_forward, vllm/v1/worker/gpu/kv_connector.py@3b3ffc97).
 func (g *batchOutput) Transfers(b core.Batch) sched.TransferOutcome {
 	o := g.pd.take()
 	if g.off != nil {

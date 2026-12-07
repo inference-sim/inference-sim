@@ -84,7 +84,7 @@ func arrivals(rs ...engine.Request) []enginetest.Arrival {
 	return out
 }
 
-// The v0.32.0 engine keeps every law of the engine contract (blis-schemas enginetest): no
+// The vLLM 3b3ffc97 engine keeps every law of the engine contract (blis-schemas enginetest): no
 // request is lost or finished twice, batch IDs increase, batches complete in order, no more
 // are in flight than max_concurrent_batches, a step always takes time, a batch emits only for
 // its own requests and at most one token plus its accepted drafts each, and the same inputs
@@ -240,7 +240,7 @@ func TestInFlightLimitIsMaxConcurrentBatches(t *testing.T) {
 }
 
 // The factory refuses what it does not model or what vLLM refuses, each with its reason, and
-// never builds a v0.32.0 engine for another release (#2021 B6).
+// never builds a vLLM 3b3ffc97 engine for another release (#2021 B6).
 // n-gram speculation builds, runs to completion and keeps every law of the engine contract
 // (design VLM-1; the tier-2 scenarios spec-ngram and spec-ngram-prefix-hit show its scheduling
 // against vLLM's own Scheduler). Its accepted drafts are the simulator's input, as the EAGLE
@@ -358,7 +358,7 @@ func TestFactoryRefuses(t *testing.T) {
 }
 
 // The settings the factory accepts beside its refusals: the one env key it reads, adaptive
-// verification where vLLM v0.32.0 starts with it, and the rules pack's warnings, which are not
+// verification where vLLM 3b3ffc97 starts with it, and the rules pack's warnings, which are not
 // refusals.
 func TestFactoryAccepts(t *testing.T) {
 	for _, c := range []struct{ name, extra string }{
@@ -389,7 +389,7 @@ func TestFactoryAccepts(t *testing.T) {
 		// quantization-known is a warning: vLLM admits out-of-tree methods the pack cannot list.
 		{"an out-of-tree quantization method", "quantization: my_out_of_tree_method\n"},
 		// mla-prefill-backend-known is a warning too (vllm serve loads plugins before it parses the
-		// flag, and a plugin can register a new backend name: vllm/engine/arg_utils.py:3202,
+		// flag, and a plugin can register a new backend name: vllm/engine/arg_utils.py:3340,
 		// vllm/v1/attention/backends/mla/prefill/registry.py:194@3b3ffc97), which the rules pack's
 		// own tests cover. The factory then refuses any stated mla_prefill_backend as unmodelled
 		// (TestEveryNotModelledFieldIsRefusedOrExplained).
@@ -404,7 +404,7 @@ func TestFactoryAccepts(t *testing.T) {
 // decides. The pool's other parallel widths are not in the block: a rule clause that turns on
 // them is the caller's, which validates the whole document set. dp_shared_memory "requires dp
 // above 1" (engram-config-valid), which the block cannot state, and it requires cpu_offload,
-// which the block does state (vllm/config/engram.py@5df63a72).
+// which the block does state (vllm/config/engram.py@3b3ffc97).
 func TestFactoryRulesRefuseOnlyWhatTheBlockStates(t *testing.T) {
 	if _, err := build(t, "engram_config: {dp_shared_memory: true}\n")(); err != nil {
 		t.Errorf("dp_shared_memory with its defaults: refused: %v", err)
@@ -422,7 +422,7 @@ func TestFactoryRulesRefuseOnlyWhatTheBlockStates(t *testing.T) {
 		t.Errorf("use_thp with dp_shared_memory: err %v, want the block's own refusal", err)
 	}
 	if _, err := build(t, "kv_cache_dtype: fp9\n")(); err == nil || !strings.Contains(err.Error(), "enum-values-known") {
-		t.Errorf("a cache dtype v0.32.0 does not accept: err %v, want the value-list refusal", err)
+		t.Errorf("a cache dtype vLLM 3b3ffc97 does not accept: err %v, want the value-list refusal", err)
 	}
 }
 
@@ -481,8 +481,8 @@ func TestTheSmallestPoolVLLMStartsServesAFullWindow(t *testing.T) {
 // Under decode context parallelism a block spans block_size x dcp tokens, so the smallest pool vLLM
 // starts with holds a window dcp times longer, and the engine-core start-up check and the scheduler's
 // pool agree on it: the check admits exactly the pools whose spans hold one max_model_len request
-// (FullAttentionSpec.max_memory_usage_bytes divides the length by dcp,
-// vllm/v1/kv_cache_interface.py:643-648@4ba787ec), and a request that fills the window on such a pool
+// (max_allocated_blocks_per_request divides the length by dcp,
+// vllm/v1/core/single_type_kv_cache_manager.py:120-141@3b3ffc97), and a request that fills the window on such a pool
 // is served, where a check that ignored dcp refused the pool and one that divided without the pool
 // holding spans would start an engine a long request waits behind for ever (#2599).
 func TestUnderDecodeContextParallelismTheSmallestPoolHoldsADCPTimesLongerWindow(t *testing.T) {
@@ -611,7 +611,7 @@ func TestPrefixHitIsReported(t *testing.T) {
 }
 
 // With prefix caching off the engine looks nothing up, so no admission is reported as a lookup
-// (record_prefix_cache_stats counts only a lookup that ran, kv_cache_manager.py:251-264@4ba787ec).
+// (record_prefix_cache_stats counts only a lookup that ran, kv_cache_manager.py:260-262, 304-313@3b3ffc97).
 func TestNoPrefixLookupWithoutPrefixCaching(t *testing.T) {
 	e, err := build(t, "enable_prefix_caching: false\n")()
 	if err != nil {
@@ -787,11 +787,11 @@ func TestAPipelinedEngineReportsItsStages(t *testing.T) {
 }
 
 // Every schedule is one execute_model call, which advances a pipeline rank's sampled-token ring
-// even when it ran no tokens (model_runner.py:1729-1747, pp_utils.py:125-137@5df63a72), so the
+// even when it ran no tokens (model_runner.py:1877-1902, pp_utils.py:323-333@3b3ffc97), so the
 // engine counts its runner steps with the empty schedules the contract does not put in flight.
 // One request at pp 2 under async scheduling alternates a decode with an empty schedule (the
 // AsyncScheduler holds a decode back until its previous token is in, async_scheduler.py:
-// 52-57@5df63a72): its batches are runner steps 0, 2, 4.
+// 53-55@3b3ffc97): its batches are runner steps 0, 2, 4.
 func TestRunnerStepsCountEmptySchedules(t *testing.T) {
 	e, err := build(t, "async_scheduling: true\nuse_v2_model_runner: true\npipeline_parallel_size: 2\n")()
 	if err != nil {
