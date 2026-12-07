@@ -60,7 +60,7 @@
       and the vendor config.json's quantization for every model the lowering accepts
     runs: pull_request
     status: ci
-    test: 'engines/sglang/lower: TestContract_EveryCheckpointSGLangReadLowersToSGLangsOwnFacts'
+    test: 'lower: TestContract_EveryCheckpointSGLangReadLowersToSGLangsOwnFacts'
   review: null
   status: partial
   target:
