@@ -223,21 +223,22 @@ func refusalIssue(name string, v any) string {
 // first expert tensor (_deepseek_moe_quant_resolution, overrides.py:763-843@297e54fd); that is the
 // model fact HasFP8WeightsInCheckpoint.
 var acceptedModels = map[string][]int{
-	"Qwen2ForCausalLM":                   {8, 9, 10, 12},
-	"Qwen3ForCausalLM":                   {8, 9, 10, 12},
-	"LlamaForCausalLM":                   {8, 9, 10, 12},
-	"MistralForCausalLM":                 {8, 9, 10, 12},
-	"GlmMoeDsaForCausalLM":               {8, 9, 10, 12},
-	"DeepseekV3ForCausalLM":              {8, 9, 10, 12},
-	"DeepseekV4ForCausalLM":              {8, 9, 10, 12},
-	"Qwen3_5MoeForConditionalGeneration": {8, 9, 10, 12},
-	"KimiK25ForConditionalGeneration":    {8, 9, 10, 12},
-	"MiniMaxM2ForCausalLM":               {8, 9, 10, 12},
-	"GptOssForCausalLM":                  {8, 9, 10, 12},
-	"Qwen3_5ForConditionalGeneration":    {8, 9, 10, 12},
-	"MixtralForCausalLM":                 {8, 9, 10, 12},
-	"Qwen3MoeForCausalLM":                {8, 9, 10, 12},
-	"NemotronHForCausalLM":               {8, 9, 10, 12},
+	"Qwen2ForCausalLM":                        {8, 9, 10, 12},
+	"Qwen3ForCausalLM":                        {8, 9, 10, 12},
+	"LlamaForCausalLM":                        {8, 9, 10, 12},
+	"MistralForCausalLM":                      {8, 9, 10, 12},
+	"GlmMoeDsaForCausalLM":                    {8, 9, 10, 12},
+	"DeepseekV3ForCausalLM":                   {8, 9, 10, 12},
+	"DeepseekV4ForCausalLM":                   {8, 9, 10, 12},
+	"Qwen3_5MoeForConditionalGeneration":      {8, 9, 10, 12},
+	"KimiK25ForConditionalGeneration":         {8, 9, 10, 12},
+	"MiniMaxM2ForCausalLM":                    {8, 9, 10, 12},
+	"MiniMaxM3SparseForConditionalGeneration": {9, 10},
+	"GptOssForCausalLM":                       {8, 9, 10, 12},
+	"Qwen3_5ForConditionalGeneration":         {8, 9, 10, 12},
+	"MixtralForCausalLM":                      {8, 9, 10, 12},
+	"Qwen3MoeForCausalLM":                     {8, 9, 10, 12},
+	"NemotronHForCausalLM":                    {8, 9, 10, 12},
 }
 
 // checkAccepted refuses an input outside the space Resolve models.

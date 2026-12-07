@@ -71,6 +71,11 @@ var decoderTPByArch = map[string]map[string]plan.TPLayout{
 	// Nemotron-H (models/nemotron_h.py@c4af57ff): the Mamba2 mixer's in_proj is column-parallel
 	// (MergedColumnParallelLinear or ColumnParallelLinear, layers/attention/mamba/mamba.py:283-315) and
 	// the shared expert's up_proj is a ColumnParallelLinear (NemotronHMLP, nemotron_h.py:126-133).
+	// MiniMax-M3's indexer heads are a QKVParallelLinear over the index group (models/minimax_m3.py:859-870@
+	// c4af57ff), so the block-index attention is split as the main attention is, which the consumer infers.
+	"MiniMaxM3SparseForConditionalGeneration": {
+		"Attention/block_index_scores": "",
+	},
 	"NemotronHForCausalLM": {
 		"GEMM/recurrent_in_proj": "column",
 		"GEMM/shared_up":         "column",
@@ -222,6 +227,11 @@ var collectiveEmitByArch = map[string]map[string]emitCondition{
 	// models/nemotron_h.py:624-650@c4af57ff; RowParallelLinear, layers/attention/mamba/mamba.py:424-434): its
 	// partial sums are all-reduced over the tensor-parallel group after the mixer, in a layer without routed
 	// experts of a model with them.
+	// MiniMax-M3 builds a VocabParallelEmbedding over the attention group (models/minimax_m3.py:1905-1910@
+	// c4af57ff): its partial rows are all-reduced as GPT-OSS's are.
+	"MiniMaxM3SparseForConditionalGeneration": {
+		"embedding|false|true|AllReduce|embed_out": "tensor_parallel",
+	},
 	"NemotronHForCausalLM": {
 		"layer|false|true|AllReduce|mixer_out": "tensor_parallel",
 	},

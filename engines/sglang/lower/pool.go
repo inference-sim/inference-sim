@@ -251,6 +251,9 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 		switch {
 		case q == "fp8" && g.Global.WeightDType == model.DTypeFP8:
 			served = "fp8"
+		case q == "mxfp8" && g.Global.QuantMethod == "mxfp8":
+			// The checkpoint's own method (an MXFP8 block MiniMax-M3's override names): each node is served as
+			// the graph stores it.
 		case q == "modelopt_fp4" && storesNVFP4(g):
 		case modeloptServesItsOwn(g, q):
 			// A ModelOpt checkpoint's parsed method replaces the stated one (ModelConfig._verify_quantization,
@@ -669,6 +672,13 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, no
 			}
 			return plan.KernelImpl{}, plan.RoutingSeparate, nil
 		}
+		if g.Global.WeightDType == model.DTypeBF16 && routedExpertsDType(g) == model.DTypeBF16 && g.Global.Architecture == "MiniMaxM3SparseForConditionalGeneration" {
+			// The unquantized method's Triton fused_moe (quantization/unquant.py; the runner MiniMax-M3's
+			// override sets for bf16 weights, model_overrides/minimax_m3.py:254-262@c4af57ff), after SGLang's
+			// own top-k. The registry measures Triton's grouped ramp on block-FP8 experts; bf16 experts are
+			// priced on the bf16 grouped ramp, which the Result records.
+			return plan.ExpertsTriton, plan.RoutingSeparate, nil
+		}
 		// Block-FP8 experts run Fp8MoEMethod's Triton path and unquantized bf16 experts UnquantizedFusedMoEMethod's
 		// (MixtralForCausalLM and Qwen3MoeForCausalLM checkpoints are bf16 and name no runner, so auto is Triton
 		// on SM90, and on SM100 for Mixtral, which no model override names; the oracle's mixtral-* and qwen3moe-h200-*
@@ -679,6 +689,14 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, no
 			return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend + " on " + string(g.Global.WeightDType) + " experts", Issue: issueLower}
 		}
 		return plan.ExpertsTriton, plan.RoutingSeparate, nil
+	case "deep_gemm":
+		// DeepGEMM's grouped GEMM on MXFP8 experts, MiniMax-M3's SM100 runner (model_overrides/minimax_m3.py:
+		// 204-205@c4af57ff), after SGLang's own top-k. The plan names the library; the registry has no grouped ramp
+		// for it, so the routed term is priced by the experts' weight format, which the Result records.
+		if g.Global.QuantMethod == "mxfp8" && routedExpertsDType(g) == model.DTypeFP8 {
+			return plan.KernelImpl{Library: "deep_gemm"}, plan.RoutingSeparate, nil
+		}
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=deep_gemm on " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
 	case "flashinfer_trtllm":
 		// FlashInfer's TRT-LLM monolithic MoE (layers/moe/moe_runner/flashinfer_trtllm.py): router logits
 		// in, expert selection inside the kernel. The substrate prices it where the plan names no experts
@@ -736,6 +754,11 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, no
 			// does not set it false; the graph does not carry it (qwen3-30b-a3b's config.json states true). If it were
 			// false SGLang would select the experts in a launch of its own (RoutingSeparate).
 			return plan.KernelImpl{}, plan.RoutingFused, nil
+		case "MiniMaxM3SparseForConditionalGeneration":
+			// MiniMaxM3MoE binds its runner with no routing method (topk.bind_runner_backend(runner),
+			// models/minimax_m3.py:451-459@c4af57ff), so the bypass test fails on an unspecified method
+			// (topk.py _can_bypass_trtllm_routing) and SGLang's own top-k is a launch of its own.
+			return plan.KernelImpl{}, plan.RoutingSeparate, nil
 		case "Qwen3_5MoeForConditionalGeneration":
 			// Qwen2MoeSparseMoeBlock builds TopK(top_k, renormalize=norm_topk_prob) with a plain softmax
 			// (no grouped top-k, no correction bias) and binds RoutingMethodType.RenormalizeNaive

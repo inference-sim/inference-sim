@@ -304,6 +304,16 @@
    "repo": "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4",
    "revision": "ff433f5493e25d631c9f12b5d55c674229923d02",
    "licence": "LicenseRef-nvidia-nemotron-open-model-license"
+  },
+  "minimax-m3": {
+   "repo": "MiniMaxAI/MiniMax-M3",
+   "revision": "f0e1c1e04d40177e4673a22097036854f536e9c0",
+   "licence": "LicenseRef-minimax-community"
+  },
+  "minimax-m3-mxfp8": {
+   "repo": "MiniMaxAI/MiniMax-M3-MXFP8",
+   "revision": "c5454eb03678d8710e54a4e0fc681b9f3b4a3dba",
+   "licence": "LicenseRef-minimax-community"
   }
  },
  "cases": [
@@ -3844,6 +3854,47 @@
    "chip": "B200",
    "args": {
     "tp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm3-bf16-h200-tp8",
+   "model": "minimax-m3",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm3-bf16-b200-tp8",
+   "model": "minimax-m3",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm3-mxfp8-h200-tp8",
+   "model": "minimax-m3-mxfp8",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm3-mxfp8-b200-tp8",
+   "model": "minimax-m3-mxfp8",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "minimaxm3-mxfp8-b200-tp8-kv-fp8",
+   "model": "minimax-m3-mxfp8",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "kv_cache_dtype": "fp8_e4m3"
    }
   }
  ]

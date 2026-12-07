@@ -52,6 +52,8 @@ func (r *resolver) handleModelSpecificAdjustments() {
 	case r.isGptOss():
 		r.gptOssOverrides()
 		r.validateGptOssAttentionBackend()
+	case miniMaxM3Family[r.model.Architecture]:
+		r.miniMaxM3Overrides()
 	case nemotronHFamily[r.model.Architecture]:
 		r.nemotronHOverrides()
 		r.handleMambaRadixCache()
