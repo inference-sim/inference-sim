@@ -4,13 +4,17 @@ and decide on approval.
 
     python3 scripts/auto_review/post.py --repo <o/n> --pr <N> --ar <dir> --run-url <url>
         [--reviewed-head <sha> --reviewed-tree <tree> --review-outcome <result> --rebase-only <bool>]
+        [--dispatch-ref <branch>]
 
 The agent never posts, labels or approves: this script does, as github-actions[bot], from
 <dir>/plan.json (triage) and <dir>/result.json (the agent). It checks the result against the
 state the agent was given (state.validate_result) and strips anything that could forge a marker.
 Approval follows from the findings, CI and the merge state alone (state.approval_action), never
-from the agent's prose. Every failure fails the job (R1) and is recorded in the status comment,
-unless the status comment may have changed since triage read it.
+from the agent's prose. A large PR is reviewed in parts (prepare.py's record, <dir>/part-record.json):
+each posted part is recorded in `sweep`, the next part is dispatched at once, nothing is approved
+while a file is unread, and a review of the whole PR counts as one round toward the limit. Every
+failure fails the job (R1) and is recorded in the status comment, unless the status comment may
+have changed since triage read it.
 """
 
 from __future__ import annotations
@@ -124,7 +128,8 @@ class Poster:
             return 0
         if mode == "start":
             self.st.update({"active": True, "refused": "", "rounds": 0, "paused": False, "superseded": None,
-                            "stopped_by": "", "author_override": self.plan.get("author_override") or ""})
+                            "stopped_by": "", "author_override": self.plan.get("author_override") or "",
+                            "sweep": None})
         self.label(True)
         if self.plan.get("resume"):
             self.st.update({"paused": False, "rounds": 0})
@@ -132,7 +137,8 @@ class Poster:
             self.st.update({"head": self.a.reviewed_head, "tree": self.a.reviewed_tree, "last_error": "",
                             "seen": self.plan.get("seen")})
             print("rebase only: the PR's own changes are unchanged; no re-review")
-            return self.finish()
+            # The files the parts read are unchanged too; the parts left still need a round.
+            return self.finish_and_continue()
         if self.a.review_outcome != "success":
             return self.fail(f"the review job ended `{self.a.review_outcome or 'unknown'}`")
         try:
@@ -151,16 +157,52 @@ class Poster:
             # The PR moved while the agent worked: findings at old lines would mislead. The run for
             # `now` may already have read the status comment, so this run leaves it to that run.
             return self.superseded(f"reviewed {self.a.reviewed_head[:7]}, head is now {now[:7]}")
-        # Only a round that posts counts toward the limit.
-        self.st["rounds"] = int(self.st.get("rounds") or 0) + 1
+        try:
+            with open(os.path.join(self.a.ar, "part-record.json")) as f:
+                part = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            # Without it, which files were read is unknown: approving could pass unread code.
+            return self.fail("the review left no record of which part of the PR it read")
+        sweep = ({"head": self.a.reviewed_head, "done": part.get("done") or [],
+                  "left": int(part.get("left") or 0), "areas": part.get("areas") or []}
+                 if part.get("parts") else None)
+        self.publish(clean, sweep)
+        # Recorded only once the round has posted: a failed post (fail() saves the state) must not
+        # count as a round, mark a part as read, or use up an arrival.
+        # Only a round that posts counts toward the limit, and a PR reviewed in parts counts once,
+        # when its last part posts.
+        if not state.unread({"sweep": sweep}):
+            self.st["rounds"] = int(self.st.get("rounds") or 0) + 1
         # The arrivals this round has seen: each wakes the agent once.
         self.st["waits_seen"] = list(self.plan.get("waits_keys") or [])
-        self.publish(clean)
         self.st.update({"active": True, "head": self.a.reviewed_head, "tree": self.a.reviewed_tree,
-                        "last_error": "", "superseded": None, "seen": self.plan.get("seen")})
-        return self.finish()
+                        "last_error": "", "superseded": None, "seen": self.plan.get("seen"), "sweep": sweep})
+        return self.finish_and_continue()
 
-    def publish(self, clean: dict[str, Any]) -> None:
+    def finish_and_continue(self) -> int:
+        """finish(), then start the round that reviews the next part, if any is unread. A dispatch
+        with GITHUB_TOKEN starts a workflow; wait_ci keeps a new head waiting for CI, as an
+        event-driven run does. A failed dispatch is recorded in the status comment and fails the
+        job (R1); the next event on the PR then starts that round (state.decide)."""
+        rc = self.finish()
+        if rc != 0 or not state.unread(self.st):
+            return rc
+        try:
+            ghio.run(["gh", "workflow", "run", "auto-review.yml", "--repo", self.repo,
+                      "--ref", self.a.dispatch_ref, "-f", f"pr={self.pr}", "-f", "wait_ci=true"])
+            print(f"dispatched the next part: {state.unread(self.st)} files left")
+            return 0
+        except ghio.GhError as e:
+            reason = f"the next part of the review could not be started ({str(e)[:200]})"
+            print(f"::error::auto-review: {reason}")
+            self.st["last_error"] = reason
+            try:
+                self.save_status(ghio.live(self.repo, self.pr))
+            except ghio.GhError as e2:
+                print(f"::error::could not record the failure in the status comment: {e2}")
+            return 1
+
+    def publish(self, clean: dict[str, Any], sweep: dict[str, Any] | None = None) -> None:
         old = {f["id"]: f for f in self.st.get("findings", [])}
         # A point another reviewer made is tracked for approval but never posted: no agreement,
         # no restating. Only a reply that disputes it (in replies) is posted.
@@ -181,7 +223,8 @@ class Poster:
             # approves on; the agent's summary never states it.
             lv = ghio.live(self.repo, self.pr)
             note = state.approval_note({"findings": clean["findings"], "head": self.a.reviewed_head,
-                                        "approve_blocked": self.st.get("approve_blocked")},
+                                        "approve_blocked": self.st.get("approve_blocked"),
+                                        "sweep": sweep},
                                        lv, state.pr_people(self.plan), self.plan.get("others"))
             if note:
                 body = (body + "\n\n" + note).strip()
@@ -340,6 +383,7 @@ def main() -> int:
     ap.add_argument("--reviewed-tree", default="")
     ap.add_argument("--review-outcome", default="")
     ap.add_argument("--rebase-only", default="false")
+    ap.add_argument("--dispatch-ref", default="main", help="the branch the next part's run uses")
     p = Poster(ap.parse_args())
     try:
         return p.run()

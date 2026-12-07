@@ -349,7 +349,7 @@ func (p *kernelPools) instanceEndpoint() func(cluster.InstanceID) plan.Endpoint 
 			m = p.decode
 		}
 		at := m.GroupPlacementOf(build.RankInPool(string(id), firstDecode))
-		local, err := poolOrigin(m).Local(plan.Endpoint{Node: at.Node, Rack: at.Rack})
+		local, err := poolEndpoint(m, at)
 		if err != nil {
 			panic(fmt.Sprintf("instance endpoint: instance %q: %v", id, err))
 		}
@@ -1634,9 +1634,9 @@ func resolvePoolConfig(global engineConfig, overrides poolOverrides) engineConfi
 //
 //   - A move between pools (plan.TransferPeer) is a decode engine's pull. The KV is the prefill
 //     pool's, so the prefill pool's kernel states it (Kernel.PDTransferDemand) between the two
-//     placements; the move's endpoints are each in their own pool's numbering, and a placement
-//     is the pool's first node plus the endpoint's node. The KV moves in whole blocks, so the
-//     tokens priced are the blocks' capacity.
+//     placements. Each endpoint uses its own pool's numbering: whole-node pools use offsets
+//     from their first node, and explicit pools number physical nodes in allocation order.
+//     The KV moves in whole blocks, so the tokens priced are the blocks' capacity.
 //   - A move to or from a tier (plan.TransferToTier, plan.TransferFromTier) is an offload copy.
 //     The kernel prices it as a time (Kernel.TierTime) and not as a demand, so the tier's link
 //     is recovered from that price: the floor is the price of no bytes, and the rate is what a
@@ -1678,7 +1678,7 @@ func newTransferEnvironment(own, peer *kernelmodel.Model) (*transferEnvironment,
 
 // poolOrigin is where the pool's own numbering starts in the cluster's: the lowest node and the
 // lowest rack among the places of the pool's groups (GroupPlacementOf, the places instanceEndpoint
-// states). Every plan.Endpoint is counted from it in both coordinates (engine.PoolOrigin), so two
+// states). Endpoints count racks and legacy whole-node placements from this origin, so two
 // pools whose local rack 0 are different racks of the cluster stay different when a pull's two
 // ends are turned back into cluster placements. It is the minimum over the groups and not the
 // first group's place, so that no group of the pool is below it.
@@ -1745,11 +1745,22 @@ func (e *transferEnvironment) blocksOf(tokens int64) int64 {
 	return (tokens + e.blockSize - 1) / e.blockSize
 }
 
-// placement is the cluster's placement of an endpoint in the numbering of pool m, node and rack
-// both: the pool's origin added to each coordinate.
-func placement(m *kernelmodel.Model, at plan.Endpoint) kernel.Placement {
-	g := poolOrigin(m).Global(at)
-	return kernel.Placement{Node: g.Node, Rack: g.Rack, Pool: m.PlacementOf(0).Pool}
+func poolEndpoint(m *kernelmodel.Model, at kernel.Placement) (plan.Endpoint, error) {
+	node, ok := m.PoolNode(at.Node)
+	if !ok {
+		return plan.Endpoint{}, fmt.Errorf("physical node %d is not allocated to pool %s", at.Node, m.Role())
+	}
+	return plan.Endpoint{Node: node, Rack: at.Rack - poolOrigin(m).Rack}, nil
+}
+
+// placement reverses poolEndpoint. The host derives instance endpoints from the same validated
+// placements, so a node outside the mapping indicates an inconsistent endpoint, not a layout choice.
+func placement(m *kernelmodel.Model, at plan.Endpoint) (kernel.Placement, error) {
+	node, ok := m.PhysicalNode(at.Node)
+	if !ok {
+		return kernel.Placement{}, fmt.Errorf("endpoint node %d is not in pool %s", at.Node, m.Role())
+	}
+	return kernel.Placement{Node: node, Rack: at.Rack + poolOrigin(m).Rack, Pool: m.Role()}, nil
 }
 
 // ownEndpoint refuses an endpoint of the engine's own pool that the pool's plan does not have;
@@ -1774,7 +1785,14 @@ func (e *transferEnvironment) pullDemand(p plan.PoolPlan, t plan.Transfer) (kern
 	if err := ownEndpoint(p, t.To); err != nil {
 		return kernel.TransferDemand{}, fmt.Errorf("pull destination: %w", err)
 	}
-	from, to := placement(e.peer, t.From), placement(e.own, t.To)
+	from, err := placement(e.peer, t.From)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
+	to, err := placement(e.own, t.To)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
 	tokens := e.blocksOf(int64(t.Tokens)) * e.blockSize
 	d := e.peer.Kernel().PDTransferDemand(int(tokens), from, to)
 	if err := d.Check(); err != nil {
@@ -1821,7 +1839,14 @@ func (e *transferEnvironment) PeerWriteDemand(p plan.PoolPlan, t engine.Transfer
 	if t.Move.To.Node < 0 || t.Move.To.Rack < 0 || t.Move.From.Node < 0 || t.Move.From.Rack < 0 {
 		return kernel.TransferDemand{}, fmt.Errorf("peer WRITE ends %+v -> %+v do not resolve", t.Move.From, t.Move.To)
 	}
-	from, to := placement(e.own, t.Move.From), placement(dest, t.Move.To)
+	from, err := placement(e.own, t.Move.From)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
+	to, err := placement(dest, t.Move.To)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
 	k := e.own.Kernel()
 	if from.Node == to.Node {
 		rate := e.hostRate()
@@ -1871,7 +1896,10 @@ func (e *transferEnvironment) tierDemand(t plan.Transfer) (kernel.TransferDemand
 		dir = kernel.DirectionToTier
 	}
 	k := e.own.Kernel()
-	node := placement(e.own, t.From)
+	node, err := placement(e.own, t.From)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
 	bytes := e.blocksOf(int64(t.Tokens)) * k.SequenceVariableBytes(int(e.blockSize))
 	price := k.TierTime(t.Tier, dir, bytes, 1)
 	if price < 0 || price >= time.Duration(math.MaxInt64/2) {
@@ -2024,14 +2052,13 @@ func peerEndpoint(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.In
 	if colocated == nil {
 		return nil
 	}
-	origin := poolOrigin(colocated)
 	return func(id cluster.InstanceID) plan.Endpoint {
 		n, err := strconv.Atoi(strings.TrimPrefix(string(id), "instance_"))
 		if err != nil || n < 0 || n >= colocated.GroupCapacity() {
 			panic(fmt.Sprintf("peer endpoint: instance %q is not one of the pool's %d groups", id, colocated.GroupCapacity()))
 		}
 		at := colocated.GroupPlacementOf(n)
-		local, err := origin.Local(plan.Endpoint{Node: at.Node, Rack: at.Rack})
+		local, err := poolEndpoint(colocated, at)
 		if err != nil {
 			panic(fmt.Sprintf("peer endpoint: instance %q: %v", id, err))
 		}
