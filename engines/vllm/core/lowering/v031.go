@@ -145,7 +145,7 @@ func statedDType(checkpoint model.DType, quantization string) (model.DType, erro
 //
 // In v0.33.0 both methods leave every linear layer unquantized: Mxfp4Config.get_quant_method returns
 // UnquantizedLinearMethod for a LinearBase ("MXFP4 linear layer is not implemented",
-// vllm/model_executor/layers/quantization/mxfp4.py:91-107@4ba787ec) and an MXFP4 MoE method for the
+// vllm/model_executor/layers/quantization/mxfp4.py:99-115@3b3ffc97) and an MXFP4 MoE method for the
 // routed experts; GptOssMxfp4Config is that config with the GPT-OSS MoE method (:116-149). So the
 // linear layers run at the checkpoint's own width, and the experts at the width the graph states for
 // them. "gpt_oss_mxfp4" is the method GptOssMxfp4Config.override_quantization_method names for a
@@ -163,7 +163,7 @@ func mxfp4ExpertsOnly(g *model.Graph, quantization string) (bool, error) {
 	if quantization == "gpt_oss_mxfp4" && g.Global.Architecture != "GptOssForCausalLM" {
 		return false, fmt.Errorf("quantization %q is the GPT-OSS checkpoints' method, and %s is a %s: vLLM "+
 			"accepts it only for model_type gpt_oss (GptOssMxfp4Config.override_quantization_method, "+
-			"vllm/model_executor/layers/quantization/mxfp4.py:128-146@4ba787ec)",
+			"vllm/model_executor/layers/quantization/mxfp4.py:136-154@3b3ffc97)",
 			quantization, g.Name, g.Global.Architecture)
 	}
 	return true, nil

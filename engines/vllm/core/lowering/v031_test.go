@@ -38,7 +38,7 @@ func TestModelSpecificMTPNamesAreMTP(t *testing.T) {
 // they gather to 64 and it starts (flashmla_sparse.py:436-460, :684-687). With PCP the gathered
 // count is heads x tp when dcp spans tp x pcp: at tp4/pcp2/dcp8, 32 local heads gather to
 // 128 and are refused, where pcp2/dcp2 leaves them at 32 (vLLM admits dcp only as 1, pcp or
-// tp x pcp under PCP, vllm/config/parallel.py:750-760@0fda86a35419). At vLLM v0.34.0+0fda86a35419 FlashMLA-sparse
+// tp x pcp under PCP, vllm/config/parallel.py:760-770@3b3ffc97). At vLLM v0.34.0+0fda86a35419 FlashMLA-sparse
 // takes the a2a combine and a 16-bit cache under DCP, which v0.31.0 refused (it reads neither the
 // combine nor, for the 16-bit kernel, the head counts: flashmla_sparse.py:462-496), and a dtype no
 // backend lists has none.

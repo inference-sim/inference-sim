@@ -149,7 +149,7 @@ func lower(by map[string]checkpoint, configSHA256, stated string) (*Lowered, err
 		}
 		return nil, &Refusal{Stated: stated, Message: fmt.Sprintf(
 			"quantization %q is refused: vLLM v0.32.0 raises, ModelConfig._verify_quantization "+
-				"(vllm/config/model.py:1522-1530@0fda86a3): %s", stated, msg)}
+				"(vllm/config/model.py:1558-1566@3b3ffc97): %s", stated, msg)}
 	}
 	method := *r.Resolved
 	if method != cp.OwnMethod {
@@ -196,7 +196,7 @@ func (c checkpoint) rowFor(stated string) (row, error) {
 //
 // The router and the token embedding are not read from the recipe, because it does not govern them:
 // MiniMax-M3's router is a GateLinear built with no quantization config and float32 weights
-// (vllm/models/minimax_m3/nvidia/model.py:231-238@5df63a72), and no ModelOpt config quantizes the token
+// (vllm/models/minimax_m3/nvidia/model.py:523-530@3b3ffc97), and no ModelOpt config quantizes the token
 // embedding (get_quant_method returns None for it, modelopt.py:244-257, 1810-1860@5df63a72), so it stays
 // in the model dtype.
 func (l layout) served() (plan.WeightLayout, error) {

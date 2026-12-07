@@ -64,19 +64,19 @@ type Engine struct {
 	CUDAGraphCaptureSizes []int `yaml:"cudagraph_capture_sizes,omitempty"`
 	// DecoderReplayCUDAGraphCaptureSizes is
 	// compilation_config.decoder_replay_cudagraph_capture_sizes, the decoder-replay graph sizes
-	// of a YOCO model such as DeepSeek-V4.1 (vllm/config/compilation.py:565@5df63a72; new in
+	// of a YOCO model such as DeepSeek-V4.1 (vllm/config/compilation.py:704@3b3ffc97; new in
 	// v0.32.0). Nil generates them from the sliding window.
 	DecoderReplayCUDAGraphCaptureSizes []int `yaml:"decoder_replay_cudagraph_capture_sizes,omitempty"`
 	// CustomOps is compilation_config.custom_ops: which ops run as custom kernels rather than
 	// compiled ones, "all", "none", or +name / -name entries
-	// (vllm/config/compilation.py:480@5df63a72). Nil is the engine default.
+	// (vllm/config/compilation.py:611@3b3ffc97). Nil is the engine default.
 	CustomOps []string `yaml:"custom_ops,omitempty"`
 	// UseTRTLLMAttention is attention_config.use_trtllm_attention: use or skip FlashInfer's
-	// TRT-LLM attention backend (vllm/config/attention.py:74@5df63a72). Tri-state: nil
+	// TRT-LLM attention backend (vllm/config/attention.py:77@3b3ffc97). Tri-state: nil
 	// auto-detects.
 	UseTRTLLMAttention *bool `yaml:"use_trtllm_attention,omitempty"`
 	// MLAPrefillBackend is attention_config.mla_prefill_backend: FLASH_ATTN, FLASHINFER or
-	// TRTLLM_RAGGED in v0.32.0 (vllm/config/attention.py:81@5df63a72). Empty selects
+	// TRTLLM_RAGGED in v0.32.0 (vllm/config/attention.py:84@3b3ffc97). Empty selects
 	// automatically. Which names a release accepts is its rules pack's to say.
 	MLAPrefillBackend string `yaml:"mla_prefill_backend,omitempty"`
 	// IndexerKVDType is attention_config.indexer_kv_dtype, the sparse-attention indexer's key
@@ -85,11 +85,11 @@ type Engine struct {
 	// independent of cache_dtype.
 	IndexerKVDType string `yaml:"indexer_kv_dtype,omitempty"`
 	// LinearBackend is kernel_config.linear_backend, the GEMM backend of linear layers
-	// (vllm/config/kernel.py:350@5df63a72). Empty is the engine's "auto".
+	// (vllm/config/kernel.py:512@3b3ffc97). Empty is the engine's "auto".
 	LinearBackend string `yaml:"linear_backend,omitempty"`
 	// Env is the engine environment variables a deployment sets that change what the engine
-	// runs, such as VLLM_FLASHINFER_ALLREDUCE_BACKEND (vllm/envs.py:225@5df63a72) or
-	// VLLM_MARLIN_USE_ATOMIC_ADD (vllm/envs.py:192@5df63a72), as the launch gave them. This
+	// runs, such as VLLM_FLASHINFER_ALLREDUCE_BACKEND (vllm/envs.py:248@3b3ffc97) or
+	// VLLM_MARLIN_USE_ATOMIC_ADD (vllm/envs.py:208@3b3ffc97), as the launch gave them. This
 	// schema checks only that each name is an environment-variable name. A consumer refuses,
 	// or discloses as an assumption, every key it cannot honour; it never ignores one
 	// silently.
@@ -164,62 +164,62 @@ type Engine struct {
 	LongPrefillTokenThreshold int `yaml:"long_prefill_token_threshold,omitempty"`
 	// LongPrefillTokenThresholdAdaptive floors the long-prefill cap at a fair share of the
 	// token budget, max_num_batched_tokens over the queued and running requests, when the
-	// threshold is nonzero (vllm/config/scheduler.py:86@5df63a72). Tri-state: nil is the
+	// threshold is nonzero (vllm/config/scheduler.py:112@3b3ffc97). Tri-state: nil is the
 	// engine default, false.
 	LongPrefillTokenThresholdAdaptive *bool `yaml:"long_prefill_token_threshold_adaptive,omitempty"`
 	// EnableChunkedPrefill lets a prefill be split across steps, so a waiting request whose
 	// whole prompt does not fit the step's remaining token budget runs the part that fits
 	// (--enable-chunked-prefill / --no-enable-chunked-prefill; SchedulerConfig default True,
-	// vllm/config/scheduler.py:134@5df63a72). Off, such a request waits for a step that has
-	// room (vllm/v1/core/sched/scheduler.py:1161@5df63a72), and an unstated max_num_batched_tokens
-	// is raised to max_model_len (vllm/engine/arg_utils.py:3136-3141@5df63a72). Tri-state: nil is
+	// vllm/config/scheduler.py:165@3b3ffc97). Off, such a request waits for a step that has
+	// room (vllm/v1/core/sched/scheduler.py:1443@3b3ffc97), and an unstated max_num_batched_tokens
+	// is raised to max_model_len (vllm/engine/arg_utils.py:3274-3279@3b3ffc97). Tri-state: nil is
 	// the engine default for a causal decoder, true. vLLM refuses a stated max_num_batched_tokens
-	// below max_model_len while it is off (vllm/config/scheduler.py:314-327@5df63a72).
+	// below max_model_len while it is off (vllm/config/scheduler.py:434-447@3b3ffc97).
 	EnableChunkedPrefill *bool `yaml:"enable_chunked_prefill,omitempty"`
 	// MaxNumScheduledTokens is the most tokens the scheduler may issue in a step, smaller than
 	// max_num_batched_tokens where the model appends tokens to a batch, as speculative decoding
-	// does (vllm/config/scheduler.py:55@5df63a72). Zero means unset: the engine uses
+	// does (vllm/config/scheduler.py:54@3b3ffc97). Zero means unset: the engine uses
 	// max_num_batched_tokens.
 	MaxNumScheduledTokens int `yaml:"max_num_scheduled_tokens,omitempty"`
 	// MaxNumActiveSeqs caps the requests admitted to RUNNING without shrinking max_num_seqs,
-	// which also sizes the runner and graph capture (vllm/config/scheduler.py:69@5df63a72).
+	// which also sizes the runner and graph capture (vllm/config/scheduler.py:68@3b3ffc97).
 	// Zero means unset: max_num_seqs is the admission limit. The engine refuses one above
 	// max_num_seqs.
 	MaxNumActiveSeqs int `yaml:"max_num_active_seqs,omitempty"`
 	// Watermark is the fraction of KV blocks kept free when admitting waiting or preempted
-	// requests, in [0, 1) (vllm/config/scheduler.py:196@5df63a72). A pointer, because 0 is a
+	// requests, in [0, 1) (vllm/config/scheduler.py:237@3b3ffc97). A pointer, because 0 is a
 	// value the engine accepts and nil means its default (0).
 	Watermark *float64 `yaml:"watermark,omitempty"`
 	// DPSyncInterval is parallel_config.dp_sync_interval: the steps between a data-parallel
-	// group's unfinished-request all-reduces (vllm/config/parallel.py:162@5df63a72, default 16).
+	// group's unfinished-request all-reduces (vllm/config/parallel.py:281@3b3ffc97, default 16).
 	// It is a parallel_config field with no key in a deployment's parallel block, so a
 	// deployment states it here, in the engine block, as it states the other settings the engine
 	// reads. Zero means unset, the engine default of 16. Not negative.
 	DPSyncInterval int `yaml:"dp_sync_interval,omitempty"`
 	// PrefillScheduleInterval admits new prefills only once every N engine steps: aligned
-	// across the ranks of a data-parallel group (vllm/config/scheduler.py:203@5df63a72; applied by
-	// _should_throttle_prefills, vllm/v1/engine/core.py:2318-2325@5df63a72), and on an engine
+	// across the ranks of a data-parallel group (vllm/config/scheduler.py:244@3b3ffc97; applied by
+	// _should_throttle_prefills, vllm/v1/engine/core.py:2875-2882@3b3ffc97), and on an engine
 	// without data parallelism held by the Scheduler until N executed steps have passed since the
 	// last step that carried prefill, unless the last release step could not drain the waiting
 	// queue (vllm/v1/core/sched/scheduler.py:395-425, 770-790, 1612-1629@4ba787ec). Zero means
 	// unset, which is the engine default of 1: no throttling. Not negative.
 	PrefillScheduleInterval int `yaml:"prefill_schedule_interval,omitempty"`
 	// StreamInterval is how many tokens the API server buffers before streaming them to the
-	// client (vllm/config/scheduler.py:213@5df63a72, read by the output processor,
-	// vllm/v1/engine/output_processor.py:198@5df63a72). It changes when a client sees tokens,
+	// client (vllm/config/scheduler.py:313@3b3ffc97, read by the output processor,
+	// vllm/v1/engine/output_processor.py:252@3b3ffc97). It changes when a client sees tokens,
 	// not what the scheduler does. Zero means unset, the engine default of 1.
 	StreamInterval int `yaml:"stream_interval,omitempty"`
 	// DisableHybridKVCacheManager allocates one KV size for every attention layer even when
 	// they differ, such as full and sliding-window attention
-	// (vllm/config/scheduler.py:182@5df63a72). Tri-state: nil lets the engine decide from the
+	// (vllm/config/scheduler.py:223@3b3ffc97). Tri-state: nil lets the engine decide from the
 	// environment and the configuration.
 	DisableHybridKVCacheManager *bool `yaml:"disable_hybrid_kv_cache_manager,omitempty"`
-	// LanguageModelOnly is MultiModalConfig.language_model_only (vllm/config/multimodal.py:304@5df63a72):
+	// LanguageModelOnly is MultiModalConfig.language_model_only (vllm/config/multimodal.py:330@3b3ffc97):
 	// every modality's limit is 0 (:696-700), and a multimodal model then builds no vision tower
 	// or projector, so their weights are not resident. Tri-state: nil states nothing, which is
 	// vLLM's default, false. A text-only model has no MultiModalConfig and is unaffected.
 	LanguageModelOnly *bool `yaml:"language_model_only,omitempty"`
-	// CPUOffloadGB is UVAOffloadConfig.cpu_offload_gb (vllm/config/offload.py:23@0fda86a3): the GiB
+	// CPUOffloadGB is UVAOffloadConfig.cpu_offload_gb (vllm/config/offload.py:23@3b3ffc97): the GiB
 	// of model weights each GPU keeps in pinned host memory, read through UVA on every forward pass
 	// (vllm/model_executor/offloader/uva.py). Zero is unset, the engine default: nothing offloaded.
 	// Not negative.
@@ -227,34 +227,34 @@ type Engine struct {
 	// MaxModelLen is the context length: omitted, auto, or a count. See MaxModelLen.
 	MaxModelLen MaxModelLen `yaml:"max_model_len,omitempty"`
 	// KVCacheMemoryBytes fixes the KV cache's size per GPU in bytes, instead of deriving it
-	// from gpu_memory_utilization (vllm/config/cache.py:257@5df63a72). A run input, not an
+	// from gpu_memory_utilization (vllm/config/cache.py:383@3b3ffc97). A run input, not an
 	// engine outcome. Nil derives it; a stated value is positive.
 	KVCacheMemoryBytes *int64 `yaml:"kv_cache_memory_bytes,omitempty"`
 	// PrefixMatchUnit is the finest token boundary a prefix-cache hit can land on, which may
 	// be finer than the KV block size where every group's block size divides by it
-	// (vllm/config/cache.py:90@5df63a72). Zero means unset: the block size.
+	// (vllm/config/cache.py:204@3b3ffc97). Zero means unset: the block size.
 	PrefixMatchUnit int `yaml:"prefix_match_unit,omitempty"`
 	// PrefixCacheRetentionInterval is the token interval between retained sliding-window and
 	// Mamba prefix-cache checkpoints; 0 keeps only semantic checkpoints
-	// (vllm/config/cache.py:159@5df63a72). A pointer, because 0 is the engine's default and a
+	// (vllm/config/cache.py:289@3b3ffc97). A pointer, because 0 is the engine's default and a
 	// stated value, and nil states nothing.
 	PrefixCacheRetentionInterval *int `yaml:"prefix_cache_retention_interval,omitempty"`
 	// KVEvents is the engine's KV-event publishing, which a router's precise prefix scorer
 	// consumes. See KVEvents.
 	KVEvents *KVEvents `yaml:"kv_events,omitempty"`
 	// MaxLoRAs is the most distinct LoRA adapters one batch may hold; a request whose adapter
-	// does not fit is skipped that step (vllm/config/lora.py:35@5df63a72;
+	// does not fit is skipped that step (vllm/config/lora.py:42@3b3ffc97;
 	// vllm/v1/core/sched/scheduler.py:890-897, 941-952@5df63a72). Zero means unset, the engine default
 	// of 1.
 	MaxLoRAs int `yaml:"max_loras,omitempty"`
 	// MaxCPULoRAs is how many LoRA adapters are kept loaded in CPU memory, an LRU set
-	// (vllm/config/lora.py:42@5df63a72). Zero means unset: max_loras. That is the engine's own
+	// (vllm/config/lora.py:58@3b3ffc97). Zero means unset: max_loras. That is the engine's own
 	// reading of 0, not only this schema's: the launch path passes a non-positive
-	// --max-cpu-loras as None (vllm/engine/arg_utils.py:2663-2665@5df63a72), which LoRAConfig
-	// then sets to max_loras (vllm/config/lora.py:120-121@5df63a72). The engine refuses a
+	// --max-cpu-loras as None (vllm/engine/arg_utils.py:2781-2783@3b3ffc97), which LoRAConfig
+	// then sets to max_loras (vllm/config/lora.py:157-158@3b3ffc97). The engine refuses a
 	// positive value below max_loras. A negative value is refused here: the CLI would read it
 	// as unset, but LoRAConfig given one directly refuses it, as below max_loras, which is at
-	// least 1 (vllm/config/lora.py:35,122-126@5df63a72), so no reading of it is safe to assume.
+	// least 1 (vllm/config/lora.py:42,159-163@3b3ffc97), so no reading of it is safe to assume.
 	MaxCPULoRAs int `yaml:"max_cpu_loras,omitempty"`
 
 	// Quantization is the weight format the engine serves in, where it differs from
@@ -339,7 +339,7 @@ type Engine struct {
 	// deliberately not carried.
 	CPKVCacheInterleaveSize int `yaml:"cp_kv_cache_interleave_size,omitempty"`
 	// DCPKVCacheInterleaveSize is the deprecated name cp_kv_cache_interleave_size replaced
-	// (vllm/config/parallel.py:554-559@0fda86a35419). Above 1 it overrides cp_kv_cache_interleave_size
+	// (vllm/config/parallel.py:564-569@3b3ffc97). Above 1 it overrides cp_kv_cache_interleave_size
 	// where the engine core resolves the interleave for a KV-transfer instance
 	// (VllmConfig.adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3672-3683); on an engine
 	// with no KV connector it changes nothing. Zero is unstated, which is the field's default of 1.
@@ -405,19 +405,19 @@ type Speculative struct {
 	DraftModel string `yaml:"draft_model,omitempty"`
 	// KVCacheDType is the drafter's KV cache format where it differs from the target's,
 	// speculative_config.kv_cache_dtype, which overrides the draft's cache_config.cache_dtype
-	// (vllm/config/speculative.py:382@5df63a72). Empty means the target's.
+	// (vllm/config/speculative.py:437@3b3ffc97). Empty means the target's.
 	KVCacheDType string `yaml:"kv_cache_dtype,omitempty"`
-	// DraftSampleMethod is "greedy" or "probabilistic" (vllm/config/speculative.py:85,600@5df63a72).
+	// DraftSampleMethod is "greedy" or "probabilistic" (vllm/config/speculative.py:123,687@3b3ffc97).
 	DraftSampleMethod string `yaml:"draft_sample_method,omitempty"`
 	// RejectionSampleMethod is "standard", "synthetic" or "block"
 	// (vllm/config/speculative.py:84,529@5df63a72).
 	RejectionSampleMethod string `yaml:"rejection_sample_method,omitempty"`
 	// EnableAdaptiveVerification sizes the verification budget from per-request confidence;
-	// DSpark only (vllm/config/speculative.py:551@5df63a72). Tri-state: nil is false.
+	// DSpark only (vllm/config/speculative.py:629@3b3ffc97). Tri-state: nil is false.
 	EnableAdaptiveVerification *bool `yaml:"enable_adaptive_verification,omitempty"`
 	// SyntheticAcceptanceLength is the target mean acceptance length of synthetic rejection
 	// sampling, in [1, num_spec_tokens+1]: vLLM resolves it to per-position unconditional rates
-	// by the minimum-variance schedule (vllm/config/speculative.py:545-549, 557-598@5df63a72). It
+	// by the minimum-variance schedule (vllm/config/speculative.py:623-627, 644-685@3b3ffc97). It
 	// is valid only with rejection_sample_method synthetic. Here it is the supplied acceptance
 	// profile of the run, at the rank of the scenario's own pin (core/kernelmodel
 	// AcceptanceWithEngine); the schedule is the one blis-substrate's acceptance.MinimumVarianceRates

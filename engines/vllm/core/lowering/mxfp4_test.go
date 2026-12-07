@@ -8,7 +8,7 @@ import (
 )
 
 // vLLM v0.33.0's MXFP4 methods quantize the routed experts and leave every linear layer
-// unquantized (Mxfp4Config.get_quant_method, quantization/mxfp4.py:91-107@4ba787ec). A GPT-OSS
+// unquantized (Mxfp4Config.get_quant_method, quantization/mxfp4.py:99-115@3b3ffc97). A GPT-OSS
 // checkpoint stores its experts in MXFP4 and its linears in bf16, and vLLM names its method
 // gpt_oss_mxfp4 (GptOssMxfp4Config, :116-149): stated either way, the linears are served in bf16,
 // as they are when the quantization is left unstated.

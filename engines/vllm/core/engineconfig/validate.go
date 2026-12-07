@@ -113,7 +113,7 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 		}
 		if l := sp.SyntheticAcceptanceLength; l != nil {
 			// SpeculativeConfig._resolve_synthetic_acceptance_rates and the check that follows it
-			// (vllm/config/speculative.py:692-724, 2003-2018@0fda86a3).
+			// (vllm/config/speculative.py:653-685, 2003-2018@3b3ffc97).
 			switch {
 			case sp.RejectionSampleMethod != "synthetic":
 				p.Field(at+".engine.speculative.synthetic_acceptance_length",
@@ -147,30 +147,30 @@ func validateSchedulerKnobs(p *validate.Problems, at string, e Engine) {
 			p.Field(at+".engine."+field, "must not be negative; omit it, or 0, for the engine default")
 		}
 	}
-	// vllm/config/scheduler.py:339-346@4ba787ec refuses max_num_active_seqs above max_num_seqs.
+	// vllm/config/scheduler.py:456-463@3b3ffc97 refuses max_num_active_seqs above max_num_seqs.
 	if e.MaxNumActiveSeqs > 0 && e.MaxNumSeqs > 0 && e.MaxNumActiveSeqs > e.MaxNumSeqs {
 		p.Field(at+".engine.max_num_active_seqs", "%d exceeds max_num_seqs %d, which the engine refuses",
 			e.MaxNumActiveSeqs, e.MaxNumSeqs)
 	}
-	// vllm/config/lora.py:121-127@4ba787ec refuses max_cpu_loras below max_loras; unset
+	// vllm/config/lora.py:157-163@3b3ffc97 refuses max_cpu_loras below max_loras; unset
 	// max_loras is the default, 1.
 	if e.MaxCPULoRAs > 0 && e.MaxCPULoRAs < max(e.MaxLoRAs, 1) {
 		p.Field(at+".engine.max_cpu_loras", "%d is below max_loras %d, which the engine refuses",
 			e.MaxCPULoRAs, max(e.MaxLoRAs, 1))
 	}
-	// Field(ge=0.0, lt=1.0), vllm/config/scheduler.py:196@4ba787ec. FiniteField first, as for
+	// Field(ge=0.0, lt=1.0), vllm/config/scheduler.py:237@3b3ffc97. FiniteField first, as for
 	// gpu_memory_utilization: a NaN passes both comparisons.
 	if w := e.Watermark; w != nil && p.FiniteField(at+".engine.watermark", *w) && (*w < 0 || *w >= 1) {
 		p.Field(at+".engine.watermark", "must lie in [0, 1), got %v", *w)
 	}
-	// Field(default=0, ge=0), vllm/config/offload.py:23@0fda86a3.
+	// Field(default=0, ge=0), vllm/config/offload.py:23@3b3ffc97.
 	if p.FiniteField(at+".engine.cpu_offload_gb", e.CPUOffloadGB) && e.CPUOffloadGB < 0 {
 		p.Field(at+".engine.cpu_offload_gb", "must not be negative, got %v", e.CPUOffloadGB)
 	}
 	if b := e.KVCacheMemoryBytes; b != nil && *b < 1 {
 		p.Field(at+".engine.kv_cache_memory_bytes", "must be positive, got %d; omit it to size the cache from gpu_memory_utilization", *b)
 	}
-	// Field(ge=0), vllm/config/cache.py:275@4ba787ec.
+	// Field(ge=0), vllm/config/cache.py:289@3b3ffc97.
 	if r := e.PrefixCacheRetentionInterval; r != nil && *r < 0 {
 		p.Field(at+".engine.prefix_cache_retention_interval", "must not be negative, got %d", *r)
 	}

@@ -28,7 +28,7 @@ func isInkling2(g *model.Graph) bool {
 // withInkling2ExpertParallel is in with the priced pool's enable_expert_parallel on for Inkling 2.
 // Its routed experts are always expert-parallel across the tensor-parallel group, whatever the flag
 // says: Inkling2Experts takes ep_size and ep_rank from the tensor-parallel group and holds
-// num_experts / ep_size whole experts (vllm/models/inkling2/nvidia/moe.py:93-96@0fda86a3), and the
+// num_experts / ep_size whole experts (vllm/models/inkling2/nvidia/moe.py:98-101@3b3ffc97), and the
 // recipe's TP4 is TP4 attention with EP4 experts. Left to the flag, a pool that omits it would be
 // priced as every expert sliced over the ranks and padded for the Hopper repack. The expert group
 // is the tensor-parallel group only, so a pool with data or prefill-context parallelism, where the

@@ -991,7 +991,7 @@ func (m *Model) StepTime(batch []*sim.Request) int64 {
 //
 //   - "hybrid KV groups": an attention layer whose KV cache spec KVLayers does not map, such as
 //     a window or state cache or recurrent state, which vLLM manages as its own group
-//     (HybridKVCacheCoordinator, vllm/v1/core/kv_cache_coordinator.py:609@5df63a72);
+//     (HybridKVCacheCoordinator, vllm/v1/core/kv_cache_coordinator.py:580@3b3ffc97);
 //   - "data parallelism (dp N)": more than one data-parallel rank, whose waves, lockstep and
 //     balancer run across engines (vllm/v1/engine/core.py:2143-2414@5df63a72).
 //
@@ -1007,7 +1007,7 @@ func (m *Model) V032Pieces() []string {
 // HasRecurrentLayers reports whether the pool's model graph has a recurrent (Mamba-style) layer,
 // which is when vLLM runs MambaModelConfig.verify_and_update_config for it
 // (vllm/model_executor/models/config.py:507-521, 672-708@5df63a72; ModelConfig.is_hybrid,
-// vllm/config/model.py:2023-2032@5df63a72). A Mamba-only architecture also has recurrent layers.
+// vllm/config/model.py:2313-2322@3b3ffc97). A Mamba-only architecture also has recurrent layers.
 func (m *Model) HasRecurrentLayers() bool {
 	has := false
 	if m.graph != nil {
@@ -1493,7 +1493,7 @@ func checkSpeculativeMethod(in latencykernel.Inputs, engine engineconfig.Engine)
 
 // parallelModelRules are the release rules that read the model graph beside a pool's parallel
 // widths and that a run is refused on (ModelConfig.verify_with_parallel_config,
-// vllm/config/model.py:1634-1656@0fda86a35419): a tensor width that does not divide the model's
+// vllm/config/model.py:1680-1702@3b3ffc97): a tensor width that does not divide the model's
 // attention heads, and expert parallelism on a model with no routed experts.
 var parallelModelRules = []string{"tp-divides-attention-heads", "expert-parallelism-needs-experts"}
 
@@ -1549,7 +1549,7 @@ func checkMuseSparkParallel(arch string, chip *hardware.Chip, pl deployment.Para
 // checkDPLocal refuses a stated parallel.dp_local that places a replica's ranks on other nodes
 // than PlacementOf's packing does. vLLM puts local data-parallel rank i at devices
 // [i x world, i x world + local_world) of its node (get_physical_gpu_ids_for_local_dp_rank,
-// vllm/v1/engine/utils.py:454-491@0fda86a3), dp_local ranks to a node, while PlacementOf packs
+// vllm/v1/engine/utils.py:458-495@3b3ffc97), dp_local ranks to a node, while PlacementOf packs
 // the ranks onto the pool's nodes in order. The two agree when every rank of a replica lands on
 // the same node either way; otherwise endpoint hosts and P/D transfer prices would come from
 // another layout than the deployment's, so the setting is refused rather than dropped.

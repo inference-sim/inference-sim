@@ -75,12 +75,12 @@ var pricedTowerConfigs = map[string]string{
 // vLLM builds a MultiModalConfig only for a multimodal model (vllm/config/model.py:818-868@5df63a72,
 // under supports_multimodal), so a text-only model is unaffected by the flag
 // and every value is accepted. For a multimodal checkpoint, language_model_only true makes every
-// modality's limit 0 (vllm/config/multimodal.py:696-700@5df63a72), and the model then wraps its
+// modality's limit 0 (vllm/config/multimodal.py:730-734@3b3ffc97), and the model then wraps its
 // vision tower and projector in no_init_weights with StageMissingLayer (_mark_tower_model,
 // vllm/model_executor/models/interfaces.py:339-385@5df63a72; MiniMax-M3's vision_tower,
-// vllm/models/minimax_m3/nvidia/model.py:1161@5df63a72; Kimi-K3's vision_tower and
-// mm_projector, vllm/models/kimi_k3/nvidia/model.py:1783,1826@5df63a72): their weights are not loaded, and the
-// scheduler gives the encoder no budget (vllm/v1/core/sched/scheduler.py:271-284@5df63a72).
+// vllm/models/minimax_m3/nvidia/model.py:1842@3b3ffc97; Kimi-K3's vision_tower and
+// mm_projector, vllm/models/kimi_k3/nvidia/model.py:1800,1843@3b3ffc97): their weights are not loaded, and the
+// scheduler gives the encoder no budget (vllm/v1/core/sched/scheduler.py:318-331@3b3ffc97).
 //
 // The catalog graph of each model listed in towerlessMultimodalConfigs holds the text decoder
 // only (a reading of the graph, not a comparison with vLLM's resident weights; see that list), so the

@@ -49,7 +49,7 @@ func indexRecords(t *testing.T, m *Model) map[int]int {
 
 // Under indexer_kv_dtype mxfp4, DeepSeek-V4's indexer stores two key values to the byte and one
 // UE8M0 scale per 32 values, 68 bytes a key against FP8's 132
-// (vllm/models/deepseek_v4/attention.py:1020-1029@4ba787ec). On a Blackwell part the deployment
+// (vllm/models/deepseek_v4/attention.py:984-993@3b3ffc97). On a Blackwell part the deployment
 // opens, every indexer layer registers the 68-byte record, and a long-context decode, whose
 // indexer scan reads every compressed key, is cheaper than at the FP8 default.
 func TestDeepSeekV4MXFP4IndexerKeysAre68Bytes(t *testing.T) {
@@ -75,7 +75,7 @@ func TestDeepSeekV4MXFP4IndexerKeysAre68Bytes(t *testing.T) {
 }
 
 // bf16 is not a DeepSeek indexer dtype in vLLM v0.33.0 (DSA_INDEXER_KV_DTYPES is fp8 and mxfp4,
-// vllm/v1/attention/backends/mla/indexer.py:57-67@4ba787ec), so it is still refused.
+// vllm/v1/attention/backends/mla/indexer.py:63-73@3b3ffc97), so it is still refused.
 func TestDeepSeekV4BF16IndexerIsStillRefused(t *testing.T) {
 	m, err := openDSV4Indexer(t, "bf16")
 	if err == nil {

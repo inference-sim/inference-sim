@@ -30,7 +30,7 @@ import (
 // (FlashKDA needs a bounded gate, kda.py:358-374@0fda86a3). The catalog's kimi-k3 config.json
 // states -5.0, and this package takes every KDA graph to be a checkpoint that does.
 const kdaGateLowerBoundAssumption = "kda_prefill_backend = flashkda: the graph does not carry the checkpoint's " +
-	"linear_attn_config.gate_lower_bound, which FlashKDA needs bounded (vllm/models/kimi_k3/nvidia/kda.py:358-374@0fda86a3); " +
+	"linear_attn_config.gate_lower_bound, which FlashKDA needs bounded (vllm/models/kimi_k3/nvidia/kda.py:359-375@3b3ffc97); " +
 	"the catalog's Kimi-K3 config states -5.0, and a KDA graph is taken to state one. A checkpoint without it runs the " +
 	"triton backend, which takes no prefill checkpoint block"
 
@@ -58,7 +58,7 @@ type mambaPlan struct {
 	// run is the "mamba" run one layer of the model's main geometry is (Count 1); runs holds the
 	// run of every geometry the model has, which is that one alone unless the architecture builds
 	// several Mamba state layouts (Qwen4Exp's Gated DeltaNet layers and its per-layer embedding's
-	// short convolution, get_mamba_specs_from_config, qwen4_exp/nvidia/model.py:913-933@0fda86a3).
+	// short convolution, get_mamba_specs_from_config, qwen4_exp/nvidia/model.py:1006-1026@3b3ffc97).
 	run  KVLayerRun
 	runs map[geometry]KVLayerRun
 	// assumptions are the facts the plan could not read from the graph, as pricing assumptions.
@@ -136,7 +136,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 		case recurrentGeometry(*first) != recurrentGeometry(n):
 			mixed = fmt.Errorf("layer kind %s: a %s state of another geometry than the model's other recurrent layers; "+
 				"vLLM sizes one Mamba page for the model (Platform._align_hybrid_block_size, "+
-				"vllm/platforms/interface.py:1040-1056@5df63a72), so a model of several is not mapped", id, n.RecurrentKind)
+				"vllm/platforms/interface.py:1137-1153@3b3ffc97), so a model of several is not mapped", id, n.RecurrentKind)
 		}
 	})
 	if mixed != nil {
@@ -160,7 +160,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	if env.dcp > 1 || env.pcp > 1 {
 		return refuse("decode_context_parallel_size %d and prefill_context_parallel_size %d: a recurrent layer's state is "+
 			"replicated across context-parallel ranks (MambaBase.supports_dcp is False, "+
-			"vllm/model_executor/layers/mamba/abstract.py:26@5df63a72), which is not modelled "+
+			"vllm/model_executor/layers/mamba/abstract.py:26@3b3ffc97), which is not modelled "+
 			"(https://github.com/inference-sim/inference-sim/issues/2799)", env.dcp, env.pcp)
 	}
 
@@ -239,7 +239,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 		plan.blockSize, plan.source = e.BlockSize, "stated"
 		if plan.blockSize <= 0 {
 			plan.blockSize, plan.source = 16, "CacheConfig.DEFAULT_BLOCK_SIZE (vllm/config/cache.py:72@5df63a72): the model has no "+
-				"attention layer, so no attention backend aligns it (vllm/platforms/interface.py:763-766@5df63a72)"
+				"attention layer, so no attention backend aligns it (vllm/platforms/interface.py:810-813@3b3ffc97)"
 		}
 		run.BlockSize = mambaBlock
 		if mode == "align" {
@@ -264,11 +264,11 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 			// @0fda86a3) and prefers none other (backend.py:167-176; FlashAttention's preference
 			// differs only at fp8 KV and head size 512 on SM90, flash_attn.py:467-472), so the platform
 			// keeps CacheConfig.DEFAULT_BLOCK_SIZE (_preferred_block_size_for_backends,
-			// vllm/platforms/interface.py:711-770@0fda86a3), for the head sizes attentionOf accepts.
+			// vllm/platforms/interface.py:729-788@3b3ffc97), for the head sizes attentionOf accepts.
 			block = vllm.DefaultBlockSize()
 			plan.assumptions = append(plan.assumptions, fmt.Sprintf("block_size = %d before the hybrid alignment: unstated, and every "+
 				"non-MLA CUDA attention backend accepts a 16-token block and any multiple of it up to the head size, and prefers none other, so vLLM keeps "+
-				"CacheConfig.DEFAULT_BLOCK_SIZE, %d at the pin (vllm/platforms/interface.py:710-776@0fda86a3, vllm/config/cache.py:185), "+
+				"CacheConfig.DEFAULT_BLOCK_SIZE, %d at the pin (vllm/platforms/interface.py:728-794@3b3ffc97, vllm/config/cache.py:185), "+
 				"and the alignment starts from it (:1139-1145); the block-size oracle does not run for a model with recurrent layers", block, block))
 		}
 	}
@@ -367,7 +367,7 @@ func stateDTypes(n model.Node, e engineconfig.Engine, modelBytes int) (conv, ssm
 	default:
 		b, ok := stated[c]
 		if !ok {
-			return 0, 0, fmt.Errorf("mamba_cache_dtype %q is not auto, float32, float16 or bfloat16 (vllm/config/cache.py:62@5df63a72)", c)
+			return 0, 0, fmt.Errorf("mamba_cache_dtype %q is not auto, float32, float16 or bfloat16 (vllm/config/cache.py:176@3b3ffc97)", c)
 		}
 		conv = b
 	}
@@ -386,17 +386,17 @@ func stateDTypes(n model.Node, e engineconfig.Engine, modelBytes int) (conv, ssm
 			return conv, 4, nil
 		case !named:
 			return 0, 0, fmt.Errorf("the %s node states no state_dtype (fp32, bf16 or fp16), which the model's hook reads from the "+
-				"checkpoint to resolve mamba_ssm_cache_dtype auto (vllm/model_executor/models/config.py:712-733, 853-866@5df63a72)", n.RecurrentKind)
+				"checkpoint to resolve mamba_ssm_cache_dtype auto (vllm/model_executor/models/config.py:1411-1432, 1588-1601@3b3ffc97)", n.RecurrentKind)
 		}
 		return conv, node, nil
 	}
 	b, ok := stated[s]
 	if !ok {
-		return 0, 0, fmt.Errorf("mamba_ssm_cache_dtype %q is not auto, float32, float16 or bfloat16 (vllm/config/cache.py:62@5df63a72)", s)
+		return 0, 0, fmt.Errorf("mamba_ssm_cache_dtype %q is not auto, float32, float16 or bfloat16 (vllm/config/cache.py:176@3b3ffc97)", s)
 	}
 	if n.RecurrentKind == model.RecurrentKDA && s != "float32" && s != "bfloat16" {
 		return 0, 0, fmt.Errorf("mamba_ssm_cache_dtype %q: KDA recurrent state supports only auto, float32, and bfloat16 "+
-			"(vllm/model_executor/layers/mamba/mamba_utils.py:142-150@5df63a72)", s)
+			"(vllm/model_executor/layers/mamba/mamba_utils.py:156-164@3b3ffc97)", s)
 	}
 	return conv, b, nil
 }
@@ -409,7 +409,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 	if n.RecurrentKind == model.RecurrentShortConv {
 		// short_conv_state_shape at tensor-parallel width 1 (the state is replicated), with the
 		// dilated window (conv_kernel - 1) x dilation plus the speculative rows
-		// (qwen4_exp/nvidia/model.py:790-809@4ba787ec; mamba_utils.py:248-260).
+		// (qwen4_exp/nvidia/model.py:913-932@3b3ffc97; mamba_utils.py:248-260).
 		if n.IntermediateSize <= 0 || n.ConvKernel <= 0 {
 			return 0, 0, fmt.Errorf("the short_conv node states no intermediate_size or conv_kernel")
 		}

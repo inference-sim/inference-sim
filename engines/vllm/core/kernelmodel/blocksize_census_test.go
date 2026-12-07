@@ -18,7 +18,7 @@ import (
 // generator filled it in ("not stated"). The classes, with their exact counts:
 //
 //	stated       the run stated the size. That is an OPERATOR'S FLAG, not vLLM's pick (vLLM picks a
-//	             size only when none is passed, vllm/platforms/interface.py:757-781@5df63a72), so
+//	             size only when none is passed, vllm/platforms/interface.py:804-828@3b3ffc97), so
 //	             it is not evidence of vLLM's choice. The resolution is compared with it anyway,
 //	             and every difference is named: reproduced / refused citing #2425 / differs, and a
 //	             difference not in statedDiffers fails the test. The rows whose server log shows the
