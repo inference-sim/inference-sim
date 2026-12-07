@@ -539,22 +539,6 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			},
 		},
 		{
-			Name: "dcp-nvfp4-latent-cache",
-			Because: "an NVFP4 latent KV cache (nvfp4_ds_mla) is refused under decode-context parallelism: the chunked-context " +
-				"prefill gather is not validated under DCP (VllmConfig.validate_nvfp4_kv_cache_with_mla, " +
-				"vllm/config/vllm.py:3737-3750@0fda86a35419)",
-			Check: func(in pack.Input, out *validate.Problems) {
-				forEachPool(in, func(at string, pool engineconfig.Pool) {
-					if pool.Parallel.DCP > 1 && pool.Engine.CacheDType == "nvfp4_ds_mla" {
-						out.RuleErrorf("dcp-nvfp4-latent-cache",
-							"%s.engine.cache_dtype nvfp4_ds_mla is not supported with decode context parallelism "+
-								"(dcp %d): the chunked-context prefill gather is not validated under DCP; engine %s refuses it at startup",
-							at, pool.Parallel.DCP, Version)
-					}
-				})
-			},
-		},
-		{
 			Name: "dcp-gqa-heads",
 			Because: "for a model whose attention is not latent, decode-context parallelism needs the tensor width to exceed the " +
 				"model's KV heads, the decode-context width not to exceed the tensor width over the KV heads, and the query heads " +

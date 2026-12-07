@@ -32,7 +32,7 @@ func TestDecodeContextRefusalsAreVLLMs(t *testing.T) {
 			Refused    *string `json:"refused"`
 		} `json:"refusals"`
 	}
-	if err := json.Unmarshal(raw, &o); err != nil || o.Commit != "0fda86a35419c9c70dbfada224c838c10fbb62ad" || len(o.Refusals) == 0 {
+	if err := json.Unmarshal(raw, &o); err != nil || o.Commit != "3b3ffc977c2acdaebfd3b02ac61ad88584266408" || len(o.Refusals) == 0 {
 		t.Fatalf("not the DCP oracle's table of refusals at the engine's commit: %q, %v", o.Commit, err)
 	}
 	graph := func(q, kv int) *model.Graph {
@@ -46,7 +46,11 @@ func TestDecodeContextRefusalsAreVLLMs(t *testing.T) {
 		var g *model.Graph
 		switch c.Kind {
 		case "nvfp4":
-			rule, e, g = "dcp-nvfp4-latent-cache", engineconfig.Engine{CacheDType: c.CacheDType}, moe224Graph()
+			// vLLM 3b3ffc97 refuses no nvfp4 latent cache under DCP (b26e084013); the pack has no rule.
+			if c.Refused != nil {
+				t.Errorf("%+v: vLLM refuses it, and the pack has no dcp-nvfp4-latent-cache rule", c)
+			}
+			continue
 		case "heads":
 			rule, g = "dcp-gqa-heads", graph(c.Heads, c.KVHeads)
 		default:

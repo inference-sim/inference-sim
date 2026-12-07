@@ -97,7 +97,6 @@ func TestPackRuleSet(t *testing.T) {
 		"dcp-comm-backend-known",
 		"dcp-divides-tp",
 		"dcp-gqa-heads",
-		"dcp-nvfp4-latent-cache",
 		"dcp-speculation",
 		"dcp-window-groups",
 		"deepseek-v41-refuses-mtp",
