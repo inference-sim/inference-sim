@@ -90,7 +90,7 @@ func blockKeys(tokens []int64, block, lookahead int) []int64 {
 	for i := 0; (i+1)*block+lookahead <= len(tokens); i++ {
 		h := fnv.New64a()
 		for _, x := range tokens[i*block : (i+1)*block+lookahead] {
-			fmt.Fprint(h, x, ",")
+			_, _ = fmt.Fprint(h, x, ",")
 		}
 		keys = append(keys, int64(h.Sum64()>>1))
 	}
