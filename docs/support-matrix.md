@@ -46,7 +46,7 @@ The share of the prices a cell's pools hold that each method supplies, summed ov
 
 | chip | measured | calibrated | transferred | literature | vendor_spec | roofline | assumed | not_charged |
 |---|---|---|---|---|---|---|---|---|
-| h100 | 64.9% | 0.4% | 0.3% | 0.3% | 7.9% | 0.0% | 25.6% | 0.6% |
+| h100 | 65.0% | 0.4% | 0.3% | 0.3% | 8.0% | 0.0% | 25.6% | 0.6% |
 | h200 | 64.1% | 0.5% | 1.5% | 0.3% | 8.1% | 0.0% | 25.0% | 0.6% |
 | b200 | 61.2% | 0.5% | 2.2% | 0.3% | 7.8% | 0.0% | 27.3% | 0.6% |
 | b300 | 62.7% | 0.4% | 0.0% | 0.0% | 8.0% | 0.0% | 28.3% | 0.6% |

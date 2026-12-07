@@ -1407,10 +1407,10 @@ gpt-oss-120b	sglang	gb300	ib-800g	agg	1	0	runs			measured=93;vendor_spec=14;assu
 gpt-oss-120b	sglang	gb300	ib-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=121;not_charged=2	
 gpt-oss-120b	sglang	gb300	roce-800g	agg	1	0	runs			measured=93;vendor_spec=14;assumed=58;not_charged=1	
 gpt-oss-120b	sglang	gb300	roce-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=121;not_charged=2	
-gpt-oss-120b	sglang	h100	ib-400g	agg	2	0	runs			measured=114;literature=1;vendor_spec=14;assumed=44;not_charged=1	
-gpt-oss-120b	sglang	h100	ib-400g	pd	2	0	runs			measured=228;literature=2;vendor_spec=28;assumed=89;not_charged=2	
-gpt-oss-120b	sglang	h100	roce-400g	agg	2	0	runs			measured=114;vendor_spec=14;assumed=45;not_charged=1	
-gpt-oss-120b	sglang	h100	roce-400g	pd	2	0	runs			measured=228;vendor_spec=28;assumed=91;not_charged=2	
+gpt-oss-120b	sglang	h100	ib-400g	agg	1	0	runs			measured=114;literature=1;vendor_spec=14;assumed=42;not_charged=1	
+gpt-oss-120b	sglang	h100	ib-400g	pd	1	0	runs			measured=228;literature=2;vendor_spec=28;assumed=85;not_charged=2	
+gpt-oss-120b	sglang	h100	roce-400g	agg	1	0	runs			measured=114;vendor_spec=14;assumed=43;not_charged=1	
+gpt-oss-120b	sglang	h100	roce-400g	pd	1	0	runs			measured=228;vendor_spec=28;assumed=87;not_charged=2	
 gpt-oss-120b	sglang	h200	ib-400g	agg	1	0	runs			measured=110;transferred=2;literature=1;vendor_spec=14;assumed=40;not_charged=1	
 gpt-oss-120b	sglang	h200	ib-400g	pd	1	0	runs			measured=220;transferred=4;literature=2;vendor_spec=28;assumed=81;not_charged=2	
 gpt-oss-120b	sglang	h200	roce-400g	agg	1	0	runs			measured=110;transferred=2;vendor_spec=14;assumed=41;not_charged=1	
@@ -2271,10 +2271,10 @@ llama-3.1-70b-instruct	sglang	gb300	ib-800g	agg	1	0	runs			measured=93;vendor_sp
 llama-3.1-70b-instruct	sglang	gb300	ib-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=121;not_charged=2	
 llama-3.1-70b-instruct	sglang	gb300	roce-800g	agg	1	0	runs			measured=93;vendor_spec=14;assumed=59;not_charged=1	
 llama-3.1-70b-instruct	sglang	gb300	roce-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=121;not_charged=2	
-llama-3.1-70b-instruct	sglang	h100	ib-400g	agg	4	0	runs			measured=114;literature=1;vendor_spec=14;assumed=43;not_charged=1	
-llama-3.1-70b-instruct	sglang	h100	ib-400g	pd	4	0	runs			measured=228;literature=2;vendor_spec=28;assumed=87;not_charged=2	
-llama-3.1-70b-instruct	sglang	h100	roce-400g	agg	4	0	runs			measured=114;vendor_spec=14;assumed=44;not_charged=1	
-llama-3.1-70b-instruct	sglang	h100	roce-400g	pd	4	0	runs			measured=228;vendor_spec=28;assumed=89;not_charged=2	
+llama-3.1-70b-instruct	sglang	h100	ib-400g	agg	2	0	runs			measured=114;literature=1;vendor_spec=14;assumed=43;not_charged=1	
+llama-3.1-70b-instruct	sglang	h100	ib-400g	pd	2	0	runs			measured=228;literature=2;vendor_spec=28;assumed=87;not_charged=2	
+llama-3.1-70b-instruct	sglang	h100	roce-400g	agg	2	0	runs			measured=114;vendor_spec=14;assumed=44;not_charged=1	
+llama-3.1-70b-instruct	sglang	h100	roce-400g	pd	2	0	runs			measured=228;vendor_spec=28;assumed=89;not_charged=2	
 llama-3.1-70b-instruct	sglang	h200	ib-400g	agg	2	0	runs			measured=110;transferred=2;literature=1;vendor_spec=14;assumed=41;not_charged=1	
 llama-3.1-70b-instruct	sglang	h200	ib-400g	pd	2	0	runs			measured=220;transferred=4;literature=2;vendor_spec=28;assumed=83;not_charged=2	
 llama-3.1-70b-instruct	sglang	h200	roce-400g	agg	2	0	runs			measured=110;transferred=2;vendor_spec=14;assumed=42;not_charged=1	
@@ -3327,10 +3327,10 @@ mixtral-8x22b-v0.1	sglang	gb300	ib-800g	agg	2	0	runs			measured=93;vendor_spec=1
 mixtral-8x22b-v0.1	sglang	gb300	ib-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=123;not_charged=2	
 mixtral-8x22b-v0.1	sglang	gb300	roce-800g	agg	2	0	runs			measured=93;vendor_spec=14;assumed=61;not_charged=1	
 mixtral-8x22b-v0.1	sglang	gb300	roce-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=123;not_charged=2	
-mixtral-8x22b-v0.1	sglang	h100	ib-400g	agg	8	0	runs			measured=114;literature=1;vendor_spec=14;assumed=44;not_charged=1	
-mixtral-8x22b-v0.1	sglang	h100	ib-400g	pd	8	0	runs			measured=228;literature=2;vendor_spec=28;assumed=89;not_charged=2	
-mixtral-8x22b-v0.1	sglang	h100	roce-400g	agg	8	0	runs			measured=114;vendor_spec=14;assumed=45;not_charged=1	
-mixtral-8x22b-v0.1	sglang	h100	roce-400g	pd	8	0	runs			measured=228;vendor_spec=28;assumed=91;not_charged=2	
+mixtral-8x22b-v0.1	sglang	h100	ib-400g	agg	4	0	runs			measured=114;literature=1;vendor_spec=14;assumed=44;not_charged=1	
+mixtral-8x22b-v0.1	sglang	h100	ib-400g	pd	4	0	runs			measured=228;literature=2;vendor_spec=28;assumed=89;not_charged=2	
+mixtral-8x22b-v0.1	sglang	h100	roce-400g	agg	4	0	runs			measured=114;vendor_spec=14;assumed=45;not_charged=1	
+mixtral-8x22b-v0.1	sglang	h100	roce-400g	pd	4	0	runs			measured=228;vendor_spec=28;assumed=91;not_charged=2	
 mixtral-8x22b-v0.1	sglang	h200	ib-400g	agg	4	0	runs			measured=110;transferred=2;literature=1;vendor_spec=14;assumed=42;not_charged=1	
 mixtral-8x22b-v0.1	sglang	h200	ib-400g	pd	4	0	runs			measured=220;transferred=4;literature=2;vendor_spec=28;assumed=85;not_charged=2	
 mixtral-8x22b-v0.1	sglang	h200	roce-400g	agg	4	0	runs			measured=110;transferred=2;vendor_spec=14;assumed=43;not_charged=1	
@@ -4479,10 +4479,10 @@ qwen3.6-35b-a3b	sglang	gb300	ib-800g	agg	1	0	runs			measured=93;vendor_spec=14;a
 qwen3.6-35b-a3b	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2805		engine sglang 1.0.0+c4af57ff93f3: refused: sched: a hybrid recurrent model on a P/D node is not modelled (inference-sim/inference-sim#2805)
 qwen3.6-35b-a3b	sglang	gb300	roce-800g	agg	1	0	runs			measured=93;vendor_spec=14;assumed=64;not_charged=1	
 qwen3.6-35b-a3b	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2805		engine sglang 1.0.0+c4af57ff93f3: refused: sched: a hybrid recurrent model on a P/D node is not modelled (inference-sim/inference-sim#2805)
-qwen3.6-35b-a3b	sglang	h100	ib-400g	agg	2	0	runs			measured=114;literature=1;vendor_spec=14;assumed=49;not_charged=1	
-qwen3.6-35b-a3b	sglang	h100	ib-400g	pd	2	0	refused	sglang_not_lowered	inference-sim/inference-sim#2805		engine sglang 1.0.0+c4af57ff93f3: refused: sched: a hybrid recurrent model on a P/D node is not modelled (inference-sim/inference-sim#2805)
-qwen3.6-35b-a3b	sglang	h100	roce-400g	agg	2	0	runs			measured=114;vendor_spec=14;assumed=50;not_charged=1	
-qwen3.6-35b-a3b	sglang	h100	roce-400g	pd	2	0	refused	sglang_not_lowered	inference-sim/inference-sim#2805		engine sglang 1.0.0+c4af57ff93f3: refused: sched: a hybrid recurrent model on a P/D node is not modelled (inference-sim/inference-sim#2805)
+qwen3.6-35b-a3b	sglang	h100	ib-400g	agg	1	0	runs			measured=114;literature=1;vendor_spec=14;assumed=47;not_charged=1	
+qwen3.6-35b-a3b	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2805		engine sglang 1.0.0+c4af57ff93f3: refused: sched: a hybrid recurrent model on a P/D node is not modelled (inference-sim/inference-sim#2805)
+qwen3.6-35b-a3b	sglang	h100	roce-400g	agg	1	0	runs			measured=114;vendor_spec=14;assumed=48;not_charged=1	
+qwen3.6-35b-a3b	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2805		engine sglang 1.0.0+c4af57ff93f3: refused: sched: a hybrid recurrent model on a P/D node is not modelled (inference-sim/inference-sim#2805)
 qwen3.6-35b-a3b	sglang	h200	ib-400g	agg	1	0	runs			measured=110;transferred=2;literature=1;vendor_spec=14;assumed=45;not_charged=1	
 qwen3.6-35b-a3b	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2805		engine sglang 1.0.0+c4af57ff93f3: refused: sched: a hybrid recurrent model on a P/D node is not modelled (inference-sim/inference-sim#2805)
 qwen3.6-35b-a3b	sglang	h200	roce-400g	agg	1	0	runs			measured=110;transferred=2;vendor_spec=14;assumed=46;not_charged=1	
