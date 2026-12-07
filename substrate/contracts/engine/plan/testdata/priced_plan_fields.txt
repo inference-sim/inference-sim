@@ -122,3 +122,4 @@ PoolPlan.SparsePrefillHeadPad # kernel: TestTheSparsePrefillHeadPadMovesTheStepP
 PoolPlan.PrefillSmallKernelPasses # kernel: TestTheSmallKernelPassesAreTheEnginesWholeCountLessWhatTheGraphPrices
 HeadPad.Below # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
 HeadPad.Heads # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
+PoolPlan.DenseGEMM # kernel: TestAnFP8CheckpointOnAPartWithoutFP8IsPricedByTheWeightOnlyKernelThePlanStates

@@ -168,6 +168,11 @@ var (
 	DispatchDeepEPV2             = KernelImpl{Library: "deepep", Variant: "v2"}
 )
 
+// GEMMMarlinW8A16 is Marlin's mixed-input GEMM over FP8 weights and BF16 activations (gptq_marlin_gemm
+// with FP8 weights), the dense linear an engine runs FP8 weights with on a part it serves them
+// weight-only (PoolPlan.DenseGEMM).
+var GEMMMarlinW8A16 = KernelImpl{Library: "marlin", Variant: "gptq_marlin_gemm_fp8"}
+
 // The grouped-expert kernels a cost model prices by name (MoEPlan.Experts), by the kernel's own
 // name: Triton's fused grouped GEMM (fused_moe_kernel) and FlashInfer's CUTLASS fused MoE. An
 // engine states the build it runs in full (library, code hash, toolkit), and the cost model binds a

@@ -11,9 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	sglanglower "github.com/inference-sim/inference-sim/engines/sglang/lower"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
+	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
@@ -473,6 +476,35 @@ func TestSGLangOpensOnSM80AndSM89WithTheirFreeMemory(t *testing.T) {
 				t.Errorf("free before the weights load = %.4f GiB, want %.4f (nvidia-smi total less 1.15 GiB held)", pool.PreModelLoadGiB, want)
 			}
 		})
+	}
+}
+
+// An A100 has no FP8 tensor cores, and SGLang serves a block-FP8 checkpoint there weight-only, its dense GEMMs on
+// Marlin W8A16 (layers/quantization/fp8.py:512-520@c4af57ff). BLIS opens the pool instead of refusing it for an FP8
+// peak of zero, and the lowering names the kernel and the substitution it is priced with.
+func TestSGLangServesAnFP8CheckpointOnAnA100WeightOnly(t *testing.T) {
+	const name = "glm-5-h200-fp8-sglang-tp8.yaml"
+	dir := sglangScenarioCopy(t, name, func(s string) string {
+		return strings.Replace(s, "hardware: h200", "hardware: a100-80", 1)
+	})
+	_, data := sglangTestSpec(t, name)
+	spec := engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "1.0.0+c4af57ff93f3", Roots: contractRoots(filepath.Join(dir, name)), Seed: 1}
+	if _, err := (sglangHost{data: data}).Open(spec); err != nil {
+		t.Fatalf("SGLang starts GLM-5 FP8 at tp 8 on an A100; BLIS refused it: %v", err)
+	}
+	for chip, want := range map[string]plan.KernelImpl{"a100-80": plan.GEMMMarlinW8A16, "h200": {}} {
+		d := sglangScenarioCopy(t, name, func(s string) string { return strings.Replace(s, "hardware: h200", "hardware: "+chip, 1) })
+		in, err := latencykernel.OpenInputs(name, sglangRepos(d, data), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		low, err := sglanglower.Pool(sglanglower.PoolInput{Deployment: in.Deployment, PoolIndex: in.PoolIndex, Model: in.Model, Draft: in.Draft, Chip: in.Chip})
+		if err != nil {
+			t.Fatalf("%s: %v", chip, err)
+		}
+		if low.Plan.DenseGEMM != want {
+			t.Errorf("%s: the dense FP8 GEMMs run %+v, SGLang runs %+v", chip, low.Plan.DenseGEMM, want)
+		}
 	}
 }
 

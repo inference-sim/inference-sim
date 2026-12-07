@@ -304,7 +304,7 @@ func construct(in Inputs) (*Kernel, error) {
 		return nil, fmt.Errorf("resolving the layout: %w", err)
 	}
 
-	ops, err := loweredOperations(g, in.Operations, *in.Chip, family)
+	ops, err := loweredOperations(g, in.Operations, *in.Chip, family, in.Lowered.Plan.DenseGEMM)
 	if err != nil {
 		return nil, err
 	}
@@ -1970,9 +1970,15 @@ const fp8BlockScaleElements = 128 * 128
 //     TRTLLM and DeepGEMM backends being SM100/SM120 only), at the BF16 rate. An earlier
 //     form priced them at the FP8 peak, a rate the dequantize-then-BF16 path never reaches.
 //   - Everything else is dtypeFit's choice.
-func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router bool) fitSpec {
+func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router bool, dense plan.KernelImpl) fitSpec {
 	bf16 := chip.BF16Peak * 1e12
 	switch {
+	case f.DType == model.DTypeFP8 && !f.MX() && !grouped && dense == plan.GEMMMarlinW8A16:
+		// The plan states the dense FP8 GEMMs run Marlin W8A16: the weights stay FP8 in memory and are
+		// dequantized in registers to multiply BF16 activations, so the rate is a fraction of the BF16
+		// peak, on the w8a16_fp8 ramp where the registry carries one for the part and the BF16 ramp
+		// otherwise (recorded).
+		return fitSpec{suffix: "w8a16_fp8", fallback: "bf16", peak: bf16}
 	case f.DType == model.DTypeFP32 && router:
 		return fp32RouterFit(chip, bf16)
 	case f.DType == model.DTypeFP32:
@@ -2003,6 +2009,8 @@ func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router 
 		}
 		return fitSpec{suffix: "bf16", peak: bf16}
 	case f.DType == model.DTypeFP8 && f.ScaleElements == fp8BlockScaleElements && !grouped:
+		// On a part with no FP8 peak this refuses (compute peak 0) unless the plan states the weight-only
+		// kernel the engine runs instead (the case above): the substrate does not choose one for an engine.
 		// Weight scales one per 128x128 block (MiniMax-M2.5, GLM) run vLLM's block-scaled FP8
 		// linear kernels, which the registry measures as the fp8_block ramp (AISimulate gemm
 		// fp8_block, v0.30.0/0.31.0), at the FP8 peak. The ramp is the dense GEMM's; routed
@@ -2058,7 +2066,7 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 	}
 	spec, ok := expertsFit(f, k.chip, hopper, experts)
 	if !ok {
-		spec = formatFit(f, grouped, k.chip, hopper, router)
+		spec = formatFit(f, grouped, k.chip, hopper, router, k.low.DenseGEMM)
 	}
 	if blackwellBlockFP8Experts(f, grouped, k.family, k.low.MoE.Experts) {
 		spec = fitSpec{suffix: "fp8_grouped_trtllm", fallback: spec.suffix, peak: k.chip.FP8Peak * 1e12}

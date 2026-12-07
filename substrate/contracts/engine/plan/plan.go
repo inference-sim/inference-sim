@@ -79,6 +79,10 @@ type PoolPlan struct {
 	// ...), that every weight whose graph node states no format of its own is served in; "" is
 	// the checkpoint's own.
 	WeightFormat string
+	// DenseGEMM is the kernel the engine runs the dense (not routed-expert) GEMMs of the served format
+	// with, where it is not the format's own tensor-core GEMM: GEMMMarlinW8A16 for FP8 weights on a part
+	// the engine serves them weight-only. The zero value is not stated: the format's own GEMM.
+	DenseGEMM KernelImpl
 	// Cache is how the engine stores KV and recurrent state.
 	Cache CacheFormat
 	// MoE is how the engine runs mixture-of-experts layers.

@@ -254,6 +254,17 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 		}
 	}
 	p.WeightFormat = served
+	// FP8 weights on SM80 to SM88, which have no FP8 tensor cores: Fp8LinearMethod serves them weight-only on Marlin
+	// (use_marlin = can_auto_enable_marlin_fp8(), 80 <= sm < 89, layers/quantization/fp8.py:512-520,
+	// fp8_utils.py:3422-3428@c4af57ff), apply_fp8_marlin_linear over gptq_marlin_gemm (fp8.py:1398-1407,
+	// marlin_utils_fp8.py). The weights stay FP8 in memory; the GEMM multiplies BF16 activations.
+	if marlinFP8(g, served, chip) {
+		p.DenseGEMM = plan.GEMMMarlinW8A16
+		note("fp8_dense_gemm", "marlin_w8a16",
+			"SGLang serves FP8 weights on this part weight-only on Marlin (can_auto_enable_marlin_fp8): the dense GEMMs read FP8 weight "+
+				"bytes and compute at the BF16 peak, on the Marlin W8A16 FP8 ramp where the registry carries one for the part and on the "+
+				"BF16 ramp otherwise (the Result records which); on the BF16 ramp the in-register dequantize is not priced (a substitution)")
+	}
 
 	// The KV cache format: kv_cache_dtype (kv_cache_hook.py:40-47@297e54fd) names the element.
 	switch a.KvCacheDtype {
@@ -561,6 +572,18 @@ const tritonExpertsReason = "the routed experts run SGLang's Triton fused MoE (l
 	"fused_moe_kernel variant, whose registry ramp is measured on vLLM's build of that kernel, and where no such entry " +
 	"applies to the chip the substrate prices the experts on the dense block-FP8 GEMM ramp; neither is a measurement of " +
 	"SGLang's kernel"
+
+// marlinFP8 is whether the pool's dense FP8 GEMMs run Marlin W8A16: an FP8 (not MX) served format on a part
+// whose compute capability is at least 8.0 and below 8.9 (can_auto_enable_marlin_fp8, fp8_utils.py:3422-3428@c4af57ff).
+func marlinFP8(g *model.Graph, served string, chip *hardware.Chip) bool {
+	fp8 := served == "fp8" || (served == "" && g.Global.WeightDType == model.DTypeFP8)
+	if chip == nil || !fp8 {
+		return false
+	}
+	major, minor, ok := capability(chip.ComputeCapability)
+	sm := major*10 + minor
+	return ok && sm >= 80 && sm < 89
+}
 
 // holdsEngineAttention is whether any node of the graph is an attention that holds the engine's KV cache.
 func holdsEngineAttention(g *model.Graph) bool {

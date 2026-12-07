@@ -31,7 +31,7 @@ import (
 //
 // An operation that names a layer, or a node, the graph does not have is refused: the plan and
 // the graph describe different pools.
-func loweredOperations(g *model.Graph, ops []plan.Operation, chip hardware.Chip, family int) ([]resolve.Operation, error) {
+func loweredOperations(g *model.Graph, ops []plan.Operation, chip hardware.Chip, family int, dense plan.KernelImpl) ([]resolve.Operation, error) {
 	target := g.Stack.Expand()
 	var draft []string
 	if g.Speculator != nil {
@@ -104,7 +104,7 @@ func loweredOperations(g *model.Graph, ops []plan.Operation, chip hardware.Chip,
 				r.Wild = true
 				break
 			}
-			r.Chain = gemmChain(f, op.Primitive == plan.PrimMoEGroupedGEMM, chip, hopper)
+			r.Chain = gemmChain(f, op.Primitive == plan.PrimMoEGroupedGEMM, chip, hopper, dense)
 		}
 		out = append(out, r)
 	}
@@ -177,8 +177,8 @@ func priceFormatOf(f units.QuantFormat) (price.Format, bool) {
 
 // gemmChain is the ramps a GEMM of the format is priced from, in the kernel's order: the one
 // formatFit chooses, then the one addFit falls back to when the registry carries none.
-func gemmChain(f price.Format, grouped bool, chip hardware.Chip, hopper bool) []string {
-	spec := formatFit(f, grouped, chip, hopper && f.DType == model.DTypeFP8 && f.MX(), false)
+func gemmChain(f price.Format, grouped bool, chip hardware.Chip, hopper bool, dense plan.KernelImpl) []string {
+	spec := formatFit(f, grouped, chip, hopper && f.DType == model.DTypeFP8 && f.MX(), false, dense)
 	chain := []string{spec.suffix}
 	if spec.fallback != "" {
 		chain = append(chain, spec.fallback)

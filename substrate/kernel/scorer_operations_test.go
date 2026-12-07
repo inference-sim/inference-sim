@@ -69,7 +69,7 @@ func TestKimiK31ScorerAndPrimaryAreClassedApartOnTheCommittedGraph(t *testing.T)
 	if len(scoredLayers) == 0 {
 		t.Fatal("the committed Kimi-K3.1 graph has no layer that runs a block-index scorer")
 	}
-	got, err := loweredOperations(g, ops, *chip, family)
+	got, err := loweredOperations(g, ops, *chip, family, plan.KernelImpl{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestKimiK31ScorerAndPrimaryAreClassedApartOnTheCommittedGraph(t *testing.T)
 		bad := append([]plan.Operation(nil), ops...)
 		l := ops[plainLayer[0]].Layer
 		bad = append(bad, plan.Operation{Layer: l, Scorer: true, Primitive: plan.PrimAttentionDecode, Impl: scorer})
-		if _, err := loweredOperations(g, bad, *chip, family); err == nil {
+		if _, err := loweredOperations(g, bad, *chip, family, plan.KernelImpl{}); err == nil {
 			t.Errorf("a scorer entry on layer %d, which runs none, was accepted", l)
 		}
 	}
