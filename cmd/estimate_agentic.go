@@ -22,6 +22,7 @@ import (
 	"container/list"
 	"fmt"
 	"math"
+	"runtime/debug"
 	"sort"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
@@ -207,6 +208,8 @@ func (q *agxQueue) Pop() any {
 // progress, the finish. Lengths are tokens. Admit returns the prefix the cache held and the prompt's
 // keys when they are its tokens (for the next prompt of the stream to be rendered from).
 type agxPrefixReplay interface {
+	// At sets the time, in microseconds, of the calls that follow.
+	At(now int64)
 	CanAdmit() bool
 	Admit(id string, shape simworkload.AgentXPromptShape, out int, prev *simworkload.AgentXPrompt) (int, []int64, error)
 	Decode(id string, committed int) error
@@ -239,11 +242,41 @@ type agxLive struct {
 }
 
 // agxPasses is the most passes of the fixed point between the driver's stream and the service law.
-const agxPasses = 6
+const agxPasses = 14
+
+// agxSessionPasses is the most passes on the session model's cache, and agxReplayPasses the most on the
+// engine's own cache after them.
+const (
+	agxSessionPasses = 9
+	agxReplayPasses  = 4
+)
 
 // agxDecodeStride is the fewest tokens a live request's decode is advanced by between its admission
 // and its finish: a KV block's worth, which is what the allocation grows by.
 const agxDecodeStride = 256
+
+// agxLaw is a service law of the fixed point: the time to first token by the tokens a request
+// prefills, and the time per output token.
+type agxLaw struct {
+	ttft func(newTok float64) float64
+	tpot float64
+}
+
+// towards is the mean log ratio of law n to l (over the prefill lengths xs, and the time per output
+// token): positive when n is the slower.
+func (l agxLaw) towards(n agxLaw, xs []float64) float64 {
+	var s float64
+	for _, x := range xs {
+		s += math.Log(math.Max(n.ttft(x), 1e-9) / math.Max(l.ttft(x), 1e-9))
+	}
+	return s/float64(max(len(xs), 1)) + math.Log(math.Max(n.tpot, 1e-12)/math.Max(l.tpot, 1e-12))
+}
+
+// mean is the geometric mean of two laws.
+func (l agxLaw) mean(o agxLaw) (func(float64) float64, float64) {
+	a, b := l.ttft, o.ttft
+	return func(x float64) float64 { return math.Sqrt(a(x) * b(x)) }, math.Sqrt(l.tpot * o.tpot)
+}
 
 // agxStreamKey names a stream of a session tree; an empty stream names the tree.
 type agxStreamKey struct {
@@ -318,6 +351,7 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 		cached := 0
 		var keys []int64
 		if rp != nil {
+			rp.At(now)
 			if err := progress(); err != nil {
 				return err
 			}
@@ -482,24 +516,43 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 	var grid *[2][]float64
 	var win float64
 	var measured int
-	prev := -1.0
+	prev, prevHit := -1.0, 0.0
+	var hist []float64 // the measured requests of each pass
+	bracketing := false
+	var fast, slow agxLaw // the latest laws on the fast and the slow side of the fixed point
+	// replaying is the passes that drive the engine's own cache; replayed counts them.
+	replaying, replayed := false, 0
+	sessionHit := 0.0 // the session model's hit share when the engine's cache took over
+	// the session model's settled pass, kept for the engine's cache to confirm
+	var settledA *reducedAnswer
+	var settledW *reducedWorkload
+	var settledLaw *agenticLaw
+	var settledWin float64
+	var settledMeasured int
 	rend := simworkload.NewAgentXRenderer()
+	if _, ok, _ := agxEngineReplay(drv.Engine(), rend); ok {
+		// The engine's cache allocates for every request it holds: the collector runs, less often
+		// than the timed form's.
+		restoreGC()
+		debug.SetGCPercent(400)
+	}
 	for iter := 0; iter < agxPasses; iter++ {
 		svc := func(prompt, cached, out int) int64 {
 			return int64(1e6 * (ttftOf(float64(prompt-cached)) + float64(max(out-1, 0))*tpot))
 		}
 		cache := newAgxCache(pool, block, stateGrid)
 		var rp agxPrefixReplay
-		// The first pass, on the first service law, only sets the second's law: the session model's
-		// cache answers it. Every later pass drives the engine's own cache.
-		if r, ok, err := agxEngineReplay(drv.Engine(), rend); ok && iter > 0 {
+		// The session model's cache answers the passes until the fixed point settles on it; the
+		// passes after drive the engine's own cache from that law, which costs as much as the
+		// engine's block work, until the fixed point settles again.
+		if replaying {
+			r, ok, err := agxEngineReplay(drv.Engine(), rend)
 			if err != nil {
 				return "an agentic replay whose engine cache the estimate cannot replay: " + err.Error()
 			}
-			rp = r
-			// The engine's cache allocates for every request it holds: the collector runs as it
-			// does for the timed form.
-			restoreGC()
+			if ok {
+				rp = r
+			}
 		}
 		recs, ps, pe, stats, peak, err := s.agx.agxStreamOf(svc, cache, rp)
 		logrus.Infof("estimate: agentic pass %d: %d sends, cache peak %d tokens, %d streams evicted, engine cache replayed %v", iter, len(recs), cache.peak, cache.evictions, rp != nil)
@@ -511,6 +564,14 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 			if r.profile && r.doneUs >= 0 && r.doneUs <= pe {
 				m = append(m, r)
 			}
+		}
+		if (len(m) == 0 || pe <= ps) && fast.ttft != nil {
+			// A law so slow that no request completes in the window is the slow side of a swing: it and
+			// the fastest-side law bracket the fixed point, which the passes bisect from here.
+			slow, bracketing = agxLaw{ttftOf, tpot}, true
+			ttftOf, tpot = fast.mean(slow)
+			logrus.Infof("estimate: agentic pass %d: no measured request, the law bisected", iter)
+			continue
 		}
 		if len(m) == 0 || pe <= ps {
 			return "an agentic replay with no measured request"
@@ -542,13 +603,57 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 		for i, b := range lawOf.buckets {
 			xs[i], ys[i] = math.Max(b.prompt-b.cached, 1), a.byLength[i]
 		}
-		ttftOf = func(newTok float64) float64 { return interpolate(xs, ys, newTok) }
-		tpot = a.res.TPOTMean
+		next := func(newTok float64) float64 { return interpolate(xs, ys, newTok) }
+		// Near saturation the stream and the law chase each other: a slow law sends few requests, whose
+		// law is fast, which sends many. A law is on the fast side of the fixed point when the law its
+		// stream implies is slower, else on the slow side. Once the measured requests swing both ways by
+		// more than half, the latest law of each side brackets the fixed point and each later pass is
+		// priced on their geometric mean (a bisection in the law's logarithm); a loop that does not swing
+		// takes each new law as it is.
+		cur := agxLaw{ttftOf, tpot}
+		if cur.towards(agxLaw{next, a.res.TPOTMean}, xs) > 0 {
+			fast = cur
+		} else {
+			slow = cur
+		}
+		hist = append(hist, float64(measured))
+		if n := len(hist); n >= 3 && (hist[n-1]-hist[n-2])*(hist[n-2]-hist[n-3]) < 0 &&
+			math.Abs(math.Log(hist[n-1]/hist[n-2])) > math.Log(1.5) {
+			bracketing = true
+		}
+		if bracketing && fast.ttft != nil && slow.ttft != nil {
+			ttftOf, tpot = fast.mean(slow)
+		} else {
+			ttftOf, tpot = next, a.res.TPOTMean
+		}
 		logrus.Infof("estimate: agentic pass %d: %d measured, hit share %.4f, TPOT %.2f ms", iter, measured, lawOf.hit, 1000*a.res.TPOTMean)
-		if prev > 0 && math.Abs(float64(measured)/prev-1) < 0.01 {
+		settled := prev > 0 && math.Abs(float64(measured)/prev-1) < 0.01 && (!replaying || math.Abs(lawOf.hit-prevHit) < 0.01)
+		prev, prevHit = float64(measured), lawOf.hit
+		if rp != nil {
+			replayed++
+		}
+		engineCache := rp != nil || replaying
+		if !replaying && (settled || iter >= agxSessionPasses-1) {
+			if _, ok, _ := agxEngineReplay(drv.Engine(), rend); ok {
+				// The session model has settled: the engine's cache takes over.
+				replaying, hist, bracketing, sessionHit = true, nil, false, lawOf.hit
+				fast, slow = agxLaw{}, agxLaw{}
+				settledA, settledW, settledLaw, settledWin, settledMeasured = a, w, lawOf, win, measured
+				continue
+			}
+		}
+		// One pass on the engine's cache is enough when its hit share is within a point of the session
+		// model's and its measured requests within two percent: the engine's cache confirms the session
+		// model's, and the settled pass's answer stands. A larger shift moves the law, and the passes go
+		// on until they settle.
+		// The settled pass's answer stands, its stream unmoved by the engine's hits.
+		if replayed == 1 && math.Abs(lawOf.hit-sessionHit) < 0.01 && math.Abs(float64(measured)/float64(settledMeasured)-1) < 0.02 {
+			a, w, lawOf, win, measured = settledA, settledW, settledLaw, settledWin, settledMeasured
 			break
 		}
-		prev = float64(measured)
+		if (settled && (!engineCache || replayed >= 1)) || replayed >= agxReplayPasses {
+			break
+		}
 	}
 	// The window is the driver's (aiperf's profiling phase), not the open loop's span and drain.
 	a.res.Duration = win
