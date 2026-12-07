@@ -629,7 +629,7 @@ func (k *Kernel) resolveContextParallel(in Inputs) error {
 // of an attention whose projection cannot replicate a head across ranks
 // (model.Node.KVHeadsNotReplicated): the engine asserts n_kv % tp == 0 when it builds the
 // layer, as Muse Spark's fused [Q, K, V, O-gate] projection does ("KV-head padding is not
-// supported", vllm/models/muse_spark/common/layers.py:368-371@0f6b2619). The drafter's layers
+// supported", vllm/models/muse_spark/common/layers.py:369-372@3b3ffc97). The drafter's layers
 // are checked too: they are built at the same width.
 func refuseUnsplittableKVHeads(g *model.Graph, tp int) error {
 	if tp <= 1 {
@@ -1301,8 +1301,8 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 		k.layerKV[i].perToken = per
 		if ringed(l) {
 			// A sliding-window layer's cache is a ring of its window, bounded per sequence
-			// (ringBytes), not one that grows with context (SlidingWindowSpec,
-			// vllm/v1/kv_cache_interface.py:840-907@v0.32.0).
+			// (ringBytes), not one that grows with context (SlidingWindowManager.max_admission_blocks,
+			// vllm/v1/core/single_type_kv_cache_manager.py:1102-1128@3b3ffc97).
 			k.layerKV[i].window = l.AttnWindow
 			continue
 		}
@@ -2014,7 +2014,7 @@ func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router 
 	case (f.DType == model.DTypeMXFP4 || f.DType == model.DTypeNVFP4) && chip.NVFP4Peak <= 0:
 		if grouped {
 			// NVFP4 on Hopper is Marlin W4A16 too ("MuseSpark NVFP4: Marlin W4A16 GEMMs",
-			// vllm/models/muse_spark/nvidia/muse_moe_runner.py:540-551@0f6b2619), with
+			// vllm/models/muse_spark/nvidia/muse_moe_runner.py:578-589@3b3ffc97), with
 			// 16-element FP8 scales where MXFP4 has 32-element E8M0 ones; its own grouped
 			// ramp is read where the registry carries one, the MXFP4 one otherwise.
 			if f.DType == model.DTypeNVFP4 {
@@ -2051,7 +2051,7 @@ func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router 
 // Block-FP8 routed experts on SM90 run the grouped kernel the engine's MoE backend selects, not
 // the dense FP8 linear the fp8 ramp measures: vLLM v0.33.0 runs Triton's fused experts at
 // expert-parallel width 1 and FlashInfer's CUTLASS experts above it unless moe_backend says
-// otherwise (fused_moe/oracle/fp8.py:90-141@0fda86a3). Each has its own measured ramp and floor
+// otherwise (fused_moe/oracle/fp8.py:85-136@3b3ffc97). Each has its own measured ramp and floor
 // (gemm_*_fp8_grouped_<backend>, scripts/fit_hopper_fp8_grouped_ramp.py), read where the
 // registry carries one; the fp8 ramp otherwise, which is recorded.
 func expertsFit(f price.Format, chip hardware.Chip, hopper bool, experts string) (fitSpec, bool) {
@@ -2378,8 +2378,8 @@ func (k *Kernel) eplbRedundantBytes(layers []price.PlannedLayer) float64 {
 // the batched-token bound -- NVIDIA's live-buffer multiple of one bf16 activation row per
 // token, floored (see liftMemory) -- and, on a rank that samples, the dummy sampler's, which
 // runs after the forward has released its activations (samplerPeakBytes). Under pipeline
-// parallelism only the last stage samples (vllm/v1/worker/gpu/model_runner.py:1010-1015@
-// v0.32.0).
+// parallelism only the last stage samples (vllm/v1/worker/gpu/model_runner.py:1119-1124@
+// 3b3ffc97).
 //
 // The 2 is the ACTIVATION width, which is the model's compute dtype and does not follow the
 // served weight format: vLLM's fp8 and fp4 linears quantize their input transiently and

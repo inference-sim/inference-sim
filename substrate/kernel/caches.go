@@ -38,8 +38,8 @@ type layerKV struct {
 	stated   bool
 	perToken float64
 	// window is a sliding-window primary's window where its cache is inferred: the cache is
-	// a ring of that many tokens, not one that grows with context (SlidingWindowSpec,
-	// vllm/v1/kv_cache_interface.py:840-907@v0.32.0), so perToken prices its read and its
+	// a ring of that many tokens, not one that grows with context (SlidingWindowManager.max_admission_blocks,
+	// vllm/v1/core/single_type_kv_cache_manager.py:1102-1128@3b3ffc97), so perToken prices its read and its
 	// ring's pages, and it adds nothing to the growing per-token figure (ringBytes).
 	window int
 	// inferred is the primary's inferred width whether or not it states its caches: the
@@ -52,8 +52,8 @@ type layerKV struct {
 // cache. A sparse or compressed layer's window bounds its read, not its cache, so only the
 // swa kind is a ring; and a sliding-window layer that owns an indexer's cache is a sparse
 // attention whose main cache the engine registers as full attention -- MiniMax-M3's
-// (get_kv_cache_spec returns FullAttentionSpec, vllm/models/minimax_m3/nvidia/model.py:
-// 562-571@v0.32.0), the rule blis-vllm's KV layer mapping applies too.
+// (get_kv_cache_config returns FullAttentionManager's layer config, vllm/models/minimax_m3/nvidia/model.py:
+// 1045-1055@3b3ffc97), the rule blis-vllm's KV layer mapping applies too.
 func ringed(l price.PlannedLayer) bool {
 	if l.AttnKind != model.AttentionSWA || l.AttnWindow <= 0 {
 		return false

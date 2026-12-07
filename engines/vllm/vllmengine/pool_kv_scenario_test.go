@@ -8,8 +8,8 @@ import (
 )
 
 // A prefill pool runs NIXL beside a CPU tier (the deployment's MultiConnector) while the decode pool
-// runs NIXL alone: each pool is a server with its own --kv-transfer-config (vllm/engine/arg_utils.py:789,
-// 1881 at v0.33.0). The decode pool gets no CPU tier, and its connector is the pool's own.
+// runs NIXL alone: each pool is a server with its own --kv-transfer-config (vllm/engine/arg_utils.py:787,
+// 1935@3b3ffc97). The decode pool gets no CPU tier, and its connector is the pool's own.
 func TestAPrefillPoolOffloadsWhileTheDecodePoolRunsNixlAlone(t *testing.T) {
 	Register()
 	r := roots(t, "muse-h100-roce-1p1d-prefill-offload.yaml")

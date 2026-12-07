@@ -21,7 +21,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
-// eosToken is tests/v1/core/utils.py:49@4ba787ec, which the GPU mock samples last.
+// eosToken is tests/v1/core/utils.py:54@3b3ffc97, which the GPU mock samples last.
 const eosToken = 50256
 
 // pageSize is the page size the CPU chunk size is rounded up to (oracle/run_offloading.py).

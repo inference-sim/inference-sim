@@ -19,7 +19,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
-// eosToken is tests/v1/core/utils.py:49@4ba787ec, which the GPU mock samples last.
+// eosToken is tests/v1/core/utils.py:54@3b3ffc97, which the GPU mock samples last.
 const eosToken = 50256
 
 // pageSize is the page size the CPU chunk size is rounded up to: the scenarios state a KV page
@@ -515,9 +515,9 @@ type admissionRecord struct {
 
 // admissionOf is what a schedule's admissions count, as the oracle records it (run_offloading.py
 // prefill_stats and admission_stats): each non-preempted request that took a prefix lookup has
-// PrefillStats [prompt, local, external] (scheduler.py:1251-1257@4ba787ec), counts one prefix-cache
-// query of its prompt and hit of its local part (:1508-1511), and, with a connector, one connector
-// query of the prompt past the local hit and hit of the external tokens split by tier (:1476-1503).
+// PrefillStats [prompt, local, external] (scheduler.py:1336-1342@3b3ffc97), counts one prefix-cache
+// query of its prompt and hit of its local part (:1637-1640), and, with a connector, one connector
+// query of the prompt past the local hit and hit of the external tokens split by tier (:1605-1632).
 func admissionOf(s *sched.Scheduler, conn *Scheduler, out sched.Output) (map[string][]int, *admissionRecord) {
 	prefill := map[string][]int{}
 	adm := &admissionRecord{}

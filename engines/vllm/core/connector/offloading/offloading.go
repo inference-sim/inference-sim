@@ -7,7 +7,7 @@
 // reachable_block_mask the store path calls).
 
 // Package offloading is the scheduler side of vLLM's OffloadingConnector
-// (vllm/distributed/kv_transfer/kv_connector/v1/offloading_connector.py:53@4ba787ec) over the CPU
+// (vllm/distributed/kv_transfer/kv_connector/v1/offloading_connector.py:56@3b3ffc97) over the CPU
 // tier: OffloadingConnectorScheduler (offloading/scheduler.py:563-2101) with
 // CPUOffloadingManager and its LRU policy (vllm/v1/kv_offload/cpu/manager.py:47,
 // cpu/policies/lru.py:16). It decides which prompt chunks a request finds offloaded (a hit
@@ -69,7 +69,7 @@ type Config struct {
 	// KVGroups is the engine's KV cache group id of each offloaded group, so Groups[i] is group
 	// KVGroups[i] of the blocks the scheduler passes. vLLM offloads only the prefix-cacheable groups
 	// (get_offloading_group_ids, vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:38-45
-	// at v0.33.0), so a model with a ring or a bounded-replay window (DeepSeek V4.1) offloads some of
+	// @3b3ffc97), so a model with a ring or a bounded-replay window (DeepSeek V4.1) offloads some of
 	// its groups. nil is every group, in order.
 	KVGroups []int
 	// BlocksPerChunk is blocks_per_chunk (offloading/config.py:98-134); 0 means 1.
@@ -96,7 +96,7 @@ type Config struct {
 	// value beside a sliding-window group, whose store mask it changes (reachable_block_mask).
 	RetentionInterval *int
 	// Manager builds the OffloadingManager over the CPU tier: TieringOffloadingSpec's
-	// TieringOffloadingManager with its secondary tiers (vllm/v1/kv_offload/tiering/spec.py@4ba787ec).
+	// TieringOffloadingManager with its secondary tiers (vllm/v1/kv_offload/tiering/spec.py@3b3ffc97).
 	// nil is the CPU tier alone (CPUOffloadingSpec, or TieringOffloadingSpec with no secondary tier).
 	Manager func(cpu *CPUPrimary) (Manager, error)
 }
@@ -219,7 +219,7 @@ type loadRange struct {
 	key    Key
 }
 
-// LookupResult is LookupResult (vllm/v1/kv_offload/base.py:155-161@0fda86a3).
+// LookupResult is LookupResult (vllm/v1/kv_offload/base.py:168-174@3b3ffc97).
 type LookupResult int
 
 const (
@@ -232,7 +232,7 @@ const (
 	Retry
 )
 
-// Policy is OffloadPolicy (base.py:174-181@0fda86a3).
+// Policy is OffloadPolicy (base.py:187-194@3b3ffc97).
 type Policy int
 
 const (
@@ -242,7 +242,7 @@ const (
 	RequestLevel
 )
 
-// ScheduleEnd is ScheduleEndContext (base.py:188-194@0fda86a3): the requests a step scheduled
+// ScheduleEnd is ScheduleEndContext (base.py:201-207@3b3ffc97): the requests a step scheduled
 // for the first time, and those it preempted.
 type ScheduleEnd struct {
 	NewReqIDs, PreemptedReqIDs []string
@@ -258,7 +258,7 @@ type Manager interface {
 	OnNewRequest(a *Access) Policy
 	Lookup(k Key, a *Access) LookupResult
 	// LoadSource is get_load_source, asked only of a key whose lookup was a hit: the
-	// CacheHitSource member's name (vllm/v1/metrics/cache_hit_source.py@4ba787ec), as HOST, of the
+	// CacheHitSource member's name (vllm/v1/metrics/cache_hit_source.py@3b3ffc97), as HOST, of the
 	// tier it came from.
 	LoadSource(k Key, a *Access) string
 	PrepareLoad(keys []Key, a *Access) []int
@@ -464,7 +464,7 @@ func Check(o Options) error {
 	case o.SpecName != "" && o.SpecName != "CPUOffloadingSpec" && o.SpecName != "TieringOffloadingSpec":
 		return fmt.Errorf("offloading: spec_name %q is not modelled; CPUOffloadingSpec and TieringOffloadingSpec are (%s)", o.SpecName, Issue)
 	case o.SecondaryTiers > 0 && !o.Manager:
-		// The secondary tiers' lookups, stores and promotions (tiering/manager.py@4ba787ec) run in
+		// The secondary tiers' lookups, stores and promotions (tiering/manager.py@3b3ffc97) run in
 		// the TieringOffloadingManager the caller supplies (Config.Manager), which builds or
 		// refuses each tier by its type. Without one only the CPU primary tier is modelled
 		// (https://github.com/inference-sim/inference-sim/issues/2621).
@@ -509,7 +509,7 @@ func (s *Scheduler) ReadsBoundaryStates() bool {
 // LoadedGroups implements sched.GroupLoader: the offloading connector states no
 // get_loaded_kv_cache_group_ids of its own, so its load restores the prefix-cacheable groups
 // (KVConnectorBase_V1.get_loaded_kv_cache_group_ids, vllm/distributed/kv_transfer/kv_connector/v1/
-// base.py:505-515@4ba787ec), which are the groups it offloads: a bounded-replay window is never one.
+// base.py:597-607@3b3ffc97), which are the groups it offloads: a bounded-replay window is never one.
 func (s *Scheduler) LoadedGroups(_ *sched.Request, all []int) []int {
 	if s.cfg.KVGroups == nil {
 		return all
@@ -617,7 +617,7 @@ func (s *Scheduler) MatchedTokensOrDefer(r *sched.Request, local int) (int, bool
 	return n, n > 0, false
 }
 
-// prefixLookup is _maximal_prefix_lookup (scheduler.py:435-465@0fda86a3): the leading run of
+// prefixLookup is _maximal_prefix_lookup (scheduler.py:549-579@3b3ffc97): the leading run of
 // hits; deferred if one is still being stored (HIT_PENDING) or the manager has not resolved one
 // (RETRY). A RETRY is not a hit, and the scan goes on past it, so the manager is asked about
 // every key up to the first miss and can start each one's lookup.
@@ -639,7 +639,7 @@ func (s *Scheduler) prefixLookup(keys []Key, a *Access) (int, bool) {
 	return n, deferred
 }
 
-// windowLookup is _sliding_window_lookup (scheduler.py:467-509@0fda86a3): scanning from the
+// windowLookup is _sliding_window_lookup (scheduler.py:581-623@3b3ffc97): scanning from the
 // end, the end index of the last run of window consecutive hits, the first run allowed a larger
 // window; deferred when a pending chunk is in the run found, or when the manager answered RETRY
 // for any key scanned. A RETRY breaks the run as a miss does, and the scan goes on past it.
@@ -759,7 +759,7 @@ func (s *Scheduler) scanComplete(st *reqState) (hit int, deferred bool, faBounda
 		maxHit--
 	}
 	if len(s.swa) > 0 && s.mambaAlign > 0 {
-		// Constrain the hit window to the Mamba chunk (scheduler.py:937-941@v0.34.0).
+		// Constrain the hit window to the Mamba chunk (scheduler.py:658-662@3b3ffc97).
 		maxHit -= maxHit % s.mambaAlign
 	}
 	hitTokens := 0
@@ -1354,7 +1354,7 @@ func (s *Scheduler) HasPendingPushWork() bool { return len(s.jobs) > 0 || s.mana
 
 // Completion is one job's count in OffloadingWorkerMetadata.completed_jobs: how many workers
 // reported it (offloading/common.py:76-104, merged across workers as KVOutputAggregator merges
-// them, vllm/distributed/kv_transfer/kv_connector/utils.py:144-150@5df63a72).
+// them, vllm/distributed/kv_transfer/kv_connector/utils.py:226-232@3b3ffc97).
 type Completion struct {
 	Job, Workers int
 }
@@ -1490,7 +1490,7 @@ func (s *Scheduler) ExternalHitSources(r *sched.Request, external int) map[strin
 // unspecifiedSource is CacheHitSource.EXTERNAL_UNSPECIFIED.
 const unspecifiedSource = "EXTERNAL_UNSPECIFIED"
 
-// sourceRank is a CacheHitSource's order (vllm/v1/metrics/cache_hit_source.py:10-32@4ba787ec),
+// sourceRank is a CacheHitSource's order (vllm/v1/metrics/cache_hit_source.py:10-32@3b3ffc97),
 // by member name, accelerator first; outermost is the highest. A source the enum does not name
 // ranks with EXTERNAL_UNSPECIFIED.
 func sourceRank(src string) int {

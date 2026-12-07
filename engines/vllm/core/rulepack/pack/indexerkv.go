@@ -14,34 +14,34 @@ type DSAIndexerKVDTypes struct {
 	// Architectures are those that build the indexer's key cache through dsa_indexer_uses_fp4.
 	Architectures map[string]bool
 	// Literal is AttentionConfig.indexer_kv_dtype's type, IndexerKVDType, in order
-	// (vllm/config/attention.py:16@0fda86a3): a value outside it is refused when the
+	// (vllm/config/attention.py:13@3b3ffc97): a value outside it is refused when the
 	// configuration is built, for every model.
 	Literal []string
-	// Accepted is DSA_INDEXER_KV_DTYPES, in order (vllm/v1/attention/backends/mla/indexer.py:22@0fda86a3).
+	// Accepted is DSA_INDEXER_KV_DTYPES, in order (vllm/v1/attention/backends/mla/indexer.py:63@3b3ffc97).
 	Accepted []string
 	// Default is the dtype "auto" resolves to, the default dsa_indexer_uses_fp4 passes to
-	// resolve_indexer_kv_dtype (:69).
+	// resolve_indexer_kv_dtype (:68).
 	Default string
 	// FP4 is the member that needs a Blackwell datacenter GPU, and FP4Family that GPU's
-	// compute-capability major: is_device_capability_family(100) is major 10 (:94-98).
+	// compute-capability major: is_device_capability_family(100) is major 10 (:103-108).
 	FP4       string
 	FP4Family int
 }
 
 // MXFP4BlockSize is the values one UE8M0 scale byte covers in MXFP4
-// (vllm/models/deepseek_v4/common/ops/fused_indexer_q.py:20@0fda86a3).
+// (vllm/models/deepseek_v4/common/ops/fused_indexer_q.py:20@3b3ffc97).
 const MXFP4BlockSize = 32
 
 // IndexerQuantBlockSize is the values one fp32 scale covers in the FP8 indexer cache, 128 in
-// DeepseekV4Indexer (vllm/models/deepseek_v4/attention.py:967@0fda86a3) and in V4.1's
-// _indexer_k_cache_head_dim (vllm/models/deepseek_v41/attention.py:193@0fda86a3).
+// DeepseekV4Indexer (vllm/models/deepseek_v4/attention.py:971@3b3ffc97) and in V4.1's
+// _indexer_k_cache_head_dim (vllm/models/deepseek_v41/attention.py:193@3b3ffc97).
 const IndexerQuantBlockSize = 128
 
 // IndexerRecordBytes is the bytes of one key of the DeepSeek indexer's cache for the dtype that
 // runs (a result of ResolveIndexerKVDType): head_dim fp8 values and head_dim/128 fp32 scales
 // (132 for head_dim 128), or for mxfp4 two values to the byte and one scale byte per 32 values
-// (68). V4 states it inline (deepseek_v4/attention.py:980-989@0fda86a3) and V4.1 in
-// _indexer_k_cache_head_dim (deepseek_v41/attention.py:185-193@0fda86a3), by the same formulas.
+// (68). V4 states it inline (deepseek_v4/attention.py:984-993@3b3ffc97) and V4.1 in
+// _indexer_k_cache_head_dim (deepseek_v41/attention.py:185-193@3b3ffc97), by the same formulas.
 func IndexerRecordBytes(resolved string, headDim int) int {
 	if resolved == "mxfp4" {
 		return headDim/2 + headDim/MXFP4BlockSize

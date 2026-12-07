@@ -238,7 +238,7 @@ func TestADrafterPassIsReadFromTheRankItBelongsTo(t *testing.T) {
 }
 
 // SUB-11: DraftShape.Skip changes a price. The engine decides that a step's drafter proposes
-// nothing (vLLM v0.33.0's skip_drafts); BatchOf carries that to the kernel, which prices the step
+// nothing (vLLM's skip_drafts at 3b3ffc97); BatchOf carries that to the kernel, which prices the step
 // without the passes that propose, so the same requests cost less skipped than proposing.
 func TestAStepShapeThatSkipsItsDraftsIsPricedSkipped(t *testing.T) {
 	k := specKernel(t)

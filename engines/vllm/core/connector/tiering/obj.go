@@ -8,7 +8,7 @@ package tiering
 import "fmt"
 
 // Bucket is the object store an obj tier's store_config names (bucket and endpoint_override,
-// obj/config.py:42-49@0fda86a3). Two instances whose obj tiers name the same bucket share one
+// obj/config.py:42-49@3b3ffc97). Two instances whose obj tiers name the same bucket share one
 // Bucket, which is how vLLM shares KV between them through an object store. An object exists once
 // a WRITE that put it has finished.
 //

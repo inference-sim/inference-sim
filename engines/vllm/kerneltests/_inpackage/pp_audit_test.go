@@ -104,7 +104,7 @@ func TestPPCapacityIsTheSmallestStagesPool(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s pp %d tp %d: %v", c.fix, c.pp, c.tp, err)
 		}
-		// Each worker's budget is the deployment's share of its GPU (gpu_worker.py:535-540@v0.32.0).
+		// Each worker's budget is the deployment's share of its GPU (vllm/v1/worker/gpu_worker.py:574-579@3b3ffc97).
 		util := k.low.MemoryFraction
 		if util <= 0 {
 			t.Fatalf("%s pp %d tp %d: the kernel was given gpu_memory_utilization %v; fixtureInputs resolves an unstated one", c.fix, c.pp, c.tp, util)
@@ -459,7 +459,7 @@ func TestMusePoolerShardsAtDecodeOnBlackwell(t *testing.T) {
 
 // B2 at the deployment's utilization: the kernel picks the binding stage at the engine block's
 // gpu_memory_utilization, the share each worker requests (requested_memory,
-// vllm/v1/worker/gpu_worker.py:535-540@v0.32.0). MiniMax-M2.5 at pp 3 x tp 2 has a last stage
+// vllm/v1/worker/gpu_worker.py:574-579@3b3ffc97). MiniMax-M2.5 at pp 3 x tp 2 has a last stage
 // that holds the head and an embedding-holding first one; across utilizations the binding
 // stage is the smallest of the pools recomputed at that utilization, and the kernel's
 // recorded fallback appears only where the block states none.

@@ -17,7 +17,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
-// eosToken is tests/v1/core/utils.py:49@4ba787ec, which the GPU mock samples last.
+// eosToken is tests/v1/core/utils.py:54@3b3ffc97, which the GPU mock samples last.
 const eosToken = 50256
 
 type scenario struct {
@@ -126,7 +126,7 @@ func histogramBounds(t *testing.T, maxModelLen int) []Bucketed {
 		out = append(out, Bucketed{Family: name, Bounds: b[name]})
 	}
 	// request_tokens: a 1-2-5 series capped at max_model_len (vllm/v1/metrics/buckets.py:172-203,
-	// 223-228@4ba787ec).
+	// 223-228@3b3ffc97).
 	tokens := build125(maxModelLen)
 	for _, name := range []string{"vllm:request_prompt_tokens", "vllm:request_generation_tokens",
 		"vllm:request_max_num_generation_tokens", "vllm:request_params_max_tokens",
@@ -204,7 +204,7 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 				Prompt: r.Prompt, MaxTokens: mt, EOS: eosToken}
 			if r.LoRA != "" {
 				// Adapter ids number from 1 in name order, as the oracle numbers them, and the block
-				// key carries the adapter's name and path (kv_cache_utils.py:578-595@5df63a72).
+				// key carries the adapter's name and path (kv_cache_utils.py:630-647@3b3ffc97).
 				req.LoRA = adapterID(sc, r.LoRA)
 				req.LoRAName = r.LoRA
 				req.Keys.Extra = []kv.ExtraKey{{"lora", r.LoRA, "/adapters/" + r.LoRA}}

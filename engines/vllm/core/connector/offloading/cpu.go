@@ -14,7 +14,7 @@ import (
 )
 
 // Key is an OffloadKey: a block hash with its KV cache group index appended as 4 big-endian
-// bytes (make_offload_key, vllm/v1/kv_offload/base.py:39-41@0fda86a3), as a string.
+// bytes (make_offload_key, vllm/v1/kv_offload/base.py:39-41@3b3ffc97), as a string.
 type Key string
 
 func makeKey(hash []byte, group int) Key {
@@ -79,7 +79,7 @@ func ChunkBytes(workerBytesPerBlock int64, worldSize, blocksPerChunk int, pageSi
 }
 
 // OffloadGroup is one KV cache group as the CPU tier's info reads it (OffloadingGroupConfig,
-// vllm/v1/kv_offload/config.py:11-21@0fda86a3): its tokens a block and, for a sliding-window group,
+// vllm/v1/kv_offload/config.py:56-66@3b3ffc97): its tokens a block and, for a sliding-window group,
 // the chunks a request keeps (nil for a full-attention group).
 type OffloadGroup struct {
 	TokensPerBlock int  `json:"tokens_per_block"`
@@ -87,7 +87,7 @@ type OffloadGroup struct {
 }
 
 // ConfigInfo is CPUOffloadingManager.config_info's one series (vllm/v1/kv_offload/cpu/common.py:34-72
-// and cpu/manager.py:508-511@0fda86a3): the vllm:kv_offload_config_info labels, the tier's chunks,
+// and cpu/manager.py:660-663@3b3ffc97): the vllm:kv_offload_config_info labels, the tier's chunks,
 // blocks a chunk, bytes, and the tokens it holds for requests of maxModelLen tokens ("None" when
 // maxModelLen is not known). A tiering manager adds its tier label (tiering/manager.py:1366-1383),
 // which core/connector/tiering answers.
@@ -204,7 +204,7 @@ type reqAccess struct {
 	lruRank, lruGeneration int
 }
 
-// positionOf is ReqContext.get_offload_key_position (vllm/v1/kv_offload/base.py@4ba787ec).
+// positionOf is ReqContext.get_offload_key_position (vllm/v1/kv_offload/base.py@3b3ffc97).
 func (a *reqAccess) positionOf(k Key) (int, bool) {
 	if a == nil {
 		return 0, false
@@ -236,9 +236,9 @@ func (m *cpuManager) allocate(n int) []*chunk {
 	return out
 }
 
-// record is _record_request_cache_access (vllm/v1/kv_offload/cpu/manager.py:175-201@0fda86a3)
+// record is _record_request_cache_access (vllm/v1/kv_offload/cpu/manager.py:194-217@3b3ffc97)
 // for the keys' order. It returns the keys the request observes for the first time, which the
-// manager reports to the policy (on_request_access, :194-195).
+// manager reports to the policy (on_request_access, :211-212).
 func (a *reqAccess) record(keys []Key) []Key {
 	var fresh []Key
 	for _, k := range keys {
@@ -438,7 +438,7 @@ func sortByPosition(keys []Key, positions map[Key]int) {
 	}
 }
 
-// rank is an LRU recency rank (lru.py:16, _HeapEntry@0fda86a3): a request's keys share its
+// rank is an LRU recency rank (lru.py:18-19, _Rank and _IndexEntry@3b3ffc97): a request's keys share its
 // provisional rank, ordered by minus their token position so its tails precede its heads; every
 // other rank is (n, 0). Ranks order lexicographically.
 type rank struct{ major, minor int }
@@ -449,7 +449,7 @@ func (r rank) less(o rank) bool {
 
 // lruPolicy is LRUCachePolicy (vllm/v1/kv_offload/cpu/policies/lru.py:26-230@4ba787ec): every
 // chunk has a recency rank, assigned on insert and on a request's access; eviction takes the
-// evictable chunks of lowest rank. At v0.33.0 an active request's keys share one provisional
+// evictable chunks of lowest rank. In vLLM an active request's keys share one provisional
 // rank across store batches, so a running request's prefix is not evicted between its batches;
 // finalization commits its recency. vLLM keeps the evictable chunks in a lazy-invalidating
 // min-heap of (rank, key) entries (lru.py:16, 70-102): a recency change pushes a new entry and

@@ -149,7 +149,7 @@ func newWorker() *worker {
 		delay: func(string, bool) int { return 0 }}
 }
 
-// A RETRY defers the request (_maximal_prefix_lookup, scheduler.py:797-800@4ba787ec), and the
+// A RETRY defers the request (_maximal_prefix_lookup, scheduler.py:573-576@3b3ffc97), and the
 // scan goes on to the first miss so the manager can start every key's lookup. Once the manager
 // resolves the key, the request loads the whole offloaded prefix.
 func TestARetryDefersTheRequestAndTheScanGoesOnToTheFirstMiss(t *testing.T) {
@@ -186,7 +186,7 @@ func TestARetryOnTheFirstKeyDefersRatherThanMisses(t *testing.T) {
 }
 
 // In a sliding window a RETRY breaks the run as a miss does, and defers the request whichever
-// run is found (_sliding_window_lookup, scheduler.py:830-847@4ba787ec).
+// run is found (_sliding_window_lookup, scheduler.py:606-623@3b3ffc97).
 func TestARetryInASlidingWindowBreaksTheRunAndDefers(t *testing.T) {
 	_, conn, m := protoSetup(t, 0)
 	a := newAccess("w")

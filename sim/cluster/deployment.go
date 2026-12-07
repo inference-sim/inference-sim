@@ -131,7 +131,7 @@ type DeploymentConfig struct {
 	PDPrefillKVHold bool
 	// PDPrefillSamplesFirstToken gives a P/D prefill sub-request the request's first output token
 	// and max_tokens 1, as the P/D proxy sends the prefill leg (vLLM's toy_proxy_server.py:167-169;
-	// llm-d's CapSingleToken), for an engine that samples it (the vLLM engine's v0.33.0 engine). The
+	// llm-d's CapSingleToken), for an engine that samples it (the vLLM engine). The
 	// compatibility engines model the leg without output.
 	PDPrefillSamplesFirstToken bool
 	// PDPush makes a P/D pair run as SGLang's disaggregation does (pd_push.go): the pools' engines

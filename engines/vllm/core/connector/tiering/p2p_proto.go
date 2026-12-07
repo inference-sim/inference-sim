@@ -7,7 +7,7 @@ package tiering
 
 import "sort"
 
-// The p2p session protocol's message types (protocol.py:133-335@4ba787ec).
+// The p2p session protocol's message types (protocol.py:133-335@3b3ffc97).
 const (
 	p2pConnect      = "connect"
 	p2pConnectAck   = "connect_ack"

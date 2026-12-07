@@ -86,7 +86,7 @@ func TestNewRefusesTheContextParallelLayoutsTheEngineRefuses(t *testing.T) {
 		pool.Parallel.TP, pool.Parallel.PCP, pool.Parallel.DCP = tp, pcp, dcp
 		pool.Nodes, in.Scenario.Cluster.Nodes = nodes, nodes
 		if pcp > 1 {
-			// The model's a2a default is refused beside PCP (pcp_manager.py:211-216@0fda86a35419): state ag_rs.
+			// The model's a2a default is refused beside PCP (pcp_manager.py:217-222@3b3ffc97): state ag_rs.
 			editPoolEngine(t, pool, func(e *engineconfig.Engine) { e.DCPCommBackend = "ag_rs" })
 		}
 		if nodes > 1 {

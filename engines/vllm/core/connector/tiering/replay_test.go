@@ -239,7 +239,7 @@ func namespace(t traceTier) tiering.Namespace {
 		n.Groups = append(n.Groups, tiering.KVGroupName{TokensPerBlock: int(gm["tokens_per_block"].(float64)), LayerNames: names})
 	}
 	// The recorded fields state the layout: parallel_agnostic is written only when False, and
-	// replicated_layout only when True (file_mapper.py:63-68@4ba787ec).
+	// replicated_layout only when True (file_mapper.py:63-68@3b3ffc97).
 	_, notAgnostic := rc["parallel_agnostic"]
 	n.ParallelAgnostic = !notAgnostic
 	_, n.Replicated = rc["replicated_layout"]

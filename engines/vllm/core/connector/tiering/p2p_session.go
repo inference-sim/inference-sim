@@ -6,7 +6,7 @@ package tiering
 
 import "fmt"
 
-// p2pPeerFaultDrainS is _PEER_FAULT_DRAIN_S (session.py:69@0fda86a3): how long a data-plane fault
+// p2pPeerFaultDrainS is _PEER_FAULT_DRAIN_S (session.py:69@3b3ffc97): how long a data-plane fault
 // waits for in-flight WRITEs before it disconnects.
 const p2pPeerFaultDrainS = 10.0
 

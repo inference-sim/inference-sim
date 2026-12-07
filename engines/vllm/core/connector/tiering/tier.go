@@ -5,7 +5,7 @@
 // TierFilter, ReqContext, ScheduleEndContext, OffloadingEvent).
 
 // Package tiering is vLLM's offload tiering layer: TieringOffloadingManager
-// (vllm/v1/kv_offload/tiering/manager.py:277@0fda86a3), which puts a CPU primary tier in front of
+// (vllm/v1/kv_offload/tiering/manager.py:419@3b3ffc97), which puts a CPU primary tier in front of
 // zero or more secondary tiers, and the secondary tiers it composes (SecondaryTierManager,
 // tiering/base.py:145). A chunk stored to the primary tier is cascaded to every secondary tier; a
 // chunk a secondary tier holds is promoted into the primary tier before the GPU can load it.
@@ -23,7 +23,7 @@ import (
 )
 
 // Key is an OffloadKey: a block hash with its KV cache group index as 4 big-endian bytes
-// (make_offload_key, vllm/v1/kv_offload/base.py:39-41@0fda86a3).
+// (make_offload_key, vllm/v1/kv_offload/base.py:39-41@3b3ffc97).
 type Key string
 
 // MakeKey is make_offload_key.
@@ -83,7 +83,7 @@ const (
 	LocalityRemote Locality = "REMOTE"
 )
 
-// ParseLocality is Locality(value) for a tier's "locality" key (fs/manager.py:140@4ba787ec). An
+// ParseLocality is Locality(value) for a tier's "locality" key (fs/manager.py:125@3b3ffc97). An
 // Enum is looked up by its exact value, so only "LOCAL" and "REMOTE" are accepted (base.py:55-59).
 func ParseLocality(s string) (Locality, error) {
 	switch Locality(s) {
@@ -128,10 +128,10 @@ func (f Filter) allows(med Medium, loc Locality) bool {
 }
 
 // KVLoadTiersKey is the kv_transfer_params key that carries a request's load-tier filter
-// (KV_LOAD_TIERS_KEY, offloading/scheduler.py:73@0fda86a3).
+// (KV_LOAD_TIERS_KEY, offloading/scheduler.py:81@3b3ffc97).
 const KVLoadTiersKey = "kv_load_tiers"
 
-// ParseTierFilter is _parse_tier_filter (offloading/scheduler.py:78-119@0fda86a3) on the JSON value of
+// ParseTierFilter is _parse_tier_filter (offloading/scheduler.py:86-127@3b3ffc97) on the JSON value of
 // kv_load_tiers: a list of {"medium", "locality"} matchers. A value that is not a list allows every
 // tier; an entry that is not an object, or names a medium or locality that is not one (matched
 // upper-cased), is skipped; a list with no entry left allows every tier unless it was empty, which

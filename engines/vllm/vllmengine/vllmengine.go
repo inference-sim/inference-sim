@@ -1,6 +1,6 @@
 // Original to blis-vllm.
 
-// Package vllmengine is how a simulator gets blis-vllm's vLLM v0.32.0 engine (core/vllm) without
+// Package vllmengine is how a simulator gets blis-vllm's vLLM engine (core/vllm) without
 // naming any of its packages: Register makes Kind "vllm" available in blis-schemas' engine
 // registry, built from nothing but an engine.Spec, and the simulator drives it through
 // engine.Engine.
@@ -99,7 +99,7 @@ type Input struct {
 	Data *load.Data
 }
 
-// New builds a v0.32.0 engine (and refuses other releases, as the registered factory does)
+// New builds the pinned release's engine (and refuses other releases, as the registered factory does)
 // from in, reading in.Data when set.
 func New(in Input) (engine.Engine, error) { return factoryFor(in.Data).New(in.Spec) }
 
@@ -314,7 +314,7 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 	}
 	if cpu <= 0 {
 		return nil, fmt.Errorf("offload states no %s tier: the OffloadingConnector's tier is host DRAM "+
-			"(cpu_bytes_to_use, required by vLLM, cpu/spec.py:101-105@4ba787ec)", cpuTier)
+			"(cpu_bytes_to_use, required by vLLM, cpu/spec.py:174-178@3b3ffc97)", cpuTier)
 	}
 	opts, err := engineconfig.DecodeConnectorOptions(o.ConnectorOptions)
 	if err != nil {
@@ -388,7 +388,7 @@ var objectStores = map[string]bool{"s3": true}
 // moves both ways (its offload_tier_<device>_* coefficients), as core/build refuses an unpriced
 // tier. The tier's bytes are the device's capacity, which neither tier bounds: neither evicts, and a
 // block file or object is present until something outside vLLM removes it
-// (vllm/v1/kv_offload/tiering/fs/manager.py:86-104, obj/manager.py@4ba787ec).
+// (vllm/v1/kv_offload/tiering/fs/manager.py:62-79, obj/manager.py@3b3ffc97).
 //
 // On a file system it is the fs tier. The deployment states no root_dir: the tier's files are under
 // one named by the device, and which engines share them is the simulator's (core/vllm.TierStorage).
@@ -423,7 +423,7 @@ func deviceTierOf(m *kernelmodel.Model, i int, t deployment.Tier) (map[string]an
 // pipeline rank 0's, not the binding stage's: the scheduler's KV cache config, which its
 // OffloadingConnector sizes the CPU tier from (worker_kv_bytes_per_block, offloading/config.py:
 // 137-147), is a copy of worker 0's (generate_scheduler_kv_cache_config, vllm/v1/core/
-// kv_cache_utils.py:1109; vllm/v1/engine/core.py:334@4ba787ec), whose KV tensor is the shared
+// kv_cache_utils.py:1109; vllm/v1/engine/core.py:368@3b3ffc97), whose KV tensor is the shared
 // block count times rank 0's own bytes a block (get_kv_cache_configs step 5, :2807-2818).
 func offloadBytesPerBlock(m *kernelmodel.Model) (int64, error) {
 	runs, err := m.KVLayers()
@@ -661,7 +661,7 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 	if p.model.HasRecurrentLayers() {
 		// A hybrid model's block size is vLLM's aligned one even over a stated size: the platform
 		// raises the attention block until its page covers the recurrent state's
-		// (update_block_size_for_backend, vllm/platforms/interface.py:759-800@4ba787ec), which
+		// (update_block_size_for_backend, vllm/platforms/interface.py:806-847@3b3ffc97), which
 		// resolved.BlockSize holds as the larger of that and the stated size.
 		deleteKey(&block, "block_size")
 	}
@@ -742,7 +742,7 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 	}
 	if runs, err := p.model.KVLayers(); err == nil && len(runs) > 0 {
 		// The model's attention layers by the KV cache spec vLLM builds for each, which the
-		// factory groups as get_kv_cache_groups does (vllm/v1/core/kv_cache_planning.py:1113@4ba787ec).
+		// factory groups as get_kv_cache_groups does (vllm/v1/core/kv_cache_planning.py:943@3b3ffc97).
 		setNodeIfAbsent(&block, "kv_layers", kvLayersNode(runs))
 	}
 	return block
@@ -992,7 +992,7 @@ const (
 // states pd_transfer.connector: MultiConnector and an offload block: a NIXL child in the pool's
 // kv_role, then the OffloadingConnector as kv_both. The schema does not state the children or their
 // order (the startup warning says so), so llm-d's composition is assumed, NIXL first, the first
-// connector that reports tokens loading them (multi_connector.py:505-527@0fda86a3). A pool that
+// connector that reports tokens loading them (multi_connector.py:527-549@3b3ffc97). A pool that
 // states its own kv_transfer in its engine block states the order itself.
 func multiChildren(role string) *yaml.Node {
 	var n yaml.Node

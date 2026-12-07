@@ -121,7 +121,7 @@ func TestThePortAnswersEveryOffloadInterfaceCallAsVLLMDoes(t *testing.T) {
 			}
 			if tiering {
 				// From v0.33.0 a TieringOffloadingManager's get_stats adds its own tracker's series
-				// (vllm/v1/kv_offload/tiering/manager.py:1205-1229@4ba787ec), and its config_info a tier
+				// (vllm/v1/kv_offload/tiering/manager.py:1848-1872@3b3ffc97), and its config_info a tier
 				// label, so its manager calls are the tiering layer's to answer, not the CPU tier's.
 				t.Skip("TieringOffloadingManager calls: replayed by core/connector/tiering against its manager with no secondary tiers over the CPU primary tier")
 			}
@@ -249,7 +249,7 @@ func replaySpec(t *testing.T, calls []fid5Call) *builtTier {
 	return built
 }
 
-// cpuStatNames are the CPU tier's get_stats metrics (vllm/v1/kv_offload/cpu/common.py:14-17@4ba787ec).
+// cpuStatNames are the CPU tier's get_stats metrics (vllm/v1/kv_offload/cpu/common.py:14-17@3b3ffc97).
 const (
 	statUsage = "vllm:kv_offload_cpu_cache_usage_perc"
 	statWrite = "vllm:kv_offload_cpu_cache_write_usage_perc"
@@ -268,7 +268,7 @@ func replayManager(t *testing.T, built builtTier, calls []fid5Call) {
 		return acc[name]
 	}
 	// positioned is the call's request with the token positions it held when vLLM's manager read
-	// them (prepare_load and prepare_store, cpu/manager.py:163-189 and :360-361@4ba787ec).
+	// them (prepare_load and prepare_store, cpu/manager.py:194-217 and :494-496@3b3ffc97).
 	positioned := func(c fid5Call) *reqAccess {
 		a := access(c)
 		for h, p := range arg[map[string]int](t, c, "positions") {
@@ -312,9 +312,9 @@ func replayManager(t *testing.T, built builtTier, calls []fid5Call) {
 			same(t, i, c, nil)
 		case "on_schedule_end", "on_reset_flushed", "shutdown":
 			// OffloadingManager's defaults, which the CPU manager keeps: nothing to do
-			// (vllm/v1/kv_offload/base.py:463-510@4ba787ec). A tiering manager with no secondary
+			// (vllm/v1/kv_offload/base.py:550-598@3b3ffc97). A tiering manager with no secondary
 			// tiers never holds promotions, so its on_reset_flushed has nothing to release either
-			// (tiering/manager.py:1199-1203).
+			// (tiering/manager.py:1843-1847).
 			same(t, i, c, nil)
 		case "has_pending_work":
 			same(t, i, c, m.hasPendingWork())
@@ -375,7 +375,7 @@ func replayPolicy(t *testing.T, calls []fid5Call) {
 				ID  int `json:"id"`
 				Ref int `json:"ref"`
 			}](t, c, "chunk")
-			// The storing request ranks a key it positions (lru.py:107-121@4ba787ec).
+			// The storing request ranks a key it positions (lru.py:207-219@3b3ffc97).
 			p.insert(key(t, arg[string](t, c, "key")), &chunk{refCnt: ch.Ref, id: ch.ID}, access(c))
 			same(t, i, c, nil)
 		case "on_request_access":

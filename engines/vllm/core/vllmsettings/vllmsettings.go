@@ -107,7 +107,7 @@ type Speculative struct {
 	DraftModel string
 	// EnableAdaptiveVerification is vLLM's speculative_config.enable_adaptive_verification: the
 	// verifier runs a confidence-chosen draft budget rather than every scheduled draft
-	// (vllm/config/speculative.py:668-670@0fda86a3). A plain bool, so a copy of the struct is a
+	// (vllm/config/speculative.py:629-631@3b3ffc97). A plain bool, so a copy of the struct is a
 	// deep copy (Clone).
 	EnableAdaptiveVerification bool
 }
@@ -223,7 +223,7 @@ func Of(e engineconfig.Engine) Settings {
 		s.Speculative = &Speculative{Method: e.Speculative.Method,
 			NumSpecTokens: e.Speculative.NumSpecTokens, DraftModel: e.Speculative.DraftModel,
 			// Tri-state in the engine block, nil being vLLM's default false
-			// (vllm/config/speculative.py:668@0fda86a3).
+			// (vllm/config/speculative.py:629@3b3ffc97).
 			EnableAdaptiveVerification: e.Speculative.EnableAdaptiveVerification != nil &&
 				*e.Speculative.EnableAdaptiveVerification}
 	}
@@ -258,7 +258,7 @@ func Decode(pool deployment.Pool) (engineconfig.Engine, error) {
 // DFlash, and DSpark which subclasses it, are parallel-block drafters with no first pass to state;
 // their query pass, and DSpark's sequential head, run for every request of the input batch, a
 // request mid-prompt included (num_query_tokens = num_reqs * num_query_per_req,
-// vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:463-467 at v0.33.0; dspark/speculator.py:40).
+// vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:538-542 at 3b3ffc97; dspark/speculator.py:54).
 // A method that does neither, or no speculation, is left unstated, so the kernel refuses a drafter
 // this engine model has not read (draft_passes_unstated).
 func DraftPasses(e engineconfig.Engine) (plan.FirstPassRows, plan.PassRequests) {

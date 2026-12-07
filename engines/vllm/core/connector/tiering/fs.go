@@ -19,7 +19,7 @@ import (
 
 // FileStore is the file system a tier's root_dir names: the set of block files present. Two
 // instances whose fs tiers name the same root_dir on a shared file system share one FileStore,
-// which is how vLLM shares KV between them (FileSystemTierManager, fs/manager.py:96-104@4ba787ec).
+// which is how vLLM shares KV between them (FileSystemTierManager, fs/manager.py:72-80@3b3ffc97).
 type FileStore interface {
 	Exists(path string) bool
 	// Publish puts a block file in place (os.replace of the written temp file, io.py:124-132).
@@ -74,7 +74,7 @@ func newFileMapper(root string, n Namespace) fileMapper {
 }
 
 // RunConfig is FileMapper.get_run_config for the namespace as the p2p tier builds it
-// (vllm/v1/kv_offload/tiering/p2p/manager.py:363-368@0fda86a3: from_offloading_spec with
+// (vllm/v1/kv_offload/tiering/p2p/manager.py:375-380@3b3ffc97: from_offloading_spec with
 // parallel_agnostic=True), encoded as json.dumps(sort_keys=True, separators=(",", ":")). The tiers
 // compare it as the config fingerprint when two peers connect: when the layout is parallelism
 // agnostic (is_parallelism_agnostic or replicated_layout) the parallel sizes and the rank are not

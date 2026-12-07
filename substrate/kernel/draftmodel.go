@@ -9,7 +9,7 @@ import (
 
 // A drafter that is a checkpoint of its own -- Muse Spark's DSpark drafter, an EAGLE3 head --
 // is named by the deployment's speculative.draft_model, the engine's speculative_config.model
-// (vllm/config/speculative.py:396@5df63a72), and is described by that catalog model's own
+// (vllm/config/speculative.py:451@3b3ffc97), and is described by that catalog model's own
 // graph, which states itself as a speculator. withDrafter grafts it onto the target graph as
 // the target's speculator, so it is planned and priced exactly as a speculator the target
 // graph states: its passes per step, its weights and its KV.
@@ -18,7 +18,7 @@ import (
 // ids can collide, and its aliases are rewritten to match: a drafter node aliasing its own
 // head stays an alias of that node; one aliasing "head.lm_head" names the DRAFTER's head,
 // which is the drafter's own weight (Muse Spark's DSpark carries its own lm_head,
-// has_own_lm_head, vllm/models/muse_spark/common/dspark.py@0f6b2619), not the target's. A
+// has_own_lm_head, vllm/models/muse_spark/nvidia/dspark.py:455@3b3ffc97), not the target's. A
 // drafter that ships no head says shares_target_head, and its alias then stays an alias of the
 // target's head, resident once.
 
@@ -63,7 +63,7 @@ func withDrafter(target, draft *model.Graph) (*model.Graph, error) {
 	// The grafted graph keeps the TARGET's global dtype and scale, so a drafter node that
 	// states no weight dtype of its own is stamped with the DRAFTER checkpoint's global ones:
 	// the drafter loads its own checkpoint at its own quantization (get_draft_quant_config,
-	// vllm/model_executor/models/utils.py:985-1007@v0.32.0), whatever the target's is.
+	// vllm/model_executor/models/utils.py:1173-1195@3b3ffc97), whatever the target's is.
 	stamp := func(n *model.Node) {
 		if n.Op != model.OpGEMM && n.Op != model.OpGroupedGEMM || n.Aliases != "" ||
 			n.WeightDType != "" {

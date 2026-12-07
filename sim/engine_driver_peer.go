@@ -30,7 +30,7 @@ func (d *EngineDriver) PeerAddr() string {
 }
 
 // SetPeerAddr gives the engine the address its peers reach it at, when the engine takes one
-// (interface{ SetPeerAddr(string) error }, an engine-specific method of the vLLM engine's v0.33.0
+// (interface{ SetPeerAddr(string) error }, an engine-specific method of the vLLM
 // engine); false when it does not. It is called before the engine's first Schedule.
 func (d *EngineDriver) SetPeerAddr(addr string) (bool, error) {
 	s, ok := d.eng.(interface{ SetPeerAddr(string) error })

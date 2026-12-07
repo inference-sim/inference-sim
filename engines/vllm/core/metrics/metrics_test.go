@@ -52,7 +52,7 @@ func TestCountersFollowTheSteps(t *testing.T) {
 // vLLM counts a prompt's tokens and cache hits once, at its first admission: a request
 // resuming after preemption is counted under preempted_* (not exported) and its prompt
 // stats are not set again (vllm/v1/metrics/stats.py PrefixCacheStats.record;
-// vllm/v1/core/sched/scheduler.py:1074-1080@5df63a72).
+// vllm/v1/core/sched/scheduler.py:1336-1342@3b3ffc97).
 func TestAResumedRequestIsNotCountedAgain(t *testing.T) {
 	m := New(nil)
 	m.Step(Step{Admitted: []Admission{{ID: "r", PromptTokens: 8, LocalHit: 0, CacheLookup: true}}, Scheduled: map[string]int{"r": 8},

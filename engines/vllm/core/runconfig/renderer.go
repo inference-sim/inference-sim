@@ -41,7 +41,7 @@ func (c FrontendConfig) Validate() error {
 // ReplicaAPIServers is how many API servers render a data-parallel replica's requests before
 // its balancer picks a rank: the stated --api-server-count, else vLLM's default for a replica
 // endpoint behind the internal or hybrid balancer, its data-parallel size
-// (vllm/entrypoints/cli/serve.py:107-129@0fda86a3). Moved from inference-sim's cluster
+// (vllm/entrypoints/cli/serve.py:108-130@3b3ffc97). Moved from inference-sim's cluster
 // (sim/cluster/dp_replica.go at 972b4abebc9d84130692e349b75da66c51781e16).
 func ReplicaAPIServers(stated, dp int) int {
 	if stated == 0 {

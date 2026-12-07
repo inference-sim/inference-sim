@@ -8,7 +8,7 @@ import (
 
 // With decode context parallelism a full-attention block spans BlockSize x DCP tokens, and vLLM's
 // scheduler recovers from a failed KV load by that scheduler block size
-// (_update_requests_with_invalid_blocks, vllm/v1/core/sched/scheduler.py:3846-3872@0fda86a35419:
+// (_update_requests_with_invalid_blocks, vllm/v1/core/sched/scheduler.py:4177-4203@3b3ffc97:
 // self.block_size, which resolve_kv_cache_block_sizes sets to cache_config.block_size x dcp for a
 // single group, kv_cache_utils.py:815-833). A NIXL decoder whose pull reports one block invalid
 // must therefore resume computing at the first span of the invalid block, a multiple of the

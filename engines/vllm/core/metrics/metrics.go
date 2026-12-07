@@ -38,13 +38,13 @@ type Admission struct {
 	// either way.
 	CacheLookup bool
 	// External is num_external_computed_tokens: the tokens a KV connector supplied beyond the
-	// local hit, by a load that has finished or is still running (scheduler.py:1251-1257@4ba787ec).
+	// local hit, by a load that has finished or is still running (scheduler.py:1336-1342@3b3ffc97).
 	External int
 	// Connector is whether a KV connector is configured, so the admission also counts as a
 	// connector prefix-cache query (connector_prefix_cache_stats, scheduler.py:1476-1495).
 	Connector bool
 	// ExternalBySource splits External by the CacheHitSource of the tier that supplied it
-	// (get_external_cache_hit_sources, scheduler.py:1494-1503@4ba787ec), by the label's value.
+	// (get_external_cache_hit_sources, scheduler.py:1623-1632@3b3ffc97), by the label's value.
 	ExternalBySource map[string]int
 }
 
@@ -58,7 +58,7 @@ type Finish struct {
 	// Preemptions is how many times the request was preempted.
 	Preemptions int
 	// MaxTokens is the request's max_tokens as the engine received it (SamplingParams
-	// .max_tokens, observed when non-zero, loggers.py:1339-1342@0fda86a3).
+	// .max_tokens, observed when non-zero, loggers.py:1339-1342@3b3ffc97).
 	MaxTokens int
 	// CachedTokens is the request's cached prompt tokens as its first output reported them
 	// (RequestState.num_cached_tokens, output_processor.py:793-797@0fda86a3); Model fills it.
@@ -86,7 +86,7 @@ type Step struct {
 	Finished []Finish
 	// Forgotten are the requests a client aborted (AsyncLLM.abort): the frontend drops the request
 	// state before any output carries the abort back (OutputProcessor.abort_requests,
-	// output_processor.py:552-613@5df63a72), so the request is in no finish-reason sample and
+	// output_processor.py:637-698@3b3ffc97), so the request is in no finish-reason sample and
 	// the events it held (a preemption, its prefill stats) are never counted. A request the
 	// engine itself ends (a pause in abort mode, a shutdown with no timeout) arrives instead as
 	// a Finished entry with Reason "abort", and is counted.
@@ -123,7 +123,7 @@ type Model struct {
 	counters   map[string]float64
 	hists      map[string]*histogram
 	// pending is each admitted request's PrefillStats, set at its first admission and
-	// emitted with its first output token (scheduler.py:1251-1257, 2454-2458@4ba787ec).
+	// emitted with its first output token (scheduler.py:1336-1342, 2774-2778@3b3ffc97).
 	pending map[string]prefill
 	// preemptions are the PREEMPTED events each request holds until its next output takes
 	// them (scheduler.py:1838-1839, 2522@4ba787ec).
@@ -142,11 +142,11 @@ type histogram struct {
 }
 
 // finishReasons are FinishReason's strings, every one of which vLLM pre-registers at zero
-// (loggers.py:833-840@0fda86a3; vllm/v1/engine/__init__.py:69-91@0fda86a3).
+// (loggers.py:833-840@3b3ffc97; vllm/v1/engine/__init__.py:77-99@3b3ffc97).
 var finishReasons = []string{"stop", "length", "abort", "error", "repetition"}
 
 // promptSources and hitSources are PromptTokenStats.ALL_SOURCES and CacheHitSource
-// (vllm/v1/metrics/stats.py; vllm/v1/metrics/cache_hit_source.py:18-24@0fda86a3).
+// (vllm/v1/metrics/stats.py; vllm/v1/metrics/cache_hit_source.py:18-24@3b3ffc97).
 var (
 	promptSources = []string{"local_compute", "local_cache_hit", "external_kv_transfer"}
 	hitSources    = []string{"device", "host", "p2p", "disk", "external_unspecified"}
@@ -210,7 +210,7 @@ func (m *Model) Step(s Step) {
 	for _, a := range s.Admitted {
 		// record_prefix_cache_stats at admission (scheduler.py:1508-1511): a preempted
 		// request's lookup goes to preempted_*, which no vllm:* family exports
-		// (PrefixCacheStats.record, stats.py:136-145@4ba787ec).
+		// (PrefixCacheStats.record, stats.py:137-146@3b3ffc97).
 		if a.Preempted {
 			continue
 		}
@@ -220,7 +220,7 @@ func (m *Model) Step(s Step) {
 			m.counters["vllm:prompt_tokens_cached_by_source_total{source=device}"] += float64(a.LocalHit)
 		}
 		// The connector's prefix-cache query at admission: the tokens the local hit left, of which
-		// the connector supplied External (scheduler.py:1476-1495@4ba787ec).
+		// the connector supplied External (scheduler.py:1605-1624@3b3ffc97).
 		if a.Connector && a.PromptTokens-a.LocalHit != 0 {
 			m.counters["vllm:external_prefix_cache_queries_total"] += float64(a.PromptTokens - a.LocalHit)
 			m.counters["vllm:external_prefix_cache_hits_total"] += float64(a.External)
@@ -228,7 +228,7 @@ func (m *Model) Step(s Step) {
 				m.counters["vllm:prompt_tokens_cached_by_source_total{source="+src+"}"] += float64(a.ExternalBySource[src])
 			}
 		}
-		// PrefillStats.set at the first admission (scheduler.py:1251-1257@4ba787ec): a request
+		// PrefillStats.set at the first admission (scheduler.py:1336-1342@3b3ffc97): a request
 		// not preempted before is being admitted for the first time.
 		m.pending[a.ID] = prefill{prompt: a.PromptTokens, localHit: a.LocalHit, external: a.External}
 	}
@@ -261,7 +261,7 @@ func (m *Model) Step(s Step) {
 		}
 		delete(m.pending, id)
 		// PromptTokenStats.update_from_output: the tokens skipped are the local hit and the
-		// external ones (stats.py:426-460@4ba787ec).
+		// external ones (stats.py:452-486@3b3ffc97).
 		cached := p.localHit + p.external
 		m.cached[id] = cached
 		m.counters["vllm:prompt_tokens_total"] += float64(p.prompt)
@@ -309,7 +309,7 @@ func (m *Model) Step(s Step) {
 		delete(m.cached, f.ID)
 		m.counters["vllm:request_success_total{finished_reason="+f.Reason+"}"]++
 		m.observe("vllm:request_prompt_tokens", float64(f.PromptTokens))
-		// The prompt tokens computed rather than cached (loggers.py:1312-1318@4ba787ec): the
+		// The prompt tokens computed rather than cached (loggers.py:1326-1332@3b3ffc97): the
 		// first-admission cache hit the request's PrefillStats recorded.
 		m.observe("vllm:request_prefill_kv_computed_tokens", float64(f.PromptTokens-max(f.CachedTokens, 0)))
 		m.observe("vllm:request_generation_tokens", float64(f.GenerationTokens))

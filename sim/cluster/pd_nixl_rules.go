@@ -19,7 +19,7 @@ type NIXLRelease int
 const (
 	// NIXLFreeNow: the decode engine aborted a request it had received, and its connector notifies
 	// the prefill side with an empty read, which frees the blocks at once
-	// (nixl/pull_scheduler.py:219-232@5df63a72).
+	// (nixl/pull_scheduler.py:224-237@3b3ffc97).
 	NIXLFreeNow NIXLRelease = iota
 	// NIXLHoldUntilFirstExpiry: the decode engine never received the request, so no notice comes and
 	// no heartbeat renews the lease; the blocks are freed when it runs out, one lease after the
@@ -73,7 +73,7 @@ func NIXLReleaseAt(r NIXLRelease, prefillCompleteUs, nowUs, leaseUs int64) int64
 // NIXLDecodeAccepts reports whether a decode engine whose whole KV pool is decodeKVBlocks can ever
 // take a handoff of promptKVBlocks. One it cannot is rejected outright -- the request is
 // aborted before any allocation, which notifies the prefill side to free at once
-// (NIXLDecodeRejected; nixl/pull_scheduler.py:225-238@0fda86a3) -- rather than waiting for KV that
+// (NIXLDecodeRejected; nixl/pull_scheduler.py:224-237@3b3ffc97) -- rather than waiting for KV that
 // can never be freed.
 func NIXLDecodeAccepts(promptKVBlocks, decodeKVBlocks int64) bool {
 	return promptKVBlocks <= decodeKVBlocks
@@ -83,7 +83,7 @@ func NIXLDecodeAccepts(promptKVBlocks, decodeKVBlocks int64) bool {
 // in finished_sending, so the prefill side frees the blocks it held
 // (nixl/base_worker.py:3578-3590@0fda86a3), and the decode scheduler caches the blocks it
 // received, which only now may serve another request's prefix
-// (_update_waiting_for_remote_kv, sched/scheduler.py:3706-3709@0fda86a3).
+// (_update_waiting_for_remote_kv, sched/scheduler.py:4022-4025@3b3ffc97).
 type NIXLPullComplete struct {
 	FreePrefillHold    bool
 	CacheReceivedBlock bool

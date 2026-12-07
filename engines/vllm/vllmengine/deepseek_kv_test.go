@@ -193,8 +193,8 @@ func deepseekV41FlashFixture(blockSize, numSpec int, replay bool) []kv.Layer {
 // vllm/v1/core/kv_cache_utils.py:1521-1553, 1622-1628@5df63a72). For deepseek-v4-pro that is over
 // core/kv's fixture of vLLM's own modules. For d027, on SM100, V4.1's MXFP8 window record (528 B)
 // and NVFP4 compressed record (288 B) run, at 512 B pages (vllm/models/deepseek_v41/attention.py:
-// 510-523@5df63a72), and the compressed and indexer caches take the engine's block, 128
-// (:1150-1151, :1213-1214): the widest group is the MLA group, three ratio-2 kv sources of an
+// 613-626@3b3ffc97), and the compressed and indexer caches take the engine's block, 128
+// (:1312-1313, :1377-1378): the widest group is the MLA group, three ratio-2 kv sources of an
 // indexer page (64 x 132 B, to 8704) and a compressed page (64 x 288 B, 18432) and the ratio-1 one
 // (128 x 132 B, 16896, and 128 x 288 B, 36864), 135168 B.
 func TestDashboardDeepSeekDeploymentsBuildAndRun(t *testing.T) {

@@ -64,7 +64,7 @@ type Pack struct {
 	// SelfCommunicatingMoEBackends are the MoE backends that dispatch and combine tokens inside
 	// their own kernels (the FlashInfer MoE-EP megakernels), which the engine binds to
 	// all2all_backend passthrough when the backend is left at its default
-	// (bind_passthrough_all2all_backend, vllm/config/kernel.py:194-227@4ba787ec). Empty for a
+	// (bind_passthrough_all2all_backend, vllm/config/kernel.py:223-256@3b3ffc97). Empty for a
 	// release without the binding (a pack built for a test).
 	SelfCommunicatingMoEBackends map[string]bool
 

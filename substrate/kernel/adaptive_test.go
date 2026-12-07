@@ -101,7 +101,7 @@ func TestAdmitTakesTheBestSlotsFirst(t *testing.T) {
 }
 
 // The cost table is build_cost_tables_from_curves' build_table (adaptive_verification.py:
-// 100-128@5df63a72): a step function at or below the capture limit, interpolation above it,
+// 183-211@3b3ffc97): a step function at or below the capture limit, interpolation above it,
 // extrapolation past the last point. The want is that function's numpy output over curve
 // [(1,1),(4,2),(8,3),(16,5)], limit 8, size 20: only 16 lies above the limit, so np.interp
 // clamps 9..16 to its 5.
@@ -197,7 +197,7 @@ func TestAdaptiveVerificationTrimsAtLowAcceptance(t *testing.T) {
 }
 
 // A tie keeps the smallest budget, as np.argmax keeps the first maximum
-// (adaptive_verification.py:344@5df63a72): with nothing predicted to survive and a flat verify
+// (adaptive_verification.py:469@3b3ffc97): with nothing predicted to survive and a flat verify
 // cost, every budget ties and the engine verifies no drafts.
 func TestAdaptiveBudgetTiesKeepTheFirst(t *testing.T) {
 	k := adaptiveKernel(t, true, 1)
