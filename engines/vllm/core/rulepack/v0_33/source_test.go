@@ -386,11 +386,10 @@ func TestNumericConstantsMatchSource(t *testing.T) {
 		}
 	}
 
-	// Cascade attention was removed: disable_cascade_attn is kept only as a deprecated no-op,
-	// and no GPU runner file names cascade attention any more (the V1 runner that hard-set it
-	// off is gone). Both are read here, so the pack's CascadeAttnOptIn, false, cannot pass
-	// while the engine still runs cascade attention. The field's own default, "= True", is
-	// still in the source and says nothing either way.
+	// Cascade attention was removed: the deprecated no-op disable_cascade_attn left ModelConfig
+	// too (6875771693), and no GPU runner file names cascade attention any more (the V1 runner
+	// that hard-set it off is gone). Both are read here, so the pack's CascadeAttnOptIn, false,
+	// cannot pass while the engine still runs cascade attention.
 	modelCfg := readSource(t, root, "vllm", "config", "model.py")
 	namesCascade := false
 	err := filepath.WalkDir(filepath.Join(root, "vllm", "v1", "worker", "gpu"), func(path string, d os.DirEntry, err error) error {
@@ -404,7 +403,7 @@ func TestNumericConstantsMatchSource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading the GPU runner: %v", err)
 	}
-	removed := strings.Contains(modelCfg, `"""Deprecated: cascade attention has been removed, so this has no effect.`) && !namesCascade
+	removed := !strings.Contains(modelCfg, "cascade_attn") && !namesCascade
 	if removed == p.CascadeAttnOptIn {
 		t.Errorf("CascadeAttnOptIn: pack has %v, but the engine has cascade attention removed = %v",
 			p.CascadeAttnOptIn, removed)
@@ -615,7 +614,7 @@ func TestMambaDTypesMatchSource(t *testing.T) {
 func TestMoEBackendsMatchSource(t *testing.T) {
 	root := vllmSource(t)
 	src := readSource(t, root, "vllm", "config", "kernel.py")
-	assertSameSet(t, "MoEBackends", Pack().MoEBackends, literalMembers(t, src, "MoEBackend"))
+	assertSameSet(t, "MoEBackends", Pack().MoEBackends, literalMembers(t, src, "InTreeMoEBackend"))
 	// MEGA_MOE_BACKENDS = NATIVE_MEGA_MOE_BACKENDS | FLASHINFER_MOE_EP_BACKENDS
 	// (vllm/config/kernel.py:175-196@3b3ffc97). FLASHINFER_MOE_EP_BACKENDS names its members
 	// through two module constants, which are resolved here, so a renamed or added member
@@ -1132,8 +1131,11 @@ func TestKVCachePackingMatchSource(t *testing.T) {
 	// manager configs, block sizes and dcp sharding agree, which is what KVCacheGroups keys on.
 	src := readSource(t, root, "vllm", "v1", "core", "kv_cache_planning.py")
 	for fn, want := range map[string]string{
-		"_approximate_gcd":              "22370757cf8c20dba515cf9452594dfc484f3057a709c704214ebb68328b4f1c",
-		"_get_packed_kv_cache_groups":   "372c117d1374f56879a55122e8d65e909fc0a7951c366f2330df736a5e80a670",
+		"_approximate_gcd": "22370757cf8c20dba515cf9452594dfc484f3057a709c704214ebb68328b4f1c",
+		// dd08385536 counts a balanced bucket's repeats from its first page size's layers
+		// (repeats_in) instead of the most common page size's; a balanced bucket has the same
+		// count at every page size, so the grouping is unchanged.
+		"_get_packed_kv_cache_groups":   "78b4d3669b056d90157c7ca860eb3b71b685c834a74161e7c007d34a12e8503e",
 		"_get_kv_cache_bytes_per_block": "1d35d64c125a8308eb0c840f7f2110657d03d2607dab8a9008fc9e6a77216a7d",
 		"_get_layer_block_stride":       "9e48b4392643091d0523484199262265fa7458556a825afc928f05578a37c471",
 	} {
@@ -1391,7 +1393,9 @@ func TestLongPrefillTokenThresholdMatchSource(t *testing.T) {
 	sched := readSource(t, root, "vllm", "v1", "core", "sched", "scheduler.py")
 	for _, want := range []string{
 		"if 0 < long_prefill_token_threshold < num_new_tokens:",
-		"if self.scheduler_config.enable_chunked_prefill and num_eligible_reqs > 1\n            else 0",
+		// _effective_long_prefill_threshold (5fc22b6b6b) keeps the waiver: no cap without chunked
+		// prefill or for a lone request.
+		"if not scheduler_config.enable_chunked_prefill or num_eligible_reqs <= 1:\n            return 0",
 	} {
 		if !strings.Contains(sched, want) {
 			t.Errorf("the scheduler's cap changed: %q is gone", want)

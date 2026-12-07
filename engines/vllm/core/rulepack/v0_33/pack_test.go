@@ -101,6 +101,7 @@ func TestPackRuleSet(t *testing.T) {
 		"dcp-speculation",
 		"dcp-window-groups",
 		"deepseek-v41-refuses-mtp",
+		"disable-cascade-attn-removed",
 		"engram-config-valid",
 		"engram-excludes-dbo",
 		"engram-residency-default",
@@ -1460,6 +1461,22 @@ func TestV41SparseCachesPageByChipFamily(t *testing.T) {
 		b, a, ok := p.Paging(c.arch, c.family, c.cache)
 		if !ok || b != c.block || a != c.align {
 			t.Errorf("%s %s on family %d: page %d aligned %d (%t), want %d aligned %d", c.arch, c.cache, c.family, b, a, ok, c.block, c.align)
+		}
+	}
+}
+
+// disable_cascade_attn left ModelConfig at the pin (6875771693), so any stated value is refused,
+// true or false, and an unstated one is not.
+func TestDisableCascadeAttnIsRefusedWhenStated(t *testing.T) {
+	yes, no := true, false
+	for _, c := range []struct {
+		value *bool
+		want  bool
+	}{{nil, false}, {&yes, true}, {&no, true}} {
+		s := dep(colocated(deployment.Parallelism{TP: 8, PP: 1, DP: 1},
+			engineconfig.Engine{DisableCascadeAttn: c.value}))
+		if got := fired(run(t, s, moe224Graph()), "disable-cascade-attn-removed"); got != c.want {
+			t.Errorf("disable_cascade_attn %v: refused %t, want %t", c.value, got, c.want)
 		}
 	}
 }

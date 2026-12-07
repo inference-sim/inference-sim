@@ -180,14 +180,16 @@ func Pack() *pack.Pack {
 		// this, not against CacheDTypes, which lacks float32.
 		MambaDTypes: set("auto", "float32", "float16", "bfloat16"),
 
-		// The MoEBackend literal of vllm/config/kernel.py (:122-146@4ba787ec; v0.33.0 adds
-		// aiter_triton_mxfp4_mxfp4, ROCm), and its MEGA_MOE_BACKENDS
+		// The InTreeMoEBackend literal of vllm/config/kernel.py (:128-156@3b3ffc97; v0.33.0 added
+		// aiter_triton_mxfp4_mxfp4, the pin aiter_flydsl_mxfp4_bf16 and aiter_triton_mxfp8_mxfp8,
+		// ROCm; 9172ffc42e renamed the literal, as an out-of-tree platform can add names through
+		// Platform.get_moe_backends, which CUDA does not), and its MEGA_MOE_BACKENDS
 		// (NATIVE_MEGA_MOE_BACKENDS | FLASHINFER_MOE_EP_BACKENDS).
 		MoEBackends: set("auto", "triton", "batched_triton", "deep_gemm", "deep_gemm_mega_moe", "cutlass",
 			"flashinfer_trtllm", "flashinfer_cutlass", "flashinfer_cutedsl", "flashinfer_moe_ep_cutedsl",
 			"flashinfer_b12x", "b12x", "flashinfer_moe_ep_mega_deep_gemm",
 			"marlin", "humming", "triton_unfused", "aiter", "aiter_mega_moe", "aiter_triton_mxfp4_bf16", "aiter_triton_mxfp4_mxfp4",
-			"flydsl", "hpc", "emulation", "rdna3", "rdna3_int4_int8"),
+			"aiter_flydsl_mxfp4_bf16", "aiter_triton_mxfp8_mxfp8", "flydsl", "hpc", "emulation", "rdna3", "rdna3_int4_int8"),
 		MegaMoEBackends: set("deep_gemm_mega_moe", "flashinfer_moe_ep_cutedsl",
 			"flashinfer_moe_ep_mega_deep_gemm"),
 
@@ -348,9 +350,9 @@ func Pack() *pack.Pack {
 		TritonFetchPageBytes: 28 * 1024,
 		TritonFetchSMs:       12,
 
-		// CascadeAttnOptIn stays false: v0.32.0 removed cascade attention. disable_cascade_attn is
-		// a deprecated no-op (vllm/config/model.py:312-314@5df63a72) and the runner hard-sets it off
-		// (vllm/v1/worker/gpu_model_runner.py:531-533).
+		// CascadeAttnOptIn stays false: v0.32.0 removed cascade attention. disable_cascade_attn,
+		// a deprecated no-op since (vllm/config/model.py:312-314@5df63a72), left ModelConfig at
+		// the pin (6875771693), so the flag no longer parses.
 
 		// all2all_backend: All2AllBackend = "allgather_reducescatter" (vllm/config/parallel.py),
 		// and the two accepted names it replaces with that one ("has been removed. Falling
@@ -876,6 +878,19 @@ func ruleList(p *pack.Pack) []pack.Rule {
 						"%s.eviction_policy: %q is not an in-tree policy of engine %s; if it is an out-of-tree policy this is expected, otherwise check the spelling. In-tree policies are %v",
 						o.At, ep, p.Version, sortedKeys(p.EvictionPolicies))
 				}
+			},
+		},
+		{
+			Name:    "disable-cascade-attn-removed",
+			Because: "this release has no disable_cascade_attn: the deprecated no-op left ModelConfig (6875771693) and the engine's argument parser has no --disable-cascade-attn, so a stated value does not start",
+			Check: func(in pack.Input, out *validate.Problems) {
+				forEachEngine(in, func(at string, e engineconfig.Engine) {
+					if e.DisableCascadeAttn != nil {
+						out.RuleErrorf("disable-cascade-attn-removed",
+							"%s.engine.disable_cascade_attn: engine %s has no disable_cascade_attn; cascade attention was removed",
+							at, p.Version)
+					}
+				})
 			},
 		},
 		{
