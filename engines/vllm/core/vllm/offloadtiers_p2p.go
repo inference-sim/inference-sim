@@ -559,12 +559,15 @@ func (c *p2pControl) Close() {
 // ---- the data transport ----
 
 // p2pWrite is one WRITE: the local chunks and the peer's they go to. It is in flight (PROC) until
-// the simulator reports its transfer done (DONE) or failed (ERR), and leaves when polled.
+// the simulator reports its transfer done (DONE) or failed (ERR), and leaves when polled. retired is
+// set once its peer is removed while it still runs (data/nixl.py:101-115@3b3ffc97): only
+// PollRetired sees it from then on, and it still runs until the simulator ends it.
 type p2pWrite struct {
 	id            int
 	peer          string
 	local, remote []int
 	state         string
+	retired       bool
 }
 
 // p2pReg is a peer registration: it publishes the peer's handles at the next round unless the peer
@@ -647,12 +650,40 @@ func (d *p2pData) AddRemotePeerAsync(peer string, _ []byte, _ int64, _ int, _ in
 	return r
 }
 
+// RemoveRemotePeer is remove_remote_peer (data/nixl.py:271-292@3b3ffc97): WRITEs still in flight
+// to the peer are retired, so a reconnected session under the same id never sees them (a1cfd2c1b5).
+// The engine holds no remote handle, so vLLM's _deferred_remote list has nothing to keep.
 func (d *p2pData) RemoveRemotePeer(peer string) {
 	d.peerGen[peer]++
 	delete(d.remote, peer)
 	delete(d.strikes, peer)
 	delete(d.faults, peer)
+	for _, w := range d.writes {
+		if w.peer == peer {
+			w.retired = true
+		}
+	}
 }
+
+// PollRetired is poll_retired (data/nixl.py:543-568@3b3ffc97): the retired WRITEs that have
+// stopped leave, and their peer is not charged.
+func (d *p2pData) PollRetired() []int {
+	var stopped []int
+	for _, w := range append([]*p2pWrite(nil), d.writes...) {
+		if !w.retired {
+			continue
+		}
+		if st := d.stateOf(w); st != "PROC" && st != "PEND" {
+			stopped = append(stopped, w.id)
+			d.drop(w)
+		}
+	}
+	return stopped
+}
+
+// ForceReleaseRetired is force_release_retired (data/nixl.py:570-573@3b3ffc97): retired WRITEs
+// still running are released at the hold cap.
+func (d *p2pData) ForceReleaseRetired(ids []int) { d.Cancel(ids, false) }
 
 // WriteBlocks submits one WRITE; false, with no WRITE, for a peer that is not registered or was
 // never placed (PlacePeer): the engine could not say where the bytes go.
@@ -697,12 +728,12 @@ func (d *p2pData) find(id int) *p2pWrite {
 	return nil
 }
 
-// Poll reports the peer's WRITEs that ended since the last poll.
+// Poll reports the peer's WRITEs that ended since the last poll; it skips retired WRITEs.
 func (d *p2pData) Poll(peer string) kvtier.P2PPollResult {
 	var done, failed []int
 	var ended []*p2pWrite
 	for _, w := range append([]*p2pWrite(nil), d.writes...) {
-		if w.peer != peer {
+		if w.retired || w.peer != peer {
 			continue
 		}
 		switch d.stateOf(w) {

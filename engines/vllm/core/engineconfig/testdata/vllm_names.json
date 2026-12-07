@@ -55,7 +55,7 @@
   "dcp_comm_backend": true,
   "dcp_kv_cache_interleave_size": true,
   "dcp_q_replicate": true,
-  "disable_cascade_attn": true,
+  "disable_cascade_attn": false,
   "disable_custom_all_reduce": true,
   "disable_hybrid_kv_cache_manager": true,
   "dp_sync_interval": true,
