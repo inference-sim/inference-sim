@@ -545,6 +545,13 @@ type Node struct {
 	// MuseSpark1xQKVOGateParallelLinear, vllm/models/muse_spark/common/layers.py:339-371 at
 	// vllm-project/vllm 0f6b2619). Absent means the standard projection.
 	KVHeadsNotReplicated bool `yaml:"kv_heads_not_replicated,omitempty"`
+	// Sinks, on an Attention node, says the checkpoint holds one learned logit a query head (its
+	// attention sinks) that joins every softmax denominator of the layer and adds no value row: the
+	// kernel folds it in once a query row a head and reads the logits, n_q of them at the node's
+	// the checkpoint's base
+	// width, once a step. gpt-oss-120b's every attention layer holds them
+	// (model.layers.N.self_attn.sinks, BF16 [64]). Absent means no sinks.
+	Sinks bool `yaml:"sinks,omitempty"`
 
 	// RecurrentUpdate.
 	RecurrentKind RecurrentKind `yaml:"recurrent_kind,omitempty"`

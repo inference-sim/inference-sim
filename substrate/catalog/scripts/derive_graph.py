@@ -3538,7 +3538,7 @@ def handler_opt(cfg, raw, model):
 
 
 def handler_gpt_oss(cfg, raw, model):
-    """GPT-OSS: the MoE handler's layers plus the token embedding.
+    """GPT-OSS: the MoE handler's layers, with learned sinks on every attention, plus the token embedding.
 
     The checkpoint stores the token embedding at the base width (embedding.weight, bf16
     [vocab_size, hidden_size]); its MXFP4 quantization block covers the experts only. The graph
@@ -3548,6 +3548,12 @@ def handler_gpt_oss(cfg, raw, model):
     is the engine's.
     """
     kinds, sequence = handler_moe(cfg, raw, model)
+    # Every attention layer holds learned sinks, one logit a query head (the checkpoint's
+    # model.layers.N.self_attn.sinks, [num_attention_heads]); the config states no switch for them.
+    for kind in kinds:
+        for node in kind["nodes"]:
+            if node["op"] == "Attention":
+                node["sinks"] = True
     vocab = int(require(cfg, "vocab_size", model))
     hidden = int(require(cfg, "hidden_size", model))
     row = hidden * DTYPE_WIDTHS[base_dtype(cfg, raw, model)]

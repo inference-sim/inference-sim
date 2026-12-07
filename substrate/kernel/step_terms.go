@@ -114,6 +114,29 @@ func (k *Kernel) attentionHeads(q int, replicated bool, kind model.AttentionKind
 	return h
 }
 
+// sinkRowFLOPs is the work a learned attention sink adds to one query row of one head: the online
+// softmax folds the sink logit in as one more score with no value row, a max, a subtraction and
+// exponential, and an add to the denominator.
+const sinkRowFLOPs = 3
+
+// sinkBytes is what one rank reads of a layer's learned sink logits in a step: its heads' share of
+// them (attentionHeads), zero for a layer without sinks.
+func (k *Kernel) sinkBytes(l *price.PlannedLayer) float64 {
+	if l.AttnSinkBytes <= 0 || l.AttnQHeads <= 0 {
+		return 0
+	}
+	return l.AttnSinkBytes / float64(l.AttnQHeads) * k.attentionHeads(l.AttnQHeads, l.AttnReplicated, l.AttnKind)
+}
+
+// sinkPrefillFLOPs is the prefill work a layer's learned sinks add, over the heads one rank runs:
+// sinkRowFLOPs for every prefill query row of every head. Zero for a layer without sinks.
+func (k *Kernel) sinkPrefillFLOPs(l *price.PlannedLayer, s *stepShape, heads float64) float64 {
+	if l.AttnSinkBytes <= 0 {
+		return 0
+	}
+	return float64(s.prefillTokens) * heads * sinkRowFLOPs
+}
+
 // contextBytes is one layer's context-proportional Elementwise traffic this step (blis-
 // schemas model.ContextWork): work that scales with the attended context rather than with
 // the scheduled tokens, such as DeepSeek-V4.1's prefill dequantize of a request's whole

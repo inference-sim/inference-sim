@@ -155,6 +155,9 @@ type PlanOptions struct {
 	// WeightBytesPerParam is the resident bytes of one parameter of a GEMM or GroupedGEMM
 	// node, scales included; an alias's is its target's.
 	WeightBytesPerParam func(model.Node) float64
+	// sinkBytesPerParam is the width of one learned attention-sink logit: the checkpoint's base
+	// dtype, which no quantization of the linears changes. BuildPlanWith sets it from the graph.
+	sinkBytesPerParam float64
 	// Format is the format a GEMM or GroupedGEMM node computes from.
 	Format func(model.Node) Format
 	// EntryBytes is a cache's record size under the cache dtype that runs. Nil means the
@@ -253,6 +256,10 @@ type PlannedLayer struct {
 	// of the query and key width. Zero where the graph states none, and the layer's prefill is
 	// priced at AttnHeadDim, the cache width, as before.
 	AttnPrefillQKDim, AttnPrefillVDim, AttnQKRope int
+
+	// AttnSinkBytes is the primary attention's learned sink logits (graph sinks), all of its query
+	// heads' at their parameter width; zero for an attention without sinks.
+	AttnSinkBytes float64
 
 	// Attentions is every attention kernel this layer launches, in graph order.
 	//
@@ -595,6 +602,7 @@ func BuildPlanWith(g *model.Graph, em Emitter, o PlanOptions) (*Plan, error) {
 	if o.EntryBytes == nil {
 		o.EntryBytes = func(c model.Cache) int { return c.BytesPerEntry }
 	}
+	o.sinkBytesPerParam = g.Global.WeightDType.Bytes()
 	byID := make(map[string]model.LayerKind, len(g.LayerKinds))
 	for _, lk := range g.LayerKinds {
 		byID[lk.ID] = lk
@@ -996,6 +1004,9 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 				pl.AttnKVLoRARank = n.KVLoRARank
 				pl.AttnPrefillQKDim, pl.AttnPrefillVDim = n.PrefillQKHeadDim, n.PrefillVHeadDim
 				pl.AttnQKRope = n.QKRopeHeadDim
+				if n.Sinks {
+					pl.AttnSinkBytes = float64(n.NumQHeads) * o.sinkBytesPerParam
+				}
 				pl.AttnReplicated = layout == plan.TPReplicated
 				pl.AttnCaches = caches
 			}

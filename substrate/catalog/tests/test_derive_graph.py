@@ -6232,6 +6232,24 @@ def test_gpt_oss_states_its_token_embedding_at_the_base_width(tmp_path):
         assert aliases and set(aliases) <= roles
 
 
+def test_gpt_oss_states_learned_sinks_on_every_attention(tmp_path):
+    """Every gpt-oss attention layer, the sliding-window and the full ones, holds learned sinks (one
+    logit a query head, model.layers.N.self_attn.sinks), which its config does not switch: the graph
+    states them on each Attention node so the cost model prices them. A model without sinks states
+    none."""
+    d = ROOT / "models" / "gpt-oss-120b"
+    if not d.is_dir():
+        pytest.skip("gpt-oss-120b is not in the catalog")
+    g = _derive_raw(config_of(d), tmp_path, "gpt-oss-120b")
+    attn = [n for k in g["layer_kinds"] for n in k["nodes"] if n["op"] == "Attention"]
+    assert {n.get("kind") for n in attn} == {"swa", "gqa"}
+    assert attn and all(n.get("sinks") is True for n in attn)
+    assert graph_of(d)["layer_kinds"] == g["layer_kinds"]
+    other = ROOT / "models" / "llama-3.3-70b-instruct-fp8"
+    if other.is_dir():
+        assert not any(n.get("sinks") for k in graph_of(other)["layer_kinds"] for n in k["nodes"])
+
+
 def test_eagle3_with_no_capture_layers_and_no_recorded_target_is_refused(tmp_path):
     """The default depends on the target's depth, which the drafter's configuration does not
     state; a drafter with no recorded target is refused, not given a guessed default."""

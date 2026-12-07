@@ -654,6 +654,8 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				// top-k and one far above it, bounding the batch-wide total gets both
 				// wrong.
 				read := k.decodeReadBytes(l, kv, i, s)
+				// The layer's learned sink logits, its rank's heads of them, are read once a step.
+				read += k.sinkBytes(l)
 				// The FLOOR stays outside the shard, deliberately. It is a KERNEL
 				// LAUNCH-AND-SETUP cost, paid once per rank per invocation however many
 				// tokens that rank holds, and sharding a sequence does not make a launch
@@ -736,7 +738,8 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				const record = 576
 				attnSeconds += sparsePrefillReadBytes(s.prefillChunks, 0, l.AttnIndexTopK, 1, record, 64) / k.hbmBytesPerSecond
 			} else if s.prefillRequests > 0 {
-				sm, fl := k.prefillAttention(layerCausalFLOPs*heads*k.prefillHeadWidth(l), s, l.AttnKind)
+				work := layerCausalFLOPs*heads*k.prefillHeadWidth(l) + k.sinkPrefillFLOPs(l, s, heads)
+				sm, fl := k.prefillAttention(work, s, l.AttnKind)
 				attnSMSeconds += sm
 				flops += fl
 			}

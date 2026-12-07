@@ -30,6 +30,7 @@ layer_kinds:
     n_kv: 8
     d_h: 64
     window: 128
+    sinks: true
   - op: GEMM
     role: o_proj
     n: 2880
@@ -94,6 +95,7 @@ layer_kinds:
     n_q: 64
     n_kv: 8
     d_h: 64
+    sinks: true
   - op: GEMM
     role: o_proj
     n: 2880
