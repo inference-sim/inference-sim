@@ -392,3 +392,15 @@ func (c *peerReceiver) FailureException() error {
 	return fmt.Errorf("KV receiver failed (room %d)", c.id)
 }
 func (c *peerReceiver) Wake(fn func()) { c.wake = fn }
+
+// MetadataPayload is the payload of the METADATA message a decode node sends its prefill node for room:
+// the pages it will receive, the prefix it already holds and its metadata row. A host that answers for a
+// decode node without running one (the PairNode handoff) states the message through it, so the wire
+// format stays here.
+func MetadataPayload(room int64, pages, prefix, aux int) []byte {
+	p, err := json.Marshal(wire{Kind: kindMetadata, Room: room, Pages: pages, Prefix: prefix, Aux: aux})
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
