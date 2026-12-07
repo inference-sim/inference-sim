@@ -448,9 +448,9 @@ func TestUnderNIXLAnUnstatedInterleaveIsTheBlockSize(t *testing.T) {
 }
 
 // A STATED STRIPE MUST FIT THE BLOCK. Under DCP the engine asserts the interleave is no larger
-// than the block and divides it, under every connector: vLLM v0.34.0+0fda86a35419 validates after
+// than the block and divides it, under every connector: vLLM at 3b3ffc97 validates after
 // it resolves an unstated size from NIXL, where v0.31.0 skipped the assert under NIXL
-// (VllmConfig.validate_block_size, vllm/config/vllm.py:3706-3724). On the disaggregated decode
+// (VllmConfig.validate_block_size, vllm/config/vllm.py:3842-3860@3b3ffc97). On the disaggregated decode
 // pool at block 64: 32 and 64 start, 48 and 128 do not, under NIXL too, and under a MultiConnector
 // -- whose NIXL child a deployment cannot name -- a misfit is refused rather than guessed. Against a
 // block the kernel only assumed, a misfit is refused too: the platform usually keeps the default 16

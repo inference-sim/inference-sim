@@ -387,7 +387,7 @@ func TestKVPoolBlocksAreVLLMsOverTheKVCacheGroups(t *testing.T) {
 		// The catalog's MiniMax-M3 graph now holds the router of each of its 57 MoE layers: a
 		// float32 weight of 128 x 6144, replicated on every rank (MiniMaxM3MoE.gate is a
 		// GateLinear, a ReplicatedLinear with params_dtype float32, vllm/models/minimax_m3/nvidia/
-		// model.py:231-239@5df63a72). That is 57 x 3145728 = 179306496 bytes of weights the KV
+		// model.py:523-531@3b3ffc97). That is 57 x 3145728 = 179306496 bytes of weights the KV
 		// budget no longer has: 52667592213 bytes instead of 52846898709. vLLM's own
 		// get_kv_cache_config_from_groups on those bytes and the same layers sizes 72645 blocks
 		// (oracle/run_scheduler.py on the probe scenario with kv_available_bytes 52667592213).
@@ -632,7 +632,7 @@ func TestMuseSparkPDPoolsRunThroughTheEngine(t *testing.T) {
 
 // A pool's kv_transfer names the deployment's pd_transfer.connector, whatever it is: a deployment
 // naming NixlPullConnector runs NixlPullConnector (vLLM's factory resolves both to the pull
-// scheduler, factory.py:177-189@5df63a72).
+// scheduler, factory.py:209-221@3b3ffc97).
 func TestAPDPoolRunsTheDeploymentsConnector(t *testing.T) {
 	Register()
 	src, err := os.ReadFile(filepath.Join("testdata", "muse-h100-roce-1p1d.yaml"))

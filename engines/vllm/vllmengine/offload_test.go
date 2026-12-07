@@ -207,7 +207,7 @@ func TestOffloadMappingRefusals(t *testing.T) {
 }
 
 // blocks_per_chunk in the connector options is the CPU chunk's GPU blocks, stated to the engine as
-// the chunk's tokens (kv_connector_extra_config block_size, offloading/config.py:98-134@5df63a72).
+// the chunk's tokens (kv_connector_extra_config block_size, offloading/config.py:107-143@3b3ffc97).
 func TestOffloadMappingBlocksPerChunk(t *testing.T) {
 	Register()
 	raw, err := os.ReadFile(filepath.Join("testdata", "muse-h200-roce-armD-pp1-sync.yaml"))

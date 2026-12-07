@@ -104,7 +104,7 @@ func TestPPCapacityIsTheSmallestStagesPool(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s pp %d tp %d: %v", c.fix, c.pp, c.tp, err)
 		}
-		// Each worker's budget is the deployment's share of its GPU (gpu_worker.py:535-540@v0.32.0).
+		// Each worker's budget is the deployment's share of its GPU (vllm/v1/worker/gpu_worker.py:574-579@3b3ffc97).
 		util := k.low.MemoryFraction
 		if util <= 0 {
 			t.Fatalf("%s pp %d tp %d: the kernel was given gpu_memory_utilization %v; fixtureInputs resolves an unstated one", c.fix, c.pp, c.tp, util)

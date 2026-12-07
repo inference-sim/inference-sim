@@ -127,7 +127,7 @@ func TestMuseSparkRunsOnEveryLayoutAndCluster(t *testing.T) {
 // The report's router configuration routes Muse by its KV cache: each of eight agents has its own
 // long context, and two H200 replicas behind a router that follows the engines' KV events keep each
 // agent on the replica that holds its context, where a router that ignores the caches (the
-// load-only configuration) cannot. It holds only if the 0.33.0 engines' KV
+// load-only configuration) cannot. It holds only if the vLLM engines' KV
 // events reach the router's precise-prefix producer and name the chains the router was shown.
 //
 // Why a cache-ignoring router must miss here, whatever the step times. The KV pool is set to

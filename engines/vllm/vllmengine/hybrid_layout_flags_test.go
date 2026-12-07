@@ -98,7 +98,7 @@ func TestSWABoundedReplayOffRunsTheUnboundedLayout(t *testing.T) {
 }
 
 // disable_hybrid_kv_cache_manager: true unifies a hybrid model's layers to one full-attention
-// group (unify_hybrid_kv_cache_specs, vllm/v1/core/kv_cache_planning.py:853-876@4ba787ec), whose
+// group (unify_hybrid_kv_cache_specs, vllm/v1/core/kv_cache_planning.py:714-738@3b3ffc97), whose
 // block holds every layer's page: gpt-oss-120b's 36 layers instead of the 18 of a hybrid group,
 // so the pool holds half the blocks; the 62 layers of Muse-Spark (16 full, 46 windows) instead of
 // the 16 of its widest group. Prefix hits of a model whose windows were promoted are full

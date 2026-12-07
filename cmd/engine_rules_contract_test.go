@@ -443,7 +443,7 @@ func onlyThroughBuildSite(t *testing.T, module, site string) {
 	}
 }
 
-// inference-sim reaches the vLLM engine's v0.33.0 engine only through blis-schemas' engine.Engine
+// inference-sim reaches the vLLM engine only through blis-schemas' engine.Engine
 // contract (GOAL.md): no inference-sim package imports engines/vllm/core/... directly, the
 // build site's registration package included only through its facade, and the host's driver
 // (sim/engine_driver.go) imports the contract's engine package and no engine implementation.

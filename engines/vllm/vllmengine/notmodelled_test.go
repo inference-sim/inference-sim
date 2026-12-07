@@ -158,7 +158,7 @@ var atDefault = map[string]string{
 var noDefaultValue = map[string]string{
 	"attention_config.use_trtllm_attention": "vllm/config/attention.py:77@3b3ffc97",
 	"attention_config.mla_prefill_backend":  "vllm/config/attention.py:84@3b3ffc97",
-	"speculative_config.kv_cache_dtype":     "vllm/config/speculative.py:428@5df63a72",
+	"speculative_config.kv_cache_dtype":     "vllm/config/speculative.py:513@3b3ffc97",
 	"prefix_match_unit":                     "vllm/config/cache.py:204@3b3ffc97",
 }
 
@@ -459,7 +459,7 @@ func TestOnlySyntheticRejectionSamplingIsRefused(t *testing.T) {
 }
 
 // The default of kv_events.publisher depends on enable_kv_cache_events: None resolves to "zmq" when
-// events are enabled and "null" when not (vllm/config/kv_events.py:51-52@5df63a72). So "null" is the
+// events are enabled and "null" when not (vllm/config/kv_events.py:57-58, 80-82@3b3ffc97). So "null" is the
 // default with events off and a deviation with events on, and "zmq" the reverse.
 func TestKVEventsPublisherDefaultFollowsEnableKVCacheEvents(t *testing.T) {
 	Register()

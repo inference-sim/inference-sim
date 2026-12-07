@@ -1,6 +1,6 @@
 // Original to blis-vllm.
 
-// Package vllmengine is how a simulator gets blis-vllm's vLLM v0.32.0 engine (core/vllm) without
+// Package vllmengine is how a simulator gets blis-vllm's vLLM engine (core/vllm) without
 // naming any of its packages: Register makes Kind "vllm" available in blis-schemas' engine
 // registry, built from nothing but an engine.Spec, and the simulator drives it through
 // engine.Engine.
@@ -99,7 +99,7 @@ type Input struct {
 	Data *load.Data
 }
 
-// New builds a v0.32.0 engine (and refuses other releases, as the registered factory does)
+// New builds the pinned release's engine (and refuses other releases, as the registered factory does)
 // from in, reading in.Data when set.
 func New(in Input) (engine.Engine, error) { return factoryFor(in.Data).New(in.Spec) }
 
@@ -388,7 +388,7 @@ var objectStores = map[string]bool{"s3": true}
 // moves both ways (its offload_tier_<device>_* coefficients), as core/build refuses an unpriced
 // tier. The tier's bytes are the device's capacity, which neither tier bounds: neither evicts, and a
 // block file or object is present until something outside vLLM removes it
-// (vllm/v1/kv_offload/tiering/fs/manager.py:86-104, obj/manager.py@4ba787ec).
+// (vllm/v1/kv_offload/tiering/fs/manager.py:62-79, obj/manager.py@3b3ffc97).
 //
 // On a file system it is the fs tier. The deployment states no root_dir: the tier's files are under
 // one named by the device, and which engines share them is the simulator's (core/vllm.TierStorage).
@@ -742,7 +742,7 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 	}
 	if runs, err := p.model.KVLayers(); err == nil && len(runs) > 0 {
 		// The model's attention layers by the KV cache spec vLLM builds for each, which the
-		// factory groups as get_kv_cache_groups does (vllm/v1/core/kv_cache_planning.py:1113@4ba787ec).
+		// factory groups as get_kv_cache_groups does (vllm/v1/core/kv_cache_planning.py:943@3b3ffc97).
 		setNodeIfAbsent(&block, "kv_layers", kvLayersNode(runs))
 	}
 	return block
