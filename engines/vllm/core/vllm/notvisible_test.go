@@ -95,7 +95,7 @@ var notVisibleCases = []struct {
 // TestAPathLoaderTheBlockHasNoKeyForIsRefusedByStrictParsing runs. Each is a surface.json item.
 var refusedByStrictParsing = map[string]string{
 	// SpeculatorConfig.speculator_class, a qualified name a speculator registered through
-	// register_speculative_method supplies (vllm/v1/worker/gpu/spec_decode/__init__.py:36@0fda86a3).
+	// register_speculative_method supplies (vllm/v1/worker/gpu/spec_decode/__init__.py:36@3b3ffc97).
 	"speculative_config.speculator_config.speculator_class (qualified name)": "speculator_config",
 }
 
@@ -151,7 +151,7 @@ func TestAPathVLLMDoesNotReadIsNotCodeNotVisible(t *testing.T) {
 }
 
 // The kvcr and example tiers are registered in-tree (vllm/v1/kv_offload/tiering/factory.py:146-174
-// @5df63a72); like fs, obj and p2p they are refused by type as not modelled, not as code BLIS lacks.
+// @3b3ffc97); like fs, obj and p2p they are refused by type as not modelled, not as code BLIS lacks.
 func TestEveryRegisteredSecondaryTierIsRefusedByItsType(t *testing.T) {
 	// The tiers the engine builds are the ones surface.json marks modelled; every other is refused.
 	for _, it := range surfaceItems(t, "secondary_tier") {

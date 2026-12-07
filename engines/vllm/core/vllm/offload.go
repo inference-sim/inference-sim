@@ -25,7 +25,7 @@ import (
 // store out of it, both Tier "cpu"), and the simulator prices it and reports its end with
 // TransferDone. The outcome reaches the scheduler with the next applied output, as vLLM's
 // workers report completed jobs in the next step's kv_connector_worker_meta and a completed
-// load's request in finished_recving (offloading/worker.py:273-309@5df63a72). Nothing waits on
+// load's request in finished_recving (offloading/worker.py:311-355@3b3ffc97). Nothing waits on
 // a store: vLLM's worker submits it at the start of the next step and runs it beside the
 // forward passes (prepare_store_kv, worker.py:240-249), so a store in flight holds no step open.
 // The engine only steps again for it, as vLLM's loop does (has_pending_push_work keeps
@@ -46,8 +46,8 @@ import (
 
 // offloadConfig is the engine block's kv_offload: the offload connector and its CPU tier, as
 // kv_connector_extra_config states them for the OffloadingConnector
-// (vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:98-134,
-// vllm/v1/kv_offload/cpu/spec.py:96-139@5df63a72).
+// (vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:107-143,
+// vllm/v1/kv_offload/cpu/spec.py:173-241@3b3ffc97).
 type offloadConfig struct {
 	// Connector is kv_connector: OffloadingConnector.
 	Connector string `yaml:"connector"`
@@ -60,7 +60,7 @@ type offloadConfig struct {
 	// GPU block a chunk (config.py:98-134).
 	BlockSize int `yaml:"block_size,omitempty"`
 	// BlocksPerChunk is blocks_per_chunk, the chunk size in GPU blocks; vLLM refuses it beside
-	// block_size and refuses a value of 0 or less (offloading/config.py:121-135@4ba787ec). Nil is
+	// block_size and refuses a value of 0 or less (offloading/config.py:107-121@3b3ffc97). Nil is
 	// unstated, which is one block a chunk unless block_size says otherwise.
 	BlocksPerChunk *int `yaml:"blocks_per_chunk,omitempty"`
 	// EvictionPolicy is eviction_policy, lru unstated (cpu/spec.py:131).
@@ -87,7 +87,7 @@ type offloadConfig struct {
 	// ModulePath is kv_connector_module_path; SpecModulePath, CachePolicyModulePath, SecondaryTiers and
 	// Backpressure are kv_connector_extra_config's spec_module_path (vllm/v1/kv_offload/factory.py:30-51),
 	// cache_policy_module_path (cpu/spec.py:135-137), secondary_tiers and backpressure
-	// (tiering/spec.py:285-313@5df63a72). They choose the code vLLM runs: what it would load from
+	// (tiering/spec.py:367-413@3b3ffc97). They choose the code vLLM runs: what it would load from
 	// outside the release is refused (refuseNotVisible), and a secondary tier is refused by its type.
 	ModulePath            *string          `yaml:"kv_connector_module_path,omitempty"`
 	SpecModulePath        string           `yaml:"spec_module_path,omitempty"`
@@ -95,8 +95,8 @@ type offloadConfig struct {
 	SecondaryTiers        []map[string]any `yaml:"secondary_tiers,omitempty"`
 	Backpressure          map[string]any   `yaml:"backpressure,omitempty"`
 	// TierPollIntervalS is the extra config's tier_poll_interval_s: the pause between rounds of the
-	// tier-poll thread, 1 ms unstated; zero or negative runs no thread (tiering/manager.py:65-70,
-	// 312-314@4ba787ec). Only a tier that asks for polling (p2p) reads it.
+	// tier-poll thread, 1 ms unstated; zero or negative runs no thread (tiering/manager.py:70-75,
+	// 536-538@3b3ffc97). Only a tier that asks for polling (p2p) reads it.
 	TierPollIntervalS *float64 `yaml:"tier_poll_interval_s,omitempty"`
 
 	// env is the engine's environment (the engine block's env:), which the p2p tier reads its
@@ -158,8 +158,8 @@ type offload struct {
 
 // buildOffload installs the OffloadingConnector on the scheduler, refusing what it does not
 // model. Each KV cache group is offloaded at its block size, a sliding window with the
-// extra_retained_tokens the drafter's prefill lookahead sets (get_kv_cache_configs,
-// vllm/v1/core/kv_cache_utils.py:2582-2589@5df63a72).
+// extra_retained_tokens the drafter's prefill lookahead sets (get_global_kv_cache_groups,
+// vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97).
 func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method string, prefixCaching bool, layout offloadLayoutFacts, at plan.Endpoint, install installer) (*offload, error) {
 	if c.Connector != "OffloadingConnector" {
 		return nil, fmt.Errorf("vllm: kv_offload.connector %q is not modelled through the engine (modelled: "+
@@ -167,14 +167,14 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 	}
 	if c.CPUBytes <= 0 {
 		return nil, fmt.Errorf("vllm: kv_offload.cpu_bytes must be stated: vLLM requires cpu_bytes_to_use " +
-			"(vllm/v1/kv_offload/cpu/spec.py:97-101@5df63a72)")
+			"(vllm/v1/kv_offload/cpu/spec.py:174-178@3b3ffc97)")
 	}
 	if c.BytesPerBlock <= 0 {
 		return nil, fmt.Errorf("vllm: kv_offload.bytes_per_block must be stated: one worker's KV bytes a GPU block, " +
-			"which sizes the CPU tier in chunks (offloading/config.py:136-151@5df63a72); the caller's memory model states it")
+			"which sizes the CPU tier in chunks (offloading/config.py:160-181@3b3ffc97); the caller's memory model states it")
 	}
 	if c.Spec == "TieringOffloadingSpec" {
-		// Each secondary tier type vLLM v0.33.0 registers is built if modelledTiers holds it and
+		// Each secondary tier type vLLM 3b3ffc97 registers is built if modelledTiers holds it and
 		// refused by name otherwise; refuseNotVisible has refused any other. CPUOffloadingSpec reads
 		// no secondary_tiers.
 		for i, t := range c.SecondaryTiers {
@@ -183,7 +183,7 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 				continue
 			}
 			return nil, fmt.Errorf("vllm: kv_offload secondary_tiers[%d] type %q is not modelled: TieringOffloadingSpec runs only "+
-				"its CPU primary tier here (vllm/v1/kv_offload/tiering/factory.py:146-174@4ba787ec; %s)", i, typ, issueSim+"2621")
+				"its CPU primary tier here (vllm/v1/kv_offload/tiering/factory.py:146-174@3b3ffc97; %s)", i, typ, issueSim+"2621")
 		}
 	}
 	if err := offloading.Check(offloading.Options{SpecName: c.Spec, EvictionPolicy: c.EvictionPolicy}); err != nil {
@@ -193,23 +193,23 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 	bpc := 1
 	if c.BlocksPerChunk != nil && c.BlockSize != 0 {
 		return nil, fmt.Errorf("vllm: kv_offload states both block_size and blocks_per_chunk: vLLM accepts only " +
-			"one of them (vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:125-129@4ba787ec)")
+			"one of them (vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:111-115@3b3ffc97)")
 	}
 	if c.BlocksPerChunk != nil {
 		if *c.BlocksPerChunk <= 0 {
 			return nil, fmt.Errorf("vllm: kv_offload.blocks_per_chunk %d must be greater than 0, which vLLM requires "+
-				"(vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:131-135@4ba787ec)", *c.BlocksPerChunk)
+				"(vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:117-121@3b3ffc97)", *c.BlocksPerChunk)
 		}
 		bpc = *c.BlocksPerChunk
 	} else if c.BlockSize != 0 {
 		if c.BlockSize < 0 || c.BlockSize%bs != 0 {
 			return nil, fmt.Errorf("vllm: kv_offload.block_size %d must be a multiple of the GPU block size %d "+
-				"(offloading/config.py:121-134@5df63a72)", c.BlockSize, bs)
+				"(offloading/config.py:130-143@3b3ffc97)", c.BlockSize, bs)
 		}
 		bpc = c.BlockSize / bs
 	}
 	// vLLM offloads only the prefix-cacheable groups (get_offloading_group_ids, offloading/config.py:38-45
-	// at v0.33.0): a ring or a bounded-replay window (DeepSeek V4.1's) is not offloaded.
+	// @3b3ffc97): a ring or a bounded-replay window (DeepSeek V4.1's) is not offloaded.
 	var groups []offloading.Group
 	var kvGroups []int
 	extra := max(0, spec.PrefillLookahead-1)
@@ -237,7 +237,7 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 	}
 	if len(groups) == 0 {
 		return nil, fmt.Errorf("vllm: kv_offload finds no eligible KV cache group: none is prefix-cacheable " +
-			"(KV offloading found no eligible cache groups, offloading/config.py:101-102@4ba787ec)")
+			"(KV offloading found no eligible cache groups, offloading/config.py:89-90@3b3ffc97)")
 	}
 	page := c.PageSize
 	if page == 0 {
@@ -251,7 +251,7 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 	}
 	if copies != 1 && copies != world {
 		return nil, fmt.Errorf("vllm: kv_offload.copies %d: the CPU tier holds one copy of a block per worker (%d) or "+
-			"one for the replicated latent layout (cpu/spec.py:106-109@5df63a72)", copies, world)
+			"one for the replicated latent layout (cpu/spec.py:183-191, 272-273@3b3ffc97)", copies, world)
 	}
 	chunks := offloading.NumChunks(c.CPUBytes, c.BytesPerBlock, copies, bpc, page)
 	if chunks < 1 {
@@ -428,7 +428,7 @@ func (o *offload) take(batch int) (jobs []offloading.Completion, recv []string) 
 
 // offloadTiers are the KV tiers below GPU memory a pool's offload makes: the CPU tier, the catalog's
 // cpu_dram. Its capacity per rank is cpu_bytes_to_use over the workers, which each hold their share
-// (cpu/spec.py:96-121@5df63a72). A pool with no offload has none.
+// (cpu/spec.py:173-226@3b3ffc97). A pool with no offload has none.
 func offloadTiers(c *offloadConfig) []plan.KVTier {
 	if c == nil {
 		return nil
@@ -439,7 +439,7 @@ func offloadTiers(c *offloadConfig) []plan.KVTier {
 
 // workerMeta is the worker metadata the next applied output carries for the jobs completed: the
 // offload connector's own, or, beside other connectors, the list's with the offload's at its index
-// (MultiKVConnectorWorkerMetadata, multi_connector.py:55-72@5df63a72).
+// (MultiKVConnectorWorkerMetadata, multi_connector.py:57-74@3b3ffc97).
 func (o *offload) workerMeta(jobs []offloading.Completion) any {
 	if o.multi == nil {
 		return jobs

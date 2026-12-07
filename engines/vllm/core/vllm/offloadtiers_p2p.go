@@ -37,8 +37,8 @@ import (
 // Time. The tier's deadlines read a clock the engine sets from the instant of every call that
 // carries one (Add, Schedule, Complete, TransferDone, Finish, Deliver); it never goes back, and no
 // call reads the time package or starts a goroutine. vLLM's tier-poll thread (a round of
-// Manager.poll_tiers every tier_poll_interval_s, 1 ms unstated; tiering/manager.py:66-71,
-// 385-399@0fda86a3) is the engine's poll: Schedule runs a round when the interval has passed since
+// Manager.poll_tiers every tier_poll_interval_s, 1 ms unstated; tiering/manager.py:70-75,
+// 536-550@3b3ffc97) is the engine's poll: Schedule runs a round when the interval has passed since
 // the last, and NextWake asks the simulator for the next one.
 //
 // Substitutions, named (inference-sim/inference-sim#2439):
@@ -67,11 +67,11 @@ const p2pIssue = issueSim + "2439"
 var p2pKeys = map[string]bool{"type": true, "host": true, "port": true, "backends": true, "num_threads": true,
 	"unbound_store_timeout_s": true}
 
-// p2pEnvNames are the engine environment variables the p2p tier reads (vllm/envs.py:250-254@0fda86a3).
+// p2pEnvNames are the engine environment variables the p2p tier reads (vllm/envs.py:258-262@3b3ffc97).
 var p2pEnvNames = []string{"VLLM_P2P_SIDE_CHANNEL_HOST", "VLLM_P2P_SIDE_CHANNEL_PORT", "VLLM_P2P_MAX_PEERS",
 	"VLLM_P2P_HANDSHAKE_TIMEOUT_S", "VLLM_P2P_IDLE_TIMEOUT_S"}
 
-// defaultTierPollUs is DEFAULT_TIER_POLL_INTERVAL_S, 1 ms (tiering/manager.py:71@0fda86a3).
+// defaultTierPollUs is DEFAULT_TIER_POLL_INTERVAL_S, 1 ms (tiering/manager.py:75@3b3ffc97).
 const defaultTierPollUs = engine.Duration(1000)
 
 // p2pPeer is the engine's end of a p2p tier: its address, its clock, the two transports, and
@@ -188,8 +188,8 @@ func buildP2P(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 		}
 	}
 	if raw["backpressure"] != nil || topBackpressure != nil {
-		// The p2p tier itself refuses a detector (p2p/manager.py:291-304@4ba787ec).
-		return nil, at("store backpressure is not supported for the p2p tier: vLLM refuses it (p2p/manager.py:291-304@4ba787ec; %s)",
+		// The p2p tier itself refuses a detector (p2p/manager.py:314-327@3b3ffc97).
+		return nil, at("store backpressure is not supported for the p2p tier: vLLM refuses it (p2p/manager.py:314-327@3b3ffc97; %s)",
 			issueSim+"2484")
 	}
 	env := c.env
@@ -219,7 +219,7 @@ func buildP2P(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 		}
 		port = n
 	}
-	// The bound port is the base plus the data-parallel index (p2p/manager.py:325-333@4ba787ec);
+	// The bound port is the base plus the data-parallel index (p2p/manager.py:349-357@3b3ffc97);
 	// an engine with an offload is one rank (config.go), index 0.
 	if port < 1 || port > 65535 {
 		return nil, at("port %d must be in 1..65535", port)
@@ -258,7 +258,7 @@ func buildP2P(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 			return nil, at("unbound_store_timeout_s %v must be a positive number", v)
 		}
 		if !(f > 0) || math.IsInf(f, 0) {
-			return nil, at("unbound_store_timeout_s %v must be a positive number (p2p/manager.py:309-313@4ba787ec)", v)
+			return nil, at("unbound_store_timeout_s %v must be a positive number (p2p/manager.py:333-337@3b3ffc97)", v)
 		}
 		cfg.UnboundStoreTimeoutS = f
 	}
@@ -298,7 +298,7 @@ func buildP2P(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 	cfg.Now = p.nowS
 	p.ctl = &p2pControl{p: p, conns: map[string]*p2pConn{}}
 	// The fingerprint is the config the handshake compares: FileMapper's run config, built with
-	// parallel_agnostic=True (p2p/manager.py:363-368@0fda86a3), so an agnostic layout names no
+	// parallel_agnostic=True (p2p/manager.py:375-380@3b3ffc97), so an agnostic layout names no
 	// parallel size and peers of different tensor parallelism agree.
 	p.data = &p2pData{p: p, numBlocks: chunks, blockLen: chunkBytes, fingerprint: ns.RunConfig(),
 		remote: map[string]bool{}, strikes: map[string]int{}, faults: map[string]string{}, peerGen: map[string]int{}}
@@ -799,7 +799,7 @@ func (d *p2pData) ResolveLookups() {}
 
 // PeerWriteBytes is the bytes a WRITE to a peer moves, for the simulator to price it: its chunks of
 // the CPU tier, each the primary view's stride over every worker's copy, which is the region
-// NixlTransport registers and writes from (tiering/p2p/data/nixl.py:181-223@0fda86a3). False for a transfer that is
+// NixlTransport registers and writes from (tiering/p2p/data/nixl.py:185-227@3b3ffc97). False for a transfer that is
 // not a WRITE to a peer. A simulator reads it by type-asserting
 // interface{ PeerWriteBytes(engine.Transfer) (int64, bool) } on the engine.Engine.
 func (e *Engine) PeerWriteBytes(t engine.Transfer) (int64, bool) {

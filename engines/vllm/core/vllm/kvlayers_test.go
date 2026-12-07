@@ -78,7 +78,7 @@ func TestKVPoolBlocksAreTheMemoryOverTheWidestGroup(t *testing.T) {
 
 // A layer that states its element size keeps it, and the others share what the memory model's
 // block leaves: MiniMax-M3's indexer keys at bf16, their own dtype, beside attention KV at fp8
-// (vllm/models/minimax_m3/nvidia/model.py:505-509@4ba787ec). Its 60 attention layers of two
+// (vllm/models/minimax_m3/nvidia/model.py:959-963@3b3ffc97). Its 60 attention layers of two
 // heads and 57 one-head indexer layers at 16 tokens are one uniform-type group of two page sizes,
 // whose pool vLLM sizes at 72893 blocks from 52846898709 bytes (oracle/scenarios/
 // dashboard-minimax-m3-fp8-kv-probe.json): 60 x 16 x 2x2x128 x 1 + 57 x 16 x 128 x 2 = 724992
@@ -196,7 +196,7 @@ func TestMuseSparkPoolPerStageIsVLLMs(t *testing.T) {
 
 // A pipeline stage's pool is sized over the model's KV cache groups projected onto its layers,
 // not over groups formed from its own layers alone, and a stage of full attention only is sized
-// too (_project_kv_cache_groups_to_worker, vllm/v1/core/kv_cache_utils.py:2486-2528@5df63a72).
+// too (_project_kv_cache_groups_to_worker, vllm/v1/core/kv_cache_planning.py:1298-1333@3b3ffc97).
 // 20 full then 30 sliding-window layers group as one full group of 20 and two window groups of
 // 15; at pp 2 stage 0 holds 20 full + 5 window layers and pages max(20, 3, 2) = 20 layers a
 // block, stage 1 the other 25 window layers and pages max(0, 12, 13) = 13.

@@ -26,7 +26,7 @@ const objIssue = issueSim + "2436"
 var objKeys = map[string]bool{"type": true, "store_config": true, "prefix": true, "io_threads": true,
 	"enable_kv_events": true, "locality": true, "device_class": true}
 
-// objStoreKeys are ObjStoreConfig's fields (tiering/obj/config.py:42-49@0fda86a3); bucket and
+// objStoreKeys are ObjStoreConfig's fields (tiering/obj/config.py:42-49@3b3ffc97); bucket and
 // endpoint_override have no default.
 var objStoreKeys = map[string]bool{"bucket": true, "endpoint_override": true, "access_key": true,
 	"secret_key": true, "session_token": true, "region": true, "scheme": true, "ca_bundle": true}
@@ -69,20 +69,20 @@ func buildObj(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 	}
 	store, ok := raw["store_config"].(map[string]any)
 	if !ok {
-		return nil, at("store_config must be stated: ObjectStoreSecondaryTierManager requires it (obj/manager.py:138@0fda86a3)")
+		return nil, at("store_config must be stated: ObjectStoreSecondaryTierManager requires it (obj/manager.py:139@3b3ffc97)")
 	}
 	for _, k := range sortedAnyKeys(store) {
 		if !objStoreKeys[k] {
 			// ObjStoreConfig(**store_config) takes no such field (obj/manager.py:187).
-			return nil, at("store_config %q is not a field of ObjStoreConfig (obj/config.py:42-49@0fda86a3)", k)
+			return nil, at("store_config %q is not a field of ObjStoreConfig (obj/config.py:42-49@3b3ffc97)", k)
 		}
 	}
 	bucket, _ := store["bucket"].(string)
 	if bucket == "" {
-		return nil, at("store_config bucket must be stated: ObjStoreConfig has no default (obj/config.py:42@0fda86a3)")
+		return nil, at("store_config bucket must be stated: ObjStoreConfig has no default (obj/config.py:42@3b3ffc97)")
 	}
 	if e, _ := store["endpoint_override"].(string); e == "" {
-		return nil, at("store_config endpoint_override must be stated: ObjStoreConfig has no default (obj/config.py:43@0fda86a3)")
+		return nil, at("store_config endpoint_override must be stated: ObjStoreConfig has no default (obj/config.py:43@3b3ffc97)")
 	}
 	prefix := ""
 	if v, stated := raw["prefix"]; stated {

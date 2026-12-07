@@ -181,7 +181,7 @@ func TestResolveBlockSizeBothTables(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			if c.rec.stated {
 				got, err := ResolveBlockSizeAsRecorded(c.in)
-				checkBlockSize(t, "recorded", got, err, c.rec, []string{"vllm/platforms/interface.py:750-794@4ba787ec"})
+				checkBlockSize(t, "recorded", got, err, c.rec, []string{"vllm/platforms/interface.py:797-841@3b3ffc97"})
 			}
 			if c.pin.stated {
 				got, err := ResolveBlockSize(c.in)

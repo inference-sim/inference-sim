@@ -272,7 +272,7 @@ func TestOffloadSizesTheCPUTierPerWorkerCopy(t *testing.T) {
 
 // A job the scheduler tells the worker to flush (a preempted request's, or one reading a block the
 // step reallocated) is done when that step's output returns, as vLLM's worker waits for it
-// before the step runs (handle_preemptions, offloading/worker.py:198-224@4ba787ec): it never waits
+// before the step runs (handle_preemptions, offloading/worker.py:219-245@3b3ffc97): it never waits
 // for a TransferDone, and the one that arrives later is accepted once and changes nothing.
 func TestOffloadFlushedJobsCompleteWithTheStep(t *testing.T) {
 	e := mustEngine(t, cpuTier+"num_gpu_blocks: 9\nmax_model_len: 128\n")
@@ -358,7 +358,7 @@ func (g *groupPricer) GroupTransferTime(t engine.Transfer, groupBlocks []int) en
 }
 
 // A pricer that prices by KV cache group is handed each offload job's GPU blocks by group
-// (GPULoadStoreSpec.group_sizes, vllm/v1/kv_offload/base.py:438-469@5df63a72), which sum to the
+// (GPULoadStoreSpec.group_sizes, vllm/v1/kv_offload/base.py:615-646@3b3ffc97), which sum to the
 // transfer's blocks: vLLM's worker copies each group's blocks over that group's layers only
 // (gpu_worker.py:395-416), so a hybrid model's job is priced by them rather than by its blocks.
 func TestAnOffloadTransferIsPricedByItsGroups(t *testing.T) {

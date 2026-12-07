@@ -13,7 +13,7 @@ import (
 )
 
 // A vLLM data-parallel engine runs one EngineCore per rank, each with its own scheduler, KV cache and NIXL
-// connector (vllm/v1/engine/core.py:1488-1497, nixl/base_scheduler.py:76-80@4ba787ec). A decode rank pulls the
+// connector (vllm/v1/engine/core.py:1731-1740, nixl/base_scheduler.py:79-85@3b3ffc97). A decode rank pulls the
 // whole KV of one request from the prefill rank that computed it. These tests drive a data-parallel group as a
 // P/D pool through the engine contract and assert what the host sees.
 
@@ -481,7 +481,7 @@ func TestAProducerGroupOnOneNodeStatesNoEndpoint(t *testing.T) {
 }
 
 // A data-parallel group runs one offloading connector, and so one CPU tier, on each rank (vLLM gives every
-// EngineCore its own connector, vllm/v1/engine/core.py:1417-1421@4ba787ec). A request finishes on the rank the
+// EngineCore its own connector, vllm/v1/engine/core.py:1660-1664@3b3ffc97). A request finishes on the rank the
 // balancer chose and that rank stores its blocks to its own tier: the jobs of the two ranks carry IDs no two ranks
 // share, the host ends each with TransferDone and the group routes it to the rank that started it, and every
 // request completes. Before this the group was refused for carrying no offload jobs (inference-sim/inference-sim#2423).

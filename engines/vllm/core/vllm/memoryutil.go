@@ -15,7 +15,7 @@ type MemoryUtilization struct {
 // gt=0, le=1) in the release the engine models. The cost model applies no default (SUB-6), so
 // the engine resolves it before the kernel is built (core/kernelmodel resolveEngine).
 var memoryUtilizationDefaults = map[string]MemoryUtilization{
-	upstream.Version: {0.92, "vLLM main head's DEFAULT_GPU_MEMORY_UTILIZATION when the extensible KV cache is off (vllm/config/cache.py:186,490-496@0fda86a3); the head default with it on, 1.0, is not modelled"},
+	upstream.Version: {0.92, "vLLM main head's DEFAULT_GPU_MEMORY_UTILIZATION when the extensible KV cache is off (vllm/config/cache.py:186,494-500@3b3ffc97); the head default with it on, 1.0, is not modelled"},
 }
 
 // DefaultMemoryUtilization is the release's default gpu_memory_utilization, and false for a

@@ -671,7 +671,7 @@ func TestTheSideChannelAddressIsTheEnvironmentsOrTheTiers(t *testing.T) {
 
 // The tier-poll thread starts each round one tier_poll_interval_s after the last: its loop ends a
 // round with `self._tier_poll_stop.wait(self._tier_poll_interval_s)` (vllm/v1/kv_offload/tiering/
-// manager.py:395@4ba787ec), and Event.wait returns once the timeout has elapsed, so with a round that
+// manager.py:639@3b3ffc97), and Event.wait returns once the timeout has elapsed, so with a round that
 // takes no virtual time the next one is due at exactly last + interval (default 1 ms, manager.py:70).
 // The engine runs a round at the first schedule at or after that instant, and asks to be woken at it.
 //
@@ -792,7 +792,7 @@ func p2pEngineOfWorld(t *testing.T, port int, at plan.Endpoint, world int, extra
 
 // A prefiller and a decoder of different tensor parallelism, with a model that is not MLA, are not
 // compatible peers: the handshake compares the FileMapper run config, which names the tensor-parallel
-// size unless is_parallelism_agnostic, and at vLLM 0.34.0+0fda86a35419 only canonical_layout makes a
+// size unless is_parallelism_agnostic, and at vLLM 3b3ffc97 only canonical_layout makes a
 // layout agnostic (offloading/config.py), whatever the model runner. vLLM rejects the peer's connect
 // (session.py _on_connect, "config fingerprint mismatch"), so the decoder computes the whole prompt
 // and no WRITE is made (inference-sim#2214). vLLM does not refuse the deployment.
@@ -831,7 +831,7 @@ func TestTheP2PFingerprintNamesTheParallelSizesOnlyWhenTheLayoutIsNotAgnostic(t 
 	}
 }
 
-// is_parallelism_agnostic at vLLM 0.34.0+0fda86a35419 needs canonical_layout, which the engine does not
+// is_parallelism_agnostic at vLLM 3b3ffc97 needs canonical_layout, which the engine does not
 // model: no layout it runs is agnostic, on either model runner and for any KV layers, and only an MLA
 // pool that is tensor-parallel only is replicated.
 func TestNoModelledLayoutIsParallelismAgnostic(t *testing.T) {
@@ -852,7 +852,7 @@ func TestNoModelledLayoutIsParallelismAgnostic(t *testing.T) {
 	}
 }
 
-// A tensor-parallel-only MLA pool is vLLM's replicated_layout (offloading/config.py@0fda86a35419):
+// A tensor-parallel-only MLA pool is vLLM's replicated_layout (offloading/config.py@3b3ffc97):
 // the latent is the same on every rank, so a prefiller and a decoder of different tensor parallelism
 // handshake and the decoder loads the prompt (inference-sim#2214 for the MLA models).
 func TestAnMLAPoolOfAnotherTensorParallelismLoadsItsPromptFromThePrefiller(t *testing.T) {

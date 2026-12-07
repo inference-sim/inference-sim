@@ -77,8 +77,8 @@ func mustConfig(t *testing.T, extra string) Config {
 	return c
 }
 
-// Under async scheduling EngineCore.post_step proposes no drafts (vllm/v1/engine/core.py:699-706
-// @4ba787ec): when a batch completes, a decoding request's next drafts stay the AsyncScheduler's
+// Under async scheduling EngineCore.post_step proposes no drafts (vllm/v1/engine/core.py:765-772
+// @3b3ffc97): when a batch completes, a decoding request's next drafts stay the AsyncScheduler's
 // -1 placeholders, set when the next batch was scheduled, which the worker fills itself.
 func TestAsyncCompleteKeepsThePlaceholderDrafts(t *testing.T) {
 	e, err := build(t, "async_scheduling: true\nspeculative_config: {method: mtp, num_speculative_tokens: 2}\nmtp_nextn_predict_layers: 1\n")()

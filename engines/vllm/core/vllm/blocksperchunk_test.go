@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// vLLM v0.33.0's OffloadingConnector takes the chunk size as blocks_per_chunk or as block_size, never
+// vLLM 3b3ffc97's OffloadingConnector takes the chunk size as blocks_per_chunk or as block_size, never
 // both, and refuses a blocks_per_chunk of 0 or less
-// (vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:121-135@4ba787ec). The key is
+// (vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:107-121@3b3ffc97). The key is
 // read in kv_offload and in a MultiConnector's offloading child, and sizes the CPU tier the way
 // the equal block_size does.
 func TestBlocksPerChunkSizesTheCPUTierAsVLLMDoes(t *testing.T) {

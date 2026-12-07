@@ -284,7 +284,7 @@ type tokenPricer struct{}
 func (tokenPricer) StepTime(b engine.Batch) engine.Duration { return engine.Duration(b.Tokens()) }
 
 // A lockstep iteration lasts as long as its slowest rank's forward pass: the group's all-reduce
-// makes every rank wait for it (run_busy_loop, vllm/v1/engine/core.py:2328-2405@5df63a72). It is
+// makes every rank wait for it (run_busy_loop, vllm/v1/engine/core.py:2885-2969@3b3ffc97). It is
 // the maximum over ranks, never their sum or one rank's alone.
 func TestDPGroupStepIsTheSlowestRank(t *testing.T) {
 	src := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 64\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
