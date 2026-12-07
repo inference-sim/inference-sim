@@ -257,7 +257,11 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 		if err := ppAwaitsOracle(cfg.PPSize); err != nil {
 			return nil, err
 		}
-		return ppEngine{eng, pr}, nil
+		colocated, ok := eng.(*sglang.Engine)
+		if !ok {
+			return nil, fmt.Errorf("sglangengine: pipeline parallelism runs on a colocated pool only (event_loop_pp); a disaggregated node runs event_loop_pp_disagg_*, which the port does not run")
+		}
+		return ppEngine{colocated, pr}, nil
 	}
 	return eng, nil
 }
