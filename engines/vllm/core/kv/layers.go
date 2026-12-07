@@ -216,17 +216,7 @@ func groupAndLayers(layers []Layer, o GroupOptions) ([]Group, [][]int, []Layer, 
 		return []Group{groupOf(work[0])}, [][]int{all}, work, nil
 	}
 	if deepseek(work) && o.DisableHybrid {
-		// vLLM v0.32.0 does not start this deployment: unify_hybrid_kv_cache_specs promotes each
-		// SlidingWindowMLASpec to an MLAAttentionSpec beside the compressed MLA caches
-		// (_promote_local_kv_cache_specs, vllm/v1/core/kv_cache_utils.py:1731-1754@5df63a72) with
-		// replace_as, which passes every field of the old spec except extra_retained_tokens to
-		// the new class (vllm/v1/kv_cache_interface.py:119-138), and MLAAttentionSpec has no
-		// bounded_replay field (:686-702, :956). So this is vLLM's refusal, not a gap of ours.
-		return nil, nil, nil, errors.New("vLLM does not start DeepSeek V4 or V4.1 with disable_hybrid_kv_cache_manager: " +
-			"true: promoting the sliding-window MLA caches to MLA attention raises TypeError (unexpected keyword " +
-			"argument 'bounded_replay', unify_hybrid_kv_cache_specs, vllm/v1/core/kv_cache_utils.py:1746-1754 at " +
-			"vLLM v0.32.0), so there is no deployment to price; drop disable_hybrid_kv_cache_manager from the " +
-			"engine block, or run a vLLM release that starts this layout")
+		return nil, nil, nil, deepseekDisableHybridError(work)
 	}
 	if o.blockOuter(work) {
 		g, members, err := packedGroups(work, o.BlockSize)
@@ -280,6 +270,32 @@ func groupAndLayers(layers []Layer, o GroupOptions) ([]Group, [][]int, []Layer, 
 		}
 	}
 	return out, members, work, nil
+}
+
+// deepseekDisableHybridError is what disable_hybrid_kv_cache_manager does to DeepSeek V4's or
+// V4.1's layers at vLLM 3b3ffc97. unify_hybrid_kv_cache_specs (kv_cache_planning.py:714-736@3b3ffc97)
+// promotes the replicated attention layers with _promote_local_kv_cache_specs (:615-672@3b3ffc97):
+// each sliding-window layer takes the full-attention manager and the one full-attention block
+// size. A ring (the V4.1 compressor's circular buffer) is not local attention and keeps its
+// CircularBufferManager, so the layers still cannot share a block table and vLLM raises
+// ValueError("Failed to promote local KV cache specs to one unified type.") (:669-670@3b3ffc97):
+// vLLM does not start that deployment. Without a ring (V4) the promotion succeeds and vLLM puts
+// every layer, of several page layouts, into one full-attention group; this port does not model a
+// group of mixed layouts, so it refuses that by name.
+func deepseekDisableHybridError(layers []Layer) error {
+	for _, l := range layers {
+		if l.Spec == LayerCircularBuffer {
+			return errors.New("vLLM does not start DeepSeek V4.1 with disable_hybrid_kv_cache_manager: true: " +
+				"unify_hybrid_kv_cache_specs raises ValueError: Failed to promote local KV cache specs to one unified type. " +
+				"(the circular-buffer compressor cannot share the promoted full-attention block table; " +
+				"vllm/v1/core/kv_cache_planning.py:669-670@3b3ffc97), so there is no deployment to price; " +
+				"drop disable_hybrid_kv_cache_manager from the engine block")
+		}
+	}
+	return errors.New("kv: DeepSeek V4 with disable_hybrid_kv_cache_manager: true is not modelled: vLLM 3b3ffc97 " +
+		"promotes every sliding-window MLA layer to full attention and groups all layers, of several page layouts, " +
+		"into one full-attention KV cache group (_promote_local_kv_cache_specs, vllm/v1/core/kv_cache_planning.py:615-672@3b3ffc97), " +
+		"which this port does not build; drop disable_hybrid_kv_cache_manager from the engine block")
 }
 
 // unifyHybrid is unify_hybrid_kv_cache_specs (kv_cache_utils.py:1799-1822@5df63a72) with

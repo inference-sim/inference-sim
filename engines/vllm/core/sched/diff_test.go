@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -704,11 +703,10 @@ func checkGroupsRefusal(t *testing.T, sc scenario, want trace) {
 		t.Fatalf("vLLM 3b3ffc97 raises %s (%s) on these layers, core/kv groups them: %v",
 			want.GroupsError.Type, want.GroupsError.Message, groups)
 	}
-	keyword := regexp.MustCompile(`keyword argument '([^']+)'`).FindStringSubmatch(want.GroupsError.Message)
-	if keyword == nil {
-		t.Fatalf("vLLM's exception %q names no rejected keyword", want.GroupsError.Message)
-	}
-	for _, frag := range []string{"vLLM does not start", want.GroupsError.Type, "'" + keyword[1] + "'", "drop disable_hybrid_kv_cache_manager"} {
+	// vLLM 3b3ffc97 refuses with ValueError("Failed to promote local KV cache specs to one unified
+	// type.") (vllm/v1/core/kv_cache_planning.py:669-670@3b3ffc97); the Go refusal must carry the
+	// exception's type and message, say vLLM does not start the deployment, and say what to do.
+	for _, frag := range []string{"vLLM does not start", want.GroupsError.Type, want.GroupsError.Message, "drop disable_hybrid_kv_cache_manager"} {
 		if !strings.Contains(err.Error(), frag) {
 			t.Errorf("core/kv's refusal lacks %q (vLLM raised %s: %s): %v", frag, want.GroupsError.Type, want.GroupsError.Message, err)
 		}

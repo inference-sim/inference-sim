@@ -326,6 +326,11 @@ func New(cfg Config) (*Scheduler, error) {
 	if cfg.Policy != FCFS && cfg.Policy != Priority {
 		return nil, fmt.Errorf("sched: unknown policy %q; vLLM accepts fcfs and priority", cfg.Policy)
 	}
+	// KVCacheCoordinator.__init__ refuses a positive retention interval beside a Mamba group
+	// (_validate_prefix_cache_retention_interval, kv_cache_coordinator.py:29-46@3b3ffc97).
+	if err := kv.CheckRetention(cfg.KVGroups, cfg.RetentionInterval); err != nil {
+		return nil, err
+	}
 	// VllmConfig._set_max_num_scheduled_tokens (vllm/config/vllm.py:2368-2396@4ba787ec) refuses a
 	// budget no larger than num_lookahead_tokens, which is at least every method's draft slots
 	// and covers the DFlash/DSpark draft pass's query rows. v0.32.0 compared the draft slots

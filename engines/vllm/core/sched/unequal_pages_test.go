@@ -4,6 +4,7 @@ package sched
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
@@ -51,9 +52,13 @@ func TestUnequalPagesGroupAsVLLMDoes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			kinds := map[string]kv.GroupKind{"FullAttentionSpec": kv.FullAttention, "SlidingWindowSpec": kv.SlidingWindow}
+			// At 3b3ffc97 a group's spec class no longer names its attention type: full and
+			// sliding-window layers are both AttentionSpec, the manager config carries the window
+			// (43c1db8c9f). The golden records the spec class, so a group of either attention kind
+			// matches it.
+			kinds := map[string][]kv.GroupKind{"AttentionSpec": {kv.FullAttention, kv.SlidingWindow}}
 			for i, w := range want.KVBlocks.Groups {
-				if k, ok := kinds[w.Type]; !ok || groups[i].Kind != k {
+				if !slices.Contains(kinds[w.Type], groups[i].Kind) {
 					t.Errorf("group %d: kind %v, vLLM's %s", i, groups[i].Kind, w.Type)
 				}
 				if pages[i].BlockTokens != w.BlockSize {
