@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
@@ -255,7 +255,7 @@ func TestTheDCPBackendIsGatedByTheReleaseAndByWhatTheKernelPrices(t *testing.T) 
 	if _, err := dcpVariant(t, dcpMLAFixture, 8, 1, 8, withBackend("a2a")); err != nil {
 		t.Errorf("a2a, which the v0.33 pack lists, was refused: %v", err)
 	}
-	narrow := *v0_33.Pack()
+	narrow := *v0_35.Pack()
 	narrow.DCPCommBackends = map[string]bool{"ag_rs": true}
 	_, err := dcpVariant(t, dcpMLAFixture, 8, 1, 8, func(in *Inputs) {
 		withBackend("a2a")(in)
@@ -276,7 +276,7 @@ func TestTheDCPBackendIsGatedByTheReleaseAndByWhatTheKernelPrices(t *testing.T) 
 // and the kernel says so rather than letting the check vanish: the stated name is still
 // held to what the kernel prices, and Provenance records that the release was not consulted.
 func TestAStatedBackendTheReleaseCouldNotCheckIsDisclosed(t *testing.T) {
-	noList := *v0_33.Pack()
+	noList := *v0_35.Pack()
 	noList.DCPCommBackends = nil
 	k, err := dcpVariant(t, dcpMLAFixture, 8, 1, 8, func(in *Inputs) {
 		withBackend("a2a")(in)

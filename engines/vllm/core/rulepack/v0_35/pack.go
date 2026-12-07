@@ -3,10 +3,11 @@
 // c197a5ad5b2091f003ad2c3d016f3ef9738a6459), then re-derived against vLLM v0.33.0
 // (4ba787ec9959e566d3b587a796dff07673324da5). The earlier packs are gone; git history has them.
 
-// Package v0_33 is the rules pack for vLLM 0.33.0 (tag v0.33.0, commit 4ba787ec), the
-// release blis-vllm executes.
+// Package v0_35 is the rules pack for vLLM 0.35.0+3b3ffc977c2a (commit 3b3ffc97), the release
+// blis-vllm executes (Version). It was the v0_33 pack, re-checked against 3b3ffc97 by
+// source_test.go and renamed; what moved from v0.33.0 to the pin is in git log.
 //
-// It began as a copy of v0_32. What moved between the two releases, each checked in the
+// The v0_33 pack began as a copy of v0_32. What moved between the two releases, each checked in the
 // engine source by source_test.go:
 //
 //   - The cache dtypes gain the ROCm octave dtypes octave_k3v4, octave_k3v3 and
@@ -35,7 +36,7 @@
 // decoration: a reader deciding whether to waive a rule needs to know what the rule
 // is protecting, and a CI job that waives rules by name needs the list to be
 // self-describing.
-package v0_33
+package v0_35
 
 import (
 	"errors"

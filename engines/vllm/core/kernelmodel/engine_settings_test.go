@@ -544,7 +544,7 @@ func TestIndexerKVDTypeIsReadForMiniMaxM3Only(t *testing.T) {
 // DeepSeek V4 and V4.1 build their indexer cache as an MLA spec, so attention_config.indexer_kv_dtype
 // is neither "read only for MiniMax-M3" nor absent for them: vLLM resolves it
 // (dsa_indexer_uses_fp4, vllm/v1/attention/backends/mla/indexer.py:59-84@5df63a72; the table in
-// core/rulepack/v0_33/testdata/vllm_indexer_kv_dtype.json is that function's output). auto and fp8 are the
+// core/rulepack/v0_35/testdata/vllm_indexer_kv_dtype.json is that function's output). auto and fp8 are the
 // 132-byte record the catalog graph states, so they are accepted and leave the KV layers unchanged;
 // bf16 and nvfp4 are refused with vLLM's reason, fp8_e4m3 is not a member of the dtype's type, and
 // mxfp4 is vLLM's refusal below SM10x and, on SM10x, accepted with its 68-byte record in place of

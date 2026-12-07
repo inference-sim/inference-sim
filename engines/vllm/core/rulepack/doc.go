@@ -12,8 +12,7 @@
 // It is a package of its own, separate from the engine model, so a cost model can import the
 // packs without importing the engine. 0.35.0+3b3ffc977c2a is the one release, the one the engine
 // executes (blis-vllm's Upstream, internal/upstream); the oracle recordings it is checked
-// against in CI are taken at the same commit (upstream.OracleVersion). The pack's Go package is
-// still named v0_33 until it is renamed. A scenario that declares another release is refused.
+// against in CI are taken at the same commit (upstream.OracleVersion). The pack is v0_35. A scenario that declares another release is refused.
 package rulepack
 
 import (
@@ -21,7 +20,7 @@ import (
 	"sort"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
@@ -66,12 +65,12 @@ func Patches() map[string]Patch {
 
 // Packs returns a fresh copy of every pack, by version, with the build's backports applied.
 func Packs() map[string]*pack.Pack {
-	p, err := WithBackports(v0_33.Pack(), upstream.Backports(), patches)
+	p, err := WithBackports(v0_35.Pack(), upstream.Backports(), patches)
 	if err != nil {
 		panic("rulepack: " + err.Error())
 	}
 	return map[string]*pack.Pack{
-		v0_33.Version: p,
+		v0_35.Version: p,
 	}
 }
 

@@ -11,13 +11,13 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 )
 
 // isMistralLarge4 is whether g is Mistral-Large-4 (a mistral_large_4 text model under
 // PixtralForConditionalGeneration).
 func isMistralLarge4(g *model.Graph) bool {
-	return g != nil && g.Global.Architecture == v0_33.ArchPixtral
+	return g != nil && g.Global.Architecture == v0_35.ArchPixtral
 }
 
 // mistralKVLayers is the KV cache specs Mistral-Large-4 registers, in model order

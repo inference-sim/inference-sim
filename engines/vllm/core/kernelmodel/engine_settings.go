@@ -12,7 +12,7 @@ import (
 	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 )
 
@@ -59,7 +59,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		}
 	}
 	// An unstated cache dtype is "auto", which an architecture's own hook can change on the
-	// chip that runs it (GlmMoeDsaForCausalLM on SM10x: fp8_e4m3, core/rulepack/v0_33). A stated dtype is
+	// chip that runs it (GlmMoeDsaForCausalLM on SM10x: fp8_e4m3, core/rulepack/v0_35). A stated dtype is
 	// never changed here. A DeepSeek-V4 or V4.1 graph is left to the kernel, which resolves that
 	// packed layout itself. Every other graph is resolved here, whether it names its architecture
 	// (the catalog's GLM-5 graphs do since the layer-10 pin) or is named by its config digest.
@@ -285,7 +285,7 @@ func architectureOf(g *model.Graph) string {
 		return g.Global.Architecture
 	}
 	if _, ok := glmMoeDsaConfigs[g.DerivedFrom.SHA256]; ok {
-		return v0_33.ArchGlmMoeDsa
+		return v0_35.ArchGlmMoeDsa
 	}
 	return ""
 }

@@ -14,7 +14,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
@@ -86,7 +86,7 @@ func moeKey(tp, dp, pcp int, ep bool, backend string) string {
 // through the kernel (Resolved()) and the pack, not through a lowering step of this repository.
 func TestExpertLayoutIsVLLMs(t *testing.T) {
 	oracle := loadMoEOracle(t)
-	pack := v0_33.Pack()
+	pack := v0_35.Pack()
 
 	t.Run("pack and schema", func(t *testing.T) {
 		if got := pack.EffectiveAll2AllBackend(""); got != "allgather_reducescatter" {
