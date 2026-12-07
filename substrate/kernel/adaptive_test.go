@@ -101,7 +101,7 @@ func TestAdmitTakesTheBestSlotsFirst(t *testing.T) {
 }
 
 // The cost table is build_cost_tables_from_curves' build_table (adaptive_verification.py:
-// 100-128@5df63a72): a step function at or below the capture limit, interpolation above it,
+// 183-211@3b3ffc97): a step function at or below the capture limit, interpolation above it,
 // extrapolation past the last point. The want is that function's numpy output over curve
 // [(1,1),(4,2),(8,3),(16,5)], limit 8, size 20: only 16 lies above the limit, so np.interp
 // clamps 9..16 to its 5.

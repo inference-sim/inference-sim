@@ -48,7 +48,7 @@ func TestAPiecewiseStageReplaysItsOwnSegments(t *testing.T) {
 
 // The binding pipeline rank is the one whose own budget less its own fixed bytes over its own
 // KV a token holds the fewest tokens, and FixedBytes and SequenceVariableBytes are that one
-// rank's (get_kv_cache_configs step 5, vllm/v1/core/kv_cache_utils.py:2660-2680@5df63a72). Here
+// rank's (get_kv_cache_configs step 5, vllm/v1/core/kv_cache_planning.py:1466-1483@3b3ffc97). Here
 // the weight-heaviest stage is not the KV-heaviest: pairing the one's weights with the other's
 // KV, as the kernel did, describes no worker and understates the pool.
 func TestTheBindingStageIsOneWorkersPool(t *testing.T) {
@@ -139,7 +139,7 @@ func TestAnUnsplittableKVHeadCountIsRefused(t *testing.T) {
 
 // The binding stage is compared at the deployment's gpu_memory_utilization, not vLLM's
 // default: each worker's pool is total x utilization less its own fixed bytes
-// (gpu_worker.py:535-540@v0.32.0), so a stage heavy on weights binds at a low utilization
+// (vllm/v1/worker/gpu_worker.py:574-579@3b3ffc97), so a stage heavy on weights binds at a low utilization
 // and the KV-heavy one at a high one.
 func TestTheBindingStageIsReadAtTheDeploymentsUtilization(t *testing.T) {
 	const gb = 1e9

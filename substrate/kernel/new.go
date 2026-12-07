@@ -1301,8 +1301,8 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 		k.layerKV[i].perToken = per
 		if ringed(l) {
 			// A sliding-window layer's cache is a ring of its window, bounded per sequence
-			// (ringBytes), not one that grows with context (SlidingWindowSpec,
-			// vllm/v1/kv_cache_interface.py:840-907@v0.32.0).
+			// (ringBytes), not one that grows with context (SlidingWindowManager.max_admission_blocks,
+			// vllm/v1/core/single_type_kv_cache_manager.py:1102-1128@3b3ffc97).
 			k.layerKV[i].window = l.AttnWindow
 			continue
 		}
@@ -2378,8 +2378,8 @@ func (k *Kernel) eplbRedundantBytes(layers []price.PlannedLayer) float64 {
 // the batched-token bound -- NVIDIA's live-buffer multiple of one bf16 activation row per
 // token, floored (see liftMemory) -- and, on a rank that samples, the dummy sampler's, which
 // runs after the forward has released its activations (samplerPeakBytes). Under pipeline
-// parallelism only the last stage samples (vllm/v1/worker/gpu/model_runner.py:1010-1015@
-// v0.32.0).
+// parallelism only the last stage samples (vllm/v1/worker/gpu/model_runner.py:1119-1124@
+// 3b3ffc97).
 //
 // The 2 is the ACTIVATION width, which is the model's compute dtype and does not follow the
 // served weight format: vLLM's fp8 and fp4 linears quantize their input transiently and

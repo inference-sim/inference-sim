@@ -80,7 +80,7 @@ func TestKimiK31AttentionFrontEndIsPlannedAsTheEnginePacksIt(t *testing.T) {
 
 // The replicated dense weights of the layer are exactly the A-projection (with wk and
 // weights_proj), wq_index and the MoE router (a GateLinear, a ReplicatedLinear [896 x 7168],
-// vllm/models/kimi_k3/nvidia/model.py:437-443 at v0.33.0): no other projection of the layer is
+// vllm/models/kimi_k3/nvidia/model.py:465-471@3b3ffc97): no other projection of the layer is
 // replicated, and these are, whatever else changes.
 func TestKimiK31ReplicatedProjectionsAreExactlyTheOnesVLLMReplicates(t *testing.T) {
 	l := kimiK31Plan(t)

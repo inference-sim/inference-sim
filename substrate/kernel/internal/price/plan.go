@@ -772,7 +772,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 	// (vllm/model_executor/models/nemotron_h.py:155-158, 232-252@3b3ffc97; applied before
 	// dispatch, fused_moe/runner/moe_runner.py:714-722), and Muse Spark pools to
 	// moe_hidden_size before its experts (MuseSpark1xMoE, vllm/models/muse_spark/nvidia/
-	// model.py:450-457, 597-601, 922-928@0f6b2619). Read off every node first, so the order
+	// model.py:498-505, 672-676, 1039-1045@3b3ffc97). Read off every node first, so the order
 	// the graph states the All2All and the GroupedGEMM in does not matter.
 	dispatchWidth := hidden
 	// routedExperts is the expert count of the layer's routed GroupedGEMM. A GEMM that writes one score per
@@ -1016,8 +1016,8 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			heads := n.NumHeads
 			if n.RecurrentKind == model.RecurrentShortConv {
 				// One unsplittable unit: the engine builds its state at tensor-parallel
-				// width 1 and replicates it (is_kv_cache_tp_replicated, ple_layer.py:169-175
-				// at v0.33.0), so no rank holds a share of it.
+				// width 1 and replicates it (is_kv_cache_tp_replicated, qwen4_exp/nvidia/ple_layer.py:176-178
+				// @3b3ffc97), so no rank holds a share of it.
 				heads = 1
 			}
 			pl.RecurrentHeads = max(pl.RecurrentHeads, heads)

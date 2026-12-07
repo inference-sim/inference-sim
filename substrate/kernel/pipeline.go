@@ -20,7 +20,7 @@ import (
 // What a stage holds is the engine's split. vLLM gives each of pp ranks
 // num_hidden_layers // pp layers and spreads the remainder over all but the last stage,
 // counting from the second-to-last backwards (get_pp_indices,
-// vllm/distributed/utils.py:126-169@5df63a72); the embedding is on the first stage and the
+// vllm/distributed/utils.py:211-265@3b3ffc97); the embedding is on the first stage and the
 // final norm, LM head and sampling on the last (PPMissingLayer elsewhere,
 // vllm/model_executor/models/utils.py:984-1008@3b3ffc97). The drafter runs on the last
 // stage, which holds the sampled tokens.
@@ -28,7 +28,7 @@ import (
 // What crosses a boundary is the model's intermediate tensors, sent from one stage's TP
 // rank to the same rank of the next with each rank sending only its 1/tp slice
 // (isend_tensor_dict with all_gather_group=tp, vllm/distributed/parallel_state.py:
-// 1162-1230@5df63a72, gpu_worker.py:1306-1360): per token, the graph's
+// 1183-1249@3b3ffc97, gpu_worker.py:1306-1360@5df63a72): per token, the graph's
 // pipeline_boundary_bytes_per_token -- vLLM's standard pair, hidden_states and residual, two
 // hidden-width activations, when unstated (make_empty_intermediate_tensors_factory(
 // ["hidden_states", "residual"]), vllm/model_executor/models/llama.py:399-401) -- plus every
@@ -189,7 +189,7 @@ func (k *Kernel) liftPipeline(g *model.Graph) error {
 	}
 	seq := g.Stack.Expand()
 	// Not an engine refusal: get_pp_indices gives a stage no layers when there
-	// are fewer layers than stages (vllm/distributed/utils.py:152-163@v0.32.0) and vLLM
+	// are fewer layers than stages (vllm/distributed/utils.py:211-217, 252-260@3b3ffc97) and vLLM
 	// checks nothing there, but a stage of no layers is not one this pricing describes.
 	if len(seq) < pp {
 		return fmt.Errorf("pipeline parallelism (pp %d) over %d decoder layers leaves a stage "+
@@ -276,7 +276,7 @@ func (k *Kernel) liftPipeline(g *model.Graph) error {
 	}
 	k.assume("pipeline_stages", strconv.Itoa(pp),
 		"each stage is priced as its own step over its share of the layers (get_pp_indices, "+
-			"vllm/distributed/utils.py:126-169@5df63a72), the embedding on the first, the head "+
+			"vllm/distributed/utils.py:211-265@3b3ffc97), the embedding on the first, the head "+
 			"and drafter on the last, plus its boundary send and the receiving stage's TP "+
 			"all-gather; each stage's per-rank memory is its own, and the rank whose pool "+
 			"holds the fewest tokens binds")
@@ -740,7 +740,7 @@ func (k *Kernel) bindStage() error {
 		"FixedBytes and the sequence sizes are this pipeline rank's: of the stages' pools, "+
 			"each its own budget at the deployment's gpu_memory_utilization less its own fixed "+
 			"bytes over its own KV a token, it holds the fewest tokens "+
-			"(get_kv_cache_configs, vllm/v1/core/kv_cache_utils.py:2650-2680@v0.32.0); "+
+			"(get_kv_cache_configs, vllm/v1/core/kv_cache_planning.py:1450-1483@3b3ffc97); "+
 			"PipelineStageMemory reports every stage")
 	return nil
 }

@@ -519,7 +519,7 @@ func (k *Kernel) noteShardedProjections() {
 // an mla layer that states none, is charged at AttnHeadDim, as before. For a latent layer that is the
 // cache width (kv_lora_rank + rope, 576 for DeepSeek-V3 and Kimi-K2.5), the width of the absorbed form
 // decode runs in; vLLM prefills a dense latent layer in the multi-head form (MLACommonImpl.forward_mha,
-// vllm/model_executor/layers/attention/mla_attention.py at v0.33.0), q and k 192 wide, v 128, a mean
+// vllm/model_executor/layers/attention/mla_attention.py at 3b3ffc97), q and k 192 wide, v 128, a mean
 // of 160. Sparse MLA keeps the cache width: it runs another kernel and has its own measured forms, and so
 // does a plan whose engine prefills in the absorbed form (plan.MLAPrefillAbsorbed).
 func (k *Kernel) prefillHeadWidth(l *price.PlannedLayer) float64 {
@@ -533,7 +533,7 @@ func (k *Kernel) prefillHeadWidth(l *price.PlannedLayer) float64 {
 // prefill form, a request resuming on a cached prefix (prefix caching, or a long prompt in chunks) does
 // not attend over the cached latents directly: _compute_prefill_context gathers them from the cache in
 // chunks and runs kv_b_proj over them into per-head keys and values, every step, for every cached token
-// (vllm/model_executor/layers/attention/mla_attention.py:_compute_prefill_context at v0.33.0). The new
+// (vllm/model_executor/layers/attention/mla_attention.py:_compute_prefill_context at 3b3ffc97). The new
 // tokens' own kv_b_proj is the graph's node and is priced with the layer's other GEMMs; this is the
 // cached tokens', which the absorbed form avoids. Zero for any layer that does not state prefill
 // widths, and under context parallelism, whose gather path (_context_parallel_compute_prefill_context)

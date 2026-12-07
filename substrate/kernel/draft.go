@@ -126,7 +126,7 @@ func (k *Kernel) liftDraft(c *resolve.Coefficients, inferred func(price.PlannedL
 // sequential head, runs for the requests DraftPassRequests names, and the engine states which:
 // vLLM's DFlash, and DSpark which subclasses it, run it for every request of the input batch
 // (num_reqs * num_query_per_req tokens, vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:
-// 463-467@4ba787ec9959e566d3b587a796dff07673324da5), a request mid-prompt included.
+// 538-542@3b3ffc97), a request mid-prompt included.
 //
 // With FirstPassScheduled the first pass processes every token the target scheduled this step
 // (vLLM's draft "prefill", _prefill, vllm/v1/worker/gpu/spec_decode/target_dependent_ar/
@@ -177,7 +177,7 @@ func (k *Kernel) liftDraftPasses(d *price.DraftPlan, drafter string) error {
 // drafter (Batch.DraftPaddedTokens). vLLM's drafters coordinate their own padded count across the
 // data-parallel group, apart from the target's: the drafter's batch is the group's largest request
 // count times its query rows per request, uniform on every rank and never eager-by-sync
-// (_build_uniform_batch_dp_sync, vllm/v1/worker/gpu/spec_decode/speculator.py:747-765 at 0fda86a3).
+// (_build_uniform_batch_dp_sync, vllm/v1/worker/gpu/spec_decode/speculator.py:747-765@3b3ffc97).
 // It depends on every rank's batch, so it is the engine's to state and not the target's pad
 // (Batch.PadTokens). A caller that states none prices the draft at its own rows, as before.
 func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
@@ -222,7 +222,7 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 	}
 	// A rank with no request to draft still launches the drafter when the group's agreed width
 	// (Batch.DraftPaddedTokens) is stated: vLLM's idle rank runs the dummy propose so the
-	// data-parallel group stays in step (model_runner.py:1014-1051 at 0fda86a3), all of it pad.
+	// data-parallel group stays in step (vllm/v1/worker/gpu/model_runner.py:1013-1050@3b3ffc97), all of it pad.
 	if len(drafting) == 0 && b.DraftPaddedTokens <= 0 {
 		if k.draftFirstPass {
 			// No pass is charged below, but the first one was launched: its layers and lookup,

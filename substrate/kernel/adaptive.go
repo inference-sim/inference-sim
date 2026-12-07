@@ -11,7 +11,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
-// Adaptive verification (speculative_config.enable_adaptive_verification, vLLM v0.32.0,
+// Adaptive verification (speculative_config.enable_adaptive_verification, vLLM at 3b3ffc97,
 // vllm/config/speculative.py:629-631@3b3ffc97): the verifier runs a draft budget the engine
 // chooses each step, rather than every draft the scheduler budgeted. The scheduler still
 // budgets 1 + K tokens a request (nothing under vllm/v1/core reads the flag), the drafter still
@@ -67,8 +67,8 @@ func (k *Kernel) resolveAdaptive(acc *acceptance.Resolution) error {
 		survival = r
 		k.assume("adaptive_verification_survival", fmt.Sprint(r),
 			"the engine ranks each draft slot by its predicted survival, the running product of an "+
-				"online per-position acceptance estimate (adaptive_verification.py:434-438, "+
-				"acceptance_estimator.py@0fda86a3); the kernel has the run's mean acceptance length "+
+				"online per-position acceptance estimate (adaptive_verification.py:434-438@3b3ffc97, "+
+				"acceptance_estimator.py@3b3ffc97); the kernel has the run's mean acceptance length "+
 				strconv.FormatFloat(acc.AcceptanceLength, 'f', -1, 64)+" at num_spec_tokens "+
 				strconv.Itoa(n)+" and no per-position rates, so survival is vLLM's minimum-variance "+
 				"schedule for it (SpeculativeConfig._acceptance_length_to_rates, "+
@@ -187,8 +187,8 @@ func medianCurve(points [][2]float64) [][2]float64 {
 	return out
 }
 
-// costTable is build_cost_tables_from_curves' build_table (adaptive_verification.py:100-128@
-// 5df63a72): a running maximum over the curve, a step function up to the capture limit, linear
+// costTable is build_cost_tables_from_curves' build_table (adaptive_verification.py:183-211@
+// 3b3ffc97): a running maximum over the curve, a step function up to the capture limit, linear
 // interpolation between the points above it, linear extrapolation past the last, floored.
 func costTable(curve [][2]float64, size, captureLimit int, floor float64) []float64 {
 	xs := make([]float64, len(curve))
