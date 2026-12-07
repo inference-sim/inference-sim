@@ -1949,6 +1949,42 @@
       "trace": "config/testdata/serverargs.json"
      },
      {
+      "value": "trtllm_mha",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "trtllm_mha",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "trtllm_mha",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "trtllm_mha",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "triton",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "trtllm_mla",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "dsa",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "dsa",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "dsa",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
       "value": "flashinfer",
       "trace": "lower/testdata/sglang_lower.json"
      },
@@ -2015,7 +2051,8 @@
        "python/sglang/srt/arg_groups/overrides.py:2088"
       ],
       "covered_by": [
-       "config/testdata/serverargs.json"
+       "config/testdata/serverargs.json",
+       "lower/testdata/sglang_lower.json"
       ]
      },
      {
@@ -2070,7 +2107,8 @@
        "python/sglang/srt/arg_groups/overrides.py:1465"
       ],
       "covered_by": [
-       "config/testdata/serverargs.json"
+       "config/testdata/serverargs.json",
+       "lower/testdata/sglang_lower.json"
       ]
      },
      {
@@ -2093,7 +2131,8 @@
        "python/sglang/srt/server_args.py:613"
       ],
       "covered_by": [
-       "config/testdata/serverargs.json"
+       "config/testdata/serverargs.json",
+       "lower/testdata/sglang_lower.json"
       ]
      },
      {
@@ -5673,6 +5712,94 @@
      {
       "value": null,
       "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 32768,
+      "trace": "lower/testdata/sglang_lower.json"
      },
      {
       "value": 32768,
@@ -13054,6 +13181,58 @@
       "trace": "lower/testdata/sglang_lower.json"
      },
      {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 1,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
       "value": 2,
       "trace": "lower/testdata/sglang_lower.json"
      }
@@ -14738,6 +14917,30 @@
      {
       "value": 1,
       "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
      },
      {
       "value": 8,
@@ -16661,6 +16864,30 @@
      {
       "value": "auto",
       "trace": "config/testdata/serverargs.json"
+     },
+     {
+      "value": "fp8_e4m3",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "fp8_e4m3",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "fp8_e4m3",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "fp8_e4m3",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "fp8_e4m3",
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": "fp8_e4m3",
+      "trace": "lower/testdata/sglang_lower.json"
      },
      {
       "value": "fp8_e4m3",
@@ -33482,6 +33709,406 @@
       "trace": "lower/testdata/sglang_lower.json"
      },
      {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
       "value": 2,
       "trace": "lower/testdata/sglang_lower.json"
      },
@@ -33527,6 +34154,58 @@
      },
      {
       "value": 2,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 8,
+      "trace": "lower/testdata/sglang_lower.json"
+     },
+     {
+      "value": 4,
       "trace": "lower/testdata/sglang_lower.json"
      },
      {

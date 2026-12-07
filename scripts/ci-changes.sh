@@ -81,7 +81,7 @@ classify() {
   any_of own internal/bytegate              && mark bytegate
   any_of own internal/invariantscan internal/kernelfixtures internal/stack internal/stack/cmd/stackgen \
          internal/stack/cmd/versions-doc internal/substratedata internal/val8 internal/protocol sim/check sim/saturation \
-         sim/estimate                       && mark other
+         sim/estimate sim/fpmath            && mark other
 
   # The stack job runs internal/stack's tests and its two generators.
   case "$p" in internal/stack/*) mark stack ;; esac
@@ -95,6 +95,7 @@ classify() {
   any_of dep sim/llmd                       && mark cmd root other bytegate
   any_of dep sim/saturation                 && mark cmd root other bytegate
   any_of dep sim/estimate                   && mark cmd root other bytegate
+  any_of dep sim/fpmath                     && mark cluster kernel workload cmd root llmd other bytegate
   any_of dep sim/internal/testutil          && mark core cluster llmd
   any_of dep internal/kernelfixtures        && mark cluster kernel
   any_of dep internal/vllmtest              && mark cluster llmd
@@ -104,7 +105,7 @@ classify() {
   any_of dep .                              && mark root bytegate cmd
   # The blis binary: the byte gate builds it, and selected-deps lists the engine and router
   # packages it links (an added import changes the list). tools/ and scripts/ are not linked.
-  any_of dep . cmd internal/stack sim sim/check sim/cluster sim/estimate sim/llmd sim/saturation sim/trace \
+  any_of dep . cmd internal/stack sim sim/check sim/cluster sim/estimate sim/fpmath sim/llmd sim/saturation sim/trace \
          sim/workload                       && mark bytegate selected
   # main.go and defaults.yaml (embedded) are the binary every blis-run job builds.
   case "$p" in
