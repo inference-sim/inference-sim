@@ -11506,3 +11506,71 @@ def test_qwen3_vl_32b_weight_bytes_equal_the_header_totals():
     emb = g["global"]["vocab_size"] * g["global"]["hidden_size"] * 2
     norms = (64 * (2 * 5120 + 2 * 128) + 5120) * 2
     assert weight_bytes(g) + head + emb + norms == 65_524_246_528
+
+
+def _sarvam_config() -> dict:
+    return json.loads((MODELS / "sarvam-105b" / "config.json").read_text())
+
+
+def _sarvam_graph() -> dict:
+    """Sarvam-105B derived afresh, so a test sees the deriver rather than the committed file."""
+    return deriver().derive(MODELS / "sarvam-105b" / "config.json", "sarvam-105b")
+
+
+def test_a_float32_checkpoint_is_priced_at_the_width_the_engines_serve():
+    """dtype=auto downcasts a float32 config to 2 bytes in both engines: bf16 in vLLM
+    (vllm/config/model.py:2642-2644@0fda86a35419), fp16 in SGLang
+    (configs/model_config.py:2566-2582@c4af57ff). Sarvam-105B's checkpoint is F32 on disk
+    and would otherwise price every weight, and its base-dtype router, at 4 bytes."""
+    d = deriver()
+    assert d.base_dtype({"dtype": "float32"}, {}, "synthetic") == "bf16"
+    assert d.base_dtype({"dtype": "bfloat16"}, {}, "synthetic") == "bf16"
+    g = _sarvam_graph()
+    assert g["global"]["weight_dtype"] == "bf16"
+    routers = [n for k in g["layer_kinds"] for n in k["nodes"] if n.get("role") == "router"]
+    assert routers and all(n["weight_dtype"] == "bf16" for n in routers)
+
+
+def test_a_latent_config_need_not_state_kv_heads_but_a_head_config_must():
+    """An MLA layer caches one latent, so its config may omit num_key_value_heads
+    (Sarvam-105B states none; vLLM's MLAAttention builds num_kv_heads=1,
+    model_executor/layers/attention/mla_attention.py:540-614@0fda86a35419). A GQA layer
+    without the key still has no width to price and is refused."""
+    d = deriver()
+    cfg = _sarvam_config()
+    assert "num_key_value_heads" not in cfg
+    node = d.attention(cfg, "sarvam-105b")
+    assert node["kind"] == "mla" and node["kv_lora_rank"] == cfg["kv_lora_rank"]
+    gqa = {"hidden_size": 4096, "num_attention_heads": 32, "head_dim": 128,
+           "dtype": "bfloat16"}
+    with pytest.raises(d.DeriveError, match="num_kv_heads"):
+        d.attention(gqa, "synthetic")
+
+
+def test_sarvam_builds_deepseek_v2_lite_projections_and_its_moe():
+    """SarvamMLAForCausalLM (vllm/model_executor/models/sarvam.py@0fda86a35419): a direct
+    q_proj with no q_lora_rank, one kv_a_proj_with_mqa of kv_lora + rope (137-221); a
+    128-way base-dtype GateLinear router, top-8 experts, and a shared expert of
+    num_shared_experts x moe_intermediate_size (314-365); first_k_dense_replace dense
+    layers before the MoE stack."""
+    cfg = _sarvam_config()
+    g = _sarvam_graph()
+    kinds = {k["id"]: {n.get("role"): n for n in k["nodes"]} for k in g["layer_kinds"]}
+    nope, rope = cfg["qk_nope_head_dim"], cfg["qk_rope_head_dim"]
+    heads, rank = cfg["num_attention_heads"], cfg["kv_lora_rank"]
+    for roles in kinds.values():
+        assert "q_a_proj" not in roles
+        assert (roles["q_proj"]["n"], roles["q_proj"]["k"]) == (heads * (nope + rope),
+                                                                cfg["hidden_size"])
+        assert roles["kv_a_proj"]["n"] == rank + rope
+        assert roles["kv_b_proj"]["n"] == heads * (nope + cfg["v_head_dim"])
+    moe = [r for r in kinds.values() if "router" in r]
+    assert len(moe) == 1
+    roles = moe[0]
+    assert roles["router"]["n"] == cfg["num_experts"]
+    assert roles["experts"]["top_k"] == cfg["num_experts_per_tok"]
+    assert roles["experts"]["n"] == cfg["moe_intermediate_size"]
+    assert roles["shared_gate_up"]["n"] == (2 * cfg["num_shared_experts"]
+                                            * cfg["moe_intermediate_size"])
+    assert layer_sequence(g["stack"]).count(next(
+        k for k, r in kinds.items() if "router" not in r)) == cfg["first_k_dense_replace"]

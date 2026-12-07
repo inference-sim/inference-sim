@@ -59,7 +59,11 @@ jobs:
             // there is no PR to review — and still the safe side of the one-sided choice.
             const body = context.payload.comment?.body ?? context.payload.issue?.body ?? '';
             const isReview = body.toLowerCase().includes('/blis-pr-review');
-            core.setOutput('is_review', isReview ? 'true' : 'false');
+            // `/auto-review` belongs to auto-review.yml, which runs its own agent: 'auto' matches
+            // neither agent job's gate, so neither runs. A body that also names /blis-pr-review
+            // still routes to the review job, the safe side.
+            const isAuto = !isReview && body.toLowerCase().includes('/auto-review');
+            core.setOutput('is_review', isAuto ? 'auto' : (isReview ? 'true' : 'false'));
             try {
               const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
                 owner: context.repo.owner,
@@ -162,7 +166,7 @@ jobs:
       # ROOT is clean — there is no untrusted tree to nest under (unlike verify/correct, which check
       # the gate out at root BEFORE any event/delivery checkout).
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        if: steps.check.outputs.allowed == 'true'
+        if: steps.check.outputs.allowed == 'true' && steps.check.outputs.is_review != 'auto'
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 1
@@ -178,7 +182,9 @@ jobs:
       # both agent jobs and report-status skip when author_allowed != 'true', posting nothing.
       - name: Gate on the item author's write access
         id: author_gate
-        if: steps.check.outputs.allowed == 'true'
+        # `/auto-review` runs no agent here (auto-review.yml gates its own author), so it posts no
+        # refusal either: a maintainer's override there must not meet a refusal from this job.
+        if: steps.check.outputs.allowed == 'true' && steps.check.outputs.is_review != 'auto'
         env:
           GH_TOKEN: ${{ github.token }}
           # For a pull_request_review_comment the PR object carries the author; for an

@@ -1,0 +1,160 @@
+---
+name: blis-vllm-upgrade
+description: Move BLIS to a new upstream vLLM tag or commit with `/blis-vllm-upgrade <tag or commit>`. Ports every upstream change that BLIS models, keeps every feature and every answered setup, proves conformance against the real vLLM with the oracle, protects accuracy with a tiered check, refits coefficients when the release needs it, and updates the catalog. Delivers one draft PR, with the upgrade checklist in its description.
+---
+
+# BLIS vLLM upgrade
+
+Input: an upstream vLLM tag (`v0.35.0`) or a full commit. Forks are out of scope. Output: one draft PR in inference-sim that makes the new release the one BLIS runs, with the evidence below in its body.
+
+Related:
+- Design discussion: https://github.com/inference-sim/inference-sim/discussions/2775.
+- The onboard-model skill (.claude/skills/onboard-model/SKILL.md, #2778) adds a model at the current pin. It reports when a model needs a newer vLLM, and does not move the pin. This skill moves the pin.
+- `.claude/skills/blis-pr-review/SKILL.md` is the self-review. The auto-review skill and workflow (.claude/skills/auto-review/SKILL.md and .github/workflows/auto-review.yml, #2784) are the team review loop.
+
+Run the commands below from `engines/vllm/`, as CI does. The exception is `engines/upgrade/upgrade_report.py`, which runs from the repository root.
+
+## The finish line (one goal, checked by running)
+
+The upgrade is done only when ALL of these are true. Never defer one to a follow-up issue.
+
+1. **The new release runs.** The vLLM entry in `stack.json`, the oracle lock and every ported file name the new tag and commit. The dashboard's deployment set runs on the new release: each answered point is still answered. The one exception is a point that uses a feature the new release removes or breaks upstream. It may become refused by name, but only with the upstream commit cited and the point listed in the PR. Such points are the only loss allowed by finishes 3 and 5.
+2. **Conformance holds.** Every oracle tier passes at zero mismatches against traces recorded from the real vLLM at the new commit (VLM-1; the `oracle-vllm` workflow, `.github/workflows/oracle-vllm.yml`, jobs `oracle-scenarios`, `oracle-inertness`, `oracle-fuzz`). Every trace that changed has a `golden-reviewed: <trace>: <reason>` trailer with the upstream reason (FID-3).
+3. **No feature is lost.** `engines/vllm/surface.json` and `engines/vllm/fields.json` are regenerated from the new tree (`engines/vllm/tools/surface/gen_surface.py`, `engines/vllm/fields/gen_fields.py`). Every new or changed item is modelled, proven inert, or refused with an issue (VLM-3, VLM-4, VLM-7). Nothing that was modelled before becomes "not modelled", except a feature that upstream removes (finish 1).
+4. **Accuracy does not drop where the measurements fit the new release.** The final full check (Tier C below) shows no lost point and no worse error, with the gates written down before the data. It gates only on points whose recorded image or revision is the exact target commit (or an equivalence the ledger grade permits, stated with its reason). Points measured on any other vLLM, older or later, are reported, and a worse figure there is filed, not used to block. If a lane has no target-valid point, it is marked unjudged, and a human approves it explicitly; it is not reported as "no worse". A correct port can move away from an old measurement when upstream really changed, and a verification change is never rejected for exposing an error elsewhere (X13, VAL-11). Oracle conformance (finish 2) decides whether the port is correct.
+5. **Coverage does not drop, and grows where the release allows.** Count answered points per source (accuracy dashboard, InferenceX, configiq) before and after. Upstream-forced refusals (finish 1) are counted apart and do not count as a drop.
+6. **The catalog is current, and the coefficients fit.** Catalog entries are added for models the release newly supports. If the release changes a priced kernel so much that the old coefficients no longer fit, the same PR refits them as its last stage. The port and the refit are judged apart (DEV-12): the port by the stages scored with the old coefficients, and the refit by its own held-out gate (step 5).
+7. **Cost does not regress.** On one pinned real-size agentic replay, run on the same machine for both pins, take the median of 3 runs of wall time, CPU time and peak RSS. The gate is at most +10% on each, written down before the runs. Measure with `/usr/bin/time -v` on Linux or `/usr/bin/time -l` on macOS, and the live heap with `GODEBUG=gctrace=1`.
+
+## Steps
+
+### 0. Scope (about 10 to 30 minutes; the v0.35.0rc0 dry run took 10)
+
+- Resolve the input to a full commit. Read the old pin from `stack.json`. One build runs one vLLM commit (LIF-6, `cmd/engine_select.go`), and a scenario states no engine version. So a model that needs a newer vLLM needs this skill, a full upgrade for every model. Older releases stay available through older inference-sim tags, so there is no compat engine to keep.
+- Write the metric manifest for the new commit. Run it from `engines/vllm/`, because its default paths are relative to that directory: `go run ./cmd/metricsmanifest -vllm <vllm@new> -out <manifest>`. It fails on a metric family that `engines/vllm/cmd/metricsmanifest/classes.json` does not classify; classify it first.
+- Write the kernel implementations table for the new commit, from `engines/vllm/`: `python3 -I kernels/regen.py <new tag or commit> --out <kernel_impls.json>`. Without it the report compares the committed table with itself, and the kernel and coefficient parts come out empty.
+- Run the upgrade report against a vLLM checkout at the new commit (Python 3.10 or newer, because vLLM's source uses `match`):
+  `python3 -I engines/upgrade/upgrade_report.py --engine vllm --repo . --source <vllm@new> --old-source <vllm@old> --manifest <manifest> --new-kernel-impls <kernel_impls.json> --demand <demand.json>`.
+  The `--source` checkout must also hold the old pin. The report derives the new field list from `--source`; `--new-fields` is optional. The generators fail closed on a new upstream structure (for example a new loader, or new config base classes). Fixing them is stage 0 of the upgrade.
+  It lists:
+  - the surface items added, removed or changed, with "unstatused" for the undecided ones;
+  - the fields added, removed or changed;
+  - the ported files whose upstream file changed (with renames), the changed upstream files that a Go comment cites (`source.cited_files_changed`), and the code paths and kernels whose hash changed;
+  - per catalog model, its support before and after;
+  - the coefficients that no longer name a kernel of the new commit.
+- Treat the report as a starter, not as the full list or the truth. Cross-check it against `git diff -M --name-status <old>..<new>` (with `-M`, so renames show both names) of every vLLM path that any BLIS file cites, in a provenance header or in a comment, and against the regenerated `surface.json` and field list. Fix the script when the two disagree. The upgrade also goes beyond the report: add every new-release feature that InferenceX, configiq or a private report uses, even when the report does not list it.
+- Build `demand.json`, which says which settings measured runs use: `{"<vLLM field>": {"<value>": <points>}}`. Write field names exactly as the field list writes them (bare names, no `env.` prefix), and values as they appear in it (for example `true`, not `"True"`). Build it from InferenceX, configiq and the accuracy dashboard. If the user gives a private report that the agent can read, add its demand too. Call it a "private report" in all outputs, and never name its source, models or numbers. Never commit private data (including a `demand.json` built from it) and never paste it into the PR. Keep it outside the repository.
+- Write the upgrade checklist in the PR description (not as a file in the repository) from that report: one row per item, with the Go file, the decision (port / inert / refuse + issue), and its status. Keep it short. It is the checklist, not a report.
+
+### 1. Move the pin (mechanical, one commit)
+
+- The vLLM entry in `stack.json`; `engines/vllm/oracle/requirements.lock`, then `engines/vllm/oracle/lock.sh`; the Upstream record in `engines/vllm/internal/upstream/upstream.go`.
+- Copy the new kernel implementations table over `engines/vllm/kernel_impls.json` (CI checks it: "kernel_impls.json is current for the modelled release").
+- Version strings and provenance headers: `python3 -I tools/reversion/reversion.py <old> <new> --header <old commit> <new commit> --write <files>`.
+- Re-record the oracle goldens at the new commit with the runners (`BLIS_VLLM_ALLOW_GOLDEN_UPDATE=1`, see `engines/vllm/oracle/README.md`). Refresh their provenance from CI's environment with `.github/workflows/oracle-traces-vllm.yml` (`workflow_dispatch`).
+- Run a canary immediately: one `blis run` and one `blis replay` on the new release. If they do not run, that is the first thing to fix, not a follow-up.
+
+### 2. Port, in small pieces
+
+Group the checklist rows into about 4 to 6 **stages** in dependency order. For example: (1) the scheduler and KV; (2) connectors and offload; (3) spec decode; (4) DP and EP; (5) catalog models; (6) the refit, only if needed, always last. Stages 1-5 are scored with the old coefficients, so their tables judge the port alone, before any coefficient changes. Each stage is a series of small **steps**, one per row. For each step:
+- Port the upstream change line for line. Keep vLLM's licence header and the provenance line.
+- Run the oracle tier for that row and the targeted Go tests locally. Get zero mismatches before the next step.
+- **What to port.** Start fresh at every upgrade: go through every feature and setting of the new release (the regenerated `surface.json` and field list). Do not inherit old labels; they may be wrong or out of date. Each item gets a decision for this release, with its reason and its evidence (code at the new commit, a test, or a run) in the checklist.
+  - **Must port:**
+    1. Every modelled feature that the release changed.
+    2. Every feature that InferenceX or configiq runs use, on the newest versions they run, nightlies included. A release usually has no public runs yet, so the newest runs stand in for it.
+    3. Every feature a private report needs, when the user gives one.
+    4. Every new default that changes existing scenarios.
+    5. Every feature that a catalog model needs to run on the new release.
+  - **Also port, when cheap:** a new option of a part that is already ported, if the oracle can test it in the same stage.
+  - **Follow-up:** a feature that needs a new subsystem (a new connector or a new kernel model) and that no measured run uses. Put it on the "not delivered" list. A feature that a measured run uses is must-port even when it needs a new subsystem.
+  - A must-port item is never moved to "not delivered". If one is truly stuck, stop and ask the user.
+  - **Inert:** a changed item that does not affect timing or memory. It needs a passing inertness proof at the new commit (VLM-3, `engines/vllm/oracle/inertness/`) before it is labelled inert.
+  - **Not delivered:** keep one list in the checklist for everything else. Each item has a clear reason (out of scope, or a gap and what it needs), checked against the code at the new commit. Decide the list again at each upgrade; never carry it over. Open one tracking issue per upgrade with the whole list. BLIS refuses each item by name when a scenario sets it, and the refusal cites that issue. Never ignore an item silently.
+  - Double-check every decision: re-read the upstream code, then prove it with a test or a run.
+- Commit after every step. CI and the sample accuracy check run once per stage, not per step (step 3).
+
+### 3. Check accuracy in tiers (the full dashboard is too slow to rerun per change)
+
+Simulating is cheap and scoring is slow. So simulate first, and score only the points whose Result moved.
+
+- **The sample:** a stratified list of about 45 dashboard deployments, one per model family × engine × layout. Each deployment is tagged with the features it uses: DP, EP, P/D, connector, spec method, offload tier, KV spec type (Mamba, SWA, MLA), attention backend, chip and agentic. Generate the list and its tags with a script from the dashboard's deployment index, and rerun it at each upgrade, so the list follows the dashboard. Commit the list only if the index is public; otherwise generate it at run time.
+- **Per step (local, about 1 minute):** run the canary set, one scenario per family (dense, MoE + EP, DP, P/D, spec decode, offload, hybrid Mamba, agentic). Each must run, and each Result's `revisions` must name the new vLLM commit. Nothing is scored.
+- **Per stage: impact-based sample check.**
+  1. Tag the stage's rows with the features they touch (from the upgrade report: changed ported files, code paths, surface items).
+  2. Select the sample deployments whose tags overlap, plus 2 controls that should not move.
+  3. Simulate them on the commit before the stage and on the commit after it. Compare Results byte for byte, minus `runtime`, `revisions` and catalog hashes.
+  4. A control that moved means the impact map is wrong. Widen the selection to the whole sample.
+  5. Score only the deployments that moved, against the gates written before the data (for example: no point lost; TTFT within ±10% per point; TPOT within ±1% per point). Explain any larger move by an upstream change in the checklist, or treat it as a bug.
+- **After the last port stage (stage 5), before any refit commit:** simulate the whole sample against the old pin, and score only what moved. This is the port-only checkpoint: it catches interactions between the port stages, with the old coefficients.
+- **After the refit stage, if one ran:** score the refit alone, against the port-only checkpoint, with its own gate (step 5).
+- **Tier C (always, once, on the final head, after the team has approved the code):** the accuracy dashboard's held-out gate, old build against new build. The dashboard is a separate repository (inference-sim/accuracy-dashboard), so its files are named here as plain text. Follow its gate README (docs/m3/gate/README.md there), in this order:
+  0. **Preflight.** Check on the dashboard's main that the gate can evaluate at all: the seed environment is provisioned, and the gate ledger (state/gate/ledger.json) has a non-null criterion ceiling and a non-null evaluation budget. If any is missing, stop and ask a maintainer; the gate refuses every evaluation until they are set. Never report Tier C as run.
+  1. **Base run.** Dispatch gate-candidate.yml on the dashboard's main, with a `today` and a `label`. Record the exact dashboard commit it ran on (B). Its summary prints the measured table's SHA-256.
+  2. **Candidate branch, from B.** Right away, before main moves, create the dashboard branch for this change from B, not from a later main. The gate requires the base run's commit to be the candidate pull request's merge base (whole-run-gate.yml checks it), so never rebase this branch onto main or merge main into it afterwards.
+  3. **Pre-registration.** Write it with that SHA-256 (its required `measured_sha256`) and the gates: no point lost; error not worse on points measured at the exact target commit; the per-point tolerances. Commit it to the dashboard's main through its own dashboard pull request, whose body has the line `Gate: not an accuracy change - <reason of at least 10 characters>`. It is never edited afterwards (X8).
+  4. **Candidate pull request.** On the branch from step 2, move the simulator pin (SIM_REF in its .github/stack-pins.env) to this PR's head. Open its pull request with the line `Gate: pre-registration <id>` in its body, and apply the `gate-rule` label, which turns on its gate-rule check. Without the label the check is skipped.
+  5. **Candidate run.** Dispatch gate-candidate.yml on that branch, with the same `today` and `label`. These runs hold no secret; each keeps a Predictions document.
+  6. **Gate.** Dispatch whole-run-gate.yml on the dashboard's main with the pre-registration, the pull request number and the two run ids. It alone holds the partition seed and posts aggregates only (D7). A maintainer commits its ledger artifact to main, and gate-rule reads it.
+  7. **Verdict.** Report the verdict the gate posts. If it is `unjudged` (today it always is, because the distance criterion is unjudged until per-request samples exist), the change lands only by the README's maintainer exception, which names the pull request, its head and the unjudged verdict. That is explicit human approval; never report an unjudged Tier C as passed.
+  
+  The agent never reads held units or private rows, and never runs PR code where the dashboard's secrets are. Points measured on other vLLM versions, older or later, are reported and filed, not gated; a lane with no target-valid point is unjudged (finish 4).
+  - The anchor reports (the dashboard's nightly, api-nightly.yml, and configiq's scorecard, score-configiq.yml) are reported next to the gate. They are not the held-out gate and do not decide finish 4.
+  - Post the Tier C table on the PR. A reviewer then confirms it at the same head. Merge only after that.
+  - If Tier C fails: fix the problem, get the delta reviewed, and run Tier C again.
+- Read the numbers yourself. Do not trust a status line.
+
+### 4. Coverage
+
+- Before and after, count answered and refused points per source, and group the refusals by reason (missing coefficients, missing drafter, unmodelled setting, missing model).
+- The report's demand section says which refusals the new commit can answer. Port those settings first. Report the change by reason. Coverage never drops.
+
+### 5. Refit and catalog
+
+- Start from the report's coefficients part: the coefficients whose kernel code changed. If the port's tables (stages 1-5, old coefficients) show that they no longer fit, for example after a new default attention or MoE kernel, refit them in the last stage of the same PR. Keeping the refit in the PR means the new release never merges with prices known to be wrong.
+- The refit stage is a validation change inside the PR, judged on its own (DEV-12):
+  - its own commits, after the port's tables are posted;
+  - the release's own measurements (vLLM CI performance runs, InferenceX rows at the new version), each with its source URL plus commit or sha256;
+  - training on fit rows only (the fit list is published; select roles stay secret). Model selection uses only the select job's aggregate output (D7);
+  - a success gate committed before it reads held-out data (X8);
+  - scoring on held units only through the dashboard's gate job (D7).
+  
+  Keep the old coefficients if the refit is not better. The PR states both change classes and shows the two sets of tables apart.
+- Catalog: add the models the release newly supports and the dashboard measures. For each one, run phases 1, 2, 4 and 5 of the onboard-model skill (#2778) at the new pin. This upgrade moves the pin. Its Phase 3 asks for an explicit go-ahead before a refit; the refit stage of this skill is that go-ahead. Check FID-7 for each one (resident weights equal what upstream allocates; its CI check does not exist yet, so check it by hand).
+
+### 6. PR and review
+
+- One draft PR. Its body has:
+  - the old and new pins (full SHAs);
+  - the checklist;
+  - the conformance results;
+  - the per-stage sample tables and the Tier C table, against their pre-written gates;
+  - the coverage change by reason;
+  - the refit tables (if a refit stage ran), apart from the port's tables, and the catalog evidence;
+  - the cost table.
+- Self-review with `/blis-pr-review`. Check the invariant registry (`substrate/contracts/invariants/`) and the cost table. Fix what it finds.
+- Team review: a maintainer comments `@claude /auto-review` on the PR (#2784). It reviews again after each push or comment, until the PR is merged or closed. Answer every finding with a fix or with evidence. The team approves the code before Tier C, so Tier C runs once.
+- Then run Tier C (step 3), post its table, and get a reviewer's confirmation of it at the same head. Never merge.
+- After the release: bump the downstream pins (for example blis-config-search) and run their smoke checks.
+
+## How to run it: a lightweight PR workflow, not a long loop
+
+One agent delivers the PR in chunks. It does not run as an open-ended loop.
+
+1. Work in a git worktree on a new branch. Open the draft PR first, with the empty checklist in its description.
+2. Work test first. For each checklist row, write or re-record the oracle trace or the Go test that fails at the new commit, then port until it passes.
+3. Commit after every step. Push at the end of each stage, so CI runs once per stage. Fix CI before starting the next stage.
+4. Run accuracy in stages, not on every commit:
+   - the canary on every step (local);
+   - the impact-based sample check per stage;
+   - the whole sample after the last port stage, before any refit; the refit scored on its own after it;
+   - Tier C once, after the team approves the code; then a reviewer confirms its table.
+5. Self-review at the end of each stage. Do the full self-review before asking for team review.
+
+Lessons from the 0.32 port:
+- **One goal.** The PR's finish line is the list above, and the agent cannot defer any of it. The 0.32 loop built the new engine on the side and filed "run on 0.32" as a follow-up.
+- **Track progress by oracle conformance:** count the oracle traces that match the real vLLM at the new commit, and the checklist rows that are done. Do not count commits or CI runs, and do not count "it runs": after the pin moves, every Result names the new commit before anything is ported.
+- **Time boxes:** about 30 minutes at most for a survey. Run one mutation sweep, at the end. Do one final verification, not repeated wording passes. While work is in progress, fix only blocking issues.
+- **No overlap:** do not run parallel agents on the same files. Keep fewer than about 20 uncommitted files.
+- **Supervise:** the person who launched the agent checks every 5 minutes. After 10 minutes with no new commit and no new running deployment, ask what blocks it.
+- **Scope:** inference-sim models events and time; the vLLM port models vLLM's decisions only. Draft PRs only.

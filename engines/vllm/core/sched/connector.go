@@ -319,6 +319,7 @@ func (s *Scheduler) freeRequest(r *Request, delayFree bool) {
 	s.setFetchStage(r, fetchNone)
 	s.finishedPending++
 	s.noteFinished(r)
+	s.reuse.remember(r)
 	if s.connector != nil && s.connectorFinished(r) {
 		delayFree = true
 	}

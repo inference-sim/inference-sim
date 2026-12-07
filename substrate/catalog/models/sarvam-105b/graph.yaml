@@ -1,0 +1,192 @@
+kind: ModelGraph
+name: sarvam-105b
+derived_from:
+  format: hf_config_json
+  path: config.json
+  sha256: f5f015b8f7a7d036cb368ee186348365a7f0f9a3061e0a754976fd88195ce1f9
+  deriver_version: 1
+global:
+  hidden_size: 4096
+  vocab_size: 262144
+  tie_word_embeddings: false
+  weight_dtype: bf16
+  architecture: SarvamMLAForCausalLM
+layer_kinds:
+- id: attn_dense
+  nodes:
+  - op: Elementwise
+    role: input_norm
+  - op: GEMM
+    role: kv_a_proj
+    n: 576
+    k: 4096
+  - op: Elementwise
+    role: kv_a_layernorm
+    bytes_per_token: 2048
+  - op: GEMM
+    role: q_proj
+    n: 12288
+    k: 4096
+  - op: GEMM
+    role: kv_b_proj
+    n: 16384
+    k: 512
+  - op: Attention
+    holds_engine_kv: true
+    kind: mla
+    n_q: 64
+    n_kv: 1
+    d_h: 576
+    kv_lora_rank: 512
+    qk_rope_head_dim: 64
+    prefill_qk_head_dim: 192
+    prefill_v_head_dim: 128
+  - op: GEMM
+    role: o_proj
+    n: 4096
+    k: 8192
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: mlp_gate_up
+    n: 32768
+    k: 4096
+  - op: GEMM
+    role: mlp_down
+    n: 4096
+    k: 16384
+  - op: AllReduce
+    role: mlp_out
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+- id: attn_moe
+  nodes:
+  - op: Elementwise
+    role: input_norm
+  - op: GEMM
+    role: kv_a_proj
+    n: 576
+    k: 4096
+  - op: Elementwise
+    role: kv_a_layernorm
+    bytes_per_token: 2048
+  - op: GEMM
+    role: q_proj
+    n: 12288
+    k: 4096
+  - op: GEMM
+    role: kv_b_proj
+    n: 16384
+    k: 512
+  - op: Attention
+    holds_engine_kv: true
+    kind: mla
+    n_q: 64
+    n_kv: 1
+    d_h: 576
+    kv_lora_rank: 512
+    qk_rope_head_dim: 64
+    prefill_qk_head_dim: 192
+    prefill_v_head_dim: 128
+  - op: GEMM
+    role: o_proj
+    n: 4096
+    k: 8192
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: router
+    n: 128
+    k: 4096
+    weight_dtype: bf16
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 2048
+    k: 4096
+    experts: 128
+    top_k: 8
+  - op: GEMM
+    role: shared_gate_up
+    n: 4096
+    k: 4096
+  - op: Elementwise
+    role: shared_act
+    bytes_per_token: 12288
+  - op: GEMM
+    role: shared_down
+    n: 4096
+    k: 2048
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+  - - 13
+    - 14
+  - - 14
+    - 15
+stack:
+  prologue:
+  - attn_dense
+  pattern:
+  - attn_moe
+  repeat: 31
+head:
+- op: Elementwise
+  role: final_norm
+- op: GEMM
+  role: lm_head
+  n: 262144
+  k: 4096

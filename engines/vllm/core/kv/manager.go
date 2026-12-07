@@ -583,17 +583,20 @@ func (m *Manager) fullHit(hashes []BlockHash, maxLen int, gis []int, drop bool) 
 	out := make([][]*Block, len(gis))
 	bs := m.groups[gis[0]].blockSize
 	hashes = m.groupHashes(hashes, bs)
+	// row holds one position's blocks, one per group; it is reused across positions, and a position
+	// is added to out only once every group has its block, as before.
+	row := make([]*Block, len(gis))
 	for i := 0; i < len(hashes) && i < maxLen/bs; i++ {
-		row := make([]*Block, 0, len(gis))
-		for _, gi := range gis {
+		hit := true
+		for j, gi := range gis {
 			b := m.Pool.CachedIn(hashes[i], m.groups[gi].id)
 			if b == nil {
-				row = nil
+				hit = false
 				break
 			}
-			row = append(row, b)
+			row[j] = b
 		}
-		if row == nil {
+		if !hit {
 			break
 		}
 		for j := range gis {

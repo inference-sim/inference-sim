@@ -268,8 +268,8 @@ type identity struct {
 	packaging scenario.Packaging
 	// rankGPUs is the GPUs one data-parallel rank occupies: pp x tp x pcp.
 	rankGPUs int
-	// tpRanks is the pool's TP width; latentKV is whether every attention layer stores one
-	// latent vector per token (MLA), whose cache every TP rank holds alike.
+	// tpRanks is the pool's TP width; latentKV is whether vLLM uses MLA and every attention layer
+	// stores one latent vector per token, whose cache every TP rank holds alike.
 	tpRanks  int
 	latentKV bool
 	// prefillBackoff is NIXL's _prefill_backoff for this pool: the trailing prompt tokens a
@@ -313,7 +313,7 @@ func identityOf(in latencykernel.Inputs, engine engineconfig.Engine, pk scenario
 		packaging:       pk,
 		rankGPUs:        max(1, pl.PP) * max(1, pl.TP) * max(1, pl.PCP),
 		tpRanks:         max(1, pl.TP),
-		latentKV:        allLatent(in.Model),
+		latentKV:        latentKVOf(in.Model),
 		prefillBackoff:  prefillBackoffOf(in.Model, engine.Speculative),
 		prefix:          prefixLayoutOf(in.Model, in.Deployment, in.PoolIndex, pool, engine, func() int { f, _ := in.Chip.CapabilityMajor(); return f }(), pagingOf(in.Rules)),
 		capabilityMajor: func() int { f, _ := in.Chip.CapabilityMajor(); return f }(),
@@ -620,9 +620,9 @@ func (m *Model) EngineAssumptions() []string { return append([]string(nil), m.as
 func (m *Model) Role() deployment.Role { return m.id.role }
 
 // OffloadCopies is how many workers' copies of a block vLLM's CPU offload tier holds for
-// this pool: 1 when every KV-holding attention layer is latent (MLA) and the engine runs one
-// node's TP group (the replicated layout, offloading/config.py:158-171 at v0.31.0), else the
-// engine's world size, PP x TP x PCP (kv_offload/cpu/spec.py:103-121).
+// this pool: 1 when vLLM uses MLA (UsesMLA), every KV-holding attention layer is latent, and
+// the engine runs one node's TP group (the replicated layout, offloading/config.py:158-171 at
+// v0.31.0), else the engine's world size, PP x TP x PCP (kv_offload/cpu/spec.py:103-121).
 func (m *Model) OffloadCopies() int64 {
 	if m.id.latentKV && m.id.rankGPUs == m.id.tpRanks && m.id.rankGPUs <= max(1, m.id.gpusPerNode) {
 		return 1
@@ -635,10 +635,19 @@ func (m *Model) OffloadCopies() int64 {
 // (num_workers, vllm/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py:335@5df63a72).
 func (m *Model) WorldSize() int { return m.id.rankGPUs }
 
-// UsesMLA is model_config.use_mla: some attention layer of the graph stores a latent KV (multi-head
-// latent attention, dense or sparse).
-func (m *Model) UsesMLA() bool {
-	for _, k := range m.graph.LayerKinds {
+// UsesMLA is model_config.use_mla (vllmUsesMLA).
+func (m *Model) UsesMLA() bool { return vllmUsesMLA(m.graph) }
+
+// vllmUsesMLA is model_config.use_mla for graph g: some attention layer stores a latent KV
+// (multi-head latent attention, dense or sparse), and vLLM's model type list counts the model
+// as MLA. vLLM reads use_mla from that list, not from the layers (ModelConfig.use_mla,
+// vllm/config/model.py:2261-2273@0fda86a3; is_deepseek_mla,
+// vllm/transformers_utils/model_arch_config_convertor.py:296-330@0fda86a3).
+func vllmUsesMLA(g *model.Graph) bool {
+	if _, off := notDeepseekMLA[g.Global.Architecture]; off {
+		return false
+	}
+	for _, k := range g.LayerKinds {
 		for _, n := range k.Nodes {
 			if n.Op == model.OpAttention && n.AttentionKind.LatentKV() {
 				return true
@@ -646,6 +655,17 @@ func (m *Model) UsesMLA() bool {
 		}
 	}
 	return false
+}
+
+// latentKVOf is identity.latentKV for graph g: vLLM uses MLA and every attention layer stores
+// one latent vector per token.
+func latentKVOf(g *model.Graph) bool { return allLatent(g) && vllmUsesMLA(g) }
+
+// notDeepseekMLA names each architecture whose graph has latent attention but whose model type
+// is not on is_deepseek_mla's list, so vLLM runs it with use_mla false; the value is that model
+// type. An architecture absent here follows its graph.
+var notDeepseekMLA = map[string]string{
+	"SarvamMLAForCausalLM": "sarvam_mla",
 }
 
 // RankCapacity is how many data-parallel ranks the pool's nodes hold at its layout: the pool's

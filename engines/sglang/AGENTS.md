@@ -23,9 +23,9 @@ one of them is one pull request (design: changes across directories). In short:
 
 - **One release.** A build models one SGLang release (`Upstream` in `provenance.go`, the
   `harness.Upstream` type of `substrate/contracts/harness`). Every statement about SGLang
-  cites `python/sglang/<path>:<lines>@<commit8>` at that release. The tag sits on SGLang's
-  release branch and is not an ancestor of its `main`, so an upgrade compares release tag with
-  release tag.
+  cites `python/sglang/<path>:<lines>@<commit8>` at that release. An upgrade moves to a tag or a
+  commit, after checking that the target is not older than the pin: a release tag sits on SGLang's
+  release branch and need not descend from the pin (`.claude/skills/blis-sglang-upgrade/SKILL.md`).
 - **Nothing from the vLLM engine.** Shared machinery comes from `substrate/contracts/harness`
   (design §5); `imports_test.go` fails on an import of `engines/vllm`, or of `substrate` outside
   `contracts/`.

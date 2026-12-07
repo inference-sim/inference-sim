@@ -416,7 +416,8 @@ jobs:
             too: it is a real failure the gate saw even when no review comment enumerates it. (The
             build/test/lint you run below surfaces a CI failure directly.)
 
-            For each finding: fix it, or explain why it is wrong and should be dismissed.
+            For each finding: first re-check it against the current code with a test or a run;
+            fix it if it holds, and dismiss it with that evidence if it doesn't.
             Dismissing is allowed and sometimes correct — but say which finding and why. A
             dismissal counts as unresolved until the reviewer accepts it, so do not treat
             dismissing as closing.
