@@ -292,3 +292,28 @@ func TestStepPricerPricesAPromptWhosePrefixEndsInsideABlock(t *testing.T) {
 		t.Errorf("the step is priced at %.0f us, below the %.0f us of the tokens the engine prefills", us, lo)
 	}
 }
+
+type countPriced struct{ calls *int }
+
+func (c countPriced) StepTime(engine.Batch) engine.Duration { *c.calls++; return 100 }
+
+// A step the engine cannot hold at once (more decoding requests than its request bound) is refused after one longer try, not
+// after every longer output the retry loop can build: each retry builds as many requests again, with eight times the tokens, to fail
+// the same way. An InferenceX trace replay with 8192 clients built 15 GB of probes this way and ran for over half an hour.
+func TestStepPriceDoesNotLengthenTheOutputOfAStepTheEngineCannotHold(t *testing.T) {
+	calls := 0
+	e := pricedEngineOf(t, "block_size: 16\nmax_num_seqs: 12\nmax_num_batched_tokens: 512\nmax_model_len: 200000\nnum_gpu_blocks: 40000\n"+
+		"use_v2_model_runner: false\nasync_scheduling: true\npipeline_parallel_size: 1\n", countPriced{&calls}) // a request bound of 12
+	sp, err := NewStepPricer(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sp.StepSecondsPacked(64, 200, 0, 0, 0); err == nil {
+		t.Fatal("64 requests decoding at once on an engine that runs 12: want a refusal")
+	}
+	// Two tries (the output it starts with and eight times that) step the probe about 15000 times; every output up to 131072 tokens,
+	// about 215000.
+	if calls > 40000 {
+		t.Errorf("the refusal took %d priced steps: the retry loop lengthened the output past the point where it brought no more requests into decode", calls)
+	}
+}

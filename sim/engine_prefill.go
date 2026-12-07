@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
@@ -190,6 +189,7 @@ func (p *stepPricer) StepSecondsPacked(decoding, decodeContext, prompts, promptT
 	// must outlast. It starts at what a chunk of 512 tokens needs and grows when the twin says the requests did not stay.
 	out := 256 + min(decoding*decodeContext/512, max(decodeContext/2, 0))
 	calibrate := false
+	together := 0 // the most requests the longest output so far held in decode together
 	for {
 		v, err := p.stepSecondsPacked(decoding, decodeContext, prompts, promptTokens, priorContext, out, calibrate)
 		var short *errCachedShort
@@ -201,12 +201,27 @@ func (p *stepPricer) StepSecondsPacked(decoding, decodeContext, prompts, promptT
 			calibrate = true
 			continue
 		}
-		if err == nil || out >= 1<<17 || !strings.Contains(err.Error(), "into decode") {
+		// Only a request that finished before the last was in decode is cured by a longer output, and only while a longer output
+		// brings more requests into decode together. A step the engine cannot hold at once (its request bound, or a KV pool the
+		// contexts fill, say) is not cured: each longer output builds as many requests again, up to 131072 tokens each, to
+		// fail the same way (an InferenceX replay of 8192 clients built 15 GB of probes).
+		var outlasted *errOutlasted
+		if err == nil || out >= 1<<17 || !errors.As(err, &outlasted) || outlasted.together <= together {
 			return v, err
 		}
+		together = outlasted.together
 		out *= 8
 	}
 }
+
+// errOutlasted is a probe whose decoding requests did not all stay: some finished before the last one was in decode.
+type errOutlasted struct {
+	cause    error
+	together int // the most requests the probe had running at once
+}
+
+func (e *errOutlasted) Error() string { return e.cause.Error() }
+func (e *errOutlasted) Unwrap() error { return e.cause }
 
 // errCachedShort is a probe step whose prompts the engine prefilled more of than asked, as if its cache
 // held less of their prefix.
@@ -322,7 +337,15 @@ func (p *stepPricer) stepSecondsPacked(decoding, decodeContext, prompts, promptT
 		dec[id] = true
 		d.InjectArrival(mk(id, i, i, 0, max(decodeContext-decodeWarmup, 16), decodeOut))
 	}
-	if err := run(func() bool { return emitting >= decoding && twin.Snapshot().Running >= decoding }, fmt.Sprintf("bring %d requests into decode", decoding)); err != nil {
+	finishedBefore, together := d.Metrics.CompletedRequests, 0
+	if err := run(func() bool {
+		r := twin.Snapshot().Running
+		together = max(together, r)
+		return emitting >= decoding && r >= decoding
+	}, fmt.Sprintf("bring %d requests into decode", decoding)); err != nil {
+		if d.Metrics.CompletedRequests > finishedBefore {
+			return 0, &errOutlasted{cause: err, together: together}
+		}
 		return 0, err
 	}
 	rec.armed = true
