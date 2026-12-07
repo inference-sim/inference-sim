@@ -2,12 +2,12 @@
 """Tier-3 oracle: vLLM's EngineCore batch queue driven through a scenario, on CPU.
 
 Each engine step is vLLM's own EngineCore.step_with_batch_queue
-(vllm/v1/engine/core.py:708-820@4ba787ec), called unmodified on an EngineCore that holds vLLM's
+(vllm/v1/engine/core.py:774-900@3b3ffc97), called unmodified on an EngineCore that holds vLLM's
 real scheduler: the AsyncScheduler when the scenario turns async scheduling on, the
 Scheduler otherwise, built by vLLM's own CPU test helper (tests/v1/core/utils.py
 create_scheduler) with pipeline_parallel_size from the scenario. The batch queue's size is
-vLLM's own VllmConfig.max_concurrent_batches (vllm/config/vllm.py:588-599@4ba787ec) for the
-scenario's async, PP and model-runner settings.
+vLLM's own VllmConfig.max_concurrent_batches (vllm/config/vllm.py:660-666@3b3ffc97) for the
+scenario's async and PP settings.
 
 What is replaced, all listed in oracle/mocks.json:
 
@@ -15,31 +15,32 @@ What is replaced, all listed in oracle/mocks.json:
   the shared GPU mock's ModelRunnerOutput when the batch queue pops them, so batches complete
   in the order they were queued, as they do on one device;
 - EngineCore's construction: the model, the KV-cache profiling and the worker processes
-  (EngineCore.__init__, core.py:118-259) need a GPU, so the oracle builds the EngineCore with
-  object.__new__ and sets the attributes step_with_batch_queue reads, to the values __init__
-  would give them (batch_queue_size = max_concurrent_batches, a deque of that length, the
-  scheduler, no structured output, and use_spec_decode and check_for_draft_tokens as __init__
-  sets them from the speculative config, core.py:184-187);
+  (EngineCore.__init__, core.py:137-293@3b3ffc97) need a GPU, so the oracle builds the EngineCore with
+  object.__new__ and sets the attributes step and step_with_batch_queue read, to the values __init__
+  would give them (batch_queue_size = max_concurrent_batches, a deque of that length, no
+  deferred step, the PP admission flag, the scheduler, no structured output, the prefill
+  schedule interval and executed-step count, and use_spec_decode and check_for_draft_tokens as
+  __init__ sets them from the speculative config, core.py:217-220@3b3ffc97);
 - with a drafter, tier 2's: vLLM's own SpeculativeConfig on a configuration-only draft
   checkpoint (oracle/drafts), the drafter's proposals (DraftTokenIds, num_speculative_tokens
   for every request the last executed batch ran, handed over by vLLM's own post_step), and
   the scenario's acceptance as the verify step's input;
-- the CPU platform's override of async scheduling: vllm/platforms/cpu.py:329-331@5df63a72
+- the CPU platform's override of async scheduling: vllm/platforms/cpu.py:358-360@3b3ffc97
   turns async scheduling off on CPU ("not required on CPU"), so the oracle sets the
   scheduler config's async_scheduling back to the scenario's value after the platform ran,
   and builds the scheduler class get_scheduler_cls() picks for it
-  (vllm/config/scheduler.py:228-236@5df63a72);
-- the V2 model runner's Triton requirement: use_v2_model_runner is read from the scenario
-  and set on the scheduler and the config's derived values, as vLLM's own CPU tests do
-  (tests/v1/core/test_async_scheduler.py:499-517@5df63a72), because the CPU wheel has no
-  Triton (inference-sim/inference-sim#2595).
+  (vllm/config/scheduler.py:328-336@3b3ffc97).
+
+The pin has one model runner (the V2 runner; aac1b2a4f3 "[Core] Remove Model Runner V1
+(#63373)") and no use_v2_model_runner setting: a scenario's use_v2_model_runner selects
+nothing and is recorded in the provenance as stated.
 
 No decision code is patched: schedule(), update_from_output(), _update_after_schedule and
 step_with_batch_queue itself run as released.
 
 The GPU mock decides nothing: which requests of a batch sample is read from the scheduler's
 own state when the batch executes (is_prefill_chunk, which _update_after_schedule sets for
-exactly that batch, core/sched/scheduler.py:1863@4ba787ec), as tier 2 reads it, and what they
+exactly that batch, core/sched/scheduler.py:2022@3b3ffc97), as tier 2 reads it, and what they
 sample is the scenario's assigned output, the last token as EOS, consumed in completion
 order. A request scheduled one step ahead of its sampled tokens (async scheduling's
 placeholder step) samples once per step like any decode.
@@ -102,10 +103,8 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     block_size = cfg["block_size"]
     async_sched = bool(cfg.get("async_scheduling", False))
     pp = int(cfg.get("pipeline_parallel_size", 1))
+    # Recorded only: the pin has one model runner and no setting that selects it.
     v2 = bool(cfg.get("use_v2_model_runner", False))
-    if pp > 1 and async_sched and not v2:
-        # vLLM refuses to start this (vllm/config/vllm.py:3104-3108@4ba787ec).
-        sys.exit(f"{scenario_path}: the V1 model runner does not support PP with async scheduling")
 
     spec = cfg.get("speculative")
     sched_kwargs = dict(
@@ -121,7 +120,6 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         scheduling_policy=cfg.get("scheduling_policy", "fcfs"),
         pipeline_parallel_size=pp,
         async_scheduling=async_sched,
-        use_v2_model_runner=v2,
         scheduler_cls=AsyncScheduler if async_sched else Scheduler,
     )
     if spec:
@@ -135,18 +133,17 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
 
         scheduler = build_scheduler(helpers, helpers.create_scheduler, model, cfg, extra={
             "async_scheduling": async_sched, "pipeline_parallel_size": pp,
-            "use_v2_model_runner": v2 or None,
             "scheduler_cls": AsyncScheduler if async_sched else Scheduler})
     else:
         scheduler = helpers.create_scheduler(**sched_kwargs)
-    vllm_config, batch_queue_size = restore_async(scheduler, async_sched, v2)
+    vllm_config, batch_queue_size = restore_async(scheduler, async_sched)
     if async_sched:
         assert isinstance(scheduler, AsyncScheduler)
         assert scheduler.decode_stagger == pp
 
     init_none_hash(sha256)
     # The engine core builds the hasher with vllm_config.num_hash_lookahead_tokens
-    # (vllm/v1/engine/core.py:220-230@4ba787ec), so an EAGLE-family drafter with prefix caching
+    # (vllm/v1/engine/core.py:258-268@3b3ffc97), so an EAGLE-family drafter with prefix caching
     # and no KV connector hashes the tokens past each block; the harness does the same.
     hasher = get_request_block_hasher(block_size, sha256, vllm_config.num_hash_lookahead_tokens)
     by_id = {r["id"]: r for r in sc["requests"]}
@@ -193,7 +190,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         else:
             outputs, executed = core.step()
         # EngineCore._process_engine_step calls post_step after every step
-        # (vllm/v1/engine/core.py:1603-1611@5df63a72): without async scheduling, a drafter's
+        # (vllm/v1/engine/core.py:1947-1957@3b3ffc97): without async scheduling, a drafter's
         # proposals reach the scheduler there. It is vLLM's own method, run as released.
         core.post_step(executed)
         done = []
@@ -296,7 +293,6 @@ class MockGPU:
             tokens.append(toks)
         return self.output_cls(
             req_ids=req_ids,
-            req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
             sampled_token_ids=tokens,
             logprobs=None,
             prompt_logprobs_dict={},
@@ -331,7 +327,7 @@ class MockExecutor:
             rec["spec_scheduled"] = dict(sorted(spec_sched.items()))
         g.batches.append(rec)
         if scheduler_output.total_num_scheduled_tokens == 0:
-            # No sampling follows: the engine queues this future itself (core.py:733-735).
+            # No sampling follows: the engine queues this future itself (core.py:811-813@3b3ffc97).
             return Done(g.output(scheduler_output, []))
         self._pending = (scheduler_output, samples)
         self._last = scheduler_output
@@ -345,7 +341,7 @@ class MockExecutor:
 
     def take_draft_token_ids(self):
         # The drafter (oracle/mocks.json): post_step asks for its proposals after a step that
-        # ran, without async scheduling (core.py:689-696); it proposes num_speculative_tokens
+        # ran, without async scheduling (core.py:765-772@3b3ffc97); it proposes num_speculative_tokens
         # drafts for every request the step ran. Only their count reaches a decision, and
         # acceptance is the scenario's input.
         from vllm.v1.outputs import DraftTokenIds  # noqa: E402
@@ -358,35 +354,30 @@ class MockExecutor:
         return DraftTokenIds(ids, [[0] * self.gpu.num_spec for _ in ids])
 
 
-def restore_async(scheduler, async_sched: bool, v2: bool):
+def restore_async(scheduler, async_sched: bool, v2: bool = False):  # noqa: ARG001 - selects nothing
     """The scheduler's VllmConfig with the scenario's async scheduling restored, and vLLM's own
     max_concurrent_batches for it. The CPU platform turned async scheduling off
-    (vllm/platforms/cpu.py:329-331); max_concurrent_batches (vllm/config/vllm.py:577-588) is
-    evaluated with the scenario's model-runner choice: the CPU wheel cannot select the V2 runner
-    (no Triton). oracle/run_dp.py's batch-queue ranks use it too."""
+    (vllm/platforms/cpu.py:358-360@3b3ffc97). oracle/run_dp.py's batch-queue ranks use it too.
+    v2 is a caller's use_v2_model_runner, which selects nothing at the pin (one model runner)."""
     vllm_config = scheduler.vllm_config
-    return vllm_config, set_async(vllm_config, async_sched, v2)
+    return vllm_config, set_async(vllm_config, async_sched)
 
 
-def set_async(vllm_config, async_sched: bool, v2: bool) -> int:
+def set_async(vllm_config, async_sched: bool, v2: bool = False) -> int:  # noqa: ARG001 - selects nothing
     """Sets the scenario's async scheduling back on vllm_config after the CPU platform turned it
-    off (vllm/platforms/cpu.py:329-331), and returns vLLM's own max_concurrent_batches for it
-    (vllm/config/vllm.py:577-588) at the scenario's model-runner choice. oracle/run_connector.py
-    calls it before it builds its Scheduler, which reads both at construction."""
-    from types import SimpleNamespace  # noqa: E402
-    from vllm.config import VllmConfig  # noqa: E402
-
+    off (vllm/platforms/cpu.py:358-360@3b3ffc97), and returns vLLM's own max_concurrent_batches
+    for it (vllm/config/vllm.py:660-666@3b3ffc97: the PP size, plus async_scheduling_depth - 1
+    with async scheduling). oracle/run_connector.py calls it before it builds its Scheduler,
+    which reads both at construction. v2 is a caller's use_v2_model_runner, which selects
+    nothing at the pin."""
     vllm_config.scheduler_config.async_scheduling = async_sched
-    return VllmConfig.max_concurrent_batches.fget(SimpleNamespace(
-        parallel_config=vllm_config.parallel_config,
-        scheduler_config=vllm_config.scheduler_config,
-        use_v2_model_runner=v2))
+    return vllm_config.max_concurrent_batches
 
 
 def engine_core(scheduler, vllm_config, batch_queue_size: int, async_sched: bool, drafts: bool, gpu,
                 core=None):
-    """A bare EngineCore holding exactly what step_with_batch_queue reads, to the values
-    EngineCore.__init__ would give them (core.py:118-259), its model_executor gpu's mock
+    """A bare EngineCore holding exactly what step and step_with_batch_queue read, to the values
+    EngineCore.__init__ would give them (core.py:137-293@3b3ffc97), its model_executor gpu's mock
     executor. Given a core (oracle/run_dp.py's bare DPEngineCoreProc, an EngineCore subclass),
     it sets the same attributes on that one."""
     import queue as _queue  # noqa: E402
@@ -396,16 +387,26 @@ def engine_core(scheduler, vllm_config, batch_queue_size: int, async_sched: bool
     if core is None:
         core = object.__new__(EngineCore)
     core.vllm_config = vllm_config
-    core.log_stats = True
+    core.collect_stats = True
     core.scheduler = scheduler
     core.batch_queue_size = batch_queue_size
     core.batch_queue = deque(maxlen=batch_queue_size) if batch_queue_size > 1 else None
+    # No step awaits prior outputs; the PP admission flag as __init__ computes it
+    # (core.py:243-250@3b3ffc97).
+    core.deferred_step = None
+    parallel_config = vllm_config.parallel_config
+    core._pp_admission = (batch_queue_size > 1 and parallel_config.pipeline_parallel_size > 1
+                          and parallel_config.data_parallel_size == 1)
     core.is_mm_encoder_only = False
     core.is_pooling_model = False
-    # As EngineCore.__init__ sets them (core.py:184-187): a drafter makes both true.
+    # As EngineCore.__init__ sets them (core.py:217-220@3b3ffc97): a drafter makes both true.
     core.use_spec_decode = drafts
     core.check_for_draft_tokens = drafts
     core.async_scheduling = async_sched
+    # The prefill throttle's inputs (core.py:280-283@3b3ffc97), which _should_throttle_prefills
+    # reads (core.py:706-710@3b3ffc97).
+    core.prefill_schedule_interval = vllm_config.scheduler_config.prefill_schedule_interval
+    core.num_executed_steps = 0
     core._weight_version = "default"
     core.aborts_queue = _queue.Queue()
     core.model_executor = gpu.executor()
@@ -453,10 +454,16 @@ def provenance(vllm_root: str, scenario_path: str, here: str, engine: dict) -> d
     if lockfile:
         with open(lockfile, "rb") as f:
             lock_digest = hashlib.sha256(f.read()).hexdigest()
+    # The installed distribution's version; a vLLM read from a source tree on PYTHONPATH (no
+    # distribution installed) is "unrecorded", as tier 2 records it (oracle/run_scheduler.py).
+    try:
+        distribution = importlib.metadata.version("vllm")
+    except importlib.metadata.PackageNotFoundError:
+        distribution = "unrecorded"
     return {
         "tier": 3,
         "vllm_version": vllm.__version__,
-        "vllm_distribution": importlib.metadata.version("vllm"),
+        "vllm_distribution": distribution,
         "vllm_commit": git("rev-parse", "HEAD"),
         "scenario_sha256": digest,
         "mock_version": mocks["version"],
