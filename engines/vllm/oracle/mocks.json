@@ -1,5 +1,5 @@
 {
-  "version": "gpu-mock/12+8d754e3b1bb2",
+  "version": "gpu-mock/13+fd69f0fe6790",
   "description": "Everything the oracle replaces. Only the GPU, the clock, transports and external services may be replaced; check_mocks.py fails if an entry names decision code.",
   "mocks": [
     {
@@ -221,7 +221,7 @@
     {
       "symbol": "OffloadingConnector scheduler config",
       "kind": "environment",
-      "how": "oracle/run_offloading.py only: the scenario's VllmConfig is built by vLLM's own config constructors (ModelConfig with the scenario's max_model_len, SchedulerConfig with its policy, long-prefill cap and watermark, CacheConfig with prefix_cache_retention_interval None, dense retention, which core/kv models, and KVTransferConfig naming OffloadingConnector with the scenario's kv_connector_extra_config), the values tests/v1/kv_connector/unit/utils.py:111-180@5df63a72 create_vllm_config fixes; the KV cache groups are vLLM's own FullAttentionSpec and SlidingWindowSpec of the scenario's page, each window tagged with extra_retained_tokens as get_kv_cache_configs tags it (vllm/v1/core/kv_cache_utils.py:2582-2589). The spec is CPUOffloadingSpec (vllm/v1/kv_offload/factory.py:31): TieringOffloadingSpec's scheduler-side manager needs a /dev/shm region (vllm/v1/kv_offload/tiering/spec.py:342-350) and with no secondary tiers forwards every scheduler call to its CPU primary tier, a CPUOffloadingManager (tiering/manager.py:396-417, 569-661, 736-781, 843-873, 912-921), so a scenario stating it is refused, not substituted. Nothing is written into a built object",
+      "how": "oracle/run_offloading.py only: the scenario's VllmConfig is built by vLLM's own config constructors (ModelConfig with the scenario's max_model_len, SchedulerConfig with its policy, long-prefill cap and watermark, CacheConfig with prefix_cache_retention_interval None, dense retention, which core/kv models, and KVTransferConfig naming OffloadingConnector with the scenario's kv_connector_extra_config), the values tests/v1/kv_connector/unit/utils.py:111-180@5df63a72 create_vllm_config fixes; the KV cache groups are vLLM's own AttentionSpec of the scenario's page under the FullAttentionManager or the SlidingWindowManager, each window tagged with extra_retained_tokens = num_reprefillable_tokens as get_global_kv_cache_groups tags it (vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97), and the config completed with the hash block size and hit alignment vLLM resolves (vllm/v1/engine/core.py:392-408@3b3ffc97). The spec is CPUOffloadingSpec (vllm/v1/kv_offload/factory.py:31): TieringOffloadingSpec's scheduler-side manager needs a /dev/shm region (vllm/v1/kv_offload/tiering/spec.py:342-350) and with no secondary tiers forwards every scheduler call to its CPU primary tier, a CPUOffloadingManager (tiering/manager.py:396-417, 569-661, 736-781, 843-873, 912-921), so a scenario stating it is refused, not substituted. Nothing is written into a built object",
       "sites": []
     },
     {
