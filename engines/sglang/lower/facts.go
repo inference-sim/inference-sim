@@ -26,6 +26,14 @@ var chipMemoryMiB = map[string]float64{
 	"B300":        275040,
 	"GB200-NVL72": 189471,
 	"GB300":       284208,
+	// A100 80GB (both catalog names, the SXM4 part) and L40S: nvidia-smi memory.total as
+	// https://thundergolfer.com/blog/nvidia-gpu-memory-capacity tabulates it (the H100 and H200 source above).
+	"A100-80":  81920,
+	"A100-SXM": 81920,
+	"L40S":     46068,
+	// RTX PRO 6000 Blackwell Server Edition: nvidia-smi memory.total as substrate/catalog/hardware/rtx6000pro-server.yaml
+	// _comment_memory cites it (97887 MiB, AISimulate's collection host).
+	"RTX6000PRO-SERVER": 97887,
 }
 
 // ChipOf is the chip as SGLang's resolution reads it: the compute capability from the catalog chip

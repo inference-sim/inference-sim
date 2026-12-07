@@ -180,7 +180,7 @@ var refusedFieldIssue = func() map[string]string {
 // refusedValueIssue names, for a field Resolve models at some values only, the open issue that
 // models one value it refuses; a value absent here takes the field's issue.
 var refusedValueIssue = map[string]map[string]string{
-	"moe_a2a_backend":     {"mooncake": "inference-sim/inference-sim#2450"},
+	"moe_a2a_backend": {"mooncake": "inference-sim/inference-sim#2450"},
 	"hicache_storage_backend": {
 		"mooncake": "inference-sim/inference-sim#2443", "aibrix": "inference-sim/inference-sim#2445", "eic": "inference-sim/inference-sim#2445",
 		"simm": "inference-sim/inference-sim#2445", "mori": "inference-sim/inference-sim#2445", "tensorcast": "inference-sim/inference-sim#2445",
@@ -219,20 +219,20 @@ func refusalIssue(name string, v any) string {
 // first expert tensor (_deepseek_moe_quant_resolution, overrides.py:763-843@297e54fd); that is the
 // model fact HasFP8WeightsInCheckpoint.
 var acceptedModels = map[string][]int{
-	"Qwen2ForCausalLM":                   {9, 10},
-	"Qwen3ForCausalLM":                   {9, 10},
-	"LlamaForCausalLM":                   {9, 10},
-	"MistralForCausalLM":                 {9, 10},
-	"GlmMoeDsaForCausalLM":               {9, 10},
-	"DeepseekV3ForCausalLM":              {9, 10},
-	"DeepseekV4ForCausalLM":              {9, 10},
-	"Qwen3_5MoeForConditionalGeneration": {9, 10},
-	"KimiK25ForConditionalGeneration":    {9, 10},
-	"MiniMaxM2ForCausalLM":               {9, 10},
-	"GptOssForCausalLM":                  {9, 10},
-	"Qwen3_5ForConditionalGeneration":    {9, 10},
-	"MixtralForCausalLM":                 {9, 10},
-	"Qwen3MoeForCausalLM":                {9, 10},
+	"Qwen2ForCausalLM":                   {8, 9, 10, 12},
+	"Qwen3ForCausalLM":                   {8, 9, 10, 12},
+	"LlamaForCausalLM":                   {8, 9, 10, 12},
+	"MistralForCausalLM":                 {8, 9, 10, 12},
+	"GlmMoeDsaForCausalLM":               {8, 9, 10, 12},
+	"DeepseekV3ForCausalLM":              {8, 9, 10, 12},
+	"DeepseekV4ForCausalLM":              {8, 9, 10, 12},
+	"Qwen3_5MoeForConditionalGeneration": {8, 9, 10, 12},
+	"KimiK25ForConditionalGeneration":    {8, 9, 10, 12},
+	"MiniMaxM2ForCausalLM":               {8, 9, 10, 12},
+	"GptOssForCausalLM":                  {8, 9, 10, 12},
+	"Qwen3_5ForConditionalGeneration":    {8, 9, 10, 12},
+	"MixtralForCausalLM":                 {8, 9, 10, 12},
+	"Qwen3MoeForCausalLM":                {8, 9, 10, 12},
 }
 
 // checkAccepted refuses an input outside the space Resolve models.
@@ -295,7 +295,7 @@ func checkAccepted(args *ServerArgs, in Input) error {
 	}
 	cc := in.Chip.Capability
 	// SM90 (H100, H200), SM100 (B200) and SM103 (B300): SGLang's resolution reads the major only.
-	if (cc != [2]int{9, 0} && cc != [2]int{10, 0} && cc != [2]int{10, 3}) || !containsInt(chips, cc[0]) {
+	if (cc != [2]int{9, 0} && cc != [2]int{10, 0} && cc != [2]int{10, 3} && cc != [2]int{8, 0} && cc != [2]int{8, 9} && cc != [2]int{12, 0}) || !containsInt(chips, cc[0]) {
 		return &NotModelled{Name: "chip", Value: fmt.Sprintf("sm%d%d", cc[0], cc[1]),
 			Reason: "Resolve does not model " + in.Model.Architecture + " on this chip", Issue: issueRest}
 	}

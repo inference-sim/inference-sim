@@ -60,6 +60,21 @@ var sglangContextOverheadGiB = map[string]float64{
 	"b300":        2.18,
 	"gb200-nvl72": 184.0 - 180.15,
 	"gb300":       276.62 - 273.04,
+	// SM120, SM80 and SM89. No SGLang or vLLM log states the free memory on these parts. SGLang's own
+	// start-up line states it on two others, against nvidia-smi's memory.total in the same job log
+	// (SGLang nightly run 43035132369): the RTX 5090 (SM120, GB202) `Load weight begin. avail mem=30.68 GB`
+	// of 32607 MiB = 31.84 GiB, 1.16 GiB held; the H100 `avail mem=78.51 GB` of 81559 MiB = 79.65 GiB,
+	// 1.14 GiB held. rtx6000pro-server is the same GB202 die and SM120 as the 5090, and its catalog memory
+	// is nvidia-smi's total, so the 5090's 1.16 is transferred to it as is. The A100 and the L40S have no
+	// figure of their own: the 1.15 GiB they take is ASSUMED, the mean of the two measured parts, which
+	// agree within 0.02 GiB across SM90 and SM120. The a100 catalog memory is nvidia-smi's 81920 MiB, so
+	// 1.15 is what it holds; the l40s catalog states 48.0 GiB where nvidia-smi reports 46068 MiB = 44.99
+	// GiB (ECC on, https://thundergolfer.com/blog/nvidia-gpu-memory-capacity), so its entry also holds
+	// the 3.01 GiB the device does not expose.
+	"rtx6000pro-server": 31.84 - 30.68,
+	"a100-80":           1.15,
+	"a100-sxm":          1.15,
+	"l40s":              48.0 - 46068.0/1024 + 1.15,
 }
 
 type sglangHost struct{ data *load.Data }
