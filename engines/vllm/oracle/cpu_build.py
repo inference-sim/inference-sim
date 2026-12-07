@@ -40,22 +40,29 @@ class _Loader(importlib.abc.Loader):
 
 
 class _Finder(importlib.abc.MetaPathFinder):
+    busy = False
+
     def find_spec(self, name, path, target=None):
-        if name != TARGET:
+        if name != TARGET or _Finder.busy:
             return None
-        for finder in sys.meta_path:
-            if finder is self:
-                continue
-            spec = finder.find_spec(name, path, target) if hasattr(finder, "find_spec") else None
-            if spec is not None and spec.loader is not None:
-                spec.loader = _Loader(spec.loader)
-                return spec
-        return None
+        _Finder.busy = True  # the other finders are asked without this one answering again
+        try:
+            spec = importlib.util.find_spec(name)
+        finally:
+            _Finder.busy = False
+        if spec is not None and spec.loader is not None:
+            spec.loader = _Loader(spec.loader)
+        return spec
+
+
+MARK = "_blis_oracle_cpu_build"
 
 
 def install() -> None:
-    if not any(isinstance(f, _Finder) for f in sys.meta_path):
+    """Put one finder first on sys.meta_path, however often this module is loaded."""
+    if not getattr(sys, MARK, False):
         sys.meta_path.insert(0, _Finder())
+        setattr(sys, MARK, True)
 
 
 install()
