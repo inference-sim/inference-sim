@@ -28,7 +28,7 @@ import sys
 import traceback
 
 
-def layer_specs(cfg: dict) -> dict:
+def layer_specs(cfg: dict, vllm_config=None) -> dict:
     """A model's KV cache layers as its attention modules build them, from the scenario's
     "kv_layers": runs of {"count", "spec", ...}. Each layer is a KVCacheLayerConfig, the manager
     that allocates its blocks with that manager's parameters and the layer's spec, as each
@@ -61,12 +61,17 @@ def layer_specs(cfg: dict) -> dict:
     "[Core][Mamba] Remove mamba_cache_mode (#63830)").
 
     A run stating "draft": true is the drafter's layers, whose layer configs are is_draft
-    (KVCacheLayerConfig.is_draft, vllm/v1/kv_cache_interface.py:771-779@3b3ffc97)."""
+    (KVCacheLayerConfig.is_draft, vllm/v1/kv_cache_interface.py:771-779@3b3ffc97). A drafter's
+    sliding-window layer under a speculator whose context KV it projects (DFlash, DSpark:
+    speculator_config.projects_context_kv) is under the DFlashSlidingWindowManager, with the
+    speculative tokens, in-flight steps and lookahead of the built config, as Attention picks it
+    (vllm/model_executor/layers/attention/attention.py:731-745@3b3ffc97)."""
     import torch  # noqa: E402
     from vllm.v1.core.single_type_kv_cache_manager import (  # noqa: E402
         CircularBufferManager,
         FullAttentionManager,
         MambaManager,
+        DFlashSlidingWindowManager,
         SlidingWindowManager,
     )
     from vllm.v1.kv_cache_interface import (  # noqa: E402
@@ -93,6 +98,14 @@ def layer_specs(cfg: dict) -> dict:
                 deepseek["state_content_bytes"] = run["state_bytes"]
             if kind == "full":
                 layer = FullAttentionManager.layer_config(AttentionSpec(**common))
+            elif kind == "sliding_window" and run.get("draft") and vllm_config is not None \
+                    and vllm_config.speculative_config is not None \
+                    and vllm_config.speculative_config.speculator_config.projects_context_kv:
+                layer = DFlashSlidingWindowManager.layer_config(
+                    AttentionSpec(**common), sliding_window=run["sliding_window"],
+                    num_speculative_tokens=vllm_config.num_speculative_tokens,
+                    max_in_flight_steps=vllm_config.max_concurrent_batches,
+                    num_lookahead_tokens=vllm_config.num_lookahead_tokens)
             elif kind == "sliding_window":
                 layer = SlidingWindowManager.layer_config(AttentionSpec(**common),
                                                           sliding_window=run["sliding_window"])
@@ -163,7 +176,7 @@ def layer_groups(cfg: dict, vllm_config) -> list:
     from vllm.v1.core.kv_cache_utils import generate_scheduler_kv_cache_config  # noqa: E402
     from vllm.v1.kv_cache_interface import KVCacheConfig  # noqa: E402
 
-    layers = layer_specs(cfg)
+    layers = layer_specs(cfg, vllm_config)
     # The engine core resolves the KV cache layout from the backends' supported layouts before
     # it groups (vllm/v1/engine/core.py:320-326@3b3ffc97), and resolve_kv_cache_layout records it
     # on the cache config (vllm/v1/attention/backends/utils.py:380-403@3b3ffc97). These layers'
@@ -211,7 +224,7 @@ def layer_groups(cfg: dict, vllm_config) -> list:
             from vllm.v1.core.kv_cache_planning import get_kv_cache_configs  # noqa: E402
 
             try:
-                specs = [layer_specs(cfg)]
+                specs = [layer_specs(cfg, vllm_config)]
                 get_kv_cache_configs(vllm_config, specs, [cfg["kv_available_bytes"]],
                                      get_global_kv_cache_groups(vllm_config, specs))
                 pool["startup"] = {"refused": False}
