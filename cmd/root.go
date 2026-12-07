@@ -355,7 +355,15 @@ func adoptKernelDeployment(cmd *cobra.Command) {
 func resolveLatencyConfig(cmd *cobra.Command) latencyResolution {
 	model = strings.ToLower(model)
 	if adoptedSGLang != nil {
-		return latencyResolution{KernelModel: adoptedSGLang.latency(), ModelConfig: expertModelConfig()}
+		// Dense data parallelism is refused on SGLang too: the host builds every engine's
+		// configuration through one boundary, which states DP only for a routed model, and
+		// independent dense engines are instances. Expert parallelism stays the engine's to
+		// resolve (SGLang's own rules, not vLLM's refusal).
+		mc := expertModelConfig()
+		if err := checkDataParallelism(mc.IsMoE()); err != nil {
+			logrus.Fatalf("%v", err)
+		}
+		return latencyResolution{KernelModel: adoptedSGLang.latency(), ModelConfig: mc}
 	}
 	m := kernelOpened
 	if m == nil {
