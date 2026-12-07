@@ -5,7 +5,7 @@ Each seed gives one scenario: a model with one attention layer type (grouped ful
 MLA) and one to three Mamba layers, a random scheduler configuration (token budget, sequences,
 long-prefill cap, FCFS or priority) and a random request stream (arrivals, shared prefixes,
 repeated prompts, client budgets). The same seed always gives the same scenario, from Python's
-random.Random alone, so a failing seed reproduces anywhere. The scenario runs on vLLM v0.32.0's
+random.Random alone, so a failing seed reproduces anywhere. The scenario runs on the pinned vLLM's
 real Scheduler through oracle/run_scheduler.py, as every tier-2 scenario does, and the Go side
 reads the pair (scenario, trace) through core/sched's fuzz test (BLIS_VLLM_FUZZ_DIR).
 
@@ -15,8 +15,9 @@ What a seed draws, each as the engine would run it (vllm/platforms/interface.py:
     mode (prefix caching off, mamba block size = max_model_len);
   - a Mamba state of 50% to 100% of the attention page, padded to that page;
   - in align mode a prefill checkpoint in half the seeds (1 block, alignment 1 as Mamba-2 or 16 as
-    KDA with flashkda), and prefix_cache_retention_interval left at vLLM's default 0 in four
-    seeds in five, else dense (null) or a periodic multiple of the block size;
+    KDA with flashkda), and prefix_cache_retention_interval left at vLLM's default 0 in nine
+    seeds in ten, else dense (null); a periodic interval is refused for a model with Mamba groups
+    (vLLM a5777563e9, vllm/v1/core/kv_cache_coordinator.py:28-45@3b3ffc97), so none is drawn;
   - n-gram speculation of k tokens with num_speculative_blocks k in one seed in five;
   - a token budget from 8 to 128, below and above the block size;
   - a KV pool between "one request fits" and "everything fits", so some seeds preempt.
@@ -64,8 +65,6 @@ def scenario(seed: int) -> dict:
         r = rng.random()
         if r < 0.1:
             cache_extra["prefix_cache_retention_interval"] = None
-        elif r < 0.2:
-            cache_extra["prefix_cache_retention_interval"] = block * rng.randint(1, 4)
     if rng.random() < 0.2:
         spec_blocks = rng.randint(1, 3)
         ngram = {"method": "ngram", "num_speculative_tokens": spec_blocks}
