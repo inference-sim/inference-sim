@@ -139,10 +139,24 @@ def load(vllm_dir):
     import torch
     from unittest import mock
 
+    # vllm/_cpu_ops.py, which the fused-MoE router imports (fused_moe/router/cpu_router.py:17@3b3ffc97),
+    # registers a fake kernel for each compiled CPU op the build has (_cpu_ops.py:410-1500@3b3ffc97).
+    # Imported before the stand-in below, it asks the real torch.ops._C, which has none of them.
+    import vllm._cpu_ops  # noqa: F401
+
     torch.ops._C = mock.MagicMock(name="torch.ops._C")
     REPLACEMENTS.append(("torch.ops._C",
                          "compiled ops that quantization modules probe when imported (for example "
                          "w8a8_utils.py:28-41); none of them feeds the three decisions"))
+    # vllm/third_party/flash_linear_attention/ops/utils.py:157-160@3b3ffc97, which the model imports
+    # (nvidia/model.py:149@3b3ffc97), reads the device name at import to tell a Hopper part. The name
+    # is the one the driver of the default capability's part (9.0, H200) reports, as the catalog's
+    # hardware file cites it (oracle/agreement/gen_cases.py DEVICE_NAMES); it feeds the FLA kernels'
+    # TMA flags, none of the three decisions.
+    v.Sim.get_device_name = classmethod(lambda cls, device_id=0: "NVIDIA H200")
+    REPLACEMENTS.append(("CudaPlatform.get_device_name",
+                         "the H200's driver name, read once at import by the FLA ops' utils module "
+                         "(flash_linear_attention/ops/utils.py:157-160); none of the three decisions reads it"))
     from vllm.config import ParallelConfig
     from vllm.model_executor.layers.fused_moe.config import FusedMoEParallelConfig
     import vllm.models.muse_spark.common.ops.fused_qk_norm_rope_kv as qkv_ops
@@ -242,7 +256,10 @@ def moe_finalize(L, cfg, d):
     # real ParallelConfig cannot be built on a machine with no GPUs (its world-size check).
     fields = L.ParallelConfig.__dataclass_fields__
     pc = types.SimpleNamespace(enable_expert_parallel=d["ep"], all2all_backend=fields["all2all_backend"].default,
-                               enable_eplb=fields["enable_eplb"].default)
+                               enable_eplb=fields["enable_eplb"].default,
+                               # make reads it (fused_moe/config.py:1301@3b3ffc97); its default, None,
+                               # is resolved only for the MORI all-to-all (config/parallel.py:1476-1479@3b3ffc97)
+                               mori_ep_v2=fields["mori_ep_v2"].default)
     mpc = L.FusedMoEParallelConfig.make(tp_size_=d["tp"], pcp_size_=d["pcp"], dp_size_=d["dp"],
                                         sp_size_=1, vllm_parallel_config=pc)
     moe_config = types.SimpleNamespace(moe_parallel_config=mpc, experts_per_token=cfg.num_experts_per_tok,
