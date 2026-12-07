@@ -552,7 +552,7 @@ TIER_WAIT_S = 30.0
 def wait_transport(tier) -> None:
     """Read-only waits: the tier's I/O pool is idle, and its lookup worker posted what was flushed
     (as oracle/run_tiering.py waits after each call)."""
-    from vllm.v1.kv_offload.tiering.async_lookup import LookupPhase  # noqa: E402
+    from vllm.v1.kv_offload.async_lookup import LookupPhase  # noqa: E402
 
     tier._pool.wait_idle()
     lm = tier._lookup_manager
@@ -572,7 +572,9 @@ def tier_job_rows(mgr) -> list:
     rows = []
     for jid, jm in sorted(mgr._jobs.items()):
         j = jm.transfer_job
-        rows.append([int(jid), int(jm.tier_idx), "promotion" if j.is_promotion else "cascade", len(j.keys),
+        # A promotion not yet materialized counts the keys it requests (c0e35334b8).
+        n = len(j.keys) if j.is_materialized() else len(j.requested_keys)
+        rows.append([int(jid), int(jm.tier_idx), "promotion" if j.is_promotion else "cascade", n,
                      j.req_context.req_id])
     return rows
 
