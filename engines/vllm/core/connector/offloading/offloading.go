@@ -251,9 +251,10 @@ const (
 )
 
 // ScheduleEnd is ScheduleEndContext (base.py:201-207@3b3ffc97): the requests a step scheduled
-// for the first time, and those it preempted.
+// for the first time, those it preempted, and those whose committed plan must keep its pins
+// (live_plan_req_ids, 025fef082a #71363).
 type ScheduleEnd struct {
-	NewReqIDs, PreemptedReqIDs []string
+	NewReqIDs, PreemptedReqIDs, LivePlanReqIDs []string
 }
 
 // StoreOutput is PrepareStoreOutput (vllm/v1/kv_offload/base.py@3b3ffc97): the keys stored, the
@@ -1508,11 +1509,29 @@ func (s *Scheduler) BuildMeta(step sched.StepOutput) any {
 			delete(s.reqs, id)
 		}
 	}
+	end.LivePlanReqIDs = s.livePlanReqIDs(step)
 	s.loadJobs = nil
 	s.flush = map[int]bool{}
 	s.allocated = map[int]bool{}
 	s.managerPending = s.manager.OnScheduleEnd(end)
 	return m
+}
+
+// livePlanReqIDs is _live_plan_req_ids (offloading/scheduler.py:1586-1600@3b3ffc97): the requests
+// the step scheduled, and those with a committed load that wait for it (WAITING_FOR_REMOTE_KVS). It is
+// a set; its order decides nothing.
+func (s *Scheduler) livePlanReqIDs(step sched.StepOutput) []string {
+	live := make([]string, 0, len(step.Scheduled))
+	for id := range step.Scheduled {
+		live = append(live, id)
+	}
+	for id, st := range s.reqs {
+		if _, in := step.Scheduled[id]; !in && len(st.loadSources) > 0 && st.req.Status == sched.WaitingForRemoteKVs {
+			live = append(live, id)
+		}
+	}
+	sort.Strings(live)
+	return live
 }
 
 // HasPendingPushWork is has_pending_push_work (scheduler.py:1713-1729@3b3ffc97): jobs in flight,

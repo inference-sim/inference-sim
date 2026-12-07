@@ -9,45 +9,123 @@ import (
 	"sort"
 )
 
+// StoreResult is PrepareStoreOutput (vllm/v1/kv_offload/base.py@3b3ffc97): the keys stored, their
+// chunk ids, the keys evicted for room, and the offered keys to offer again later (keys_to_retry).
+type StoreResult struct {
+	Stored   []Key
+	ChunkIDs []int
+	Evicted  []Key
+	Retry    []Key
+}
+
 // Primary is the CPU primary tier as the tiering manager calls it: CPUPrimaryTierOffloadingManager
-// (tiering/manager.py:114-173@4ba787ec), a CPUOffloadingManager with read/write aliases for the
+// (tiering/manager.py:250-375@3b3ffc97), a CPUOffloadingManager with read/write aliases for the
 // secondary tiers' side. The connector package supplies it (offloading.CPUPrimary).
 type Primary interface {
 	NumChunks() int
+	// NumAvailable is get_num_available_chunks: free plus idle cached chunks.
+	NumAvailable() int
+	// IsEvictable is is_evictable for a cached key: no reader pins it.
+	IsEvictable(k Key) bool
+	OnNewRequest(c *ReqContext)
 	Lookup(k Key, c *ReqContext) Lookup
-	// LoadSource is get_load_source.
-	LoadSource(k Key, c *ReqContext) string
 	// PrepareLoad pins ready chunks for a GPU load and records the request's access.
 	PrepareLoad(keys []Key, c *ReqContext) []int
-	// PrepareRead pins ready chunks for a cascade, without recording an access
-	// (_prepare_load(record_access=False), manager.py:150-158).
+	// PrepareRead pins ready chunks for a cascade or a commit pin, without recording an access
+	// (prepare_read: _prepare_load(record_access=False)).
 	PrepareRead(keys []Key, c *ReqContext) []int
 	// CompleteLoad is complete_load, which is also complete_read.
 	CompleteLoad(keys []Key, c *ReqContext)
-	// PrepareStore is prepare_store, which is also prepare_write: the keys stored and their chunk
-	// ids, or ok false when the tier cannot make room (None).
-	PrepareStore(keys []Key, c *ReqContext) (stored []Key, chunkIDs []int, evicted []Key, ok bool)
+	// PrepareStore is prepare_store, which may store part of the offer (keys_to_retry); ok false is
+	// None.
+	PrepareStore(keys []Key, c *ReqContext) (StoreResult, bool)
+	// PrepareWrite is prepare_write (_prepare_store): the whole offer or nothing.
+	PrepareWrite(keys []Key, c *ReqContext) (StoreResult, bool)
 	// CompleteStore is complete_store, which is also complete_write.
 	CompleteStore(keys []Key, c *ReqContext, success bool)
+	// DeferWriteRelease is defer_write_release: the pending writes of keys fail, and their chunks stay
+	// out of the free pool; it returns the chunk ids.
+	DeferWriteRelease(keys []Key) []int
+	// ReleaseDeferredWrite is release_deferred_write: the chunks go back to the free pool.
+	ReleaseDeferredWrite(ids []int)
+	OnDemand(keys []Key)
 	OnRequestFinished(c *ReqContext)
+	OnScheduleEnd()
 	ResetCache()
 	TakeEvents() []Event
 }
 
-// pendingPromotion is PendingPromotion (manager.py:91-97).
+// pendingPromotion is PendingPromotion (manager.py:94-99).
 type pendingPromotion struct {
-	req      *ReqContext
-	keys     []Key
-	chunkIDs []int
+	req  *ReqContext
+	keys []Key
 }
 
-// reqState is RequestState (manager.py:100-106).
+// reqState is RequestState (manager.py:102-143).
 type reqState struct {
 	req                  *ReqContext
 	pendingPrimaryStores int
 	finished             bool
 	requestLevelTiers    map[int]bool // nil: none
+	skipCascadeTiers     map[int]bool // nil: none
 	pendingCascadeKeys   []Key
+	// planSources is plan_sources, in insertion order (planOrder).
+	planSources map[Key]string
+	planOrder   []Key
+	// commitPins is commit_pins.
+	commitPins map[Key]bool
+	// promotionJobs is promotion_job_ids.
+	promotionJobs map[int]bool
+
+	budget           int
+	budgetSet        bool
+	evictablePrimary map[Key]bool
+}
+
+func newReqState(c *ReqContext) *reqState {
+	return &reqState{req: c, planSources: map[Key]string{}, commitPins: map[Key]bool{}, promotionJobs: map[int]bool{},
+		evictablePrimary: map[Key]bool{}}
+}
+
+func (st *reqState) setPlan(k Key, src string) {
+	if _, ok := st.planSources[k]; !ok {
+		st.planOrder = append(st.planOrder, k)
+	}
+	st.planSources[k] = src
+}
+
+func (st *reqState) delPlan(k Key) {
+	if _, ok := st.planSources[k]; !ok {
+		return
+	}
+	delete(st.planSources, k)
+	for i, x := range st.planOrder {
+		if x == k {
+			st.planOrder = append(st.planOrder[:i], st.planOrder[i+1:]...)
+			break
+		}
+	}
+}
+
+func (st *reqState) clearPlan() {
+	clear(st.planSources)
+	st.planOrder = nil
+}
+
+// onInitiatePromotion is on_initiate_promotion (manager.py:124-134): whether the request's
+// promotion demand this step stays within the primary tier's availability.
+func (st *reqState) onInitiatePromotion(p Primary) bool {
+	if !st.budgetSet {
+		st.budget, st.budgetSet = p.NumAvailable(), true
+	}
+	st.budget--
+	return st.budget-len(st.evictablePrimary) >= 0
+}
+
+// resetPromotionBudget is reset_promotion_budget (manager.py:136-138).
+func (st *reqState) resetPromotionBudget() {
+	st.budgetSet = false
+	clear(st.evictablePrimary)
 }
 
 type jobMeta struct {
@@ -55,9 +133,17 @@ type jobMeta struct {
 	tier int
 }
 
-// Manager is TieringOffloadingManager (manager.py:207-1305) without its tier-poll thread: a tier
-// that sets tolerates_off_thread_polling is also served by PollTiers, which the host calls between
-// steps at the times the thread would run (manager.py:347-428).
+// deferredRelease is _DeferredRelease (manager.py:257-261).
+type deferredRelease struct {
+	ev         *Release
+	tier       int
+	chunkIDs   []int
+	deferredAt float64
+}
+
+// Manager is TieringOffloadingManager (manager.py:419-1948@3b3ffc97) without its tier-poll thread: a
+// tier that sets tolerates_off_thread_polling is also served by PollTiers, which the host calls
+// between steps at the times the thread would run (tier_poll_interval_s 0 starts none).
 type Manager struct {
 	primary Primary
 	tiers   []Tier
@@ -66,31 +152,41 @@ type Manager struct {
 
 	jobCounter int
 	jobs       map[int]jobMeta
+	// deferred is _deferred_releases, in insertion order (deferredOrder).
+	deferred      map[int]*deferredRelease
+	deferredOrder []int
 	// promotionsHeld is _promotions_held: set by ResetCache until OnResetFlushed.
 	promotionsHeld bool
 	// pendingLoads is _pending_load_submissions: tier → request id → promotion, flushed in
-	// OnScheduleEnd. order keeps each map's insertion order, as Python's dicts do.
+	// OnScheduleEnd. The orders keep each dict's insertion order.
 	pendingLoads     map[int]map[string]*pendingPromotion
 	pendingTierOrder []int
 	pendingReqOrder  map[int][]string
 	processedThis    bool // _processed_jobs_this_step
 	reqs             map[string]*reqState
 	reqOrder         []string // _req_state's insertion order
-	loadSources      map[string]map[Key]string
 	parents          []*tierParent
+	polled           []int
+	// inflight is _inflight_promotion_keys; promotionFailed is _promotion_failed_requests.
+	inflight        map[Key]bool
+	promotionFailed map[string]bool
 }
 
-// New is TieringOffloadingManager.__init__ (manager.py:222-301). clock is time.monotonic on the
-// virtual clock; it stamps each job's submit time, which only back-pressure reads.
+// New is TieringOffloadingManager.__init__ (manager.py:434-516). clock is time.monotonic on the
+// virtual clock; it stamps each job's submit time and each deferred release.
 func New(primary Primary, tiers []Tier, clock func() float64) *Manager {
 	if clock == nil {
 		clock = func() float64 { return 0 }
 	}
 	m := &Manager{primary: primary, tiers: tiers, clock: clock, jobs: map[int]jobMeta{},
-		pendingLoads: map[int]map[string]*pendingPromotion{}, pendingReqOrder: map[int][]string{},
-		reqs: map[string]*reqState{}, loadSources: map[string]map[Key]string{}}
-	for i := range tiers {
+		deferred: map[int]*deferredRelease{}, pendingLoads: map[int]map[string]*pendingPromotion{},
+		pendingReqOrder: map[int][]string{}, reqs: map[string]*reqState{}, inflight: map[Key]bool{},
+		promotionFailed: map[string]bool{}}
+	for i, t := range tiers {
 		m.parents = append(m.parents, &tierParent{m: m, origin: i})
+		if t.OffThreadPolling() {
+			m.polled = append(m.polled, i)
+		}
 	}
 	types := make([]string, len(tiers))
 	for i, t := range tiers {
@@ -107,19 +203,13 @@ func New(primary Primary, tiers []Tier, clock func() float64) *Manager {
 // Tiers are the secondary tiers, in configuration order.
 func (m *Manager) Tiers() []Tier { return m.tiers }
 
-// PollTiers is poll_tiers (manager.py:397-428): one round of the tier-poll thread, for the tiers
+// PollTiers is poll_tiers (manager.py:599-631): one round of the tier-poll thread, for the tiers
 // that set tolerates_off_thread_polling.
 func (m *Manager) PollTiers() {
 	gate := m.processedThis
 	m.processedThis = true
-	var polled []int
-	for i, t := range m.tiers {
-		if t.OffThreadPolling() {
-			polled = append(polled, i)
-		}
-	}
-	m.processFinished(polled)
-	for _, i := range polled {
+	m.processFinished(m.polled)
+	for _, i := range m.polled {
 		m.tiers[i].ServeExternal(m.parents[i])
 	}
 	m.processedThis = gate
@@ -131,7 +221,32 @@ func (m *Manager) nextJobID() int {
 	return id
 }
 
-// maybeProcessFinished is _maybe_process_finished_jobs (manager.py:448-458).
+// registerJob is _register_job (manager.py:643-649).
+func (m *Manager) registerJob(j *TransferJob, tier int) {
+	jm := jobMeta{job: j, tier: tier}
+	m.jobs[j.ID] = jm
+	if j.IsPromotion {
+		m.reqs[j.Req.ReqID].promotionJobs[j.ID] = true
+	}
+	m.metrics.onJobRegistered(jm)
+}
+
+// popJob is _pop_job (manager.py:651-657).
+func (m *Manager) popJob(id int) (jobMeta, bool) {
+	jm, ok := m.jobs[id]
+	if !ok {
+		return jm, false
+	}
+	delete(m.jobs, id)
+	if jm.job.IsPromotion {
+		if st := m.reqs[jm.job.Req.ReqID]; st != nil {
+			delete(st.promotionJobs, id)
+		}
+	}
+	return jm, true
+}
+
+// maybeProcessFinished is _maybe_process_finished_jobs (manager.py:659-669).
 func (m *Manager) maybeProcessFinished() {
 	if m.processedThis {
 		return
@@ -140,57 +255,101 @@ func (m *Manager) maybeProcessFinished() {
 	m.processFinished(nil)
 }
 
-// completePromotion is _complete_promotion (manager.py:460-499).
+// maybeUpdatePlanSources is _maybe_update_plan_sources (manager.py:671-681).
+func (m *Manager) maybeUpdatePlanSources(jm jobMeta, failed []Key) {
+	st := m.reqs[jm.job.Req.ReqID]
+	if st == nil {
+		return
+	}
+	src := m.tiers[jm.tier].HitSource()
+	for _, k := range failed {
+		if s, ok := st.planSources[k]; ok && s == src {
+			st.delPlan(k)
+		}
+	}
+}
+
+// completePromotion is _complete_promotion (manager.py:683-746).
 func (m *Manager) completePromotion(jm jobMeta, r JobResult) {
 	j := jm.job
-	var ok, failed []Key
-	switch {
-	case r.Success:
-		ok = j.Keys
-	case len(r.SuccessfulKeys) > 0:
-		in := map[Key]bool{}
-		for _, k := range r.SuccessfulKeys {
-			in[k] = true
+	if j.Cancelled() {
+		if j.IsMaterialized() {
+			panic("tiering: a cancelled promotion was materialized")
 		}
+		return
+	}
+	for _, k := range j.RequestedKeys {
+		delete(m.inflight, k)
+	}
+	if !j.IsMaterialized() {
+		// The promotion failed to claim its chunks: the request is not retried into a loop.
+		if _, ok := m.reqs[j.Req.ReqID]; ok {
+			m.promotionFailed[j.Req.ReqID] = true
+		}
+		m.maybeUpdatePlanSources(jm, j.RequestedKeys)
+		return
+	}
+	var ok []Key
+	if r.Success {
+		ok = j.Keys
+	} else {
+		ok = r.SuccessfulKeys
 		all := map[Key]bool{}
 		for _, k := range j.Keys {
 			all[k] = true
 		}
-		for _, k := range r.SuccessfulKeys {
+		for _, k := range ok {
 			if !all[k] {
 				panic(fmt.Sprintf("tiering: finished promotion job %d reported unknown successful keys", r.ID))
 			}
 		}
-		ok = r.SuccessfulKeys
-		// failed_keys is set(keys) - successful_keys (manager.py:470-476), a set of bytes, which
-		// complete_write walks in hash order. A failed key's chunk goes back on the free list in that
-		// order, so with two or more failed keys vLLM's later chunk ids follow PYTHONHASHSEED. The port
-		// walks them in the job's order; which keys are stored, hit and evicted does not depend on it.
-		for _, k := range j.Keys {
-			if !in[k] {
-				failed = append(failed, k)
-			}
-		}
-	default:
-		failed = j.Keys
 	}
-	if src := m.loadSources[j.Req.ReqID]; src != nil {
-		hs := m.tiers[jm.tier].HitSource()
-		for _, k := range failed {
-			if src[k] == hs {
-				delete(src, k)
-			}
+	in := map[Key]bool{}
+	for _, k := range ok {
+		in[k] = true
+	}
+	// failed_keys is set(keys) - set(successful_keys), a set of bytes that complete_write walks in hash
+	// order. A failed key's chunk goes back on the free list in that order, so with two or more failed
+	// keys vLLM's later chunk ids follow PYTHONHASHSEED. The port walks them in the job's order; which
+	// keys are stored, hit and evicted does not depend on it.
+	var failed []Key
+	for _, k := range j.Keys {
+		if !in[k] {
+			failed = append(failed, k)
 		}
 	}
+	// Keys the promotion skipped because the primary already held them are reported as host hits.
+	got := map[Key]bool{}
+	for _, k := range j.Keys {
+		got[k] = true
+	}
+	update := append([]Key(nil), failed...)
+	for _, k := range j.RequestedKeys {
+		if !got[k] {
+			update = append(update, k)
+		}
+	}
+	m.maybeUpdatePlanSources(jm, update)
 	if len(ok) > 0 {
 		m.primary.CompleteStore(ok, j.Req, true)
+		m.pinForPlans(ok)
 	}
-	if len(failed) > 0 {
+	switch {
+	case len(failed) == 0:
+		if r.DeferredRelease != nil {
+			panic("tiering: a deferred release for a promotion with no failed key")
+		}
+	case r.DeferredRelease != nil:
+		ids := m.primary.DeferWriteRelease(failed)
+		m.deferred[r.ID] = &deferredRelease{ev: r.DeferredRelease, tier: jm.tier, chunkIDs: ids, deferredAt: m.clock()}
+		m.deferredOrder = append(m.deferredOrder, r.ID)
+		m.metrics.onReleaseDeferred(jm.tier, len(ids))
+	default:
 		m.primary.CompleteStore(failed, j.Req, false)
 	}
 }
 
-// processFinished is _process_finished_jobs (manager.py:501-549); tiers nil is every tier.
+// processFinished is _process_finished_jobs (manager.py:748-807); tiers nil is every tier.
 func (m *Manager) processFinished(tiers []int) {
 	if tiers == nil {
 		tiers = make([]int, len(m.tiers))
@@ -200,15 +359,19 @@ func (m *Manager) processFinished(tiers []int) {
 	}
 	for _, i := range tiers {
 		t := m.tiers[i]
-		for _, r := range t.FinishedJobs() {
-			jm, ok := m.jobs[r.ID]
+		finished := t.FinishedJobs()
+		t.ReportDemand(m.parents[i])
+		for _, r := range finished {
+			jm, ok := m.popJob(r.ID)
 			if !ok {
 				panic(fmt.Sprintf("tiering: finished job %d from tier #%d (%s) not in jobs", r.ID, i, t.Type()))
 			}
 			if jm.tier != i {
 				panic(fmt.Sprintf("tiering: finished job %d reported by tier #%d but belongs to tier #%d", r.ID, i, jm.tier))
 			}
-			delete(m.jobs, r.ID)
+			if !jm.job.IsPromotion && r.DeferredRelease != nil {
+				panic("tiering: a deferred release for a cascade")
+			}
 			m.metrics.onJobFinished(jm, r)
 			if jm.job.IsPromotion {
 				m.completePromotion(jm, r)
@@ -217,43 +380,58 @@ func (m *Manager) processFinished(tiers []int) {
 				m.updateBackpressure(t, jm, r)
 			}
 		}
+		if len(m.deferred) > 0 {
+			m.completeDeferredReleases(i)
+		}
 	}
 }
 
-// registerJob is _register_job (manager.py:440-443).
-func (m *Manager) registerJob(j *TransferJob, tier int) {
-	jm := jobMeta{job: j, tier: tier}
-	m.jobs[j.ID] = jm
-	m.metrics.onJobRegistered(jm)
+// completeDeferredReleases is _complete_deferred_releases (manager.py:809-821).
+func (m *Manager) completeDeferredReleases(tier int) {
+	now := m.clock()
+	kept := m.deferredOrder[:0:0]
+	for _, id := range m.deferredOrder {
+		d := m.deferred[id]
+		if d.tier != tier || !d.ev.IsSet() {
+			kept = append(kept, id)
+			continue
+		}
+		delete(m.deferred, id)
+		m.primary.ReleaseDeferredWrite(d.chunkIDs)
+		m.metrics.onDeferredReleaseDone(tier, len(d.chunkIDs), now-d.deferredAt)
+	}
+	m.deferredOrder = kept
 }
 
-// shouldStore is _should_store_to_tier (manager.py:551-557).
+// shouldStore is _should_store_to_tier (manager.py:823-834). Every port tier is readwrite.
 func shouldStore(t Tier, n int) bool {
 	d := t.Backpressure()
 	return d == nil || d.ShouldStore(n)
 }
 
-// updateBackpressure is _update_backpressure (manager.py:559-587), without its log line. The
-// line's two is_under_pressure calls stay: each applies the idle decay and may clear the pressure.
+// updateBackpressure is _update_backpressure (manager.py:836-866), without its log line. The
+// line's is_under_pressure calls stay: each applies the idle decay and may clear the pressure.
 func (m *Manager) updateBackpressure(t Tier, jm jobMeta, r JobResult) {
 	d := t.Backpressure()
 	if d == nil {
 		return
 	}
-	d.IsUnderPressure()
-	defer d.IsUnderPressure()
+	was := d.IsUnderPressure()
 	if r.Success {
-		n := r.TransferBytes
-		if n == 0 {
-			n = int64(len(jm.job.Keys)) * t.BlockBytes()
+		n := int64(len(jm.job.Keys)) * t.BlockBytes()
+		if r.HasTransferBytes {
+			n = r.TransferBytes
 		}
 		d.Update(jm.job.SubmitTime, n)
 	} else {
 		d.OnStoreFailed()
 	}
+	if d.IsUnderPressure() != was {
+		d.IsUnderPressure()
+	}
 }
 
-// Lookup is lookup (manager.py:589-675).
+// Lookup is lookup (manager.py:900-987).
 func (m *Manager) Lookup(k Key, c *ReqContext) Lookup { return m.lookup(k, c, -1) }
 
 func (m *Manager) lookup(k Key, c *ReqContext, exclude int) Lookup {
@@ -262,6 +440,9 @@ func (m *Manager) lookup(k Key, c *ReqContext, exclude int) Lookup {
 	m.metrics.onLookup(c, k, PrimaryLabel, primary)
 	switch primary {
 	case Hit:
+		if m.primary.IsEvictable(k) {
+			m.reqs[c.ReqID].evictablePrimary[k] = true
+		}
 		return Hit
 	case HitPending:
 		return HitPending
@@ -293,31 +474,151 @@ func (m *Manager) lookup(k Key, c *ReqContext, exclude int) Lookup {
 	return Miss
 }
 
-// LoadSource is get_load_source (manager.py:677-684): the tier a promoted chunk came from, else the
-// primary tier's.
-func (m *Manager) LoadSource(k Key, c *ReqContext) string {
-	if src, ok := m.loadSources[c.ReqID][k]; ok {
-		return src
+// dedup is list(dict.fromkeys(keys)).
+func dedup(keys []Key) []Key {
+	seen := make(map[Key]bool, len(keys))
+	out := make([]Key, 0, len(keys))
+	for _, k := range keys {
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
 	}
-	return m.primary.LoadSource(k, c)
+	return out
 }
 
-// initiatePromotion is _initiate_promotion (manager.py:686-738).
-func (m *Manager) initiatePromotion(tier int, k Key, c *ReqContext) bool {
-	stored, ids, _, ok := m.primary.PrepareStore([]Key{k}, c)
+// CommitHits is commit_hits (manager.py:989-1050, cc5f57ab40 #70759, 025fef082a #71363): the keys
+// the load will read are committed, each with the CacheHitSource member's name of the tier it came
+// from, and the readable ones are pinned until the load; ok false (None) when one is gone or keys is
+// empty, which releases the request's plan.
+func (m *Manager) CommitHits(keys []Key, c *ReqContext) (map[Key]string, bool) {
+	m.maybeProcessFinished()
+	keys = dedup(keys)
+	st := m.reqs[c.ReqID]
+	wanted := make(map[Key]bool, len(keys))
+	for _, k := range keys {
+		wanted[k] = true
+	}
+	for _, k := range append([]Key(nil), st.planOrder...) {
+		if !wanted[k] {
+			st.delPlan(k)
+		}
+	}
+	var drop []Key
+	for k := range st.commitPins {
+		if !wanted[k] {
+			drop = append(drop, k)
+		}
+	}
+	m.unpin(st, drop)
+	for _, k := range keys {
+		r := m.primary.Lookup(k, c)
+		pending := m.inflight[k]
+		if r == Miss && !pending {
+			m.releasePlan(c.ReqID)
+			return nil, false
+		}
+		if _, planned := st.planSources[k]; r == Hit && pending && planned {
+			// The CPU copy became ready before the promotion finished.
+			st.setPlan(k, "HOST")
+		}
+	}
+	if len(keys) == 0 {
+		m.releasePlan(c.ReqID)
+		return nil, false
+	}
+	for _, k := range keys {
+		if _, ok := st.planSources[k]; !ok {
+			st.setPlan(k, "HOST")
+		}
+	}
+	m.pinReadable(st, keys)
+	out := make(map[Key]string, len(keys))
+	for _, k := range keys {
+		out[k] = st.planSources[k]
+	}
+	return out, true
+}
+
+// pinReadable is _pin_readable (manager.py:1052-1065).
+func (m *Manager) pinReadable(st *reqState, keys []Key) {
+	var pin []Key
+	for _, k := range dedup(keys) {
+		if !st.commitPins[k] && m.primary.Lookup(k, st.req) == Hit {
+			pin = append(pin, k)
+		}
+	}
+	if len(pin) == 0 {
+		return
+	}
+	m.primary.PrepareRead(pin, st.req)
+	for _, k := range pin {
+		st.commitPins[k] = true
+	}
+}
+
+// unpin is _unpin (manager.py:1067-1076).
+func (m *Manager) unpin(st *reqState, keys []Key) {
+	var rel []Key
+	for _, k := range dedup(keys) {
+		if st.commitPins[k] {
+			rel = append(rel, k)
+		}
+	}
+	if len(rel) == 0 {
+		return
+	}
+	for _, k := range rel {
+		delete(st.commitPins, k)
+	}
+	m.primary.CompleteLoad(rel, st.req)
+}
+
+func pinned(st *reqState) []Key {
+	out := make([]Key, 0, len(st.commitPins))
+	for k := range st.commitPins {
+		out = append(out, k)
+	}
+	// commit_pins is a set of bytes; releasing its pins marks each chunk evictable, which ranks by
+	// (rank, key) alone, so the order does not decide anything.
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+// releasePlan is _release_plan (manager.py:1078-1083).
+func (m *Manager) releasePlan(id string) {
+	if st := m.reqs[id]; st != nil {
+		m.unpin(st, pinned(st))
+		st.clearPlan()
+	}
+}
+
+// promotionAllocation is _promotion_allocation (manager.py:1085-1104): a promotion's primary chunks,
+// claimed when it materializes.
+func (m *Manager) promotionAllocation(tier int, keys []Key, c *ReqContext) ([]Key, []int, bool) {
+	r, ok := m.primary.PrepareWrite(keys, c)
 	if !ok {
 		m.metrics.onPromotionAllocationFailure()
+		return nil, nil, false
+	}
+	m.metrics.onPromotionAllocated(tier, len(r.ChunkIDs))
+	return r.Stored, r.ChunkIDs, true
+}
+
+// initiatePromotion is _initiate_promotion (manager.py:1106-1159): the chunk is queued for a
+// promotion; no primary chunk is claimed until the job materializes.
+func (m *Manager) initiatePromotion(tier int, k Key, c *ReqContext) bool {
+	if m.inflight[k] {
+		return true
+	}
+	if m.promotionFailed[c.ReqID] {
 		return false
 	}
-	src := m.loadSources[c.ReqID]
-	if src == nil {
-		src = map[Key]string{}
-		m.loadSources[c.ReqID] = src
+	st := m.reqs[c.ReqID]
+	if !st.onInitiatePromotion(m.primary) {
+		return false
 	}
-	hs := m.tiers[tier].HitSource()
-	for _, pk := range stored {
-		src[pk] = hs
-	}
+	st.setPlan(k, m.tiers[tier].HitSource())
 	byReq := m.pendingLoads[tier]
 	if byReq == nil {
 		byReq = map[string]*pendingPromotion{}
@@ -330,53 +631,151 @@ func (m *Manager) initiatePromotion(tier int, k Key, c *ReqContext) bool {
 		byReq[c.ReqID] = e
 		m.pendingReqOrder[tier] = append(m.pendingReqOrder[tier], c.ReqID)
 	}
-	e.keys = append(e.keys, stored...)
-	e.chunkIDs = append(e.chunkIDs, ids...)
+	e.keys = append(e.keys, k)
+	m.inflight[k] = true
 	return true
 }
 
-// flushPendingPromotions is _flush_pending_promotions (manager.py:740-763).
+// plansContaining is _plans_containing (manager.py:1161-1172).
+func (m *Manager) plansContaining(keys []Key) []struct {
+	st   *reqState
+	keys []Key
+} {
+	var out []struct {
+		st   *reqState
+		keys []Key
+	}
+	for _, id := range m.reqOrder {
+		st := m.reqs[id]
+		if len(st.planSources) == 0 {
+			continue
+		}
+		var common []Key
+		for _, k := range keys {
+			if _, ok := st.planSources[k]; ok {
+				common = append(common, k)
+			}
+		}
+		if len(common) > 0 {
+			out = append(out, struct {
+				st   *reqState
+				keys []Key
+			}{st, common})
+		}
+	}
+	return out
+}
+
+// planHasPendingKey is _plan_has_pending_key (manager.py:1174-1182).
+func planHasPendingKey(st *reqState) bool { return len(st.planSources) > len(st.commitPins) }
+
+// pinForPlans is _pin_for_plans (manager.py:1184-1187).
+func (m *Manager) pinForPlans(keys []Key) {
+	for _, p := range m.plansContaining(keys) {
+		m.pinReadable(p.st, p.keys)
+	}
+}
+
+// findSecondaryCopy is _find_secondary_copy (manager.py:1189-1212): the first allowed tier holding
+// the key (found), or retry when none has converged.
+func (m *Manager) findSecondaryCopy(k Key, c *ReqContext, exclude int) (tier int, retry, found bool) {
+	anyRetry := false
+	for i, t := range m.tiers {
+		if i == exclude || !c.Filter.allows(t.Medium(), t.Locality()) {
+			continue
+		}
+		switch t.Lookup(k, c) {
+		case Hit:
+			return i, false, true
+		case Retry:
+			anyRetry = true
+		}
+	}
+	return -1, anyRetry, false
+}
+
+// locate is _locate (manager.py:1214-1235): where the key is now, and the tier to promote it from
+// (-1: none) when it is not resident.
+func (m *Manager) locate(k Key, c *ReqContext, exclude int, promote bool) (Lookup, int) {
+	r := m.primary.Lookup(k, c)
+	if r == Miss && m.inflight[k] {
+		return HitPending, -1
+	}
+	if r != Miss || !promote || m.promotionsHeld {
+		return r, -1
+	}
+	tier, retry, found := m.findSecondaryCopy(k, c, exclude)
+	switch {
+	case found:
+		return HitPending, tier
+	case retry:
+		return Retry, -1
+	}
+	return Miss, -1
+}
+
+// flushPendingPromotions is _flush_pending_promotions (manager.py:1237-1262): one promotion job per
+// (tier, request), its chunks claimed when the tier materializes it.
 func (m *Manager) flushPendingPromotions() {
+	if len(m.pendingTierOrder) == 0 {
+		return
+	}
 	for _, tier := range m.pendingTierOrder {
+		tier := tier
+		alloc := func(keys []Key, c *ReqContext) ([]Key, []int, bool) { return m.promotionAllocation(tier, keys, c) }
 		for _, id := range m.pendingReqOrder[tier] {
 			e := m.pendingLoads[tier][id]
-			j := &TransferJob{ID: m.nextJobID(), Keys: e.keys, ChunkIDs: e.chunkIDs, IsPromotion: true, Req: e.req,
-				SubmitTime: m.clock()}
+			j := &TransferJob{ID: m.nextJobID(), IsPromotion: true, Req: e.req, RequestedKeys: e.keys, SubmitTime: m.clock(),
+				alloc: alloc}
 			m.registerJob(j, tier)
 			m.tiers[tier].SubmitLoad(j)
 		}
 	}
+	m.clearPending()
+}
+
+func (m *Manager) clearPending() {
 	m.pendingLoads = map[int]map[string]*pendingPromotion{}
 	m.pendingTierOrder = nil
 	m.pendingReqOrder = map[int][]string{}
 }
 
-// PrepareLoad is prepare_load (manager.py:765-785).
-func (m *Manager) PrepareLoad(keys []Key, c *ReqContext) []int { return m.primary.PrepareLoad(keys, c) }
+// PrepareLoad is prepare_load (manager.py:1264-1289): the load pins its own chunks, so the plan's
+// pins go.
+func (m *Manager) PrepareLoad(keys []Key, c *ReqContext) []int {
+	if st := m.reqs[c.ReqID]; st != nil {
+		m.unpin(st, pinned(st))
+		st.clearPlan()
+	}
+	return m.primary.PrepareLoad(keys, c)
+}
 
-// CompleteLoad is complete_load (manager.py:800-812).
+// CompleteLoad is complete_load (manager.py:1291-1303).
 func (m *Manager) CompleteLoad(keys []Key, c *ReqContext) { m.primary.CompleteLoad(keys, c) }
 
-// PrepareStore is prepare_store (manager.py:814-878).
-func (m *Manager) PrepareStore(keys []Key, c *ReqContext) (stored []Key, chunkIDs []int, evicted []Key, ok bool) {
+// PrepareStore is prepare_store (manager.py:1305-1383).
+func (m *Manager) PrepareStore(keys []Key, c *ReqContext) (StoreResult, bool) {
 	m.processedThis = true
 	m.processFinished(nil)
-	stored, chunkIDs, evicted, ok = m.primary.PrepareStore(keys, c)
+	r, ok := m.primary.PrepareStore(keys, c)
 	if !ok {
-		return nil, nil, nil, false
+		return StoreResult{}, false
 	}
 	st := m.reqs[c.ReqID]
-	if len(stored) > 0 {
+	if len(r.Stored) > 0 {
 		st.pendingPrimaryStores++
 	}
 	if len(st.requestLevelTiers) > 0 {
-		in := map[Key]bool{}
-		for _, k := range stored {
-			in[k] = true
+		deferred := map[Key]bool{}
+		for _, k := range r.Stored {
+			deferred[k] = true
+		}
+		for _, k := range r.Retry {
+			deferred[k] = true
 		}
 		var present []Key
 		for _, k := range keys {
-			if !in[k] {
+			if !deferred[k] {
 				present = append(present, k)
 			}
 		}
@@ -384,12 +783,11 @@ func (m *Manager) PrepareStore(keys []Key, c *ReqContext) (stored []Key, chunkID
 			m.cascadeExisting(present, c, st.requestLevelTiers)
 		}
 	}
-	return stored, chunkIDs, evicted, true
+	return r, true
 }
 
 // sortedTiers is a set's iteration order. Python iterates a set of small ints in ascending order
-// (their hashes are themselves, and the table is not resized below 5 entries in a way that
-// reorders them), which is the order request_level_tiers is walked.
+// (their hashes are themselves), which is the order request_level_tiers is walked.
 func sortedTiers(set map[int]bool) []int {
 	out := make([]int, 0, len(set))
 	for i := range set {
@@ -399,7 +797,7 @@ func sortedTiers(set map[int]bool) []int {
 	return out
 }
 
-// cascadeExisting is _cascade_existing_chunks_to_request_level_tiers (manager.py:880-919).
+// cascadeExisting is _cascade_existing_chunks_to_request_level_tiers (manager.py:1385-1423).
 func (m *Manager) cascadeExisting(keys []Key, c *ReqContext, tiers map[int]bool) {
 	st := m.reqs[c.ReqID]
 	var ready []Key
@@ -422,11 +820,17 @@ func (m *Manager) cascadeExisting(keys []Key, c *ReqContext, tiers map[int]bool)
 		if !shouldStore(t, len(ready)) {
 			continue
 		}
-		t.SubmitStore(m.createStoreJob(ready, c, i))
+		cl := m.claim(ready, c, i, false)
+		if len(cl.Pending) > 0 || len(cl.Missing) > 0 {
+			panic("tiering: a cascade claim left keys pending or missing")
+		}
+		if cl.Job != nil {
+			t.SubmitStore(cl.Job)
+		}
 	}
 }
 
-// flushPendingCascades is _flush_pending_cascades (manager.py:921-935).
+// flushPendingCascades is _flush_pending_cascades (manager.py:1425-1439).
 func (m *Manager) flushPendingCascades() {
 	for _, id := range append([]string(nil), m.reqOrder...) {
 		st := m.reqs[id]
@@ -443,19 +847,31 @@ func (m *Manager) flushPendingCascades() {
 	}
 }
 
-// CompleteStore is complete_store (manager.py:937-983): the GPU → primary store ended, and on
-// success every secondary tier gets its own cascade.
+// CompleteStore is complete_store (manager.py:1441-1493): the GPU → primary store ended, and on
+// success every secondary tier that receives the request's stores gets its own cascade.
 func (m *Manager) CompleteStore(keys []Key, c *ReqContext, success bool) {
 	m.primary.CompleteStore(keys, c, success)
 	if success {
+		m.pinForPlans(keys)
+	}
+	st := m.reqs[c.ReqID]
+	if success {
 		for i, t := range m.tiers {
+			if st.skipCascadeTiers[i] {
+				continue
+			}
 			if !shouldStore(t, len(keys)) {
 				continue
 			}
-			t.SubmitStore(m.createStoreJob(keys, c, i))
+			cl := m.claim(keys, c, i, false)
+			if len(cl.Pending) > 0 || len(cl.Missing) > 0 {
+				panic("tiering: a cascade claim left keys pending or missing")
+			}
+			if cl.Job != nil {
+				t.SubmitStore(cl.Job)
+			}
 		}
 	}
-	st := m.reqs[c.ReqID]
 	if st.pendingPrimaryStores <= 0 {
 		panic("tiering: complete_store without a pending primary store")
 	}
@@ -463,38 +879,75 @@ func (m *Manager) CompleteStore(keys []Key, c *ReqContext, success bool) {
 	m.maybeFinalize(c.ReqID, -1)
 }
 
-// CreateStoreJob is create_store_job (manager.py:985-1011): pin the primary chunks and register a
-// cascade job for tier.
-func (m *Manager) CreateStoreJob(keys []Key, c *ReqContext, tier int) *TransferJob {
-	return m.createStoreJob(keys, c, tier)
+// claim is _claim (manager.py:1495-1549): the resident keys are pinned in one cascade job for the
+// tier; with promote, a key only another tier holds is queued for promotion and reported pending,
+// or rejected over the request's budget.
+func (m *Manager) claim(keys []Key, c *ReqContext, tier int, promote bool) ClaimResult {
+	keys = dedup(keys)
+	var resident []Key
+	var out ClaimResult
+	type promo struct {
+		tier int
+		key  Key
+	}
+	var toPromote []promo
+	for _, k := range keys {
+		r, src := m.locate(k, c, tier, promote)
+		switch {
+		case r == Hit:
+			resident = append(resident, k)
+		case r == HitPending && src < 0:
+			out.Pending = append(out.Pending, k)
+		case r == HitPending:
+			toPromote = append(toPromote, promo{src, k})
+		case r == Retry:
+			out.Pending = append(out.Pending, k)
+		default:
+			out.Missing = append(out.Missing, k)
+		}
+	}
+	if len(resident) > 0 {
+		ids := m.primary.PrepareRead(resident, c)
+		j := &TransferJob{ID: m.nextJobID(), Req: c, RequestedKeys: resident, Keys: resident, ChunkIDs: ids,
+			SubmitTime: m.clock(), materialized: true}
+		m.registerJob(j, tier)
+		out.Job = j
+	}
+	for _, p := range toPromote {
+		if m.initiatePromotion(p.tier, p.key, c) {
+			out.Pending = append(out.Pending, p.key)
+		} else {
+			out.Rejected = append(out.Rejected, p.key)
+		}
+	}
+	return out
 }
 
-func (m *Manager) createStoreJob(keys []Key, c *ReqContext, tier int) *TransferJob {
-	ids := m.primary.PrepareRead(keys, c)
-	j := &TransferJob{ID: m.nextJobID(), Keys: append([]Key(nil), keys...), ChunkIDs: ids, Req: c, SubmitTime: m.clock()}
-	m.registerJob(j, tier)
-	return j
-}
-
-// OnNewRequest is on_new_request (manager.py:1013-1042), which also starts the primary tier's
-// request state (the connector calls the manager once; TieringOffloadingManager does not forward it,
-// so the primary's state starts on first use: _get_request_cache_access, cpu/manager.py:150-161).
+// OnNewRequest is on_new_request (manager.py:1551-1585).
 func (m *Manager) OnNewRequest(c *ReqContext) Policy { return m.onNewRequest(c, -1) }
 
 func (m *Manager) onNewRequest(c *ReqContext, exclude int) Policy {
-	st := &reqState{req: c}
+	st := newReqState(c)
 	m.metrics.onNewRequest(c)
 	for i, t := range m.tiers {
 		if i == exclude {
 			continue
 		}
-		if t.OnNewRequest(c) == RequestLevel {
+		tr := t.OnNewRequest(c)
+		if !tr.ReceivesStores {
+			if st.skipCascadeTiers == nil {
+				st.skipCascadeTiers = map[int]bool{}
+			}
+			st.skipCascadeTiers[i] = true
+		}
+		if tr.Policy == RequestLevel {
 			if st.requestLevelTiers == nil {
 				st.requestLevelTiers = map[int]bool{}
 			}
 			st.requestLevelTiers[i] = true
 		}
 	}
+	m.primary.OnNewRequest(c)
 	if _, ok := m.reqs[c.ReqID]; !ok {
 		m.reqOrder = append(m.reqOrder, c.ReqID)
 	}
@@ -505,7 +958,7 @@ func (m *Manager) onNewRequest(c *ReqContext, exclude int) Policy {
 	return ChunkLevel
 }
 
-// OnRequestFinished is on_request_finished (manager.py:1044-1054).
+// OnRequestFinished is on_request_finished (manager.py:1587-1600).
 func (m *Manager) OnRequestFinished(c *ReqContext) { m.onRequestFinished(c, -1) }
 
 func (m *Manager) onRequestFinished(c *ReqContext, exclude int) {
@@ -515,10 +968,64 @@ func (m *Manager) onRequestFinished(c *ReqContext, exclude int) {
 		panic(fmt.Sprintf("tiering: on_request_finished for request %q never seen", c.ReqID))
 	}
 	st.finished = true
+	m.releasePlan(c.ReqID)
+	m.cancelRequestPromotions(c.ReqID)
 	m.maybeFinalize(c.ReqID, exclude)
 }
 
-// maybeFinalize is _maybe_finalize_request (manager.py:1056-1080).
+// maybeCancelPromotion is _maybe_cancel_promotion (manager.py:1602-1611).
+func (m *Manager) maybeCancelPromotion(id int) {
+	jm := m.jobs[id]
+	j := jm.job
+	if j.maybeCancel() {
+		for _, k := range j.RequestedKeys {
+			delete(m.inflight, k)
+		}
+		m.maybeUpdatePlanSources(jm, j.RequestedKeys)
+	}
+}
+
+// cancelRequestPromotions is _cancel_request_promotions (manager.py:1613-1635): a finished request's
+// queued promotions are dropped and its unmaterialized ones cancelled.
+func (m *Manager) cancelRequestPromotions(id string) {
+	for _, tier := range append([]int(nil), m.pendingTierOrder...) {
+		byReq := m.pendingLoads[tier]
+		if e := byReq[id]; e != nil {
+			for _, k := range e.keys {
+				delete(m.inflight, k)
+			}
+			delete(byReq, id)
+			order := m.pendingReqOrder[tier]
+			for i, r := range order {
+				if r == id {
+					m.pendingReqOrder[tier] = append(order[:i:i], order[i+1:]...)
+					break
+				}
+			}
+		}
+		if len(byReq) == 0 {
+			delete(m.pendingLoads, tier)
+			delete(m.pendingReqOrder, tier)
+			for i, x := range m.pendingTierOrder {
+				if x == tier {
+					m.pendingTierOrder = append(m.pendingTierOrder[:i:i], m.pendingTierOrder[i+1:]...)
+					break
+				}
+			}
+		}
+	}
+	st := m.reqs[id]
+	ids := make([]int, 0, len(st.promotionJobs))
+	for j := range st.promotionJobs {
+		ids = append(ids, j)
+	}
+	sort.Ints(ids)
+	for _, j := range ids {
+		m.maybeCancelPromotion(j)
+	}
+}
+
+// maybeFinalize is _maybe_finalize_request (manager.py:1637-1662).
 func (m *Manager) maybeFinalize(id string, exclude int) {
 	st := m.reqs[id]
 	if !st.finished || st.pendingPrimaryStores != 0 || len(st.pendingCascadeKeys) > 0 {
@@ -530,8 +1037,8 @@ func (m *Manager) maybeFinalize(id string, exclude int) {
 		}
 	}
 	m.metrics.onRequestFinished(st.req)
-	delete(m.loadSources, id)
 	m.dropReq(id)
+	delete(m.promotionFailed, id)
 }
 
 func (m *Manager) dropReq(id string) {
@@ -544,15 +1051,64 @@ func (m *Manager) dropReq(id string) {
 	}
 }
 
-// OnScheduleEnd is on_schedule_end (manager.py:1082-1115), the last manager call of a step.
-func (m *Manager) OnScheduleEnd(e ScheduleEnd) {
+// Transfer is one CompletedTransfer of a StepEndContext (vllm/v1/kv_offload/base.py@3b3ffc97): a
+// load (Store false) or a store of the request's keys, and whether it succeeded.
+type Transfer struct {
+	Keys    []Key
+	Req     *ReqContext
+	Store   bool
+	Success bool
+}
+
+// StepResult is StepResult (vllm/v1/kv_offload/base.py@3b3ffc97).
+type StepResult struct {
+	Pending bool
+	Events  []Event
+	// Stats is nil for None.
+	Stats *Stats
+}
+
+// OnStepEnd is on_step_end (manager.py:1664-1679, 2bb7eba339 #70192): each completed transfer is
+// complete_load or complete_store in order, then the pending work, events and stats.
+func (m *Manager) OnStepEnd(ts []Transfer) StepResult {
+	for _, t := range ts {
+		if t.Store {
+			m.CompleteStore(t.Keys, t.Req, t.Success)
+		} else {
+			m.CompleteLoad(t.Keys, t.Req)
+		}
+	}
+	return StepResult{Pending: m.HasPendingWork(), Events: m.TakeEvents(), Stats: m.Stats()}
+}
+
+// OnScheduleEnd is on_schedule_end (manager.py:1681-1740), the last manager call of a step; it
+// answers has_pending_work.
+func (m *Manager) OnScheduleEnd(e ScheduleEnd) bool {
 	m.maybeProcessFinished()
 	for i, t := range m.tiers {
 		t.ServeExternal(m.parents[i])
 	}
 	m.processedThis = false
+	live := map[string]bool{}
+	for _, id := range e.LivePlanReqIDs {
+		live[id] = true
+	}
+	for _, id := range m.reqOrder {
+		st := m.reqs[id]
+		if live[id] || len(st.commitPins) == 0 || planHasPendingKey(st) {
+			continue
+		}
+		m.unpin(st, pinned(st))
+	}
 	m.flushPendingPromotions()
+	for _, id := range e.PreemptedReqIDs {
+		delete(m.promotionFailed, id)
+	}
+	for _, id := range m.reqOrder {
+		m.reqs[id].resetPromotionBudget()
+	}
 	m.flushPendingCascades()
+	m.primary.OnScheduleEnd()
 	for _, t := range m.tiers {
 		t.OnScheduleEnd(e)
 	}
@@ -561,11 +1117,16 @@ func (m *Manager) OnScheduleEnd(e ScheduleEnd) {
 			m.metrics.onRequestAllocated(st.req)
 		}
 	}
+	return m.HasPendingWork()
 }
 
-// HasPendingWork is has_pending_work (manager.py:1117-1126).
+// HasPendingWork is has_pending_work (manager.py:1742-1761). With a tier that tolerates off-thread
+// polling there is no tier-poll thread here (tier_poll_interval_s 0), so only a step makes progress.
 func (m *Manager) HasPendingWork() bool {
-	if len(m.jobs) > 0 {
+	if len(m.polled) > 0 {
+		return true
+	}
+	if len(m.jobs) > 0 || len(m.deferred) > 0 {
 		return true
 	}
 	for _, st := range m.reqs {
@@ -581,7 +1142,7 @@ func (m *Manager) HasPendingWork() bool {
 	return false
 }
 
-// TakeEvents is take_events (manager.py:1128-1138).
+// TakeEvents is take_events (manager.py:1763-1773).
 func (m *Manager) TakeEvents() []Event {
 	ev := m.primary.TakeEvents()
 	for _, t := range m.tiers {
@@ -590,7 +1151,7 @@ func (m *Manager) TakeEvents() []Event {
 	return ev
 }
 
-// ResetCache is reset_cache (manager.py:1140-1198). Each tier's DrainJobs ends its in-flight jobs
+// ResetCache is reset_cache (manager.py:1775-1855). Each tier's DrainJobs ends its in-flight jobs
 // first, as the host's transport decides.
 func (m *Manager) ResetCache() {
 	for _, t := range m.tiers {
@@ -600,10 +1161,26 @@ func (m *Manager) ResetCache() {
 	if len(m.jobs) > 0 {
 		panic(fmt.Sprintf("tiering: %d job(s) still in flight after the tiers drained", len(m.jobs)))
 	}
-	m.pendingLoads = map[int]map[string]*pendingPromotion{}
-	m.pendingTierOrder = nil
-	m.pendingReqOrder = map[int][]string{}
-	m.loadSources = map[string]map[Key]string{}
+	if len(m.deferred) > 0 {
+		panic("tiering: drain_jobs() returned with deferred releases still pending")
+	}
+	for _, tier := range m.pendingTierOrder {
+		for _, e := range m.pendingLoads[tier] {
+			for _, k := range e.keys {
+				delete(m.inflight, k)
+			}
+		}
+	}
+	if len(m.inflight) > 0 {
+		panic("tiering: inflight promotion keys survived drain + pending-submission removal")
+	}
+	m.clearPending()
+	for _, id := range m.reqOrder {
+		st := m.reqs[id]
+		st.clearPlan()
+		clear(st.commitPins)
+	}
+	clear(m.promotionFailed)
 	if !m.metrics.idle() {
 		panic("tiering: transfers are still counted active after the tiers drained")
 	}
@@ -634,13 +1211,13 @@ func (m *Manager) ResetCache() {
 	m.promotionsHeld = len(m.tiers) > 0
 }
 
-// OnResetFlushed is on_reset_flushed (manager.py:1200-1202).
+// OnResetFlushed is on_reset_flushed (manager.py:1857-1859).
 func (m *Manager) OnResetFlushed() { m.promotionsHeld = false }
 
 // InFlight is the number of jobs between the primary and the secondary tiers.
 func (m *Manager) InFlight() int { return len(m.jobs) }
 
-// tierParent is _SecondaryTierFacingParent (manager.py:176-204).
+// tierParent is _SecondaryTierFacingParent (manager.py:378-416).
 type tierParent struct {
 	m      *Manager
 	origin int
@@ -648,7 +1225,11 @@ type tierParent struct {
 
 func (p *tierParent) OnNewRequest(c *ReqContext) Policy  { return p.m.onNewRequest(c, p.origin) }
 func (p *tierParent) Lookup(k Key, c *ReqContext) Lookup { return p.m.lookup(k, c, p.origin) }
-func (p *tierParent) CreateStoreJob(keys []Key, c *ReqContext) *TransferJob {
-	return p.m.createStoreJob(keys, c, p.origin)
+
+// ClaimHits is claim_hits (manager.py:399-409): finished jobs are settled first, as lookup does.
+func (p *tierParent) ClaimHits(keys []Key, c *ReqContext, promote bool) ClaimResult {
+	p.m.maybeProcessFinished()
+	return p.m.claim(keys, c, p.origin, promote)
 }
 func (p *tierParent) OnRequestFinished(c *ReqContext) { p.m.onRequestFinished(c, p.origin) }
+func (p *tierParent) OnDemand(keys []Key)             { p.m.primary.OnDemand(keys) }

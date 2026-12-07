@@ -18,7 +18,7 @@ import (
 )
 
 // The FID-5 traces of TieringOffloadingSpec with no secondary tier (core/connector/offloading's
-// testdata/golden-fid5, recorded by oracle/drive_kv_interfaces.py at vLLM v0.33.0): vLLM's
+// testdata/golden-fid5, recorded by oracle/drive_kv_interfaces.py at vLLM 3b3ffc97): vLLM's
 // TieringOffloadingManager over its CPU primary tier, called directly. offloading's fid5_test
 // replays their spec sizing and policy calls and leaves the manager calls to this package; here
 // each manager call is made on tiering.Manager with no tier over the connector's CPU tier
@@ -160,53 +160,69 @@ func replayFID5(t *testing.T, tr fid5Trace) {
 			var h string
 			arg(c, "key", &h)
 			got = m.Lookup(key(h), ctx(c)).String()
-		case "get_load_source":
-			var h string
-			arg(c, "key", &h)
-			got = m.LoadSource(key(h), ctx(c))
+		case "commit_hits":
+			ks := keys(c)
+			if src, ok := m.CommitHits(ks, ctx(c)); ok {
+				out := map[string]string{}
+				for k, v := range src {
+					out[hex.EncodeToString([]byte(k))] = v
+				}
+				got = out
+			}
 		case "prepare_load":
 			got = m.PrepareLoad(keys(c), ctx(c))
-		case "complete_load":
-			m.CompleteLoad(keys(c), ctx(c))
 		case "prepare_store":
-			stored, ids, evicted, ok := m.PrepareStore(keys(c), ctx(c))
-			if ok {
-				got = map[string]any{"keys_to_store": hexes(stored), "ids": append([]int{}, ids...), "evicted": hexes(evicted)}
+			var trig string
+			arg(c, "trigger", &trig)
+			if trig != "ON_COMPUTE" {
+				t.Fatalf("call %d: prepare_store with trigger %s is not replayed", i, trig)
 			}
-		case "complete_store":
-			var ok bool
-			arg(c, "success", &ok)
-			m.CompleteStore(keys(c), ctx(c), ok)
+			if r, ok := m.PrepareStore(keys(c), ctx(c)); ok {
+				got = map[string]any{"keys_to_store": hexes(r.Stored), "ids": append([]int{}, r.ChunkIDs...),
+					"evicted": hexes(r.Evicted), "retry": hexes(r.Retry)}
+			}
+		case "on_step_end":
+			var ts []struct {
+				Ctx     string   `json:"ctx"`
+				Req     string   `json:"req"`
+				Keys    []string `json:"keys"`
+				Success bool     `json:"success"`
+				Trigger *string  `json:"trigger"`
+			}
+			arg(c, "transfers", &ts)
+			var in []tiering.Transfer
+			for _, x := range ts {
+				b, _ := json.Marshal(map[string]any{"ctx": x.Ctx, "req": x.Req})
+				var cc fid5Call
+				cc.Args = map[string]json.RawMessage{}
+				_ = json.Unmarshal(b, &cc.Args)
+				ks := make([]tiering.Key, len(x.Keys))
+				for j, h := range x.Keys {
+					ks[j] = key(h)
+				}
+				in = append(in, tiering.Transfer{Keys: ks, Req: ctx(cc), Store: x.Trigger != nil, Success: x.Success})
+			}
+			got = stepResultJSON(m.OnStepEnd(in))
+			c.Ret = withoutCPUStepEvents(t, c.Ret)
 		case "on_request_finished":
 			m.OnRequestFinished(ctx(c))
 		case "on_schedule_end":
 			var e struct {
-				New       []string `json:"new_req_ids"`
-				Preempted []string `json:"preempted_req_ids"`
+				New       []string `json:"new"`
+				Preempted []string `json:"preempted"`
+				Live      []string `json:"live"`
 			}
 			b, _ := json.Marshal(c.Args)
 			if err := json.Unmarshal(b, &e); err != nil {
 				t.Fatal(err)
 			}
-			m.OnScheduleEnd(tiering.ScheduleEnd{NewReqIDs: e.New, PreemptedReqIDs: e.Preempted})
-		case "has_pending_work":
-			got = m.HasPendingWork()
-		case "take_events":
-			// The port's CPU tier publishes no events (https://github.com/inference-sim/inference-sim/issues/2618),
-			// and no recorded sequence makes vLLM's publish any.
-			if ev := m.TakeEvents(); len(ev) > 0 {
-				t.Fatalf("call %d take_events: the port reports %d events", i, len(ev))
-			}
-			got = []any{}
+			got = pyBool(m.OnScheduleEnd(tiering.ScheduleEnd{NewReqIDs: e.New, PreemptedReqIDs: e.Preempted, LivePlanReqIDs: e.Live}))
 		case "reset_cache":
 			m.ResetCache()
 		case "on_reset_flushed":
 			m.OnResetFlushed()
-		case "get_stats":
-			// A nil payload is vLLM's None.
-			if st := m.Stats(); st != nil {
-				got = st.Values()
-			}
+		case "on_workers_ready":
+			// start_background_init: every port tier is ready at once.
 		case "config_info":
 			got = m.ConfigInfo()
 		case "shutdown":
@@ -233,4 +249,39 @@ func replayFID5(t *testing.T, tr fid5Trace) {
 	if compared == 0 {
 		t.Fatal("no manager call was compared")
 	}
+}
+
+// pyBool is a bool as the trace records a call's repr.
+func pyBool(b bool) string {
+	if b {
+		return "True"
+	}
+	return "False"
+}
+
+// stepResultJSON is an on_step_end answer as the FID-5 traces record it (oracle/kv_interfaces.py):
+// pending, the events, and the stats (nil for None).
+func stepResultJSON(r tiering.StepResult) map[string]any {
+	var st any
+	if r.Stats != nil {
+		st = r.Stats.Values()
+	}
+	return map[string]any{"pending": r.Pending, "events": eventsJSON(r.Events), "stats": st}
+}
+
+// withoutCPUStepEvents drops the CPU tier's own events from a recorded on_step_end answer: the port's
+// CPU tier publishes none (https://github.com/inference-sim/inference-sim/issues/2618). The secondary
+// tiers' events are compared.
+func withoutCPUStepEvents(t *testing.T, raw json.RawMessage) json.RawMessage {
+	t.Helper()
+	var v map[string]any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	v["events"] = withoutCPUEvents(v["events"])
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

@@ -221,17 +221,22 @@ func (t *P2PTier) Lookup(k Key, c *ReqContext) Lookup {
 
 // OnNewRequest is on_new_request (:437-463): a consumer opens its session to the producer, and a
 // producer for a remote decoder with an id asks for REQUEST_LEVEL.
-func (t *P2PTier) OnNewRequest(c *ReqContext) Policy {
+func (t *P2PTier) OnNewRequest(c *ReqContext) TierRequest {
 	if src := parseSource(c.Params); src != nil {
 		if t.getOrCreateSession(src.peer) == nil {
 			t.failedReqIDs[src.kvID] = true
 		}
 	}
-	if dst := parseDest(c.Params); dst != nil && dst.kvID != "" {
-		return RequestLevel
+	dst := parseDest(c.Params)
+	if dst != nil && dst.kvID != "" {
+		return TierRequest{Policy: RequestLevel, ReceivesStores: true}
 	}
-	return ChunkLevel
+	// A request without a remote decoder has no destination for its stored chunks
+	// (p2p/manager.py:482-516@3b3ffc97).
+	return TierRequest{Policy: ChunkLevel, ReceivesStores: dst != nil}
 }
+
+var _ Tier = (*P2PTier)(nil)
 
 // OnRequestFinished is on_request_finished (:465-500).
 func (t *P2PTier) OnRequestFinished(c *ReqContext) {
@@ -286,6 +291,11 @@ func (t *P2PTier) SubmitStore(j *TransferJob) {
 
 // SubmitLoad is submit_load (:577-634).
 func (t *P2PTier) SubmitLoad(j *TransferJob) {
+	if !j.Materialize() {
+		// The promotion could not claim its chunks (p2p/manager.py:664-672@3b3ffc97).
+		t.finished = append(t.finished, JobResult{ID: j.ID, Success: true})
+		return
+	}
 	src := parseSource(j.Req.Params)
 	if src == nil {
 		t.finished = append(t.finished, JobResult{ID: j.ID})
@@ -333,6 +343,10 @@ func (t *P2PTier) DrainJobs() {
 }
 
 // ServeExternal is serve_external_requests (:681-698): the synthetic requests a reaped session
+// ReportDemand is report_demand (p2p/manager.py:830-832@3b3ffc97): each session's server reports the
+// keys its peers demanded (server.py:528-531@3b3ffc97). The port's server keeps no demand record.
+func (t *P2PTier) ReportDemand(Parent) {}
+
 // left are released first, then every session answers its peer's lookups.
 func (t *P2PTier) ServeExternal(p Parent) {
 	if len(t.failedServeCtxs) > 0 {

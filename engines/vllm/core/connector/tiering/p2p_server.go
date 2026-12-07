@@ -270,8 +270,8 @@ func (s *p2pServer) serveExternal(p Parent) {
 	}
 }
 
-// pollLookupKeys is _poll_lookup_keys (server.py:503-538): each unresolved key is looked up
-// through the parent, and the new hits are pinned in one store job.
+// pollLookupKeys is _poll_lookup_keys (server.py:533-575@3b3ffc97): each unresolved key is looked up
+// through the parent, and the new hits are claimed in one claim_hits.
 func (s *p2pServer) pollLookupKeys(lu *activeLookup, keys []Key, p Parent) {
 	var hits []Key
 	for _, k := range keys {
@@ -291,9 +291,22 @@ func (s *p2pServer) pollLookupKeys(lu *activeLookup, keys []Key, p Parent) {
 		}
 	}
 	if len(hits) > 0 {
-		// _pin_and_register_hits (server.py:601-626).
-		j := p.CreateStoreJob(hits, lu.ctx)
-		s.addStoredBlocks(lu.kvID, j.Keys, j.ChunkIDs, j.ID, lu.round, true)
+		// One claim_hits over the new hits (3fabb1fa52 #70760); _register_claim
+		// (server.py:621-643@3b3ffc97) parks the pinned keys as the lookup's round supply.
+		cl := p.ClaimHits(hits, lu.ctx, true)
+		if cl.Job != nil {
+			s.addStoredBlocks(lu.kvID, cl.Job.Keys, cl.Job.ChunkIDs, cl.Job.ID, lu.round, true)
+		}
+		// A HIT evicted before the claim could pin it is pending again.
+		for _, k := range cl.Pending {
+			delete(lu.resolved, k)
+			lu.pending.set(k, struct{}{})
+		}
+		// A key no tier holds, or that the primary cannot take back now, is not served.
+		for _, k := range append(append([]Key(nil), cl.Missing...), cl.Rejected...) {
+			lu.resolved[k] = false
+			lu.pending.pop(k)
+		}
 	}
 }
 

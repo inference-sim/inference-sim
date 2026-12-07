@@ -194,7 +194,7 @@ type paramsTier struct {
 	seen map[string]map[string]any
 }
 
-func (p paramsTier) OnNewRequest(c *tiering.ReqContext) tiering.Policy {
+func (p paramsTier) OnNewRequest(c *tiering.ReqContext) tiering.TierRequest {
 	p.seen[c.ReqID] = c.Params
 	return p.FSTier.OnNewRequest(c)
 }
