@@ -1,5 +1,5 @@
 {
-  "version": "gpu-mock/11+a14e01e6dea3",
+  "version": "gpu-mock/12+8d754e3b1bb2",
   "description": "Everything the oracle replaces. Only the GPU, the clock, transports and external services may be replaced; check_mocks.py fails if an entry names decision code.",
   "mocks": [
     {
@@ -44,7 +44,7 @@
     {
       "symbol": "vllm.v1.outputs.DraftTokenIds",
       "kind": "gpu",
-      "how": "constructed by the harness instead of by a drafter: after each step that ran, every request in it is proposed num_speculative_tokens draft ids and handed to Scheduler.update_draft_token_ids, as EngineCore.post_step does (vllm/v1/engine/core.py:689-696); only the count reaches a decision"
+      "how": "constructed by the harness instead of by a drafter: after each step that ran, every request in it is proposed num_speculative_tokens draft ids and handed to Scheduler.update_draft_token_ids, as EngineCore.post_step does (vllm/v1/engine/core.py:765-772@3b3ffc97); only the count reaches a decision"
     },
     {
       "symbol": "spec-decode acceptance",
@@ -110,11 +110,11 @@
     {
       "symbol": "EngineCore construction",
       "kind": "environment",
-      "how": "oracle/run_enginecore.py only: EngineCore.__init__ (vllm/v1/engine/core.py:118-259) loads a model and profiles a GPU, so the EngineCore is built with object.__new__ holding the real scheduler and the attributes __init__ would set (batch_queue_size = VllmConfig.max_concurrent_batches, the deque, no structured output, no spec decode); step_with_batch_queue and step run unmodified",
+      "how": "oracle/run_enginecore.py only: EngineCore.__init__ (vllm/v1/engine/core.py:137-293@3b3ffc97) loads a model and profiles a GPU, so the EngineCore is built with object.__new__ holding the real scheduler and the attributes __init__ would set (batch_queue_size = VllmConfig.max_concurrent_batches, the deque, no deferred step, the PP admission flag, no structured output, no spec decode, the prefill schedule interval and executed-step count); step_with_batch_queue and step run unmodified",
       "sites": [
         "run_enginecore.py:object.__new__(EngineCore)",
         "run_enginecore.py:core.vllm_config",
-        "run_enginecore.py:core.log_stats",
+        "run_enginecore.py:core.collect_stats",
         "run_enginecore.py:core.scheduler",
         "run_enginecore.py:core.batch_queue_size",
         "run_enginecore.py:core.batch_queue",
@@ -124,26 +124,25 @@
         "run_enginecore.py:core.use_spec_decode",
         "run_enginecore.py:core.async_scheduling",
         "run_enginecore.py:core._weight_version",
-        "run_enginecore.py:core.aborts_queue"
+        "run_enginecore.py:core.aborts_queue",
+        "run_enginecore.py:core.deferred_step",
+        "run_enginecore.py:core._pp_admission",
+        "run_enginecore.py:core.prefill_schedule_interval",
+        "run_enginecore.py:core.num_executed_steps"
       ]
     },
     {
       "symbol": "vllm.platforms.cpu async override",
       "kind": "environment",
-      "how": "oracle/run_enginecore.py only: the CPU platform turns async scheduling off (vllm/platforms/cpu.py:329-331); the scenario's value is set back after it ran, with the scheduler class get_scheduler_cls() picks for it",
+      "how": "oracle/run_enginecore.py only: the CPU platform turns async scheduling off (vllm/platforms/cpu.py:358-360@3b3ffc97); the scenario's value is set back after it ran, with the scheduler class get_scheduler_cls() picks for it",
       "sites": [
         "run_enginecore.py:vllm_config.scheduler_config.async_scheduling"
       ]
     },
     {
-      "symbol": "use_v2_model_runner (CPU wheel without Triton)",
-      "kind": "environment",
-      "how": "oracle/run_enginecore.py only: the V2 model runner needs Triton, which the CPU wheel lacks (inference-sim/blis-vllm#3), so the scenario's choice is passed to create_scheduler and to VllmConfig.max_concurrent_batches' own code, as vLLM's own CPU tests do (tests/v1/core/test_async_scheduler.py:499-517)"
-    },
-    {
       "symbol": "vllm.config.ParallelConfig.sync_dp_state",
       "kind": "transport",
-      "how": "oracle/run_dp.py only: the DP process group's all-reduce is answered with the sum it would compute over the ranks' votes of this step (any rank has unfinished requests); DPEngineCoreProc._has_global_unfinished_reqs runs unmodified, as vLLM's own tests script it (tests/v1/engine/test_engine_core.py:641-657)",
+      "how": "oracle/run_dp.py only: the DP process group's all-reduce is answered with the sum it would compute over the ranks' votes of this step (any rank has unfinished requests), no pause consensus and no scheduler states (a non-None scheduler state is refused); DPEngineCoreProc._has_global_unfinished_reqs runs unmodified, as vLLM's own tests script it (tests/v1/engine/test_engine_core.py:743-760@3b3ffc97)",
       "sites": [
         "run_dp.py:ParallelConfig.sync_dp_state"
       ]
@@ -159,7 +158,7 @@
     {
       "symbol": "DPLBAsyncMPClient construction",
       "kind": "environment",
-      "how": "oracle/run_dp.py only: the client is built with object.__new__ holding exactly the state get_core_engine_for_request and process_engine_outputs read (client_count 1, the in-flight maps, the empty set of open streaming-input sessions (core_client.py:1728-1729@4ba787ec), one engine identity per rank, the rotating start, a config naming the V1 runner and allgather_reducescatter), as vLLM's own tests build it (tests/v1/engine/test_engine_core_client.py:208-222@5df63a72); the method runs unmodified. The finished-request bookkeeping is process_engine_outputs' own two lines (core_client.py:1703-1710), applied by the harness when a request finishes",
+      "how": "oracle/run_dp.py only: the client is built with object.__new__ holding exactly the state get_core_engine_for_request and process_engine_outputs read (client_count 1, the in-flight maps, the empty set of open streaming-input sessions (core_client.py:1814-1815@3b3ffc97), one engine identity per rank, the rotating start, a config naming allgather_reducescatter), as vLLM's own tests build it (tests/v1/engine/test_engine_core_client.py:212-225@3b3ffc97); the method runs unmodified. The finished-request bookkeeping is process_engine_outputs' own two lines (core_client.py:1920-1926@3b3ffc97), applied by the harness when a request finishes",
       "sites": [
         "run_dp.py:object.__new__(DPLBAsyncMPClient)",
         "run_dp.py:client.client_count",
@@ -175,7 +174,7 @@
     {
       "symbol": "DPEngineCoreProc construction",
       "kind": "environment",
-      "how": "oracle/run_dp.py only: each rank's DP engine core is built with object.__new__ holding exactly the state _should_throttle_prefills and _has_global_unfinished_reqs read (dp_group, the rank's own vllm_config, through which v0.33.0 reads the DP state (core.py:2560@4ba787ec), dp_sync_interval, prefill_schedule_interval, step_counter, current_wave, pending_pause, ignore_start_dp_wave, engines_running), as vLLM's own tests build it (tests/v1/engine/test_engine_core.py:641-657@5df63a72); those two methods run unmodified",
+      "how": "oracle/run_dp.py only: each rank's DP engine core is built with object.__new__ holding exactly the state _should_throttle_prefills and _has_global_unfinished_reqs read (dp_group, the rank's own vllm_config and scheduler, through which the DP state is read (core.py:2974-3004@3b3ffc97), enable_fault_tolerance from the config, dp_sync_interval, prefill_schedule_interval, step_counter, current_wave, pending_pause, ignore_start_dp_wave, engines_running), as vLLM's own tests build it (tests/v1/engine/test_engine_core.py:743-760@3b3ffc97); those two methods run unmodified",
       "sites": [
         "run_dp.py:object.__new__(DPEngineCoreProc)",
         "run_dp.py:core.dp_group",
@@ -183,7 +182,9 @@
         "run_dp.py:core.dp_sync_interval",
         "run_dp.py:core.prefill_schedule_interval",
         "run_dp.py:core.pending_pause",
-        "run_dp.py:core.ignore_start_dp_wave"
+        "run_dp.py:core.ignore_start_dp_wave",
+        "run_dp.py:core.scheduler",
+        "run_dp.py:core.enable_fault_tolerance"
       ]
     },
     {
