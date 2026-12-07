@@ -1,5 +1,5 @@
 {
-  "version": "gpu-mock/10+e852b1959401",
+  "version": "gpu-mock/11+a14e01e6dea3",
   "description": "Everything the oracle replaces. Only the GPU, the clock, transports and external services may be replaced; check_mocks.py fails if an entry names decision code.",
   "mocks": [
     {
@@ -68,15 +68,6 @@
       ]
     },
     {
-      "symbol": "vllm.config.vllm.HAS_TRITON",
-      "kind": "environment",
-      "how": "DSpark scenarios only: set True with VLLM_USE_V2_MODEL_RUNNER=1, as on a GPU host, so vLLM accepts the DSpark config (it runs only on the V2 model runner, vllm/config/vllm.py:2976-2979); the Scheduler class and its decisions are the same on either runner",
-      "sites": [
-        "run_scheduler.py:vllm_config_module.HAS_TRITON",
-        "run_scheduler.py:os.environ[]"
-      ]
-    },
-    {
       "symbol": "KV event publisher",
       "kind": "transport",
       "how": "with kv_events on, the scheduler's null publisher object's publish method is wrapped to keep a copy of each step's KVEventBatch (scheduler.py:2371-2385) for the trace; the events themselves are vLLM's",
@@ -87,7 +78,7 @@
     {
       "symbol": "tests.v1.core.utils.KVCacheConfig",
       "kind": "environment",
-      "how": "hybrid scenarios only (kv_groups): the helper's KVCacheConfig is called with one layer per group built from vLLM's own FullAttentionSpec and SlidingWindowSpec (1 head, 1 dim, float32, as the helper's single group), each sliding-window layer tagged with extra_retained_tokens = num_prefill_lookahead_tokens - 1 read from the built VllmConfig, as get_kv_cache_configs tags it at launch (vllm/v1/core/kv_cache_utils.py:2582-2589); and with disable_hybrid_kv_cache_manager the layers pass through vLLM's own unify_hybrid_kv_cache_specs first; vLLM's KVCacheManager picks the coordinator and per-group managers",
+      "how": "hybrid scenarios only (kv_groups, kv_layers): the helper's KVCacheConfig is called with vLLM's own KV cache groups instead of its one full-attention group, passing through the helper's other arguments (its prefix_cache_retention_interval; a Mamba scenario's is the built CacheConfig's, as get_kv_cache_config_from_groups sets it at launch). A kv_groups scenario has one layer per group, vLLM's own AttentionSpec (1 head, 1 dim, float32, as the helper's single group) under the FullAttentionManager or the SlidingWindowManager, each sliding window tagged with extra_retained_tokens = num_reprefillable_tokens read from the built VllmConfig, as get_global_kv_cache_groups tags it at launch (vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97), grouped by vLLM's own can_share_block_table and KVCacheGroup.from_layers; with disable_hybrid_kv_cache_manager the layers pass through vLLM's own unify_hybrid_kv_cache_specs first. A kv_layers scenario's groups are vLLM's own get_global_kv_cache_groups on the model's layer configs; vLLM's KVCacheManager picks the coordinator and per-group managers",
       "sites": [
         "run_scheduler.py:helpers.KVCacheConfig"
       ]
@@ -95,7 +86,7 @@
     {
       "symbol": "tests.v1.core.utils.CacheConfig",
       "kind": "environment",
-      "how": "hybrid Mamba scenarios only (kv_layers with a mamba run): the helper's CacheConfig is called with vLLM's own mamba_cache_mode and mamba_block_size from the scenario's mamba runs, and the CacheConfig fields the scenario names in cache_config (prefix_cache_retention_interval, prefix_match_unit, enable_mamba_shared_prefix_checkpoint), so the Scheduler reads them as a launch sets them and VllmConfig's validators (validate_mamba_block_size, validate_block_size) run on them; the helper's other arguments are passed through and nothing is set on a built object",
+      "how": "hybrid Mamba scenarios only (kv_layers with a mamba run): the helper's CacheConfig is called with the mamba_block_size of the scenario's mamba runs and the CacheConfig fields the scenario names in cache_config (prefix_cache_retention_interval, prefix_match_unit, enable_mamba_shared_prefix_checkpoint), so the Scheduler reads them as a launch sets them and VllmConfig's validators (validate_mamba_block_size, validate_block_size) run on them; the runs' mamba_cache_mode is no CacheConfig field at the pin (vLLM 9a4930a797) and reaches the Mamba layers' MambaManager parameters instead; the helper's other arguments are passed through and nothing is set on a built object",
       "sites": [
         "run_scheduler.py:helpers.CacheConfig"
       ]
