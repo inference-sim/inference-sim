@@ -66,14 +66,14 @@ func TestDSparkCapsActiveRequestsAtItsDraftPass(t *testing.T) {
 	}
 }
 
-// The budget must exceed num_lookahead_tokens (vllm/config/vllm.py:2370-2376@4ba787ec). EAGLE-3
+// The budget must exceed num_lookahead_tokens (vllm/config/vllm.py:2557-2563@3b3ffc97). EAGLE-3
 // with K=3 takes no draft slots but writes 3 lookahead slots, so a budget of 3 is refused;
 // v0.32.0 compared the draft slots (0) and started it.
 func TestABudgetNoLargerThanTheLookaheadIsRefused(t *testing.T) {
 	cfg := Config{MaxNumSeqs: 4, MaxNumBatchedTokens: 3, BlockSize: 4, NumBlocks: 16, MaxModelLen: 32,
 		Spec: ResolveSpec(SpecOptions{Method: "eagle3", NumTokens: 3})}
 	if _, err := New(cfg); err == nil {
-		t.Fatal("eagle3 K=3 with max_num_batched_tokens 3 started; vLLM v0.33.0 refuses it")
+		t.Fatal("eagle3 K=3 with max_num_batched_tokens 3 started; vLLM 3b3ffc97 refuses it")
 	}
 	cfg.MaxNumBatchedTokens = 4
 	if _, err := New(cfg); err != nil {

@@ -21,7 +21,7 @@ func lens(m *Manager, id string) []int {
 
 // In none mode a Mamba group allocates by the base rules plus num_speculative_blocks
 // (MambaManager.get_num_blocks_to_allocate and allocate_new_blocks, single_type_kv_cache_manager.py:
-// 1692-1716, 1790-1800@5df63a72): block_size x num_speculative_blocks is added to the tokens that
+// 2269-2290, 2345-2355@3b3ffc97): block_size x num_speculative_blocks is added to the tokens that
 // need a slot, so the group holds cdiv(tokens, block_size) + num_speculative_blocks blocks. Mamba's
 // block is max_model_len (64): 20 tokens are one block and one speculative block, beside full
 // attention's cdiv(20, 16) = 2. The full-sequence gate counts the same 4.
@@ -49,8 +49,8 @@ func TestMambaNoneAllocatesSpeculativeBlocks(t *testing.T) {
 }
 
 // Mamba keeps only the last computed token's state: get_num_skipped_tokens is
-// num_computed_tokens - 1 (single_type_kv_cache_manager.py:1971-1977@4ba787ec), and
-// remove_skipped_blocks frees the blocks wholly below it (:682-720). At block size 4, after 10
+// num_computed_tokens - 1 (single_type_kv_cache_manager.py:2592-2598@3b3ffc97), and
+// remove_skipped_blocks frees the blocks wholly below it (:816-854). At block size 4, after 10
 // computed tokens 9 are skipped: blocks 0 and 1 are freed into null slots, block 2 stays.
 func TestMambaNoneFreesBlocksBelowTheLastToken(t *testing.T) {
 	m := NewManagerWith(10, 4, 64, false, 0, Options{Groups: []Group{noneGroup(4, 0)}})

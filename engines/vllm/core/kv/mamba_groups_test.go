@@ -11,7 +11,7 @@ import (
 
 // The numbers below are worked by hand from vLLM v0.33.0's source: a layer of 2 KV heads of 8
 // elements at 2 bytes, 16-token blocks, has the page 2 x 16 x 2 x 8 x 2 = 1024 bytes
-// (AttentionSpec.page_size_bytes, vllm/v1/kv_cache_interface.py:587-604@4ba787ec), and a Mamba
+// (AttentionSpec.page_size_bytes, vllm/v1/kv_cache_interface.py:242-252, 644-649@3b3ffc97), and a Mamba
 // state of 600 bytes is padded to that page at start-up (vllm/platforms/interface.py:1130-1138).
 const hybridBlock = 16
 

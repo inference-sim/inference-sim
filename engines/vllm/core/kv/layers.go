@@ -23,7 +23,7 @@ const (
 	// LayerSlidingWindow is SlidingWindowSpec.
 	LayerSlidingWindow
 	// LayerIndexer is a key-only MLAAttentionSpec with the INDEXER role, as a lightning
-	// indexer builds it (vllm/models/minimax_m3/common/indexer.py:145-154@5df63a72). It is a
+	// indexer builds it (vllm/models/minimax_m3/common/indexer.py:170-179@3b3ffc97). It is a
 	// FullAttentionSpec subclass, so it shares full attention's uniform type
 	// (register_all_kvcache_specs, vllm/v1/core/single_type_kv_cache_manager.py:2633-2710).
 	LayerIndexer
@@ -53,7 +53,7 @@ const (
 // Layer is one attention layer's KV cache spec, at the engine's one block size.
 type Layer struct {
 	Spec LayerSpec
-	// Draft is KVCacheSpec.is_draft (vllm/v1/kv_cache_interface.py:215@4ba787ec): the layer is a
+	// Draft is KVCacheSpec.is_draft (vllm/v1/kv_cache_interface.py:778@3b3ffc97): the layer is a
 	// drafter's, registered by an attention module the model runner marks is_draft_layer
 	// (vllm/v1/worker/gpu/attn_utils.py:150, 168-213@4ba787ec).
 	Draft bool
@@ -72,14 +72,14 @@ type Layer struct {
 	// ElemBytes is the dtype's size; 0 is 1 (the uint8 caches). Only the page byte size of
 	// layers with unequal pages reads it.
 	ElemBytes int
-	// Alignment is the spec's alignment, which pads its page (_apply_alignment_padding,
-	// vllm/v1/kv_cache_interface.py:670-676@5df63a72); 0 is none.
+	// Alignment is the spec's alignment, which pads its page (MLAAttentionSpec.__post_init__,
+	// vllm/v1/kv_cache_interface.py:662-667@3b3ffc97); 0 is none.
 	Alignment int
 	// BoundedReplay is SlidingWindowMLASpec.bounded_replay: DeepSeek V4.1's sliding window
 	// kept out of prefix caching (vllm/v1/kv_cache_interface.py:1003-1009@5df63a72).
 	BoundedReplay bool
 	// StrideAlignment is the spec's get_block_stride_alignment(), the bytes a stride between
-	// physical blocks must be a multiple of (vllm/v1/kv_cache_interface.py:183-193@5df63a72),
+	// physical blocks must be a multiple of (vllm/v1/kv_cache_interface.py:222-232@3b3ffc97),
 	// which sizes the KV pool (PoolBytesPerBlock); 0 is 1.
 	StrideAlignment int
 	// BlockOutermost marks a layer whose attention backend supports only block-outermost layouts
@@ -146,7 +146,7 @@ type GroupOptions struct {
 	BlockSize int
 	// BlockOutermost is cache_config.get_resolved_kv_cache_layout().is_block_outermost: the
 	// layout on which _get_packed_kv_cache_groups packs layers of unequal page sizes
-	// (kv_cache_utils.py:1875-1878@5df63a72). DeepSeek V4's layers imply it (see
+	// (kv_cache_planning.py:791-794@3b3ffc97). DeepSeek V4's layers imply it (see
 	// PoolBytesPerBlock); a model with Mamba layers states it here.
 	BlockOutermost bool
 }
@@ -387,7 +387,7 @@ func unifyPageSizes(layers []Layer, engine int) ([]Layer, error) {
 // checkEqualPages refuses what vLLM's uniform-page-size grouping assumes and this port does not
 // unify: the attention layers are of one page in elements per token at the engine's one block
 // size, and a Mamba layer's page, padded to the attention page at start-up
-// (vllm/platforms/interface.py:1130-1138@4ba787ec), is that page. Mamba against attention can be
+// (vllm/platforms/interface.py:1240-1248@3b3ffc97), is that page. Mamba against attention can be
 // compared only where the engine's block size and every attention layer's element size are
 // known; otherwise the padded page is taken as stated. Unequal pages are unify_kv_cache_spec_page_size's
 // (:1304-1366), which pads a smaller Mamba page and scales an attention block: not modelled.
@@ -475,7 +475,7 @@ func uniformType(layers []Layer) bool {
 func groupOf(l Layer) Group { return typeOf(l).group() }
 
 // page is a layer's page in elements per token: keys and values for attention, keys only for
-// an indexer (MLAAttentionSpec's single latent, vllm/v1/kv_cache_interface.py:680-700@5df63a72).
+// an indexer (MLAAttentionSpec's single latent, vllm/v1/kv_cache_interface.py:653-668@3b3ffc97).
 func page(l Layer) int {
 	if l.Spec == LayerIndexer || l.Spec == LayerMLA {
 		return l.KVHeads * l.HeadSize

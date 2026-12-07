@@ -13,7 +13,7 @@ import (
 )
 
 // Connector is the scheduler side of a KV connector (KVConnectorBase_V1's scheduler-role
-// methods, vllm/distributed/kv_transfer/kv_connector/v1/base.py@5df63a72), called at exactly
+// methods, vllm/distributed/kv_transfer/kv_connector/v1/base.py@3b3ffc97), called at exactly
 // the points vLLM's Scheduler calls them. The worker side, which moves the bytes, is not
 // modelled: its outcomes arrive in Update's TransferOutcome, as a KVConnectorOutput.
 type Connector interface {
@@ -34,7 +34,7 @@ type Connector interface {
 }
 
 // SupportsHMA is a connector that supports the hybrid memory allocator (SupportsHMA,
-// vllm/distributed/kv_transfer/kv_connector/v1/base.py:101-126@4ba787ec): the scheduler hands it
+// vllm/distributed/kv_transfer/kv_connector/v1/base.py:102-127@3b3ffc97): the scheduler hands it
 // the finished request's block ids of every KV cache group (request_finished_all_groups,
 // scheduler.py:3389-3402), so it may run beside several KV cache groups. A connector without
 // it is called with group 0's ids through Finished, and only with one group (:3390-3397).
@@ -48,7 +48,7 @@ type SupportsHMA interface {
 
 // TransferParams are a request's kv_transfer_params (Request.kv_transfer_params) as the
 // scheduler and the NIXL connector read and update them: what a P/D proxy hands each side
-// (vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_scheduler.py@4ba787ec).
+// (vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_scheduler.py@3b3ffc97).
 type TransferParams struct {
 	// DoRemotePrefill is do_remote_prefill: this engine decodes, and pulls the prompt's KV
 	// from a remote prefiller. The connector clears it once the pull is planned.
@@ -71,8 +71,8 @@ type TransferParams struct {
 }
 
 // GroupLoader is a connector that states which KV cache groups its load for a request restores
-// (get_loaded_kv_cache_group_ids, vllm/distributed/kv_transfer/kv_connector/v1/base.py:505-515
-// @4ba787ec), called after MatchedTokens returned a positive count. all is every group's index. A
+// (get_loaded_kv_cache_group_ids, vllm/distributed/kv_transfer/kv_connector/v1/base.py:597-607
+// @3b3ffc97), called after MatchedTokens returned a positive count. all is every group's index. A
 // connector that does not state it restores the prefix-cacheable groups, which no bounded-replay
 // group is.
 type GroupLoader interface {
@@ -111,12 +111,12 @@ type AllocatedBlocks struct {
 	IDs    []int
 	Hashed []bool
 	// Groups are the block ids of every KV cache group, in group order: KVCacheBlocks.
-	// get_block_ids() (vllm/v1/core/kv_cache_manager.py:81-107@5df63a72). A sliding window's
+	// get_block_ids() (vllm/v1/core/kv_cache_manager.py:82-108@3b3ffc97). A sliding window's
 	// freed slot is the null block's id, 0.
 	Groups [][]int
 	// Unhashed are the ids of each group's blocks that hold no prefix-cache hash and are not the
 	// null block: the blocks a load fills (KVCacheBlocks.get_unhashed_block_ids_all_groups,
-	// vllm/v1/core/kv_cache_manager.py:117-125@5df63a72).
+	// vllm/v1/core/kv_cache_manager.py:118-126@3b3ffc97).
 	Unhashed [][]int
 }
 
@@ -131,7 +131,7 @@ type TransferOutcome struct {
 	FailedRecving []string
 	// InvalidBlocks are block IDs whose externally computed KV failed to load.
 	InvalidBlocks []int
-	// WorkerMeta is kv_connector_worker_meta (vllm/v1/outputs.py:221@4ba787ec): what the worker
+	// WorkerMeta is kv_connector_worker_meta (vllm/v1/outputs.py:252@3b3ffc97): what the worker
 	// side reports to the connector's scheduler side (update_connector_output), nil for none.
 	WorkerMeta any
 }
@@ -154,7 +154,7 @@ const (
 // ConnectorConfig is the scheduler's slice of KVTransferConfig.
 type ConnectorConfig struct {
 	// RecomputeLoadFailures is kv_load_failure_policy == "recompute"
-	// (vllm/config/kv_transfer.py:88@4ba787ec; scheduler.py:184-185).
+	// (vllm/config/kv_transfer.py:117@3b3ffc97; scheduler.py:184-185).
 	RecomputeLoadFailures bool
 	// Consumer and Producer are is_kv_consumer and is_kv_producer
 	// (vllm/config/kv_transfer.py:130-136@4ba787ec): kv_consumer, kv_producer, or both for kv_both.
@@ -162,7 +162,7 @@ type ConnectorConfig struct {
 }
 
 // KVDelivery is a connector that states requires_kv_delivery
-// (vllm/distributed/kv_transfer/kv_connector/v1/base.py:216-226@0fda86a3); one that does not has
+// (vllm/distributed/kv_transfer/kv_connector/v1/base.py:227-237@3b3ffc97); one that does not has
 // the base class's default, the producer role (ConnectorConfig.Producer).
 type KVDelivery interface {
 	RequiresKVDelivery() bool
@@ -439,7 +439,7 @@ func (s *Scheduler) markInvalid(rs []*Request, bad map[int]bool, scheduled map[s
 		computed := r.NumComputed - scheduled[r.ID]
 		blocks := s.KV.Blocks(r.ID)
 		// The scheduler's block size, which a DCP-sharded group scales by dcp (self.block_size,
-		// scheduler.py:3846-3872@0fda86a35419; kv_cache_utils.py:815-833): the blocks indexed are the
+		// scheduler.py:4177-4203@3b3ffc97; kv_cache_utils.py:815-833): the blocks indexed are the
 		// manager's, so the span a block covers is its.
 		bs := s.KV.BlockSize()
 		for idx := 0; idx < cdiv(computed, bs) && idx < len(blocks); idx++ {
@@ -531,7 +531,7 @@ func (s *Scheduler) finishRequests(ids []string, status Status) []*Request {
 }
 
 // Abort is finish_requests(ids, FINISHED_ABORTED) (scheduler.py:2649-2712), as EngineCore
-// applies a client's aborts (vllm/v1/engine/core.py:554-559@5df63a72).
+// applies a client's aborts (vllm/v1/engine/core.py:609-614@3b3ffc97).
 func (s *Scheduler) Abort(ids []string) {
 	s.finishRequests(ids, FinishedAborted)
 }

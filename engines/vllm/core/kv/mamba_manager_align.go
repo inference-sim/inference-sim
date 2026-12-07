@@ -135,7 +135,7 @@ func newMambaAlign(pool *Pool, g *group, cfg mambaAlignConfig) (*mambaAlign, err
 	}
 	if g.blockSize > cfg.HashBlockSize {
 		return nil, fmt.Errorf("kv: enable_partial_hash_hits is not modelled: the mamba block size %d exceeds the hash block size %d "+
-			"(kv_cache_coordinator.py:641-663@0fda86a3)", g.blockSize, cfg.HashBlockSize)
+			"(kv_cache_coordinator.py:647-669@3b3ffc97)", g.blockSize, cfg.HashBlockSize)
 	}
 	if g.blockSize != cfg.HashBlockSize || cfg.SchedulerBlockSize%g.blockSize != 0 {
 		return nil, fmt.Errorf("kv: mamba block size %d must equal the hash block size %d and divide the scheduler block size %d",
@@ -143,7 +143,7 @@ func newMambaAlign(pool *Pool, g *group, cfg mambaAlignConfig) (*mambaAlign, err
 	}
 	if r := cfg.RetentionInterval; r != nil && (*r < 0 || *r%cfg.SchedulerBlockSize != 0) {
 		return nil, fmt.Errorf("kv: prefix_cache_retention_interval (%d) must be non-negative and a multiple of scheduler_block_size (%d) "+
-			"(kv_cache_coordinator.py:54-59@0fda86a3)", *r, cfg.SchedulerBlockSize)
+			"(kv_cache_coordinator.py:62-67@3b3ffc97)", *r, cfg.SchedulerBlockSize)
 	}
 	if cfg.NumSpeculativeBlocks < 0 || cfg.NumPrefillCheckpointBlocks < 0 || cfg.PrefillCheckpointAlignment < 0 {
 		return nil, fmt.Errorf("kv: mamba align counts must not be negative: %+v", cfg)
@@ -329,7 +329,7 @@ func (a *mambaAlign) addLocalComputedBlocks(id string, newComputed []*Block, num
 }
 
 // allocateExternalComputedBlocks is SingleTypeKVCacheManager.allocate_external_computed_blocks
-// (single_type_kv_cache_manager.py:438-487@0fda86a35419), which MambaManager does not override: a
+// (single_type_kv_cache_manager.py:442-491@3b3ffc97), which MambaManager does not override: a
 // Mamba request keeps only the state of its last computed token (get_num_skipped_tokens), so the
 // external tokens it must hold are the last one's, and the call takes the one real block that
 // ends the table behind the nulls addLocalComputedBlocks laid down.
@@ -665,7 +665,7 @@ func (a *mambaAlign) cachePartialTailBlock(r mambaReq, numTokens int) []byte {
 	}
 	if source.Hash != nil && source.HashTokens == numTokens {
 		// Already keyed here by a hit or an earlier step: re-caching would mark it cached this
-		// step and defer every sibling that hits it (single_type_kv_cache_manager.py:2112-2115@4ba787ec).
+		// step and defer every sibling that hits it (single_type_kv_cache_manager.py:2799-2802@3b3ffc97).
 		return nil
 	}
 	return a.pool.CachePartialBlock(a.g.id, source, r.Hashes, numTokens, hashBlockSize, r.Run, false)

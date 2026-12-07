@@ -9,7 +9,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 )
 
-// TestUnequalPagesGroupAsVLLMDoes holds core/kv's handling of attention layers of unequal pages to vLLM v0.33.0's: the
+// TestUnequalPagesGroupAsVLLMDoes holds core/kv's handling of attention layers of unequal pages to vLLM 3b3ffc97's: the
 // gemma4-unequal-pages scenarios (Gemma 4's layer pattern, the sliding layers' pages twice the full layers') are run
 // by vLLM's own get_kv_cache_groups, which unifies the pages with unify_kv_cache_spec_page_size, and the golden records what
 // the Scheduler resolved (oracle/run_scheduler.py block_config): the groups, each group's block size and page, the

@@ -90,7 +90,7 @@ func gcdOf(a, b int64) int64 {
 //
 // The layout is the one the grouping implies. Packed groups of several page sizes exist only on
 // a block-outermost layout (_get_packed_kv_cache_groups returns None on any other,
-// kv_cache_planning.py:929-932@4ba787ec), so DeepSeek V4's layers are sized block-outer; every
+// kv_cache_planning.py:791-794@3b3ffc97), so DeepSeek V4's layers are sized block-outer; every
 // other model's on vLLM's default for backends that state none, LBNHC, which is layer-outer
 // (_DEFAULT_LAYOUT_PREFERENCE, vllm/v1/attention/backends/utils.py:229-236). A layer's stride
 // alignment is its StrideAlignment, 1 when unstated: a backend's whole-kernel-block alignment
@@ -165,7 +165,7 @@ func StagePoolBytesPerBlock(layers []Layer, on []bool, o GroupOptions, blockSize
 // the stage's worker copies for one block of that group when it offloads it: vLLM's CPU offload
 // worker copies a group's blocks one (block, layer) page at a time over the group's layers on that
 // worker, each at its unpadded page (_fill_direct_ops, vllm/v1/kv_offload/cpu/gpu_worker.py:424-445;
-// group_data_refs, offloading/worker.py:202-207@4ba787ec), so a group of fewer layers than the
+// group_data_refs, offloading/worker.py:223-228@3b3ffc97), so a group of fewer layers than the
 // widest moves fewer bytes a block than the pool's stride. A packed layout (DeepSeek V4's) copies
 // the whole packed block for every group (offloading/worker.py:144-161), the stage's pool bytes
 // per block (StagePoolBytesPerBlock).
@@ -205,7 +205,7 @@ func StageGroupCopyBytes(layers []Layer, on []bool, o GroupOptions, blockSize in
 }
 
 // copyPageBytes is the bytes the offload worker copies for one layer's page: the unpadded page
-// (canonical_mapping.py:395-398@0fda86a3), which for a Mamba layer is its states' bytes, not
+// (canonical_mapping.py:395-398@3b3ffc97), which for a Mamba layer is its states' bytes, not
 // the page_size_padded the hybrid alignment sets.
 func copyPageBytes(l Layer) int64 {
 	if l.Spec == LayerMamba {
@@ -218,7 +218,7 @@ func copyPageBytes(l Layer) int64 {
 // across the group's layers, the tokens a block covers, and the group's window.
 type GroupPage struct {
 	// BytesPerBlock is the sum of the group's layers' pages, each padded to its stride alignment
-	// in a layer-outer layout (_get_layer_block_stride, kv_cache_utils.py:1516-1518@5df63a72), and
+	// in a layer-outer layout (_get_layer_block_stride, kv_cache_planning.py:432-434@3b3ffc97), and
 	// unpadded in a block-outer one, where the pool rounds the widest group instead (BytesPerBlock).
 	BytesPerBlock int64
 	// BlockTokens is the group's own block size, or the engine's when it states none.

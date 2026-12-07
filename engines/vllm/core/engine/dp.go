@@ -16,7 +16,7 @@ import (
 // busy loop is stepping.
 type Wave struct {
 	// PrefillScheduleInterval is scheduler_config.prefill_schedule_interval
-	// (vllm/config/scheduler.py:203@4ba787ec); 1 never throttles.
+	// (vllm/config/scheduler.py:244@3b3ffc97); 1 never throttles.
 	PrefillScheduleInterval int
 	// SyncInterval is parallel_config.dp_sync_interval (vllm/config/parallel.py:163, default 16).
 	SyncInterval int
@@ -57,11 +57,11 @@ type DP struct {
 
 // Front is one front end of a group under hybrid or external balancing: an API server whose
 // engine-core client manages only its own ranks, First to First+N-1 (parallel.local_engines_only,
-// vllm/config/parallel.py:848-853@0fda86a3; DPAsyncMPClient.engine_ranks_managed,
-// core_client.py:772-778@0fda86a3). Under external balancing N is 1 and the client is a
+// vllm/config/parallel.py:858-863@3b3ffc97; DPAsyncMPClient.engine_ranks_managed,
+// core_client.py:779-785@3b3ffc97). Under external balancing N is 1 and the client is a
 // DPAsyncMPClient, which sends every request to its rank and balances nothing; under hybrid N is
 // the node's ranks and the client is a DPLBAsyncMPClient over them, with LB's counts the
-// coordinator's, sliced to the managed ranks (core_client.py:1660-1672@0fda86a3). Which front end
+// coordinator's, sliced to the managed ranks (core_client.py:1676-1688@3b3ffc97). Which front end
 // takes a request is the router's choice, outside the engine.
 type Front struct {
 	First int
@@ -247,7 +247,7 @@ func (d *DP) EndStep(out []RankStep) {
 // per engine, its own exact in-flight count per engine (only the requests it routed) and its own
 // rotating scan start (core_client.py:1607-1640). The score scales a client's in-flight count by
 // the client count and the optimistic increment is the client count, because each client sees only
-// its share of the traffic (:1786, :1800@4ba787ec).
+// its share of the traffic (:1872, :1886@3b3ffc97).
 type LoadBalancer struct {
 	clients []*lbClient
 	// reqs is the client and engine each unfinished request was routed to.

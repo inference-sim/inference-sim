@@ -81,8 +81,8 @@ func (recvConnector) AfterOutput(sched.TransferOutcome)   {}
 // A GPU that is a TransferGPU hands the worker's finished transfers to update_from_output with
 // the batch's output (ModelRunnerOutput.kv_connector_output, vllm/v1/outputs.py:215-233@4ba787ec),
 // and Core.Abort's ids are finished before that output is applied, as EngineCore drains its
-// aborts queue after the output and before update_from_output (vllm/v1/engine/core.py:790-793,
-// 824-832@4ba787ec).
+// aborts queue after the output and before update_from_output (vllm/v1/engine/core.py:866-869,
+// 905-913@3b3ffc97).
 func TestCoreAppliesTransfersAndQueuedAborts(t *testing.T) {
 	s, err := sched.New(sched.Config{KVTransfer: true, MaxNumSeqs: 4, MaxNumBatchedTokens: 64, BlockSize: 4, NumBlocks: 40,
 		MaxModelLen: 128, EnableChunkedPrefill: true, Policy: sched.FCFS, EnablePrefixCaching: true,

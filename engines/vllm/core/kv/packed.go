@@ -18,7 +18,7 @@ import "errors"
 func pageBytes(l Layer) int {
 	if l.Spec == LayerMamba {
 		// MambaSpec.page_size_bytes: the states' bytes, or page_size_padded when set
-		// (kv_cache_interface.py:1126-1134@4ba787ec).
+		// (kv_cache_interface.py:246-252, 353-361@3b3ffc97).
 		return max(l.StateBytes, l.PageSizePadded)
 	}
 	states := l.BlockSize / max(l.TokensPerState, 1)
@@ -98,7 +98,7 @@ func (t specType) group() Group {
 		MambaCheckpointBlocks: t.mamba.ckpt, MambaCheckpointAlignment: t.mamba.align}
 }
 
-// approximateGCD is _approximate_gcd (kv_cache_planning.py:861-893@0fda86a3): the d in
+// approximateGCD is _approximate_gcd (kv_cache_planning.py:741-773@3b3ffc97): the d in
 // [lowerBound, max(values)] that pads the values up to multiples of d the least, the larger d
 // on a tie.
 func approximateGCD(values []int, lowerBound int) int {
@@ -162,7 +162,7 @@ func (b packedBucket) widestGroupBytes(n int) int {
 // packedGroups is _get_packed_kv_cache_groups (kv_cache_utils.py:1860-2014@5df63a72) for the
 // block-outermost layout, which the DeepSeek V4 indexer backends declare
 // (DeepseekV4IndexerBackend.supported_kv_cache_layouts, vllm/v1/attention/backends/mla/
-// indexer.py:347-351@5df63a72): the layers are bucketed by uniform type in order of first
+// indexer.py:302-306@3b3ffc97): the layers are bucketed by uniform type in order of first
 // appearance; a bucket with one layer of each of its page sizes per repeat is balanced, and the
 // balanced buckets mixing page sizes set a floor on the repeats per group, which
 // _approximate_gcd picks over every balanced bucket; each balanced bucket then splits into

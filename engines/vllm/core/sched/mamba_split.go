@@ -33,7 +33,7 @@ type MambaSplitConfig struct {
 	// (get_mamba_prefill_checkpoint_position, vllm/v1/kv_cache_interface.py:1169-1186@4ba787ec).
 	HashLookahead int
 	// PartialHashHits is kv_cache_manager.coordinator.enable_partial_hash_hits
-	// (kv_cache_coordinator.py:694-702@4ba787ec), which the KV manager decides.
+	// (kv_cache_coordinator.py:647-655@3b3ffc97), which the KV manager decides.
 	PartialHashHits bool
 	// SharedPrefixCheckpoint is kv_cache_manager.mamba_shared_prefix_checkpoint
 	// (kv_cache_manager.py:188-193@4ba787ec): enable_mamba_shared_prefix_checkpoint, and an

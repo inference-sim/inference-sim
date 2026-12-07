@@ -20,12 +20,12 @@ type Block struct {
 	// its cache (make_block_hash_with_group_id, kv_cache_utils.py:60-70).
 	Hash []byte
 	// HashTokens is the prefix length Hash covers: a full block's end, or inside the block for a
-	// partial entry (block_hash_num_tokens, kv_cache_utils.py:178-210@4ba787ec). Valid while
+	// partial entry (block_hash_num_tokens, kv_cache_utils.py:176-200@3b3ffc97). Valid while
 	// Hash is set.
 	HashTokens int
 	// extra holds the further hash keys that also reach this block, which a partial entry adds
 	// to a block that already has a primary hash (cached_block_hashes_by_block,
-	// block_pool.py:180-182@4ba787ec).
+	// block_pool.py:151-153@3b3ffc97).
 	extra [][]byte
 	// Null marks the pool's reserved null block, which never holds KV.
 	Null bool
@@ -51,7 +51,7 @@ type Pool struct {
 	hashLookahead int
 }
 
-// Event is one KV cache event (vllm/distributed/kv_events.py:56-138@5df63a72), by content.
+// Event is one KV cache event (vllm/distributed/kv_events.py:59-148@3b3ffc97), by content.
 type Event struct {
 	// Removed distinguishes BlockRemoved (true) from BlockStored.
 	Removed bool
@@ -68,8 +68,8 @@ type Event struct {
 	LoRA string
 	// Group is the event's group_idx: the KV cache group whose blocks it reports.
 	Group uint32
-	// Lookahead is BlockStored's lookahead_token_ids (vLLM v0.33.0,
-	// vllm/distributed/kv_events.py:56-98@4ba787ec): for each stored block, the tokens after it
+	// Lookahead is BlockStored's lookahead_token_ids (vLLM 3b3ffc97,
+	// vllm/distributed/kv_events.py:59-101@3b3ffc97): for each stored block, the tokens after it
 	// that its hash covers, all_token_ids[block_end : block_end + num_hash_lookahead_tokens]
 	// (_lookahead_token_ids, vllm/v1/core/block_pool.py:368-371), fewer where the request has not
 	// reached them. It is nil when the pool hashes no lookahead. BlockStored's extra_keys, which
@@ -255,7 +255,7 @@ func (p *Pool) SetHashLookahead(n int) {
 	p.hashLookahead = n
 }
 
-// lookaheadAfter is _lookahead_token_ids (block_pool.py:368-371@4ba787ec): the run's tokens from
+// lookaheadAfter is get_lookahead_token_ids (block_pool.py:341-344@3b3ffc97): the run's tokens from
 // end, at most hashLookahead of them.
 func (p *Pool) lookaheadAfter(run StoredRun, end int) []int64 {
 	if end >= run.numTokens() {
@@ -338,7 +338,7 @@ func WithGroup(h BlockHash, group uint32) []byte {
 	return append(append(make([]byte, 0, len(h)+4), h...), byte(group>>24), byte(group>>16), byte(group>>8), byte(group))
 }
 
-// insert is _insert_block_hash (block_pool.py:615-649@4ba787ec): the first hash a block
+// insert is _insert_block_hash (block_pool.py:633-653@3b3ffc97): the first hash a block
 // takes is its primary one, with the prefix length it covers; a later one is an extra key to
 // the same block.
 func (p *Pool) insert(h []byte, b *Block, tokens int) {
@@ -410,11 +410,11 @@ func (p *Pool) evict(b *Block) bool {
 	return true
 }
 
-// MaybeEvictCached is _maybe_evict_cached_block (block_pool.py:751-772@0fda86a3): it drops
+// MaybeEvictCached is _maybe_evict_cached_block (block_pool.py:757-778@3b3ffc97): it drops
 // every cache entry that reaches b and reports whether there was one.
 func (p *Pool) MaybeEvictCached(b *Block) bool { return p.evict(b) }
 
-// IsBlockWritable is is_block_writable (block_pool.py:794-796@0fda86a3): a sole owner may
+// IsBlockWritable is is_block_writable (block_pool.py:800-802@3b3ffc97): a sole owner may
 // write a block that is not null and holds no cached hash.
 func (p *Pool) IsBlockWritable(b *Block) bool { return !b.Null && b.RefCnt == 1 && b.Hash == nil }
 

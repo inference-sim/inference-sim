@@ -20,17 +20,17 @@ import (
 type RequestLimits struct {
 	// MaxModelLen is model_config.max_model_len.
 	MaxModelLen int
-	// MaxInFlightTokens is max_in_flight_tokens (vllm/config/vllm.py:589-598@5df63a72):
+	// MaxInFlightTokens is max_in_flight_tokens (vllm/config/vllm.py:668-677@3b3ffc97):
 	// max_concurrent_batches x max_num_batched_tokens, what a sliding window holds beyond its
 	// window while those tokens settle.
 	MaxInFlightTokens int
 	// ExtraRetained is a sliding window's extra_retained_tokens, num_prefill_lookahead_tokens - 1
-	// (get_kv_cache_configs, kv_cache_utils.py:2583-2589@5df63a72).
+	// (get_global_kv_cache_groups, kv_cache_planning.py:1551-1560@3b3ffc97).
 	ExtraRetained int
 	// DCP is decode_context_parallel_size; 0 and 1 are off. A DCP-sharded full-attention group's
-	// request is max_model_len / DCP tokens a rank: FullAttentionSpec.max_memory_usage_bytes
-	// divides the length by it before counting blocks (vllm/v1/kv_cache_interface.py:
-	// 643-648@4ba787ec), cdiv(cdiv(max_model_len, dcp), block_size) = cdiv(max_model_len,
+	// request is max_model_len / DCP tokens a rank: SingleTypeKVCacheManager.max_allocated_blocks_per_request
+	// divides the length by it before counting blocks (vllm/v1/core/single_type_kv_cache_manager.py:
+	// 139-142@3b3ffc97), cdiv(cdiv(max_model_len, dcp), block_size) = cdiv(max_model_len,
 	// block_size x dcp). Only full-attention groups are sharded (dcpSharded).
 	DCP int
 }
@@ -92,7 +92,7 @@ func groupRequestPages(g Group, blockSize int, limits RequestLimits) int {
 	}
 }
 
-// MaxNumBlocksPerReq is MambaSpec.max_num_blocks_per_req (kv_cache_interface.py:1144-1151@4ba787ec)
+// MaxNumBlocksPerReq is MambaManager.max_num_blocks_per_req (single_type_kv_cache_manager.py:1926-1935@3b3ffc97)
 // for a Mamba group of block size blockSize: the width of its block-table row. In align mode the
 // row is position-indexed over the whole sequence, cdiv(maxLen, block size) + num_speculative_blocks,
 // though only 2 + num_speculative_blocks states are resident; in none mode it is the pages the
@@ -110,7 +110,7 @@ func MaxNumBlocksPerReq(g Group, blockSize, maxLen int) (int, error) {
 	return 1 + g.MambaSpeculativeBlocks, nil
 }
 
-// EstimateMaxModelLen is _estimate_max_model_len_from_groups (kv_cache_utils.py:2369-2412@5df63a72):
+// EstimateMaxModelLen is _estimate_max_model_len_from_groups (kv_cache_planning.py:1113-1160@3b3ffc97):
 // the longest max_model_len, at most limits.MaxModelLen, whose one request fits availBlocks pool
 // blocks, by vLLM's binary search; 0 when one token does not fit.
 func EstimateMaxModelLen(layers []Layer, o GroupOptions, blockSize int, limits RequestLimits, availBlocks int64) (int, error) {
@@ -173,23 +173,23 @@ func CheckEnoughKVCacheMemory(layers []Layer, o GroupOptions, blockSize int, lim
 		estimatedMsg = fmt.Sprintf("Based on the available memory, the estimated maximum model length is %d. ", estimated)
 	}
 	if bytesPerBlock > 0 {
-		// format_gib (vllm/utils/mem_utils.py:30-31@5df63a72): GiB rounded to two places; the
+		// format_gib (vllm/utils/mem_utils.py:31-32@3b3ffc97): GiB rounded to two places; the
 		// available memory is the pool's less the null block.
 		gib := func(b int64) string { return pyFloat(math.Round(float64(b)/(1<<30)*100) / 100) }
 		return fmt.Errorf("kv: To serve at least one request with the model's max seq len (%d), (%v GiB KV cache is "+
 			"needed, which is larger than the available KV cache memory (%v GiB). %sTry increasing "+
 			"`gpu_memory_utilization` or decreasing `max_model_len` when initializing the engine "+
-			"(vllm/v1/core/kv_cache_utils.py:2636-2646@5df63a72)",
+			"(vllm/v1/core/kv_cache_planning.py:1439-1447@3b3ffc97)",
 			limits.MaxModelLen, gib(need*bytesPerBlock), gib(availableBytes-bytesPerBlock), estimatedMsg)
 	}
 	return fmt.Errorf("kv: To serve at least one request with the model's max seq len (%d), %d KV cache blocks are "+
 		"needed, which is more than the %d blocks the pool holds beside the null block. %sTry increasing "+
 		"`gpu_memory_utilization` or decreasing `max_model_len` when initializing the engine "+
-		"(vllm/v1/core/kv_cache_utils.py:2636-2646@5df63a72)", limits.MaxModelLen, need, usable, estimatedMsg)
+		"(vllm/v1/core/kv_cache_planning.py:1439-1447@3b3ffc97)", limits.MaxModelLen, need, usable, estimatedMsg)
 }
 
 // pyFloat is a float as Python's repr prints it for these figures: shortest digits, and ".0" on a
-// whole number (format_gib returns round(x, 2), vllm/utils/mem_utils.py:31-32@0fda86a3).
+// whole number (format_gib returns round(x, 2), vllm/utils/mem_utils.py:31-32@3b3ffc97).
 func pyFloat(f float64) string {
 	s := strconv.FormatFloat(f, 'f', -1, 64)
 	if !strings.Contains(s, ".") {
