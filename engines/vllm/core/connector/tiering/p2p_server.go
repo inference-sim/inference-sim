@@ -4,7 +4,10 @@
 
 package tiering
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 // The server role's deadlines (server.py:41-51@3b3ffc97), in seconds.
 const (
@@ -86,11 +89,12 @@ func (r *outRound) addDemand(keys []Key, indexes []int) match {
 
 // inflightXfer is _InflightXfer (server.py:156-168).
 type inflightXfer struct {
-	kvID   string
-	blocks int
-	jobs   intSet
-	round  *outRound
-	key    int
+	kvID        string
+	blocks      int
+	jobs        intSet
+	round       *outRound
+	key         int
+	submittedAt float64
 }
 
 // activeLookup is _ActiveLookup (server.py:171-200). pending is a set of keys, iterated in
@@ -144,6 +148,10 @@ type p2pServer struct {
 	slowAborts          map[abortKey]bool
 	// peerFault is PollResult.peer_fault once reported; "" is None.
 	peerFault string
+	// transferStalled is true once peerFault came from checkStalledTransfers; stallTimeoutS is
+	// VLLM_P2P_TRANSFER_STALL_TIMEOUT_S, 0 off (server.py@3b3ffc97, 491067f445).
+	transferStalled bool
+	stallTimeoutS   float64
 	// demands are the keys a peer demanded, until reportDemand (_demands, server.py:298-299@3b3ffc97).
 	demands [][]Key
 }
@@ -426,7 +434,7 @@ func (s *p2pServer) finish(id string) {
 	}
 }
 
-// collectResults is collect_results (server.py:757-847).
+// collectResults is collect_results (server.py:814-908@3b3ffc97).
 func (s *p2pServer) collectResults() []storeResult {
 	results := s.timeoutPendingStoreJobs()
 	pr := s.data.Poll(s.peer)
@@ -483,11 +491,36 @@ func (s *p2pServer) collectResults() []storeResult {
 		}
 		s.maybePrune(x.kvID)
 	}
+	// After the drain, so a transfer this poll resolved is not "stalled".
+	if s.peerFault == "" {
+		s.checkStalledTransfers()
+	}
 	if len(s.pendingStoreResults) > 0 {
 		results = append(results, s.pendingStoreResults...)
 		s.pendingStoreResults = nil
 	}
 	return results
+}
+
+// checkStalledTransfers is _check_stalled_transfers (server.py:1297-1315@3b3ffc97, 491067f445):
+// it faults the peer once a transfer outlives the stall timeout. The fault stops new WRITEs to
+// the peer and ends the session, but releases nothing: the transfer and its pins are retained
+// across teardown until the transport reports it stopped.
+func (s *p2pServer) checkStalledTransfers() {
+	if s.inflight.len() == 0 || s.stallTimeoutS <= 0 {
+		return
+	}
+	now := s.now()
+	oldest := math.Inf(1)
+	for _, x := range s.inflight.values() {
+		oldest = min(oldest, x.submittedAt)
+	}
+	age := now - oldest
+	if age < s.stallTimeoutS {
+		return
+	}
+	s.peerFault = fmt.Sprintf("transfer stalled for %.0fs", age)
+	s.transferStalled = true
 }
 
 // drainPendingAborts is drain_pending_aborts (server.py:858-861).
@@ -497,14 +530,33 @@ func (s *p2pServer) drainPendingAborts() {
 	}
 }
 
-// close is close (server.py:863-891): the store jobs to fail and the synthetic lookup requests
-// still owed an on_request_finished.
-func (s *p2pServer) close() (failedStores []int, failedServes []*ReqContext) {
-	failedStores = s.storeJobs.keys()
-	s.storeJobs.clear()
+// close is close (server.py:924-961@3b3ffc97): the store jobs to fail, the synthetic lookup
+// requests still owed an on_request_finished, and the transfers retained: each one the transport
+// does not report terminal, with the store jobs it still reads. Those jobs stay pinned and are
+// left out of failedStores until the transport reports the transfer stopped (a1cfd2c1b5).
+func (s *p2pServer) close() (failedStores []int, failedServes []*ReqContext, retained omap[int, intSet]) {
 	if s.inflight.len() > 0 {
-		s.data.Cancel(s.inflight.keys(), false)
+		for _, tid := range s.data.Cancel(s.inflight.keys(), true) {
+			x, _ := s.inflight.get(tid)
+			jobs := intSet{}
+			for j := range x.jobs {
+				jobs[j] = true
+			}
+			retained.set(tid, jobs)
+		}
 	}
+	held := intSet{}
+	for _, jobs := range retained.values() {
+		for j := range jobs {
+			held[j] = true
+		}
+	}
+	for _, j := range s.storeJobs.keys() {
+		if !held[j] {
+			failedStores = append(failedStores, j)
+		}
+	}
+	s.storeJobs.clear()
 	s.inflight.clear()
 	s.pendingStoreResults = nil
 	for _, st := range s.requests.values() {
@@ -518,7 +570,7 @@ func (s *p2pServer) close() (failedStores []int, failedServes []*ReqContext) {
 	s.pendingAborts.clear()
 	s.slowAborts = nil
 	s.finishedLookupCtxs = nil
-	return failedStores, failedServes
+	return failedStores, failedServes, retained
 }
 
 func (s *p2pServer) hasInflight() bool { return s.inflight.len() > 0 }
@@ -725,7 +777,7 @@ func (s *p2pServer) submitTransfer(id string, m match, rnd *outRound, round int)
 	}
 	if ok {
 		rnd.inflight++
-		s.inflightAdd(tid, &inflightXfer{kvID: id, blocks: len(m.local), jobs: m.jobs, round: rnd, key: round})
+		s.inflightAdd(tid, &inflightXfer{kvID: id, blocks: len(m.local), jobs: m.jobs, round: rnd, key: round, submittedAt: s.now()})
 		return
 	}
 	rnd.finishing = true

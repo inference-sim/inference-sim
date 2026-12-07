@@ -17,6 +17,9 @@ const (
 	p2pIdleReapHeadroom     = 8
 	p2pReconnectMinBackoffS = 1.0
 	p2pReconnectMaxBackoffS = 60.0
+	// p2pRetainedHoldCapS is _RETAINED_HOLD_CAP_S (p2p/manager.py:74-81@3b3ffc97): the longest a
+	// reaped session's still-running transfer keeps its source pins.
+	p2pRetainedHoldCapS = 30.0
 	// p2pDrainRounds bounds DrainJobs. vLLM's drain_jobs polls until no session has work, which
 	// waits forever on work only a peer can end (its messages are delivered between calls).
 	p2pDrainRounds = 10000
@@ -41,6 +44,11 @@ type P2PConfig struct {
 	MaxPeers, HandshakeTimeoutS, IdleTimeoutS int
 	// IdleReapOff is VLLM_P2P_IDLE_TIMEOUT_S <= 0, which turns the idle reap off.
 	IdleReapOff bool
+	// TransferStallTimeoutS is VLLM_P2P_TRANSFER_STALL_TIMEOUT_S (vllm/envs.py@3b3ffc97, default
+	// 20, 491067f445): the seconds a WRITE may stay in flight before its peer is faulted. Zero
+	// takes the default; StallCheckOff is a value <= 0, which turns the check off.
+	TransferStallTimeoutS float64
+	StallCheckOff         bool
 }
 
 // srcInfo is P2PSourceInfo (:130-136): this request fetches from a peer.
@@ -159,6 +167,18 @@ type P2PTier struct {
 	failedReqIDs     map[string]bool
 	failedServeCtxs  []*ReqContext
 	reaped           []*p2pSession
+	// retained is _retained (p2p/manager.py:438-441@3b3ffc97): transfer id → the transfers of
+	// reaped sessions that may still be writing; see pollRetained.
+	retained             omap[int, retainedXfer]
+	retainedForceRelease int
+}
+
+// retainedXfer is a value of _retained: the reaped peer, the store jobs the transfer reads, and
+// when it was retained.
+type retainedXfer struct {
+	peer string
+	jobs intSet
+	at   float64
 }
 
 // NewP2PTier builds a p2p tier over the host's control and data transports.
@@ -174,6 +194,9 @@ func NewP2PTier(cfg P2PConfig, control P2PControl, data P2PData) *P2PTier {
 	}
 	if cfg.HandshakeTimeoutS == 0 {
 		cfg.HandshakeTimeoutS = 30
+	}
+	if cfg.TransferStallTimeoutS == 0 && !cfg.StallCheckOff {
+		cfg.TransferStallTimeoutS = 20
 	}
 	if cfg.IdleTimeoutS == 0 && !cfg.IdleReapOff {
 		cfg.IdleTimeoutS = 300
@@ -331,7 +354,7 @@ func (t *P2PTier) DrainJobs() {
 	defer t.data.SetDraining(false)
 	for i := 0; ; i++ {
 		t.pollOnce()
-		pending := false
+		pending := t.retained.len() > 0
 		for _, s := range t.sessions.values() {
 			pending = pending || s.hasPendingWork()
 		}
@@ -375,7 +398,11 @@ func (t *P2PTier) OnScheduleEnd(ScheduleEnd) {
 }
 
 func (t *P2PTier) newSession(peer string, conn P2PConn) *p2pSession {
-	return newP2PSession(peer, t.cfg.LocalID, t.data, t.cfg.HashSeed, float64(t.cfg.HandshakeTimeoutS), t.now, conn)
+	stallS := t.cfg.TransferStallTimeoutS
+	if t.cfg.StallCheckOff {
+		stallS = 0
+	}
+	return newP2PSession(peer, t.cfg.LocalID, t.data, t.cfg.HashSeed, float64(t.cfg.HandshakeTimeoutS), stallS, t.now, conn)
 }
 
 // getOrCreateSession is _get_or_create_session (:717-770): nil is no session (a reconnect backoff,
@@ -384,7 +411,7 @@ func (t *P2PTier) getOrCreateSession(peer string) *p2pSession {
 	if s, ok := t.sessions.get(peer); ok {
 		return s
 	}
-	if t.reconnectWait(peer) > 0 {
+	if t.reconnectWait(peer) > 0 || t.retainedPeer(peer) {
 		return nil
 	}
 	if t.sessions.len() >= t.cfg.MaxPeers {
@@ -412,6 +439,12 @@ func (t *P2PTier) acceptNewPeers(conns []P2PConn) {
 			conn.Close()
 			continue
 		}
+		if t.retainedPeer(conn.PeerID()) {
+			// Its reaped session's transfers are still running (:942-952@3b3ffc97).
+			_ = conn.Send(P2PMsg{Type: p2pDisconnect})
+			conn.Close()
+			continue
+		}
 		if t.sessions.has(conn.PeerID()) {
 			conn.Close() // a duplicate connection (:807-809)
 			continue
@@ -430,13 +463,14 @@ func (t *P2PTier) teardown(peer string) *p2pSession {
 			t.kvToSession.pop(id)
 		}
 	}
-	jobs, ids, stores, serves := s.close()
+	jobs, ids, stores, serves, retained := s.close()
 	for _, j := range jobs {
 		t.finished = append(t.finished, JobResult{ID: j})
 	}
 	for _, j := range stores {
 		t.finished = append(t.finished, JobResult{ID: j})
 	}
+	t.retain(peer, retained)
 	for _, id := range ids {
 		t.failedReqIDs[id] = true
 	}
@@ -465,6 +499,79 @@ func (t *P2PTier) reapDeadSessions() {
 			t.scheduleReconnectBackoff(p)
 		}
 	}
+}
+
+// retain is _retain (p2p/manager.py:1029-1043@3b3ffc97): hold a reaped session's still-running
+// transfers and their pins.
+func (t *P2PTier) retain(peer string, retained omap[int, intSet]) {
+	if retained.len() == 0 {
+		return
+	}
+	now := t.now()
+	for _, tid := range retained.keys() {
+		jobs, _ := retained.get(tid)
+		t.retained.set(tid, retainedXfer{peer: peer, jobs: jobs, at: now})
+	}
+}
+
+// pollRetained is _poll_retained (p2p/manager.py:1045-1077@3b3ffc97): unpin retained transfers
+// once they stop, or at the hold cap. A store job is failed only once no retained transfer reads it.
+func (t *P2PTier) pollRetained() {
+	if t.retained.len() == 0 {
+		return
+	}
+	released := t.data.PollRetired()
+	isReleased := intSet{}
+	for _, tid := range released {
+		isReleased[tid] = true
+	}
+	deadline := t.now() - p2pRetainedHoldCapS
+	var expired []int
+	for _, tid := range t.retained.keys() {
+		if r, _ := t.retained.get(tid); r.at <= deadline && !isReleased[tid] {
+			expired = append(expired, tid)
+		}
+	}
+	if len(expired) > 0 {
+		t.data.ForceReleaseRetired(expired)
+		t.retainedForceRelease += len(expired)
+	}
+	jobs := intSet{}
+	for _, tid := range append(released, expired...) {
+		if r, ok := t.retained.pop(tid); ok {
+			for j := range r.jobs {
+				jobs[j] = true
+			}
+		}
+	}
+	still := t.retainedJobIDs()
+	for _, j := range jobs.sorted() {
+		if !still[j] {
+			t.finished = append(t.finished, JobResult{ID: j})
+		}
+	}
+}
+
+// retainedJobIDs is _retained_job_ids (p2p/manager.py:1079-1080@3b3ffc97).
+func (t *P2PTier) retainedJobIDs() intSet {
+	out := intSet{}
+	for _, r := range t.retained.values() {
+		for j := range r.jobs {
+			out[j] = true
+		}
+	}
+	return out
+}
+
+// retainedPeer is _retained_peer (p2p/manager.py:1082-1091@3b3ffc97): whether a reaped session of
+// peer still has running transfers. The peer stays out until they stop, at most the hold cap.
+func (t *P2PTier) retainedPeer(peer string) bool {
+	for _, r := range t.retained.values() {
+		if r.peer == peer {
+			return true
+		}
+	}
+	return false
 }
 
 // scheduleReconnectBackoff is _schedule_reconnect_backoff (:880-898): 0 for a first fault, then
@@ -582,4 +689,5 @@ func (t *P2PTier) pollOnce() {
 	t.reapDeadSessions()
 	t.reapUnboundStores()
 	t.reapIdleSessions()
+	t.pollRetained()
 }

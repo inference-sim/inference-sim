@@ -48,12 +48,12 @@ type p2pSession struct {
 
 // newP2PSession is P2PSession.__init__ (session.py:121-173) with a connection: attach_connection
 // sends this side's ConnectMsg at once.
-func newP2PSession(peer, local string, data P2PData, hashSeed string, handshakeS float64, now func() float64,
+func newP2PSession(peer, local string, data P2PData, hashSeed string, handshakeS, stallS float64, now func() float64,
 	conn P2PConn) *p2pSession {
 	s := &p2pSession{peer: peer, local: local, data: data, blockLen: data.BlockLen(), hashSeed: hashSeed,
 		handshakeS: handshakeS, now: now, lastActivityAt: now()}
 	s.client = &p2pClient{peer: peer, send: s.send, now: now}
-	s.server = &p2pServer{peer: peer, data: data, send: s.send, now: now}
+	s.server = &p2pServer{peer: peer, data: data, send: s.send, now: now, stallTimeoutS: stallS}
 	if conn != nil {
 		s.attach(conn)
 	}
@@ -152,21 +152,22 @@ func (s *p2pSession) poll() sessionPoll {
 	return sessionPoll{loads: loads, stores: stores, fetchIDs: ids}
 }
 
-// close is close (session.py:374-410).
-func (s *p2pSession) close() (failedJobs []int, failedIDs []string, failedStores []int, failedServes []*ReqContext) {
+// close is close (session.py:411-450@3b3ffc97); retained is the server's (a1cfd2c1b5).
+func (s *p2pSession) close() (failedJobs []int, failedIDs []string, failedStores []int, failedServes []*ReqContext,
+	retained omap[int, intSet]) {
 	if s.pendingReg != nil {
 		s.pendingReg.Cancel()
 		s.pendingReg = nil
 	}
 	failedJobs, failedIDs = s.client.close()
-	failedStores, failedServes = s.server.close()
+	failedStores, failedServes, retained = s.server.close()
 	if s.conn != nil {
 		// A dead connection refuses the DisconnectMsg, as vLLM's suppressed send does.
 		_ = s.conn.Send(P2PMsg{Type: p2pDisconnect})
 		s.conn.Close()
 		s.conn = nil
 	}
-	return failedJobs, failedIDs, failedStores, failedServes
+	return failedJobs, failedIDs, failedStores, failedServes, retained
 }
 
 // onMessage is _on_message (session.py:416-446): a protocol violation disconnects the peer. vLLM
@@ -178,7 +179,8 @@ func (s *p2pSession) onMessage(m P2PMsg) {
 	}
 }
 
-// escalatePeerFault is _escalate_peer_fault (session.py:462-485).
+// escalatePeerFault is _escalate_peer_fault (session.py:502-528@3b3ffc97). A stalled transfer
+// would never drain, and teardown retains whatever is still running, so it does not wait (491067f445).
 func (s *p2pSession) escalatePeerFault() {
 	fault := s.server.peerFault
 	if fault == "" || s.conn == nil || !s.conn.Alive() {
@@ -188,7 +190,7 @@ func (s *p2pSession) escalatePeerFault() {
 	if !s.peerFaultSeen {
 		s.peerFaultSeen, s.peerFaultAt = true, now
 	}
-	if s.server.hasInflight() && now-s.peerFaultAt < p2pPeerFaultDrainS {
+	if s.server.hasInflight() && !s.server.transferStalled && now-s.peerFaultAt < p2pPeerFaultDrainS {
 		return
 	}
 	s.disconnect("data plane: " + fault)

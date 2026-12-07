@@ -99,6 +99,8 @@ type P2PData interface {
 	BlockLen() int64
 	Fingerprint() string
 	AddRemotePeerAsync(peer string, metadata []byte, baseAddr int64, numBlocks int, blockLen int64) P2PRegistration
+	// RemoveRemotePeer is remove_remote_peer (data/base.py:269-276@3b3ffc97): the peer's
+	// transfers still in flight are retired, not released, and leave every Poll from then on.
 	RemoveRemotePeer(peer string)
 	// WriteBlocks submits one WRITE of local blocks to the peer's blocks; ok false is None (the peer
 	// is not registered, or the submission failed).
@@ -111,6 +113,12 @@ type P2PData interface {
 	// SetDraining marks the span of drain_jobs, inside which a transfer's state check blocks until
 	// the transfer ends (the oracle's NIXL agent finishes every transfer there).
 	SetDraining(on bool)
+	// PollRetired is poll_retired (data/base.py:278-284@3b3ffc97): it releases the retired
+	// transfers that have stopped and returns their ids.
+	PollRetired() []int
+	// ForceReleaseRetired is force_release_retired (data/base.py:286-291@3b3ffc97): it releases
+	// retired transfers that have not stopped, at the hold cap.
+	ForceReleaseRetired(ids []int)
 	Close()
 }
 

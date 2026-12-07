@@ -302,11 +302,13 @@ func (r *memReg) run() {
 	r.d.remote[r.peer] = r.name
 }
 
-// memInflight is _Inflight (data/nixl.py:101-112). Its struck flag marks a transfer whose state
-// check raised; the in-memory agent never raises, so no transfer is struck.
+// memInflight is _Inflight (data/nixl.py:101-115@3b3ffc97). Its struck flag marks a transfer
+// whose state check raised; the in-memory agent never raises, so no transfer is struck. retired is
+// set once its peer is removed while it still runs; only PollRetired sees it from then on.
 type memInflight struct {
-	peer string
-	x    *memXfer
+	peer    string
+	x       *memXfer
+	retired bool
 }
 
 // memData is NixlTransport (data/nixl.py:115-665) over the network's in-memory agent: the
@@ -363,13 +365,44 @@ func (d *memData) AddRemotePeerAsync(peer string, metadata []byte, _ int64, _ in
 	return r
 }
 
-// RemoveRemotePeer is remove_remote_peer (data/nixl.py:257-267).
+// RemoveRemotePeer is remove_remote_peer (data/nixl.py:271-292@3b3ffc97): transfers still in
+// flight to the peer are retired, so a reconnected session under the same id never sees them. vLLM
+// also keeps the peer's remote handles until they end (_deferred_remote); the in-memory agent has
+// no handle to release, so that list is not kept.
 func (d *memData) RemoveRemotePeer(peer string) {
 	d.peerGen[peer]++
 	delete(d.remote, peer)
 	delete(d.strikes, peer)
 	delete(d.faults, peer)
+	for _, tid := range d.inflight.keys() {
+		if e, _ := d.inflight.get(tid); e.peer == peer && !e.retired {
+			e.retired = true
+		}
+	}
 }
+
+// PollRetired is poll_retired (data/nixl.py:543-568@3b3ffc97): a retired transfer stopped once the
+// agent reports it terminal, as for Cancel's wait mode, and its peer is not charged.
+func (d *memData) PollRetired() []int {
+	var stopped []int
+	for _, tid := range d.inflight.keys() {
+		e, _ := d.inflight.get(tid)
+		if !e.retired {
+			continue
+		}
+		if st := d.state(e.x); st != "PROC" && st != "PEND" {
+			stopped = append(stopped, tid)
+		}
+	}
+	for _, tid := range stopped {
+		e, _ := d.inflight.pop(tid)
+		d.release(e.x)
+	}
+	return stopped
+}
+
+// ForceReleaseRetired is force_release_retired (data/nixl.py:570-573@3b3ffc97).
+func (d *memData) ForceReleaseRetired(ids []int) { d.Cancel(ids, false) }
 
 // WriteBlocks is write_blocks (data/nixl.py:372-423).
 func (d *memData) WriteBlocks(peer string, local, remote []int) (int, bool) {
@@ -404,7 +437,7 @@ func (d *memData) release(x *memXfer) {
 	}
 }
 
-// Poll is poll (data/nixl.py:425-501), scoped to one peer.
+// Poll is poll (data/nixl.py:450-526@3b3ffc97), scoped to one peer; it skips retired transfers.
 func (d *memData) Poll(peer string) P2PPollResult {
 	if d.inflight.len() == 0 {
 		return P2PPollResult{PeerFault: d.faults[peer]}
@@ -415,7 +448,7 @@ func (d *memData) Poll(peer string) P2PPollResult {
 	var failures []failure
 	for _, tid := range d.inflight.keys() {
 		e, _ := d.inflight.get(tid)
-		if e.peer != peer {
+		if e.retired || e.peer != peer {
 			continue
 		}
 		switch st := d.state(e.x); st {
