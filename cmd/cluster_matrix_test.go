@@ -126,7 +126,7 @@ type matrixClass struct {
 var matrixClasses = []matrixClass{
 	{id: "block_size_multiple", re: regexp.MustCompile(`block_size \d+ on a .*a stated size must be a multiple`), step: "block",
 		why: "the stated block size is not a multiple of the attention kernel's block"},
-	{id: "capacity", re: regexp.MustCompile(`does not fit [\d.]+ GiB devices|No available memory for the cache blocks|loaded weights leave no GPU memory for the KV cache|larger than the available KV c|per-rank fixed occupancy`), step: "tp",
+	{id: "capacity", re: regexp.MustCompile(`does not fit [\d.]+ GiB devices|No available memory for the cache blocks|loaded weights leave no GPU memory for the KV cache|larger than the available KV c|per-rank fixed occupancy|not enough GPU memory for hybrid \(mamba/linear-attention\) state cache`), step: "tp",
 		why: "the model does not fit the device at this tensor-parallel size"},
 	{id: "kv_heads_not_divisible", re: regexp.MustCompile(`does not divide the \d+ KV heads of`), step: "tp",
 		why: "the tensor-parallel size does not divide the KV head count of a projection that cannot replicate a head"},
