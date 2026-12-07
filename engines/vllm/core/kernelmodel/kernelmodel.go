@@ -637,7 +637,7 @@ func (m *Model) OffloadCopies() int64 {
 
 // WorldSize is one engine's parallel world size, pp x tp x pcp (ParallelConfig.world_size): the
 // workers a KV connector runs on, which the OffloadingConnector pends every job on
-// (num_workers, vllm/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py:335@5df63a72).
+// (num_workers, vllm/distributed/kv_transfer/kv_connector/v1/offloading/state.py:234@3b3ffc97).
 func (m *Model) WorldSize() int { return m.id.rankGPUs }
 
 // UsesMLA is model_config.use_mla (vllmUsesMLA).
