@@ -273,6 +273,9 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 	if why := a.deadlineRisk(); why != "" {
 		return why
 	}
+	if why := a.transientRisk(); why != "" {
+		return why
+	}
 	// A horizon that ends the run first: the run counts the requests that complete by it, so the form
 	// answers the loop of those, the count scaled by the share of the predicted window the horizon
 	// leaves (a few rounds, as the window shrinks with the count).
@@ -992,6 +995,27 @@ func (a *reducedAnswer) timeoutRisk() string {
 	}
 	if e2e > share*float64(requestTimeoutSecs) {
 		return fmt.Sprintf("requests that approach the %d s deadline", requestTimeoutSecs)
+	}
+	return ""
+}
+
+// openLoopSteadyShare is the largest share of an open loop's arrival span that a request's time in the system may
+// take for the steady form to answer it. Past it the run ends before its batch fills: measured on the catalog
+// presets (vLLM gpt-oss-120b H100, 4 requests/s, 64 requests), time per output token is within 3 percent at a share of
+// 0.07 to 0.22 and 45 to 140 percent high at 0.5 to 2.3, and the same presets at 640 requests (share 0.02 to 0.13)
+// come within 4 percent. Throughput over the window drifts first (19 percent at 0.18), so the bound sits below it.
+const openLoopSteadyShare = 0.15
+
+// transientRisk names why an open loop's answer may be wrong because the run is too short for the steady form: its
+// requests' time in the system is a large share of the span over which they arrive (rate x E2E / requests).
+func (a *reducedAnswer) transientRisk() string {
+	w := a.w
+	if w == nil || w.open == nil || w.agentic != nil || w.requests < 1 || !(w.open.rate > 0) {
+		return ""
+	}
+	e2e := a.res.TTFTMean + (w.outMean-1)*a.res.TPOTMean + a.load.CompletionHost
+	if share := w.open.rate * e2e / float64(w.requests); share > openLoopSteadyShare {
+		return fmt.Sprintf("an open loop too short to reach its steady state (rate x E2E / requests = %.2g, above %.2g)", share, openLoopSteadyShare)
 	}
 	return ""
 }

@@ -200,6 +200,9 @@ func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) string {
 	if why := a.deadlineRisk(); why != "" {
 		return why
 	}
+	if why := a.transientRisk(); why != "" {
+		return why
+	}
 	if h := d.cs.Horizon(); h != math.MaxInt64 && float64(h)/1e6 < a.start+a.res.Duration+w.rampMean {
 		return "a horizon that ends the run before the form's predicted end"
 	}

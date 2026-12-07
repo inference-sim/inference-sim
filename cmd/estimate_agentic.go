@@ -474,6 +474,11 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 // estimateAgentic answers an agentic replay by the reduced form and writes the Result, or returns
 // why the reduced form does not answer it.
 func (s *replaySession) estimateAgentic(d deployFacts) string {
+	if s.agx.spec != nil && s.agx.spec.Load != nil {
+		// aiperf's constant-load scenario recycles sessions to hold the load, which the session model does not follow: on the
+		// catalog's agentx-constant-load-uncapped preset its time to first token was 711 s against replay's 0.47 s.
+		return "an agentic replay under constant load (sessions recycled to hold it), which the session model does not follow"
+	}
 	// A disaggregated pair holds the prompts' prefix cache on its prefill node, and its service law is the pair form's.
 	node := 0
 	if d.isPair() {
