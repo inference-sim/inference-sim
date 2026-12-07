@@ -246,8 +246,34 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 			return nil, err
 		}
 	}
+	if cfg.PPSize > 1 {
+		if err := ppAwaitsOracle(cfg.PPSize); err != nil {
+			return nil, err
+		}
+		return ppEngine{eng, pr}, nil
+	}
 	return eng, nil
 }
+
+// ppAwaitsOracle is the one refusal left of pipeline parallelism: the pool resolves, lowers and sizes
+// as SGLang's does (pp_size, its stages and the event_loop_pp scheduler, core/sched pp.go), and is
+// refused after every other check until the scheduler oracle records event_loop_pp traces for the
+// port to be compared with (X9: a loop runs once it is modelled with oracle evidence). A test that
+// drives the ported loop replaces it.
+var ppAwaitsOracle = func(pp int) error {
+	return fmt.Errorf("sglangengine: pipeline parallelism (pp_size %d, event_loop_pp) runs once the scheduler oracle records its traces (%s)", pp, sched.PPRefusal)
+}
+
+// ppEngine is a pipeline-parallel engine: its passes run through pp_size stages, each priced over its
+// own layers (Plan.Stages), so a simulator overlaps the stages of successive batches (engine.Pipelined).
+// An engine at pp_size 1 is not wrapped and prices each pass once.
+type ppEngine struct {
+	*sglang.Engine
+	pr *pricer
+}
+
+// StageTimes implements engine.Pipelined.
+func (e ppEngine) StageTimes(b engine.Batch) []engine.Duration { return e.pr.StageTimes(b) }
 
 // hostFactsOf states what the host adopts of the pool beside its plan, from the settings SGLang
 // resolved: the request bound and where it is enforced (validate_input_length runs in the
@@ -359,8 +385,6 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 		return fmt.Errorf("sglangengine: data-parallel replicas behind the DP controller (dp_size %d) are not modelled by the engine: state the pool's data parallelism as its attention groups", a.DpSize)
 	case a.AttnDpSize > 1 && (a.DisaggregationMode == "prefill" || a.DisaggregationMode == "decode"):
 		return fmt.Errorf("sglangengine: DP attention on a %s node of a disaggregated pair is not modelled by the engine", a.DisaggregationMode)
-	case a.PpSize > 1:
-		return fmt.Errorf("sglangengine: pipeline parallelism is not modelled by the engine (inference-sim/inference-sim#2358)")
 	case a.UsesMambaRadixCache && (a.EnableLinearReplayssm || a.EnableLinearReplayssmSpec):
 		return fmt.Errorf("sglangengine: the replay-SSM state ring (enable_linear_replayssm, enable_linear_replayssm_spec) is not modelled by the engine (inference-sim/inference-sim#2355)")
 	case a.UsesMambaRadixCache && a.EnableInt8MambaCheckpoint:
@@ -426,6 +450,27 @@ func (p *pricer) StepTime(b engine.Batch) engine.Duration {
 	// NoOverlap is the edge the vLLM engine measured nearly unbiased (engines/vllm/core/kernelmodel); microseconds,
 	// at least one so a pass always takes time.
 	return max(engine.Duration(p.k.StepTime(p.shape(b)).NoOverlap.Microseconds()), 1)
+}
+
+// StageTimes is the pass split by pipeline stage, in stage order (the kernel's StepEstimate.Stages):
+// each stage's NoOverlap in microseconds, at least one, the last absorbing the rounding so they sum to
+// StepTime. A kernel that states no stages gives the one StepTime.
+func (p *pricer) StageTimes(b engine.Batch) []engine.Duration {
+	e := p.k.StepTime(p.shape(b))
+	total := max(engine.Duration(e.NoOverlap.Microseconds()), 1)
+	if len(e.Stages) == 0 {
+		return []engine.Duration{total}
+	}
+	out := make([]engine.Duration, len(e.Stages))
+	var sum engine.Duration
+	for i, st := range e.Stages {
+		out[i] = max(engine.Duration(st.NoOverlap.Microseconds()), 1)
+		sum += out[i]
+	}
+	if d := total - sum; d != 0 {
+		out[len(out)-1] = max(out[len(out)-1]+d, 1)
+	}
+	return out
 }
 
 // StepClassNanos is where the pass's time goes by kernel class (core/sglang.ClassPricer), from the same shape StepTime priced.
