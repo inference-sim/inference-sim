@@ -216,7 +216,11 @@ func groupAndLayers(layers []Layer, o GroupOptions) ([]Group, [][]int, []Layer, 
 		return []Group{groupOf(work[0])}, [][]int{all}, work, nil
 	}
 	if deepseek(work) && o.DisableHybrid {
-		return nil, nil, nil, deepseekDisableHybridError(work)
+		promoted, err := promoteDeepseekLocal(work, o.BlockSize)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return []Group{groupOf(promoted[0])}, [][]int{all}, promoted, nil
 	}
 	if o.blockOuter(work) {
 		g, members, err := packedGroups(work, o.BlockSize)
@@ -272,30 +276,77 @@ func groupAndLayers(layers []Layer, o GroupOptions) ([]Group, [][]int, []Layer, 
 	return out, members, work, nil
 }
 
-// deepseekDisableHybridError is what disable_hybrid_kv_cache_manager does to DeepSeek V4's or
-// V4.1's layers at vLLM 3b3ffc97. unify_hybrid_kv_cache_specs (kv_cache_planning.py:714-736@3b3ffc97)
-// promotes the replicated attention layers with _promote_local_kv_cache_specs (:615-672@3b3ffc97):
-// each sliding-window layer takes the full-attention manager and the one full-attention block
-// size. A ring (the V4.1 compressor's circular buffer) is not local attention and keeps its
-// CircularBufferManager, so the layers still cannot share a block table and vLLM raises
-// ValueError("Failed to promote local KV cache specs to one unified type.") (:669-670@3b3ffc97):
-// vLLM does not start that deployment. Without a ring (V4) the promotion succeeds and vLLM puts
-// every layer, of several page layouts, into one full-attention group; this port does not model a
-// group of mixed layouts, so it refuses that by name.
-func deepseekDisableHybridError(layers []Layer) error {
+// promoteDeepseekLocal is what disable_hybrid_kv_cache_manager does to DeepSeek V4's or V4.1's
+// layers at vLLM 3b3ffc97: unify_hybrid_kv_cache_specs (kv_cache_planning.py:714-736@3b3ffc97)
+// promotes them with _promote_local_kv_cache_specs (:615-672@3b3ffc97). Each local-attention
+// layer (a sliding window or a sliding-window MLA) takes the full-attention manager and, when the
+// full-attention layers state exactly one block size, that block size; its window and bounded
+// replay are dropped, its page is its own spec's at the new block size. The layers then form one
+// group when they share one manager and one block size (can_share_block_table, :141-150; a
+// FullAttentionManager accepts any layouts side by side, single_type_kv_cache_manager.py:99-102):
+// DeepSeek V4's do, one full-attention group of every layer. A ring (the V4.1 compressor's
+// circular buffer) is not local attention and keeps its CircularBufferManager, so vLLM raises
+// ValueError("Failed to promote local KV cache specs to one unified type.") (:669-670@3b3ffc97)
+// and does not start that deployment.
+func promoteDeepseekLocal(layers []Layer, engine int) ([]Layer, error) {
+	local := func(l Layer) bool { return l.Spec == LayerSlidingWindow || l.Spec == LayerSlidingWindowMLA }
+	blockOf := func(l Layer) int {
+		if l.BlockSize == 0 {
+			return engine
+		}
+		return l.BlockSize
+	}
+	fullSizes := map[int]bool{}
+	hasLocal := false
 	for _, l := range layers {
-		if l.Spec == LayerCircularBuffer {
-			return errors.New("vLLM does not start DeepSeek V4.1 with disable_hybrid_kv_cache_manager: true: " +
+		switch {
+		case local(l):
+			hasLocal = true
+		case l.Spec == LayerFull || l.Spec == LayerMLA || l.Spec == LayerIndexer:
+			fullSizes[blockOf(l)] = true
+		}
+	}
+	out := slices.Clone(layers)
+	if len(fullSizes) > 0 && hasLocal {
+		fullBlock := 0
+		if len(fullSizes) == 1 {
+			for b := range fullSizes {
+				fullBlock = b
+			}
+		}
+		for i, l := range out {
+			if !local(l) {
+				continue
+			}
+			if l.Spec == LayerSlidingWindowMLA {
+				l.Spec = LayerMLA
+			} else {
+				l.Spec = LayerFull
+			}
+			l.Window, l.BoundedReplay = 0, false
+			if fullBlock != 0 {
+				l.BlockSize = fullBlock
+			}
+			out[i] = l
+		}
+	}
+	first := groupOf(out[0])
+	for _, l := range out {
+		if g := groupOf(l); g.Kind != FullAttention || g != first {
+			if slices.ContainsFunc(out, func(l Layer) bool { return l.Spec == LayerCircularBuffer }) {
+				return nil, errors.New("vLLM does not start DeepSeek V4.1 with disable_hybrid_kv_cache_manager: true: " +
+					"unify_hybrid_kv_cache_specs raises ValueError: Failed to promote local KV cache specs to one unified type. " +
+					"(the circular-buffer compressor cannot share the promoted full-attention block table; " +
+					"vllm/v1/core/kv_cache_planning.py:669-670@3b3ffc97), so there is no deployment to price; " +
+					"drop disable_hybrid_kv_cache_manager from the engine block")
+			}
+			return nil, errors.New("vLLM does not start this model with disable_hybrid_kv_cache_manager: true: " +
 				"unify_hybrid_kv_cache_specs raises ValueError: Failed to promote local KV cache specs to one unified type. " +
-				"(the circular-buffer compressor cannot share the promoted full-attention block table; " +
-				"vllm/v1/core/kv_cache_planning.py:669-670@3b3ffc97), so there is no deployment to price; " +
+				"(its layers keep more than one manager or block size; vllm/v1/core/kv_cache_planning.py:669-670@3b3ffc97); " +
 				"drop disable_hybrid_kv_cache_manager from the engine block")
 		}
 	}
-	return errors.New("kv: DeepSeek V4 with disable_hybrid_kv_cache_manager: true is not modelled: vLLM 3b3ffc97 " +
-		"promotes every sliding-window MLA layer to full attention and groups all layers, of several page layouts, " +
-		"into one full-attention KV cache group (_promote_local_kv_cache_specs, vllm/v1/core/kv_cache_planning.py:615-672@3b3ffc97), " +
-		"which this port does not build; drop disable_hybrid_kv_cache_manager from the engine block")
+	return out, nil
 }
 
 // unifyHybrid is unify_hybrid_kv_cache_specs (kv_cache_utils.py:1799-1822@5df63a72) with
