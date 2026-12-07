@@ -18,7 +18,7 @@ func TestBlockSizeTableIsInternallyConsistent(t *testing.T) {
 	// The embedded pin table is the one for the commit this build models; the recorded one is for the
 	// release the committed run logs come from.
 	t.Run("pin", func(t *testing.T) { checkTableConsistency(t, blockSizes(), false, upstream.Commit, 64) })
-	t.Run("recorded", func(t *testing.T) { checkTableConsistency(t, recordedBlockSizes(), true, upstream.OracleCommit, 16) })
+	t.Run("recorded", func(t *testing.T) { checkTableConsistency(t, recordedBlockSizes(), true, recordedRunsCommit, 16) })
 }
 
 func checkTableConsistency(t *testing.T, blockSizes blockSizeFile, wantAssumed bool, commit string, defaultBlock int) {
@@ -185,7 +185,7 @@ func TestResolveBlockSizeBothTables(t *testing.T) {
 			}
 			if c.pin.stated {
 				got, err := ResolveBlockSize(c.in)
-				checkBlockSize(t, "pin", got, err, c.pin, []string{"vllm/platforms/interface.py:796-810@0fda86a3", "vllm/config/cache.py:185@0fda86a3", "_preferred_block_size_for_backends :710-776"})
+				checkBlockSize(t, "pin", got, err, c.pin, []string{"vllm/platforms/interface.py:814-828@3b3ffc97", "vllm/config/cache.py:185@3b3ffc97", "_preferred_block_size_for_backends :728-794"})
 			}
 		})
 	}

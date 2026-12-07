@@ -47,7 +47,7 @@ const MaxBlockSizeTP = 16
 //go:embed blocksize_table.json
 var blockSizeTable []byte
 
-// blockSizeRecordedTable is the same oracle's output at v0.33.0 (upstream.OracleCommit), the release
+// blockSizeRecordedTable is the same oracle's output at v0.33.0 (recordedRunsCommit), the release
 // the committed server logs of recorded runs come from. The two commits differ in
 // CacheConfig.DEFAULT_BLOCK_SIZE, 16 there and 64 at the pin (vllm/config/cache.py:185, commit
 // 732e49d44), which update_block_size_for_backend starts the selection from; the selection code is
@@ -127,9 +127,9 @@ func mustLoadBlockSizes(raw []byte, name string) blockSizeFile {
 	return f
 }
 
-// blockSizeCite is where, in one vLLM commit, the resolution a table row records is defined. The
-// lines differ between the commits (the pin added the heterogeneous-dtype phase, and moved the
-// code), so a row's source cites the lines of the commit its table was recorded at.
+// blockSizeCite is where, in one vLLM commit, the resolution a table row records is defined. A
+// row's source cites the lines of the commit its table was recorded at, which is the pin: the
+// oracle records at the pin (upstream.OracleCommit == upstream.Commit).
 type blockSizeCite struct {
 	release string // how the commit is named in a source
 	// update is Platform.update_block_size_for_backend's phase 1, which resolves the size when none
@@ -140,20 +140,26 @@ type blockSizeCite struct {
 	mmPrefix string
 }
 
+// recordedRunsCommit is vLLM v0.33.0, the release blocksize_table_recorded.json was taken at: the
+// last whose default block size was 16, as on the releases the committed run logs and the measured
+// points BlockSizeAsRecorded restates come from (#2678). It is a comparison with those releases, not
+// the release the engine models.
+const recordedRunsCommit = "4ba787ec9959e566d3b587a796dff07673324da5"
+
 var blockSizeCites = map[string]blockSizeCite{
-	upstream.Commit: {
-		release:   "vLLM " + upstream.Tag,
-		update:    "vllm/platforms/interface.py:796-810@0fda86a3",
-		preferred: ":710-776",
-		defaultAt: "vllm/config/cache.py:185@0fda86a3",
-		mmPrefix:  "vllm/config/model.py:1047-1072@0fda86a3",
-	},
-	upstream.OracleCommit: {
+	recordedRunsCommit: {
 		release:   "vLLM v0.33.0",
 		update:    "vllm/platforms/interface.py:750-794@4ba787ec",
 		preferred: ":700-746",
 		defaultAt: "vllm/config/cache.py:71@4ba787ec",
 		mmPrefix:  "vllm/config/model.py:999-1021@4ba787ec",
+	},
+	upstream.Commit: {
+		release:   "vLLM " + upstream.Tag,
+		update:    "vllm/platforms/interface.py:814-828@3b3ffc97",
+		preferred: ":728-794",
+		defaultAt: "vllm/config/cache.py:185@3b3ffc97",
+		mmPrefix:  "vllm/config/model.py:1082-1107@3b3ffc97",
 	},
 }
 
@@ -271,7 +277,7 @@ func resolveAtCommit(t blockSizeFile, commit string, in BlockSizeInput) (BlockSi
 	return resolveBlockSizeFrom(t, in)
 }
 
-// ResolveBlockSizeAsRecorded is the table recorded at v0.33.0 (upstream.OracleCommit) looked up,
+// ResolveBlockSizeAsRecorded is the table recorded at v0.33.0 (recordedRunsCommit) looked up,
 // whatever commit the build models. A run never calls it: it is for tests that compare the oracle
 // with figures recorded from the engines it was recorded against, whose default block size was 16
 // where the pin's is 64.

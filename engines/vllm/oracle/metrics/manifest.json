@@ -1,7 +1,20 @@
 {
   "generator": "blis-vllm cmd/metricsmanifest",
-  "vllm": "0.34.0+0fda86a35419",
+  "vllm": "0.35.0+3b3ffc977c2a",
   "families": [
+    {
+      "name": "vllm:\u003ckvcr \"kvcr_unserved_blocks\"\u003e",
+      "type": "counter",
+      "labels": [
+        "scope",
+        "reason"
+      ],
+      "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:141",
+      "module": "kv_offload",
+      "class": "unavailable",
+      "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:141@3b3ffc97), named literally in vLLM because the external kvcr package does not export it; the tier requires that package, which no source installs",
+      "enabled_by": "TieringOffloadingSpec with a KVCR secondary tier"
+    },
     {
       "name": "vllm:\u003ckvcr DURATION_METRIC\u003e",
       "type": "histogram",
@@ -9,7 +22,7 @@
         "scope",
         "result"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:127",
+      "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:128",
       "module": "kv_offload",
       "class": "unavailable",
       "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:119-140@5df63a72), whose name is defined in the external kvcr package, not in vLLM; the tier requires that package, which no source installs",
@@ -21,7 +34,7 @@
       "labels": [
         "resource"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:139",
+      "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:145",
       "module": "kv_offload",
       "class": "unavailable",
       "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:119-140@5df63a72), whose name is defined in the external kvcr package, not in vLLM; the tier requires that package, which no source installs",
@@ -33,7 +46,7 @@
       "labels": [
         "operation"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:135",
+      "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:136",
       "module": "kv_offload",
       "class": "unavailable",
       "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:119-140@5df63a72), whose name is defined in the external kvcr package, not in vLLM; the tier requires that package, which no source installs",
@@ -45,7 +58,7 @@
       "labels": [
         "operation"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:131",
+      "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:132",
       "module": "kv_offload",
       "class": "unavailable",
       "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:119-140@5df63a72), whose name is defined in the external kvcr package, not in vLLM; the tier requires that package, which no source installs",
@@ -222,7 +235,7 @@
       "labels": [
         "labelnames"
       ],
-      "defined": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1152",
+      "defined": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1174",
       "module": "kv_connector",
       "class": "unavailable",
       "reason": "the HF3FS connector, which no source uses (feature matrix: connectors)",
@@ -234,7 +247,7 @@
       "labels": [
         "labelnames"
       ],
-      "defined": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1171",
+      "defined": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1193",
       "module": "kv_connector",
       "class": "unavailable",
       "reason": "the HF3FS connector, which no source uses (feature matrix: connectors)",
@@ -246,7 +259,7 @@
       "labels": [
         "labelnames"
       ],
-      "defined": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1162",
+      "defined": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1184",
       "module": "kv_connector",
       "class": "unavailable",
       "reason": "the HF3FS connector, which no source uses (feature matrix: connectors)",
@@ -258,7 +271,7 @@
       "labels": [
         "labelnames"
       ],
-      "defined": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1142",
+      "defined": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1164",
       "module": "kv_connector",
       "class": "unavailable",
       "reason": "the HF3FS connector, which no source uses (feature matrix: connectors)",
@@ -445,7 +458,7 @@
       "labels": [
         "(self._info_keys)"
       ],
-      "defined": "vllm/distributed/kv_transfer/kv_connector/v1/offloading/metrics.py:396",
+      "defined": "vllm/distributed/kv_transfer/kv_connector/v1/offloading/metrics.py:401",
       "module": "kv_connector",
       "class": "exact",
       "reason": "the offload tier's static facts (chunks, blocks a chunk, bytes, and tokens at max_model_len), set once from the spec's own sizing (vllm/v1/kv_offload/cpu/common.py:34-72@4ba787ec9959e566d3b587a796dff07673324da5), which blis-vllm computes the same way",
@@ -455,7 +468,7 @@
       "name": "vllm:kv_offload_cpu_allocation_size",
       "type": "histogram",
       "labels": [],
-      "defined": "vllm/v1/kv_offload/cpu/spec.py:81",
+      "defined": "vllm/v1/kv_offload/cpu/spec.py:104",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:459-478@5df63a72)",
@@ -465,17 +478,37 @@
       "name": "vllm:kv_offload_cpu_cache_read_usage_perc",
       "type": "gauge",
       "labels": [],
-      "defined": "vllm/v1/kv_offload/cpu/spec.py:74",
+      "defined": "vllm/v1/kv_offload/cpu/spec.py:76",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:459-478@5df63a72)",
       "enabled_by": "OffloadingConnector, CPUOffloadingSpec"
     },
     {
+      "name": "vllm:kv_offload_cpu_cache_resident_perc",
+      "type": "gauge",
+      "labels": [],
+      "defined": "vllm/v1/kv_offload/cpu/spec.py:94",
+      "module": "kv_offload",
+      "class": "unavailable",
+      "reason": "the share of the CPU pool that holds KV, added after the old pin (vLLM #71179) (vllm/v1/kv_offload/cpu/spec.py:94@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)",
+      "enabled_by": "OffloadingConnector, CPUOffloadingSpec"
+    },
+    {
+      "name": "vllm:kv_offload_cpu_cache_retained_perc",
+      "type": "gauge",
+      "labels": [],
+      "defined": "vllm/v1/kv_offload/cpu/spec.py:83",
+      "module": "kv_offload",
+      "class": "unavailable",
+      "reason": "the share of the CPU pool under a retention lease, added after the old pin (vLLM #71179) (vllm/v1/kv_offload/cpu/spec.py:83@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)",
+      "enabled_by": "OffloadingConnector, CPUOffloadingSpec"
+    },
+    {
       "name": "vllm:kv_offload_cpu_cache_usage_perc",
       "type": "gauge",
       "labels": [],
-      "defined": "vllm/v1/kv_offload/cpu/spec.py:59",
+      "defined": "vllm/v1/kv_offload/cpu/spec.py:61",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:459-478@5df63a72)",
@@ -485,10 +518,52 @@
       "name": "vllm:kv_offload_cpu_cache_write_usage_perc",
       "type": "gauge",
       "labels": [],
-      "defined": "vllm/v1/kv_offload/cpu/spec.py:67",
+      "defined": "vllm/v1/kv_offload/cpu/spec.py:69",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:459-478@5df63a72)",
+      "enabled_by": "OffloadingConnector, CPUOffloadingSpec"
+    },
+    {
+      "name": "vllm:kv_offload_cpu_chunk_evictions",
+      "type": "counter",
+      "labels": [
+        "ever_used"
+      ],
+      "defined": "vllm/v1/kv_offload/cpu/spec.py:124",
+      "module": "kv_offload",
+      "class": "unavailable",
+      "reason": "CPU chunk capacity evictions by ever_used, added after the old pin (vLLM #68178) (vllm/v1/kv_offload/cpu/spec.py:124@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)",
+      "enabled_by": "OffloadingConnector, CPUOffloadingSpec"
+    },
+    {
+      "name": "vllm:kv_offload_cpu_chunk_idle_before_evict_seconds",
+      "type": "histogram",
+      "labels": [],
+      "defined": "vllm/v1/kv_offload/cpu/spec.py:112",
+      "module": "kv_offload",
+      "class": "unavailable",
+      "reason": "CPU chunk idle time before eviction, added after the old pin (vLLM #68178) (vllm/v1/kv_offload/cpu/spec.py:112@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)",
+      "enabled_by": "OffloadingConnector, CPUOffloadingSpec"
+    },
+    {
+      "name": "vllm:kv_offload_cpu_chunk_lifetime_seconds",
+      "type": "histogram",
+      "labels": [],
+      "defined": "vllm/v1/kv_offload/cpu/spec.py:120",
+      "module": "kv_offload",
+      "class": "unavailable",
+      "reason": "CPU chunk lifetime to eviction, added after the old pin (vLLM #68178) (vllm/v1/kv_offload/cpu/spec.py:120@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)",
+      "enabled_by": "OffloadingConnector, CPUOffloadingSpec"
+    },
+    {
+      "name": "vllm:kv_offload_cpu_chunk_time_to_first_demand_seconds",
+      "type": "histogram",
+      "labels": [],
+      "defined": "vllm/v1/kv_offload/cpu/spec.py:132",
+      "module": "kv_offload",
+      "class": "unavailable",
+      "reason": "CPU chunk time to first demand, added after the old pin (vLLM #68178) (vllm/v1/kv_offload/cpu/spec.py:132@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)",
       "enabled_by": "OffloadingConnector, CPUOffloadingSpec"
     },
     {
@@ -585,7 +660,7 @@
       "name": "vllm:kv_offload_stores_skipped",
       "type": "counter",
       "labels": [],
-      "defined": "vllm/v1/kv_offload/cpu/spec.py:92",
+      "defined": "vllm/v1/kv_offload/cpu/spec.py:143",
       "module": "kv_offload",
       "class": "exact",
       "reason": "stores the CPU offload manager skipped below its reuse threshold, a decision of the manager",
@@ -597,7 +672,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:248",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:274",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
@@ -609,7 +684,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:241",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:267",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
@@ -621,7 +696,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:325",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:351",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
@@ -633,7 +708,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:307",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:333",
       "module": "kv_offload",
       "class": "derived",
       "reason": "a tier's transfer bytes, times, delays, latency estimate and job failures: they follow the transfers blis-vllm starts, given the durations and outcomes the simulator supplies",
@@ -645,7 +720,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:316",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:342",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
@@ -657,7 +732,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:197",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:223",
       "module": "kv_offload",
       "class": "derived",
       "reason": "a tier's transfer bytes, times, delays, latency estimate and job failures: they follow the transfers blis-vllm starts, given the durations and outcomes the simulator supplies",
@@ -669,7 +744,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:210",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:236",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
@@ -681,7 +756,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:204",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:230",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
@@ -693,7 +768,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:255",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:281",
       "module": "kv_offload",
       "class": "unavailable",
       "reason": "the deferred release of a failed promotion's primary-tier chunks, added after v0.33.0 (vllm/v1/kv_offload/tiering/spec.py:255@0fda86a3); engines/vllm does not yet model it (inference-sim/inference-sim#2290)",
@@ -705,7 +780,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:265",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:291",
       "module": "kv_offload",
       "class": "unavailable",
       "reason": "the deferred release of a failed promotion's primary-tier chunks, added after v0.33.0 (vllm/v1/kv_offload/tiering/spec.py:265@0fda86a3); engines/vllm does not yet model it (inference-sim/inference-sim#2290)",
@@ -717,10 +792,22 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:134",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:160",
       "module": "kv_offload",
       "class": "derived",
       "reason": "a tier's transfer bytes, times, delays, latency estimate and job failures: they follow the transfers blis-vllm starts, given the durations and outcomes the simulator supplies",
+      "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
+    },
+    {
+      "name": "vllm:kv_offload_tiering_lookup_keys_queried",
+      "type": "counter",
+      "labels": [
+        "((TIER_LABEL,))"
+      ],
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:150",
+      "module": "kv_offload",
+      "class": "unavailable",
+      "reason": "keys covered by timed tier lookups, added after the old pin (vLLM #67535) (vllm/v1/kv_offload/tiering/spec.py:150@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -729,10 +816,22 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:112",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:118",
       "module": "kv_offload",
       "class": "derived",
       "reason": "a tier's transfer bytes, times, delays, latency estimate and job failures: they follow the transfers blis-vllm starts, given the durations and outcomes the simulator supplies",
+      "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
+    },
+    {
+      "name": "vllm:kv_offload_tiering_lookup_sync_time_seconds",
+      "type": "counter",
+      "labels": [
+        "((TIER_LABEL,))"
+      ],
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:142",
+      "module": "kv_offload",
+      "class": "unavailable",
+      "reason": "blocking time in tier lookups, added after the old pin (vLLM #67535) (vllm/v1/kv_offload/tiering/spec.py:142@3b3ffc97); engines/vllm does not yet model it; the upgrade checklist decides it (inference-sim/inference-sim#2290)",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -741,7 +840,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:232",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:258",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
@@ -753,7 +852,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:223",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:249",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
@@ -763,7 +862,7 @@
       "name": "vllm:kv_offload_tiering_promotion_allocation_failures",
       "type": "counter",
       "labels": [],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:215",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:241",
       "module": "kv_offload",
       "class": "exact",
       "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
@@ -775,7 +874,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:189",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:215",
       "module": "kv_offload",
       "class": "derived",
       "reason": "a tier's transfer bytes, times, delays, latency estimate and job failures: they follow the transfers blis-vllm starts, given the durations and outcomes the simulator supplies",
@@ -787,7 +886,7 @@
       "labels": [
         "result"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:276",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:302",
       "module": "kv_offload",
       "class": "derived",
       "reason": "a tier's transfer bytes, times, delays, latency estimate and job failures: they follow the transfers blis-vllm starts, given the durations and outcomes the simulator supplies",
@@ -799,7 +898,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:156",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:182",
       "module": "kv_offload",
       "class": "derived",
       "reason": "a tier's transfer bytes, times, delays, latency estimate and job failures: they follow the transfers blis-vllm starts, given the durations and outcomes the simulator supplies",
@@ -811,7 +910,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:163",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:189",
       "module": "kv_offload",
       "class": "derived",
       "reason": "a tier's transfer bytes, times, delays, latency estimate and job failures: they follow the transfers blis-vllm starts, given the durations and outcomes the simulator supplies",
@@ -823,7 +922,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:173",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:199",
       "module": "kv_offload",
       "class": "derived",
       "reason": "a tier's transfer bytes, times, delays, latency estimate and job failures: they follow the transfers blis-vllm starts, given the durations and outcomes the simulator supplies",
@@ -835,7 +934,7 @@
       "labels": [
         "((TIER_LABEL,))"
       ],
-      "defined": "vllm/v1/kv_offload/tiering/spec.py:180",
+      "defined": "vllm/v1/kv_offload/tiering/spec.py:206",
       "module": "kv_offload",
       "class": "derived",
       "reason": "a tier's transfer bytes, times, delays, latency estimate and job failures: they follow the transfers blis-vllm starts, given the durations and outcomes the simulator supplies",
@@ -1700,9 +1799,9 @@
     }
   ],
   "counts": {
-    "total": 148,
+    "total": 157,
     "exact": 50,
     "derived": 55,
-    "unavailable": 43
+    "unavailable": 52
   }
 }

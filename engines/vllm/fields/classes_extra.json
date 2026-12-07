@@ -432,7 +432,7 @@
  "scheduling_policy": {
   "sites": [
    {
-    "at": "vllm/v1/core/sched/request_queue.py:202",
+    "at": "vllm/v1/core/sched/request_queue.py:258",
     "expr": "policy == SchedulingPolicy.PRIORITY",
     "op": "Eq",
     "values": [
@@ -441,7 +441,7 @@
     "why": "Scheduler converts the field with SchedulingPolicy(self.scheduler_config.policy) and passes it to create_request_queue as `policy`"
    },
    {
-    "at": "vllm/v1/core/sched/request_queue.py:204",
+    "at": "vllm/v1/core/sched/request_queue.py:260",
     "expr": "policy == SchedulingPolicy.FCFS",
     "op": "Eq",
     "values": [
@@ -476,7 +476,7 @@
  "stream_interval": {
   "sites": [
    {
-    "at": "vllm/v1/engine/output_processor.py:382",
+    "at": "vllm/v1/engine/output_processor.py:406",
     "expr": "self.stream_interval > 1",
     "op": "Gt",
     "values": [

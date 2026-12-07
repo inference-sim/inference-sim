@@ -2,7 +2,7 @@
   "kind": "KernelImplTable",
   "engine": {
     "kind": "vllm",
-    "version": "3b3ffc977c2a",
+    "version": "0.35.0+3b3ffc977c2a",
     "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
   },
   "primitives": [

@@ -169,9 +169,18 @@ class Source:
         return None
 
     def class_field(self, cls, leaf):
+        """The AnnAssign of field leaf in class cls, or in one of its config-package bases (at vLLM
+        3b3ffc97 KVEventsConfig inherits enable_kv_cache_events from _KVEventsToggle,
+        vllm/config/kv_events.py:65,72)."""
         for s in self.classes[cls].body:
             if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name) and s.target.id == leaf:
                 return s
+        for b in self.classes[cls].bases:
+            base = ast.unparse(b).split(".")[-1]
+            if base in self.classes and base != cls:
+                found = self.class_field(base, leaf)
+                if found is not None:
+                    return found
         return None
 
     def resolve(self, name):

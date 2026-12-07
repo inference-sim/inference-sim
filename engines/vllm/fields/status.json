@@ -1,5 +1,5 @@
 {
- "engine_version": "0.34.0+0fda86a35419",
+ "engine_version": "0.35.0+3b3ffc977c2a",
  "estimation_sources": {
   "config:attention_backend": "AD33 \u00a715, explicit attention backend",
   "config:attention_config.backend": "AD33 \u00a715, explicit attention backend",
@@ -440,6 +440,15 @@
    },
    "status": "inert_unproven"
   },
+  "config:attention_config.flashinfer_paged_backend": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "config:attention_config.flex_attn_block_m": {
    "estimation": {
     "rule": "leave_unset"
@@ -616,6 +625,15 @@
    },
    "status": "not_modelled"
   },
+  "config:attention_config.sparse_mla_shard_q_mode": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "config:attention_config.tokenspeed_mla_min_split_kv": {
    "estimation": {
     "rule": "leave_unset"
@@ -705,6 +723,33 @@
     "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
    },
    "status": "inert_unproven"
+  },
+  "config:aux_output_config.object_key_prefix": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:aux_output_config.object_store": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:aux_output_config.object_store_extra_config": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
   },
   "config:block_size": {
    "estimation": {
@@ -1424,6 +1469,15 @@
    },
    "status": "not_modelled"
   },
+  "config:data_parallel_coordinator_startup_timeout_seconds": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "config:data_parallel_external_lb": {
    "estimation": {
     "rule": "leave_unset"
@@ -1647,15 +1701,6 @@
    },
    "status": "not_modelled"
   },
-  "config:disable_cascade_attn": {
-   "estimation": {
-    "rule": "none"
-   },
-   "evidence": {
-    "issue": "inference-sim/inference-sim#2626"
-   },
-   "status": "not_modelled"
-  },
   "config:disable_chunked_mm_input": {
    "estimation": {
     "rule": "none"
@@ -1806,6 +1851,78 @@
     "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
    },
    "status": "inert_unproven"
+  },
+  "config:ec_events_config.buffer_steps": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:ec_events_config.enable_ec_cache_events": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:ec_events_config.endpoint": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:ec_events_config.hwm": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:ec_events_config.max_queue_size": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:ec_events_config.publisher": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:ec_events_config.replay_endpoint": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:ec_events_config.topic": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
   },
   "config:ec_manager_config.encoder_cache_manager_cls": {
    "estimation": {
@@ -2113,6 +2230,15 @@
    },
    "status": "not_modelled"
   },
+  "config:enable_lora_embedding_modules": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "config:enable_mamba_cache_stochastic_rounding": {
    "estimation": {
     "rule": "none"
@@ -2191,6 +2317,15 @@
    },
    "evidence": {
     "issue": "inference-sim/inference-sim#2614"
+   },
+   "status": "not_modelled"
+  },
+  "config:enable_prefill_hold": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
    },
    "status": "not_modelled"
   },
@@ -2839,6 +2974,42 @@
    },
    "status": "not_modelled"
   },
+  "config:kernel_config.amd_kernels.disabled_routes": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:kernel_config.amd_kernels.enabled": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:kernel_config.amd_kernels.indexer_max_ctx": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:kernel_config.amd_kernels.prefill_warmup": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "config:kernel_config.b12x_moe_uncompressed_scales": {
    "estimation": {
     "rule": "none"
@@ -3085,6 +3256,15 @@
    },
    "evidence": {
     "issue": "inference-sim/inference-sim#2614"
+   },
+   "status": "not_modelled"
+  },
+  "config:kv_events_config._frontend_endpoint": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
    },
    "status": "not_modelled"
   },
@@ -3444,6 +3624,15 @@
    },
    "status": "not_modelled"
   },
+  "config:lora_split_k_reduction": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "config:lora_target_modules": {
    "estimation": {
     "rule": "none"
@@ -3516,6 +3705,15 @@
    },
    "status": "not_modelled"
   },
+  "config:masked_token_ids": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "config:master_addr": {
    "estimation": {
     "rule": "none"
@@ -3569,6 +3767,15 @@
     ]
    },
    "status": "modelled"
+  },
+  "config:max_expert_lora_rank": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
   },
   "config:max_log_len": {
    "estimation": {
@@ -3865,6 +4072,15 @@
    },
    "status": "not_modelled"
   },
+  "config:mm_shm_cache_buffer_name": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "config:mm_shm_cache_max_object_size_mb": {
    "estimation": {
     "rule": "none"
@@ -3880,6 +4096,60 @@
    },
    "evidence": {
     "issue": "inference-sim/inference-sim#2615"
+   },
+   "status": "not_modelled"
+  },
+  "config:mm_tensor_refs_config.azure_allowed_uri_prefix": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:mm_tensor_refs_config.max_concurrent_reads": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:mm_tensor_refs_config.max_object_bytes": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:mm_tensor_refs_config.max_request_bytes": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:mm_tensor_refs_config.max_reserved_bytes": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:mm_tensor_refs_config.s3_allowed_uri_prefix": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
    },
    "status": "not_modelled"
   },
@@ -4262,12 +4532,39 @@
    },
    "status": "inert_unproven"
   },
+  "config:pp_microbatch_min_tokens": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "config:prefill_context_parallel_size": {
    "estimation": {
     "rule": "none"
    },
    "evidence": {
     "issue": "inference-sim/inference-sim#2624"
+   },
+   "status": "not_modelled"
+  },
+  "config:prefill_hold_max_wait": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "config:prefill_hold_ttft_weight": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
    },
    "status": "not_modelled"
   },
@@ -5130,6 +5427,15 @@
    },
    "status": "modelled"
   },
+  "config:speculative_config.draft_temperature_scale": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "config:speculative_config.draft_tensor_parallel_size": {
    "estimation": {
     "rule": "none"
@@ -5351,6 +5657,15 @@
    },
    "evidence": {
     "issue": "inference-sim/inference-sim#2290"
+   },
+   "status": "not_modelled"
+  },
+  "config:speculative_config.subfolder": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
    },
    "status": "not_modelled"
   },
@@ -5933,6 +6248,51 @@
    },
    "status": "not_modelled"
   },
+  "env:AZURE_STORAGE_ACCOUNT_KEY": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "env:AZURE_STORAGE_ACCOUNT_NAME": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "env:AZURE_STORAGE_CONNECTION_STRING": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "env:AZURE_STORAGE_ENDPOINT_SUFFIX": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "env:AZURE_STORAGE_SAS_TOKEN": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "env:CCL_ATL_TRANSPORT": {
    "estimation": {
     "rule": "none"
@@ -6106,6 +6466,15 @@
    },
    "status": "not_modelled"
   },
+  "env:FLASHINFER_CACHE_DIR": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "env:FLASHINFER_CUBINS_REPOSITORY": {
    "estimation": {
     "rule": "none"
@@ -6267,6 +6636,15 @@
    },
    "status": "proven_inert"
   },
+  "env:HF_HUB_ETAG_TIMEOUT": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "env:HF_HUB_OFFLINE": {
    "estimation": {
     "rule": "none"
@@ -6309,6 +6687,15 @@
    },
    "evidence": {
     "issue": "inference-sim/inference-sim#2611"
+   },
+   "status": "not_modelled"
+  },
+  "env:HSA_TOOLS_LIB": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
    },
    "status": "not_modelled"
   },
@@ -8350,15 +8737,6 @@
    },
    "status": "not_modelled"
   },
-  "env:VLLM_ENABLE_PREGRAD_PASSES": {
-   "estimation": {
-    "rule": "none"
-   },
-   "evidence": {
-    "issue": "inference-sim/inference-sim#2611"
-   },
-   "status": "not_modelled"
-  },
   "env:VLLM_ENABLE_RESPONSES_API_STORE": {
    "estimation": {
     "rule": "none"
@@ -8749,6 +9127,24 @@
    },
    "status": "not_modelled"
   },
+  "env:VLLM_KIMI_K3_HYBRID_EP_MOE": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "env:VLLM_KIMI_K3_LOW_LATENCY_DECODE": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "env:VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT": {
    "estimation": {
     "rule": "none"
@@ -9009,6 +9405,15 @@
    },
    "status": "not_modelled"
   },
+  "env:VLLM_MAX_MEDIA_PREPROCESSING_BYTES": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "env:VLLM_MAX_MEDIA_REQUEST_DECODE_BYTES": {
    "estimation": {
     "rule": "none"
@@ -9051,6 +9456,15 @@
    },
    "evidence": {
     "issue": "inference-sim/inference-sim#2611"
+   },
+   "status": "not_modelled"
+  },
+  "env:VLLM_MAX_STOP_TOKEN_IDS": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
    },
    "status": "not_modelled"
   },
@@ -9721,6 +10135,15 @@
    },
    "status": "not_modelled"
   },
+  "env:VLLM_RESIDUAL_SP_MIN_TOKENS": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "env:VLLM_RINGBUFFER_WARNING_INTERVAL": {
    "estimation": {
     "rule": "none"
@@ -10215,6 +10638,24 @@
    },
    "status": "not_modelled"
   },
+  "env:VLLM_SNAPSHOT_ATTACHMENT_MAX_FILE_BYTES": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "env:VLLM_SNAPSHOT_ATTACHMENT_MAX_TOTAL_BYTES": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
   "env:VLLM_SNAPSHOT_TIMEOUT_S": {
    "estimation": {
     "rule": "none"
@@ -10293,6 +10734,15 @@
    },
    "evidence": {
     "issue": "inference-sim/inference-sim#2611"
+   },
+   "status": "not_modelled"
+  },
+  "env:VLLM_TEST_HUB_CHILD": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
    },
    "status": "not_modelled"
   },
@@ -10944,6 +11394,24 @@
    },
    "evidence": {
     "issue": "inference-sim/inference-sim#2611"
+   },
+   "status": "not_modelled"
+  },
+  "env:ZE_ENABLE_PCI_ID_DEVICE_ORDER": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
+   },
+   "status": "not_modelled"
+  },
+  "env:ZE_FLAT_DEVICE_HIERARCHY": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "issue": "inference-sim/inference-sim#2889"
    },
    "status": "not_modelled"
   },
