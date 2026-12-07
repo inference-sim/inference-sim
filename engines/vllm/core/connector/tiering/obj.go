@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/kv_offload/tiering/obj/manager.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/v1/kv_offload/tiering/obj/manager.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // Also tiering/obj/config.py (ObjStoreConfig), whose connection keys reach only the transport.
 
 package tiering

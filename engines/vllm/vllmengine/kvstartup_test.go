@@ -92,7 +92,7 @@ func kvStartupEngine(t *testing.T, scenario string, pinGiB float64) engine.Engin
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	e, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: map[string]string{RootScenario: path}})
+	e, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: map[string]string{RootScenario: path}})
 	if err != nil {
 		t.Fatalf("%s: %v", scenario, err)
 	}

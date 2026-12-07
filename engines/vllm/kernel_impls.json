@@ -2,8 +2,8 @@
   "kind": "KernelImplTable",
   "engine": {
     "kind": "vllm",
-    "version": "0.34.0+0fda86a35419",
-    "commit": "0fda86a35419c9c70dbfada224c838c10fbb62ad"
+    "version": "3b3ffc977c2a",
+    "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
   },
   "primitives": [
     "attention.decode",
@@ -19,6 +19,11 @@
     {
       "primitive": "attention.decode",
       "selection": "attention backend B12X",
+      "issue": "inference-sim/inference-sim#2486"
+    },
+    {
+      "primitive": "attention.decode",
+      "selection": "attention backend CAKE",
       "issue": "inference-sim/inference-sim#2486"
     },
     {
@@ -142,6 +147,11 @@
     },
     {
       "primitive": "attention.decode",
+      "selection": "attention backend NEMOTRON_SHORTCUT_SDSA",
+      "issue": "inference-sim/inference-sim#2486"
+    },
+    {
+      "primitive": "attention.decode",
       "selection": "attention backend STEP5_DSA",
       "issue": "inference-sim/inference-sim#2486"
     },
@@ -188,6 +198,11 @@
     {
       "primitive": "attention.prefill",
       "selection": "attention backend B12X",
+      "issue": "inference-sim/inference-sim#2486"
+    },
+    {
+      "primitive": "attention.prefill",
+      "selection": "attention backend CAKE",
       "issue": "inference-sim/inference-sim#2486"
     },
     {
@@ -332,6 +347,11 @@
     },
     {
       "primitive": "attention.prefill",
+      "selection": "attention backend NEMOTRON_SHORTCUT_SDSA",
+      "issue": "inference-sim/inference-sim#2486"
+    },
+    {
+      "primitive": "attention.prefill",
       "selection": "attention backend STEP5_DSA",
       "issue": "inference-sim/inference-sim#2486"
     },
@@ -402,6 +422,11 @@
     },
     {
       "primitive": "moe.grouped_gemm",
+      "selection": "fp8 moe backend FLASHINFER_CUTEDSL_BATCHED",
+      "issue": "inference-sim/inference-sim#2394"
+    },
+    {
+      "primitive": "moe.grouped_gemm",
       "selection": "fp8 moe backend FLASHINFER_MOE_EP_CUTEDSL",
       "issue": "inference-sim/inference-sim#2394"
     },
@@ -455,17 +480,17 @@
     },
     {
       "name": "flashinfer",
-      "version": "0.7.4",
+      "version": "0.7.6.post1",
       "pinned": true,
-      "pin": "requirements/cuda.txt:13@0fda86a3",
-      "origin": "https://github.com/flashinfer-ai/flashinfer 77039051b0be921788dc2784ec41423b558878ec"
+      "pin": "requirements/cuda.txt:13@3b3ffc97",
+      "origin": "https://github.com/flashinfer-ai/flashinfer f0f9df2bc4f0f8115cc128a6ea15891b2cd152bd"
     },
     {
       "name": "vllm-csrc",
-      "version": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+      "version": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
       "pinned": true,
       "pin": "the engine release itself",
-      "origin": "https://github.com/vllm-project/vllm 0fda86a35419c9c70dbfada224c838c10fbb62ad"
+      "origin": "https://github.com/vllm-project/vllm 3b3ffc977c2acdaebfd3b02ac61ad88584266408"
     },
     {
       "name": "vllm-csrc",
@@ -476,10 +501,10 @@
     },
     {
       "name": "vllm-flash-attn",
-      "version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "pinned": true,
-      "pin": "cmake/external_projects/vllm_flash_attn.cmake:42@0fda86a3",
-      "origin": "https://github.com/vllm-project/flash-attention 1b32c5caf71f5183248bdeda0855d4669b1d8744"
+      "pin": "cmake/external_projects/vllm_flash_attn.cmake:42@3b3ffc97",
+      "origin": "https://github.com/vllm-project/flash-attention 8bfb5666d31549b235ff0889d7ae65e64cc514fc"
     }
   ],
   "implementations": [
@@ -532,8 +557,8 @@
       "code_hash": "f57b2cbd3970937a7a1878a45ddaec5cd48491bc56f026884bca2ddddc67d28e",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
@@ -585,8 +610,8 @@
       "code_hash": "53b6ece4783c24767c7222bfb01386710811ab43e8ab94c2faace6db94f11572",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
@@ -638,8 +663,8 @@
       "code_hash": "087f1719a43c96e36c2971bcf2f014830275481e262b4dbb941a26035b9845f1",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
@@ -702,8 +727,8 @@
       "code_hash": "e401397f5e0924b8a0d1d16055629c4d0f33a97582613f478569b6823bcd6cb6",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
@@ -749,14 +774,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 787a6de6d656d9736a2fe0548974c1b20af5f5ad",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "9f1dd88259898833e3c687a911e995c8197991eb1128820fc1f80ec40feac6ba",
+      "code_hash": "498911a4d008c8c3bb0b796844ab5aa846bc38d551d93b61976bf268201e0d32",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
@@ -802,14 +827,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 787a6de6d656d9736a2fe0548974c1b20af5f5ad",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "d8349e1373778f6a7d7f3c60156e7c0a13717aa704f8ec3759cbbf9609df8fd2",
+      "code_hash": "893e5bd77d9b67740c9797d68d38527ffee7ab1eca57d242998b1acea14f1f67",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
@@ -855,14 +880,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 787a6de6d656d9736a2fe0548974c1b20af5f5ad",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "4ec1188bc6a0fbedf88c82e2b122ed1a8e5b77ea01ac5325fd654aa429cc7317",
+      "code_hash": "1cd828c73f491ff02f5f7cc730c00f2cf38bce85cd9cfd760fbfd99d9ebffef2",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:3045@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:3285@3b3ffc97"
       ]
     },
     {
@@ -908,14 +933,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 787a6de6d656d9736a2fe0548974c1b20af5f5ad",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "ea84795e45efd365dd74b97b4c91a7baba31c27bfda02aeb858db1ce673a11bc",
+      "code_hash": "d4e1e004b2a88b3315376d78f47544a5020e4d19c87dd60ef08074d7444df18b",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:3045@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:3285@3b3ffc97"
       ]
     },
     {
@@ -954,14 +979,14 @@
         "flashinfer/jit/xqa.py blob 5785b334d839abd2a21c1696f0ffb9723904cf8b",
         "flashinfer/utils.py blob b1cfeba1259742d90432ed1f3dc198768326af58",
         "flashinfer/xqa.py blob 0fe67cbd351e9c3636bfdbd784f6b543900dd700",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "34595f104dedb55db7338cd1d8ca2b8055094550b52d2da0fdb8694b6cf36577",
+      "code_hash": "b7d7c39465719b564dd0da53fde7f88d1c606bdfd9fa70ee374839ceb1a6a5b2",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:2978@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:3218@3b3ffc97"
       ]
     },
     {
@@ -1014,8 +1039,8 @@
       "code_hash": "dcba1cc50f1314f583bc1f595f9c0d7e6b0e5fd16d7fdd62b90bff83c11784e3",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
@@ -1068,8 +1093,8 @@
       "code_hash": "47ea7ef7a5c212fdab955bef44b63718d74104e27b7379c948b3ca6c54c0f0d9",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
@@ -1122,8 +1147,8 @@
       "code_hash": "32450bc026f9e644f9cffc731fa4a50a96fd03668b46a5028c025ff4662cc4ec",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
@@ -1186,8 +1211,8 @@
       "code_hash": "ef140e1db3d09f4c9a02f00a30a872b6f83f186105d280d07203c7a7b72c207e",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
@@ -1235,14 +1260,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 54a01e9e21d099e397298759efa0bf92cee4f723",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "abf1b133a767816893e501b05cc0a3fd80d6d17aa813c0fcd539c765b30d9ee3",
+      "code_hash": "1458d7762be876fc016be4bb5a1b59746a71bf894c2d8a1a7e6543218d1ab4da",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
@@ -1290,14 +1315,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 54a01e9e21d099e397298759efa0bf92cee4f723",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "58b61be06e4be64a879e3a12a4e37e1597b9101141e9b83a5d06eb22b63cf478",
+      "code_hash": "4787dcb748cfb211f5ad6cfc2e4f22df865a53e21ddd1ede44ada795aed3a7a1",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
@@ -1345,14 +1370,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 54a01e9e21d099e397298759efa0bf92cee4f723",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "65291e66ec3fce8bd9a02d34cc2d76151d33365931ef45750a26aea6514c818b",
+      "code_hash": "71fd8b10f2a35657d0e2216fee5015c58251e439d2b083c26d2dc91f59566b2b",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:3045@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:3285@3b3ffc97"
       ]
     },
     {
@@ -1400,14 +1425,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 54a01e9e21d099e397298759efa0bf92cee4f723",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "9a7703a22240f6278017d65d75ed89558d34b259e0ca77c8cb4df9347a00084d",
+      "code_hash": "9fc3e8b3c35846f85033eb9224ba4a5b8794dbcb16d60200230f256eab057726",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:3045@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:3285@3b3ffc97"
       ]
     },
     {
@@ -1447,46 +1472,46 @@
         "flashinfer/utils.py blob 2d2ad6c577c5d40075943268c3cefa47133b09d2",
         "flashinfer/xqa.py blob 32aff1b7620835800d8dc4a74afe8268722d6770",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "cc4bc42d786aa2ecf5f05222406ba67e9c156462c26af36f42ba890ee83ec1c7",
+      "code_hash": "d3f6c72dedc15581984c1c897d8a694777c4575604a0745a2db9d5a5b3b33327",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:2978@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:3218@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchDecodeWithPagedKVCacheWrapper[fa2]",
       "target_arch": "sm_100a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/batch_prefill.cu blob 5e7b61014f61083fe98fc216c0c48e9d06790977",
-        "csrc/batch_prefill_customize_config.jinja blob b30c74603e1225ed09bc7a83338b2993912d2e32",
+        "csrc/batch_prefill_customize_config.jinja blob cbc17a07798813f89ca1fde3734f00be99caa688",
         "csrc/batch_prefill_jit_binding.cu blob 90efadb5ae29b07c38f7d65cd24fa5fe75227d96",
         "csrc/batch_prefill_paged.cu blob 01c4ed400b50f97a30aa37a83b23ce34d713c847",
         "csrc/batch_prefill_paged.cuh blob b2bf86658e2f0ac38376b6b92dee4f9b90cf4b26",
         "csrc/batch_prefill_paged_jit_binding.cu blob e1392547339b73c3ebea2ac53fc878b958e2b36d",
-        "csrc/batch_prefill_paged_kernel_inst.jinja blob 2ad41529f26f8848b87d85c7fa70aae144a11896",
-        "csrc/batch_prefill_ragged_kernel_inst.jinja blob dcd2ca53b92873699b527a0f2ba150d78931f7e5",
+        "csrc/batch_prefill_paged_kernel_inst.jinja blob f93d775f60f811df36e94f5f016704da87cda185",
+        "csrc/batch_prefill_ragged_kernel_inst.jinja blob ae8995db9256aca37ed91d7bda60c4c9e3da656e",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/cascade.cuh blob 01373de9b1c9c6a68166ba2249a3d1fa78ea7ebb",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
         "include/flashinfer/attention/prefill.cuh blob 76339f98fa098854bf92647873910b15bd39dddd",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/attention/state.cuh blob 3c5339f55fb38c8404dd1aa5f56eadbfeb8f2cd1",
         "include/flashinfer/attention/variant_helper.cuh blob bf97db38390b5efbc9f18996911896450de6fc74",
         "include/flashinfer/attention/variants.cuh blob c333a36e6998f72f39489c5627bef2f9a45646d4",
@@ -1496,51 +1521,51 @@
         "include/flashinfer/fp16.h blob d45d07817269660a43fbe5f9afcc236a8a1529b3",
         "include/flashinfer/frag_layout_swizzle.cuh blob 68396025d1b9de590a2643282f25274e56cf02c7",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/mma.cuh blob 75c7dc6be7a7e90e81591c902ae13ab1108c05cc",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
         "include/flashinfer/permuted_smem.cuh blob d0b4f71e181bf5ac1bd99efa47c4304383cbf7cb",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84"
       ],
-      "code_hash": "e9b43c77489618f7e0d88d0d6bb617725ceae73f81847e9150cf00c0940a1dde",
+      "code_hash": "99a639858d95804996d7862ae5e65ad4638ebada9aa144d52163f9b1b3a177c2",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchDecodeWithPagedKVCacheWrapper[fa2]",
       "target_arch": "sm_103a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/batch_prefill.cu blob 5e7b61014f61083fe98fc216c0c48e9d06790977",
-        "csrc/batch_prefill_customize_config.jinja blob b30c74603e1225ed09bc7a83338b2993912d2e32",
+        "csrc/batch_prefill_customize_config.jinja blob cbc17a07798813f89ca1fde3734f00be99caa688",
         "csrc/batch_prefill_jit_binding.cu blob 90efadb5ae29b07c38f7d65cd24fa5fe75227d96",
         "csrc/batch_prefill_paged.cu blob 01c4ed400b50f97a30aa37a83b23ce34d713c847",
         "csrc/batch_prefill_paged.cuh blob b2bf86658e2f0ac38376b6b92dee4f9b90cf4b26",
         "csrc/batch_prefill_paged_jit_binding.cu blob e1392547339b73c3ebea2ac53fc878b958e2b36d",
-        "csrc/batch_prefill_paged_kernel_inst.jinja blob 2ad41529f26f8848b87d85c7fa70aae144a11896",
-        "csrc/batch_prefill_ragged_kernel_inst.jinja blob dcd2ca53b92873699b527a0f2ba150d78931f7e5",
+        "csrc/batch_prefill_paged_kernel_inst.jinja blob f93d775f60f811df36e94f5f016704da87cda185",
+        "csrc/batch_prefill_ragged_kernel_inst.jinja blob ae8995db9256aca37ed91d7bda60c4c9e3da656e",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/cascade.cuh blob 01373de9b1c9c6a68166ba2249a3d1fa78ea7ebb",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
         "include/flashinfer/attention/prefill.cuh blob 76339f98fa098854bf92647873910b15bd39dddd",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/attention/state.cuh blob 3c5339f55fb38c8404dd1aa5f56eadbfeb8f2cd1",
         "include/flashinfer/attention/variant_helper.cuh blob bf97db38390b5efbc9f18996911896450de6fc74",
         "include/flashinfer/attention/variants.cuh blob c333a36e6998f72f39489c5627bef2f9a45646d4",
@@ -1550,51 +1575,51 @@
         "include/flashinfer/fp16.h blob d45d07817269660a43fbe5f9afcc236a8a1529b3",
         "include/flashinfer/frag_layout_swizzle.cuh blob 68396025d1b9de590a2643282f25274e56cf02c7",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/mma.cuh blob 75c7dc6be7a7e90e81591c902ae13ab1108c05cc",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
         "include/flashinfer/permuted_smem.cuh blob d0b4f71e181bf5ac1bd99efa47c4304383cbf7cb",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84"
       ],
-      "code_hash": "edb07327b6e7c32ea442eaa278cbbbcfe75931ad5ced1179ab037ea1314d3652",
+      "code_hash": "f609bb65824d2bb05ed7221c2469980043e1ab1e809fc1ee81235c324d11b0cc",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchDecodeWithPagedKVCacheWrapper[fa2]",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/batch_prefill.cu blob 5e7b61014f61083fe98fc216c0c48e9d06790977",
-        "csrc/batch_prefill_customize_config.jinja blob b30c74603e1225ed09bc7a83338b2993912d2e32",
+        "csrc/batch_prefill_customize_config.jinja blob cbc17a07798813f89ca1fde3734f00be99caa688",
         "csrc/batch_prefill_jit_binding.cu blob 90efadb5ae29b07c38f7d65cd24fa5fe75227d96",
         "csrc/batch_prefill_paged.cu blob 01c4ed400b50f97a30aa37a83b23ce34d713c847",
         "csrc/batch_prefill_paged.cuh blob b2bf86658e2f0ac38376b6b92dee4f9b90cf4b26",
         "csrc/batch_prefill_paged_jit_binding.cu blob e1392547339b73c3ebea2ac53fc878b958e2b36d",
-        "csrc/batch_prefill_paged_kernel_inst.jinja blob 2ad41529f26f8848b87d85c7fa70aae144a11896",
-        "csrc/batch_prefill_ragged_kernel_inst.jinja blob dcd2ca53b92873699b527a0f2ba150d78931f7e5",
+        "csrc/batch_prefill_paged_kernel_inst.jinja blob f93d775f60f811df36e94f5f016704da87cda185",
+        "csrc/batch_prefill_ragged_kernel_inst.jinja blob ae8995db9256aca37ed91d7bda60c4c9e3da656e",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/cascade.cuh blob 01373de9b1c9c6a68166ba2249a3d1fa78ea7ebb",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
         "include/flashinfer/attention/prefill.cuh blob 76339f98fa098854bf92647873910b15bd39dddd",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/attention/state.cuh blob 3c5339f55fb38c8404dd1aa5f56eadbfeb8f2cd1",
         "include/flashinfer/attention/variant_helper.cuh blob bf97db38390b5efbc9f18996911896450de6fc74",
         "include/flashinfer/attention/variants.cuh blob c333a36e6998f72f39489c5627bef2f9a45646d4",
@@ -1604,26 +1629,26 @@
         "include/flashinfer/fp16.h blob d45d07817269660a43fbe5f9afcc236a8a1529b3",
         "include/flashinfer/frag_layout_swizzle.cuh blob 68396025d1b9de590a2643282f25274e56cf02c7",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/mma.cuh blob 75c7dc6be7a7e90e81591c902ae13ab1108c05cc",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
         "include/flashinfer/permuted_smem.cuh blob d0b4f71e181bf5ac1bd99efa47c4304383cbf7cb",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84"
       ],
-      "code_hash": "c7b8ef8648323dc6a33d364036a970e42e8b78db349661ca7f823c62317a082e",
+      "code_hash": "5e1fc093e7e14881b0ae5aef9f56b6bd0f16bc78132a34f751a1bca47febc4b8",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchDecodeWithPagedKVCacheWrapper[fa3]",
       "target_arch": "sm_90a",
       "hash_basis": "source",
@@ -1638,16 +1663,16 @@
         "csrc/batch_prefill_sm90_customize_config.jinja blob 640637c7dfaf40f4ee6867ee3633acc7778515ae",
         "csrc/batch_prefill_sm90_jit_binding.cu blob 259a1e22d9477f571103a1ef529f410b1f57b1a5",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/hopper/attention_updater.cuh blob 4085032bdf1d5b22cc447a14d6c08b9b049d4062",
-        "include/flashinfer/attention/hopper/epilogue.cuh blob 18bf3de6382db0c5dec387cdae21f981a48acf2b",
+        "include/flashinfer/attention/hopper/epilogue.cuh blob 5a83593d5b7d5191036d3c9fe2ce0222343e7bdc",
         "include/flashinfer/attention/hopper/kernel_traits.cuh blob abf164f61d297bb3bc68dc34e65f3c00c5bc7e07",
         "include/flashinfer/attention/hopper/mainloop.cuh blob e5bf4ffb9f3aab8984c7daa3c453dd6653890830",
         "include/flashinfer/attention/hopper/mainloop_mma.cuh blob 46fec3b48a7a6378dc42abfb3c3f496ff31ffdfd",
@@ -1665,29 +1690,29 @@
         "include/flashinfer/attention/hopper/variant_helper.cuh blob 22fda01f4a07924ff1d83db7c6a7372381a1dac7",
         "include/flashinfer/attention/hopper/variants.cuh blob ca5deda07aa4450d5a22f5c0d9e71f37fccb296c",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/cutlass_utils.cuh blob 73edc621d1e5a68efe269f46d5bc88d1a1f39f77",
         "include/flashinfer/exception.h blob aaaa2b5b3e51d6274cb97087c346d69ffa6a8683",
         "include/flashinfer/fastdiv.cuh blob 4a3984ef65bb2c3fef79217149923382605bb73c",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84"
       ],
-      "code_hash": "b4fabbb992c040cba452b8fe937a3c004d98dd66248ae68adfcf15888eb6fa37",
+      "code_hash": "b21eeace123f7de46f3d87bd5f30241f85f414eab05d53e9fa76141173c7ed2f",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchDecodeWithPagedKVCacheWrapper[trtllm-gen]",
       "target_arch": "sm_100a",
       "hash_basis": "binary",
@@ -1696,21 +1721,21 @@
         "TRTLLM_GEN_FMHA checksums.txt sha256:f53552f4c10c58b222162cd56f62eda24ae967aed88a955ea6b07be7416cbddc",
         "csrc/fmhaReduction.cu blob 01a3878f4fe1185b38bb92ddcc9f571acbf5be16",
         "csrc/nv_internal/tensorrt_llm/common/sageQuant.cu blob d874293272c3436fde0b4633a2d9b79881e7e465",
-        "csrc/trtllm_fmha_kernel_launcher.cu blob 75ca505a4946e1aa3d75009df6d8e29d8ce8548f",
+        "csrc/trtllm_fmha_kernel_launcher.cu blob 2f693691fdf5abf9efdbb0e205f6eb1d58a02c36",
         "csrc/trtllm_sage_quant.cu blob 7a5dea42dd81c1266062f5fcfba56528928914bc",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/artifacts.py blob e44fa8eed503575535d0bd8ff950a07abfe4b068",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/artifacts.py blob e5308a1c018a210956d9e3e78f2cd3a82f73d7d2",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
-        "include/flashinfer/cubin_loader.h blob 86c0457fbaabddff8738e6499287f21c88a36e3d",
+        "include/flashinfer/cubin_loader.h blob 37d286c63d7dec8247f4a1ffe58f81f982a1c896",
         "include/flashinfer/exception.h blob aaaa2b5b3e51d6274cb97087c346d69ffa6a8683",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/trtllm/common.h blob 6392e618da5122f03275b38d49a606c692a391d9",
         "include/flashinfer/trtllm/common/cudaBf16Fallbacks.cuh blob 993038aa7fbd74a8f40645caec68775163f20e7e",
         "include/flashinfer/trtllm/common/cudaBf16Wrapper.h blob fb2a89af5cd609bc1231ec28bf9f567d6c1e4b7a",
@@ -1720,29 +1745,29 @@
         "include/flashinfer/trtllm/common/sageQuant.h blob 756b7c8d71116e7ce0969b9f6412e9fe063cad04",
         "include/flashinfer/trtllm/fmha/decoder_impl_common.h blob 95a0be9c4fcab5a1de03b10e99e19730c8c7645d",
         "include/flashinfer/trtllm/fmha/decoder_params.h blob 3d9cc7fc29beb94c7537dbeb0af6bdc3f78fe4ba",
-        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob d585b16883bba2376a71eb06407e143c2aeb39c2",
+        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob ef212d082c0e2cd742f7b18b42c1cd0b8e8a99e9",
         "include/flashinfer/trtllm/fmha/fmhaReduction.h blob 5ff7dfb755915632c526e383359a5f2324253b45",
         "include/flashinfer/trtllm/fmha/fmhaRunner.cuh blob 87518399ef2a176ae47d6ca2f1c5c67ff93f1a26",
         "include/flashinfer/trtllm/fmha/fmhaRunnerParams.h blob 6bc2e63f3da6aab456f8c0691bc57e75ad134344",
         "include/flashinfer/trtllm/fmha/kernelParams.h blob 0e2dd73202fc9a79dd692d1cd9705149fe682ab4",
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob 78d8da7a504c79e693fd4fc9bd2aa5562f20fcfe",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "4270a8c45103b375ea2c1cea0396030f5412e18c972ed4bdda06099d6133d4e1",
+      "code_hash": "7a0d295f5f6577a9941544ffb64f11f22b9ed4286a7a51a01b0149d7fd86963f",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchDecodeWithPagedKVCacheWrapper[trtllm-gen]",
       "target_arch": "sm_103a",
       "hash_basis": "binary",
@@ -1751,21 +1776,21 @@
         "TRTLLM_GEN_FMHA checksums.txt sha256:f53552f4c10c58b222162cd56f62eda24ae967aed88a955ea6b07be7416cbddc",
         "csrc/fmhaReduction.cu blob 01a3878f4fe1185b38bb92ddcc9f571acbf5be16",
         "csrc/nv_internal/tensorrt_llm/common/sageQuant.cu blob d874293272c3436fde0b4633a2d9b79881e7e465",
-        "csrc/trtllm_fmha_kernel_launcher.cu blob 75ca505a4946e1aa3d75009df6d8e29d8ce8548f",
+        "csrc/trtllm_fmha_kernel_launcher.cu blob 2f693691fdf5abf9efdbb0e205f6eb1d58a02c36",
         "csrc/trtllm_sage_quant.cu blob 7a5dea42dd81c1266062f5fcfba56528928914bc",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/artifacts.py blob e44fa8eed503575535d0bd8ff950a07abfe4b068",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/artifacts.py blob e5308a1c018a210956d9e3e78f2cd3a82f73d7d2",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
-        "include/flashinfer/cubin_loader.h blob 86c0457fbaabddff8738e6499287f21c88a36e3d",
+        "include/flashinfer/cubin_loader.h blob 37d286c63d7dec8247f4a1ffe58f81f982a1c896",
         "include/flashinfer/exception.h blob aaaa2b5b3e51d6274cb97087c346d69ffa6a8683",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/trtllm/common.h blob 6392e618da5122f03275b38d49a606c692a391d9",
         "include/flashinfer/trtllm/common/cudaBf16Fallbacks.cuh blob 993038aa7fbd74a8f40645caec68775163f20e7e",
         "include/flashinfer/trtllm/common/cudaBf16Wrapper.h blob fb2a89af5cd609bc1231ec28bf9f567d6c1e4b7a",
@@ -1775,29 +1800,29 @@
         "include/flashinfer/trtllm/common/sageQuant.h blob 756b7c8d71116e7ce0969b9f6412e9fe063cad04",
         "include/flashinfer/trtllm/fmha/decoder_impl_common.h blob 95a0be9c4fcab5a1de03b10e99e19730c8c7645d",
         "include/flashinfer/trtllm/fmha/decoder_params.h blob 3d9cc7fc29beb94c7537dbeb0af6bdc3f78fe4ba",
-        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob d585b16883bba2376a71eb06407e143c2aeb39c2",
+        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob ef212d082c0e2cd742f7b18b42c1cd0b8e8a99e9",
         "include/flashinfer/trtllm/fmha/fmhaReduction.h blob 5ff7dfb755915632c526e383359a5f2324253b45",
         "include/flashinfer/trtllm/fmha/fmhaRunner.cuh blob 87518399ef2a176ae47d6ca2f1c5c67ff93f1a26",
         "include/flashinfer/trtllm/fmha/fmhaRunnerParams.h blob 6bc2e63f3da6aab456f8c0691bc57e75ad134344",
         "include/flashinfer/trtllm/fmha/kernelParams.h blob 0e2dd73202fc9a79dd692d1cd9705149fe682ab4",
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob 78d8da7a504c79e693fd4fc9bd2aa5562f20fcfe",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "4797d00fa9bc20b239b9140c4bf1cd6663c294b66f4486f0ea7cf7fd638ba985",
+      "code_hash": "76747624f2388f4519eb60fa88b1d274bd83c4a39c8cb953b8ebf2f4706db13c",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:1629@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:1769@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "trtllm_batch_decode_with_kv_cache",
       "target_arch": "sm_100a",
       "hash_basis": "binary",
@@ -1806,21 +1831,21 @@
         "TRTLLM_GEN_FMHA checksums.txt sha256:f53552f4c10c58b222162cd56f62eda24ae967aed88a955ea6b07be7416cbddc",
         "csrc/fmhaReduction.cu blob 01a3878f4fe1185b38bb92ddcc9f571acbf5be16",
         "csrc/nv_internal/tensorrt_llm/common/sageQuant.cu blob d874293272c3436fde0b4633a2d9b79881e7e465",
-        "csrc/trtllm_fmha_kernel_launcher.cu blob 75ca505a4946e1aa3d75009df6d8e29d8ce8548f",
+        "csrc/trtllm_fmha_kernel_launcher.cu blob 2f693691fdf5abf9efdbb0e205f6eb1d58a02c36",
         "csrc/trtllm_sage_quant.cu blob 7a5dea42dd81c1266062f5fcfba56528928914bc",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/artifacts.py blob e44fa8eed503575535d0bd8ff950a07abfe4b068",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/artifacts.py blob e5308a1c018a210956d9e3e78f2cd3a82f73d7d2",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
-        "include/flashinfer/cubin_loader.h blob 86c0457fbaabddff8738e6499287f21c88a36e3d",
+        "include/flashinfer/cubin_loader.h blob 37d286c63d7dec8247f4a1ffe58f81f982a1c896",
         "include/flashinfer/exception.h blob aaaa2b5b3e51d6274cb97087c346d69ffa6a8683",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/trtllm/common.h blob 6392e618da5122f03275b38d49a606c692a391d9",
         "include/flashinfer/trtllm/common/cudaBf16Fallbacks.cuh blob 993038aa7fbd74a8f40645caec68775163f20e7e",
         "include/flashinfer/trtllm/common/cudaBf16Wrapper.h blob fb2a89af5cd609bc1231ec28bf9f567d6c1e4b7a",
@@ -1830,29 +1855,29 @@
         "include/flashinfer/trtllm/common/sageQuant.h blob 756b7c8d71116e7ce0969b9f6412e9fe063cad04",
         "include/flashinfer/trtllm/fmha/decoder_impl_common.h blob 95a0be9c4fcab5a1de03b10e99e19730c8c7645d",
         "include/flashinfer/trtllm/fmha/decoder_params.h blob 3d9cc7fc29beb94c7537dbeb0af6bdc3f78fe4ba",
-        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob d585b16883bba2376a71eb06407e143c2aeb39c2",
+        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob ef212d082c0e2cd742f7b18b42c1cd0b8e8a99e9",
         "include/flashinfer/trtllm/fmha/fmhaReduction.h blob 5ff7dfb755915632c526e383359a5f2324253b45",
         "include/flashinfer/trtllm/fmha/fmhaRunner.cuh blob 87518399ef2a176ae47d6ca2f1c5c67ff93f1a26",
         "include/flashinfer/trtllm/fmha/fmhaRunnerParams.h blob 6bc2e63f3da6aab456f8c0691bc57e75ad134344",
         "include/flashinfer/trtllm/fmha/kernelParams.h blob 0e2dd73202fc9a79dd692d1cd9705149fe682ab4",
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob 78d8da7a504c79e693fd4fc9bd2aa5562f20fcfe",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "f4b713f1875c3ba27c18c3572d2244cb0a73dfa976f8613bf1862a70c65ad250",
+      "code_hash": "43e06f0d0045bb5894ca1344fce3ea2ffe2626407520ca67eab9ba022a4829fb",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:3045@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:3285@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "trtllm_batch_decode_with_kv_cache",
       "target_arch": "sm_103a",
       "hash_basis": "binary",
@@ -1861,21 +1886,21 @@
         "TRTLLM_GEN_FMHA checksums.txt sha256:f53552f4c10c58b222162cd56f62eda24ae967aed88a955ea6b07be7416cbddc",
         "csrc/fmhaReduction.cu blob 01a3878f4fe1185b38bb92ddcc9f571acbf5be16",
         "csrc/nv_internal/tensorrt_llm/common/sageQuant.cu blob d874293272c3436fde0b4633a2d9b79881e7e465",
-        "csrc/trtllm_fmha_kernel_launcher.cu blob 75ca505a4946e1aa3d75009df6d8e29d8ce8548f",
+        "csrc/trtllm_fmha_kernel_launcher.cu blob 2f693691fdf5abf9efdbb0e205f6eb1d58a02c36",
         "csrc/trtllm_sage_quant.cu blob 7a5dea42dd81c1266062f5fcfba56528928914bc",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/artifacts.py blob e44fa8eed503575535d0bd8ff950a07abfe4b068",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/artifacts.py blob e5308a1c018a210956d9e3e78f2cd3a82f73d7d2",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
-        "include/flashinfer/cubin_loader.h blob 86c0457fbaabddff8738e6499287f21c88a36e3d",
+        "include/flashinfer/cubin_loader.h blob 37d286c63d7dec8247f4a1ffe58f81f982a1c896",
         "include/flashinfer/exception.h blob aaaa2b5b3e51d6274cb97087c346d69ffa6a8683",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/trtllm/common.h blob 6392e618da5122f03275b38d49a606c692a391d9",
         "include/flashinfer/trtllm/common/cudaBf16Fallbacks.cuh blob 993038aa7fbd74a8f40645caec68775163f20e7e",
         "include/flashinfer/trtllm/common/cudaBf16Wrapper.h blob fb2a89af5cd609bc1231ec28bf9f567d6c1e4b7a",
@@ -1885,29 +1910,29 @@
         "include/flashinfer/trtllm/common/sageQuant.h blob 756b7c8d71116e7ce0969b9f6412e9fe063cad04",
         "include/flashinfer/trtllm/fmha/decoder_impl_common.h blob 95a0be9c4fcab5a1de03b10e99e19730c8c7645d",
         "include/flashinfer/trtllm/fmha/decoder_params.h blob 3d9cc7fc29beb94c7537dbeb0af6bdc3f78fe4ba",
-        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob d585b16883bba2376a71eb06407e143c2aeb39c2",
+        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob ef212d082c0e2cd742f7b18b42c1cd0b8e8a99e9",
         "include/flashinfer/trtllm/fmha/fmhaReduction.h blob 5ff7dfb755915632c526e383359a5f2324253b45",
         "include/flashinfer/trtllm/fmha/fmhaRunner.cuh blob 87518399ef2a176ae47d6ca2f1c5c67ff93f1a26",
         "include/flashinfer/trtllm/fmha/fmhaRunnerParams.h blob 6bc2e63f3da6aab456f8c0691bc57e75ad134344",
         "include/flashinfer/trtllm/fmha/kernelParams.h blob 0e2dd73202fc9a79dd692d1cd9705149fe682ab4",
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob 78d8da7a504c79e693fd4fc9bd2aa5562f20fcfe",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "f1eb69ec9144967a76bae4ef0f52547236a433a586d2d1893dfa483bfa73d9ef",
+      "code_hash": "8de695aa38fd8b6b3c656524d5dc548c84fb05170a803e5c54403288d8916acf",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:3045@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:3285@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "xqa_batch_decode_with_kv_cache",
       "target_arch": "sm_90a",
       "hash_basis": "source",
@@ -1921,33 +1946,33 @@
         "csrc/xqa/gmma_impl.cuh blob 6c47fa0bf9521399b0bff75feeb345815df66b71",
         "csrc/xqa/hostUtils.h blob 1d56fe4f05347748a9f2113dca753cfc537b6059",
         "csrc/xqa/ldgsts.cuh blob 86ac6b7f7bee7041ce68945191a7ea5361c26d3f",
-        "csrc/xqa/mha.cu blob 3996dd71a94927f9873f9ee129b37dfb7b6caf02",
+        "csrc/xqa/mha.cu blob 4ec7ba5033abffc4e61a913eb832da8d1885de11",
         "csrc/xqa/mha.h blob d0a4446713d9d86dfe6f49033b467db951d739d0",
         "csrc/xqa/mhaUtils.cuh blob a4eb3125551441064bd09f0c50e3763f81ae35d7",
         "csrc/xqa/mha_components.cuh blob 4e84685f0cc49eb3a2a35b42e8f04722aec1651a",
         "csrc/xqa/mha_sm90.cu blob 4a70ba8805fab3a4107a2324f4d690343123c635",
-        "csrc/xqa/mha_stdheaders.cuh blob 353a8bbd9c5d48d75692c8d2c8591b284955982a",
+        "csrc/xqa/mha_stdheaders.cuh blob 6cc051ebe3b3dde317fedf41f34cf34e64d7483e",
         "csrc/xqa/mma.cuh blob c8e425f213541bc4d6f8212d51d9465d3e5deed6",
         "csrc/xqa/platform.h blob 797d4234abc3d45d69a6e882ecf87888f22702fe",
         "csrc/xqa/specDec.h blob 22e1e9c56671fc8f77974725bbf53684f7fe6099",
-        "csrc/xqa/tensorMap.h blob aae90c54662196b9b64323d99ba12394961756e3",
+        "csrc/xqa/tensorMap.h blob cc56f5a5c7356de2a863f96edcad84bc88d1431e",
         "csrc/xqa/tma.h blob d0137ffefc0e6c03e73fb44bbbfc9fbbf429afb6",
-        "csrc/xqa/utils.cuh blob 985a270ef091744f732c8a7577ad5c528533eb43",
-        "csrc/xqa/utils.h blob 45e18d3a2b8ed9a9d7e98230dc0baabdd69a0843",
+        "csrc/xqa/utils.cuh blob 64f0ef98a24d510e76304d2b02d53227a85ac9a5",
+        "csrc/xqa/utils.h blob 2aba2039768085906c1d0458633aa6300f068c20",
         "csrc/xqa/xqa_wrapper.cu blob 48e017a98b788124d55c7771329d6c3d6b833b86",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/xqa.py blob 1b7222d60bb743002bb21cfe11fc4cbb672019e0",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
-        "flashinfer/xqa.py blob 69e6114f55d918cc8725bb0ab868f5f42a6c37be",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/xqa.py blob 47186ec9f027e27ece4d751db5190f15c3ff491b",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
+        "flashinfer/xqa.py blob cff19d1331472faa7f828aff9c2dce62e3abd61a",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "79943bfd6512b45ff9c3e8df85c8f15d002bb7df897587fcfd191bfad6e90654",
+      "code_hash": "1e2beafe35fcb3cc6f3cd0b5b1fc355a9d709d14e171ea8ed20700bf5ff1f641",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:2978@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:3218@3b3ffc97"
       ]
     },
     {
@@ -1998,15 +2023,15 @@
         "include/flashinfer/profiler.cuh blob 7a4be6ee4160044bd5975d0f3df3d351233bc70f",
         "include/flashinfer/utils.cuh blob 787a6de6d656d9736a2fe0548974c1b20af5f5ad",
         "include/flashinfer/vec_dtypes.cuh blob 25c3b6fc60d4db8174006a869d1b83fe4a65b930",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8",
-        "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py blob bbf845f26843e37fd43949a101c94e0b2a7a6953"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7",
+        "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py blob 8156ef56a217d484b90f9759aa076a66cfce051b"
       ],
-      "code_hash": "3614362871eedc19b93426c9cce0d52820cf2815a0dc0ffec3beef6ee6713494",
+      "code_hash": "27b36de3179cad14b033716c54f815a1659687b964247e01a09b9a758c8c0702",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:142@0fda86a3",
-        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:191@0fda86a3",
-        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:283@0fda86a3"
+        "vllm/platforms/cuda.py:142@3b3ffc97",
+        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:201@3b3ffc97",
+        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:297@3b3ffc97"
       ]
     },
     {
@@ -2057,22 +2082,22 @@
         "include/flashinfer/profiler.cuh blob 7a4be6ee4160044bd5975d0f3df3d351233bc70f",
         "include/flashinfer/utils.cuh blob 54a01e9e21d099e397298759efa0bf92cee4f723",
         "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8",
-        "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py blob bbf845f26843e37fd43949a101c94e0b2a7a6953"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7",
+        "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py blob 8156ef56a217d484b90f9759aa076a66cfce051b"
       ],
-      "code_hash": "fc2bef0af0d223704a0529db9dbec114b039a41e0ed3c4fdc8d5a01754b3a9d1",
+      "code_hash": "9d4903e98a79bb82f91f32bce8ec70e1a03bb59b67f087f4c4fa19200d38ecd9",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:142@0fda86a3",
-        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:191@0fda86a3",
-        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:283@0fda86a3"
+        "vllm/platforms/cuda.py:142@3b3ffc97",
+        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:201@3b3ffc97",
+        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:297@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASHINFER_MLA_SPARSE_SM90",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchMLAPagedAttentionWrapper[fa3]",
       "target_arch": "sm_90a",
       "hash_basis": "source",
@@ -2083,22 +2108,22 @@
         "csrc/batch_mla_sm90_plan.cu blob 4c819818e9bfbfd25185534bd5a3b3b0c435d130",
         "csrc/batch_mla_sm90_run.cu blob 7a5cd4f2ec80b575f7b9a8ab2169ab938f0d7006",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
         "flashinfer/mla.py absent",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/cascade.cuh blob 01373de9b1c9c6a68166ba2249a3d1fa78ea7ebb",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/hopper.cuh blob 07cdd26d87de2e0905a3b8de530ac31d18709a28",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
-        "include/flashinfer/attention/mla.cuh blob d40d1f6e196030326c8bab89f52e8ac89d6c0037",
+        "include/flashinfer/attention/mla.cuh blob 17519b589d5ee741ca653c404e0f2eb4366d6858",
         "include/flashinfer/attention/mla_hopper.cuh blob b521f786e415b22ba8cd0de6e2aee9eeb9b4f0b9",
         "include/flashinfer/attention/mla_params.cuh blob 4cc30e454b0c55cfbd690d99ac3a5887449ecf3c",
         "include/flashinfer/attention/prefill.cuh blob 76339f98fa098854bf92647873910b15bd39dddd",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/attention/state.cuh blob 3c5339f55fb38c8404dd1aa5f56eadbfeb8f2cd1",
         "include/flashinfer/attention/variant_helper.cuh blob bf97db38390b5efbc9f18996911896450de6fc74",
         "include/flashinfer/attention/variants.cuh blob c333a36e6998f72f39489c5627bef2f9a45646d4",
@@ -2108,249 +2133,258 @@
         "include/flashinfer/fp16.h blob d45d07817269660a43fbe5f9afcc236a8a1529b3",
         "include/flashinfer/frag_layout_swizzle.cuh blob 68396025d1b9de590a2643282f25274e56cf02c7",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/mma.cuh blob 75c7dc6be7a7e90e81591c902ae13ab1108c05cc",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
         "include/flashinfer/permuted_smem.cuh blob d0b4f71e181bf5ac1bd99efa47c4304383cbf7cb",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
         "include/flashinfer/profiler.cuh blob 7a4be6ee4160044bd5975d0f3df3d351233bc70f",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8",
-        "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py blob bbf845f26843e37fd43949a101c94e0b2a7a6953"
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84",
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7",
+        "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py blob 8156ef56a217d484b90f9759aa076a66cfce051b"
       ],
-      "code_hash": "a504c1db15b2833828e351340653762df80de846664326a65a1f5d7b6729aaa0",
+      "code_hash": "69595a41c4ffe7799fdcd244f174a4ce718ea57714d3cc21ede76da340afebdf",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:142@0fda86a3",
-        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:191@0fda86a3",
-        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:283@0fda86a3"
+        "vllm/platforms/cuda.py:142@3b3ffc97",
+        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:201@3b3ffc97",
+        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:297@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "_vllm_fa2_C.varlen_fwd",
       "target_arch": "sm_100a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/cutlass commit 62750a2b75c802660e4894434dc55e839f322277",
         "csrc/flash_attn tree 09da1611500f34fc05b6010f606c959d65332eb0",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "2092d898f0a78a8b054bc92a80a7c8c6ea43d5f5a0b31e8f26351b5e9c08a195",
+      "code_hash": "5276517b07b02cb4d690d8b940cc9d424e5ae7c4a20d73ef4e6d607de5243e95",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "_vllm_fa2_C.varlen_fwd",
       "target_arch": "sm_103a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/cutlass commit 62750a2b75c802660e4894434dc55e839f322277",
         "csrc/flash_attn tree 09da1611500f34fc05b6010f606c959d65332eb0",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "4d88b0fdb8bf880dc12dc5b44aa91bc57a3286d53113ca908575f4c83262f8e6",
+      "code_hash": "0b37abc7cff3f76954c78be41887535a561284487dbe99871b169606cde8a8df",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "_vllm_fa2_C.varlen_fwd",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/cutlass commit 62750a2b75c802660e4894434dc55e839f322277",
         "csrc/flash_attn tree 09da1611500f34fc05b6010f606c959d65332eb0",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "5d574a3df7dbe7f7ff77aff6ecacc0eb4ce206d99b366efadc6c8acf1b8da483",
+      "code_hash": "3983edd76d65e96459ac5b88c83fa5a4339d85ec1508d31fe0f02cb9480fee50",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "_vllm_fa3_C.fwd",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/cutlass commit 62750a2b75c802660e4894434dc55e839f322277",
         "hopper tree d808080acafc12279d47757521afb8cb221ab4df",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "b0126d37c032c9d771b89688c153ca1a41168125223ec0ab2b93069405a5fd44",
+      "code_hash": "73f033f6d6f7c384df75ea49d5fe93d824d8d44b8a0668d9b3309e144e661109",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "cute.flash_attn_varlen_func",
       "target_arch": "sm_100a",
       "hash_basis": "source",
       "hash_inputs": [
-        "flash_attn/cute tree 39fd8449c13f4451faebd6e67f080f26eccac97a",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/v1/attention/backends/flash_attn.py blob 16eb747badbcaf3d87f4729b6f475a0dcc6261a6",
+        "flash_attn/cute tree ae39f70a93e133f9813ac83d0d7313d9617197b6",
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/v1/attention/backends/flash_attn.py blob 3c9a7002c9b04c31c62b34c95febbf78e07cad31",
+        "vllm:vllm/v1/attention/ops/__init__.py blob e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
         "vllm:vllm/v1/attention/ops/cp_common.py blob ab51c1a3b0b3406ba2a566408e41e7a6014a2aa2",
-        "vllm:vllm/v1/attention/ops/dcp.py blob 9ce97554dc73904ed5ddc649928ba769f02870a8",
-        "vllm:vllm/v1/attention/ops/merge_attn_states.py blob b16786a13b47ac6c6a684b69c846b3e6bddba69b",
+        "vllm:vllm/v1/attention/ops/dcp.py blob 7732884e3b72ec74e7377731c9c1715461265ddf",
+        "vllm:vllm/v1/attention/ops/dcp_direct_a2a_cutedsl.py blob 917ed974ea4aa3d4c51e52f7bd8f0ac9c0b4fe45",
+        "vllm:vllm/v1/attention/ops/merge_attn_states.py blob b3f748e58edcad15330a1582740d67d2e48d5e36",
         "vllm:vllm/v1/attention/ops/triton_merge_attn_states.py blob e0d62c4a3798de8336d3aa01962a3b7e8e850d3d",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "5504e9178359b4ca5115cec7020f003ae330e89dc48d9fee6a7e02d91f7bc498",
+      "code_hash": "f2c73ba7fc0a146aa6329f1167309f666f5458e145c77d6ac2e53ae98e418c7f",
       "toolkit": "nvidia-cutlass-dsl==4.8.0",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "cute.flash_attn_varlen_func",
       "target_arch": "sm_103a",
       "hash_basis": "source",
       "hash_inputs": [
-        "flash_attn/cute tree 39fd8449c13f4451faebd6e67f080f26eccac97a",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/v1/attention/backends/flash_attn.py blob 16eb747badbcaf3d87f4729b6f475a0dcc6261a6",
+        "flash_attn/cute tree ae39f70a93e133f9813ac83d0d7313d9617197b6",
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/v1/attention/backends/flash_attn.py blob 3c9a7002c9b04c31c62b34c95febbf78e07cad31",
+        "vllm:vllm/v1/attention/ops/__init__.py blob e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
         "vllm:vllm/v1/attention/ops/cp_common.py blob ab51c1a3b0b3406ba2a566408e41e7a6014a2aa2",
-        "vllm:vllm/v1/attention/ops/dcp.py blob 9ce97554dc73904ed5ddc649928ba769f02870a8",
-        "vllm:vllm/v1/attention/ops/merge_attn_states.py blob b16786a13b47ac6c6a684b69c846b3e6bddba69b",
+        "vllm:vllm/v1/attention/ops/dcp.py blob 7732884e3b72ec74e7377731c9c1715461265ddf",
+        "vllm:vllm/v1/attention/ops/dcp_direct_a2a_cutedsl.py blob 917ed974ea4aa3d4c51e52f7bd8f0ac9c0b4fe45",
+        "vllm:vllm/v1/attention/ops/merge_attn_states.py blob b3f748e58edcad15330a1582740d67d2e48d5e36",
         "vllm:vllm/v1/attention/ops/triton_merge_attn_states.py blob e0d62c4a3798de8336d3aa01962a3b7e8e850d3d",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "6b833f5cd0d76a5be926594bd99dc235fe3e2c4e62e6ab55c15e9233515d30fd",
+      "code_hash": "12bd86b52be1adc731038c4f8135ae9b306038f7c3aff9b565b6db0a4e46b612",
       "toolkit": "nvidia-cutlass-dsl==4.8.0",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "cute.flash_attn_varlen_func",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
-        "flash_attn/cute tree 39fd8449c13f4451faebd6e67f080f26eccac97a",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/v1/attention/backends/flash_attn.py blob 16eb747badbcaf3d87f4729b6f475a0dcc6261a6",
+        "flash_attn/cute tree ae39f70a93e133f9813ac83d0d7313d9617197b6",
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/v1/attention/backends/flash_attn.py blob 3c9a7002c9b04c31c62b34c95febbf78e07cad31",
+        "vllm:vllm/v1/attention/ops/__init__.py blob e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
         "vllm:vllm/v1/attention/ops/cp_common.py blob ab51c1a3b0b3406ba2a566408e41e7a6014a2aa2",
-        "vllm:vllm/v1/attention/ops/dcp.py blob 9ce97554dc73904ed5ddc649928ba769f02870a8",
-        "vllm:vllm/v1/attention/ops/merge_attn_states.py blob b16786a13b47ac6c6a684b69c846b3e6bddba69b",
+        "vllm:vllm/v1/attention/ops/dcp.py blob 7732884e3b72ec74e7377731c9c1715461265ddf",
+        "vllm:vllm/v1/attention/ops/dcp_direct_a2a_cutedsl.py blob 917ed974ea4aa3d4c51e52f7bd8f0ac9c0b4fe45",
+        "vllm:vllm/v1/attention/ops/merge_attn_states.py blob b3f748e58edcad15330a1582740d67d2e48d5e36",
         "vllm:vllm/v1/attention/ops/triton_merge_attn_states.py blob e0d62c4a3798de8336d3aa01962a3b7e8e850d3d",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "8c8b7cb17fbfc99f192059600011dcb1e63ea8f5ad6d9ae6ea7f63993650fc30",
+      "code_hash": "8a277220321b65262cbeb9c8a1e7b80ad586940c314b191216f0e3e94b19781a",
       "toolkit": "nvidia-cutlass-dsl==4.8.0",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend TRITON_ATTN",
       "library": "vllm-csrc",
-      "library_version": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+      "library_version": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
       "variant": "unified_attention",
       "target_arch": "sm_100a",
       "hash_basis": "source",
       "hash_inputs": [
-        "vllm/v1/attention/ops/int4_per_token_head.py blob b9a3b3a2595337e1752fc65dc54c6250b99aba28",
+        "vllm/v1/attention/ops/int4_per_token_head.py blob d10090e5a51d997796bbe1ea846d06370c46ebdf",
         "vllm/v1/attention/ops/triton_attention_helpers.py blob 3eadb8e722782f2f649a3ee7db7d2e432d4a8add",
-        "vllm/v1/attention/ops/triton_unified_attention.py blob 50870957a4ddcccc138dcc603f8cf645b5e40e90"
+        "vllm/v1/attention/ops/triton_reshape_and_cache_flash.py blob 5c9979d20d2d28444fcdcb4eecbb4c0f546d726b",
+        "vllm/v1/attention/ops/triton_unified_attention.py blob 4e53414c435d1dd09e22e82af0b66314f42bf8ec"
       ],
-      "code_hash": "84190bea35dec16ce90a4c76885f0cab69e772ca8cb8ee4c10e6a407a3fd207e",
+      "code_hash": "f1c15aac345f92129988a002ff28c282bd85de4c3c763d9b10dec8fd230f7818",
       "toolkit": "triton (torch==2.14.0)",
       "selected_by": [
-        "vllm/platforms/cuda.py:163@0fda86a3",
-        "vllm/v1/attention/backends/triton_attn.py:710@0fda86a3"
+        "vllm/platforms/cuda.py:163@3b3ffc97",
+        "vllm/v1/attention/backends/triton_attn.py:720@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend TRITON_ATTN",
       "library": "vllm-csrc",
-      "library_version": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+      "library_version": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
       "variant": "unified_attention",
       "target_arch": "sm_103a",
       "hash_basis": "source",
       "hash_inputs": [
-        "vllm/v1/attention/ops/int4_per_token_head.py blob b9a3b3a2595337e1752fc65dc54c6250b99aba28",
+        "vllm/v1/attention/ops/int4_per_token_head.py blob d10090e5a51d997796bbe1ea846d06370c46ebdf",
         "vllm/v1/attention/ops/triton_attention_helpers.py blob 3eadb8e722782f2f649a3ee7db7d2e432d4a8add",
-        "vllm/v1/attention/ops/triton_unified_attention.py blob 50870957a4ddcccc138dcc603f8cf645b5e40e90"
+        "vllm/v1/attention/ops/triton_reshape_and_cache_flash.py blob 5c9979d20d2d28444fcdcb4eecbb4c0f546d726b",
+        "vllm/v1/attention/ops/triton_unified_attention.py blob 4e53414c435d1dd09e22e82af0b66314f42bf8ec"
       ],
-      "code_hash": "0519eb44c9c4dbe4d3f4c866400f3b9d98b3b9e14a9c966bca2b3aae373547f6",
+      "code_hash": "3541f888ce8f06889e6f11ad7620f75509cc1ea7d8b340c0f5e7d5a8f62076a4",
       "toolkit": "triton (torch==2.14.0)",
       "selected_by": [
-        "vllm/platforms/cuda.py:163@0fda86a3",
-        "vllm/v1/attention/backends/triton_attn.py:710@0fda86a3"
+        "vllm/platforms/cuda.py:163@3b3ffc97",
+        "vllm/v1/attention/backends/triton_attn.py:720@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.decode",
       "selection": "attention backend TRITON_ATTN",
       "library": "vllm-csrc",
-      "library_version": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+      "library_version": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
       "variant": "unified_attention",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
-        "vllm/v1/attention/ops/int4_per_token_head.py blob b9a3b3a2595337e1752fc65dc54c6250b99aba28",
+        "vllm/v1/attention/ops/int4_per_token_head.py blob d10090e5a51d997796bbe1ea846d06370c46ebdf",
         "vllm/v1/attention/ops/triton_attention_helpers.py blob 3eadb8e722782f2f649a3ee7db7d2e432d4a8add",
-        "vllm/v1/attention/ops/triton_unified_attention.py blob 50870957a4ddcccc138dcc603f8cf645b5e40e90"
+        "vllm/v1/attention/ops/triton_reshape_and_cache_flash.py blob 5c9979d20d2d28444fcdcb4eecbb4c0f546d726b",
+        "vllm/v1/attention/ops/triton_unified_attention.py blob 4e53414c435d1dd09e22e82af0b66314f42bf8ec"
       ],
-      "code_hash": "d44bafc0d545e8b385de72109b6245d0d3d391be9f53eab7bc68661f6fd09f44",
+      "code_hash": "1d5eb764a5570d4dd73b7d283427a09ab7057830608831f1042e807784eb7e70",
       "toolkit": "triton (torch==2.14.0)",
       "selected_by": [
-        "vllm/platforms/cuda.py:163@0fda86a3",
-        "vllm/v1/attention/backends/triton_attn.py:710@0fda86a3"
+        "vllm/platforms/cuda.py:163@3b3ffc97",
+        "vllm/v1/attention/backends/triton_attn.py:720@3b3ffc97"
       ]
     },
     {
@@ -2401,8 +2435,8 @@
       "code_hash": "606a440287261d40fb372a34579617de3eb3df4dfa0ca16c6d4bdb20b8e7f9df",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
@@ -2453,8 +2487,8 @@
       "code_hash": "d9724b34e9e7cc29cf56985926c13199b0ac7baa6804521fb3c9824cc3bfc4e9",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
@@ -2505,8 +2539,8 @@
       "code_hash": "e76ed3a47304b36299dd23a7704891085cfc8256a34b58f9d955af05c6a5db17",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
@@ -2568,8 +2602,8 @@
       "code_hash": "fad9b2102922793599ba19b50b750b6c29e629fc5e169585ae65ada927f360b1",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
@@ -2615,14 +2649,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 787a6de6d656d9736a2fe0548974c1b20af5f5ad",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "99bbe35cde1d717324c6b40ace93134d5d74e6807a521f78c5e407f25dabd3c5",
+      "code_hash": "51fce910e870390a2fb552caa64f2aea85902a3f22af33d551d865c74fb4800a",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
@@ -2668,14 +2702,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 787a6de6d656d9736a2fe0548974c1b20af5f5ad",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "96d1121465a91c60620200a212a1d89416f75d1c6ad7c8201bcef6d135270166",
+      "code_hash": "b9451b7c2f37e7227208ce1f3a34967a81832fd475340df522983e2561d2167c",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
@@ -2726,8 +2760,8 @@
       "code_hash": "93824981527087d3060f7e977da3dc7d30706cd656248b0e515d18e3e0ebd01e",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:486@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:568@3b3ffc97"
       ]
     },
     {
@@ -2778,8 +2812,8 @@
       "code_hash": "6d31dd8381f1e20d9685edff70dd4829dc82c9c4bcb9b3a8b5e42c7f0d9695ec",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:486@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:568@3b3ffc97"
       ]
     },
     {
@@ -2830,8 +2864,8 @@
       "code_hash": "2f4e97a7179b63fef987db28e1fedf924d952d2c0c1f0d703a56062e96537e72",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:486@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:568@3b3ffc97"
       ]
     },
     {
@@ -2893,8 +2927,8 @@
       "code_hash": "4ab7b073aae0cf9a86ddaa536411f2de7f834dd28f3836e827cb413e218d2621",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:486@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:568@3b3ffc97"
       ]
     },
     {
@@ -2940,14 +2974,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 787a6de6d656d9736a2fe0548974c1b20af5f5ad",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "8dfe0ce1f6c39308e882f93740ba412d12a1483362bcec43b675248469db596a",
+      "code_hash": "ba81337829f5e24c5c3f3dedbdae7245edf2ed04b75a8b38a2da91671768f936",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:445@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:523@3b3ffc97"
       ]
     },
     {
@@ -2993,14 +3027,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 787a6de6d656d9736a2fe0548974c1b20af5f5ad",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "9be0f76701ed318b1e2d52a5662f7df33e9597a80445452d57a78c99bc29fbca",
+      "code_hash": "906cb81222cbea503ca727d968fac73146113fef28c68b7bc5a52be59e156a8b",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:445@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:523@3b3ffc97"
       ]
     },
     {
@@ -3052,8 +3086,8 @@
       "code_hash": "fc67ef2dcc1a02450b39f2c9c86120d416c86178373071d2db8e12206fc002f7",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
@@ -3105,8 +3139,8 @@
       "code_hash": "64ea033370bb92b07b6f1e9df1927eaba0624835b002b8cb43fec93dbfc4af01",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
@@ -3158,8 +3192,8 @@
       "code_hash": "99169854724b17c04fa3ab8b7c6a9f4d0a0dd23c8bb6755a63e1029db39142a1",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
@@ -3221,8 +3255,8 @@
       "code_hash": "c3cdba2401c9dd965aa58361d4c05ed6ed2d5217a781aa6540375dd641961aff",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
@@ -3270,14 +3304,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 54a01e9e21d099e397298759efa0bf92cee4f723",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "afc61cb185a1e5014955bb7e90081f3de2d1bb0a15a8dc7d8c32a00d8178d445",
+      "code_hash": "bab6c82335d310d2532fa23077312ea14af7768ad5595d15d81084032805e46e",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
@@ -3325,14 +3359,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 54a01e9e21d099e397298759efa0bf92cee4f723",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "3e922dc9ce5feb8c67357afe516c4d38a6df41f65ebc815c2dc1a54cf95bd87c",
+      "code_hash": "0d47122f62ac2d5e28d0510cfd017843b4675a9d49b9b95e6c6d9fd326d19388",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
@@ -3384,8 +3418,8 @@
       "code_hash": "aed33bd40b412aeb8b559f0ec656e2618d67c532a4b21a9f2c0a5f896d30a8f3",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:486@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:568@3b3ffc97"
       ]
     },
     {
@@ -3437,8 +3471,8 @@
       "code_hash": "2b7582382f502e63637179a5f04f90d3e9956c5993c5b4544a15030c32adbf2f",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:486@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:568@3b3ffc97"
       ]
     },
     {
@@ -3490,8 +3524,8 @@
       "code_hash": "0eebdd2c070289239a3ac0895e40b80353129b226422fa17bda8a484c82c50ad",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:486@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:568@3b3ffc97"
       ]
     },
     {
@@ -3553,8 +3587,8 @@
       "code_hash": "c8f44c5a813b10827722cd76404cb6a0566abae89a723d9170d4e4f39d60290f",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:486@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:568@3b3ffc97"
       ]
     },
     {
@@ -3602,14 +3636,14 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 54a01e9e21d099e397298759efa0bf92cee4f723",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "8034069b60579b1c27824670d964666edeea858f53a7913373fd5b58e799717a",
+      "code_hash": "afdb1bf947d1cd53b01923df3e566e5f086a76de90e185ba702271ff57973814",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:445@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:523@3b3ffc97"
       ]
     },
     {
@@ -3657,45 +3691,45 @@
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob ad4d68a5d21befe6bc9b30b8fe51cbce5072fc8d",
         "include/flashinfer/utils.cuh blob 54a01e9e21d099e397298759efa0bf92cee4f723",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "52bc5060837aa3d10965643f8448a5601f87d99912b80d705e98d3441b45d991",
+      "code_hash": "5d4712125ddb07a4ac24602c2498dba5083a82e2627e907e8bfe8387775ac922",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:445@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:523@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchPrefillWithPagedKVCacheWrapper[fa2]",
       "target_arch": "sm_100a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/batch_prefill.cu blob 5e7b61014f61083fe98fc216c0c48e9d06790977",
-        "csrc/batch_prefill_customize_config.jinja blob b30c74603e1225ed09bc7a83338b2993912d2e32",
+        "csrc/batch_prefill_customize_config.jinja blob cbc17a07798813f89ca1fde3734f00be99caa688",
         "csrc/batch_prefill_jit_binding.cu blob 90efadb5ae29b07c38f7d65cd24fa5fe75227d96",
         "csrc/batch_prefill_paged.cu blob 01c4ed400b50f97a30aa37a83b23ce34d713c847",
         "csrc/batch_prefill_paged.cuh blob b2bf86658e2f0ac38376b6b92dee4f9b90cf4b26",
         "csrc/batch_prefill_paged_jit_binding.cu blob e1392547339b73c3ebea2ac53fc878b958e2b36d",
-        "csrc/batch_prefill_paged_kernel_inst.jinja blob 2ad41529f26f8848b87d85c7fa70aae144a11896",
-        "csrc/batch_prefill_ragged_kernel_inst.jinja blob dcd2ca53b92873699b527a0f2ba150d78931f7e5",
+        "csrc/batch_prefill_paged_kernel_inst.jinja blob f93d775f60f811df36e94f5f016704da87cda185",
+        "csrc/batch_prefill_ragged_kernel_inst.jinja blob ae8995db9256aca37ed91d7bda60c4c9e3da656e",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/cascade.cuh blob 01373de9b1c9c6a68166ba2249a3d1fa78ea7ebb",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
         "include/flashinfer/attention/prefill.cuh blob 76339f98fa098854bf92647873910b15bd39dddd",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/attention/state.cuh blob 3c5339f55fb38c8404dd1aa5f56eadbfeb8f2cd1",
         "include/flashinfer/attention/variant_helper.cuh blob bf97db38390b5efbc9f18996911896450de6fc74",
         "include/flashinfer/attention/variants.cuh blob c333a36e6998f72f39489c5627bef2f9a45646d4",
@@ -3705,50 +3739,50 @@
         "include/flashinfer/fp16.h blob d45d07817269660a43fbe5f9afcc236a8a1529b3",
         "include/flashinfer/frag_layout_swizzle.cuh blob 68396025d1b9de590a2643282f25274e56cf02c7",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/mma.cuh blob 75c7dc6be7a7e90e81591c902ae13ab1108c05cc",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
         "include/flashinfer/permuted_smem.cuh blob d0b4f71e181bf5ac1bd99efa47c4304383cbf7cb",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84"
       ],
-      "code_hash": "fc54b94b7b6d0ebc2c97111ce1623eab3d0cc4c4f74df999bf5cd8d7549a782f",
+      "code_hash": "74cf6185987431b56d4ff99d081b79d5edab27061fb2403f7b599b2825a6fb11",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchPrefillWithPagedKVCacheWrapper[fa2]",
       "target_arch": "sm_103a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/batch_prefill.cu blob 5e7b61014f61083fe98fc216c0c48e9d06790977",
-        "csrc/batch_prefill_customize_config.jinja blob b30c74603e1225ed09bc7a83338b2993912d2e32",
+        "csrc/batch_prefill_customize_config.jinja blob cbc17a07798813f89ca1fde3734f00be99caa688",
         "csrc/batch_prefill_jit_binding.cu blob 90efadb5ae29b07c38f7d65cd24fa5fe75227d96",
         "csrc/batch_prefill_paged.cu blob 01c4ed400b50f97a30aa37a83b23ce34d713c847",
         "csrc/batch_prefill_paged.cuh blob b2bf86658e2f0ac38376b6b92dee4f9b90cf4b26",
         "csrc/batch_prefill_paged_jit_binding.cu blob e1392547339b73c3ebea2ac53fc878b958e2b36d",
-        "csrc/batch_prefill_paged_kernel_inst.jinja blob 2ad41529f26f8848b87d85c7fa70aae144a11896",
-        "csrc/batch_prefill_ragged_kernel_inst.jinja blob dcd2ca53b92873699b527a0f2ba150d78931f7e5",
+        "csrc/batch_prefill_paged_kernel_inst.jinja blob f93d775f60f811df36e94f5f016704da87cda185",
+        "csrc/batch_prefill_ragged_kernel_inst.jinja blob ae8995db9256aca37ed91d7bda60c4c9e3da656e",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/cascade.cuh blob 01373de9b1c9c6a68166ba2249a3d1fa78ea7ebb",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
         "include/flashinfer/attention/prefill.cuh blob 76339f98fa098854bf92647873910b15bd39dddd",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/attention/state.cuh blob 3c5339f55fb38c8404dd1aa5f56eadbfeb8f2cd1",
         "include/flashinfer/attention/variant_helper.cuh blob bf97db38390b5efbc9f18996911896450de6fc74",
         "include/flashinfer/attention/variants.cuh blob c333a36e6998f72f39489c5627bef2f9a45646d4",
@@ -3758,50 +3792,50 @@
         "include/flashinfer/fp16.h blob d45d07817269660a43fbe5f9afcc236a8a1529b3",
         "include/flashinfer/frag_layout_swizzle.cuh blob 68396025d1b9de590a2643282f25274e56cf02c7",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/mma.cuh blob 75c7dc6be7a7e90e81591c902ae13ab1108c05cc",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
         "include/flashinfer/permuted_smem.cuh blob d0b4f71e181bf5ac1bd99efa47c4304383cbf7cb",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84"
       ],
-      "code_hash": "92816cf3f9106eede85c04c36db665227e89c31468546f03b3ca85c47acbcfb9",
+      "code_hash": "bb89aadc1d5580d8c15d522ce96f0ee6c668cd2db7dd9c6769290130ef795490",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchPrefillWithPagedKVCacheWrapper[fa2]",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/batch_prefill.cu blob 5e7b61014f61083fe98fc216c0c48e9d06790977",
-        "csrc/batch_prefill_customize_config.jinja blob b30c74603e1225ed09bc7a83338b2993912d2e32",
+        "csrc/batch_prefill_customize_config.jinja blob cbc17a07798813f89ca1fde3734f00be99caa688",
         "csrc/batch_prefill_jit_binding.cu blob 90efadb5ae29b07c38f7d65cd24fa5fe75227d96",
         "csrc/batch_prefill_paged.cu blob 01c4ed400b50f97a30aa37a83b23ce34d713c847",
         "csrc/batch_prefill_paged.cuh blob b2bf86658e2f0ac38376b6b92dee4f9b90cf4b26",
         "csrc/batch_prefill_paged_jit_binding.cu blob e1392547339b73c3ebea2ac53fc878b958e2b36d",
-        "csrc/batch_prefill_paged_kernel_inst.jinja blob 2ad41529f26f8848b87d85c7fa70aae144a11896",
-        "csrc/batch_prefill_ragged_kernel_inst.jinja blob dcd2ca53b92873699b527a0f2ba150d78931f7e5",
+        "csrc/batch_prefill_paged_kernel_inst.jinja blob f93d775f60f811df36e94f5f016704da87cda185",
+        "csrc/batch_prefill_ragged_kernel_inst.jinja blob ae8995db9256aca37ed91d7bda60c4c9e3da656e",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/cascade.cuh blob 01373de9b1c9c6a68166ba2249a3d1fa78ea7ebb",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
         "include/flashinfer/attention/prefill.cuh blob 76339f98fa098854bf92647873910b15bd39dddd",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/attention/state.cuh blob 3c5339f55fb38c8404dd1aa5f56eadbfeb8f2cd1",
         "include/flashinfer/attention/variant_helper.cuh blob bf97db38390b5efbc9f18996911896450de6fc74",
         "include/flashinfer/attention/variants.cuh blob c333a36e6998f72f39489c5627bef2f9a45646d4",
@@ -3811,26 +3845,26 @@
         "include/flashinfer/fp16.h blob d45d07817269660a43fbe5f9afcc236a8a1529b3",
         "include/flashinfer/frag_layout_swizzle.cuh blob 68396025d1b9de590a2643282f25274e56cf02c7",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/mma.cuh blob 75c7dc6be7a7e90e81591c902ae13ab1108c05cc",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
         "include/flashinfer/permuted_smem.cuh blob d0b4f71e181bf5ac1bd99efa47c4304383cbf7cb",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84"
       ],
-      "code_hash": "224fb19a0c292f83c4925498ff4d2d018359a4aacc60a4857859b8cd72c173cb",
+      "code_hash": "7ac924176d80a3876d299b7f7b9dc766c88256611079b6c9ff63bda8bdb58b08",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchPrefillWithPagedKVCacheWrapper[fa3]",
       "target_arch": "sm_90a",
       "hash_basis": "source",
@@ -3845,15 +3879,15 @@
         "csrc/batch_prefill_sm90_customize_config.jinja blob 640637c7dfaf40f4ee6867ee3633acc7778515ae",
         "csrc/batch_prefill_sm90_jit_binding.cu blob 259a1e22d9477f571103a1ef529f410b1f57b1a5",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/hopper/attention_updater.cuh blob 4085032bdf1d5b22cc447a14d6c08b9b049d4062",
-        "include/flashinfer/attention/hopper/epilogue.cuh blob 18bf3de6382db0c5dec387cdae21f981a48acf2b",
+        "include/flashinfer/attention/hopper/epilogue.cuh blob 5a83593d5b7d5191036d3c9fe2ce0222343e7bdc",
         "include/flashinfer/attention/hopper/kernel_traits.cuh blob abf164f61d297bb3bc68dc34e65f3c00c5bc7e07",
         "include/flashinfer/attention/hopper/mainloop.cuh blob e5bf4ffb9f3aab8984c7daa3c453dd6653890830",
         "include/flashinfer/attention/hopper/mainloop_mma.cuh blob 46fec3b48a7a6378dc42abfb3c3f496ff31ffdfd",
@@ -3871,29 +3905,29 @@
         "include/flashinfer/attention/hopper/variant_helper.cuh blob 22fda01f4a07924ff1d83db7c6a7372381a1dac7",
         "include/flashinfer/attention/hopper/variants.cuh blob ca5deda07aa4450d5a22f5c0d9e71f37fccb296c",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/cutlass_utils.cuh blob 73edc621d1e5a68efe269f46d5bc88d1a1f39f77",
         "include/flashinfer/exception.h blob aaaa2b5b3e51d6274cb97087c346d69ffa6a8683",
         "include/flashinfer/fastdiv.cuh blob 4a3984ef65bb2c3fef79217149923382605bb73c",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84"
       ],
-      "code_hash": "124ecd8d3a454d7b60ec6cadd7b22302e592e79cf6fb549b772d1a1b8b96a5b1",
+      "code_hash": "5c7119577ed0ae5fac2019ddf003d2179cb91ec9cf15e4e2af0e9f1d33d87a5b",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchPrefillWithPagedKVCacheWrapper[trtllm-gen]",
       "target_arch": "sm_100a",
       "hash_basis": "binary",
@@ -3902,21 +3936,21 @@
         "TRTLLM_GEN_FMHA checksums.txt sha256:f53552f4c10c58b222162cd56f62eda24ae967aed88a955ea6b07be7416cbddc",
         "csrc/fmhaReduction.cu blob 01a3878f4fe1185b38bb92ddcc9f571acbf5be16",
         "csrc/nv_internal/tensorrt_llm/common/sageQuant.cu blob d874293272c3436fde0b4633a2d9b79881e7e465",
-        "csrc/trtllm_fmha_kernel_launcher.cu blob 75ca505a4946e1aa3d75009df6d8e29d8ce8548f",
+        "csrc/trtllm_fmha_kernel_launcher.cu blob 2f693691fdf5abf9efdbb0e205f6eb1d58a02c36",
         "csrc/trtllm_sage_quant.cu blob 7a5dea42dd81c1266062f5fcfba56528928914bc",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/artifacts.py blob e44fa8eed503575535d0bd8ff950a07abfe4b068",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/artifacts.py blob e5308a1c018a210956d9e3e78f2cd3a82f73d7d2",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
-        "include/flashinfer/cubin_loader.h blob 86c0457fbaabddff8738e6499287f21c88a36e3d",
+        "include/flashinfer/cubin_loader.h blob 37d286c63d7dec8247f4a1ffe58f81f982a1c896",
         "include/flashinfer/exception.h blob aaaa2b5b3e51d6274cb97087c346d69ffa6a8683",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/trtllm/common.h blob 6392e618da5122f03275b38d49a606c692a391d9",
         "include/flashinfer/trtllm/common/cudaBf16Fallbacks.cuh blob 993038aa7fbd74a8f40645caec68775163f20e7e",
         "include/flashinfer/trtllm/common/cudaBf16Wrapper.h blob fb2a89af5cd609bc1231ec28bf9f567d6c1e4b7a",
@@ -3926,29 +3960,29 @@
         "include/flashinfer/trtllm/common/sageQuant.h blob 756b7c8d71116e7ce0969b9f6412e9fe063cad04",
         "include/flashinfer/trtllm/fmha/decoder_impl_common.h blob 95a0be9c4fcab5a1de03b10e99e19730c8c7645d",
         "include/flashinfer/trtllm/fmha/decoder_params.h blob 3d9cc7fc29beb94c7537dbeb0af6bdc3f78fe4ba",
-        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob d585b16883bba2376a71eb06407e143c2aeb39c2",
+        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob ef212d082c0e2cd742f7b18b42c1cd0b8e8a99e9",
         "include/flashinfer/trtllm/fmha/fmhaReduction.h blob 5ff7dfb755915632c526e383359a5f2324253b45",
         "include/flashinfer/trtllm/fmha/fmhaRunner.cuh blob 87518399ef2a176ae47d6ca2f1c5c67ff93f1a26",
         "include/flashinfer/trtllm/fmha/fmhaRunnerParams.h blob 6bc2e63f3da6aab456f8c0691bc57e75ad134344",
         "include/flashinfer/trtllm/fmha/kernelParams.h blob 0e2dd73202fc9a79dd692d1cd9705149fe682ab4",
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob 78d8da7a504c79e693fd4fc9bd2aa5562f20fcfe",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "cb849eb529817a19c4293ccf3917423b037507a0fdfd5c35d1438cb0901e4d89",
+      "code_hash": "e0527e51f4ad1da4b4c99186b3917b5eb84ebe7724db302dcb3453787bcbbffa",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchPrefillWithPagedKVCacheWrapper[trtllm-gen]",
       "target_arch": "sm_103a",
       "hash_basis": "binary",
@@ -3957,21 +3991,21 @@
         "TRTLLM_GEN_FMHA checksums.txt sha256:f53552f4c10c58b222162cd56f62eda24ae967aed88a955ea6b07be7416cbddc",
         "csrc/fmhaReduction.cu blob 01a3878f4fe1185b38bb92ddcc9f571acbf5be16",
         "csrc/nv_internal/tensorrt_llm/common/sageQuant.cu blob d874293272c3436fde0b4633a2d9b79881e7e465",
-        "csrc/trtllm_fmha_kernel_launcher.cu blob 75ca505a4946e1aa3d75009df6d8e29d8ce8548f",
+        "csrc/trtllm_fmha_kernel_launcher.cu blob 2f693691fdf5abf9efdbb0e205f6eb1d58a02c36",
         "csrc/trtllm_sage_quant.cu blob 7a5dea42dd81c1266062f5fcfba56528928914bc",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/artifacts.py blob e44fa8eed503575535d0bd8ff950a07abfe4b068",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/artifacts.py blob e5308a1c018a210956d9e3e78f2cd3a82f73d7d2",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
-        "include/flashinfer/cubin_loader.h blob 86c0457fbaabddff8738e6499287f21c88a36e3d",
+        "include/flashinfer/cubin_loader.h blob 37d286c63d7dec8247f4a1ffe58f81f982a1c896",
         "include/flashinfer/exception.h blob aaaa2b5b3e51d6274cb97087c346d69ffa6a8683",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/trtllm/common.h blob 6392e618da5122f03275b38d49a606c692a391d9",
         "include/flashinfer/trtllm/common/cudaBf16Fallbacks.cuh blob 993038aa7fbd74a8f40645caec68775163f20e7e",
         "include/flashinfer/trtllm/common/cudaBf16Wrapper.h blob fb2a89af5cd609bc1231ec28bf9f567d6c1e4b7a",
@@ -3981,53 +4015,53 @@
         "include/flashinfer/trtllm/common/sageQuant.h blob 756b7c8d71116e7ce0969b9f6412e9fe063cad04",
         "include/flashinfer/trtllm/fmha/decoder_impl_common.h blob 95a0be9c4fcab5a1de03b10e99e19730c8c7645d",
         "include/flashinfer/trtllm/fmha/decoder_params.h blob 3d9cc7fc29beb94c7537dbeb0af6bdc3f78fe4ba",
-        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob d585b16883bba2376a71eb06407e143c2aeb39c2",
+        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob ef212d082c0e2cd742f7b18b42c1cd0b8e8a99e9",
         "include/flashinfer/trtllm/fmha/fmhaReduction.h blob 5ff7dfb755915632c526e383359a5f2324253b45",
         "include/flashinfer/trtllm/fmha/fmhaRunner.cuh blob 87518399ef2a176ae47d6ca2f1c5c67ff93f1a26",
         "include/flashinfer/trtllm/fmha/fmhaRunnerParams.h blob 6bc2e63f3da6aab456f8c0691bc57e75ad134344",
         "include/flashinfer/trtllm/fmha/kernelParams.h blob 0e2dd73202fc9a79dd692d1cd9705149fe682ab4",
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob 78d8da7a504c79e693fd4fc9bd2aa5562f20fcfe",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "e67d00d2c839a80ce15e85fdc1d0ea680f758e09c3eb262bb8782362134b66ab",
+      "code_hash": "66bb87a597a2db1f036ec9123923c7b9db2a4da05feb7935099c7e5ef12ea251",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:480@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:560@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchPrefillWithRaggedKVCacheWrapper[fa2]",
       "target_arch": "sm_100a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/batch_prefill.cu blob 5e7b61014f61083fe98fc216c0c48e9d06790977",
-        "csrc/batch_prefill_customize_config.jinja blob b30c74603e1225ed09bc7a83338b2993912d2e32",
+        "csrc/batch_prefill_customize_config.jinja blob cbc17a07798813f89ca1fde3734f00be99caa688",
         "csrc/batch_prefill_jit_binding.cu blob 90efadb5ae29b07c38f7d65cd24fa5fe75227d96",
         "csrc/batch_prefill_paged.cu blob 01c4ed400b50f97a30aa37a83b23ce34d713c847",
         "csrc/batch_prefill_paged.cuh blob b2bf86658e2f0ac38376b6b92dee4f9b90cf4b26",
         "csrc/batch_prefill_paged_jit_binding.cu blob e1392547339b73c3ebea2ac53fc878b958e2b36d",
-        "csrc/batch_prefill_paged_kernel_inst.jinja blob 2ad41529f26f8848b87d85c7fa70aae144a11896",
-        "csrc/batch_prefill_ragged_kernel_inst.jinja blob dcd2ca53b92873699b527a0f2ba150d78931f7e5",
+        "csrc/batch_prefill_paged_kernel_inst.jinja blob f93d775f60f811df36e94f5f016704da87cda185",
+        "csrc/batch_prefill_ragged_kernel_inst.jinja blob ae8995db9256aca37ed91d7bda60c4c9e3da656e",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/cascade.cuh blob 01373de9b1c9c6a68166ba2249a3d1fa78ea7ebb",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
         "include/flashinfer/attention/prefill.cuh blob 76339f98fa098854bf92647873910b15bd39dddd",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/attention/state.cuh blob 3c5339f55fb38c8404dd1aa5f56eadbfeb8f2cd1",
         "include/flashinfer/attention/variant_helper.cuh blob bf97db38390b5efbc9f18996911896450de6fc74",
         "include/flashinfer/attention/variants.cuh blob c333a36e6998f72f39489c5627bef2f9a45646d4",
@@ -4037,50 +4071,50 @@
         "include/flashinfer/fp16.h blob d45d07817269660a43fbe5f9afcc236a8a1529b3",
         "include/flashinfer/frag_layout_swizzle.cuh blob 68396025d1b9de590a2643282f25274e56cf02c7",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/mma.cuh blob 75c7dc6be7a7e90e81591c902ae13ab1108c05cc",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
         "include/flashinfer/permuted_smem.cuh blob d0b4f71e181bf5ac1bd99efa47c4304383cbf7cb",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84"
       ],
-      "code_hash": "7cf5c9f421a3861806b66fe2d6989a3fc0d5d281a579ee0b8f0969e1302b7772",
+      "code_hash": "f8464514873a4656f97e7447850ea83ceb488f0ac723097d4b147d79a8192954",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:486@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:568@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchPrefillWithRaggedKVCacheWrapper[fa2]",
       "target_arch": "sm_103a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/batch_prefill.cu blob 5e7b61014f61083fe98fc216c0c48e9d06790977",
-        "csrc/batch_prefill_customize_config.jinja blob b30c74603e1225ed09bc7a83338b2993912d2e32",
+        "csrc/batch_prefill_customize_config.jinja blob cbc17a07798813f89ca1fde3734f00be99caa688",
         "csrc/batch_prefill_jit_binding.cu blob 90efadb5ae29b07c38f7d65cd24fa5fe75227d96",
         "csrc/batch_prefill_paged.cu blob 01c4ed400b50f97a30aa37a83b23ce34d713c847",
         "csrc/batch_prefill_paged.cuh blob b2bf86658e2f0ac38376b6b92dee4f9b90cf4b26",
         "csrc/batch_prefill_paged_jit_binding.cu blob e1392547339b73c3ebea2ac53fc878b958e2b36d",
-        "csrc/batch_prefill_paged_kernel_inst.jinja blob 2ad41529f26f8848b87d85c7fa70aae144a11896",
-        "csrc/batch_prefill_ragged_kernel_inst.jinja blob dcd2ca53b92873699b527a0f2ba150d78931f7e5",
+        "csrc/batch_prefill_paged_kernel_inst.jinja blob f93d775f60f811df36e94f5f016704da87cda185",
+        "csrc/batch_prefill_ragged_kernel_inst.jinja blob ae8995db9256aca37ed91d7bda60c4c9e3da656e",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/cascade.cuh blob 01373de9b1c9c6a68166ba2249a3d1fa78ea7ebb",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
         "include/flashinfer/attention/prefill.cuh blob 76339f98fa098854bf92647873910b15bd39dddd",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/attention/state.cuh blob 3c5339f55fb38c8404dd1aa5f56eadbfeb8f2cd1",
         "include/flashinfer/attention/variant_helper.cuh blob bf97db38390b5efbc9f18996911896450de6fc74",
         "include/flashinfer/attention/variants.cuh blob c333a36e6998f72f39489c5627bef2f9a45646d4",
@@ -4090,50 +4124,50 @@
         "include/flashinfer/fp16.h blob d45d07817269660a43fbe5f9afcc236a8a1529b3",
         "include/flashinfer/frag_layout_swizzle.cuh blob 68396025d1b9de590a2643282f25274e56cf02c7",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/mma.cuh blob 75c7dc6be7a7e90e81591c902ae13ab1108c05cc",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
         "include/flashinfer/permuted_smem.cuh blob d0b4f71e181bf5ac1bd99efa47c4304383cbf7cb",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84"
       ],
-      "code_hash": "80da0b6e2b71380bbf8369f082534e7ac04c704dddefce0579c7cdec6cd94655",
+      "code_hash": "2edc9d21e512d5cf3248ca9f02f15012b4d714f1521f845011686660acb4aece",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:486@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:568@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchPrefillWithRaggedKVCacheWrapper[fa2]",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/batch_prefill.cu blob 5e7b61014f61083fe98fc216c0c48e9d06790977",
-        "csrc/batch_prefill_customize_config.jinja blob b30c74603e1225ed09bc7a83338b2993912d2e32",
+        "csrc/batch_prefill_customize_config.jinja blob cbc17a07798813f89ca1fde3734f00be99caa688",
         "csrc/batch_prefill_jit_binding.cu blob 90efadb5ae29b07c38f7d65cd24fa5fe75227d96",
         "csrc/batch_prefill_paged.cu blob 01c4ed400b50f97a30aa37a83b23ce34d713c847",
         "csrc/batch_prefill_paged.cuh blob b2bf86658e2f0ac38376b6b92dee4f9b90cf4b26",
         "csrc/batch_prefill_paged_jit_binding.cu blob e1392547339b73c3ebea2ac53fc878b958e2b36d",
-        "csrc/batch_prefill_paged_kernel_inst.jinja blob 2ad41529f26f8848b87d85c7fa70aae144a11896",
-        "csrc/batch_prefill_ragged_kernel_inst.jinja blob dcd2ca53b92873699b527a0f2ba150d78931f7e5",
+        "csrc/batch_prefill_paged_kernel_inst.jinja blob f93d775f60f811df36e94f5f016704da87cda185",
+        "csrc/batch_prefill_ragged_kernel_inst.jinja blob ae8995db9256aca37ed91d7bda60c4c9e3da656e",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/cascade.cuh blob 01373de9b1c9c6a68166ba2249a3d1fa78ea7ebb",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
         "include/flashinfer/attention/prefill.cuh blob 76339f98fa098854bf92647873910b15bd39dddd",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/attention/state.cuh blob 3c5339f55fb38c8404dd1aa5f56eadbfeb8f2cd1",
         "include/flashinfer/attention/variant_helper.cuh blob bf97db38390b5efbc9f18996911896450de6fc74",
         "include/flashinfer/attention/variants.cuh blob c333a36e6998f72f39489c5627bef2f9a45646d4",
@@ -4143,26 +4177,26 @@
         "include/flashinfer/fp16.h blob d45d07817269660a43fbe5f9afcc236a8a1529b3",
         "include/flashinfer/frag_layout_swizzle.cuh blob 68396025d1b9de590a2643282f25274e56cf02c7",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/mma.cuh blob 75c7dc6be7a7e90e81591c902ae13ab1108c05cc",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
         "include/flashinfer/permuted_smem.cuh blob d0b4f71e181bf5ac1bd99efa47c4304383cbf7cb",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84"
       ],
-      "code_hash": "baef0247d403e787616497fe0b3b4474b85aa6bb2529ac1ea33bda1aa55d3d3c",
+      "code_hash": "6de7a66e7647bac71b7f7079bb7f67a23ca4b49d186b3b4e5eed0de010633ec7",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:486@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:568@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchPrefillWithRaggedKVCacheWrapper[fa3]",
       "target_arch": "sm_90a",
       "hash_basis": "source",
@@ -4177,15 +4211,15 @@
         "csrc/batch_prefill_sm90_customize_config.jinja blob 640637c7dfaf40f4ee6867ee3633acc7778515ae",
         "csrc/batch_prefill_sm90_jit_binding.cu blob 259a1e22d9477f571103a1ef529f410b1f57b1a5",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/hopper/attention_updater.cuh blob 4085032bdf1d5b22cc447a14d6c08b9b049d4062",
-        "include/flashinfer/attention/hopper/epilogue.cuh blob 18bf3de6382db0c5dec387cdae21f981a48acf2b",
+        "include/flashinfer/attention/hopper/epilogue.cuh blob 5a83593d5b7d5191036d3c9fe2ce0222343e7bdc",
         "include/flashinfer/attention/hopper/kernel_traits.cuh blob abf164f61d297bb3bc68dc34e65f3c00c5bc7e07",
         "include/flashinfer/attention/hopper/mainloop.cuh blob e5bf4ffb9f3aab8984c7daa3c453dd6653890830",
         "include/flashinfer/attention/hopper/mainloop_mma.cuh blob 46fec3b48a7a6378dc42abfb3c3f496ff31ffdfd",
@@ -4203,29 +4237,29 @@
         "include/flashinfer/attention/hopper/variant_helper.cuh blob 22fda01f4a07924ff1d83db7c6a7372381a1dac7",
         "include/flashinfer/attention/hopper/variants.cuh blob ca5deda07aa4450d5a22f5c0d9e71f37fccb296c",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/cutlass_utils.cuh blob 73edc621d1e5a68efe269f46d5bc88d1a1f39f77",
         "include/flashinfer/exception.h blob aaaa2b5b3e51d6274cb97087c346d69ffa6a8683",
         "include/flashinfer/fastdiv.cuh blob 4a3984ef65bb2c3fef79217149923382605bb73c",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84"
       ],
-      "code_hash": "ed59bbfe70dce63f1c77d8ccf2bb9ccb6f9c6dc3ebb6e017a9d8068480386d40",
+      "code_hash": "b663ae4b556fdac7940492b81c821e61e2c7501b48ee8b60117b7201c62fb222",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:486@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:568@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "trtllm_batch_context_with_kv_cache",
       "target_arch": "sm_100a",
       "hash_basis": "binary",
@@ -4234,21 +4268,21 @@
         "TRTLLM_GEN_FMHA checksums.txt sha256:f53552f4c10c58b222162cd56f62eda24ae967aed88a955ea6b07be7416cbddc",
         "csrc/fmhaReduction.cu blob 01a3878f4fe1185b38bb92ddcc9f571acbf5be16",
         "csrc/nv_internal/tensorrt_llm/common/sageQuant.cu blob d874293272c3436fde0b4633a2d9b79881e7e465",
-        "csrc/trtllm_fmha_kernel_launcher.cu blob 75ca505a4946e1aa3d75009df6d8e29d8ce8548f",
+        "csrc/trtllm_fmha_kernel_launcher.cu blob 2f693691fdf5abf9efdbb0e205f6eb1d58a02c36",
         "csrc/trtllm_sage_quant.cu blob 7a5dea42dd81c1266062f5fcfba56528928914bc",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/artifacts.py blob e44fa8eed503575535d0bd8ff950a07abfe4b068",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/artifacts.py blob e5308a1c018a210956d9e3e78f2cd3a82f73d7d2",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
-        "include/flashinfer/cubin_loader.h blob 86c0457fbaabddff8738e6499287f21c88a36e3d",
+        "include/flashinfer/cubin_loader.h blob 37d286c63d7dec8247f4a1ffe58f81f982a1c896",
         "include/flashinfer/exception.h blob aaaa2b5b3e51d6274cb97087c346d69ffa6a8683",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/trtllm/common.h blob 6392e618da5122f03275b38d49a606c692a391d9",
         "include/flashinfer/trtllm/common/cudaBf16Fallbacks.cuh blob 993038aa7fbd74a8f40645caec68775163f20e7e",
         "include/flashinfer/trtllm/common/cudaBf16Wrapper.h blob fb2a89af5cd609bc1231ec28bf9f567d6c1e4b7a",
@@ -4258,29 +4292,29 @@
         "include/flashinfer/trtllm/common/sageQuant.h blob 756b7c8d71116e7ce0969b9f6412e9fe063cad04",
         "include/flashinfer/trtllm/fmha/decoder_impl_common.h blob 95a0be9c4fcab5a1de03b10e99e19730c8c7645d",
         "include/flashinfer/trtllm/fmha/decoder_params.h blob 3d9cc7fc29beb94c7537dbeb0af6bdc3f78fe4ba",
-        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob d585b16883bba2376a71eb06407e143c2aeb39c2",
+        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob ef212d082c0e2cd742f7b18b42c1cd0b8e8a99e9",
         "include/flashinfer/trtllm/fmha/fmhaReduction.h blob 5ff7dfb755915632c526e383359a5f2324253b45",
         "include/flashinfer/trtllm/fmha/fmhaRunner.cuh blob 87518399ef2a176ae47d6ca2f1c5c67ff93f1a26",
         "include/flashinfer/trtllm/fmha/fmhaRunnerParams.h blob 6bc2e63f3da6aab456f8c0691bc57e75ad134344",
         "include/flashinfer/trtllm/fmha/kernelParams.h blob 0e2dd73202fc9a79dd692d1cd9705149fe682ab4",
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob 78d8da7a504c79e693fd4fc9bd2aa5562f20fcfe",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "20b772f141e1821d4627f61db1f33e8d30f0ae4e2e0954bd35b635108fa55721",
+      "code_hash": "3d38e8040754f2b1d1960572df5050a7351b7965ce2b78ea71be22de5a0afa86",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:445@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:523@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "trtllm_batch_context_with_kv_cache",
       "target_arch": "sm_103a",
       "hash_basis": "binary",
@@ -4289,21 +4323,21 @@
         "TRTLLM_GEN_FMHA checksums.txt sha256:f53552f4c10c58b222162cd56f62eda24ae967aed88a955ea6b07be7416cbddc",
         "csrc/fmhaReduction.cu blob 01a3878f4fe1185b38bb92ddcc9f571acbf5be16",
         "csrc/nv_internal/tensorrt_llm/common/sageQuant.cu blob d874293272c3436fde0b4633a2d9b79881e7e465",
-        "csrc/trtllm_fmha_kernel_launcher.cu blob 75ca505a4946e1aa3d75009df6d8e29d8ce8548f",
+        "csrc/trtllm_fmha_kernel_launcher.cu blob 2f693691fdf5abf9efdbb0e205f6eb1d58a02c36",
         "csrc/trtllm_sage_quant.cu blob 7a5dea42dd81c1266062f5fcfba56528928914bc",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/artifacts.py blob e44fa8eed503575535d0bd8ff950a07abfe4b068",
-        "flashinfer/decode.py blob bcb46117e4f652f1c16ff73b1851d7e604f278f5",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/artifacts.py blob e5308a1c018a210956d9e3e78f2cd3a82f73d7d2",
+        "flashinfer/decode.py blob 6fd56549f682dc74664dd2dd92cc170b80f4b839",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
-        "include/flashinfer/cubin_loader.h blob 86c0457fbaabddff8738e6499287f21c88a36e3d",
+        "include/flashinfer/cubin_loader.h blob 37d286c63d7dec8247f4a1ffe58f81f982a1c896",
         "include/flashinfer/exception.h blob aaaa2b5b3e51d6274cb97087c346d69ffa6a8683",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/trtllm/common.h blob 6392e618da5122f03275b38d49a606c692a391d9",
         "include/flashinfer/trtllm/common/cudaBf16Fallbacks.cuh blob 993038aa7fbd74a8f40645caec68775163f20e7e",
         "include/flashinfer/trtllm/common/cudaBf16Wrapper.h blob fb2a89af5cd609bc1231ec28bf9f567d6c1e4b7a",
@@ -4313,22 +4347,22 @@
         "include/flashinfer/trtllm/common/sageQuant.h blob 756b7c8d71116e7ce0969b9f6412e9fe063cad04",
         "include/flashinfer/trtllm/fmha/decoder_impl_common.h blob 95a0be9c4fcab5a1de03b10e99e19730c8c7645d",
         "include/flashinfer/trtllm/fmha/decoder_params.h blob 3d9cc7fc29beb94c7537dbeb0af6bdc3f78fe4ba",
-        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob d585b16883bba2376a71eb06407e143c2aeb39c2",
+        "include/flashinfer/trtllm/fmha/fmhaKernels.cuh blob ef212d082c0e2cd742f7b18b42c1cd0b8e8a99e9",
         "include/flashinfer/trtllm/fmha/fmhaReduction.h blob 5ff7dfb755915632c526e383359a5f2324253b45",
         "include/flashinfer/trtllm/fmha/fmhaRunner.cuh blob 87518399ef2a176ae47d6ca2f1c5c67ff93f1a26",
         "include/flashinfer/trtllm/fmha/fmhaRunnerParams.h blob 6bc2e63f3da6aab456f8c0691bc57e75ad134344",
         "include/flashinfer/trtllm/fmha/kernelParams.h blob 0e2dd73202fc9a79dd692d1cd9705149fe682ab4",
         "include/flashinfer/trtllm/fmha/kernelUtils.h blob 64505142dea8464771f500e04578e36387b3729f",
         "include/flashinfer/trtllm/fmha/lse.cuh blob 78d8da7a504c79e693fd4fc9bd2aa5562f20fcfe",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8"
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7"
       ],
-      "code_hash": "21456cf0dbe7b20b1f233422c3d97802aef4bb236f4cc308b5f2852db18a59b8",
+      "code_hash": "63a79acd25231e619551cd388668e32f4c4be948a67416695f2d90e1eedcd144",
       "toolkit": "cuda 13.2.1 launcher, precompiled kernels",
       "selected_by": [
-        "vllm/platforms/cuda.py:161@0fda86a3",
-        "vllm/utils/flashinfer.py:868@0fda86a3",
-        "vllm/v1/attention/backends/flashinfer.py:445@0fda86a3"
+        "vllm/platforms/cuda.py:161@3b3ffc97",
+        "vllm/utils/flashinfer.py:885@3b3ffc97",
+        "vllm/v1/attention/backends/flashinfer.py:523@3b3ffc97"
       ]
     },
     {
@@ -4379,15 +4413,15 @@
         "include/flashinfer/profiler.cuh blob 7a4be6ee4160044bd5975d0f3df3d351233bc70f",
         "include/flashinfer/utils.cuh blob 787a6de6d656d9736a2fe0548974c1b20af5f5ad",
         "include/flashinfer/vec_dtypes.cuh blob 25c3b6fc60d4db8174006a869d1b83fe4a65b930",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8",
-        "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py blob bbf845f26843e37fd43949a101c94e0b2a7a6953"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7",
+        "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py blob 8156ef56a217d484b90f9759aa076a66cfce051b"
       ],
-      "code_hash": "3614362871eedc19b93426c9cce0d52820cf2815a0dc0ffec3beef6ee6713494",
+      "code_hash": "27b36de3179cad14b033716c54f815a1659687b964247e01a09b9a758c8c0702",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:142@0fda86a3",
-        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:191@0fda86a3",
-        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:283@0fda86a3"
+        "vllm/platforms/cuda.py:142@3b3ffc97",
+        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:201@3b3ffc97",
+        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:297@3b3ffc97"
       ]
     },
     {
@@ -4438,22 +4472,22 @@
         "include/flashinfer/profiler.cuh blob 7a4be6ee4160044bd5975d0f3df3d351233bc70f",
         "include/flashinfer/utils.cuh blob 54a01e9e21d099e397298759efa0bf92cee4f723",
         "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8",
-        "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py blob bbf845f26843e37fd43949a101c94e0b2a7a6953"
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7",
+        "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py blob 8156ef56a217d484b90f9759aa076a66cfce051b"
       ],
-      "code_hash": "fc2bef0af0d223704a0529db9dbec114b039a41e0ed3c4fdc8d5a01754b3a9d1",
+      "code_hash": "9d4903e98a79bb82f91f32bce8ec70e1a03bb59b67f087f4c4fa19200d38ecd9",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:142@0fda86a3",
-        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:191@0fda86a3",
-        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:283@0fda86a3"
+        "vllm/platforms/cuda.py:142@3b3ffc97",
+        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:201@3b3ffc97",
+        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:297@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASHINFER_MLA_SPARSE_SM90",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "BatchMLAPagedAttentionWrapper[fa3]",
       "target_arch": "sm_90a",
       "hash_basis": "source",
@@ -4464,22 +4498,22 @@
         "csrc/batch_mla_sm90_plan.cu blob 4c819818e9bfbfd25185534bd5a3b3b0c435d130",
         "csrc/batch_mla_sm90_run.cu blob 7a5cd4f2ec80b575f7b9a8ab2169ab938f0d7006",
         "csrc/tvm_ffi_utils.h blob 9318d09f0ec7b5118b0f23aabd3f2f4ec53210a6",
-        "flashinfer/jit/attention/modules.py blob 43f12ccafdbf9925925d9fdebd2ad4e03be3d443",
+        "flashinfer/jit/attention/modules.py blob 85021b9f169ec94408c6b8b930769005cf79f8bf",
         "flashinfer/jit/attention/utils.py blob 1358dcbdcdf7ec032624a046940f908b1c943e43",
         "flashinfer/jit/attention/variants.py blob 81dd8ac99b744a610d60e956b5a06fb0fc6136a3",
         "flashinfer/mla.py absent",
-        "flashinfer/prefill.py blob c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21",
-        "flashinfer/utils.py blob f24e332759b12a5e899105ed6d0e808184579c5b",
+        "flashinfer/prefill.py blob bf98e1402ad8ef3342bd85f409a78b9bd741fa4a",
+        "flashinfer/utils.py blob 5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9",
         "include/flashinfer/allocator.h blob 2d9f8f423fc7ebdb8c1e9142701e7ab9ad6ce7d1",
         "include/flashinfer/attention/cascade.cuh blob 01373de9b1c9c6a68166ba2249a3d1fa78ea7ebb",
         "include/flashinfer/attention/heap.h blob 484669fbe24221ffbaa1de5abc20b321930822c5",
         "include/flashinfer/attention/hopper.cuh blob 07cdd26d87de2e0905a3b8de530ac31d18709a28",
         "include/flashinfer/attention/mask.cuh blob 6692b0cf3f54c708f134055f49d7d814de376b58",
-        "include/flashinfer/attention/mla.cuh blob d40d1f6e196030326c8bab89f52e8ac89d6c0037",
+        "include/flashinfer/attention/mla.cuh blob 17519b589d5ee741ca653c404e0f2eb4366d6858",
         "include/flashinfer/attention/mla_hopper.cuh blob b521f786e415b22ba8cd0de6e2aee9eeb9b4f0b9",
         "include/flashinfer/attention/mla_params.cuh blob 4cc30e454b0c55cfbd690d99ac3a5887449ecf3c",
         "include/flashinfer/attention/prefill.cuh blob 76339f98fa098854bf92647873910b15bd39dddd",
-        "include/flashinfer/attention/scheduler.cuh blob 4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc",
+        "include/flashinfer/attention/scheduler.cuh blob ded373d2ddf89555738aa7dbf97abd341568e76d",
         "include/flashinfer/attention/state.cuh blob 3c5339f55fb38c8404dd1aa5f56eadbfeb8f2cd1",
         "include/flashinfer/attention/variant_helper.cuh blob bf97db38390b5efbc9f18996911896450de6fc74",
         "include/flashinfer/attention/variants.cuh blob c333a36e6998f72f39489c5627bef2f9a45646d4",
@@ -4489,196 +4523,202 @@
         "include/flashinfer/fp16.h blob d45d07817269660a43fbe5f9afcc236a8a1529b3",
         "include/flashinfer/frag_layout_swizzle.cuh blob 68396025d1b9de590a2643282f25274e56cf02c7",
         "include/flashinfer/layout.cuh blob aeaf26b580c753293773b0c73d45a3badacee720",
-        "include/flashinfer/math.cuh blob 49ea903b0383dd2d25d9f2fa037a8b0217994e9c",
+        "include/flashinfer/math.cuh blob f0d6786dcc2e9db4647b7693896545e1b6cd9d15",
         "include/flashinfer/mma.cuh blob 75c7dc6be7a7e90e81591c902ae13ab1108c05cc",
-        "include/flashinfer/page.cuh blob 7af6d91adef9f3b51d5f895cd5bab53839950625",
+        "include/flashinfer/page.cuh blob 3f546e990e7df3f0980f05cc13c684939c64a64e",
         "include/flashinfer/permuted_smem.cuh blob d0b4f71e181bf5ac1bd99efa47c4304383cbf7cb",
-        "include/flashinfer/pos_enc.cuh blob 5d814f38cff78108fb997679fde35913b068e2d5",
+        "include/flashinfer/pos_enc.cuh blob 6a92778746abb81ab48b953ae3fddf67a53cf595",
         "include/flashinfer/profiler.cuh blob 7a4be6ee4160044bd5975d0f3df3d351233bc70f",
-        "include/flashinfer/utils.cuh blob 9f78fd05c0b6ad58663c0fd86f27c73d40b07160",
-        "include/flashinfer/vec_dtypes.cuh blob d0cfa148e12448c1f1311b01f485a0fa6b003a8c",
-        "vllm:vllm/utils/flashinfer.py blob 76918ed0f12a7b675f287e2c78128b1155d4aff8",
-        "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py blob bbf845f26843e37fd43949a101c94e0b2a7a6953"
+        "include/flashinfer/utils.cuh blob 43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05",
+        "include/flashinfer/vec_dtypes.cuh blob 23c190efbf25526a5bbc064a65ac8f47105d0e84",
+        "vllm:vllm/utils/flashinfer.py blob 47ba447fab4bfab78b483da2c948216941707df7",
+        "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py blob 8156ef56a217d484b90f9759aa076a66cfce051b"
       ],
-      "code_hash": "a504c1db15b2833828e351340653762df80de846664326a65a1f5d7b6729aaa0",
+      "code_hash": "69595a41c4ffe7799fdcd244f174a4ce718ea57714d3cc21ede76da340afebdf",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:142@0fda86a3",
-        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:191@0fda86a3",
-        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:283@0fda86a3"
+        "vllm/platforms/cuda.py:142@3b3ffc97",
+        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:201@3b3ffc97",
+        "vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:297@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "_vllm_fa2_C.varlen_fwd",
       "target_arch": "sm_100a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/cutlass commit 62750a2b75c802660e4894434dc55e839f322277",
         "csrc/flash_attn tree 09da1611500f34fc05b6010f606c959d65332eb0",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "2092d898f0a78a8b054bc92a80a7c8c6ea43d5f5a0b31e8f26351b5e9c08a195",
+      "code_hash": "5276517b07b02cb4d690d8b940cc9d424e5ae7c4a20d73ef4e6d607de5243e95",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "_vllm_fa2_C.varlen_fwd",
       "target_arch": "sm_103a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/cutlass commit 62750a2b75c802660e4894434dc55e839f322277",
         "csrc/flash_attn tree 09da1611500f34fc05b6010f606c959d65332eb0",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "4d88b0fdb8bf880dc12dc5b44aa91bc57a3286d53113ca908575f4c83262f8e6",
+      "code_hash": "0b37abc7cff3f76954c78be41887535a561284487dbe99871b169606cde8a8df",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "_vllm_fa2_C.varlen_fwd",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/cutlass commit 62750a2b75c802660e4894434dc55e839f322277",
         "csrc/flash_attn tree 09da1611500f34fc05b6010f606c959d65332eb0",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "5d574a3df7dbe7f7ff77aff6ecacc0eb4ce206d99b366efadc6c8acf1b8da483",
+      "code_hash": "3983edd76d65e96459ac5b88c83fa5a4339d85ec1508d31fe0f02cb9480fee50",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "_vllm_fa3_C.fwd",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
         "csrc/cutlass commit 62750a2b75c802660e4894434dc55e839f322277",
         "hopper tree d808080acafc12279d47757521afb8cb221ab4df",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "b0126d37c032c9d771b89688c153ca1a41168125223ec0ab2b93069405a5fd44",
+      "code_hash": "73f033f6d6f7c384df75ea49d5fe93d824d8d44b8a0668d9b3309e144e661109",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "cute.flash_attn_varlen_func",
       "target_arch": "sm_100a",
       "hash_basis": "source",
       "hash_inputs": [
-        "flash_attn/cute tree 39fd8449c13f4451faebd6e67f080f26eccac97a",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/v1/attention/backends/flash_attn.py blob 16eb747badbcaf3d87f4729b6f475a0dcc6261a6",
+        "flash_attn/cute tree ae39f70a93e133f9813ac83d0d7313d9617197b6",
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/v1/attention/backends/flash_attn.py blob 3c9a7002c9b04c31c62b34c95febbf78e07cad31",
+        "vllm:vllm/v1/attention/ops/__init__.py blob e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
         "vllm:vllm/v1/attention/ops/cp_common.py blob ab51c1a3b0b3406ba2a566408e41e7a6014a2aa2",
-        "vllm:vllm/v1/attention/ops/dcp.py blob 9ce97554dc73904ed5ddc649928ba769f02870a8",
-        "vllm:vllm/v1/attention/ops/merge_attn_states.py blob b16786a13b47ac6c6a684b69c846b3e6bddba69b",
+        "vllm:vllm/v1/attention/ops/dcp.py blob 7732884e3b72ec74e7377731c9c1715461265ddf",
+        "vllm:vllm/v1/attention/ops/dcp_direct_a2a_cutedsl.py blob 917ed974ea4aa3d4c51e52f7bd8f0ac9c0b4fe45",
+        "vllm:vllm/v1/attention/ops/merge_attn_states.py blob b3f748e58edcad15330a1582740d67d2e48d5e36",
         "vllm:vllm/v1/attention/ops/triton_merge_attn_states.py blob e0d62c4a3798de8336d3aa01962a3b7e8e850d3d",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "5504e9178359b4ca5115cec7020f003ae330e89dc48d9fee6a7e02d91f7bc498",
+      "code_hash": "f2c73ba7fc0a146aa6329f1167309f666f5458e145c77d6ac2e53ae98e418c7f",
       "toolkit": "nvidia-cutlass-dsl==4.8.0",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "cute.flash_attn_varlen_func",
       "target_arch": "sm_103a",
       "hash_basis": "source",
       "hash_inputs": [
-        "flash_attn/cute tree 39fd8449c13f4451faebd6e67f080f26eccac97a",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/v1/attention/backends/flash_attn.py blob 16eb747badbcaf3d87f4729b6f475a0dcc6261a6",
+        "flash_attn/cute tree ae39f70a93e133f9813ac83d0d7313d9617197b6",
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/v1/attention/backends/flash_attn.py blob 3c9a7002c9b04c31c62b34c95febbf78e07cad31",
+        "vllm:vllm/v1/attention/ops/__init__.py blob e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
         "vllm:vllm/v1/attention/ops/cp_common.py blob ab51c1a3b0b3406ba2a566408e41e7a6014a2aa2",
-        "vllm:vllm/v1/attention/ops/dcp.py blob 9ce97554dc73904ed5ddc649928ba769f02870a8",
-        "vllm:vllm/v1/attention/ops/merge_attn_states.py blob b16786a13b47ac6c6a684b69c846b3e6bddba69b",
+        "vllm:vllm/v1/attention/ops/dcp.py blob 7732884e3b72ec74e7377731c9c1715461265ddf",
+        "vllm:vllm/v1/attention/ops/dcp_direct_a2a_cutedsl.py blob 917ed974ea4aa3d4c51e52f7bd8f0ac9c0b4fe45",
+        "vllm:vllm/v1/attention/ops/merge_attn_states.py blob b3f748e58edcad15330a1582740d67d2e48d5e36",
         "vllm:vllm/v1/attention/ops/triton_merge_attn_states.py blob e0d62c4a3798de8336d3aa01962a3b7e8e850d3d",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "6b833f5cd0d76a5be926594bd99dc235fe3e2c4e62e6ab55c15e9233515d30fd",
+      "code_hash": "12bd86b52be1adc731038c4f8135ae9b306038f7c3aff9b565b6db0a4e46b612",
       "toolkit": "nvidia-cutlass-dsl==4.8.0",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend FLASH_ATTN",
       "library": "vllm-flash-attn",
-      "library_version": "1b32c5caf71f5183248bdeda0855d4669b1d8744",
+      "library_version": "8bfb5666d31549b235ff0889d7ae65e64cc514fc",
       "variant": "cute.flash_attn_varlen_func",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
-        "flash_attn/cute tree 39fd8449c13f4451faebd6e67f080f26eccac97a",
-        "vllm:vllm/v1/attention/backends/fa_utils.py blob 89e668d49966839cfa602dc6f47ec81b2cd74bc8",
-        "vllm:vllm/v1/attention/backends/flash_attn.py blob 16eb747badbcaf3d87f4729b6f475a0dcc6261a6",
+        "flash_attn/cute tree ae39f70a93e133f9813ac83d0d7313d9617197b6",
+        "vllm:vllm/v1/attention/backends/fa_utils.py blob a0cdb0ea2323768f7d6102327598a5e049432fc2",
+        "vllm:vllm/v1/attention/backends/flash_attn.py blob 3c9a7002c9b04c31c62b34c95febbf78e07cad31",
+        "vllm:vllm/v1/attention/ops/__init__.py blob e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
         "vllm:vllm/v1/attention/ops/cp_common.py blob ab51c1a3b0b3406ba2a566408e41e7a6014a2aa2",
-        "vllm:vllm/v1/attention/ops/dcp.py blob 9ce97554dc73904ed5ddc649928ba769f02870a8",
-        "vllm:vllm/v1/attention/ops/merge_attn_states.py blob b16786a13b47ac6c6a684b69c846b3e6bddba69b",
+        "vllm:vllm/v1/attention/ops/dcp.py blob 7732884e3b72ec74e7377731c9c1715461265ddf",
+        "vllm:vllm/v1/attention/ops/dcp_direct_a2a_cutedsl.py blob 917ed974ea4aa3d4c51e52f7bd8f0ac9c0b4fe45",
+        "vllm:vllm/v1/attention/ops/merge_attn_states.py blob b3f748e58edcad15330a1582740d67d2e48d5e36",
         "vllm:vllm/v1/attention/ops/triton_merge_attn_states.py blob e0d62c4a3798de8336d3aa01962a3b7e8e850d3d",
-        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob ba89bdcdaeb2a2456582d77e22fe11bec2e1e0dc"
+        "vllm:vllm/vllm_flash_attn/flash_attn_interface.py blob f932aa1f70c8ba7476d7a0cd670132cecf0b2f54"
       ],
-      "code_hash": "8c8b7cb17fbfc99f192059600011dcb1e63ea8f5ad6d9ae6ea7f63993650fc30",
+      "code_hash": "8a277220321b65262cbeb9c8a1e7b80ad586940c314b191216f0e3e94b19781a",
       "toolkit": "nvidia-cutlass-dsl==4.8.0",
       "selected_by": [
-        "vllm/platforms/cuda.py:162@0fda86a3",
-        "vllm/v1/attention/backends/fa_utils.py:70@0fda86a3",
-        "vllm/v1/attention/backends/flash_attn.py:124@0fda86a3"
+        "vllm/platforms/cuda.py:162@3b3ffc97",
+        "vllm/v1/attention/backends/fa_utils.py:75@3b3ffc97",
+        "vllm/v1/attention/backends/flash_attn.py:130@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend TRITON_ATTN",
       "library": "vllm-csrc",
-      "library_version": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+      "library_version": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
       "variant": "context_attention_fwd",
       "target_arch": "sm_100a",
       "hash_basis": "source",
@@ -4688,15 +4728,15 @@
       "code_hash": "8b5c89b066eaaa76260830499ee124bf0c132844164902e29075fdc9bab89031",
       "toolkit": "triton (torch==2.14.0)",
       "selected_by": [
-        "vllm/platforms/cuda.py:163@0fda86a3",
-        "vllm/v1/attention/backends/triton_attn.py:798@0fda86a3"
+        "vllm/platforms/cuda.py:163@3b3ffc97",
+        "vllm/v1/attention/backends/triton_attn.py:808@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend TRITON_ATTN",
       "library": "vllm-csrc",
-      "library_version": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+      "library_version": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
       "variant": "context_attention_fwd",
       "target_arch": "sm_103a",
       "hash_basis": "source",
@@ -4706,15 +4746,15 @@
       "code_hash": "c49edf40e505b7eb816e7aef97a42fa4e140f61185a40a682bb1099135719c62",
       "toolkit": "triton (torch==2.14.0)",
       "selected_by": [
-        "vllm/platforms/cuda.py:163@0fda86a3",
-        "vllm/v1/attention/backends/triton_attn.py:798@0fda86a3"
+        "vllm/platforms/cuda.py:163@3b3ffc97",
+        "vllm/v1/attention/backends/triton_attn.py:808@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend TRITON_ATTN",
       "library": "vllm-csrc",
-      "library_version": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+      "library_version": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
       "variant": "context_attention_fwd",
       "target_arch": "sm_90a",
       "hash_basis": "source",
@@ -4724,68 +4764,71 @@
       "code_hash": "806bab2a12b323cb40594e9d26c90d123d5e0cd4b30cbda8fa937fe0edb2779c",
       "toolkit": "triton (torch==2.14.0)",
       "selected_by": [
-        "vllm/platforms/cuda.py:163@0fda86a3",
-        "vllm/v1/attention/backends/triton_attn.py:798@0fda86a3"
+        "vllm/platforms/cuda.py:163@3b3ffc97",
+        "vllm/v1/attention/backends/triton_attn.py:808@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend TRITON_ATTN",
       "library": "vllm-csrc",
-      "library_version": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+      "library_version": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
       "variant": "unified_attention",
       "target_arch": "sm_100a",
       "hash_basis": "source",
       "hash_inputs": [
-        "vllm/v1/attention/ops/int4_per_token_head.py blob b9a3b3a2595337e1752fc65dc54c6250b99aba28",
+        "vllm/v1/attention/ops/int4_per_token_head.py blob d10090e5a51d997796bbe1ea846d06370c46ebdf",
         "vllm/v1/attention/ops/triton_attention_helpers.py blob 3eadb8e722782f2f649a3ee7db7d2e432d4a8add",
-        "vllm/v1/attention/ops/triton_unified_attention.py blob 50870957a4ddcccc138dcc603f8cf645b5e40e90"
+        "vllm/v1/attention/ops/triton_reshape_and_cache_flash.py blob 5c9979d20d2d28444fcdcb4eecbb4c0f546d726b",
+        "vllm/v1/attention/ops/triton_unified_attention.py blob 4e53414c435d1dd09e22e82af0b66314f42bf8ec"
       ],
-      "code_hash": "84190bea35dec16ce90a4c76885f0cab69e772ca8cb8ee4c10e6a407a3fd207e",
+      "code_hash": "f1c15aac345f92129988a002ff28c282bd85de4c3c763d9b10dec8fd230f7818",
       "toolkit": "triton (torch==2.14.0)",
       "selected_by": [
-        "vllm/platforms/cuda.py:163@0fda86a3",
-        "vllm/v1/attention/backends/triton_attn.py:710@0fda86a3"
+        "vllm/platforms/cuda.py:163@3b3ffc97",
+        "vllm/v1/attention/backends/triton_attn.py:720@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend TRITON_ATTN",
       "library": "vllm-csrc",
-      "library_version": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+      "library_version": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
       "variant": "unified_attention",
       "target_arch": "sm_103a",
       "hash_basis": "source",
       "hash_inputs": [
-        "vllm/v1/attention/ops/int4_per_token_head.py blob b9a3b3a2595337e1752fc65dc54c6250b99aba28",
+        "vllm/v1/attention/ops/int4_per_token_head.py blob d10090e5a51d997796bbe1ea846d06370c46ebdf",
         "vllm/v1/attention/ops/triton_attention_helpers.py blob 3eadb8e722782f2f649a3ee7db7d2e432d4a8add",
-        "vllm/v1/attention/ops/triton_unified_attention.py blob 50870957a4ddcccc138dcc603f8cf645b5e40e90"
+        "vllm/v1/attention/ops/triton_reshape_and_cache_flash.py blob 5c9979d20d2d28444fcdcb4eecbb4c0f546d726b",
+        "vllm/v1/attention/ops/triton_unified_attention.py blob 4e53414c435d1dd09e22e82af0b66314f42bf8ec"
       ],
-      "code_hash": "0519eb44c9c4dbe4d3f4c866400f3b9d98b3b9e14a9c966bca2b3aae373547f6",
+      "code_hash": "3541f888ce8f06889e6f11ad7620f75509cc1ea7d8b340c0f5e7d5a8f62076a4",
       "toolkit": "triton (torch==2.14.0)",
       "selected_by": [
-        "vllm/platforms/cuda.py:163@0fda86a3",
-        "vllm/v1/attention/backends/triton_attn.py:710@0fda86a3"
+        "vllm/platforms/cuda.py:163@3b3ffc97",
+        "vllm/v1/attention/backends/triton_attn.py:720@3b3ffc97"
       ]
     },
     {
       "primitive": "attention.prefill",
       "selection": "attention backend TRITON_ATTN",
       "library": "vllm-csrc",
-      "library_version": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+      "library_version": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
       "variant": "unified_attention",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
-        "vllm/v1/attention/ops/int4_per_token_head.py blob b9a3b3a2595337e1752fc65dc54c6250b99aba28",
+        "vllm/v1/attention/ops/int4_per_token_head.py blob d10090e5a51d997796bbe1ea846d06370c46ebdf",
         "vllm/v1/attention/ops/triton_attention_helpers.py blob 3eadb8e722782f2f649a3ee7db7d2e432d4a8add",
-        "vllm/v1/attention/ops/triton_unified_attention.py blob 50870957a4ddcccc138dcc603f8cf645b5e40e90"
+        "vllm/v1/attention/ops/triton_reshape_and_cache_flash.py blob 5c9979d20d2d28444fcdcb4eecbb4c0f546d726b",
+        "vllm/v1/attention/ops/triton_unified_attention.py blob 4e53414c435d1dd09e22e82af0b66314f42bf8ec"
       ],
-      "code_hash": "d44bafc0d545e8b385de72109b6245d0d3d391be9f53eab7bc68661f6fd09f44",
+      "code_hash": "1d5eb764a5570d4dd73b7d283427a09ab7057830608831f1042e807784eb7e70",
       "toolkit": "triton (torch==2.14.0)",
       "selected_by": [
-        "vllm/platforms/cuda.py:163@0fda86a3",
-        "vllm/v1/attention/backends/triton_attn.py:710@0fda86a3"
+        "vllm/platforms/cuda.py:163@3b3ffc97",
+        "vllm/v1/attention/backends/triton_attn.py:720@3b3ffc97"
       ]
     },
     {
@@ -4802,59 +4845,59 @@
         "csrc/nv_internal/tensorrt_llm/kernels/cutlass_kernels tree f9f55307814f15a9c755c74420d403afb839f690",
         "flashinfer/fused_moe/core.py blob 6f9c42d106186011bb6df503df9edf4ba966d128",
         "flashinfer/jit/fused_moe.py blob f20130b23727656ad940e458d130645f3c1d4d67",
-        "vllm:vllm/model_executor/layers/fused_moe/experts/flashinfer_cutlass_moe.py blob 7bd0b26d41b1c3def6d4d4b8839a7f291dc804b1"
+        "vllm:vllm/model_executor/layers/fused_moe/experts/flashinfer_cutlass_moe.py blob 67759b11139fcb3715074c1316e91bb0303df601"
       ],
-      "code_hash": "965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa",
+      "code_hash": "0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/model_executor/layers/fused_moe/experts/flashinfer_cutlass_moe.py:372@0fda86a3",
-        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:102@0fda86a3",
-        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:63@0fda86a3"
+        "vllm/model_executor/layers/fused_moe/experts/flashinfer_cutlass_moe.py:402@3b3ffc97",
+        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:53@3b3ffc97",
+        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:97@3b3ffc97"
       ]
     },
     {
       "primitive": "moe.grouped_gemm",
       "selection": "fp8 moe backend FLASHINFER_CUTLASS",
       "library": "flashinfer",
-      "library_version": "0.7.4",
+      "library_version": "0.7.6.post1",
       "variant": "cutlass_fused_moe",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
         "3rdparty/cutlass commit b46b16d003484063bca4ed365e44095c4c6ed633",
-        "csrc/fused_moe/cutlass_backend tree 0e7b95b4ae51edd5c786102e260304b048593efb",
-        "csrc/nv_internal/tensorrt_llm/kernels/cutlass_kernels tree be907ff88c5943a40e22a583765942d021b5a603",
-        "flashinfer/fused_moe/core.py blob 3f17afe2f8f26c9e74902850031df24f37865bd8",
-        "flashinfer/jit/fused_moe.py blob 41fa75d2bfcd129e0b4c9b41a820eab22539422d",
-        "vllm:vllm/model_executor/layers/fused_moe/experts/flashinfer_cutlass_moe.py blob 7bd0b26d41b1c3def6d4d4b8839a7f291dc804b1"
+        "csrc/fused_moe/cutlass_backend tree 16f14045f9a3e53780904c88dda7bfb70c81429e",
+        "csrc/nv_internal/tensorrt_llm/kernels/cutlass_kernels tree aec315be9e4c27a3d600f45bd6f02100abaf4aeb",
+        "flashinfer/fused_moe/core.py blob 4da9974d516dba753cdf6af17d1f669fd3731ec1",
+        "flashinfer/jit/fused_moe.py blob e41eb60bb80714a03e7dd43ce8ec8488e72c2b40",
+        "vllm:vllm/model_executor/layers/fused_moe/experts/flashinfer_cutlass_moe.py blob 67759b11139fcb3715074c1316e91bb0303df601"
       ],
-      "code_hash": "2eb9160a5521722bd004b85476914a24145c338a4f57f40588b854da3178f8ff",
+      "code_hash": "278063be714aedae19ae271ca1e21f58aab75acd5d2755e55009f4758b97e477",
       "toolkit": "cuda 13.2.1",
       "selected_by": [
-        "vllm/model_executor/layers/fused_moe/experts/flashinfer_cutlass_moe.py:372@0fda86a3",
-        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:102@0fda86a3",
-        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:63@0fda86a3"
+        "vllm/model_executor/layers/fused_moe/experts/flashinfer_cutlass_moe.py:402@3b3ffc97",
+        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:53@3b3ffc97",
+        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:97@3b3ffc97"
       ]
     },
     {
       "primitive": "moe.grouped_gemm",
       "selection": "fp8 moe backend TRITON",
       "library": "vllm-csrc",
-      "library_version": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+      "library_version": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
       "variant": "fused_moe_kernel",
       "target_arch": "sm_90a",
       "hash_basis": "source",
       "hash_inputs": [
-        "vllm/model_executor/layers/fused_moe/configs tree 1ebf2967c58fd58e7bcf57b91bbf7448734e0c66",
-        "vllm/model_executor/layers/fused_moe/experts/triton_moe.py blob d40d1a8b4f7c4a1f43ae3c045eeb3fd3d1486846",
-        "vllm/model_executor/layers/fused_moe/fused_moe.py blob 7b729a1f1ecf797c764178e6bdb041f505df4d35"
+        "vllm/model_executor/layers/fused_moe/configs tree 3eb6f3908c6019961030a0fc32d4a4d3b3ea0506",
+        "vllm/model_executor/layers/fused_moe/experts/triton_moe.py blob 64ee2766d05519e514850211c5b9aa5d33ac3618",
+        "vllm/model_executor/layers/fused_moe/fused_moe.py blob 28642a016b22e5ee910bf8d25ab410e668be1c07"
       ],
-      "code_hash": "c2b40c697c5e7ac386dab1c076891fef2ce0052f76040ef36fcd4c7b30a1c7dc",
+      "code_hash": "a1e3cad5bade7ce23edb67a7a6a245dd471e365a23daf5edcc93c4de8de27116",
       "toolkit": "triton (torch==2.14.0)",
       "selected_by": [
-        "vllm/model_executor/layers/fused_moe/experts/triton_moe.py:545@0fda86a3",
-        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:105@0fda86a3",
-        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:69@0fda86a3"
+        "vllm/model_executor/layers/fused_moe/experts/triton_moe.py:551@3b3ffc97",
+        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:100@3b3ffc97",
+        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:59@3b3ffc97"
       ]
     },
     {
@@ -4873,9 +4916,9 @@
       "code_hash": "017848ff74e19726827750a0da4c155925b699fdda56ac79066383f1ad9d2945",
       "toolkit": "triton (torch==2.13.0)",
       "selected_by": [
-        "vllm/model_executor/layers/fused_moe/experts/triton_moe.py:545@0fda86a3",
-        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:105@0fda86a3",
-        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:69@0fda86a3"
+        "vllm/model_executor/layers/fused_moe/experts/triton_moe.py:551@3b3ffc97",
+        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:100@3b3ffc97",
+        "vllm/model_executor/layers/fused_moe/oracle/fp8.py:59@3b3ffc97"
       ]
     }
   ]

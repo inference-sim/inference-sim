@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/core/kv_cache_utils.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad):
+// Derived from vllm/v1/core/kv_cache_utils.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408):
 // _approximate_gcd (:1825-1857) and _get_packed_kv_cache_groups (:1860-2014), with the page
 // sizes of vllm/v1/kv_cache_interface.py's AttentionSpec (:511-571), MLAAttentionSpec
 // (:686-760), SlidingWindowMLASpec (:949-1033) and CircularBufferSpec (:909-946).

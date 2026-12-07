@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/config/model.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad):
+// Derived from vllm/config/model.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408):
 // _get_and_verify_max_len (:2747-2880); also vllm/transformers_utils/model_arch_config_convertor.py
 // (derive_max_model_len_and_key, :380-410) at the same commit.
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/core/kv_cache_utils.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad):
+// Derived from vllm/v1/core/kv_cache_utils.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408):
 // the start-up memory check of get_kv_cache_configs (:2627-2646), _check_enough_kv_cache_memory
 // (:1003-1040), _max_memory_usage_bytes_from_groups (:2337-2366) and
 // _estimate_max_model_len_from_groups (:2369-2412); with each spec's max_memory_usage_bytes

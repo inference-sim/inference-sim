@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 
 // Package multi is the scheduler side of vLLM's MultiConnector
 // (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py:142@0fda86a3): an ordered list

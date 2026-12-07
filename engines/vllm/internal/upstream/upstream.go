@@ -7,20 +7,21 @@ package upstream
 
 const (
 	// Version is the release's version, as stack.json and the Result's engine.version state it.
-	Version = "0.34.0+0fda86a35419"
+	Version = "0.35.0+3b3ffc977c2a"
 	// Tag names the release in a ported file's provenance header. vLLM has cut no release at this
-	// commit (it is 1043 commits past v0.34.0rc0), so the tag is the next release's number with
-	// the commit's first 12 digits as its build label, not a git tag.
-	Tag = "v0.34.0+0fda86a35419"
+	// commit (it is 438 commits past v0.35.0rc0; vLLM's own wheel calls it 0.35.0rc1.dev438+g3b3ffc977),
+	// so the tag is the next release's number with the commit's first 12 digits as its build label,
+	// not a git tag.
+	Tag = "v0.35.0+3b3ffc977c2a"
 	// Commit is the full commit the tag names; every golden trace records it.
-	Commit = "0fda86a35419c9c70dbfada224c838c10fbb62ad"
+	Commit = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
 
 	// OracleVersion and OracleCommit are the release the committed oracle recordings (golden
-	// traces under core/*/testdata/golden*, oracle/metrics) were taken at. The engine models one
-	// commit (Commit), so a recording is evidence of the release it was run against, which is
-	// not the pin until a maintainer re-records it (oracle/README.md). A golden that was derived
-	// from the pinned source instead says derived_from_source and is held to Tag and Commit.
-	OracleVersion = "0.33.0"
-	OracleTag     = "v0.33.0"
-	OracleCommit  = "4ba787ec9959e566d3b587a796dff07673324da5"
+	// traces under core/*/testdata/golden*, oracle/metrics) were taken at. They equal the pin: every
+	// recording is re-recorded at Commit (oracle/README.md), so a Go replay that equals a golden
+	// equals the release the engine models (a test holds them equal). A golden that was derived from the pinned source instead
+	// says derived_from_source and is held to Tag and Commit.
+	OracleVersion = "0.35.0+3b3ffc977c2a"
+	OracleTag     = "v0.35.0+3b3ffc977c2a"
+	OracleCommit  = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
 )
