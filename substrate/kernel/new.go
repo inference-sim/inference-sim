@@ -446,9 +446,17 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs, k.low.Sharding, k.low.Collectives.Added), price.PlanOptions{
 		WeightBytesPerParam: func(n model.Node) float64 {
+			if d, s, ok := servedExperts(k.low.MoE.ServedExperts, n); ok {
+				return model.StoredBytes(d, s)
+			}
 			return weightBytesPerParam(in.Model, n, served)
 		},
-		Format:     func(n model.Node) price.Format { return weightFormat(in.Model, n, served) },
+		Format: func(n model.Node) price.Format {
+			if d, s, ok := servedExperts(k.low.MoE.ServedExperts, n); ok {
+				return price.Format{DType: d, ScaleElements: s.Elements}
+			}
+			return weightFormat(in.Model, n, served)
+		},
 		EntryBytes: func(c model.Cache) int { return c.EntryBytes(k.cacheDType) },
 		StateBytes: stateBytes,
 		// Expert selection is a launch of its own on a modular experts backend

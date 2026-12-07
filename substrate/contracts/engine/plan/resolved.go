@@ -140,6 +140,18 @@ type MoEPlan struct {
 	// first, a monolithic one takes the router logits and selects inside its kernel. The zero
 	// value is not stated, and no selection launch is counted.
 	Routing MoERouting
+	// ServedExperts is the format the engine quantizes the routed experts to when it loads them
+	// (vLLM's online quantization, --quantization online with a moe spec), where the checkpoint
+	// stores them wider; the zero value is the stored format.
+	ServedExperts ServedFormat
+}
+
+// ServedFormat is a weight format the engine serves: a dtype word of the model schema and, for a
+// block-scaled format, the weights one scale covers and the scale's bytes (MXFP8: fp8, 32, 1).
+type ServedFormat struct {
+	DType         string
+	ScaleElements int
+	ScaleBytes    int
 }
 
 // MoERouting says where an MoE layer's expert selection runs.

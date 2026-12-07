@@ -290,6 +290,12 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 
 	// The served weight format.
 	quantization := eng.Quantization
+	if eng.OnlineMoE() != "" {
+		// Online quantization of the routed experts only: the linear layers are served as stored
+		// (quantization_config states no linear spec), and the experts' format is the plan's MoE
+		// (ergoServedExperts).
+		quantization = ""
+	}
 	if deepseekV4Family(g) && g.Global.WeightDType == model.DTypeFP8 && quantization != "" {
 		if quantization != "deepseek_v4_fp8" {
 			override("quantization", quantization, "deepseek_v4_fp8",
@@ -676,7 +682,14 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if lay.ModelSequenceParallel {
 		p.TokenShardedRoles = tokenShardedRoles(arch)
 	}
-	if r, why := routingMode(g, &c, eng.MoEBackend); r != plan.RoutingNotStated || why != "" {
+	r, why := routingMode(g, &c, eng.MoEBackend)
+	if er, ewhy, ok, err := ergoMoE(g, &c, eng); err != nil {
+		return nil, err
+	} else if ok {
+		r, why = er, ewhy
+		p.MoE.ServedExperts = ergoServedExperts(eng.OnlineMoE())
+	}
+	if r != plan.RoutingNotStated || why != "" {
 		p.MoE.Routing = r
 		if why != "" {
 			note("moe_routing", string(r), why)

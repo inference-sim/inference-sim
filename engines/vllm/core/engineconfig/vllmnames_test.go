@@ -234,7 +234,7 @@ func TestEveryBlockKeyIsAFieldsJSONName(t *testing.T) {
 	}
 	for g, leaves := range nested {
 		for _, l := range leaves {
-			if !listed[g+"."+l] {
+			if !listed[g+"."+l] && !listsLeafOf(listed, g+"."+l) {
 				t.Errorf("%s.%s: a block key that fields.json does not list", g, l)
 			}
 		}
@@ -242,4 +242,15 @@ func TestEveryBlockKeyIsAFieldsJSONName(t *testing.T) {
 	if !contains(nested["engram_config"], "use_thp") {
 		t.Error("engram_config's leaves are not among the keys asked of vLLM")
 	}
+}
+
+// listsLeafOf reports whether fields.json lists a leaf of the config object at path, as it lists
+// quantization_config.moe.weight for the QuantSpec quantization_config.moe.
+func listsLeafOf(listed map[string]bool, path string) bool {
+	for k := range listed {
+		if strings.HasPrefix(k, path+".") {
+			return true
+		}
+	}
+	return false
 }

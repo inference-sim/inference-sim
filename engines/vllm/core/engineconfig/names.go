@@ -336,8 +336,16 @@ func VLLMKeys() (top []string, nested map[string][]string) {
 			nested["engram_config"] = append(nested["engram_config"], leaf)
 		}
 	}
+	// quantization_config is a config object the block holds as it is; its leaves are
+	// QuantizationConfig's yaml names (each a QuantSpec, whose own leaves fields.json lists).
+	qt := reflect.TypeOf(QuantizationConfig{})
+	for i := 0; i < qt.NumField(); i++ {
+		if leaf, _, _ := strings.Cut(qt.Field(i).Tag.Get("yaml"), ","); leaf != "" && leaf != "-" {
+			nested["quantization_config"] = append(nested["quantization_config"], leaf)
+		}
+	}
 	for g := range nested {
-		if g != "engram_config" {
+		if g != "engram_config" && g != "quantization_config" {
 			top = append(top, g)
 		}
 		sort.Strings(nested[g])

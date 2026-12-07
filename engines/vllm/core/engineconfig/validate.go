@@ -22,6 +22,7 @@ func Validate(p *validate.Problems, at string, e Engine) {
 }
 
 func validateEngine(p *validate.Problems, at string, e Engine) {
+	validateErgoSettings(p, at, e)
 	if !e.Frontend.Valid() {
 		p.Field(at+".engine.frontend", "%q is not one of %v", e.Frontend,
 			[]Frontend{FrontendPython, FrontendRust})

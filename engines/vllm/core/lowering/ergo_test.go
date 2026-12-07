@@ -1,6 +1,14 @@
 package lowering
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+)
 
 // Ergo's shared-expert all-reduce runs exactly when the attention group is tensor-parallel and the
 // routed experts are whole on a rank (expert parallelism); without expert parallelism the shared
@@ -32,5 +40,118 @@ func TestErgoSharedOutRunsUnderTPWithEP(t *testing.T) {
 				t.Errorf("shared_out's condition is %q (%v)", c, err)
 			}
 		}
+	}
+}
+
+// The lowering's Ergo MoE table is the MoE-backend oracle's (oracle/ergomoe/ergomoe.json, vLLM
+// 3b3ffc97's own selection at 10.0): every case it ran is a key, an experts class where vLLM
+// starts and Ergo's load step accepts it, a refusal with vLLM's message where it does not.
+func TestErgoMoETableIsTheOracles(t *testing.T) {
+	raw, err := os.ReadFile("../../oracle/ergomoe/ergomoe.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var o struct {
+		VLLM  string `json:"vllm"`
+		Cases []struct {
+			Checkpoint  string `json:"checkpoint"`
+			MoEBackend  string `json:"moe_backend"`
+			Experts     string `json:"experts_class"`
+			Starts      bool   `json:"starts"`
+			ErgoAccepts *bool  `json:"ergo_accepts"`
+			Raised      *struct {
+				At, Message, Type string
+			} `json:"raised"`
+			ErgoRefusal *struct {
+				At, Message string
+			} `json:"ergo_refusal"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &o); err != nil {
+		t.Fatal(err)
+	}
+	if o.VLLM != "3b3ffc977c2acdaebfd3b02ac61ad88584266408" {
+		t.Fatalf("the oracle ran vLLM %s", o.VLLM)
+	}
+	seen := map[[2]string]bool{}
+	for _, c := range o.Cases {
+		key := [2]string{c.Checkpoint, c.MoEBackend}
+		seen[key] = true
+		a, ok := ergoMoEOnSM100[key]
+		switch {
+		case !ok:
+			t.Errorf("%v: the oracle ran it; the table has no answer", key)
+		case c.Starts:
+			if a.experts != c.Experts || a.refused != "" {
+				t.Errorf("%v: vLLM starts with %s; the table says %+v", key, c.Experts, a)
+			}
+		case c.ErgoRefusal != nil:
+			if a.refused != c.ErgoRefusal.Message || a.at != c.ErgoRefusal.At {
+				t.Errorf("%v: Ergo refuses %q at %s; the table says %+v", key, c.ErgoRefusal.Message, c.ErgoRefusal.At, a)
+			}
+		case c.Raised != nil:
+			if a.at != c.Raised.At || (c.Raised.Message != "" && !strings.HasPrefix(c.Raised.Message, a.refused)) {
+				t.Errorf("%v: vLLM raises %s %q at %s; the table says %+v", key, c.Raised.Type, c.Raised.Message, c.Raised.At, a)
+			}
+		default:
+			t.Errorf("%v: the oracle states neither a start nor a refusal", key)
+		}
+	}
+	for key := range ergoMoEOnSM100 {
+		if !seen[key] {
+			t.Errorf("%v: the table answers a case the oracle did not run", key)
+		}
+	}
+}
+
+// Lowered on GB200 at the recipe's layouts: MXFP4 Ergo on the engine's own MoE choice and
+// MXFP8 Ergo on deep_gemm run expert selection as a launch of their own (modular experts);
+// MXFP8 on the engine's own choice, and deep_gemm_mega_moe for every checkpoint, are refused with
+// vLLM's message; Ergo-bf16 under online MXFP8 serves its routed experts as MXFP8 and nothing else.
+func TestErgoMoELowering(t *testing.T) {
+	dep2 := "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"
+	dep4 := "tp: 4, pp: 1, dp: 4, enable_expert_parallel: true"
+	online := vllmsettings.Settings{Quantization: "online", QuantizationConfigMoE: "mxfp8", MoEBackend: "deep_gemm"}
+	for _, c := range []struct {
+		name    string
+		at      where
+		s       vllmsettings.Settings
+		refused string
+		served  plan.ServedFormat
+	}{
+		{"ergo auto", where{"ergo", "gb200-nvl72", dep2}, vllmsettings.Settings{}, "", plan.ServedFormat{}},
+		{"ergo marlin", where{"ergo", "gb200-nvl72", dep2}, vllmsettings.Settings{MoEBackend: "marlin"}, "", plan.ServedFormat{}},
+		{"ergo mega", where{"ergo", "gb200-nvl72", dep2}, vllmsettings.Settings{MoEBackend: "deep_gemm_mega_moe"}, "oracle/mxfp4.py:454", plan.ServedFormat{}},
+		{"ergo deep_gemm", where{"ergo", "gb200-nvl72", dep2}, vllmsettings.Settings{MoEBackend: "deep_gemm"}, "oracle/mxfp4.py:942", plan.ServedFormat{}},
+		{"mxfp8 deep_gemm", where{"ergo-mxfp8", "gb200-nvl72", dep4}, vllmsettings.Settings{MoEBackend: "deep_gemm"}, "", plan.ServedFormat{}},
+		{"mxfp8 auto", where{"ergo-mxfp8", "gb200-nvl72", dep4}, vllmsettings.Settings{}, "ergo/nvidia/moe.py:258", plan.ServedFormat{}},
+		{"mxfp8 mega", where{"ergo-mxfp8", "gb200-nvl72", dep4}, vllmsettings.Settings{MoEBackend: "deep_gemm_mega_moe"}, "oracle/mxfp8.py:138", plan.ServedFormat{}},
+		{"bf16 online deep_gemm", where{"ergo-bf16", "gb200-nvl72", dep4}, online, "", plan.ServedFormat{DType: "fp8", ScaleElements: 32, ScaleBytes: 1}},
+		{"bf16 online auto", where{"ergo-bf16", "gb200-nvl72", dep4}, vllmsettings.Settings{Quantization: "online", QuantizationConfigMoE: "mxfp8"}, "Mxfp8OnlineMoEMethod", plan.ServedFormat{}},
+		{"bf16 online mega", where{"ergo-bf16", "gb200-nvl72", dep4}, vllmsettings.Settings{Quantization: "online", QuantizationConfigMoE: "mxfp8", MoEBackend: "deep_gemm_mega_moe"}, "oracle/mxfp8.py:138", plan.ServedFormat{}},
+		{"online on a quantized checkpoint", where{"ergo-mxfp8", "gb200-nvl72", dep4}, online, "model.py:1558", plan.ServedFormat{}},
+		{"dp without ep", where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2"}, vllmsettings.Settings{}, "moe.py:172-177", plan.ServedFormat{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l, err := tryLower(t, c.at, c.s)
+			if c.refused != "" {
+				if err == nil || !strings.Contains(err.Error(), c.refused) {
+					t.Fatalf("err = %v, want a refusal citing %s", err, c.refused)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if l.Plan.MoE.Routing != plan.RoutingSeparate {
+				t.Errorf("routing %q, want separate (modular experts)", l.Plan.MoE.Routing)
+			}
+			if l.Plan.MoE.ServedExperts != c.served {
+				t.Errorf("served experts %+v, want %+v", l.Plan.MoE.ServedExperts, c.served)
+			}
+			if c.served.DType != "" && l.Plan.WeightFormat != "" && l.Plan.WeightFormat != "bf16" {
+				t.Errorf("online MXFP8 experts served the linears as %q, want them as stored", l.Plan.WeightFormat)
+			}
+		})
 	}
 }
