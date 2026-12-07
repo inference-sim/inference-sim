@@ -5,7 +5,7 @@ A sequence (oracle/scenarios/tiering/*.json) drives a TieringOffloadingSpec's ma
 more secondary tiers through calls at the OffloadingManager interface, as
 oracle/drive_kv_interfaces.py drives the CPU tier, and records two interfaces: OffloadingManager,
 as the connector's scheduler side calls it, and SecondaryTierManager (vllm/v1/kv_offload/tiering/
-base.py:135-423@4ba787ec), as the tiering manager calls each tier. core/connector/tiering's
+base.py:254-571@3b3ffc97), as the tiering manager calls each tier. core/connector/tiering's
 replay test makes the same calls on the port and compares both.
 
 The tiers run vLLM's own code over a real directory (the file system is the transport). Nothing
@@ -29,7 +29,7 @@ A sequence:
                {"m": "put", "tier": 0, "key": "k1"}]}  another process stores it
 A tier's "root_dir" that starts "@root" is under a fresh directory for the sequence.
 
-An obj tier ("type": "obj", vllm/v1/kv_offload/tiering/obj/manager.py@4ba787ec) reaches its bucket
+An obj tier ("type": "obj", vllm/v1/kv_offload/tiering/obj/manager.py@3b3ffc97) reaches its bucket
 through NIXL's OBJ backend, which is neither installed nor reachable here: oracle/fake_nixl is an
 in-memory NIXL agent and bucket in its place (the byte transport, listed in oracle/mocks.json). Its
 transport rule matches the fs tier's: after each call every transfer the call submitted finishes,

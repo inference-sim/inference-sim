@@ -49,7 +49,7 @@ def load(path):
 
 def commits(doc):
     """The vLLM commits a recording states: every 40-hex commit in a vllm_commit, vllm or release
-    string ("0.34.0+0fda86a35419 <commit>" in an inertness proof), at any of the first levels."""
+    string ("0.35.0+3b3ffc977c2a <commit>" in an inertness proof), at any of the first levels."""
     out = set()
 
     def walk(d, depth):

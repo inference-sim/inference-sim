@@ -6,7 +6,7 @@ cache groups, the OffloadingConnector's kv_connector_extra_config (cpu_bytes_to_
 blocks_per_chunk, spec_name, offload_prompt_only, eviction_policy) and the requests, each with
 its prompt, assigned output and arrival step. The connector's scheduler side runs as released:
 OffloadingConnectorScheduler (vllm/distributed/kv_transfer/kv_connector/v1/offloading/
-scheduler.py:563-2101@5df63a72) over vLLM's own CPUOffloadingManager and LRU policy
+scheduler.py:325-2075@3b3ffc97) over vLLM's own CPUOffloadingManager and LRU policy
 (vllm/v1/kv_offload/cpu/manager.py:47, cpu/policies/lru.py:16), sized from cpu_bytes_to_use by
 CPUOffloadingSpec (vllm/v1/kv_offload/cpu/spec.py:94-127).
 
@@ -15,7 +15,7 @@ TieringOffloadingSpec (vllm/v1/kv_offload/tiering/spec.py:82) needs a /dev/shm m
 scheduler-side manager (spec.py:342-350; cpu/shared_offload_region.py:107-146), which a macOS host
 has not; with no secondary tiers its TieringOffloadingManager forwards every call the connector
 scheduler makes to its CPUPrimaryTierOffloadingManager, a CPUOffloadingManager with the same
-policy (tiering/manager.py:396-417, 569-604, 618-661, 736-781, 843-873, 912-921@5df63a72). A
+policy (tiering/manager.py:901-993, 1269-1381, 1441-1495, 1589-1602, 1738-1757@3b3ffc97). A
 scenario stating TieringOffloadingSpec with no secondary tier is refused here rather than run on the
 other spec; one with secondary tiers runs run_tiered, below.
 
@@ -38,15 +38,15 @@ What is replaced, all listed in oracle/mocks.json:
   which decides CPU evictions and LRU recency; before each schedule() the runner hands the
   scheduler the same set as a set that iterates by request ID.
 
-The engine step is EngineCore.step's (vllm/v1/engine/core.py:657-687@5df63a72): no schedule() while
+The engine step is EngineCore.step's (vllm/v1/engine/core.py:712-742@3b3ffc97): no schedule() while
 has_requests() is false, which counts the connector's pending transfer jobs
 (has_pending_push_work, scheduler.py:1902-1908; vllm/v1/core/sched/scheduler.py:2823-2838).
 Client aborts, as tier 4's NIXL runner applies them, land between the model run and
-update_from_output (core.py:678-683).
+update_from_output (core.py:732-735).
 
 A scenario with async scheduling or pipeline parallelism ("async_scheduling",
 "pipeline_parallel_size", "use_v2_model_runner", as tier 3 states them) runs vLLM's own
-EngineCore.step_with_batch_queue (core.py:698-810) on tier 3's bare EngineCore
+EngineCore.step_with_batch_queue (core.py:774-904) on tier 3's bare EngineCore
 (run_enginecore.py engine_core and set_async, the environment mocks oracle/mocks.json lists for
 it), as oracle/run_connector.py runs NIXL: the AsyncScheduler for async scheduling, the batch
 queue at vLLM's own max_concurrent_batches. The worker mock runs on a batch's metadata when the
@@ -133,8 +133,8 @@ class Worker:
     """The worker side (OffloadingConnectorWorker) as the transport mock (oracle/mocks.json): on a
     step's OffloadingConnectorMetadata, when the batch carrying it executes, it follows the
     worker's protocol (handle_preemptions, start_kv_transfers, prepare_store_kv,
-    offloading/worker.py:198-249@4ba787ec), and reports the jobs complete by then, as get_finished
-    does at the end of that execute (worker.py:286-322), in that batch's output."""
+    offloading/worker.py:240-310@3b3ffc97), and reports the jobs complete by then, as get_finished
+    does at the end of that execute (worker.py:311-356), in that batch's output."""
 
     def __init__(self, by_id, transfer, workers, output_cls, meta_cls):
         self.by_id, self.transfer, self.workers = by_id, transfer, workers
@@ -527,7 +527,7 @@ def prefill_stats(scheduler, out, seen: set) -> dict:
 def admission_stats(engine_outputs) -> dict:
     """The step's SchedulerStats that count admissions, which update_from_output hands to the
     frontend: prefix_cache_stats as [queries, hits] and connector_prefix_cache_stats as
-    [queries, hits, hits_by_source keyed by the tier's label] (scheduler.py:1476-1511, 3243-3250@4ba787ec).
+    [queries, hits, hits_by_source keyed by the tier's label] (vllm/v1/core/sched/scheduler.py:1616-1642, 3728-3736@3b3ffc97).
     """
     pre, con = [0, 0], [0, 0, {}]
     for eco in engine_outputs.values():
@@ -568,7 +568,7 @@ def tier_job_rows(mgr) -> list:
     """The tier jobs the manager has registered and not yet collected, as [job id, tier index,
     "promotion" or "cascade", chunks, request]: right after a schedule(), the jobs that schedule
     submitted (the first manager call of a step collects the finished ones, tiering/manager.py:
-    448-458@4ba787ec)."""
+    700-710@3b3ffc97)."""
     rows = []
     for jid, jm in sorted(mgr._jobs.items()):
         j = jm.transfer_job
@@ -817,8 +817,9 @@ class QueuedGPU:
                        for jid, j in sorted(meta.store_jobs.items())],
             "flush": sorted(meta.jobs_to_flush or []),
         }
-        # The worker runs on the metadata as the step's batch executes (kv_connector_no_forward
-        # for an empty one, kv_connector_model_runner_mixin.py:25-38, 66-110@5df63a72).
+        # The worker runs on the metadata as the step's batch executes (ActiveKVConnector.no_forward
+        # for an empty one; pre_forward and post_forward, vllm/v1/worker/gpu/kv_connector.py:177-204,
+        # 243-297@3b3ffc97).
         kv_out, done = self.worker.execute(meta, self.clock["step"])
         rec["offload"]["completed"] = done
         samples = [rid for rid in so.num_scheduled_tokens if not self.scheduler.requests[rid].is_prefill_chunk]

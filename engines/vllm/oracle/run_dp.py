@@ -35,11 +35,11 @@ oracle/mocks.json lists that transcription, and a trace's dummy, waves, running 
 fields are evidence only that blis-vllm matches it.
 
 With async_scheduling (oracle/scenarios-dp-async), each rank serves as a dashboard DP
-deployment does by default (vllm/config/vllm.py:1585-1644@5df63a72): its scheduler is the
+deployment does by default (vllm/config/vllm.py:1852-1891@3b3ffc97): its scheduler is the
 AsyncScheduler and its step is its own EngineCore.step_with_batch_queue
-(vllm/v1/engine/core.py:698-812@5df63a72), unmodified, with a queue of max_concurrent_batches,
-the step_fn __init__ picks (core.py:242-244) and _process_engine_step calls with post_step
-(:1603-1619). Each rank's DPEngineCoreProc then also holds what step_with_batch_queue reads, and
+(vllm/v1/engine/core.py:774-904@3b3ffc97), unmodified, with a queue of max_concurrent_batches,
+the step_fn __init__ picks (core.py:276-278) and _process_engine_step calls with post_step
+(:1947-1965). Each rank's DPEngineCoreProc then also holds what step_with_batch_queue reads, and
 its GPU is run_enginecore.py's mock executor; both are oracle/run_enginecore.py's own
 (engine_core, MockExecutor), listed in oracle/mocks.json. A rank steps while it has work
 (has_work, core.py:1534-1540: requests, batches queued, or the wave running); its step's
@@ -254,7 +254,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     # its own in-flight count and its own rotating start, as each API-server process holds them
     # (core_client.py:1833-1836@3b3ffc97). A scenario states client_count (default 1); a request
     # states the "client" it reaches, else the next client in turn (the kernel's spread of
-    # connections over the processes sharing the listening socket, serve.py:298@4ba787ec).
+    # connections over the processes sharing the listening socket, vllm/entrypoints/cli/serve.py:312@3b3ffc97).
     client_count = int(cfg.get("client_count", 1))
     # Under internal balancing one DPLBAsyncMPClient manages every rank; under hybrid one per node
     # manages that node's ranks only; under external one DPAsyncMPClient per rank sends every request
@@ -448,7 +448,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             if connector:
                 add_kv_params(req, r, block_size)
             # The routing reads only these fields of an EngineCoreRequest; resumable is its
-            # default, False (vllm/v1/engine/__init__.py:147@4ba787ec), as for every request
+            # default, False (vllm/v1/engine/__init__.py:229@3b3ffc97), as for every request
             # that is not a streaming-input session (core_client.py:1751-1759).
             if balancing != "internal":
                 # The router outside the engine chose the front end.

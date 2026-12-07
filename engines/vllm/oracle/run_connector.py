@@ -19,7 +19,7 @@ which side of the transfer this engine is:
 
 Any request may also be aborted by its client at a step ("abort_step"): EngineCore applies
 aborts after the step's model run and before update_from_output (vllm/v1/engine/core.py:
-678-683@5df63a72, abort_requests -> finish_requests(FINISHED_ABORTED), :554-559).
+732-736@3b3ffc97, abort_requests -> finish_requests(FINISHED_ABORTED), :609-614).
 
 vLLM's own CPU test helpers build the Scheduler and its connector
 (tests/v1/kv_connector/unit/utils.py create_vllm_config, create_scheduler), the setup vLLM's
@@ -35,7 +35,7 @@ A scenario may also state a model's attention layers ("kv_layers", as tier 2 sta
 V4.1's sliding-window MLA windows with bounded replay, compressed MLA caches and rings, each with
 its own block size), which vLLM's own get_kv_cache_groups groups; the Scheduler is then built with
 the hash block size vLLM's resolve_kv_cache_block_sizes resolves, and its block hashes are
-computed at it (vllm/v1/engine/core.py:170-182, 233-240@5df63a72).
+computed at it (vllm/v1/engine/core.py:203-215, 258-268@3b3ffc97).
 
 A scenario may also state a hybrid model's KV cache groups ("kv_groups", as tier 2 states them:
 full attention and sliding windows, built from vLLM's own spec classes and handed to the
@@ -454,7 +454,7 @@ def transport_report(scheduler, by_id: dict, step: int, load_started: dict, fini
     kv_out = None
     if recving or sending or failed or invalid:
         # The worker reports these as sets, and the scheduler frees blocks in the order it
-        # iterates them (scheduler.py:3222-3235@5df63a72), which decides which freed blocks
+        # iterates them (vllm/v1/core/sched/scheduler.py:4108-4124@3b3ffc97), which decides which freed blocks
         # the next allocation reuses. A set of strings iterates in an order that depends on
         # PYTHONHASHSEED, so the transport mock fixes the order: by request ID, the order
         # the Go side reports them in. (Insertion-ordered dict keys behave as a set here:

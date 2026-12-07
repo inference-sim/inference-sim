@@ -213,7 +213,7 @@ class WallClockGauge(unittest.TestCase):
 
     def test_the_committed_trace_carries_the_adapter_label_sets(self):
         # vLLM's frontend fills running_lora_adapters and waiting_lora_adapters from
-        # update_scheduler_stats (stats.py:696-700@5df63a72); a trace recorded without that call has
+        # update_scheduler_stats (vllm/v1/metrics/stats.py:727-732@3b3ffc97); a trace recorded without that call has
         # the empty set alone and compares no adapter label.
         keys = [k for k in goldengz.load(self.GOLDEN)["series"] if k.startswith(self.FAM + "{")]
         self.assertGreaterEqual(len(keys), 3, keys)
