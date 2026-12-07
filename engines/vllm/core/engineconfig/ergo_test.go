@@ -35,7 +35,7 @@ func TestOnlineMoEWeight(t *testing.T) {
 		{"quantization: online\nquantization_config: {moe: mxfp8}", "mxfp8", true},
 		{"quantization: online\nquantization_config: {moe: {weight: mxfp8}}", "mxfp8", true},
 		{"quantization: fp8", "", true},
-		{"quantization: online", "", false},
+		{"quantization: online", "", true},
 		{"quantization: online\nquantization_config: {moe: mxfp4}", "", false},
 		{"quantization: online\nquantization_config: {linear: mxfp8, moe: mxfp8}", "", false},
 		{"quantization: fp8\nquantization_config: {moe: mxfp8}", "", false},

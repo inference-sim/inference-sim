@@ -54,8 +54,10 @@ func (e Engine) OnlineMoEWeight() (string, error) {
 	}
 	qc := e.QuantizationConfig
 	if qc == nil || (qc.MoE == nil && qc.Linear == nil) {
-		return "", fmt.Errorf("quantization \"online\" needs quantization_config with linear or moe; vLLM " +
-			"refuses it without (vllm/config/quantization.py:333-345@3b3ffc97)")
+		// Without a config the value is the checkpoint's to resolve: vLLM serves a quantized
+		// checkpoint with its own method (core/quantization), and the lowering refuses an online
+		// value it cannot price.
+		return "", nil
 	}
 	if qc.Linear != nil {
 		return "", fmt.Errorf("quantization_config.linear is not modelled for online quantization; only " +

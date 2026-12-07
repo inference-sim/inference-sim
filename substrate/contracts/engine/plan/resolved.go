@@ -49,6 +49,11 @@ type CacheFormat struct {
 	// ElementBytes is the bytes of one KV element of a layer whose caches the catalog does not
 	// state; 0 is not stated.
 	ElementBytes float64
+	// SlidingWindowElementBytes is the bytes of one KV element of a sliding-window layer where the
+	// engine stores it at another width than ElementBytes: vLLM's kv_cache_dtype_skip_layers
+	// sliding_window keeps those layers at the model dtype under a quantized cache. 0 is
+	// ElementBytes.
+	SlidingWindowElementBytes float64
 	// LatentCellBytes is the bytes one token of a latent-attention layer takes when the backend
 	// packs the latent and its scales into one cell; 0 when the per-element width applies.
 	LatentCellBytes float64

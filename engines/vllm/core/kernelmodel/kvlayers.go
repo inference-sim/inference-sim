@@ -149,6 +149,9 @@ func ppIndices(layers, pp, stage int) (int, int) {
 
 func kvLayersOf(g *model.Graph, pool deployment.Pool, engine engineconfig.Engine, ds deepseekServing) ([]KVLayerRun, error) {
 	runs, err := kvLayersRead(g, pool, engine, ds)
+	if err == nil {
+		runs, err = skipSlidingWindowKV(g, engine, runs)
+	}
 	if err != nil {
 		return nil, err
 	}

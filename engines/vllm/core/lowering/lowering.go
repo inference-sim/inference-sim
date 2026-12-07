@@ -326,6 +326,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		return nil, err
 	}
 	p.Cache.ElementBytes = cacheDTypeBytes(eng.CacheDType, served)
+	p.Cache.SlidingWindowElementBytes = skippedSlidingWindowBytes(eng, served)
 	record := in.Rules.ResolveCacheDType(arch, c.family, lay.TP, eng.CacheDType)
 	if stated := eng.CacheDType; stated != "" && record != stated {
 		override("cache_dtype", stated, record, "the attention backend of "+arch+

@@ -155,3 +155,25 @@ func TestErgoMoELowering(t *testing.T) {
 		})
 	}
 }
+
+// kv_cache_dtype_skip_layers sliding_window under an FP8 cache keeps the window layers at the
+// model dtype (attention.py:333-347@3b3ffc97): the plan states their 2-byte element beside the
+// 1-byte one of the other layers, and states nothing without the skip or without a quantized cache.
+func TestSkippedSlidingWindowLayersKeepTheModelDType(t *testing.T) {
+	at := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
+	skip := []string{"sliding_window"}
+	for _, c := range []struct {
+		s          vllmsettings.Settings
+		elem, swin float64
+	}{
+		{vllmsettings.Settings{CacheDType: "fp8", KVCacheDTypeSkipLayers: skip}, 1, 2},
+		{vllmsettings.Settings{CacheDType: "fp8"}, 1, 0},
+		{vllmsettings.Settings{KVCacheDTypeSkipLayers: skip}, 2, 0},
+	} {
+		l := lowered(t, at, c.s)
+		if l.Plan.Cache.ElementBytes != c.elem || l.Plan.Cache.SlidingWindowElementBytes != c.swin {
+			t.Errorf("%+v: element %v, window element %v; want %v, %v", c.s, l.Plan.Cache.ElementBytes,
+				l.Plan.Cache.SlidingWindowElementBytes, c.elem, c.swin)
+		}
+	}
+}

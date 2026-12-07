@@ -450,6 +450,13 @@ func deepseek(layers []Layer) bool {
 			return true
 		case LayerMamba:
 			continue
+		case LayerSlidingWindow:
+			// A skipped-dtype window layer states the block its model-dtype page fits in the shared
+			// page (kv_cache_dtype_skip_layers, core/kernelmodel/kvskip.go); its page is still
+			// keys and values a token, compared in bytes.
+			if l.BlockSize != 0 && l.ElemBytes > 0 && l.StateBytes == 0 {
+				continue
+			}
 		}
 		if l.BlockSize != 0 {
 			return true
