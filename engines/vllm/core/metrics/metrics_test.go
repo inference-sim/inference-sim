@@ -59,11 +59,10 @@ func TestAResumedRequestIsNotCountedAgain(t *testing.T) {
 		Emitted: map[string]int{"r": 1}, FirstTokens: []string{"r"}})
 	m.Step(Step{Preempted: []string{"r"}})
 	m.Step(Step{Admitted: []Admission{{ID: "r", PromptTokens: 9, LocalHit: 4, Preempted: true, CacheLookup: true}}, Scheduled: map[string]int{"r": 5}})
-	// The preemption is not counted yet: vLLM records it as an event on the request, which
-	// reaches the frontend with the request's next output (scheduler.py:1609-1610,
-	// 2200-2274@5df63a72), and IterationStats counts it there (stats.py:574-577).
-	if got := m.Series()["vllm:num_preemptions_total"]; got != 0 {
-		t.Errorf("num_preemptions_total = %v before the request emits again, want 0", got)
+	// The preemption is counted in the step it happened, before the request emits again: the
+	// scheduler counts it (_num_preempted_reqs, scheduler.py:1997, 3783@3b3ffc97, 2be71b1831 #65317).
+	if got := m.Series()["vllm:num_preemptions_total"]; got != 1 {
+		t.Errorf("num_preemptions_total = %v before the request emits again, want 1", got)
 	}
 	m.Step(Step{Scheduled: map[string]int{"r": 1}, Emitted: map[string]int{"r": 1}})
 	got := m.Series()

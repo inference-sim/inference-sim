@@ -125,9 +125,6 @@ type Model struct {
 	// pending is each admitted request's PrefillStats, set at its first admission and
 	// emitted with its first output token (scheduler.py:1336-1342, 2774-2778@3b3ffc97).
 	pending map[string]prefill
-	// preemptions are the PREEMPTED events each request holds until its next output takes
-	// them (scheduler.py:1838-1839, 2522@4ba787ec).
-	preemptions map[string]int
 	// cached is each request's cached prompt tokens from its first output, until it finishes.
 	cached map[string]int
 }
@@ -156,7 +153,7 @@ var (
 // whose bounds are given.
 func New(hists []Bucketed) *Model {
 	m := &Model{gauges: map[string]float64{}, counters: map[string]float64{},
-		hists: map[string]*histogram{}, pending: map[string]prefill{}, preemptions: map[string]int{}, cached: map[string]int{}}
+		hists: map[string]*histogram{}, pending: map[string]prefill{}, cached: map[string]int{}}
 	for _, g := range []string{"vllm:num_requests_running", "vllm:num_requests_waiting", "vllm:kv_cache_usage_perc",
 		"vllm:num_requests_waiting_by_reason{reason=capacity}", "vllm:num_requests_waiting_by_reason{reason=deferred}"} {
 		m.gauges[g] = 0
@@ -232,26 +229,10 @@ func (m *Model) Step(s Step) {
 		// not preempted before is being admitted for the first time.
 		m.pending[a.ID] = prefill{prompt: a.PromptTokens, localHit: a.LocalHit, external: a.External}
 	}
-	// IterationStats (loggers.py:1259-1330@4ba787ec), built from the step's outputs. A
-	// preemption is an event on the request, which the request's next emitted output carries
-	// to the frontend; IterationStats counts it there (stats.py:578-581@4ba787ec).
-	for _, id := range s.Preempted {
-		m.preemptions[id]++
-	}
-	// The counter adds integers, so the order of the requests does not matter, and a request
-	// named twice adds its preemptions once (the entry is deleted when read).
-	if len(m.preemptions) > 0 {
-		for id, n := range s.Emitted {
-			if n > 0 {
-				m.counters["vllm:num_preemptions_total"] += float64(m.preemptions[id])
-				delete(m.preemptions, id)
-			}
-		}
-		for _, f := range s.Finished {
-			m.counters["vllm:num_preemptions_total"] += float64(m.preemptions[f.ID])
-			delete(m.preemptions, f.ID)
-		}
-	}
+	// The scheduler counts each preemption when it happens (_num_preempted_reqs, scheduler.py:1997
+	// @3b3ffc97) and reports the step's count in its SchedulerStats (make_stats, :3783), which
+	// increments vllm:num_preemptions (loggers.py:1160-1163@3b3ffc97, 2be71b1831 #65317).
+	m.counters["vllm:num_preemptions_total"] += float64(len(s.Preempted))
 	computed := 0
 	for _, id := range s.FirstTokens {
 		// The first output carries the request's PrefillStats (PromptTokenStats.update_from_output).
@@ -301,7 +282,6 @@ func (m *Model) Step(s Step) {
 	}
 	for _, id := range s.Forgotten {
 		delete(m.pending, id)
-		delete(m.preemptions, id)
 		delete(m.cached, id)
 	}
 	for _, f := range s.Finished {
