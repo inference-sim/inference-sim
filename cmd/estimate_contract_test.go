@@ -68,6 +68,31 @@ var contractAgenticModels = []contractModel{
 var contractExpectedGaps = map[string]string{
 	"agentx-constant-load-256k/vllm/deepseek-v4.1-flash-h100-tp8-dspark5":     "agentic",
 	"agentx-constant-load-uncapped/vllm/deepseek-v4.1-flash-h100-tp8-dspark5": "agentic",
+	// A speculating engine's short open loop: the trajectory form is 12 to 31 percent off in time per output token there.
+	"short-open/readme-example":  gapOpenLoopTransient,
+	"short-closed/16-clients-16": gapClosedLoopShort,
+	"short-closed/64-clients-8":  gapClosedLoopShort,
+	"short-closed/16-clients-47": gapClosedLoopShort,
+	"horizon/16-clients-3s":      gapHorizon,
+}
+
+// contractShortLoops are loops too short for the steady form, each beside the answer the contract requires: a reduced answer in
+// bounds (the trajectory form, for an open loop) or its named gap. The scenario directories are relative to this package.
+func contractShortLoops() []contractCase {
+	gpt := []string{"--scenarios", "../testdata/bytegate/scenarios", "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml"}
+	with := func(base []string, rest ...string) []string { return append(append([]string{}, base...), rest...) }
+	return []contractCase{
+		{"short-open/gpt-oss-rate10-n64", "run", with(gpt, "--rate", "10", "--num-requests", "64", "--seed", "3")},
+		{"short-open/gpt-oss-rate10-n100", "run", with(gpt, "--rate", "10", "--num-requests", "100", "--seed", "3")},
+		{"short-open/readme-example", "run", []string{"--scenarios", "../examplescenarios", "--scenario", "deepseek-v4.1-flash-h100-tp8-dspark5.yaml",
+			"--rate", "10", "--num-requests", "100"}},
+		{"short-closed/16-clients-16", "run", with(gpt, "--concurrency", "16", "--num-requests", "16", "--seed", "3")},
+		{"short-closed/64-clients-8", "run", with(gpt, "--concurrency", "64", "--num-requests", "8", "--seed", "3")},
+		{"short-closed/16-clients-47", "run", with(gpt, "--concurrency", "16", "--num-requests", "47", "--seed", "3")},
+		{"short-closed/16-clients-48", "run", with(gpt, "--concurrency", "16", "--num-requests", "48", "--seed", "3")},
+		{"horizon/16-clients-3s", "run", with(gpt, "--concurrency", "16", "--num-requests", "160", "--horizon", "3000000", "--seed", "3")},
+		{"horizon/16-clients-8s", "run", with(gpt, "--concurrency", "16", "--num-requests", "160", "--horizon", "8000000", "--seed", "3")},
+	}
 }
 
 // presetKind says how a catalog preset is invoked: a length shape (--workload), a client protocol (a workload
@@ -178,7 +203,7 @@ func TestEstimateAnswersWhatRunAnswersByTheReducedForm(t *testing.T) {
 		t.Skip("the estimate contract matrix runs every catalog preset on each engine")
 	}
 	var gaps []string
-	for _, c := range contractCases(t) {
+	for _, c := range append(contractCases(t), contractShortLoops()...) {
 		runOut, runErr, e1 := blisLeg(t, c.verb, c.args...)
 		estOut, estErr, e2 := estimateLegStubbed(t, c.args)
 		wantGap := contractExpectedGaps[c.name]
@@ -273,10 +298,13 @@ func TestEstimateNeverRefusesAWorkloadInputRunAnswers(t *testing.T) {
 	plain := func(i int, session string, round int, group string, plen, in int, mm string, deadline, arrival int64, think string) string {
 		return fmt.Sprintf("bench,,,%s,%d,%s,%d,true,%d,64,%s,0,,%d,%d,0,0,ok,%s", session, round, group, plen, in, mm, deadline, arrival, think)
 	}
+	accH, accD := writeAccumulateCorpus(t)
 	cases := []struct {
 		name, verb, gap string
 		args            []string
 	}{
+		{"sessions that accumulate their context at recorded arrivals", "replay", gapSessionAccumulate,
+			[]string{"--scenario", estDenseScenario, "--trace-header", accH, "--trace-data", accD, "--session-mode", "fixed-accumulate"}},
 		{"a prefix, closed loop", "run", gapClientFeatures, gen("--concurrency", "8", "--prefix-tokens", "2048")},
 		{"a prefix, open loop", "run", gapClientFeatures, gen("--rate", "8", "--prefix-tokens", "2048")},
 		{"think time", "run", gapThinkTime, gen("--concurrency", "8", "--think-time-ms", "50")},
@@ -313,5 +341,25 @@ func TestEstimateNeverRefusesAWorkloadInputRunAnswers(t *testing.T) {
 				t.Errorf("want the open gap %s (stderr %q, path %q)", c.gap, openGapNamed(errOut), ev.Path)
 			}
 		})
+	}
+}
+
+// A short open loop the trajectory form answers states that form's own running set and names the form in its path: the steady
+// solution's running set (which the trajectory never reaches) and its fixed-point path would misdescribe the answer.
+func TestEstimateShortOpenLoopStatesTheTrajectoryItAnswersBy(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs estimate on a scenario")
+	}
+	args := []string{"--scenarios", "../testdata/bytegate/scenarios", "--scenario", estDenseScenario, "--rate", "10", "--num-requests", "64", "--seed", "3"}
+	ev := legResult(t, "estimate", args).Evaluator
+	if ev == nil || ev.Form != result.FormReduced {
+		t.Fatalf("want the reduced form, got %+v", ev)
+	}
+	if !strings.Contains(ev.Path, "trajectory form") || strings.Contains(ev.Path, "fixed point of Little's law") {
+		t.Errorf("the path does not name the trajectory form: %q", ev.Path)
+	}
+	// 64 requests cannot hold more than 64 in service; the steady solution at this rate holds about 112.
+	if run := ev.Summary["running"]; !(run > 0 && run < 64) {
+		t.Errorf("running %.1f: want the trajectory's own running set, fewer than the 64 requests", run)
 	}
 }

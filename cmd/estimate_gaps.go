@@ -32,6 +32,8 @@ const (
 	gapHorizon           = "horizon"
 	gapDeadline          = "deadline"
 	gapOpenLoopTransient = "open-loop-transient"
+	gapClosedLoopShort   = "closed-loop-transient"
+	gapSessionAccumulate = "session-accumulate"
 	gapThinkTime         = "think-time"
 	gapClientFeatures    = "client-features"
 	gapClientLengths     = "client-lengths"
@@ -54,7 +56,7 @@ const (
 // model yet.
 var estimateOpenGaps = []string{
 	gapKVOffload, gapPrefillRuleUnread, gapStepUnpriced, gapMeasurementWindow, gapPhasedWorkload, gapRouter,
-	gapAutoscaler, gapLoRA, gapPriorities, gapHorizon, gapDeadline, gapOpenLoopTransient, gapThinkTime,
+	gapAutoscaler, gapLoRA, gapPriorities, gapHorizon, gapDeadline, gapOpenLoopTransient, gapClosedLoopShort, gapSessionAccumulate, gapThinkTime,
 	gapClientFeatures, gapClientLengths, gapMixedLoops, gapCohorts, gapLengthLaw, gapArrivalProcess,
 	gapSessionRounds, gapSessionReplay, gapExpiredDeadline, gapMultimodal, gapSharedPrefix, gapStreamInterval,
 	gapEngineUnreadable, gapLoadRefused, gapEngineFormLimit, agenticGap,

@@ -299,9 +299,14 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) estima
 		if n < 1 {
 			return causeOf(gapHorizon, "a horizon that ends the run before its first request completes")
 		}
+		// Fewer completions than clients is a loop whose clients never all hold a request: pricing the loop of n clients instead
+		// would answer a smaller loop than the one run drives (a closed loop of 16 clients cut at 3 completions is not a closed
+		// loop of 3).
+		if w.open == nil && n < w.clients {
+			return causeOf(gapHorizon, fmt.Sprintf("a horizon that ends the run with %d completions, fewer than its %d clients", n, w.clients))
+		}
 		cut := *w
 		cut.requests, cut.generated = n, n
-		cut.clients = min(cut.clients, n)
 		var why estimateCause
 		if a, why = d.reduceEngine(&cut); why.some() {
 			return why
@@ -463,6 +468,10 @@ func (s *replaySession) reduceTrace() (*reducedWorkload, estimateCause) {
 			}
 			rounds = true
 		}
+	case "fixed-accumulate":
+		// Replay answers it: every round at its recorded arrival, each round's prompt the session's context so far plus the
+		// round's delta. The reduced form has no law of those growing prompts yet.
+		return nil, causeOf(gapSessionAccumulate, "sessions whose rounds accumulate their context, sent at their recorded arrivals")
 	default:
 		return nil, refusedCause("a session mode the reduced form does not model")
 	}
@@ -875,6 +884,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, estimateC
 		if err == nil && w.agentic == nil && transientShare(w, res, ol) > openLoopSteadyShare {
 			if tr, tb, ok := estimate.SolveOpenTrajectory(ol, op, estimate.TrajectoryLengths{Outputs: outputLengths(w)}, pricer, res.State, w.requests); ok {
 				res, byLength = tr, tb
+				sum.Running = res.State.M + res.State.U // the trajectory's own running set, not the steady solution's
 			}
 		}
 	} else {
@@ -1044,13 +1054,44 @@ func outputLengths(w *reducedWorkload) []float64 {
 	return out
 }
 
-// transientRisk names why an open loop's answer may be wrong because the run is too short for the steady form and
-// the trajectory form did not answer it.
+// closedLoopSteadyRounds is the fewest requests per client for which a closed loop's steady form answers within the contract's
+// bounds: a loop of fewer rounds is mostly its fill and drain (every client starts at once and the last ones finish alone), which
+// the steady form does not hold. Measured against run on the catalog's vLLM presets (gpt-oss-120b H100, qwen3.5-397b B200; 4, 16,
+// 32 and 64 clients; 1 to 8 rounds): at one round throughput is 20 to 37 percent high, at two 11 to 21, at three 4 to 15; and
+// time to first token is 12 to 30 percent low at one round. The bound sits where the throughput error falls under the 15 percent
+// of contractBounds.
+const closedLoopSteadyRounds = 3
+
+// shortClosedLoop says a closed loop sends too few requests per client for the steady form (closedLoopSteadyRounds). A loop of
+// one client has no fill: it is a chain of requests, and is not short. The cohort form (identical requests, run step by step)
+// is exact in the rounds it runs, and a loop with a warm-up or repeated passes states its own phases.
+func shortClosedLoop(w *reducedWorkload, res estimate.Result) bool {
+	if w == nil || w.open != nil || w.agentic != nil || w.warm != nil || len(w.reps) > 0 || res.Cohort || w.clients < 2 {
+		return false
+	}
+	return w.requests < closedLoopSteadyRounds*w.clients
+}
+
+// transientRisk names why a loop's answer may be wrong because the run is too short for the steady form and the form that
+// answers short loops did not hold it: a closed loop of few rounds, or an open loop too short to reach its steady state whose
+// trajectory the evaluator does not hold (an engine that speculates).
 func (a *reducedAnswer) transientRisk() estimateCause {
-	if a.w == nil || a.w.agentic != nil || a.res.Trajectory {
+	if a.w == nil || a.w.agentic != nil {
 		return estimateCause{}
 	}
-	if share := transientShare(a.w, a.res, a.load); share > openLoopSteadyShare {
+	if shortClosedLoop(a.w, a.res) {
+		return causeOf(gapClosedLoopShort, fmt.Sprintf("a closed loop too short for its steady state (%d requests for %d clients, fewer than %d per client)", a.w.requests, a.w.clients, closedLoopSteadyRounds))
+	}
+	share := transientShare(a.w, a.res, a.load)
+	switch {
+	case a.res.Trajectory:
+		// The trajectory form steps the engine's mean acceptance, not each request's draws, and against run its time per output token
+		// is 12 to 31 percent off at the load that fills the batch (deepseek-v4.1-flash dspark5, muse dspark and deepseek-v4-pro mtp2,
+		// 20 to 40 requests/s, 64 to 100 requests; seeds 1 to 3), where a non-speculating engine (gpt-oss-120b, qwen3.5-397b) is within 10.
+		if a.load.AcceptLen > 1 {
+			return causeOf(gapOpenLoopTransient, fmt.Sprintf("an open loop too short to reach its steady state (rate x E2E / requests = %.2g, above %.2g) on an engine that speculates, whose trajectory the form does not hold", share, openLoopSteadyShare))
+		}
+	case share > openLoopSteadyShare:
 		return causeOf(gapOpenLoopTransient, fmt.Sprintf("an open loop too short to reach its steady state (rate x E2E / requests = %.2g, above %.2g)", share, openLoopSteadyShare))
 	}
 	return estimateCause{}
@@ -1189,6 +1230,9 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 func summaryKind(a *reducedAnswer) string {
 	s := a.summary
 	if a.w.open != nil {
+		if a.res.Trajectory {
+			return "was not asked: a loop too short for its steady state is run step by step from empty (the trajectory form), and its running set is the mean of that run's steps"
+		}
 		return "was not asked: an open loop's running set is the form's own fixed point of Little's law at the arrival rate"
 	}
 	if s.ClosedForm {

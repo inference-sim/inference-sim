@@ -129,7 +129,7 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 	// next one.
 	var running []*trajRequest
 	t, finished, doneAt := 0.0, 0, 0.0
-	var sumDec, sumStep, decOnly, decOnlySteps float64
+	var sumDec, sumRun, sumStep, decOnly, decOnlySteps float64
 	steps := 0
 	for finished < n {
 		if steps > CohortStepCap {
@@ -214,6 +214,7 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 		}
 		end := t + dt
 		steps++
+		sumRun += float64(len(running))
 		if shape.NDec > 0 {
 			sumDec += m
 		}
@@ -282,6 +283,9 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 	if steps > 0 {
 		res.State.Step = sumStep / float64(steps)
 		res.State.M = sumDec / float64(steps)
+		// The running set is the trajectory's own (the requests in service in a step, on average), not the steady solution's:
+		// the part that is not decoding is in prefill service.
+		res.State.U = math.Max(sumRun/float64(steps)-res.State.M, 0)
 	}
 	res.State.Lambda = float64(n) / res.Duration
 	return res, byLen, true
