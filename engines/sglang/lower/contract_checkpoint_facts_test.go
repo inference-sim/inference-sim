@@ -408,6 +408,13 @@ func TestContract_ChangingOnlyTheQuantizationChangesTheFactsOrIsRefused(t *testi
 			if same(v, orig) {
 				continue
 			}
+			if unquantized(orig.dtype) && unquantized(v.dtype) && v.method == orig.method && v.scale == orig.scale &&
+				!readsModelDType[g.Global.Architecture] {
+				// Unquantized weights at another float width are not a quantization change. SGLang's resolution
+				// reads ModelConfig.dtype only at the sites readsModelDType names; for every other architecture the
+				// facts of an fp16 and a bf16 checkpoint are rightly the same.
+				continue
+			}
 			if orig.scale == nil && v.dtype == orig.dtype && v.method == orig.method {
 				// The graph states its scales on the nodes that hold them (an architecture whose
 				// checkpoint scales its own blocks), so a global scale restates them rather than
@@ -434,4 +441,15 @@ func TestContract_ChangingOnlyTheQuantizationChangesTheFactsOrIsRefused(t *testi
 	if checked == 0 {
 		t.Fatal("no lowered catalog model to vary")
 	}
+}
+
+func unquantized(d model.DType) bool { return d == model.DTypeBF16 || d == model.DTypeFP16 }
+
+// readsModelDType are the architectures whose resolution reads ModelConfig.dtype at c4af57ff:
+// _qwen4_exp_overrides (arg_groups/model_overrides/qwen4_exp.py:47) and the MiMo branch of the FlashInfer
+// all-reduce default (arg_groups/overrides.py:1146-1154). The third read, the MORI EPv2 check
+// (arg_groups/moe_hook.py:934), is reached only under moe_a2a_backend=mori, which the lowering refuses by
+// name. For these architectures an fp16 to bf16 change must still change the facts or be refused.
+var readsModelDType = map[string]bool{
+	"Qwen4ExpForConditionalGeneration": true, "MiMoV2ForCausalLM": true, "MiMoV2FlashForCausalLM": true,
 }

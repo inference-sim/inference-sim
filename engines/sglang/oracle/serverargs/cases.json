@@ -256,6 +256,11 @@
    "repo": "RedHatAI/Llama-4-Scout-17B-16E-Instruct-FP8-dynamic",
    "revision": "fc1b4f4cea92cfc13570f504a209eb4d4ca81534",
    "licence": "LicenseRef-llama4"
+  },
+  "opt-350m": {
+   "repo": "facebook/opt-350m",
+   "revision": "08ab08cc4b72ff5593870b5d527cf4230323703c",
+   "licence": "LicenseRef-opt-175b"
   }
  },
  "cases": [
@@ -2601,6 +2606,58 @@
     "ep_size": 8,
     "context_length": 32768,
     "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "opt-b200-tp1",
+   "model": "opt-350m",
+   "chip": "B200",
+   "args": {
+    "tp_size": 1,
+    "context_length": 2048,
+    "max_prefill_tokens": 2048,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "opt-b200-tp2",
+   "model": "opt-350m",
+   "chip": "B200",
+   "args": {
+    "tp_size": 2,
+    "context_length": 2048,
+    "max_prefill_tokens": 2048,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "opt-h200-tp1",
+   "model": "opt-350m",
+   "chip": "H200",
+   "args": {
+    "tp_size": 1,
+    "context_length": 2048,
+    "max_prefill_tokens": 2048,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "opt-h200-tp2",
+   "model": "opt-350m",
+   "chip": "H200",
+   "args": {
+    "tp_size": 2,
+    "context_length": 2048,
+    "max_prefill_tokens": 2048,
     "schedule_policy": "fcfs",
     "mem_fraction_static": 0.85,
     "page_size": 1

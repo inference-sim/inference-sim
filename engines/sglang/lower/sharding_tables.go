@@ -68,6 +68,15 @@ var decoderTPByArch = map[string]map[string]plan.TPLayout{
 		"GEMM/eagle3_lm_head":           "column",
 		"GEMM/lm_head":                  "column",
 	},
+	// OPT (models/opt.py@c4af57ff): project_in and project_out are ReplicatedLinear (:244-263), the fc1 activation
+	// runs on each rank's column shard, and the lm_head is the vocabulary-parallel embedding or a ParallelLMHead
+	// (:390-396).
+	"OPTForCausalLM": {
+		"Elementwise/mlp_act": "sharded",
+		"GEMM/lm_head":        "column",
+		"GEMM/project_in":     "replicated",
+		"GEMM/project_out":    "replicated",
+	},
 	"DeepseekV4ForCausalLM": {
 		"Elementwise/compressor_compress":             "replicated",
 		"Elementwise/compressor_compress_store":       "replicated",
@@ -210,6 +219,11 @@ var collectiveEmitByArch = map[string]map[string]emitCondition{
 	// than one rank, and the cost model shards the table and sizes the reduction over it.
 	"GptOssForCausalLM": {
 		"embedding|false|true|AllReduce|embed_out": "tensor_parallel",
+	},
+	// OPTForCausalLM's embed_tokens is a VocabParallelEmbedding over the tensor-parallel group (models/opt.py@c4af57ff),
+	// its partial rows all-reduced.
+	"OPTForCausalLM": {
+		"embedding|false|false|AllReduce|embed_out": "tensor_parallel",
 	},
 	"DeepseekV4ForCausalLM": {
 		"embedding|false|true|AllReduce|embed_out":                   "tensor_parallel",

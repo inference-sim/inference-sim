@@ -162,6 +162,8 @@ var archTable = map[string]archFacts{
 	"Qwen3VLForConditionalGeneration": {modelType: "qwen3_vl", textModelType: "qwen3_vl_text", multimodal: true,
 		noBreakableGraph: true, visionLayers: 24, visionHidden: 1152},
 	"HYV3ForCausalLM": {modelType: "hy_v3", fp8Unblocked: true},
+	// OPT: a dense fp16 post-LN decoder with no model override (the oracle's model_facts, cases opt-*).
+	"OPTForCausalLM": {modelType: "opt"},
 	"Llama4ForConditionalGeneration": {modelType: "llama4", textModelType: "llama4_text", fp8Unblocked: true,
 		visionNotMultimodal: true, visionLayers: 34, visionHidden: 1408},
 	"Qwen3MoeForCausalLM": {modelType: "qwen3_moe", fp8Block: []int{128, 128}},
@@ -259,7 +261,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		}
 		m := "compressed-tensors"
 		f.QuantMethod = &m
-	case model.DTypeBF16:
+	case model.DTypeBF16, model.DTypeFP16:
 	case model.DTypeFP8:
 		if t.fp8Unblocked {
 			// The checkpoint's own method (fp8, or compressed-tensors), with no block (the oracle records none).
