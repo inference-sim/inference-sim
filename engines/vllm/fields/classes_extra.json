@@ -561,5 +561,23 @@
     "why": "the deprecated name's override of cp_kv_cache_interleave_size on a KV-transfer instance, run by vLLM's adjust_dcp_kv_cache_interleave_size over the table's connector cases; core/lowering holds it (TestDecodeContextInterleaveIsVLLMs)"
    }
   ]
+ },
+ "enable_batch_sharded_sampling": {
+  "stated": [
+   {
+    "trace": "core/lowering/ergo_test.go",
+    "values": [true],
+    "why": "TestErgoBatchShardedSampling (core/lowering/ergo_test.go:181-200) states it true through vllmsettings.Settings and checks vLLM's refusals (vllm/config/parallel.py:310@3b3ffc97) and the priced note"
+   }
+  ]
+ },
+ "kv_cache_dtype_skip_layers": {
+  "stated": [
+   {
+    "trace": "core/kernelmodel/kvskip_test.go",
+    "values": ["sliding_window"],
+    "why": "the kvskip tests state kv_cache_dtype_skip_layers [sliding_window] with kv_cache_dtype fp8 (core/kernelmodel/kvskip_test.go:35) and check vLLM's per-layer KV dtype (vllm/config/cache.py:297, model_executor/layers/attention/attention.py:333-347@3b3ffc97)"
+   }
+  ]
  }
 }

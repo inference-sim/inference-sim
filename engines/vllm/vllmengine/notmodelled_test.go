@@ -39,6 +39,12 @@ import (
 // the engine block has and fields.json does not name (allreduce_backend, vLLM's resolved override)
 // maps to none.
 var engineKeys = map[string][]string{
+	"enable_batch_sharded_sampling":            {"enable_batch_sharded_sampling"},
+	"kv_cache_dtype_skip_layers":               {"kv_cache_dtype_skip_layers"},
+	"quantization_config.linear.activation":    {"quantization_config.linear.activation"},
+	"quantization_config.linear.weight":        {"quantization_config.linear.weight"},
+	"quantization_config.moe.activation":       {"quantization_config.moe.activation"},
+	"quantization_config.moe.weight":           {"quantization_config.moe.weight"},
 	"all2all_backend":                          {"all2all_backend"},
 	"disable_custom_all_reduce":                {"disable_custom_all_reduce"},
 	"allreduce_backend":                        nil,

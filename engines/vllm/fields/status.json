@@ -2046,9 +2046,12 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2613"
+    "traces": [
+     "core/lowering/ergo_test.go",
+     "core/engineconfig/fieldnames_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:enable_chunked_prefill": {
    "estimation": {
@@ -3226,9 +3229,12 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2617"
+    "traces": [
+     "core/kernelmodel/kvskip_test.go",
+     "core/lowering/ergo_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:kv_cache_memory_bytes": {
    "estimation": {
@@ -5887,7 +5893,6 @@
    "evidence": {
     "traces": [
      "core/sched/testdata/golden-swa/swa-stated-false-v2.json",
-     "core/sched/testdata/golden-swa/swa-stated-true-v1.json",
      "core/sched/testdata/golden-swa/swa-stated-true-v2.json"
     ]
    },

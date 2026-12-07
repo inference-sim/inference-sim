@@ -7240,6 +7240,128 @@
     "name": "dp_sync_interval"
    }
   },
+  "enable_batch_sharded_sampling": {
+   "value_classes": {
+    "type": "boolean",
+    "covered": [
+     "true"
+    ]
+   },
+   "basis": {
+    "kind": "boolean",
+    "classes": [
+     {
+      "values": [
+       false
+      ],
+      "compared_at": [
+       "vllm/config/vllm.py:3449",
+       "vllm/config/vllm.py:3604",
+       "vllm/models/deepseek_v41/nvidia/dspark.py:412",
+       "vllm/models/minimax_m3/nvidia/specialized_decode/drafter.py:674",
+       "vllm/models/muse_spark/amd/dspark.py:395",
+       "vllm/models/muse_spark/amd/ops/fused_markov_sampling.py:80",
+       "vllm/v1/worker/gpu/model_runner.py:488",
+       "vllm/v1/worker/gpu/sample/batch_shard.py:63"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       true
+      ],
+      "compared_at": [
+       "vllm/config/vllm.py:3449",
+       "vllm/config/vllm.py:3604",
+       "vllm/models/deepseek_v41/nvidia/dspark.py:412",
+       "vllm/models/minimax_m3/nvidia/specialized_decode/drafter.py:674",
+       "vllm/models/muse_spark/amd/dspark.py:395",
+       "vllm/models/muse_spark/amd/ops/fused_markov_sampling.py:80",
+       "vllm/v1/worker/gpu/model_runner.py:488",
+       "vllm/v1/worker/gpu/sample/batch_shard.py:63"
+      ],
+      "covered_by": [
+       "core/lowering/ergo_test.go"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/config/vllm.py:3449",
+      "expr": "self.parallel_config.enable_batch_sharded_sampling",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/config/vllm.py:3604",
+      "expr": "not self.parallel_config.enable_batch_sharded_sampling",
+      "op": "Truth",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/dspark.py:412",
+      "expr": "not vllm_config.parallel_config.enable_batch_sharded_sampling",
+      "op": "Truth",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/models/minimax_m3/nvidia/specialized_decode/drafter.py:674",
+      "expr": "vllm_config.parallel_config.enable_batch_sharded_sampling",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/models/muse_spark/amd/dspark.py:395",
+      "expr": "not vllm_config.parallel_config.enable_batch_sharded_sampling",
+      "op": "Truth",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/models/muse_spark/amd/ops/fused_markov_sampling.py:80",
+      "expr": "vllm_config.parallel_config.enable_batch_sharded_sampling",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/model_runner.py:488",
+      "expr": "self.parallel_config.enable_batch_sharded_sampling",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/sample/batch_shard.py:63",
+      "expr": "vllm_config.parallel_config.enable_batch_sharded_sampling",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": true,
+      "trace": "core/lowering/ergo_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "enable_batch_sharded_sampling"
+   }
+  },
   "enable_chunked_prefill": {
    "value_classes": {
     "type": "boolean",
@@ -10448,6 +10570,118 @@
      }
     ],
     "name": "kv_cache_dtype"
+   }
+  },
+  "kv_cache_dtype_skip_layers": {
+   "value_classes": {
+    "type": "enumerated",
+    "covered": [
+     "sliding_window"
+    ]
+   },
+   "basis": {
+    "kind": "open",
+    "classes": [
+     {
+      "values": [
+       "sliding_window"
+      ],
+      "compared_at": [
+       "vllm/model_executor/layers/attention/attention.py:340"
+      ],
+      "covered_by": [
+       "core/kernelmodel/kvskip_test.go"
+      ]
+     },
+     {
+      "other": true,
+      "compared_at": [],
+      "covered_by": []
+     }
+    ],
+    "relations": [
+     {
+      "at": "vllm/model_executor/layers/attention/attention.py:345",
+      "expr": "str(layer_idx) in cache_config.kv_cache_dtype_skip_layers",
+      "with": "str(layer_idx)"
+     },
+     {
+      "at": "vllm/model_executor/layers/attention/mla_attention.py:526",
+      "expr": "str(layer_idx) in cache_config.kv_cache_dtype_skip_layers",
+      "with": "str(layer_idx)"
+     },
+     {
+      "at": "vllm/models/qwen4_exp/common/qsa_indexer.py:997",
+      "expr": "str(extract_layer_index(prefix)) in cache_config.kv_cache_dtype_skip_layers",
+      "with": "str(extract_layer_index(prefix))"
+     }
+    ],
+    "sites": [
+     {
+      "at": "vllm/model_executor/layers/attention/attention.py:333",
+      "expr": "cache_config.kv_cache_dtype_skip_layers",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/attention/attention.py:340",
+      "expr": "\"sliding_window\" in cache_config.kv_cache_dtype_skip_layers",
+      "op": "In",
+      "values": [
+       "sliding_window"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/attention/mla_attention.py:522",
+      "expr": "cache_config.kv_cache_dtype_skip_layers",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/platforms/interface.py:839",
+      "expr": "cache_config.kv_cache_dtype_skip_layers",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/platforms/interface.py:931",
+      "expr": "cache_config.kv_cache_dtype_skip_layers",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/platforms/interface.py:979",
+      "expr": "cache_config.kv_cache_dtype_skip_layers",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/platforms/interface.py:1080",
+      "expr": "cache_config.kv_cache_dtype_skip_layers",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": "sliding_window",
+      "trace": "core/kernelmodel/kvskip_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "kv_cache_dtype_skip_layers"
    }
   },
   "kv_cache_memory_bytes": {
@@ -17298,7 +17532,6 @@
        "vllm/models/deepseek_v41/nvidia/model.py:876"
       ],
       "covered_by": [
-       "core/sched/testdata/golden-swa/swa-stated-true-v1.json",
        "core/sched/testdata/golden-swa/swa-stated-true-v2.json"
       ]
      }
@@ -17350,10 +17583,6 @@
      {
       "value": false,
       "trace": "core/sched/testdata/golden-swa/swa-stated-false-v2.json"
-     },
-     {
-      "value": true,
-      "trace": "core/sched/testdata/golden-swa/swa-stated-true-v1.json"
      },
      {
       "value": true,

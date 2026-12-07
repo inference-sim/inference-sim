@@ -8892,9 +8892,18 @@
     {
       "name": "enable_batch_sharded_sampling",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2613"
+        "traces": [
+          "core/lowering/ergo_test.go",
+          "core/engineconfig/fieldnames_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "true"
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -10395,9 +10404,18 @@
     {
       "name": "kv_cache_dtype_skip_layers",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2617"
+        "traces": [
+          "core/kernelmodel/kvskip_test.go",
+          "core/lowering/ergo_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "covered": [
+          "sliding_window"
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -13998,7 +14016,6 @@
       "evidence": {
         "traces": [
           "core/sched/testdata/golden-swa/swa-stated-false-v2.json",
-          "core/sched/testdata/golden-swa/swa-stated-true-v1.json",
           "core/sched/testdata/golden-swa/swa-stated-true-v2.json"
         ]
       },
