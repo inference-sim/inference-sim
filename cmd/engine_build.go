@@ -28,8 +28,6 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/build"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kernelmodel"
 	cengine "github.com/inference-sim/inference-sim/engines/vllm/core/runconfig"
-	vllmsched "github.com/inference-sim/inference-sim/engines/vllm/core/sched"
-	corevllm "github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 	coreengine "github.com/inference-sim/inference-sim/engines/vllm/vllmengine"
 
 	"math"
@@ -875,6 +873,12 @@ func expertModelConfig() modelConfig {
 // (build.CheckParallelism).
 func checkParallelism(moe bool) error {
 	return build.CheckParallelism(kernelScenario, model, dataParallelism, enableExpertParallel, moe)
+}
+
+// checkDataParallelism refuses data parallelism a dense model cannot run, and leaves expert
+// parallelism to the engine (build.CheckParallelism with no expert parallelism stated).
+func checkDataParallelism(moe bool) error {
+	return build.CheckParallelism(kernelScenario, model, dataParallelism, false, moe)
 }
 
 // The engine's types that the rest of cmd names: the kernel for one pool, the scenario's
@@ -2095,38 +2099,14 @@ func (s *adoptedSGLangRun) acceptanceInputs(in build.AcceptanceInputs) build.Acc
 // request's cache calls at a time, on block keys): a single engine's, or a data-parallel group's
 // ranks' behind the group's own load balancer; or false for another engine.
 func vllmPrefixReplay(eng engine.Engine) (agxPrefixReplay, bool, error) {
-	var r vllmCacheReplay
-	var err error
-	switch e := eng.(type) {
-	case interface {
-		PrefixReplay() (*vllmsched.CacheReplay, error)
-	}:
-		r, err = e.PrefixReplay()
-	case interface {
-		PrefixReplay() (*corevllm.DPCacheReplay, error)
-	}:
-		r, err = e.PrefixReplay()
-	default:
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, true, err
+	r, ok, err := build.PrefixReplay(eng)
+	if !ok || err != nil {
+		return nil, ok, err
 	}
 	return &vllmReplay{r: r}, true, nil
 }
 
-// vllmCacheReplay is what the estimate asks of a vLLM cache replay (sched.CacheReplay,
-// vllm.DPCacheReplay).
-type vllmCacheReplay interface {
-	CanAdmit() bool
-	Admit(id string, keys []int64, promptTokens int) (int, error)
-	Decode(id string, committed int) error
-	Finish(id string, seqTokens int) error
-	HashBlockTokens() int
-	Lookahead() int
-}
-
-type vllmReplay struct{ r vllmCacheReplay }
+type vllmReplay struct{ r build.CacheReplay }
 
 func (v *vllmReplay) At(now int64) {
 	if t, ok := v.r.(interface{ At(int64) }); ok {
@@ -2138,7 +2118,7 @@ func (v *vllmReplay) Decode(id string, committed int) error { return v.r.Decode(
 
 func (v *vllmReplay) Admit(id string, shape workload.AgentXPromptShape, out int, _ *workload.AgentXPrompt) (int, []int64, error) {
 	c, err := v.r.Admit(id, shape.BlockKeys(v.r.HashBlockTokens(), v.r.Lookahead(), out), shape.Len())
-	if errors.Is(err, vllmsched.ErrNoRoom) {
+	if errors.Is(err, build.ErrNoRoom) {
 		err = errAgxNoRoom
 	}
 	return c, nil, err
