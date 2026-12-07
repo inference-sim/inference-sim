@@ -231,6 +231,9 @@ var acceptedModels = map[string][]int{
 	"KimiK25ForConditionalGeneration":    {9, 10},
 	"MiniMaxM2ForCausalLM":               {9, 10},
 	"GptOssForCausalLM":                  {9, 10},
+	"Qwen3_5ForConditionalGeneration":    {9, 10},
+	"MixtralForCausalLM":                 {9, 10},
+	"Qwen3MoeForCausalLM":                {9, 10},
 }
 
 // checkAccepted refuses an input outside the space Resolve models.

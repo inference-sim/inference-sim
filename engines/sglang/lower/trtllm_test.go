@@ -88,7 +88,7 @@ func TestTheTRTLLMRunnerStatesRoutingPerArchitectureAndRefusesTheUnknown(t *test
 		{"GlmMoeDsaForCausalLM", plan.RoutingFused, false},
 		{"DeepseekV4ForCausalLM", plan.RoutingSeparate, false},
 		{"Qwen3_5MoeForConditionalGeneration", plan.RoutingFused, false},
-		{"Qwen3MoeForCausalLM", "", true},
+		{"Qwen3MoeForCausalLM", plan.RoutingFused, false},
 		{"Qwen3NextForCausalLM", "", true},
 	} {
 		g := graph(t, "deepseek-r1-0528")

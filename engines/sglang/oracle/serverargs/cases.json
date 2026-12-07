@@ -243,6 +243,21 @@
    "revision": "53e0691e21895a3863a606dfd12910c69eba94ab",
    "licence": "MIT",
    "checkpoint_files": true
+  },
+  "qwen3-30b-a3b": {
+   "repo": "Qwen/Qwen3-30B-A3B",
+   "revision": "ad44e777bcd18fa416d9da3bd8f70d33ebb85d39",
+   "licence": "Apache-2.0"
+  },
+  "qwen3.8-27b": {
+   "repo": "Qwen/Qwen3.8-27B",
+   "revision": "37561816e66b5b9153b1b64c10968c18c1e6f4a0",
+   "licence": "Apache-2.0"
+  },
+  "mixtral-8x7b-v0.1": {
+   "repo": "mistralai/Mixtral-8x7B-v0.1",
+   "revision": "fc7ac94680e38d7348cfa806e51218e6273104b0",
+   "licence": "Apache-2.0"
   }
  },
  "cases": [
@@ -2527,6 +2542,166 @@
     "speculative_num_draft_tokens": 4,
     "speculative_num_steps": 3,
     "tp_size": 4
+   }
+  },
+  {
+   "name": "qwen3moe-b200-tp2-ep2",
+   "model": "qwen3-30b-a3b",
+   "chip": "B200",
+   "args": {
+    "tp_size": 2,
+    "ep_size": 2,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "qwen3moe-b200-tp1",
+   "model": "qwen3-30b-a3b",
+   "chip": "B200",
+   "args": {
+    "tp_size": 1,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "qwen35dense-b200-tp1",
+   "model": "qwen3.8-27b",
+   "chip": "B200",
+   "args": {
+    "tp_size": 1,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "qwen35dense-b200-tp2",
+   "model": "qwen3.8-27b",
+   "chip": "B200",
+   "args": {
+    "tp_size": 2,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "mixtral-b200-tp2",
+   "model": "mixtral-8x7b-v0.1",
+   "chip": "B200",
+   "args": {
+    "tp_size": 2,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "mixtral-b200-tp2-ep2",
+   "model": "mixtral-8x7b-v0.1",
+   "chip": "B200",
+   "args": {
+    "tp_size": 2,
+    "ep_size": 2,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "qwen3moe-h200-tp2-ep2",
+   "model": "qwen3-30b-a3b",
+   "chip": "H200",
+   "args": {
+    "tp_size": 2,
+    "ep_size": 2,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "qwen3moe-h200-tp1",
+   "model": "qwen3-30b-a3b",
+   "chip": "H200",
+   "args": {
+    "tp_size": 1,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "qwen35dense-h200-tp1",
+   "model": "qwen3.8-27b",
+   "chip": "H200",
+   "args": {
+    "tp_size": 1,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "qwen35dense-h200-tp2",
+   "model": "qwen3.8-27b",
+   "chip": "H200",
+   "args": {
+    "tp_size": 2,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "mixtral-h200-tp2",
+   "model": "mixtral-8x7b-v0.1",
+   "chip": "H200",
+   "args": {
+    "tp_size": 2,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "mixtral-h200-tp2-ep2",
+   "model": "mixtral-8x7b-v0.1",
+   "chip": "H200",
+   "args": {
+    "tp_size": 2,
+    "ep_size": 2,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
    }
   }
  ]
