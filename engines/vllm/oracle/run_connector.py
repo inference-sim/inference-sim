@@ -49,16 +49,16 @@ beside several groups, because NIXL's worker never reports one there (nixl/base_
 2910-2914) and the scheduler would refuse it (scheduler.py:3365-3374).
 
 A scenario may also run more than one batch in flight ("async_scheduling",
-"pipeline_parallel_size", "use_v2_model_runner", as tier 3 states them). The engine is then
-vLLM's own EngineCore.step_with_batch_queue (vllm/v1/engine/core.py:708-820@4ba787ec) over the
-real (Async)Scheduler and connector, on tier 3's bare EngineCore (run_enginecore.py
-engine_core). The GPU mock reads which requests sample when a batch executes and samples them
-when the batch queue pops it. The transport mock's report rides on that output as its
-KVConnectorOutput, evaluated at the pop. A client's abort at a step is queued on the
-EngineCore's aborts queue, which vLLM drains after the next popped batch's output and before
-update_from_output (core.py:790-793, 824-832). vLLM refuses a decoder or a hybrid layout with
-PP > 1 in NIXL's worker (nixl/base_worker.py:868-890), so such a scenario is refused here
-before it is run.
+"pipeline_parallel_size", as tier 3 states them; a stated "use_v2_model_runner" selects nothing, the
+pin has one model runner). The engine is then vLLM's own EngineCore.step_with_batch_queue
+(vllm/v1/engine/core.py:774-900@3b3ffc97) over the real (Async)Scheduler and connector, on tier 3's
+bare EngineCore (run_enginecore.py engine_core). The GPU mock reads which requests sample when a
+batch executes and samples them when the batch queue pops it. The transport mock's report rides on
+that output as its KVConnectorOutput, evaluated at the pop. A client's abort at a step is queued on
+the EngineCore's aborts queue, which vLLM drains after the next popped batch's output and before
+update_from_output. vLLM's NIXL pull worker refuses PP > 1 beside a hybrid layout of MLA or
+CSA-linear caches (nixl/base_worker.py:837-848@3b3ffc97), so a "kv_layers" scenario with PP > 1 is
+refused here before it is run.
 
 Per step it records what tier 2 records (tokens scheduled, preempted, finished, the KV state
 by content) plus the connector-visible state: the requests waiting for remote KV, the ones
@@ -122,15 +122,13 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     conn = cfg["connector"]
     block_size = cfg["block_size"]
 
-    from run_scheduler import v2_runner_env  # noqa: E402
-
     spec = cfg.get("speculative")
     groups = cfg.get("kv_groups")
     hybrid = bool(groups and len(groups) > 1) or bool(cfg.get("kv_layers"))
     if hybrid and any(r.get("invalid_blocks") for r in sc["requests"]):
         sys.exit(f"{scenario_path}: invalid_blocks beside several KV cache groups: NIXL's worker reports no "
-                 "block-level failure under HMA (nixl/base_worker.py:2910-2914) and the scheduler refuses one "
-                 "(scheduler.py:3365-3374)")
+                 "block-level failure under HMA (nixl/base_worker.py:640-647@3b3ffc97) and the scheduler refuses one "
+                 "(scheduler.py:4255-4262@3b3ffc97)")
     vllm_config = helpers.create_vllm_config(
         model=model,
         max_num_seqs=cfg["max_num_seqs"],
@@ -172,16 +170,11 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             disable_hybrid_kv_cache_manager=bool(cfg["disable_hybrid_kv_cache_manager"])))
     async_sched = bool(cfg.get("async_scheduling", False))
     pp = int(cfg.get("pipeline_parallel_size", 1))
-    v2 = bool(cfg.get("use_v2_model_runner", False)) or (bool(spec) and spec["method"] == "dspark")
-    if pp > 1 and (conn["kv_role"] != "kv_producer" or hybrid):
-        sys.exit(f"{scenario_path}: vLLM's NIXL pull worker refuses pipeline_parallel_size > 1 for a decoder "
-                 "and for a hybrid KV cache layout (nixl/base_worker.py:868-890@4ba787ec)")
-    if pp > 1 and async_sched and not v2:
-        sys.exit(f"{scenario_path}: the V1 model runner does not support PP with async scheduling "
-                 "(vllm/config/vllm.py:3104-3108@4ba787ec)")
-    # DSpark runs only on the V2 model runner (vllm/config/vllm.py:3110-3113@4ba787ec): the
-    # environment of a GPU host selects it (run_scheduler.py v2_runner_env, oracle/mocks.json).
-    restore_env = v2_runner_env(v2)
+    # A scenario's use_v2_model_runner selects nothing: the pin has one model runner (aac1b2a4f3
+    # "[Core] Remove Model Runner V1 (#63373)").
+    if pp > 1 and cfg.get("kv_layers"):
+        sys.exit(f"{scenario_path}: vLLM's NIXL pull worker refuses pipeline_parallel_size > 1 with a hybrid KV "
+                 "cache layout of MLA or CSA-linear caches (nixl/base_worker.py:837-848@3b3ffc97)")
     if pp > 1:
         # The pipeline-parallel size, through vLLM's own ParallelConfig and VllmConfig
         # constructors, as tier 3's create_scheduler passes it.
@@ -207,29 +200,20 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             target_model_config=vllm_config.model_config, target_parallel_config=vllm_config.parallel_config,
             **args))
     apply_scenario_config(vllm_config, cfg)
-    # The CPU platform turns async scheduling off (vllm/platforms/cpu.py:329-331); tier 3's
+    # The CPU platform turns async scheduling off (vllm/platforms/cpu.py:358-360@3b3ffc97); tier 3's
     # set_async sets the scenario's value back and returns vLLM's own max_concurrent_batches
-    # for it, before the Scheduler reads both (defer_block_free, scheduler.py:184-192).
+    # for it, before the Scheduler reads both (defer_block_free, scheduler.py:188-220@3b3ffc97).
     from run_enginecore import set_async  # noqa: E402
 
-    batch_queue_size = set_async(vllm_config, async_sched, v2) if (async_sched or pp > 1) else 1
-    try:
-        kv_config = kv_cache_config(cfg, vllm_config)
-        hash_block_size = None
-        if cfg.get("kv_layers"):
-            # The engine core hands the Scheduler the scheduler block size (the groups' LCM) and the
-            # hash block size (their GCD) vLLM resolves; the helper passes the cache config's block
-            # size, which the scenario states equal to the former.
-            from vllm.v1.core.kv_cache_utils import resolve_kv_cache_block_sizes  # noqa: E402
-
-            sched_block_size, hash_block_size = resolve_kv_cache_block_sizes(kv_config, vllm_config)
-            if sched_block_size != block_size:
-                sys.exit(f"{scenario_path}: block_size {block_size} is not the scheduler block size "
-                         f"{sched_block_size} vLLM resolves for the layers")
-        scheduler = helpers.create_scheduler(vllm_config, num_blocks=cfg["num_blocks"], kv_cache_config=kv_config,
-                                             hash_block_size=hash_block_size)
-    finally:
-        restore_env()
+    batch_queue_size = set_async(vllm_config, async_sched) if (async_sched or pp > 1) else 1
+    kv_config, sched_block_size, hash_block_size = engine_kv_cache_config(
+        kv_cache_config(cfg, vllm_config) or default_kv_cache_config(helpers, vllm_config, cfg["num_blocks"]),
+        vllm_config)
+    if sched_block_size != block_size:
+        sys.exit(f"{scenario_path}: block_size {block_size} is not the scheduler block size "
+                 f"{sched_block_size} vLLM resolves for the layers")
+    scheduler = helpers.create_scheduler(vllm_config, num_blocks=cfg["num_blocks"], kv_cache_config=kv_config,
+                                         hash_block_size=hash_block_size, scheduler_block_size=sched_block_size)
     init_none_hash(sha256)
     if batch_queue_size > 1:
         return run_queued(scheduler, vllm_config, batch_queue_size, sc, scenario_path, vllm_root,
@@ -328,7 +312,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             scheduler.finish_requests(aborts, RequestStatus.FINISHED_ABORTED)
         record["aborted"] = aborts
         mro = ModelRunnerOutput(
-            req_ids=req_ids, req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
+            req_ids=req_ids,
             sampled_token_ids=sampled, logprobs=None, prompt_logprobs_dict={}, pooler_output=[],
             kv_connector_output=kv_out)
         engine_outputs = scheduler.update_from_output(out, mro)
@@ -575,7 +559,7 @@ class QueuedGPU:
         rec["transport"] = rep
         rec["processed"] = True
         return ModelRunnerOutput(
-            req_ids=req_ids, req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
+            req_ids=req_ids,
             sampled_token_ids=tokens, logprobs=None, prompt_logprobs_dict={}, pooler_output=[],
             kv_connector_output=kv_out)
 
@@ -650,62 +634,64 @@ def run_queued(scheduler, vllm_config, batch_queue_size, sc, scenario_path, vllm
     return {"provenance": prov, "steps": steps, "finished": dict(sorted(finished.items()))}
 
 
+def default_kv_cache_config(helpers, vllm_config, num_blocks: int):
+    """The helper's own single full-attention group (create_scheduler's default,
+    tests/v1/kv_connector/unit/utils.py:286-301@3b3ffc97), built here so that the engine core's
+    resolved block sizes can be set on it (engine_kv_cache_config)."""
+    import torch  # noqa: E402
+    from vllm.v1.kv_cache_interface import AttentionSpec, KVCacheConfig  # noqa: E402
+
+    return KVCacheConfig(num_blocks=num_blocks, kv_cache_tensors=[], kv_cache_groups=[helpers.make_kv_cache_group(
+        ["layer"], AttentionSpec(block_size=vllm_config.cache_config.block_size, num_kv_heads=1, head_size=1,
+                                 dtype=torch.float32))])
+
+
+def engine_kv_cache_config(kv_config, vllm_config):
+    """The scheduler's KV cache config as the engine core completes it before it builds the
+    Scheduler: the scheduler and hash block sizes vLLM resolves (resolve_kv_cache_block_sizes) and the
+    prefix-cache hit alignment (resolve_cache_hit_alignment_tokens), set on the config, which the
+    connector's scheduler side reads too (vllm/v1/engine/core.py:392-408@3b3ffc97; NIXL's P-side
+    truncation reads hash_block_size, nixl/base_scheduler.py:583-588@3b3ffc97). Returns the config
+    (a new KVCacheConfig, built by its constructor), the scheduler block size and the hash block
+    size, which the engine core hands the Scheduler (core.py:202-214@3b3ffc97). Also used by
+    oracle/run_offloading.py and run_multiconnector.py."""
+    import dataclasses  # noqa: E402
+
+    from vllm.v1.core.kv_cache_utils import (  # noqa: E402
+        resolve_cache_hit_alignment_tokens,
+        resolve_kv_cache_block_sizes,
+    )
+
+    sched_block_size, hash_block_size = resolve_kv_cache_block_sizes(kv_config, vllm_config)
+    align = resolve_cache_hit_alignment_tokens(kv_config, vllm_config, sched_block_size, hash_block_size)
+    return (dataclasses.replace(kv_config, hash_block_size=hash_block_size, cache_hit_alignment_tokens=align),
+            sched_block_size, hash_block_size)
+
+
 def kv_cache_config(cfg: dict, vllm_config):
     """The scenario's KV cache groups for the helper's create_scheduler (its kv_cache_config
     argument), or None for the helper's one full-attention group. A "kv_layers" scenario's groups are
-    vLLM's own grouping of its layers (run_scheduler.py layer_groups). Otherwise each group is one 1-head,
-    1-dim float32 layer of vLLM's own FullAttentionSpec or SlidingWindowSpec, as tier 2 builds
-    them (run_scheduler.py build_scheduler), each sliding window tagged with
-    extra_retained_tokens = num_prefill_lookahead_tokens - 1 from the built VllmConfig, as a
-    launch tags it (get_kv_cache_configs, vllm/v1/core/kv_cache_utils.py:2582-2589@5df63a72)."""
+    vLLM's own grouping of its layers (run_scheduler.py layer_groups). A "kv_groups" scenario's are
+    tier 2's (run_scheduler.py hybrid_groups: vLLM's own AttentionSpec under the FullAttentionManager
+    or the SlidingWindowManager, each sliding window tagged with extra_retained_tokens =
+    num_reprefillable_tokens of the built VllmConfig, as a launch tags it, get_global_kv_cache_groups,
+    vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97), grouped under the
+    disable_hybrid_kv_cache_manager value the built SchedulerConfig resolved."""
+    from vllm.v1.kv_cache_interface import KVCacheConfig  # noqa: E402
+
     if cfg.get("kv_layers"):
         from run_scheduler import layer_groups  # noqa: E402
-        from vllm.v1.kv_cache_interface import KVCacheConfig  # noqa: E402
 
         return KVCacheConfig(num_blocks=cfg["num_blocks"], kv_cache_tensors=[],
                              kv_cache_groups=layer_groups(cfg, vllm_config))
-    groups = cfg.get("kv_groups")
-    if not groups:
+    if not cfg.get("kv_groups"):
         return None
-    import torch  # noqa: E402
-    from vllm.v1.core.single_type_kv_cache_manager import register_all_kvcache_specs  # noqa: E402
-    from vllm.v1.kv_cache_interface import (  # noqa: E402
-        FullAttentionSpec,
-        KVCacheConfig,
-        KVCacheGroupSpec,
-        SlidingWindowSpec,
-    )
+    from run_scheduler import hybrid_groups  # noqa: E402
 
-    register_all_kvcache_specs(vllm_config)
-    extra_retained = max(0, vllm_config.num_prefill_lookahead_tokens - 1)
-    specs = []
-    layers = {}
-    for i, g in enumerate(groups):
-        common = {"block_size": cfg["block_size"], "num_kv_heads": 1, "head_size": 1, "dtype": torch.float32}
-        if g["kind"] == "full":
-            layer = FullAttentionSpec(**common)
-        elif g["kind"] == "sliding_window":
-            layer = SlidingWindowSpec(sliding_window=g["sliding_window"], extra_retained_tokens=extra_retained,
-                                      **common)
-        else:
-            raise ValueError(f"unknown KV cache group kind {g['kind']!r}")
-        layers[f"layer{i}"] = layer
-        specs.append(KVCacheGroupSpec([f"layer{i}"], layer))
-    if vllm_config.scheduler_config.disable_hybrid_kv_cache_manager:
-        # With the flag vLLM promotes every sliding window to full attention before it groups
-        # (get_kv_cache_groups, kv_cache_planning.py:1127-1128, unify_hybrid_kv_cache_specs,
-        # :853-876@4ba787ec), so the layers form one uniform group (:1139-1143); both calls are
-        # vLLM's own, as run_scheduler.py build_scheduler makes them.
-        from vllm.v1.core.kv_cache_planning import (  # noqa: E402
-            _get_kv_cache_groups_uniform_spec,
-            is_kv_cache_spec_uniform,
-            unify_hybrid_kv_cache_specs,
-        )
-
-        unify_hybrid_kv_cache_specs(layers)
-        assert is_kv_cache_spec_uniform(layers)
-        specs = _get_kv_cache_groups_uniform_spec(layers)
-    return KVCacheConfig(num_blocks=cfg["num_blocks"], kv_cache_tensors=[], kv_cache_groups=specs)
+    resolved = {**cfg, "disable_hybrid_kv_cache_manager":
+                bool(vllm_config.scheduler_config.disable_hybrid_kv_cache_manager)}
+    return KVCacheConfig(num_blocks=cfg["num_blocks"], kv_cache_tensors=[],
+                         kv_cache_groups=hybrid_groups(resolved, vllm_config))
 
 
 if __name__ == "__main__":
