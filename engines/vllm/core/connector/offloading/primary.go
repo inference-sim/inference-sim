@@ -58,7 +58,9 @@ func (p *CPUPrimary) Lookup(k Key) (found, ready bool) {
 func (p *CPUPrimary) CommitHits(keys []Key) (source string, ok bool) { return p.m.commitHits(keys) }
 
 // PrepareLoad is prepare_load.
-func (p *CPUPrimary) PrepareLoad(keys []Key, a *Access) []int { return p.m.prepareLoad(keys, a.a, true) }
+func (p *CPUPrimary) PrepareLoad(keys []Key, a *Access) []int {
+	return p.m.prepareLoad(keys, a.a, true)
+}
 
 // PrepareRead is prepare_read: _prepare_load with record_access False (cpu/manager.py:287-309@3b3ffc97),
 // which pins the chunks as prepare_load does and records no access or demand.

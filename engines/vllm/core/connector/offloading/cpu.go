@@ -38,7 +38,6 @@ const (
 	hitPending
 )
 
-
 // chunk is ChunkStatus (cpu/policies/base.py:25-62@3b3ffc97): ref_cnt is -1 until the chunk's store
 // completes, then the number of loads reading it; lease_cnt is the retention leases preferring to
 // keep it resident; ever_used is whether a load demanded it. The ready and demand times are not
