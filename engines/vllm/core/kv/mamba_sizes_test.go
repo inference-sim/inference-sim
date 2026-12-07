@@ -38,7 +38,7 @@ func TestHybridMambaPoolAndGroupPages(t *testing.T) {
 }
 
 // The offload worker copies a block of a group layer by layer at the unpadded page
-// (canonical_mapping.py:396-399, _fill_direct_ops, gpu_worker.py:395-416@5df63a72): a Mamba
+// (canonical_mapping.py:396-399, _fill_direct_ops, cpu/worker.py:358-377@3b3ffc97): a Mamba
 // layer's is its states' 600 bytes, not the 1024 it is padded to. Stage layers 0-7 hold two
 // layers of every group.
 func TestMambaOffloadCopiesTheUnpaddedState(t *testing.T) {
@@ -104,7 +104,7 @@ func TestEstimateMaxModelLenWithMambaStates(t *testing.T) {
 	}
 }
 
-// MambaSpec.max_num_blocks_per_req (kv_cache_interface.py:1144-1151@4ba787ec): none mode holds
+// MambaManager.max_num_blocks_per_req (single_type_kv_cache_manager.py:1926-1935@3b3ffc97): none mode holds
 // 1 + num_speculative_blocks pages; align mode's row is position-indexed over the sequence,
 // cdiv(1000, 16) + num_speculative_blocks = 63 + 2.
 func TestMaxNumBlocksPerReq(t *testing.T) {

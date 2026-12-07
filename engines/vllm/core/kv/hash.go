@@ -67,11 +67,11 @@ func HashBlockUnder(root, parent BlockHash, tokens []int64, extra []ExtraKey) Bl
 	return hashBlockUnder(root, parent, tokens, extra)
 }
 
-// HashBlockLookahead is the block hash v0.33.0 computes when the hash covers the tokens after
+// HashBlockLookahead is the block hash 3b3ffc97 computes when the hash covers the tokens after
 // the block (num_hash_lookahead_tokens > 0, get_request_block_hasher,
-// vllm/v1/core/kv_cache_utils.py:953-1037@4ba787ec): the block's own tokens stay the hashed
+// vllm/v1/core/kv_cache_utils.py:1013-1099@3b3ffc97): the block's own tokens stay the hashed
 // tokens, and the extra keys become the tuple (E, *lookahead), where E is the extra keys of the
-// block and its lookahead tokens (generate_lookahead_block_hash_extra_keys, :1039-1058), or None.
+// block and its lookahead tokens (generate_lookahead_block_hash_extra_keys, :1124-1143), or None.
 func HashBlockLookahead(root, parent BlockHash, tokens []int64, extra []ExtraKey, lookahead []int64) BlockHash {
 	if len(parent) == 0 {
 		parent = root

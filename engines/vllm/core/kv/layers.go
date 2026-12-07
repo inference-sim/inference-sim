@@ -23,7 +23,7 @@ const (
 	// LayerSlidingWindow is SlidingWindowSpec.
 	LayerSlidingWindow
 	// LayerIndexer is a key-only MLAAttentionSpec with the INDEXER role, as a lightning
-	// indexer builds it (vllm/models/minimax_m3/common/indexer.py:145-154@5df63a72). It is a
+	// indexer builds it (vllm/models/minimax_m3/common/indexer.py:170-179@3b3ffc97). It is a
 	// FullAttentionSpec subclass, so it shares full attention's uniform type
 	// (register_all_kvcache_specs, vllm/v1/core/single_type_kv_cache_manager.py:2633-2710).
 	LayerIndexer
@@ -72,8 +72,8 @@ type Layer struct {
 	// ElemBytes is the dtype's size; 0 is 1 (the uint8 caches). Only the page byte size of
 	// layers with unequal pages reads it.
 	ElemBytes int
-	// Alignment is the spec's alignment, which pads its page (_apply_alignment_padding,
-	// vllm/v1/kv_cache_interface.py:670-676@5df63a72); 0 is none.
+	// Alignment is the spec's alignment, which pads its page (MLAAttentionSpec.__post_init__,
+	// vllm/v1/kv_cache_interface.py:662-667@3b3ffc97); 0 is none.
 	Alignment int
 	// BoundedReplay is SlidingWindowMLASpec.bounded_replay: DeepSeek V4.1's sliding window
 	// kept out of prefix caching (vllm/v1/kv_cache_interface.py:1003-1009@5df63a72).
@@ -146,7 +146,7 @@ type GroupOptions struct {
 	BlockSize int
 	// BlockOutermost is cache_config.get_resolved_kv_cache_layout().is_block_outermost: the
 	// layout on which _get_packed_kv_cache_groups packs layers of unequal page sizes
-	// (kv_cache_utils.py:1875-1878@5df63a72). DeepSeek V4's layers imply it (see
+	// (kv_cache_planning.py:791-794@3b3ffc97). DeepSeek V4's layers imply it (see
 	// PoolBytesPerBlock); a model with Mamba layers states it here.
 	BlockOutermost bool
 }
@@ -475,7 +475,7 @@ func uniformType(layers []Layer) bool {
 func groupOf(l Layer) Group { return typeOf(l).group() }
 
 // page is a layer's page in elements per token: keys and values for attention, keys only for
-// an indexer (MLAAttentionSpec's single latent, vllm/v1/kv_cache_interface.py:680-700@5df63a72).
+// an indexer (MLAAttentionSpec's single latent, vllm/v1/kv_cache_interface.py:653-668@3b3ffc97).
 func page(l Layer) int {
 	if l.Spec == LayerIndexer || l.Spec == LayerMLA {
 		return l.KVHeads * l.HeadSize

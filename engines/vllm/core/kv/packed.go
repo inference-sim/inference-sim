@@ -18,7 +18,7 @@ import "errors"
 func pageBytes(l Layer) int {
 	if l.Spec == LayerMamba {
 		// MambaSpec.page_size_bytes: the states' bytes, or page_size_padded when set
-		// (kv_cache_interface.py:1126-1134@4ba787ec).
+		// (kv_cache_interface.py:246-252, 353-361@3b3ffc97).
 		return max(l.StateBytes, l.PageSizePadded)
 	}
 	states := l.BlockSize / max(l.TokensPerState, 1)

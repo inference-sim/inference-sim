@@ -90,7 +90,7 @@ func gcdOf(a, b int64) int64 {
 //
 // The layout is the one the grouping implies. Packed groups of several page sizes exist only on
 // a block-outermost layout (_get_packed_kv_cache_groups returns None on any other,
-// kv_cache_planning.py:929-932@4ba787ec), so DeepSeek V4's layers are sized block-outer; every
+// kv_cache_planning.py:791-794@3b3ffc97), so DeepSeek V4's layers are sized block-outer; every
 // other model's on vLLM's default for backends that state none, LBNHC, which is layer-outer
 // (_DEFAULT_LAYOUT_PREFERENCE, vllm/v1/attention/backends/utils.py:229-236). A layer's stride
 // alignment is its StrideAlignment, 1 when unstated: a backend's whole-kernel-block alignment

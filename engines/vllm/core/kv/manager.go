@@ -119,7 +119,7 @@ type Manager struct {
 	groups        []*group
 	retention     *int // prefix_cache_retention_interval, nil for dense
 	// maxInFlight is max_in_flight_tokens, which bounds a sliding window's admission
-	// reservation (vllm/v1/kv_cache_interface.py:859-885@5df63a72).
+	// reservation (SlidingWindowManager.max_admission_blocks, single_type_kv_cache_manager.py:1101-1128@3b3ffc97).
 	maxInFlight int
 	// reqs is each request's per-group block table and cached-block count, found once per call by the
 	// request's ID; a request holds an entry from its first block until Free or PopBlocks.
@@ -154,14 +154,14 @@ type group struct {
 	id   uint32
 	spec Group
 	// blockSize is the group's own block size (SingleTypeKVCacheManager.block_size,
-	// single_type_kv_cache_manager.py:108@5df63a72).
+	// single_type_kv_cache_manager.py:222@3b3ffc97).
 	blockSize int
 	// reqBlocks and numCached are the state of a Mamba align group (mamba_manager_align.go), keyed by
 	// request; every other group keeps its requests' state in Manager.reqs.
 	reqBlocks map[string][]*Block
 	numCached map[string]int // full blocks of the request already cached
 	// extraRetained is a sliding window's extra_retained_tokens
-	// (vllm/v1/kv_cache_interface.py:852-857@5df63a72), 0 for full attention.
+	// (single_type_kv_cache_manager.py:1070-1075@3b3ffc97), 0 for full attention.
 	extraRetained int
 	// eagle is the manager's use_eagle: the group drops the EAGLE block
 	// (kv_cache_coordinator.py:127-133, 572, 760-765@5df63a72).
@@ -199,7 +199,7 @@ type Options struct {
 	// DCP is parallel_config.decode_context_parallel_size, the ranks that shard a full-attention
 	// group's token positions (vllm/config/parallel.py:553-557@3b3ffc97); 0 and 1 are off. A
 	// sharded group's block spans block_size x DCP tokens (resolve_dcp_kv_block_size,
-	// vllm/v1/core/kv_cache_utils.py:740-742@4ba787ec; SingleTypeKVCacheManager.__init__,
+	// vllm/v1/core/kv_cache_utils.py:780-782@3b3ffc97; SingleTypeKVCacheManager.__init__,
 	// single_type_kv_cache_manager.py:107-109), and the scheduler and hash block sizes follow
 	// (resolve_kv_cache_block_sizes, :816-916). Only full-attention groups are sharded (dcpSharded).
 	DCP int
@@ -211,7 +211,7 @@ type Options struct {
 // replicated: blocks of block_size, as vLLM runs a group whose spec is not dcp_sharded
 // (resolve_dcp_kv_block_size, kv_cache_utils.py:780-782@3b3ffc97). That is vLLM's own treatment of
 // a Mamba group (it keeps its full per-rank state) and of the windows a model states replicated, but
-// the oracle's vLLM v0.33.0 asserts "DCP not support sliding window attn now"
+// the oracle's vLLM 3b3ffc97 asserts "DCP not support sliding window attn now"
 // (single_type_kv_cache_manager.py:1168@3b3ffc97), so a window or ring beside DCP is not checked
 // against it, and Mamba beside DCP needs the copy-on-write path mamba_manager_align.go lists as
 // unported (#2290).
@@ -360,8 +360,8 @@ func (m *Manager) BlockSize() int { return m.blockSize }
 // HashBlockSize is the block size request block hashes are computed at.
 func (m *Manager) HashBlockSize() int { return m.hashBlockSize }
 
-// SpecDecodeStepBlocks is _spec_decode_step_blocks (vllm/v1/core/sched/scheduler.py:370-381
-// @4ba787ec): the blocks one spec-decode step's tokens take in every group, at each group's
+// SpecDecodeStepBlocks is _spec_decode_step_blocks (vllm/v1/core/sched/scheduler.py:404-415
+// @3b3ffc97): the blocks one spec-decode step's tokens take in every group, at each group's
 // block size.
 func (m *Manager) SpecDecodeStepBlocks(tokens int) int {
 	n := 0
@@ -387,9 +387,9 @@ func (m *Manager) PrefixIndexable(g uint32) bool {
 }
 
 // PrefixReplayTokens is the scheduler's prefix_replay_tokens (vllm/v1/core/sched/scheduler.py:
-// 290-305@5df63a72): the window a bounded-replay group rebuilds after a prefix hit by recomputing
-// its trailing tokens (SlidingWindowMLASpec.prefix_replay_tokens, vllm/v1/kv_cache_interface.py:
-// 972-974@5df63a72), 0 when no group replays. Every such group states one window.
+// 350-365@3b3ffc97): the window a bounded-replay group rebuilds after a prefix hit by recomputing
+// its trailing tokens (SlidingWindowManager.prefix_replay_tokens, vllm/v1/core/single_type_kv_cache_manager.py:
+// 1089-1093@3b3ffc97), 0 when no group replays. Every such group states one window.
 func (m *Manager) PrefixReplayTokens() int {
 	window := 0
 	for _, g := range m.groups {
@@ -425,7 +425,7 @@ func (m *Manager) GroupKind(g int) GroupKind { return m.groups[g].spec.Kind }
 
 // PrefixCacheable is whether group g is prefix-cacheable (KVCacheSpec.prefix_cacheable): a ring and a
 // bounded-replay window are not. A KV connector's hash-addressed stores take only these groups
-// (KVCacheConfig.prefix_cacheable_group_ids, vllm/v1/kv_cache_interface.py:1571-1577@4ba787ec).
+// (KVCacheConfig.prefix_cacheable_group_ids, vllm/v1/kv_cache_interface.py:1010-1016@3b3ffc97).
 func (m *Manager) PrefixCacheable(g int) bool { return m.groups[g].spec.cacheable() }
 
 // GroupSpec is group g's spec.
@@ -479,7 +479,7 @@ func (m *Manager) ComputedBlocksWithBoundary(hashes []BlockHash, numTokens int) 
 // groupHashes is the request's block hashes at a group's block size: the hash at the last
 // hash_block_size boundary of each of the group's blocks, which chains over its whole prefix
 // (BlockHashListWithBlockSize, kv_cache_utils.py:1157-1230; resolve_block_hashes,
-// :1233-1263@4ba787ec).
+// :1304-1334@3b3ffc97).
 func (m *Manager) groupHashes(hashes []BlockHash, blockSize int) []BlockHash {
 	scale := blockSize / m.hashBlockSize
 	if scale <= 1 {
@@ -506,7 +506,7 @@ func (m *Manager) specGroups() []specGroup {
 	var out []specGroup
 	for i, g := range m.groups {
 		// A group that opts out of prefix caching (a ring) takes no part in the lookup
-		// (:719-725@5df63a72); its slot of the hit stays empty.
+		// (prefix_lookup_groups, vllm/v1/kv_cache_interface.py:930-931@3b3ffc97); its slot of the hit stays empty.
 		if !g.spec.cacheable() {
 			continue
 		}
@@ -776,7 +776,7 @@ type Alloc struct {
 	// prefill checkpoint only on the chunk that reaches it.
 	PrefillEnd int
 	// DelayCache is delay_cache_blocks: the blocks are not cached yet, because an
-	// asynchronous load fills them in a later step (:601-604).
+	// asynchronous load fills them in a later step (:676-679).
 	DelayCache bool
 }
 
@@ -897,7 +897,7 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 }
 
 // claimRing is CircularBufferManager._claim_ring_block (single_type_kv_cache_manager.py:
-// 1178-1188@5df63a72): a request's ring is one block for its whole life, taken once.
+// 1592-1602@3b3ffc97): a request's ring is one block for its whole life, taken once.
 func (m *Manager) claimRing(g *group, id string) {
 	if len(m.GroupBlocks(int(g.id), id)) > 0 {
 		return
@@ -1187,9 +1187,9 @@ func (m *Manager) Free(id string) {
 	delete(m.reqs, id)
 }
 
-// trimNullHead is trim_null_head (vllm/v1/core/kv_cache_utils.py:227-250@4ba787ec): a
+// trimNullHead is trim_null_head (vllm/v1/core/kv_cache_utils.py:217-240@3b3ffc97): a
 // request's blocks without their leading null blocks (a sliding-window table's skipped prefix),
-// which pop_blocks_for_free drops at v0.33.0 (single_type_kv_cache_manager.py:571-589), so
+// which pop_blocks_for_free drops at 3b3ffc97 (single_type_kv_cache_manager.py:706-724@3b3ffc97), so
 // freeing a table never touches the null block.
 func trimNullHead(bs []*Block) []*Block {
 	n := 0
