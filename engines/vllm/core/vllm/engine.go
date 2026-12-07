@@ -230,7 +230,10 @@ func newEngine(st settings, pricer Pricer) (*Engine, error) {
 		// does not registers none.
 		e.metrics.WithSpeculation(st.sched.Spec.NumTokens)
 	}
-	e.core = &core.Core{Sched: s, QueueSize: st.queueSize, GPU: &e.gpu}
+	// EngineCore throttles prefills to every prefill_schedule_interval-th executed step
+	// (_should_throttle_prefills, vllm/v1/engine/core.py:706-710@3b3ffc97); in a data-parallel
+	// group the DP engine core's step-counter cadence overrides it (DPGroup, core.Wave).
+	e.core = &core.Core{Sched: s, QueueSize: st.queueSize, GPU: &e.gpu, PrefillScheduleInterval: st.dp.prefillInterval}
 	// A pool that can start a transfer states each one against its placement (engine.Transfer.Move) and
 	// is priced against the plan built from it, so it must say where it sits.
 	if (st.connector != nil || st.offload != nil) && st.placement == nil {

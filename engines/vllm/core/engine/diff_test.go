@@ -35,7 +35,10 @@ type scenario struct {
 		PipelineParallelSize int   `json:"pipeline_parallel_size"`
 		AsyncScheduling      bool  `json:"async_scheduling"`
 		UseV2ModelRunner     bool  `json:"use_v2_model_runner"`
-		Speculative          *struct {
+		// PrefillScheduleInterval is scheduler_config.prefill_schedule_interval, which EngineCore's
+		// _should_throttle_prefills reads (vllm/v1/engine/core.py:281, 706-710@3b3ffc97).
+		PrefillScheduleInterval int `json:"prefill_schedule_interval"`
+		Speculative             *struct {
 			Method    string `json:"method"`
 			NumTokens int    `json:"num_speculative_tokens"`
 			Draft     string `json:"draft"`
@@ -182,7 +185,7 @@ func run(t *testing.T, sc scenario) trace {
 	}
 	gpu := &mockGPU{outputs: map[string][]int64{}, sampled: map[string]int{}, accepted: map[string][]int{},
 		verified: map[string]int{}, async: c.AsyncScheduling}
-	core := &Core{Sched: s, QueueSize: queue, GPU: gpu}
+	core := &Core{Sched: s, QueueSize: queue, GPU: gpu, PrefillScheduleInterval: c.PrefillScheduleInterval}
 	reqs := append(sc.Requests[:0:0], sc.Requests...)
 	sort.SliceStable(reqs, func(i, j int) bool {
 		if reqs[i].ArrivalStep != reqs[j].ArrivalStep {

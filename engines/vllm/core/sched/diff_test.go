@@ -227,7 +227,6 @@ func scenarioConfig(t *testing.T, sc scenario) Config {
 		ReserveFullSequence: true, Watermark: c.Watermark, MaxNumActiveSeqs: c.MaxNumActiveSeqs,
 		MaxNumScheduledTokens: c.MaxNumScheduledTokens, LongPrefillAdaptive: c.LongPrefillAdaptive,
 		Spec: spec, MaxLoRAs: c.MaxLoRAs, KVEvents: c.KVEvents, DCP: c.Parallel.DecodeContextParallelSize,
-		LocalPrefillInterval: c.SchedulerConfig.PrefillScheduleInterval,
 		KVGroups: kvGroups(t, c.KVGroups, c.KVLayers, kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager,
 			TagDraftGroups: c.Speculative != nil && trailingDrafter(c.Speculative.Method), BlockSize: c.BlockSize}),
 	}
