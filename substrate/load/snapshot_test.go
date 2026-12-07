@@ -155,11 +155,11 @@ func TestASnapshotReadsBackAsWrittenAndRefusesTheRest(t *testing.T) {
 		t.Fatalf("a written snapshot read back as %+v %+v %v, %v", c, r, s, err)
 	}
 	encode := func(s snapshot) []byte {
-		var b bytes.Buffer
-		if err := gob.NewEncoder(&b).Encode(s); err != nil {
+		b, err := encodeSnapshot(s)
+		if err != nil {
 			t.Fatal(err)
 		}
-		return b.Bytes()
+		return b
 	}
 	badPatch := []patch{{Path: []step{{Op: opField, Index: 99}}, Kind: patchZeroPointer}}
 	for _, c := range []struct {
@@ -286,5 +286,85 @@ func TestAPatchThatDoesNotFitTheDataIsRefused(t *testing.T) {
 	// A patch cannot reach a value it cannot set: a struct held by value in an interface of the caller.
 	if err := apply(reflect.ValueOf(outer{}).Field(1), nil, patchEmptySlice); err == nil {
 		t.Fatal("a patch was applied to a value that cannot be set")
+	}
+}
+
+// Writing the snapshot twice from the same data gives the same bytes: a regenerated snapshot
+// differs from the committed one only when the data do, and its hash is a stable name for it.
+func TestSnapshotWriterIsDeterministic(t *testing.T) {
+	want := longWay(t)
+	write := func() []byte {
+		raw, err := writeSnapshot(want.catalog, want.registry, want.setFile, want.Catalog.Hash, want.Registry.Hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	first := write()
+	for i := 0; i < 3; i++ {
+		if !bytes.Equal(first, write()) {
+			t.Fatalf("write %d differs from the first: equal data gave different bytes", i+2)
+		}
+	}
+}
+
+// A snapshot of data holding maps of every scalar kind, in a table, a slice and a struct, reads back
+// as the data, and equal data written twice give equal bytes.
+func TestMapsOfEveryScalarKindSurviveTheSnapshotInOrder(t *testing.T) {
+	type leaf struct {
+		S map[string]string
+		I map[string]int32
+		U map[string]uint8
+		F map[string]float64
+		B map[string]bool
+		E map[string]int
+	}
+	type root struct {
+		Table map[string]*leaf
+		List  []leaf
+		One   leaf
+	}
+	mk := func() leaf {
+		return leaf{S: map[string]string{"a": "x", "b": "y", "c": "z"}, I: map[string]int32{"a": -1, "b": 2}, U: map[string]uint8{"a": 200, "b": 1},
+			F: map[string]float64{"a": 1.5, "b": -2}, B: map[string]bool{"a": true, "b": false}, E: map[string]int{}}
+	}
+	l := mk()
+	a := &root{Table: map[string]*leaf{"p": &l, "q": {S: map[string]string{"k": "v"}}}, List: []leaf{mk(), mk()}, One: mk()}
+	type wrap struct {
+		R           *root
+		MapPatches  []mapPatch
+		Placeholder int
+	}
+	w := &wrap{R: a}
+	ps, restore, err := takeLeafMaps(reflect.ValueOf(w))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.One.S != nil || len(ps) == 0 {
+		t.Fatal("the leaf maps were not taken out")
+	}
+	restore()
+	if !reflect.DeepEqual(a.One, mk()) || len(a.Table["p"].S) != 3 {
+		t.Fatal("the leaf maps were not put back")
+	}
+	ps, restore, err = takeLeafMaps(reflect.ValueOf(w))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restore()
+	b := &wrap{R: roundTrip(t, w).R}
+	for _, p := range ps {
+		if err := applyWith(reflect.ValueOf(b), p.Path, func(v reflect.Value) error { return putLeafMap(v, p) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The empty map is not a patch: gob drops it, as it always has.
+	b.R.One.E, b.R.Table["p"].E = map[string]int{}, map[string]int{}
+	for i := range b.R.List {
+		b.R.List[i].E = map[string]int{}
+	}
+	restore()
+	if !reflect.DeepEqual(a, b.R) {
+		t.Fatalf("read back %+v, want %+v", b.R, a)
 	}
 }

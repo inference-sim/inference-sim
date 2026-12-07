@@ -13,14 +13,13 @@ package load
 // slower but never changes what a run reads. TestEmbeddedSnapshotIsCurrent holds the snapshot to the
 // checked data: decoded, it is deeply equal to what the long way returns.
 //
-// Encoding: gob, which drops a pointer to a zero value and turns an empty slice or map into a nil
+// Encoding: gob, through a mirror type that writes each map as a slice sorted by key, so equal data
+// give equal bytes (snapshot_mirror.go). gob drops a pointer to a zero value and turns an empty slice or map into a nil
 // one. The writer records each such place as a patch, and the reader restores it, so the decoded data
 // equal the checked data exactly, not only in value.
 
 import (
-	"bytes"
 	_ "embed"
-	"encoding/gob"
 	"fmt"
 	"reflect"
 	"sort"
@@ -40,6 +39,9 @@ type snapshot struct {
 	SetFile                   map[string]string
 	// Patches restore what gob does not carry, in the order written (outer before inner).
 	CatalogPatches, RegistryPatches []patch
+	// MapPatches put back the leaf maps taken out of the data, from the snapshot's own root, after the
+	// patches above (snapshot_mirror.go).
+	MapPatches []mapPatch
 }
 
 // patch puts back one value gob drops: a pointer to a zero value, or an empty slice or map.
@@ -79,10 +81,11 @@ func fromSnapshot(raw []byte, catalogHash, registryHash string) (*dataset.Catalo
 	if len(raw) == 0 {
 		return nil, nil, nil, nil
 	}
-	var s snapshot
-	if err := gob.NewDecoder(bytes.NewReader(raw)).Decode(&s); err != nil {
+	sp, err := decodeSnapshot(raw)
+	if err != nil {
 		return nil, nil, nil, err
 	}
+	s := *sp
 	if s.CatalogHash != catalogHash || s.RegistryHash != registryHash {
 		return nil, nil, nil, nil
 	}
@@ -99,32 +102,39 @@ func fromSnapshot(raw []byte, catalogHash, registryHash string) (*dataset.Catalo
 			return nil, nil, nil, err
 		}
 	}
-	return s.Catalog, s.Registry, s.SetFile, nil
+	for _, p := range s.MapPatches {
+		if err := applyWith(reflect.ValueOf(sp), p.Path, func(v reflect.Value) error { return putLeafMap(v, p) }); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	return sp.Catalog, sp.Registry, sp.SetFile, nil
 }
 
 // writeSnapshot encodes the checked data, with the patches that make its decoding exact.
 func writeSnapshot(c *dataset.Catalog, r *dataset.Registry, setFile map[string]string, catalogHash, registryHash string) ([]byte, error) {
 	s := snapshot{CatalogHash: catalogHash, RegistryHash: registryHash, Catalog: c, Registry: r, SetFile: setFile}
-	var plain bytes.Buffer
-	if err := gob.NewEncoder(&plain).Encode(s); err != nil {
-		return nil, err
-	}
-	var back snapshot
-	if err := gob.NewDecoder(&plain).Decode(&back); err != nil {
-		return nil, err
-	}
+	// The leaf maps are out of the data while it is written, and put back after.
+	var restore func()
 	var err error
+	if s.MapPatches, restore, err = takeLeafMaps(reflect.ValueOf(&s)); err != nil {
+		return nil, err
+	}
+	defer restore()
+	plain, err := encodeSnapshot(s)
+	if err != nil {
+		return nil, err
+	}
+	back, err := decodeSnapshot(plain)
+	if err != nil {
+		return nil, err
+	}
 	if s.CatalogPatches, err = patchesFor(reflect.ValueOf(c), reflect.ValueOf(back.Catalog)); err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
 	if s.RegistryPatches, err = patchesFor(reflect.ValueOf(r), reflect.ValueOf(back.Registry)); err != nil {
 		return nil, fmt.Errorf("registry: %w", err)
 	}
-	var out bytes.Buffer
-	if err := gob.NewEncoder(&out).Encode(s); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return encodeSnapshot(s)
 }
 
 // patchesFor walks the checked value a and its gob round trip b together and returns a patch for
@@ -243,7 +253,12 @@ func patchesFor(a, b reflect.Value) ([]patch, error) {
 
 // apply carries out one patch on the data under v, a pointer.
 func apply(v reflect.Value, path []step, kind patchKind) error {
-	if len(path) == 0 {
+	return applyWith(v, path, func(v reflect.Value) error { return restoreKind(v, kind) })
+}
+
+// restoreKind puts back what a patch of this kind names at v.
+func restoreKind(v reflect.Value, kind patchKind) error {
+	{
 		switch kind {
 		case patchZeroPointer:
 			if v.Kind() != reflect.Pointer || !v.CanSet() {
@@ -265,36 +280,53 @@ func apply(v reflect.Value, path []step, kind patchKind) error {
 		}
 		return nil
 	}
+}
+
+// applyWith walks path from v and calls fn on the value it reaches; a map element is changed on a
+// copy and stored back.
+func applyWith(v reflect.Value, path []step, fn func(reflect.Value) error) error {
+	if len(path) == 0 {
+		return fn(v)
+	}
 	s, rest := path[0], path[1:]
 	switch s.Op {
 	case opElem:
 		if v.Kind() != reflect.Pointer || v.IsNil() {
 			return fmt.Errorf("a pointer step on %s", v.Type())
 		}
-		return apply(v.Elem(), rest, kind)
+		return applyWith(v.Elem(), rest, fn)
 	case opField:
 		if v.Kind() != reflect.Struct || s.Index >= v.NumField() {
 			return fmt.Errorf("a field step on %s", v.Type())
 		}
-		return apply(v.Field(s.Index), rest, kind)
+		return applyWith(v.Field(s.Index), rest, fn)
 	case opIndex:
 		if (v.Kind() != reflect.Slice && v.Kind() != reflect.Array) || s.Index >= v.Len() {
 			return fmt.Errorf("an index step on %s", v.Type())
 		}
-		return apply(v.Index(s.Index), rest, kind)
+		return applyWith(v.Index(s.Index), rest, fn)
 	case opKey:
 		if v.Kind() != reflect.Map {
 			return fmt.Errorf("a key step on %s", v.Type())
 		}
-		k := reflect.ValueOf(s.Key).Convert(v.Type().Key())
+		k := reflect.ValueOf(s.Key)
+		if k.Type() != v.Type().Key() {
+			k = k.Convert(v.Type().Key())
+		}
 		e := v.MapIndex(k)
 		if !e.IsValid() {
 			return fmt.Errorf("key %q is missing", s.Key)
 		}
+		// A pointer element is patched through the pointer: nothing to store back.
+		if e.Kind() == reflect.Pointer && !e.IsNil() {
+			if len(rest) > 0 && rest[0].Op == opElem {
+				return applyWith(e.Elem(), rest[1:], fn)
+			}
+		}
 		// A map element is not addressable: patch a copy and store it back.
 		c := reflect.New(e.Type()).Elem()
 		c.Set(e)
-		if err := apply(c, rest, kind); err != nil {
+		if err := applyWith(c, rest, fn); err != nil {
 			return err
 		}
 		v.SetMapIndex(k, c)
