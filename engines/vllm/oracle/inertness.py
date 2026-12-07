@@ -20,7 +20,8 @@ after --write, the result. Runs:
   A proof file of kind "named" is for a variable the serving process names only at the sites the file lists,
   each a reviewed static fact: {"kind": "named", "names": [...], "sites": {name: [{"file", "line", "text",
   "role"}]}}. The role is "load" (a site that runs once at start-up, before the first request) or "test"
-  (after the file's first #[cfg(test)] line, which the harness checks). The check fails when the source
+  (after the file's first #[cfg(test)] line, or anywhere in a tests.rs its parent declares as
+  `#[cfg(test)] mod tests;`, which the harness checks). The check fails when the source
   names the variable anywhere the file does not list, or a listed site is not there.
 
   scheduler   vLLM's real Scheduler on an oracle scenario (oracle/run_scheduler.py) with the probe applied
@@ -475,6 +476,20 @@ def rust_test_file(rel):
     return "/tests/" in rel or rel.endswith("/tests.rs")
 
 
+def test_module_declared(root, rel):
+    """Whether rust file a/b/tests.rs is the module that its parent a/b.rs (or a/b/mod.rs) declares with
+    `#[cfg(test)]` on the line before `mod tests;`: then every line of it is test code."""
+    base = rel[: -len("/tests.rs")]
+    for parent in (base + ".rs", base + "/mod.rs"):
+        try:
+            lines = [l.strip() for l in read_lines(os.path.join(root, parent))]
+        except OSError:
+            continue
+        if any(a == "#[cfg(test)]" and b == "mod tests;" for a, b in zip(lines, lines[1:])):
+            return True
+    return False
+
+
 def evaluate(vllm_root, spec):
     gc = sibling(os.path.join(REPO, "fields", "gen_classes.py"), "gen_classes")
     root = os.path.realpath(vllm_root)
@@ -613,7 +628,7 @@ def evaluate_named(vllm_root, spec):
     """A proof of kind "named": the serving process names each variable only at the sites the proof lists. Every
     line of every text file under vllm/, csrc/ and rust/ is searched for the name as a whole word; the lines
     found must equal the listed sites (file, line and text), and a site with role "test" must follow the first
-    #[cfg(test)] line of its Rust file. That each "load" site runs only at start-up is the reviewed
+    #[cfg(test)] line of its Rust file, or be in a tests.rs its parent declares `#[cfg(test)] mod tests;`. That each "load" site runs only at start-up is the reviewed
     claim of the proof; the harness holds the list to the tree."""
     import re
 
@@ -633,6 +648,8 @@ def evaluate_named(vllm_root, spec):
                     continue
                 scanned += 1
                 rel = os.path.relpath(path, root)
+                if rel.endswith("/tests.rs") and test_module_declared(root, rel):
+                    first_test[rel] = 0  # the whole file is a #[cfg(test)] module of its parent
                 for i, line in enumerate(lines, 1):
                     if rel.endswith(".rs") and rel not in first_test and line.strip() == "#[cfg(test)]":
                         first_test[rel] = i

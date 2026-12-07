@@ -275,6 +275,37 @@ class Controls(unittest.TestCase):
         self.assertEqual(got["ran_in"], ["config"])
 
 
+class RustTestModuleFile(unittest.TestCase):
+    """A named proof's "test" site may be in a tests.rs only when its parent declares it `#[cfg(test)] mod tests;`
+    (HF_HUB_CACHE's test sites at 3b3ffc97 are in model_files/tests.rs, declared at model_files.rs:746-747)."""
+
+    def tree(self, tmp, parent_text):
+        os.makedirs(os.path.join(tmp, "rust", "a", "b"))
+        os.makedirs(os.path.join(tmp, "vllm"))
+        with open(os.path.join(tmp, "rust", "a", "b.rs"), "w", encoding="utf-8") as f:
+            f.write(parent_text)
+        with open(os.path.join(tmp, "rust", "a", "b", "tests.rs"), "w", encoding="utf-8") as f:
+            f.write("fn t() {\n    std::env::var_os(\"SOME_VAR\");\n}\n")
+        return {"kind": "named", "release": "x", "names": ["SOME_VAR"],
+                "sites": {"SOME_VAR": [{"file": "rust/a/b/tests.rs", "line": 2,
+                                        "text": "std::env::var_os(\"SOME_VAR\");", "role": "test"}]}}
+
+    def test_a_declared_test_module_is_test_code(self):
+        h = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = self.tree(tmp, "fn x() {}\n#[cfg(test)]\nmod tests;\n")
+            problems = [p for p in h.evaluate_named(tmp, spec)["problems"] if "files were scanned" not in p]
+            self.assertEqual(problems, [])
+
+    def test_a_tests_rs_its_parent_does_not_declare_under_cfg_test_is_not_test_code(self):
+        h = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = self.tree(tmp, "fn x() {}\nmod tests;\n")
+            r = h.evaluate_named(tmp, spec)
+            self.assertIn("SOME_VAR at rust/a/b/tests.rs:2 is listed as test code and does not follow a #[cfg(test)] line",
+                          r["problems"])
+
+
 class CoverageMatching(unittest.TestCase):
     """Coverage names a file by its path inside vLLM and matches the executed file by that path's suffix:
     CI installs vLLM from a wheel, so the code that runs is under site-packages, not under the checkout."""
