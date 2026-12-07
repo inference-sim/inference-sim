@@ -15,7 +15,7 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
 
 - **X1** (partial; target ci by M3) What a user would hand llm-d, vLLM or SGLang is what they hand BLIS, in the upstream's own field names, types, defaults and errors.
   - `ci`, pull_request: The scenario's router flags, configuration file and manifests reach the router unchanged, and the router parses them with its own code (`cmd: TestScenarioRouterInputs_MapsTheRouterBlock`)
-- **X2** (new; target ci by M4) Outside its tests, blis-substrate contains no engine name, no engine version and no engine's policy.
+- **X2** (partial; target ci by M4) Outside its tests, blis-substrate contains no engine name, no engine version and no engine's policy.
   - `new`, pull_request: PoolPlan, StepShape and Transfer contain no field whose values come from an engine's vocabulary, and a zero value means "absent" or the field's documented neutral value (such as stage 0), never an engine default (a reflection test). Separately, a scenario both engines support is priced from each engine's plan, and every price difference is traced to a named difference between the plans
 - **X3** (partial; target ci by M4) Scheduling, KV management, KV connectors and tiering decisions, default resolution, and lowering a model to kernel implementations belong to blis-vllm or blis-sglang.
   - `ci`, pull_request: The simulator reaches engines only through engine.Engine, at one build site (`cmd: TestTheBinaryReachesBlisVLLMOnlyThroughTheBuildSite`)
