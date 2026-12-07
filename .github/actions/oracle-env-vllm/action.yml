@@ -107,9 +107,17 @@ runs:
           python -m pip install --require-hashes -r oracle/requirements-pip.txt
           pip install --require-hashes --no-deps --extra-index-url https://download.pytorch.org/whl/cpu -r oracle/requirements-hashed.txt
         fi
-        pip check
+        # vLLM's wheel is the CUDA build of its commit (oracle/requirements.txt): its metadata names
+        # CUDA packages (flashinfer, cutlass-dsl, ...) a CPU oracle does not install, and pins a few
+        # the CPU build does not. Only those lines of vLLM's own are allowed; any other is a failure.
+        if ! pip check > pip-check.txt; then
+          if grep -v '^vllm 0\.35\.0rc1\.dev438+g3b3ffc977 ' pip-check.txt | grep .; then exit 1; fi
+        fi
         pip freeze > oracle-env.lock
         python -I oracle/check_lock.py oracle/requirements.lock oracle-env.lock
+        # The CUDA wheel's version does not say cpu, so vLLM is told its platform: the CPU one
+        # (vllm/platforms/__init__.py:174-176@3b3ffc97). No GPU kernel is loaded.
+        echo "VLLM_TARGET_DEVICE=cpu" >> "$GITHUB_ENV"
     # The scheduler helper's default model, as configuration only (no weights), at a pinned
     # revision, so a change on the Hub cannot change a run.
     - name: fetch the helper model's configuration at its pinned revision
