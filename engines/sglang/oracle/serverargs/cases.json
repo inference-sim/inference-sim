@@ -241,6 +241,21 @@
    "repo": "mistralai/Mixtral-8x7B-v0.1",
    "revision": "fc7ac94680e38d7348cfa806e51218e6273104b0",
    "licence": "Apache-2.0"
+  },
+  "qwen3-vl-32b-instruct": {
+   "repo": "Qwen/Qwen3-VL-32B-Instruct",
+   "revision": "0cfaf48183f594c314753d30a4c4974bc75f3ccb",
+   "licence": "Apache-2.0"
+  },
+  "hy3-fp8": {
+   "repo": "tencent/Hy3-FP8",
+   "revision": "ecc1d8e194e093f33177f2f0ef7ce8f397b2d68b",
+   "licence": "Apache-2.0"
+  },
+  "llama-4-scout-17b-16e-instruct-fp8-dynamic": {
+   "repo": "RedHatAI/Llama-4-Scout-17B-16E-Instruct-FP8-dynamic",
+   "revision": "fc1b4f4cea92cfc13570f504a209eb4d4ca81534",
+   "licence": "LicenseRef-llama4"
   }
  },
  "cases": [
@@ -2424,6 +2439,166 @@
    "args": {
     "tp_size": 2,
     "ep_size": 2,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "qwen3vl-b200-tp2",
+   "model": "qwen3-vl-32b-instruct",
+   "chip": "B200",
+   "args": {
+    "tp_size": 2,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "qwen3vl-b200-tp4",
+   "model": "qwen3-vl-32b-instruct",
+   "chip": "B200",
+   "args": {
+    "tp_size": 4,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "qwen3vl-h200-tp2",
+   "model": "qwen3-vl-32b-instruct",
+   "chip": "H200",
+   "args": {
+    "tp_size": 2,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "qwen3vl-h200-tp4",
+   "model": "qwen3-vl-32b-instruct",
+   "chip": "H200",
+   "args": {
+    "tp_size": 4,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "hyv3-b200-tp8",
+   "model": "hy3-fp8",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "hyv3-b200-tp8-ep8",
+   "model": "hy3-fp8",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "ep_size": 8,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "hyv3-h200-tp8",
+   "model": "hy3-fp8",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "hyv3-h200-tp8-ep8",
+   "model": "hy3-fp8",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "ep_size": 8,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "llama4-b200-tp4",
+   "model": "llama-4-scout-17b-16e-instruct-fp8-dynamic",
+   "chip": "B200",
+   "args": {
+    "tp_size": 4,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "llama4-b200-tp8-ep8",
+   "model": "llama-4-scout-17b-16e-instruct-fp8-dynamic",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "ep_size": 8,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 64
+   }
+  },
+  {
+   "name": "llama4-h200-tp4",
+   "model": "llama-4-scout-17b-16e-instruct-fp8-dynamic",
+   "chip": "H200",
+   "args": {
+    "tp_size": 4,
+    "context_length": 32768,
+    "max_prefill_tokens": 16384,
+    "schedule_policy": "fcfs",
+    "mem_fraction_static": 0.85,
+    "page_size": 1
+   }
+  },
+  {
+   "name": "llama4-h200-tp8-ep8",
+   "model": "llama-4-scout-17b-16e-instruct-fp8-dynamic",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "ep_size": 8,
     "context_length": 32768,
     "max_prefill_tokens": 16384,
     "schedule_policy": "fcfs",

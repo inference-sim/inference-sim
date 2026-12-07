@@ -278,6 +278,9 @@ var runDrafters = map[string]string{
 	// Qwen3.5's NextN draft layer ships in the target checkpoint and the draft path stays unset
 	// (config/speculative.go eagleDraftPathless); a pool that runs it states disable_radix_cache.
 	"Qwen3_5ForCausalLMMTP": "Qwen3_5MoeForConditionalGeneration",
+	// Hunyuan V3's NextN layer ships in its checkpoint (hy3-fp8's graph prices it as mtp_moe), and the target is in
+	// SGLang's draft-in-target list (config/speculative.go eagleDraftInTarget, speculative_hook.py:1326@c4af57ff).
+	"HYV3ForCausalLMNextN": "HYV3ForCausalLM",
 }
 
 // deferral records a refused surface item that cannot be refused at start-up by a one-setting

@@ -49,6 +49,10 @@ func (r *resolver) handleModelSpecificAdjustments() {
 	case r.isGptOss():
 		r.gptOssOverrides()
 		r.validateGptOssAttentionBackend()
+	case r.model.Architecture == "Llama4ForConditionalGeneration":
+		r.llama4Overrides()
+	case r.model.Architecture == "Qwen3VLForConditionalGeneration":
+		r.qwen3VLHopperServingOverrides()
 	}
 	if deepseekFamily[r.model.Architecture] && r.model.IsDeepseekDSA {
 		// SGLANG_DSA_PREFILL_DENSE_ATTN_KV_LEN_THRESHOLD is an environment default, not a field.

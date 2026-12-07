@@ -99,6 +99,13 @@ type archFacts struct {
 	nestedHidden bool
 	// attentionSinks is ModelConfig.has_attention_sinks (the checkpoint's learned sink logits).
 	attentionSinks bool
+	// fp8Unblocked is an architecture whose fp8 checkpoint states no weight_block_size (per-tensor or
+	// per-channel scales): the quant method is the checkpoint's own, with no block.
+	fp8Unblocked bool
+	// visionNotMultimodal is a checkpoint with a vision_config that SGLang's ModelConfig does not read as
+	// multimodal (is_multimodal false; the oracle's model_facts for Llama 4); noBreakableGraph is a
+	// multimodal model whose class does not support the breakable CUDA graph.
+	visionNotMultimodal, noBreakableGraph bool
 	// compressedKV is an architecture SGLang runs on its compressed-KV attention path
 	// (configs/model_config.py uses_compressed_kv_attention): attention_arch is MHA there, whatever
 	// the graph's attention nodes are called.
@@ -147,7 +154,16 @@ var archTable = map[string]archFacts{
 	// Mixtral and Qwen3 MoE: grouped-query attention over routed experts, bf16 checkpoints (the oracle's model_facts,
 	// cases mixtral-* and qwen3moe-*). Mixtral has no model override (arg_groups/model_overrides/ names none); Qwen3
 	// MoE takes the Qwen3 family's (model_overrides/qwen3_moe.py:32-43@c4af57ff).
-	"MixtralForCausalLM":  {modelType: "mixtral"},
+	"MixtralForCausalLM": {modelType: "mixtral"},
+	// Qwen3-VL (dense), Hunyuan V3 and Llama 4 (the oracle's model_facts, cases qwen3vl-*, hyv3-*, llama4-*): Qwen3-VL
+	// is multimodal without the breakable CUDA graph; Hy3-FP8 is a per-tensor fp8 checkpoint (quant_method fp8, no
+	// block); Llama 4 Scout's fp8 checkpoint is compressed-tensors per-channel, and SGLang reads its vision tower
+	// (34 layers, 1408 wide) without taking the model as multimodal.
+	"Qwen3VLForConditionalGeneration": {modelType: "qwen3_vl", textModelType: "qwen3_vl_text", multimodal: true,
+		noBreakableGraph: true, visionLayers: 24, visionHidden: 1152},
+	"HYV3ForCausalLM": {modelType: "hy_v3", fp8Unblocked: true},
+	"Llama4ForConditionalGeneration": {modelType: "llama4", textModelType: "llama4_text", fp8Unblocked: true,
+		visionNotMultimodal: true, visionLayers: 34, visionHidden: 1408},
 	"Qwen3MoeForCausalLM": {modelType: "qwen3_moe", fp8Block: []int{128, 128}},
 }
 
@@ -200,6 +216,10 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 			}
 		}
 		f.VisionNumHiddenLayers, f.VisionHiddenSize = ptr(layers), ptr(hidden)
+		f.MultimodalBreakableGraphSupported = !t.noBreakableGraph
+	}
+	if t.visionNotMultimodal {
+		f.HasVisionConfig, f.VisionNumHiddenLayers, f.VisionHiddenSize = true, ptr(t.visionLayers), ptr(t.visionHidden)
 	}
 	g.EachNode(func(_ string, n model.Node) {
 		if !t.compressedKV && n.Op == model.OpAttention && (n.AttentionKind == model.AttentionMLA || n.AttentionKind == model.AttentionSparseMLA) {
@@ -218,7 +238,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	// A compressed-tensors int4 graph states its method (quant_method), so its bf16 attention nodes are the
 	// method's ignore list, not an unread method; the int4 branch below decides whether its layout is one taken.
 	ctInt4 := g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors"
-	if t.fp8Block == nil && !ctInt4 && !mxfp4 {
+	if t.fp8Block == nil && !t.fp8Unblocked && !ctInt4 && !mxfp4 {
 		var mixed model.DType
 		g.EachNode(func(_ string, n model.Node) {
 			if n.WeightDType != "" && n.WeightDType != g.Global.WeightDType {
@@ -241,6 +261,15 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		f.QuantMethod = &m
 	case model.DTypeBF16:
 	case model.DTypeFP8:
+		if t.fp8Unblocked {
+			// The checkpoint's own method (fp8, or compressed-tensors), with no block (the oracle records none).
+			if g.Global.QuantMethod == "" {
+				return config.ModelFacts{}, &NotLowered{Name: "an fp8 graph of " + arch + " that states no quant_method", Issue: issueLower}
+			}
+			m := g.Global.QuantMethod
+			f.QuantMethod = &m
+			break
+		}
 		// The fp8 checkpoint of these architectures is block-quantized (the oracle's model_facts
 		// record weight_block_size); a graph that states a scale of another block is a different
 		// quant method.
