@@ -1,6 +1,6 @@
 name: oracle-vllm
 
-# Tiers 1 to 5 of the vLLM engine's oracle (engines/vllm/oracle, engines/vllm/AGENTS.md): vLLM v0.33.0's own code,
+# Tiers 1 to 5 of the vLLM engine's oracle (engines/vllm/oracle, engines/vllm/AGENTS.md): the pinned vLLM's own code,
 # run on CPU in the hash-pinned locked environment, re-derives every committed golden and fuzz corpus and the Go
 # engine is compared with it. Ported from blis-vllm's ci.yml jobs oracle-scenarios, oracle-inertness and
 # oracle-fuzz. ci.yml calls it when a change touches engines/vllm or substrate (the `vllm` group of
@@ -32,7 +32,7 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  # Tier 2: vLLM v0.33.0's (4ba787ec) real Scheduler driven through every scenario, on CPU, and the other scenario-driven
+  # Tier 2: the pinned vLLM's (internal/upstream OracleCommit) real Scheduler driven through every scenario, on CPU, and the other scenario-driven
   # oracles. Every committed golden is re-derived from vLLM here on every run. The seeded fuzz corpora are the
   # jobs below this one; the mutation sweeps are mutation.yml's.
   oracle-scenarios:

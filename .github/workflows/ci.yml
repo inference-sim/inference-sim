@@ -1302,8 +1302,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      # The commit is the one the engine models (engines/vllm/internal/upstream.Commit, not the
-      # v0.33.0 the oracle recordings were taken at): the rule pack and the manifests are
+      # The commit is the one the engine models (engines/vllm/internal/upstream.Commit, which the
+      # oracle recordings are taken at too): the rule pack and the manifests are
       # derived from it. It is pinned, so a moved ref fails the check below instead of changing
       # what they are compared against.
       - name: Check out vLLM at the engine's pinned commit

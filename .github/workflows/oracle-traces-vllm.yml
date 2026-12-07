@@ -1,6 +1,6 @@
 name: oracle-traces-vllm
 
-# Re-runs vLLM v0.33.0, in CI's pinned environment, on every scenario that has a committed golden
+# Re-runs vLLM at internal/upstream's OracleCommit (the pin), in CI's pinned environment, on every scenario that has a committed golden
 # trace, and uploads the fresh traces with their provenance. It is run by hand
 # (workflow_dispatch) when a golden's provenance must be refreshed from CI's own environment:
 # oracle/refresh_provenance.py then copies each fresh trace's provenance block into its golden,
