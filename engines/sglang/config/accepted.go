@@ -51,6 +51,14 @@ var acceptedFields = map[string][]any{
 	"num_reserved_decode_tokens":              nil,
 	"optimistic_prefill_attempts":             {0},
 	"mem_fraction_static":                     nil,
+	// The user's cap on the KV token pool. Resolution reads it once, to cap the prefill CUDA graph's
+	// max_bs (arg_groups/memory_hook.py:265-268@c4af57ff; memory.go). The pool takes the smaller of the
+	// profiled capacity and the cap, page-aligned (KVCacheConfigurator._apply_token_constraints and
+	// config_from_budget, mem_cache/kv_cache_configurator.py:3410-3432, 3525-3560; the default and
+	// hybrid configurators' calculate_pool_sizes_from_max_tokens, pool_configurator.py:776-780@c4af57ff),
+	// which core/cache TokenCapacity and core/sglang PoolPlan already do. mem_fraction_static still
+	// sets the budget the profiled capacity comes from; the cap only lowers it.
+	"max_total_tokens": nil,
 	// EAGLE3 resolves as EAGLE does: both are is_eagle() and run _handle_eagle_family
 	// (speculative_spec_info.py:104-118, :255-266@297e54fd); NEXTN is renamed EAGLE first. The flag
 	// enable_multi_layer_eagle is read by no resolution step modelled here (it selects the worker,
