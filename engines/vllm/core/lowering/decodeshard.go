@@ -15,10 +15,11 @@ const (
 	museMultiNodeShardedUnpoolerMin units.Tokens = 32
 )
 
-// museSparkArchitectures are the architectures vLLM v0.33.0 builds with MuseSpark1xModel
-// (MuseSpark1xForCausalLM and MuseSparkForConditionalGeneration, vllm/config/vllm.py:101-102).
+// museSparkArchitectures are the architectures vLLM builds with MuseSparkModel (MuseSparkForCausalLM
+// and MuseSparkForConditionalGeneration, vllm/config/vllm.py:133-134@3b3ffc97; c3a347a548 renamed
+// MuseSpark1xForCausalLM).
 var museSparkArchitectures = map[string]bool{
-	"MuseSpark1xForCausalLM":            true,
+	"MuseSparkForCausalLM":              true,
 	"MuseSparkForConditionalGeneration": true,
 }
 

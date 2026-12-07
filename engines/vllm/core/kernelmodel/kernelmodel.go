@@ -62,6 +62,7 @@ import (
 	"time"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/lower"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/lowering"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/placement"
 	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
@@ -562,10 +563,11 @@ func newModel(k kernel.Kernel, id identity) (*Model, error) {
 	return &Model{
 		k:  k,
 		id: id,
-		// vLLM classifies a verify of up to 1 + K tokens as a decode (reorder_batch_threshold
-		// is raised to it; for V4.1, vllm/models/deepseek_v41/sparse_mla.py:160), so a
+		// vLLM classifies a request of up to max_decode_query_len tokens as a decode
+		// (reorder_batch_threshold is raised to it; vllm/v1/attention/backend.py:597-615@3b3ffc97:
+		// 1 + K plus the speculator's drafting slots, one for the standalone draft model), so a
 		// speculating pool widens the threshold to cover its verify width (#1932).
-		decodeThreshold:  max(DecodeThreshold, 1+spec),
+		decodeThreshold:  decodeThresholdOf(k),
 		smBudget:         id.smCount,
 		specTokens:       spec,
 		pad:              pad,
@@ -1006,7 +1008,7 @@ func (m *Model) V032Pieces() []string {
 
 // HasRecurrentLayers reports whether the pool's model graph has a recurrent (Mamba-style) layer,
 // which is when vLLM runs MambaModelConfig.verify_and_update_config for it
-// (vllm/model_executor/models/config.py:507-521, 672-708@5df63a72; ModelConfig.is_hybrid,
+// (vllm/model_executor/models/config.py:1196-1210, 1341-1368@3b3ffc97; ModelConfig.is_hybrid,
 // vllm/config/model.py:2313-2322@3b3ffc97). A Mamba-only architecture also has recurrent layers.
 func (m *Model) HasRecurrentLayers() bool {
 	has := false
@@ -1181,6 +1183,22 @@ func (m *Model) batchOf(batch []*sim.Request) kernel.Batch {
 }
 
 // specTokensOf is the draft length of the pool a kernel prices, from the pool's engine block.
+// decodeThresholdOf is the pool's decode threshold: the kernel's floor, or max_decode_query_len
+// when wider (lower.MaxDecodeQueryLen).
+func decodeThresholdOf(k kernel.Kernel) int {
+	spec := specTokensOf(k)
+	return max(DecodeThreshold, lower.MaxDecodeQueryLen(&spec, draftingSlotsOf(k)))
+}
+
+// draftingSlotsOf is the pool's max_num_new_slots_for_drafting (lower.DraftingSlots), 0 without
+// speculation.
+func draftingSlotsOf(k kernel.Kernel) int {
+	if e, err := decodeEngine(k.Deployment()); err == nil && e.Speculative != nil && e.Speculative.NumSpecTokens > 0 {
+		return lower.DraftingSlots(e.Speculative.Method)
+	}
+	return 0
+}
+
 func specTokensOf(k kernel.Kernel) int {
 	if e, err := decodeEngine(k.Deployment()); err == nil && e.Speculative != nil && e.Speculative.NumSpecTokens > 0 {
 		return e.Speculative.NumSpecTokens
@@ -1524,11 +1542,10 @@ const museSparkArchitecture = "MuseSparkForConditionalGeneration"
 // prefill-context parallelism above 1. Its MoE layers take the route-major Marlin and Triton path
 // on every capability-90 device (MuseSparkModelOptNvFp4FusedMoE.__init__ for NVFP4 experts, and
 // MuseSparkUnquantizedFusedMoE.__init__ for the layers the checkpoint excludes), and that path
-// calls _validate_route_major_deployment, which raises NotImplementedError "MuseSpark1x
-// Triton/Marlin currently requires DP1 and PCP1" (vllm/models/muse_spark/nvidia/muse_moe_runner.py
-// :140-146,569-581,745-751@0f6b2619). The model is not in the pinned v0.32.0 release; the
-// compatibility engine takes it from the commit the catalog's Muse graphs were derived from, as
-// kvlayers.go does. Blackwell takes the TRT-LLM path, which has no such check.
+// calls _validate_route_major_deployment, which raises NotImplementedError "Muse Spark
+// Triton/Marlin currently requires DP1 and PCP1." (vllm/models/muse_spark/nvidia/muse_moe_runner.py
+// :165-171,608-620,790-797@3b3ffc97; c3a347a548 renamed MuseSpark1x to Muse Spark). Blackwell takes
+// the TRT-LLM path, which has no such check.
 func checkMuseSparkParallel(arch string, chip *hardware.Chip, pl deployment.Parallelism) error {
 	if arch != museSparkArchitecture || chip == nil {
 		return nil
@@ -1539,8 +1556,8 @@ func checkMuseSparkParallel(arch string, chip *hardware.Chip, pl deployment.Para
 	if pl.DP > 1 || pl.PCP > 1 {
 		return fmt.Errorf("Muse-Spark on %s (compute capability %s) requires data parallelism 1 and prefill-context "+
 			"parallelism 1 (got dp %d, pcp %d): its MoE layers take the route-major Marlin path on Hopper, which "+
-			"vLLM refuses to build with more (\"MuseSpark1x Triton/Marlin currently requires DP1 and PCP1\", "+
-			"vllm/models/muse_spark/nvidia/muse_moe_runner.py:140-146@0f6b2619). Blackwell is not affected",
+			"vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", "+
+			"vllm/models/muse_spark/nvidia/muse_moe_runner.py:165-171@3b3ffc97). Blackwell is not affected",
 			chip.Name, chip.ComputeCapability, pl.DP, pl.PCP)
 	}
 	return nil

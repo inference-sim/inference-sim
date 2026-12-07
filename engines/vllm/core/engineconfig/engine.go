@@ -409,8 +409,8 @@ type Speculative struct {
 	KVCacheDType string `yaml:"kv_cache_dtype,omitempty"`
 	// DraftSampleMethod is "greedy" or "probabilistic" (vllm/config/speculative.py:123,687@3b3ffc97).
 	DraftSampleMethod string `yaml:"draft_sample_method,omitempty"`
-	// RejectionSampleMethod is "standard", "synthetic" or "block"
-	// (vllm/config/speculative.py:84,529@5df63a72).
+	// RejectionSampleMethod is "standard", "synthetic" or "block"; vLLM also accepts "fly"
+	// (vllm/config/speculative.py:122,606@3b3ffc97), which is refused as not modelled (validate.go).
 	RejectionSampleMethod string `yaml:"rejection_sample_method,omitempty"`
 	// EnableAdaptiveVerification sizes the verification budget from per-request confidence;
 	// DSpark only (vllm/config/speculative.py:629@3b3ffc97). Tri-state: nil is false.
@@ -425,8 +425,9 @@ type Speculative struct {
 	SyntheticAcceptanceLength *float64 `yaml:"synthetic_acceptance_length,omitempty"`
 }
 
-// Sample-method vocabularies of vLLM v0.32.0 (vllm/config/speculative.py:84-85@5df63a72).
-// They are closed literals, so an unknown value is a field error rather than a rule.
+// Sample-method vocabularies of vLLM (vllm/config/speculative.py:122-123@3b3ffc97), less fly,
+// which is refused by name. They are closed literals, so an unknown value is a field error rather
+// than a rule.
 var (
 	draftSampleMethods     = map[string]bool{"greedy": true, "probabilistic": true}
 	rejectionSampleMethods = map[string]bool{"standard": true, "synthetic": true, "block": true}

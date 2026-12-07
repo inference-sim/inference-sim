@@ -19,10 +19,10 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
-// MuseSparkArchitectures are the architectures vLLM v0.33.0 builds with MuseSpark1xModel, the
-// decoder these fusions belong to (MuseSpark1xForCausalLM and MuseSparkForConditionalGeneration,
-// vllm/config/vllm.py:101-102).
-var MuseSparkArchitectures = []string{"MuseSpark1xForCausalLM", "MuseSparkForConditionalGeneration"}
+// MuseSparkArchitectures are the architectures vLLM builds with MuseSparkModel, the decoder these
+// fusions belong to (MuseSparkForCausalLM and MuseSparkForConditionalGeneration,
+// vllm/config/vllm.py:133-134@3b3ffc97; c3a347a548 renamed MuseSpark1xForCausalLM).
+var MuseSparkArchitectures = []string{"MuseSparkForCausalLM", "MuseSparkForConditionalGeneration"}
 
 // MuseSparkLayout is what vLLM v0.33.0 reads to decide which of Muse Spark's fused kernels it
 // builds. Each field is a resolved value: a setting the deployment left unstated carries vLLM's

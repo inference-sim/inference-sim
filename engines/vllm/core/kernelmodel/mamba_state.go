@@ -218,7 +218,8 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 		}
 	}
 
-	// The window a "none" mode block covers is max_model_len (config.py:707-709@5df63a72).
+	// Without prefix caching the Mamba block covers max_model_len, and with it the Mamba block is the
+	// block_size (MambaModelConfig.verify_and_update_config, models/config.py:1361-1368@3b3ffc97).
 	mambaBlock := 0
 	if mode == "none" {
 		if env.maxModelLen <= 0 {
@@ -235,11 +236,12 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	if !attn.present {
 		// No attention layer, so no attention backend: update_block_size_for_backend returns
 		// before it chooses or aligns a block size (interface.py:810-813@3b3ffc97), and the
-		// block_size is the stated one or CacheConfig.DEFAULT_BLOCK_SIZE (cache.py:72,345@5df63a72).
+		// block_size is the stated one or CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin
+		// (cache.py:185,487-488@3b3ffc97; 732e49d442 raised it from 16).
 		plan.blockSize, plan.source = e.BlockSize, "stated"
 		if plan.blockSize <= 0 {
-			plan.blockSize, plan.source = 16, "CacheConfig.DEFAULT_BLOCK_SIZE (vllm/config/cache.py:72@5df63a72): the model has no "+
-				"attention layer, so no attention backend aligns it (vllm/platforms/interface.py:810-813@3b3ffc97)"
+			plan.blockSize, plan.source = vllm.DefaultBlockSize(), fmt.Sprintf("CacheConfig.DEFAULT_BLOCK_SIZE, %d (vllm/config/cache.py:185,487-488@3b3ffc97): "+
+				"the model has no attention layer, so no attention backend aligns it (vllm/platforms/interface.py:810-812@3b3ffc97)", vllm.DefaultBlockSize())
 		}
 		run.BlockSize = mambaBlock
 		if mode == "align" {

@@ -189,12 +189,14 @@ func TestHybridEngineBlockSizeIsAligned(t *testing.T) {
 }
 
 // A model with no attention layer has no attention backend, so the platform aligns nothing
-// (update_block_size_for_backend returns before it chooses a size, interface.py:810-813@3b3ffc97):
-// the block size is the stated one or 16, the page is not padded, and in align mode the state block is it.
+// (update_block_size_for_backend returns before it chooses a size, interface.py:810-812@3b3ffc97):
+// the block size is the stated one or CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin
+// (cache.py:185@3b3ffc97, 732e49d442), the page is not padded, and with prefix caching the state
+// block is it.
 func TestAttentionFreeModelKeepsItsBlockSize(t *testing.T) {
 	p := mustPlan(t, hybridGraph(mamba2, nil), engineconfig.Engine{}, 8)
-	if p.blockSize != 16 || p.run.BlockSize != 16 || p.run.PageSizePadded != 0 {
-		t.Errorf("block %d, mamba block %d, padded %d; want 16, 16, 0", p.blockSize, p.run.BlockSize, p.run.PageSizePadded)
+	if p.blockSize != 64 || p.run.BlockSize != 64 || p.run.PageSizePadded != 0 {
+		t.Errorf("block %d, mamba block %d, padded %d; want 64, 64, 0", p.blockSize, p.run.BlockSize, p.run.PageSizePadded)
 	}
 	p = mustPlan(t, hybridGraph(mamba2, nil), engineconfig.Engine{BlockSize: 64}, 8)
 	if p.blockSize != 64 || p.run.BlockSize != 64 {
