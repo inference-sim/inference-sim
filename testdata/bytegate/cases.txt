@@ -50,3 +50,12 @@ sglang-no-context: run --scenario sglang-llama-no-context.yaml --rate 4 --num-re
 sglang-pd-2p2d: run --scenario sglang-llama-pd-2p2d.yaml --num-instances 4 --prefill-instances 2 --decode-instances 2 --rate 8 --num-requests 24 --seed 3
 sglang-dpattn: run --scenario sglang-dsr1-h200-dpattn.yaml --rate 8 --num-requests 24 --seed 2
 sglang-dpattn-ep: run --scenario sglang-dsr1-h200-dpattn-ep.yaml --rate 8 --num-requests 24 --seed 2
+
+# The memo-transparency cases: each reaches a memo the blis_nomemo build turns off (each was seen to
+# hit its memo), so the CI entry "byte gate, memos off" compares it with memos on and off.
+# estimate-moe prices through the estimate's step-shape memo; moe-kv-events routes through llm-d's
+# precise prefix-cache producer, which reads only the engines' KV events, and reuses vLLM's hash-chain
+# store; moe-bib prices the busiest expert-parallel rank by the balls-in-bins estimate and its memos.
+estimate-moe: estimate --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --rate 8 --num-requests 40 --seed 3
+moe-kv-events: run --scenario gpt-oss-120b-h100-fp4-vllm-tp2-kv-events.yaml --num-instances 2 --rate 20 --num-requests 60 --prefix-tokens 2048 --seed 6
+moe-bib: run --scenario minimax-m2.5-b200-fp4-vllm-tp2-ep4-dp2-bib.yaml --rate 4 --num-requests 30 --seed 2

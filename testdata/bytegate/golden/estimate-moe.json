@@ -1,0 +1,1893 @@
+{
+  "kind": "Result",
+  "schema_version": 4,
+  "name": "gpt-oss-120b-h100-fp4-vllm-tp2.r8-s3",
+  "engine": {
+    "kind": "vllm",
+    "version": "0.34.0+0fda86a35419",
+    "commit": "0fda86a35419c9c70dbfada224c838c10fbb62ad"
+  },
+  "data": {
+    "catalog": {
+      "source": "path",
+      "hash": "68781455bb4909bd95ef1a00b3dbbe1605c9d6544ed4cbcd902e5db86245ba15",
+      "combined_hash": "68781455bb4909bd95ef1a00b3dbbe1605c9d6544ed4cbcd902e5db86245ba15"
+    },
+    "registry": {
+      "source": "path",
+      "hash": "50e74cb0304e9c23f01b18cb9da9a894087092b50ae88e6cc20f39dff1abb709",
+      "combined_hash": "50e74cb0304e9c23f01b18cb9da9a894087092b50ae88e6cc20f39dff1abb709"
+    },
+    "released_data": false,
+    "build": "unreleased"
+  },
+  "selected_entries": {
+    "closeness_version": 2,
+    "coefficients": [
+      {
+        "set": "cost-model-attention",
+        "name": "attention_decode_floor",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-attention.yaml",
+        "primitive": "attention.decode",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-attention",
+        "name": "attention_decode_floor_mla",
+        "method": "assumed",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-attention.yaml",
+        "primitive": "attention.decode",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-attention",
+        "name": "attention_decode_floor_swa",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-attention.yaml",
+        "primitive": "attention.decode",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-attention",
+        "name": "attention_decode_rate",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-attention.yaml",
+        "primitive": "attention.decode",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-attention",
+        "name": "attention_decode_rate_mla",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-attention.yaml",
+        "primitive": "attention.decode",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-attention",
+        "name": "attention_decode_rate_swa",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-attention.yaml",
+        "primitive": "attention.decode",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-attention",
+        "name": "attention_prefill_floor",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-attention.yaml",
+        "primitive": "attention.prefill",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-attention",
+        "name": "attention_prefill_work_scale",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-attention.yaml",
+        "primitive": "attention.prefill",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-collectives",
+        "name": "collective_floor_all_gather_fp16_2rank_h100",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-collectives.yaml",
+        "primitive": "all_gather",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-collectives",
+        "name": "collective_floor_all_reduce_fp16_2rank_h100",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-collectives.yaml",
+        "primitive": "all_reduce",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-collectives",
+        "name": "collective_floor_alltoall_fp16_2rank_h100",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-collectives.yaml",
+        "primitive": "all2all",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-collectives",
+        "name": "collective_floor_reduce_scatter_fp16_2rank_h100",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-collectives.yaml",
+        "primitive": "reduce_scatter",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-collectives",
+        "name": "collective_peak_rate_all_gather_fp16_2rank_h100",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-collectives.yaml",
+        "primitive": "all_gather",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-collectives",
+        "name": "collective_peak_rate_all_reduce_fp16_2rank_h100",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-collectives.yaml",
+        "primitive": "all_reduce",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-collectives",
+        "name": "collective_peak_rate_alltoall_fp16_2rank_h100",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-collectives.yaml",
+        "primitive": "all2all",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-collectives",
+        "name": "collective_peak_rate_reduce_scatter_fp16_2rank_h100",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-collectives.yaml",
+        "primitive": "reduce_scatter",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-collectives",
+        "name": "collective_transition_rate_all_gather_fp16_2rank_h100",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-collectives.yaml",
+        "primitive": "all_gather",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-collectives",
+        "name": "collective_transition_rate_all_reduce_fp16_2rank_h100",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-collectives.yaml",
+        "primitive": "all_reduce",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-collectives",
+        "name": "collective_transition_rate_alltoall_fp16_2rank_h100",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-collectives.yaml",
+        "primitive": "all2all",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-collectives",
+        "name": "collective_transition_rate_reduce_scatter_fp16_2rank_h100",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-collectives.yaml",
+        "primitive": "reduce_scatter",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-host-overheads",
+        "name": "host_admission_per_request",
+        "method": "calibrated",
+        "scope": {
+          "hardware": [
+            "a100-80",
+            "a100-sxm",
+            "b200",
+            "b300",
+            "gb200-nvl72",
+            "gb300",
+            "h100",
+            "h200",
+            "l40s",
+            "rtx6000pro-server"
+          ],
+          "host_cpu": [
+            "x86",
+            "grace"
+          ]
+        },
+        "file": "coefficients/cost-model-host-overheads.yaml",
+        "code_ids": [
+          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521"
+        ],
+        "kernel_match": "unkeyed",
+        "fit_range": [
+          {
+            "dim": "context_tokens",
+            "low": 0,
+            "high": 8192
+          }
+        ],
+        "ci95": [
+          13200,
+          18600
+        ]
+      },
+      {
+        "set": "cost-model-host-overheads",
+        "name": "host_admission_per_token",
+        "method": "assumed",
+        "scope": {
+          "hardware": [
+            "a100-80",
+            "a100-sxm",
+            "b200",
+            "b300",
+            "gb200-nvl72",
+            "gb300",
+            "h100",
+            "h200",
+            "l40s",
+            "rtx6000pro-server"
+          ],
+          "host_cpu": [
+            "x86",
+            "grace"
+          ],
+          "tokenizer": [
+            "0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3"
+          ]
+        },
+        "file": "coefficients/cost-model-host-overheads.yaml",
+        "code_ids": [
+          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+        ],
+        "kernel_match": "unkeyed",
+        "ci95": [
+          1.05,
+          1.3
+        ]
+      },
+      {
+        "set": "cost-model-host-overheads",
+        "name": "host_completion",
+        "method": "assumed",
+        "scope": {
+          "hardware": [
+            "a100-80",
+            "a100-sxm",
+            "b200",
+            "b300",
+            "gb200-nvl72",
+            "gb300",
+            "h100",
+            "h200",
+            "l40s",
+            "rtx6000pro-server"
+          ],
+          "host_cpu": [
+            "x86",
+            "grace"
+          ]
+        },
+        "file": "coefficients/cost-model-host-overheads.yaml",
+        "code_ids": [
+          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+        ],
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-host-overheads",
+        "name": "host_launch_eager_per_layer",
+        "method": "assumed",
+        "scope": {
+          "hardware": [
+            "a100-80",
+            "a100-sxm",
+            "b200",
+            "b300",
+            "gb200-nvl72",
+            "gb300",
+            "h100",
+            "h200",
+            "l40s",
+            "rtx6000pro-server"
+          ],
+          "host_cpu": [
+            "x86",
+            "grace"
+          ]
+        },
+        "file": "coefficients/cost-model-host-overheads.yaml",
+        "code_ids": [
+          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
+        ],
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-host-overheads",
+        "name": "host_launch_per_kernel",
+        "method": "assumed",
+        "scope": {
+          "hardware": [
+            "a100-80",
+            "a100-sxm",
+            "gb200-nvl72",
+            "gb300",
+            "h100",
+            "h200",
+            "l40s",
+            "rtx6000pro-server"
+          ],
+          "host_cpu": [
+            "x86",
+            "grace"
+          ]
+        },
+        "file": "coefficients/cost-model-host-overheads.yaml",
+        "code_ids": [
+          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
+        ],
+        "kernel_match": "unkeyed",
+        "ci95": [
+          3.1,
+          3.3
+        ]
+      },
+      {
+        "set": "cost-model-host-overheads",
+        "name": "host_output_token",
+        "method": "assumed",
+        "scope": {
+          "hardware": [
+            "a100-80",
+            "a100-sxm",
+            "b200",
+            "b300",
+            "gb200-nvl72",
+            "gb300",
+            "h100",
+            "h200",
+            "l40s",
+            "rtx6000pro-server"
+          ],
+          "host_cpu": [
+            "x86",
+            "grace"
+          ]
+        },
+        "file": "coefficients/cost-model-host-overheads.yaml",
+        "code_ids": [
+          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+        ],
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-host-overheads",
+        "name": "host_replay_graph_per_step",
+        "method": "assumed",
+        "scope": {
+          "hardware": [
+            "a100-80",
+            "a100-sxm",
+            "b200",
+            "b300",
+            "gb200-nvl72",
+            "gb300",
+            "h100",
+            "h200",
+            "l40s",
+            "rtx6000pro-server"
+          ],
+          "host_cpu": [
+            "x86",
+            "grace"
+          ]
+        },
+        "file": "coefficients/cost-model-host-overheads.yaml",
+        "code_ids": [
+          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
+        ],
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-memory",
+        "name": "activation_buffer_count_moe_2rank",
+        "method": "vendor_spec",
+        "scope": {
+          "hardware": [
+            "a100-80",
+            "a100-sxm",
+            "b200",
+            "b300",
+            "gb200-nvl72",
+            "gb300",
+            "h100",
+            "h200",
+            "l40s",
+            "rtx6000pro-server"
+          ]
+        },
+        "file": "coefficients/cost-model-memory.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-memory",
+        "name": "activation_scratch_floor_bytes",
+        "method": "vendor_spec",
+        "scope": {
+          "hardware": [
+            "a100-80",
+            "a100-sxm",
+            "b200",
+            "b300",
+            "gb200-nvl72",
+            "gb300",
+            "h100",
+            "h200",
+            "l40s",
+            "rtx6000pro-server"
+          ]
+        },
+        "file": "coefficients/cost-model-memory.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-memory",
+        "name": "cudagraph_capture_bytes_piecewise",
+        "method": "assumed",
+        "scope": {
+          "hardware": [
+            "a100-80",
+            "a100-sxm",
+            "b200",
+            "b300",
+            "gb200-nvl72",
+            "gb300",
+            "h100",
+            "h200",
+            "l40s",
+            "rtx6000pro-server"
+          ]
+        },
+        "file": "coefficients/cost-model-memory.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-primitives",
+        "name": "engine_workspace_bytes",
+        "method": "vendor_spec",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-primitives.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-primitives",
+        "name": "gemm_eps_max_bf16",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-primitives.yaml",
+        "primitive": "gemm",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-primitives",
+        "name": "gemm_eps_max_fp8",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-primitives.yaml",
+        "primitive": "gemm",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-primitives",
+        "name": "gemm_eps_max_w4a16_mxfp4_grouped",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-primitives.yaml",
+        "primitive": "moe.grouped_gemm",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-primitives",
+        "name": "gemm_m_half_bf16",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-primitives.yaml",
+        "primitive": "gemm",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-primitives",
+        "name": "gemm_m_half_fp8",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-primitives.yaml",
+        "primitive": "gemm",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-primitives",
+        "name": "gemm_m_half_w4a16_mxfp4_grouped",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-primitives.yaml",
+        "primitive": "moe.grouped_gemm",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-primitives",
+        "name": "hbm_derate",
+        "method": "vendor_spec",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-primitives.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-primitives",
+        "name": "host_gather_rate_uva",
+        "method": "assumed",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-primitives.yaml",
+        "primitive": "gather",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-primitives",
+        "name": "host_link_bandwidth",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-primitives.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-primitives",
+        "name": "moe_routing_imbalance_median",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-primitives.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-primitives",
+        "name": "nccl_communicator_bytes_2rank",
+        "method": "vendor_spec",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-primitives.yaml",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_floor_gdn",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "primitive": "recurrent.update",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_floor_kda",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "primitive": "recurrent.update",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_floor_mamba2",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "primitive": "recurrent.update",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_rate_gdn",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "primitive": "recurrent.update",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_rate_kda",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "primitive": "recurrent.update",
+        "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_decode_rate_mamba2",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "h100"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "primitive": "recurrent.update",
+        "kernel_match": "unkeyed"
+      }
+    ],
+    "unread_files": [
+      "acceptance/inferencex-golden-al.yaml",
+      "acceptance/internal-deployment-measurements.yaml",
+      "coefficients/cost-model-collectives-inferencex.yaml",
+      "coefficients/cost-model-fabric.yaml",
+      "coefficients/cost-model-offload-tiers.yaml",
+      "routing/servingstudio-dsv41-flash.yaml"
+    ]
+  },
+  "input": {
+    "scenario": {
+      "kind": "Scenario",
+      "name": "gpt-oss-120b-h100-fp4-vllm-tp2",
+      "model": "gpt-oss-120b",
+      "coefficients": [
+        "cost-model-primitives",
+        "cost-model-collectives",
+        "cost-model-host-overheads",
+        "cost-model-attention",
+        "cost-model-recurrent",
+        "cost-model-memory"
+      ],
+      "engine": {
+        "kind": "vllm"
+      },
+      "cluster": {
+        "hardware": "h100",
+        "nodes": 1,
+        "gpus_per_node": 8
+      }
+    },
+    "deployment": {
+      "kind": "Deployment",
+      "name": "gpt-oss-120b-h100-fp4-vllm-tp2",
+      "pools": [
+        {
+          "role": "colocated",
+          "nodes": 1,
+          "parallel": {
+            "tp": 2,
+            "pp": 1,
+            "dp": 1,
+            "enable_expert_parallel": false
+          },
+          "engine": {
+            "quantization": "nvfp4",
+            "kv_cache_dtype": "fp8",
+            "block_size": 16,
+            "max_num_batched_tokens": 8192,
+            "max_num_seqs": 256,
+            "max_model_len": 32768,
+            "gpu_memory_utilization": 0.92,
+            "compilation_config": {
+              "cudagraph_mode": "PIECEWISE"
+            }
+          }
+        }
+      ]
+    },
+    "options": [
+      {
+        "name": "num-requests",
+        "value": "40",
+        "source": "command_line"
+      },
+      {
+        "name": "rate",
+        "value": "8",
+        "source": "command_line"
+      }
+    ],
+    "frame_document": {
+      "kind": "Frame",
+      "schema_version": 1,
+      "seed": 3,
+      "stop": {
+        "rule": "workload_end"
+      },
+      "replications": {
+        "count": 1
+      },
+      "observations": {
+        "trace_level": "none",
+        "counterfactual_k": 0,
+        "summarize_trace": false,
+        "server_series_interval_s": 0,
+        "detectors": ""
+      }
+    },
+    "resolved": [
+      {
+        "field": "frame.data.catalog",
+        "value": "path",
+        "source": {
+          "kind": "document",
+          "document": "frame",
+          "field": "data.catalog"
+        }
+      },
+      {
+        "field": "frame.data.registry",
+        "value": "path",
+        "source": {
+          "kind": "document",
+          "document": "frame",
+          "field": "data.registry"
+        }
+      },
+      {
+        "field": "frame.observations.counterfactual_k",
+        "value": "0",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.counterfactual_k"
+        }
+      },
+      {
+        "field": "frame.observations.detectors",
+        "value": "",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.detectors"
+        }
+      },
+      {
+        "field": "frame.observations.server_series_interval_s",
+        "value": "0",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.server_series_interval_s"
+        }
+      },
+      {
+        "field": "frame.observations.summarize_trace",
+        "value": "false",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.summarize_trace"
+        }
+      },
+      {
+        "field": "frame.observations.trace_level",
+        "value": "none",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "observations.trace_level"
+        }
+      },
+      {
+        "field": "frame.replications.count",
+        "value": "1",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "replications.count"
+        }
+      },
+      {
+        "field": "frame.seed",
+        "value": "3",
+        "source": {
+          "kind": "command_line",
+          "flag": "seed"
+        }
+      },
+      {
+        "field": "frame.stop.rule",
+        "value": "workload_end",
+        "source": {
+          "kind": "flag_default",
+          "flag": "horizon"
+        }
+      },
+      {
+        "field": "frame.warmup",
+        "value": "none",
+        "source": {
+          "kind": "schema_default",
+          "document": "frame",
+          "field": "warmup"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.all_reduce_backend",
+        "value": "custom",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.all_reduce_backend"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.async_scheduling",
+        "value": "true",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.async_scheduling"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.cascade_attention",
+        "value": "false",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.cascade_attention"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.data_parallel_width",
+        "value": "1",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.data_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.expert_parallel_width",
+        "value": "1",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.expert_parallel_width"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.sequence_parallel_moe",
+        "value": "false",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.sequence_parallel_moe"
+        }
+      },
+      {
+        "field": "scenario.pools.colocated.engine.tensor_parallel_width",
+        "value": "2",
+        "source": {
+          "kind": "upstream_default",
+          "document": "scenario",
+          "field": "engine.tensor_parallel_width"
+        }
+      },
+      {
+        "field": "workload.num_requests",
+        "value": "40",
+        "source": {
+          "kind": "command_line",
+          "flag": "num-requests"
+        }
+      },
+      {
+        "field": "workload.output.tokens",
+        "value": "512",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens"
+        }
+      },
+      {
+        "field": "workload.output.tokens_max",
+        "value": "7000",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-max"
+        }
+      },
+      {
+        "field": "workload.output.tokens_min",
+        "value": "2",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-min"
+        }
+      },
+      {
+        "field": "workload.output.tokens_stdev",
+        "value": "256",
+        "source": {
+          "kind": "flag_default",
+          "flag": "output-tokens-stdev"
+        }
+      },
+      {
+        "field": "workload.prefix_tokens",
+        "value": "0",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prefix-tokens"
+        }
+      },
+      {
+        "field": "workload.preset",
+        "value": "distribution",
+        "source": {
+          "kind": "flag_default",
+          "flag": "workload"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens",
+        "value": "512",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_max",
+        "value": "7000",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-max"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_min",
+        "value": "2",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-min"
+        }
+      },
+      {
+        "field": "workload.prompt.tokens_stdev",
+        "value": "256",
+        "source": {
+          "kind": "flag_default",
+          "flag": "prompt-tokens-stdev"
+        }
+      },
+      {
+        "field": "workload.rate",
+        "value": "8",
+        "source": {
+          "kind": "command_line",
+          "flag": "rate"
+        }
+      },
+      {
+        "field": "workload.timeout_s",
+        "value": "300",
+        "source": {
+          "kind": "flag_default",
+          "flag": "timeout"
+        }
+      }
+    ]
+  },
+  "frame": {
+    "kind": "terminating",
+    "generator": {
+      "load": {
+        "request_rate": 8
+      },
+      "seed": 3,
+      "rng": "sha256-seeded math/rand/v2 PCG-DXSM, v1"
+    },
+    "initial_state": {
+      "caches": "empty"
+    },
+    "phases": {
+      "warmup": {
+        "rule": "none"
+      },
+      "measured": {
+        "start": "first_arrival_after_warmup",
+        "stop": "last_completion"
+      },
+      "drain": {
+        "rule": "until_complete"
+      }
+    },
+    "stop": {
+      "requests": 40
+    },
+    "acceptance": [
+      {
+        "condition": "unfinished_fraction_at_most",
+        "threshold": 1,
+        "observed": 0,
+        "met": true
+      }
+    ],
+    "metrics": [
+      "e2e_mean_ms",
+      "interactivity_of_mean_tpot",
+      "interactivity_p90",
+      "output_tok_s",
+      "output_tok_s_per_gpu",
+      "request_throughput",
+      "total_tokens_per_second_per_gpu",
+      "tpot_mean_ms",
+      "tpot_p90_ms",
+      "ttft_mean_ms",
+      "ttft_p90_ms",
+      "ttft_p95_ms",
+      "ttft_p99_ms"
+    ]
+  },
+  "revisions": {
+    "simulator": "(devel)",
+    "substrate": "(devel)",
+    "router": "v1.0.0-blis.6",
+    "llm_d": "b9393d1a9f1d5a72ecd86f8d2b643ab54c2a9b92",
+    "engine_module": "(devel)"
+  },
+  "evaluator": {
+    "command": "estimate",
+    "form": "reduced",
+    "regime": "one vllm instance under open-loop arrivals at 8 requests/s (gap spread 0)",
+    "path": "the reduced queueing form of the pool (sim/estimate), priced by the pool's kernel; the engine's schedule summary was not asked: an open loop's running set is the form's own fixed point of Little's law at the arrival rate",
+    "statistics": {
+      "arrival_rate": 8,
+      "arrival_scv": 0,
+      "arrival_span_s": 4.875,
+      "clients": 1,
+      "output_mean": 514.2195352158766,
+      "output_sd": 250.75961362772432,
+      "prompt_mean": 514.2195352158766,
+      "prompt_sd": 250.75961362772432,
+      "requests": 40
+    },
+    "summary": {
+      "decode_step_intervals": 20529,
+      "host_path_s": 0.016648213305929412,
+      "inter_token_intervals": 20529,
+      "kv_occupancy": 0.00017929017984211882,
+      "kv_pool_tokens": 4.302128e+06,
+      "kv_tokens_in_use": 771.3293028238149,
+      "own_prefill_s": 0.030556664633645855,
+      "preemptions_per_request": 0,
+      "recurrence_steps": 1365,
+      "request_rate": 3.2719169197407787,
+      "running": 80.76854778277543,
+      "running_little": 80.73261955980036,
+      "step_alignment_s": 0,
+      "waiting": 0,
+      "waiting_little": 0.0359282229750779
+    },
+    "per_request": "absent: the evaluator answers the aggregates and simulates no section for a request"
+  },
+  "estimate": {
+    "replications": 1,
+    "no_interval": "the estimate evaluator states its figures as point estimates: it has no interval yet (DEV-17), so neither the coefficients' uncertainty, the workload's sampling error nor the reduced form's error against run is covered"
+  },
+  "window": {
+    "start_us": 0,
+    "end_us": 12225249,
+    "duration_s": 12.225249,
+    "requests": 40
+  },
+  "metrics": {
+    "e2e_mean_ms": {
+      "value": 5974.133074118258,
+      "samples": 40,
+      "scope": "cluster"
+    },
+    "interactivity_of_mean_tpot": {
+      "value": 86.76327133783784,
+      "samples": 20529,
+      "scope": "cluster"
+    },
+    "interactivity_p90": {
+      "value": 75.53076694757291,
+      "samples": 20529,
+      "scope": "cluster"
+    },
+    "output_tok_s": {
+      "value": 1682.4835977340656,
+      "samples": 40,
+      "scope": "cluster"
+    },
+    "output_tok_s_per_gpu": {
+      "value": 841.2417988670328,
+      "samples": 40,
+      "scope": "cluster"
+    },
+    "request_throughput": {
+      "value": 3.271916997355228,
+      "samples": 40,
+      "scope": "cluster"
+    },
+    "total_tokens_per_second_per_gpu": {
+      "value": 1682.4835977340656,
+      "samples": 40,
+      "scope": "cluster"
+    },
+    "tpot_mean_ms": {
+      "value": 11.525614290247441,
+      "samples": 20529,
+      "scope": "cluster"
+    },
+    "tpot_p90_ms": {
+      "value": 13.239637837837867,
+      "samples": 20529,
+      "scope": "cluster"
+    },
+    "ttft_mean_ms": {
+      "value": 58.1856650000011,
+      "samples": 40,
+      "scope": "cluster"
+    },
+    "ttft_p90_ms": {
+      "value": 76.60729000000188,
+      "samples": 40,
+      "scope": "cluster"
+    },
+    "ttft_p95_ms": {
+      "value": 78.17729000000017,
+      "samples": 40,
+      "scope": "cluster"
+    },
+    "ttft_p99_ms": {
+      "value": 79.45229000000342,
+      "samples": 40,
+      "scope": "cluster"
+    }
+  },
+  "requests": {
+    "generated": 40,
+    "completed": 40,
+    "timed_out": 0,
+    "in_flight_at_horizon": 0,
+    "queued_at_horizon": 0,
+    "not_started": 0,
+    "length_capped": 0
+  },
+  "reports": {
+    "engine": {
+      "cluster": {
+        "decode_step_mean_ms": 8.226219923371684
+      }
+    },
+    "kernel": {
+      "colocated": {
+        "assumptions": [
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
+            "Name": "max_cudagraph_capture_size",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "512: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the interface default: one shared token ladder up to 512 (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
+            "Set": "blis-latency-kernel"
+          },
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
+            "Name": "moe_routing",
+            "Primitive": "",
+            "Running": "",
+            "Scope": ": the experts class vLLM resolves for mxfp4 routed experts (moe_backend \"\") is not resolved here, so no selection launch is counted",
+            "Set": "blis-latency-kernel"
+          },
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
+            "Name": "all_reduce_message_limit",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "the custom lane for every message size: the engine runs a message above the custom kernel's size limit on NCCL; the pool's tensor-parallel all-reduce is priced from the custom lane at every size (inference-sim/inference-sim#2478)",
+            "Set": "blis-latency-kernel"
+          },
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
+            "Name": "nontorch_in_budget_bytes_2rank",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
+            "Set": "blis-latency-kernel"
+          },
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
+            "Name": "engine_version",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "0.31.0: the scenario declares vLLM 0.34.0+0fda86a35419 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
+            "Set": "blis-latency-kernel"
+          }
+        ],
+        "engine_assumptions": [
+          "all_reduce_message_limit = the custom lane for every message size: the engine runs a message above the custom kernel's size limit on NCCL; the pool's tensor-parallel all-reduce is priced from the custom lane at every size (inference-sim/inference-sim#2478)",
+          "compilation_config.cudagraph_mode = PIECEWISE: priced under the kernel's vLLM 0.31.0 policy (inference-sim/inference-sim#2626); vLLM 0.32.0 resolves the mode against the attention backend's cudagraph support and may run a lower mode or refuse this one, which the kernel does not see; the default mode and the capture sizes agree with 0.32.0",
+          "engine_version = 0.31.0: the scenario declares vLLM 0.34.0+0fda86a35419 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
+          "max_cudagraph_capture_size = 512: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the interface default: one shared token ladder up to 512 (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
+          "moe_routing = : the experts class vLLM resolves for mxfp4 routed experts (moe_backend \"\") is not resolved here, so no selection launch is counted",
+          "nontorch_in_budget_bytes_2rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it"
+        ],
+        "evidence_source": "kernel",
+        "evidenced": 129,
+        "fallback_or_assumed": [
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "attention_decode_floor_mla",
+            "Primitive": "attention.decode",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-attention"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_all_gather_fp16_16rank_h100",
+            "Primitive": "all_gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_all_gather_int8_16rank_h100",
+            "Primitive": "all_gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_all_reduce_fp16_16rank_h100",
+            "Primitive": "all_reduce",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_all_reduce_int8_16rank_h100",
+            "Primitive": "all_reduce",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_alltoall_fp16_16rank_h100",
+            "Primitive": "all2all",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_alltoall_int8_16rank_h100",
+            "Primitive": "all2all",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_reduce_scatter_fp16_16rank_h100",
+            "Primitive": "reduce_scatter",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_floor_reduce_scatter_int8_16rank_h100",
+            "Primitive": "reduce_scatter",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_all_gather_fp16_16rank_h100",
+            "Primitive": "all_gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_all_gather_int8_16rank_h100",
+            "Primitive": "all_gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_all_reduce_fp16_16rank_h100",
+            "Primitive": "all_reduce",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_all_reduce_int8_16rank_h100",
+            "Primitive": "all_reduce",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_alltoall_fp16_16rank_h100",
+            "Primitive": "all2all",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_alltoall_int8_16rank_h100",
+            "Primitive": "all2all",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_reduce_scatter_fp16_16rank_h100",
+            "Primitive": "reduce_scatter",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_peak_rate_reduce_scatter_int8_16rank_h100",
+            "Primitive": "reduce_scatter",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_all_gather_fp16_16rank_h100",
+            "Primitive": "all_gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_all_gather_int8_16rank_h100",
+            "Primitive": "all_gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_all_reduce_fp16_16rank_h100",
+            "Primitive": "all_reduce",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_all_reduce_int8_16rank_h100",
+            "Primitive": "all_reduce",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_alltoall_fp16_16rank_h100",
+            "Primitive": "all2all",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_alltoall_int8_16rank_h100",
+            "Primitive": "all2all",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_reduce_scatter_fp16_16rank_h100",
+            "Primitive": "reduce_scatter",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "collective_transition_rate_reduce_scatter_int8_16rank_h100",
+            "Primitive": "reduce_scatter",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-collectives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "cudagraph_capture_bytes_full",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-memory"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "cudagraph_capture_bytes_full_and_piecewise",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-memory"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "cudagraph_capture_bytes_full_decode_only",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-memory"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "cudagraph_capture_bytes_piecewise",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-memory"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "gemm_eps_max_w8a16_mxfp8",
+            "Primitive": "gemm",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "gemm_m_half_w8a16_mxfp8",
+            "Primitive": "gemm",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "CodeID": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_admission_per_token",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100, tokenizer: 0614fe83cada",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_completion",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_gather_rate_uva",
+            "Primitive": "gather",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "CodeID": "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_launch_eager_per_layer",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_launch_per_kernel",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_output_token",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "host_replay_graph_per_step",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100",
+            "Set": "cost-model-host-overheads"
+          }
+        ],
+        "memory": {
+          "aggregate_blocks": 268883,
+          "block_size_tokens": 16,
+          "cuda_graph_in_budget": true,
+          "data_parallel": 1,
+          "engine": "vllm",
+          "gpus_per_replica": 2,
+          "kv_blocks": 268883,
+          "kv_bytes_per_block": 147456,
+          "num_gpu_blocks": 268884,
+          "per_gpu": {
+            "activation_peak_bytes": 872415232,
+            "budget_bytes": 78226826204,
+            "comm_buffers_bytes": 0,
+            "cuda_graph_bytes": 858783744,
+            "device_total_bytes": 85029158917,
+            "engine_buffers_bytes": 0,
+            "eplb_redundant_bytes": 0,
+            "kv_pool_bytes": 39648582364,
+            "lora_reserved_bytes": 0,
+            "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 0,
+            "weights_bytes": 36847044864
+          },
+          "per_replica": {
+            "activation_peak_bytes": 1744830464,
+            "budget_bytes": 156453652408,
+            "comm_buffers_bytes": 0,
+            "cuda_graph_bytes": 1717567488,
+            "device_total_bytes": 170058317834,
+            "engine_buffers_bytes": 0,
+            "eplb_redundant_bytes": 0,
+            "kv_pool_bytes": 79297164728,
+            "lora_reserved_bytes": 0,
+            "non_torch_in_budget_bytes": 0,
+            "slack_bytes": 0,
+            "weights_bytes": 73694089728
+          }
+        },
+        "method_counts": {
+          "assumed": 43,
+          "calibrated": 1,
+          "measured": 114,
+          "not_charged": 1,
+          "vendor_spec": 14
+        },
+        "routing": {
+          "reason": "no expert parallelism",
+          "source_layer": "default"
+        },
+        "skipped_rule_findings": [
+          {
+            "message": "pools[0].engine.quantization: \"nvfp4\" is not an in-tree method of engine 0.34.0+0fda86a35419; if it is an out-of-tree method this is expected, otherwise check the spelling. In-tree methods are [auto_awq auto_gptq awq awq_marlin compressed-tensors deepseek_v4_fp8 experts_int8 fbgemm_fp8 fp8 fp8_per_block fp8_per_channel fp8_per_tensor gpt_oss_mxfp4 gptq gptq_marlin humming inc inkling2 int8_per_channel_weight_only lut_b_moe modelopt modelopt_fp4 modelopt_int8 modelopt_mixed modelopt_mxfp8 moe_wna16 mxfp4 mxfp4_hadamard32 mxfp8 nvfp4_per_token nvfp4_weight_only online quark torchao w4afp8]",
+            "rule": "quantization-known",
+            "severity": "warning"
+          }
+        ],
+        "skipped_rules": [
+          "all2all-backend-known",
+          "allreduce-backend-known",
+          "cache-record-dtypes-known",
+          "connector-known",
+          "cp-kv-cache-interleave-fits-block",
+          "cudagraph-capture-sizes",
+          "custom-allreduce-reachable",
+          "data-parallel-load-balancing",
+          "dbo-thresholds-at-least-microbatches",
+          "dbo-thresholds-stated-when-enabled",
+          "dcp-comm-backend-known",
+          "dcp-divides-tp",
+          "dcp-gqa-heads",
+          "dcp-nvfp4-latent-cache",
+          "dcp-speculation",
+          "dcp-window-groups",
+          "engram-config-valid",
+          "engram-excludes-dbo",
+          "engram-residency-default",
+          "enum-values-known",
+          "eplb-needs-expert-parallelism",
+          "eviction-policy-known",
+          "expert-divisibility-under-eplb",
+          "expert-imbalance-without-eplb",
+          "flashinfer-mega-deep-gemm-model",
+          "long-prefill-threshold-within-max-model-len",
+          "mamba-cache-mode-matches-model",
+          "max-model-len-within-context-window",
+          "mla-prefill-backend-known",
+          "moe-ep-backend-binds-passthrough",
+          "moonep-requirements",
+          "offload-spec-known",
+          "quantization-known",
+          "qwen4-exp-qsa-backend",
+          "sequence-parallel-moe-implied"
+        ],
+        "total": 173
+      }
+    }
+  },
+  "resolutions": [
+    {
+      "setting": "all_reduce_backend",
+      "pool": "colocated",
+      "engine": "custom"
+    },
+    {
+      "setting": "async_scheduling",
+      "pool": "colocated",
+      "engine": "true"
+    },
+    {
+      "setting": "cascade_attention",
+      "pool": "colocated",
+      "engine": "false"
+    },
+    {
+      "setting": "data_parallel_width",
+      "pool": "colocated",
+      "engine": "1"
+    },
+    {
+      "setting": "expert_parallel_width",
+      "pool": "colocated",
+      "engine": "1"
+    },
+    {
+      "setting": "sequence_parallel_moe",
+      "pool": "colocated",
+      "engine": "false"
+    },
+    {
+      "setting": "tensor_parallel_width",
+      "pool": "colocated",
+      "engine": "2"
+    }
+  ]
+}
