@@ -269,6 +269,12 @@ type Engine struct {
 	//
 	// The field name follows the engine's CLI flag (--quantization).
 	Quantization string `yaml:"quantization,omitempty"`
+	// QuantizationConfig is --quantization-config, read with quantization "online" (quantconfig.go).
+	QuantizationConfig *QuantizationConfig `yaml:"quantization_config,omitempty"`
+	// KVCacheDTypeSkipLayers is --kv-cache-dtype-skip-layers (kvskip.go).
+	KVCacheDTypeSkipLayers []string `yaml:"kv_cache_dtype_skip_layers,omitempty"`
+	// EnableBatchShardedSampling is --enable-batch-sharded-sampling (vllm/config/parallel.py:310@3b3ffc97).
+	EnableBatchShardedSampling bool `yaml:"enable_batch_sharded_sampling,omitempty"`
 
 	// CacheDType is the KV cache format. With TP it is one of the two fields that
 	// divide per-rank KV bytes, so a capacity answer is wrong without it.

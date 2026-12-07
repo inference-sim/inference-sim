@@ -49,6 +49,15 @@ kv_events_config:
 max_loras: 2
 max_cpu_loras: 4
 quantization: fp8
+quantization_config:
+    linear:
+        weight: mxfp8
+    moe:
+        weight: mxfp8
+        activation: mxfp8
+kv_cache_dtype_skip_layers:
+    - sliding_window
+enable_batch_sharded_sampling: true
 kv_cache_dtype: fp8_e4m3
 mamba_cache_dtype: float32
 mamba_ssm_cache_dtype: float32

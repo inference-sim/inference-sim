@@ -77,6 +77,14 @@ type Settings struct {
 	// ServedWeights is the layout the engine serves the checkpoint in, nil for as stored.
 	ServedWeights *plan.WeightLayout
 	EngramConfig  *EngramConfig
+	// QuantizationConfigMoE is quantization_config.moe's weight key as stated, "" for none; with
+	// Quantization "online" it is the format the routed experts are quantized to at load
+	// (OnlineMoE).
+	QuantizationConfigMoE string
+	// KVCacheDTypeSkipLayers is kv_cache_dtype_skip_layers as stated.
+	KVCacheDTypeSkipLayers []string
+	// BatchShardedSampling is enable_batch_sharded_sampling.
+	BatchShardedSampling bool
 }
 
 // FrontendRust is the Rust API-server frontend.
@@ -152,6 +160,7 @@ func (s Settings) Clone() Settings {
 		s.MaxCUDAGraphCaptureSize = &v
 	}
 	s.CUDAGraphCaptureSizes = slices.Clone(s.CUDAGraphCaptureSizes)
+	s.KVCacheDTypeSkipLayers = slices.Clone(s.KVCacheDTypeSkipLayers)
 	if s.DBO != nil {
 		v := *s.DBO
 		s.DBO = &v
@@ -212,6 +221,11 @@ func Of(e engineconfig.Engine) Settings {
 		DCPKVCacheInterleaveSize: e.DCPKVCacheInterleaveSize,
 		Frontend:                 string(e.Frontend),
 		LaunchBlocking:           e.Env["CUDA_LAUNCH_BLOCKING"] == "1",
+		KVCacheDTypeSkipLayers:   e.KVCacheDTypeSkipLayers,
+		BatchShardedSampling:     e.EnableBatchShardedSampling,
+	}
+	if q := e.QuantizationConfig; q != nil && q.MoE != nil {
+		s.QuantizationConfigMoE = q.MoE.Weight
 	}
 	if e.DBO != nil {
 		s.DBO = &DBO{Enabled: e.DBO.Enabled}
@@ -272,4 +286,14 @@ func DraftPasses(e engineconfig.Engine) (plan.FirstPassRows, plan.PassRequests) 
 		return "", plan.PassRequestsAll
 	}
 	return "", ""
+}
+
+// OnlineMoE is the format quantization "online" quantizes the routed experts to when the engine
+// loads them, "" when the block does not (engineconfig.Engine.OnlineMoEWeight refuses every other
+// online form before a run).
+func (s Settings) OnlineMoE() string {
+	if s.Quantization != "online" {
+		return ""
+	}
+	return s.QuantizationConfigMoE
 }

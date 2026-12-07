@@ -152,6 +152,7 @@ const (
 	emitTensorParallelUnlessSequenceParallel    emitCondition = "tensor_parallel_unless_sequence_parallel"
 	emitTensorParallelWithoutExpertParallel     emitCondition = "tensor_parallel_without_expert_parallel"
 	emitExpertParallelWithoutDispatch           emitCondition = "expert_parallel_without_dispatch"
+	emitTensorParallelWithExpertParallel        emitCondition = "tensor_parallel_with_expert_parallel"
 )
 
 // gdnBAReplicatedMethods are the quantization methods for which vLLM builds AutoAWQConfig,

@@ -504,6 +504,14 @@ var collectiveEmitByArch = map[string]map[string]emitCondition{
 		"layer|true|true|AllReduce|mlp_out_0|false":            "tensor_parallel",
 		"layer|true|true|AllReduce|mlp_out_1|false":            "tensor_parallel",
 	},
+	// Ergo's dense layer 0 is a plain RowParallelLinear that reduces itself under any layout, and
+	// its shared expert's down projection reduces itself only when the routed experts are whole on a
+	// rank (expert parallelism); without it the shared rows are packed into moe_route_rows
+	// (vllm/models/ergo/nvidia/moe.py:76-82,170-178,222-229@3b3ffc97).
+	"ErgoForCausalLM": {
+		"layer|false|true|AllReduce|mlp_out|false":   "tensor_parallel",
+		"layer|true|true|AllReduce|shared_out|false": "tensor_parallel_with_expert_parallel",
+	},
 	"Gemma4ForConditionalGeneration": {
 		"layer|true|true|AllReduce|mlp_out|false": "tensor_parallel",
 	},
