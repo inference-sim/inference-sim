@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "d908126cb343c5fa9d91c905fd28d2d87c66ed020f7f3227944701f5b068cf1e",
-      "combined_hash": "d908126cb343c5fa9d91c905fd28d2d87c66ed020f7f3227944701f5b068cf1e"
+      "hash": "04860a970f4ac33f38c889e223bb00090af790c3cb186b2ea137507f61326c2e",
+      "combined_hash": "04860a970f4ac33f38c889e223bb00090af790c3cb186b2ea137507f61326c2e"
     },
     "registry": {
       "source": "path",
-      "hash": "1beb541c4e33548da217bef049ac4290df3ad532a53212138fbbad877635bec8",
-      "combined_hash": "1beb541c4e33548da217bef049ac4290df3ad532a53212138fbbad877635bec8"
+      "hash": "cc89aa073b6668164ff8266eacf6f1814b6034b04d242d26f1cf84cef6acc540",
+      "combined_hash": "cc89aa073b6668164ff8266eacf6f1814b6034b04d242d26f1cf84cef6acc540"
     },
     "released_data": false,
     "build": "unreleased"
@@ -313,12 +313,12 @@
             "l40s",
             "rtx6000pro-server"
           ],
-          "model": [
-            "deepseek-v4.1-flash"
-          ],
           "host_cpu": [
             "x86",
             "grace"
+          ],
+          "tokenizer": [
+            "c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b"
           ]
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
@@ -345,12 +345,12 @@
             "l40s",
             "rtx6000pro-server"
           ],
-          "model": [
-            "deepseek-v4.1-flash"
-          ],
           "host_cpu": [
             "x86",
             "grace"
+          ],
+          "tokenizer": [
+            "c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b"
           ]
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
@@ -2010,15 +2010,6 @@
             "Running": "",
             "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
             "Set": "blis-latency-kernel"
-          },
-          {
-            "KernelMatch": "",
-            "Method": "assumed",
-            "Name": "engine_version",
-            "Primitive": "",
-            "Running": "",
-            "Scope": "0.31.0: the scenario declares vLLM 1.0.0+c4af57ff93f3 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
-            "Set": "blis-latency-kernel"
           }
         ],
         "evidence_source": "kernel",
@@ -2383,7 +2374,7 @@
             "Name": "host_admission_per_token",
             "Primitive": "",
             "Running": "",
-            "Scope": "hardware: b200, model: deepseek-v4.1-flash",
+            "Scope": "hardware: b200, tokenizer: c90dfa01249d",
             "Set": "cost-model-host-overheads"
           },
           {
@@ -2504,7 +2495,7 @@
           }
         },
         "method_counts": {
-          "assumed": 57,
+          "assumed": 56,
           "literature": 1,
           "measured": 110,
           "not_charged": 2,
@@ -2513,7 +2504,7 @@
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 189
+        "total": 188
       }
     }
   },

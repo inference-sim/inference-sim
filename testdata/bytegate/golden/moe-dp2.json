@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "d908126cb343c5fa9d91c905fd28d2d87c66ed020f7f3227944701f5b068cf1e",
-      "combined_hash": "d908126cb343c5fa9d91c905fd28d2d87c66ed020f7f3227944701f5b068cf1e"
+      "hash": "04860a970f4ac33f38c889e223bb00090af790c3cb186b2ea137507f61326c2e",
+      "combined_hash": "04860a970f4ac33f38c889e223bb00090af790c3cb186b2ea137507f61326c2e"
     },
     "registry": {
       "source": "path",
-      "hash": "1beb541c4e33548da217bef049ac4290df3ad532a53212138fbbad877635bec8",
-      "combined_hash": "1beb541c4e33548da217bef049ac4290df3ad532a53212138fbbad877635bec8"
+      "hash": "cc89aa073b6668164ff8266eacf6f1814b6034b04d242d26f1cf84cef6acc540",
+      "combined_hash": "cc89aa073b6668164ff8266eacf6f1814b6034b04d242d26f1cf84cef6acc540"
     },
     "released_data": false,
     "build": "unreleased"
@@ -2522,7 +2522,7 @@
             "Name": "host_admission_per_token",
             "Primitive": "",
             "Running": "",
-            "Scope": "hardware: b200",
+            "Scope": "hardware: b200, tokenizer: 757622126525",
             "Set": "cost-model-host-overheads"
           },
           {
