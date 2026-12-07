@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "50e74cb0304e9c23f01b18cb9da9a894087092b50ae88e6cc20f39dff1abb709",
-      "combined_hash": "50e74cb0304e9c23f01b18cb9da9a894087092b50ae88e6cc20f39dff1abb709"
+      "hash": "e0b44d4c78c031682f89265fe2f0a13519e202c9c588b8206f265e3c979783a0",
+      "combined_hash": "e0b44d4c78c031682f89265fe2f0a13519e202c9c588b8206f265e3c979783a0"
     },
     "released_data": false,
     "build": "unreleased"
@@ -290,20 +290,13 @@
         "method": "calibrated",
         "scope": {
           "hardware": [
-            "a100-80",
-            "a100-sxm",
             "b200",
             "b300",
-            "gb200-nvl72",
-            "gb300",
             "h100",
-            "h200",
-            "l40s",
-            "rtx6000pro-server"
+            "h200"
           ],
           "host_cpu": [
-            "x86",
-            "grace"
+            "x86"
           ]
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
@@ -313,6 +306,11 @@
         "kernel_match": "unkeyed",
         "fit_range": [
           {
+            "dim": "requests",
+            "low": 1,
+            "high": 1
+          },
+          {
             "dim": "context_tokens",
             "low": 0,
             "high": 8192
@@ -321,7 +319,8 @@
         "ci95": [
           13200,
           18600
-        ]
+        ],
+        "extrapolated": true
       },
       {
         "set": "cost-model-host-overheads",
