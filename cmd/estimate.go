@@ -219,10 +219,10 @@ func (s *inferenceSession) estimate() {
 			return
 		}
 	}
-	logrus.Infof("estimate: timed form (%s)", why)
+	gap := refuseUnlessOpenGap(why, false)
 	restoreGC()
 	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why,
-		Path:       "the instances' event loop, as run drives it, with no section for a request",
+		Path:       "the instances' event loop, as run drives it, for the open gap " + gap + "; no section for a request",
 		PerRequest: result.NoPerRequestStatement})
 }
 
@@ -246,10 +246,10 @@ func (s *replaySession) estimate() {
 			return
 		}
 	}
-	logrus.Infof("estimate: timed form (%s)", why)
+	gap := refuseUnlessOpenGap(why, s.agx != nil)
 	restoreGC()
 	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why,
-		Path:       "the instances' event loop, as replay drives it, with no section for a request",
+		Path:       "the instances' event loop, as replay drives it, for the open gap " + gap + "; no section for a request",
 		PerRequest: result.NoPerRequestStatement})
 }
 

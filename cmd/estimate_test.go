@@ -49,11 +49,17 @@ func TestEstimateLeg(t *testing.T) {
 // blisLeg runs `blis <command> <args...>` and returns its stdout, stderr and exit error.
 func blisLeg(t *testing.T, command string, args ...string) (string, string, error) {
 	t.Helper()
+	return blisLegEnv(t, nil, command, args...)
+}
+
+// blisLegEnv is blisLeg with env added to the leg's environment.
+func blisLegEnv(t *testing.T, env []string, command string, args ...string) (string, string, error) {
+	t.Helper()
 	scenarios, catalog, registry := kernelRepos(t)
 	all := append([]string{command, "--scenarios", scenarios, "--catalog", catalog, "--registry", registry,
 		"--defaults-filepath", "../defaults.yaml"}, args...)
 	c := exec.Command(os.Args[0], "-test.run=^TestEstimateLeg$")
-	c.Env = append(os.Environ(), estimateLegEnv+"="+strings.Join(all, "\x1f"))
+	c.Env = append(append(os.Environ(), env...), estimateLegEnv+"="+strings.Join(all, "\x1f"))
 	var out, errb bytes.Buffer
 	c.Stdout, c.Stderr = &out, &errb
 	err := c.Run()
