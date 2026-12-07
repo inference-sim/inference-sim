@@ -370,7 +370,7 @@ func resolve(c Config) (settings, error) {
 	if seqs == 0 || budget == 0 {
 		// SchedulerConfig's own defaults, 128 and 2048, are "mainly for convenience when testing"
 		// (vllm/config/scheduler.py:46-65@3b3ffc97); vllm serve resolves unstated values from the
-		// usage context and the GPU's memory (vllm/engine/arg_utils.py:2894-2990, 3097-3186@5df63a72),
+		// usage context and the GPU's memory (vllm/engine/arg_utils.py:3023-3123, 3235-3324@3b3ffc97; ResolveBatch),
 		// which the caller knows, so they must be stated rather than guessed.
 		return s, fmt.Errorf("vllm: max_num_seqs and max_num_batched_tokens must be stated (got %d and %d); vllm "+
 			"serve resolves unstated ones from the usage context and the GPU (vllm/engine/arg_utils.py:3235-3324@3b3ffc97)",
