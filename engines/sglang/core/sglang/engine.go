@@ -255,8 +255,12 @@ func (e *Engine) numReservedTokens() int {
 	return max(e.cfg.SpecNumSteps, e.cfg.SpecNumDraftTokens)
 }
 
-// InFlightLimit is 1 in the normal loop and 2 under overlap scheduling.
+// InFlightLimit is 1 in the normal loop and 2 under overlap scheduling. Under pipeline parallelism it is
+// pp_size: event_loop_pp keeps one batch in flight per micro-batch (core/sched pp.go).
 func (e *Engine) InFlightLimit() int {
+	if e.cfg.PPSize > 1 {
+		return e.cfg.PPSize
+	}
 	if e.cfg.EnableOverlap {
 		return 2
 	}
@@ -266,7 +270,9 @@ func (e *Engine) InFlightLimit() int {
 // Schedule forms and launches the next pass.
 func (e *Engine) Schedule(now engine.Time) (engine.Batch, error) {
 	e.clock(now)
-	if len(e.inFlight) >= e.InFlightLimit() {
+	if len(e.inFlight) >= e.InFlightLimit() || e.sc.PPBlocked() {
+		// A pipeline-parallel loop waiting on the next micro-batch's result launches nothing until it
+		// has been processed (event_loop_pp's blocking receive, core/sched pp.go).
 		return engine.Batch{}, engine.ErrNoCapacity
 	}
 	if e.pd != nil {

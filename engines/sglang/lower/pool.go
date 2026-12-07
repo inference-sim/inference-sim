@@ -70,8 +70,8 @@ func Args(in PoolInput) (map[string]any, error) {
 		args["disaggregation_mode"] = mode
 	}
 	pl := pool.Parallel
-	if pl.PP > 1 || pl.DCP > 1 || pl.PCP > 1 {
-		return nil, &NotLowered{Name: "pool parallelism beyond tensor and data (pp, dcp, pcp)", Issue: issueLower}
+	if pl.DCP > 1 || pl.PCP > 1 {
+		return nil, &NotLowered{Name: "pool context parallelism (dcp, pcp)", Issue: issueLower}
 	}
 	// A pool's parallelism is the tensor width of one attention group and the number of groups: with
 	// data parallelism that is SGLang's attention data parallelism, in which tp_size spans every GPU
@@ -94,6 +94,15 @@ func Args(in PoolInput) (map[string]any, error) {
 		args["ep_size"] = world
 	}
 	want := map[string]int{"tp_size": world, "dp_size": 1}
+	// The pool's pipeline depth is SGLang's pp_size: pp_size stages of tp_size ranks each. A block that
+	// states another depth disagrees with its pool.
+	if pl.PP > 1 {
+		want["pp_size"] = pl.PP
+	} else if got, ok := args["pp_size"]; ok {
+		if n, isInt := asInt(got); !isInt || n != 1 {
+			return nil, fmt.Errorf("the engine block states pp_size %v and the pool's parallelism states pipeline depth 1: state the stages as the pool's pp", got)
+		}
+	}
 	if dp > 1 {
 		want["attn_dp_size"] = dp
 	} else if got, ok := args["attn_dp_size"]; ok {
@@ -377,6 +386,12 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 	p.InFlight = 1
 	if !a.DisableOverlapSchedule {
 		p.InFlight = 2
+	}
+	// Pipeline parallelism: each stage holds its share of the decoder layers (get_pp_indices), and the
+	// loop keeps one batch in flight per stage (event_loop_pp, core/sched pp.go).
+	if a.PpSize > 1 {
+		p.Stages = ppStages(len(g.Stack.Expand()), a.PpSize)
+		p.InFlight = a.PpSize
 	}
 
 	// Speculative decoding at top-k 1 (inference-sim/inference-sim#2355): a chain of speculative_num_steps

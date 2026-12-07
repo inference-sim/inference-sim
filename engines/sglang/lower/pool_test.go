@@ -222,10 +222,9 @@ func TestPoolRefusesWhatItDoesNotLower(t *testing.T) {
 			t.Errorf("%s: got %v, want a refusal naming it", tc.block, err)
 		}
 	}
-	d := pool(t, 8, "mem_fraction_static: 0.8\n")
-	d.Pools[0].Parallel.PP = 2
-	if _, err := Pool(PoolInput{Deployment: d, Model: graph(t, "deepseek-r1-0528"), Chip: h200(t)}); err == nil {
-		t.Error("pipeline parallelism was lowered")
+	d := pool(t, 8, "pp_size: 4\n")
+	if _, err := Args(PoolInput{Deployment: d}); err == nil || !strings.Contains(err.Error(), "pipeline depth 1") {
+		t.Errorf("a block that states pp_size 4 on a pool of depth 1: %v", err)
 	}
 	d = pool(t, 8, "tp_size: 4\n")
 	if _, err := Pool(PoolInput{Deployment: d, Model: graph(t, "deepseek-r1-0528"), Chip: h200(t)}); err == nil || !strings.Contains(err.Error(), "agree") {

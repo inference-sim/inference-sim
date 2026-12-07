@@ -172,7 +172,7 @@ func TestResolveRefusesWhatItDoesNotModelByName(t *testing.T) {
 		issue string
 	}{
 		{"attn_cp_size", 2, "inference-sim/inference-sim#2448"},
-		{"pp_size", 2, "inference-sim/inference-sim#2358"},
+		{"pp_async_batch_depth", 1, "inference-sim/inference-sim#2358"},
 		{"disaggregation_transfer_backend", "mori", "inference-sim/inference-sim#2353"},
 	} {
 		in := Input{Args: map[string]any{"model_path": "<model>"}, Chip: c.Chip, Model: c.ModelFacts}
@@ -227,7 +227,7 @@ func TestResolveRefusalsNameTheIssueOfTheFeature(t *testing.T) {
 		{"enable_two_batch_overlap", true, "2357"},
 		{"moe_a2a_backend", "mooncake", "2450"},
 		{"moe_a2a_backend", "mori", "2357"},
-		{"pp_max_micro_batch_size", 2, "2358"},
+		{"pp_async_batch_depth", 2, "2358"},
 		{"swa_full_tokens_ratio", 0.5, "2359"},
 		{"mamba_backend", "flashinfer", "2366"},
 		{"speculative_algorithm", "STANDALONE", "2460"},

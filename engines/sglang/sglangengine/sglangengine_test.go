@@ -262,7 +262,6 @@ func TestEachUnmodelledSettingIsRefusedOnItsOwn(t *testing.T) {
 		{"tree drafting and verification", func(a *config.ServerArgs) { a.SpeculativeAlgorithm = &spec; a.SpeculativeEagleTopk = &topk }, "#2355"},
 		{"DP attention on a prefill node", func(a *config.ServerArgs) { a.AttnDpSize = 2; a.DisaggregationMode = "prefill" }, "DP attention on a prefill node of a disaggregated pair"},
 		{"a data-parallel size above one", func(a *config.ServerArgs) { a.DpSize = 2 }, "data-parallel replicas"},
-		{"pipeline parallelism", func(a *config.ServerArgs) { a.PpSize = 2 }, "#2358"},
 		{"HiCache", func(a *config.ServerArgs) { a.EnableHierarchicalCache = true }, "#2719"},
 		{"the replay-SSM ring on a hybrid model", func(a *config.ServerArgs) { a.UsesMambaRadixCache = true; a.EnableLinearReplayssmSpec = true }, "#2355"},
 	} {
