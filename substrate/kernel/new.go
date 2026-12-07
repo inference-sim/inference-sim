@@ -49,11 +49,15 @@ type Inputs struct {
 	// Tokenizer is the SHA-256 of the model's tokenizer file, as the catalog's model.yaml pins it (part
 	// of the checkpoint identity, design 6.1); "" when the entry pins none. It is a coefficient lookup
 	// key only (coefficient.Scope.Tokenizer).
-	Tokenizer    string
-	Chip         *hardware.Chip
-	Fabric       *hardware.Fabric
-	Devices      []*hardware.StorageDevice
-	Coefficients []*coefficient.Set
+	Tokenizer string
+	// SameCheckpoint are the model's other catalog names: entries whose graph is this model's in
+	// every field but the name (load.Data.SameCheckpoint). A coefficient scoped to any of them is
+	// scoped to this checkpoint (design §9), so a model priced under another name prices the same.
+	SameCheckpoint []string
+	Chip           *hardware.Chip
+	Fabric         *hardware.Fabric
+	Devices        []*hardware.StorageDevice
+	Coefficients   []*coefficient.Set
 	// Rules are the engine release's rules, carried for the engine's adapter, which reads them to
 	// answer the kernel's requests (KVGrouping) and for its own purposes. The cost model reads
 	// none of them: a lint fails if a non-test file under this package reads the field (SUB-6).
@@ -313,8 +317,9 @@ func construct(in Inputs) (*Kernel, error) {
 		TP: layout.TP, EP: layout.ExpertWidth, NodesSpanned: layout.NodesSpanned,
 		Fabric:          fabricName,
 		Implementations: running, Operations: ops,
-		HostCPU:   in.Chip.HostCPU,
-		Tokenizer: in.Tokenizer,
+		HostCPU:        in.Chip.HostCPU,
+		Tokenizer:      in.Tokenizer,
+		SameCheckpoint: in.SameCheckpoint,
 		CodeIDs: map[string]string{
 			coefficient.CodePathHost:   in.Lowered.Plan.Host.CodeID,
 			coefficient.CodePathGraphs: in.Lowered.Plan.Graphs.CodeID,

@@ -88,6 +88,7 @@
   - blis-sglang
   - blis-substrate
   - blis-vllm
+  - inference-sim
   checks:
   - repo: blis-substrate
     check: Deriver --check
@@ -120,6 +121,14 @@
       supports its figure
     runs: pull_request
     status: new
+  - repo: inference-sim
+    check: >-
+      A contract test that a catalog entry copied under another name, with the same checkpoint facts,
+      is planned, priced and refused by every engine exactly as the original, coefficient for
+      coefficient
+    runs: pull_request
+    status: ci
+    test: 'cmd: TestContract_ACatalogEntryCopiedUnderAnotherNamePlansAndPricesTheSame'
   review: null
   status: partial
   target:
