@@ -636,15 +636,19 @@ func (l Load) wave(p Pricer, st State) ([]float64, float64) {
 	at := func() float64 { return l.PreEngine + cum + l.TokenHost }
 	whole := min(n, int(math.Floor(admit+1e-9)))
 	capT := 0.0
+	lag := float64(float64(l.hostLag()*st.Step) * math.Min(float64(n-1), 1)) // the token is seen a step later when there is company (prefillOf)
 	for j := 1; j <= whole; j++ {
 		advance(float64(j-1), float64(j))
-		out[j-1] = at() + float64(float64(l.hostLag()*st.Step)*math.Min(float64(n-1), 1)) // the token is seen a step later when there is company (prefillOf)
+		out[j-1] = at() + lag
 		capT = out[j-1]
 	}
 	if whole < n {
 		if f := admit - float64(whole); f > 1e-9 { // the last admitted client, a part of one, exactly at the bound
 			advance(float64(whole), admit)
-			capT = at()
+			// Its token is seen a step later too, as the admitted clients' are: without the step the part of a client past the
+			// bound (a bound a hair under the clients) would see its first token before the client whose slot it took, and a
+			// client more would lower the mean time to first token (E4).
+			capT = at() + lag
 		}
 		// Clients past the bound wait for a slot at the steady completion rate.
 		for j := whole + 1; j <= n; j++ {
