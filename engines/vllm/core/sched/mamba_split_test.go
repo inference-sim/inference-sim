@@ -12,12 +12,12 @@ func mambaGroup(mode string, ckptBlocks, align int) kv.Group {
 	return kv.Group{Kind: kv.Mamba, MambaCacheMode: mode, MambaCheckpointBlocks: ckptBlocks, MambaCheckpointAlignment: align}
 }
 
-// mambaCfg is a hybrid model in align mode: block 16, hash block 16, budget 64, no checkpoint
-// blocks, no eagle.
+// mambaCfg is a hybrid model with prefix caching: block 16, hash block 16, budget 64, no
+// checkpoint blocks.
 func mambaCfg() MambaSplitConfig {
 	return MambaSplitConfig{
-		Groups:    []kv.Group{{Kind: kv.FullAttention}, mambaGroup("align", 0, 0)},
-		BlockSize: 16, HashBlockSize: 16, MaxNumScheduledTokens: 64,
+		Groups:              []kv.Group{{Kind: kv.FullAttention}, mambaGroup("align", 0, 0)},
+		EnablePrefixCaching: true, BlockSize: 16, HashBlockSize: 16, MaxNumScheduledTokens: 64,
 	}
 }
 
@@ -50,18 +50,21 @@ func runSplitCases(t *testing.T, cases []splitCase) {
 }
 
 func TestMambaSplitNeeded(t *testing.T) {
+	// need_mamba_block_aligned_split is has_mamba_layers and enable_prefix_caching
+	// (vllm/v1/core/sched/scheduler.py:463-465@3b3ffc97; 9a4930a797 removed mamba_cache_mode).
 	for _, c := range []struct {
-		name   string
-		groups []kv.Group
-		want   bool
+		name    string
+		groups  []kv.Group
+		caching bool
+		want    bool
 	}{
-		{"align", []kv.Group{{Kind: kv.FullAttention}, mambaGroup("align", 0, 0)}, true},
-		{"none mode is identity", []kv.Group{{Kind: kv.FullAttention}, mambaGroup("none", 0, 0)}, false},
-		{"no mamba group", []kv.Group{{Kind: kv.FullAttention}}, false},
+		{"prefix caching", []kv.Group{{Kind: kv.FullAttention}, mambaGroup("align", 0, 0)}, true, true},
+		{"prefix caching off is identity", []kv.Group{{Kind: kv.FullAttention}, mambaGroup("none", 0, 0)}, false, false},
+		{"no mamba group", []kv.Group{{Kind: kv.FullAttention}}, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := mambaCfg()
-			cfg.Groups = c.groups
+			cfg.Groups, cfg.EnablePrefixCaching = c.groups, c.caching
 			if got := NewMambaSplit(cfg).Needed(); got != c.want {
 				t.Fatalf("Needed() = %v, want %v", got, c.want)
 			}
@@ -160,12 +163,6 @@ func TestMambaSplit(t *testing.T) {
 			r: MambaSplitRequest{NumPrompt: 100, NumTokens: 100}, numNew: 100, want: 96},
 		{name: "internal checkpoint does not apply to a chunk short of the prefill end", cfg: ckpt(16),
 			r: MambaSplitRequest{NumPrompt: 100, NumTokens: 100}, numNew: 40, want: 32},
-		{name: "eagle drop backs off one block",
-			cfg: func(c *MambaSplitConfig) { c.EagleBlockDrop = true },
-			r:   MambaSplitRequest{NumComputed: 80, NumPrompt: 100, NumTokens: 100}, numNew: 20, want: 20},
-		{name: "eagle drop stops one block earlier mid-prompt",
-			cfg: func(c *MambaSplitConfig) { c.EagleBlockDrop = true },
-			r:   MambaSplitRequest{NumPrompt: 100, NumTokens: 100}, numNew: 100, want: 80},
 		{name: "resumed request replays its outputs past the prompt",
 			r: MambaSplitRequest{NumComputed: 60, NumPrompt: 50, NumTokens: 80}, numNew: 20, want: 4},
 		{name: "resumed request, whole replay in one chunk",
@@ -188,32 +185,54 @@ func TestMambaSplit(t *testing.T) {
 	})
 }
 
+// get_reusable_prefix_length and is_mamba_prefill_checkpoint_valid
+// (vllm/v1/kv_cache_interface.py:709-739@3b3ffc97), as the split reads them.
 func TestMambaCheckpointPositionAndValidity(t *testing.T) {
-	for _, c := range []struct {
-		tokens, hash int
-		eagle        bool
-		want         int
-	}{
-		{100, 16, false, 96}, {97, 16, false, 96}, {96, 16, false, 80}, {100, 16, true, 80}, {10, 16, true, 0}, {0, 16, false, 0},
+	for _, c := range []struct{ tokens, lookahead, align, want int }{
+		{100, 0, 16, 96}, {97, 0, 16, 96}, {96, 0, 16, 80}, {100, 4, 16, 96}, {100, 5, 16, 80}, {0, 0, 16, 0},
 	} {
-		if got := mambaPrefillCheckpointPosition(c.tokens, c.hash, c.eagle, 0); got != c.want {
-			t.Errorf("position(%d,%d,%v) = %d, want %d", c.tokens, c.hash, c.eagle, got, c.want)
+		if got := reusablePrefixLength(c.tokens, c.lookahead, c.align); got != c.want {
+			t.Errorf("reusable(%d, lookahead %d, align %d) = %d, want %d", c.tokens, c.lookahead, c.align, got, c.want)
 		}
 	}
 	// Valid: a query from 0 to 100 holds the checkpoint at 96, aligned to 16.
-	if !mambaPrefillCheckpointValid(0, 100, 96, 16, 16, 16) {
+	if !mambaPrefillCheckpointValid(0, 100, 96, 16, 16) {
 		t.Error("query 0..100 with checkpoint 96 must be valid")
 	}
+	// Since 5b028fb836 the checkpoint's column need not pass the initial state's.
+	if !mambaPrefillCheckpointValid(96, 110, 104, 8, 8) {
+		t.Error("query 96..110 with checkpoint 104 must be valid")
+	}
 	for name, ok := range map[string]bool{
-		"no alignment":            mambaPrefillCheckpointValid(0, 100, 96, 16, 16, 0),
-		"checkpoint not inside":   mambaPrefillCheckpointValid(0, 96, 96, 16, 16, 16),
-		"start not hash-aligned":  mambaPrefillCheckpointValid(4, 100, 96, 16, 16, 16),
-		"too close to the start":  mambaPrefillCheckpointValid(88, 100, 96, 16, 16, 8),
-		"not on the alignment":    mambaPrefillCheckpointValid(0, 100, 96, 16, 16, 64),
-		"column not past initial": mambaPrefillCheckpointValid(96, 110, 104, 8, 16, 8),
+		"no alignment":           mambaPrefillCheckpointValid(0, 100, 96, 16, 0),
+		"checkpoint not inside":  mambaPrefillCheckpointValid(0, 96, 96, 16, 16),
+		"start not hash-aligned": mambaPrefillCheckpointValid(4, 100, 96, 16, 16),
+		"too close to the start": mambaPrefillCheckpointValid(88, 100, 96, 16, 8),
+		"not on the alignment":   mambaPrefillCheckpointValid(0, 100, 96, 16, 64),
 	} {
 		if ok {
 			t.Errorf("%s: valid, want invalid", name)
+		}
+	}
+}
+
+// mamba_prefill_checkpoint_alignment is the LCM of every Mamba group's alignment, None when any
+// group states none (scheduler.py:477-487@3b3ffc97, 0f15cf0115).
+func TestMambaSplitAlignmentIsTheLCMOverTheGroups(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		groups []kv.Group
+		want   int
+	}{
+		{"one group", []kv.Group{mambaGroup("align", 1, 16)}, 16},
+		{"lcm", []kv.Group{mambaGroup("align", 1, 16), mambaGroup("align", 1, 24)}, 48},
+		{"one without an alignment is None", []kv.Group{mambaGroup("align", 1, 16), mambaGroup("align", 1, 0)}, 0},
+		{"no checkpoint blocks is None", []kv.Group{mambaGroup("align", 0, 16)}, 0},
+	} {
+		cfg := mambaCfg()
+		cfg.Groups = append([]kv.Group{{Kind: kv.FullAttention}}, c.groups...)
+		if got := NewMambaSplit(cfg).alignment; got != c.want {
+			t.Errorf("%s: alignment %d, want %d", c.name, got, c.want)
 		}
 	}
 }

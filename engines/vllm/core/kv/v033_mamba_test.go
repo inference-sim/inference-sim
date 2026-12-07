@@ -7,9 +7,11 @@ package kv
 import "testing"
 
 // The Mamba manager's prompt checkpoint leaves the block pool's hash lookahead uncomputed
-// (get_mamba_prefill_checkpoint_position, vllm/v1/kv_cache_interface.py:1169-1186@4ba787ec, read
-// with block_pool.num_hash_lookahead_tokens at single_type_kv_cache_manager.py:1761-1766). v0.32.0
-// left one token whatever the lookahead, so 98 tokens at block 16 checkpointed at 96.
+// (get_reusable_prefix_length, vllm/v1/kv_cache_interface.py:709-719@3b3ffc97, read with
+// block_pool.num_hash_lookahead_tokens in _select_prefill_checkpoint,
+// single_type_kv_cache_manager.py:2225-2232@3b3ffc97). v0.32.0 left one token whatever the
+// lookahead, so 98 tokens at block 16 checkpointed at 96. Since 7fb48d1567 there is no EAGLE
+// block drop to leave tokens instead.
 func TestMambaCheckpointLeavesTheHashLookahead(t *testing.T) {
 	for _, c := range []struct{ n, hbs, lookahead, want int }{
 		{98, 16, 3, 80}, // (98 - 3) // 16 * 16
@@ -17,14 +19,9 @@ func TestMambaCheckpointLeavesTheHashLookahead(t *testing.T) {
 		{98, 16, 0, 96},
 		{99, 16, 3, 96},
 	} {
-		if got := mambaPrefillCheckpointPosition(c.n, c.hbs, false, c.lookahead); got != c.want {
+		if got := reusablePrefixLength(c.n, c.lookahead, c.hbs); got != c.want {
 			t.Errorf("position(%d, %d, lookahead %d) = %d, want %d", c.n, c.hbs, c.lookahead, got, c.want)
 		}
-	}
-	// With the block drop on, the drop already leaves tokens and the lookahead is not read
-	// (the scheduler turns the drop off whenever a lookahead is hashed).
-	if got := mambaPrefillCheckpointPosition(98, 16, true, 3); got != 80 {
-		t.Errorf("position(98, 16, drop, lookahead 3) = %d, want 80", got)
 	}
 }
 

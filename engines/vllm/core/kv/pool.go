@@ -224,6 +224,21 @@ func (p *Pool) Free(ordered []*Block) {
 	p.free.appendN(last)
 }
 
+// Deprioritize is deprioritize_blocks (block_pool.py:743-755@3b3ffc97): the free blocks among bs
+// move, in order, ahead of the blocks freed with a cached hash, so they are evicted after the
+// uncached free blocks but before the normally cached ones. A held block, or one not in the free
+// queue, is left alone.
+func (p *Pool) Deprioritize(bs []*Block) {
+	var moved []*Block
+	for _, b := range bs {
+		if b.RefCnt == 0 && b.in == &p.free {
+			p.free.remove(b)
+			moved = append(moved, b)
+		}
+	}
+	p.free.insertBeforeCached(moved)
+}
+
 // StoredRun is what a BlockStored event reports about the request whose blocks are cached.
 type StoredRun struct {
 	// Tokens are the request's tokens (prompt then output), at least through numFull blocks. When
@@ -418,15 +433,14 @@ func (p *Pool) MaybeEvictCached(b *Block) bool { return p.evict(b) }
 // write a block that is not null and holds no cached hash.
 func (p *Pool) IsBlockWritable(b *Block) bool { return !b.Null && b.RefCnt == 1 && b.Hash == nil }
 
-// CachePartialBlock is cache_partial_block (block_pool.py:449-547@5df63a72) in KV cache group
+// CachePartialBlock is cache_partial_block (block_pool.py:459-570@3b3ffc97) in KV cache group
 // g: it makes block b reachable under the hash of the prefix that ends numTokens tokens in,
 // without a new block. hashes are the request's block hashes at hashBlockSize, numTokens a
-// positive multiple of it. With replace, b's earlier entries are removed first (its contents
-// were replaced). It returns the hash key (hash plus group), or nil for a null block. With
-// events on, a BlockStored event reports the prefix's last hash block unless b already
-// held the entry.
+// positive multiple of it. An entry b already held for a shorter prefix is removed first. It
+// returns the hash key (hash plus group), or nil for a null block. With events on, a BlockStored
+// event reports the prefix's last hash block unless b already held the entry.
 func (p *Pool) CachePartialBlock(g uint32, b *Block, hashes []BlockHash, numTokens, hashBlockSize int,
-	run StoredRun, replace bool) []byte {
+	run StoredRun) []byte {
 	if b.Null {
 		return nil
 	}
@@ -437,10 +451,7 @@ func (p *Pool) CachePartialBlock(g uint32, b *Block, hashes []BlockHash, numToke
 	n := numTokens / hashBlockSize
 	key := WithGroup(hashes[n-1], g)
 	already := bytes.Equal(b.Hash, key) || p.holds(key, b)
-	if replace {
-		p.evict(b)
-		already = false
-	} else if !already && b.Hash != nil && b.HashTokens < n*hashBlockSize {
+	if !already && b.Hash != nil && b.HashTokens < n*hashBlockSize {
 		p.evict(b)
 	}
 	p.insert(key, b, n*hashBlockSize)
@@ -455,7 +466,7 @@ func (p *Pool) CachePartialBlock(g uint32, b *Block, hashes []BlockHash, numToke
 			BlockSize: numTokens - start, LoRA: run.LoRA, LoRAID: run.LoRAID,
 			Extra: [][]ExtraKey{run.Keys.ExtraFor(n - 1)}, Group: g}
 		if p.hashLookahead > 0 {
-			// cache_partial_block's one block (block_pool.py:486-603, :598-600@4ba787ec).
+			// cache_partial_block's one block (block_pool.py:561-567@3b3ffc97).
 			ev.Lookahead = [][]int64{p.lookaheadAfter(run, numTokens)}
 		}
 		*p.events = append(*p.events, ev)
@@ -478,6 +489,9 @@ type freeQueue struct {
 	head, tail, virgin Block // sentinels
 	nextID, endID      int
 	n                  int
+	// cachedHead is _cached_head (kv_cache_utils.py:283-285@3b3ffc97): the first block still in
+	// the queue that was put there by an append, nil when there is none.
+	cachedHead *Block
 }
 
 func (q *freeQueue) init(numBlocks int) {
@@ -490,6 +504,9 @@ func (q *freeQueue) pushBack(b *Block) {
 	last.next, b.prev, b.next, q.tail.prev = b, last, &q.tail, b
 	b.in = q
 	q.n++
+	if q.cachedHead == nil {
+		q.cachedHead = b
+	}
 }
 
 func (q *freeQueue) popLeft() *Block {
@@ -518,6 +535,12 @@ func (q *freeQueue) remove(b *Block) {
 	if b.in != q || b.prev == nil || b.next == nil || b.prev.next != b || b.next.prev != b || q.n <= 0 {
 		panic(fmt.Sprintf("kv: block %d is not in the free queue", b.ID))
 	}
+	if b == q.cachedHead {
+		q.cachedHead = b.next
+		if b.next == &q.tail {
+			q.cachedHead = nil
+		}
+	}
 	b.prev.next, b.next.prev = b.next, b.prev
 	b.prev, b.next, b.in = nil, nil, nil
 	q.n--
@@ -531,6 +554,26 @@ func (q *freeQueue) prependN(bs []*Block) {
 		b.in = q
 		q.n++
 	}
+}
+
+// insertBeforeCached is insert_before_cached (kv_cache_utils.py:503-521@3b3ffc97): bs go, in
+// order, right before cachedHead, or at the tail when there is none.
+func (q *freeQueue) insertBeforeCached(bs []*Block) {
+	if len(bs) == 0 {
+		return
+	}
+	target := q.cachedHead
+	if target == nil {
+		target = &q.tail
+	}
+	prev := target.prev
+	for _, b := range bs {
+		b.prev, prev.next = prev, b
+		b.in = q
+		prev = b
+	}
+	prev.next, target.prev = target, prev
+	q.n += len(bs)
 }
 
 // appendN puts bs at the tail, keeping their order (append_n).

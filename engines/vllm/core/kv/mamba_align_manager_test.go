@@ -107,7 +107,7 @@ func TestManagerMambaAlign_MambaOnlyDecode(t *testing.T) {
 		t.Errorf("table after crossing = %q, want nhbbb", got)
 	}
 	free := m.Pool.NumFree()
-	m.RemoveSkipped("r", 9)
+	m.RemoveSkipped("r", 9, -1)
 	if got := shape(m.GroupBlocks(0, "r")); got != "nnbbb" || m.Pool.NumFree() != free+1 {
 		t.Errorf("after RemoveSkipped(9): table %q, free %d (was %d); want nnbbb and one more free", got, m.Pool.NumFree(), free)
 	}

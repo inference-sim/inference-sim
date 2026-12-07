@@ -7,8 +7,8 @@ package sched
 import "testing"
 
 // A Mamba align prompt whose block hashes cover the drafter's lookahead stops its chunk where
-// the checkpoint leaves those tokens uncomputed: get_mamba_prefill_checkpoint_position leaves
-// max(1, num_hash_lookahead_tokens) tokens (vllm/v1/kv_cache_interface.py:1169-1186@4ba787ec),
+// the checkpoint leaves those tokens uncomputed: get_reusable_prefix_length leaves
+// max(1, num_hash_lookahead_tokens) tokens (vllm/v1/kv_cache_interface.py:709-719@3b3ffc97),
 // where v0.32.0 left one whatever the lookahead.
 func TestMambaSplitLeavesTheHashLookaheadUncomputed(t *testing.T) {
 	for _, c := range []struct {
