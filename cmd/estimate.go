@@ -266,13 +266,7 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 	// leaves (a few rounds, as the window shrinks with the count).
 	// A loop that ramps up (its sessions starting at different times) runs, on average, the mean start
 	// longer, and its window opens at the first session's start.
-	ramped := false
-	for {
-		h := d.cs.Horizon()
-		end := a.start + a.res.Duration + w.rampMean
-		if h == math.MaxInt64 || float64(h)/1e6 >= end {
-			break
-		}
+	if h := d.cs.Horizon(); h != math.MaxInt64 && float64(h)/1e6 < a.start+a.res.Duration+w.rampMean {
 		if w.open != nil || w.warm != nil {
 			return "a horizon that ends the run before the form's predicted end"
 		}
@@ -303,13 +297,8 @@ func (d deployFacts) estimateReduced(w *reducedWorkload, ctx emitContext) string
 		if !a.res.Cohort || float64(h)/1e6 < a.start+a.res.Duration {
 			a.res.Duration = math.Max(left-0.5*a.res.Duration/float64(n), 0.5*left)
 		}
-		a.res.Duration += w.rampMean
-		ramped = true
-		break
 	}
-	if !ramped {
-		a.res.Duration += w.rampMean
-	}
+	a.res.Duration += w.rampMean
 	d.emitReduced(a, ctx)
 	return ""
 }
