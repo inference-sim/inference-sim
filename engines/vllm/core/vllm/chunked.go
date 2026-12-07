@@ -54,7 +54,7 @@ func ResolveChunkedPrefill(stated *bool) bool {
 // checkChunkedPrefill refuses enable_chunked_prefill false where vLLM v0.32.0 refuses it, and
 // where this engine has no oracle evidence that its scheduler matches vLLM's. The scheduler's
 // code for it is one line in the waiting loop (core/sched/scheduler.go, vllm/v1/core/sched/
-// scheduler.py:1161@5df63a72); a configuration is allowed only if a committed scenario runs it
+// scheduler.py:1443@3b3ffc97); a configuration is allowed only if a committed scenario runs it
 // with the setting off (chunkedOffKnown). On is vLLM's default and is checked by every other
 // scenario, so it passes here.
 func checkChunkedPrefill(c Config, chunked bool, in chunkedInput) error {

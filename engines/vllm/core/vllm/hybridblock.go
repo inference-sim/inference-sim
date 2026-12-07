@@ -15,17 +15,17 @@ import (
 type HybridBlockInput struct {
 	// Block is cache_config.block_size when the alignment starts: the stated block_size, or the
 	// size every attention backend accepts (update_block_size_for_backend phase 1,
-	// interface.py:771-783@5df63a72).
+	// interface.py:818-830@3b3ffc97).
 	Block int
 	// AttnPage1Token is the attention page of one token on a rank: a FullAttentionSpec (or, for
 	// an MLA model, MLAAttentionSpec) of block_size 1 (interface.py:970-1038@5df63a72), in bytes.
 	AttnPage1Token int64
 	// MambaPage is the Mamba page, MambaSpec(block_size=-1).page_size_bytes: the state tensors'
-	// bytes (interface.py:1040-1056@5df63a72). Zero returns the input unchanged (:1057-1058).
+	// bytes (interface.py:1137-1153@3b3ffc97). Zero returns the input unchanged (:1057-1058).
 	MambaPage int64
 	// KernelBlockMin is the smallest kernel block of the first attention backend
 	// (get_supported_kernel_block_sizes, a MultipleOf's base), and BackendBlockLCM the least
-	// common multiple of every attention backend's smallest (interface.py:1060-1077@5df63a72).
+	// common multiple of every attention backend's smallest (interface.py:1157-1174@3b3ffc97).
 	KernelBlockMin, BackendBlockLCM int
 	// MLA is model_config.use_mla: the kernel block alignment is at least 128 so a TRTLLM or
 	// FlashInfer MLA decode kernel's physical blocks stay aligned (interface.py:1078-1082).
@@ -36,7 +36,7 @@ type HybridBlockInput struct {
 	MambaCacheMode string
 	MambaBlockSize int
 	// Packed is the block size the model class answers with when it packs every layer's page into
-	// one block row (get_packed_hybrid_block_size, interface.py:1170-1189@0fda86a3), or zero for a
+	// one block row (get_packed_hybrid_block_size, interface.py:1190-1209@3b3ffc97), or zero for a
 	// model that does not (the method is absent, or answers None). A packed block is taken as the
 	// attention block size and no page is padded.
 	Packed int64

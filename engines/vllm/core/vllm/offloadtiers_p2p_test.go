@@ -671,7 +671,7 @@ func TestTheSideChannelAddressIsTheEnvironmentsOrTheTiers(t *testing.T) {
 
 // The tier-poll thread starts each round one tier_poll_interval_s after the last: its loop ends a
 // round with `self._tier_poll_stop.wait(self._tier_poll_interval_s)` (vllm/v1/kv_offload/tiering/
-// manager.py:395@4ba787ec), and Event.wait returns once the timeout has elapsed, so with a round that
+// manager.py:639@3b3ffc97), and Event.wait returns once the timeout has elapsed, so with a round that
 // takes no virtual time the next one is due at exactly last + interval (default 1 ms, manager.py:70).
 // The engine runs a round at the first schedule at or after that instant, and asks to be woken at it.
 //

@@ -71,7 +71,7 @@ var p2pKeys = map[string]bool{"type": true, "host": true, "port": true, "backend
 var p2pEnvNames = []string{"VLLM_P2P_SIDE_CHANNEL_HOST", "VLLM_P2P_SIDE_CHANNEL_PORT", "VLLM_P2P_MAX_PEERS",
 	"VLLM_P2P_HANDSHAKE_TIMEOUT_S", "VLLM_P2P_IDLE_TIMEOUT_S"}
 
-// defaultTierPollUs is DEFAULT_TIER_POLL_INTERVAL_S, 1 ms (tiering/manager.py:71@0fda86a3).
+// defaultTierPollUs is DEFAULT_TIER_POLL_INTERVAL_S, 1 ms (tiering/manager.py:75@3b3ffc97).
 const defaultTierPollUs = engine.Duration(1000)
 
 // p2pPeer is the engine's end of a p2p tier: its address, its clock, the two transports, and

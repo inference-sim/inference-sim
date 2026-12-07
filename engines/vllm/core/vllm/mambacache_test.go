@@ -99,7 +99,7 @@ func TestResolveAppliesTheMambaCheckToAMambaModel(t *testing.T) {
 
 // mamba_ssm_cache_dtype: the initializer is "auto" (cache.py:300). NemotronH and Qwen3.5 replace a
 // stated "auto" with the checkpoint's value and keep any other stated value
-// (config.py:816-832, 950-966@4ba787ec), so a stated value equal to that checkpoint value is the
+// (config.py:1415-1431, 1585-1601@3b3ffc97), so a stated value equal to that checkpoint value is the
 // default; another is away from it. A model with no such hook keeps what is stated.
 func TestMambaSSMCacheDTypeIsComparedWithTheResolvedDefault(t *testing.T) {
 	for _, c := range []struct {

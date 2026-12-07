@@ -1089,7 +1089,7 @@ func (e *Engine) TransferDone(id engine.TransferID, ok bool, now engine.Time) er
 // not keep the engine polling (the wake protocol's "with no new input").
 //
 // Offload jobs in flight do not keep it polling either: vLLM's loop steps every millisecond while
-// has_pending_push_work holds has_requests true (core.py:1892-1897@0fda86a3), but those steps
+// has_pending_push_work holds has_requests true (core.py:1957-1962@3b3ffc97), but those steps
 // change nothing until a job's completion is reported, and the simulator steps the engine at the
 // TransferDone that reports it. A schedule's flushed jobs and the completions reported before it
 // are taken by its own applied output, so none waits for a poll.

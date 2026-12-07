@@ -95,7 +95,7 @@ type Config struct {
 	// model without recurrent layers. checkMambaCache reads it.
 	MambaModel bool `yaml:"mamba_model,omitempty"`
 	// MambaSSMCacheDTypeDefault is what the model's hook resolves mamba_ssm_cache_dtype "auto" to:
-	// NemotronH's checkpoint value or float32 (config.py:716-732@5df63a72) and Qwen3.5's checkpoint
+	// NemotronH's checkpoint value or float32 (config.py:1415-1431@3b3ffc97) and Qwen3.5's checkpoint
 	// value (:850-866). It is the checkpoint's, so the caller states it; empty means the model's hook
 	// rewrites nothing and the default stays "auto".
 	MambaSSMCacheDTypeDefault string `yaml:"mamba_ssm_cache_dtype_default,omitempty"`
