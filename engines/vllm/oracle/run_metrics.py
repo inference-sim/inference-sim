@@ -141,7 +141,8 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     # A fresh registry view per scenario: the logger unregisters earlier vllm:* collectors
     # itself (unregister_vllm_metrics, vllm/v1/metrics/prometheus.py:56-69@4ba787ec).
     logger = PrometheusStatLogger(scheduler.vllm_config, [0])
-    frontend = OutputProcessor(None, log_stats=True)
+    # collect_stats: log_stats renamed in vLLM a688ceac39 (vllm/v1/engine/output_processor.py:592-600@3b3ffc97)
+    frontend = OutputProcessor(None, collect_stats=True)
 
     init_none_hash(sha256)
     # The engine core builds the hasher with vllm_config.num_hash_lookahead_tokens
@@ -219,9 +220,12 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             from vllm.v1.engine.core import EngineCoreProc  # noqa: E402
 
             class _EngineSide:
-                """Only the output queue and the three methods that fill it are used."""
+                """Only the output queue, the engine's config and the three methods that fill the
+                queue are used: _send_abort_outputs reads vllm_config.aux_output_config first
+                (vllm/v1/engine/core.py:2678-2688@3b3ffc97)."""
                 def __init__(self):
                     self.output_queue = _queue.Queue()
+                    self.vllm_config = scheduler.vllm_config
                 _send_abort_outputs = EngineCoreProc._send_abort_outputs
                 _send_abort_outputs_to_client = EngineCoreProc._send_abort_outputs_to_client
                 _send_finish_outputs_to_client = EngineCoreProc._send_finish_outputs_to_client
@@ -266,8 +270,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             else:
                 sampled.append([])
         outputs = scheduler.update_from_output(out, ModelRunnerOutput(
-            req_ids=req_ids, req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
-            sampled_token_ids=sampled, logprobs=None, prompt_logprobs_dict={}, pooler_output=[]))
+            req_ids=req_ids, sampled_token_ids=sampled, logprobs=None, prompt_logprobs_dict={}, pooler_output=[]))
         if spec and out.total_num_scheduled_tokens > 0:
             # The drafter proposes for every request the step ran, as in run_scheduler.py.
             from vllm.v1.outputs import DraftTokenIds  # noqa: E402
