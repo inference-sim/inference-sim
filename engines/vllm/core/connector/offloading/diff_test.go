@@ -183,7 +183,7 @@ func configure(t *testing.T, sc scenario) setup {
 	}
 	var spec sched.Spec
 	if sp := c.Speculative; sp != nil {
-		spec = sched.ResolveSpec(sched.SpecOptions{Method: sp.Method, NumTokens: sp.NumTokens, NextnPredictLayers: draftNextnLayers(t, sp.Draft)})
+		spec = sched.ResolveSpec(sched.SpecOptions{Method: sp.Method, NumTokens: sp.NumTokens, NextnPredictLayers: draftNextnLayers(t, sp.Draft), DraftModelType: draftModelType(t, sp.Draft)})
 	}
 	var layers []kv.Group
 	var groups []Group
@@ -252,7 +252,7 @@ func configure(t *testing.T, sc scenario) setup {
 	workers := max(c.TensorParallelSize, 1) * pp
 	chunks := NumChunks(int64(cpuBytes), perBlock, workers, bpc, pageSize)
 	conn, err := New(Config{RetentionInterval: retention, Groups: groups, BlocksPerChunk: bpc, TokensPerHash: s.KV.HashBlockSize(), NumChunks: chunks,
-		OffloadPromptOnly: promptOnly, PrefixCaching: caching, Workers: workers, EagleGroups: eagleGroups(spec, s)})
+		OffloadPromptOnly: promptOnly, PrefixCaching: caching, Workers: workers})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,20 +260,6 @@ func configure(t *testing.T, sc scenario) setup {
 		t.Fatal(err)
 	}
 	return setup{s: s, conn: conn, chunks: chunks, queue: queue, spec: spec}
-}
-
-// eagleGroups is the groups the scheduler's KV manager flags as the drafter's, which the
-// connector treats as volatile (GroupOffloadConfig.is_eagle_group, offloading/scheduler.py:208-
-// 239, :265@4ba787ec): none unless the drafter's block drop is on.
-func eagleGroups(spec sched.Spec, s *sched.Scheduler) []bool {
-	out := make([]bool, s.KV.NumGroups())
-	if !spec.EagleBlockDrop {
-		return out
-	}
-	for g := range out {
-		out[g] = s.KV.GroupSpec(g).Eagle
-	}
-	return out
 }
 
 // worker is the worker mock of oracle/run_offloading.py (Worker): on a step's metadata, when the
@@ -1034,4 +1020,19 @@ func resolve(layers []kv.Group, hasMamba bool) []kv.Group {
 		return layers
 	}
 	return kv.ResolveGroups(layers, false)
+}
+
+// draftModelType is a drafter checkpoint's model_type (oracle/drafts/<name>), "" for none: a
+// minimax_m3_mtp drafter is single-module MTP whatever its module count
+// (use_multi_module_mtp, vllm/config/speculative.py:2132-2146@3b3ffc97).
+func draftModelType(t *testing.T, draft string) string {
+	t.Helper()
+	if draft == "" {
+		return ""
+	}
+	var c struct {
+		ModelType string `json:"model_type"`
+	}
+	readJSON(t, filepath.Join("..", "..", "..", "oracle", "drafts", draft, "config.json"), &c)
+	return c.ModelType
 }

@@ -258,13 +258,6 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 		return nil, fmt.Errorf("vllm: kv_offload.cpu_bytes %d holds no chunk of %d block(s) of %d bytes for %d "+
 			"worker copies (cpu/spec.py:107-121@5df63a72)", c.CPUBytes, bpc, c.BytesPerBlock, copies)
 	}
-	// The groups that hold a drafter's layers (an MTP, EAGLE or EAGLE-3 drafter's, when its block drop is on): the
-	// connector treats the trailing chunk of such a group as volatile (offloading/scheduler.py:208-232@4ba787ec),
-	// diff-tested against vLLM on the offloading-eagle3-* and offloading-mtp* scenarios.
-	eagle := make([]bool, len(kvGroups))
-	for i, g := range kvGroups {
-		eagle[i] = spec.EagleBlockDrop && s.KV.GroupSpec(g).Eagle
-	}
 	tiers, err := buildTiers(c, bpc, bs, offloading.ChunkBytes(c.BytesPerBlock, copies, bpc, page), chunks, tierNamespace(s, bpc, world, layout, c.MLA))
 	if err != nil {
 		return nil, err
@@ -279,7 +272,7 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 		}
 	}
 	conn, err := offloading.New(offloading.Config{RetentionInterval: retention, Groups: groups, KVGroups: kvGroups, BlocksPerChunk: bpc, TokensPerHash: s.KV.HashBlockSize(),
-		NumChunks: chunks, OffloadPromptOnly: promptOnly, PrefixCaching: prefixCaching, Workers: world, EagleGroups: eagle,
+		NumChunks: chunks, OffloadPromptOnly: promptOnly, PrefixCaching: prefixCaching, Workers: world,
 		Manager: tiers.manager()})
 	if err != nil {
 		return nil, fmt.Errorf("vllm: %w", err)

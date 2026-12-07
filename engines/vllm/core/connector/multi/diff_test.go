@@ -240,7 +240,7 @@ func configure(t *testing.T, sc scenario) setup {
 	var spec sched.Spec
 	if sp := c.Speculative; sp != nil {
 		spec = sched.ResolveSpec(sched.SpecOptions{Method: sp.Method, NumTokens: sp.NumTokens,
-			NextnPredictLayers: draftNextnLayers(t, sp.Draft)})
+			NextnPredictLayers: draftNextnLayers(t, sp.Draft), DraftModelType: draftModelType(t, sp.Draft)})
 	}
 	var layers []kv.Group
 	var groups []offloading.Group
@@ -321,15 +321,9 @@ func configure(t *testing.T, sc scenario) setup {
 			perBlock := int64(2*c.BlockSize*heads*head*4) * int64(len(groups))
 			workers := max(c.TensorParallelSize, 1) * pp
 			out.chunks = offloading.NumChunks(int64(cpuBytes), perBlock, workers, bpc, pageSize)
-			eagle := make([]bool, s.KV.NumGroups())
-			if spec.EagleBlockDrop {
-				for g := range eagle {
-					eagle[g] = s.KV.GroupSpec(g).Eagle
-				}
-			}
 			out.off, err = offloading.New(offloading.Config{Groups: groups, BlocksPerChunk: bpc,
 				TokensPerHash: s.KV.HashBlockSize(), NumChunks: out.chunks, OffloadPromptOnly: promptOnly,
-				PrefixCaching: caching, Workers: workers, EagleGroups: eagle})
+				PrefixCaching: caching, Workers: workers})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1102,4 +1096,19 @@ func TestMultiConnectorFuzzCorpusAgainstVLLM(t *testing.T) {
 	if mismatches > 0 {
 		t.Fatalf("%d of %d fuzz scenarios differ from vLLM", mismatches, len(traces))
 	}
+}
+
+// draftModelType is a drafter checkpoint's model_type (oracle/drafts/<name>), "" for none: a
+// minimax_m3_mtp drafter is single-module MTP whatever its module count
+// (use_multi_module_mtp, vllm/config/speculative.py:2132-2146@3b3ffc97).
+func draftModelType(t *testing.T, draft string) string {
+	t.Helper()
+	if draft == "" {
+		return ""
+	}
+	var c struct {
+		ModelType string `json:"model_type"`
+	}
+	readJSON(t, filepath.Join("..", "..", "..", "oracle", "drafts", draft, "config.json"), &c)
+	return c.ModelType
 }

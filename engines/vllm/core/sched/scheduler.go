@@ -49,9 +49,9 @@ type Config struct {
 	NumBlocks                 int // the fixed KV capacity
 	EnablePrefixCaching       bool
 	// KVTransfer is whether the engine has a kv_transfer_config, a KV connector or offload that
-	// SetConnector will install. It keeps the block hashes legacy (num_hash_lookahead_tokens is
-	// 0 with a KV connector, vllm/config/vllm.py:688-690@4ba787ec), which is why it is known at
-	// construction: the hashes and the block drop are fixed before the first request.
+	// SetConnector will install. With one the block hashes cover the drafter's lookahead even with
+	// prefix caching off (num_hash_lookahead_tokens, vllm/config/vllm.py:757-766@3b3ffc97), which is
+	// why it is known at construction: the hashes are fixed before the first request.
 	KVTransfer bool
 	Watermark  float64
 	// ReserveFullSequence is scheduler_reserve_full_isl (vllm/config/scheduler.py:190,
@@ -351,31 +351,19 @@ func New(cfg Config) (*Scheduler, error) {
 		}
 	}
 	wm := int(cfg.Watermark * float64(cfg.NumBlocks))
-	// num_hash_lookahead_tokens (vllm/config/vllm.py:678-692@4ba787ec): with the EAGLE block drop
-	// called for, prefix caching on and no KV connector, each block's hash covers the
-	// num_prefill_lookahead_tokens tokens after it, and the scheduler then turns the drop off
-	// (Scheduler.__init__, vllm/v1/core/sched/scheduler.py:275-280@3b3ffc97): the trailing block
-	// is safe to reuse once its hash covers what the drafter reads past it.
-	//
-	// Known deviation from the pinned vLLM (3b3ffc97): it removed the EAGLE block drop and hashes
-	// the lookahead on every path, kv_transfer_config included (vllm/config/vllm.py:757-766@3b3ffc97,
-	// vllm/v1/worker/gpu/spec_decode/speculator_config.py:159-164@3b3ffc97). This port keeps the drop beside
-	// a connector, so with an MTP or EAGLE drafter and an offload tier every request loads the shared
-	// prefix's last block from the tier, and the connector holds each
-	// request behind the previous one's load of that same chunk (_chunks_being_loaded,
-	// offloading/scheduler.py:795-815@3b3ffc97): the scheduling delay of such a run is multiplied. With the
-	// drop off in this port the delay returns to the no-tier value. Closing it is the port of that
-	// removal through the scheduler, the KV manager, the offload connector's drafter group and
-	// their vLLM oracle scenarios, not a local change.
+	// num_hash_lookahead_tokens (VllmConfig._resolve_num_hash_lookahead_tokens,
+	// vllm/config/vllm.py:757-766@3b3ffc97): each block's hash covers the drafter's lookahead
+	// tokens after it when prefix caching is on or a KV connector is configured. Every connector
+	// BLIS models takes lookahead block hashes (KVConnectorBase_V1.supports_lookahead_block_hashes,
+	// kv_connector/v1/base.py:209-215@3b3ffc97; 75be138428). vLLM has no EAGLE block drop (7fb48d1567).
 	lookahead := 0
-	if cfg.Spec.EagleBlockDrop && cfg.EnablePrefixCaching && !cfg.KVTransfer {
-		lookahead = cfg.Spec.PrefillLookahead
+	if cfg.EnablePrefixCaching || cfg.KVTransfer {
+		lookahead = cfg.Spec.HashLookahead
 	}
-	drop := cfg.Spec.EagleBlockDrop && lookahead == 0
 	s := &Scheduler{
 		cfg: cfg, hashLookahead: lookahead,
 		KV: kv.NewManagerWith(cfg.NumBlocks, cfg.BlockSize, cfg.MaxModelLen, cfg.EnablePrefixCaching, wm,
-			kv.Options{RetentionInterval: cfg.RetentionInterval, PrefixMatchUnit: cfg.PrefixMatchUnit, EagleBlockDrop: drop, PrefillLookahead: cfg.Spec.PrefillLookahead, HashLookahead: lookahead,
+			kv.Options{RetentionInterval: cfg.RetentionInterval, PrefixMatchUnit: cfg.PrefixMatchUnit, PrefillLookahead: cfg.Spec.PrefillLookahead, HashLookahead: lookahead,
 				Groups: cfg.KVGroups, DCP: cfg.DCP, MaxInFlightTokens: max(cfg.MaxConcurrentBatches, 1) * cfg.MaxNumBatchedTokens}),
 		requests: map[string]*Request{},
 		waiting:  queue{priority: cfg.Policy == Priority},
@@ -436,10 +424,10 @@ func (s *Scheduler) Add(r *Request) error {
 // drafter. The rest is refused, citing connectorCapabilityIssue or connectorGroupIssue
 // (docs/feature-matrix.md, "KV connectors and offload").
 func (s *Scheduler) SetConnector(c Connector, conf ConnectorConfig) error {
-	if s.hashLookahead > 0 {
-		// The hashes and the block drop were fixed for an engine with no kv_transfer_config;
-		// with one, vLLM keeps the legacy hashes and the drop (Config.KVTransfer).
-		return fmt.Errorf("sched: a KV connector on a scheduler built with lookahead block hashes; set Config.KVTransfer")
+	if !s.cfg.KVTransfer && s.cfg.Spec.HashLookahead > 0 {
+		// The block hashes were fixed for an engine with no kv_transfer_config; with one they cover
+		// the drafter's lookahead even with prefix caching off (vllm/config/vllm.py:757-766@3b3ffc97).
+		return fmt.Errorf("sched: a KV connector on a scheduler built for no kv_transfer_config; set Config.KVTransfer")
 	}
 	var caps Capabilities
 	if cc, ok := c.(ConnectorCapabilities); ok {
