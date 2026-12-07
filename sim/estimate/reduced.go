@@ -349,22 +349,22 @@ func (l Load) packedStep(p Pricer, m, c, x float64, fit int, dec float64) (ts, c
 		return p.Seconds(StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx,
 			NPre: float64(n), PreTokens: float64(n) * c, PreCtxSum: float64(float64(n)*c) * (l.PromptMean/2 + l.Cached)})
 	}
-	pmf, cum, last := math.Exp(-x), 0.0, 0.0
+	pmf, cum, last := fpmath.Exp(-x), 0.0, 0.0
 	for n := 0; n <= fit; n++ {
 		w := pmf
 		if n == fit {
 			w = math.Max(1-cum, 0) // the arrivals of fit or more fill the step
 		}
 		last = priceOf(n)
-		ts += w * last
-		chunks += w * float64(n)
+		ts += float64(w * last) // rounded: no FMA, the same bits on every architecture
+		chunks += float64(w * float64(n))
 		cum += w
 		pmf *= x / float64(n+1)
 	}
 	// The arrivals beyond what a step holds are carried by the steps after it, so every chunk that arrives (up to what the budget
 	// carries in the mean) is carried: the chunks the truncation dropped come at the price of the step's last chunk.
 	if deficit := math.Min(x, float64(fit)) - chunks; deficit > 0 {
-		ts += deficit * (last - priceOf(fit-1))
+		ts += float64(deficit * (last - priceOf(fit-1)))
 		chunks += deficit
 	}
 	return ts, chunks
@@ -758,7 +758,7 @@ type Queue struct {
 // states the prefill path's and the token budget's queue. clients is the closed loop's size.
 func (l Load) WaitingQueue(r Result, clients float64) Queue {
 	st := r.State
-	q := Queue{Host: l.PreEngine + l.admissionService() + st.A + l.TokenHost, Prefill: st.Passes * st.StepMix}
+	q := Queue{Host: l.PreEngine + l.admissionService() + st.A + l.TokenHost, Prefill: float64(st.Passes * st.StepMix)}
 	if clients > 0 {
 		q.Alignment = 0.5 * st.StepDec * math.Min(st.M+st.U, 1) * (clients - 1) / clients
 	}
