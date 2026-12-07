@@ -3,23 +3,27 @@
 
 A scenario runs D data-parallel ranks, each one vLLM's real Scheduler (tests/v1/core/utils.py
 create_scheduler). The front end routes each request with vLLM's real
-DPLBAsyncMPClient.get_core_engine_for_request (vllm/v1/engine/core_client.py:1642-1697@5df63a72)
+DPLBAsyncMPClient.get_core_engine_for_request (vllm/v1/engine/core_client.py:1837-1898@3b3ffc97)
 on a client object holding exactly the state that method reads, as vLLM's own tests build it
-(tests/v1/engine/test_engine_core_client.py:208-222@5df63a72). Its per-engine
+(tests/v1/engine/test_engine_core_client.py:212-225@3b3ffc97). Its per-engine
 [waiting, running, kv_cache_usage] snapshot is published every stats_interval steps from the
 ranks' own counts (the coordinator's 100 ms publication, vllm/v1/engine/coordinator.py:154,
 as a step count), and a finished request leaves the client's in-flight count
-(process_engine_outputs, core_client.py:1703-1710).
+(process_engine_outputs, core_client.py:1920-1926@3b3ffc97).
 
 Every rank steps in lockstep, each step being one iteration of DPEngineCoreProc.run_busy_loop
-(vllm/v1/engine/core.py:2328-2405@5df63a72): a rank with work runs EngineCore.step() with
-schedule(throttle_prefills=DPEngineCoreProc._should_throttle_prefills) (:2318-2325); a rank
+(vllm/v1/engine/core.py:2885-2972@3b3ffc97): a rank with work runs EngineCore.step() with
+schedule(throttle_prefills=DPEngineCoreProc._should_throttle_prefills) (:2875-2882); a rank
 with nothing that ran but the wave still running executes a dummy batch; then every rank calls
-the real DPEngineCoreProc._has_global_unfinished_reqs (:2407-2428), whose all-reduce
-(ParallelConfig.sync_dp_state) is answered with the OR of every rank's local unfinished flag,
-the cross-rank sum a process group would compute. When the wave ends the step counter resets
+the real DPEngineCoreProc._has_global_unfinished_reqs (:2974-3004), whose all-reduce
+(ParallelConfig.sync_dp_state, vllm/config/parallel.py:1096-1146@3b3ffc97) is answered with the
+OR of every rank's local unfinished flag, the cross-rank sum a process group would compute, and
+no pause consensus. The scheduler's own DP state (Scheduler.collect_dp_state, the prefill hold's
+row) is None unless the prefill hold is on, which no scenario turns on; the runner refuses a
+non-None state rather than gather it. When the wave ends the step counter resets
 and the wave number advances; a request arriving at an idle wave starts the next one, as the
-FIRST_REQ / START_DP_WAVE path does (core_client.py:1590-1593; core.py:2281-2298).
+engine-started wave does (DPEngineCoreProc.add_request asks the coordinator to wake the other ranks,
+which then take START_DP_WAVE: vllm/v1/engine/core.py:2780-2793, 2838-2856@3b3ffc97).
 
 Replaced, all listed in oracle/mocks.json: the GPU (the shared mock, as in run_scheduler.py),
 the DP process group's all-reduce (sync_dp_state), and the coordinator's stats transport. The
@@ -175,14 +179,17 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
 
     # Each rank's DP engine core: exactly the state _has_global_unfinished_reqs and
     # _should_throttle_prefills read, as vLLM's own tests build it
-    # (tests/v1/engine/test_engine_core.py:641-657@5df63a72).
+    # (tests/v1/engine/test_engine_core.py:743-760@3b3ffc97).
     cores = []
     for i in range(dp):
         core = object.__new__(DPEngineCoreProc)
         core.dp_group = object()
-        # v0.33.0 reads the DP state through the core's own config
-        # (_has_global_unfinished_reqs, vllm/v1/engine/core.py:2560@4ba787ec): the rank's real one.
+        # The DP state is read through the core's own config and scheduler
+        # (_has_global_unfinished_reqs, vllm/v1/engine/core.py:2974-2994@3b3ffc97): the rank's real
+        # ones. Fault tolerance is off unless configured (core.py:1470-1472@3b3ffc97).
         core.vllm_config = ranks[i].vllm_config
+        core.scheduler = ranks[i]
+        core.enable_fault_tolerance = ranks[i].vllm_config.parallel_config.enable_fault_tolerance
         core.dp_sync_interval = sync_interval
         core.prefill_schedule_interval = interval
         core.step_counter = 0
@@ -194,7 +201,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
 
     init_none_hash(sha256)
     # The engine core builds the hasher with vllm_config.num_hash_lookahead_tokens
-    # (vllm/v1/engine/core.py:220-230@4ba787ec), so an EAGLE-family drafter with prefix caching
+    # (vllm/v1/engine/core.py:258-268@3b3ffc97), so an EAGLE-family drafter with prefix caching
     # and no KV connector hashes the tokens past each block; the harness does the same.
     hasher = get_request_block_hasher(block_size, sha256, ranks[0].vllm_config.num_hash_lookahead_tokens)
     by_id = {r["id"]: r for r in sc["requests"]}
@@ -231,8 +238,14 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     # from every rank's local flag of this step. A rank's call is answered once all have voted.
     votes: dict[int, bool] = {}
 
-    def scripted_sync(dp_group, has_unfinished, pending_pause):
-        return any(votes.values()), False
+    def scripted_sync(dp_group, has_unfinished, pending_pause, scheduler_state=None):
+        # (has_unfinished_global, pause_consensus, scheduler_states), as vLLM's own test scripts
+        # it (tests/v1/engine/test_engine_core.py:756-758@3b3ffc97). A scheduler state would need
+        # every rank's row before any rank is answered; no scenario's scheduler has one.
+        if scheduler_state is not None:
+            sys.exit(f"{scenario_path}: a rank's scheduler gathers DP state (the prefill hold), "
+                     "which this runner does not answer")
+        return any(votes.values()), False, None
 
     ParallelConfig.sync_dp_state = staticmethod(scripted_sync)
 
@@ -283,11 +296,11 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         managed_of.append(managed)
         client.reqs_in_flight = {}
         # The open streaming-input sessions, empty as DPLBAsyncMPClient.__init__ makes it
-        # (vllm/v1/engine/core_client.py:1728-1729@4ba787ec); no request here opens one.
+        # (vllm/v1/engine/core_client.py:1814-1815@3b3ffc97); no request here opens one.
         client.streaming_reqs = set()
         client.engine_inflight = Counter()
-        client.vllm_config = SimpleNamespace(use_v2_model_runner=False,
-                                             parallel_config=SimpleNamespace(all2all_backend="allgather_reducescatter"))
+        # As vLLM's own test builds it (tests/v1/engine/test_engine_core_client.py:222-224@3b3ffc97).
+        client.vllm_config = SimpleNamespace(parallel_config=SimpleNamespace(all2all_backend="allgather_reducescatter"))
         clients.append(client)
 
     routed: dict[str, int] = {}
@@ -406,9 +419,8 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         if aborts:
             s.finish_requests(aborts, RequestStatus.FINISHED_ABORTED)
         outs = s.update_from_output(out, ModelRunnerOutput(
-            req_ids=req_ids, req_id_to_index={rid: j for j, rid in enumerate(req_ids)},
-            sampled_token_ids=toks, logprobs=None, prompt_logprobs_dict={}, pooler_output=[],
-            kv_connector_output=kv_out))
+            req_ids=req_ids, sampled_token_ids=toks, logprobs=None, prompt_logprobs_dict={},
+            pooler_output=[], kv_connector_output=kv_out))
         for eco in outs.values():
             for o in eco.outputs:
                 if o.finish_reason is not None:
@@ -451,8 +463,9 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             routed[r["id"]] = rank
             arrivals.append([r["id"], rank])
             ranks[rank].add_request(req)
-            # A request for an idle wave starts the next one on every rank (FIRST_REQ ->
-            # START_DP_WAVE, core_client.py:1590-1593; coordinator.py:363-374; core.py:2281-2298).
+            # A request for an idle wave starts the next one on every rank (the receiving engine
+            # starts it and the coordinator wakes the others with START_DP_WAVE,
+            # vllm/v1/engine/core.py:2780-2793, 2838-2856@3b3ffc97).
             if not cores[rank].engines_running:
                 for c in cores:
                     c.engines_running = True
@@ -491,8 +504,8 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
                     else:
                         toks.append([])
                 outs = s.update_from_output(out, ModelRunnerOutput(
-                    req_ids=req_ids, req_id_to_index={rid: j for j, rid in enumerate(req_ids)},
-                    sampled_token_ids=toks, logprobs=None, prompt_logprobs_dict={}, pooler_output=[]))
+                    req_ids=req_ids, sampled_token_ids=toks, logprobs=None, prompt_logprobs_dict={},
+                    pooler_output=[]))
                 executed = out.total_num_scheduled_tokens > 0
                 r_rec["scheduled"] = dict(sorted(out.num_scheduled_tokens.items()))
                 for eco in outs.values():
