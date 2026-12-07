@@ -139,10 +139,37 @@ type peerHost interface {
 type tierFiles struct{ kvtier.FileStore }
 
 // fsKeys are the fs tier's keys in secondary_tiers (FileSystemTierManager.__init__,
-// fs/manager.py:108-119@0fda86a3), and device_class, the simulator's: the catalog device the tier's
+// fs/manager.py:86-98@3b3ffc97), and device_class, the simulator's: the catalog device the tier's
 // moves are priced on. type and module_path are the factory's (tiering/factory.py:59-63).
+// access_mode is read by checkTierAccessMode.
 var fsKeys = map[string]bool{"type": true, "root_dir": true, "n_read_threads": true, "n_write_threads": true,
-	"enable_kv_events": true, "locality": true, "device_class": true}
+	"enable_kv_events": true, "locality": true, "device_class": true, "access_mode": true}
+
+// checkTierAccessMode reads a secondary tier's access_mode (9ae9c15c56) as
+// OffloadAccessMode.from_config does (vllm/v1/kv_offload/config.py:26-43@3b3ffc97): unstated or
+// null is readwrite, a string is matched after strip and lower-casing, and anything else is
+// refused with vLLM's message. readwrite, the default, is what the tier engine runs; read (loads
+// only, the tiering manager skips its stores) and write (stores only, it skips its lookups;
+// vllm/v1/kv_offload/tiering/base.py:309-339@3b3ffc97) are not modelled and are refused.
+func checkTierAccessMode(raw map[string]any) error {
+	v, stated := raw["access_mode"]
+	if !stated || v == nil {
+		return nil
+	}
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("access_mode must be a string, got %T: %v (vllm/v1/kv_offload/config.py:32-35@3b3ffc97)", v, v)
+	}
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "readwrite":
+		return nil
+	case "read", "write":
+		return fmt.Errorf("access_mode %q is not modelled: the tier engine runs a tier that both loads and stores "+
+			"(the read-only and write-only tiers of 9ae9c15c56)", s)
+	}
+	return fmt.Errorf("invalid access_mode %q; expected one of 'read', 'write', 'readwrite' "+
+		"(vllm/v1/kv_offload/config.py:36-42@3b3ffc97)", s)
+}
 
 // buildTiers builds the block's secondary tiers, refusing what it does not model; nil for a block
 // with none. bpc is the CPU tier's blocks a chunk, blockSize the GPU block's tokens, chunkBytes the
@@ -196,8 +223,11 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 		if !fsKeys[k] {
 			// vLLM passes every other key to FileSystemTierManager, which takes no such argument
 			// (create_secondary_tier, tiering/factory.py:59-96).
-			return nil, at("%q is not a key of the fs tier (fs/manager.py:108-119@0fda86a3)", k)
+			return nil, at("%q is not a key of the fs tier (fs/manager.py:86-98@3b3ffc97)", k)
 		}
+	}
+	if err := checkTierAccessMode(raw); err != nil {
+		return nil, at("%v", err)
 	}
 	root, ok := raw["root_dir"].(string)
 	if !ok || root == "" {
