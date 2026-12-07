@@ -275,9 +275,12 @@ type Kernel struct {
 	// Memory occupancy outside the KV budget, every magnitude from the registry (see
 	// liftMemory): the communicator reservation, the engine workspace, the graph capture,
 	// and the activation form's multiple, floor, width and token bound.
-	commBytes         int64
-	workspaceBytes    int64
-	captureBytes      int64
+	commBytes      int64
+	workspaceBytes int64
+	captureBytes   int64
+	// buildExtrapolated names the entries a build-time lookup read outside their fit range (VAL-10):
+	// the capture-memory terms, whose fit range is over the capture ceiling, not a step's tokens.
+	buildExtrapolated map[string]bool
 	activationBuffers float64
 	activationFloor   float64
 	activationWidth   float64

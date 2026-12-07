@@ -537,6 +537,7 @@ func construct(in Inputs) (*Kernel, error) {
 	k.selected = coeffs.Selected()
 	k.running = coeffs.Implementations()
 	k.trust = buildTrust(k.selected)
+	markBuildExtrapolated(k.trust, k.buildExtrapolated)
 	if err := k.liftWeightOffload(); err != nil {
 		return nil, err
 	}
@@ -1484,6 +1485,22 @@ func (k *Kernel) captureMemory(c *resolve.Coefficients, flat float64) int64 {
 	for _, n := range names {
 		if n != floorName {
 			bytes += c.ValueOr(n, 0) * terms[n]
+		}
+	}
+	// The form's fit range is over the ceiling each term multiplies (the floor's and the mixed
+	// term's is the capture ceiling, the decode term's the decode ceiling). A ceiling outside it is
+	// an extrapolated lookup, which ranks with transferred and is named (VAL-10); the step-time
+	// check cannot see it, since a step's tokens are not the ceiling.
+	ceiling := map[string]float64{floorName: float64(k.captureTokens)}
+	for n, v := range terms {
+		ceiling[n] = v
+	}
+	for _, n := range names {
+		if r, ok := c.Entry(n); ok && r.Entry.Extrapolated(map[string]float64{string(vocab.FitTokens): ceiling[n]}) {
+			if k.buildExtrapolated == nil {
+				k.buildExtrapolated = map[string]bool{}
+			}
+			k.buildExtrapolated[n] = true
 		}
 	}
 	return int64(bytes)
