@@ -8,8 +8,8 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 
 | | cells |
 |---|---|
-| cells | 4848 |
-| simulate | 2980 |
+| cells | 4896 |
+| simulate | 3028 |
 | refused, a limit (capacity or upstream) | 8 |
 | refused, a defect | 1860 |
 
@@ -17,18 +17,18 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 
 | engine | chip | simulate | limit | defect |
 |---|---|---|---|---|
-| sglang | b200 | 112 | 0 | 292 |
-| sglang | b300 | 112 | 0 | 292 |
-| sglang | gb200-nvl72 | 112 | 0 | 292 |
-| sglang | gb300 | 112 | 0 | 292 |
-| sglang | h100 | 82 | 0 | 322 |
-| sglang | h200 | 82 | 0 | 322 |
-| vllm | b200 | 396 | 0 | 8 |
-| vllm | b300 | 396 | 0 | 8 |
-| vllm | gb200-nvl72 | 396 | 0 | 8 |
-| vllm | gb300 | 396 | 0 | 8 |
-| vllm | h100 | 388 | 8 | 8 |
-| vllm | h200 | 396 | 0 | 8 |
+| sglang | b200 | 116 | 0 | 292 |
+| sglang | b300 | 116 | 0 | 292 |
+| sglang | gb200-nvl72 | 116 | 0 | 292 |
+| sglang | gb300 | 116 | 0 | 292 |
+| sglang | h100 | 86 | 0 | 322 |
+| sglang | h200 | 86 | 0 | 322 |
+| vllm | b200 | 400 | 0 | 8 |
+| vllm | b300 | 400 | 0 | 8 |
+| vllm | gb200-nvl72 | 400 | 0 | 8 |
+| vllm | gb300 | 400 | 0 | 8 |
+| vllm | h100 | 392 | 8 | 8 |
+| vllm | h200 | 400 | 0 | 8 |
 
 ## Defects, by issue
 
@@ -47,9 +47,9 @@ The share of the prices a cell's pools hold that each method supplies, summed ov
 
 | chip | measured | calibrated | transferred | literature | vendor_spec | roofline | assumed | not_charged |
 |---|---|---|---|---|---|---|---|---|
-| h100 | 64.8% | 0.5% | 0.3% | 0.3% | 7.9% | 0.0% | 25.6% | 0.6% |
-| h200 | 63.9% | 0.5% | 1.5% | 0.3% | 8.1% | 0.0% | 25.1% | 0.6% |
-| b200 | 61.1% | 0.5% | 2.2% | 0.3% | 7.8% | 0.0% | 27.5% | 0.6% |
+| h100 | 64.9% | 0.5% | 0.3% | 0.3% | 7.9% | 0.0% | 25.6% | 0.6% |
+| h200 | 64.0% | 0.5% | 1.5% | 0.3% | 8.1% | 0.0% | 25.0% | 0.6% |
+| b200 | 61.1% | 0.5% | 2.2% | 0.3% | 7.8% | 0.0% | 27.4% | 0.6% |
 | b300 | 62.6% | 0.4% | 0.0% | 0.0% | 8.0% | 0.0% | 28.4% | 0.6% |
 | gb200-nvl72 | 72.5% | 0.4% | 3.4% | 0.3% | 8.0% | 0.0% | 14.8% | 0.6% |
-| gb300 | 54.3% | 0.5% | 0.0% | 0.0% | 8.2% | 0.0% | 36.4% | 0.6% |
+| gb300 | 54.4% | 0.5% | 0.0% | 0.0% | 8.2% | 0.0% | 36.4% | 0.6% |
