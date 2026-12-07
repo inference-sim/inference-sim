@@ -252,6 +252,11 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 		case q == "fp8" && g.Global.WeightDType == model.DTypeFP8:
 			served = "fp8"
 		case q == "modelopt_fp4" && storesNVFP4(g):
+		case modeloptServesItsOwn(g, q):
+			// A ModelOpt checkpoint's parsed method replaces the stated one (ModelConfig._verify_quantization,
+			// configs/model_config.py:2371-2381, with _modelopt_override_quantization_method, layers/quantization/
+			// base_config.py:223-253, and ModelOptMixedPrecisionConfig.override_quantization_method,
+			// modelopt_quant.py:832-838): the weights are served as the graph stores them, node by node.
 		case q == "compressed-tensors" && g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors":
 			// The checkpoint's own format: the quantization method only names the loader.
 		default:
@@ -688,7 +693,7 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, no
 			// forms; the substrate prices it from the routed experts' bf16 format and the grouped-GEMM
 			// ramp the registry holds for the chip. Only an architecture whose routing is stated below
 			// reaches it.
-			if a := g.Global.Architecture; a != "Qwen3_5MoeForConditionalGeneration" && a != "Qwen3MoeForCausalLM" {
+			if a := g.Global.Architecture; a != "Qwen3_5MoeForConditionalGeneration" && a != "Qwen3MoeForCausalLM" && a != "NemotronHForCausalLM" {
 				return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_trtllm on " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
 			}
 		default:
@@ -705,8 +710,14 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, no
 		//   - DeepseekV4ForCausalLM: sqrt-softplus scoring (config.sqrtsoftplus_log1p), which the bypass
 		//     test refuses: SGLang runs its own top-k, a launch of its own.
 		//   - a multimodal class whose language model is one of these routes as that model does (textArch).
+		//   - NemotronHForCausalLM: NemotronHMoE binds RoutingMethodType.DeepSeekV3 with a grouped top-k over a
+		//     correction bias and renormalize=norm_topk_prob (models/nemotron_h.py:265-304@c4af57ff), its shared
+		//     expert a separate MLP (:307-325), so the bypass holds iff norm_topk_prob does. The catalog commits
+		//     no config.json for these checkpoints (licence); norm_topk_prob is true in the vendor config.json of
+		//     both Nemotron-3-Super checkpoints the oracle reads (revisions 2dc98e2a, ff433f54). ASSUMED for the
+		//     other Nemotron-H checkpoints; were it false, SGLang's own top-k would be a launch of its own.
 		switch textArchitecture(g) {
-		case "DeepseekV3ForCausalLM", "GlmMoeDsaForCausalLM":
+		case "DeepseekV3ForCausalLM", "GlmMoeDsaForCausalLM", "NemotronHForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingFused, nil
 		case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingSeparate, nil
@@ -736,6 +747,27 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, no
 		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_trtllm on " + g.Global.Architecture +
 			" (whether SGLang bypasses its own top-k depends on the router's method, scoring and renormalisation, which the graph does not carry; " +
 			"a plain Renormalize softmax router, such as Qwen3-Next's, bypasses it only when norm_topk_prob holds)", Issue: issueLower}
+	case "flashinfer_cutlass":
+		// FlashInfer's CUTLASS fused MoE (layers/moe/moe_runner/flashinfer_cutlass.py@c4af57ff), which the
+		// unquantized method (quantization/unquant.py:1264, 1401-1410), the FP8 and the NVFP4 ModelOpt methods
+		// (modelopt_quant.py:1292-1296, 2387 ff.) run under this backend: SGLang's own top-k selects the experts
+		// and the kernel takes their ids. The plan names the kernel; the registry measures its ramp on block-FP8
+		// experts on the H100 (gemm_*_fp8_grouped_flashinfer_cutlass), and another format or part is priced by
+		// the experts' weight format, which the Result records.
+		switch routedExpertsDType(g) {
+		case model.DTypeBF16, model.DTypeFP8, model.DTypeNVFP4:
+			return plan.ExpertsFlashInferCutlass, plan.RoutingSeparate, nil
+		}
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_cutlass on " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
+	case "marlin":
+		// Marlin's FP4 MoE on NVFP4 experts below compute capability 10 (ModelOptNvFp4FusedMoEMethod's Marlin
+		// path, modelopt_quant.py:2406, 2760; prepare_moe_nvfp4_layer_for_marlin, marlin_utils_fp4.py): 4-bit
+		// weights dequantized in the kernel against bf16 activations, after SGLang's own top-k. The substrate
+		// prices NVFP4 experts on Hopper as that W4A16 form by their weight format.
+		if major, _ := chip.CapabilityMajor(); routedExpertsDType(g) == model.DTypeNVFP4 && major >= 8 && major < 10 {
+			return plan.KernelImpl{}, plan.RoutingSeparate, nil
+		}
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=marlin on " + string(routedExpertsDType(g)) + " experts on compute capability " + chip.ComputeCapability, Issue: issueLower}
 	}
 	return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend, Issue: issueLower}
 }

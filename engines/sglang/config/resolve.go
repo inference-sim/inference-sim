@@ -86,6 +86,11 @@ type ModelFacts struct {
 	// oracle's recording predates this fact: the config tests apply SGLang's predicate to each case's vendor
 	// config.json (internal/vendorfacts).
 	IsKimiInt4 bool `json:"is_kimi_int4"`
+	// ModelQuantization is ModelConfig.quantization, QuantAlgo is quantization_config.quant_algo and MlpHiddenAct is
+	// hf_config.mlp_hidden_act: what _nemotron_h_overrides reads (model_overrides/nemotron_h.py:31-55).
+	ModelQuantization *string `json:"model_quantization"`
+	QuantAlgo         *string `json:"quant_algo"`
+	MlpHiddenAct      *string `json:"mlp_hidden_act"`
 }
 
 func (m ModelFacts) useMLA() bool { return m.AttentionArch == "MLA" }

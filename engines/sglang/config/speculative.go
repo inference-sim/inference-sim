@@ -18,8 +18,8 @@ var eagleDraftInTarget = map[string]bool{
 // eagleDraftPathless are the architectures whose NextN/MTP draft layer also ships in the target
 // checkpoint but is not in the list above, so the draft path stays None and the draft is the target
 // checkpoint read in draft mode (spec_aux_hidden_state.py:146-176@297e54fd; Qwen3.5 recipes pass
-// no draft path).
-var eagleDraftPathless = map[string]bool{"Qwen3_5MoeForConditionalGeneration": true}
+// no draft path; the oracle's nemotron3super-*-mtp cases resolve none for Nemotron-H).
+var eagleDraftPathless = map[string]bool{"Qwen3_5MoeForConditionalGeneration": true, "NemotronHForCausalLM": true}
 
 // eagleSeparateDraft are the architectures whose EAGLE3 draft is a separate checkpoint the user names with
 // speculative_draft_model_path, as the oracle's cases gptoss-*-eagle3 state it (the draft's own configuration is

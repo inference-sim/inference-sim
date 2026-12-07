@@ -79,7 +79,7 @@ var acceptedFields = map[string][]any{
 	"max_prefill_tokens":        nil,
 	"tokenizer_worker_num":      nil,
 	"kv_cache_dtype":            {"auto", "bf16", "bfloat16", "fp8_e4m3", "fp8_e5m2"},
-	"quantization":              {nil, "fp8", "modelopt_fp4"},
+	"quantization":              {nil, "fp8", "modelopt_fp4", "modelopt_mixed"},
 	"tokenizer_path":            nil,
 	"model_loader_extra_config": nil,
 	"dsa_prefill_backend":       {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
@@ -237,6 +237,7 @@ var acceptedModels = map[string][]int{
 	"Qwen3_5ForConditionalGeneration":    {8, 9, 10, 12},
 	"MixtralForCausalLM":                 {8, 9, 10, 12},
 	"Qwen3MoeForCausalLM":                {8, 9, 10, 12},
+	"NemotronHForCausalLM":               {8, 9, 10, 12},
 }
 
 // checkAccepted refuses an input outside the space Resolve models.

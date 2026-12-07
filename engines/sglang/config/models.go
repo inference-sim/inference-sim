@@ -35,7 +35,10 @@ func (r *resolver) isDeepseekV4() bool { return r.model.Architecture == "Deepsee
 // for the accepted architectures: the model-override registry's declarations, then the DeepSeek
 // family's and DeepSeek-V4's own steps, then the FlashInfer all-reduce fusion default.
 func (r *resolver) handleModelSpecificAdjustments() {
-	// uses_mamba_radix_cache=False is declared first; it is the field's default.
+	// uses_mamba_radix_cache=False is declared first; it is the field's default. ModelConfig is built
+	// next (model_config_of, model_hook.py:167), which verifies the stated quantization against the
+	// checkpoint's (modelConfigQuantization).
+	r.modelConfigQuantization()
 	switch {
 	case deepseekFamily[r.model.Architecture]:
 		r.deepseekFamilyOverrides()
@@ -49,6 +52,9 @@ func (r *resolver) handleModelSpecificAdjustments() {
 	case r.isGptOss():
 		r.gptOssOverrides()
 		r.validateGptOssAttentionBackend()
+	case nemotronHFamily[r.model.Architecture]:
+		r.nemotronHOverrides()
+		r.handleMambaRadixCache()
 	}
 	if deepseekFamily[r.model.Architecture] && r.model.IsDeepseekDSA {
 		// SGLANG_DSA_PREFILL_DENSE_ATTN_KV_LEN_THRESHOLD is an environment default, not a field.

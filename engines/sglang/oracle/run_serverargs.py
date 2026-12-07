@@ -179,6 +179,10 @@ def model_facts(sa) -> dict:
         "vision_hidden_size": getattr(vision, "hidden_size", 1024) if vision is not None else None,
         # _qwen3_moe_family_overrides reads the quant_algo of the expert layers.
         "mixed_precision_moe_quant_algos": sorted(_mixed_precision_moe_quant_algos(hf)),
+        # _nemotron_h_overrides reads these three (model_overrides/nemotron_h.py:31-55).
+        "model_quantization": mc.quantization,
+        "quant_algo": quant.get("quant_algo"),
+        "mlp_hidden_act": getattr(hf, "mlp_hidden_act", None),
         # _deepseek_moe_quant_resolution reads the expert tensors' dtype from the safetensors header
         # (the shard header fetch_models.py writes for a model that states checkpoint_files).
         "has_fp8_weights_in_checkpoint": bool(has_fp8_weights_in_checkpoint(sa.model_path)),

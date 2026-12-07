@@ -111,6 +111,8 @@ type archFacts struct {
 	// (configs/model_config.py uses_compressed_kv_attention): attention_arch is MHA there, whatever
 	// the graph's attention nodes are called.
 	compressedKV bool
+	// mlpHiddenAct is hf_config.mlp_hidden_act where SGLang's resolution reads it (_nemotron_h_overrides).
+	mlpHiddenAct string
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -145,6 +147,8 @@ var archTable = map[string]archFacts{
 	// GPT-OSS: sliding-window and full attention with learned sinks over MXFP4 experts (the oracle's
 	// model_facts, cases gptoss-*).
 	"GptOssForCausalLM": {modelType: "gpt_oss", textModelType: "gpt_oss", attentionSinks: true},
+	// Nemotron-H: a hybrid of Mamba2 and attention layers over latent routed experts.
+	"NemotronHForCausalLM": {modelType: "nemotron_h", mlpHiddenAct: "relu2"},
 	// Qwen3.5 (qwen35.go): a hybrid of Gated DeltaNet and attention layers with a vision tower.
 	"Qwen3_5MoeForConditionalGeneration": {modelType: "qwen3_5_moe", fp8Block: []int{128, 128}, nestedHidden: true,
 		multimodal: true, textModelType: "qwen3_5_moe_text", visionLayers: 24, visionHidden: 1152},
@@ -194,6 +198,12 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		m := "mxfp4"
 		f.QuantMethod = &m
 	}
+	if t.mlpHiddenAct != "" {
+		f.MlpHiddenAct = ptr(t.mlpHiddenAct)
+	}
+	// A ModelOpt checkpoint that stores both NVFP4 and FP8 nodes is MIXED_PRECISION (modeloptQuant): its method
+	// is read from the graph, so its mixed node formats are not an unread method.
+	modeloptMixed := g.Global.QuantMethod == "modelopt" && modeloptMixedFormats(g)
 	if t.scaleFmt != "" {
 		sf := t.scaleFmt
 		f.QuantScaleFmt = &sf
@@ -226,7 +236,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	// A compressed-tensors int4 graph states its method (quant_method), so its bf16 attention nodes are the
 	// method's ignore list, not an unread method; the int4 branch below decides whether its layout is one taken.
 	ctInt4 := g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors"
-	if t.fp8Block == nil && !ctInt4 && !mxfp4 {
+	if t.fp8Block == nil && !ctInt4 && !mxfp4 && !modeloptMixed {
 		var mixed model.DType
 		g.EachNode(func(_ string, n model.Node) {
 			if n.WeightDType != "" && n.WeightDType != g.Global.WeightDType {
@@ -262,6 +272,18 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	}
 	if m, algos, ok := modeloptQuant(g); ok {
 		f.QuantMethod, f.MixedPrecisionMoEQuantAlgos = &m, algos
+		// ModelConfig.quantization is the rewritten method, and quant_algo the block's own
+		// (_nemotron_h_overrides reads both, model_overrides/nemotron_h.py:31-55). No server
+		// argument is read here: a stated --quantization replaces it in the resolution.
+		f.ModelQuantization = ptr(m)
+		switch m {
+		case "modelopt_mixed":
+			f.QuantAlgo = ptr("MIXED_PRECISION")
+		case "modelopt_fp4":
+			f.QuantAlgo = ptr("NVFP4")
+		case "modelopt_fp8":
+			f.QuantAlgo = ptr("FP8")
+		}
 	} else if f.QuantMethod == nil && g.Global.QuantMethod != "" {
 		// Any other declared method is hf_config.quantization_config.quant_method as the checkpoint
 		// states it, which is what the resolution reads (run_serverargs.py model_facts).
@@ -296,6 +318,11 @@ func modeloptQuant(g *model.Graph) (method string, expertAlgos []string, ok bool
 	switch g.Global.QuantMethod {
 	case "modelopt":
 		switch {
+		case formats[model.DTypeNVFP4] && formats[model.DTypeFP8]:
+			// A ModelOpt block whose quant_algo is MIXED_PRECISION states quant_method modelopt and a
+			// quantized_layers map (Nemotron-3-Super NVFP4); its nodes store both formats, which a
+			// single-algorithm block never does (an NVFP4 block leaves its excluded modules bf16).
+			return "modelopt_mixed", expertAlgosOf(expert), true
 		case formats[model.DTypeNVFP4]:
 			return "modelopt_fp4", nil, true
 		case formats[model.DTypeFP8]:
@@ -304,18 +331,35 @@ func modeloptQuant(g *model.Graph) (method string, expertAlgos []string, ok bool
 		// A block that states no algorithm SGLang knows keeps its method (the parse returns None).
 		return "modelopt", nil, true
 	case "modelopt_mixed":
-		algo := map[model.DType]string{model.DTypeNVFP4: "NVFP4", model.DTypeFP8: "FP8"}
-		for d := range expert {
-			if a, quantized := algo[d]; quantized {
-				expertAlgos = append(expertAlgos, a)
-			}
-		}
-		slices.Sort(expertAlgos)
 		if formats[model.DTypeNVFP4] {
-			return "modelopt_mixed", expertAlgos, true
+			return "modelopt_mixed", expertAlgosOf(expert), true
 		}
 	}
 	return "", nil, false
+}
+
+// expertAlgosOf is _mixed_precision_moe_quant_algos read from the stored formats of the routed
+// expert layers: nvfp4 for NVFP4, fp8 for FP8, sorted.
+func expertAlgosOf(expert map[model.DType]bool) []string {
+	algo := map[model.DType]string{model.DTypeNVFP4: "NVFP4", model.DTypeFP8: "FP8"}
+	var out []string
+	for d := range expert {
+		if a, quantized := algo[d]; quantized {
+			out = append(out, a)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// modeloptMixedFormats reports whether the graph stores both NVFP4 and FP8 nodes.
+func modeloptMixedFormats(g *model.Graph) bool {
+	var fp4, fp8 bool
+	g.EachNode(func(_ string, n model.Node) {
+		fp4 = fp4 || n.WeightDType == model.DTypeNVFP4
+		fp8 = fp8 || n.WeightDType == model.DTypeFP8
+	})
+	return fp4 && fp8
 }
 
 // int4Group32 is is_kimi_k2_k25_thinking_int4 of _deepseek_moe_quant_resolution (overrides.py:959-965): a
@@ -352,4 +396,25 @@ func towerDims(g *model.Graph) (layers, hidden int, ok bool) {
 // table names one, the graph's own otherwise.
 func textArchitecture(g *model.Graph) string {
 	return cmp.Or(archTable[g.Global.Architecture].textArch, g.Global.Architecture)
+}
+
+// modeloptServesItsOwn reports whether SGLang serves a ModelOpt checkpoint in its own stored formats
+// under the stated quantization q: the checkpoint's parsed method is a specific ModelOpt one and q is a
+// method that is that one or compatible with it (compatible_quantization_methods, configs/model_config.py:
+// 2320-2333), so the resolution neither requantizes nor refuses.
+func modeloptServesItsOwn(g *model.Graph, q string) bool {
+	m, _, ok := modeloptQuant(g)
+	if !ok {
+		return false
+	}
+	switch m {
+	case "modelopt_fp8", "modelopt_fp4", "modelopt_mixed":
+	default:
+		return false
+	}
+	switch q {
+	case m, "modelopt", "modelopt_fp8", "modelopt_fp4", "modelopt_mixed":
+		return true
+	}
+	return false
 }

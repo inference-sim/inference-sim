@@ -294,6 +294,16 @@
    "repo": "mistralai/Mixtral-8x7B-v0.1",
    "revision": "fc7ac94680e38d7348cfa806e51218e6273104b0",
    "licence": "Apache-2.0"
+  },
+  "nemotron-3-super-120b-a12b-bf16": {
+   "repo": "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16",
+   "revision": "2dc98e2afe4face0e4ce40972a915c45368bd34a",
+   "licence": "LicenseRef-nvidia-nemotron-open-model-license"
+  },
+  "nemotron-3-super-120b-a12b-nvfp4": {
+   "repo": "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4",
+   "revision": "ff433f5493e25d631c9f12b5d55c674229923d02",
+   "licence": "LicenseRef-nvidia-nemotron-open-model-license"
   }
  },
  "cases": [
@@ -3722,6 +3732,118 @@
     "context_length": 32768,
     "max_prefill_tokens": 16384,
     "schedule_policy": "fcfs"
+   }
+  },
+  {
+   "name": "nemotron3super-bf16-b200-tp8",
+   "model": "nemotron-3-super-120b-a12b-bf16",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "disable_radix_cache": true
+   }
+  },
+  {
+   "name": "nemotron3super-bf16-b200-tp8-mtp",
+   "model": "nemotron-3-super-120b-a12b-bf16",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "disable_radix_cache": true,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4,
+    "max_running_requests": 512,
+    "mem_fraction_static": 0.75
+   }
+  },
+  {
+   "name": "nemotron3super-bf16-h200-tp8",
+   "model": "nemotron-3-super-120b-a12b-bf16",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "disable_radix_cache": true
+   }
+  },
+  {
+   "name": "nemotron3super-bf16-h200-tp8-mtp",
+   "model": "nemotron-3-super-120b-a12b-bf16",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "disable_radix_cache": true,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4,
+    "max_running_requests": 512,
+    "mem_fraction_static": 0.75
+   }
+  },
+  {
+   "name": "nemotron3super-bf16-b200-tp8-radix",
+   "model": "nemotron-3-super-120b-a12b-bf16",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
+   }
+  },
+  {
+   "name": "nemotron3super-nvfp4-b200-tp8",
+   "model": "nemotron-3-super-120b-a12b-nvfp4",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "disable_radix_cache": true
+   }
+  },
+  {
+   "name": "nemotron3super-nvfp4-b200-tp8-mtp",
+   "model": "nemotron-3-super-120b-a12b-nvfp4",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8,
+    "disable_radix_cache": true,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4,
+    "max_running_requests": 512,
+    "mem_fraction_static": 0.75
+   }
+  },
+  {
+   "name": "nemotron3super-nvfp4-h200-tp8",
+   "model": "nemotron-3-super-120b-a12b-nvfp4",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "disable_radix_cache": true
+   }
+  },
+  {
+   "name": "nemotron3super-nvfp4-h200-tp8-mtp",
+   "model": "nemotron-3-super-120b-a12b-nvfp4",
+   "chip": "H200",
+   "args": {
+    "tp_size": 8,
+    "disable_radix_cache": true,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4,
+    "max_running_requests": 512,
+    "mem_fraction_static": 0.75
+   }
+  },
+  {
+   "name": "nemotron3super-nvfp4-b200-tp8-radix",
+   "model": "nemotron-3-super-120b-a12b-nvfp4",
+   "chip": "B200",
+   "args": {
+    "tp_size": 8
    }
   }
  ]
