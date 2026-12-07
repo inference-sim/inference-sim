@@ -62,6 +62,7 @@ import (
 	"time"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/lower"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/lowering"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/placement"
 	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
@@ -562,10 +563,11 @@ func newModel(k kernel.Kernel, id identity) (*Model, error) {
 	return &Model{
 		k:  k,
 		id: id,
-		// vLLM classifies a verify of up to 1 + K tokens as a decode (reorder_batch_threshold
-		// is raised to it; for V4.1, vllm/models/deepseek_v41/sparse_mla.py:160), so a
+		// vLLM classifies a request of up to max_decode_query_len tokens as a decode
+		// (reorder_batch_threshold is raised to it; vllm/v1/attention/backend.py:597-615@3b3ffc97:
+		// 1 + K plus the speculator's drafting slots, one for the standalone draft model), so a
 		// speculating pool widens the threshold to cover its verify width (#1932).
-		decodeThreshold:  max(DecodeThreshold, 1+spec),
+		decodeThreshold:  decodeThresholdOf(k),
 		smBudget:         id.smCount,
 		specTokens:       spec,
 		pad:              pad,
@@ -1181,6 +1183,22 @@ func (m *Model) batchOf(batch []*sim.Request) kernel.Batch {
 }
 
 // specTokensOf is the draft length of the pool a kernel prices, from the pool's engine block.
+// decodeThresholdOf is the pool's decode threshold: the kernel's floor, or max_decode_query_len
+// when wider (lower.MaxDecodeQueryLen).
+func decodeThresholdOf(k kernel.Kernel) int {
+	spec := specTokensOf(k)
+	return max(DecodeThreshold, lower.MaxDecodeQueryLen(&spec, draftingSlotsOf(k)))
+}
+
+// draftingSlotsOf is the pool's max_num_new_slots_for_drafting (lower.DraftingSlots), 0 without
+// speculation.
+func draftingSlotsOf(k kernel.Kernel) int {
+	if e, err := decodeEngine(k.Deployment()); err == nil && e.Speculative != nil && e.Speculative.NumSpecTokens > 0 {
+		return lower.DraftingSlots(e.Speculative.Method)
+	}
+	return 0
+}
+
 func specTokensOf(k kernel.Kernel) int {
 	if e, err := decodeEngine(k.Deployment()); err == nil && e.Speculative != nil && e.Speculative.NumSpecTokens > 0 {
 		return e.Speculative.NumSpecTokens

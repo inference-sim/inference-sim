@@ -217,3 +217,24 @@ func TestModelRunner_OneRunnerAtThePin(t *testing.T) {
 		})
 	}
 }
+
+// The decode threshold is max_decode_query_len (vllm/v1/attention/backend.py:597-615@3b3ffc97): a
+// standalone draft model's verify carries one more slot than an EAGLE or MTP verify of the same
+// draft length, so at K = 9 it is 11 and not 10; below the kernel's floor of 8 it is the floor.
+func TestTheDecodeThresholdCountsTheDrafterSlots(t *testing.T) {
+	for _, tt := range []struct {
+		method string
+		k      int
+		want   int
+	}{
+		{"eagle3", 9, 10},
+		{"draft_model", 9, 11},
+		{"draft_model", 3, DecodeThreshold},
+	} {
+		pool := poolWith(t, engineconfig.Engine{BlockSize: 64,
+			Speculative: &engineconfig.Speculative{Method: tt.method, NumSpecTokens: tt.k}})
+		if got := decodeThresholdOf(fixedDeployment{pool: pool}); got != tt.want {
+			t.Errorf("%s K=%d: threshold %d, want %d", tt.method, tt.k, got, tt.want)
+		}
+	}
+}
