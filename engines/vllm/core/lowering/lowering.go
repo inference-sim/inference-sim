@@ -577,7 +577,8 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 				"the cudagraph capture ceiling and the MLA context-gather chunk")
 	}
 	p.Batch.Requests = seqs
-	batchedDPMoE := (backend == "deepep_low_latency" || backend == "nixl_ep" || backend == "alltoall_batched") &&
+	// use_batched_dp_moe (vllm/config/parallel.py:1020-1032@3b3ffc97; 944ec109da adds mooncake_ep).
+	batchedDPMoE := (backend == "deepep_low_latency" || backend == "nixl_ep" || backend == "mooncake_ep" || backend == "alltoall_batched") &&
 		pl.EnableExpertParallel && lay.DP > 1
 	defaultBatched := defaultMaxNumBatchedTokens(c.chip)
 	if batchedDPMoE {
