@@ -100,7 +100,7 @@ func inkling2KVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 		}
 		if n.NumKVHeads%tp != 0 || tp > n.NumKVHeads {
 			return KVLayerRun{}, fmt.Errorf("layer kind %s: %d KV heads over tensor_parallel_size %d: Inkling 2 asserts tp_size <= num_kv_heads "+
-				"and whole heads per rank (attention.py:137, sconv_swa_attn.py:144@0fda86a3)", id, n.NumKVHeads, tp)
+				"and whole heads per rank (attention.py:204, sconv_swa_attn.py:144@3b3ffc97)", id, n.NumKVHeads, tp)
 		}
 		r := KVLayerRun{Count: 1, Spec: "full", NumKVHeads: n.NumKVHeads / tp, HeadSize: n.HeadDim, ElemBytes: 2, Draft: draft}
 		if n.AttentionKind == model.AttentionSWA {

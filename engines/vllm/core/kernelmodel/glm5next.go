@@ -57,7 +57,7 @@ func glm5NextLayerRuns(g *model.Graph, id string, lk model.LayerKind, n model.No
 	ring := kpool * nextPowerOfTwo((kpool+numSpec+kpool-1)/kpool)
 	if e.BlockSize%ring != 0 {
 		return nil, fmt.Errorf("layer kind %s: block_size %d is not a multiple of the kpool tail ring %d (Glm5NextTailCache, "+
-			"attention.py:174-181@0fda86a3)", id, e.BlockSize, ring)
+			"attention.py:171-178@3b3ffc97)", id, e.BlockSize, ring)
 	}
 	runs := []KVLayerRun{
 		{Count: 1, Spec: "mla", NumKVHeads: 1, HeadSize: scorer.HeadDim + scorer.HeadDim/glm5NextIndexerQuantBlock*4,

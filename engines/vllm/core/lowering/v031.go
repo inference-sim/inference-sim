@@ -158,7 +158,7 @@ func mxfp4ExpertsOnly(g *model.Graph, quantization string) (bool, error) {
 	if !routedExpertsIn(g, model.DTypeMXFP4) {
 		return false, fmt.Errorf("quantization %q quantizes the routed experts as MXFP4, and %s stores no "+
 			"routed experts in MXFP4, so vLLM cannot load it with this method "+
-			"(vllm/model_executor/layers/quantization/mxfp4.py:91-149@4ba787ec)", quantization, g.Name)
+			"(vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)", quantization, g.Name)
 	}
 	if quantization == "gpt_oss_mxfp4" && g.Global.Architecture != "GptOssForCausalLM" {
 		return false, fmt.Errorf("quantization %q is the GPT-OSS checkpoints' method, and %s is a %s: vLLM "+

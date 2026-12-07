@@ -242,7 +242,7 @@ func (l layout) served() (plan.WeightLayout, error) {
 
 // format is the dtype word of a ModelOpt algorithm and the number of weights that share one scale
 // byte where the format keeps a block scale (0 for none): MXFP8 is e4m3 with one e8m0 scale per 32
-// (MXFP8_BLOCK_SIZE, vllm/model_executor/layers/quantization/utils/mxfp8_utils.py:13@0fda86a3).
+// (MXFP8_BLOCK_SIZE, vllm/model_executor/layers/quantization/utils/mxfp8_utils.py:13@3b3ffc97).
 func (l layout) format(algo, modelDType string) (string, int, error) {
 	switch algo {
 	case "MXFP8":

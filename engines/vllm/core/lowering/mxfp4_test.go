@@ -34,7 +34,7 @@ func TestAnMXFP4MethodOnGPTOSSServesTheLinearsAtTheCheckpointsWidth(t *testing.T
 }
 
 // gpt_oss_mxfp4 is the method vLLM gives a GPT-OSS checkpoint only (override_quantization_method
-// requires model_type gpt_oss, mxfp4.py:129-146@4ba787ec), and an MXFP4 method loads only a
+// requires model_type gpt_oss, mxfp4.py:137-154@3b3ffc97), and an MXFP4 method loads only a
 // checkpoint whose routed experts are stored in MXFP4. Kimi-K3 stores MXFP4 experts and is not
 // GPT-OSS; MiniMax-M3's NVFP4 checkpoint stores no MXFP4 experts.
 func TestAnMXFP4MethodTheCheckpointCannotLoadIsRefused(t *testing.T) {

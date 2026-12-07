@@ -386,7 +386,7 @@ type KVEvents struct {
 	Topic string `yaml:"topic,omitempty"`
 }
 
-// kvEventPublishers are the publishers vLLM v0.32.0 accepts (vllm/config/kv_events.py:18@0fda86a3).
+// kvEventPublishers are the publishers vLLM accepts (vllm/config/kv_events.py:18@3b3ffc97).
 var kvEventPublishers = map[string]bool{"null": true, "zmq": true}
 
 // Speculative is the draft configuration. The method name is engine-version data,
@@ -400,7 +400,7 @@ type Speculative struct {
 	NumSpecTokens int    `yaml:"num_spec_tokens"`
 	// DraftModel names the catalog model whose graph is the drafter, where the drafter is a
 	// separate checkpoint, as an EAGLE3 head is: vLLM's speculative_config.model
-	// (vllm/config/speculative.py:396@5df63a72; https://github.com/inference-sim/blis-schemas/issues/97). Empty means the target
+	// (vllm/config/speculative.py:451@3b3ffc97; https://github.com/inference-sim/blis-schemas/issues/97). Empty means the target
 	// graph's own speculator.
 	DraftModel string `yaml:"draft_model,omitempty"`
 	// KVCacheDType is the drafter's KV cache format where it differs from the target's,

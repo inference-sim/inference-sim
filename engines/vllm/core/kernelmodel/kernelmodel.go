@@ -1540,7 +1540,7 @@ func checkMuseSparkParallel(arch string, chip *hardware.Chip, pl deployment.Para
 		return fmt.Errorf("Muse-Spark on %s (compute capability %s) requires data parallelism 1 and prefill-context "+
 			"parallelism 1 (got dp %d, pcp %d): its MoE layers take the route-major Marlin path on Hopper, which "+
 			"vLLM refuses to build with more (\"MuseSpark1x Triton/Marlin currently requires DP1 and PCP1\", "+
-			"vllm/models/muse_spark/nvidia/muse_moe_runner.py:140-146@0f6b2619). Blackwell is not affected",
+			"vllm/models/muse_spark/nvidia/muse_moe_runner.py:165-171@3b3ffc97). Blackwell is not affected",
 			chip.Name, chip.ComputeCapability, pl.DP, pl.PCP)
 	}
 	return nil

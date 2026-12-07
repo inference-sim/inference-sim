@@ -85,7 +85,7 @@ func (m *Model) StepTimesAcrossDPOfShapes(ranks [][]ReqShape) []int64 {
 
 // StepTimesAcrossDPOfStep is StepTimesAcrossDPOfShapes for a step that states whether its
 // drafters propose drafts: skipDrafts is the group's agreed skip_drafts, every rank's
-// (dp_utils.py:75-88@0fda86a3), so each rank's batch carries it (StepTimeOfStep).
+// (dp_utils.py:75-88@3b3ffc97), so each rank's batch carries it (StepTimeOfStep).
 func (m *Model) StepTimesAcrossDPOfStep(ranks [][]ReqShape, skipDrafts bool) []int64 {
 	kbs := m.lockstepBatches(ranks, skipDrafts)
 	out := make([]int64, len(ranks))

@@ -27,7 +27,7 @@ import (
 
 // kdaGateLowerBoundAssumption is the one fact the KDA prefill backend turns on that the model
 // graph does not carry: whether the checkpoint states linear_attn_config.gate_lower_bound
-// (FlashKDA needs a bounded gate, kda.py:358-374@0fda86a3). The catalog's kimi-k3 config.json
+// (FlashKDA needs a bounded gate, kda.py:359-375@3b3ffc97). The catalog's kimi-k3 config.json
 // states -5.0, and this package takes every KDA graph to be a checkpoint that does.
 const kdaGateLowerBoundAssumption = "kda_prefill_backend = flashkda: the graph does not carry the checkpoint's " +
 	"linear_attn_config.gate_lower_bound, which FlashKDA needs bounded (vllm/models/kimi_k3/nvidia/kda.py:359-375@3b3ffc97); " +
@@ -234,7 +234,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	}
 	if !attn.present {
 		// No attention layer, so no attention backend: update_block_size_for_backend returns
-		// before it chooses or aligns a block size (interface.py:763-766@5df63a72), and the
+		// before it chooses or aligns a block size (interface.py:810-813@3b3ffc97), and the
 		// block_size is the stated one or CacheConfig.DEFAULT_BLOCK_SIZE (cache.py:72,345).
 		plan.blockSize, plan.source = e.BlockSize, "stated"
 		if plan.blockSize <= 0 {
@@ -280,7 +280,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 			"common multiple of the MLA backends' smallest kernel blocks, which the install selects", block)
 	}
 	// A model that packs every layer's page into one block row sizes the row itself, from the
-	// alignment lcm(backend_block_alignment, checkpoint_alignment) (interface.py:1170-1189@0fda86a3):
+	// alignment lcm(backend_block_alignment, checkpoint_alignment) (interface.py:1190-1209@3b3ffc97):
 	// the checkpoint alignment is the prefill checkpoint's with prefix caching on, else 1.
 	var packed int64
 	if attn.packed {
@@ -326,7 +326,7 @@ func runsOf(run KVLayerRun, states map[geometry]int64) map[geometry]KVLayerRun {
 
 // modelDType is the width of the model's activations, which the conv state takes under
 // mamba_cache_dtype auto (MambaStateDtypeCalculator._mamba_state_dtype,
-// mamba_utils.py:106-118@0fda86a3), and whether they are bfloat16. The graph states the weights'
+// mamba_utils.py:101-113@3b3ffc97), and whether they are bfloat16. The graph states the weights'
 // dtype, not the model's: a weight format narrower than 16 bits is a storage width and the model
 // computes in bf16, as the kernel reads it; a 16- or 32-bit format is its own compute width.
 func modelDType(g *model.Graph) (bytes int, bf16 bool) {
@@ -356,8 +356,8 @@ func dtypeBytes(d model.DType) (int, bool) {
 //
 // The conv state is mamba_cache_dtype, the model's dtype under auto. The temporal state is
 // mamba_ssm_cache_dtype when stated. Under auto, KDA's is float32 (kda_state_dtype,
-// mamba_utils.py:133-153@5df63a72); a Mamba-2 layer's (NemotronH) and a GDN layer's (Qwen3.5) is
-// what the model's hook sets, the checkpoint's value (config.py:712-733, 853-866@5df63a72),
+// mamba_utils.py:147-164@3b3ffc97); a Mamba-2 layer's (NemotronH) and a GDN layer's (Qwen3.5) is
+// what the model's hook sets, the checkpoint's value (config.py:1411-1432, 1588-1601@3b3ffc97),
 // which the graph states as the node's state_dtype, and a graph without it is refused by name.
 func stateDTypes(n model.Node, e engineconfig.Engine, modelBytes int) (conv, ssm int, err error) {
 	stated := map[string]int{"float32": 4, "float16": 2, "bfloat16": 2}
@@ -381,7 +381,7 @@ func stateDTypes(n model.Node, e engineconfig.Engine, modelBytes int) (conv, ssm
 		case n.RecurrentKind == model.RecurrentKDA:
 			if n.StateDType != "" && n.StateDType != model.DTypeFP32 {
 				return 0, 0, fmt.Errorf("the %s node states state_dtype %s, and KDA's recurrent state is float32 under "+
-					"mamba_ssm_cache_dtype auto (vllm/model_executor/layers/mamba/mamba_utils.py:133-153@5df63a72)", n.RecurrentKind, n.StateDType)
+					"mamba_ssm_cache_dtype auto (vllm/model_executor/layers/mamba/mamba_utils.py:147-164@3b3ffc97)", n.RecurrentKind, n.StateDType)
 			}
 			return conv, 4, nil
 		case !named:
@@ -459,7 +459,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 		return cdim * width, heads * int64(headDim) * int64(n.StateSize), nil
 	case model.RecurrentKDA:
 		// num_k_heads = num_heads and head_k_dim = head_dim = state_size (kda_state_shape,
-		// mamba_utils.py:304-327@5df63a72), so the conv state spans q, k and v.
+		// mamba_utils.py:314-337@3b3ffc97), so the conv state spans q, k and v.
 		cdim, err := div("the conv state's width", 3*n.NumHeads*n.StateSize)
 		if err != nil {
 			return 0, 0, err
@@ -491,7 +491,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 }
 
 // extraGroupsForHeadShards is MambaStateShapeCalculator.extra_groups_for_head_shards
-// (mamba_utils.py:269-278@0fda86a3): the groups added so every head's group is sharded with it.
+// (mamba_utils.py:269-278@3b3ffc97): the groups added so every head's group is sharded with it.
 func extraGroupsForHeadShards(groups, tp int) int {
 	if groups%tp == 0 {
 		return 0
@@ -581,7 +581,7 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 			err = fmt.Errorf("layer kind %s: the attention node states no n_kv or d_h", id)
 		case !mla && !qsa && head > 256 && out.kernelErr == nil:
 			// Only FlashAttention 4 serves a head above 256 (FlashAttentionBackend.supports_head_size,
-			// flash_attn.py:518-528@0fda86a3), whether the install has it is not stated, and on SM90 with
+			// flash_attn.py:536-546@3b3ffc97), whether the install has it is not stated, and on SM90 with
 			// an fp8 KV cache its kernel block at head size 512 is 64, not 16 (:408-451). Up to 256 every
 			// backend's smallest kernel block is 16 and no FlashAttention version changes it.
 			out.kernelErr = fmt.Errorf("layer kind %s: an attention head size %d beside recurrent layers: only FlashAttention 4 serves "+

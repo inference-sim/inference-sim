@@ -28,7 +28,7 @@ import (
 //	             with, so this is not a claim about vLLM.
 //
 // No fixture is refused for being a hybrid model: the block size of a model with recurrent layers
-// is aligned to the recurrent page (interface.py:812-816@0fda86a3) and planMamba sizes it, including
+// is aligned to the recurrent page (interface.py:830-834@3b3ffc97) and planMamba sizes it, including
 // the head-size-256 attention layers that once were refused (nine fixtures), so Model.V032Pieces
 // names no hybrid-KV-groups piece for them.
 //

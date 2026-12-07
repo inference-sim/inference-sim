@@ -21,7 +21,7 @@ type ConnectorOptions struct {
 	// vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store/worker.py:1723@3b3ffc97).
 	LoadAsync *bool `yaml:"load_async,omitempty"`
 	// LookupAsync looks a prefix up without blocking the scheduler (MooncakeStoreConnector,
-	// default false: .../mooncake/store/scheduler.py:147@5df63a72).
+	// default false: .../mooncake_store/scheduler.py:128@3b3ffc97).
 	LookupAsync *bool `yaml:"lookup_async,omitempty"`
 	// EnableOffload writes KV to the store as well as reading it (Mooncake's store config,
 	// default false: vllm/distributed/mooncake_store.py:37,81@3b3ffc97).
@@ -30,10 +30,10 @@ type ConnectorOptions struct {
 	// (MooncakeStoreConnector's layout check, .../mooncake/store/worker.py:1553@5df63a72).
 	EnableCrossLayersBlocks *bool `yaml:"enable_cross_layers_blocks,omitempty"`
 	// LazyOffload defers a CPU write until a block is evicted (SimpleCPUOffloadConnector,
-	// default false: .../simple_cpu_offload_connector.py:104@5df63a72).
+	// default false: .../simple_cpu_offload_connector.py:134@3b3ffc97).
 	LazyOffload *bool `yaml:"lazy_offload,omitempty"`
 	// BlocksPerChunk groups GPU blocks into one offload chunk (OffloadingConnector,
-	// .../offloading/config.py:99-112@5df63a72). Zero means unset; a stated one is positive.
+	// .../offloading/config.py:108-121@3b3ffc97). Zero means unset; a stated one is positive.
 	BlocksPerChunk int `yaml:"blocks_per_chunk,omitempty"`
 	// KVLoadFailurePolicy is what a failed KV load does: "recompute" the failed blocks, or
 	// "fail" the request, the default (vllm/config/kv_transfer.py:117@3b3ffc97).

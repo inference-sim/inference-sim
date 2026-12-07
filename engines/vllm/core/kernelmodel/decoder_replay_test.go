@@ -203,7 +203,7 @@ func TestAPoolThatCannotReplayDisclosesWhy(t *testing.T) {
 }
 
 // A data-parallel pool prices the decoder replay: it resolves on at dp > 1 (vLLM v0.34.0 runs the
-// replay on every rank if any does, model_state.py:539-542@0fda86a3), and the DP step pricer trims
+// replay on every rank if any does, model_state.py:539-542@3b3ffc97), and the DP step pricer trims
 // each rank's tail so a loaded prefill rank is priced below the same rank with the replay off
 // (#2681). The two assertions kill each half of the fix: the first fails if the dp > 1 off-case is
 // restored, the second if StepTimesAcrossDPOfStep stops applying m.replay.tail.

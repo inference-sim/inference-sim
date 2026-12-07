@@ -51,7 +51,7 @@ import (
 // layer 20 wholly on the kept rows), the launch overhead of the replay graph against eager, a
 // request that asks for prompt logprobs (it keeps every row), and the cross-rank agreement of the
 // data-parallel replay batch (every rank trims its own tail, rather than the all-reduced batch
-// sized to the largest rank, model_state.py:614-631@0fda86a3). Under DP vLLM runs the replay on
+// sized to the largest rank, model_state.py:614-631@3b3ffc97). Under DP vLLM runs the replay on
 // every rank if any does, so a data-parallel pool prices it too (StepTimesAcrossDPOfStep).
 
 const (
