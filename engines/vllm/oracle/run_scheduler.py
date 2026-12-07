@@ -233,10 +233,11 @@ groups_outcome: dict = {}
 
 
 def group_spec(g):
-    """The one layout every layer of a group shares (a KVCacheGroup holds a spec per layer,
-    vllm/v1/kv_cache_interface.py:796-806@3b3ffc97; tests/v1/core/utils.py uniform_spec)."""
-    (spec,) = set(g.kv_cache_specs.values())
-    return spec
+    """The layout that stands for a group: the one every layer shares, or, for a group whose layers
+    share a manager and block size but not one spec (DeepSeek V4 with the hybrid manager
+    disabled), its first layer's, as the scheduler's projection takes one layer's spec for a
+    group (KVCacheGroup, vllm/v1/kv_cache_interface.py:796-858@3b3ffc97)."""
+    return next(iter(g.kv_cache_specs.values()))
 
 
 def group_record(g) -> dict:
