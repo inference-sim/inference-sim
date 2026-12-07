@@ -105,6 +105,12 @@ type offloadConfig struct {
 	// tier-poll thread, 1 ms unstated; zero or negative runs no thread (tiering/manager.py:70-75,
 	// 536-538@3b3ffc97). Only a tier that asks for polling (p2p) reads it.
 	TierPollIntervalS *float64 `yaml:"tier_poll_interval_s,omitempty"`
+	// FSBackend and FSBackendModulePath are FSOffloadingSpec's fs_backend (gds unstated) and
+	// fs_backend_module_path, which vLLM imports a backend from when fs_backend is not registered
+	// (FSWorkerFactory.get_worker_cls, vllm/v1/kv_offload/fs/factory.py:63-87@3b3ffc97). They are
+	// read so that an out-of-tree backend is refused (refuseNotVisible); the spec is not modelled.
+	FSBackend           string `yaml:"fs_backend,omitempty"`
+	FSBackendModulePath string `yaml:"fs_backend_module_path,omitempty"`
 
 	// env is the engine's environment (the engine block's env:), which the p2p tier reads its
 	// VLLM_P2P_* limits and the hash seed from. It is not a key of the block.
@@ -114,7 +120,8 @@ type offloadConfig struct {
 // offloadKeys are the block's code-choosing keys.
 func (c *offloadConfig) offloadKeys() offloadKeys {
 	return offloadKeys{spec: c.Spec, specModulePath: c.SpecModulePath, policy: c.EvictionPolicy,
-		policyModulePath: c.CachePolicyModulePath, tiers: c.SecondaryTiers, backpressure: c.Backpressure}
+		policyModulePath: c.CachePolicyModulePath, tiers: c.SecondaryTiers, backpressure: c.Backpressure,
+		fsBackend: c.FSBackend, fsBackendModulePath: c.FSBackendModulePath}
 }
 
 // offload is an engine's KV offload side: its connector, the jobs in flight as transfers, and
@@ -179,6 +186,13 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 	if c.BytesPerBlock <= 0 {
 		return nil, fmt.Errorf("vllm: kv_offload.bytes_per_block must be stated: one worker's KV bytes a GPU block, " +
 			"which sizes the CPU tier in chunks (offloading/config.py:160-181@3b3ffc97); the caller's memory model states it")
+	}
+	if c.Spec == "FSOffloadingSpec" {
+		// Registered in-tree since 0fda86a3 (vllm/v1/kv_offload/factory.py:70@3b3ffc97): a file-system
+		// tier behind the CPU tier, which the engine does not build.
+		return nil, fmt.Errorf("vllm: kv_offload spec_name \"FSOffloadingSpec\" is not modelled: vLLM 3b3ffc97 "+
+			"registers it (vllm/v1/kv_offload/factory.py:70@3b3ffc97), and the engine builds CPUOffloadingSpec and "+
+			"TieringOffloadingSpec (%s)", issueSim+"2889")
 	}
 	if c.Spec == "TieringOffloadingSpec" {
 		// Each secondary tier type vLLM 3b3ffc97 registers is built if modelledTiers holds it and

@@ -101,12 +101,16 @@ type childExtra struct {
 	SecondaryTiers        []map[string]any `yaml:"secondary_tiers,omitempty"`
 	Backpressure          map[string]any   `yaml:"backpressure,omitempty"`
 	TierPollIntervalS     *float64         `yaml:"tier_poll_interval_s,omitempty"`
+	// FSBackend and FSBackendModulePath are FSOffloadingSpec's, as offloadConfig's.
+	FSBackend           string `yaml:"fs_backend,omitempty"`
+	FSBackendModulePath string `yaml:"fs_backend_module_path,omitempty"`
 }
 
 // offloadKeys are the child's code-choosing keys.
 func (x *childExtra) offloadKeys() offloadKeys {
 	return offloadKeys{spec: x.SpecName, specModulePath: x.SpecModulePath, policy: x.EvictionPolicy,
-		policyModulePath: x.CachePolicyModulePath, tiers: x.SecondaryTiers, backpressure: x.Backpressure}
+		policyModulePath: x.CachePolicyModulePath, tiers: x.SecondaryTiers, backpressure: x.Backpressure,
+		fsBackend: x.FSBackend, fsBackendModulePath: x.FSBackendModulePath}
 }
 
 // installer hands the scheduler the connector an engine's block built (Scheduler.SetConnector), or
@@ -212,7 +216,8 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 		{"offload_prompt_only", off.OffloadPromptOnly != nil}, {"spec", off.Spec != ""},
 		{"spec_module_path", off.SpecModulePath != ""}, {"cache_policy_module_path", off.CachePolicyModulePath != ""},
 		{"secondary_tiers", off.SecondaryTiers != nil}, {"backpressure", off.Backpressure != nil},
-		{"tier_poll_interval_s", off.TierPollIntervalS != nil}} {
+		{"tier_poll_interval_s", off.TierPollIntervalS != nil}, {"fs_backend", off.FSBackend != ""},
+		{"fs_backend_module_path", off.FSBackendModulePath != ""}} {
 		if d.stated {
 			return nil, fmt.Errorf("vllm: kv_offload.%s beside a MultiConnector: the offloading child's own "+
 				"kv_connector_extra_config states it as vLLM does; state it there once", d.key)
@@ -228,6 +233,7 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 	merged.SpecModulePath, merged.CachePolicyModulePath = x.SpecModulePath, x.CachePolicyModulePath
 	merged.SecondaryTiers, merged.Backpressure = x.SecondaryTiers, x.Backpressure
 	merged.TierPollIntervalS = x.TierPollIntervalS
+	merged.FSBackend, merged.FSBackendModulePath = x.FSBackend, x.FSBackendModulePath
 	return &merged, nil
 }
 
