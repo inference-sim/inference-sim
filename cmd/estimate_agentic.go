@@ -474,11 +474,7 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 // estimateAgentic answers an agentic replay by the reduced form and writes the Result, or returns
 // why the reduced form does not answer it.
 func (s *replaySession) estimateAgentic(d deployFacts) string {
-	if s.agx.spec != nil && s.agx.spec.Load != nil {
-		// aiperf's constant-load scenario recycles sessions to hold the load, which the session model does not follow: on the
-		// catalog's agentx-constant-load-uncapped preset its time to first token was 711 s against replay's 0.47 s.
-		return "an agentic replay under constant load (sessions recycled to hold it), which the session model does not follow"
-	}
+	constantLoad := s.agx.spec != nil && s.agx.spec.Load != nil
 	// A disaggregated pair holds the prompts' prefix cache on its prefill node, and its service law is the pair form's.
 	node := 0
 	if d.isPair() {
@@ -624,9 +620,16 @@ func (s *replaySession) estimateAgentic(d deployFacts) string {
 			math.Abs(math.Log(hist[n-1]/hist[n-2])) > math.Log(1.5) {
 			bracketing = true
 		}
-		if bracketing && fast.ttft != nil && slow.ttft != nil {
+		switch {
+		case bracketing && fast.ttft != nil && slow.ttft != nil:
 			ttftOf, tpot = fast.mean(slow)
-		} else {
+		case constantLoad:
+			// aiperf's constant load recycles a session as soon as one ends, so a faster law sends more requests and the
+			// load they bring slows it: the stream answers the law with a gain above one, and the plain iteration swings
+			// (310, 1,856, 8 measured requests on the catalog's constant-load preset). Each pass is priced on the geometric
+			// mean of the law and the one its stream implies (a relaxed iteration), which settles a gain below three.
+			ttftOf, tpot = cur.mean(agxLaw{next, a.res.TPOTMean})
+		default:
 			ttftOf, tpot = next, a.res.TPOTMean
 		}
 		logrus.Infof("estimate: agentic pass %d: %d measured, hit share %.4f, TPOT %.2f ms", iter, measured, lawOf.hit, 1000*a.res.TPOTMean)
