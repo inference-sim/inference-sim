@@ -723,3 +723,23 @@ func TestSGLangEagle3UnknownDrafterIsRefusedByName(t *testing.T) {
 		t.Errorf("the refusal does not name the missing drafter: %s", lastLines(stderr, 3))
 	}
 }
+
+// A model whose vocabulary is smaller than the synthetic id range (Mixtral: 32000 ids) runs under SGLang:
+// the workload's prompt ids are folded into the model's vocabulary, so SGLang's scheduler is never handed an
+// id its embedding table has no row for. Before, every request was refused with "a prompt token outside the
+// vocabulary". The replay of the run's trace draws the same ids, so the two Results agree (INV-13).
+func TestSGLangRunsAModelWithASmallVocabulary(t *testing.T) {
+	const name = "mixtral-8x7b-h200-sglang-tp2.yaml"
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name,
+		"--rate", "4", "--num-requests", "4", "--seed", "1")
+	if err != nil {
+		t.Fatalf("a Mixtral SGLang scenario must run: %v\n%s", err, lastLines(stderr, 5))
+	}
+	if !completedIs(stdout, 4) {
+		t.Errorf("want 4 completed requests; stdout:\n%s", stdout)
+	}
+}

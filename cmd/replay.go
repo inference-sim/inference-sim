@@ -397,6 +397,7 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	// Drain-gated phases (#1926, blis-substrate#156): the first phase is sent now, each later
 	// one when the one before it drains. allRequests is every request the trace holds, for the
 	// run controls and the re-export; requests is what is sent first.
+	workload.FoldAllToVocabulary(requests, kernelDeploymentVocab)
 	allRequests := requests
 	var phaseGate *workload.PhaseGate
 	if len(traceData.Header.Phases) > 0 {
@@ -584,6 +585,7 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	s := &replaySession{}
 	thinkUsByReqID := make(map[string]int64)
 	captureFollowUps := func(followUps []*sim.Request, clock int64) {
+		workload.FoldAllToVocabulary(followUps, kernelDeploymentVocab)
 		for _, fu := range followUps {
 			s.followUps = append(s.followUps, fu)
 			// Only round>0 follow-ups carry a meaningful think (arrival − completion).
@@ -608,7 +610,11 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	var unservedHook func(*sim.Request, int64) []*sim.Request
 	switch {
 	case agx != nil:
-		onRequestDone = agx.driver.OnComplete
+		onRequestDone = func(req *sim.Request, clock int64) []*sim.Request {
+			followUps := agx.driver.OnComplete(req, clock)
+			workload.FoldAllToVocabulary(followUps, kernelDeploymentVocab)
+			return followUps
+		}
 	case poolDriver != nil:
 		onRequestDone = func(req *sim.Request, clock int64) []*sim.Request {
 			followUps := poolDriver.OnComplete(req, clock)

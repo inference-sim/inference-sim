@@ -81,6 +81,7 @@ var (
 	kernelScenarioDir         string                 // CLI --scenarios: directory of scenario files (required)
 	kernelDeploymentExperts   int                    // routed expert count from the model graph; 0 for a dense model
 	kernelDeploymentTopK      int                    // routed experts per token from the model graph; 0 for a dense model
+	kernelDeploymentVocab     int                    // vocab_size from the model graph: synthetic prompt ids are folded into it (workload.FoldToVocabulary)
 	kernelOpened              *engineModel           // the kernel adoptKernelDeployment opened; nil until it runs
 	scenarioEngine            engineRef              // the engine the scenario selects (selectEngine); set by adoptKernelDeployment
 	kernelPDOpened            *kernelPools           // the per-role kernels openKernelPools opened; nil for a colocated run
@@ -334,6 +335,7 @@ func adoptKernelDeployment(cmd *cobra.Command) {
 	// numbers instead of waiving it.
 	kernelDeploymentExperts = dep.Experts
 	kernelDeploymentTopK = dep.ExpertsPerTok
+	kernelDeploymentVocab = dep.VocabSize
 	// The engine the kernel priced, so the simulated scheduler admits against the same caps,
 	// pages and pool (the build site, adoptFirstPoolEngine).
 	adoptFirstPoolEngine(m, settings)
@@ -890,6 +892,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 			logrus.Fatalf("Failed to build the phased workload: %v", gErr)
 		}
 		var initial []*sim.Request
+		workload.FoldAllToVocabulary(phased, kernelDeploymentVocab)
 		phaseGate, initial, gErr = workload.NewPhaseGate(spec.TracePhases(), phased)
 		if gErr != nil {
 			logrus.Fatalf("Failed to build the phased workload: %v", gErr)
@@ -904,7 +907,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 		if gErr != nil {
 			logrus.Fatalf("Failed to build the workload: %v", gErr)
 		}
-		requestSource = lazy
+		requestSource = vocabStream{lazy, kernelDeploymentVocab}
 	}
 	recordWorkloadInputs(cmd, spec, maxRequests, presetUsed)
 	wl := &workload.GeneratedWorkload{Sessions: sessions, FollowUpBudget: followUpBudget}
@@ -1159,6 +1162,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 		// Always install callback to accumulate follow-ups (for saturation analysis + optional trace export)
 		onRequestDone = func(req *sim.Request, clock int64) []*sim.Request {
 			followUps := sessionMgr.OnComplete(req, clock)
+			workload.FoldAllToVocabulary(followUps, kernelDeploymentVocab)
 			followUpRequests = append(followUpRequests, followUps...)
 			noteThink(followUps, clock)
 			return followUps
@@ -1170,6 +1174,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 		// misread as a successful round.
 		unservedHook = func(req *sim.Request, clock int64) []*sim.Request {
 			followUps := sessionMgr.OnUnserved(req, clock)
+			workload.FoldAllToVocabulary(followUps, kernelDeploymentVocab)
 			followUpRequests = append(followUpRequests, followUps...)
 			noteThink(followUps, clock)
 			return followUps
@@ -1744,6 +1749,22 @@ func allSessionsAccumulate(wl *workload.GeneratedWorkload) bool {
 type requestStream interface {
 	cluster.RequestSource
 	Err() error
+}
+
+// vocabStream folds each request's synthetic token ids into the model's vocabulary as it is drawn
+// (workload.FoldToVocabulary): the ids of a model whose vocabulary is smaller than the generator's range.
+type vocabStream struct {
+	requestStream
+	vocab int
+}
+
+// Next is the source's next request, its ids inside the vocabulary.
+func (s vocabStream) Next() (*sim.Request, bool) {
+	r, ok := s.requestStream.Next()
+	if ok {
+		workload.FoldToVocabulary(r, s.vocab)
+	}
+	return r, ok
 }
 
 // phasedSource is the first requests of a phased workload; the drain gate sends the rest.

@@ -633,6 +633,14 @@ func (m *Model) WorldSize() int { return m.id.rankGPUs }
 // UsesMLA is model_config.use_mla (vllmUsesMLA).
 func (m *Model) UsesMLA() bool { return vllmUsesMLA(m.graph) }
 
+// vocabSize is the graph's vocab_size, zero for a model opened without a graph.
+func (m *Model) vocabSize() int {
+	if m.graph == nil {
+		return 0
+	}
+	return m.graph.Global.VocabSize
+}
+
 // vllmUsesMLA is model_config.use_mla for graph g: some attention layer stores a latent KV
 // (multi-head latent attention, dense or sparse), and vLLM's model type list counts the model
 // as MLA. vLLM reads use_mla from that list, not from the layers (ModelConfig.use_mla,
@@ -1198,6 +1206,7 @@ func (m *Model) Deployment() Deployment {
 		MoE:            m.id.experts > 0,
 		Experts:        m.id.experts,
 		ExpertsPerTok:  m.id.expertsPerTok,
+		VocabSize:      m.vocabSize(),
 		Quantization:   e.Quantization,
 		CacheDType:     e.CacheDType,
 		// The chip's total memory, which is what vLLM resolves its batch defaults from.
@@ -1232,8 +1241,11 @@ type Deployment struct {
 	// model rather than waived for this backend.
 	Experts       int
 	ExpertsPerTok int
-	Quantization  string
-	CacheDType    string
+	// VocabSize is the graph's vocab_size, a checkpoint fact: the ids a prompt may carry. Zero when the
+	// graph states none.
+	VocabSize    int
+	Quantization string
+	CacheDType   string
 	// PrefixCachingDisabled is the engine's --no-enable-prefix-caching, already resolved
 	// from the scenario's tri-state against vLLM's default of ON.
 	PrefixCachingDisabled bool
