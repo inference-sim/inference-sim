@@ -107,6 +107,7 @@ inference-sim:
   "cmd: TestOneCostOwner_EstimateResolvesRunsPlanAndPricesItsSteps": ["test (workload & cmd,*"]
   "cmd: TestEngineAgreement": ["test (workload & cmd,*"]
   "cmd: TestMethodCoverage_EveryPriceRestsOnACoefficientWithAMethod": ["test (workload & cmd,*"]
+  "kernelmodel: TestPricedEqualsLaunched_EachStepPricesTheWorkVLLMBuildsForIt": ["test (kernelmodel shard*"]
 accuracy-dashboard:
   "orchestrator/test_build_summary.py": [orchestrator]
   ".github/workflows/api-nightly.yml job publish": [publish]
