@@ -170,3 +170,70 @@ func ergoExpertScale(g *model.Graph) int {
 	})
 	return n
 }
+
+// ergoTerms states the terms of the Ergo recipe the cost model does not price, as notes the Result
+// carries, and refuses enable_batch_sharded_sampling where vLLM does. It reads the deployment only.
+//
+//   - enable_batch_sharded_sampling (vllm/config/parallel.py:310, v1/worker/gpu/sample/batch_shard.py:63
+//     @3b3ffc97): with it each TP rank computes its vocabulary shard of every logits row
+//     (compute_logits_local, models/ergo/nvidia/model.py:221-223) and the ranks exchange rows so each
+//     samples and verifies only the requests it owns, instead of all-gathering every row's full
+//     vocabulary. The cost model prices the all-gather path (logitsGather); the exchange moves about
+//     1/TP of its bytes and each rank samples 1/TP of the rows, so the sampling term is over-stated.
+//     vLLM refuses it at TP 1 or with max_num_seqs below TP (config/vllm.py:3602-3620).
+//   - Ergo's strict-thinking logits processor, which vLLM adds for every Ergo model
+//     (model_executor/models/config.py:997-1010) and which runs GPU ops on the logits every step
+//     (models/ergo/strict_thinking.py:105-186): unpriced. Open vLLM PR #72412 measures it at about 26
+//     launches and 70 us of GPU time a step outside the CUDA graph on 8 x B300.
+//   - The FP32 logits of Ergo's head (head_dtype float32, models/ergo/configs.py:63): the head GEMM's
+//     weights stay BF16 (torch.mm out_dtype=fp32, logits_processor.py:145-185), and the logits gather is
+//     priced at BF16 width, half the bytes vLLM moves.
+//   - A DSpark or DFlash drafter's sliding-window layers run on DFlashSlidingWindowManager
+//     (attention.py:733-745, v1/core/single_type_kv_cache_manager.py:1346-1550): only the tail of
+//     window + K x in-flight steps is backed. The engine manages them as SlidingWindowManager, which
+//     backs a whole prefill chunk until the step frees it: the same blocks for a context within the
+//     window, more transiently above it (inference-sim/inference-sim#2646).
+func ergoTerms(g *model.Graph, draft *model.Graph, pl deploymentParallel, maxNumSeqs int, eng vllmsettings.Settings,
+	note func(name, value, reason string)) error {
+	if eng.BatchShardedSampling {
+		switch {
+		case pl.TP <= 1:
+			return fmt.Errorf("enable_batch_sharded_sampling: vLLM refuses it: tensor_parallel_size is 1, so there is " +
+				"nothing to shard (vllm/config/vllm.py:3611-3612@3b3ffc97)")
+		case maxNumSeqs > 0 && maxNumSeqs < pl.TP:
+			return fmt.Errorf("enable_batch_sharded_sampling: vLLM refuses it: max_num_seqs (%d) is below "+
+				"tensor_parallel_size (%d) (vllm/config/vllm.py:3613-3619@3b3ffc97)", maxNumSeqs, pl.TP)
+		}
+		note("batch_sharded_sampling", "priced as the logits all-gather",
+			"each TP rank samples only the requests it owns and the ranks exchange about 1/TP of the logits the "+
+				"all-gather moves (v1/worker/gpu/sample/batch_shard.py:63@3b3ffc97); the plan prices the all-gather "+
+				"path and every rank sampling every row")
+	}
+	if strings.TrimSpace(g.Global.Architecture) == ergoArchitecture {
+		note("ergo_strict_thinking", "unpriced",
+			"vLLM adds Ergo's strict-thinking logits processor to every Ergo model (model_executor/models/config.py:"+
+				"997-1010@3b3ffc97) and it runs GPU ops on the logits each step (models/ergo/strict_thinking.py:105-186), "+
+				"about 26 launches and 70 us a step on 8 x B300 (open vLLM PR #72412); the plan prices none of it")
+		note("ergo_fp32_logits", "logits priced at bf16",
+			"Ergo's head produces FP32 logits (head_dtype, models/ergo/configs.py:63@3b3ffc97); the logits gather is "+
+				"priced at BF16 width")
+	}
+	if draft != nil {
+		for _, lk := range draft.LayerKinds {
+			for _, n := range lk.Nodes {
+				if n.Op == model.OpAttention && n.AttentionKind == model.AttentionSWA {
+					note("draft_sliding_window_manager", "SlidingWindowManager",
+						"vLLM manages a DSpark or DFlash drafter's sliding-window layers with DFlashSlidingWindowManager, "+
+							"which backs only the window plus K x in-flight drafts below the last target token "+
+							"(v1/core/single_type_kv_cache_manager.py:1346@3b3ffc97); the engine runs SlidingWindowManager, "+
+							"equal within the window and more blocks held transiently above it (inference-sim/inference-sim#2646)")
+					return nil
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// deploymentParallel is the parallel widths ergoTerms reads.
+type deploymentParallel struct{ TP int }

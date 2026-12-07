@@ -177,3 +177,27 @@ func TestSkippedSlidingWindowLayersKeepTheModelDType(t *testing.T) {
 		}
 	}
 }
+
+// enable_batch_sharded_sampling is refused where vLLM refuses it and noted as priced on the
+// all-gather path elsewhere; every Ergo plan notes the strict-thinking processor it does not price.
+func TestErgoTermsAreStated(t *testing.T) {
+	at := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
+	l := lowered(t, at, vllmsettings.Settings{BatchShardedSampling: true, MaxNumSeqs: 64})
+	for _, n := range []string{"batch_sharded_sampling", "ergo_strict_thinking", "ergo_fp32_logits"} {
+		if _, ok := noted(l, n); !ok {
+			t.Errorf("no %s note", n)
+		}
+	}
+	if _, err := tryLower(t, at, vllmsettings.Settings{BatchShardedSampling: true, MaxNumSeqs: 2}); err == nil ||
+		!strings.Contains(err.Error(), "vllm.py:3613") {
+		t.Errorf("max_num_seqs below TP: %v", err)
+	}
+	one := where{"ergo", "gb200-nvl72", "tp: 1, pp: 1, dp: 8, enable_expert_parallel: true"}
+	if _, err := tryLower(t, one, vllmsettings.Settings{BatchShardedSampling: true}); err == nil ||
+		!strings.Contains(err.Error(), "vllm.py:3611") {
+		t.Errorf("tp 1: %v", err)
+	}
+	if _, ok := noted(lowered(t, dense, vllmsettings.Settings{}), "ergo_strict_thinking"); ok {
+		t.Error("a model that is not Ergo noted Ergo's processor")
+	}
+}
