@@ -107,27 +107,63 @@ func clipSSMStateBlocks(blocks []int, numSpecBlocks int) []int {
 	return blocks[len(blocks)-1:]
 }
 
-// CheckWorker refuses what vLLM's NIXL worker refuses at start-up for the parallel layout
-// (NixlBaseConnectorWorker.__init__, nixl/base_worker.py:868-890@4ba787ec): with
-// pipeline_parallel_size > 1, the pull worker refuses a hybrid KV cache layout that needs the
-// hybrid memory allocator (_is_hma_required, :659-665: some layer is not full attention and
-// disable_hybrid_kv_cache_manager is off; _supports_pp_hma is False for the pull worker, :138,
-// :872-876) and any decoder (kv_consumer, :886-890). The scheduler side never sees PP, so these
-// are the only parallel refusals.
-func CheckWorker(pp int, hmaRequired, kvConsumer bool) error {
-	if pp <= 1 {
+// WorkerLayout is what NixlBaseConnectorWorker.__init__ reads to refuse a pipeline-parallel layout
+// (vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:628-657, 834-875@3b3ffc97).
+type WorkerLayout struct {
+	// PP is pipeline_parallel_size.
+	PP int
+	// HMARequired is _is_hma_required: some transfer group's manager is not the FullAttentionManager
+	// and disable_hybrid_kv_cache_manager is off (:633-639).
+	HMARequired bool
+	// MLA is model_config.use_mla; CSALinear is _is_csa_linear, a group under the
+	// CircularBufferManager (:654-657).
+	MLA, CSALinear bool
+	// Mamba is _has_mamba, some layer a MambaSpec; MambaOnlyStage is a stage whose layers are all
+	// MambaSpec (:650-652, 860-866).
+	Mamba, MambaOnlyStage bool
+	// Push is the NixlPushConnector worker (_supports_pp_hma True, push_worker.py:89@3b3ffc97; the
+	// pull worker's is False, base_worker.py:213).
+	Push bool
+	// KVConsumer is kv_role kv_consumer.
+	KVConsumer bool
+}
+
+// CheckPipelineParallel refuses what vLLM's NIXL worker refuses at start-up for pipeline_parallel_size
+// > 1 (NixlBaseConnectorWorker.__init__, base_worker.py:837-875@3b3ffc97): the pull worker takes a
+// hybrid (HMA) layout unless it has MLA or CSA-linear caches (ea0e80845d #65336), and never a
+// Mamba hybrid; a push stage of Mamba layers alone has no kernel blocks; a push decoder
+// (kv_consumer) is refused, a pull decoder is not. The scheduler side never sees PP, so these are
+// the only parallel refusals.
+func CheckPipelineParallel(l WorkerLayout) error {
+	if l.PP <= 1 {
 		return nil
 	}
-	if hmaRequired {
-		return fmt.Errorf("nixl: NixlConnector (pull) does not support pipeline_parallel_size %d with a hybrid "+
-			"KV cache layout (HMA); vLLM's worker refuses it (vllm/distributed/kv_transfer/kv_connector/v1/nixl/"+
-			"base_worker.py:871-876@4ba787ec)", pp)
+	const at = "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py"
+	if l.HMARequired && !l.Push && (l.MLA || l.CSALinear) {
+		return fmt.Errorf("nixl: NixlConnector (pull) supports pipeline_parallel_size %d with a hybrid KV cache layout "+
+			"(HMA) only for attention KV without MLA or CSA-linear caches; vLLM's worker refuses it (%s:839-848@3b3ffc97)",
+			l.PP, at)
 	}
-	if kvConsumer {
-		return fmt.Errorf("nixl: a NIXL decoder (kv_consumer) does not support pipeline_parallel_size %d; vLLM's "+
-			"worker refuses it (vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:886-890@4ba787ec)", pp)
+	if l.Mamba && !l.Push {
+		return fmt.Errorf("nixl: NixlConnector (pull) does not support pipeline_parallel_size %d with a Mamba/SSM hybrid "+
+			"KV cache layout; vLLM's worker refuses it (%s:849-854@3b3ffc97)", l.PP, at)
+	}
+	if l.Mamba && l.MambaOnlyStage {
+		return fmt.Errorf("nixl: NixlPushConnector requires every pipeline stage of a Mamba/SSM hybrid to hold an "+
+			"attention layer (%s:857-864@3b3ffc97)", at)
+	}
+	if l.Push && l.KVConsumer {
+		return fmt.Errorf("nixl: a NixlPushConnector decoder (kv_consumer) does not support pipeline_parallel_size %d; "+
+			"vLLM's worker refuses it (%s:865-873@3b3ffc97)", l.PP, at)
 	}
 	return nil
+}
+
+// CheckWorker is CheckPipelineParallel for the pull worker of a layout with no MLA, CSA-linear or
+// Mamba caches, which the pin accepts under PP whether it needs HMA or decodes (ea0e80845d #65336).
+// A caller that may hold those caches states them through CheckPipelineParallel.
+func CheckWorker(pp int, hmaRequired, kvConsumer bool) error {
+	return CheckPipelineParallel(WorkerLayout{PP: pp, HMARequired: hmaRequired, KVConsumer: kvConsumer})
 }
 
 // Scheduler is NixlPullConnectorScheduler for one engine.
