@@ -354,7 +354,7 @@ func (e *Engine) Complete(id engine.BatchID, o engine.Outcome, end engine.Time) 
 	}
 	f := e.inFlight[0]
 	if e.pd != nil {
-		return e.completePD(f)
+		return e.completePD(f, o.Accepted)
 	}
 	c, err := e.sc.Complete(f.l, o.Accepted)
 	if err != nil {

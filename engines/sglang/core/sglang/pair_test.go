@@ -85,6 +85,10 @@ type pair struct {
 	landed    map[engine.TransferID]int64
 	onFinish  func(n *node, f engine.Finished)
 	stepLimit int
+	// accept is the drafts every verify pass accepts per request (Outcome.Accepted); passes counts the
+	// passes each request ran in, by node.
+	accept int
+	passes map[string]int
 }
 
 type msgLog struct {
@@ -227,11 +231,21 @@ func (p *pair) kick(n *node) {
 				n.firstRun[r.ID] = p.now
 			}
 		}
+		if p.passes == nil {
+			p.passes = map[string]int{}
+		}
+		acc := map[string]int{}
+		for _, r := range b.Reqs {
+			p.passes[n.addr+" "+r.ID]++
+			if p.accept > 0 {
+				acc[r.ID] = p.accept
+			}
+		}
 		id, dur := b.ID, n.e.StepTime(b)
 		end := max(p.now+dur, n.lastEnd)
 		n.lastEnd = end
 		p.at(end, kComplete, func() {
-			res, err := n.e.Complete(id, engine.Outcome{}, p.now)
+			res, err := n.e.Complete(id, engine.Outcome{Accepted: acc}, p.now)
 			if err != nil {
 				p.t.Fatalf("%s Complete at %d: %v", n.addr, p.now, err)
 			}

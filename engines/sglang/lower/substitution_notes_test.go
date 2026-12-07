@@ -59,3 +59,26 @@ func TestAMooncakePDPoolNamesTheTransferEngineSubstitution(t *testing.T) {
 		t.Error("a colocated pool names the Mooncake substitution")
 	}
 }
+
+// A speculating P/D node names how its drafter's KV is priced in the transfer; a colocated speculating
+// pool, or a P/D node that does not speculate, does not.
+func TestASpeculatingPDPoolNamesTheDraftKVSubstitution(t *testing.T) {
+	alg := "EAGLE"
+	has := func(set func(a *config.ServerArgs)) bool {
+		for _, n := range lowerWith(t, set).Notes {
+			if n.Name == "pd_draft_kv" && strings.Contains(n.Reason, "pd-draft-kv") {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(func(a *config.ServerArgs) { a.DisaggregationMode, a.SpeculativeAlgorithm = "prefill", &alg }) {
+		t.Error("a speculating prefill pool names no draft-KV substitution")
+	}
+	if has(func(a *config.ServerArgs) { a.SpeculativeAlgorithm = &alg }) {
+		t.Error("a colocated speculating pool names the P/D draft-KV substitution")
+	}
+	if has(func(a *config.ServerArgs) { a.DisaggregationMode = "decode" }) {
+		t.Error("a P/D pool without speculation names the draft-KV substitution")
+	}
+}
