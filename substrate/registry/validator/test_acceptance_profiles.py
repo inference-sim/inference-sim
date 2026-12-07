@@ -78,13 +78,23 @@ def test_the_committed_set_is_what_the_emitter_generates():
         f"renders from the vendored curves; re-run it.\n{r.stderr}")
 
 
-def test_every_profile_cites_the_pinned_file_by_commit_and_hash():
+def pinned_file(p):
+    """The pinned file a profile cites, and its pinned SHA-256: a file at the pin, or a pinned
+    addition at its own commit (curves.json "additions")."""
     lock = json.loads(emit.LOCK.read_text())
+    name = f"{stem_of(p)}.yaml"
+    for a in lock.get("additions", []):
+        if a["name"] == name and a["commit"] in p["provenance"]["source"]:
+            return emit.addition_dir(a) / name, a["sha256"]
+    assert lock["commit"] in p["provenance"]["source"], name
+    return GOLDEN / name, lock["files"][name]
+
+
+def test_every_profile_cites_the_pinned_file_by_commit_and_hash():
     for p in SET["profiles"]:
-        assert lock["commit"] in p["provenance"]["source"]
-        body = (GOLDEN / f"{stem_of(p)}.yaml").read_bytes()
-        assert p["provenance"]["sha256"] == hashlib.sha256(body).hexdigest() \
-            == lock["files"][f"{stem_of(p)}.yaml"], stem_of(p)
+        path, want = pinned_file(p)
+        assert p["provenance"]["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest() \
+            == want, stem_of(p)
 
 
 def test_no_inferencex_file_is_committed():
@@ -113,7 +123,7 @@ def test_the_emitter_refuses_files_that_are_not_the_pinned_ones(tmp_path, change
 def test_every_profile_is_the_value_its_source_file_states():
     """A second path: read each cited file directly and compare cell by cell."""
     for p in SET["profiles"]:
-        doc = yaml.safe_load((GOLDEN / f"{stem_of(p)}.yaml").read_text())
+        doc = yaml.safe_load(pinned_file(p)[0].read_text())
         [modes] = [v for k, v in doc.items() if k not in ("source_run", "collection")]
         stated = modes[f"thinking_{p['thinking']}"][p["num_spec_tokens"]]
         assert p["acceptance_length"] == stated, (stem_of(p), p["thinking"], p["num_spec_tokens"])
@@ -121,8 +131,9 @@ def test_every_profile_is_the_value_its_source_file_states():
 
 def test_every_cell_of_a_carried_curve_is_carried():
     got = {(stem_of(p), p["thinking"], p["num_spec_tokens"]) for p in SET["profiles"]}
+    files = {stem_of(p): pinned_file(p)[0] for p in SET["profiles"]}
     for stem in {s for s, _, _ in got}:
-        doc = yaml.safe_load((GOLDEN / f"{stem}.yaml").read_text())
+        doc = yaml.safe_load(files[stem].read_text())
         [modes] = [v for k, v in doc.items() if k not in ("source_run", "collection")]
         for mode, cells in modes.items():
             for k in cells:
@@ -547,3 +558,20 @@ def test_a_rate_only_pin_at_k7_recovers_the_measured_per_position_profile():
 
 def test_every_shape_is_an_estimate():
     assert SET["shapes"] and all(s["method"] in ("calibrated", "assumed") for s in SET["shapes"])
+
+
+def test_an_addition_is_carried_at_its_own_commit_and_transferred_with_its_reason():
+    """Ergo's curve is pinned at InferenceX 4c3062beeaf6 beside the pin: measured on ergo-mxfp8,
+    transferred to ergo and ergo-bf16 with a written rule, at K 8 with the probabilistic draft
+    sampler and the block verifier, and not fitted into the shapes."""
+    ergo = [p for p in SET["profiles"] if p["model"].startswith("ergo")]
+    k8 = {(p["model"], p["thinking"]): p for p in ergo if p["num_spec_tokens"] == 8}
+    assert set(k8) == {(m, t) for m in ("ergo", "ergo-mxfp8", "ergo-bf16") for t in ("on", "off")}
+    for (model, _), p in k8.items():
+        assert (p["drafter"], p["draft_sampler"], p["verifier"], p["speculative_method"]) == \
+            ("ergo-dspark", "probabilistic", "block", "dspark")
+        assert "4c3062beeaf6bf00536a03a52d49f9a1a0271920" in p["provenance"]["source"]
+        assert p["method"] == ("measured" if model == "ergo-mxfp8" else "transferred")
+        if p["method"] == "transferred":
+            assert p["transfer_rule"] and "token distribution" in p["rationale"]
+    assert all("ergo" not in u for s in SET["shapes"] for u in s["fitted_from"])
