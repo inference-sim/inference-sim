@@ -35,6 +35,9 @@ var (
 	frontPairs    []string
 	frontAllPairs bool
 	frontFronts   []string
+	frontEstErr   string
+	frontBand     bool
+	frontRuns     []string
 )
 
 var frontCmd = &cobra.Command{
@@ -70,6 +73,7 @@ var frontCmd = &cobra.Command{
 		return runFront(cmd.OutOrStdout(), frontOptions{
 			Artifact: frontArtifact, Epsilon: frontEpsilon, Context: frontContext, Pairs: frontPairs,
 			AllPairs: frontAllPairs, Fronts: frontFronts, Files: args,
+			EstimateError: frontEstErr, Band: frontBand, Runs: frontRuns,
 		})
 	},
 }
@@ -81,6 +85,10 @@ func init() {
 	frontCmd.Flags().StringArrayVar(&frontPairs, "pair", nil, "report the probabilities for the pair a:b of point names (repeatable)")
 	frontCmd.Flags().BoolVar(&frontAllPairs, "all-pairs", false, "report the probabilities of every pair of simulated points")
 	frontCmd.Flags().StringSliceVar(&frontFronts, "front", nil, "limit the output to these fronts of XI, XT, IT, XIT (default all four)")
+	frontCmd.Flags().StringVar(&frontEstErr, "estimate-error", "", "JSON file of the estimate's error against the detailed simulator, per objective on the log scale: "+
+		`{"<point name | regime | *>": {"x", "i", "t"}}; lets Results of blis estimate take part, and widens each pair they enter by their error (design 15.5)`)
+	frontCmd.Flags().BoolVar(&frontBand, "band", false, "write the band of the estimate's front (the points within twice the estimate's error), each with the width at which it enters; needs --estimate-error and no artifact")
+	frontCmd.Flags().StringSliceVar(&frontRuns, "runs", nil, "with --band: Results of blis run or replay on band points; the front is read from the merged values and each point is certified on, off or open")
 	rootCmd.AddCommand(frontCmd)
 }
 
@@ -92,6 +100,12 @@ type frontOptions struct {
 	AllPairs bool
 	Fronts   []string
 	Files    []string
+	// EstimateError is the file of the estimate's error per regime or point (log scale, per objective). With it, a Result of
+	// blis estimate may be given to a stage fitted to blis run's values: each pair it enters must clear the stage's bound plus
+	// its error. Band and Runs are the band mode (front_band.go).
+	EstimateError string
+	Band          bool
+	Runs          []string
 }
 
 // The metrics a point's objectives are read from.
@@ -136,6 +150,7 @@ type frontReport struct {
 type frontCertification struct {
 	Available bool                         `json:"available"`
 	Alpha     float64                      `json:"alpha,omitempty"`
+	MinPairs  int                          `json:"min_pairs,omitempty"`
 	Fronts    map[string]frontCertCoverage `json:"fronts,omitempty"`
 }
 
@@ -151,6 +166,27 @@ type frontCertCoverage struct {
 	// CertifiedDominance those of them that are certified: the decisions that name a winner.
 	DominancePairs     int `json:"dominance_pairs"`
 	CertifiedDominance int `json:"certified_dominance"`
+	// PointsOn, PointsOff and PointsOpen count the points the report places by their status on the front (frontMembership.Status).
+	PointsOn   int `json:"points_certified_on"`
+	PointsOff  int `json:"points_certified_off"`
+	PointsOpen int `json:"points_open"`
+}
+
+// frontObjectives is one number for each objective: x throughput per GPU, i interactivity, t P90 TTFT.
+type frontObjectives struct {
+	X float64 `json:"x"`
+	I float64 `json:"i"`
+	T float64 `json:"t"`
+}
+
+// frontDecider is one pair that decides a point's status on a front. With is the other point. Relation is "dominates" (With is
+// certified to dominate this point), "not_dominating" (certified not to) or "undecided". Margin is how far the pair's predicted
+// margin stands beyond what it must clear: the front's bound plus the estimate's error of each estimated member; it is above zero
+// exactly when the pair decides, and at most zero when the pair is undecided.
+type frontDecider struct {
+	With     string   `json:"with"`
+	Relation string   `json:"relation"`
+	Margin   *float64 `json:"margin,omitempty"` // absent when the pair cannot decide because a member has no value
 }
 
 type frontArtifactInfo struct {
@@ -174,6 +210,11 @@ const (
 type frontPoint struct {
 	Name  string `json:"name"`
 	Basis string `json:"basis"`
+	// Evaluator is the evaluator that made the Result: "run" (blis run and blis replay) or "estimate", from its evaluator section.
+	// Absent for a refusal document.
+	Evaluator string `json:"evaluator,omitempty"`
+	// EstimateError is the estimate's error given by --estimate-error for this point, on the log scale, when it is read as an estimate.
+	EstimateError *frontObjectives `json:"estimate_error,omitempty"`
 	// EstimatedBecause is why the simulator's figures are not used, for an estimated point.
 	EstimatedBecause string `json:"estimated_because,omitempty"`
 	Excluded         string `json:"excluded,omitempty"`
@@ -194,6 +235,15 @@ type frontMembership struct {
 	// no value for an objective of it (DEC-3).
 	Estimated bool `json:"estimated,omitempty"`
 	OnFront   bool `json:"on_front"`
+	// Status is the point's place on the front as far as its certified pairs decide it (design 15.7 certifies pairs; the status is read
+	// from them and the stage states nothing more): "certified_on" (every other point is certified not to
+	// dominate it), "certified_off" (a certified pair dominates it) or "open". Absent when the artifact has no bound for the front.
+	// The rule is in substrate/decision (certify_points.go). DecidingPairs are the pairs that decide it: every pair of a point
+	// certified on, every certified dominating pair of one certified off, every undecided pair of an open one. CertifiedMargin is
+	// the smallest margin among them for a point certified on, the largest for one certified off, and absent when open.
+	Status          string         `json:"status,omitempty"`
+	CertifiedMargin *float64       `json:"certified_margin,omitempty"`
+	DecidingPairs   []frontDecider `json:"deciding_pairs,omitempty"`
 	// FrontScore ranks the points of one case on this front: the product over the other points of one minus the probability
 	// that the other point dominates this one. It is an uncalibrated score, not a probability: the events are not independent,
 	// and it falls as candidates are added. Compare it between the points of one report only.
@@ -271,6 +321,17 @@ func (c caseContext) apply(p *decision.Point) {
 }
 
 func runFront(w io.Writer, o frontOptions) error {
+	if o.Band {
+		return runBand(w, o)
+	}
+	if len(o.Runs) > 0 {
+		return fmt.Errorf("front: --runs is given with --band")
+	}
+	return buildFront(o, func(r frontReport) error { return writeJSON(w, r) })
+}
+
+// buildFront reads the case and hands the finished report to emit.
+func buildFront(o frontOptions, emit func(frontReport) error) error {
 	if len(o.Files) == 0 {
 		return fmt.Errorf("front: give at least one Result file")
 	}
@@ -302,8 +363,16 @@ func runFront(w io.Writer, o frontOptions) error {
 	if err != nil {
 		return fmt.Errorf("front: %w", err)
 	}
+	estErr, err := readEstimateErrors(o.EstimateError)
+	if err != nil {
+		return fmt.Errorf("front: %w", err)
+	}
+	// With the file, a Result of blis estimate may be read against a stage fitted to blis run's values: its pairs then
+	// carry the estimate's own error. A stage fitted to blis estimate's values already has that error inside its bound.
+	mixed := estErr != nil && art.EvaluatorName() == decision.EvaluatorRun
 
 	var points []decision.Point
+	var evidence []decision.Evidence // parallel to points
 	var report []frontPoint
 	var placed []int // index into report of each point the stage places, parallel to points
 	byName := map[string]int{}
@@ -314,7 +383,7 @@ func runFront(w io.Writer, o frontOptions) error {
 		if err != nil {
 			return fmt.Errorf("front: %s: %w", file, err)
 		}
-		if c.Evaluator != "" && c.Evaluator != art.EvaluatorName() {
+		if c.Evaluator != "" && c.Evaluator != art.EvaluatorName() && (!mixed || c.Evaluator != decision.EvaluatorEstimate) {
 			return fmt.Errorf("front: %s: the Result %q was made by blis %s, and the stage in %s was fitted to the values of blis %s (design 15.5); "+
 				"a stage gives no output for another evaluator's Result: fit one to blis %s's values (blis front fit) or give it Results of blis %s",
 				file, c.Name, c.Evaluator, artifactName, art.EvaluatorName(), c.Evaluator, art.EvaluatorName())
@@ -327,7 +396,16 @@ func runFront(w io.Writer, o frontOptions) error {
 			configured = append(configured, c.Name)
 			dims[c.Name] = c.Dims
 		}
-		row := frontPoint{Name: c.Name, Basis: basisSimulated}
+		row := frontPoint{Name: c.Name, Basis: basisSimulated, Evaluator: c.Evaluator}
+		ev := decision.Evidence{}
+		if mixed && c.Evaluator == decision.EvaluatorEstimate {
+			eps, ok := estErr.lookup(c.Name, c.Regime)
+			if !ok {
+				return fmt.Errorf("front: %s: the Result %q was made by blis estimate (regime %q) and --estimate-error gives no error for its name, its regime or \"*\"", file, c.Name, c.Regime)
+			}
+			ev = decision.Evidence{Estimated: true, Eps: eps}
+			row.EstimateError = &frontObjectives{X: eps.X, I: eps.I, T: eps.T}
+		}
 		switch {
 		case c.Simulated:
 		case stage.HasFallback() && c.Configured:
@@ -342,6 +420,8 @@ func runFront(w io.Writer, o frontOptions) error {
 			c.Point.ID = c.Name
 			placed = append(placed, len(report))
 			points = append(points, c.Point)
+			ev.Withheld = row.Basis != basisSimulated // a point the simulator did not value certifies no pair
+			evidence = append(evidence, ev)
 			finite := func(v float64) *float64 {
 				if math.IsNaN(v) || math.IsInf(v, 0) {
 					return nil
@@ -365,6 +445,7 @@ func runFront(w io.Writer, o frontOptions) error {
 	if support != nil {
 		out.Dimensions, out.Extrapolated = support.Dimensions, support.Extrapolated
 	}
+	certs := map[decision.Front]*decision.FrontCertificate{}
 	local := map[string]int{} // point name -> index in points
 	for k, ri := range placed {
 		local[report[ri].Name] = k
@@ -375,6 +456,11 @@ func runFront(w io.Writer, o frontOptions) error {
 			return fmt.Errorf("front: %w", err)
 		}
 		stageMem, stagePi := mem, pi
+		cert, _, err := stage.CertifyFront(f, points, evidence)
+		if err != nil {
+			return fmt.Errorf("front: %w", err)
+		}
+		certs[f] = cert
 		simOwn := false
 		if support != nil && support.SimulatorOwn && allSimulated(report, placed) {
 			if sm, sp, ok := stage.SimulatorFront(f, points); ok {
@@ -384,10 +470,11 @@ func runFront(w io.Writer, o frontOptions) error {
 		}
 		for k, ri := range placed {
 			if !mem[k].Answered && !mem[k].Estimated {
-				report[ri].Fronts[string(f)] = frontMembership{} // placed on no front: the stage has no fallback for it
+				report[ri].Fronts[string(f)] = withCertificate(frontMembership{}, cert, k, report, placed) // placed on no front: the stage has no fallback for it
 				continue
 			}
-			report[ri].Fronts[string(f)] = frontMembership{Answered: mem[k].Answered, Estimated: mem[k].Estimated, OnFront: mem[k].OnFront, FrontScore: mem[k].FrontScore}
+			report[ri].Fronts[string(f)] = withCertificate(frontMembership{Answered: mem[k].Answered, Estimated: mem[k].Estimated, OnFront: mem[k].OnFront, FrontScore: mem[k].FrontScore},
+				cert, k, report, placed)
 			if simOwn {
 				if report[ri].StageFronts == nil {
 					report[ri].StageFronts = map[string]frontMembership{}
@@ -405,7 +492,7 @@ func runFront(w io.Writer, o frontOptions) error {
 			_, _, anyC := support.pairClass(pr[0], pr[1])
 			pp := frontPairProb{Front: string(f), A: pr[0], B: pr[1], ADominatesB: pi[a][b], BDominatesA: pi[b][a],
 				Basis: string(basis), Estimated: basis == decision.BasisFallback, Extrapolated: anyC,
-				Certified: pairCertified(stage, f, report[placed[a]], report[placed[b]], points[a], points[b])}
+				Certified: cert != nil && cert.PairCertified(a, b)}
 			if simOwn {
 				sab, sba := stagePi[a][b], stagePi[b][a]
 				pp.StageADominatesB, pp.StageBDominatesA = &sab, &sba
@@ -416,25 +503,51 @@ func runFront(w io.Writer, o frontOptions) error {
 			out.ClassBPairs = append(out.ClassBPairs, classBPairs(stage, f, support, report, placed, points, stageMem, stagePi)...)
 		}
 	}
-	out.Certification = certificationReport(stage, art, fronts, report, placed, points)
+	out.Certification = certificationReport(stage, art, fronts, certs, points)
 	out.Points = report
-	return writeJSON(w, out)
+	return emit(out)
 }
 
-// pairCertified is the stage's certification of a pair, withheld when either point is not simulated: a
-// point estimated by the fallback, for the whole of its Result or for one objective, certifies no pair.
-func pairCertified(stage *decision.Stage, f decision.Front, ra, rb frontPoint, a, b decision.Point) bool {
-	return ra.Basis == basisSimulated && rb.Basis == basisSimulated && stage.Certified(f, a, b)
+// withCertificate adds point k's certification on the front to its membership: the status, the pairs that decide it
+// and the margin by which it was certified. A front the artifact has no bound for certifies nothing and adds nothing.
+func withCertificate(m frontMembership, cert *decision.FrontCertificate, k int, report []frontPoint, placed []int) frontMembership {
+	if cert == nil {
+		return m
+	}
+	pc := cert.Points[k]
+	m.Status = string(pc.Status)
+	if !math.IsNaN(pc.Margin) {
+		v := pc.Margin
+		m.CertifiedMargin = &v
+	}
+	for _, d := range pc.Deciders {
+		m.DecidingPairs = append(m.DecidingPairs, frontDecider{With: report[placed[d.Other]].Name, Relation: d.Relation, Margin: finitePtr(d.Excess)})
+	}
+	sort.SliceStable(m.DecidingPairs, func(a, b int) bool { return m.DecidingPairs[a].With < m.DecidingPairs[b].With })
+	return m
 }
 
-func certificationReport(stage *decision.Stage, art *decision.Artifact, fronts []decision.Front, report []frontPoint, placed []int, points []decision.Point) frontCertification {
+func certificationReport(stage *decision.Stage, art *decision.Artifact, fronts []decision.Front, certs map[decision.Front]*decision.FrontCertificate, points []decision.Point) frontCertification {
 	if art.Certification == nil {
 		return frontCertification{}
 	}
-	out := frontCertification{Available: true, Alpha: art.Certification.Alpha, Fronts: map[string]frontCertCoverage{}}
+	out := frontCertification{Available: true, Alpha: art.Certification.Alpha, MinPairs: art.Certification.MinPairs, Fronts: map[string]frontCertCoverage{}}
 	for _, f := range fronts {
 		fb := art.Certification.Fronts[string(f)]
 		c := frontCertCoverage{Bound: fb.Bound, TrainingPairs: fb.Pairs}
+		cert := certs[f]
+		if cert != nil {
+			for _, pc := range cert.Points {
+				switch pc.Status {
+				case decision.StatusOn:
+					c.PointsOn++
+				case decision.StatusOff:
+					c.PointsOff++
+				default:
+					c.PointsOpen++
+				}
+			}
+		}
 		for i := range points {
 			for j := i + 1; j < len(points); j++ {
 				c.Pairs++
@@ -442,7 +555,7 @@ func certificationReport(stage *decision.Stage, art *decision.Artifact, fronts [
 				if dom {
 					c.DominancePairs++
 				}
-				if pairCertified(stage, f, report[placed[i]], report[placed[j]], points[i], points[j]) {
+				if cert != nil && cert.PairCertified(i, j) {
 					c.Certified++
 					if dom {
 						c.CertifiedDominance++
@@ -513,8 +626,9 @@ type frontCandidate struct {
 	// Configured: the document states the deployment, so the stage can estimate the point from its configuration.
 	Configured bool
 	// Evaluator is the evaluator that made the Result: "run" (blis run and blis replay) or "estimate". Empty for a refusal document, which
-	// carries no values.
+	// carries no values. Regime is the estimate's regime of the point (Result.Evaluator.Regime), for the lookup of its error.
 	Evaluator string
+	Regime    string
 	// Dims is the point's value of each dimension that `blis front` compares, when it states a configuration.
 	Dims map[string]string
 }
@@ -568,6 +682,7 @@ func readFrontPoint(path string, ctx map[string]caseContext, cc *decision.CaseCo
 		c.Evaluator = decision.EvaluatorRun
 		if r.Evaluator != nil && r.Evaluator.Command == decision.EvaluatorEstimate {
 			c.Evaluator = decision.EvaluatorEstimate
+			c.Regime = r.Evaluator.Regime
 		}
 		c.Point, c.Reason = frontPointOf(&r)
 		c.Simulated = c.Reason == ""
@@ -801,4 +916,12 @@ func allSimulated(report []frontPoint, placed []int) bool {
 		}
 	}
 	return true
+}
+
+// finitePtr is v, or nil when v is not a finite number, which JSON cannot carry.
+func finitePtr(v float64) *float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return nil
+	}
+	return &v
 }

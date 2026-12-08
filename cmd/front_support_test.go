@@ -407,7 +407,7 @@ func TestFrontTakesTheSimulatorsFrontForARouterOnlyCase(t *testing.T) {
 			if m.OnFront != on {
 				t.Errorf("%s on %s: on_front %v, the simulator's own front says %v", pt.Name, f, m.OnFront, on)
 			}
-			if sm := pt.StageFronts[f]; sm != stageOnly.Points[i].Fronts[f] {
+			if sm := pt.StageFronts[f]; !reflect.DeepEqual(sm, stageOnly.Points[i].Fronts[f]) {
 				t.Errorf("%s on %s: stage membership %+v is not the stage's own %+v", pt.Name, f, sm, stageOnly.Points[i].Fronts[f])
 			}
 			differs = differs || m.OnFront != stageOnly.Points[i].Fronts[f].OnFront

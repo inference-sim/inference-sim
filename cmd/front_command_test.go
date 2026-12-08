@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -218,7 +219,7 @@ func TestAPointTheSimulatorDidNotSimulateIsExcludedWithItsReason(t *testing.T) {
 	}
 	for i, p := range plain.Points {
 		for f, m := range p.Fronts {
-			if o := rep.Points[i].Fronts[f]; o != m {
+			if o := rep.Points[i].Fronts[f]; !reflect.DeepEqual(o, m) {
 				t.Errorf("%s on %s changed by an excluded point: %+v became %+v", p.Name, f, m, o)
 			}
 		}
