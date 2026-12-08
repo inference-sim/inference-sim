@@ -89,7 +89,7 @@ def _range(repo: str, revision: str, name: str, start: int, end: int, opener=Non
                 raise
             wait = _retry_after(e)
             if wait is not None:
-                sleep(wait)
+                sleep(min(wait, BACKOFF_CAP_S))
             else:
                 sleep(min(delay, BACKOFF_CAP_S))
                 delay *= 2
@@ -113,21 +113,23 @@ def fetch_header(repo: str, revision: str, dest: str) -> None:
 
 def _is_snapshot_retryable(err: Exception) -> bool:
     # huggingface_hub raises HfHubHTTPError (with .response.status_code) or urllib errors.
+    # 4xx other than 429 should fail fast (gated repo, bad revision).
     code = getattr(err, "code", None)
-    if isinstance(code, int) and (code == 429 or 500 <= code <= 599):
-        return True
+    if isinstance(code, int):
+        if code == 429 or 500 <= code <= 599:
+            return True
+        if 400 <= code <= 499:
+            return False
     resp = getattr(err, "response", None)
     if resp is not None:
         sc = getattr(resp, "status_code", None)
-        if isinstance(sc, int) and (sc == 429 or 500 <= sc <= 599):
-            return True
-    msg = str(err)
-    # Fallback: look for status in message (covers wrapped errors).
-    for needle in ("429", "Too Many Requests", " 500 ", " 502 ", " 503 ", " 504 "):
-        if needle in msg:
-            return True
-    # Transport errors are retryable.
-    return isinstance(err, (OSError, http.client.HTTPException))
+        if isinstance(sc, int):
+            if sc == 429 or 500 <= sc <= 599:
+                return True
+            if 400 <= sc <= 499:
+                return False
+    # Transport errors without a 4xx status are retryable.
+    return isinstance(err, (urllib.error.URLError, http.client.HTTPException))
 
 
 def _snapshot_retry_after(err: Exception):
@@ -171,7 +173,7 @@ def main(cases_path: str, out: str) -> int:
                     raise
                 wait = _snapshot_retry_after(e)
                 if wait is not None:
-                    time.sleep(wait)
+                    time.sleep(min(wait, BACKOFF_CAP_S))
                 else:
                     time.sleep(min(delay, BACKOFF_CAP_S))
                     delay *= 2

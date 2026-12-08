@@ -167,7 +167,7 @@ def http_fetcher(url, opener=None, sleep=time.sleep):
                 raise
             wait = _retry_after(e)
             if wait is not None:
-                sleep(wait)
+                sleep(min(wait, BACKOFF_CAP_S))
             else:
                 sleep(min(delay, BACKOFF_CAP_S))
                 delay *= 2
