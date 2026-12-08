@@ -9,7 +9,7 @@ import (
 )
 
 // The release has no mamba_cache_mode (9a4930a797, #63830): whether a recurrent layer's state is
-// cached follows enable_prefix_caching alone (vllm/model_executor/models/config.py:1361-1368
+// cached follows enable_prefix_caching alone (vllm/model_executor/models/config.py:1361-1368@3b3ffc97
 // @3b3ffc97). So checkMambaCache refuses any stated mode, for a Mamba model and any other, with
 // prefix caching on or off, and an unstated one never.
 func TestAStatedMambaCacheModeIsRefused(t *testing.T) {

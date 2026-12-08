@@ -47,7 +47,7 @@ type Config struct {
 // Group is what NIXL's block clipping reads of one KV cache group: a sliding window's size, in
 // tokens, and the group's block size. Window is 0 for every group that is not a sliding window.
 // SSM marks a Mamba group, whose SpecBlocks trailing scratch blocks the exchange drops
-// (MambaManager.Params.num_speculative_blocks, base_scheduler.py:158-165).
+// (MambaManager.Params.num_speculative_blocks, base_scheduler.py:165-172@3b3ffc97).
 type Group struct {
 	Window, BlockSize int
 	SSM               bool
@@ -81,7 +81,7 @@ func (c Config) blocksPerWindow(g int) int {
 	return (c.Groups[g].Window+c.Groups[g].BlockSize-1)/c.Groups[g].BlockSize + 1
 }
 
-// ClipBlocks is get_exchange_clipped_blocks (base_scheduler.py:262-305) for a hybrid layout: every
+// ClipBlocks is get_exchange_clipped_blocks (base_scheduler.py:319-362@3b3ffc97) for a hybrid layout: every
 // full-attention group's blocks, the last blocksPerWindow blocks of each sliding window (the
 // manager allocates a block for the whole sequence and frees the out-of-window ones only after the
 // request_finished hook), and a Mamba group's one state-bearing block (clip_ssm_state_blocks,
@@ -126,7 +126,7 @@ type WorkerLayout struct {
 	// MambaSpec (:650-652, 860-866).
 	Mamba, MambaOnlyStage bool
 	// Push is the NixlPushConnector worker (_supports_pp_hma True, push_worker.py:89@3b3ffc97; the
-	// pull worker's is False, base_worker.py:213).
+	// pull worker's is False, base_worker.py:213@3b3ffc97).
 	Push bool
 	// KVConsumer is kv_role kv_consumer.
 	KVConsumer bool
@@ -342,7 +342,7 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 }
 
 // Finished is request_finished (pull_scheduler.py:191-292) as the scheduler calls it for one
-// KV cache group (NixlBaseConnector.request_finished, nixl/connector.py:203-210).
+// KV cache group (NixlBaseConnector.request_finished, nixl/connector.py:262-269@3b3ffc97).
 func (s *Scheduler) Finished(r *sched.Request, computedBlockIDs []int) bool {
 	return s.FinishedAllGroups(r, [][]int{computedBlockIDs})
 }
@@ -386,7 +386,7 @@ func (s *Scheduler) FinishedAllGroups(r *sched.Request, blockIDs [][]int) bool {
 	return delay
 }
 
-// AfterOutput is update_connector_output (base_scheduler.py:522-525): it stops heartbeats,
+// AfterOutput is update_connector_output (base_scheduler.py:687-690@3b3ffc97): it stops heartbeats,
 // which no scheduler decision reads.
 func (s *Scheduler) AfterOutput(o sched.TransferOutcome) {
 	for _, id := range o.FinishedSending {

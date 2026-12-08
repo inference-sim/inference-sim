@@ -110,7 +110,7 @@ type ObjTier struct {
 // NewObjTier builds an obj tier over bucket.
 func NewObjTier(cfg ObjConfig, bucket Bucket) *ObjTier {
 	// root_dir is "<prefix>/" or "" (:170), so a prefixed key holds "<prefix>//" and an unprefixed
-	// one starts "/" (FileMapper._compute_base_path, file_mapper.py:134-144).
+	// one starts "/" (FileMapper._compute_base_path, file_mapper.py:134-144@3b3ffc97).
 	root := ""
 	if cfg.Prefix != "" {
 		root = cfg.Prefix + "/"

@@ -669,7 +669,7 @@ func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 		if st := e.reqs[id]; st != nil && st.lookup.set && !st.lookup.reported {
 			// A lookup vLLM's prefix-cache stats count: at the request's admission with no
 			// computed tokens, when prefix caching is on (record_prefix_cache_stats,
-			// vllm/v1/core/sched/scheduler.py:1637-1640 and kv_cache_manager.py:260-262, 304-313@3b3ffc97).
+			// vllm/v1/core/sched/scheduler.py:1637-1640@3b3ffc97 and kv_cache_manager.py:260-262, 304-313@3b3ffc97).
 			// A request that waited for an asynchronous load reports it in the batch that first
 			// runs it, with the tokens the KV offload tier supplied (OffloadCachedTokens).
 			sc.CachedTokens = st.lookup.cached
@@ -1175,7 +1175,7 @@ func (e *Engine) InFlightLimit() int { return max(e.core.QueueSize, 1) }
 // or not it ran tokens (core.py:800-805, 722-725@3b3ffc97). Each call advances a pipeline rank's
 // sampled-token ring before it returns early for a schedule that ran no tokens:
 // update_pp_decode_requests pops the slot pp steps back and reserves one, which stays empty
-// (model_runner.py:1877-1902, pp_utils.py:323-333@3b3ffc97). So a batch Schedule just returned is
+// (gpu/model_runner.py:1877-1902@3b3ffc97, pp_utils.py:323-333@3b3ffc97). So a batch Schedule just returned is
 // runner step RunnerSteps()-1, counting the empty schedules the contract does not put in flight,
 // and a request freed now is freed at runner step RunnerSteps(), the next schedule's
 // finished_req_ids (model_runner.py:1283-1299@3b3ffc97). It is not part of blis-schemas'

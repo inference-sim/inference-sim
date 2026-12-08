@@ -275,7 +275,7 @@ func armDVariant(t *testing.T, parallel string) map[string]string {
 
 // Under pipeline parallelism the CPU tier is sized from the largest stage's bytes a block, not
 // rank 0's: every KV cache config, the scheduler's included, carries each stage's pool bytes a
-// block (get_pipeline_stages, vllm/v1/core/kv_cache_planning.py:1336-1352; vllm/v1/engine/
+// block (get_pipeline_stages, vllm/v1/core/kv_cache_planning.py:1336-1352@3b3ffc97; vllm/v1/engine/
 // core.py:401-408@3b3ffc97), and the OffloadingConnector takes the largest as
 // worker_kv_bytes_per_block (offloading/config.py:172-177@3b3ffc97; vLLM b6fc215006). Arm D at
 // PP8 x TP2 holds 8 KV heads a rank (16 x 8 x 64 x K,V x 1 byte of fp8 = 16384 bytes a page).

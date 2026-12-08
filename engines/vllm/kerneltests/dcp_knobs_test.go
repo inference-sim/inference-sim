@@ -135,7 +135,7 @@ func TestEachDCPLayoutLaunchesTheCombineTheEngineRuns(t *testing.T) {
 }
 
 // AND WHAT IT DOES LAUNCH UNDER PCP: an LSE all-gather and an all-reduce over the
-// decode-context group (cp_lse_ag_out_ar, vllm/v1/attention/ops/dcp.py:503-526, chosen at
+// decode-context group (cp_lse_ag_out_ar, vllm/v1/attention/ops/dcp.py:508-531@3b3ffc97, chosen at
 // :1525-1531). Asserted positively, since the row above only shows what it does not launch.
 // At tp=2, pcp=4, dcp=4 the decode-context group is the only 4-rank group a decode step
 // touches -- the graph's own all-reduce is 2-rank, and the PCP gather runs on prefill rows
@@ -556,7 +556,7 @@ func TestAFullAttentionDCPLayerCombinesEveryRowWhenContextIsRead(t *testing.T) {
 // Chunks pack consecutive context-reading prefills (plan_mla_context_chunks, :1922-1990),
 // so the count follows each run's summed context, and a fresh prefill ends a run. Runs are
 // consecutive in the ENGINE's order, which Model Runner V2 sorts by scheduled tokens
-// (sort_batch_req_ids, vllm/v1/worker/gpu/model_runner.py:2398-2410): a fresh prefill listed
+// (sort_batch_req_ids, vllm/v1/worker/gpu/model_runner.py:2683-2695@3b3ffc97): a fresh prefill listed
 // between two context-reading ones splits them only if it also sorts between them.
 //
 // Counted by inflating the 2-rank all-gather floor at tp=8, dcp=2, where the only 2-rank

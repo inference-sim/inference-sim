@@ -256,7 +256,7 @@ func packLayer(i, j int, t cacheTerm) enginefacts.KVCacheLayer {
 func (k *Kernel) packCaches(layers []enginefacts.KVCacheLayer) (enginefacts.KVCacheGrouping, error) {
 	// No block-stride alignment: the one a V4.1 backend states is the indexer's under
 	// indexer_sparse_logits, off by default (vllm/config/attention.py:89;
-	// vllm/models/deepseek_v41/attention.py:1186-1191), and the deployment cannot state it.
+	// vllm/models/deepseek_v41/attention.py:1349-1354@3b3ffc97), and the deployment cannot state it.
 	// The deployment's K sizes a compressor ring as the engine does, max(8, the power of
 	// two above K + 1) rows (vllm/models/deepseek_v41/compressor.py:147-149), which the
 	// graph's fixed entry count states only for K below 7.

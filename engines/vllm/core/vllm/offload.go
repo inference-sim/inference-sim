@@ -34,7 +34,7 @@ import (
 // Two of the worker's protocol points are the simulator's to time: jobs_to_flush, the in-flight
 // jobs a step's metadata tells the worker to finish before the step runs (a preempted
 // request's, or one reading a block the step reallocated; handle_preemptions,
-// worker.py:198-224), are reported done with that step's output, whatever the simulator's
+// offloading/worker.py:219-245@3b3ffc97), are reported done with that step's output, whatever the simulator's
 // price, since vLLM's worker waits for them there; and every worker of the engine's world size
 // reports a job in the same step (the one-transfer-per-job price is the slowest worker's).
 //
@@ -63,9 +63,9 @@ type offloadConfig struct {
 	// block_size and refuses a value of 0 or less (offloading/config.py:107-121@3b3ffc97). Nil is
 	// unstated, which is one block a chunk unless block_size says otherwise.
 	BlocksPerChunk *int `yaml:"blocks_per_chunk,omitempty"`
-	// EvictionPolicy is eviction_policy, lru unstated (cpu/spec.py:131).
+	// EvictionPolicy is eviction_policy, lru unstated (cpu/spec.py:192@3b3ffc97).
 	EvictionPolicy string `yaml:"eviction_policy,omitempty"`
-	// OffloadPromptOnly is offload_prompt_only, true unstated (vllm/v1/kv_offload/base.py:617-623).
+	// OffloadPromptOnly is offload_prompt_only, true unstated (vllm/v1/kv_offload/base.py:877-883@3b3ffc97).
 	OffloadPromptOnly *bool `yaml:"offload_prompt_only,omitempty"`
 	// BytesPerBlock is one worker's KV bytes for one GPU block over the offloaded groups
 	// (worker_kv_bytes_per_block, config.py:136-151): the caller's memory model states it, as it
@@ -93,7 +93,7 @@ type offloadConfig struct {
 	// layout, exists only on a shared region (cpu/spec.py:184@3b3ffc97).
 	SharedRegion *bool `yaml:"shared_region,omitempty"`
 	// ModulePath is kv_connector_module_path; SpecModulePath, CachePolicyModulePath, SecondaryTiers and
-	// Backpressure are kv_connector_extra_config's spec_module_path (vllm/v1/kv_offload/factory.py:30-51),
+	// Backpressure are kv_connector_extra_config's spec_module_path (vllm/v1/kv_offload/factory.py:30-51@3b3ffc97),
 	// cache_policy_module_path (cpu/spec.py:135-137), secondary_tiers and backpressure
 	// (tiering/spec.py:367-413@3b3ffc97). They choose the code vLLM runs: what it would load from
 	// outside the release is refused (refuseNotVisible), and a secondary tier is refused by its type.
@@ -301,7 +301,7 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 	}
 	// The connector reads prefix_cache_retention_interval from the same CacheConfig as the KV cache
 	// manager (offloading/state.py:162@3b3ffc97); with Mamba groups only 0 or unset is accepted
-	// (state.py:211-216; MambaModelConfig, vllm/model_executor/models/config.py:1354-1359@3b3ffc97).
+	// (offloading/state.py:211-216@3b3ffc97; MambaModelConfig, vllm/model_executor/models/config.py:1354-1359@3b3ffc97).
 	// A model without Mamba groups is modelled with dense retention, as before.
 	var retention *int
 	for _, g := range groups {

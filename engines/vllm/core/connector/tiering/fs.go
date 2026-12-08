@@ -35,14 +35,14 @@ func (f MemFiles) Publish(p string)     { f[p] = true }
 // Remove deletes a file, as another process on the shared file system may.
 func (f MemFiles) Remove(p string) { delete(f, p) }
 
-// KVGroupName is one KV cache group in FileMapper's fields (file_mapper.py:86-92).
+// KVGroupName is one KV cache group in FileMapper's fields (file_mapper.py:86-92@3b3ffc97).
 type KVGroupName struct {
 	TokensPerBlock int
 	LayerNames     []string
 }
 
 // Namespace is what FileMapper.from_offloading_spec reads from the offloading config
-// (file_mapper.py:76-116), already resolved: whether the layout is parallelism-agnostic or
+// (file_mapper.py:76-116@3b3ffc97), already resolved: whether the layout is parallelism-agnostic or
 // replicated is decided from the engine's KV layout and canonical_layout (offloading/config.py:
 // 187-272@3b3ffc97).
 type Namespace struct {
@@ -59,7 +59,7 @@ type Namespace struct {
 	ParallelAgnostic, Replicated bool
 }
 
-// fileMapper is FileMapper (file_mapper.py:21-144) as the fs tier builds it (parallel_agnostic
+// fileMapper is FileMapper (file_mapper.py:21-144@3b3ffc97) as the fs tier builds it (parallel_agnostic
 // True, fs/manager.py:175-180), without a canonical format.
 type fileMapper struct {
 	base string

@@ -26,7 +26,7 @@ import (
 // attention layer it builds: get_attn_backend hands the stated backend to
 // CudaPlatform.get_attn_backend_cls, which runs that backend's validate_configuration for the layer and
 // raises "Selected backend ... is not valid for this configuration. Reason: [...]" when it refuses
-// (vllm/v1/attention/selector.py:110-230, vllm/platforms/cuda.py:462-491@3b3ffc97). The engine answers
+// (vllm/v1/attention/selector.py:110-230@3b3ffc97, vllm/platforms/cuda.py:462-491@3b3ffc97). The engine answers
 // that question from a table of vLLM's own answers (attention_backends.json.gz), recorded by running
 // get_attn_backend_cls on a CPU with the GPU-only wheels replaced (oracle/attnbackend), for every layer
 // shape of the catalog's models: a stated backend vLLM refuses for a layer is refused with vLLM's
@@ -285,7 +285,7 @@ var knownCausalDrafters = map[string]string{
 // DFlash takes speculative_config.attention_backend or automatic selection (dflash/utils.py:24-33); every
 // other drafter applies speculative_config.attention_backend over the target's attention_config when it is
 // stated, and keeps the target's otherwise (SpeculativeConfig.apply_draft_overrides,
-// vllm/config/speculative.py:430-438, 1940-1951; eagle/utils.py:127, standalone_ar/speculator.py:114).
+// vllm/config/speculative.py:430-438, 1940-1951; eagle/utils.py:127, standalone_ar/speculator.py:114@3b3ffc97).
 func draftAttentionBackend(method, draft, target string, v4Draft bool) string {
 	if draft != "" {
 		return draft
@@ -519,7 +519,7 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 
 // attnQueryFor is the query one attention node makes on a pool of tensor-parallel width tp: each rank
 // builds the layer with its share of the query heads and of the KV heads, a KV head replicated when tp
-// exceeds them (Attention(num_heads // tp, ...), e.g. llama.py:158-219; QKVParallelLinear
+// exceeds them (Attention(num_heads // tp, ...), e.g. llama.py:158-219@3b3ffc97; QKVParallelLinear
 // num_kv_head_replicas, vllm/model_executor/layers/linear.py:1147-1155@3b3ffc97), and a latent layer
 // hands the selector its cache width, kv_lora_rank + qk_rope_head_dim (mla_attention.py:506@3b3ffc97),
 // which the graph states as d_h.

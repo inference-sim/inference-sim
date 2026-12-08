@@ -184,7 +184,7 @@ func deepEPLLHidden(hidden int) int {
 }
 
 // deepEPXferHidden rounds a BF16 row up to DeepEP's 512-byte copy atom
-// (maybe_roundup_layer_hidden_size, prepare_finalize/deepep_v2.py:98-105).
+// (maybe_roundup_layer_hidden_size, prepare_finalize/deepep_v2.py:87-94@3b3ffc97).
 func deepEPXferHidden(hidden int) int {
 	return alignUp(hidden*2, 512) / 2
 }

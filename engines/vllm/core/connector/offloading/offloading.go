@@ -9,7 +9,7 @@
 // Package offloading is the scheduler side of vLLM's OffloadingConnector
 // (vllm/distributed/kv_transfer/kv_connector/v1/offloading_connector.py:56@3b3ffc97) over the CPU
 // tier: OffloadingConnectorScheduler (offloading/scheduler.py:563-2101) with
-// CPUOffloadingManager and its LRU policy (vllm/v1/kv_offload/cpu/manager.py:47,
+// CPUOffloadingManager and its LRU policy (vllm/v1/kv_offload/cpu/manager.py:64@3b3ffc97,
 // cpu/policies/lru.py:16). It decides which prompt chunks a request finds offloaded (a hit
 // loaded asynchronously into the request's blocks), which computed chunks are stored to the CPU
 // tier each step, which CPU chunks are evicted for them, and which in-flight jobs the worker
@@ -54,7 +54,7 @@ type Group struct {
 	Window        int // 0 is full attention
 	ExtraRetained int
 	// Mamba is a MambaSpec group with prefix caching (is_mamba_prefix_caching_group,
-	// vllm/v1/core/kv_cache_utils.py:791-799, read as requires_cow_source at offloading/state.py:182@3b3ffc97). Its state is one chunk wide
+	// vllm/v1/core/kv_cache_utils.py:791-799@3b3ffc97, read as requires_cow_source at offloading/state.py:182@3b3ffc97). Its state is one chunk wide
 	// (get_sliding_window_size_in_chunks, offloading/config.py), so the lookup treats it as a window
 	// of one chunk, and its chunks are stored only from the KV cache manager's boundary-state
 	// hand-offs (requires_cow_source), never from the request's block table.
@@ -78,10 +78,10 @@ type Config struct {
 	TokensPerHash int
 	// NumChunks is the CPU tier's capacity in chunks (NumChunks).
 	NumChunks int
-	// OffloadPromptOnly is offload_prompt_only (vllm/v1/kv_offload/base.py:617-623, default true).
+	// OffloadPromptOnly is offload_prompt_only (vllm/v1/kv_offload/base.py:877-883@3b3ffc97, default true).
 	OffloadPromptOnly bool
 	// PrefixCaching is enable_prefix_caching: with it, a chunk being loaded is tracked so a
-	// second request does not load it again (scheduler.py:619-621).
+	// second request does not load it again (offloading/scheduler.py:413-415@3b3ffc97).
 	PrefixCaching bool
 	// Workers is num_workers, the engine's world size (scheduler.py:335); 0 means 1. A job is
 	// pending on every worker until each reports it (TransferJobStatus.pending_count, :76-78).
@@ -143,7 +143,7 @@ type Job struct {
 	CPU []int
 	// GPU are the GPU block ids, GroupSizes how many belong to each group in order, and
 	// BlockIndices each group's first block's index in the request (GPULoadStoreSpec,
-	// vllm/v1/kv_offload/base.py:438-469).
+	// vllm/v1/kv_offload/base.py:615-646@3b3ffc97).
 	GPU, GroupSizes, BlockIndices []int
 }
 
@@ -173,7 +173,7 @@ type groupState struct {
 	nextStored int
 }
 
-// reqState is RequestOffloadState (scheduler.py:358-501).
+// reqState is RequestOffloadState (offloading/scheduler.py:358-501@3b3ffc97).
 type reqState struct {
 	req      *sched.Request
 	access   *Access
@@ -491,7 +491,7 @@ func New(cfg Config) (*Scheduler, error) {
 // Options are the kv_connector_extra_config keys and engine settings Check refuses beside the
 // OffloadingConnector, with the vLLM code each would reach.
 type Options struct {
-	// SpecName is spec_name (vllm/v1/kv_offload/factory.py:31, default CPUOffloadingSpec).
+	// SpecName is spec_name (vllm/v1/kv_offload/factory.py:31@3b3ffc97, default CPUOffloadingSpec).
 	SpecName string
 	// SecondaryTiers is len(secondary_tiers) (vllm/v1/kv_offload/tiering/spec.py:285).
 	SecondaryTiers int
@@ -500,7 +500,7 @@ type Options struct {
 	Manager bool
 	// EvictionPolicy is eviction_policy (cpu/spec.py:131, default lru).
 	EvictionPolicy string
-	// StoreThreshold is store_threshold (cpu/spec.py:139, default 0).
+	// StoreThreshold is store_threshold (cpu/spec.py:139@3b3ffc97, default 0).
 	StoreThreshold int
 	// RetentionInterval is prefix_cache_retention_interval; nil is dense retention.
 	RetentionInterval *int
@@ -607,7 +607,7 @@ func (s *Scheduler) SetRequestParams(id string, params map[string]any) {
 
 // tokenLimit is a request's max_load_tokens or max_offload_tokens: the stated value when it is a
 // non-negative int, else -1 (a negative value, or one that is not an int, is ignored with a
-// warning, offloading/state.py:373-395 and kv_connector/utils.py:82-91@3b3ffc97). A JSON number is an int when it has no fraction or
+// warning, offloading/state.py:373-395@3b3ffc97 and kv_connector/utils.py:82-91@3b3ffc97). A JSON number is an int when it has no fraction or
 // exponent, as Python's json.loads reads it.
 func tokenLimit(params map[string]any, key string) int {
 	switch v := params[key].(type) {
@@ -656,7 +656,7 @@ func (s *Scheduler) MatchedTokensOrDefer(r *sched.Request, local int) (int, bool
 	for _, gs := range st.groups {
 		gs.blockIDs = gs.blockIDs[:0]
 		// Restarting at token 0: every chunk is offered again (get_num_new_matched_tokens'
-		// on_request_restarted, scheduler.py:1068-1069 and store_triggers/on_compute.py:74-77@3b3ffc97).
+		// on_request_restarted, offloading/scheduler.py:1068-1069@3b3ffc97 and store_triggers/on_compute.py:74-77@3b3ffc97).
 		gs.nextStored = 0
 	}
 	if len(st.jobs) > 0 {
@@ -940,7 +940,7 @@ func (s *Scheduler) scanComplete(st *reqState) (hit int, deferred bool, faBounda
 	return hitTokens, false, faBoundary
 }
 
-// registerSharedPrefixJunction is _maybe_register_shared_prefix_junction (scheduler.py:989-1002
+// registerSharedPrefixJunction is _maybe_register_shared_prefix_junction (offloading/scheduler.py:989-1002@3b3ffc97
 // @3b3ffc97): where a sparse group (a window or a Mamba state) cut the hit below what the
 // full-attention groups proved, the request pins that boundary as its shared-prefix junction, as
 // get_computed_blocks does for a local hit, so the recompute retains the state there.
@@ -953,7 +953,7 @@ func (s *Scheduler) registerSharedPrefixJunction(st *reqState, boundary, hit int
 
 // recordAllocations adds each KV cache group's blocks past its local prefix to the step's write
 // candidates (_current_batch_write_candidate_block_ids), null slots excluded: the blocks a step may
-// write, whose pending stores it must flush first (offloading/scheduler.py:1298-1309, 1473-1481
+// write, whose pending stores it must flush first (offloading/scheduler.py:1298-1309, 1473-1481@3b3ffc97
 // @3b3ffc97, bf6047487b #68860).
 func (s *Scheduler) recordAllocations(groups [][]int, localPrefix int) {
 	for kvg, ids := range groups {
@@ -1064,7 +1064,7 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 // Finished is request_finished for one group (sched.Connector).
 func (s *Scheduler) Finished(r *sched.Request, _ []int) bool { return s.finished(r) }
 
-// FinishedAllGroups is request_finished_all_groups (offloading_connector.py:236-243).
+// FinishedAllGroups is request_finished_all_groups (offloading_connector.py:236-243@3b3ffc97).
 func (s *Scheduler) FinishedAllGroups(r *sched.Request, _ [][]int) bool { return s.finished(r) }
 
 // finished is request_finished (scheduler.py:2005-2044): the blocks are never held; the

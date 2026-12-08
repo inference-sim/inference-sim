@@ -23,7 +23,7 @@ type storeResult struct {
 	ok    bool
 }
 
-// match is _MatchResult (server.py:60-66).
+// match is _MatchResult (session/server.py:68-74@3b3ffc97).
 type match struct {
 	local, remote []int
 	jobs          intSet
@@ -173,7 +173,7 @@ func (s *p2pServer) getOrCreate(id string) *serverReq {
 	return st
 }
 
-// maybePrune is _maybe_prune (server.py:304-315).
+// maybePrune is _maybe_prune (session/server.py:313-324@3b3ffc97).
 func (s *p2pServer) maybePrune(id string) {
 	st, ok := s.requests.get(id)
 	if !ok || st.outbound.len() > 0 || len(st.inflightTids) > 0 || st.lookups.len() > 0 || len(st.pendingLookups) > 0 {
@@ -253,7 +253,7 @@ func (s *p2pServer) onFetch(id string, keys []Key, indexes []int, round int) err
 	return nil
 }
 
-// onAbortFetch is on_abort_fetch (server.py:420-439); vLLM's warning for an unknown id is a log
+// onAbortFetch is on_abort_fetch (session/server.py:433-452@3b3ffc97); vLLM's warning for an unknown id is a log
 // line only.
 func (s *p2pServer) onAbortFetch(id string, round int) {
 	s.getOrCreate(id)
@@ -268,7 +268,7 @@ func (s *p2pServer) onLookup(id string, keys []Key, round int) {
 	s.servePending.set(id, struct{}{})
 }
 
-// serveExternal is serve_external_requests (server.py:472-501).
+// serveExternal is serve_external_requests (session/server.py:472-501@3b3ffc97).
 func (s *p2pServer) serveExternal(p Parent) {
 	for _, id := range s.servePending.keys() {
 		st, ok := s.requests.get(id)
@@ -559,7 +559,7 @@ func (s *p2pServer) checkStalledTransfers() {
 	s.transferStalled = true
 }
 
-// drainPendingAborts is drain_pending_aborts (server.py:858-861).
+// drainPendingAborts is drain_pending_aborts (session/server.py:919-922@3b3ffc97).
 func (s *p2pServer) drainPendingAborts() {
 	for _, k := range s.pendingAborts.keys() {
 		s.drainAbort(k.kvID, k.round)
@@ -652,7 +652,7 @@ func (s *p2pServer) settleXferJobs(x *inflightXfer, ok bool) []storeResult {
 	return out
 }
 
-// failRoundJobs is _fail_round_jobs (server.py:952-960).
+// failRoundJobs is _fail_round_jobs (session/server.py:1022-1030@3b3ffc97).
 func (s *p2pServer) failRoundJobs(r *outRound) []storeResult {
 	var out []storeResult
 	for _, j := range r.pendingJobs.sorted() {
@@ -664,7 +664,7 @@ func (s *p2pServer) failRoundJobs(r *outRound) []storeResult {
 	return out
 }
 
-// finalizeCancelled is _finalize_cancelled (server.py:962-973): an aborted round's answer is the
+// finalizeCancelled is _finalize_cancelled (session/server.py:1032-1043@3b3ffc97): an aborted round's answer is the
 // AbortAck, not a TransferDone.
 func (s *p2pServer) finalizeCancelled(id string, round int) {
 	f := false
@@ -796,7 +796,7 @@ func cancelDue(r *outRound, now float64) bool {
 	return true
 }
 
-// finalizeAbort is _finalize_abort (server.py:1143-1153).
+// finalizeAbort is _finalize_abort (session/server.py:1213-1223@3b3ffc97).
 func (s *p2pServer) finalizeAbort(id string, round int) {
 	k := abortKey{id, round}
 	s.pendingAborts.pop(k)
@@ -825,7 +825,7 @@ func (s *p2pServer) submitTransfer(id string, m match, rnd *outRound, round int)
 	}
 }
 
-// timeoutPendingStoreJobs is _timeout_pending_store_jobs (server.py:1227-1292): a store job past
+// timeoutPendingStoreJobs is _timeout_pending_store_jobs (session/server.py:1317-1382@3b3ffc97): a store job past
 // the store timeout cancels its rounds in wait mode, and fails once no transfer reads its blocks.
 func (s *p2pServer) timeoutPendingStoreJobs() []storeResult {
 	if s.storeJobs.len() == 0 {

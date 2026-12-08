@@ -14,7 +14,7 @@ const (
 	phaseResolved                    // a verdict applied
 )
 
-// lookupState is LookupState (async_lookup.py:60-67).
+// lookupState is LookupState (async_lookup.py:60-67@3b3ffc97).
 type lookupState struct {
 	generation int
 	phase      lookupPhase
@@ -34,7 +34,7 @@ type lookupResult struct {
 	found      bool
 }
 
-// asyncLookup is AsyncLookupManager (async_lookup.py:70-290) with its worker thread replaced by
+// asyncLookup is AsyncLookupManager (async_lookup.py:70-290@3b3ffc97) with its worker thread replaced by
 // Resolve: the host runs each submitted batch when the worker would have finished it. batch is
 // batch_lookup, which answers a whole request's keys at once.
 type asyncLookup struct {
@@ -52,7 +52,7 @@ func newAsyncLookup(batch func(keys []Key, c *ReqContext) []bool) *asyncLookup {
 	return &asyncLookup{batch: batch, states: map[Key]*lookupState{}, reqKeys: map[string]map[Key]bool{}}
 }
 
-// lookup is lookup (async_lookup.py:144-165): nil until the key's batch has resolved.
+// lookup is lookup (async_lookup.py:144-165@3b3ffc97): nil until the key's batch has resolved.
 func (a *asyncLookup) lookup(k Key, c *ReqContext) *bool {
 	if a.drain {
 		a.drainResults()
@@ -73,7 +73,7 @@ func (a *asyncLookup) lookup(k Key, c *ReqContext) *bool {
 	return st.result
 }
 
-// flush is flush (async_lookup.py:167-189), from the tier's on_schedule_end.
+// flush is flush (async_lookup.py:167-189@3b3ffc97), from the tier's on_schedule_end.
 func (a *asyncLookup) flush() {
 	a.drainResults()
 	a.drain = true
@@ -99,7 +99,7 @@ func (a *asyncLookup) flush() {
 // Submitted is how many flushed batches the worker has not run yet.
 func (a *asyncLookup) submitted() int { return len(a.queue) }
 
-// resolve runs every submitted batch, as the worker thread does (_worker, async_lookup.py:254-290):
+// resolve runs every submitted batch, as the worker thread does (_worker, async_lookup.py:254-290@3b3ffc97):
 // within a batch, the keys of each request in first-seen order, one batch_lookup per request.
 func (a *asyncLookup) resolve() {
 	for _, pending := range a.queue {
@@ -133,7 +133,7 @@ func (a *asyncLookup) resolve() {
 	a.queue = nil
 }
 
-// drainResults is drain_results (async_lookup.py:191-218).
+// drainResults is drain_results (async_lookup.py:191-218@3b3ffc97).
 func (a *asyncLookup) drainResults() {
 	for _, batch := range a.results {
 		for _, r := range batch {
@@ -156,7 +156,7 @@ func (a *asyncLookup) drainResults() {
 	a.results = nil
 }
 
-// markMiss is mark_miss (async_lookup.py:220-230): a failed load's keys become misses, unless a
+// markMiss is mark_miss (async_lookup.py:220-230@3b3ffc97): a failed load's keys become misses, unless a
 // newer probe of the key is still pending or in flight.
 func (a *asyncLookup) markMiss(keys []Key) {
 	for _, k := range keys {

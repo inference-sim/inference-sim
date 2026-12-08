@@ -71,7 +71,7 @@ type decodeContextInput struct {
 // hooks and what they pass are listed by oracle/dcp/oracle.py, whose answers
 // (core/lowering/testdata/vllm_dcp.json) this table is held to.
 //
-//   - GlmMoeDsaForCausalLM: a2a, with the query projection replicated (config.py:188-206);
+//   - GlmMoeDsaForCausalLM: a2a, with the query projection replicated (models/config.py:188-206@3b3ffc97);
 //   - MistralLarge4ForCausalLM: a2a when prefill context parallelism is off (config.py:147-178),
 //     and through PixtralForConditionalGeneration when its text model is mistral_large_4
 //     (config.py:180-186). The graph carries no text model_type; a Pixtral graph whose attention

@@ -304,7 +304,7 @@ func Decode(pool deployment.Pool) (engineconfig.Engine, error) {
 // DFlash, and DSpark which subclasses it, are parallel-block drafters with no first pass to state;
 // their query pass, and DSpark's sequential head, run for every request of the input batch, a
 // request mid-prompt included (num_query_tokens = num_reqs * num_query_per_req,
-// vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:538-542 at 3b3ffc97; dspark/speculator.py:54).
+// vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:538-542@3b3ffc97 at 3b3ffc97; dspark/speculator.py:54).
 // A method that does neither, or no speculation, is left unstated, so the kernel refuses a drafter
 // this engine model has not read (draft_passes_unstated).
 func DraftPasses(e engineconfig.Engine) (plan.FirstPassRows, plan.PassRequests) {

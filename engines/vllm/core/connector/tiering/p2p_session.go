@@ -68,12 +68,12 @@ func newP2PSession(peer, local string, data P2PData, hashSeed string, handshakeS
 // alive is alive (session.py:179-183): a session without a connection counts as alive.
 func (s *p2pSession) alive() bool { return s.conn == nil || s.conn.Alive() }
 
-// hasPendingWork is has_pending_work (session.py:194-201).
+// hasPendingWork is has_pending_work (session/session.py:204-211@3b3ffc97).
 func (s *p2pSession) hasPendingWork() bool {
 	return s.pendingReg != nil || s.client.hasActiveLoads() || s.server.hasInflight()
 }
 
-// attach is attach_connection (session.py:226-238).
+// attach is attach_connection (session/session.py:243-255@3b3ffc97).
 func (s *p2pSession) attach(conn P2PConn) {
 	if s.conn != nil {
 		panic(fmt.Sprintf("tiering: p2p session %s already connected", s.peer))
@@ -180,7 +180,7 @@ func (s *p2pSession) close() (failedJobs []int, failedIDs []string, failedStores
 	return failedJobs, failedIDs, failedStores, failedServes, retained
 }
 
-// onMessage is _on_message (session.py:416-446): a protocol violation disconnects the peer. vLLM
+// onMessage is _on_message (session/session.py:456-486@3b3ffc97): a protocol violation disconnects the peer. vLLM
 // also counts consecutive unexpected exceptions (internal bugs) and disconnects at five; the port
 // panics on such a bug instead.
 func (s *p2pSession) onMessage(m P2PMsg) {
@@ -206,7 +206,7 @@ func (s *p2pSession) escalatePeerFault() {
 	s.disconnect("data plane: " + fault)
 }
 
-// disconnect is _disconnect (session.py:487-492): a best-effort DisconnectMsg, then dead.
+// disconnect is _disconnect (session/session.py:551-556@3b3ffc97): a best-effort DisconnectMsg, then dead.
 func (s *p2pSession) disconnect(reason string) {
 	if s.conn != nil {
 		_ = s.conn.Send(P2PMsg{Type: p2pDisconnect})
@@ -268,7 +268,7 @@ func (s *p2pSession) dispatch(m P2PMsg) error {
 	return nil
 }
 
-// onConnect is _on_connect (session.py:578-626): a compatible peer's registration starts, and its
+// onConnect is _on_connect (session/session.py:653-701@3b3ffc97): a compatible peer's registration starts, and its
 // ConnectAck waits for it.
 func (s *p2pSession) onConnect(m P2PMsg) {
 	if s.sendReady || s.pendingReg != nil {
@@ -305,7 +305,7 @@ func (s *p2pSession) pollRegistration() {
 	}
 }
 
-// onConnectAck is _on_connect_ack (session.py:658-668): the queued messages go out.
+// onConnectAck is _on_connect_ack (session/session.py:738-748@3b3ffc97): the queued messages go out.
 func (s *p2pSession) onConnectAck() {
 	s.sendReady = true
 	for _, m := range s.queued {
@@ -314,7 +314,7 @@ func (s *p2pSession) onConnectAck() {
 	s.queued = nil
 }
 
-// send is _send (session.py:690-701): messages wait for the peer's ConnectAck.
+// send is _send (session/session.py:770-781@3b3ffc97): messages wait for the peer's ConnectAck.
 func (s *p2pSession) send(m P2PMsg) {
 	if s.conn == nil || !s.sendReady {
 		s.queued = append(s.queued, m)

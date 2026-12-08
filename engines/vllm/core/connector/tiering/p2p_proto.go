@@ -52,7 +52,7 @@ type P2PMsg struct {
 	fetchSeq int
 }
 
-// P2PConn is ControlConnection (control/base.py:55-113): a bidirectional channel to one peer.
+// P2PConn is ControlConnection (p2p/control/base.py:55-113@3b3ffc97): a bidirectional channel to one peer.
 type P2PConn interface {
 	PeerID() string
 	// Alive is false after MarkDead or Close.
@@ -65,7 +65,7 @@ type P2PConn interface {
 	Close()
 }
 
-// P2PControl is ControlTransport (control/base.py:116-176), one per instance.
+// P2PControl is ControlTransport (p2p/control/base.py:116-176@3b3ffc97), one per instance.
 type P2PControl interface {
 	// Connect opens an outbound connection to peer ("host:port").
 	Connect(peer string) (P2PConn, error)

@@ -334,7 +334,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 // with prefix caching on (get_cache_checkpoint_alignment), or 0 where it exports none, and whether
 // the checkpoint offsets keep to the prefix-cache grid (requires_grid_checkpoint_alignment):
 //
-//   - Mamba2 and a short convolution: 1 (mamba_mixer2.py:1206-1211, short_conv.py:355-358@3b3ffc97).
+//   - Mamba2 and a short convolution: 1 (mamba_mixer2.py:1206-1211@3b3ffc97, short_conv.py:355-358@3b3ffc97).
 //   - KDA: its prefill backend's, 16 for FlashKDA and FLA_CHUNK_SIZE 64 for Triton
 //     (kda_checkpoint.py:22-33@3b3ffc97).
 //   - Gated DeltaNet: 64 on either CUDA prefill backend, FlashInfer's

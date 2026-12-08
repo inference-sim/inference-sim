@@ -751,7 +751,7 @@ func (d *p2pData) Poll(peer string) kvtier.P2PPollResult {
 	}
 	for range failed {
 		d.strikes[peer]++
-		if d.strikes[peer] >= 3 { // _MAX_CONSECUTIVE_TRANSFER_FAILURES (data/nixl.py:64)
+		if d.strikes[peer] >= 3 { // _MAX_CONSECUTIVE_TRANSFER_FAILURES (p2p/data/nixl.py:64@3b3ffc97)
 			if _, ok := d.faults[peer]; !ok {
 				d.faults[peer] = fmt.Sprintf("%d consecutive transfer failures (last: state ERR)", d.strikes[peer])
 			}

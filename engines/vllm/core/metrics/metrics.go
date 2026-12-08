@@ -41,7 +41,7 @@ type Admission struct {
 	// local hit, by a load that has finished or is still running (scheduler.py:1336-1342@3b3ffc97).
 	External int
 	// Connector is whether a KV connector is configured, so the admission also counts as a
-	// connector prefix-cache query (connector_prefix_cache_stats, scheduler.py:1476-1495).
+	// connector prefix-cache query (connector_prefix_cache_stats, sched/scheduler.py:1605-1624@3b3ffc97).
 	Connector bool
 	// ExternalBySource splits External by the CacheHitSource of the tier that supplied it
 	// (get_external_cache_hit_sources, scheduler.py:1623-1632@3b3ffc97), by the label's value.
@@ -232,7 +232,7 @@ func (m *Model) Step(s Step) {
 		// not preempted before is being admitted for the first time.
 		m.pending[a.ID] = prefill{prompt: a.PromptTokens, localHit: a.LocalHit, external: a.External}
 	}
-	// The scheduler counts each preemption when it happens (_num_preempted_reqs, scheduler.py:1997
+	// The scheduler counts each preemption when it happens (_num_preempted_reqs, sched/scheduler.py:1997@3b3ffc97
 	// @3b3ffc97) and reports the step's count in its SchedulerStats (make_stats, :3783), which
 	// increments vllm:num_preemptions (loggers.py:1160-1163@3b3ffc97, 2be71b1831 #65317).
 	m.counters["vllm:num_preemptions_total"] += float64(len(s.Preempted))

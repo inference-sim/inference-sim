@@ -33,7 +33,7 @@ import (
 // the same 1/tp, vllm/v1/worker/gpu/pp_utils.py:182-191@3b3ffc97): per token, the graph's
 // pipeline_boundary_bytes_per_token -- vLLM's standard pair, hidden_states and residual, two
 // hidden-width activations, when unstated (make_empty_intermediate_tensors_factory(
-// ["hidden_states", "residual"]), vllm/model_executor/models/llama.py:399-401) -- plus every
+// ["hidden_states", "residual"]), vllm/model_executor/models/llama.py:399-401@3b3ffc97) -- plus every
 // auxiliary hidden state a drafter reads that was captured upstream of the boundary and is
 // carried to the last stage (Speculator.AuxHiddenStateLayers;
 // pack_local_aux_hidden_states and collect_remote_aux_hidden_states,
@@ -54,7 +54,7 @@ import (
 // the embedding on the first, the head, sampler and drafter on the last, and, where the
 // deployment drafts with an EAGLE-family method, the target's embedding on the last stage
 // too (spec_decode_needs_target_embed, vllm/model_executor/models/utils.py:863-883,
-// llama.py:377-382). Every worker sizes its pool from its own free memory and the engine
+// llama.py:377-382@3b3ffc97). Every worker sizes its pool from its own free memory and the engine
 // keeps the smallest (get_kv_cache_configs step 5, vllm/v1/core/kv_cache_utils.py:
 // 2531-2680), so the kernel reports the BINDING stage -- the one whose memory left for KV
 // over its own KV per token holds the fewest tokens -- through FixedBytes and the sequence

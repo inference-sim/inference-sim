@@ -33,7 +33,7 @@ import (
 //
 //   - The model has the mechanism when it is DeepSeek-V4.1 and its SWA bounded replay resolved on
 //     (Model.PrefixHit: the V2 model runner, not switched off). The decoder side adds its own
-//     conditions (model.py:1078-1083 and _decoder_replay_supported, model.py:1579-1611@3b3ffc97):
+//     conditions (deepseek_v41/nvidia/model.py:1078-1083@3b3ffc97 and _decoder_replay_supported, model.py:1579-1611@3b3ffc97):
 //     the stage that holds the last KV layer holds every layer after it, no model sequence
 //     parallelism or micro-batching, no Engram layer at or after the cut, a drafter, if any, with
 //     a window no wider than the target's and only sliding-attention layers, and no LoRA (vLLM

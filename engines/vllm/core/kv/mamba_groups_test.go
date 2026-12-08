@@ -66,7 +66,7 @@ func TestHybridMambaAttentionGroupsAtAnEqualPage(t *testing.T) {
 
 // A model of nothing but Mamba layers of one spec is one group (get_kv_cache_groups,
 // kv_cache_planning.py:967-971@3b3ffc97); Mamba layers of two specs (here, two speculative-block
-// counts) are two types (two MambaManager.Params, single_type_kv_cache_manager.py:1864-1869, so
+// counts) are two types (two MambaManager.Params, single_type_kv_cache_manager.py:1868-1873@3b3ffc97, so
 // can_share_block_table, kv_cache_planning.py:141-150@3b3ffc97, keeps them apart),
 // each its own group beside the attention layers.
 func TestMambaLayersOfOneSpecAreOneType(t *testing.T) {

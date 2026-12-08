@@ -100,7 +100,7 @@ type KVOffloadConfig struct {
 	// (vllm/v1/kv_offload/cpu/spec.py:184-196, 272-273@3b3ffc97; d619466567), so CPUCopies is the
 	// hosts there (kernelmodel OffloadCopies);
 	// offloading/config.py:158-171; the Simple connector divides the same way,
-	// simple_cpu_offload_connector.py:85-137). 0 is 1. Set from the engine layout; never
+	// simple_cpu_offload_connector.py:85-137@3b3ffc97). 0 is 1. Set from the engine layout; never
 	// serialized (it is derived).
 	CPUCopies int64 `yaml:"-" json:"-"`
 
@@ -114,7 +114,7 @@ type KVOffloadConfig struct {
 // file from the model, the layout and the chunk hash, with no data-parallel rank
 // (vllm/v1/kv_offload/file_mapper.py:21-144@3b3ffc97; the scheduler-side rank is 0,
 // config/parallel.py:545@3b3ffc97), and block hashes agree across processes by default
-// (tiering/fs/manager.py:96-104): the engines of a node that name one root_dir read and write
+// (tiering/fs/manager.py:96-104@3b3ffc97): the engines of a node that name one root_dir read and write
 // the same files on the same device.
 type OffloadTierSharing struct {
 	// NodeOf is the node an engine (its instance ID) runs on.
@@ -356,7 +356,7 @@ func validatePositiveFinite(v float64, index int, field string) error {
 }
 
 // CPUOffloadPageBytes is the CPU spec's BLOCK_SIZE_ALIGNMENT, the shared offload region's
-// mmap.PAGESIZE (vllm/v1/kv_offload/cpu/shared_offload_region.py:176, cpu/spec.py:53@3b3ffc97):
+// mmap.PAGESIZE (vllm/v1/kv_offload/cpu/shared_offload_region.py:176@3b3ffc97, cpu/spec.py:53@3b3ffc97):
 // 4096 on the x86-64 Linux hosts BLIS models, as core/vllm's offload PageSize defaults to.
 const CPUOffloadPageBytes = 4096
 

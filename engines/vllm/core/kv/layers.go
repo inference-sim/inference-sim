@@ -296,7 +296,7 @@ func groupAndLayers(layers []Layer, o GroupOptions) ([]Group, [][]int, []Layer, 
 // full-attention layers state exactly one block size, that block size; its window and bounded
 // replay are dropped, its page is its own spec's at the new block size. The layers then form one
 // group when they share one manager and one block size (can_share_block_table, :141-150; a
-// FullAttentionManager accepts any layouts side by side, single_type_kv_cache_manager.py:99-102):
+// FullAttentionManager accepts any layouts side by side, single_type_kv_cache_manager.py:99-102@3b3ffc97):
 // DeepSeek V4's do, one full-attention group of every layer. A ring (the V4.1 compressor's
 // circular buffer) is not local attention and keeps its CircularBufferManager, so vLLM raises
 // ValueError("Failed to promote local KV cache specs to one unified type.") (:669-670@3b3ffc97)

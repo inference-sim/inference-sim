@@ -28,7 +28,7 @@ type KVCachePacking struct {
 	// when no balanced mixed-page bucket fixes a repeat pattern (is_state_bucket, kv_cache_planning.py:850-855@3b3ffc97).
 	LoneWindowIsState bool
 	// BlockStrideAlignment is whether the block's bytes round up to the least common
-	// multiple of every layer's block_stride_alignment (head _get_kv_cache_bytes_per_block, kv_cache_planning.py:542-561).
+	// multiple of every layer's block_stride_alignment (head _get_kv_cache_bytes_per_block, kv_cache_planning.py:436-455@3b3ffc97).
 	BlockStrideAlignment bool
 	// StateRingFromSpecTokens is whether a state cache's ring holds
 	// CompressorRingRows(K) rows, derived from the deployment's K rather than stated
@@ -68,7 +68,7 @@ func (k KVCachePacking) String() string {
 // (same manager config, block size and dcp sharding), balanced buckets
 // split into groups of the same number of pattern repeats, chosen by _approximate_gcd to
 // minimise padding, and state buckets split to fit the block the others need. The block
-// is the widest group (_get_kv_cache_bytes_per_block, kv_cache_planning.py:542-561).
+// is the widest group (_get_kv_cache_bytes_per_block, kv_cache_planning.py:542-561@3b3ffc97).
 //
 // A cache's uniform type follows the spec the engine gives it: kv and index caches are
 // full-attention specs at their block size, window caches sliding-window specs keyed by
@@ -390,7 +390,7 @@ func roundUp(x, m int) int { return cdiv(x, m) * m }
 // CompressorRingRows is DeepSeek-V4.1's compressor ring capacity at K speculative tokens:
 // the drafts, the bonus token and the previous row, rounded up to a power of two of at
 // least 8, max(8, 1 << (K+1).bit_length()) (vLLM head vllm/models/deepseek_v41/
-// compressor.py:253-254). K=5 is 8 rows; K=7 is 16.
+// deepseek_v41/compressor.py:253-254@3b3ffc97). K=5 is 8 rows; K=7 is 16.
 func CompressorRingRows(k int) int {
 	n := k + 1 // rows_per_step - 1
 	bits := 0

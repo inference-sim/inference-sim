@@ -20,11 +20,11 @@ type RankBatch struct {
 	// MaxQueryLen is the largest tokens any request schedules.
 	MaxQueryLen int
 	// HasPrefill is the batch's has_prefill: some request is still prefilling its prompt
-	// (model_runner.py:1305). Such a batch leaves out the query-length bound
+	// (gpu/model_runner.py:1442@3b3ffc97). Such a batch leaves out the query-length bound
 	// (max_query_len = None, model_runner.py:1759-1762).
 	HasPrefill bool
 	// DecodeEligible is the batch's decode_graph_eligible: no request is prefilling, or each that
-	// is runs as a one-token extension over existing context (model_runner.py:1323-1334).
+	// is runs as a one-token extension over existing context (gpu/model_runner.py:1460-1471@3b3ffc97).
 	DecodeEligible bool
 }
 

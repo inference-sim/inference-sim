@@ -270,7 +270,7 @@ func (n noLoadedGroups) FinishedAllGroups(r *sched.Request, ids [][]int) bool {
 func (n noLoadedGroups) ConnectorModels() sched.Capabilities { return n.s.ConnectorModels() }
 
 // A Mamba group's exchange keeps the one running-state block: the speculative scratch slots behind
-// it are dropped (clip_ssm_state_blocks, kv_connector/utils.py:89-96), and a table holding fewer
+// it are dropped (clip_ssm_state_blocks, kv_connector/utils.py:94-101@3b3ffc97), and a table holding fewer
 // blocks than the scratch count still keeps its last. Other groups clip as before.
 func TestAMambaGroupExchangesItsOneStateBlock(t *testing.T) {
 	cfg := Config{Groups: []Group{{BlockSize: 16}, {BlockSize: 16, SSM: true, SpecBlocks: 2}}}

@@ -106,7 +106,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	var prefillTokens, withheldByPCP int
 	// Under prefill-context parallelism without decode-context parallelism vLLM shards the
 	// decode requests over the PCP ranks: the n-th decode of the step (counting decodes only)
-	// runs on rank n mod pcp alone (_iter_rank_chunks, vllm/v1/worker/gpu/pcp_manager.py:292-300,
+	// runs on rank n mod pcp alone (_iter_rank_chunks, vllm/v1/worker/gpu/pcp_manager.py:320-328@3b3ffc97,
 	// on when pcp > 1 and dcp == 1, ParallelConfig.pcp_shard_decode_requests,
 	// vllm/config/parallel.py:837-849@3b3ffc97; vLLM 8486f1ebfe). Rank 0 owns the most,
 	// ceil(n / pcp), so this rank is rank 0: a decode it does not own runs none of its terms
@@ -242,7 +242,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	tokens -= withheldByPCP
 	attnTokensF := float64(tokens)
 	// The data-parallel lockstep pad. vLLM runs every rank's forward at the group's
-	// largest token count (_post_process_dp_padding, vllm/v1/worker/dp_utils.py:99-111),
+	// largest token count (_post_process_dp_padding, vllm/v1/worker/dp_utils.py:99-111@3b3ffc97),
 	// passed to the forward as num_tokens (vllm/v1/worker/gpu_model_runner.py:4407-4413),
 	// so the pad runs the GEMMs, the MoE dispatch and combine and the experts. Attention
 	// runs only the scheduled requests' tokens, and the LM head, the vocabulary all-gather
@@ -575,7 +575,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			//
 			// Divided by expertTensorShards on every ramp below: vLLM shards the intermediate
 			// dimension, `intermediate_size_per_partition = intermediate_size // tp_size`
-			// (vllm/model_executor/layers/fused_moe/config.py:1321-1323), so a rank's routed work is
+			// (vllm/model_executor/layers/fused_moe/config.py:1435-1437@3b3ffc97), so a rank's routed work is
 			// its slice's. Until M3.1 this was done only on the weight-only and rank-own ramps, which
 			// were fitted on the slice; the native ramps charged the whole expert on every rank, an
 			// over-charge that cancelled terms not yet priced: the
@@ -1050,7 +1050,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		for _, c := range l.Collectives {
 			bytes := tokensF * c.BytesPerToken
 			// The MoE dispatch carries the tokens a rank holds: under the model's own
-			// sequence parallelism (vllm/models/deepseek_v41/nvidia/model.py:898-904,
+			// sequence parallelism (vllm/models/deepseek_v41/nvidia/model.py:1295-1301@3b3ffc97,
 			// sp_shard) or sequence-parallel MoE, that is its ceil(tokens / tp) shard, not
 			// the whole step.
 			if c.Group == price.GroupExpert && (sp || k.layout.SequenceParallelMoE) {

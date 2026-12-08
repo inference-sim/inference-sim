@@ -142,7 +142,7 @@ type memDealer struct {
 	events int
 }
 
-// memConn is ZmqConnection (zmq.py:85-153).
+// memConn is ZmqConnection (p2p/control/zmq.py:85-153@3b3ffc97).
 type memConn struct {
 	net          *P2PNetwork
 	local, peer  string
@@ -240,7 +240,7 @@ func (c *memControl) Poll() []P2PConn {
 	return out
 }
 
-// sweep is _sweep_dead_connections (zmq.py:317-320).
+// sweep is _sweep_dead_connections (p2p/control/zmq.py:321-324@3b3ffc97).
 func (c *memControl) sweep() {
 	for _, p := range c.conns.keys() {
 		if conn, _ := c.conns.get(p); !conn.Alive() {
@@ -329,7 +329,7 @@ type memData struct {
 	peerGen     map[string]int
 }
 
-// p2pMaxTransferFailures is _MAX_CONSECUTIVE_TRANSFER_FAILURES (data/nixl.py:64).
+// p2pMaxTransferFailures is _MAX_CONSECUTIVE_TRANSFER_FAILURES (p2p/data/nixl.py:64@3b3ffc97).
 const p2pMaxTransferFailures = 3
 
 // Data is the data transport of the instance at local, over a primary region of numBlocks blocks

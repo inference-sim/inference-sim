@@ -95,13 +95,13 @@ type StepResult struct {
 }
 
 // Schedules is how many batches the scheduler has made, each one execute_model call
-// (core.py:724-729, 667-668), including those that ran no tokens.
+// (engine/core.py:722-727, 664-665@3b3ffc97), including those that ran no tokens.
 func (c *Core) Schedules() int { return c.nextID }
 
 // InFlight is how many batches are queued.
 func (c *Core) InFlight() int { return len(c.queue) }
 
-// HasWork is has_work without the DP wave (core.py:1534-1540).
+// HasWork is has_work without the DP wave (engine/core.py:1866-1872@3b3ffc97).
 func (c *Core) HasWork() bool { return c.Sched.HasRequests() || len(c.queue) > 0 }
 
 // shouldThrottle is _should_throttle_prefills (core.py:706-710@3b3ffc97): defer prefills unless
@@ -132,7 +132,7 @@ func (c *Core) schedule() Batch {
 
 // TransferGPU is a GPU whose worker also reports the KV transfers it finished with a batch's
 // output: ModelRunnerOutput.kv_connector_output (vllm/v1/outputs.py:246-268@3b3ffc97), which
-// update_from_output applies (vllm/v1/core/sched/scheduler.py:2292-2305, 2594-2595).
+// update_from_output applies (vllm/v1/core/sched/scheduler.py:2588-2601, 2933-2934@3b3ffc97).
 type TransferGPU interface {
 	GPU
 	Transfers(b Batch) sched.TransferOutcome
@@ -194,8 +194,8 @@ func (c *Core) Step() StepResult {
 // With QueueSize 1, step() (core.py:712-742@3b3ffc97) schedules and then always blocks on the
 // batch it scheduled. With a batch queue, step_with_batch_queue (core.py:774-900@3b3ffc97) blocks
 // unless the queue has room and the batch ran tokens or the scheduler should schedule more
-// (core.py:835-842); when it should not schedule it blocks on the oldest queued batch, if any
-// (core.py:844-848). _wait_for_new_request (core.py:744-751) is EngineCore's, false: a request
+// (engine/core.py:916-923@3b3ffc97); when it should not schedule it blocks on the oldest queued batch, if any
+// (engine/core.py:925-929@3b3ffc97). _wait_for_new_request (engine/core.py:744-751@3b3ffc97) is EngineCore's, false: a request
 // added while a step runs waits for the next step.
 func (c *Core) StepBegin() (res StepResult, block bool) {
 	if c.QueueSize <= 1 {

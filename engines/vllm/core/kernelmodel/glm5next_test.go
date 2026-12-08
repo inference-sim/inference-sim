@@ -64,7 +64,7 @@ pools:
 // of one 132-byte uint8 state per index_kpool tokens (Glm5NextIndexerCache, :93-140); the
 // kpool tail ring, a CircularBufferSpec of two bf16 head slots of the indexer's key width
 // (Glm5NextTailCache, :142-200); and the main MLA latent, one state a token
-// (MLAAttentionSpec, mla_attention.py:1637-1672). It was refused as "sparse_mla attention beside
+// (MLAAttentionSpec, mla_attention.py:1733-1768@3b3ffc97). It was refused as "sparse_mla attention beside
 // recurrent layers is not mapped" (inference-sim/inference-sim#2489). Laws, over the chips and the cache dtypes:
 // the model opens; per sparse-MLA layer of the graph there is one run of each of the three
 // caches (per stack position, the drafter's marked as the drafter's); every cache states its
@@ -175,7 +175,7 @@ func TestGlm5NextSparseMLABesideRecurrentLayers(t *testing.T) {
 	}
 }
 
-// The tail ring must divide the attention block (Glm5NextTailCache asserts it, attention.py:174-181):
+// The tail ring must divide the attention block (Glm5NextTailCache asserts it, common/attention.py:174-181@3b3ffc97):
 // a draft length whose ring outgrows the block is refused by name, not sized.
 func TestGlm5NextRefusesARingThatDoesNotDivideTheBlock(t *testing.T) {
 	scen, r := glm5NextScenario(t, "glm-5.3-flash", "h200", 8, "", 1)

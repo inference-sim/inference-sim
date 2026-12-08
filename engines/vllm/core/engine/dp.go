@@ -26,7 +26,7 @@ type Wave struct {
 	Running     bool
 }
 
-// Throttle is _should_throttle_prefills (core.py:2318-2325): defer new prefills to steps the
+// Throttle is _should_throttle_prefills (engine/core.py:2875-2882@3b3ffc97): defer new prefills to steps the
 // counter, identical across ranks, aligns to the interval; a fresh wave's counter is 0.
 func (w *Wave) Throttle() bool {
 	return w.PrefillScheduleInterval > 1 && w.StepCounter%w.PrefillScheduleInterval != 0
@@ -80,7 +80,7 @@ func NewFronts(n, local, clients int) []*Front {
 
 // AddFront routes a request the router sent to front end f and hands it to the rank that front
 // end picks: its only rank under external balancing (get_core_engine_for_request on a
-// DPAsyncMPClient returns the one core engine, core_client.py:1558-1560), the lowest-scored of
+// DPAsyncMPClient returns the one core engine, core_client.py:1558-1560@3b3ffc97), the lowest-scored of
 // its node's ranks under hybrid (DPLBAsyncMPClient.get_core_engine_for_request, over the ranks it
 // manages). The wave starts as Add's does: the rank that receives the request wakes the others.
 func (d *DP) AddFront(f int, id string) (int, error) {
@@ -132,14 +132,14 @@ type RankStep struct {
 	Dummy bool
 	// Block is whether the rank's step blocked on its oldest queued batch's output: the batch
 	// it scheduled, with a queue of one (step(), core.py:657-687), or with a batch queue the
-	// one step_with_batch_queue waits on (core.py:754-766). Core.StepEnd applies it.
+	// one step_with_batch_queue waits on (engine/core.py:769-781@3b3ffc97). Core.StepEnd applies it.
 	Block bool
 }
 
 // Add routes a request with the internal load balancer and hands it to the rank it picks.
 // A request arriving while its rank's wave is idle starts the next wave on every rank
 // (FIRST_REQ, core_client.py:1590-1593; START_DP_WAVE, coordinator.py:363-374 and
-// core.py:2281-2298).
+// engine/core.py:2838-2855@3b3ffc97).
 func (d *DP) Add(id string) int {
 	rank := d.LB.Choose(id)
 	d.startWave(rank)
@@ -191,8 +191,8 @@ func (d *DP) Step() []RankStep {
 // StepBegin is the first half of every rank's busy-loop iteration: each rank's engine step
 // (step(), or step_with_batch_queue with a batch queue) up to where it blocks on a GPU result.
 // A rank with requests schedules, throttled as _should_throttle_prefills says
-// (core.py:2318-2325), and queues the batch its forward pass then runs; a rank with no requests
-// but batches still queued blocks on the oldest (core.py:760-766). A rank with neither steps
+// (engine/core.py:2875-2882@3b3ffc97), and queues the batch its forward pass then runs; a rank with no requests
+// but batches still queued blocks on the oldest (engine/core.py:775-781@3b3ffc97). A rank with neither steps
 // nothing: its loop waits for input (_process_input_queue, core.py:1573-1594). The caller
 // applies the output each blocked rank waits on (Core.StepEnd) and then calls EndStep.
 func (d *DP) StepBegin() []RankStep {
@@ -214,7 +214,7 @@ func (d *DP) StepBegin() []RankStep {
 // EndStep is the rest of the iteration once every rank's output is applied: a rank that ran
 // nothing but has unfinished requests, or whose wave is still running, ran a dummy batch
 // (core.py:2357-2368); then every rank's wave takes the all-reduce of the ranks' unfinished
-// flags (_has_global_unfinished_reqs, core.py:2370-2394).
+// flags (_has_global_unfinished_reqs, engine/core.py:2934-2958@3b3ffc97).
 func (d *DP) EndStep(out []RankStep) {
 	local := make([]bool, len(d.Ranks))
 	for i, c := range d.Ranks {
@@ -245,7 +245,7 @@ func (d *DP) EndStep(out []RankStep) {
 // DPLBAsyncMPClient per API-server process, api_server_count of them (vllm/entrypoints/cli/serve.py:
 // 107-137), each with its own copy of the coordinator's latest [waiting, running, kv_cache_usage]
 // per engine, its own exact in-flight count per engine (only the requests it routed) and its own
-// rotating scan start (core_client.py:1607-1640). The score scales a client's in-flight count by
+// rotating scan start (core_client.py:1865-1898@3b3ffc97). The score scales a client's in-flight count by
 // the client count and the optimistic increment is the client count, because each client sees only
 // its share of the traffic (:1872, :1886@3b3ffc97).
 type LoadBalancer struct {
@@ -367,7 +367,7 @@ func (lb *LoadBalancer) Pin(id string, rank int) int {
 	return rank
 }
 
-// Finished is process_engine_outputs (core_client.py:1703-1710): a finished request leaves its
+// Finished is process_engine_outputs (core_client.py:1919-1926@3b3ffc97): a finished request leaves its
 // engine's in-flight count on the client that routed it.
 func (lb *LoadBalancer) Finished(id string) {
 	if r, ok := lb.reqs[id]; ok {

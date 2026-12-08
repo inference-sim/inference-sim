@@ -100,7 +100,7 @@ func EngramTable(name string, headSizes []int, dim, block, shards, rank int, sha
 // DraftLogits is the buffer a probabilistic draft sampler allocates when its speculator is built,
 // before memory profiling, so inside the KV budget: (max_num_reqs, num_speculative_steps, vocab)
 // in the head dtype (speculator.py:178-190). Greedy sampling allocates none. A speculator that
-// writes only the candidate columns keeps the cache in float32 (dflash2, speculator.py:200-206),
+// writes only the candidate columns keeps the cache in float32 (dflash2, spec_decode/speculator.py:272-278@3b3ffc97),
 // which the caller states with elemBytes.
 func DraftLogits(probabilistic bool, maxNumSeqs, steps, vocab int, elemBytes units.Bytes) (plan.Buffer, bool, error) {
 	if !probabilistic {

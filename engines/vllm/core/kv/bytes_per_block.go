@@ -92,9 +92,9 @@ func gcdOf(a, b int64) int64 {
 // a block-outermost layout (_get_packed_kv_cache_groups returns None on any other,
 // kv_cache_planning.py:791-794@3b3ffc97), so DeepSeek V4's layers are sized block-outer; every
 // other model's on vLLM's default for backends that state none, LBNHC, which is layer-outer
-// (_DEFAULT_LAYOUT_PREFERENCE, vllm/v1/attention/backends/utils.py:229-236). A layer's stride
+// (_DEFAULT_LAYOUT_PREFERENCE, vllm/v1/attention/backends/utils.py:297-304@3b3ffc97). A layer's stride
 // alignment is its StrideAlignment, 1 when unstated: a backend's whole-kernel-block alignment
-// (customize_attention_spec, vllm/v1/worker/utils.py:478-486) is 1 whenever its kernel block
+// (customize_attention_spec, vllm/v1/worker/utils.py:478-486@3b3ffc97) is 1 whenever its kernel block
 // divides the block size, and otherwise a fraction of the page that divides it, so it changes no
 // page of these specs.
 func PoolBytesPerBlock(layers []Layer, o GroupOptions, blockSize int) (int64, error) {

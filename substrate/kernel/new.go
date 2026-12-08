@@ -589,9 +589,9 @@ func (k *Kernel) resolveContextParallel(in Inputs) error {
 	// backend check above runs (check_attention_cp_compatibility, called once the model is
 	// loaded, vllm/v1/worker/gpu/model_runner.py:837@3b3ffc97). Its Glm5NextMLAAttention holds a
 	// plain MLAAttention through MultiHeadLatentAttentionWrapper
-	// (vllm/models/glm5next/common/attention.py:599; vllm/model_executor/layers/mla.py:123@3b3ffc97),
+	// (vllm/models/glm5next/common/attention.py:599@3b3ffc97; vllm/model_executor/layers/mla.py:123@3b3ffc97),
 	// which does not opt in to the pair (supports_pcp_dcp = False,
-	// vllm/model_executor/layers/attention/mla_attention.py:463, raised at :769-772@3b3ffc97). So
+	// vllm/model_executor/layers/attention/mla_attention.py:463@3b3ffc97, raised at :769-772@3b3ffc97). So
 	// the refusal is vLLM's own message, not the recurrent-layer one below.
 	if pl.PCP > 1 && pl.DCP > 1 && k.graph.Global.Architecture == enginefacts.ArchGlm5Next {
 		return fmt.Errorf("MLAAttention does not support PCP+DCP. (pcp %d, dcp %d: %s builds "+
@@ -620,7 +620,7 @@ func (k *Kernel) resolveContextParallel(in Inputs) error {
 	// combination unless its class opts in -- "PCP+DCP is validated per model; subclasses
 	// opt in"
 	// (MLAAttention.supports_pcp_dcp = False, vllm/model_executor/layers/attention/
-	// mla_attention.py:463, raised at :769-772@3b3ffc97) -- and the class that opts in for the
+	// mla_attention.py:463@3b3ffc97, raised at :769-772@3b3ffc97) -- and the class that opts in for the
 	// DSA layer is DeepseekV32Attention (vllm/models/deepseek_v32/attention.py:128@3b3ffc97;
 	// Mistral's attention opts in too, vllm/models/mistral/nvidia/attention.py:39), the DSA layer
 	// the catalog states as sparse_mla. A plain mla layer therefore does not start.
@@ -1212,7 +1212,7 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	}
 	// Then rounded up to a whole number of blocks -- of lcm(block, dcp x interleave) blocks
 	// under DCP, so every rank's share stays interleave-aligned
-	// (align_mla_chunked_context_workspace_size, mla_attention.py:1993-2005, applied at
+	// (align_mla_chunked_context_workspace_size, mla_attention.py:2299-2311@3b3ffc97, applied at
 	// :2319).
 	align := max(k.blockSize, 1)
 	if k.layout.DCP > 1 {
@@ -1245,7 +1245,7 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	// pcp > 1 vLLM gives a rank a 1/(dp x pcp x tp) slice of each expert, and this charges
 	// 1/(dp x tp). The token gather over those ranks is priced where it runs -- with dp > 1
 	// the dispatch spans dp x pcp x tp ranks (resolve.Layout.MoEGroupWidth); with dp = 1 there
-	// is no dispatch (all2all_utils.py:202-214) -- but the reduction a tensor-parallel MoE
+	// is no dispatch (all2all_utils.py:202-214@3b3ffc97) -- but the reduction a tensor-parallel MoE
 	// runs over the wider slice is not, so dividing by pcp alone would make a PCP step's
 	// experts cheaper than the engine runs them.
 	k.localExpertShare = 1
@@ -2023,7 +2023,7 @@ const fp8BlockScaleElements = 128 * 128
 //     (vllm/model_executor/kernels/linear/__init__.py:604-614@3b3ffc97, mxfp8/flashinfer.py:71-81,
 //     167-176, mxfp8/marlin.py:19): BF16 compute, on the registry's w8a16_mxfp8 ramp.
 //   - Four-bit weights on a part without a four-bit peak are weight-only too: Marlin
-//     W4A16 for the MXFP4 MoE backends on SM90 (fused_moe/oracle/mxfp4.py:381-390, the
+//     W4A16 for the MXFP4 MoE backends on SM90 (fused_moe/oracle/mxfp4.py:381-390@3b3ffc97, the
 //     TRTLLM and DeepGEMM backends being SM100/SM120 only), at the BF16 rate. An earlier
 //     form priced them at the FP8 peak, a rate the dequantize-then-BF16 path never reaches.
 //   - Everything else is dtypeFit's choice.
@@ -2452,8 +2452,8 @@ func (k *Kernel) draftResidentBytes() float64 {
 
 // DeepSeek-V4.1 sizes three of its engine buffers from config.json values its graph does not
 // state: hc_mult, which widens the residual stream to hc_mult x hidden_size
-// (vllm/models/deepseek_v41/nvidia/model.py:639), and candidate_topk_blocks, the width of the
-// candidate-block buffer (model.py:665-675). The prefill chunk is the attention class's own
+// (vllm/models/deepseek_v41/nvidia/model.py:903@3b3ffc97), and candidate_topk_blocks, the width of the
+// candidate-block buffer (deepseek_v41/nvidia/model.py:949-959@3b3ffc97). The prefill chunk is the attention class's own
 // constant (vllm/models/deepseek_v41/attention.py:197). The indexer's gather holds 40 x
 // max_model_len entries before the compress ratio divides it
 // (get_max_prefill_buffer_size, vllm/v1/attention/backends/mla/indexer.py:791-801), and its
@@ -2487,11 +2487,11 @@ const (
 //     The attention's: PREFILL_CHUNK_SIZE x (cdiv(max_model_len, compress_ratio) + window +
 //     max_num_batched_tokens) x head_dim in BF16, beside max_num_batched_tokens x
 //     round_up(index_topk + window, 128) and max_num_batched_tokens int32 indices, each
-//     rounded to 256 B (vllm/models/deepseek_v41/nvidia/flashmla.py:94-117 and
+//     rounded to 256 B (vllm/models/deepseek_v41/nvidia/flashmla.py:120-143@3b3ffc97 and
 //     flash_mla_mega_attn.py:305-319 on SM100); a window-only layer gathers no compressed
 //     context and selects no top-k. The indexer's: 40 x max_model_len / compress_ratio
 //     entries of head_dim FP8 values and 4 scale bytes, and the 1 MiB radix top-k workspace
-//     (vllm/model_executor/layers/sparse_attn_indexer.py:363-381, 279-297;
+//     (vllm/model_executor/layers/sparse_attn_indexer.py:682-700, 522-540@3b3ffc97;
 //     indexer_topk.py:15). At a 1M context the indexer's is the larger;
 //   - DSpark's own workspace: the V2 model runner gives the drafter a lane of its own
 //     (_num_workspace_lanes, gpu_worker.py:107-112; gpu/model_runner.py:195-197), and its
@@ -2500,9 +2500,9 @@ const (
 //   - the indexer's stand-in for its logits, a transient of 512 MiB at the profile peak
 //     (sparse_attn_indexer.py:383-388);
 //   - the indexers' shared top-k buffer, max_num_batched_tokens x index_topk int32
-//     (nvidia/model.py:656-660), and DSpark's own while it speculates (nvidia/dspark.py:
+//     (deepseek_v41/nvidia/model.py:940-944@3b3ffc97), and DSpark's own while it speculates (nvidia/dspark.py:
 //     110-114);
-//   - the candidate-block buffer, where a layer publishes candidates (model.py:665-675);
+//   - the candidate-block buffer, where a layer publishes candidates (deepseek_v41/nvidia/model.py:949-959@3b3ffc97);
 //   - the drafter's hidden-state buffer, max_num_batched_tokens x hc_mult x hidden_size in
 //     the model dtype, whenever the deployment speculates, as DSpark is an EAGLE-family
 //     method (model.py:773-784; use_eagle, vllm/config/speculative.py:1938-1942).
@@ -2594,8 +2594,8 @@ func (k *Kernel) engineBufferBytes(g *model.Graph) float64 {
 // max_position_embeddings, and one for the compressed layers, YaRN over
 // original_max_position_embeddings x factor -- both the model's context window -- each of
 // qk_rope_head_dim FP32 values a position (cos and sin halves;
-// vllm/models/deepseek_v41/common/rope.py:9-54; DeepseekV4ScalingRotaryEmbedding,
-// vllm/model_executor/layers/rotary_embedding/deepseek_scaling_rope.py:224-255). get_rope
+// vllm/models/deepseek_v41/common/rope.py:9-54@3b3ffc97; DeepseekV4ScalingRotaryEmbedding,
+// vllm/model_executor/layers/rotary_embedding/deepseek_scaling_rope.py:224-255@3b3ffc97). get_rope
 // shares one instance between every layer of the same parameters, the drafter's and the
 // indexer's included (rotary_embedding/__init__.py:73-83), so there are as many caches as
 // layer types. At a 1,048,576-token window that is 256 MiB each.

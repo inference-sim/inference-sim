@@ -102,7 +102,7 @@ func (c *p2pClient) maybePrune(id string) {
 	}
 }
 
-// onLoadTerminal is _on_load_terminal (client.py:199-204).
+// onLoadTerminal is _on_load_terminal (session/client.py:199-204@3b3ffc97).
 func (c *p2pClient) onLoadTerminal(id string, st *clientReq) {
 	if st.loads.len() > 0 {
 		return
@@ -111,7 +111,7 @@ func (c *p2pClient) onLoadTerminal(id string, st *clientReq) {
 	c.maybePrune(id)
 }
 
-// abortLoad is _abort_load (client.py:206-227): AbortFetch, and the load reported failed now with
+// abortLoad is _abort_load (session/client.py:206-227@3b3ffc97): AbortFetch, and the load reported failed now with
 // its blocks' release deferred.
 func (c *p2pClient) abortLoad(id string, round int, ld *inboundLoad) {
 	c.send(P2PMsg{Type: p2pAbortFetch, KVRequestID: id, RoundSeq: round})
@@ -121,7 +121,7 @@ func (c *p2pClient) abortLoad(id string, round int, ld *inboundLoad) {
 		requestFinished: ld.requestFinished})
 }
 
-// abortLoads is abort_loads (client.py:229-240), for a cache reset.
+// abortLoads is abort_loads (session/client.py:229-240@3b3ffc97), for a cache reset.
 func (c *p2pClient) abortLoads() {
 	for _, id := range c.activeLoads.keys() {
 		st, _ := c.requests.get(id)
@@ -138,7 +138,7 @@ func (c *p2pClient) hasActiveLoads() bool {
 	return c.activeLoads.len() > 0 || c.pendingAbortAcks.len() > 0
 }
 
-// expiredLookup is get_expired_lookup (client.py:247-253).
+// expiredLookup is get_expired_lookup (session/client.py:247-253@3b3ffc97).
 func (c *p2pClient) expiredLookup() (string, bool) {
 	now := c.now()
 	for _, id := range c.lookupDeadlines.keys() {
@@ -190,7 +190,7 @@ func (c *p2pClient) requestBlocks(jobID int, id string, keys []Key, blockIDs []i
 	c.lookupDeadlines.pop(id)
 }
 
-// markFetchSent is mark_fetch_sent (client.py:322-334): a retired, cancelled or expired fetch is not
+// markFetchSent is mark_fetch_sent (session/client.py:322-334@3b3ffc97): a retired, cancelled or expired fetch is not
 // handed to the transport.
 func (c *p2pClient) markFetchSent(m P2PMsg) bool {
 	st, ok := c.requests.get(m.KVRequestID)
@@ -205,7 +205,7 @@ func (c *p2pClient) markFetchSent(m P2PMsg) bool {
 	return true
 }
 
-// canSendTerminalFetch is can_send_terminal_fetch (client.py:336-345): a terminal fetch must not close
+// canSendTerminalFetch is can_send_terminal_fetch (session/client.py:336-345@3b3ffc97): a terminal fetch must not close
 // a newer live round on the peer.
 func (c *p2pClient) canSendTerminalFetch(id string) bool {
 	st, ok := c.requests.get(id)
@@ -324,7 +324,7 @@ func (c *p2pClient) registerLookup(id string, k Key) probe {
 	return probePending
 }
 
-// flushPendingLookups is flush_pending_lookups (client.py:511-553).
+// flushPendingLookups is flush_pending_lookups (session/client.py:511-553@3b3ffc97).
 func (c *p2pClient) flushPendingLookups(ready bool) {
 	if !ready {
 		return
@@ -342,7 +342,7 @@ func (c *p2pClient) flushPendingLookups(ready bool) {
 	c.flushPending.clear()
 }
 
-// onLookupResp is on_lookup_resp (client.py:555-591).
+// onLookupResp is on_lookup_resp (session/client.py:555-591@3b3ffc97).
 func (c *p2pClient) onLookupResp(id string, keys []Key, hits []bool) {
 	st, ok := c.requests.get(id)
 	if !ok {

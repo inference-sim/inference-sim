@@ -96,7 +96,7 @@ func TestTheCaptureCeilingFollowsTheEngineDefault(t *testing.T) {
 //
 // glm5 states the ag_rs combine here and in the next test: GLM-5's model hook would
 // otherwise choose a2a (vllm/model_executor/models/config.py:43-50), which PCP with DCP
-// refuses (vllm/v1/worker/gpu/pcp_manager.py:187-194).
+// refuses (vllm/v1/worker/gpu/pcp_manager.py:215-222@3b3ffc97).
 func TestADCPGroupSitsWhereTheRankLayoutPutsIt(t *testing.T) {
 	k := mustDCPVariant(t, dcpSparseFixture, 8, 2, 2, agRS)
 	if got := k.StepTime(decodeBatch(8, 1, 4096)).PerResource[kernel.ResourceNIC]; got <= 0 {

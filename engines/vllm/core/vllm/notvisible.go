@@ -182,7 +182,7 @@ func offloadNotVisible(at string, k offloadKeys) error {
 		return &CodeNotVisibleError{Setting: at + ".spec_name", Value: spec,
 			Loads: loads + " (vllm/v1/kv_offload/factory.py:30-51@3b3ffc97)"}
 	}
-	// Both registered specs read eviction_policy and cache_policy_module_path (cpu/spec.py:238-241,
+	// Both registered specs read eviction_policy and cache_policy_module_path (cpu/spec.py:238-241@3b3ffc97,
 	// tiering/spec.py:467@3b3ffc97); the path is read only for a name the registry does not hold.
 	if policy := defaultOr(k.policy, "lru"); !slices.Contains(registeredPolicies, policy) {
 		loads := release + " registers no such eviction policy, so only one a plugin registered could run"

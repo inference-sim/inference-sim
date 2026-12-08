@@ -529,7 +529,7 @@ func TestEngineDriver_OneStageBatchDoesNotOvertakeThePipeline(t *testing.T) {
 // vLLM's non-last pipeline rank, before step T's forward, waits on step T-pp's sampled-token
 // broadcast whenever that step sampled for a request still live, whatever step T runs
 // (PPHandler.get_prev_sampled_outputs: the slot pp steps back, minus freed requests and those
-// that sampled nothing, vllm/v1/worker/gpu/pp_utils.py:323-347, 42-58; model_runner.py:1883
+// that sampled nothing, vllm/v1/worker/gpu/pp_utils.py:323-347, 42-58@3b3ffc97; model_runner.py:1883
 // @3b3ffc97). A non-final prefill chunk samples nothing, so it holds no later step back, and a
 // request preempted after step T-pp is freed before step T (finish_requests, model_runner.py:
 // 1283-1297@3b3ffc97). Splits [8,20], [1,8], [20,8] at pp 2:

@@ -24,7 +24,7 @@ import (
 // SM100 and SM103, fp8 cache only: vLLM picks FLASHINFER_MLA_SPARSE for a quantized cache
 // (platforms/cuda.py:96-104), whose TP-only path is TRT-LLM-gen's fmhaSm100f StaticTokenSparse kernel
 // (flashinfer_mla_sparse.py use_prims_ts); under decode context parallelism "auto" takes prims_ts
-// (flashinfer_mla_sparse.py:505-520), a different kernel. A bf16 cache runs FA4 or FlashMLA (cuda.py:105-120).
+// (flashinfer_mla_sparse.py:505-520@3b3ffc97), a different kernel. A bf16 cache runs FA4 or FlashMLA (cuda.py:105-120).
 func sparsePrefillForm(g *model.Graph, chip hardware.Chip, record string, dcp int) ([]plan.HeadPad, bool) {
 	if g.Global.Architecture != "GlmMoeDsaForCausalLM" || !strings.HasPrefix(record, "fp8") {
 		return nil, false

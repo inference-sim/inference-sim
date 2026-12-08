@@ -803,7 +803,7 @@ func (k *Kernel) spanFor(key collKey) float64 {
 	perNode := k.groupPerNode(key.Group)
 	// An all-to-all is point to point unless it is the MoE dispatch over a backend that
 	// moves ring-shaped volume. The decode-context a2a is all_to_all_single over its group
-	// (dcp.py:1000-1005), every rank sending a slice to every other.
+	// (ops/dcp.py:1096-1101@3b3ffc97), every rank sending a slice to every other.
 	if key.Op == model.OpAll2All && (key.Group != price.GroupExpert || k.routedAll2All()) {
 		return price.All2AllSpan(group, perNode, ratio)
 	}
@@ -948,7 +948,7 @@ func selectedKVTokens(l *price.PlannedLayer, contexts []int) float64 {
 // out so a per-request shard can be applied to each request's own selected count rather
 // than to the batch total: the two differ once a sharded count is rounded per request,
 // and the engine itself keeps a per-request vector (dcp_local_seq_lens,
-// vllm/v1/attention/backend.py:427-428, built per request in flash_attn.py:884-893).
+// vllm/v1/attention/backend.py:450-451@3b3ffc97, built per request in flash_attn.py:884-893).
 func selectedKVTokensFor(l *price.PlannedLayer, ctx int) float64 {
 	c := float64(ctx)
 	var sel float64
@@ -1012,7 +1012,7 @@ func readBounded(l *price.PlannedLayer) bool {
 //
 // A SHORT PREFILL IS REPLICATED RATHER THAN SPLIT, BUT ONLY ALONGSIDE DCP. That gate is
 // easy to miss and changes the answer, so it is taken from the engine verbatim:
-// replicated_requests (pcp_manager.py:222-233) computes `drops_a_chunk` only inside
+// replicated_requests (pcp_manager.py:250-261@3b3ffc97) computes `drops_a_chunk` only inside
 // `if self.dcp_world_size > 1`, so with PCP alone every prefill is partitioned however
 // short it is, and a rank holding no chunk simply contributes nothing.
 //
@@ -1303,7 +1303,7 @@ func dcpLocalTokens(contexts []int, dcp, interleave int) float64 {
 //
 // PER REQUEST RATHER THAN ON THE BATCH TOTAL, because the shard rounds. The engine keeps a
 // per-request vector of local lengths for exactly this reason (dcp_local_seq_lens,
-// vllm/v1/attention/backend.py:448-449, built per request at
+// vllm/v1/attention/backend.py:448-449@3b3ffc97, built per request at
 // flash_attn.py:1017-1026@3b3ffc97), and sums it in the kernel. Scaling a batch total by one ratio instead agrees
 // in the common case and does not in general: searched over 200,000 random (width, top-k,
 // compression, context) draws, the largest disagreement is 4.3% -- at a heavily compressed
@@ -1355,12 +1355,12 @@ func (k *Kernel) dcpDecodeTokens(l *price.PlannedLayer, kind model.AttentionKind
 //	ag_rs, pcp on       all-gather over TP,     all-gather over DCP  all-reduce over DCP
 //	(latent only)       only when dcp = tp*pcp
 //
-//	query gather, pcp off  MLADCPManager._gather_query, dcp.py:1866-1870; flash_attn.py:1657
+//	query gather, pcp off  MLADCPManager._gather_query, ops/dcp.py:1866-1870@3b3ffc97; flash_attn.py:1657
 //	query gather, pcp on   deepseek_v32/attention.py:668-671 (none when dcp == pcp)
 //	LSE gather             _cp_lse_common, dcp.py:463
 //	ag_rs combine          cp_lse_ag_out_rs :498, or cp_lse_ag_out_ar :530 under PCP,
-//	                       chosen by MLADCPManager._init_combine, dcp.py:1799-1805
-//	a2a combine            dcp_a2a_lse_reduce, dcp.py:1027-1133 (the fused W_UV form,
+//	                       chosen by MLADCPManager._init_combine, ops/dcp.py:1799-1805@3b3ffc97
+//	a2a combine            dcp_a2a_lse_reduce, ops/dcp.py:1027-1133@3b3ffc97 (the fused W_UV form,
 //	                       dcp_a2a_v_up_proj_lse_reduce :1134-1195, runs the same all-to-all)
 //
 // a2a with pcp on is refused at construction (pcp_manager.py:216-222), and so is pcp on a
@@ -1376,14 +1376,14 @@ func (k *Kernel) dcpDecodeTokens(l *price.PlannedLayer, kind model.AttentionKind
 // tensor-parallel gather). The query crosses at the full head width -- for a latent layer
 // kv_lora_rank + qk_rope_head_dim, which the catalog's d_h is -- and the output at the value
 // width: kv_lora_rank for a latent layer (MLADCPManager's output_head_dim,
-// mla_attention.py:794-805) and the head dimension otherwise. The a2a packs the fp32 LSE
-// into two 16-bit lanes beside each output row (_dcp_a2a_lse_pack_dim, dcp.py:609-615).
+// mla_attention.py:794-805@3b3ffc97) and the head dimension otherwise. The a2a packs the fp32 LSE
+// into two 16-bit lanes beside each output row (_dcp_a2a_lse_pack_dim, ops/dcp.py:609-615@3b3ffc97).
 //
 // ACTIVATIONS CROSS AT 16 BITS. The query and the partial output are activations in the
 // model's compute dtype, which stays bf16 under an fp8 or fp4 weight format: vLLM's
 // quantized linears return out_dtype=x.dtype (vllm/model_executor/kernels/linear/scaled_mm/
 // cutlass.py). The one exception is a backend that takes a quantized query alongside a
-// quantized cache (query_dtype, mla_attention.py:787-793), which would move the query at
+// quantized cache (query_dtype, mla_attention.py:787-793@3b3ffc97), which would move the query at
 // one byte; this prices it at two, an overstatement of one of the three collectives.
 //
 // A latent prefill's context is read by its own gather, dcpPrefillContextGathers.
@@ -1449,7 +1449,7 @@ func (k *Kernel) dcpDecodeCollectives(l *price.PlannedLayer,
 // pcp.py:56-74; called before the cache update, mla_attention.py:781-800, and on a DSA layer
 // deepseek_v32/attention.py:511-529). A layer with a sparse indexer gathers the indexer's
 // key as well, in its own launch
-// (maybe_gather_indexer_k, pcp.py:77-87, from sparse_attn_indexer.py:440). Each launch pays
+// (maybe_gather_indexer_k, pcp.py:77-87, from sparse_attn_indexer.py:811@3b3ffc97). Each launch pays
 // its own floor, which at a prefill chunk's payload is most of the cost.
 //
 // AT THE MODEL DTYPE, NOT THE CACHE'S. The gather runs before do_kv_cache_update quantizes

@@ -17,7 +17,7 @@ type Block struct {
 	RefCnt int
 	// Hash is set while the block is a full, cached prefix block, nil otherwise. It is the
 	// block hash with its KV cache group ID appended as 4 big-endian bytes, as vLLM keys
-	// its cache (make_block_hash_with_group_id, kv_cache_utils.py:60-70).
+	// its cache (make_block_hash_with_group_id, kv_cache_utils.py:58-68@3b3ffc97).
 	Hash []byte
 	// HashTokens is the prefix length Hash covers: a full block's end, or inside the block for a
 	// partial entry (block_hash_num_tokens, kv_cache_utils.py:176-200@3b3ffc97). Valid while
@@ -348,7 +348,7 @@ func (p *Pool) CacheFullMaskedIn(g uint32, blocks []*Block, hashes []BlockHash, 
 	}
 }
 
-// WithGroup is make_block_hash_with_group_id (kv_cache_utils.py:74-84): the hash followed by
+// WithGroup is make_block_hash_with_group_id (kv_cache_utils.py:58-68@3b3ffc97): the hash followed by
 // the group ID in 4 big-endian bytes.
 func WithGroup(h BlockHash, group uint32) []byte {
 	return append(append(make([]byte, 0, len(h)+4), h...), byte(group>>24), byte(group>>16), byte(group>>8), byte(group))
@@ -388,7 +388,7 @@ func (p *Pool) holds(h []byte, b *Block) bool {
 }
 
 // evict removes every hash that reaches b from the cache map and resets b's hash
-// (_maybe_evict_cached_block, block_pool.py:729-750; _remove_cached_block_hashes, :549-573),
+// (_maybe_evict_cached_block, core/block_pool.py:757-778@3b3ffc97; _remove_cached_block_hashes, :549-573),
 // queuing one BlockRemoved event per hash with events on (_emit_block_removed_events,
 // :611-624). It reports whether b held a hash.
 func (p *Pool) evict(b *Block) bool {

@@ -82,7 +82,7 @@ type childConfig struct {
 }
 
 // childExtra holds the OffloadingConnector's kv_connector_extra_config keys the engine models, under
-// vLLM's names (offloading/config.py:107-143, cpu/spec.py:173-241, kv_offload/base.py:877-883@3b3ffc97).
+// vLLM's names (offloading/config.py:107-143, cpu/spec.py:173-241@3b3ffc97, kv_offload/base.py:877-883@3b3ffc97).
 type childExtra struct {
 	SpecName      string `yaml:"spec_name,omitempty"`
 	CPUBytesToUse int64  `yaml:"cpu_bytes_to_use,omitempty"`
@@ -93,7 +93,7 @@ type childExtra struct {
 	OffloadPromptOnly *bool  `yaml:"offload_prompt_only,omitempty"`
 	// The keys that choose the code the offloading connector runs, read so that what vLLM would load
 	// from outside the release is refused (refuseNotVisible) and a secondary tier is refused by its
-	// type (buildOffload): spec_module_path (vllm/v1/kv_offload/factory.py:30-51),
+	// type (buildOffload): spec_module_path (vllm/v1/kv_offload/factory.py:30-51@3b3ffc97),
 	// cache_policy_module_path (cpu/spec.py:135-137), secondary_tiers and backpressure
 	// (tiering/spec.py:367-413@3b3ffc97).
 	SpecModulePath        string           `yaml:"spec_module_path,omitempty"`

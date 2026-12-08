@@ -362,7 +362,7 @@ var mhcFn = regexp.MustCompile(`^hc_.*fn`)
 // consecutive column-parallel GEMMs over one hidden state are still separate launches. Gated
 // DeltaNet's in_proj_qkvz and in_proj_ba are two ColumnParallelLinear/MergedColumnParallelLinear
 // modules called one after the other (QwenGatedDeltaNetAttention,
-// vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:909-930, forward_cuda :1581-1615
+// vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:909-930@3b3ffc97, forward_cuda :1581-1615
 // @3b3ffc97; under graph capture at a small batch the ba GEMM overlaps on an aux stream, still
 // its own launch), not one matmul with the widths summed.
 var ownModule = regexp.MustCompile(`^recurrent_in_proj`)
@@ -537,7 +537,7 @@ type Adder interface {
 // _quantize_and_setup_dispatch, vllm/model_executor/layers/fused_moe/prepare_finalize/
 // naive_dp_ep.py:16-51 -- and gathers per-token or per-block scales beside it (a static
 // scalar scale is not gathered, :46-50), unless the experts kernel
-// quantizes its own input (expects_unquantized_inputs, modular_kernel.py:505-512). Which
+// quantizes its own input (expects_unquantized_inputs, modular_kernel.py:651-658@3b3ffc97). Which
 // experts kernel serves a layer is chosen per quantization method and platform, and this
 // kernel does not model that choice, so it cannot tell a 1-byte (fp8) or half-byte (fp4)
 // dispatch from a 2-byte one. COVERAGE LIMIT: an fp8 w8a8 deployment whose experts kernel
@@ -950,7 +950,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			// A gated expert holds three matrices, an ungated one two (an up projection and a
 			// down projection, Node.Ungated: Ergo's relu2_no_mul experts,
 			// vllm/models/ergo/nvidia/moe.py:155@3b3ffc97, whose fused_moe activation
-			// applies to the whole up output, fused_moe/activation.py:45); the node's N is
+			// applies to the whole up output, fused_moe/activation.py:45@3b3ffc97); the node's N is
 			// the inner width. The reduction is latent_size where the graph states one: a
 			// projection to that narrower space runs before the routed experts, so K for
 			// their matmuls is the latent width, not the hidden size (blis-schemas

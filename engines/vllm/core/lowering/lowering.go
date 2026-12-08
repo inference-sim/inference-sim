@@ -657,7 +657,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	// The MoE's dispatch is the engine's to state (X3, SUB-6): the width of the group it spans,
 	// whether it runs, and whether it moves the routed bytes point to point. With expert
 	// parallelism off, a data-parallel MoE always falls back to the all-gather and
-	// reduce-scatter dispatch, whatever backend is named (all2all_utils.py:202-214).
+	// reduce-scatter dispatch, whatever backend is named (all2all_utils.py:202-214@3b3ffc97).
 	p.Collectives.MoEGroupWidth = lay.MoEGroupWidth
 	p.Collectives.MoEDispatches = lay.moeDispatches()
 	p.Collectives.MoERoutedAll2All = pl.EnableExpertParallel && p.Collectives.MoEDispatches &&

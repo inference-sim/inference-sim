@@ -7,7 +7,7 @@
 // Package tiering is vLLM's offload tiering layer: TieringOffloadingManager
 // (vllm/v1/kv_offload/tiering/manager.py:419@3b3ffc97), which puts a CPU primary tier in front of
 // zero or more secondary tiers, and the secondary tiers it composes (SecondaryTierManager,
-// tiering/base.py:145). A chunk stored to the primary tier is cascaded to every secondary tier; a
+// tiering/base.py:254@3b3ffc97). A chunk stored to the primary tier is cascaded to every secondary tier; a
 // chunk a secondary tier holds is promoted into the primary tier before the GPU can load it.
 //
 // The package decides; it does not move bytes or read a clock. Every transfer between the primary
@@ -180,12 +180,12 @@ func ParseTierFilter(raw any) Filter {
 	return Filter{Matchers: ms}
 }
 
-// ReqContext is ReqContext (base.py:92-118) as the tiers see it: one per request, the same value
+// ReqContext is ReqContext (kv_offload/base.py:92-118@3b3ffc97) as the tiers see it: one per request, the same value
 // for every call about that request.
 type ReqContext struct {
 	ReqID  string
 	Filter Filter
-	// Params is kv_transfer_params (base.py:94): the request's KV-transfer parameters as the
+	// Params is kv_transfer_params (kv_offload/base.py:109@3b3ffc97): the request's KV-transfer parameters as the
 	// proxy set them; nil is none. A tier parses what it needs from it in OnNewRequest.
 	Params map[string]any
 	// Primary is the primary tier's own per-request state.
@@ -370,7 +370,7 @@ type Tier interface {
 	DrainJobs()
 }
 
-// hitSourceOf is cache_hit_source's derivation from medium (base.py:159-165).
+// hitSourceOf is cache_hit_source's derivation from medium (tiering/base.py:288-294@3b3ffc97).
 func hitSourceOf(m Medium) string {
 	switch m {
 	case MediumCPU:

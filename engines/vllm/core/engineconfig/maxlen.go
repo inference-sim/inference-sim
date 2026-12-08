@@ -18,7 +18,7 @@ var maxLenKeys = []string{"max_position_embeddings", "n_positions", "max_seq_len
 	"max_target_positions", "max_sequence_length", "max_seq_length", "seq_len"}
 
 // unscaledRopeTypes are the RoPE types whose factor vLLM does not apply to the length, because
-// their max_position_embeddings is already scaled (model.py:2806-2815).
+// their max_position_embeddings is already scaled (config/model.py:2895-2904@3b3ffc97).
 var unscaledRopeTypes = map[string]bool{"su": true, "longrope": true, "llama3": true, "yarn": true,
 	"deepseek_yarn": true, "deepseek_llama_scaling": true}
 
@@ -92,7 +92,7 @@ func MaxModelLenWindow(g *model.Graph) (derived, def int, ok bool) {
 }
 
 // AdmitsMaxModelLen reports whether vLLM starts with a stated max_model_len n against the graph's
-// derived window (model.py:2850-2878). A length above the derived one is refused unless the
+// derived window (config/model.py:2939-2967@3b3ffc97). A length above the derived one is refused unless the
 // configuration's model_max_length admits it; VLLM_ALLOW_LONG_MAX_MODEL_LEN, which no schema
 // field carries, is not read. ok is false when the graph states no window.
 func AdmitsMaxModelLen(g *model.Graph, n int) (admits, ok bool) {

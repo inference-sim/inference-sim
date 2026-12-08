@@ -20,7 +20,7 @@ import (
 type BlockHash []byte
 
 // ExtraKey is one extra component of a block's hash key, a tuple of strings: a LoRA adapter
-// is ("lora", name, path) (kv_cache_utils.py:592-595), a cache salt ("cache_salt", salt).
+// is ("lora", name, path) (kv_cache_utils.py:632-635@3b3ffc97), a cache salt ("cache_salt", salt).
 type ExtraKey []string
 
 // BlockKeys are a request's per-block extra keys, and the seed its chain is rooted at.
@@ -43,7 +43,7 @@ const noneHashSeed = "vllm-none-hash"
 var noneHash = sha256Pickle(pickleString(noneHashSeed))
 
 // NoneHash is vLLM's NONE_HASH: the parent of every prefix's first block,
-// sha256(pickle(seed)) (init_none_hash, kv_cache_utils.py:162-175).
+// sha256(pickle(seed)) (init_none_hash, kv_cache_utils.py:146-159@3b3ffc97).
 func NoneHash() BlockHash { return append(BlockHash(nil), noneHash...) }
 
 // NoneHashFor is NONE_HASH under a PYTHONHASHSEED (nil: unset).

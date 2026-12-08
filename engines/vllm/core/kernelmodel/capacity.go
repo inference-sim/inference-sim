@@ -352,7 +352,7 @@ const (
 //
 // requested is ceil(total x gpu_memory_utilization) (request_memory, vllm/v1/worker/utils.py:
 // 792-801@3b3ffc97). transient is reserved_headroom_bytes: the profiled activation peak plus the
-// CUDA graph estimate (peak_activation_memory, gpu_worker.py:814-816, set as the headroom at
+// CUDA graph estimate (peak_activation_memory, gpu_worker.py:814-816@3b3ffc97, set as the headroom at
 // :984-986@3b3ffc97), or the warmup's allocated peak where larger (record_transient_peak,
 // :277-286). The graphs are therefore taken twice when the profiler estimates them, once resident
 // and once in the headroom, as vLLM does; with VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0 the

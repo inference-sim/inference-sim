@@ -391,7 +391,7 @@ var objectStores = map[string]bool{"s3": true}
 // moves both ways (its offload_tier_<device>_* coefficients), as core/build refuses an unpriced
 // tier. The tier's bytes are the device's capacity, which neither tier bounds: neither evicts, and a
 // block file or object is present until something outside vLLM removes it
-// (vllm/v1/kv_offload/tiering/fs/manager.py:62-79, obj/manager.py@3b3ffc97).
+// (vllm/v1/kv_offload/tiering/fs/manager.py:62-79@3b3ffc97, obj/manager.py@3b3ffc97).
 //
 // On a file system it is the fs tier. The deployment states no root_dir: the tier's files are under
 // one named by the device, and which engines share them is the simulator's (core/vllm.TierStorage).
@@ -425,7 +425,7 @@ func deviceTierOf(m *kernelmodel.Model, i int, t deployment.Tier) (map[string]an
 // hybrid model, as vLLM's KV tensor holds them (poolBlocks). Under pipeline parallelism it is the
 // largest of the stages' bytes a block, not rank 0's nor the binding stage's: the engine core
 // gives every KV cache config, the scheduler's included, each stage's pool bytes a block read off
-// its first worker (get_pipeline_stages, vllm/v1/core/kv_cache_planning.py:1336-1352; set at
+// its first worker (get_pipeline_stages, vllm/v1/core/kv_cache_planning.py:1336-1352@3b3ffc97; set at
 // vllm/v1/engine/core.py:401-408@3b3ffc97), and the OffloadingConnector sizes CPU chunks by the
 // stage with the largest blocks "so their chunk counts and row layouts match"
 // (worker_kv_bytes_per_block, offloading/config.py:160-177@3b3ffc97; vLLM b6fc215006, #69348).

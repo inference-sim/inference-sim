@@ -190,7 +190,7 @@ func medianCurve(points [][2]float64) [][2]float64 {
 	return out
 }
 
-// costTable is build_cost_tables_from_curves' build_table (adaptive_verification.py:183-211@
+// costTable is build_cost_tables_from_curves' build_table (adaptive_verification.py:183-211@3b3ffc97@
 // 3b3ffc97): a running maximum over the curve, a step function up to the capture limit, linear
 // interpolation between the points above it, linear extrapolation past the last, floored.
 func costTable(curve [][2]float64, size, captureLimit int, floor float64) []float64 {
@@ -256,7 +256,7 @@ func lookup(t []float64, i int) float64 {
 	return t[n-1] + (t[n-1]-t[n-2])*float64(i-n+1)
 }
 
-// budget is get_num_tokens' draft budget B for a batch (adaptive_verification.py:407-477@
+// budget is get_num_tokens' draft budget B for a batch (adaptive_verification.py:407-477@3b3ffc97@
 // 3b3ffc97): every scheduled (request, step) slot is scored by its survival, and B maximises
 // (sampling requests + the top-B scores' sum) / (draft cost at the request count + verify cost
 // at the non-draft tokens + B). It also returns each request's scheduled drafts.

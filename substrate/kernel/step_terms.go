@@ -291,7 +291,7 @@ func (k *Kernel) recurrentSeconds(l *price.PlannedLayer, s *stepShape) float64 {
 // for the Marlin and TRTLLM backends that serve MXFP4 experts on Hopper and Blackwell
 // (mxfp4_round_up_hidden_size_and_intermediate_size, vllm/model_executor/layers/fused_moe/
 // oracle/mxfp4.py:974-1016@3b3ffc97, called from Mxfp4MoEMethod.maybe_roundup_sizes,
-// quantization/mxfp4.py:184-197). The per-rank intermediate is the expert's width over the
+// quantization/mxfp4.py:198-211@3b3ffc97). The per-rank intermediate is the expert's width over the
 // ranks that split it, the whole width under expert parallelism. gpt-oss-120b's 2,880 hidden
 // pads to 3,072 and its 1,440 at TP2 to 1,536: 13.8% more expert weight and work a rank holds.
 // COVERAGE LIMIT: the CUTLASS and DeepGEMM MXFP4 backends round the hidden size to 128 rather

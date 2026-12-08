@@ -301,7 +301,7 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 // draftHasOwnGraphs is whether the drafter runs under its own CUDA graph manager rather than
 // inside the target's forward. A parallel-block drafter does: DSpark subclasses DFlash
 // (vllm/v1/worker/gpu/spec_decode/dspark/speculator.py:22-23, 40), whose speculator builds a
-// DFlashCudaGraphManager of its own (dflash/speculator.py:126-150; dflash/cudagraph.py:74)
+// DFlashCudaGraphManager of its own (dflash/speculator.py:126-150; dflash/cudagraph.py:75@3b3ffc97)
 // and replays it apart from the target's step (:506-507).
 //
 // COVERAGE LIMIT: an autoregressive drafter (MTP, EAGLE) is charged under the target's
@@ -488,9 +488,9 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 	}
 
 	// FlashMLA serves the family on SM90 and SM100 alike -- V4's FlashMLA class everywhere
-	// but SM120 (vllm/models/deepseek_v4/nvidia/model.py:1170-1177), and V4.1's SM100 mega
+	// but SM120 (vllm/models/deepseek_v4/nvidia/model.py:569-576@3b3ffc97), and V4.1's SM100 mega
 	// attention subclasses it, its cost scaling "with *padded* heads -- always 64"
-	// (deepseek_v41/nvidia/flash_mla_mega_attn.py:76-80, 143) -- so both pad. SM120 runs
+	// (deepseek_v41/nvidia/flash_mla_mega_attn.py:85-89, 185@3b3ffc97) -- so both pad. SM120 runs
 	// FlashInfer instead.
 	k.padFlashMLA = deepseekV4Family(g) && k.layout.TP > 1 && k.family != 12
 	// A DSA model's sparse prefill: the head pad of the kernel the engine chose (plan.SparsePrefillHeadPad,
@@ -510,7 +510,7 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 
 	// The eager regions of a breakable capture: one per attention layer -- each layer's
 	// indexer and attention are one @eager_break_during_capture region, _sparse_indexer_and_attn
-	// (vllm/models/deepseek_v41/attention.py:1111-1134; deepseek_v4/attention.py:699-723@3b3ffc97)
+	// (vllm/models/deepseek_v41/attention.py:1111-1134@3b3ffc97; deepseek_v4/attention.py:699-723@3b3ffc97)
 	// -- and, on V4.1 with its tables in host memory, each Engram layer's prefetch start and
 	// finish (Engram._start_prefetch, _finish_prefetch,
 	// vllm/models/deepseek_v41/common/engram.py:1819-1846@3b3ffc97). EngramBatch, which stages

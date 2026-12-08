@@ -177,7 +177,7 @@ func Pack() *pack.Pack {
 		// pipeline_parallel_size == 1)).
 		// The pages the attention backends of DeepSeek-V4 and V4.1 give the caches they own. V4.1's
 		// sparse MLA, mega-attention and indexer backends accept only 64-token pages on SM90 and 128 on
-		// SM100 (deepseek_v41/sparse_mla.py:117 and :312, v1/attention/backends/mla/indexer.py:281-325
+		// SM100 (deepseek_v41/sparse_mla.py:117 and :312, v1/attention/backends/mla/indexer.py:281-325@3b3ffc97
 		// at 3b3ffc97), and the engine gives every group the one page all of them accept, so the
 		// compressed and indexer caches take 64 tokens on SM90 and 128 on SM100; the window ring takes
 		// 32-token blocks on both (attention.py:554). Every packed record pads its page to the decode
@@ -231,7 +231,7 @@ func Pack() *pack.Pack {
 			ArchGlmMoeDsa: {
 				{CapabilityFamily: 10, Requested: []string{"auto"}, ResolvesTo: "fp8_e4m3"},
 			},
-			// Glm5NextModelConfig.verify_and_update_config (vllm/model_executor/models/config.py:211-226
+			// Glm5NextModelConfig.verify_and_update_config (vllm/model_executor/models/config.py:211-226@3b3ffc97
 			// @3b3ffc97): an "auto" cache dtype becomes plain "fp8" on CUDA capability family 100 for a
 			// checkpoint that states index_topk, which every GLM-5.3-Flash checkpoint does.
 			ArchGlm5NextCausal: {

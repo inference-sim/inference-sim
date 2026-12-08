@@ -162,7 +162,7 @@ func TestActivationScratchDoesNotFollowTheServedWeightFormat(t *testing.T) {
 
 // THE MODE IS CHOSEN PER BATCH. vLLM dispatches a uniform decode batch to a full
 // graph under FULL_AND_PIECEWISE and FULL_DECODE_ONLY, and every other batch to piecewise or
-// to no graph respectively (vllm/config/compilation.py:750-786,
+// to no graph respectively (vllm/config/compilation.py:764-800@3b3ffc97,
 // vllm/v1/worker/gpu/cudagraph_utils.py:554-597@3b3ffc97). So the host term of each mode must
 // equal the host term of the single mode that batch actually runs under. A uniform decode batch
 // with speculation verifies 1 + num_spec_tokens tokens per request (uniform_decode_query_len,

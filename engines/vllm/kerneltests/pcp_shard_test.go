@@ -112,7 +112,7 @@ func TestPCPLowersAPrefillStepAndWideningItLowersFurther(t *testing.T) {
 
 // PCP WITHOUT DCP SHARDS THE DECODE REQUESTS, NOT THE CACHE. Each decode runs on one PCP
 // rank, the n-th of the step on rank n mod pcp (_iter_rank_chunks,
-// vllm/v1/worker/gpu/pcp_manager.py:292-300; pcp_shard_decode_requests, on at pcp > 1 and
+// vllm/v1/worker/gpu/pcp_manager.py:320-328@3b3ffc97; pcp_shard_decode_requests, on at pcp > 1 and
 // dcp 1, vllm/config/parallel.py:837-849@3b3ffc97; vLLM 8486f1ebfe), and each rank still
 // holds the whole cache, which the next test asserts. So a rank's SM and HBM work for 32
 // decodes at pcp p is what ceil(32/p) of them cost at pcp 1, plus the LM head over the other

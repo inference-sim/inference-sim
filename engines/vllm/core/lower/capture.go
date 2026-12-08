@@ -25,7 +25,7 @@ import (
 	"strings"
 )
 
-// GraphMode is CUDAGraphMode (vllm/config/compilation.py:53-110). The first three are runtime
+// GraphMode is CUDAGraphMode (vllm/config/compilation.py:163-220@3b3ffc97). The first three are runtime
 // modes; the last two name a decode mode and a mixed mode together.
 type GraphMode int
 
@@ -157,7 +157,7 @@ func walkGrid(limit int, step func(float64) float64) []int {
 	return append(grid, limit)
 }
 
-// prefillGrid is prefill_cudagraph_capture_grid (compilation.py:87-97).
+// prefillGrid is prefill_cudagraph_capture_grid (compilation.py:85-95@3b3ffc97).
 func prefillGrid(maxTokens int, denseHead bool) []int {
 	grid := walkGrid(maxTokens, func(t float64) float64 {
 		return math.Min(t, math.Min(math.Max(8, t/4), 0.07*math.Max(t, 4096)))
@@ -213,7 +213,7 @@ func decodeGrid(maxRequests int) []int {
 	return walkGrid(maxRequests, func(n float64) float64 { return 0.65 * math.Pow(n, 2.0/3.0) })
 }
 
-// validateGrid is validate_cudagraph_capture_grid (compilation.py:156-160).
+// validateGrid is validate_cudagraph_capture_grid (compilation.py:156-160@3b3ffc97).
 func validateGrid(sizes []int, limit int) ([]int, error) {
 	for _, s := range sizes {
 		if s < 1 || s > limit {

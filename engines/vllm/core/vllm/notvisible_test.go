@@ -166,7 +166,7 @@ func TestAPathVLLMDoesNotReadIsNotCodeNotVisible(t *testing.T) {
 	}
 }
 
-// The kvcr and example tiers are registered in-tree (vllm/v1/kv_offload/tiering/factory.py:146-174
+// The kvcr and example tiers are registered in-tree (vllm/v1/kv_offload/tiering/factory.py:146-174@3b3ffc97
 // @3b3ffc97); like fs, obj and p2p they are refused by type as not modelled, not as code BLIS lacks.
 func TestEveryRegisteredSecondaryTierIsRefusedByItsType(t *testing.T) {
 	// The tiers the engine builds are the ones surface.json marks modelled; every other is refused.
@@ -268,7 +268,7 @@ func TestTheRegisteredNamesAreTheSurfaceList(t *testing.T) {
 }
 
 // PrefillBenchConnector and FSOffloadingSpec are registered in-tree at vLLM 3b3ffc97
-// (kv_connector/factory.py:256-260, kv_offload/factory.py:71-73@3b3ffc97), so they are not code BLIS
+// (kv_connector/factory.py:256-260@3b3ffc97, kv_offload/factory.py:71-73@3b3ffc97), so they are not code BLIS
 // lacks; the engine does not model them and refuses each by name (surface.json: refused, #2640 and
 // #2889). fs_backend_module_path beside the registered gds backend loads nothing.
 func TestTheRegisteredComponentsTheEngineDoesNotBuildAreRefusedByName(t *testing.T) {

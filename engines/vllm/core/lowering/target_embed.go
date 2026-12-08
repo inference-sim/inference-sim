@@ -10,11 +10,11 @@ package lowering
 // model code asks that function; every other target builds it on the first stage alone.
 //
 // Every method BLIS lowers that drafts from the target's hidden states (eagle, eagle3, mtp,
-// dflash, dspark) has uses_target_hidden_states (v1/worker/gpu/spec_decode/eagle/config.py:40,
-// mtp/config.py:19, dflash/config.py:19, dspark/config.py:30@3b3ffc97); ngram, suffix and
+// dflash, dspark) has uses_target_hidden_states (v1/worker/gpu/spec_decode/eagle/config.py:40@3b3ffc97,
+// mtp/config.py:19, dflash/config.py:19@3b3ffc97, dspark/config.py:30@3b3ffc97); ngram, suffix and
 // draft_model do not (speculator_config.py:47). Every EAGLE, DFlash and DSpark drafter class has
 // has_own_embed_tokens, through SupportsEagleBase (interfaces.py:1619-1630@3b3ffc97) or its own
-// body (deepseek_v41/nvidia/dspark.py:347, kimi_k3/nvidia/dspark_mla.py:448@3b3ffc97); an MTP
+// body (deepseek_v41/nvidia/dspark.py:347@3b3ffc97, kimi_k3/nvidia/dspark_mla.py:448@3b3ffc97); an MTP
 // drafter has it only where mtpMayUseTargetEmbed says.
 func targetEmbedOnLastStage(arch, method string) bool {
 	switch method {

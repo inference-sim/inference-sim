@@ -181,7 +181,7 @@ func TestSGLangGatherNeedsTheTRTLLMBackend(t *testing.T) {
 }
 
 // vLLM's FLASHINFER_MLA_SPARSE runs the trtllm-gen kernel on a TP-only layout; under decode context parallelism its
-// "auto" kernel is prims_ts (flashinfer_mla_sparse.py:505-520), which the gather does not price.
+// "auto" kernel is prims_ts (flashinfer_mla_sparse.py:505-520@3b3ffc97), which the gather does not price.
 func TestVLLMGatherNeedsNoDecodeContextParallelism(t *testing.T) {
 	file := filepath.Join("..", "testdata", "kernel", "glm5-h200-tp8.yaml")
 	_, tponly := prefillStepClassFile(t, file, "", "glm-5.2-fp8", "b200", 8, 8192)

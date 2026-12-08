@@ -387,7 +387,7 @@ func run(t *testing.T, sc scenario) trace {
 		}
 		sort.Strings(aborts)
 		if len(aborts) > 0 {
-			// EngineCore applies aborts before update_from_output (vllm/v1/engine/core.py:678-683).
+			// EngineCore applies aborts before update_from_output (vllm/v1/engine/core.py:733-738@3b3ffc97).
 			s.Abort(aborts)
 		}
 		st.Aborted = aborts

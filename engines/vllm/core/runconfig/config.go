@@ -297,7 +297,7 @@ func (c SpeculativeConfig) Validate() error {
 // LookaheadTokens is the KV slots a speculating engine reserves past the tokens it schedules
 // for a request, vLLM's VllmConfig.num_lookahead_tokens, which reads the method's speculator
 // config (vllm/config/vllm.py:717-731@3b3ffc97): K + 1 for DFlash and DFly (one bonus query plus
-// K mask queries; dflash/config.py:104-111, dfly/config.py:63-65@3b3ffc97), K for the methods
+// K mask queries; dflash/config.py:104-111@3b3ffc97, dfly/config.py:63-65@3b3ffc97), K for the methods
 // that draft from the target's hidden states or a draft model (eagle, eagle3, mtp and the
 // model-specific *_mtp names vLLM folds into it, draft_model; eagle/config.py:64-66,
 // standalone_ar/config.py:20-22@3b3ffc97) and for DSpark, whose anchor query samples a draft

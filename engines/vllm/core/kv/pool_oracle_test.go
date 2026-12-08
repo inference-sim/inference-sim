@@ -127,7 +127,7 @@ func layersOfCase(t *testing.T, c ocCase) []Layer {
 //
 // Limit: the sliding-window layers of a backend whose kernel block exceeds the engine's block
 // size take that larger block (_largest_kernel_block_within,
-// vllm/model_executor/layers/attention/attention.py:101-130); the cases keep the engine's block.
+// vllm/model_executor/layers/attention/attention.py:101-130@3b3ffc97); the cases keep the engine's block.
 func TestPoolBytesPerBlockIsVLLMsAtFP8(t *testing.T) {
 	cases := loadPoolOracle(t)
 	models := map[string]int{}

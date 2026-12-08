@@ -62,7 +62,7 @@ func TestBlocksPerChunkIsRefusedAsVLLMRefusesIt(t *testing.T) {
 // offloading.CPUSizing): on a shared region (a GPU's device runtime) each rank's slot of a chunk
 // is page-aligned (SHARED_REGION_PER_RANK, df763962fc); without one (the oracle's CPU platform)
 // the world's copies share one page-aligned row; the replicated layout (copies 1) keeps one copy;
-// TieringOffloadingSpec keeps the shared row (SHARED_REGION_PER_RANK False, tiering/spec.py:107).
+// TieringOffloadingSpec keeps the shared row (SHARED_REGION_PER_RANK False, tiering/spec.py:107@3b3ffc97).
 // Two workers of 1000 bytes a block: a 4096-byte row, or two 4096-byte slots.
 func TestTheCPUTierIsSizedAsVLLMSizesIt(t *testing.T) {
 	const tier = "kv_offload: {connector: OffloadingConnector, cpu_bytes: 81920, bytes_per_block: 1000, workers: 2"

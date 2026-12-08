@@ -31,7 +31,7 @@ func TestTheLoweringStatesWhetherExpertSelectionIsItsOwnLaunch(t *testing.T) {
 		{"fp8 block on blackwell, triton", b200, vllmsettings.Settings{MoEBackend: "triton"}, plan.RoutingSeparate, false},
 		{"fp8 block on hopper, deep_gemm", h200, vllmsettings.Settings{MoEBackend: "deep_gemm"}, plan.RoutingSeparate, false},
 		// The TRT-LLM monolithic experts run only where their parallel configuration holds
-		// (_supports_parallel_config, trtllm_fp8_moe.py:225-232, trtllm_bf16_moe.py:280-287,
+		// (_supports_parallel_config, trtllm_fp8_moe.py:225-232@3b3ffc97, trtllm_bf16_moe.py:280-287@3b3ffc97,
 		// trtllm_nvfp4_moe.py:519-524@3b3ffc97); elsewhere the modular class selects first. Above one
 		// data-parallel rank the block-FP8 monolithic kernel is handed vLLM's top-k (vLLM
 		// a14b387d73, moe_runner.py:647-667@3b3ffc97).

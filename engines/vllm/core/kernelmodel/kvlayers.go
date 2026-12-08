@@ -546,7 +546,7 @@ type indexerKVDTypeRules interface {
 // one per cache, in model order (all at 3b3ffc97): per layer of the target's stack, an indexer's key
 // cache (V4's ratio-4 layers, deepseek_v4/attention.py:307-329; V4.1's kv sources,
 // deepseek_v41/attention.py:541-568), the sliding window (DeepseekV4SWACache,
-// v1/attention/backends/mla/sparse_swa.py:120-147), then the compressed MLA cache (a V4 layer of
+// v1/attention/backends/mla/sparse_swa.py:120-147@3b3ffc97), then the compressed MLA cache (a V4 layer of
 // ratio above 1, deepseek_v4/attention.py:822-847; a V4.1 kv source, deepseek_v41/attention.py:
 // 1295-1327) and its compressor state, a sliding-window MLA spec on V4 (deepseek_v4/compressor.py:
 // 227-246) and a ring on V4.1 (deepseek_v41/compressor.py:260-270); then the drafter's layers,
@@ -733,7 +733,7 @@ func sameRun(a, b KVLayerRun) bool {
 	return a == b
 }
 
-// v4CompressorState is DeepSeek V4's CompressorStateCache spec (deepseek_v4/compressor.py:187-246
+// v4CompressorState is DeepSeek V4's CompressorStateCache spec (deepseek_v4/compressor.py:187-246@3b3ffc97
 // @3b3ffc97): an MLAAttentionSpec in a sliding window of coff x ratio tokens (coff 2 at ratio 4, else 1), at block
 // 4 for ratio 4 and 8 for 128, of float32 rows of 2 x coff x head_dim, which the graph states as
 // its bytes per entry, aligned as the layer's fp8_ds_mla pages are.

@@ -46,8 +46,8 @@ import (
 //     (vllm/config/speculative.py:875-1002@3b3ffc97). It sets the prefill lookahead the scheduler
 //     reserves: num_speculative_tokens for multi-module MTP (min(n_predict, K) > 1), else one
 //     (VllmConfig.num_prefill_lookahead_tokens, vllm/config/vllm.py:733-748; the speculator
-//     configs, vllm/v1/worker/gpu/spec_decode/speculator_config.py:150-154 and
-//     multi_module_mtp/config.py:15-20; use_multi_module_mtp, vllm/config/speculative.py:2132-2146
+//     configs, vllm/v1/worker/gpu/spec_decode/speculator_config.py:150-154@3b3ffc97 and
+//     multi_module_mtp/config.py:15-20@3b3ffc97; use_multi_module_mtp, vllm/config/speculative.py:2132-2146
 //     @3b3ffc97). use_multi_module_mtp also excludes index_share_for_mtp_iteration and MiniMax-M3's
 //     MTP, which this engine does not read (the drafter is not one the factory builds with them).
 //     It is the model's, not the deployment's, so the caller states it from the checkpoint's
@@ -254,7 +254,7 @@ type settings struct {
 	// coordinator's publish interval and the prefill throttle interval.
 	dp dpSettings
 	// hashSeed is PYTHONHASHSEED when the deployment sets it (nil: unset), which roots every
-	// request's block-hash chain (resolve_none_hash_seed, vllm/v1/core/kv_cache_utils.py:115-130
+	// request's block-hash chain (resolve_none_hash_seed, vllm/v1/core/kv_cache_utils.py:99-114@3b3ffc97
 	// @3b3ffc97). It changes the hashes a KV-event stream publishes, never which blocks hit.
 	hashSeed *string
 	// maxCPULoRAs is the capacity of the worker's adapter cache (max_cpu_loras, resolved); 0 when LoRA is off.
@@ -815,7 +815,7 @@ var unreadSettings = []unreadSetting{
 	// AttentionConfig.mla_prefill_backend: None, selected automatically (vllm/config/attention.py:84@3b3ffc97).
 	{"mla_prefill_backend", "attention_config.mla_prefill_backend", issueSim + "2627", func(e engineconfig.Engine) bool { return e.MLAPrefillBackend != "" }},
 	// KernelConfig.linear_backend: "auto" (vllm/config/kernel.py:512@3b3ffc97). A value is lower-cased
-	// and its dashes become underscores before it is validated (kernel.py:393-397, arg_utils.py:1809),
+	// and its dashes become underscores before it is validated (config/kernel.py:583-587@3b3ffc97, arg_utils.py:1809),
 	// so "AUTO" is the default too.
 	{"linear_backend", "kernel_config.linear_backend", issueSim + "2627",
 		func(e engineconfig.Engine) bool {
@@ -1106,7 +1106,7 @@ type offloadLayoutFacts struct {
 // replicated_layout (vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py@3b3ffc97).
 //
 // is_parallelism_agnostic drops the parallel sizes from the layout the p2p handshake compares and the
-// fs tier names files by (FileMapper.from_offloading_spec, vllm/v1/kv_offload/file_mapper.py:100-127).
+// fs tier names files by (FileMapper.from_offloading_spec, vllm/v1/kv_offload/file_mapper.py:100-127@3b3ffc97).
 // At this pin only kv_connector_extra_config.canonical_layout can make it true: the V1 model runner,
 // which made a plain full-attention group agnostic, is removed. The engine does not model
 // canonical_layout (the key is refused), so no layout it runs is agnostic, and pools of different

@@ -45,7 +45,7 @@ const chunkedOffKnown = "oracle/scenarios/chunked-prefill-off*.json and oracle/s
 // off (vllm/multimodal/encoder_budget.py:169). MiniMax-M3 and DeepSeek-V4 are none of these.
 // vLLM only warns when a generative model's chunked prefill is disabled by hand
 // (arg_utils.py:3000-3009), and when a Turing GPU runs float32 with it on (vllm/config/vllm.py:1681);
-// TurboQuant reserves a workspace for it (vllm/v1/attention/backends/turboquant_attn.py:250), which
+// TurboQuant reserves a workspace for it (vllm/v1/attention/backends/turboquant_attn.py:250@3b3ffc97), which
 // is memory, the cost model's.
 func ResolveChunkedPrefill(stated *bool) bool {
 	return stated == nil || *stated

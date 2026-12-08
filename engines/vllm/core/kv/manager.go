@@ -357,7 +357,7 @@ func (m *Manager) BlockSize() int { return m.blockSize }
 // HashBlockSize is the block size request block hashes are computed at.
 func (m *Manager) HashBlockSize() int { return m.hashBlockSize }
 
-// SpecDecodeStepBlocks is _spec_decode_step_blocks (vllm/v1/core/sched/scheduler.py:404-415
+// SpecDecodeStepBlocks is _spec_decode_step_blocks (vllm/v1/core/sched/scheduler.py:404-415@3b3ffc97
 // @3b3ffc97): the blocks one spec-decode step's tokens take in every group, at each group's
 // block size.
 func (m *Manager) SpecDecodeStepBlocks(tokens int) int {
@@ -436,7 +436,7 @@ func (m *Manager) RemoveSkipped(id string, processed, numPrompt int) {
 	m.removeSkipped(id, processed, numPrompt)
 }
 
-// ComputedBlocks is get_computed_blocks (kv_cache_manager.py:265-319): the longest prefix
+// ComputedBlocks is get_computed_blocks (kv_cache_manager.py:265-319@3b3ffc97): the longest prefix
 // every group can serve from cached blocks, capped so the last token is always recomputed
 // (max_cache_hit_length = num_tokens - 1), each group's blocks for it, and the tokens they
 // cover. With one group it is that group's own lookup (UnitaryKVCacheCoordinator,
@@ -530,7 +530,7 @@ func (m *Manager) ComputedBlocksWithBoundary(hashes []BlockHash, numTokens int) 
 
 // groupHashes is the request's block hashes at a group's block size: the hash at the last
 // hash_block_size boundary of each of the group's blocks, which chains over its whole prefix
-// (BlockHashListWithBlockSize, kv_cache_utils.py:1157-1230; resolve_block_hashes,
+// (BlockHashListWithBlockSize, kv_cache_utils.py:1252-1325@3b3ffc97; resolve_block_hashes,
 // :1304-1334@3b3ffc97).
 func (m *Manager) groupHashes(hashes []BlockHash, blockSize int) []BlockHash {
 	scale := blockSize / m.hashBlockSize
@@ -780,7 +780,7 @@ type Alloc struct {
 	// Waiting is whether the request is WAITING or PREEMPTED, which with HasScheduled
 	// applies the watermark.
 	Waiting, HasScheduled bool
-	// FullSequenceMustFit is scheduler_reserve_full_isl (vllm/config/scheduler.py:190,
+	// FullSequenceMustFit is scheduler_reserve_full_isl (vllm/config/scheduler.py:231@3b3ffc97,
 	// default True; kv_cache_manager.py:514-541): admit a new request only if its whole
 	// sequence fits.
 	FullSequenceMustFit bool

@@ -19,7 +19,7 @@ import (
 // stepping while it reports pending work (has_pending_push_work, :2823-2838), lets it defer a
 // request whose hit it cannot size yet (get_num_new_matched_tokens returning None, :983-988),
 // and hands it the worker's report (KVConnectorOutput.kv_connector_worker_meta,
-// vllm/v1/outputs.py:221). A connector implements whichever it needs; NIXL needs none.
+// vllm/v1/outputs.py:252@3b3ffc97). A connector implements whichever it needs; NIXL needs none.
 
 // MetaBuilder is a connector whose build_connector_meta reads the step's scheduler output.
 type MetaBuilder interface {
@@ -59,7 +59,7 @@ type StepOutput struct {
 	// (vllm/distributed/kv_transfer/kv_connector/utils.py:295-312): scheduled_new_reqs, then
 	// scheduled_cached_reqs (running, then resumed).
 	Reqs []StepRequest
-	// BoundaryStates is kv_connector_block_state.boundary_state_offloads (scheduler.py:1723-1738):
+	// BoundaryStates is kv_connector_block_state.boundary_state_offloads (sched/scheduler.py:1823-1838@3b3ffc97):
 	// the Mamba boundary-state blocks the KV cache manager hands off this step, by request in
 	// dict order. nil when no connector asked for them.
 	BoundaryStates []kv.BoundaryRequest
@@ -132,7 +132,7 @@ func (s *Scheduler) noteTable(r *Request) {
 }
 
 // noteFinished records a finished request for the next step's finished_req_ids
-// (scheduler.py:2736).
+// (sched/scheduler.py:3520@3b3ffc97).
 func (s *Scheduler) noteFinished(r *Request) {
 	if _, ok := s.connector.(MetaBuilder); ok {
 		s.finishedIDs = append(s.finishedIDs, r.ID)

@@ -17,7 +17,7 @@ import (
 // BackpressureIssue tracks the tiered-offload decision clocks on virtual time.
 const BackpressureIssue = "https://github.com/inference-sim/inference-sim/issues/2484"
 
-// Policy of a detector: BackpressurePolicy (backpressure.py:9-24).
+// Policy of a detector: BackpressurePolicy (backpressure.py:9-24@3b3ffc97).
 type bpPolicy interface {
 	shouldStore(d *EMADetector) bool
 	onStoreSkipped(numBlocks int)
@@ -235,10 +235,10 @@ func (d *EMADetector) ConsecutiveFailures() int { return d.consecFailures }
 // last call.
 func (d *EMADetector) PopStoresDropped() (stores, blocks int) { return d.policy.popStoresDropped() }
 
-// NewBackpressure is the factory's detector for one tier (factory.py:73-90, with the merge of
+// NewBackpressure is the factory's detector for one tier (tiering/factory.py:73-90@3b3ffc97, with the merge of
 // tiering/spec.py:329-351 already applied to cfg): backpressure_cls and policy_cls by short
 // name, EMABackpressureDetector.default_config's water marks for the tier type and locality
-// (backpressure.py:259-273) under the stated keys, and the constructor's checks (:275-323).
+// (backpressure.py:259-273@3b3ffc97) under the stated keys, and the constructor's checks (:275-323).
 // clock is the virtual time. A dotted class name loads code vLLM does not ship and is refused
 // before this, as code_not_visible.
 func NewBackpressure(cfg map[string]any, tierType, locality string, clock func() float64) (*EMADetector, error) {

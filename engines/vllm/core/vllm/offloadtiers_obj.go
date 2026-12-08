@@ -76,7 +76,7 @@ func buildObj(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 	}
 	for _, k := range sortedAnyKeys(store) {
 		if !objStoreKeys[k] {
-			// ObjStoreConfig(**store_config) takes no such field (obj/manager.py:187).
+			// ObjStoreConfig(**store_config) takes no such field (obj/manager.py:193@3b3ffc97).
 			return nil, at("store_config %q is not a field of ObjStoreConfig (obj/config.py:42-49@3b3ffc97)", k)
 		}
 	}

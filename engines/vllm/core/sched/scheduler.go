@@ -54,7 +54,7 @@ type Config struct {
 	// why it is known at construction: the hashes are fixed before the first request.
 	KVTransfer bool
 	Watermark  float64
-	// ReserveFullSequence is scheduler_reserve_full_isl (vllm/config/scheduler.py:190,
+	// ReserveFullSequence is scheduler_reserve_full_isl (vllm/config/scheduler.py:231@3b3ffc97,
 	// default true): admit a new request only if its whole sequence fits.
 	ReserveFullSequence bool
 	// Spec is speculative decoding; its zero value is off. ResolveSpec derives it.
@@ -98,7 +98,7 @@ type Config struct {
 	PPMicrobatchMinTokens int
 }
 
-// Status is RequestStatus (vllm/v1/request.py:370).
+// Status is RequestStatus (vllm/v1/request.py:429@3b3ffc97).
 type Status int
 
 const (
@@ -184,7 +184,7 @@ func (r *Request) Live() bool { return !r.gone }
 // NumTokens is len(all_token_ids): prompt plus output.
 func (r *Request) NumTokens() int { return len(r.Prompt) + len(r.Output) }
 
-// numTokensWithSpec is num_tokens_with_spec (vllm/v1/request.py:298-300).
+// numTokensWithSpec is num_tokens_with_spec (vllm/v1/request.py:343-345@3b3ffc97).
 func (r *Request) numTokensWithSpec() int { return r.NumTokens() + len(r.SpecTokens) }
 
 // updateHashes appends the hashes of newly full blocks (update_block_hashes), with each
@@ -445,7 +445,7 @@ func (s *Scheduler) Add(r *Request) error {
 }
 
 // SetConnector installs a KV connector (KVConnectorFactory.create_connector,
-// scheduler.py:170-182). Call before any request is added. A connector is modelled beside
+// sched/scheduler.py:189-201@3b3ffc97). Call before any request is added. A connector is modelled beside
 // what its Capabilities (ConnectorCapabilities) state it is diff-tested beside; one that states
 // none is modelled for one full-attention KV cache group, synchronous scheduling and no
 // drafter. The rest is refused, citing connectorCapabilityIssue or connectorGroupIssue
@@ -463,7 +463,7 @@ func (s *Scheduler) SetConnector(c Connector, conf ConnectorConfig) error {
 	if n := s.KV.NumGroups(); n > 1 {
 		if _, hma := c.(SupportsHMA); !hma || !caps.HybridGroups {
 			// vLLM turns the hybrid manager off for a connector that is not SupportsHMA
-			// (vllm/config/vllm.py:2452-2474@3b3ffc97) and asserts one group (scheduler.py:3045-3050).
+			// (vllm/config/vllm.py:2452-2474@3b3ffc97) and asserts one group (sched/scheduler.py:3892-3897@3b3ffc97).
 			return fmt.Errorf("sched: a KV connector with %d KV cache groups is not modelled for this connector (%s)",
 				n, connectorCapabilityIssue)
 		}
@@ -583,7 +583,7 @@ func (s *Scheduler) maxActive() int {
 	return s.cfg.MaxNumSeqs
 }
 
-// reservePrefillLookahead is _reserve_prefill_lookahead (scheduler.py:570-589): never end a
+// reservePrefillLookahead is _reserve_prefill_lookahead (sched/scheduler.py:723-742@3b3ffc97): never end a
 // prefill chunk within the drafter's prefill lookahead of the prefill end.
 func (s *Scheduler) reservePrefillLookahead(r *Request, computed, numNew int) int {
 	remaining := r.NumTokens() - computed - numNew
@@ -1083,7 +1083,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			// :48-50): the worker proposes the real ones itself, and EngineCore.post_step
 			// never calls update_draft_token_ids under async scheduling
 			// (vllm/v1/engine/core.py:765-772@3b3ffc97). num_spec_tokens_to_schedule is
-			// num_spec_tokens without dynamic speculative decoding (scheduler.py:1486-1490),
+			// num_spec_tokens without dynamic speculative decoding (sched/scheduler.py:1859-1863@3b3ffc97),
 			// which no deployment this engine builds turns on.
 			if k := s.cfg.Spec.NumTokens; k > 0 {
 				r.SpecTokens = placeholderDrafts(k)
@@ -1242,7 +1242,7 @@ func (s *Scheduler) Update(out Output, sampled map[string][]int64) []Finished {
 
 // UpdateWith is Update with the worker side's report of the step's KV transfers
 // (ModelRunnerOutput.kv_connector_output). Failed loads are handled before the requests are
-// visited (scheduler.py:2058-2071), the requests a "fail" policy fails are finished as errors
+// visited (sched/scheduler.py:2588-2601@3b3ffc97), the requests a "fail" policy fails are finished as errors
 // after them (:2306-2324), and finished transfers are applied last (:2342-2343).
 func (s *Scheduler) UpdateWith(out Output, sampled map[string][]int64, o TransferOutcome) []Finished {
 	return s.update(out, func(_ int, id string) []int64 { return sampled[id] }, o)
@@ -1479,7 +1479,7 @@ func (q *queue) pop() *Request {
 	return r
 }
 
-// sort orders by Request.__lt__ (vllm/v1/request.py:357-367): priority, arrival time,
+// sort orders by Request.__lt__ (vllm/v1/request.py:416-426@3b3ffc97): priority, arrival time,
 // request ID.
 func (q *queue) sort() {
 	sort.SliceStable(q.items, func(i, j int) bool {

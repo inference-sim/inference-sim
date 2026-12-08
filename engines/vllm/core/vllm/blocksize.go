@@ -196,9 +196,9 @@ type BlockSizeInput struct {
 // context (Platform._find_non_ssm_backends, vllm/platforms/interface.py:703-726@3b3ffc97). A
 // drafter with a model loads layers into it: the EAGLE family, MTP, DFlash, DSpark and
 // draft_model, whose SpeculatorConfig.speculator_class names a DraftModelSpeculator (e.g.
-// vllm/v1/worker/gpu/spec_decode/eagle/config.py:36, mtp/config.py:21@3b3ffc97). The
+// vllm/v1/worker/gpu/spec_decode/eagle/config.py:36@3b3ffc97, mtp/config.py:21@3b3ffc97). The
 // n-gram proposers and suffix decoding have no model to load (the model runner loads only a
-// DraftModelSpeculator, vllm/v1/worker/gpu/model_runner.py:445-447; NgramGPUSpeculator and
+// DraftModelSpeculator, vllm/v1/worker/gpu/model_runner.py:445-447@3b3ffc97; NgramGPUSpeculator and
 // SuffixSpeculator are BaseSpeculators, vllm/v1/worker/gpu/spec_decode/speculator.py:74@3b3ffc97), so the selection sees
 // only the target's layers. No speculation, or zero tokens, adds none. Any other method is taken
 // to add layers, which refuses rather than guesses.
@@ -228,7 +228,7 @@ type BlockSize struct {
 // near attention, and none decides a block size: VLLM_USE_NCCL_SYMM_MEM (picks the all-reduce
 // method, mla/indexer.py:259), VLLM_SPARSE_INDEXER_MAX_LOGITS_MB (a logits budget,
 // mla/indexer.py:1505), VLLM_TRITON_USE_TD (tensor-descriptor loads inside the Triton kernel,
-// triton_attn.py:543) and VLLM_USE_OINK_OPS (the rms_norm op, platforms/cuda.py:724). None of them
+// triton_attn.py:590@3b3ffc97) and VLLM_USE_OINK_OPS (the rms_norm op, platforms/cuda.py:724). None of them
 // enters a backend's validity check or its supported sizes.
 func selectorEnv(name string) bool {
 	if !strings.HasPrefix(name, "VLLM_") {

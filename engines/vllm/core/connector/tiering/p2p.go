@@ -146,7 +146,7 @@ type fetchingReq struct {
 	pdFetchSubmitted bool
 }
 
-// P2PTier is P2PSecondaryTierManager (p2p/manager.py:212-1127): KV shared between instances. Each
+// P2PTier is P2PSecondaryTierManager (p2p/manager.py:212-1127@3b3ffc97): KV shared between instances. Each
 // remote peer has one session carrying both directions. A P/D decoder's lookups HIT at once and
 // its promotion fetches from the prefiller, whose stores are parked until that fetch binds them; a
 // symmetric consumer probes the peer, which answers from its own tiers through the parent.

@@ -208,8 +208,8 @@ func routedExpertsIn(g *model.Graph, d model.DType) bool {
 // cache: a quantization config declaring a KV algorithm (a ModelOpt checkpoint with
 // kv_cache_quant_algo) turns it into that dtype (resolve_kv_cache_dtype_string,
 // vllm/utils/torch_utils.py:503-518), and DeepSeek-V4 turns it into fp8_ds_mla when its
-// backend uses that layout (vllm/models/deepseek_v4/attention.py:107-120). (DeepSeek-V3.2
-// keeps "auto" at the model dtype, vllm/model_executor/models/config.py:37-39, whatever the
+// backend uses that layout (vllm/models/deepseek_v4/attention.py:113-126@3b3ffc97). (DeepSeek-V3.2
+// keeps "auto" at the model dtype, vllm/model_executor/models/config.py:117-119@3b3ffc97, whatever the
 // cache.py:127 docstring says.) The graph carries neither, so such a deployment should
 // state its cache dtype; "auto" here is the model dtype.
 func cacheDTypeBytes(declared string, fallback model.DType) float64 {
@@ -335,7 +335,7 @@ const dsaHeadDim = 576
 // dsaBlockSize is the kernel block every DSA deployment runs on CUDA, and the block size the
 // engine picks when none is stated. The indexer's backend accepts exactly 64
 // (DeepseekV32IndexerBackend.get_supported_kernel_block_sizes,
-// vllm/v1/attention/backends/mla/indexer.py:203-204), and every sparse-MLA backend accepts 64,
+// vllm/v1/attention/backends/mla/indexer.py:240-241@3b3ffc97), and every sparse-MLA backend accepts 64,
 // so with no stated size the platform picks 64 (update_block_size_for_backend,
 // vllm/platforms/interface.py:666-689, through _preferred_block_size_for_backends,
 // :616-656). A stated size must be a multiple of 64: a multiple runs 64-token kernel blocks
