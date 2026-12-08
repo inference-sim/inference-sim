@@ -149,6 +149,19 @@ jobs:
             ran=$((ran + 1))
           done
           if [ "$ran" -eq 0 ]; then echo "no scenario directory overlay-$OVERLAY"; exit 1; fi
+      # Build pr-71223's Ergo MegaMoE decisions (oracle/ergomoe/oracle_pr71223.py), run on the pin's
+      # checkout with the overlay's verified patch applied (HEAD stays the pin), recorded into
+      # oracle/out/ergomoe-pr71223.json for core/lowering's TestErgoMegaMoEIsTheOraclesUnderBuildPR71223.
+      - name: record the ergomoe decisions of build pr-71223
+        if: always() && inputs.overlay == '71223' && steps.env.outcome == 'success'
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/vllm-source-71223"
+          rm -rf "$src"
+          cp -a vllm-source "$src"
+          git -C "$src" apply "$PWD/oracle/overlay/71223/vllm.patch"
+          mkdir -p oracle/out
+          python -I oracle/ergomoe/oracle_pr71223.py "$src" json > oracle/out/ergomoe-pr71223.json
       # Runs whatever the recording steps did, so no uploaded recording made with an overlay lacks it.
       - name: record the overlay in every recording's provenance
         if: always() && inputs.overlay != '' && steps.env.outcome == 'success'
