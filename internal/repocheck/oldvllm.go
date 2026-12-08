@@ -3,7 +3,9 @@ package repocheck
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -61,9 +63,10 @@ func ParseOldVLLMAllow(text string) ([]OldVLLMAllow, error) {
 	return out, nil
 }
 
-// ScanOldVLLM reads every text file under root's OldVLLMDirs, except JSON files and testdata
-// directories, and returns the lines that match OldVLLMCommits (any file) or OldVLLMNames (Go
-// files) and no allow-list entry covers, and the allow-list entries that cover no line (stale).
+// ScanOldVLLM reads every text file under root's OldVLLMDirs, testdata and JSON included (a .gz file
+// is read decompressed), and returns the lines that match OldVLLMCommits (any file) or OldVLLMNames
+// (Go files) and no allow-list entry covers, and the allow-list entries that cover no line (stale).
+// A recording that names an old commit is a stale recording: oracle/list_recordings.py lists them.
 func ScanOldVLLM(root string, allow []OldVLLMAllow) (findings []OldVLLMFinding, stale []OldVLLMAllow, err error) {
 	used := make([]bool, len(allow))
 	for _, top := range OldVLLMDirs {
@@ -75,17 +78,24 @@ func ScanOldVLLM(root string, allow []OldVLLMAllow) (findings []OldVLLMFinding, 
 				return werr
 			}
 			if d.IsDir() {
-				if d.Name() == "testdata" || strings.HasPrefix(d.Name(), ".") || d.Name() == "vllm-source" {
+				if strings.HasPrefix(d.Name(), ".") || d.Name() == "vllm-source" || d.Name() == "__pycache__" {
 					return filepath.SkipDir
 				}
-				return nil
-			}
-			if strings.Contains(d.Name(), ".json") {
 				return nil
 			}
 			body, rerr := os.ReadFile(path)
 			if rerr != nil {
 				return rerr
+			}
+			if strings.HasSuffix(path, ".gz") {
+				zr, zerr := gzip.NewReader(bytes.NewReader(body))
+				if zerr != nil {
+					return nil // not a gzip stream: binary
+				}
+				body, rerr = io.ReadAll(zr)
+				if rerr != nil {
+					return fmt.Errorf("%s: %w", path, rerr)
+				}
 			}
 			if bytes.IndexByte(body, 0) >= 0 {
 				return nil // a binary file (an embedded snapshot) is regenerated, not read

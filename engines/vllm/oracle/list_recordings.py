@@ -48,14 +48,14 @@ def load(path):
 
 
 def commits(doc):
-    """The vLLM commits a recording states: every 40-hex commit in a vllm_commit, vllm or release
+    """The vLLM commits a recording states: every 40-hex commit in a vllm_commit, vllm, release or commit
     string ("0.35.0+3b3ffc977c2a <commit>" in an inertness proof), at any of the first levels."""
     out = set()
 
     def walk(d, depth):
         if depth > 3 or not isinstance(d, dict):
             return
-        for k in ("vllm_commit", "vllm", "release"):
+        for k in ("vllm_commit", "vllm", "release", "commit"):
             if isinstance(d.get(k), str):
                 out.update(ANY40.findall(d[k]))
         for v in d.values():

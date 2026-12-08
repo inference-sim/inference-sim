@@ -355,7 +355,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         return executed
 
     def finish_client_side(o_request_id: str) -> None:
-        # process_engine_outputs (core_client.py:1703-1710).
+        # process_engine_outputs (vllm/v1/engine/core_client.py:1920-1926@3b3ffc97).
         client = clients[client_of[o_request_id]]
         if (eng := client.reqs_in_flight.pop(o_request_id, None)) is not None:
             client.engine_inflight[eng] -= 1
@@ -514,12 +514,12 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
                             r_rec["finished"].append(o.request_id)
                             finished[o.request_id] = {"reason": str(o.finish_reason), "rank": i,
                                                       "output_tokens": sampled[o.request_id], "step": step}
-                            # process_engine_outputs (core_client.py:1703-1710).
+                            # process_engine_outputs (vllm/v1/engine/core_client.py:1920-1926@3b3ffc97).
                             finish_client_side(o.request_id)
                 r_rec["finished"].sort()
             unfinished = s.has_unfinished_requests()
             if not executed and (unfinished or core.engines_running):
-                # A dummy batch keeps the rank in the collective (core.py:2357-2368).
+                # A dummy batch keeps the rank in the collective (vllm/v1/engine/core.py:2917-2926@3b3ffc97).
                 r_rec["dummy"] = True
             local.append(unfinished)
             if connector:
