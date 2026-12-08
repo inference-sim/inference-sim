@@ -65,13 +65,21 @@ func checkResultFlags() {
 // with --view summary, renders the text summary to stderr. A document the validator refuses
 // is fatal: it names every problem.
 func emitResult(r *result.Result, view *summaryView) {
-	if err := writeResult(os.Stdout, r); err != nil {
+	if err := writeResult(resultStdout, r); err != nil {
 		logrus.Fatalf("%v", err)
 	}
 	if resultView == viewSummary {
-		renderSummary(os.Stderr, r, view)
+		renderSummary(resultStderr, r, view)
 	}
 }
+
+// resultStdout and resultStderr are where the Result document and the --view summary go: the
+// process's own streams, which an in-process evaluation (session.go) points at buffers for the
+// length of a call.
+var (
+	resultStdout io.Writer = os.Stdout
+	resultStderr io.Writer = os.Stderr
+)
 
 // writeResult validates and encodes r, writes it to --output when set, then to stdout. It writes
 // nothing at all for a document that does not validate, and nothing to stdout when --output

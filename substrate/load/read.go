@@ -28,6 +28,25 @@ func (d *Data) Model(name string) (*model.Graph, error) {
 	return nil, d.missing(d.Catalog, "model", name, "models/"+name+"/graph.yaml", sortedKeys(d.catalog.Models))
 }
 
+// Fork returns a view of d that reads the same catalog and registry and keeps its own record of
+// what its readers selected: the loaded-file set, the selected entries, the kernel
+// implementations the cost models ran and the extrapolation observers all start empty. The
+// catalog and registry are shared and read-only, so a fork costs a few small maps, not a load.
+// A caller that opens the data once and runs many scenarios in one process gives each scenario
+// a fork, so each Result's data record states that scenario's lookups alone (VAL-6) and equals
+// the record a process that opened the data for that scenario alone would write.
+func (d *Data) Fork() *Data {
+	f := &Data{
+		Catalog: d.Catalog, Registry: d.Registry,
+		catalog: d.catalog, registry: d.registry, setFile: d.setFile,
+		loaded: map[string]bool{}, selected: map[string]Selected{},
+	}
+	// The checkpoint groups depend on the catalog alone, so the fork takes the parent's, computed once.
+	d.SameCheckpoint("")
+	f.sameCheckpointOnce.Do(func() { f.sameCheckpoint = d.sameCheckpoint })
+	return f
+}
+
 // SameCheckpoint returns, sorted, the other catalog names of name's checkpoint: the catalog
 // entries whose graph is name's graph in every field but the name, derived from the same
 // config.json (design §9: a coefficient is keyed by the checkpoint, not by its catalog label).

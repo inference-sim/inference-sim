@@ -644,6 +644,9 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 	checkResultFlags()
 	checkReplicationFlags(cmd)
 	if replications != 1 {
+		if inProcessEvaluation {
+			logrus.Fatalf("--replications runs the command once per seed in child processes of this binary, which an in-process evaluation cannot start: evaluate once per seed (--seed) and aggregate the Results")
+		}
 		runReplications(cmd)
 		return
 	}
@@ -1689,26 +1692,33 @@ func registerGeneratedWorkloadFlags(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&requestTimeoutSecs, "timeout", 300, "Per-request deadline in seconds (default 300s matches the session-client default in computeDeadline). Negative = disabled; 0 is rejected.")
 }
 
-// init sets up CLI flags and subcommands
-func init() {
-	registerSimConfigFlags(runCmd)
+// configureRunCmd declares blis run's options on c. The CLI declares them once, on runCmd, at
+// start-up; an in-process evaluation declares them on a command of its own for each call
+// (newVerbCommand), which also sets every option's variable to its default.
+func configureRunCmd(c *cobra.Command) {
+	registerSimConfigFlags(c)
 
 	// Workload generation flags (run and estimate: the generated source)
-	registerGeneratedWorkloadFlags(runCmd)
-	registerIntervalFlags(runCmd)
-	runCmd.Flags().StringVar(&goodputSLOTTFT, "slo-ttft", "", "Per-class TTFT goodput thresholds (e.g. \"critical=100ms,standard=500ms\"). Precedence: CLI > trace header > workload spec.")
-	runCmd.Flags().StringVar(&goodputSLOITL, "slo-itl", "", "Per-class mean ITL goodput thresholds (e.g. \"critical=50ms,standard=150ms\").")
-	runCmd.Flags().StringVar(&goodputSLOE2E, "slo-e2e", "", "Per-class E2E goodput thresholds (e.g. \"critical=5s,standard=30s\").")
+	registerGeneratedWorkloadFlags(c)
+	registerIntervalFlags(c)
+	c.Flags().StringVar(&goodputSLOTTFT, "slo-ttft", "", "Per-class TTFT goodput thresholds (e.g. \"critical=100ms,standard=500ms\"). Precedence: CLI > trace header > workload spec.")
+	c.Flags().StringVar(&goodputSLOITL, "slo-itl", "", "Per-class mean ITL goodput thresholds (e.g. \"critical=50ms,standard=150ms\").")
+	c.Flags().StringVar(&goodputSLOE2E, "slo-e2e", "", "Per-class E2E goodput thresholds (e.g. \"critical=5s,standard=30s\").")
 
 	// Run-specific export
-	runCmd.Flags().StringVar(&traceOutput, "trace-output", "", "Export workload as TraceV2 files (<prefix>.yaml + <prefix>.csv)")
+	c.Flags().StringVar(&traceOutput, "trace-output", "", "Export workload as TraceV2 files (<prefix>.yaml + <prefix>.csv)")
 
 	// Saturation trace flags (#1516): --detectors + --saturation-report.
-	registerDetectorFlags(runCmd)
+	registerDetectorFlags(c)
 	// The Result document's encoding, file and summary view (#1871).
-	registerResultFlags(runCmd)
+	registerResultFlags(c)
 
-	refuseRemovedFlags(runCmd)
+	refuseRemovedFlags(c)
+}
+
+// init sets up CLI flags and subcommands
+func init() {
+	configureRunCmd(runCmd)
 
 	// Attach `run` as a subcommand to `root`
 	rootCmd.AddCommand(runCmd)

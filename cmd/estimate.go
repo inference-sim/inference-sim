@@ -70,17 +70,22 @@ var estimateCmd = &cobra.Command{
 	},
 }
 
-func init() {
-	registerSimConfigFlags(estimateCmd)
-	registerGeneratedWorkloadFlags(estimateCmd)
-	registerTraceSourceFlags(estimateCmd)
-	registerAgentXReplayFlags(estimateCmd, true)
-	registerResultFlags(estimateCmd)
-	refuseRemovedFlags(estimateCmd)
+// configureEstimateCmd declares blis estimate's options on c (see configureRunCmd).
+func configureEstimateCmd(c *cobra.Command) {
+	registerSimConfigFlags(c)
+	registerGeneratedWorkloadFlags(c)
+	registerTraceSourceFlags(c)
+	registerAgentXReplayFlags(c, true)
+	registerResultFlags(c)
+	refuseRemovedFlags(c)
 	// A research switch, not a way to choose the form: it removes parts of the design to measure what each
 	// is worth, it is hidden, and the Result names it in the evaluator section when it is set.
-	estimateCmd.Flags().StringVar(&estimateAblation, "estimate-ablation", "", "research switch: comma-separated parts of the design to remove (no-summary, no-station, no-wave, no-host-lag, fitted-law); the Result names them")
-	_ = estimateCmd.Flags().MarkHidden(ablationFlag)
+	c.Flags().StringVar(&estimateAblation, "estimate-ablation", "", "research switch: comma-separated parts of the design to remove (no-summary, no-station, no-wave, no-host-lag, fitted-law); the Result names them")
+	_ = c.Flags().MarkHidden(ablationFlag)
+}
+
+func init() {
+	configureEstimateCmd(estimateCmd)
 	rootCmd.AddCommand(estimateCmd)
 	// The flags estimate does not record as overrides are run's, less the replications it has not.
 	resultFlagsExempt["estimate"][ablationFlag] = "evaluator.path (the Result names the removed parts)"
@@ -1325,6 +1330,11 @@ func interpolate(xs, ys []float64, x float64) float64 {
 // memory limit unless the environment's GOGC or GOMEMLIMIT say otherwise).
 var priorGCPercent, priorMemoryLimit = 100, int64(math.MaxInt64)
 
+// gcManaged says the collector's settings are this command's to change, as they are for a process that runs one command and
+// exits. An in-process evaluation (session.go) clears it: the settings are process-wide, so a call that changed them would
+// change them for the host's other goroutines, and the host chooses its own policy.
+var gcManaged = true
+
 // gcHeld says startGC's settings are in force and restoreGC has not put the prior ones back.
 var gcHeld atomic.Bool
 
@@ -1340,6 +1350,9 @@ var gcHeld atomic.Bool
 // finalizer runs at the first collection puts the process's own settings back (restoreGC): the collector is off only while the
 // heap is small, and never thrashes.
 func startGC() {
+	if !gcManaged {
+		return
+	}
 	if gcHeld.CompareAndSwap(false, true) { // the priors are the process's own only on the first hold
 		priorGCPercent = debug.SetGCPercent(-1)
 		priorMemoryLimit = debug.SetMemoryLimit(768 << 20)

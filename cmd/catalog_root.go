@@ -79,7 +79,7 @@ func dataOptions() load.Options {
 // its own flags name.
 func runData() (*load.Data, error) {
 	o := dataOptions()
-	key := fmt.Sprintf("%q", []any{o.Catalog, o.Registry, o.CatalogOverlays, o.RegistryOverlays})
+	key := dataKey(o)
 	if openedData != nil && openedFor == key {
 		return openedData, nil
 	}

@@ -528,3 +528,9 @@ func (s *sglangReplay) Finish(id string, shape simworkload.AgentXPromptShape, ou
 	}
 	return s.r.Finish(id, seq, n+out)
 }
+
+// resetSGLangKernels empties the set of kernels the run's SGLang engines opened (an in-process
+// evaluation starts each call without the last call's).
+func resetSGLangKernels() {
+	sglangKernels = &sglangKernelSet{byPool: map[int]*latencykernel.Kernel{}, opened: map[int]sglangengine.Pool{}}
+}

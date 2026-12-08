@@ -520,3 +520,34 @@ func TestAnEnginePathEntryReachesTheResultWithItsCodeIDs(t *testing.T) {
 		t.Error("the report of whole entries is not marked with the closeness version")
 	}
 }
+
+// A fork reads what its parent reads and records what it alone selected: a lookup through one
+// fork is in that fork's report and in neither the parent's nor a sibling's, and the fork's data
+// are the parent's (so a process that opens once can give each scenario its own report).
+func TestAForkRecordsItsOwnLookupsAndReadsTheParentsData(t *testing.T) {
+	parent, err := Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := parent.Fork(), parent.Fork()
+	models := parent.Models()
+	if len(models) == 0 {
+		t.Fatal("the embedded catalog has no model")
+	}
+	if !reflect.DeepEqual(a.Models(), models) || a.Catalog.CombinedHash != parent.Catalog.CombinedHash ||
+		a.Registry.CombinedHash != parent.Registry.CombinedHash {
+		t.Fatalf("a fork must read the parent's catalog and registry")
+	}
+	a.RecordCoefficient("cost-model-primitives", "gemm", coefficient.Scope{}, "measured")
+	if got := len(a.Report().Result().Coefficients); got != 1 {
+		t.Errorf("the fork that recorded has %d coefficients, want 1", got)
+	}
+	for name, d := range map[string]*Data{"parent": parent, "sibling": b} {
+		if got := len(d.Report().Result().Coefficients); got != 0 {
+			t.Errorf("a lookup through one fork is in the %s's report (%d coefficients)", name, got)
+		}
+	}
+	if !reflect.DeepEqual(a.SameCheckpoint(models[0]), parent.SameCheckpoint(models[0])) {
+		t.Errorf("a fork's checkpoint groups differ from its parent's")
+	}
+}

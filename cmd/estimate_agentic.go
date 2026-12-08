@@ -537,7 +537,9 @@ func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 		// The engine's cache allocates for every request it holds: the collector runs, less often
 		// than the timed form's.
 		restoreGC()
-		debug.SetGCPercent(400)
+		if gcManaged {
+			debug.SetGCPercent(400)
+		}
 	}
 	for iter := 0; iter < agxPasses; iter++ {
 		svc := func(prompt, cached, out int) int64 {

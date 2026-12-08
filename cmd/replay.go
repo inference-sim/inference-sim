@@ -811,25 +811,30 @@ func registerTraceSourceFlags(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&replayShuffleCorpus, "shuffle-corpus", false, "Randomize the corpus step/admission order (seeded from --seed for reproducibility). Requires --concurrent-sessions > 0. With --total-sessions < corpus this yields a random subset; every session still runs otherwise.")
 }
 
-func init() {
-	registerSimConfigFlags(replayCmd)
-	registerTraceSourceFlags(replayCmd)
-	replayCmd.Flags().StringVar(&replayTraceOutput, "trace-output", "", "Export replay results as TraceV2 files (<prefix>.yaml + <prefix>.csv); header mode is \"replayed\". Under --session-mode fixed-accumulate the export records reconstructed ABSOLUTE per-round inputs (no session_context_growth header) — re-replay it with --session-mode fixed, not fixed-accumulate.")
+// configureReplayCmd declares blis replay's options on c (see configureRunCmd).
+func configureReplayCmd(c *cobra.Command) {
+	registerSimConfigFlags(c)
+	registerTraceSourceFlags(c)
+	c.Flags().StringVar(&replayTraceOutput, "trace-output", "", "Export replay results as TraceV2 files (<prefix>.yaml + <prefix>.csv); header mode is \"replayed\". Under --session-mode fixed-accumulate the export records reconstructed ABSOLUTE per-round inputs (no session_context_growth header) — re-replay it with --session-mode fixed, not fixed-accumulate.")
 
 	// Saturation trace flags (#1516): --detectors + --saturation-report.
-	registerDetectorFlags(replayCmd)
-	registerAgentXReplayFlags(replayCmd, false)
+	registerDetectorFlags(c)
+	registerAgentXReplayFlags(c, false)
 	// The Result document's encoding, file and summary view (#1871).
-	registerResultFlags(replayCmd)
+	registerResultFlags(c)
 
-	replayCmd.Flags().IntVar(&replayThinkTimeMs, "think-time-ms", 0, "Override think time between session rounds in milliseconds (0 = derive from trace inter-round arrival gaps; mutually exclusive with --think-time-dist; requires --session-mode closed-loop)")
+	c.Flags().IntVar(&replayThinkTimeMs, "think-time-ms", 0, "Override think time between session rounds in milliseconds (0 = derive from trace inter-round arrival gaps; mutually exclusive with --think-time-dist; requires --session-mode closed-loop)")
 	// --timeout (#2064): symmetric with `blis run --timeout`. Default 300 but only applied
 	// when explicitly set; unset leaves the trace's own per-round deadlines in force (BC-4).
-	replayCmd.Flags().IntVar(&requestTimeoutSecs, "timeout", 300, "Per-request deadline in seconds, overriding every round's trace deadline (issue #2064). Negative = disabled (no deadline); 0 is rejected. Applied to all rounds and all session modes only when explicitly set; unset keeps the trace's recorded deadlines. Consistent with `blis run --timeout`.")
-	replayCmd.Flags().StringVar(&goodputSLOTTFT, "slo-ttft", "", "Per-class TTFT goodput thresholds (e.g. \"critical=100ms,standard=500ms\"). Precedence: CLI > trace header > workload spec.")
-	replayCmd.Flags().StringVar(&goodputSLOITL, "slo-itl", "", "Per-class mean ITL goodput thresholds (e.g. \"critical=50ms,standard=150ms\").")
-	replayCmd.Flags().StringVar(&goodputSLOE2E, "slo-e2e", "", "Per-class E2E goodput thresholds (e.g. \"critical=5s,standard=30s\").")
-	refuseRemovedFlags(replayCmd)
+	c.Flags().IntVar(&requestTimeoutSecs, "timeout", 300, "Per-request deadline in seconds, overriding every round's trace deadline (issue #2064). Negative = disabled (no deadline); 0 is rejected. Applied to all rounds and all session modes only when explicitly set; unset keeps the trace's recorded deadlines. Consistent with `blis run --timeout`.")
+	c.Flags().StringVar(&goodputSLOTTFT, "slo-ttft", "", "Per-class TTFT goodput thresholds (e.g. \"critical=100ms,standard=500ms\"). Precedence: CLI > trace header > workload spec.")
+	c.Flags().StringVar(&goodputSLOITL, "slo-itl", "", "Per-class mean ITL goodput thresholds (e.g. \"critical=50ms,standard=150ms\").")
+	c.Flags().StringVar(&goodputSLOE2E, "slo-e2e", "", "Per-class E2E goodput thresholds (e.g. \"critical=5s,standard=30s\").")
+	refuseRemovedFlags(c)
+}
+
+func init() {
+	configureReplayCmd(replayCmd)
 	rootCmd.AddCommand(replayCmd)
 }
 
