@@ -1,6 +1,8 @@
 package ratchetcheck
 
 import (
+	"bytes"
+	"compress/gzip"
 	"fmt"
 	"strings"
 	"testing"
@@ -26,7 +28,7 @@ func row(class, cause string, cases, pr int) string {
 
 func run(t *testing.T, base, head tree) []string {
 	t.Helper()
-	got, err := Check(base.read, head.read)
+	got, _, err := Check(base.read, head.read)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,5 +84,99 @@ func TestDuplicateRowsAdd(t *testing.T) {
 	head := tree{vllm: causes(row("a", "x", 10, 0)+","+row("a", "x", 5, 0), ``)}
 	if got := run(t, base, head); len(got) != 1 {
 		t.Errorf("got %v", got)
+	}
+}
+
+const (
+	verdicts = "engines/vllm/oracle/agreement/verdicts.json.gz"
+	pin      = "engines/vllm/internal/upstream/upstream.go"
+	oldPin   = "0fda86a35419c9c70dbfada224c838c10fbb62ad"
+	newPin   = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
+)
+
+// recorded is a verdicts file recorded at commit, gzipped as the oracle writes it; sha tells two
+// recordings at one commit apart.
+func recorded(t *testing.T, commit, sha string) string {
+	t.Helper()
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	fmt.Fprintf(zw, `{"provenance":{"commit":%q,"cases_sha256":%q},"verdicts":{}}`, commit, sha)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func pinFile(commit string) string {
+	return fmt.Sprintf("package upstream\n\nconst (\n\tCommit = %q\n)\n", commit)
+}
+
+func withClasses(rows string, classes string) string {
+	return fmt.Sprintf(`{"causes":[%s],"unenrolled":[],"classes":{%s}}`, rows, classes)
+}
+
+// A pin move re-baselines the space only with no defect, at the pin the head states; any other
+// re-record is held to the counts.
+func TestAPinMoveRebaselinesTheSpaceOnlyWithNoDefect(t *testing.T) {
+	base := tree{vllm: causes(row("cause_differs", "x", 10, 2), ``), verdicts: recorded(t, oldPin, "a"), pin: pinFile(oldPin)}
+	risen := row("cause_differs", "x", 60, 2) + "," + row("coverage_gap", "new", 7, 1)
+	for _, c := range []struct {
+		name  string
+		head  tree
+		want  string // substring of the failure; "" passes
+		noted bool
+	}{
+		{"pin moved, 0 defects", tree{vllm: withClasses(risen, `"agrees":90,"accepts_refused":0,"cause_differs":60,"coverage_gap":7`), verdicts: recorded(t, newPin, "b"), pin: pinFile(newPin)}, "", true},
+		{"pin moved, 1 defect", tree{vllm: withClasses(risen, `"agrees":90,"accepts_refused":1,"cause_differs":60,"coverage_gap":7`), verdicts: recorded(t, newPin, "b"), pin: pinFile(newPin)}, "1 accepts_refused cases", false},
+		{"pin moved, no classes stated", tree{vllm: causes(risen, ``), verdicts: recorded(t, newPin, "b"), pin: pinFile(newPin)}, "cases rose 10 -> 60", false},
+		{"space re-recorded, pin unchanged", tree{vllm: withClasses(risen, `"accepts_refused":0`), verdicts: recorded(t, oldPin, "b"), pin: pinFile(oldPin)}, "cases rose 10 -> 60", false},
+		{"space at a commit other than the pin", tree{vllm: withClasses(risen, `"accepts_refused":0`), verdicts: recorded(t, newPin, "b"), pin: pinFile("1111111111111111111111111111111111111111")}, "new cause", false},
+		{"a defect fails without a re-record too", tree{vllm: withClasses(row("cause_differs", "x", 10, 2), `"accepts_refused":2`), verdicts: recorded(t, oldPin, "a"), pin: pinFile(oldPin)}, "2 accepts_refused cases", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bad, notes, err := Check(base.read, c.head.read)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := strings.Join(bad, "\n")
+			if c.want == "" && got != "" {
+				t.Errorf("want pass, got %s", got)
+			}
+			if c.want != "" && !strings.Contains(got, c.want) {
+				t.Errorf("want failure containing %q, got %q", c.want, got)
+			}
+			if noted := len(notes) > 0; noted != c.noted {
+				t.Errorf("re-baseline note %v, want %v: %v", noted, c.noted, notes)
+			}
+			if c.noted && !strings.Contains(notes[0], oldPin+" -> "+newPin) || c.noted && !strings.Contains(notes[0], "head accepts_refused=0 agrees=90") {
+				t.Errorf("the note must name both commits and the cases by class: %s", notes[0])
+			}
+		})
+	}
+}
+
+// A newly unenrolled model passes only when it is new to the catalog and its cause is stated.
+func TestANewlyUnenrolledModelNeedsAStatedCauseAndANewEntry(t *testing.T) {
+	base := tree{vllm: causes(row("a", "x", 1, 0), ``)}
+	stated := `{"causes":[` + row("a", "x", 1, 0) + `],"unenrolled":["m"],"unenrolled_causes":{"m":"the engine has no configuration for it (file.py:1)"}}`
+	for _, c := range []struct {
+		name string
+		base tree
+		head tree
+		want string
+	}{
+		{"new model, cause stated", base, tree{vllm: stated}, ""},
+		{"new model, no cause", base, tree{vllm: causes(row("a", "x", 1, 0), `"m"`)}, "does not state why"},
+		{"model in the base catalog", tree{vllm: base[vllm], "substrate/catalog/models/m/model.yaml": "name: m\n"}, tree{vllm: stated}, "the base's catalog holds it"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := strings.Join(run(t, c.base, c.head), "\n")
+			if c.want == "" && got != "" {
+				t.Errorf("want pass, got %s", got)
+			}
+			if c.want != "" && !strings.Contains(got, c.want) {
+				t.Errorf("want failure containing %q, got %q", c.want, got)
+			}
+		})
 	}
 }

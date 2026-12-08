@@ -1340,13 +1340,13 @@
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"flashinfer_all2allv\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"flashinfer_all2allv\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"mori\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"mori\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 4,
    "pr_cases": 0
   },
@@ -1436,13 +1436,13 @@
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"mooncake_ep\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"mooncake_ep\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"nixl_ep\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"nixl_ep\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 3,
    "pr_cases": 0
   },
@@ -1544,25 +1544,25 @@
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"flashinfer_nvlink_two_sided\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"flashinfer_nvlink_two_sided\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"mooncake_ep\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"mooncake_ep\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"mori\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"mori\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"nixl_ep\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"nixl_ep\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 2,
    "pr_cases": 0
   },
@@ -2036,49 +2036,49 @@
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"alltoall_batched\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"alltoall_batched\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"alltoall_batched\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"alltoall_batched\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"deepep_high_throughput\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"deepep_high_throughput\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"deepep_high_throughput\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"deepep_high_throughput\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"deepep_low_latency\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"deepep_low_latency\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"moonep\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"moonep\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"mori_high_throughput\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"mori_high_throughput\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "all2all_backend \"mori_low_latency\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cause": "all2all_backend \"mori_low_latency\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -2198,13 +2198,13 @@
   },
   {
    "class": "cause_differs",
-   "cause": "moe_backend \"flashinfer_moe_ep_cutedsl\" on l40s needs an SM100 part: \"DeepGEMM MegaMoE requires SM100 GPUs\" (vllm/models/deepseek_v4/nvidia/model.py:366-369)",
+   "cause": "moe_backend \"flashinfer_moe_ep_cutedsl\" on l40s needs an SM90 or SM100 part: \"DeepGEMM MegaMoE requires SM90 or SM100 GPUs\" (vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:234@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "moe_backend \"flashinfer_moe_ep_mega_deep_gemm\" on l40s needs an SM100 part: \"DeepGEMM MegaMoE requires SM100 GPUs\" (vllm/models/deepseek_v4/nvidia/model.py:366-369)",
+   "cause": "moe_backend \"flashinfer_moe_ep_mega_deep_gemm\" on l40s needs an SM90 or SM100 part: \"DeepGEMM MegaMoE requires SM90 or SM100 GPUs\" (vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:234@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -6181,5 +6181,13 @@
   "layouts-0947",
   "layouts-0948",
   "layouts-0950"
- ]
+ ],
+ "classes": {
+  "agrees": 672,
+  "beyond_oracle_depth": 54,
+  "cause_differs": 5303,
+  "cause_is_blis_gap": 329,
+  "coverage_gap": 3335,
+  "no_recorded_verdict": 545
+ }
 }

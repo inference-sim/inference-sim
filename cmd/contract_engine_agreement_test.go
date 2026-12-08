@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -475,6 +476,13 @@ type agreementCauses struct {
 	// Started are the cases both the engine and BLIS start, which the subset always holds, so a pull
 	// request runs every price method coverage reads.
 	Started []string `json:"started"`
+	// Classes are the full space's cases by class, accepts_refused included, so the ratchet check
+	// (internal/ratchetcheck) can hold a re-recorded space to no defect without running BLIS.
+	Classes map[string]int `json:"classes"`
+	// UnenrolledCauses are the reasons, with their file:line in the engine at its pin, that an
+	// unenrolled model has no verdict; the ratchet check admits a newly unenrolled model only with
+	// one, and only when the base's catalog lacks it.
+	UnenrolledCauses map[string]string `json:"unenrolled_causes,omitempty"`
 }
 
 func readAgreementCauses(t *testing.T, engine string) agreementCauses {
@@ -541,6 +549,11 @@ func runEngineAgreement(t *testing.T, engine string) {
 			t.Errorf("%s: listed as unenrolled in known_causes.json, now has verdicts: take it off the list", m)
 		}
 	}
+	for m := range known.UnenrolledCauses {
+		if !contains(unenrolled, m) {
+			t.Errorf("%s: known_causes.json states why it is unenrolled, and it is not: drop the cause", m)
+		}
+	}
 
 	limit := map[[2]string]int{}
 	for _, c := range known.Causes {
@@ -604,6 +617,9 @@ func runEngineAgreement(t *testing.T, engine string) {
 					t.Errorf("%s: %d cases now, below the %d known_causes.json holds: commit the lower count (-update-agreement-gaps)\n  BLIS: %s", key[0], n, max, key[1])
 				}
 			}
+			if !reflect.DeepEqual(counts, known.Classes) {
+				t.Errorf("cases by class are %v, and known_causes.json states %v: commit them (-update-agreement-gaps)", counts, known.Classes)
+			}
 		}
 	}
 	var classes []string
@@ -627,7 +643,7 @@ func runEngineAgreement(t *testing.T, engine string) {
 				prSeen[key]++
 			}
 		}
-		out := agreementCauses{Unenrolled: unenrolled, Started: started}
+		out := agreementCauses{Unenrolled: unenrolled, Started: started, Classes: counts, UnenrolledCauses: known.UnenrolledCauses}
 		for key, n := range seen {
 			out.Causes = append(out.Causes, agreementCause{Class: key[0], Cause: key[1], Cases: n, PRCases: prSeen[key]})
 		}
