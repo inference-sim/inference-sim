@@ -1355,7 +1355,7 @@ func (k *Kernel) dcpDecodeTokens(l *price.PlannedLayer, kind model.AttentionKind
 //	ag_rs, pcp on       all-gather over TP,     all-gather over DCP  all-reduce over DCP
 //	(latent only)       only when dcp = tp*pcp
 //
-//	query gather, pcp off  MLADCPManager._gather_query, ops/dcp.py:1866-1870@3b3ffc97; flash_attn.py:1657
+//	query gather, pcp off  MLADCPManager._gather_query, ops/dcp.py:1866-1870@3b3ffc97; flash_attn.py:1657@3b3ffc97
 //	query gather, pcp on   deepseek_v32/attention.py:668-671@3b3ffc97 (none when dcp == pcp)
 //	LSE gather             _cp_lse_common, ops/dcp.py:463@3b3ffc97
 //	ag_rs combine          cp_lse_ag_out_rs :498, or cp_lse_ag_out_ar :530 under PCP,
