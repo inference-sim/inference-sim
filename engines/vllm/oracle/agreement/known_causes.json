@@ -1,0 +1,2716 @@
+{
+ "causes": [
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=4 (expert-parallel width 1): one rank's weights alone are 364.8 GiB, and its fixed occupancy 366.2 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-super-120b-a12b-bf16 does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 164.9 GiB, and its fixed occupancy 166.3 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: No available memory for the cache blocks. Try increasing `gpu_memory_utilization` when initializing the engine (no room for KV: a 139.8 GiB device at utilization 0.92 gives a 128.6 GiB budget against 133.9 GiB of fixed occupancy per rank)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: No available memory for the cache blocks. Try increasing `gpu_memory_utilization` when initializing the engine (no room for KV: a 48.0 GiB device at utilization 0.92 gives a 44.2 GiB budget against 44.4 GiB of fixed occupancy per rank)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: To serve at least one request with the model's max seq len (163840), (10.72 GiB KV cache is needed, which is larger than the available KV cache memory (8.48 GiB). Based on the available memory, the estimated maximum model length is 129600. Try increasing `gpu_memory_utilization` or decr",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: To serve at least one request with the model's max seq len (196608), (23.25 GiB KV cache is needed, which is larger than the available KV cache memory (19.06 GiB). Based on the available memory, the estimated maximum model length is 161152. Try increasing `gpu_memory_utilization` or dec",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: To serve at least one request with the model's max seq len (204800), (48.44 GiB KV cache is needed, which is larger than the available KV cache memory (34.96 GiB). Based on the available memory, the estimated maximum model length is 147776. Try increasing `gpu_memory_utilization` or dec",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: deepseek-v4-pro does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 792.3 GiB, and its fixed occupancy 795.8 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: deepseek-v4-pro does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 792.3 GiB, and its fixed occupancy 798.2 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: deepseek-v4-pro does not fit <x> GiB devices at tp=1 (expert-parallel width 2): one rank's weights alone are 409.5 GiB, and its fixed occupancy 413.0 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: deepseek-v4-pro-0813 does not fit <x> GiB devices at tp=8 (expert-parallel width 8): one rank's weights alone are 101.9 GiB, and its fixed occupancy 104.1 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: deepseek-v4-pro-nvfp4 does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 229.4 GiB, and its fixed occupancy 235.3 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: deepseek-v4-pro-nvfp4 does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 425.5 GiB, and its fixed occupancy 429.0 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: deepseek-v4-pro-nvfp4 does not fit <x> GiB devices at tp=4 (expert-parallel width 1): one rank's weights alone are 211.8 GiB, and its fixed occupancy 214.0 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k2.5 does not fit <x> GiB devices at tp=4 (expert-parallel width 1): one rank's weights alone are 140.2 GiB, and its fixed occupancy 142.3 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 1453.6 GiB, and its fixed occupancy 1457.1 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=16 (expert-parallel width 1): one rank's weights alone are 122.4 GiB, and its fixed occupancy 123.8 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 393.6 GiB, and its fixed occupancy 397.5 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=2 (expert-parallel width 2): one rank's weights alone are 730.4 GiB, and its fixed occupancy 731.8 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=2 (expert-parallel width 8): one rank's weights alone are 222.6 GiB, and its fixed occupancy 226.5 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=8 (expert-parallel width 1): one rank's weights alone are 91.7 GiB, and its fixed occupancy 93.9 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3.1 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 394.3 GiB, and its fixed occupancy 398.2 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3.1 does not fit <x> GiB devices at tp=2 (expert-parallel width 2): one rank's weights alone are 364.5 GiB, and its fixed occupancy 368.4 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3.1 does not fit <x> GiB devices at tp=4 (expert-parallel width 1): one rank's weights alone are 182.8 GiB, and its fixed occupancy 184.9 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3.1 does not fit <x> GiB devices at tp=4 (expert-parallel width 4): one rank's weights alone are 182.8 GiB, and its fixed occupancy 186.0 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3.1 does not fit <x> GiB devices at tp=8 (expert-parallel width 1): one rank's weights alone are 91.9 GiB, and its fixed occupancy 94.1 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: minimax-m2.5 does not fit <x> GiB devices at tp=2 (expert-parallel width 2): one rank's weights alone are 107.2 GiB, and its fixed occupancy 109.5 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-super-120b-a12b-bf16 does not fit <x> GiB devices at tp=2 (expert-parallel width 2): one rank's weights alone are 82.5 GiB, and its fixed occupancy 84.4 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-super-120b-a12b-nvfp4 does not fit <x> GiB devices at tp=1 (expert-parallel width 2): one rank's weights alone are 54.5 GiB, and its fixed occupancy 56.0 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-ultra-550b-a55b-bf16 does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 423.2 GiB, and its fixed occupancy 429.7 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-ultra-550b-a55b-bf16 does not fit <x> GiB devices at tp=16 (expert-parallel width 1): one rank's weights alone are 94.3 GiB, and its fixed occupancy 95.7 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-ultra-550b-a55b-bf16 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 375.9 GiB, and its fixed occupancy 380.2 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-ultra-550b-a55b-bf16 does not fit <x> GiB devices at tp=4 (expert-parallel width 4): one rank's weights alone are 376.1 GiB, and its fixed occupancy 377.5 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-ultra-550b-a55b-bf16 does not fit <x> GiB devices at tp=4 (expert-parallel width 4): one rank's weights alone are 376.1 GiB, and its fixed occupancy 379.7 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-ultra-550b-a55b-bf16 does not fit <x> GiB devices at tp=8 (expert-parallel width 1): one rank's weights alone are 188.2 GiB, and its fixed occupancy 191.8 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-ultra-550b-a55b-fp8-block does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 393.8 GiB, and its fixed occupancy 397.6 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-ultra-550b-a55b-fp8-block does not fit <x> GiB devices at tp=2 (expert-parallel width 4): one rank's weights alone are 197.1 GiB, and its fixed occupancy 201.4 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-ultra-550b-a55b-fp8-block does not fit <x> GiB devices at tp=8 (expert-parallel width 1): one rank's weights alone are 94.5 GiB, and its fixed occupancy 96.9 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: nemotron-3-ultra-550b-a55b-nvfp4 does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 441.8 GiB, and its fixed occupancy 448.4 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: qwen3.5-397b-a17b does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 739.1 GiB, and its fixed occupancy 742.9 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: qwen3.5-397b-a17b does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 369.7 GiB, and its fixed occupancy 371.2 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: qwen3.5-397b-a17b does not fit <x> GiB devices at tp=4 (expert-parallel width 1): one rank's weights alone are 92.4 GiB, and its fixed occupancy 94.7 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: qwen3.5-397b-a17b-fp8 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 92.9 GiB, and its fixed occupancy 95.6 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: qwen3.5-397b-a17b-nvfp4-v2 does not fit <x> GiB devices at tp=1 (expert-parallel width 1): one rank's weights alone are 106.8 GiB, and its fixed occupancy 108.6 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "kernelmodel: the colocated pool's engine block: yaml: unmarshal errors:\\n  field attention_backend not found in type engineconfig.Engine",
+   "cases": 3457,
+   "pr_cases": 36
+  },
+  {
+   "class": "cause_differs",
+   "cause": "no sparse-MLA backend in vLLM v0.31.0 runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so the engine refuses a DSA model on this part at startup",
+   "cases": 104,
+   "pr_cases": 35
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"draft_model\" and the model graph states a \"dspark\" speculator; a draft_model drafter is not described by this graph, so it cannot be priced",
+   "cases": 37,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"ernie_mtp\" and the model graph states a \"dspark\" speculator; a ernie_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 37,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"gemma4_mtp\" and the model graph states a \"dspark\" speculator; a gemma4_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 37,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"glm5_next_mtp\" and the model graph states a \"dspark\" speculator; a glm5_next_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 37,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"mimo_v2_mtp\" and the model graph states a \"dspark\" speculator; a mimo_v2_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 37,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"qwen3_5_mtp\" and the model graph states a \"dspark\" speculator; a qwen3_5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 37,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"dflash\" and the model graph states a \"dspark\" speculator; a dflash drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"dfly\" and the model graph states a \"dspark\" speculator; a dfly drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"eagle\" and the model graph states a \"dspark\" speculator; a eagle drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"exaone_moe_mtp\" and the model graph states a \"dspark\" speculator; a exaone_moe_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"hy_v3_mtp\" and the model graph states a \"dspark\" speculator; a hy_v3_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"hy_v4_mtp\" and the model graph states a \"dspark\" speculator; a hy_v4_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"inkling_mtp\" and the model graph states a \"dspark\" speculator; a inkling_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"longcat_flash_mtp\" and the model graph states a \"dspark\" speculator; a longcat_flash_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"mimo_mtp\" and the model graph states a \"dspark\" speculator; a mimo_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"mtp\" and the model graph states a \"dspark\" speculator; a mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"nemotron_h_mtp\" and the model graph states a \"dspark\" speculator; a nemotron_h_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"qwen3_next_mtp\" and the model graph states a \"dspark\" speculator; a qwen3_next_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"qwen4_exp_mtp\" and the model graph states a \"dspark\" speculator; a qwen4_exp_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"step5_mtp\" and the model graph states a \"dspark\" speculator; a step5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"bailing_hybrid_mtp\" and the model graph states a \"dspark\" speculator; a bailing_hybrid_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"bailing_hybrid_v3_mtp\" and the model graph states a \"dspark\" speculator; a bailing_hybrid_v3_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"deepseek_mtp\" and the model graph states a \"dspark\" speculator; a deepseek_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"dots3_note_mtp\" and the model graph states a \"dspark\" speculator; a dots3_note_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"eagle3\" and the model graph states a \"dspark\" speculator; a eagle3 drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"exaone4_5_mtp\" and the model graph states a \"dspark\" speculator; a exaone4_5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"glm4_moe_lite_mtp\" and the model graph states a \"dspark\" speculator; a glm4_moe_lite_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"glm4_moe_mtp\" and the model graph states a \"dspark\" speculator; a glm4_moe_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"glm_ocr_mtp\" and the model graph states a \"dspark\" speculator; a glm_ocr_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"kimi_k3_mtp\" and the model graph states a \"dspark\" speculator; a kimi_k3_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"minimax_m3_mtp\" and the model graph states a \"dspark\" speculator; a minimax_m3_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"nemotron3_5_transcribe_mtp\" and the model graph states a \"dspark\" speculator; a nemotron3_5_transcribe_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"pangu_ultra_moe_mtp\" and the model graph states a \"dspark\" speculator; a pangu_ultra_moe_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"step3p5_mtp\" and the model graph states a \"dspark\" speculator; a step3p5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 4, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"MuseSpark1x Triton/Marlin currently requires DP1 and PCP1\", ",
+   "cases": 25,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: Muse-Spark on h200 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 4, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"MuseSpark1x Triton/Marlin currently requires DP1 and PCP1\", ",
+   "cases": 24,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 2, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"MuseSpark1x Triton/Marlin currently requires DP1 and PCP1\", ",
+   "cases": 20,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"dflash\" and the model graph states a \"eagle3\" speculator; a dflash drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"dfly\" and the model graph states a \"eagle3\" speculator; a dfly drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"eagle\" and the model graph states a \"eagle3\" speculator; a eagle drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: Muse-Spark on h200 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 2, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"MuseSpark1x Triton/Marlin currently requires DP1 and PCP1\", ",
+   "cases": 17,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"extract_hidden_states\" and the model graph states a \"dspark\" speculator; a extract_hidden_states drafter is not described by this graph, so it cannot be priced",
+   "cases": 14,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "pools[0].parallel: Number of experts in the model must be greater than 0 when expert parallelism is enabled. Engine 0.34.0+0fda86a35419 refuses it at startup",
+   "cases": 12,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"draft_model\" and the model graph states a \"dflash\" speculator; a draft_model drafter is not described by this graph, so it cannot be priced",
+   "cases": 10,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"ernie_mtp\" and the model graph states a \"dflash\" speculator; a ernie_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 10,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"extract_hidden_states\" and the model graph states a \"eagle3\" speculator; a extract_hidden_states drafter is not described by this graph, so it cannot be priced",
+   "cases": 10,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"gemma4_mtp\" and the model graph states a \"dflash\" speculator; a gemma4_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 10,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"glm5_next_mtp\" and the model graph states a \"dflash\" speculator; a glm5_next_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 10,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"mimo_v2_mtp\" and the model graph states a \"dflash\" speculator; a mimo_v2_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 10,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"qwen3_5_mtp\" and the model graph states a \"dflash\" speculator; a qwen3_5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 10,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"dfly\" and the model graph states a \"dflash\" speculator; a dfly drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"dspark\" and the model graph states a \"dflash\" speculator; a dspark drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"eagle\" and the model graph states a \"dflash\" speculator; a eagle drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"exaone_moe_mtp\" and the model graph states a \"dflash\" speculator; a exaone_moe_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"hy_v3_mtp\" and the model graph states a \"dflash\" speculator; a hy_v3_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"hy_v4_mtp\" and the model graph states a \"dflash\" speculator; a hy_v4_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"inkling_mtp\" and the model graph states a \"dflash\" speculator; a inkling_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"longcat_flash_mtp\" and the model graph states a \"dflash\" speculator; a longcat_flash_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"mimo_mtp\" and the model graph states a \"dflash\" speculator; a mimo_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"mtp\" and the model graph states a \"dflash\" speculator; a mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"nemotron_h_mtp\" and the model graph states a \"dflash\" speculator; a nemotron_h_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"qwen3_next_mtp\" and the model graph states a \"dflash\" speculator; a qwen3_next_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"qwen4_exp_mtp\" and the model graph states a \"dflash\" speculator; a qwen4_exp_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"step5_mtp\" and the model graph states a \"dflash\" speculator; a step5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"bailing_hybrid_mtp\" and the model graph states a \"dflash\" speculator; a bailing_hybrid_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"bailing_hybrid_v3_mtp\" and the model graph states a \"dflash\" speculator; a bailing_hybrid_v3_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"deepseek_mtp\" and the model graph states a \"dflash\" speculator; a deepseek_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"dots3_note_mtp\" and the model graph states a \"dflash\" speculator; a dots3_note_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"eagle3\" and the model graph states a \"dflash\" speculator; a eagle3 drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"exaone4_5_mtp\" and the model graph states a \"dflash\" speculator; a exaone4_5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"glm4_moe_lite_mtp\" and the model graph states a \"dflash\" speculator; a glm4_moe_lite_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"glm4_moe_mtp\" and the model graph states a \"dflash\" speculator; a glm4_moe_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"glm_ocr_mtp\" and the model graph states a \"dflash\" speculator; a glm_ocr_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"kimi_k3_mtp\" and the model graph states a \"dflash\" speculator; a kimi_k3_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"minimax_m3_mtp\" and the model graph states a \"dflash\" speculator; a minimax_m3_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"nemotron3_5_transcribe_mtp\" and the model graph states a \"dflash\" speculator; a nemotron3_5_transcribe_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"pangu_ultra_moe_mtp\" and the model graph states a \"dflash\" speculator; a pangu_ultra_moe_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"step3p5_mtp\" and the model graph states a \"dflash\" speculator; a step3p5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 2) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"fp8_per_token_head\" is a vLLM v0.31.0 format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"extract_hidden_states\" and the model graph states a \"dflash\" speculator; a extract_hidden_states drafter is not described by this graph, so it cannot be priced",
+   "cases": 3,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"int4_per_token_head\" is a vLLM v0.31.0 format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"nvfp4_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes gqa",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"turboquant_4bit_nc\" is a vLLM v0.31.0 format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"ultraquant_4bit\" is not a vLLM v0.31.0 cache dtype (vllm/config/cache.py:39-58); the engine refuses it",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "pools[0].parallel: Total number of attention heads (24) must be divisible by tensor parallel size (16). Engine 0.34.0+0fda86a35419 refuses it at startup",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"experts_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inkling2\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mixed\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"online\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"int8_per_token_head\" is a vLLM v0.31.0 format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"nvfp4_4over6\" on a latent-attention model: vLLM v0.31.0 refuses plain nvfp4 with MLA (vllm/config/vllm.py:3414-3430)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"nvfp4_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes mla",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"octave_k3v4\" is not a vLLM v0.31.0 cache dtype (vllm/config/cache.py:39-58); the engine refuses it",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"turboquant_3bit_nc\" is a vLLM v0.31.0 format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"turboquant_k3v4_nc\" is a vLLM v0.31.0 format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "drafts 1 \"hy_v3_mtp\" tokens, and its acceptance does not resolve: registry acceptance: the workload states no thinking mode, which selects the profile; state one ([off on]) or override the acceptance. State it with --speculative-acceptance-length or --speculative-accepta",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "kernelmodel: deployment block_size is not stated, and a speculative drafter adds attention layers whose backends join the selection, which the oracle does not run (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 4) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"auto_awq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"auto_gptq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_channel\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_tensor\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and kimi-k2.6 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:91-149@4ba787ec)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and kimi-k2.6-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:91-149@4ba787ec)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and qwen3.8-27b-int4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:91-149@4ba787ec)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inc\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"int8_per_channel_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"lut_b_moe\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and hy3-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:91-149@4ba787ec)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4_hadamard32\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"online\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"quark\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"torchao\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"w4afp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "resolving the model graph for a100-80: the graph describes compute-capability families [9] as its base and [10] by override, not 8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "states dp 4 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"dfly\" and the model graph states a \"mtp\" speculator; a dfly drafter is not described by this graph, so it cannot be priced",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"float16\": the QSA layer requires a BF16 or FP8-e4m3 main KV cache (qsa.py:361-368) (inference-sim/inference-sim#2650)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"mxfp4_mla\": the QSA layer requires a BF16 or FP8-e4m3 main KV cache (qsa.py:361-368) (inference-sim/inference-sim#2650)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"octave_k3v3_compact\": the QSA layer requires a BF16 or FP8-e4m3 main KV cache (qsa.py:361-368) (inference-sim/inference-sim#2650)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"ultraquant_4bit\": the QSA layer requires a BF16 or FP8-e4m3 main KV cache (qsa.py:361-368) (inference-sim/inference-sim#2650)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: the colocated pool's engine block: yaml: unmarshal errors:\\n  field attention_backend not found in type engineconfig.Engine",
+   "cases": 1297,
+   "pr_cases": 14
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 4) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
+   "cases": 124,
+   "pr_cases": 8
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 2) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
+   "cases": 114,
+   "pr_cases": 9
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "no sparse-MLA backend in vLLM v0.31.0 runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so the engine refuses a DSA model on this part at startup",
+   "cases": 56,
+   "pr_cases": 11
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "coefficient \"hbm_derate\" is not in the resolved set; available: activation_buffer_count_dense_1rank, activation_buffer_count_dense_2rank, activation_buffer_count_dense_4rank, activation_buffer_count_dense_8rank, activation_buffer_count_moe_1rank, activation_buffer_count_moe_2rank, activation_buffer_",
+   "cases": 54,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"ngram_gpu\" and the model graph states a \"dspark\" speculator; a ngram_gpu drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"suffix\" and the model graph states a \"dspark\" speculator; a suffix drafter is not described by this graph, so it cannot be priced",
+   "cases": 36,
+   "pr_cases": 3
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"ngram\" and the model graph states a \"dspark\" speculator; a ngram drafter is not described by this graph, so it cannot be priced",
+   "cases": 35,
+   "pr_cases": 3
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and a speculative drafter adds attention layers whose backends join the selection, which the oracle does not run (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 26,
+   "pr_cases": 4
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"extract_hidden_states\" and the model graph states a \"dspark\" speculator; a extract_hidden_states drafter is not described by this graph, so it cannot be priced",
+   "cases": 21,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"bailing_hybrid_mtp\" and the model graph states a \"eagle3\" speculator; a bailing_hybrid_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"bailing_hybrid_v3_mtp\" and the model graph states a \"eagle3\" speculator; a bailing_hybrid_v3_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"deepseek_mtp\" and the model graph states a \"eagle3\" speculator; a deepseek_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"dots3_note_mtp\" and the model graph states a \"eagle3\" speculator; a dots3_note_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"draft_model\" and the model graph states a \"eagle3\" speculator; a draft_model drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"dspark\" and the model graph states a \"eagle3\" speculator; a dspark drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"ernie_mtp\" and the model graph states a \"eagle3\" speculator; a ernie_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"exaone4_5_mtp\" and the model graph states a \"eagle3\" speculator; a exaone4_5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"exaone_moe_mtp\" and the model graph states a \"eagle3\" speculator; a exaone_moe_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"gemma4_mtp\" and the model graph states a \"eagle3\" speculator; a gemma4_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"glm4_moe_lite_mtp\" and the model graph states a \"eagle3\" speculator; a glm4_moe_lite_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"glm4_moe_mtp\" and the model graph states a \"eagle3\" speculator; a glm4_moe_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"glm5_next_mtp\" and the model graph states a \"eagle3\" speculator; a glm5_next_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"glm_ocr_mtp\" and the model graph states a \"eagle3\" speculator; a glm_ocr_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"hy_v3_mtp\" and the model graph states a \"eagle3\" speculator; a hy_v3_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"hy_v4_mtp\" and the model graph states a \"eagle3\" speculator; a hy_v4_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"inkling_mtp\" and the model graph states a \"eagle3\" speculator; a inkling_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"kimi_k3_mtp\" and the model graph states a \"eagle3\" speculator; a kimi_k3_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"longcat_flash_mtp\" and the model graph states a \"eagle3\" speculator; a longcat_flash_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"mimo_mtp\" and the model graph states a \"eagle3\" speculator; a mimo_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"mimo_v2_mtp\" and the model graph states a \"eagle3\" speculator; a mimo_v2_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"minimax_m3_mtp\" and the model graph states a \"eagle3\" speculator; a minimax_m3_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"mtp\" and the model graph states a \"eagle3\" speculator; a mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"nemotron3_5_transcribe_mtp\" and the model graph states a \"eagle3\" speculator; a nemotron3_5_transcribe_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"nemotron_h_mtp\" and the model graph states a \"eagle3\" speculator; a nemotron_h_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"ngram\" and the model graph states a \"eagle3\" speculator; a ngram drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"ngram_gpu\" and the model graph states a \"eagle3\" speculator; a ngram_gpu drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"pangu_ultra_moe_mtp\" and the model graph states a \"eagle3\" speculator; a pangu_ultra_moe_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"qwen3_5_mtp\" and the model graph states a \"eagle3\" speculator; a qwen3_5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"qwen3_next_mtp\" and the model graph states a \"eagle3\" speculator; a qwen3_next_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"qwen4_exp_mtp\" and the model graph states a \"eagle3\" speculator; a qwen4_exp_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"step3p5_mtp\" and the model graph states a \"eagle3\" speculator; a step3p5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"step5_mtp\" and the model graph states a \"eagle3\" speculator; a step5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"suffix\" and the model graph states a \"eagle3\" speculator; a suffix drafter is not described by this graph, so it cannot be priced",
+   "cases": 20,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.34.0+0fda86a35419 resolves it from the attention backends of the model's layers, which are not resolved for minimax-m3: its sparse-attention layers pick MiniMaxM3SparseBackend directly (vllm/models/minimax_m3/nvidia/model.py:1043), outsid",
+   "cases": 10,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"extract_hidden_states\" and the model graph states a \"eagle3\" speculator; a extract_hidden_states drafter is not described by this graph, so it cannot be priced",
+   "cases": 10,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"ngram_gpu\" and the model graph states a \"dflash\" speculator; a ngram_gpu drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"suffix\" and the model graph states a \"dflash\" speculator; a suffix drafter is not described by this graph, so it cannot be priced",
+   "cases": 9,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "weights in fp8: compute peak resolved to 0, which cannot price anything",
+   "cases": 9,
+   "pr_cases": 4
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"ngram\" and the model graph states a \"dflash\" speculator; a ngram drafter is not described by this graph, so it cannot be priced",
+   "cases": 8,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "states dp 4 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
+   "cases": 6,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"extract_hidden_states\" and the model graph states a \"dflash\" speculator; a extract_hidden_states drafter is not described by this graph, so it cannot be priced",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 4, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"MuseSpark1x Triton/Marlin currently requires DP1 and PCP1\", ",
+   "cases": 4,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Muse-Spark on h200 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 2, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"MuseSpark1x Triton/Marlin currently requires DP1 and PCP1\", ",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Muse-Spark on h200 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 4, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"MuseSpark1x Triton/Marlin currently requires DP1 and PCP1\", ",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.34.0+0fda86a35419 resolves it from the attention backends of the model's layers, which are not resolved for deepseek-v4.1-flash: DeepSeek-V4.1 layers use their own sparse MLA and indexer backends (vllm/models/deepseek_v41), which the orac",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.34.0+0fda86a35419 resolves it from the attention backends of the model's layers, which are not resolved for glm-5: its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here (https://github.com/inference-sim/in",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"nvfp4_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"octave_k3v3_compact\" is not a vLLM v0.31.0 cache dtype (vllm/config/cache.py:39-58); the engine refuses it",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 2, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"MuseSpark1x Triton/Marlin currently requires DP1 and PCP1\", ",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "drafts 1 \"dspark\" tokens, and its acceptance does not resolve: registry acceptance: the workload states no thinking mode, which selects the profile; state one ([off on]) or override the acceptance. State it with --speculative-acceptance-length or --specul",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "drafts 1 \"dspark\" tokens, and its acceptance does not resolve: registry acceptance: the workload states no thinking mode, which selects the profile; state one ([off on]) or override the acceptance. State it with --speculative-acceptance-length or --speculat",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and codellama-34b-instruct-hf on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-fp4-v2 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-fp4-v2 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-nvfp4-v2 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-nvfp4-v2 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-nvfp4-v2 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-v4-pro-nvfp4 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and gemma-4-26b-a4b-it-fp8-dynamic on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-4.6 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-4.6 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5-nvfp4 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5-nvfp4 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.1-fp8 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.1-fp8 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.1-nvfp4 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-fp8 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-nvfp4 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-nvfp4 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-nvfp4-fp8 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-nvfp4-fp8 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3-mxfp4 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3-nvfp4 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and gpt-oss-120b on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and hy3-fp8 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and inkling on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and inkling on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and inkling-nvfp4 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and inkling-nvfp4 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and inkling-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.5-nvfp4 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6-nvfp4 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and laguna-s-2.1-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and laguna-xs-2.1-nvfp4 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and laguna-xs-2.1-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and llama-4-scout-17b-16e-instruct-fp8-dynamic on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-mxfp8 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-nvfp4 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-nvfp4 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3.1-flash on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3.1-flash on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and mixtral-8x22b-v0.1 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and mixtral-8x22b-v0.1 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and mixtral-8x7b-v0.1 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and mixtral-8x7b-v0.1 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and muse-spark-open-816b-a42b on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and muse-spark-open-816b-a42b-nvfp4 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and muse-spark-open-816b-a42b-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-14b on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-30b-a3b on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-30b-a3b on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-30b-a3b on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-vl-32b-instruct on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"lut_b_moe\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"modelopt_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "states dp 2 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "block_size 64 on a DeepSeek-V4-family model: its sparse attention and indexer run 256-token kernel blocks on this part, so a stated size must be a multiple of it, and the engine refuses this layout at startup",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"nvfp4_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes gqa",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"turboquant_k8v4\" is a vLLM v0.31.0 format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: quantization \"humming\" resolves to \"humming\" in vLLM v0.32.0, not the checkpoint's own \"mxfp8\"; this engine model states no served layout for it, so the kernel cannot price it",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "draft_passes_unstated: the engine states no DraftFirstPassRows for the model graph's own speculator, so the drafter's passes would be priced by guess; the pool's plan must state it (per_request or scheduled)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "expert-parallel width 16 exceeds the model's 8 physical experts, so some ranks would hold none",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "expert-parallel width 32 exceeds the model's 8 physical experts, so some ranks would hold none",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and codellama-34b-instruct-hf on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and codellama-34b-instruct-hf on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and codellama-34b-instruct-hf on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-fp4-v2 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-fp4-v2 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-r1-0528-nvfp4-v2 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-v2-lite on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-v2-lite on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-v2-lite on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-v2-lite on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-v3 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-v4-pro on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and deepseek-v4-pro-0813 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and gemma-4-26b-a4b-it on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and gemma-4-26b-a4b-it on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and gemma-4-26b-a4b-it-fp8-dynamic on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and gemma-4-31b-it-fp8-dynamic on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and gemma-4-31b-it-fp8-dynamic on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-4.6 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-4.6 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-4.6 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.1-fp8 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.1-nvfp4 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-fp8 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-fp8 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.2-nvfp4-fp8 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3 on compute capability 10.0 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3-mxfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3-nvfp4 on compute capability 10.3 with KV dtype \"fp8_e4m3\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and glm-5.3-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and gpt-oss-120b on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and hy3-fp8 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and hy3-fp8 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and hy3-fp8 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and inkling on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and inkling on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and inkling-nvfp4 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and inkling-nvfp4 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.5 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.5 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.5-nvfp4 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.5-nvfp4 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.5-nvfp4 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.5-nvfp4 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6-nvfp4 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and kimi-k2.6-nvfp4 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and laguna-s-2.1-nvfp4 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and laguna-s-2.1-nvfp4 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and laguna-s-2.1-nvfp4 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and laguna-xs-2.1-nvfp4 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and laguna-xs-2.1-nvfp4 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and llama-2-70b-hf on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and llama-2-70b-hf on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and llama-2-7b-hf on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and llama-2-7b-hf on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and llama-3.1-70b-instruct on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and llama-3.1-8b-instruct on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and llama-3.3-70b-instruct-fp4 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and llama-3.3-70b-instruct-fp4 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and llama-4-scout-17b-16e-instruct-fp8-dynamic on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and llama-4-scout-17b-16e-instruct-fp8-dynamic on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and longcat-flash-lite-fp8 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and longcat-flash-lite-fp8 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and longcat-flash-lite-fp8 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and longcat-flash-lite-fp8 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m2.5-nvfp4 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m2.7 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-mxfp8 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-mxfp8 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-mxfp8 on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-nvfp4 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3-nvfp4 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3.1-flash on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3.1-flash on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and minimax-m3.1-flash on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and mistral-nemo-instruct-2407 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and mistral-nemo-instruct-2407 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and mixtral-8x22b-v0.1 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and mixtral-8x22b-v0.1 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and mixtral-8x22b-v0.1 on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and mixtral-8x7b-v0.1 on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and muse-spark-open-816b-a42b on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and muse-spark-open-816b-a42b on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and muse-spark-open-816b-a42b on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and muse-spark-open-816b-a42b-nvfp4 on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and muse-spark-open-816b-a42b-nvfp4 on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and opt-350m on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and opt-350m on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and opt-350m on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen2.5-0.5b-instruct on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-14b on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-14b on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-14b on compute capability 9.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-30b-a3b on compute capability 10.3 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-30b-a3b on compute capability 8.9 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-vl-32b-instruct on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and qwen3-vl-32b-instruct on compute capability 8.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kernelmodel: deployment block_size is not stated, and yi-34b on compute capability 10.0 with KV dtype \"auto\" is not a combination the oracle resolves (https://github.com/inference-sim/inference-sim/issues/2425)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "no sparse-MLA backend in vLLM v0.31.0 serves a \"nvfp4_ds_mla\" cache with dcp 0, pcp 0 on this part (candidates FLASH_ATTN_MLA_SPARSE, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90): the engine refuses this layout at startup",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "pools[0].parallel: Total number of attention heads (72) must be divisible by tensor parallel size (16). Engine 0.34.0+0fda86a35419 refuses it at startup",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"fp8_per_block\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"fp8_per_channel\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"fp8_per_tensor\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"inc\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"int8_per_channel_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and deepseek-r1-0528-fp4-v2 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:91-149@4ba787ec)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4_hadamard32\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"nvfp4_per_token\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "resolving the model graph for a100-80: the graph describes compute-capability families [9] as its base and [10] by override, not 8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "resolving the model graph for a100-sxm: the graph describes compute-capability families [9] as its base and [10] by override, not 8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "resolving the model graph for l40s: the graph describes compute-capability families [9] as its base and [10] by override, not 8",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "resolving the model graph for rtx6000pro-server: the graph describes compute-capability families [9] as its base and [10] by override, not 12",
+   "cases": 1,
+   "pr_cases": 1
+  }
+ ],
+ "unenrolled": [
+  "eagle3-gpt-oss-120b-bf16",
+  "inkling-2-small",
+  "inkling-2-small-mxfp8",
+  "mimo-v2-flash",
+  "mistral-large-3-675b-instruct-2512",
+  "mistral-large-3-675b-instruct-2512-nvfp4",
+  "mistral-large-4-1t-a52b",
+  "mistral-large-4-1t-a52b-nvfp4",
+  "sarvam-105b"
+ ],
+ "started": [
+  "layouts-0007",
+  "layouts-0023",
+  "layouts-0027",
+  "layouts-0030",
+  "layouts-0032",
+  "layouts-0033",
+  "layouts-0038",
+  "layouts-0099",
+  "layouts-0101",
+  "layouts-0102",
+  "layouts-0103",
+  "layouts-0108",
+  "layouts-0111",
+  "layouts-0119",
+  "layouts-0120",
+  "layouts-0130",
+  "layouts-0146",
+  "layouts-0148",
+  "layouts-0149",
+  "layouts-0150",
+  "layouts-0156",
+  "layouts-0159",
+  "layouts-0160",
+  "layouts-0165",
+  "layouts-0170",
+  "layouts-0281",
+  "layouts-0290",
+  "layouts-0292",
+  "layouts-0293",
+  "layouts-0294",
+  "layouts-0295",
+  "layouts-0319",
+  "layouts-0320",
+  "layouts-0322",
+  "layouts-0323",
+  "layouts-0375",
+  "layouts-0376",
+  "layouts-0377",
+  "layouts-0380",
+  "layouts-0414",
+  "layouts-0416",
+  "layouts-0424",
+  "layouts-0425",
+  "layouts-0428",
+  "layouts-0492",
+  "layouts-0501",
+  "layouts-0539",
+  "layouts-0540",
+  "layouts-0547",
+  "layouts-0548",
+  "layouts-0549",
+  "layouts-0550",
+  "layouts-0551",
+  "layouts-0560",
+  "layouts-0681",
+  "layouts-0684",
+  "layouts-0685",
+  "layouts-0686",
+  "layouts-0691",
+  "layouts-0692",
+  "layouts-0694",
+  "layouts-0695",
+  "layouts-0698",
+  "layouts-0701",
+  "layouts-0703",
+  "layouts-0704",
+  "layouts-0715",
+  "layouts-0719",
+  "layouts-0720",
+  "layouts-0722",
+  "layouts-0724",
+  "layouts-0727",
+  "layouts-0729",
+  "layouts-0732",
+  "layouts-0733",
+  "layouts-0734",
+  "layouts-0736",
+  "layouts-0740",
+  "layouts-0741",
+  "layouts-0744",
+  "layouts-0745",
+  "layouts-0746",
+  "layouts-0749",
+  "layouts-0750",
+  "layouts-0751",
+  "layouts-0752",
+  "layouts-0753",
+  "layouts-0756",
+  "layouts-0818",
+  "layouts-0819",
+  "layouts-0822",
+  "layouts-0826",
+  "layouts-0828",
+  "layouts-0829",
+  "layouts-0835",
+  "layouts-0836",
+  "layouts-0837",
+  "layouts-0840",
+  "layouts-0841",
+  "layouts-0842",
+  "layouts-0846",
+  "layouts-0847",
+  "layouts-0850",
+  "layouts-0851",
+  "layouts-0855",
+  "layouts-0857",
+  "layouts-0858",
+  "layouts-0859",
+  "layouts-0860",
+  "layouts-0877",
+  "layouts-0878",
+  "layouts-0879",
+  "layouts-0883",
+  "layouts-0886",
+  "layouts-0888",
+  "layouts-0889",
+  "layouts-0892",
+  "layouts-0893",
+  "layouts-0894",
+  "layouts-0896",
+  "layouts-0897",
+  "layouts-0899",
+  "layouts-0901",
+  "layouts-0902",
+  "layouts-0905",
+  "layouts-0907",
+  "layouts-0912",
+  "layouts-0913",
+  "layouts-0915",
+  "layouts-0916",
+  "layouts-0919"
+ ]
+}

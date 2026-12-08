@@ -25,7 +25,8 @@ func TestUnmodelledSettingsAreRefusedByName(t *testing.T) {
 		want string
 	}{
 		{"disagg", func(c *Config) { c.DisaggregationMode = "prefill" }, "disaggregation"},
-		{"pp", func(c *Config) { c.PPSize = 2 }, "pipeline parallelism"},
+		{"pp on a decode node", func(c *Config) { c.PPSize, c.PPMaxMicroBatchSize, c.DisaggregationMode = 2, 4, "decode" }, "pipeline parallelism on a decode node"},
+		{"pp under overlap", func(c *Config) { c.PPSize, c.PPMaxMicroBatchSize, c.EnableOverlap = 2, 4, true }, "Pipeline parallelism is not compatible with overlap schedule"},
 		{"retraction policy", func(c *Config) { c.RetractionPolicy = "fifo" }, "does not exist"},
 		{"unknown", func(c *Config) { c.Policy = "nope" }, "Unknown schedule_policy: policy='nope'"},
 		{"tree", func(c *Config) { c.TreeCache = "HiRadixCache" }, "HiRadixCache"},

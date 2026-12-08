@@ -1,4 +1,4 @@
-# SGLang byte-gate scenario: no context_length: refused today (the twin needs one), answered once the host adopts the engine's own window.
+# SGLang byte-gate scenario: no context_length stated; the engine derives its window from the checkpoint (get_context_length), as SGLang does.
 kind: Scenario
 name: sglang-llama-no-context
 engine: {kind: sglang}

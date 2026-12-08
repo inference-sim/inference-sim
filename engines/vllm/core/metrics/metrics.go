@@ -238,18 +238,19 @@ func (m *Model) Step(s Step) {
 	for _, id := range s.Preempted {
 		m.preemptions[id]++
 	}
-	emitting := map[string]bool{}
-	for id, n := range s.Emitted {
-		if n > 0 {
-			emitting[id] = true
+	// The counter adds integers, so the order of the requests does not matter, and a request
+	// named twice adds its preemptions once (the entry is deleted when read).
+	if len(m.preemptions) > 0 {
+		for id, n := range s.Emitted {
+			if n > 0 {
+				m.counters["vllm:num_preemptions_total"] += float64(m.preemptions[id])
+				delete(m.preemptions, id)
+			}
 		}
-	}
-	for _, f := range s.Finished {
-		emitting[f.ID] = true
-	}
-	for _, id := range sortedBoolKeys(emitting) {
-		m.counters["vllm:num_preemptions_total"] += float64(m.preemptions[id])
-		delete(m.preemptions, id)
+		for _, f := range s.Finished {
+			m.counters["vllm:num_preemptions_total"] += float64(m.preemptions[f.ID])
+			delete(m.preemptions, f.ID)
+		}
 	}
 	computed := 0
 	for _, id := range s.FirstTokens {
@@ -271,8 +272,8 @@ func (m *Model) Step(s Step) {
 		computed += p.prompt - cached
 	}
 	generated := 0
-	for _, id := range sortedKeys(s.Emitted) {
-		generated += s.Emitted[id]
+	for _, n := range s.Emitted {
+		generated += n
 	}
 	m.counters["vllm:generation_tokens_total"] += float64(generated)
 	// An engine-sent abort output is its own iteration to the logger (the frontend builds
@@ -375,24 +376,6 @@ func formatBound(b float64) string {
 		return fmt.Sprintf("%.1f", b)
 	}
 	return fmt.Sprintf("%g", b)
-}
-
-func sortedBoolKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func sortedKeys(m map[string]int) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func sortedIntKeys(m map[string]int) []string {

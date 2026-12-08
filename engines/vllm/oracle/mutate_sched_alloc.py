@@ -20,11 +20,11 @@ import sys
 MUTANTS = [
     ("S1 whole-sequence copy when a block is hashed", "core/sched/scheduler.go",
      "\t\tr.hashes = append(r.hashes, kv.HashBlockUnder(r.root, parent, r.tokenRange(i*blockSize, end), r.Keys.ExtraFor(i)))",
-     "\t\tall := r.allTokens()\n"
+     "\t\tall := append(append(make([]int64, 0, r.NumTokens()), r.Prompt...), r.Output...)\n"
      "\t\tr.hashes = append(r.hashes, kv.HashBlockUnder(r.root, parent, all[i*blockSize:end], r.Keys.ExtraFor(i)))"),
     ("S2 whole-sequence copy on every Update", "core/sched/scheduler.go",
      "func (r *Request) updateHashes(blockSize, lookahead int) {\n",
-     "func (r *Request) updateHashes(blockSize, lookahead int) {\n\t_ = r.allTokens()\n"),
+     "func (r *Request) updateHashes(blockSize, lookahead int) {\n\t_ = append(append(make([]int64, 0, r.NumTokens()), r.Prompt...), r.Output...)\n"),
 ]
 
 

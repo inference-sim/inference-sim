@@ -47,6 +47,17 @@ func checkRemovedKwargs(args map[string]any) error {
 	return nil
 }
 
+// CheckRemoved is the first step of SGLang's pipeline on an engine block as given: a keyword for a removed
+// flag (reject_removed_kwargs) or a removed choice value (validate_removed_options) stops the launch
+// before the model is read. The lowering runs it before it reads the model or the parallelism, so the
+// refusal names the removed option as SGLang's does.
+func CheckRemoved(args map[string]any) error {
+	if err := checkRemovedKwargs(args); err != nil {
+		return err
+	}
+	return checkRemovedOptions(args)
+}
+
 var removedAttentionBackends = map[string]string{
 	"compressed": "dsv4",
 	"nsa":        "dsa",
