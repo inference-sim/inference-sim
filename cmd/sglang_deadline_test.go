@@ -105,10 +105,20 @@ func TestSGLangDeadlineBetweenScheduleAndCompleteEmitsNothing(t *testing.T) {
 		t.Fatalf("the first pass is %+v, want both 1000-token prompts", first.Reqs)
 	}
 	// The pass was scheduled at 0, before the deadline, and completes after it: the deadline is
-	// between Schedule and Complete. (Under SGLang's overlap schedule the pass after it, which decodes
-	// both requests, is scheduled at 0 too and is also in flight at the deadline.)
+	// between Schedule and Complete. Under SGLang's overlap schedule the pass after it, which decodes
+	// both requests, is scheduled before the deadline too, so two passes holding the request are in
+	// flight at the deadline.
 	if rec.at[0] >= deadline || rec.ends[0] <= deadline {
 		t.Fatalf("the first pass runs from %d to %d us, not across the deadline at %d us", rec.at[0], rec.ends[0], deadline)
+	}
+	secondHoldsDoomed := false
+	if len(rec.batches) > 1 {
+		for _, s := range rec.batches[1].Reqs {
+			secondHoldsDoomed = secondHoldsDoomed || s.ID == "doomed"
+		}
+	}
+	if !secondHoldsDoomed || rec.at[1] >= deadline {
+		t.Fatalf("no second pass holding the doomed request is scheduled before the deadline at %d us: batches %+v at %v", deadline, rec.batches, rec.at)
 	}
 
 	// The engine: nothing of the doomed request after its fate.
