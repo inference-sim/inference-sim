@@ -23,8 +23,13 @@ it decides only the FLASHMLA backend, which is neither modelled nor in a non-lat
 that differs by a fact is resolved by the facts ASSUMED below, with their evidence, and the row names the
 facts it rests on; an answer that differs by a fact not assumed is recorded as depending on it.
 
+A sparse-MLA layer the selector builds (domain.json's sparse_shapes: the DSA family and GLM-5.3-Flash,
+MLAAttention with use_sparse) is run the same way with each modelled backend stated, use_mla and use_sparse set,
+and the model's own config.json as the text config its backends read (BLIS_ORACLE_CATALOG, as the block-size
+oracle reads it). It has no automatic row: core/lowering resolves that choice itself (sparseMLABackend).
+
 Usage:
-    python3 -I oracle/attnbackend/oracle.py <vllm checkout> <domain.json> write <attention_backends.json.gz>
+    BLIS_ORACLE_CATALOG=<catalog models, config.json unpacked> python3 -I oracle/attnbackend/oracle.py <vllm checkout> <domain.json> write <attention_backends.json.gz>
     python3 -I oracle/attnbackend/oracle.py <vllm checkout> <domain.json> check <attention_backends.json.gz>
 """
 import gzip
@@ -88,6 +93,18 @@ def queries(domain):
             if k not in seen:
                 seen.add(k)
                 out.append(q)
+    for s in domain.get("sparse_shapes") or []:
+        for cap, tp, kv, bs, b in itertools.product(domain["capabilities"], domain["tp"],
+                                                    domain["sparse_kv_cache_dtypes"], domain["block_sizes"],
+                                                    domain["sparse_backends"]):
+            q = dict(backend=b, capability=cap, head_size=s["head_size"], num_heads=max(1, s["num_q_heads"] // tp),
+                     num_kv_heads=max(1, s["num_kv_heads"] // tp), kv_cache_dtype=kv, block_size=bs,
+                     has_sink=s["has_sink"], has_sliding_window=s["has_sliding_window"], use_mla=True,
+                     use_sparse=True, model=s["model"])
+            k = key(q)
+            if k not in seen:
+                seen.add(k)
+                out.append(q)
     out.sort(key=key)
     return out
 
@@ -96,22 +113,74 @@ def key(q):
     b = lambda v: "1" if v else "0"
     return "|".join([q["backend"], q["capability"], str(q["head_size"]), str(q["num_heads"]), str(q["num_kv_heads"]),
                      q["kv_cache_dtype"], str(q["block_size"]), b(q["has_sink"]), b(q["has_sliding_window"]),
-                     b(q["use_mla"])])
+                     b(q["use_mla"])]) + ("|S|" + q["model"] if q.get("use_sparse") else "")
 
 
 _V = None
+_BS = None
+_HF = {}
 
 
 def _init(vllm_dir):
-    global _V
+    global _V, _BS
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("blocksize_oracle", os.path.join(BLOCKSIZE, "oracle.py"))
     blocksize = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(blocksize)
 
+    _BS = blocksize
     _V = blocksize.load_vllm(vllm_dir)
+    _assume_flashinfer()
     _V.stubs.FACTS["flashmla_built"] = False
+
+
+# FlashInfer probes a CPU answers False to (flashinfer is a stub here), replaced by the facts vLLM's CUDA
+# image has, the ones core/lowering's sparseMLABackend also assumes (resolve.go, COVERAGE LIMITS):
+# flashinfer-python 0.7.6.post1 is installed (requirements/cuda.txt:13@3b3ffc97), which is past the 0.6.18
+# the SM90 NoPE probe needs and the 0.7.3 the prims_ts probe names.
+FLASHINFER_PROBES = ("has_flashinfer", "has_flashinfer_sm90_nope_mla", "has_flashinfer_prims_ts_sparse_mla")
+
+
+def _assume_flashinfer():
+    import vllm.utils.flashinfer as fi
+
+    originals = {n: getattr(fi, n) for n in FLASHINFER_PROBES}
+    yes = lambda *a, **k: True
+    for mod in list(sys.modules.values()):
+        if not getattr(mod, "__name__", "").startswith("vllm"):
+            continue
+        for n, f in originals.items():
+            if getattr(mod, n, None) is f:
+                setattr(mod, n, yes)
+    # FA4's cute-DSL entry point (flashattn_mla_sparse.py:268-278) cannot import on a CPU; where the fact
+    # fa4_available holds, it is taken to import, as the FA4 sparse backend's validity then rests on.
+    import vllm.v1.attention.backends.mla.flashattn_mla_sparse as fams
+
+    def fa4_cute():
+        from vllm.vllm_flash_attn import flash_attn_interface as fa
+
+        if not fa.is_fa_version_supported(4):
+            return f"FA4 unavailable: {fa.fa_version_unsupported_reason(4)}"
+        return None
+
+    fams._fa4_cute_mla_available = fa4_cute
+    _V.stubs.REPLACEMENTS.append(("vllm.v1.attention.backends.mla.flashattn_mla_sparse._fa4_cute_mla_available",
+                                  "keeps its fa4_available check and takes the cute-DSL entry point to import where "
+                                  "FA4 ships (the fact fa4_available)"))
+    _V.stubs.REPLACEMENTS.append(("vllm.utils.flashinfer " + ", ".join(FLASHINFER_PROBES),
+                                  "answer True: vLLM's CUDA image installs flashinfer-python 0.7.6.post1 "
+                                  "(requirements/cuda.txt:13), which these probes detect"))
+
+
+def hf_config(model):
+    """A sparse-MLA model's text config, read as the block-size oracle reads it (BLIS_ORACLE_CATALOG);
+    an empty one for a dense layer, whose backends read none of it."""
+    if not model:
+        return types.SimpleNamespace()
+    if model not in _HF:
+        _HF[model] = _BS.hf_text_config(model)
+    return _HF[model]
 
 
 def answer(q, facts):
@@ -126,7 +195,7 @@ def answer(q, facts):
     nh, nkv, hs = q["num_heads"], q["num_kv_heads"], q["head_size"]
     vc.model_config = types.SimpleNamespace(
         get_num_attention_heads=lambda pc: nh, get_num_kv_heads=lambda pc: nkv, get_head_size=lambda: hs,
-        hf_text_config=types.SimpleNamespace(), is_mm_prefix_lm=False, rswa_window=None, is_diffusion=False,
+        hf_text_config=hf_config(q.get("model")), is_mm_prefix_lm=False, rswa_window=None, is_diffusion=False,
         is_hybrid=False)
     vc.cache_config.cache_dtype = q["kv_cache_dtype"]
     if q["block_size"]:
@@ -134,7 +203,8 @@ def answer(q, facts):
         vc.cache_config.user_specified_block_size = True
     cfg = AttentionSelectorConfig(
         head_size=hs, dtype=v.torch.bfloat16, kv_cache_dtype=q["kv_cache_dtype"],
-        block_size=q["block_size"] or None, use_mla=q["use_mla"], has_sink=q["has_sink"], use_sparse=False,
+        block_size=q["block_size"] or None, use_mla=q["use_mla"], has_sink=q["has_sink"],
+        use_sparse=bool(q.get("use_sparse")),
         has_sliding_window=q["has_sliding_window"])
     backend = AttentionBackendEnum[q["backend"]] if q["backend"] else None
     with v.set_current_vllm_config(vc):

@@ -50,6 +50,23 @@ var modelledAttentionBackends = []string{backendFlashInfer, backendFlashAttn, ba
 
 const backendTritonAttn = "TRITON_ATTN"
 
+// selectorSparseArchs are the architectures whose sparse-MLA layers are vLLM's MLAAttention with
+// use_sparse, built by the generic selector: GLM-5's DSA (GlmMoeDsaForCausalLM) and GLM-5.3-Flash
+// (Glm5Next), the layers sparseMLABackend resolves. Another sparse-MLA architecture is not looked up.
+var selectorSparseArchs = []string{"GlmMoeDsaForCausalLM", "Glm5NextForCausalLM", "Glm5NextForConditionalGeneration"}
+
+// selectorSparseMLA reports whether g's sparse-MLA layers are built by the generic selector.
+func selectorSparseMLA(g *model.Graph) bool {
+	return g != nil && slices.Contains(selectorSparseArchs, g.Global.Architecture) && !deepseekV4Family(g) &&
+		(isDSA(g) || nopeSparseMLA(g, false))
+}
+
+// modelledSparseBackends are the sparse-MLA backends the table records for a sparse-MLA layer the
+// selector builds (the DSA family and GLM-5.3-Flash, MLAAttention with use_sparse), the candidates
+// sparseMLABackend resolves among.
+var modelledSparseBackends = []string{backendFlashAttnMLASparse, backendFlashAttnMLASparseFA4, backendFlashMLASparse,
+	backendFlashInferMLASparse, backendFlashInferSM90}
+
 // attentionBackendNames are the members of AttentionBackendEnum at the pin, in declaration order
 // (vllm/v1/attention/backends/registry.py:34-181@3b3ffc97). vLLM parses a stated name with
 // AttentionBackendEnum[value.upper()] after mapping "auto" to None (vllm/config/attention.py:306-318,
@@ -106,6 +123,10 @@ type attnQuery struct {
 	HasSink       bool   `json:"has_sink"`
 	SlidingWindow bool   `json:"has_sliding_window"`
 	UseMLA        bool   `json:"use_mla"`
+	// Sparse is a sparse-MLA layer (use_sparse); Model is then the catalog model whose config.json
+	// the sparse backends' supports_combination reads (its latent and indexer dimensions).
+	Sparse bool   `json:"use_sparse,omitempty"`
+	Model  string `json:"model,omitempty"`
 }
 
 func (q attnQuery) key() string {
@@ -115,9 +136,13 @@ func (q attnQuery) key() string {
 		}
 		return "0"
 	}
-	return strings.Join([]string{q.Backend, q.Capability, strconv.Itoa(q.HeadSize), strconv.Itoa(q.NumHeads),
+	k := strings.Join([]string{q.Backend, q.Capability, strconv.Itoa(q.HeadSize), strconv.Itoa(q.NumHeads),
 		strconv.Itoa(q.NumKVHeads), q.KVCacheDType, strconv.Itoa(q.BlockSize), b(q.HasSink), b(q.SlidingWindow),
 		b(q.UseMLA)}, "|")
+	if q.Sparse {
+		k += "|S|" + q.Model
+	}
+	return k
 }
 
 // attnAnswer is vLLM's answer to one query: the backend it builds the layer with, or its refusal.
@@ -261,7 +286,7 @@ func draftAttentionBackend(method, draft, target string, v4Draft bool) string {
 // resolveAttentionBackends resolves the stated attention backends for each attention layer kind the
 // pool builds, or refuses as vLLM does. It reads nothing and changes nothing when no backend is stated.
 func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Speculator,
-	c lowerContext, note func(name, value, reason string)) (*attentionSelection, error) {
+	c lowerContext, sparseAuto string, note func(name, value, reason string)) (*attentionSelection, error) {
 	target, err := parseAttentionBackend(eng.AttentionBackend)
 	if err != nil {
 		return nil, err
@@ -276,9 +301,9 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 		return nil, nil
 	}
 	sel := &attentionSelection{}
-	stated := 0
+	stated, lora := 0, false
 	if block, derr := engineconfig.Decode(c.pool.Engine); derr == nil {
-		stated = block.BlockSize
+		stated, lora = block.BlockSize, block.MaxLoRAs > 0
 	} else {
 		stated = eng.BlockSize
 	}
@@ -299,8 +324,9 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 		backend string
 		field   string
 		causal  string
+		holder  *model.Graph
 	}
-	groups := []group{{kinds: stackKinds(g.LayerKinds, g.Stack), backend: target, field: "attention_backend"}}
+	groups := []group{{kinds: stackKinds(g.LayerKinds, g.Stack), backend: target, field: "attention_backend", holder: g}}
 	if s := eng.Speculative; s != nil && sp != nil && s.NumSpecTokens > 0 {
 		holder := g
 		if in.Draft != nil {
@@ -318,7 +344,7 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 		if draft != "" {
 			field = "speculative_config.attention_backend"
 		}
-		gr := group{drafter: true, kinds: kinds, field: field,
+		gr := group{drafter: true, kinds: kinds, field: field, holder: holder,
 			backend: draftAttentionBackend(s.Method, draft, target, deepseekV4Family(holder))}
 		if s.Method == "dspark" || s.Method == "dflash" {
 			why, ok := knownCausalDrafters[holder.Name]
@@ -330,6 +356,23 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 		groups = append(groups, gr)
 	}
 	var substituted []string
+	record := func(k attnLayerKind, who string) {
+		sel.Kinds = append(sel.Kinds, k)
+		if !k.Drafter {
+			if sel.Target == nil {
+				sel.Target = map[string]string{}
+			}
+			sel.Target[k.Kind] = k.Runs
+		}
+		if k.Auto != k.Runs {
+			auto := k.Auto
+			if auto == "" {
+				auto = "unresolved"
+			}
+			substituted = append(substituted, fmt.Sprintf("%s %s layers run %s, priced as vLLM's automatic "+
+				"selection (%s)", strings.TrimSuffix(who, "'s"), k.Kind, k.Runs, auto))
+		}
+	}
 	for _, gr := range groups {
 		if gr.backend == "" {
 			continue
@@ -338,10 +381,16 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 		if gr.drafter {
 			who = "the drafter's"
 		}
-		if !slices.Contains(modelledAttentionBackends, gr.backend) {
+		v4 := deepseekV4Family(gr.holder)
+		selectorSparse := selectorSparseMLA(gr.holder)
+		modelled := modelledAttentionBackends
+		if selectorSparse {
+			modelled = append(append([]string{}, modelledAttentionBackends...), modelledSparseBackends...)
+		}
+		if !v4 && !slices.Contains(modelled, gr.backend) {
 			return nil, fmt.Errorf("%s %s is not modelled: only %s are; no other backend's validity is recorded from "+
 				"vLLM's selector, and no coefficient is keyed to its kernels (%s)", gr.field, gr.backend,
-				strings.Join(modelledAttentionBackends, ", "), attentionBackendIssue)
+				strings.Join(modelled, ", "), attentionBackendIssue)
 		}
 		if gr.causal == "-" {
 			return nil, fmt.Errorf("%s %s for %s layers: the drafter builds its layers with use_non_causal from its "+
@@ -358,7 +407,16 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 				if !n.ReadsEngineKV() {
 					continue
 				}
-				if n.AttentionKind.Sparse() {
+				if v4 && n.AttentionKind == model.AttentionSparseMLA {
+					k, err := v4AttentionKind(gr.holder.Global.Architecture, gr.backend, c, lora, in)
+					if err != nil {
+						return nil, err
+					}
+					k.Drafter, k.Kind = gr.drafter, lk.ID
+					record(k, who)
+					break
+				}
+				if n.AttentionKind.Sparse() && (!selectorSparse || n.AttentionKind != model.AttentionSparseMLA) {
 					return nil, fmt.Errorf("%s %s for %s %s layers: a sparse attention layer's backend is chosen by "+
 						"the model's own attention code, which is not modelled here (%s)", gr.field, gr.backend, who,
 						lk.ID, attentionBackendIssue)
@@ -370,6 +428,9 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 					layerKV = "auto"
 				}
 				q := attnQueryFor(n, cap, tp, layerKV, stated, gr.backend)
+				if q.Sparse {
+					q.Model = gr.holder.Name
+				}
 				a, err := lookupAttention(q)
 				if err != nil {
 					return nil, fmt.Errorf("%s %s for %s %s layers: %w", gr.field, gr.backend, who, lk.ID, err)
@@ -379,27 +440,18 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 					return nil, errors.New(a.Refusal)
 				}
 				k := attnLayerKind{Drafter: gr.drafter, Kind: lk.ID, Stated: gr.backend, Runs: a.Selected}
-				if !q.UseMLA {
+				switch {
+				case q.Sparse:
+					// The automatic choice for a sparse-MLA layer is the one the lowering resolved and
+					// prices (sparseMLABackend).
+					k.Auto = sparseAuto
+				case !q.UseMLA:
 					q.Backend = ""
 					if auto, err := lookupAttention(q); err == nil && auto.Refusal == "" {
 						k.Auto = auto.Selected
 					}
 				}
-				sel.Kinds = append(sel.Kinds, k)
-				if !gr.drafter {
-					if sel.Target == nil {
-						sel.Target = map[string]string{}
-					}
-					sel.Target[lk.ID] = a.Selected
-				}
-				if k.Auto != k.Runs {
-					auto := k.Auto
-					if auto == "" {
-						auto = "unresolved"
-					}
-					substituted = append(substituted, fmt.Sprintf("%s %s layers run %s, priced as vLLM's automatic "+
-						"selection (%s)", strings.TrimSuffix(who, "'s"), lk.ID, k.Runs, auto))
-				}
+				record(k, who)
 				break
 			}
 		}
@@ -448,7 +500,7 @@ func attnQueryFor(n model.Node, cap string, tp int, kv string, blockSize int, ba
 	return attnQuery{Backend: backend, Capability: cap, HeadSize: n.HeadDim,
 		NumHeads: max(1, n.NumQHeads/tp), NumKVHeads: max(1, n.NumKVHeads/tp), KVCacheDType: kv,
 		BlockSize: max(blockSize, 0), HasSink: n.Sinks, SlidingWindow: n.AttentionKind == model.AttentionSWA,
-		UseMLA: n.AttentionKind.LatentKV()}
+		UseMLA: n.AttentionKind.LatentKV(), Sparse: n.AttentionKind == model.AttentionSparseMLA}
 }
 
 // lookupAttention is the table's answer to q, or why there is none.

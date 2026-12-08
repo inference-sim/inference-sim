@@ -342,5 +342,145 @@
   "FLASHINFER",
   "FLASH_ATTN",
   "TRITON_ATTN"
+ ],
+ "sparse_shapes": [
+  {
+   "head_size": 512,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.3-flash"
+  },
+  {
+   "head_size": 512,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.3-flash-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.1-fp8"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.1-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.2"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.2-fp8"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.2-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.2-nvfp4-fp8"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.3"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.3-mxfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.3-nvfp4"
+  }
+ ],
+ "sparse_kv_cache_dtypes": [
+  "auto",
+  "float16",
+  "bfloat16",
+  "fp8",
+  "fp8_e4m3",
+  "fp8_e5m2",
+  "nvfp4",
+  "fp8_ds_mla",
+  "nvfp4_ds_mla"
+ ],
+ "sparse_backends": [
+  "FLASHINFER",
+  "FLASH_ATTN",
+  "TRITON_ATTN",
+  "FLASH_ATTN_MLA_SPARSE",
+  "FLASH_ATTN_MLA_SPARSE_FA4",
+  "FLASHMLA_SPARSE",
+  "FLASHINFER_MLA_SPARSE",
+  "FLASHINFER_MLA_SPARSE_SM90"
  ]
 }

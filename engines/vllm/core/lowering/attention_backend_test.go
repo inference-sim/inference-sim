@@ -244,3 +244,88 @@ func TestAStatedNonFlashInferBackendStatesNoTRTLLMPrefill(t *testing.T) {
 		}
 	}
 }
+
+// DeepSeek-V4.1's _select_dsv4_attn_cls (vllm/models/deepseek_v41/nvidia/model.py:226-307@3b3ffc97), by its
+// branches: SM80 takes no backend, PCP takes only FlashMLA sparse, an unstated backend is the Hopper class on
+// SM90 and mega attention on SM100 where it serves the layout, the generic FlashInfer sparse names are refused,
+// LoRA turns a stated mega attention into FlashMLA, and an unrelated name falls through to the default.
+func TestDeepSeekV41AttentionClassIsVLLMs(t *testing.T) {
+	for _, c := range []struct {
+		backend      string
+		family, pcp  int
+		lora, mega   bool
+		want, refuse string
+	}{
+		{"", 8, 1, false, false, v41AmpereAttention, ""},
+		{"FLASHMLA_SPARSE_DSV41", 8, 1, false, false, "", "takes no attention backend choice"},
+		{"FLASHMLA_SPARSE_DSV41", 10, 2, false, true, v4FlashMLA, ""},
+		{"", 10, 2, false, true, v4FlashMLA, ""},
+		{"FLASHINFER_MLA_SPARSE_DSV41", 10, 2, false, true, "", "DeepSeek-V4.1 PCP requires FlashMLA sparse attention."},
+		{"", 9, 1, false, false, v41HopperAttention, ""},
+		{"FLASHMLA_SPARSE", 9, 1, false, false, v4FlashMLA, ""},
+		{"FLASHINFER_MLA_SPARSE", 10, 1, false, true, "", "is not a DeepSeek V4.1 attention backend"},
+		{"FLASHINFER_MLA_SPARSE_DSV41", 12, 1, false, false, v4FlashInferSM120, ""},
+		{"FLASHINFER_MLA_SPARSE_DSV41", 10, 1, false, true, v4FlashInferMLA, ""},
+		{"FLASHMLA_MEGA_ATTN_DSV41", 10, 1, true, false, v4FlashMLA, ""},
+		{"FLASHMLA_MEGA_ATTN_DSV41", 10, 1, false, false, v4MegaAttn, ""},
+		{"", 10, 1, false, true, v4MegaAttn, ""},
+		{"", 10, 1, false, false, v4FlashMLA, ""},
+		{"FLASH_ATTN", 10, 1, false, true, v4MegaAttn, ""},
+		{"", 12, 1, false, false, v4FlashInferSM120, ""},
+	} {
+		got, err := v41AttentionClass(c.backend, c.family, c.pcp, c.lora, c.mega)
+		if got != c.want || (c.refuse == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.refuse)) {
+			t.Errorf("%+v: %q, %v", c, got, err)
+		}
+	}
+}
+
+// A stated backend for a sparse-MLA layer: DeepSeek-V4.1's own class selection, and for GLM-5's DSA layers
+// vLLM's generic selector as attention_backends.json.gz records it. A stated backend equal to the choice the
+// lowering resolves (sparseMLABackend, or the V4.1 class it prices) is exact; another is priced as that choice
+// and named.
+func TestAStatedSparseBackendIsVLLMsSelection(t *testing.T) {
+	v41 := where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1"}
+	v41pcp := where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"}
+	glm := where{"glm-5", "h200", "tp: 8, pp: 1, dp: 1"}
+	for _, c := range []struct {
+		name     string
+		at       where
+		backend  string
+		runs     string
+		pricedAs bool
+		refusal  string
+	}{
+		{"V4.1 PCP FLASHMLA_SPARSE_DSV41 is the PCP choice", v41pcp, "FLASHMLA_SPARSE_DSV41", v4FlashMLA, false, ""},
+		{"V4.1 SM100 FLASHMLA_SPARSE_DSV41 is not mega attention", v41, "FLASHMLA_SPARSE_DSV41", v4FlashMLA, true, ""},
+		{"V4.1 mega attention stated is the default", v41, "FLASHMLA_MEGA_ATTN_DSV41", v4MegaAttn, false, ""},
+		{"V4.1 generic FlashInfer sparse", v41, "FLASHINFER_MLA_SPARSE", "", false, "is not a DeepSeek V4.1 attention backend"},
+		{"GLM-5 SM90 FlashAttention sparse is the default", glm, "FLASH_ATTN_MLA_SPARSE", "FLASH_ATTN_MLA_SPARSE", false, ""},
+		{"GLM-5 SM90 FlashMLA sparse runs, priced as FlashAttention", glm, "FLASHMLA_SPARSE", "FLASHMLA_SPARSE", true, ""},
+		{"GLM-5 SM90 a dense backend is refused as vLLM refuses it", glm, "FLASHINFER", "", false,
+			"Selected backend AttentionBackendEnum.FLASHINFER is not valid for this configuration. Reason: ['head_size not supported', 'MLA not supported', 'sparse not supported']"},
+		{"GLM-5 SM90 an SM100 sparse backend", glm, "FLASHINFER_MLA_SPARSE", "", false, "compute capability not supported"},
+	} {
+		bs := 64
+		if c.at.model == "deepseek-v4.1-flash" {
+			bs = 128 // the family's kernel block on SM100 (v4BlockSize)
+		}
+		l, err := tryLowerEngine(t, c.at, fmt.Sprintf("block_size: %d", bs), vllmsettings.Settings{AttentionBackend: c.backend, BlockSize: bs})
+		if c.refusal != "" {
+			if err == nil || !strings.Contains(err.Error(), c.refusal) {
+				t.Errorf("%s: %v, want a refusal containing %q", c.name, err, c.refusal)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if v, _ := noted(l, "attention_backend"); !strings.Contains(v, ": "+c.runs) {
+			t.Errorf("%s: attention_backend noted %q, want %s", c.name, v, c.runs)
+		}
+		if _, ok := noted(l, "attention_backend_priced_as"); ok != c.pricedAs {
+			t.Errorf("%s: attention_backend_priced_as noted %t, want %t", c.name, ok, c.pricedAs)
+		}
+	}
+}

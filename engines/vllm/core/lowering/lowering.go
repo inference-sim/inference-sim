@@ -718,6 +718,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	// allocates, which can differ from the stated dtype; a layout no backend serves is refused
 	// (sparseMLABackend).
 	layout := eng.CacheDType
+	sparseAuto := ""
 	if dsa || nopeSparseMLA(g, v4) {
 		heads, rank, rope, topK := 0, 0, 0, 0
 		for _, a := range stackPrimaryAttentions(g) {
@@ -747,6 +748,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		if err != nil {
 			return nil, err
 		}
+		sparseAuto = be
 		if be == backendFlashInferSM90 {
 			note("sparse_mla_backend", be,
 				"chosen as vLLM would choose it (head size "+strconv.Itoa(headSize)+"), which assumes "+
@@ -772,7 +774,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.Cache.LatentCellBytes = dsMLAStateBytes[layout]
 
 	// The attention backend and FlashInfer's prefill kernel of each non-latent layer.
-	backends, err := resolveAttentionBackends(in, eng, g, sp, c, note)
+	backends, err := resolveAttentionBackends(in, eng, g, sp, c, sparseAuto, note)
 	if err != nil {
 		return nil, err
 	}
