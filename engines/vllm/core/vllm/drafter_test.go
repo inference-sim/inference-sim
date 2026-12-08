@@ -11,9 +11,10 @@ import (
 
 // The factory builds an MTP drafter once the engine block states the drafter checkpoint's
 // num_nextn_predict_layers (mtp_nextn_predict_layers), which sets the prefill lookahead vLLM
-// v0.32.0 reserves: num_speculative_tokens for multi-module MTP (more than one layer and K above
-// one), else one (VllmConfig.num_prefill_lookahead_tokens, vllm/config/vllm.py:655-675;
-// use_multi_module_mtp, vllm/config/speculative.py:2188-2194@4ba787ec). Without it the
+// reserves: num_speculative_tokens for multi-module MTP (more than one layer and K above
+// one), else one (VllmConfig.num_prefill_lookahead_tokens, vllm/config/vllm.py:733-748;
+// multi_module_mtp/config.py:15-20; use_multi_module_mtp, vllm/config/speculative.py:2132-2146
+// @3b3ffc97). Without it the
 // lookahead is not knowable, and the block is refused naming the field.
 func TestFactoryBuildsMTPWithItsStatedLookahead(t *testing.T) {
 	for _, c := range []struct {

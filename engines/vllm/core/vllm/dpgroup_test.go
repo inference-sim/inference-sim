@@ -16,7 +16,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
-// dpGoldenScenario and dpGoldenTrace are oracle/run_dp.py's scenario and vLLM v0.32.0's trace of
+// dpGoldenScenario and dpGoldenTrace are oracle/run_dp.py's scenario and the pinned vLLM's trace of
 // it (core/engine/testdata/golden-dp), as far as the contract path compares them.
 type dpGoldenScenario struct {
 	Config struct {
@@ -62,7 +62,7 @@ type dpGoldenTrace struct {
 
 // TestDPGroupAgainstVLLM drives every DP golden scenario through the DP group by blis-schemas'
 // engine.Engine contract (Add, Schedule, StepTime, Complete), one lockstep iteration a step, and
-// compares the routing and every rank's scheduled tokens and finishes with vLLM v0.32.0's own DP
+// compares the routing and every rank's scheduled tokens and finishes with the pinned vLLM's own DP
 // engine-core loop and internal load balancer (oracle/run_dp.py, the same goldens tier 3 checks
 // core/engine.DP against). The coordinator's publication runs every stats_interval steps, which
 // is a time interval through the contract: one step is one microsecond here.
@@ -90,7 +90,7 @@ func TestDPGroupAgainstVLLM(t *testing.T) {
 		readFile(t, filepath.Join("..", "engine", "testdata", golden, name+".json"), &want)
 		t.Run(name, func(t *testing.T) {
 			if d := dpGroupDivergence(t, sc, want); d != "" {
-				t.Errorf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Errorf("earliest divergence from vLLM %s: %s", Version, d)
 			}
 		})
 		ran++
