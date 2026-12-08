@@ -185,8 +185,8 @@ func TestTheManagerRunsGroupsOfTwoBlockSizes(t *testing.T) {
 		if !m.Allocate("r", Alloc{New: 5000, NumTokens: 5000}) {
 			t.Fatalf("caching=%v: a 5,000-token request does not fit 4,000 blocks", caching)
 		}
-		for i, g := range m.groups {
-			n := len(g.reqBlocks["r"])
+		for i := range m.groups {
+			n := len(m.GroupBlocks(i, "r"))
 			if groups[i].Kind == FullAttention {
 				if want := (5000 + 31) / 32; n != want {
 					t.Errorf("full group: %d blocks, want ceil(5000/32) = %d", n, want)

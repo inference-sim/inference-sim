@@ -545,6 +545,22 @@ def read_context(path):
     return ctx
 
 
+def evaluator_of(doc):
+    """The evaluator that made a simulated Result (design 15.5): "estimate" when it states the evaluator section of blis estimate, else "run"
+    (blis run and blis replay). A refusal document has none."""
+    if doc.get("kind") == "Refusal":
+        return None
+    return "estimate" if (doc.get("evaluator") or {}).get("command") == "estimate" else "run"
+
+
+def simulated_evaluator(simulated):
+    """The one evaluator of a directory of simulated documents. A stage is fitted to the values of one evaluator (design 15.5), so documents of two are refused."""
+    found = sorted({e for e in map(evaluator_of, simulated.values()) if e})
+    if len(found) > 1:
+        raise Refusal("--simulated holds Results of more than one evaluator (" + ", ".join(found) + "); a stage is fitted to the values of one (design 15.5)")
+    return found[0] if found else "run"
+
+
 def read_operator(a):
     measured, mdigest = read_dir(a.measured, "measured")
     simulated, sdigest = read_dir(a.simulated, "simulated") if a.simulated else ({}, None)
@@ -554,7 +570,7 @@ def read_operator(a):
     if stray:
         raise Refusal(f"--simulated holds documents with no measured run: {', '.join(stray[:5])}")
     rows = [operator_row(n, measured[n], simulated.get(n), marks[n], ctx) for n in sorted(measured)]
-    return rows, dict(measured_sha256=mdigest, simulated_sha256=sdigest, roles_sha256=sha_file(a.roles),
+    return rows, dict(evaluator=simulated_evaluator(simulated), measured_sha256=mdigest, simulated_sha256=sdigest, roles_sha256=sha_file(a.roles),
                       context_sha256=sha_file(a.context) if a.context else None, points=len(rows))
 
 
@@ -1006,7 +1022,7 @@ def writer_commit(override):
     return sha
 
 
-def write_artifact(out, models, fallbacks, digest, role_counts, eps, commit, chosen, grades, certification, context=None, support=None):
+def write_artifact(out, models, fallbacks, digest, role_counts, eps, commit, chosen, grades, certification, context=None, support=None, evaluator="run"):
     """Write the models and artifact.json. DEC-5: an artifact is written only with the held-out grades of every front."""
     if not grades or "decision_stage" not in grades or any(grades["decision_stage"].get(f, {}).get("front_f1") is None for f in FRONTS):
         raise Refusal("DEC-5: no held-out grade for every front, so no artifact is written")
@@ -1014,7 +1030,7 @@ def write_artifact(out, models, fallbacks, digest, role_counts, eps, commit, cho
     for f in FRONTS:
         models[f].save_model(os.path.join(out, f"model-{f}.json"))
         fallbacks[f].save_model(os.path.join(out, f"fallback-{f}.json"))
-    art = dict(kind="DecisionArtifact", schema_version=3, epsilon=eps, training_data_hash=digest, role_counts=role_counts,
+    art = dict(kind="DecisionArtifact", schema_version=3, **({"evaluator": evaluator} if evaluator != "run" else {}), epsilon=eps, training_data_hash=digest, role_counts=role_counts,
                writer_commit=commit, features=list(FEATS), fallback_masked_features=list(MASKED), certification=certification,
                **({"case_context": context} if context else {}), **({"training_support": support} if support is not None else {}), chosen=dict(chosen, grades=grades))
     with open(os.path.join(out, "artifact.json"), "w") as f:
@@ -1039,6 +1055,9 @@ def run(a):
         rows = brows + rows
     if not rows:
         raise Refusal("there is nothing to fit: give --measured, or --base alone to write the shipped stage")
+    evaluator = (op_rec or {}).get("evaluator", "run")
+    if base_rec and evaluator != "run":
+        raise Refusal(f"--base holds the simulated values of blis run and --simulated those of blis {evaluator}; a stage is fitted to the values of one evaluator (design 15.5)")
     P = Points(rows)
     pairs = Pairs(P, eps)
     left_out = excluded_points(P)
@@ -1073,7 +1092,7 @@ def run(a):
     art = write_artifact(a.out, models, fallbacks, digest, dict(fit=counts.get("fit", 0), select=counts.get("select", 0),
                          validate=counts.get("validate", 0)), eps, commit, chosen, grades, certification,
                          case_context(P, (base_rec["pointer"].get("case_names") if base_rec else None)),
-                         training_support(P, np.isin(np.arange(P.n), used)))
+                         training_support(P, np.isin(np.arange(P.n), used)), evaluator)
     return art
 
 

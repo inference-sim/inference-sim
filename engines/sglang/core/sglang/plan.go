@@ -258,7 +258,9 @@ type PoolInput struct {
 	MaxTotalTokens     *int
 	MaxRunningRequests *int
 	ContextLen         int
-	// AttnDPSize above one (DP attention) is refused until S35.
+	// AttnDPSize is attn_dp_size: the attention-DP groups, one scheduler and one pool each. The pool is
+	// one group's, on one GPU: the request limit is divided over the groups (resolve_max_num_reqs,
+	// mem_cache/kv_cache_configurator.py:3439-3450@c4af57ff) and the memory is the GPU's own. Zero reads as one.
 	AttnDPSize int
 	// Mamba is a hybrid model whose states live in the radix cache; nil is any other model.
 	Mamba *MambaPoolInput
@@ -268,8 +270,10 @@ type PoolInput struct {
 // kv_cache_configurator.py): the strategy, the two settings that bound the pool, and the cost
 // model's bytes for the state a request holds.
 type MambaPoolInput struct {
-	Strategy       cache.MambaStrategy
-	DisableOverlap bool
+	Strategy cache.MambaStrategy
+	// DisableRadixCache is --disable-radix-cache: the pool holds one state slot per running request.
+	DisableRadixCache bool
+	DisableOverlap    bool
 	// MaxMambaCacheSize is --max-mamba-cache-size, nil when unset; FullMemoryRatio is
 	// --mamba-full-memory-ratio resolved (0.9 unset).
 	MaxMambaCacheSize *int
@@ -290,9 +294,7 @@ type MambaPoolInput struct {
 // kv_cache_configurator.py:2990-3060, :3119-3229@297e54fd). The returned Runtime carries the
 // sizes only; the caller adds the model's facts.
 func PoolPlan(k kernel.Kernel, in PoolInput) (Runtime, error) {
-	if in.AttnDPSize > 1 {
-		return Runtime{}, fmt.Errorf("sglang: pool sizing under DP attention is not modelled (inference-sim/inference-sim#2356)")
-	}
+	in.AttnDPSize = max(in.AttnDPSize, 1)
 	const gib = float64(1 << 30)
 	weights := float64(k.FixedBytes().Weights) / gib
 	budget, err := cache.KVBudgetBytes(cache.Profile{AvailableGiB: in.PreModelLoadGiB - weights,
@@ -310,7 +312,7 @@ func PoolPlan(k kernel.Kernel, in PoolInput) (Runtime, error) {
 	if err != nil {
 		return Runtime{}, err
 	}
-	reqs := cache.MaxNumReqs(tokens, in.ContextLen, in.MaxRunningRequests, 1)
+	reqs := cache.MaxNumReqs(tokens, in.ContextLen, in.MaxRunningRequests, in.AttnDPSize)
 	return Runtime{MaxTotalNumTokens: tokens, ReqPoolSize: reqs, MaxRunningRequests: reqs, ContextLen: in.ContextLen,
 		BudgetBytes: budget, CellBytes: cell}, nil
 }
@@ -366,9 +368,9 @@ func hybridPoolPlan(k kernel.Kernel, in PoolInput, m MambaPoolInput, budget int6
 		perReq = k.SequenceFixedBytes() / held
 	}
 	size, restGiB, err := cache.MambaCacheSize(cache.MambaBudget{TotalRestGiB: float64(budget) / gib, PerReqBytes: perReq,
-		MaxRunningRequests: in.MaxRunningRequests, MaxMambaCacheSize: m.MaxMambaCacheSize, AttnDPSize: 1,
+		MaxRunningRequests: in.MaxRunningRequests, MaxMambaCacheSize: m.MaxMambaCacheSize, AttnDPSize: in.AttnDPSize,
 		FullMemoryRatio: m.FullMemoryRatio, Strategy: m.Strategy, DisableOverlap: m.DisableOverlap,
-		SpecDraftTokens: m.SpecDraftTokens})
+		SpecDraftTokens: m.SpecDraftTokens, DisableRadixCache: m.DisableRadixCache})
 	if err != nil {
 		return Runtime{}, err
 	}
@@ -376,11 +378,11 @@ func hybridPoolPlan(k kernel.Kernel, in PoolInput, m MambaPoolInput, budget int6
 	if err != nil {
 		return Runtime{}, err
 	}
-	ratio, err := cache.MambaRatio(false, m.Strategy, m.DisableOverlap)
+	ratio, err := cache.MambaRatio(m.DisableRadixCache, m.Strategy, m.DisableOverlap)
 	if err != nil {
 		return Runtime{}, err
 	}
-	reqs, err := cache.MaxNumReqsMamba(tokens, in.ContextLen, in.MaxRunningRequests, 1, size, ratio)
+	reqs, err := cache.MaxNumReqsMamba(tokens, in.ContextLen, in.MaxRunningRequests, in.AttnDPSize, size, ratio)
 	if err != nil {
 		return Runtime{}, err
 	}

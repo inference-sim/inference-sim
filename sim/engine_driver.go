@@ -281,6 +281,32 @@ func NewEngineDriver(eng engine.Engine, cfg EngineDriverConfig) *EngineDriver {
 	return d
 }
 
+// HostFacts are the host-side facts an instance's driver was built with: the plan its engine
+// states (when it is Planned), the cost model that prices the host's demands, and the host's
+// per-token and per-request work. A reduced evaluator reads them from here and holds no copy of
+// how the driver applies them (SIM-21, SIM-25).
+type HostFacts struct {
+	Plan    plan.PoolPlan
+	Planned bool
+	// Environment prices the plan's admission demands (env.Environment.HostDemand); nil when the
+	// driver has none.
+	Environment env.Environment
+	// PostDecodeFixedOverhead and OutputTokenProcessingTime are the driver's, in microseconds.
+	PostDecodeFixedOverhead, OutputTokenProcessingTime int64
+	// StreamInterval is the API server's stream_interval, 0 or 1 for every step.
+	StreamInterval int
+	// Acceptance is the mean draft acceptance rate the driver applies.
+	Acceptance float64
+}
+
+// HostFacts returns the host-side facts the driver was built with.
+func (d *EngineDriver) HostFacts() HostFacts {
+	_, planned := d.eng.(engine.Planned)
+	return HostFacts{Plan: d.admissionPlan, Planned: planned, Environment: d.cfg.Environment,
+		PostDecodeFixedOverhead: d.cfg.PostDecodeFixedOverhead, OutputTokenProcessingTime: d.cfg.OutputTokenProcessingTime,
+		StreamInterval: d.cfg.StreamInterval, Acceptance: d.cfg.Acceptance}
+}
+
 // Engine returns the engine the driver holds.
 func (d *EngineDriver) Engine() engine.Engine { return d.eng }
 
@@ -1127,11 +1153,14 @@ func (d *EngineDriver) apply(b engine.Batch, res engine.Result, end int64) {
 			firsts[id] = true
 		}
 	}
-	ids := make([]string, 0, len(res.Emitted))
-	for id := range res.Emitted {
-		ids = append(ids, id)
+	ids := res.EmittedOrder
+	if !emittedOrderNames(ids, res.Emitted) {
+		ids = make([]string, 0, len(res.Emitted))
+		for id := range res.Emitted {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
 	}
-	sort.Strings(ids)
 	for _, id := range ids {
 		r := d.reqs[id]
 		if r == nil {
@@ -1653,4 +1682,20 @@ func (d *EngineDriver) Refusal() *EngineRefusal { return d.refusal }
 // refusalCause is the engine's statement of what it refuses, without the sentinel's own word in front.
 func refusalCause(err error) string {
 	return strings.TrimPrefix(err.Error(), engine.ErrRefused.Error()+": ")
+}
+
+// emittedOrderNames says whether order names as many requests as emitted holds and each of them
+// is in it: then it is the engine's batch order and is followed; otherwise the driver sorts the
+// ids itself. It allocates nothing, since it runs every step; an order that repeats one id while
+// leaving another out is an engine fault its own tests catch.
+func emittedOrderNames[V any](order []string, emitted map[string]V) bool {
+	if len(order) != len(emitted) {
+		return false
+	}
+	for _, id := range order {
+		if _, ok := emitted[id]; !ok {
+			return false
+		}
+	}
+	return true
 }

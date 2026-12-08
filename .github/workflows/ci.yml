@@ -243,6 +243,14 @@ jobs:
             packages: "./internal/bytegate"
             timeout: "10m"
             flag: bytegate
+          # The same gate with every exact memo off (build tag blis_nomemo; each memo package's
+          # memo_off.go): the Results must be the memo-on goldens byte for byte, so no memo or cache
+          # changes what a run reports. GOFLAGS carries the tag into the binary the gate builds.
+          - name: "byte gate, memos off"
+            packages: "./internal/bytegate"
+            timeout: "10m"
+            goflags: "-tags=blis_nomemo"
+            flag: bytegate
           # The same gate on arm64: the outputs must be identical across platforms (design X6),
           # and arm64 is where Go fuses a multiply and an add that amd64 does not.
           - name: "byte gate arm64"
@@ -256,7 +264,7 @@ jobs:
           # renamed one, since the entries' names are required checks; this one is not.
           # scripts' TestEveryPackageWithTestsRunsInCI fails if a package with tests is in none.
           - name: "other packages"
-            packages: "./internal/substratedata ./internal/kernelfixtures ./internal/stack/... ./sim/saturation ./sim/check ./internal/invariantscan ./internal/val8 ./internal/protocol"
+            packages: "./internal/substratedata ./internal/kernelfixtures ./internal/stack/... ./sim/saturation ./sim/check ./sim/estimate ./sim/fpmath ./internal/invariantscan ./internal/val8 ./internal/protocol ./internal/ratchetcheck/..."
             timeout: "5m"
             flag: other
           # The checks that read the whole tree (design v4.2.0 section 3.4): the import graph
@@ -384,6 +392,7 @@ jobs:
           BLIS_PERTURBATION_WORKERS: ${{ (matrix.large && needs.changes.outputs.large-workers) || '' }}
           PACKAGES: ${{ matrix.packages }}
           EXCLUDE: ${{ matrix.exclude }}
+          GOFLAGS: -modcacherw ${{ matrix.goflags || '' }}
         run: |
           set -euo pipefail
           # shellcheck disable=SC2086
@@ -1147,6 +1156,29 @@ jobs:
       - name: Lint the workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck= -pyflakes=
 
+  # The ratchets (each engine's oracle/agreement/known_causes.json and the two substrate lists
+  # named in internal/ratchetcheck) may only fall. The tests that read them compare the code with
+  # a file the pull request can edit, so this compares the files with the pull request's base.
+  # Pull requests only: a push or a dispatch has no base.
+  ratchets:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: ./.github/actions/go-toolchain
+
+      - name: No ratchet loosened against the base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: go run ./internal/ratchetcheck/cmd/ratchetcheck -base "$BASE"
+
   claude-md-size:
     needs: changes
     if: ${{ needs.changes.outputs.claudemd == 'true' }}
@@ -1362,7 +1394,7 @@ jobs:
       matrix:
         include:
           - name: core
-            pkgs: "./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched ./engines/vllm/core/engine ./engines/vllm/core/kvtransfer ./engines/vllm/core/connector/... ./engines/vllm/core/kv"
+            pkgs: "./engines/vllm ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched ./engines/vllm/core/engine ./engines/vllm/core/kvtransfer ./engines/vllm/core/connector/... ./engines/vllm/core/kv"
           # The package's tests, split by name (scripts/ci-shard.sh): the tests with a recorded
           # -race duration (.github/ci-durations/vllmengine-race.tsv) are dealt longest first onto
           # the least-loaded shard, any other test is hashed, and vllm-race-vllmengine proves the
@@ -1385,7 +1417,7 @@ jobs:
       # The union of the legs' packages. Keep the two in step: the guard step fails when a package
       # with a primitive is in neither this list nor EXCLUDED.
       RACE_PKGS: >-
-        ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched
+        ./engines/vllm ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched
         ./engines/vllm/core/engine ./engines/vllm/vllmengine ./engines/vllm/core/kvtransfer
         ./engines/vllm/core/connector/... ./engines/vllm/core/kernelmodel ./engines/vllm/core/kv
       # Import paths of packages with concurrency primitives that run without -race, space
@@ -1498,7 +1530,7 @@ jobs:
   # succeeds when none failed or was cancelled and the change filter itself ran, so a skipped job
   # (its group off) is a success and a job skipped because the filter broke is not.
   required:
-    needs: [changes, build, test, test-shards, test-workload-cmd, test-kernelmodel, test-llmd-shards, test-llmd, lint, stack, substrate-checks, substrate-mutants, substrate-catalog, substrate-frontfit, substrate-registry, selected-deps-shards, selected-deps, actionlint, claude-md-size, vllm-checks, vllm-race, vllm-race-vllmengine, oracle-vllm, oracle-sglang]
+    needs: [changes, build, test, test-shards, test-workload-cmd, test-kernelmodel, test-llmd-shards, test-llmd, lint, stack, substrate-checks, substrate-mutants, substrate-catalog, substrate-frontfit, substrate-registry, selected-deps-shards, selected-deps, actionlint, claude-md-size, ratchets, vllm-checks, vllm-race, vllm-race-vllmengine, oracle-vllm, oracle-sglang]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

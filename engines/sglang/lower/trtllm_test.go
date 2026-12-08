@@ -88,12 +88,12 @@ func TestTheTRTLLMRunnerStatesRoutingPerArchitectureAndRefusesTheUnknown(t *test
 		{"GlmMoeDsaForCausalLM", plan.RoutingFused, false},
 		{"DeepseekV4ForCausalLM", plan.RoutingSeparate, false},
 		{"Qwen3_5MoeForConditionalGeneration", plan.RoutingFused, false},
-		{"Qwen3MoeForCausalLM", "", true},
+		{"Qwen3MoeForCausalLM", plan.RoutingFused, false},
 		{"Qwen3NextForCausalLM", "", true},
 	} {
 		g := graph(t, "deepseek-r1-0528")
 		g.Global.Architecture = tc.arch
-		_, routing, err := expertsKernel(&a, g)
+		_, routing, err := expertsKernel(&a, g, chipFile(t, "b200"), func(string, string, string) {})
 		if tc.refused {
 			if !isNotLowered(err) {
 				t.Errorf("%s: want a NotLowered refusal (routing %q, err %v): it is neither fused nor separate until the router is known", tc.arch, routing, err)

@@ -577,6 +577,41 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			},
 		},
 		{
+			Name: "tp-divides-attention-heads",
+			Because: "the engine refuses a tensor width that does not divide the model's total attention heads " +
+				"(ModelConfig.verify_with_parallel_config, vllm/config/model.py:1646-1652@0fda86a35419)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				heads := totalAttentionHeads(in)
+				if heads <= 0 {
+					return
+				}
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					if tp := max(pool.Parallel.TP, 1); heads%tp != 0 {
+						out.RuleErrorf("tp-divides-attention-heads",
+							"%s.parallel: Total number of attention heads (%d) must be divisible by tensor parallel size (%d). "+
+								"Engine %s refuses it at startup", at, heads, tp, Version)
+					}
+				})
+			},
+		},
+		{
+			Name: "expert-parallelism-needs-experts",
+			Because: "the engine refuses expert parallelism on a model with no routed experts " +
+				"(ModelConfig._verify_with_expert_parallelism, vllm/config/model.py:1610-1615 and :1655-1656@0fda86a35419)",
+			Check: func(in pack.Input, out *validate.Problems) {
+				if in.Model == nil || routesExperts(in.Model) {
+					return
+				}
+				forEachPool(in, func(at string, pool engineconfig.Pool) {
+					if pool.Parallel.EnableExpertParallel {
+						out.RuleErrorf("expert-parallelism-needs-experts",
+							"%s.parallel: Number of experts in the model must be greater than 0 when expert parallelism is enabled. "+
+								"Engine %s refuses it at startup", at, Version)
+					}
+				})
+			},
+		},
+		{
 			Name: "dcp-window-groups",
 			Because: "decode-context parallelism beside a sliding-window, chunked-local or circular-buffer KV group is not modelled: " +
 				"v0.33.0 asserts \"DCP not support sliding window attn now\" (single_type_kv_cache_manager.py:984@4ba787ec), and the " +
@@ -1088,12 +1123,18 @@ func ruleList(p *pack.Pack) []pack.Rule {
 			Name:    "max-model-len-within-context-window",
 			Because: "this release refuses a stated max_model_len above the window it derives from the model configuration, unless the configuration's model_max_length admits it or VLLM_ALLOW_LONG_MAX_MODEL_LEN is set (vllm/config/model.py); a warning because the schema sees neither",
 			Check: func(in pack.Input, out *validate.Problems) {
-				if in.Model == nil || in.Model.Global.ContextWindow < 1 {
+				if in.Model == nil {
 					return
 				}
-				w := in.Model.Global.ContextWindow
+				w, _, stated := engineconfig.MaxModelLenWindow(in.Model)
+				if !stated {
+					return
+				}
 				forEachEngine(in, func(at string, e engineconfig.Engine) {
 					if n, ok := e.MaxModelLen.Stated(); ok && n > w {
+						if admits, _ := engineconfig.AdmitsMaxModelLen(in.Model, n); admits {
+							return
+						}
 						out.RuleWarnf("max-model-len-within-context-window",
 							"%s.engine.max_model_len %d exceeds the model's %d-token window; engine %s refuses it at startup unless model_max_length admits it or VLLM_ALLOW_LONG_MAX_MODEL_LEN is set",
 							at, n, w, p.Version)
@@ -1434,6 +1475,35 @@ func modelQuantizedDType(in pack.Input) (model.DType, bool) {
 // the engine's KV cache is not latent (ModelConfig.use_mla false), the case the engine's
 // grouped-query head rules under decode-context parallelism govern. ok is false for a model with a
 // latent layer or none, or one that states no head counts.
+// totalAttentionHeads is the model's total query heads, as vLLM's model_arch_config states them:
+// the most query heads of an attention layer that holds the engine's KV. Zero for an unknown model.
+func totalAttentionHeads(in pack.Input) int {
+	if in.Model == nil {
+		return 0
+	}
+	q := 0
+	for _, lk := range in.Model.LayerKinds {
+		for _, n := range lk.Nodes {
+			if n.Op == model.OpAttention && n.ReadsEngineKV() {
+				q = max(q, n.NumQHeads)
+			}
+		}
+	}
+	return q
+}
+
+// routesExperts says whether the model has routed experts (vLLM's is_moe).
+func routesExperts(g *model.Graph) bool {
+	for _, lk := range g.LayerKinds {
+		for _, n := range lk.Nodes {
+			if n.Experts > 0 && (n.Shared == nil || !*n.Shared) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func nonLatentHeads(in pack.Input) (q, kv int, ok bool) {
 	if in.Model == nil {
 		return 0, 0, false

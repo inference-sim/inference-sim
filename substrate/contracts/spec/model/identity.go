@@ -63,6 +63,12 @@ type Identity struct {
 	// the pinned headers must be exactly the shards it names (checked when the files are fetched):
 	// "every shard" in SUB-15 is every shard the index names, not every file in the repository.
 	ShardIndex *HeaderPin `yaml:"shard_index,omitempty"`
+	// Tokenizer pins the checkpoint's tokenizer file (tokenizer.json, or the vocabulary file a
+	// tokenizer class loads, such as tiktoken.model) by its path in the repository and SHA-256 at the
+	// pinned revision. It is part of the checkpoint identity (design 6.1): a coefficient of the frontend's
+	// tokenization is keyed by it, so every checkpoint that ships the same tokenizer shares the value.
+	// The file is not committed (X12).
+	Tokenizer *HeaderPin `yaml:"tokenizer,omitempty"`
 	// Drafters lists what can draft tokens for this target (design D8): the word
 	// "speculator" for the in-graph speculator its graph.yaml states (its MTP layers, say), and
 	// the catalog name of each separate drafter checkpoint. The catalog check requires every
@@ -188,6 +194,14 @@ func (id *Identity) validateStructure(p *validate.Problems) {
 		}
 		if !validate.IsSHA256(id.ShardIndex.SHA256) {
 			p.Field("shard_index.sha256", "%q is not a lowercase hex SHA-256", id.ShardIndex.SHA256)
+		}
+	}
+	if t := id.Tokenizer; t != nil {
+		if err := checkRepoPath(t.Path); err != "" {
+			p.Field("tokenizer.path", "%q %s", t.Path, err)
+		}
+		if !validate.IsSHA256(t.SHA256) {
+			p.Field("tokenizer.sha256", "%q is not a lowercase hex SHA-256", t.SHA256)
 		}
 	}
 	seen := map[string]bool{}
