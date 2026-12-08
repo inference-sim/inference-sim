@@ -24,9 +24,9 @@ import (
 
 // SUB-6: the lowering resolves every setting the cost model prices, so the kernel receives a
 // value for each and applies no default. Each case lowers a catalog deployment that leaves one
-// setting unstated, or states it, and checks the value the plan carries: the one vLLM v0.31.0
-// resolves it to, which is what the kernel resolved before the resolution moved here. A lowering
-// that left the value to the cost model would hand it zero, and fails the case.
+// setting unstated, or states it, and checks the value the plan carries: the one vLLM 3b3ffc97
+// resolves it to. A lowering that left the value to the cost model would hand it zero, and fails
+// the case.
 
 var data = mustData()
 
@@ -70,7 +70,7 @@ func tryLower(t *testing.T, at where, s vllmsettings.Settings, graph ...*model.G
 func tryLowerOn(t *testing.T, at where, chip *hardware.Chip, s vllmsettings.Settings, graph ...*model.Graph) (*plan.Lowered, error) {
 	t.Helper()
 	nodes, perNode := 1, ""
-	if ch, err := data.Chip(at.chip); err == nil && ch.GPUsPerNode == 0 {
+	if chip != nil && chip.GPUsPerNode == 0 {
 		perNode = "  gpus_per_node: 8\n"
 	}
 	body := fmt.Sprintf("kind: Scenario\nname: l\nmodel: %s\ncoefficients: [cost-model-primitives]\n"+
@@ -146,13 +146,14 @@ func TestTheLoweringResolvesEverySettingTheKernelPrices(t *testing.T) {
 		set   vllmsettings.Settings
 		check func(*testing.T, *plan.Lowered)
 	}{
-		{"an unstated block size is vLLM's default of 16", dense, vllmsettings.Settings{},
+		// CacheConfig.DEFAULT_BLOCK_SIZE is 64 at the pin (vllm/config/cache.py:185@3b3ffc97).
+		{"an unstated block size is vLLM's default of 64", dense, vllmsettings.Settings{},
 			func(t *testing.T, l *plan.Lowered) {
-				if l.Plan.PageTokens != 16 {
-					t.Errorf("PageTokens %d, want 16", l.Plan.PageTokens)
+				if l.Plan.PageTokens != 64 {
+					t.Errorf("PageTokens %d, want 64", l.Plan.PageTokens)
 				}
-				if v, ok := noted(l, "block_size"); !ok || v != "16" {
-					t.Errorf("block_size note %q (%t), want 16", v, ok)
+				if v, ok := noted(l, "block_size"); !ok || v != "64" {
+					t.Errorf("block_size note %q (%t), want 64", v, ok)
 				}
 			}},
 		{"an unstated block size on a DSA model is the indexer's 64", dsa, vllmsettings.Settings{},
@@ -224,6 +225,20 @@ func TestTheLoweringResolvesEverySettingTheKernelPrices(t *testing.T) {
 			func(t *testing.T, l *plan.Lowered) {
 				if l.Plan.Batch.Requests != 1024 {
 					t.Errorf("Batch.Requests %d, want 1024", l.Plan.Batch.Requests)
+				}
+			}},
+		{"an unstated request cap is capped at a stated token budget", dense, vllmsettings.Settings{MaxNumBatchedTokens: 512},
+			func(t *testing.T, l *plan.Lowered) {
+				// vllm/engine/arg_utils.py:3316-3318@3b3ffc97: min(max_num_seqs, max_num_batched_tokens).
+				if l.Plan.Batch.Requests != 512 {
+					t.Errorf("Batch.Requests %d, want 512", l.Plan.Batch.Requests)
+				}
+			}},
+		{"an unstated request cap is capped at the batched data-parallel MoE budget", moe,
+			vllmsettings.Settings{All2AllBackend: "deepep_low_latency"},
+			func(t *testing.T, l *plan.Lowered) {
+				if l.Plan.Batch.Requests != 256 {
+					t.Errorf("Batch.Requests %d, want 256 (the defaulted 256-token budget)", l.Plan.Batch.Requests)
 				}
 			}},
 		{"an unstated request cap is 256 on an A100", denseA, vllmsettings.Settings{},
@@ -549,7 +564,7 @@ func TestTheLoweringResolvesEverySettingTheKernelPrices(t *testing.T) {
 	}
 }
 
-// The lowering refuses what vLLM v0.31.0 refuses at startup, as the cost model did.
+// The lowering refuses what vLLM 3b3ffc97 refuses at startup.
 func TestTheLoweringRefusesWhatTheEngineRefuses(t *testing.T) {
 	for _, c := range []struct {
 		name, want string
@@ -563,6 +578,10 @@ func TestTheLoweringRefusesWhatTheEngineRefuses(t *testing.T) {
 		{"DeepSeek-V4.1 with a bf16 cache", "cache_dtype", v41, vllmsettings.Settings{CacheDType: "bfloat16"}},
 		{"a recurrent cache mode the cost model does not price", "mamba_cache_mode", hybrid,
 			vllmsettings.Settings{MambaCacheMode: "sometimes"}},
+		// vLLM 3b3ffc97 has no mamba_cache_mode (9a4930a797): any stated mode is refused.
+		{"a stated align mode", "has no mamba_cache_mode", hybrid, vllmsettings.Settings{MambaCacheMode: "align"}},
+		{"a stated none mode", "has no mamba_cache_mode", hybrid,
+			vllmsettings.Settings{MambaCacheMode: "none", EnablePrefixCaching: ptr(false)}},
 		{"a replicated query projection on a latent model", "dcp_q_replicate", dsaDCP,
 			vllmsettings.Settings{CacheDType: "fp8", DCPQReplicate: ptr(true)}},
 	} {
@@ -575,7 +594,7 @@ func TestTheLoweringRefusesWhatTheEngineRefuses(t *testing.T) {
 }
 
 // A multi-module MTP drafter reads num_speculative_tokens - 1 tokens ahead, which a request's KV
-// keeps (extra_retained_tokens, vllm/v1/core/kv_cache_utils.py:2738-2744). No catalog graph states
+// keeps (extra_retained_tokens, vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97). No catalog graph states
 // one, so the case gives MiniMax-M3's speculator three modules.
 func TestAMultiModuleMTPDrafterRetainsTheDraftedTokensLessOne(t *testing.T) {
 	g, err := data.Model(minimax.model)
@@ -605,4 +624,47 @@ func draftOf(graph []*model.Graph) *model.Graph {
 func tryLowerWithDraft(t *testing.T, at where, target, draft *model.Graph, s vllmsettings.Settings) (*plan.Lowered, error) {
 	t.Helper()
 	return tryLower(t, at, s, target, draft)
+}
+
+// DeepSeek V4.1 serves prefill context parallelism at the pin on its FlashMLA sparse layer (vLLM
+// fa75d3456d; vllm/models/deepseek_v41/nvidia/model.py:249-259,862-885@3b3ffc97); V4's backends do
+// not support it. (V4.1 on SM80 takes none, model.py:237-245@3b3ffc97, but the catalog graph has no
+// SM80 entry, so no deployment reaches that rule.)
+func TestDeepSeekV41PrefillContextParallelismIsThePins(t *testing.T) {
+	adaptive := true
+	for _, c := range []struct {
+		name string
+		at   where
+		set  vllmsettings.Settings
+		want string // empty: accepted
+	}{
+		{"V4.1 on B200", where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"}, vllmsettings.Settings{}, ""},
+		{"V4.1 on H200", where{"deepseek-v4.1-flash", "h200", "tp: 4, pp: 1, dp: 1, pcp: 2"}, vllmsettings.Settings{}, ""},
+		{"V4.1 with DSpark", where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"},
+			vllmsettings.Settings{Speculative: &vllmsettings.Speculative{Method: "dspark", NumSpecTokens: 5}}, ""},
+		{"V4.1 with FLASHMLA_SPARSE_DSV41", where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"},
+			vllmsettings.Settings{AttentionBackend: "FLASHMLA_SPARSE_DSV41"}, ""},
+		{"V4.1 with FLASHMLA_SPARSE_DSV41 on H200", where{"deepseek-v4.1-flash", "h200", "tp: 4, pp: 1, dp: 1, pcp: 2"},
+			vllmsettings.Settings{AttentionBackend: "FLASHMLA_SPARSE_DSV41"}, ""},
+		{"V4.1 with FlashInfer sparse", where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"},
+			vllmsettings.Settings{AttentionBackend: "FLASHINFER_MLA_SPARSE_DSV41"}, "requires FlashMLA sparse attention"},
+		{"V4.1 with mega attention", where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"},
+			vllmsettings.Settings{AttentionBackend: "FLASHMLA_MEGA_ATTN_DSV41"}, "requires FlashMLA sparse attention"},
+		{"V4.1 with adaptive DSpark", where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"},
+			vllmsettings.Settings{Speculative: &vllmsettings.Speculative{Method: "dspark", NumSpecTokens: 5, EnableAdaptiveVerification: adaptive}},
+			"fixed-length DSpark"},
+		{"V4.1 with micro-batching", where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"},
+			vllmsettings.Settings{DBO: &vllmsettings.DBO{Enabled: true}}, "micro"},
+		{"V4", where{"deepseek-v4-pro", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"}, vllmsettings.Settings{}, "do not support PCP"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := tryLower(t, c.at, c.set)
+			switch {
+			case c.want == "" && err != nil:
+				t.Errorf("refused: %v", err)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+				t.Errorf("err %v, want a refusal naming %q", err, c.want)
+			}
+		})
+	}
 }

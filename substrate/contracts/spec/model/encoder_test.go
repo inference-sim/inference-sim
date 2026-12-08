@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// kimiTower is Kimi-K2.5's MoonViT as vLLM v0.33.0 builds it (kimi_k25_vit.py): 27 layers
+// kimiTower is Kimi-K2.5's MoonViT as vLLM builds it (kimi_k25_vit.py at 3b3ffc97): 27 layers
 // of 1152 width, 16 heads of 72, a 4304-wide plain MLP, a 2x2 merge and a 7168-wide projector.
 func kimiTower() Tower {
 	return Tower{
@@ -202,7 +202,7 @@ func TestTowerEvaluatesRowsAndTokens(t *testing.T) {
 
 func TestTowerWeightBytesMatchVLLMParameterCount(t *testing.T) {
 	k := kimiTower()
-	// Kimi-K2.5's tower and projector are 471,149,104 parameters (vLLM v0.33.0
+	// Kimi-K2.5's tower and projector are 471,149,104 parameters (vLLM 3b3ffc97
 	// kimi_k25_vit.py): the tower's norms and projector LayerNorm are counted as stored.
 	if got := k.Params(); got < 471_000_000 || got > 471_300_000 {
 		t.Errorf("params = %d, want about 471.1M", got)

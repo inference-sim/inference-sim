@@ -9,7 +9,7 @@ import (
 
 // The aligned block size is the smallest multiple of the kernel block alignment whose attention
 // page holds one Mamba page. Each case is worked by hand from the formula in
-// Platform._align_hybrid_block_size (vllm/platforms/interface.py:1098-1138@4ba787ec):
+// Platform._align_hybrid_block_size (vllm/platforms/interface.py:1205-1247@3b3ffc97):
 //
 //	Kimi-K3 at tp 8, bf16 cache: one MLA token is 576 x 2 = 1152 bytes, the KDA page 814080;
 //	  alignment max(64, 16, 128) = 128; 128 x ceil(814080 / (128 x 1152)) = 128 x 6 = 768;
@@ -44,6 +44,14 @@ func TestHybridBlockSizeHoldsOneMambaPage(t *testing.T) {
 		// In none mode the Mamba block stays the window it was given, and the page still pads.
 		{"none mode", HybridBlockInput{Block: 16, AttnPage1Token: 1152, MambaPage: 814080, KernelBlockMin: 64,
 			BackendBlockLCM: 64, MLA: true, MambaCacheMode: "none", MambaBlockSize: 262144}, 768, 262144, 884736},
+		// With prefix caching the alignment is a multiple of the Mamba layers' prefill checkpoint
+		// alignment (interface.py:1180-1187@3b3ffc97): lcm(16, 24) = 48, 48 x ceil(100000 / (48 x 512))
+		// = 48 x 5 = 240. Without prefix caching the checkpoint alignment is not read:
+		// 16 x ceil(100000 / 8192) = 208.
+		{"checkpoint alignment", HybridBlockInput{Block: 16, AttnPage1Token: 512, MambaPage: 100000, KernelBlockMin: 16,
+			BackendBlockLCM: 16, MambaCacheMode: "align", CheckpointAlignment: 24}, 240, 240, 240 * 512},
+		{"checkpoint alignment, none mode", HybridBlockInput{Block: 16, AttnPage1Token: 512, MambaPage: 100000, KernelBlockMin: 16,
+			BackendBlockLCM: 16, MambaCacheMode: "none", MambaBlockSize: 4096, CheckpointAlignment: 24}, 208, 4096, 208 * 512},
 		// No Mamba page: nothing to align.
 		{"no mamba page", HybridBlockInput{Block: 16, AttnPage1Token: 512, KernelBlockMin: 16, BackendBlockLCM: 16,
 			MambaCacheMode: "align"}, 16, 16, 0},
@@ -111,7 +119,7 @@ func TestHybridBlockSizeRefusesInputsItCannotAlign(t *testing.T) {
 // the memory model's bytes for one block of the attention layers, as before, and a Mamba layer
 // does not count among them. Twelve bf16 attention layers of 8 heads x 64 beside six Mamba layers
 // whose page was padded to the attention page make groups of six layers (the fewest of a type,
-// _get_kv_cache_groups_uniform_page_size, kv_cache_planning.py:416-556@4ba787ec), so one block is
+// _get_kv_cache_groups_uniform_page_size, kv_cache_planning.py:296-428@3b3ffc97), so one block is
 // the 6 pages of the widest group; counting the Mamba layers' stated state bytes as a packed state
 // left the attention layers at one byte an element, which halves the page again.
 func TestKVPoolBytesPerBlockOfAHybridModelKeepsTheAttentionElementSize(t *testing.T) {

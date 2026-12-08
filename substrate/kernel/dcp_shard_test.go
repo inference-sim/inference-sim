@@ -7,7 +7,7 @@ import (
 )
 
 // vllmLocalSeqLen is get_dcp_local_seq_lens transcribed for one rank
-// (vllm/v1/attention/backends/utils.py:1143-1156 at v0.31.0). It is the ORACLE: the
+// (vllm/v1/attention/backends/utils.py:1277-1290@3b3ffc97). It is the ORACLE: the
 // kernel's own form must equal the maximum of this across ranks, because the decode
 // combine is a collective and every rank waits for the one holding the most tokens.
 func vllmLocalSeqLen(seqLen, dcp, interleave, rank int) int {

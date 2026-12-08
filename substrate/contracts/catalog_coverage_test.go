@@ -93,9 +93,10 @@ func hasRecurrent(g *model.Graph, k model.RecurrentKind) bool {
 
 // hasSharedExperts reports whether a layer kind runs a shared expert beside its routed ones. A
 // graph states it in one of two forms: folded into the routed node (shared_experts on the
-// GroupedGEMM, as for ROCm AITER's fused path), or as the dense MLP vLLM v0.33.0 runs on its own
-// on NVIDIA parts (its shared_gate_up / shared_up and shared_down GEMMs in the same kind as a
-// routed GroupedGEMM, inference-sim/blis-substrate#228).
+// GroupedGEMM, as for ROCm AITER's fused path), or as the dense MLP vLLM runs on its own
+// on NVIDIA parts, the fused form being ROCm AITER's alone (fused_moe/config.py:1456-1460@3b3ffc97):
+// its shared_gate_up / shared_up and shared_down GEMMs in the same kind as a routed GroupedGEMM
+// (inference-sim/blis-substrate#228).
 func hasSharedExperts(g *model.Graph) bool {
 	for _, lk := range g.LayerKinds {
 		if kindRunsSharedExperts(lk.Nodes) {

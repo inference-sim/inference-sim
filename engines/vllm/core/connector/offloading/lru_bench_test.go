@@ -38,14 +38,14 @@ func BenchmarkTierChurnIndexed(b *testing.B) {
 			for j := range batch {
 				batch[j] = keys[rng.Intn(len(keys))]
 			}
-			p.touch(batch)
+			p.updateRecency(batch)
 		}
 	}
 }
 
 func BenchmarkTierChurnLazy(b *testing.B) {
 	p := newLazyLRU()
-	a := newReqAccess()
+	a := newReqAccess(nextTestID())
 	keys := make([]Key, 0, benchTier+b.N)
 	for i := 0; i < benchTier; i++ {
 		keys = append(keys, benchKey(i))

@@ -1,4 +1,4 @@
-# Block-size resolution oracle: vLLM 0fda86a35419c9c70dbfada224c838c10fbb62ad, CacheConfig.DEFAULT_BLOCK_SIZE 64
+# Block-size resolution oracle: vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408, CacheConfig.DEFAULT_BLOCK_SIZE 64
 #
 # Runs vLLM's own CudaPlatform.get_valid_backends and _preferred_block_size_for_backends on a CPU.
 # Facts the CPU cannot discover. Each combination is run under every setting of them; it resolves

@@ -169,9 +169,18 @@ class Source:
         return None
 
     def class_field(self, cls, leaf):
+        """The AnnAssign of field leaf in class cls, or in one of its config-package bases (at vLLM
+        3b3ffc97 KVEventsConfig inherits enable_kv_cache_events from _KVEventsToggle,
+        vllm/config/kv_events.py:65,72)."""
         for s in self.classes[cls].body:
             if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name) and s.target.id == leaf:
                 return s
+        for b in self.classes[cls].bases:
+            base = ast.unparse(b).split(".")[-1]
+            if base in self.classes and base != cls:
+                found = self.class_field(base, leaf)
+                if found is not None:
+                    return found
         return None
 
     def resolve(self, name):
@@ -870,6 +879,12 @@ def entry_for(src, root, name, field, repo):
     else:
         owner, leaf, ea_name, node = src.resolve(name)
         kind, extra, optional = src.kind_of(node.annotation)
+        if kind in ("structured", "open") and override == "enumerated":
+            # An enumeration whose class the source scan cannot read (AttentionBackendEnum is built by a
+            # registry, not declared as a Literal), or a free string named from a registry (a parser
+            # name): the values listed are the ones the evidence states (reviewed, with the reason in
+            # the file).
+            kind, extra = "enumerated", list(read_json(EXTRA_PATH)[name]["values"])
     m = Matcher(src, name, owner, leaf, ea_name, name if is_env else None)
     sites, relations = find_sites(m, root)
     e = {"kind": kind}

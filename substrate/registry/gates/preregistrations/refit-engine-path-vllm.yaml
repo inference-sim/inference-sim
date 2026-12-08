@@ -13,10 +13,14 @@ predicted_change: "Relative error on tpot_us and ttft_us does not rise on any vl
 coefficient_class: engine-path
 coefficient_sets: [cost-model-host-overheads]
 target_engines: [vllm]
+# The CodeIDs of vLLM 3b3ffc977c2a (registry/inputs/engine_code_ids.json). Re-registered at this pin
+# before any fit read a source under it: measured_sha256 is still empty, so no gate-candidate run
+# exists. The pin before (0fda86a35419) had host 1226cbf6d263, graphs 83cd605daf97; what changed is
+# in docs/pin-3b3ffc97-build-audit.json (host: 7 of 14 functions; graphs: a capture-only patch).
 engine_code_ids:
   vllm:
-    host: 1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521
-    graphs: 83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776
+    host: c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7
+    graphs: 898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e
 sources: [inferencex, vllm-ci-perf]
 target_lanes:
   - {engine: vllm}

@@ -11,8 +11,9 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
-// vLLM v0.33.0 gives each rank of a dense (non-MoE) data-parallel deployment its own local prefill
-// cadence (scheduler.py:398-403), which the data-parallel group does not model: such a deployment
+// vLLM gives each rank of a dense (non-MoE) data-parallel deployment its own local prefill
+// cadence (an independent EngineCoreProc throttling on its own steps, vllm/v1/engine/
+// core.py:706-710, 1793-1798@3b3ffc97), which the data-parallel group does not model: such a deployment
 // with prefill_schedule_interval above 1 is refused by name, citing issues/2656. A dense model at
 // data_parallel_size 1 (the local cadence, ported) and a MoE model at data_parallel_size above 1
 // (the engine-core cadence, modelled) still run, and so does a dense data-parallel deployment that
@@ -41,7 +42,7 @@ func TestDenseDataParallelLocalCadenceIsRefusedByName(t *testing.T) {
 		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: map[string]string{RootScenario: path}})
+		_, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: map[string]string{RootScenario: path}})
 		return err
 	}
 	for _, c := range []struct {

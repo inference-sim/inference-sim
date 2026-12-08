@@ -18,7 +18,7 @@ func TestAPointWithUnevaluatedConditionsReadsBackAndValidates(t *testing.T) {
 	r.Grade = G4
 	r.Substitutions = []Substitution{
 		{Kind: SubChangedFunctions, Subject: "ported_functions_unpublished", Detail: "the engine publishes no list of the functions it ports"},
-		{Kind: SubOtherRelease, Subject: "0.33.0", Detail: "0.33.0, scored on 0.32.0"},
+		{Kind: SubOtherRelease, Subject: "0.36.0", Detail: "0.36.0, scored on 0.35.0"},
 		{Kind: SubUnevaluated, Subject: "kernel_hash", Detail: "kernel_hash is unevaluated"},
 		{Kind: SubUnevaluated, Subject: "value_class", Detail: "value_class is unevaluated"},
 	}

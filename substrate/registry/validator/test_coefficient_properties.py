@@ -1112,6 +1112,9 @@ FITTED = [(s, n, b) for s, n, b in ENTRIES if b.get("method") in ("measured", "c
 # of measured NCCL sweep statistics, like the ~895 collective entries beside them. A collective has
 # no fit_range to state (the dimensions are tokens, requests and context_tokens; a collective's are
 # message bytes and ranks), and the collective writers do not write measures or ci95 yet.
+# Lowered by one (1029 to 1028 fitted entries) at vLLM 3b3ffc977c2a: vLLM's admission delay for b200, b300, h100 and
+# h200 is a transfer to the changed host path c8c35a81ddb3, not a calibration on it (inference-sim#2890 review). It
+# stated measures, fit_range and ci95, so the three counts below do not move.
 # Raised by one (1028 to 1029 fitted entries): vLLM's admission delay, a calibrated entry that states measures, fit_range
 # and ci95 (it replaces an assumed 40 ms), so the three counts below do not move.
 # Raised by one (1027 to 1028 fitted entries): host_launch_blocking_per_kernel for Kimi-K3 on h200, a calibrated entry
@@ -1127,7 +1130,7 @@ def test_fitted_entries_without_an_evidence_record_only_go_down(field):
     assert len(missing) <= MAX_FITTED_WITHOUT[field], (
         f"{len(missing)} measured or calibrated entries state no {field}, above the "
         f"{MAX_FITTED_WITHOUT[field]} committed. A new fitted entry records {field}.")
-    assert len(FITTED) == 1029, f"{len(FITTED)} fitted entries; update the ratchets with it"
+    assert len(FITTED) == 1028, f"{len(FITTED)} fitted entries; update the ratchets with it"
 
 
 def fitted_without(field, entries):
@@ -1194,7 +1197,14 @@ def test_a_calibrated_entry_is_scoped_to_the_parts_its_fit_data_covers():
             f"{setname}: {name} ({body['method']}) is scoped to {sorted(scope_beyond_fit_data(body))}, "
             f"parts its fit script records no point on; scope the {body['method']} entry to the fitted "
             f"parts and give the rest a transferred or assumed entry")
-    assert checked >= 1, "no entry names a fit script that records a chip per point; the check is vacuous"
+    # At vLLM 3b3ffc977c2a no measured or calibrated entry names such a fit script: the one that did, vLLM's
+    # host_admission_per_request for b200, b300, h100 and h200, is a transfer to the changed host path
+    # (inference-sim#2890), and a transfer carries no measures block. So this loop may check nothing; what keeps
+    # the rule from being vacuous is the next test, which runs it on that entry's old broad form.
+    if checked == 0:
+        assert scope_beyond_fit_data({"method": "calibrated",
+                                      "measures": {"harness": "(scripts/fit_host_admission.py)"},
+                                      "scope": {"hardware": ["b200", "l40s"]}}) == {"l40s"}
 
 
 def test_the_check_flags_the_broad_vllm_admission_entry_it_was_written_for():

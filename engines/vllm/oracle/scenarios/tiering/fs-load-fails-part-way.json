@@ -78,9 +78,11 @@
    "key": "k2"
   },
   {
-   "m": "get_load_source",
+   "m": "commit_hits",
    "ctx": "a",
-   "key": "k1"
+   "keys": [
+    "k1"
+   ]
   },
   {
    "m": "on_schedule_end",
@@ -92,7 +94,7 @@
    "key": "k2"
   },
   {
-   "m": "has_pending_work"
+   "m": "on_step_end"
   },
   {
    "m": "on_request_finished",

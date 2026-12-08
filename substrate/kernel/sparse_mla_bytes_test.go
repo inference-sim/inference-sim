@@ -81,8 +81,8 @@ func TestSparseMLABoundsEachRequestNotTheBatchTotal(t *testing.T) {
 	}
 
 	// Past the top-k nothing grows with context: a top-k layer reads its window plus at
-	// most index_topk positions (vllm/models/deepseek_v4/nvidia/flashmla.py:187-262 at
-	// v0.31.0). The form this replaced added (ctx - topk) / ratio, which grew without bound.
+	// most index_topk positions (vllm/models/deepseek_v4/nvidia/flashmla.py:183-258@3b3ffc97).
+	// The form this replaced added (ctx - topk) / ratio, which grew without bound.
 	if long := selectedKVTokens(l, []int{1 << 20}); long != concentrated {
 		t.Errorf("a 1M-token request selected %v tokens, want the saturated %v",
 			long, concentrated)
