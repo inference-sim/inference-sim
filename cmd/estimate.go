@@ -1154,7 +1154,10 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 		n = r.Served
 	}
 	step := r.State.Step
-	e2e := r.TTFTMean + (w.outMean-1)*r.TPOTMean + a.load.CompletionHost // a token every TPOT: a step emits AcceptLen of them
+	// float64(...) rounds the product before the sum, so no platform fuses it into the addition:
+	// arm64 fused it into one FMADDD and amd64 did not, which moved the last bit of e2e_mean_ms
+	// between platforms (design X6).
+	e2e := r.TTFTMean + float64((w.outMean-1)*r.TPOTMean) + a.load.CompletionHost // a token every TPOT: a step emits AcceptLen of them
 	sum := sim.MeasuredSummary{}
 	sum.MeasuredCompletedRequests = n
 	sum.MeasuredWindowS = r.Duration

@@ -1588,7 +1588,7 @@
   },
   "metrics": {
     "e2e_mean_ms": {
-      "value": 3983.8815569310677,
+      "value": 3983.881556931068,
       "samples": 64,
       "scope": "cluster"
     },
