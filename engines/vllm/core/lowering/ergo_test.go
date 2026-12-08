@@ -183,10 +183,21 @@ func TestSkippedSlidingWindowLayersKeepTheModelDType(t *testing.T) {
 func TestErgoTermsAreStated(t *testing.T) {
 	at := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
 	l := lowered(t, at, vllmsettings.Settings{BatchShardedSampling: true, MaxNumSeqs: 64})
-	for _, n := range []string{"batch_sharded_sampling", "ergo_strict_thinking"} {
+	for _, n := range []string{"ergo_strict_thinking"} {
 		if _, ok := noted(l, n); !ok {
 			t.Errorf("no %s note", n)
 		}
+	}
+	// Ergo has compute_logits_local (models/ergo/nvidia/model.py:221-223@3b3ffc97), so vLLM shards the
+	// sampling by request and the plan states it; without the setting it gathers.
+	if !l.Plan.Sampling.RowSharded {
+		t.Error("enable_batch_sharded_sampling on Ergo: the plan does not state row-sharded sampling")
+	}
+	if _, ok := noted(l, "batch_sharded_sampling"); ok {
+		t.Error("Ergo's row-sharded sampling is priced but still noted as the all-gather path")
+	}
+	if lowered(t, at, vllmsettings.Settings{MaxNumSeqs: 64}).Plan.Sampling.RowSharded {
+		t.Error("row-sharded sampling stated without enable_batch_sharded_sampling")
 	}
 	if _, err := tryLower(t, at, vllmsettings.Settings{BatchShardedSampling: true, MaxNumSeqs: 2}); err == nil ||
 		!strings.Contains(err.Error(), "vllm.py:3613") {

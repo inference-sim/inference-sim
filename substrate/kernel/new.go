@@ -528,6 +528,7 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 	k.noteShardedProjections()
 	k.noteWorldSharded()
+	k.noteRowShardedSampling()
 	k.adoptRouting(in.Routing, k.totalExperts > 0)
 	if err := k.liftTiers(coeffs, in); err != nil {
 		return nil, err

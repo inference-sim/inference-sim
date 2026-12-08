@@ -59,3 +59,40 @@ func TestTheLogitsWidthThePlanStatesPricesTheGatherAndTheSamplerPeak(t *testing.
 			s32.NoOverlap, s16.NoOverlap)
 	}
 }
+
+// Row-sharded sampling (plan.SamplingPlan.RowSharded) delivers each rank its own requests' rows of
+// the whole vocabulary, 1/tp of the gather's rows: the exchange is priced as the all-gather of that
+// 1/tp payload, so a step's logits exchange of R rows costs what the gather of R/tp rows does, and
+// the kernel records how it prices it. At TP 1 the setting moves nothing.
+func TestRowShardedSamplingExchangesATPthOfTheLogits(t *testing.T) {
+	gathered := samplingCase(t, nil)
+	sharded := samplingCase(t, func(s *plan.SamplingPlan) { s.RowSharded = true })
+	if r := sharded.exchangedLogitsRows(64); r != 16 {
+		t.Errorf("TP4 row-sharded exchange delivers %v of 64 rows, want 16", r)
+	}
+	if r := gathered.exchangedLogitsRows(64); r != 64 {
+		t.Errorf("TP4 gather delivers %v of 64 rows, want 64", r)
+	}
+	if s, g := sharded.StepTime(decodeBatch(64)), gathered.StepTime(decodeBatch(64)); s.NoOverlap >= g.NoOverlap {
+		t.Errorf("a 64-row decode step is %v row-sharded and %v gathered; the smaller exchange must cost less",
+			s.NoOverlap, g.NoOverlap)
+	}
+	noted := false
+	for _, a := range sharded.assumptions {
+		noted = noted || a.Name == "row_sharded_logits_exchange"
+	}
+	if !noted {
+		t.Error("the row-sharded exchange is priced at the all-gather rate without saying so")
+	}
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := func(sh bool) *Kernel {
+		return mustKernel(t, planCase(t, d, "llama-3.1-70b-instruct", "h100", 1, "tp: 1, pp: 1, dp: 1",
+			func(l *plan.Lowered) { l.Plan.Sampling.RowSharded = sh }))
+	}
+	if a, b := one(true).StepTime(decodeBatch(8)), one(false).StepTime(decodeBatch(8)); a.NoOverlap != b.NoOverlap || a.Overlap != b.Overlap {
+		t.Errorf("at TP 1 row sharding moved a step from %v to %v", b, a)
+	}
+}

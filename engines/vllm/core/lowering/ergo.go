@@ -178,9 +178,9 @@ func ergoExpertScale(g *model.Graph) int {
 //     @3b3ffc97): with it each TP rank computes its vocabulary shard of every logits row
 //     (compute_logits_local, models/ergo/nvidia/model.py:221-223) and the ranks exchange rows so each
 //     samples and verifies only the requests it owns, instead of all-gathering every row's full
-//     vocabulary. The cost model prices the all-gather path (logitsGather); the exchange moves about
-//     1/TP of its bytes and each rank samples 1/TP of the rows, so the sampling term is over-stated.
-//     vLLM refuses it at TP 1 or with max_num_seqs below TP (config/vllm.py:3602-3620).
+//     vocabulary. For Ergo the plan states it (plan.SamplingPlan.RowSharded); for another
+//     architecture it is noted and the all-gather path priced. vLLM refuses it at TP 1 or with
+//     max_num_seqs below TP (config/vllm.py:3602-3620).
 //   - Ergo's strict-thinking logits processor, which vLLM adds for every Ergo model
 //     (model_executor/models/config.py:997-1010) and which runs GPU ops on the logits every step
 //     (models/ergo/strict_thinking.py:105-186): unpriced. Open vLLM PR #72412 measures it at about 26
@@ -201,10 +201,19 @@ func ergoTerms(g *model.Graph, pl deploymentParallel, maxNumSeqs int, eng vllmse
 			return sp, fmt.Errorf("enable_batch_sharded_sampling: vLLM refuses it: max_num_seqs (%d) is below "+
 				"tensor_parallel_size (%d) (vllm/config/vllm.py:3613-3619@3b3ffc97)", maxNumSeqs, pl.TP)
 		}
-		note("batch_sharded_sampling", "priced as the logits all-gather",
-			"each TP rank samples only the requests it owns and the ranks exchange about 1/TP of the logits the "+
-				"all-gather moves (v1/worker/gpu/sample/batch_shard.py:63@3b3ffc97); the plan prices the all-gather "+
-				"path and every rank sampling every row")
+		if strings.TrimSpace(g.Global.Architecture) == ergoArchitecture {
+			// ErgoForCausalLM.compute_logits_local (models/ergo/nvidia/model.py:221-223) makes
+			// batch_sharded_sampling_enabled true (batch_shard.py:58-66), so the model runner shards:
+			// owner-sorted rows, compute_logits_local, all_to_all_vocab_shards (batch_shard.py:
+			// 386-419, v1/worker/gpu/model_runner.py:1749-1764), and each rank samples its own rows.
+			sp.RowSharded = true
+		} else {
+			note("batch_sharded_sampling", "priced as the logits all-gather",
+				"each TP rank samples only the requests it owns and the ranks exchange about 1/TP of the logits the "+
+					"all-gather moves (v1/worker/gpu/sample/batch_shard.py:63@3b3ffc97); whether this architecture "+
+					"has compute_logits_local, without which vLLM falls back to the gather, is not resolved here, so the "+
+					"plan prices the all-gather path and every rank sampling every row")
+		}
 	}
 	if strings.TrimSpace(g.Global.Architecture) == ergoArchitecture {
 		note("ergo_strict_thinking", "unpriced",

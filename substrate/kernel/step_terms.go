@@ -417,7 +417,7 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 			onNode += k.collectiveSeconds(key, s.tokensF*c.BytesPerToken)
 		}
 	}
-	gOn, gCross := k.logitsGather(head, s.logitsRows, k.logitsElementBytes())
+	gOn, gCross := k.logitsGather(head, k.exchangedLogitsRows(s.logitsRows), k.logitsElementBytes())
 	onNode += gOn
 	crossNode += gCross
 	perResource[idxSM] += headSM
@@ -454,6 +454,31 @@ func (k *Kernel) logitsGather(head price.PlannedLayer, rows, elem float64) (onNo
 		}
 	}
 	return onNode, crossNode
+}
+
+// exchangedLogitsRows is the rows whose whole vocabulary the logits exchange delivers to one rank.
+// Gathered, that is every logits row. Row-sharded (plan.SamplingPlan.RowSharded), the ranks
+// exchange their vocabulary shards so each receives its own requests' rows, rows / tp of them:
+// the all-to-all moves into each rank (tp - 1) / tp of rows / tp x vocabulary, which is what the
+// all-gather of that 1/tp payload moves, so it is priced at the registry's all-gather over TP on
+// it (noteRowShardedSampling).
+func (k *Kernel) exchangedLogitsRows(rows float64) float64 {
+	if k.low.Sampling.RowSharded && k.tp > 1 {
+		return rows / k.tp
+	}
+	return rows
+}
+
+// noteRowShardedSampling records that the row-sharded logits exchange, an all-to-all over TP, is
+// priced at the registry's all-gather over TP on the 1/tp of the gather's payload each rank
+// receives, as no registry entry measures an all-to-all over the tensor-parallel group.
+func (k *Kernel) noteRowShardedSampling() {
+	if k.low.Sampling.RowSharded && k.tp > 1 {
+		k.assume("row_sharded_logits_exchange", "all_gather over tp at 1/tp of the payload",
+			"each rank receives its own requests' rows of the whole vocabulary from the all-to-all of "+
+				"vocabulary shards; that is priced at the registry's all-gather over the tensor-parallel group on "+
+				"rows/tp x vocabulary, the bytes the exchange moves, since no entry measures an all-to-all over TP")
+	}
 }
 
 // logitsElementBytes is the bytes of one of the target's logits elements as the engine's head

@@ -159,6 +159,12 @@ type SamplingPlan struct {
 	// vocabulary-parallel gather moves and the sampler reads: 4 where the head accumulates into and
 	// returns fp32 logits from bf16 operands, 0 for the activation width.
 	LogitsElementBytes float64
+	// RowSharded is the engine sampling by request across the tensor-parallel ranks: each rank
+	// computes its vocabulary shard of every logits row and the ranks exchange the shards
+	// (an all-to-all), so each holds the whole vocabulary of its own requests' rows, about 1/TP of
+	// them, and samples only those. false is the gather of every row's whole vocabulary to every
+	// rank. Read only above one tensor-parallel rank.
+	RowSharded bool
 }
 
 // ServedFormat is a weight format the engine serves: a dtype word of the model schema and, for a
