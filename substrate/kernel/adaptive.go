@@ -99,7 +99,10 @@ func (k *Kernel) resolveAdaptive(acc *acceptance.Resolution) error {
 
 // profileAdaptive builds the cost tables from the dummy steps batches_to_profile runs
 // (adaptive_verification.py:313-335@3b3ffc97), each priced by this kernel as _dummy_run shapes
-// it (vllm/v1/worker/gpu/model_runner.py:841-876@5df63a72).
+// it (vllm/v1/worker/gpu/model_runner.py:931-961@3b3ffc97). COVERAGE LIMIT: two of _dummy_run's
+// bounds are not applied. A request's draft slots (max_num_new_slots_for_drafting, one only for
+// a standalone draft model, vllm/config/speculative.py:2111-2119@3b3ffc97) are not reserved
+// from the token budget, and the tokens are not capped at max_model_len a request (:945).
 func (k *Kernel) profileAdaptive() error {
 	maxTokens := k.batchedTokens
 	sizes := append([]int(nil), k.captureSizes...)

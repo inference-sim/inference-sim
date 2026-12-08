@@ -31,9 +31,12 @@ const draftKindPrefix = "draft."
 // A target that already states a speculator -- its own MTP layers, say -- has that speculator
 // REPLACED, not refused. vLLM builds the in-graph MTP draft only when speculative_config.model
 // is unset: with no model, an mtp method sets the model to the target's own checkpoint
-// (vllm/config/speculative.py:1147-1159@v0.32.0; a dspark method does the same, :1160-1166),
-// and with a model named that branch is skipped, so the draft model config is built from the
-// named checkpoint (:1289-1291) and the target's MTP layers are not loaded or run. The
+// (vllm/config/speculative.py:1547-1551@3b3ffc97, MTPSpeculatorConfig.default_model,
+// vllm/v1/worker/gpu/spec_decode/mtp/config.py:44-56@3b3ffc97; a dspark method does the same,
+// dspark/config.py:91-105, apart from MiniMax-M3's subfolder draft), and with a model named
+// that default is skipped, so the draft model config is built from the named checkpoint
+// (DraftModelSpeculatorConfig.configure, speculator_config.py:230-241@3b3ffc97) and the target's
+// MTP layers are not loaded or run. The
 // catalog says the same: a target's drafters list names its own "speculator" and each
 // separate drafter as alternatives (design D8). The replaced speculator's stacks, embedding
 // and head leave the graph, and a layer kind only that speculator used leaves with them, so
