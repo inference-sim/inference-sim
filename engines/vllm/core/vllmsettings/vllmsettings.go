@@ -28,6 +28,12 @@ type Settings struct {
 	MoEBackend      string
 	// VLLMBuild is the named vLLM build the pool runs (engineconfig.LookupBuild); empty is the pin.
 	VLLMBuild string
+	// DraftKVPool is draft_kv_pool (vllm/config/cache.py:418@6cec31a2), build pr-72024 only: the
+	// drafter's sliding-window KV in its own block pool.
+	DraftKVPool bool
+	// DraftKVPoolCacheFraction is draft_kv_pool_cache_fraction (cache.py:427@6cec31a2); nil is
+	// vLLM's default, engineconfig.DefaultDraftKVPoolCacheFraction.
+	DraftKVPoolCacheFraction *float64
 	// CPUOffloadGB is cpu_offload_gb: the GiB of weights each GPU keeps in host memory; zero is none.
 	CPUOffloadGB float64
 
@@ -178,6 +184,10 @@ func (s Settings) Clone() Settings {
 		v := *s.MaxCUDAGraphCaptureSize
 		s.MaxCUDAGraphCaptureSize = &v
 	}
+	if s.DraftKVPoolCacheFraction != nil {
+		v := *s.DraftKVPoolCacheFraction
+		s.DraftKVPoolCacheFraction = &v
+	}
 	s.CUDAGraphCaptureSizes = slices.Clone(s.CUDAGraphCaptureSizes)
 	s.KVCacheDTypeSkipLayers = slices.Clone(s.KVCacheDTypeSkipLayers)
 	if s.DBO != nil {
@@ -218,6 +228,8 @@ func Of(e engineconfig.Engine) Settings {
 		MambaCacheMode:           e.MambaCacheMode,
 		MoEBackend:               e.MoEBackend,
 		VLLMBuild:                e.VLLMBuild,
+		DraftKVPool:              e.DraftKVPool,
+		DraftKVPoolCacheFraction: e.DraftKVPoolCacheFraction,
 		BlockSize:                e.BlockSize,
 		MaxNumSeqs:               e.MaxNumSeqs,
 		MaxNumBatchedTokens:      e.MaxNumBatchedTokens,

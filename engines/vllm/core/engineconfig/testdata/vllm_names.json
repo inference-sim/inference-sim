@@ -63,6 +63,8 @@
   "disable_custom_all_reduce": true,
   "disable_hybrid_kv_cache_manager": true,
   "dp_sync_interval": true,
+  "draft_kv_pool": false,
+  "draft_kv_pool_cache_fraction": false,
   "enable_auto_tool_choice": false,
   "enable_batch_sharded_sampling": true,
   "enable_chunked_prefill": true,

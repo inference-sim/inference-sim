@@ -241,6 +241,8 @@ def layer_groups(cfg: dict, vllm_config) -> list:
 
 # What layer_groups sized for a scenario stating kv_available_bytes, for run_one's trace.
 pool_sizes: list = []
+# The private device pools a scenario stating cache_config.draft_kv_pool got, by pool_id.
+private_pools: dict = {}
 # What a scenario stating "expect_groups_error" got from layer_groups: {"error", "groups"}.
 groups_outcome: dict = {}
 
@@ -332,6 +334,15 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         sc = json.load(f)
     cfg = sc["config"]
     block_size = cfg["block_size"]
+    if sc.get("require_overlay") == "72024":
+        # A case of build pr-72024 (oracle/scenarios/overlay-72024): it runs only where the PR's
+        # files are overlaid onto the pin's wheel, which adds CacheConfig.draft_kv_pool.
+        from vllm.config import CacheConfig  # noqa: E402
+        if "draft_kv_pool" not in getattr(CacheConfig, "__dataclass_fields__", {}):
+            sys.exit(f"{sc['name']} needs vLLM with `vllm-project/vllm#72024` overlaid (require_overlay 72024); "
+                     "this vLLM has no CacheConfig.draft_kv_pool")
+    elif sc.get("require_overlay"):
+        sys.exit(f"{sc['name']}: unknown require_overlay {sc['require_overlay']!r}")
 
     scheduler = build_scheduler(helpers, create_scheduler, model, cfg)
     if cfg.get("expect_groups_error"):
@@ -509,6 +520,9 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     if pool_sizes:
         out["kv_pool"] = pool_sizes[-1]
         pool_sizes.clear()
+    if private_pools:
+        out["kv_private_pools"] = dict(private_pools)
+        private_pools.clear()
     return out
 
 
@@ -637,6 +651,12 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
                 sys.exit("a scenario's mamba runs state one mamba_cache_mode and one block_size")
             kw["mamba_block_size"] = sizes.pop()
             kw.update(cfg.get("cache_config", {}))
+        else:
+            # --draft-kv-pool and its cache fraction (vllm/config/cache.py:418-427@6cec31a2), CacheConfig
+            # fields only build pr-72024 (`vllm-project/vllm#72024` at 6cec31a2) has: a scenario that
+            # states them names "require_overlay": "72024" and runs on that overlay only.
+            kw.update({k: v for k, v in cfg.get("cache_config", {}).items()
+                       if k in ("draft_kv_pool", "draft_kv_pool_cache_fraction")})
         return real_cache_config(**kw)
 
     def vllm_config(**kw):
@@ -691,8 +711,27 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
                 # where the dataclass's own default (None) keeps every one.
                 kw["prefix_cache_retention_interval"] = \
                     built["config"].cache_config.prefix_cache_retention_interval
+            got = layer_groups(cfg, built["config"])
+            if any(getattr(g, "pool_id", 0) for g in got):
+                # --draft-kv-pool put the drafter's sliding-window layers in a private device pool
+                # (get_global_kv_cache_groups, vllm/v1/core/kv_cache_planning.py:1853-1867@6cec31a2). The
+                # engine core sizes it with vLLM's own _private_pool_num_blocks (:647-694,
+                # _get_multi_pool_kv_cache_config :716-786@6cec31a2) and the coordinator builds one
+                # block pool per entry (vllm/v1/core/kv_cache_coordinator.py:136-151@6cec31a2); the
+                # scenario's num_blocks stays the shared pool's. The sizes are recorded in the trace.
+                from vllm.v1.core.kv_cache_planning import (  # noqa: E402
+                    _private_pool_groups,
+                    _private_pool_num_blocks,
+                )
+                kw["private_pool_num_blocks"] = {
+                    pid: _private_pool_num_blocks(built["config"], pool)
+                    for pid, pool in _private_pool_groups(got).items()}
+                private_pools.clear()
+                private_pools.update({str(pid): {"num_blocks": n, "max_concurrent_batches":
+                                                 built["config"].max_concurrent_batches}
+                                      for pid, n in kw["private_pool_num_blocks"].items()})
             return real_kv_cache_config(num_blocks=num_blocks, kv_cache_tensors=kv_cache_tensors,
-                                        kv_cache_groups=layer_groups(cfg, built["config"]), **kw)
+                                        kv_cache_groups=got, **kw)
         if not groups:
             return real_kv_cache_config(num_blocks=num_blocks, kv_cache_tensors=kv_cache_tensors,
                                         kv_cache_groups=kv_cache_groups, **kw)
