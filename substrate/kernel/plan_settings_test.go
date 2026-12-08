@@ -96,7 +96,7 @@ func planCase(t *testing.T, d *load.Data, modelName, chip string, nodes int, par
 	if f != nil {
 		f(&low)
 	}
-	r := Repos{Scenarios: dir, Data: d, Release: "0.33.0", Rules: func(string) enginefacts.EngineRules { return planRules{} },
+	r := Repos{Scenarios: dir, Data: d, Release: testRelease, Rules: func(string) enginefacts.EngineRules { return planRules{} },
 		DraftModel: noDrafter,
 		Lower: func(in Inputs) (*plan.Lowered, error) {
 			in.Lowered = &low
