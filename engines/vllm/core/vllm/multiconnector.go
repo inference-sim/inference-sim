@@ -82,7 +82,7 @@ type childConfig struct {
 }
 
 // childExtra holds the OffloadingConnector's kv_connector_extra_config keys the engine models, under
-// vLLM's names (offloading/config.py:107-143, cpu/spec.py:173-241@3b3ffc97, kv_offload/base.py:877-883@3b3ffc97).
+// vLLM's names (offloading/config.py:107-144@3b3ffc97, cpu/spec.py:173-241@3b3ffc97, kv_offload/base.py:877-883@3b3ffc97).
 type childExtra struct {
 	SpecName      string `yaml:"spec_name,omitempty"`
 	CPUBytesToUse int64  `yaml:"cpu_bytes_to_use,omitempty"`
@@ -94,7 +94,7 @@ type childExtra struct {
 	// The keys that choose the code the offloading connector runs, read so that what vLLM would load
 	// from outside the release is refused (refuseNotVisible) and a secondary tier is refused by its
 	// type (buildOffload): spec_module_path (vllm/v1/kv_offload/factory.py:30-51@3b3ffc97),
-	// cache_policy_module_path (cpu/spec.py:135-137), secondary_tiers and backpressure
+	// cache_policy_module_path (cpu/spec.py:239-241@3b3ffc97), secondary_tiers and backpressure
 	// (tiering/spec.py:367-413@3b3ffc97).
 	SpecModulePath        string           `yaml:"spec_module_path,omitempty"`
 	CachePolicyModulePath string           `yaml:"cache_policy_module_path,omitempty"`
@@ -272,7 +272,7 @@ func (e *Engine) buildConnectors(s *sched.Scheduler, st settings) error {
 		return fmt.Errorf("vllm: kv_transfer.kv_role %q: want kv_producer, kv_consumer or kv_both", st.connector.Role)
 	}
 	if e.pd, err = buildConnector(s, &nc, st.pp, st.sched.Spec, facts, e.at, func(c sched.Connector, cf sched.ConnectorConfig) error {
-		// The MultiConnector's own roles and load-failure policy are kv_transfer's (scheduler.py:176-194).
+		// The MultiConnector's own roles and load-failure policy are kv_transfer's (sched/scheduler.py:193-216@3b3ffc97).
 		nixlConn, conf = c, cf
 		conf.Consumer, conf.Producer = st.connector.Role.consumer(), st.connector.Role.producer()
 		return nil

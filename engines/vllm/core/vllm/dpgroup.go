@@ -171,7 +171,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 
 // publish is the coordinator's stats update at now: the balancer's counts become the ranks'
 // [waiting, running, kv_cache_usage] at the first routing of each publication interval
-// (coordinator.py:157-165, 270-272; core_client.py:1675-1688@3b3ffc97).
+// (coordinator.py:165, 269-272@3b3ffc97; core_client.py:1675-1688@3b3ffc97).
 func (g *DPGroup) publish(now engine.Time) {
 	epoch := int64(now) / g.statsIntervalUs
 	if epoch == g.epoch {
@@ -284,7 +284,7 @@ func (g *DPGroup) Schedule(now engine.Time) (engine.Batch, error) {
 	// skip_drafts across the group: the drafters propose nothing only when every rank allows it
 	// (dp_utils.py:76-107@3b3ffc97). A rank that runs a dummy batch passes an empty scheduler
 	// output, whose skip_drafts is false (SchedulerOutput.make_empty,
-	// vllm/v1/worker/gpu/model_runner.py:897-929), so it keeps the group drafting.
+	// vllm/v1/worker/gpu/model_runner.py:964-998@3b3ffc97), so it keeps the group drafting.
 	skipDrafts := true
 	for i, st := range steps {
 		e := g.ranks[i].e
@@ -366,7 +366,7 @@ func (g *DPGroup) dummyTime() engine.Duration {
 }
 
 // stepping reports whether a lockstep iteration would do anything: a rank has requests or
-// unfinished work, or a wave is still running (run_busy_loop's idle check, core.py:2353-2356).
+// unfinished work, or a wave is still running (run_busy_loop's idle check, v1/engine/core.py:2917-2921@3b3ffc97).
 func (g *DPGroup) stepping() bool {
 	for i, r := range g.ranks {
 		if r.e.core.HasWork() || r.e.s.HasUnfinished() || g.dp.Waves[i].Running {

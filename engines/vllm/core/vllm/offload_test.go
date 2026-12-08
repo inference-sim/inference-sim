@@ -252,7 +252,7 @@ func TestOffloadFailedTransferIsRefused(t *testing.T) {
 }
 
 // The CPU tier holds a copy of each block per worker unless the layout is replicated
-// (cpu/spec.py:106-121): 3276800 bytes of 4096-byte blocks are 200 chunks for four workers, 800
+// (cpu/spec.py:183-211@3b3ffc97): 3276800 bytes of 4096-byte blocks are 200 chunks for four workers, 800
 // for one copy.
 func TestOffloadSizesTheCPUTierPerWorkerCopy(t *testing.T) {
 	for _, c := range []struct {
@@ -361,7 +361,7 @@ func (g *groupPricer) GroupTransferTime(t engine.Transfer, groupBlocks []int) en
 // A pricer that prices by KV cache group is handed each offload job's GPU blocks by group
 // (GPULoadStoreSpec.group_sizes, vllm/v1/kv_offload/base.py:615-646@3b3ffc97), which sum to the
 // transfer's blocks: vLLM's worker copies each group's blocks over that group's layers only
-// (gpu_worker.py:395-416), so a hybrid model's job is priced by them rather than by its blocks.
+// (kv_offload/cpu/worker.py:358-379@3b3ffc97), so a hybrid model's job is priced by them rather than by its blocks.
 func TestAnOffloadTransferIsPricedByItsGroups(t *testing.T) {
 	g := &groupPricer{FixedPricer: 100, got: map[engine.TransferID][]int{}}
 	s := spec(t, cpuTier+"num_gpu_blocks: 24\nmax_model_len: 160\nkv_layers:\n"+

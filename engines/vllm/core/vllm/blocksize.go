@@ -174,7 +174,7 @@ type BlockSizeInput struct {
 	// SpeculationAddsAttentionLayers.
 	Speculative bool
 	// ContextParallel is whether the pool shards a sequence (dcp or pcp above 1), which the
-	// selector's validity filter reads (v1/attention/selector.py:149-155, use_pcp and use_dcp).
+	// selector's validity filter reads (v1/attention/selector.py:175-177@3b3ffc97, use_pcp and use_dcp).
 	ContextParallel bool
 	// TP is the pool's tensor-parallel width; zero reads as one.
 	TP int
@@ -220,14 +220,14 @@ type BlockSize struct {
 }
 
 // selectorEnv reports an environment variable the attention selector or a backend's validity
-// check reads: VLLM_BATCH_INVARIANT (selector.py:140), VLLM_MLA_DISABLE (envs.py:1499),
+// check reads: VLLM_BATCH_INVARIANT (v1/attention/selector.py:173@3b3ffc97), VLLM_MLA_DISABLE (envs.py:1499),
 // VLLM_KV_CACHE_LAYOUT (envs.py:1888), and the FlashAttention, FlashInfer, MLA and TRTLLM
 // switches. The oracle ran with none set.
 //
 // The list is by name pattern and is not exhaustive. Four variables it does not match are read
-// near attention, and none decides a block size: VLLM_USE_NCCL_SYMM_MEM (picks the all-reduce
-// method, mla/indexer.py:259), VLLM_SPARSE_INDEXER_MAX_LOGITS_MB (a logits budget,
-// mla/indexer.py:1505), VLLM_TRITON_USE_TD (tensor-descriptor loads inside the Triton kernel,
+// near attention, and none decides a block size: VLLM_USE_NCCL_SYMM_MEM (gates splitting
+// prefill rows over TP, ampere/row_shard.py:104@3b3ffc97), VLLM_SPARSE_INDEXER_MAX_LOGITS_MB (a logits budget,
+// mla/indexer.py:1653@3b3ffc97), VLLM_TRITON_USE_TD (tensor-descriptor loads inside the Triton kernel,
 // triton_attn.py:590@3b3ffc97) and VLLM_USE_OINK_OPS (the rms_norm op, platforms/cuda.py:724). None of them
 // enters a backend's validity check or its supported sizes.
 func selectorEnv(name string) bool {

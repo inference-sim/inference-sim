@@ -9,7 +9,7 @@ import (
 )
 
 // packedPDReferenceTP is _PD_REFERENCE_TP: block sizes stay divisible across tensor-parallel sizes up
-// to it, so a prefill and a decode pool of different widths can pair blocks (dsa_cache.py:171-173@3b3ffc97).
+// to it, so a prefill and a decode pool of different widths can pair blocks (dsa_cache.py:170@3b3ffc97).
 const packedPDReferenceTP = 16
 
 // mxfp4BlockSize is MXFP4_BLOCK_SIZE, the values one UE8M0 scale covers

@@ -62,7 +62,7 @@ import (
 const p2pIssue = issueSim + "2439"
 
 // p2pKeys are the p2p tier's keys in secondary_tiers (P2PSecondaryTierManager.__init__,
-// tiering/p2p/manager.py:249-261@3b3ffc97). type is the factory's (tiering/factory.py:59-63).
+// tiering/p2p/manager.py:249-261@3b3ffc97). type is the factory's (tiering/factory.py:68-71@3b3ffc97).
 // backpressure is refused by name, not read. locality is not a p2p key. access_mode is read by
 // checkTierAccessMode.
 var p2pKeys = map[string]bool{"type": true, "host": true, "port": true, "backends": true, "num_threads": true,

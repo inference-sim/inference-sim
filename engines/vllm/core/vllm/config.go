@@ -254,7 +254,7 @@ type settings struct {
 	// coordinator's publish interval and the prefill throttle interval.
 	dp dpSettings
 	// hashSeed is PYTHONHASHSEED when the deployment sets it (nil: unset), which roots every
-	// request's block-hash chain (resolve_none_hash_seed, vllm/v1/core/kv_cache_utils.py:99-114@3b3ffc97
+	// request's block-hash chain (resolve_none_hash_seed, vllm/v1/core/kv_cache_utils.py:115-130
 	// @3b3ffc97). It changes the hashes a KV-event stream publishes, never which blocks hit.
 	hashSeed *string
 	// maxCPULoRAs is the capacity of the worker's adapter cache (max_cpu_loras, resolved); 0 when LoRA is off.

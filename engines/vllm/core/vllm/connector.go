@@ -269,7 +269,7 @@ func (p *pd) newID() engine.TransferID {
 //
 // Beside an offload (MultiConnector), the child that loads a request is the first that reported
 // tokens. When that is the offload, the request waits for the offload's load, and NIXL, given no
-// external tokens, only tells the prefiller to release its blocks (pull_scheduler.py:157-168,
+// external tokens, only tells the prefiller to release its blocks (pull_scheduler.py:147-158@3b3ffc97,
 // base_worker's notification for a pull of nothing): a pull of no tokens, reported so the
 // simulator can end the prefiller's handoff, which lands no KV and reports no finished_recving.
 func (p *pd) started(s *sched.Scheduler) []engine.Transfer {

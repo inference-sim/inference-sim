@@ -518,7 +518,7 @@ func (e *Engine) schedule(now engine.Time) (engine.Batch, error) {
 	if e.core.QueueSize > 1 {
 		// Each call is one loop step, so a step with nothing to schedule still takes the oldest
 		// queued batch: an empty schedule's output is applied, or the loop blocks on a batch in
-		// flight (core.py:760-766).
+		// flight (v1/engine/core.py:835-858@3b3ffc97).
 		return e.scheduleQueued(now)
 	}
 	if !e.s.HasRequests() {
@@ -787,7 +787,7 @@ type TransferPricer interface {
 // GroupTransferPricer is a TransferPricer that prices an offload job by its GPU blocks in each
 // KV cache group, groupBlocks in scheduler group order (GPULoadStoreSpec.group_sizes,
 // vllm/v1/kv_offload/base.py:615-646@3b3ffc97): vLLM's CPU offload worker copies each group's
-// blocks over that group's layers only (gpu_worker.py:395-416), so a hybrid model's job moves
+// blocks over that group's layers only (kv_offload/cpu/worker.py:358-379@3b3ffc97), so a hybrid model's job moves
 // fewer bytes than its blocks times the pool's stride.
 type GroupTransferPricer interface {
 	GroupTransferTime(t engine.Transfer, groupBlocks []int) engine.Duration
@@ -879,7 +879,7 @@ func (e *Engine) complete(id engine.BatchID, outcome engine.Outcome, end engine.
 	res, fins := e.apply(pb.b, outcome, end, func() []sched.Finished {
 		if e.core.QueueSize > 1 {
 			// The step that blocked on this batch, or a later one, takes it off the queue
-			// (core.py:760-783): it is the oldest queued batch once the empty schedules queued
+			// (v1/engine/core.py:855-873@3b3ffc97): it is the oldest queued batch once the empty schedules queued
 			// ahead of it are applied.
 			e.drainEmpty(end)
 			res := e.core.StepEnd(core.StepResult{})

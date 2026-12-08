@@ -27,14 +27,14 @@ import (
 // workers report completed jobs in the next step's kv_connector_worker_meta and a completed
 // load's request in finished_recving (offloading/worker.py:311-355@3b3ffc97). Nothing waits on
 // a store: vLLM's worker submits it at the start of the next step and runs it beside the
-// forward passes (prepare_store_kv, worker.py:240-249), so a store in flight holds no step open.
+// forward passes (prepare_store_kv, offloading/worker.py:297-309@3b3ffc97), so a store in flight holds no step open.
 // The engine only steps again for it, as vLLM's loop does (has_pending_push_work keeps
-// has_requests true, vllm/v1/core/sched/scheduler.py:2823-2838), when its completion is due.
+// has_requests true, vllm/v1/core/sched/scheduler.py:3660-3676@3b3ffc97), when its completion is due.
 //
 // Two of the worker's protocol points are the simulator's to time: jobs_to_flush, the in-flight
 // jobs a step's metadata tells the worker to finish before the step runs (a preempted
 // request's, or one reading a block the step reallocated; handle_preemptions,
-// offloading/worker.py:219-245@3b3ffc97), are reported done with that step's output, whatever the simulator's
+// offloading/worker.py:240-266@3b3ffc97), are reported done with that step's output, whatever the simulator's
 // price, since vLLM's worker waits for them there; and every worker of the engine's world size
 // reports a job in the same step (the one-transfer-per-job price is the slowest worker's).
 //
@@ -46,7 +46,7 @@ import (
 
 // offloadConfig is the engine block's kv_offload: the offload connector and its CPU tier, as
 // kv_connector_extra_config states them for the OffloadingConnector
-// (vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:107-143,
+// (vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:107-144@3b3ffc97,
 // vllm/v1/kv_offload/cpu/spec.py:173-241@3b3ffc97).
 type offloadConfig struct {
 	// Connector is kv_connector: OffloadingConnector.
@@ -54,36 +54,37 @@ type offloadConfig struct {
 	// Spec is spec_name: CPUOffloadingSpec (vLLM's default) or TieringOffloadingSpec with no
 	// secondary tiers.
 	Spec string `yaml:"spec,omitempty"`
-	// CPUBytes is cpu_bytes_to_use, required (cpu/spec.py:97-101).
+	// CPUBytes is cpu_bytes_to_use, required (cpu/spec.py:173-177@3b3ffc97).
 	CPUBytes int64 `yaml:"cpu_bytes"`
 	// BlockSize is block_size, the CPU chunk's tokens, a multiple of the GPU block size; 0 is one
-	// GPU block a chunk (config.py:98-134).
+	// GPU block a chunk (offloading/config.py:107-144@3b3ffc97).
 	BlockSize int `yaml:"block_size,omitempty"`
 	// BlocksPerChunk is blocks_per_chunk, the chunk size in GPU blocks; vLLM refuses it beside
 	// block_size and refuses a value of 0 or less (offloading/config.py:107-121@3b3ffc97). Nil is
 	// unstated, which is one block a chunk unless block_size says otherwise.
 	BlocksPerChunk *int `yaml:"blocks_per_chunk,omitempty"`
-	// EvictionPolicy is eviction_policy, lru unstated (cpu/spec.py:192@3b3ffc97).
+	// EvictionPolicy is eviction_policy, lru unstated (cpu/spec.py:238@3b3ffc97).
 	EvictionPolicy string `yaml:"eviction_policy,omitempty"`
 	// OffloadPromptOnly is offload_prompt_only, true unstated (vllm/v1/kv_offload/base.py:877-883@3b3ffc97).
 	OffloadPromptOnly *bool `yaml:"offload_prompt_only,omitempty"`
 	// BytesPerBlock is one worker's KV bytes for one GPU block over the offloaded groups
-	// (worker_kv_bytes_per_block, config.py:136-151): the caller's memory model states it, as it
+	// (worker_kv_bytes_per_block, offloading/config.py:160-186@3b3ffc97): the caller's memory model states it, as it
 	// states num_gpu_blocks. With PageSize, the host's mmap.PAGESIZE (4096 unstated), and Copies
-	// it sizes the CPU tier in chunks (cpu/spec.py:103-121).
+	// it sizes the CPU tier in chunks (cpu/spec.py:179-226@3b3ffc97).
 	BytesPerBlock int64 `yaml:"bytes_per_block"`
 	PageSize      int64 `yaml:"page_size,omitempty"`
 	// MLA is model_config.use_mla: the model's attention is compressed (MLA), which the connector's
 	// layout gates read (offloadLayout).
 	MLA bool `yaml:"mla,omitempty"`
-	// Workers is the engine's world size, the connector's num_workers (offloading/scheduler.py:335):
+	// Workers is the engine's world size, the connector's num_workers (offloading/state.py:234@3b3ffc97;
+	// pending_count, offloading/scheduler.py:1432, 1549@3b3ffc97):
 	// every job is pending on each worker. 1 unstated.
 	Workers int `yaml:"workers,omitempty"`
 	// Copies is how many copies of a block the CPU tier holds: the world size, or, under the
 	// replicated latent layout, one a host, world_size // local_world_size (num_copies and
 	// region_copies, cpu/spec.py:184-190,272-273@3b3ffc97; offloading/config.py:187-198@3b3ffc97).
 	// Workers unstated. The oracle runs num_copies = world size only (its CPU platform has no
-	// shared region, cpu/spec.py:161-166); 1 changes only the chunk count.
+	// shared region, cpu/spec.py:183, 272-273@3b3ffc97); 1 changes only the chunk count.
 	Copies int `yaml:"copies,omitempty"`
 	// SharedRegion is the device runtime's capabilities.shared_region: the worker CPU buffer is the
 	// shared mmap region (CUDA and XPU; vllm/v1/kv_offload/cpu/platforms/cuda.py:171@3b3ffc97), so
@@ -94,7 +95,7 @@ type offloadConfig struct {
 	SharedRegion *bool `yaml:"shared_region,omitempty"`
 	// ModulePath is kv_connector_module_path; SpecModulePath, CachePolicyModulePath, SecondaryTiers and
 	// Backpressure are kv_connector_extra_config's spec_module_path (vllm/v1/kv_offload/factory.py:30-51@3b3ffc97),
-	// cache_policy_module_path (cpu/spec.py:135-137), secondary_tiers and backpressure
+	// cache_policy_module_path (cpu/spec.py:239-241@3b3ffc97), secondary_tiers and backpressure
 	// (tiering/spec.py:367-413@3b3ffc97). They choose the code vLLM runs: what it would load from
 	// outside the release is refused (refuseNotVisible), and a secondary tier is refused by its type.
 	ModulePath            *string          `yaml:"kv_connector_module_path,omitempty"`
