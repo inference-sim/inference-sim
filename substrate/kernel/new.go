@@ -584,6 +584,20 @@ func (k *Kernel) resolveContextParallel(in Inputs) error {
 	// served by a backend that declares no implementation class refuses PCP too, and
 	// DeepSeek-V4's sparse-MLA backends are such (vllm/models/deepseek_v4/sparse_mla.py).
 	// The graph cannot name the backend, so that refusal is the engine's to make.
+	//
+	// GLM-5.3-FLASH REFUSES PCP WITH DCP WHEN ITS LATENT LAYER IS BUILT, before the per-layer
+	// backend check above runs (check_attention_cp_compatibility, called once the model is
+	// loaded, vllm/v1/worker/gpu/model_runner.py:837@3b3ffc97). Its Glm5NextMLAAttention holds a
+	// plain MLAAttention through MultiHeadLatentAttentionWrapper
+	// (vllm/models/glm5next/common/attention.py:599; vllm/model_executor/layers/mla.py:123@3b3ffc97),
+	// which does not opt in to the pair (supports_pcp_dcp = False,
+	// vllm/model_executor/layers/attention/mla_attention.py:463, raised at :769-772@3b3ffc97). So
+	// the refusal is vLLM's own message, not the recurrent-layer one below.
+	if pl.PCP > 1 && pl.DCP > 1 && k.graph.Global.Architecture == enginefacts.ArchGlm5Next {
+		return fmt.Errorf("MLAAttention does not support PCP+DCP. (pcp %d, dcp %d: %s builds "+
+			"its latent attention as a plain MLAAttention, which the engine refuses at startup)",
+			pl.PCP, pl.DCP, enginefacts.ArchGlm5Next)
+	}
 	if pl.PCP > 1 {
 		for _, l := range k.plan.Layers {
 			var kind string
@@ -603,11 +617,12 @@ func (k *Kernel) resolveContextParallel(in Inputs) error {
 	}
 
 	// PCP WITH DCP RUNS ONLY ON DSA SPARSE-MLA LAYERS. An MLA attention layer refuses the
-	// combination unless its class opts in -- "Under PCP+DCP only the decode rows carry an
-	// LSE; the base forward merges a full-batch LSE, so subclasses opt in"
+	// combination unless its class opts in -- "PCP+DCP is validated per model; subclasses
+	// opt in"
 	// (MLAAttention.supports_pcp_dcp = False, vllm/model_executor/layers/attention/
-	// mla_attention.py:440-442, raised at :684-687) -- and the one class that opts in is
-	// DeepseekV32Attention (vllm/models/deepseek_v32/attention.py:121-124), the DSA layer
+	// mla_attention.py:463, raised at :769-772@3b3ffc97) -- and the class that opts in for the
+	// DSA layer is DeepseekV32Attention (vllm/models/deepseek_v32/attention.py:128@3b3ffc97;
+	// Mistral's attention opts in too, vllm/models/mistral/nvidia/attention.py:39), the DSA layer
 	// the catalog states as sparse_mla. A plain mla layer therefore does not start.
 	//
 	// The converse is not certain: a sparse_mla layer served by another class may refuse

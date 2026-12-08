@@ -115,8 +115,8 @@ func TestNewRefusesTheContextParallelLayoutsTheEngineRefuses(t *testing.T) {
 		{"dcp is neither", dcpSparseFixture, 8, 2, 4, 2, false},
 		{"pcp fits the GPUs", dcpSparseFixture, 4, 2, 1, 1, true},
 		{"pcp needs more GPUs than the pool has", dcpSparseFixture, 8, 2, 1, 1, false},
-		// MLAAttention.supports_pcp_dcp is False (mla_attention.py:440-442, raised at
-		// :684-687); only DeepseekV32Attention opts in.
+		// MLAAttention.supports_pcp_dcp is False (mla_attention.py:463, raised at
+		// :769-772@3b3ffc97); DeepseekV32Attention opts in.
 		{"plain mla runs pcp alone", dcpMLAFixture, 4, 2, 1, 1, true},
 		{"plain mla refuses pcp with dcp", dcpMLAFixture, 4, 2, 8, 1, false},
 	} {
