@@ -22,9 +22,9 @@
   }
  },
  "provenance": {
-  "blis_vllm_commit": "5f47de575be60c487400ab461a4e44b57dd2ffe1",
+  "blis_vllm_commit": "25c73e342bdda6da9cd21572779e57d26ce552db",
   "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
-  "mock_version": "gpu-mock/15+e58bd69faafe",
+  "mock_version": "gpu-mock/16+8ff2d943439c",
   "mocks": [
    "vllm.v1.outputs.ModelRunnerOutput",
    "tests.v1.core.utils.create_scheduler",
@@ -62,7 +62,7 @@
   "model": "facebook/opt-125m",
   "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
   "oracle_inputs": {
-   "oracle/mocks.json": "6cfbdd50a5b51e07e514075ee12a897572475c2769ebdaac6ed3c8a99d076e7e",
+   "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
    "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
    "oracle/run_scheduler.py": "ce77953374bdc08c7d04764cc3dec883dc71c09e8b1a99668714f011d0ec8aa0",
    "oracle/scenarios/evict-order.json": "7c7280b1f21437cab6fe47e4a76bfd8f6d67c520031d21665f2f420c1823e83f"
