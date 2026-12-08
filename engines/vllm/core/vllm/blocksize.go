@@ -51,7 +51,9 @@ var blockSizeTable []byte
 // the committed server logs of recorded runs come from. The two commits differ in
 // CacheConfig.DEFAULT_BLOCK_SIZE, 16 there and 64 at the pin (vllm/config/cache.py:185, commit
 // 732e49d44), which update_block_size_for_backend starts the selection from; the selection code is
-// the same. It is read only by ResolveBlockSizeAsRecorded, to test the oracle against those logs.
+// the same. It is read only by ResolveBlockSizeAsRecorded: a comparison value for restating measured
+// runs of the releases whose default was 16 (#2678). The modelled engine sizes its blocks from the
+// pin's table (blockSizeTable).
 // Regenerate it with the command in oracle/README.md; CI does not, since that needs a second checkout.
 //
 //go:embed blocksize_table_recorded.json
@@ -279,9 +281,11 @@ func resolveAtCommit(t blockSizeFile, commit string, in BlockSizeInput) (BlockSi
 }
 
 // ResolveBlockSizeAsRecorded is the table recorded at v0.33.0 (recordedRunsCommit) looked up,
-// whatever commit the build models. A run never calls it: it is for tests that compare the oracle
-// with figures recorded from the engines it was recorded against, whose default block size was 16
-// where the pin's is 64.
+// whatever commit the build models: the block size a measured run of a release whose default was 16
+// ran with, where the pin's is 64 (#2678). The engine never sizes its blocks from it. The kernel
+// model resolves it beside the pin's answer for an unstated block_size
+// (kernelmodel/engine_settings.go:159), and the scoring harness restates a measured run's scenario
+// with it (build/runsettings.go:84, StatedBlockSize); tests compare the oracle with the logged runs.
 func ResolveBlockSizeAsRecorded(in BlockSizeInput) (BlockSize, error) {
 	return resolveBlockSizeFrom(recordedBlockSizes(), in)
 }
