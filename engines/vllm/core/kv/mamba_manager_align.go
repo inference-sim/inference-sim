@@ -367,7 +367,7 @@ func (a *mambaAlign) allocateExternalComputedBlocks(id string, numLocal, numExte
 // is None.
 func isPrefillChunk(queryStart, queryEnd, prefillEnd, numPrompt int) bool {
 	return queryEnd > queryStart+1 && (prefillEnd <= 0 || queryStart < prefillEnd) &&
-		!(numPrompt >= 0 && queryStart+1 == numPrompt && numPrompt == prefillEnd)
+		(numPrompt < 0 || queryStart+1 != numPrompt || numPrompt != prefillEnd)
 }
 
 // selectPrefillCheckpoint is _select_prefill_checkpoint (:2212-2250@3b3ffc97): the position whose
@@ -600,7 +600,7 @@ func (a *mambaAlign) removeSkippedBlocks(id string, processedComputed, numPrompt
 	}
 	idx, ok := a.lastStateBlockIdx[id]
 	resume, hasResume := a.decodeResume[id]
-	if ok && !(hasResume && idx == resume) && idx < cdiv(processedComputed, a.blockSize)-1 {
+	if ok && (!hasResume || idx != resume) && idx < cdiv(processedComputed, a.blockSize)-1 {
 		blocks := a.g.reqBlocks[id]
 		if blocks[idx] != a.pool.null {
 			a.pool.Free([]*Block{blocks[idx]})

@@ -569,7 +569,7 @@ func deepseekKVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 	// the V1-runner switch-off went with the V1 runner, aac1b2a4f3, and PCP gained bounded replay,
 	// c7476c7a6f, fc47cc8fff). V4 states no bounded replay.
 	prefixCaching := e.EnablePrefixCaching == nil || *e.EnablePrefixCaching
-	replay := v41 && !(max(pool.Parallel.PCP, 1) > 1 && !prefixCaching)
+	replay := v41 && (max(pool.Parallel.PCP, 1) <= 1 || prefixCaching)
 	if e.SWABoundedReplay != nil && !*e.SWABoundedReplay {
 		replay = false
 	}

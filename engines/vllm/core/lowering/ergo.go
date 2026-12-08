@@ -125,7 +125,7 @@ func ergoMoE(g *model.Graph, c *lowerContext, eng vllmsettings.Settings) (r plan
 	}
 	pl := c.pool.Parallel
 	if !pl.EnableExpertParallel && (pl.DP > 1 || c.lay.SequenceParallelMoE) && pl.TP*pl.DP > 1 {
-		return "", "", true, fmt.Errorf("Ergo's TP-sharded experts need DP=1 without sequence parallelism; " +
+		return "", "", true, fmt.Errorf("Ergo's TP-sharded experts need DP=1 without sequence parallelism; " + //nolint:staticcheck // vLLM's message, verbatim
 			"enable expert parallelism instead. (vllm/models/ergo/nvidia/moe.py:172-177@3b3ffc97)")
 	}
 	if c.family != 10 {

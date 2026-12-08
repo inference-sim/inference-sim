@@ -49,22 +49,6 @@ func TestPrefillScheduleIntervalIsTheEngineCoresCadence(t *testing.T) {
 	}
 }
 
-// decodeBlock decodes the engine block fragment a test states, over the base fragment build uses.
-func decodeBlock(t *testing.T, block string) Config {
-	t.Helper()
-	src := "block_size: 16\nmax_num_seqs: 4\nmax_num_batched_tokens: 64\nmax_model_len: 512\n" +
-		"num_gpu_blocks: 64\npipeline_parallel_size: 1\n" + block
-	var n yaml.Node
-	if err := yaml.Unmarshal([]byte(src), &n); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := decodeConfig(*n.Content[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cfg
-}
-
 // vLLM 3b3ffc97 runs ngram with async scheduling: the V1 runner, the only one that checked a
 // drafter against it, is removed (aac1b2a4f3), and an unstated async_scheduling resolves on
 // (vllm/config/vllm.py:1852-1891@3b3ffc97). So the combination builds stated on, stated off or

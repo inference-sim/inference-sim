@@ -71,7 +71,7 @@ func TestSkipSlidingWindowKVIsVLLMsMixedPage(t *testing.T) {
 		if gr.Kind == kv.SlidingWindow {
 			want = 32
 		}
-		if bs := gr.BlockSize; bs != want && !(want == 0 && bs == 64) {
+		if bs := gr.BlockSize; bs != want && (want != 0 || bs != 64) {
 			t.Errorf("group %+v: block %d, want %d", gr, bs, want)
 		}
 	}
