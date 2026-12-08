@@ -1390,7 +1390,7 @@
       },
       "estimation": {
         "rule": "leave_unset",
-        "preserves": "nothing: no source searched reads NCCL_WATCHDOG_TIMEOUT, so a stated value and an unset one run alike. The variable is not one of NCCL's (no occurrence in NVIDIA/nccl v2.32.6-1 ad2d192c), PyTorch's ProcessGroupNCCL (v2.11.0 names TORCH_NCCL_* variables, not this) or vLLM's (v0.33.0 4ba787ec names it nowhere)",
+        "preserves": "nothing: no source searched reads NCCL_WATCHDOG_TIMEOUT, so a stated value and an unset one run alike. The variable is not one of NCCL's (no occurrence in NVIDIA/nccl v2.32.6-1 ad2d192c), PyTorch's ProcessGroupNCCL (v2.11.0 names TORCH_NCCL_* variables, not this) or vLLM's (the pin 3b3ffc97 names it nowhere)",
         "valid_when": [
           {
             "value_in": [
@@ -4469,7 +4469,7 @@
         "setting": {
           "moe_backend": "marlin"
         },
-        "reason": "env_var_not_in_release: VLLM_MXFP4_USE_MARLIN was read by vLLM v0.22.0 (and earlier) and removed in v0.24.0 (03878d1c2, vllm-project/vllm#44992; deprecated since v0.22.0 by 9b54e50e2, vllm-project/vllm#43148); the v0.33.0 flag that makes the same MoE selection is --moe-backend marlin (and --linear-backend marlin for an MXFP4 linear layer)",
+        "reason": "env_var_not_in_release: VLLM_MXFP4_USE_MARLIN was read by vLLM v0.22.0 (and earlier) and removed in v0.24.0 (03878d1c2, vllm-project/vllm#44992; deprecated since v0.22.0 by 9b54e50e2, vllm-project/vllm#43148); the pin's flag that makes the same MoE selection is --moe-backend marlin (and --linear-backend marlin for an MXFP4 linear layer)",
         "preserves": "the MoE kernel the run used: Marlin (v0.22.0 oracle/mxfp4.py:526-534 returns MARLIN; v0.33.0 oracle/mxfp4.py:378, :675-710 selects MARLIN from --moe-backend marlin; MarlinExperts needs compute capability 7.5 or more). The v0.22.0 variable also forced the MXFP4 linear kernel to Marlin (kernels/linear/__init__.py:736); that half changes nothing for a model whose linear layers are not MXFP4, which is the only case stood in for here (gpt-oss-120b keeps attention in bf16), and the field list cannot test the weight scheme, so the point's estimation text says it",
         "valid_when": [
           {
@@ -5892,7 +5892,7 @@
           "moe_backend": "flashinfer_trtllm",
           "quantization_config.moe.activation": "mxfp8"
         },
-        "reason": "env_var_not_in_release: VLLM_USE_FLASHINFER_MOE_MXFP4_MXFP8 was read by vLLM v0.22.0 (and earlier) and removed in v0.24.0 (03878d1c2, vllm-project/vllm#44992; deprecated since v0.22.0 by 9b54e50e2, vllm-project/vllm#43148); the v0.33.0 flags that make the same selection are --moe-backend flashinfer_trtllm and quantization_config.moe.activation mxfp8",
+        "reason": "env_var_not_in_release: VLLM_USE_FLASHINFER_MOE_MXFP4_MXFP8 was read by vLLM v0.22.0 (and earlier) and removed in v0.24.0 (03878d1c2, vllm-project/vllm#44992; deprecated since v0.22.0 by 9b54e50e2, vllm-project/vllm#43148); the pin's flags that make the same selection are --moe-backend flashinfer_trtllm and quantization_config.moe.activation mxfp8",
         "preserves": "the MoE kernel the run used: FlashInfer TRT-LLM-gen MXFP4 weights with dynamic MXFP8 activations (v0.22.0 oracle/mxfp4.py:501-509 returns FLASHINFER_TRTLLM_MXFP4_MXFP8 with kMxfp8Dynamic; v0.33.0 oracle/mxfp4.py:361-364, :614-631 selects the same backend from the flags). The variable did nothing else in v0.22.0. A value other than 1, or a part below compute capability 10.0 or at 11.0 and above, has no such kernel in v0.33.0 (TrtLlmMxfp4Experts needs capability family 10), so it is not stood in for and the point is refused by this name",
         "valid_when": [
           {
@@ -6509,7 +6509,7 @@
             "all2all_backend": "flashinfer_nvlink_one_sided"
           },
           "evidence": "no allowed table measures FlashInfer's NVLink one-sided all-to-all: the AISimulate moe_a2a_perf collections for b200, b300, gb200 and gb300 (vLLM 0.24.0 and TRT-LLM 1.3.0rc11) hold only the DeepEP high-throughput and low-latency backends (checked 2026-11-17); the cost model prices a dispatch with no measured kernel as NCCL's all-to-all over top_k bytes (kernel/deepep.go liftDeepEP, recorded as an assumption)",
-          "differs": "the backend is FlashInfer's NVLinkOneSidedAlltoAll (FlashInferNVLinkOneSidedManager, vllm/distributed/device_communicators/all2all.py:759 at 4ba787ec9959), a one-sided NVLink put kernel that NCCL's all-to-all is not; the dispatch and combine are priced at NCCL's all-to-all floor and rate, not at the kernel's own, which no allowed data measures",
+          "differs": "the backend is FlashInfer's NVLinkOneSidedAlltoAll (FlashInferNVLinkOneSidedManager, vllm/distributed/device_communicators/all2all.py:804 at 3b3ffc977c2a), a one-sided NVLink put kernel that NCCL's all-to-all is not; the dispatch and combine are priced at NCCL's all-to-all floor and rate, not at the kernel's own, which no allowed data measures",
           "when": [
             {
               "value_in": [
@@ -7027,7 +7027,7 @@
             "attention_config.mla_prefill_backend": null
           },
           "evidence": "the registry's attention lanes, fitted on AISimulate attention timings of vLLM's MLA kernels on b200 and b300, with the engine's attention implementation unreported so the pooled lanes price",
-          "differs": "a stated TRTLLM_RAGGED runs FlashInfer's trtllm-gen ragged MLA prefill (TrtllmRaggedPrefillBackend, vllm/v1/attention/backends/mla/prefill/trtllm_ragged.py:36 at 4ba787ec9959) where auto picks another prefill kernel; the prefill is priced at the pooled lanes' speed, not at that kernel's",
+          "differs": "a stated TRTLLM_RAGGED runs FlashInfer's trtllm-gen ragged MLA prefill (TrtllmRaggedPrefillBackend, vllm/v1/attention/backends/mla/prefill/trtllm_ragged.py:36 at 3b3ffc977c2a) where auto picks another prefill kernel; the prefill is priced at the pooled lanes' speed, not at that kernel's",
           "when": [
             {
               "value_in": [
@@ -9607,7 +9607,7 @@
           "mode": {
             "enforce_eager": true
           },
-          "evidence": "the engine prices the step with no CUDA graph, as vLLM runs it under enforce_eager (vllm/config/vllm.py:2004-2009 at 4ba787ec9959: cudagraph_mode NONE), from the registry's per-kernel rates, fitted on AISimulate kernel timings of single operators, which compilation does not change",
+          "evidence": "the engine prices the step with no CUDA graph, as vLLM runs it under enforce_eager (vllm/config/vllm.py:2175-2180 at 3b3ffc977c2a: cudagraph_mode NONE), from the registry's per-kernel rates, fitted on AISimulate kernel timings of single operators, which compilation does not change",
           "differs": "enforce_eager also sets compilation_config.mode NONE (vllm/config/vllm.py:1766-1769), so no torch.compile fusion runs and the step launches more, smaller kernels than the lowering counts, whose launch counts and elementwise fusions are those of the default VLLM_COMPILE mode; the step is priced faster than eager runs by the fusion saving that eager mode loses",
           "when": [
             {

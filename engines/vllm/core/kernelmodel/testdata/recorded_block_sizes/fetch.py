@@ -15,8 +15,10 @@ Usage:
   python3 -I fetch.py --check recorded_block_sizes.json
       fetches each row's log again and exits 1, naming the row, when a log hash differs.
 
-What a log says about the block size (vllm/platforms/interface.py:757-781@5df63a72 sets it; the
-line exists from vLLM v0.18.0, and is logged only when the size picked is not the default 16):
+What a log says about the block size (vllm/platforms/interface.py:804-828@3b3ffc97 sets it, the
+same code as at v0.32.0; the line exists from vLLM v0.18.0, and is logged only when the size
+picked is not CacheConfig.DEFAULT_BLOCK_SIZE, which is 16 in every release from v0.18.0 to
+v0.33.0 and 64 from v0.34.0 and at the pin):
 
   engine_line  "Setting kv cache block size to N for <backends>": vLLM picked N itself;
   args         the log's non-default arguments state block_size N: the operator's flag, which says

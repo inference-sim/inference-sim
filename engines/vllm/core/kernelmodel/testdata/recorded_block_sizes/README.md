@@ -10,7 +10,7 @@ writes both.
 | evidence | the log shows | proves |
 |---|---|---|
 | `engine_line` | `Setting kv cache block size to N for <backends>` | vLLM picked N. This validates the resolution. |
-| `silent` | vLLM v0.18.0 or later, no `block_size` among the non-default arguments, no engine line | vLLM kept the default, 16 (`vllm/platforms/interface.py:757-781@5df63a72` logs the line only for another size). This validates a resolution of 16, with the caveat that a log cannot tell it from an explicit `--block-size 16`. |
+| `silent` | vLLM v0.18.0 or later, no `block_size` among the non-default arguments, no engine line | vLLM kept the default, 16 (`vllm/platforms/interface.py:804-828@3b3ffc97` logs the line only for a size other than `CacheConfig.DEFAULT_BLOCK_SIZE`, the same code as at v0.32.0; that default is 16 in every release from v0.18.0 to v0.33.0, so in every release whose log can be `silent`, and 64 from v0.34.0 and at the pin). This validates a resolution of 16, with the caveat that a log cannot tell it from an explicit `--block-size 16`. |
 | `args` | `block_size` among the non-default arguments | The operator passed a flag. This says nothing about what vLLM picks when none is passed, so it validates nothing. A difference from the resolution is named, by row id, in `TestResolutionAgainstTheRecordedRuns`. |
 
 The 354 committed fixtures that say `# block_size N: stated by the run.` are operator flags too. They
