@@ -5,6 +5,7 @@
     "core/sched/testdata/golden/",
     "core/sched/testdata/golden-swa/",
     "core/sched/testdata/golden-dcp/",
+    "core/sched/testdata/golden-overlay-72024/",
     "core/engine/testdata/golden/",
     "core/engine/testdata/golden-dp/",
     "core/engine/testdata/golden-dp-async/",
