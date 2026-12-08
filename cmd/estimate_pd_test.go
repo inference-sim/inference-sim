@@ -18,24 +18,59 @@ func pdArgs(scenarioDir, scenario string, pre, dec int, prompt, output string, e
 	return append(a, extra...)
 }
 
+// outputSpread gives the output lengths a spread (stdev 64 about 256), so the decode node does not release its clients
+// in lockstep groups (see TestEstimatePairFormKnownLimitLockstepBursts); the later flags override pdArgs' own.
+var outputSpread = []string{"--output-tokens-stdev=64", "--output-tokens-min=64", "--output-tokens-max=448"}
+
 // A vLLM pair of three prefill and one decode instance (NIXL pulls) and an SGLang pair of eight and eight (push
 // WRITEs), under a closed loop and an open one, are answered by the pair form, whose time to first token, time per
-// output token and throughput are run's within the pair form's registered bounds.
+// output token and throughput are run's within the pair form's registered bounds. The vLLM closed loop has spread
+// output lengths and holds its time to first token within 5 percent at 1, 2 and 4 render workers.
 func TestEstimateAnswersADisaggregatedPairByThePairForm(t *testing.T) {
 	tol := map[string]float64{"ttft_mean_ms": 0.15, "tpot_mean_ms": 0.06, "output_tok_s": 0.06}
-	for _, tc := range []struct {
+	type pdCase struct {
 		name string
 		args []string
-	}{
-		{"vllm 3P1D, 16 clients", pdArgs("../examplescenarios", "glm-5-h200-3p1d-ib.yaml", 3, 1, "2048", "256", "--concurrency", "16", "--num-requests", "200")},
-		{"vllm 3P1D, 4 requests/s", pdArgs("../examplescenarios", "glm-5-h200-3p1d-ib.yaml", 3, 1, "2048", "256", "--rate", "4", "--num-requests", "400")},
-		{"sglang 8P8D, 16 clients", pdArgs("../testdata/bytegate/scenarios", "sglang-llama-pd.yaml", 8, 8, "2048", "256", "--concurrency", "16", "--num-requests", "160")},
-	} {
+		tol  map[string]float64
+	}
+	var cases []pdCase
+	for _, w := range []int{1, 2, 4} {
+		a := pdArgs("../examplescenarios", "glm-5-h200-3p1d-ib.yaml", 3, 1, "2048", "256", "--concurrency", "16", "--num-requests", "200")
+		a = append(append(a, outputSpread...), "--renderer-num-workers", itoa(w))
+		cases = append(cases, pdCase{"vllm 3P1D, 16 clients, spread outputs, " + itoa(w) + " render workers", a,
+			map[string]float64{"ttft_mean_ms": 0.05, "tpot_mean_ms": 0.06, "output_tok_s": 0.06}})
+	}
+	for _, tc := range append(cases, []pdCase{
+		{"vllm 3P1D, 4 requests/s", pdArgs("../examplescenarios", "glm-5-h200-3p1d-ib.yaml", 3, 1, "2048", "256", "--rate", "4", "--num-requests", "400"), nil},
+		{"sglang 8P8D, 16 clients", pdArgs("../testdata/bytegate/scenarios", "sglang-llama-pd.yaml", 8, 8, "2048", "256", "--concurrency", "16", "--num-requests", "160"), nil},
+	}...) {
 		est, run := legResult(t, "estimate", tc.args), legResult(t, "run", tc.args)
-		wantReducedNear(t, tc.name, est, run, tol)
+		if tc.tol == nil {
+			tc.tol = tol
+		}
+		wantReducedNear(t, tc.name, est, run, tc.tol)
 		if s := est.Evaluator.Statistics; s["pd_handoff_alone_s"] <= 0 || s["pd_handoff_s"] < s["pd_handoff_alone_s"] {
 			t.Errorf("%s: the pair form states its handoff, at least its time alone: %v", tc.name, s)
 		}
+	}
+}
+
+// A known limit of the pair form (inference-sim/inference-sim#2889): with identical output lengths the decode node
+// ends the requests that joined the same step in the same step, so it releases its clients in groups (up to 8 of 16
+// here), and each group queues at the prefill nodes. The pair form solves each node alone under spread arrivals, so it
+// prices no such burst: at 16 clients and the default 4 render workers its time to first token is 10 to 20 percent
+// below run's (293.4 ms against 352.3 ms when measured). The test fails if the gap closes (a fix: retire this test and
+// fold the case into TestEstimateAnswersADisaggregatedPairByThePairForm) or grows past 20 percent.
+func TestEstimatePairFormKnownLimitLockstepBursts(t *testing.T) {
+	a := pdArgs("../examplescenarios", "glm-5-h200-3p1d-ib.yaml", 3, 1, "2048", "256", "--concurrency", "16", "--num-requests", "200")
+	est, run := legResult(t, "estimate", a), legResult(t, "run", a)
+	if est.Evaluator == nil || est.Evaluator.Form != result.FormReduced {
+		t.Fatalf("want the reduced form, got %+v", est.Evaluator)
+	}
+	e, r := estFigure(t, est, "ttft_mean_ms"), estFigure(t, run, "ttft_mean_ms")
+	if low := 1 - e/r; low < 0.10 || low > 0.20 {
+		t.Errorf("lockstep bursts (#2889): want the estimate's TTFT 10 to 20 percent below run's, got %.4g ms against %.4g ms (%.1f percent low)",
+			e, r, 100*low)
 	}
 }
 

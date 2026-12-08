@@ -11,7 +11,13 @@ package cmd
 // handoffs in flight, by the handoffs that cross the same link. A client's cycle runs through both
 // nodes, so each node sees the other's time as part of the cycle: the two forms are solved in
 // turn until the cycle they imply agrees. The replicas of a role are alike and share the load
-// evenly; the router's choice among them is not modelled (a pair form, not a router form).
+// evenly; the router's choice among them is not modelled (a pair form, not a router form). Nor are lockstep
+// bursts (inference-sim/inference-sim#2889): with identical output lengths the decode node ends the requests that
+// joined one step in one step and releases their clients together, and the group queues at the prefill nodes. The
+// form prices each node under spread arrivals, so at 3P1D, 16 clients, 2048/256 tokens and 4 render workers its time
+// to first token is 293.4 ms against run's 352.3 ms (332.5 ms at 1 worker, whose single render thread spaces the
+// group out); with an output-length spread (stdev 64) run's is 301-308 ms. A fix needs one step-grain trajectory of
+// both nodes together, with the router's split of each group over the prefill replicas.
 
 import (
 	"fmt"
