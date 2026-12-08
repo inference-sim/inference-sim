@@ -80,8 +80,9 @@ func checkQwen4Exp(s qsaSettings) error {
 	case s.BlockSize != 0 && s.BlockSize%16 != 0:
 		return fmt.Errorf("%s: block_size %d: the backend's kernel block sizes are MultipleOf(16) (qsa.py:392-394@3b3ffc97) (%s)",
 			s.Arch, s.BlockSize, issue)
-	case s.EnableHCSP && s.PP > 1:
-		return fmt.Errorf("%s: --enable-hc-sp requires pipeline_parallel_size 1, got %d (config/model.py:1684-1690@3b3ffc97) (%s)",
+	case s.EnableHCSP && s.TP > 1 && s.PP > 1:
+		// vLLM checks hc-sp only at tensor parallel above 1: at TP 1 the flag is inert.
+		return fmt.Errorf("%s: --enable-hc-sp requires pipeline_parallel_size 1, got %d (config/model.py:1683-1690@3b3ffc97) (%s)",
 			s.Arch, s.PP, issue)
 	}
 	return nil

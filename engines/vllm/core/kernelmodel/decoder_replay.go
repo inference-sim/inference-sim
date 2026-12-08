@@ -58,12 +58,22 @@ import (
 // layer 20 wholly on the kept rows), the launch overhead of the replay graph against eager, a
 // request that asks for prompt logprobs or a pool that returns routed experts (it keeps every row,
 // model_state.py:328-338@3b3ffc97), a piecewise step at the threshold that trims no row (vLLM
-// still runs its replay batch), the decoder replay under prefill context parallelism (vLLM
-// fa75d3456d runs it, model_state.py:561-578@3b3ffc97; BLIS keeps it off there), and the
+// still runs its replay batch), and the
 // cross-rank agreement of the data-parallel replay batch (every rank trims its own tail, rather
 // than the all-reduced batch sized to the largest rank, model_state.py:613-631@3b3ffc97). Under
 // DP vLLM runs the replay on every rank if any does, so a data-parallel pool prices it too
 // (StepTimesAcrossDPOfStep).
+//
+// Under prefill context parallelism (vLLM fa75d3456d) the rule is the global one
+// (model_state.py:561-578@3b3ffc97): a trimmed request keeps its last min(scheduled, window)
+// tokens of the whole query, with no far-chunk rule, and every rank pads its replay batch to the
+// global kept count, num_padded, the replay graph's size when one holds it. A rank builds the
+// batch when num_padded is below its own tokens. The rank priced is the busiest one, as the
+// kernel prices a PCP step (pcpLocalRows); its own kept rows and the pad make up num_padded.
+// vLLM refuses a window under 2 x pcp at startup (model_state.py:265-269@3b3ffc97).
+// The lowering still refuses PCP on DeepSeek V4/V4.1 (core/lowering refuseV4Layouts), where the pin
+// serves it on the FlashMLA sparse-SWA backend (nvidia/flashmla.py:57-60@3b3ffc97), so no pool
+// reaches this branch yet.
 
 const (
 	// decoderReplayTrimThreshold is CompilationConfig.decoder_replay_trim_threshold's default
@@ -95,6 +105,8 @@ type decoderReplay struct {
 	// tailRemain is _skip_tail_min_remaining: how many of a prompt's last tokens a prefill chunk
 	// replays, the rest of a far chunk replaying one row; 0 when the rule is off.
 	tailRemain int
+	// pcp and dcp are the pool's prefill and decode context-parallel widths.
+	pcp, dcp int
 }
 
 // decoderReplayOf resolves the pool's decoder replay, or the reason it does not run. A pool whose
@@ -112,8 +124,6 @@ func (m *Model) decoderReplayOf(release string, rl sequenceParallelRules, pl poo
 		return nil, "SWA bounded replay is off (" + hit.BoundedReplayFrom + ")", nil
 	case pl.pp > 1:
 		return nil, "pipeline parallelism: the stage holding the last KV layer must hold every layer after it", nil
-	case pl.pcp > 1:
-		return nil, "prefill context parallelism, whose replay batch this model does not price", nil
 	case e.DBO != nil && e.DBO.Enabled:
 		return nil, "micro-batching", nil
 	case e.MaxLoRAs > 0:
@@ -131,7 +141,10 @@ func (m *Model) decoderReplayOf(release string, rl sequenceParallelRules, pl poo
 	if why := drafterOutsideWindow(g, e, m.id.prefix.window); why != "" {
 		return nil, why, nil
 	}
-	d := &decoderReplay{from: from, window: m.id.prefix.window}
+	if err := pcpReplayWindow(m.id.prefix.window, pl.pcp); err != nil {
+		return nil, "", err
+	}
+	d := &decoderReplay{from: from, window: m.id.prefix.window, pcp: pl.pcp, dcp: pl.dcp}
 	d.ceiling, d.sizes = cuda.CaptureTokens(), cuda.CaptureSizes()
 	_, other := cuda.GraphModes()
 	d.otherMode = strings.ToUpper(other)
@@ -154,8 +167,8 @@ func (m *Model) decoderReplayOf(release string, rl sequenceParallelRules, pl poo
 
 // poolShape is the parallel layout the replay conditions read.
 type poolShape struct {
-	pp, dp, pcp int
-	parallel    deployment.Parallelism
+	pp, dp, pcp, dcp int
+	parallel         deployment.Parallelism
 }
 
 // sequenceParallelRules is the release rules' answer to whether the model's own sequence
@@ -328,6 +341,9 @@ func (d *decoderReplay) tail(b kernel.Batch) kernel.Batch {
 	if d == nil {
 		return b
 	}
+	if d.pcp > 1 {
+		return d.pcpTail(b)
+	}
 	trims, forced := d.trims(b.Tokens())
 	if !trims {
 		return b
@@ -356,6 +372,86 @@ func (d *decoderReplay) tail(b kernel.Batch) kernel.Batch {
 		b.TailPadTokens = d.replaySizes[i] - rows
 	}
 	return b
+}
+
+// pcpReplayWindow is vLLM's startup check that each trimmed request is represented on every
+// prefill-context-parallel rank: a window of at least 2 x pcp
+// (vllm/models/deepseek_v41/nvidia/model_state.py:265-269@3b3ffc97).
+func pcpReplayWindow(window, pcp int) error {
+	if pcp > 1 && window < 2*pcp {
+		return fmt.Errorf("kernelmodel: decoder replay under prefill context parallelism %d needs a window of at least "+
+			"2 x pcp, got %d: vLLM refuses it at startup (vllm/models/deepseek_v41/nvidia/model_state.py:265-269@3b3ffc97)",
+			pcp, window)
+	}
+	return nil
+}
+
+// pcpTail is tail under prefill context parallelism (model_state.py:561-578,610-636@3b3ffc97):
+// each request keeps its last min(scheduled, window) tokens of the global query, the replay batch
+// is built when forced or when num_padded, the global kept count, is below the rank's tokens, and
+// the busiest rank runs num_padded rows (padded to the replay graph's size when one holds it):
+// its own kept rows, and the pad.
+func (d *decoderReplay) pcpTail(b kernel.Batch) kernel.Batch {
+	local := 0
+	for _, r := range b.Reqs {
+		local += d.pcpLocalRows(r.Scheduled, b.DecodeThreshold)
+	}
+	trims, forced := d.trims(local)
+	if !trims {
+		return b
+	}
+	numPadded, cut := 0, false
+	kept := make([]int, len(b.Reqs))
+	for i, r := range b.Reqs {
+		kept[i] = min(r.Scheduled, d.window)
+		numPadded += kept[i]
+		cut = cut || kept[i] < r.Scheduled
+	}
+	if (!forced && numPadded >= local) || !cut {
+		return b
+	}
+	b.Reqs = slices.Clone(b.Reqs)
+	localKept := 0
+	for i := range b.Reqs {
+		if kept[i] < b.Reqs[i].Scheduled {
+			b.Reqs[i].TailRows = kept[i]
+		}
+		localKept += d.pcpLocalRows(kept[i], b.DecodeThreshold)
+	}
+	b.TailFrom = d.from
+	if i := sort.SearchInts(d.replaySizes, numPadded); i < len(d.replaySizes) {
+		numPadded = d.replaySizes[i]
+	}
+	b.TailPadTokens = max(numPadded-localKept, 0)
+	return b
+}
+
+// pcpLocalRows is how many of a request's rows the busiest prefill-context-parallel rank is
+// priced on, as the kernel splits a step (substrate/kernel pcpLocalTokens): a decode (no more rows
+// than the decode threshold) is not split; a prefill is cut into 2 x pcp chunks and rank r holds
+// chunks r and 2 x pcp - 1 - r, or, under decode context parallelism, every rank holds it whole
+// when a chunk comes out empty (vllm/v1/worker/gpu/pcp_manager.py:250-300@3b3ffc97). The kernel
+// splits the tail's kept rows the same way, so pcpTail's pad is num_padded less this share: the
+// rank is priced on num_padded rows, as vLLM runs it.
+func (d *decoderReplay) pcpLocalRows(rows, decodeThreshold int) int {
+	if rows <= decodeThreshold || rows <= 0 {
+		return rows
+	}
+	n := 2 * d.pcp
+	chunk := (rows + n - 1) / n
+	if d.dcp > 1 && (n-1)*chunk >= rows {
+		return rows
+	}
+	most := 0
+	for rank := 0; rank < d.pcp; rank++ {
+		local := 0
+		for _, idx := range [...]int{rank, n - 1 - rank} {
+			lo := min(idx*chunk, rows)
+			local += min(lo+chunk, rows) - lo
+		}
+		most = max(most, local)
+	}
+	return most
 }
 
 // keptRows is each request's rows in the replay batch, and whether an eager step needs the batch
@@ -397,7 +493,7 @@ func (m *Model) resolveDecoderReplay(in latencykernel.Inputs, pool deployment.Po
 		return nil
 	}
 	rl, _ := in.Rules.(sequenceParallelRules)
-	pl := poolShape{pp: max(pool.Parallel.PP, 1), dp: max(pool.Parallel.DP, 1), pcp: max(pool.Parallel.PCP, 1), parallel: pool.Parallel}
+	pl := poolShape{pp: max(pool.Parallel.PP, 1), dp: max(pool.Parallel.DP, 1), pcp: max(pool.Parallel.PCP, 1), dcp: max(pool.Parallel.DCP, 1), parallel: pool.Parallel}
 	d, why, err := m.decoderReplayOf(in.Scenario.EngineRelease(), rl, pl, cuda)
 	if err != nil {
 		return err

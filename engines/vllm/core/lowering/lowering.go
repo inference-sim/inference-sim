@@ -567,15 +567,6 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 
 	// The sequence cap and the capture ceiling (VllmConfig._set_cudagraph_sizes,
 	// vllm/config/vllm.py:2587-2819@3b3ffc97).
-	seqs := eng.MaxNumSeqs
-	if seqs <= 0 {
-		seqs = defaultMaxNumSeqs(c.chip)
-		note("max_num_seqs", strconv.Itoa(seqs),
-			"vLLM's OpenAI-API-server default for this part's memory "+
-				"(EngineArgs.get_batch_defaults, vllm/engine/arg_utils.py:3024-3123@3b3ffc97); it sets "+
-				"the cudagraph capture ceiling and the MLA context-gather chunk")
-	}
-	p.Batch.Requests = seqs
 	// use_batched_dp_moe (vllm/config/parallel.py:1020-1032@3b3ffc97; 944ec109da adds mooncake_ep).
 	batchedDPMoE := (backend == "deepep_low_latency" || backend == "nixl_ep" || backend == "mooncake_ep" || backend == "alltoall_batched") &&
 		pl.EnableExpertParallel && lay.DP > 1
@@ -583,6 +574,21 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if batchedDPMoE {
 		defaultBatched = 256
 	}
+	seqs := eng.MaxNumSeqs
+	if seqs <= 0 {
+		// An unstated max_num_seqs is capped at the token budget, stated or defaulted
+		// (vllm/engine/arg_utils.py:3316-3318@3b3ffc97).
+		budget := eng.MaxNumBatchedTokens
+		if budget <= 0 {
+			budget = defaultBatched
+		}
+		seqs = min(defaultMaxNumSeqs(c.chip), budget)
+		note("max_num_seqs", strconv.Itoa(seqs),
+			"vLLM's OpenAI-API-server default for this part's memory, capped at max_num_batched_tokens "+
+				"(EngineArgs.get_batch_defaults, vllm/engine/arg_utils.py:3024-3123,3316-3318@3b3ffc97); it sets "+
+				"the cudagraph capture ceiling and the MLA context-gather chunk")
+	}
+	p.Batch.Requests = seqs
 	if p.Graphs.Decode != plan.LaunchEager || p.Graphs.Other != plan.LaunchEager {
 		e := enginefacts.CUDAGraphCaptureInput{Mode: graphMode, MaxCaptureSize: eng.MaxCUDAGraphCaptureSize,
 			CaptureSizes: eng.CUDAGraphCaptureSizes, MaxNumBatchedTokens: eng.MaxNumBatchedTokens}

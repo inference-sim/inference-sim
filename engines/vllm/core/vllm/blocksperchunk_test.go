@@ -74,6 +74,9 @@ func TestTheCPUTierIsSizedAsVLLMSizesIt(t *testing.T) {
 		{"shared region, a slot a rank", tier + ", shared_region: true}\n", 10},
 		{"replicated", tier + ", copies: 1}\n", 20},
 		{"replicated on a shared region", tier + ", copies: 1, shared_region: true}\n", 20},
+		// Two hosts of one worker each would not replicate; four workers on two hosts share one copy a
+		// host, and the budget is split between the hosts (region_copies, cpu/spec.py:184-190@3b3ffc97).
+		{"replicated on two hosts", "kv_offload: {connector: OffloadingConnector, cpu_bytes: 81920, bytes_per_block: 1000, workers: 4, copies: 2, shared_region: true}\n", 10},
 		{"tiering on a shared region", tier + ", spec: TieringOffloadingSpec, shared_region: true}\n", 20},
 	} {
 		t.Run(c.name, func(t *testing.T) {

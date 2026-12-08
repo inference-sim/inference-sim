@@ -24,7 +24,7 @@ type prefixLayout struct {
 	v41                 bool
 	window, windowBlock int
 	// No group drops an EAGLE block: vLLM 3b3ffc97 removed EAGLE block dropping, and every block's
-	// hash covers the tokens a drafter reads past it (7fb48d1567, #66234;
+	// hash covers the tokens a drafter reads past it (7fb48d1567, vLLM PR 66234;
 	// _resolve_num_hash_lookahead_tokens, vllm/config/vllm.py:757-766@3b3ffc97).
 	pcp int
 	// prefixCaching is cache_config.enable_prefix_caching, on unless the engine block turns it off.
@@ -96,7 +96,7 @@ func prefixLayoutOf(g *model.Graph, dep *deployment.Deployment, poolIndex int, p
 }
 
 // ModelRunner is the model runner vLLM picks for the pool. vLLM 3b3ffc97 has one GPU model
-// runner (aac1b2a4f3, #63373, "Remove Model Runner V1"), so it is always "v2" and nothing forces
+// runner (aac1b2a4f3, vLLM PR 63373, "Remove Model Runner V1"), so it is always "v2" and nothing forces
 // another: the features it does not support are refused at start-up instead
 // (VllmConfig._validate_model_runner, vllm/config/vllm.py:3763-3767@3b3ffc97).
 func (m *Model) ModelRunner() (runner string, forcedBy []string) {

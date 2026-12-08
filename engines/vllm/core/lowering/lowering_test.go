@@ -227,6 +227,20 @@ func TestTheLoweringResolvesEverySettingTheKernelPrices(t *testing.T) {
 					t.Errorf("Batch.Requests %d, want 1024", l.Plan.Batch.Requests)
 				}
 			}},
+		{"an unstated request cap is capped at a stated token budget", dense, vllmsettings.Settings{MaxNumBatchedTokens: 512},
+			func(t *testing.T, l *plan.Lowered) {
+				// vllm/engine/arg_utils.py:3316-3318@3b3ffc97: min(max_num_seqs, max_num_batched_tokens).
+				if l.Plan.Batch.Requests != 512 {
+					t.Errorf("Batch.Requests %d, want 512", l.Plan.Batch.Requests)
+				}
+			}},
+		{"an unstated request cap is capped at the batched data-parallel MoE budget", moe,
+			vllmsettings.Settings{All2AllBackend: "deepep_low_latency"},
+			func(t *testing.T, l *plan.Lowered) {
+				if l.Plan.Batch.Requests != 256 {
+					t.Errorf("Batch.Requests %d, want 256 (the defaulted 256-token budget)", l.Plan.Batch.Requests)
+				}
+			}},
 		{"an unstated request cap is 256 on an A100", denseA, vllmsettings.Settings{},
 			func(t *testing.T, l *plan.Lowered) {
 				if l.Plan.Batch.Requests != 256 {

@@ -90,9 +90,11 @@ func TestRecurrentStateBytesAreTheCalculators(t *testing.T) {
 
 func withGroups(n model.Node, groups int) model.Node { n.NumGroups = groups; return n }
 
-// The rest of the spec: Mamba-2 checkpoints a block at any position, KDA only on the FlashKDA
-// prefill backend (which "auto" takes on compute capability 9, 10 and 12 for a bfloat16 model with
-// a 128-wide head), and GDN not at all; the speculative blocks are the draft length.
+// The rest of the spec: with prefix caching every recurrent layer takes one prefill checkpoint
+// block at the alignment it exports (get_cache_checkpoint_alignment at 3b3ffc97): Mamba-2 1, KDA 16
+// on the FlashKDA prefill backend (which "auto" takes on compute capability 9, 10 and 12 for a
+// bfloat16 model with a 128-wide head) and 64 on Triton, GDN 64 (on FlashInfer, SM90 here, kept to
+// the prefix-cache grid, the 64-token block); the speculative blocks are the draft length.
 func TestMambaSpecFieldsAsLayersBuildThem(t *testing.T) {
 	spec := &engineconfig.Speculative{Method: "mtp", NumSpecTokens: 2}
 	for _, c := range []struct {
@@ -106,9 +108,10 @@ func TestMambaSpecFieldsAsLayersBuildThem(t *testing.T) {
 		{"mamba2", mamba2, 9, model.DTypeBF16, 1, 1, 2},
 		{"kda on hopper", kda, 9, model.DTypeBF16, 1, 16, 2},
 		{"kda on blackwell", kda, 10, model.DTypeBF16, 1, 16, 2},
-		{"kda on ampere", kda, 8, model.DTypeBF16, 0, 0, 2},
-		{"kda in fp16", kda, 9, model.DTypeFP16, 0, 0, 2},
-		{"gdn", gdn, 9, model.DTypeBF16, 0, 0, 2},
+		{"kda on ampere", kda, 8, model.DTypeBF16, 1, 64, 2},
+		{"kda in fp16", kda, 9, model.DTypeFP16, 1, 64, 2},
+		{"gdn on hopper", gdn, 9, model.DTypeBF16, 1, 64, 2},
+		{"gdn on ampere", gdn, 8, model.DTypeBF16, 1, 64, 2},
 	} {
 		g := hybridGraph(c.rec, nil)
 		g.Global.WeightDType = c.weights
@@ -122,7 +125,7 @@ func TestMambaSpecFieldsAsLayersBuildThem(t *testing.T) {
 			t.Errorf("%s: %+v, want a mamba run in align mode with %d speculative blocks and checkpoint %d at %d",
 				c.name, r, c.spec, c.ckpt, c.aln)
 		}
-		if got := len(p.assumptions) > 0; got != (c.ckpt > 0 && c.rec.RecurrentKind == model.RecurrentKDA) {
+		if got := len(p.assumptions) > 0; got != (c.aln == 16) {
 			t.Errorf("%s: assumptions %v", c.name, p.assumptions)
 		}
 	}
@@ -284,9 +287,11 @@ func TestWideHeadBesideRecurrentLayersIsSizedByTheAlignment(t *testing.T) {
 		tp    int
 		block int // 0 when only the laws are checked
 	}{
-		{"gdn head 256 stated 16", gdn, 256, engineconfig.Engine{BlockSize: 16}, 8, 528},
+		// The block is also a multiple of the 64-token GDN checkpoint alignment under prefix caching
+		// (interface.py:1180-1187@3b3ffc97): 576, not the 528 the page alone needs.
+		{"gdn head 256 stated 16", gdn, 256, engineconfig.Engine{BlockSize: 16}, 8, 576},
 		{"gdn head 256 unstated", gdn, 256, engineconfig.Engine{}, 8, 576},
-		{"gdn head 256 fp8", gdn, 256, engineconfig.Engine{BlockSize: 16, CacheDType: "fp8_e4m3"}, 8, 1056},
+		{"gdn head 256 fp8", gdn, 256, engineconfig.Engine{BlockSize: 16, CacheDType: "fp8_e4m3"}, 8, 1088},
 		{"gdn head 256 stated above", gdn, 256, engineconfig.Engine{BlockSize: 1024}, 8, 1024},
 		{"mamba2 head 256", mamba2, 256, engineconfig.Engine{BlockSize: 16}, 8, 0},
 		{"gdn head 192", gdn, 192, engineconfig.Engine{}, 4, 0},
@@ -310,6 +315,7 @@ func TestWideHeadBesideRecurrentLayersIsSizedByTheAlignment(t *testing.T) {
 		if c.e.BlockSize <= 0 {
 			start = int64(vllm.DefaultBlockSize())
 		}
+		start = lcm64(start, checkpointOf(c.rec)) // prefix caching is on: the block keeps to the checkpoint alignment
 		if bs%start != 0 || bs > start && (bs-start)*facts.page1Token >= state {
 			t.Errorf("%s: block %d is not the smallest multiple of the starting block %d whose page holds the %d B Mamba page", c.name, p.blockSize, start, state)
 		}
@@ -544,5 +550,44 @@ func TestHybridPageDTypesAreTheOnesCustomizeSpecLeaves(t *testing.T) {
 		if _, err := attentionElemBytes(d, g); err == nil {
 			t.Errorf("%q beside recurrent layers was sized; its page is the backend's customize_spec's", d)
 		}
+	}
+}
+
+// checkpointOf is the checkpoint alignment the hybrid block is a multiple of for a layer of rec's
+// kind on CUDA with prefix caching (prefillCheckpointAlignment).
+func checkpointOf(rec model.Node) int64 {
+	a, _ := prefillCheckpointAlignment(rec, "", 9)
+	return int64(a)
+}
+
+// A GDN layer on FlashInfer (SM90, 128-wide heads) keeps its checkpoint offsets on the prefix-cache
+// grid, the mamba_block_size, and on Triton (SM80) at 64 (get_mamba_prefill_checkpoint_grid,
+// abstract.py:162-192@3b3ffc97); a stated prefix_match_unit makes the grid lcm(unit, 64).
+func TestGDNCheckpointsKeepToTheGridOnFlashInfer(t *testing.T) {
+	attn := gqa
+	attn.HeadDim = 256
+	g := hybridGraph(gdn, &attn)
+	for _, c := range []struct {
+		name  string
+		capab int
+		e     engineconfig.Engine
+		want  int
+	}{
+		{"flashinfer", 9, engineconfig.Engine{BlockSize: 16}, 576},
+		{"triton", 8, engineconfig.Engine{BlockSize: 16}, 64},
+		{"flashinfer with a prefix_match_unit", 9, engineconfig.Engine{BlockSize: 16, PrefixMatchUnit: 96}, 192},
+	} {
+		p, err := planMamba(g, c.e, mambaEnv{tp: 8, dcp: 1, pcp: 1, capability: c.capab, maxModelLen: 131072})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if p.blockSize != 576 || p.run.PrefillCheckpointAlignment != c.want {
+			t.Errorf("%s: block %d, checkpoint alignment %d; want 576, %d", c.name, p.blockSize, p.run.PrefillCheckpointAlignment, c.want)
+		}
+	}
+	off := false
+	if p, err := planMamba(g, engineconfig.Engine{BlockSize: 16, EnablePrefixCaching: &off},
+		mambaEnv{tp: 8, dcp: 1, pcp: 1, capability: 9, maxModelLen: 131072}); err != nil || p.run.NumPrefillCheckpointBlocks != 0 || p.blockSize != 528 {
+		t.Errorf("without prefix caching: %+v, %v; want no checkpoint block and the 528-token block the page alone needs", p, err)
 	}
 }
