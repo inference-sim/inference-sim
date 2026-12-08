@@ -13,8 +13,8 @@ import (
 	"github.com/inference-sim/inference-sim/engines/sglang/core/sched"
 )
 
-// storageRefusalIssue is the open issue HiCache's L3 storage is refused with.
-const storageRefusalIssue = hicache.StorageRefusalIssue
+// storageNotPorted is the cause HiCache's L3 storage is refused with.
+const storageNotPorted = hicache.StorageNotPorted
 
 // refuseHiCache names the part of an enabled hierarchical cache the engine does not run: what
 // SGLang's own resolution accepts and the host tier (L2) does not model. The L2 host tier runs; a
@@ -37,7 +37,7 @@ func refuseHiCache(a *config.ServerArgs) error {
 	if a.HicacheStoragePrefetchPolicy != "" && a.HicacheStoragePrefetchPolicy != "timeout" {
 		// The prefetch policy decides what a read from storage waits for; its default, timeout, is inert without a backend
 		// (SGLang accepts it), and the engine states no setting of L3 it does not run.
-		return fmt.Errorf("sglangengine: hicache_storage_prefetch_policy %s belongs to HiCache's storage tier, which is not modelled (%s)", a.HicacheStoragePrefetchPolicy, storageRefusalIssue)
+		return fmt.Errorf("sglangengine: hicache_storage_prefetch_policy %s belongs to HiCache's storage tier, which is not modelled: %s", a.HicacheStoragePrefetchPolicy, storageNotPorted)
 	}
 	if a.DcpSize > 1 {
 		return fmt.Errorf("sglangengine: HiCache beside decode context parallelism (dcp_size %d) is not modelled by the engine (%s)", a.DcpSize, sched.HiCacheRefusal)

@@ -36,8 +36,8 @@ func TestTheHiCacheRadixCacheAnswersEveryTracedCallAsSGLangDoes(t *testing.T) {
 			n, err := replayL2(tr)
 			var ref storageRefused
 			if errors.As(err, &ref) {
-				if !strings.Contains(ref.err.Error(), StorageRefusalIssue) {
-					t.Fatalf("a storage scenario was refused without citing %s: %v", StorageRefusalIssue, ref.err)
+				if !strings.Contains(ref.err.Error(), StorageNotPorted) {
+					t.Fatalf("a storage scenario was refused without citing %s: %v", StorageNotPorted, ref.err)
 				}
 				refused++
 				return
@@ -53,7 +53,7 @@ func TestTheHiCacheRadixCacheAnswersEveryTracedCallAsSGLangDoes(t *testing.T) {
 		t.Fatal("no call at the HiCache radix cache was replayed")
 	}
 	if refused == 0 {
-		t.Log("no storage scenario is recorded at this pin (#2342)")
+		t.Log("no storage scenario is recorded at this pin")
 	}
 }
 
@@ -1604,8 +1604,8 @@ func TestTheHiCacheRadixCacheFollowsEveryDriverSequenceAsSGLangDoes(t *testing.T
 			n, err := replayL2Direct(tr, sq)
 			var ref storageRefused
 			if errors.As(err, &ref) {
-				if !strings.Contains(ref.err.Error(), StorageRefusalIssue) {
-					t.Fatalf("a storage sequence was refused without citing %s: %v", StorageRefusalIssue, ref.err)
+				if !strings.Contains(ref.err.Error(), StorageNotPorted) {
+					t.Fatalf("a storage sequence was refused without citing %s: %v", StorageNotPorted, ref.err)
 				}
 				return
 			}

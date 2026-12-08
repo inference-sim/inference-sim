@@ -13,13 +13,13 @@ import (
 	"github.com/inference-sim/inference-sim/engines/sglang/core/cache"
 )
 
-// StorageRefusalIssue is the open issue HiCache's L3 storage is refused with until it is
-// modelled (X28).
-const StorageRefusalIssue = "https://github.com/inference-sim/inference-sim/issues/2342"
+// StorageNotPorted is the cause a storage backend (HiCache's L3) is refused with: the backends and
+// the prefetch and backup threads that move pages to and from them are not ported.
+const StorageNotPorted = "HiCache's L3 storage tier (its backends, and the prefetch and backup threads) is not ported"
 
-// L2RefusalIssue is the open issue the host tier's other unmodelled parts are refused with: the
-// buffer_only host memory mode, the kernel_ascend IO backend and the NPU layout (X28).
-const L2RefusalIssue = "https://github.com/inference-sim/inference-sim/issues/2532"
+// L2NotPorted is the cause the host tier's other unmodelled parts are refused with: the buffer_only
+// host memory mode, the kernel_ascend IO backend and the NPU layouts are not ported.
+const L2NotPorted = "HiCache's buffer_only host memory mode, kernel_ascend IO backend and NPU layouts are not ported"
 
 // IOBackends are the --hicache-io-backend values SGLang accepts (server_args.py@297e54fd); the
 // port models direct and kernel.
@@ -41,13 +41,13 @@ type L2Config struct {
 func (c L2Config) Check() error {
 	if c.HostMemoryMode != "" && c.HostMemoryMode != "cache" {
 		if c.HostMemoryMode == "buffer_only" {
-			return fmt.Errorf("hicache: --hicache-host-memory-mode buffer_only is not modelled (%s)", L2RefusalIssue)
+			return fmt.Errorf("hicache: --hicache-host-memory-mode buffer_only is not modelled: %s", L2NotPorted)
 		}
 		return fmt.Errorf("hicache_host_memory_mode must be 'cache' or 'buffer_only', got %q", c.HostMemoryMode)
 	}
 	if c.StorageBackend != "" {
-		return fmt.Errorf("hicache: --hicache-storage-backend %s is not modelled until HiCache L3 storage (%s)",
-			c.StorageBackend, StorageRefusalIssue)
+		return fmt.Errorf("hicache: --hicache-storage-backend %s is not modelled: %s",
+			c.StorageBackend, StorageNotPorted)
 	}
 	if !slices.Contains(WritePolicies, c.WritePolicy) {
 		return fmt.Errorf("hicache: invalid write policy: %s", c.WritePolicy)
@@ -55,17 +55,17 @@ func (c L2Config) Check() error {
 	switch c.IOBackend {
 	case "direct", "kernel":
 	case "kernel_ascend":
-		return fmt.Errorf("hicache: --hicache-io-backend kernel_ascend is not modelled (%s)", L2RefusalIssue)
+		return fmt.Errorf("hicache: --hicache-io-backend kernel_ascend is not modelled: %s", L2NotPorted)
 	default:
 		return fmt.Errorf("hicache: unsupported io backend %q", c.IOBackend)
 	}
 	if c.Layout == "page_first_kv_split" {
-		return fmt.Errorf("hicache: --hicache-mem-layout page_first_kv_split is not modelled (%s)", L2RefusalIssue)
+		return fmt.Errorf("hicache: --hicache-mem-layout page_first_kv_split is not modelled: %s", L2NotPorted)
 	}
 	if c.Layout == "page_first_direct" {
 		// The oracle cannot trace its direct copies (transfer_kv_all_layer_direct_lf_pf is a
 		// CUDA kernel no manifest entry replaces yet), so it is refused until it is traced (FID-5).
-		return fmt.Errorf("hicache: --hicache-mem-layout page_first_direct is not modelled until it is traced (%s)", L2RefusalIssue)
+		return fmt.Errorf("hicache: --hicache-mem-layout page_first_direct is not modelled until it is traced: %s", L2NotPorted)
 	}
 	if !slices.Contains(Layouts, c.Layout) {
 		return fmt.Errorf("hicache: unsupported layout: %s", c.Layout)

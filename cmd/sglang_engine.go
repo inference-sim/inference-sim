@@ -390,7 +390,7 @@ func sglangHostTier(o *deployment.Offload, par deployment.Parallelism) (*sglange
 		return nil, nil
 	}
 	if len(o.Tiers) > 1 {
-		return nil, fmt.Errorf("sglang engine: the offload block names %d tiers, and HiCache's host tier is one memory (inference-sim/inference-sim#2342 holds the storage tiers below it)", len(o.Tiers))
+		return nil, fmt.Errorf("sglang engine: the offload block names %d tiers, and HiCache's host tier is one memory (the storage tiers below it are not ported)", len(o.Tiers))
 	}
 	t := o.Tiers[0]
 	return &sglangengine.HostTier{Device: t.Device, Bytes: t.Bytes, Ranks: max(par.TP, 1) * max(par.PP, 1)}, nil

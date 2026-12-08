@@ -47,6 +47,12 @@ func (t *Tier) SetNow(seconds float64) { t.clock.SetNow(seconds) }
 // HostSize is the host pool's slots on a rank.
 func (t *Tier) HostSize() int { return t.L2.host.(*HostPool).Size() }
 
+// HostUsed is the host pool's slots holding KV or reserved by a copy in flight.
+func (t *Tier) HostUsed() int {
+	h := t.host.(*HostPool)
+	return h.Size() - h.AvailableSize()
+}
+
 // NewTier is init_hicache (unified_radix_cache.py:550-677@c4af57ff) over rc on the KV-only path
 // with no storage backend, on a timed clock. A setting the port does not model is refused by name.
 func NewTier(rc *cache.RadixCache, alloc cache.Allocator, c TierConfig) (*Tier, error) {

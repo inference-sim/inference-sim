@@ -3,6 +3,7 @@
 package hicache
 
 import (
+	"math/rand/v2"
 	"strings"
 	"testing"
 )
@@ -143,11 +144,11 @@ func TestTheHostTierResolvesAndRefusesItsSettingsAsSGLangDoes(t *testing.T) {
 		edit       func(*L2Config)
 		want, cite string
 	}{
-		{func(c *L2Config) { c.StorageBackend = "file" }, "--hicache-storage-backend file", StorageRefusalIssue},
-		{func(c *L2Config) { c.HostMemoryMode = "buffer_only" }, "buffer_only", L2RefusalIssue},
-		{func(c *L2Config) { c.IOBackend = "kernel_ascend" }, "kernel_ascend", L2RefusalIssue},
-		{func(c *L2Config) { c.IOBackend, c.Layout = "kernel", "page_first_kv_split" }, "page_first_kv_split", L2RefusalIssue},
-		{func(c *L2Config) { c.Layout = "page_first_direct" }, "--hicache-mem-layout page_first_direct", L2RefusalIssue},
+		{func(c *L2Config) { c.StorageBackend = "file" }, "--hicache-storage-backend file", StorageNotPorted},
+		{func(c *L2Config) { c.HostMemoryMode = "buffer_only" }, "buffer_only", L2NotPorted},
+		{func(c *L2Config) { c.IOBackend = "kernel_ascend" }, "kernel_ascend", L2NotPorted},
+		{func(c *L2Config) { c.IOBackend, c.Layout = "kernel", "page_first_kv_split" }, "page_first_kv_split", L2NotPorted},
+		{func(c *L2Config) { c.Layout = "page_first_direct" }, "--hicache-mem-layout page_first_direct", L2NotPorted},
 		{func(c *L2Config) { c.WritePolicy = "write_sometimes" }, "invalid write policy", ""},
 		{func(c *L2Config) { c.Layout = "page_head" }, "for io backend 'direct'", ""},
 	} {
@@ -202,6 +203,54 @@ func TestTheHostTierNamesWhatItAcceptsButDoesNotTrace(t *testing.T) {
 		}
 		if strings.Join(got, ",") != strings.Join(tc.want, ",") {
 			t.Errorf("%s+%s names %v, want %v", tc.io, tc.layout, got, tc.want)
+		}
+	}
+}
+
+// A host pool never hands out more than it holds (property): over random allocations and frees of
+// whole pages, the slots in use never exceed the pool's size, the free count is the size less the
+// slots in use, an allocation succeeds exactly when it fits, and no slot is held twice.
+func TestAHostPoolNeverHoldsMoreThanItsSize(t *testing.T) {
+	for _, page := range []int{1, 4, 16} {
+		capacity := 40 * page
+		p, err := NewHostPool(HostSizing{PageSize: page, HostTokenCapacity: &capacity})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rng := rand.New(rand.NewPCG(7, uint64(page)))
+		var held [][]int64
+		used, owner := 0, map[int64]bool{}
+		for op := 0; op < 4000; op++ {
+			if rng.IntN(3) > 0 || len(held) == 0 {
+				need := (1 + rng.IntN(12)) * page
+				got, ok := p.Alloc(need)
+				if fits := need <= p.Size()-used; ok != fits {
+					t.Fatalf("page %d op %d: a request for %d slots with %d free got ok=%v", page, op, need, p.Size()-used, ok)
+				}
+				if !ok {
+					continue
+				}
+				for _, s := range got {
+					if s < 0 || int(s) >= p.Size() || owner[s] {
+						t.Fatalf("page %d op %d: slot %d is out of the pool or held twice", page, op, s)
+					}
+					owner[s] = true
+				}
+				held, used = append(held, got), used+need
+			} else {
+				i := rng.IntN(len(held))
+				if _, err := p.Free(held[i]); err != nil {
+					t.Fatal(err)
+				}
+				for _, s := range held[i] {
+					delete(owner, s)
+				}
+				used -= len(held[i])
+				held = append(held[:i], held[i+1:]...)
+			}
+			if used < 0 || used > p.Size() || p.AvailableSize() != p.Size()-used {
+				t.Fatalf("page %d op %d: %d slots in use of %d, %d reported free", page, op, used, p.Size(), p.AvailableSize())
+			}
 		}
 	}
 }

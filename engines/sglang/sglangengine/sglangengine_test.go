@@ -149,7 +149,7 @@ func TestTheFactoryRefusesAnotherReleaseAndWhatTheEngineDoesNotModel(t *testing.
 	}
 	for block, issue := range map[string]string{
 		"model_path: m\ntp_size: 8\ndp_size: 2\n":                                         "data-parallel replicas",
-		"model_path: m\nenable_hierarchical_cache: true\nhicache_storage_backend: file\n": "issues/2342",
+		"model_path: m\nenable_hierarchical_cache: true\nhicache_storage_backend: file\n": "L3 storage tier",
 		"model_path: m\nshared_experts_tp_size: 2\n":                                      "#2344",
 	} {
 		_, err := FactoryFor(h).New(specOf(t, block))
@@ -268,7 +268,7 @@ func TestEachUnmodelledSettingIsRefusedOnItsOwn(t *testing.T) {
 			a.EnableHierarchicalCache = true
 			b := "file"
 			a.HicacheStorageBackend = &b
-		}, "issues/2342"},
+		}, "L3 storage tier"},
 		{"the replay-SSM ring on a hybrid model", func(a *config.ServerArgs) { a.UsesMambaRadixCache = true; a.EnableLinearReplayssmSpec = true }, "#2355"},
 	} {
 		a := config.Defaults()

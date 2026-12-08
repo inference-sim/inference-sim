@@ -4,6 +4,7 @@ package sglangengine
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -28,17 +29,34 @@ func (tierKernel) TierTime(_ string, _ kernel.Direction, bytes int64, _ int) tim
 	return time.Duration(bytes/1000) * time.Nanosecond
 }
 
-// tierHost opens the fake pool with a host tier of hostTokens tokens (none when zero).
+// linkKernel prices a copy by direction: link gives the time a copy of bytes takes toward or from
+// the tier, so a test can tell the load-back's rate from the backup's.
+type linkKernel struct {
+	tierKernel
+	link func(dir kernel.Direction, bytes int64) time.Duration
+}
+
+func (k linkKernel) TierTime(_ string, dir kernel.Direction, bytes int64, _ int) time.Duration {
+	return k.link(dir, bytes)
+}
+
+// tierHost opens the fake pool with a host tier of hostTokens tokens (none when zero), over ranks
+// ranks (one when zero), and with the link's prices when link is set.
 type tierHost struct {
 	fakeHost
 	hostTokens int
+	ranks      int
+	link       func(dir kernel.Direction, bytes int64) time.Duration
 }
 
 func (h tierHost) Open(s engine.Spec) (Pool, error) {
 	p, err := h.fakeHost.Open(s)
 	p.Kernel = tierKernel{fakeKernel: h.k}
+	if h.link != nil {
+		p.Kernel = linkKernel{tierKernel: tierKernel{fakeKernel: h.k}, link: h.link}
+	}
 	if h.hostTokens > 0 {
-		p.HostTier = &HostTier{Device: "cpu_dram", Bytes: int64(h.hostTokens) * cellBytes, Ranks: 1}
+		p.HostTier = &HostTier{Device: "cpu_dram", Bytes: int64(h.hostTokens) * cellBytes, Ranks: max(h.ranks, 1)}
 	}
 	return p, err
 }
@@ -50,6 +68,9 @@ type hicacheRun struct {
 	tokens  map[string]float64
 	end     engine.Time
 	latency []engine.Duration
+	// hostUsed and hostSize are the host pool's slots in use after each request, and its slots.
+	hostUsed []int
+	hostSize int
 }
 
 const (
@@ -63,7 +84,13 @@ const (
 // zero), and drives the engine through the contract.
 func runSequence(t *testing.T, hostTokens int, prompts [][]int32, gap engine.Duration) hicacheRun {
 	t.Helper()
-	h := tierHost{fakeHost: newHost(), hostTokens: hostTokens}
+	return runSequenceOn(t, tierHost{fakeHost: newHost(), hostTokens: hostTokens}, prompts, gap)
+}
+
+// runSequenceOn is runSequence over a host the test built.
+func runSequenceOn(t *testing.T, h tierHost, prompts [][]int32, gap engine.Duration) hicacheRun {
+	t.Helper()
+	hostTokens := h.hostTokens
 	e, err := FactoryFor(h).New(specOf(t, "model_path: m\npage_size: 1\nmax_running_requests: 8\ndisable_overlap_schedule: true\n"))
 	if err != nil {
 		t.Fatalf("an engine with %d host tokens does not start: %v", hostTokens, err)
@@ -101,6 +128,9 @@ func runSequence(t *testing.T, hostTokens int, prompts [][]int32, gap engine.Dur
 			}
 		}
 		run.latency = append(run.latency, now-arrived)
+		if used, size, ok := e.(*sglang.Engine).HostUse(); ok {
+			run.hostUsed, run.hostSize = append(run.hostUsed, used), size
+		}
 		now += gap
 	}
 	run.end = now
@@ -200,5 +230,125 @@ func TestALoadBackTakesTheTimeTheHostLinkTakes(t *testing.T) {
 	}
 	if !strings.Contains(fmt.Sprint(fast.tokens), "host_hit") {
 		t.Errorf("no host-hit counter: %v", fast.tokens)
+	}
+}
+
+// The host pool is the tier's bytes over the ranks that share them, in tokens of a rank's KV: with
+// one rank it holds what the bytes hold, with two it holds half of that.
+func TestTheHostPoolIsTheTierBytesOverTheRanks(t *testing.T) {
+	seq := [][]int32{promptOf(0, promptLen)}
+	for _, tc := range []struct{ tokens, ranks, want int }{{4000, 1, 4000}, {4000, 2, 2000}, {4000, 4, 1000}} {
+		run := runSequenceOn(t, tierHost{fakeHost: newHost(), hostTokens: tc.tokens, ranks: tc.ranks}, seq, 100_000)
+		if run.hostSize != tc.want {
+			t.Errorf("a tier of %d tokens over %d ranks gave a host pool of %d tokens, want %d", tc.tokens, tc.ranks, run.hostSize, tc.want)
+		}
+	}
+}
+
+// A bounded host pool never holds more than its size (property): over a workload that cycles many
+// prefixes through a host far smaller than their total, the slots in use stay within the pool, and
+// the pool does fill, so the bound is reached.
+func TestABoundedHostPoolNeverExceedsItsSize(t *testing.T) {
+	var seq [][]int32
+	for round := 0; round < 4; round++ {
+		for n := 0; n < 7; n++ {
+			seq = append(seq, promptOf(n, promptLen))
+		}
+	}
+	const host = 1200
+	run := runSequence(t, host, seq, 100_000)
+	peak := 0
+	for i, used := range run.hostUsed {
+		if used < 0 || used > run.hostSize {
+			t.Fatalf("after request %d the host pool holds %d of %d slots", i, used, run.hostSize)
+		}
+		peak = max(peak, used)
+	}
+	if peak < run.hostSize/2 {
+		t.Errorf("the host pool peaked at %d of %d slots: the workload does not press the bound", peak, run.hostSize)
+	}
+}
+
+// A load-back is priced at the host-to-device rate, for the bytes it moves (a slow link from the
+// tier makes the request that loads back take at least that long, and no longer than that plus
+// what the same request takes over a fast link). Backups are priced the other way and do not
+// delay it.
+func TestALoadBackIsPricedAtTheHostToDeviceRateForTheBytesItMoves(t *testing.T) {
+	seq := [][]int32{promptOf(0, promptLen), promptOf(1, promptLen), promptOf(2, promptLen), promptOf(0, promptLen)}
+	const gap = 100_000
+	fast := runSequence(t, 10_000, seq, gap)
+	if fast.cached[3] < promptLen-1 {
+		t.Fatalf("no load-back happened (cached %d)", fast.cached[3])
+	}
+	const slowdown = 100
+	slowLoad := tierHost{fakeHost: newHost(), hostTokens: 10_000, link: func(dir kernel.Direction, bytes int64) time.Duration {
+		if dir == kernel.DirectionFromTier {
+			return time.Duration(bytes/1000*slowdown) * time.Nanosecond
+		}
+		return time.Duration(bytes/1000) * time.Nanosecond
+	}}
+	slow := runSequenceOn(t, slowLoad, seq, gap)
+	if slow.cached[3] != fast.cached[3] {
+		t.Fatalf("a slow link from the tier changed what the tier served: %d cached, want %d", slow.cached[3], fast.cached[3])
+	}
+	loadUs := engine.Duration(int64(slow.cached[3]) * cellBytes / 1000 * slowdown / 1000)
+	if got := slow.latency[3]; got < loadUs {
+		t.Errorf("the request that loaded %d tokens back took %d us over a link that needs %d us for them", slow.cached[3], got, loadUs)
+	}
+	if got := slow.latency[3]; got > loadUs+fast.latency[3] {
+		t.Errorf("the request took %d us, more than the load's %d us plus the %d us it takes over a fast link", got, loadUs, fast.latency[3])
+	}
+	// The same slow rate toward the tier leaves the load-back at the fast rate.
+	slowBackup := tierHost{fakeHost: newHost(), hostTokens: 10_000, link: func(dir kernel.Direction, bytes int64) time.Duration {
+		if dir == kernel.DirectionToTier {
+			return time.Duration(bytes/1000*slowdown) * time.Nanosecond
+		}
+		return time.Duration(bytes/1000) * time.Nanosecond
+	}}
+	wb := runSequenceOn(t, slowBackup, seq, 10_000_000)
+	if wb.cached[3] < promptLen-1 {
+		t.Fatalf("with the backups given time, no load-back happened (cached %d)", wb.cached[3])
+	}
+	if got := wb.latency[3]; got > loadUs/2 {
+		t.Errorf("a slow backup link slowed the load-back: %d us, the slow load-back is %d us", got, loadUs)
+	}
+}
+
+// A host hit never costs more than a miss, over a link that copies a prefix faster than the engine
+// computes it (property; SGLang loads back whatever the host holds, so over a slower link a hit can
+// cost more): the request the host tier serves finishes no later than the same request computed
+// again without a tier.
+func TestAHostHitNeverCostsMoreThanAMiss(t *testing.T) {
+	a, b, c := promptOf(0, promptLen), promptOf(1, promptLen), promptOf(2, promptLen)
+	seq := [][]int32{a, b, c, a}
+	miss := runSequence(t, 0, seq, 100_000)
+	fastLink := tierHost{fakeHost: newHost(), hostTokens: 10_000, link: func(_ kernel.Direction, bytes int64) time.Duration {
+		return time.Duration(bytes/10_000) * time.Nanosecond
+	}}
+	hit := runSequenceOn(t, fastLink, seq, 100_000)
+	if hit.cached[3] < promptLen-1 || miss.cached[3] != 0 {
+		t.Fatalf("setup: the hit run cached %d, the miss run %d", hit.cached[3], miss.cached[3])
+	}
+	if hit.latency[3] > miss.latency[3] {
+		t.Errorf("a host hit took %d us, more than the %d us of computing the prompt again", hit.latency[3], miss.latency[3])
+	}
+}
+
+// A host tier changes nothing while no prefix is reused (metamorphic): over prompts that share no
+// prefix, a run with the tier and a run without it start the same passes, take the same time and
+// serve the same tokens, to the microsecond.
+func TestAHostTierChangesNothingWhileNoPrefixIsReused(t *testing.T) {
+	var seq [][]int32
+	for n := 0; n < 6; n++ {
+		seq = append(seq, promptOf(n, promptLen))
+	}
+	without := runSequence(t, 0, seq, 100_000)
+	with := runSequence(t, 10_000, seq, 100_000)
+	if !reflect.DeepEqual(without.latency, with.latency) || without.end != with.end || !reflect.DeepEqual(without.cached, with.cached) {
+		t.Errorf("with a tier: latency %v end %d cached %v; without: latency %v end %d cached %v",
+			with.latency, with.end, with.cached, without.latency, without.end, without.cached)
+	}
+	if with.tokens["host_hit"] != 0 || with.tokens["input"] != without.tokens["input"] {
+		t.Errorf("with a tier: %v; without: %v", with.tokens, without.tokens)
 	}
 }

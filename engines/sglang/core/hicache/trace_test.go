@@ -123,7 +123,7 @@ func TestEachHiCacheInterfaceHasRecordedAndDirectTraces(t *testing.T) {
 	}
 	for iface := range portOf {
 		if iface == StorageIface {
-			// HiCache L3 storage is not modelled at this pin (#2342): its traces were not re-recorded.
+			// HiCache L3 storage is not modelled at this pin: its traces were not re-recorded.
 			continue
 		}
 		for _, kind := range []string{"recorded", "direct"} {
@@ -202,7 +202,7 @@ func TestBoundaryRunsTheThreadBodiesInSGLangsStartOrder(t *testing.T) {
 		}
 	}
 	if checked == 0 {
-		t.Skip("no trace ran a thread body: they belong to HiCache's storage backends (#2342), whose traces are not re-recorded at this pin")
+		t.Skip("no trace ran a thread body: they belong to HiCache's storage backends, whose traces are not re-recorded at this pin")
 	}
 }
 
@@ -260,7 +260,7 @@ func TestTheControllerAnswersEveryTracedCallAsSGLangDoes(t *testing.T) {
 func TestTheReplayFailsABoundaryThatRunsABodyTwiceOrSkipsOne(t *testing.T) {
 	tr, ok := loadTraces(t)["direct/backup-to-storage"]
 	if !ok {
-		t.Skip("no direct/backup-to-storage trace: storage (#2342) is not re-recorded at this pin")
+		t.Skip("no direct/backup-to-storage trace: storage is not re-recorded at this pin")
 	}
 	mutants := map[string]func(c *Controller) func() ([]string, error){
 		"the port's Boundary": func(c *Controller) func() ([]string, error) { return c.Boundary },
@@ -794,8 +794,8 @@ func (r *replay) driven(c cache.Call) bool {
 
 // refused is each controller method the port refuses, with why.
 var refused = map[string]string{
-	"submit_prefetch":      "HiCache L3 storage prefetch (inference-sim/inference-sim#2342)",
-	"allocate_storage_hit": "HiCache L3 storage prefetch (inference-sim/inference-sim#2342)",
+	"submit_prefetch":      "HiCache L3 storage prefetch",
+	"allocate_storage_hit": "HiCache L3 storage prefetch",
 }
 
 // threadBodies are the controller's thread bodies, which only the runner calls.

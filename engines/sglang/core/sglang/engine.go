@@ -403,6 +403,14 @@ func (e *Engine) StepTime(b engine.Batch) engine.Duration {
 // sglang:prefill_effective_tokens_total, which the metrics report when they are on).
 type TierHits struct{ Device, Host, Computed int }
 
+// HostUse is the host pool's slots in use and its slots on a rank; false when the engine has no host tier.
+func (e *Engine) HostUse() (used, size int, ok bool) {
+	if e.tier == nil {
+		return 0, 0, false
+	}
+	return e.tier.HostUsed(), e.tier.HostSize(), true
+}
+
 // TierHits is what the passes scheduled so far served from each tier.
 func (e *Engine) TierHits() TierHits { return e.hits }
 

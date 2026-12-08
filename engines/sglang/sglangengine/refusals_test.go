@@ -74,12 +74,12 @@ func startUpArch(t *testing.T, arch string, args map[string]any, env map[string]
 
 var issueRef = regexp.MustCompile(`inference-sim/(?:blis-sglang|inference-sim)(#|/issues/)[0-9]+`)
 
-// A start-up refusal is SGLang's own (an UpstreamRefusal) or names the open issue that models the
-// item (SGL-6, X28).
+// A start-up refusal is SGLang's own (an UpstreamRefusal), names the open issue that models the
+// item (SGL-6, X28), or names the cause in words: the part of HiCache that is not ported.
 func isRefusal(err error) bool {
 	var up *config.UpstreamRefusal
 	return err != nil && (errors.As(err, &up) || strings.Contains(err.Error(), "SGLang refuses this configuration") ||
-		issueRef.MatchString(err.Error()))
+		issueRef.MatchString(err.Error()) || strings.Contains(err.Error(), "tier (its backends, and the prefetch and backup threads) is not ported"))
 }
 
 // stateItem returns the ServerArgs settings and environment that select a surface item, or false
