@@ -29,7 +29,7 @@ The writer of substrate/decision/artifact/ (design 15.4), for anyone's runs. It 
                on the rest, and the group is graded by the models that did not see it. This is how the shipped stage is written. The
                pointer's `case_names` ({"models": {name: [catalog names]}, "chips": {...}}) say which catalog names stand for the table's.
 
-It writes DIR/artifact.json (schema version 3, with the certification bounds) and DIR/model-<front>.json and DIR/fallback-<front>.json for
+It writes DIR/artifact.json (schema version 4, with the certification bounds) and DIR/model-<front>.json and DIR/fallback-<front>.json for
 the fronts XI, XT, IT and XIT, in the format `blis front --artifact DIR` loads. Before it writes anything it grades the
 fit on held-out units (DEC-5): the operator's points are held out by model and chip (or by case), each fold is
 fitted without them, and the front F1 and configuration order of the combined rule are reported beside those of the
@@ -785,66 +785,77 @@ def role_check(P, used):
         raise Refusal(f"role check failed: {len(bad)} input points of role held or anchor, first {bad[0]}")
 
 
-# ------------------------------------------------------------------ certification (protocol 62)
+# ------------------------------------------------------------------ certification (design 15.7)
 ALPHA = 0.10
 MIN_PAIRS = 30
+REGIMES = ("fixed_length", "other")     # the workload regimes a bound is estimated in: both points state their lengths, or not (a trace or agentic workload)
+OBJ_NAMES = "XIT"
 
 
-def eligible(M, cfg, conc, eps):
-    """bool (n, n), True at [i, j] when i is measured above j by more than eps on every objective, the configurations differ and the concurrency is the same."""
-    D = M[:, None, :] - M[None, :, :]
-    dom = (D > eps).all(axis=2)
-    cfg = np.asarray(cfg, dtype=object)
-    conc = np.asarray(conc, float)
-    return dom & (cfg[:, None] != cfg[None, :]) & (conc[:, None] == conc[None, :])
+def lengths_stated(P):
+    """bool over points: the point's workload has fixed input and output lengths. A trace or agentic workload states none (the stage's lisl and losl are missing)."""
+    return np.isfinite(P.lisl) & np.isfinite(P.losl)
 
 
-def separating(P, M):
-    """(n, n): max over objectives of |d_i - d_j|, d = prediction - measurement; NaN where a point has no prediction."""
-    E = np.asarray(P, float) - np.asarray(M, float)
-    return np.abs(E[:, None, :] - E[None, :, :]).max(axis=2)
+class CasePairs:
+    """The unordered pairs of one case that a bound is estimated on or certifies: two points with different configurations at the same concurrency, both
+    with a prediction and a measurement on every objective of the front. For pair k: i[k] < j[k] are the points, D the predicted difference of i less j
+    on each objective (log scale, oriented, higher better), M the measured one, sep the separating error |(pred_i - meas_i) - (pred_j - meas_j)| on each
+    objective, and fixed whether both points state their lengths. Measured dominance is not asked of a pair: the bound serves every pair the rule certifies,
+    and choosing the pairs by their measured relation would choose the pairs in which the prediction failed (design 15.7)."""
+
+    def __init__(self, P, idx, front):
+        ks = list(FRONTS[front])
+        idx = np.asarray(idx)
+        sim, meas = np.where(P.ok[idx][:, None], P.S[idx][:, ks], np.nan), P.V[idx][:, ks]
+        cfg = np.asarray([str(P.key(k)) for k in idx], dtype=object)
+        conc = P.lconc[idx]
+        n = len(idx)
+        err = sim - meas
+        fin = np.isfinite(err).all(axis=1) & np.isfinite(meas).all(axis=1)
+        ii, jj = np.triu_indices(n, 1)
+        m = fin[ii] & fin[jj] & (cfg[ii] != cfg[jj]) & (conc[ii] == conc[jj])
+        ii, jj = ii[m], jj[m]
+        self.i, self.j = idx[ii], idx[jj]
+        self.D, self.M = sim[ii] - sim[jj], meas[ii] - meas[jj]
+        self.sep = np.abs(err[ii] - err[jj])
+        st = lengths_stated(P)
+        self.fixed = st[self.i] & st[self.j]
+
+    def __len__(self):
+        return len(self.i)
 
 
-def margins(P, eps):
-    """(n, n) ordered margin of the pair (i, j) from the predictions: min_k(D_k - eps) when i is predicted to dominate j, else max_k(eps - D_k)."""
-    P = np.asarray(P, float)
-    D = P[:, None, :] - P[None, :, :]
-    return np.where((D > eps).all(axis=2), (D - eps).min(axis=2), (eps - D).max(axis=2))
+def certified_relation(D, e, b):
+    """The relation the rule certifies for pairs with predicted differences D (rows; i less j) and per-objective bounds b: +1 when i is certified to
+    dominate j, -1 when j is, 0 when neither is (each order certified non-dominating) and NaN when the pair is not certified. Theorem 1's condition,
+    objective by objective: dominance needs every objective's margin above that objective's bound, non-dominance needs one objective's."""
+    D, b = np.asarray(D, float), np.asarray(b, float)
+    dom_ij, dom_ji = ((D - e) > b).all(axis=1), ((-D - e) > b).all(axis=1)
+    nd_ij, nd_ji = ((e - D) > b).any(axis=1), ((e + D) > b).any(axis=1)
+    return np.where(dom_ij, 1.0, np.where(dom_ji, -1.0, np.where(nd_ij & nd_ji, 0.0, np.nan)))
 
 
-def training_errors(P, M, cfg, conc, eps):
-    """The separating errors of the eligible pairs of one case in which both points have a prediction and a measurement."""
-    s = separating(P, M)
-    return s[eligible(M, cfg, conc, eps) & np.isfinite(s)]
+def measured_relation(M, e):
+    """+1 when i is measured above j by more than the tolerance on every objective, -1 for j above i, else 0."""
+    return np.where((M > e).all(axis=1), 1.0, np.where((-M > e).all(axis=1), -1.0, 0.0))
 
 
-def bound_of(values, alpha, min_pairs):
-    """The (1 - alpha) quantile, the smallest order statistic at or above it; None below min_pairs values."""
-    v = np.asarray(values, float)
-    return None if len(v) < min_pairs else float(np.quantile(v, 1 - alpha, method="higher"))
-
-
-def certify_outcomes(P, M, cfg, conc, bound, eps):
-    """For one case: the eligible pairs, how many are certified (both points answered, min of the two margins above the bound, strictly) and how many
-    of those have the measured relation as the predicted one."""
-    el = np.triu(eligible(M, cfg, conc, eps) | eligible(M, cfg, conc, eps).T, 1)
-    P = np.asarray(P, float)
-    ans = np.isfinite(P).all(axis=1)
-    Dp, Dm = P[:, None, :] - P[None, :, :], M[:, None, :] - M[None, :, :]
-    lab = np.where((Dm > eps).all(axis=2), 1, np.where((Dm < -eps).all(axis=2), -1, 0))
-    with np.errstate(invalid="ignore"):
-        pred = np.where((Dp > eps).all(axis=2), 1, np.where((Dp < -eps).all(axis=2), -1, 0))
-        mu = margins(P, eps)
-        cert = (ans[:, None] & ans[None, :]) & (np.minimum(mu, mu.T) > bound) if bound is not None else np.zeros_like(el)
-    correct = (pred == lab) & (lab != 0)
-    return dict(eligible=int(el.sum()), certified=int((el & cert).sum()), certified_correct=int((el & cert & correct).sum()))
-
-
-def front_arrays(P, idx, front):
-    """The predictions, measurements, configurations and concurrencies of the points idx on the front's objectives."""
-    ks = list(FRONTS[front])
-    sim = np.where(P.ok[idx][:, None], P.S[idx][:, ks], np.nan)
-    return sim, P.V[idx][:, ks], [str(P.key(k)) for k in idx], P.lconc[idx]
+def bound_of(sep, alpha, min_pairs):
+    """Per-objective bounds from the separating errors `sep` (pairs x objectives), or None below min_pairs pairs. Each bound is the order statistic at or above
+    the 1 - g quantile of its objective's errors, the same level g for every objective; g is the largest of 41 levels from alpha down to alpha over the number
+    of objectives for which at most a share alpha of the pairs has an error above its bound on SOME objective. So the theorem's condition, which needs every
+    objective's error below its margin, fails for at most alpha of the training pairs, and no objective is held to the error of the worst one."""
+    sep = np.asarray(sep, float)
+    if len(sep) < min_pairs:
+        return None
+    k = sep.shape[1]
+    q = lambda g: np.array([float(np.quantile(sep[:, c], 1 - g, method="higher")) for c in range(k)])
+    for step in range(41):
+        b = q(alpha - (alpha - alpha / k) * step / 40)
+        if (sep > b).any(axis=1).mean() <= alpha:
+            return [float(v) for v in b]
+    return [float(v) for v in q(alpha / k)]
 
 
 def cases_of(P, mask):
@@ -854,18 +865,74 @@ def cases_of(P, mask):
     return by
 
 
+def pair_cases(P, include, front):
+    """CasePairs of each case of the points `include` marks (cases of the simulator's points only)."""
+    out = []
+    for idx in cases_of(P, include).values():
+        cp = CasePairs(P, idx, front)
+        if len(cp):
+            out.append(cp)
+    return out
+
+
+def regime_pairs(cps, fixed, width):
+    return np.concatenate([c.sep[c.fixed == fixed] for c in cps]) if cps else np.zeros((0, width))
+
+
+def certify_outcomes(cps, bounds, eps):
+    """The pairs of the CasePairs `cps` that the bounds (regime -> per-objective bounds, or None) certify, and how many of those have a relation other than
+    the measured one. Counted by regime and in all."""
+    t = collections.Counter()
+    for c in cps:
+        for fixed, name in ((True, "fixed_length"), (False, "other")):
+            sel = c.fixed == fixed
+            t["pairs_" + name] += int(sel.sum())
+            t["pairs"] += int(sel.sum())
+            b = bounds.get(name)
+            if b is None or not sel.any():
+                continue
+            rel = certified_relation(c.D[sel], eps, b)
+            truth = measured_relation(c.M[sel], eps)
+            cert = ~np.isnan(rel)
+            wrong = cert & (rel != truth)
+            for key, v in (("certified", cert), ("wrong", wrong), ("certified_dominance", cert & (rel != 0)), ("wrong_dominance", wrong & (rel != 0))):
+                t[f"{key}_{name}"] += int(v.sum())
+                t[key] += int(v.sum())
+    return dict(t)
+
+
+def wilson(k, n, z=1.959964):
+    """The Wilson score interval of k out of n, as [low, high]; None when n is 0."""
+    if n == 0:
+        return None
+    p = k / n
+    d = 1 + z * z / n
+    c = p + z * z / (2 * n)
+    r = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return [(c - r) / d, (c + r) / d]
+
+
 def certification_bounds(P, include, alpha, min_pairs, eps):
-    """The certification of an artifact (DEC-2: the points `include` marks as training rows, and nothing else): per front, the bound and the
-    pairs behind it."""
+    """The certification of an artifact (DEC-2: the points `include` marks as training rows, and nothing else): per front and workload regime, the
+    per-objective bounds and the pairs behind them. `eps` is unused by the bounds (separating errors do not depend on the tolerance) and kept for the callers."""
     out = {}
     for f in FRONTS:
-        errs = []
-        for idx in cases_of(P, include).values():
-            sim, meas, cfg, conc = front_arrays(P, np.array(idx), f)
-            errs.append(training_errors(sim, meas, cfg, conc, eps))
-        errs = np.concatenate(errs) if errs else np.zeros(0)
-        out[f] = dict(bound=bound_of(errs, alpha, min_pairs), pairs=int(len(errs)))
+        cps = pair_cases(P, include, f)
+        regimes = {}
+        for fixed, name in ((True, "fixed_length"), (False, "other")):
+            sep = regime_pairs(cps, fixed, len(FRONTS[f]))
+            b = bound_of(sep, alpha, min_pairs)
+            regimes[name] = dict(bounds=None if b is None else {OBJ_NAMES[o]: v for o, v in zip(FRONTS[f], b)}, pairs=int(len(sep)))
+        out[f] = dict(regimes=regimes)
     return dict(alpha=alpha, min_pairs=min_pairs, fronts=out)
+
+
+def bounds_by_regime(cert, front):
+    """The per-objective bound vectors of one front of a certification, by regime (None where the regime has none), in the order of the front's objectives."""
+    out = {}
+    for name, r in cert["fronts"][front]["regimes"].items():
+        out[name] = None if r["bounds"] is None else [r["bounds"][OBJ_NAMES[o]] for o in FRONTS[front]]
+    return out
 
 
 class CertTally:
@@ -876,10 +943,24 @@ class CertTally:
         for k, v in o.items():
             self.t[front][k] += v
 
+    def add_fold(self, P, cases, bounds, eps):
+        """Count what a fold's bounds certify among the pairs of the held-out cases, which no bound of the fold was estimated on."""
+        for f in FRONTS:
+            cps = [cp for cp in (CasePairs(P, idx, f) for idx in cases.values()) if len(cp)]
+            self.add(f, certify_outcomes(cps, bounds_by_regime(bounds, f), eps))
+
     def report(self):
-        return {f: dict(eligible_pairs=c["eligible"], certified=c["certified"], certified_correct=c["certified_correct"],
-                        share_certified=(c["certified"] / c["eligible"]) if c["eligible"] else None,
-                        accuracy_certified=(c["certified_correct"] / c["certified"]) if c["certified"] else None) for f, c in self.t.items()}
+        out = {}
+        for f, c in self.t.items():
+            by = {}
+            for name in REGIMES:
+                n, k, w = c["pairs_" + name], c["certified_" + name], c["wrong_" + name]
+                by[name] = dict(pairs=n, certified=k, certified_wrong=w, share_certified=(k / n) if n else None,
+                                error_rate=(w / k) if k else None, error_rate_wilson95=wilson(w, k))
+            n, k, w = c["pairs"], c["certified"], c["wrong"]
+            out[f] = dict(pairs=n, certified=k, certified_wrong=w, share_certified=(k / n) if n else None, error_rate=(w / k) if k else None,
+                          error_rate_wilson95=wilson(w, k), certified_dominance=c["certified_dominance"], wrong_dominance=c["wrong_dominance"], regimes=by)
+        return out
 
 
 # ------------------------------------------------------------------ cross-validation (DEC-5)
@@ -975,11 +1056,7 @@ def cross_validate(P, pairs, include, a, hp, eps):
             fold_hp, _ = select_hp(P, pairs, inc, None, key_col, a.folds, eps)
         models, fallbacks, _, _ = fit_all(pairs, inc, fold_hp)
         cases = case_index(P, np.where(graded)[0] if base_only else np.where(include & graded)[0])
-        fold_cert = certification_bounds(P, inc, a.alpha, a.min_pairs, math.log(1 + eps))
-        for f in FRONTS:
-            for idx in cases.values():
-                sim, meas, cfg, conc = front_arrays(P, idx, f)
-                cert.add(f, certify_outcomes(sim, meas, cfg, conc, fold_cert["fronts"][f]["bound"], math.log(1 + eps)))
+        cert.add_fold(P, cases, certification_bounds(P, inc, a.alpha, a.min_pairs, math.log(1 + eps)), math.log(1 + eps))
         g = grade_cases(P, cases, {"decision_stage": system_combined(models, fallbacks), "simulator_alone": sim_only}, eps)
         held_cases.update(cases)
         record.append(dict(held_out=sorted(fold), points=int(sum(len(v) for v in cases.values())), cases=len(cases)))
@@ -1030,7 +1107,7 @@ def write_artifact(out, models, fallbacks, digest, role_counts, eps, commit, cho
     for f in FRONTS:
         models[f].save_model(os.path.join(out, f"model-{f}.json"))
         fallbacks[f].save_model(os.path.join(out, f"fallback-{f}.json"))
-    art = dict(kind="DecisionArtifact", schema_version=3, **({"evaluator": evaluator} if evaluator != "run" else {}), epsilon=eps, training_data_hash=digest, role_counts=role_counts,
+    art = dict(kind="DecisionArtifact", schema_version=4, **({"evaluator": evaluator} if evaluator != "run" else {}), epsilon=eps, training_data_hash=digest, role_counts=role_counts,
                writer_commit=commit, features=list(FEATS), fallback_masked_features=list(MASKED), certification=certification,
                **({"case_context": context} if context else {}), **({"training_support": support} if support is not None else {}), chosen=dict(chosen, grades=grades))
     with open(os.path.join(out, "artifact.json"), "w") as f:
@@ -1105,34 +1182,53 @@ def parser():
     ap.add_argument("--base", help="pointer to the shipped training data's points table (with no --measured: fit the shipped stage from it alone)")
     ap.add_argument("--ledger", default=DEFAULT_LEDGER, help="the catalog/ledger directory every base row is checked against (default: this checkout's)")
     ap.add_argument("--out", help="directory to write the artifact into")
-    ap.add_argument("--add-certification", metavar="DIR", help="add the certification bounds to the artifact in DIR from the training data named by --base, and change nothing else (version 2 becomes 3)")
+    ap.add_argument("--add-certification", metavar="DIR", help="give the artifact in DIR the version 4 certification from the training data named by --base, and change no model (a version 2 or 3 artifact becomes 4)")
     ap.add_argument("--add-training-support", metavar="DIR", help="add the training support to the artifact in DIR from the training data named by --base, and change nothing else")
     ap.add_argument("--replaces", default=None, help="the artifact this one would replace, graded beside it (default: the shipped one; none)")
     ap.add_argument("--cv-by", choices=("group", "case"), default="group", help="hold out whole model-chip groups (default) or whole cases")
     ap.add_argument("--folds", type=int, default=0, help="number of hold-out parts; 0 holds out one unit at a time")
     ap.add_argument("--select-hyper-parameters", action="store_true", help="choose each front's hyper-parameters on inner folds; default: the shipped artifact's")
-    ap.add_argument("--alpha", type=float, default=ALPHA, help="certification level: a pair is certified when its margin exceeds the 1 - alpha quantile of the separating error of the training pairs")
+    ap.add_argument("--alpha", type=float, default=ALPHA, help="certification level: the bounds are the 1 - alpha quantiles of the separating errors of the training pairs, calibrated so that at most a share alpha of them has an error above its bound on some objective")
     ap.add_argument("--min-pairs", type=int, default=MIN_PAIRS, help="fewest training pairs a front's bound may rest on; below it the front certifies nothing")
     ap.add_argument("--epsilon", type=float, default=EPSILON, help="dominance tolerance of the labels; blis front must use the same")
     ap.add_argument("--writer-commit", help="the commit to record (40 hex digits); default: the git commit of this tool")
     return ap
 
 
+def certification_grades(P, include, alpha, min_pairs, eps, by, folds):
+    """The held-out grades of the certification of a stage fitted on the base table alone: for each fold (the sets of keys, model-chip groups or cases, that
+    cross-validation held out), the bounds estimated without the fold's points, and what they certify among the fold's own pairs."""
+    key_col = P.group if by == "group" else P.case
+    tally, e = CertTally(), math.log(1 + eps)
+    for fold in folds:
+        left_out, graded = fold_masks(P, key_col, set(fold), True)
+        tally.add_fold(P, case_index(P, np.where(graded)[0]), certification_bounds(P, include & ~left_out, alpha, min_pairs, e), e)
+    return dict(alpha=alpha, min_pairs=min_pairs, fronts=tally.report())
+
+
 def add_certification(a):
-    """Give an artifact written without bounds its certification, from the training rows of its own training data. The models are not touched."""
+    """Give an artifact its certification of the current form (version 4), from the training rows of its own training data: bounds for each objective
+    of each front and workload regime, and the held-out grades of those bounds on the folds the artifact was cross-validated on. The models are not touched.
+    An artifact that has none (version 2) or the single bound of a front (version 3) is replaced; a stage fitted with an operator's points is refused, since
+    its folds hold points this table does not."""
     if not a.base:
         raise Refusal("--add-certification reads the training data the artifact was fitted on: give --base")
     path = os.path.join(a.add_certification, "artifact.json")
     art = json.load(open(path))
-    if art.get("certification") is not None or art.get("schema_version") != 2:
-        raise Refusal(f"{path}: only a version 2 artifact without certification can be given bounds")
+    if art.get("schema_version") not in (2, 3):
+        raise Refusal(f"{path}: only a version 2 or 3 artifact can be given the version 4 certification")
+    cv = (art.get("chosen") or {}).get("cross_validation") or {}
+    if (art.get("chosen") or {}).get("sources", {}).get("operator") or not cv.get("folds"):
+        raise Refusal(f"{path}: the artifact was not fitted on the base table alone, or records no cross-validation folds")
     rows, rec = read_base(a.base, Ledger(a.ledger))
     P = Points(rows)
     left_out = excluded_points(P)
     art["certification"] = certification_bounds(P, ~left_out, a.alpha, a.min_pairs, math.log(1 + art["epsilon"]))
-    art["schema_version"] = 3
-    art.setdefault("chosen", {})["certification_source"] = dict(pointer=rec["pointer"], table_sha256=rec["table_sha256"], rows=rec["rows"],
-                                                                 rows_left_out=int(left_out.sum()), writer=dict(tool="frontfit", version=WRITER_VERSION))
+    art["schema_version"] = 4
+    chosen = art.setdefault("chosen", {})
+    chosen["grades"]["certification"] = certification_grades(P, ~left_out, a.alpha, a.min_pairs, art["epsilon"], cv["by"], [f["held_out"] for f in cv["folds"]])
+    chosen["certification_source"] = dict(pointer=rec["pointer"], table_sha256=rec["table_sha256"], rows=rec["rows"], rows_left_out=int(left_out.sum()),
+                                          writer=dict(tool="frontfit", version=WRITER_VERSION, commit=writer_commit(a.writer_commit)))
     with open(path, "w") as f:
         json.dump(art, f, indent=1)
         f.write("\n")

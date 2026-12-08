@@ -225,11 +225,11 @@ def fitted(tmp_path_factory):
     return tmp, out, roles, art
 
 
-def test_the_artifact_is_a_schema_2_decision_artifact_with_every_model(fitted):
+def test_the_artifact_is_a_schema_4_decision_artifact_with_every_model(fitted):
     tmp, out, roles, art = fitted
     on_disk = json.load(open(out / "artifact.json"))
     assert on_disk == json.loads(json.dumps(art))
-    assert on_disk["kind"] == "DecisionArtifact" and on_disk["schema_version"] == 3
+    assert on_disk["kind"] == "DecisionArtifact" and on_disk["schema_version"] == 4
     assert on_disk["features"] == F.FEATS and len(F.FEATS) == 28
     assert on_disk["fallback_masked_features"] == ["dX", "dI", "dT"]
     for f in F.FRONTS:
@@ -513,98 +513,192 @@ def test_a_point_the_simulator_refused_trains_only_the_fallback(fitted):
     assert t["fallback-XI"]["rows"] > t["model-XI"]["rows"]
 
 
-# ------------------------------------------------------------------ certification (protocol 62)
-CERT = json.load(open(os.path.join(TESTDATA, "certify.json")))
-EPS = CERT["eps"]
+# ------------------------------------------------------------------ certification (design 15.7)
+EPS = math.log(1.05)
 
 
-def cert_points(cases):
-    """Points of fixture cases, a configuration string becoming a distinct tensor-parallel degree."""
-    cfgs, rows = {}, []
-    for c in cases:
-        for k, i in enumerate(c["ids"]):
-            tp = cfgs.setdefault(c["config"][k], len(cfgs) + 1)
-            p = c["pred"][k]
-            rows.append(dict(id=f"{c['case']}#{i}", case=c["case"], group=c["group"], unit=f"{c['case']}#{i}", role="fit", ok=p[0] is not None,
-                             measured=[c["meas"][k][0], c["meas"][k][1], None], simulated=[p[0], p[1], None], kind=0, tp=float(tp), lconc=math.log(c["conc"][k])))
+def cert_points(errors, concs=None, lengths=True, case="c"):
+    """One case of points with different configurations and one concurrency, each with a known error (prediction less measurement) on log X, log I and
+    -log T. The measurements are drawn, the predictions are the measurements plus the stated errors, so each pair's separating error is known."""
+    rng = np.random.default_rng(7)
+    rows = []
+    for k, e in enumerate(errors):
+        v = rng.normal(0, 1.0, 3)
+        base = dict(id=f"{case}#{k}", case=case, group=case, unit=f"{case}#{k}", role="fit", ok=True, measured=list(v), simulated=list(v + e),
+                    kind=0, tp=float(k + 1), lconc=math.log(4 if concs is None else concs[k]))
+        if lengths is True or (lengths and lengths[k]):
+            base.update(lisl=7.0, losl=6.0)
+        rows.append(base)
     return F.Points([F.row_of_table(r) for r in rows])
 
 
-def test_the_bound_is_the_certify_scripts_quantile_of_the_training_separating_errors():
-    P = cert_points(CERT["train"])
-    for alpha, want in CERT["bound"].items():
-        got = F.certification_bounds(P, np.ones(P.n, bool), float(alpha), CERT["min_pairs"], F.math.log(1.05))
-        assert got["fronts"]["XI"]["pairs"] == CERT["training_pairs"]
-        assert got["fronts"]["XI"]["bound"] == want, alpha
+def all_pairs_sep(errors, objectives):
+    e = np.asarray(errors, float)[:, objectives]
+    i, j = np.triu_indices(len(e), 1)
+    return np.abs(e[i] - e[j])
 
 
-def test_certified_pairs_and_their_correctness_are_counted_as_the_certify_script_counts_them():
-    seen = 0
-    for c in CERT["test"]:
-        pred = np.array([[np.nan if v is None else v for v in r] for r in c["pred"]])
-        meas, conc = np.array(c["meas"]), np.array(c["conc"])
-        for alpha, want in c["by_alpha"].items():
-            o = F.certify_outcomes(pred, meas, c["config"], conc, CERT["bound"][alpha], EPS)
-            w = want["counts"]
-            assert (o["eligible"], o["certified"], o["certified_correct"]) == (w["eligible"], w["certified"], w["certified_correct"]), (c["case"], alpha)
-            seen += o["certified"]
-    assert seen > 100
+def test_a_bound_is_the_quantile_of_the_objectives_own_separating_error():
+    # X and I are predicted to within 0.02; T is off by up to 2.0. The bound of X must be as small as X's own error, not the largest error of the front.
+    rng = np.random.default_rng(3)
+    errors = np.column_stack([rng.uniform(-0.02, 0.02, 40), rng.uniform(-0.02, 0.02, 40), rng.uniform(-2, 2, 40)])
+    P = cert_points(errors)
+    c = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 30, EPS)
+    r = c["fronts"]["XT"]["regimes"]["fixed_length"]
+    assert r["pairs"] == 40 * 39 // 2
+    assert r["bounds"]["X"] <= 0.04 and r["bounds"]["T"] > 1.0, r
+    sep = all_pairs_sep(errors, [0, 2])
+    b = np.array([r["bounds"]["X"], r["bounds"]["T"]])
+    assert (sep > b).any(axis=1).mean() <= 0.1                      # at most alpha of the training pairs fail Theorem 1's condition on some objective
+    assert (sep[:, 0] <= b[0]).all() or (sep[:, 0] > b[0]).mean() <= 0.1
+    xi = c["fronts"]["XI"]["regimes"]["fixed_length"]["bounds"]
+    assert xi["X"] <= 0.04 and xi["I"] <= 0.04, xi                    # a front that does not judge T does not pay for T's error
 
 
-def test_a_front_with_fewer_training_pairs_than_the_minimum_has_no_bound():
-    P = cert_points(CERT["train"])
-    c = F.certification_bounds(P, np.ones(P.n, bool), 0.1, CERT["training_pairs"] + 1, EPS)
-    assert c["fronts"]["XI"]["bound"] is None and c["fronts"]["XI"]["pairs"] == CERT["training_pairs"]
-    assert c["fronts"]["XT"]["bound"] is None            # no time-to-first-token in the fixture: no eligible pair on a front that judges it
+def test_the_bound_is_a_sample_value_and_the_pairs_it_leaves_above_it_are_few():
+    errors = np.column_stack([np.linspace(0, 1, 30), np.linspace(1, 0, 30), np.zeros(30)])
+    P = cert_points(errors)
+    c = F.certification_bounds(P, np.ones(P.n, bool), 0.2, 30, EPS)
+    b = c["fronts"]["XI"]["regimes"]["fixed_length"]["bounds"]
+    sep = all_pairs_sep(errors, [0, 1])
+    assert b["X"] in set(sep[:, 0].tolist()) and b["I"] in set(sep[:, 1].tolist())
+    assert (sep > np.array([b["X"], b["I"]])).any(axis=1).mean() <= 0.2
+
+
+def test_every_pair_of_different_configurations_at_one_load_counts_not_only_pairs_measured_to_dominate():
+    # The measurements here dominate nowhere (each point is better on one objective and worse on another), and the bound still rests on every pair.
+    rng = np.random.default_rng(5)
+    errors = rng.normal(0, 0.1, (12, 3))
+    P = cert_points(errors)
+    P.V[:, 0] = np.arange(12.0)
+    P.V[:, 1] = -np.arange(12.0)
+    P.V[:, 2] = 0.0
+    P.S[:] = P.V + errors
+    c = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 30, EPS)
+    assert c["fronts"]["XI"]["regimes"]["fixed_length"]["pairs"] == 66
+
+
+def test_pairs_of_other_concurrencies_or_the_same_configuration_or_without_an_answer_are_not_training_pairs():
+    errors = np.zeros((6, 3))
+    P = cert_points(errors, concs=[4, 4, 4, 8, 8, 8])
+    P.tp[:] = [1, 2, 2, 1, 2, 3]
+    P.ok[5] = False
+    c = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 1, EPS)
+    # at load 4: (0,1) (0,2) differ, (1,2) is one configuration; at load 8: (3,4) differs, (3,5) and (4,5) have no answer from point 5
+    assert c["fronts"]["XI"]["regimes"]["fixed_length"]["pairs"] == 3
+
+
+def test_a_trace_workload_has_a_bound_of_its_own_and_too_few_pairs_certify_nothing():
+    rng = np.random.default_rng(11)
+    errors = np.column_stack([rng.normal(0, 0.05, 20), rng.normal(0, 0.05, 20), rng.normal(0, 0.05, 20)])
+    errors[10:] *= 20                                               # the trace points are twenty times worse
+    lengths = [True] * 10 + [False] * 10
+    P = cert_points(errors, lengths=lengths)
+    c = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 30, EPS)["fronts"]["XI"]["regimes"]
+    assert c["fixed_length"]["pairs"] == 45 and c["fixed_length"]["bounds"] is not None
+    assert c["other"]["pairs"] == 145 and c["other"]["bounds"]["X"] > 10 * c["fixed_length"]["bounds"]["X"]
+    few = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 100, EPS)["fronts"]["XI"]["regimes"]
+    assert few["fixed_length"]["bounds"] is None and few["fixed_length"]["pairs"] == 45 and few["other"]["bounds"] is not None
 
 
 def test_the_bound_reads_only_the_points_marked_for_training():
-    P = cert_points(CERT["train"])
+    rng = np.random.default_rng(2)
+    P = cert_points(rng.normal(0, 0.3, (30, 3)))
     half = np.arange(P.n) % 2 == 0
-    full = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 5, EPS)["fronts"]["XI"]
-    part = F.certification_bounds(P, half, 0.1, 5, EPS)["fronts"]["XI"]
-    assert part["pairs"] < full["pairs"] and part["bound"] != full["bound"]
+    full = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 5, EPS)["fronts"]["XI"]["regimes"]["fixed_length"]
+    part = F.certification_bounds(P, half, 0.1, 5, EPS)["fronts"]["XI"]["regimes"]["fixed_length"]
+    assert part["pairs"] < full["pairs"] and part["bounds"] != full["bounds"]
     P.V[~half] += 100.0                         # the measurements of the points left out change nothing
-    assert F.certification_bounds(P, half, 0.1, 5, EPS)["fronts"]["XI"] == part
+    assert F.certification_bounds(P, half, 0.1, 5, EPS)["fronts"]["XI"]["regimes"]["fixed_length"] == part
+
+
+def test_dominance_needs_every_objective_to_clear_its_bound_and_non_dominance_needs_one():
+    e = EPS
+    b = [0.1, 0.5]
+    D = np.array([[e + 0.2, e + 0.6],     # clears both: i dominates j
+                  [e + 0.2, e + 0.4],     # clears X, not I: dominance not certified; j does not dominate i either; non-dominance needs both orders
+                  [-(e + 0.2), -(e + 0.6)],   # j dominates i
+                  [e + 0.3, -(e + 0.6)],  # i better on X, worse on I by more than the bound: both orders non-dominating
+                  [e + 0.3, -(e + 0.4)]]) # the I margin of the trade-off is inside its bound: not certified
+    rel = F.certified_relation(D, e, b)
+    assert rel[0] == 1 and np.isnan(rel[1]) and rel[2] == -1 and rel[3] == 0 and np.isnan(rel[4])
+
+
+def test_a_margin_equal_to_the_bound_is_not_certified_and_one_beyond_it_is():
+    e = EPS
+    D = np.array([[e + 0.3, e + 0.6]])
+    assert np.isnan(F.certified_relation(D, e, [0.3, 0.3])[0]) or F.certified_relation(D, e, [0.3, 0.3])[0] == 1   # (D - e) may round below 0.3
+    margin = float(D[0, 0] - e)
+    assert F.certified_relation(D, e, [np.nextafter(margin, 0), 0.0])[0] == 1
+    assert np.isnan(F.certified_relation(D, e, [margin, 0.0])[0])
+
+
+def test_when_every_pairs_separating_error_is_within_its_bound_every_certified_pair_has_the_measured_relation():
+    # Theorem 1's deterministic case: errors bounded objective by objective by b/2 each, so any two points' separating errors are within b.
+    rng = np.random.default_rng(17)
+    b = np.array([0.15, 0.3, 0.6])
+    errors = rng.uniform(-1, 1, (400, 3)) * (b / 2)
+    meas = rng.normal(0, 0.4, (400, 3))
+    pred = meas + errors
+    i, j = np.triu_indices(400, 1)
+    sel = rng.random(len(i)) < 0.2
+    i, j = i[sel], j[sel]
+    rel = F.certified_relation(pred[i] - pred[j], EPS, b)
+    truth = F.measured_relation(meas[i] - meas[j], EPS)
+    cert = ~np.isnan(rel)
+    assert cert.sum() > 200 and (rel[cert] == truth[cert]).all()
+    assert {-1.0, 0.0, 1.0} <= set(rel[cert].tolist())               # all three relations are certified, and none wrongly
+    # the one-bound rule of the version 3 artifact, at the largest bound, certifies fewer of the same pairs
+    one = F.certified_relation(pred[i] - pred[j], EPS, [b.max()] * 3)
+    assert (~np.isnan(one)).sum() < cert.sum()
+
+
+def test_certified_pairs_are_counted_by_regime_and_the_wrong_ones_by_the_measured_relation():
+    e = EPS
+    meas = np.array([[0.0, 0, 0], [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]])
+    pred = meas.copy()
+    pred[2] += [2.0, 2.0, 2.0]                    # point 2 is predicted far above point 0 and measured equal to it
+    P = F.Points([F.row_of_table(dict(id=f"p{k}", case="c", group="c", unit=f"u{k}", role="fit", ok=True, measured=list(meas[k]), simulated=list(pred[k]),
+                                      kind=0, tp=float(k + 1), lconc=1.0, lisl=7.0, losl=6.0)) for k in range(3)])
+    cps = F.pair_cases(P, np.ones(3, bool), "XI")
+    o = F.certify_outcomes(cps, {"fixed_length": [0.1, 0.1], "other": None}, e)
+    assert o["pairs"] == 3 and o["certified_fixed_length"] == 3 and o["wrong_fixed_length"] == 2     # (0,2) and (1,2) are certified dominance of 2, measured not
+    assert o["wrong"] == 2 and o["certified_dominance"] == 3 and o["wrong_dominance"] == 2
+    assert F.certify_outcomes(cps, {"fixed_length": None, "other": [0.1] * 2}, e).get("certified", 0) == 0
+
+
+def test_a_wilson_interval_brackets_the_rate_and_is_wide_for_few_pairs():
+    lo, hi = F.wilson(5, 50)
+    assert lo < 0.1 < hi and 0.04 < lo and hi < 0.22
+    lo2, hi2 = F.wilson(0, 10)
+    assert lo2 == 0 or lo2 < 1e-12
+    assert hi2 > 0.25 and F.wilson(0, 0) is None
 
 
 def test_the_artifact_records_alpha_the_bounds_and_the_pairs_behind_them(fitted):
     tmp, out, roles, art = fitted
     c = art["certification"]
+    assert art["schema_version"] == 4
     assert c["alpha"] == 0.10 and c["min_pairs"] == 30 and set(c["fronts"]) == set(F.FRONTS)
-    assert all(v["bound"] is not None and v["bound"] >= 0 and v["pairs"] >= 30 for v in c["fronts"].values())
+    for f, v in c["fronts"].items():
+        r = v["regimes"]["fixed_length"]
+        assert set(r["bounds"]) == set(F.OBJ_NAMES[o] for o in F.FRONTS[f]) and all(x >= 0 for x in r["bounds"].values()) and r["pairs"] >= 30
+        assert v["regimes"]["other"] == dict(bounds=None, pairs=0)       # the operator's runs all state their lengths
     assert json.load(open(out / "artifact.json"))["certification"] == c
     g = art["chosen"]["grades"]["certification"]
-    assert g["alpha"] == 0.10 and all(g["fronts"][f]["eligible_pairs"] > 0 for f in F.FRONTS)
+    assert g["alpha"] == 0.10 and all(g["fronts"][f]["pairs"] > 0 and g["fronts"][f]["error_rate_wilson95"] is not None or g["fronts"][f]["certified"] == 0 for f in F.FRONTS)
 
 
 def test_a_front_with_too_few_pairs_certifies_nothing_and_the_option_sets_alpha(tmp_path):
     make_operator(tmp_path)
     art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "a", "--min-pairs", "1000000", "--alpha", "0.2")))
-    assert art["certification"]["alpha"] == 0.2 and all(v["bound"] is None for v in art["certification"]["fronts"].values())
+    assert art["certification"]["alpha"] == 0.2
+    assert all(r["bounds"] is None for v in art["certification"]["fronts"].values() for r in v["regimes"].values())
     loose = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "b", "--alpha", "0.5")))
     strict = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "c", "--alpha", "0.05")))
     for f in F.FRONTS:
-        assert loose["certification"]["fronts"][f]["bound"] <= strict["certification"]["fronts"][f]["bound"]
-
-
-def test_a_margin_equal_to_the_bound_is_not_certified_and_one_beyond_it_is():
-    e = EPS
-    P = np.array([[5.0 + e + 0.3, 2.0 + e + 0.6], [5.0, 2.0]])
-    M = np.array([[5.0 + 2 * e, 2.0 + 2 * e], [5.0, 2.0]])           # measured: the first dominates, in agreement
-    cfg, conc = ["a", "b"], [4.0, 4.0]
-    margin = float(F.margins(P, e)[0, 1])
-    assert math.isclose(margin, 0.3)
-    got = lambda b: F.certify_outcomes(P, M, cfg, conc, b, e)
-    assert got(np.nextafter(margin, 0))["certified"] == 1 and got(np.nextafter(margin, 0))["certified_correct"] == 1
-    assert got(margin)["certified"] == 0
-    assert got(np.nextafter(margin, 1))["certified"] == 0
-
-
-def test_eligible_pairs_differ_in_configuration_and_share_a_concurrency():
-    M = np.array([[2.0, 2.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]])
-    el = F.eligible(M, ["a", "b", "a", "b"], [4.0, 4.0, 4.0, 8.0], EPS)
-    assert el[0, 1] and not el[0, 2] and not el[0, 3] and not el[1, 0]       # same configuration, other concurrency, or the wrong direction: none
+        for o in loose["certification"]["fronts"][f]["regimes"]["fixed_length"]["bounds"]:
+            assert loose["certification"]["fronts"][f]["regimes"]["fixed_length"]["bounds"][o] <= strict["certification"]["fronts"][f]["regimes"]["fixed_length"]["bounds"][o]
 
 
 def test_each_folds_bound_is_estimated_without_the_group_it_is_certified_on(tmp_path, monkeypatch):
@@ -623,24 +717,26 @@ def test_each_folds_bound_is_estimated_without_the_group_it_is_certified_on(tmp_
         assert (final & ~inc).sum() == 36 and not (inc & ~final).any()
 
 
-def test_bounds_can_be_added_to_an_artifact_without_touching_its_models(tmp_path):
+def test_certification_of_a_version_3_artifact_is_replaced_without_touching_its_models(tmp_path):
     rows = subset_table()
     ptr = base_pointer(tmp_path, rows)
     art = json.load(open(os.path.join(DECISION, "artifact", "artifact.json")))
-    art.pop("certification", None)
-    art.pop("case_context", None)
-    art["schema_version"] = 2
+    art["schema_version"] = 3
+    art["certification"] = dict(alpha=0.1, min_pairs=30, fronts={f: dict(bound=1.0, pairs=100) for f in F.FRONTS})
     d = tmp_path / "old"
     d.mkdir()
     (d / "model-XI.json").write_text("{}")
     json.dump(art, open(d / "artifact.json", "w"))
-    a = F.parser().parse_args(["--add-certification", str(d), "--base", str(ptr), "--ledger", str(synthetic_ledger(tmp_path, rows))])
+    a = F.parser().parse_args(["--add-certification", str(d), "--base", str(ptr), "--ledger", str(synthetic_ledger(tmp_path, rows)), "--writer-commit", COMMIT])
     new = F.add_certification(a)
     P = subset_points(tmp_path)
     want = F.certification_bounds(P, ~F.excluded_points(P), 0.10, 30, math.log(1.05))
-    assert new["schema_version"] == 3 and new["certification"] == want
+    assert new["schema_version"] == 4 and new["certification"] == want
+    assert new["chosen"]["grades"]["certification"]["fronts"]["XI"]["pairs"] > 0
     assert (d / "model-XI.json").read_text() == "{}" and new["training_data_hash"] == art["training_data_hash"]
-    with pytest.raises(F.Refusal, match="version 2"):
+    new["schema_version"] = 1
+    json.dump(new, open(d / "artifact.json", "w"))
+    with pytest.raises(F.Refusal, match="version 2 or 3"):
         F.add_certification(a)
 
 
