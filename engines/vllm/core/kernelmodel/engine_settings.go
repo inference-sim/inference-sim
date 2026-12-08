@@ -21,8 +21,8 @@ import (
 type resolvedEngine struct {
 	engine engineconfig.Engine
 	// sources names, for each setting the release resolves, "stated" or the rule that set it:
-	// gpu_memory_utilization for every release this package knows (0.29.0, 0.31.0, 0.32.0), and
-	// max_num_seqs, max_num_batched_tokens and block_size for 0.32.0.
+	// gpu_memory_utilization, max_num_seqs, max_num_batched_tokens and block_size for a pool of the
+	// pin (vllm.Version), and nothing for another release.
 	sources map[string]string
 	// blockSizeErr is why an unstated block_size is not resolved, naming inference-sim/inference-sim#2425; nil when
 	// it is stated or resolved.
@@ -40,11 +40,11 @@ type resolvedEngine struct {
 	mambaErr error
 }
 
-// resolveEngine resolves the pool's engine settings as its release does. For vLLM 0.32.0 an
-// unstated max_num_seqs or max_num_batched_tokens takes vLLM's own default for the GPU
-// (vllm.ResolveBatch, vllm/engine/arg_utils.py:2893-2985, 3097-3186@5df63a72). A deployment
+// resolveEngine resolves the pool's engine settings as the pin does. For a pool of the pin
+// (vllm.Version) an unstated max_num_seqs or max_num_batched_tokens takes vLLM's own default for
+// the GPU (vllm.ResolveBatch, vllm/engine/arg_utils.py:3023-3123, 3235-3324@3b3ffc97). A deployment
 // generated under X19 states only what the run stated, so these defaults are the engine's to
-// fill, not the generator's. For 0.29.0 and 0.31.0 the block is returned as stated, as before.
+// fill, not the generator's. For another release the block is returned as stated.
 func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngine {
 	r := resolvedEngine{engine: e}
 	release := in.Scenario.EngineRelease()
@@ -84,7 +84,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 	maxLen, _ := e.MaxModelLen.Stated()
 	if maxLen == 0 {
 		// An unstated window is the model's own, which the graph states
-		// (vllm/config/model.py _get_and_verify_max_len@5df63a72).
+		// (vllm/config/model.py _get_and_verify_max_len, :2833@3b3ffc97).
 		_, maxLen, _ = engineconfig.MaxModelLenWindow(in.Model)
 	}
 	backend := e.All2AllBackend
@@ -159,7 +159,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 // as recorded.
 var blockSizeResolver = vllm.ResolveBlockSize
 
-// resolveBlockSize resolves an unstated block_size as vLLM v0.32.0 does, for the models, GPUs
+// resolveBlockSize resolves an unstated block_size as the pin does, for the models, GPUs
 // and KV dtypes the block-size oracle resolves (core/vllm.ResolveBlockSize).
 func resolveBlockSize(in latencykernel.Inputs, e engineconfig.Engine, pool deployment.Pool) (vllm.BlockSize, error) {
 	return resolveBlockSizeWith(blockSizeResolver, in, e, pool)
@@ -200,14 +200,14 @@ func resolveBlockSizeWith(resolve func(vllm.BlockSizeInput) (vllm.BlockSize, err
 // numbers would not reveal it: a scheduler admitting 512 sequences while the kernel priced a
 // 256-sequence engine.
 //
-// An unstated gpu_memory_utilization is the release's default, 0.92, in all three releases
-// (memoryUtilizationDefaults). For vLLM 0.32.0 an unstated max_num_seqs or max_num_batched_tokens is vLLM's own default
-// for the GPU (resolveEngine), and EngineSources says which values were stated. An unstated
-// block_size is vLLM's own too, for the models, GPUs and KV dtypes the block-size oracle
+// For a pool of the pin (vllm.Version) an unstated gpu_memory_utilization is vLLM's default,
+// 0.92 (memoryUtilizationDefaults), an unstated max_num_seqs or max_num_batched_tokens is vLLM's
+// own default for the GPU (resolveEngine), and EngineSources says which values were stated. An
+// unstated block_size is vLLM's own too, for the models, GPUs and KV dtypes the block-size oracle
 // resolves (core/vllm.ResolveBlockSize); for any other it is refused, naming why and
-// https://github.com/inference-sim/inference-sim/issues/2425. For 0.29.0 and 0.31.0 it returns the
+// https://github.com/inference-sim/inference-sim/issues/2425. For another release it returns the
 // deployment's own values, and refuses an unstated max_num_seqs, max_num_batched_tokens or
-// block_size, as before.
+// block_size.
 //
 // The settings live on the DEPLOYMENT: engine knobs are tunable configuration chosen against
 // a scenario, not part of the problem it states, so the error text says "deployment".
@@ -244,7 +244,7 @@ func (m *Model) BlockSizeAsRecorded() (int, error) {
 
 // EngineSources reports where each setting Engine resolves came from: "stated", or the rule
 // that set it, with its citation. It names max_num_seqs and max_num_batched_tokens for a
-// vLLM 0.32.0 pool, and nothing for a release whose settings are returned as stated.
+// pool of the pin, and nothing for a release whose settings are returned as stated.
 func (m *Model) EngineSources() map[string]string {
 	out := make(map[string]string, len(m.resolved.sources))
 	for k, v := range m.resolved.sources {
