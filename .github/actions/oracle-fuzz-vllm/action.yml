@@ -295,11 +295,30 @@ runs:
         ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
         ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
         HF_HUB_OFFLINE: "1"
+        LORA_PARTS: "4"
+      # One process runs a scenario in about 1.1 s, so the 1000 took 18 min in one. The seeds are split into
+      # LORA_PARTS parts (one per CPU of the oracle runner), each generated into oracle/out/fuzz-lora/<part> and
+      # run side by side; run_lora_cache.py reads only the *.json of the directory it is given.
       run: |
         export ORACLE_MODEL_REVISION="$FUZZ_MODEL_REVISION"
         mkdir -p oracle/out/fuzz-lora-traces
-        for r in ${FUZZ_LORA_SEEDS//_/ }; do python -I oracle/gen_fuzz_lora.py oracle/out/fuzz-lora "${r%-*}" "${r#*-}"; done
-        python -I oracle/run_lora_cache.py vllm-source oracle/out/fuzz-lora oracle/out/fuzz-lora-traces
+        # ci-parallel.sh runs each part in a shell of its own, which does not inherit set -e.
+        lora_part() {
+          set -euo pipefail
+          local part="$1" dir="oracle/out/fuzz-lora/$1" r first count n lo c
+          mkdir -p "$dir"
+          for r in ${FUZZ_LORA_SEEDS//_/ }; do
+            first="${r%-*}" count="${r#*-}"
+            n=$(( (count + LORA_PARTS - 1) / LORA_PARTS )) lo=$(( first + part * n ))
+            c=$(( count - part * n < n ? count - part * n : n ))
+            if [ "$c" -gt 0 ]; then python -I oracle/gen_fuzz_lora.py "$dir" "$lo" "$c"; fi
+          done
+          python -I oracle/run_lora_cache.py vllm-source "$dir" oracle/out/fuzz-lora-traces
+        }
+        export -f lora_part
+        # shellcheck disable=SC2016
+        ../../scripts/ci-parallel.sh "$LORA_PARTS" 'lora_part "$1"'
+        test "$(find oracle/out/fuzz-lora-traces -name '*.trace.json' | wc -l)" -eq "$(find oracle/out/fuzz-lora -name '*.json' | wc -l)"
     - name: save the LoRA adapter-cache fuzz corpus and vLLM's traces (cache miss)
       if: contains(inputs.corpora, 'lora') && steps.lora.outputs.cache-hit != 'true'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0

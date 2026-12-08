@@ -485,7 +485,9 @@ jobs:
   # offloading connector: 2600; the LoRA adapter cache: 1000), each from fixed seeds and run through vLLM,
   # then through blis-vllm, which must match at zero mismatches. A corpus is cached, keyed on the generators,
   # seeds, runners, mock, lock and vLLM pin, and regenerated when any of them changes; a miss costs minutes, so
-  # the corpora are split over two jobs that run side by side, each restoring or generating its own.
+  # the corpora are split over three jobs that run side by side, each restoring or generating its own. The first
+  # two already come close to the time limit when the oracle env and every corpus are cold, so the LoRA corpus
+  # has a job of its own.
   oracle-fuzz:
     name: oracle-fuzz (${{ matrix.corpora }})
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
@@ -493,7 +495,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        corpora: ["t2 mamba multi lora", "t3 connector offloading dcp"]
+        corpora: ["t2 mamba multi", "t3 connector offloading dcp", "lora"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
