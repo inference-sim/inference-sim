@@ -1,0 +1,249 @@
+{
+ "cases": [
+  {
+   "case": "ergo-dspark-draft-kv-pool-plan",
+   "plans": {
+    "async_restored": {
+     "async_scheduling": true,
+     "available_bytes": 100205592576,
+     "kv_cache_layout": "LBNHC",
+     "num_blocks": 191127,
+     "plan": {
+      "groups": [
+       {
+        "block_size": 32,
+        "layers": 16,
+        "page_size_bytes": 32768,
+        "pool_id": 0,
+        "spec": "AttentionSpec"
+       },
+       {
+        "block_size": 32,
+        "layers": 16,
+        "page_size_bytes": 32768,
+        "pool_id": 0,
+        "spec": "AttentionSpec"
+       },
+       {
+        "block_size": 32,
+        "layers": 16,
+        "page_size_bytes": 32768,
+        "pool_id": 0,
+        "spec": "AttentionSpec"
+       },
+       {
+        "block_size": 64,
+        "layers": 16,
+        "page_size_bytes": 32768,
+        "pool_id": 0,
+        "spec": "AttentionSpec"
+       },
+       {
+        "block_size": 64,
+        "layers": 5,
+        "page_size_bytes": 65536,
+        "pool_id": 1,
+        "spec": "AttentionSpec"
+       }
+      ],
+      "max_concurrent_batches": 2,
+      "num_blocks": 87846,
+      "private_pool_num_blocks": {
+       "1": 165249
+      },
+      "shared_bytes_per_block": 524288,
+      "tensors": [
+       {
+        "block_stride": 32768,
+        "layers": 16,
+        "pool_id": 0,
+        "size": 100205395968
+       },
+       {
+        "block_stride": 32768,
+        "layers": 16,
+        "pool_id": 0,
+        "size": 100205395968
+       },
+       {
+        "block_stride": 32768,
+        "layers": 16,
+        "pool_id": 0,
+        "size": 100205395968
+       },
+       {
+        "block_stride": 32768,
+        "layers": 16,
+        "pool_id": 0,
+        "size": 100205395968
+       },
+       {
+        "block_stride": 65536,
+        "layers": 5,
+        "pool_id": 1,
+        "size": 100205395968
+       }
+      ]
+     },
+     "startup": {
+      "max_concurrent_batches": 2,
+      "refused": false
+     }
+    },
+    "platform": {
+     "async_scheduling": false,
+     "available_bytes": 100205592576,
+     "kv_cache_layout": "LBNHC",
+     "num_blocks": 191127,
+     "plan": {
+      "groups": [
+       {
+        "block_size": 32,
+        "layers": 16,
+        "page_size_bytes": 32768,
+        "pool_id": 0,
+        "spec": "AttentionSpec"
+       },
+       {
+        "block_size": 32,
+        "layers": 16,
+        "page_size_bytes": 32768,
+        "pool_id": 0,
+        "spec": "AttentionSpec"
+       },
+       {
+        "block_size": 32,
+        "layers": 16,
+        "page_size_bytes": 32768,
+        "pool_id": 0,
+        "spec": "AttentionSpec"
+       },
+       {
+        "block_size": 64,
+        "layers": 16,
+        "page_size_bytes": 32768,
+        "pool_id": 0,
+        "spec": "AttentionSpec"
+       },
+       {
+        "block_size": 64,
+        "layers": 5,
+        "page_size_bytes": 65536,
+        "pool_id": 1,
+        "spec": "AttentionSpec"
+       }
+      ],
+      "max_concurrent_batches": 1,
+      "num_blocks": 88086,
+      "private_pool_num_blocks": {
+       "1": 164865
+      },
+      "shared_bytes_per_block": 524288,
+      "tensors": [
+       {
+        "block_stride": 32768,
+        "layers": 16,
+        "pool_id": 0,
+        "size": 100205395968
+       },
+       {
+        "block_stride": 32768,
+        "layers": 16,
+        "pool_id": 0,
+        "size": 100205395968
+       },
+       {
+        "block_stride": 32768,
+        "layers": 16,
+        "pool_id": 0,
+        "size": 100205395968
+       },
+       {
+        "block_stride": 32768,
+        "layers": 16,
+        "pool_id": 0,
+        "size": 100205395968
+       },
+       {
+        "block_stride": 65536,
+        "layers": 5,
+        "pool_id": 1,
+        "size": 100205395968
+       }
+      ]
+     },
+     "startup": {
+      "max_concurrent_batches": 1,
+      "refused": false
+     }
+    }
+   },
+   "provenance": {
+    "blis_vllm_commit": "3b0657765fdf990df15fcecf0b6b6e559effb879",
+    "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+    "mock_version": "gpu-mock/16+8ff2d943439c",
+    "mocks": [
+     "vllm.v1.outputs.ModelRunnerOutput",
+     "tests.v1.core.utils.create_scheduler",
+     "sampled token stream",
+     "vllm.v1.core.sched.scheduler.time",
+     "vllm.v1.metrics.stats.time",
+     "vllm.v1.engine.time",
+     "vllm.v1.outputs.DraftTokenIds",
+     "spec-decode acceptance",
+     "tests.v1.core.utils.VllmConfig",
+     "tests.v1.core.utils.SchedulerConfig",
+     "KV event publisher",
+     "tests.v1.core.utils.KVCacheConfig",
+     "tests.v1.core.utils.CacheConfig",
+     "tests.v1.core.utils.ParallelConfig",
+     "vllm.v1.executor.abstract.Executor",
+     "EngineCore construction",
+     "vllm.platforms.cpu async override",
+     "vllm.config.ParallelConfig.sync_dp_state",
+     "DP coordinator stats transport",
+     "DPLBAsyncMPClient construction",
+     "DPEngineCoreProc construction",
+     "DP wave loop (harness copy of DPEngineCoreProc.run_busy_loop)",
+     "NIXL connector scheduler config",
+     "KV-transfer parameters on a request",
+     "OffloadingConnector scheduler config",
+     "OffloadingConnector worker (OffloadingWorkerMetadata transport)",
+     "finished_req_ids iteration order (per-process hash seed)",
+     "nixl._api.nixl_agent (OBJ and UCX backends)",
+     "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
+     "time.monotonic",
+     "vLLM environment variables of a tiering sequence",
+     "vllm.triton_utils.importing.HAS_TRITON"
+    ],
+    "model": "oracle/models/long-context-1m",
+    "model_revision": "unpinned",
+    "oracle_inputs": {
+     "oracle/draftpool/oracle_plan.py": "b14f969d2b13e7a8feba1e87c10bb23e8073a1563a700980225513e126ec6a6e",
+     "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
+     "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+     "oracle/scenarios/overlay-72024/ergo-dspark-draft-kv-pool-plan.json": "2875ee9708d5cb92964b2273d7aa67b68e1585df9fa2007b6438d933e25268c0"
+    },
+    "platform": "linux-x86_64",
+    "python": "3.12.16",
+    "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+    "scenario_sha256": "2875ee9708d5cb92964b2273d7aa67b68e1585df9fa2007b6438d933e25268c0",
+    "seed": null,
+    "tier": 2,
+    "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+    "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+    "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
+   },
+   "scenario": "scenarios/overlay-72024/ergo-dspark-draft-kv-pool-plan.json"
+  }
+ ],
+ "head": "6cec31a283237fa7de954aa80f7b370e25aa4c15",
+ "pr": 72024,
+ "replacements": [
+  {
+   "how": "async_restored only: CpuPlatform.check_and_update_config sets it False (vllm/platforms/cpu.py:358-360@6cec31a2); it is set back to the case's value after VllmConfig is built, as a GPU platform leaves it, and the layer configs are rebuilt from that config",
+   "kind": "platform",
+   "symbol": "vllm.config.SchedulerConfig.async_scheduling"
+  }
+ ]
+}

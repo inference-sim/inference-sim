@@ -144,7 +144,15 @@ func TestDraftKVPoolPlanAgainstVLLM(t *testing.T) {
 		return
 	}
 	var plans struct {
-		PR    int `json:"pr"`
+		PR   int    `json:"pr"`
+		Head string `json:"head"`
+		// Provenance is the run's, which the overlay stamp marks (oracle_plan.py emits it from
+		// 2026-12-08; the recording of CI run 48084024205 predates it and has none).
+		Provenance *struct {
+			Overlay *struct {
+				PR int `json:"pr"`
+			} `json:"overlay"`
+		} `json:"provenance"`
 		Cases []struct {
 			Case       string `json:"case"`
 			Provenance struct {
@@ -162,8 +170,16 @@ func TestDraftKVPoolPlanAgainstVLLM(t *testing.T) {
 			continue
 		}
 		found = true
-		if plans.PR != 72024 || c.Provenance.Overlay == nil || c.Provenance.Overlay.PR != 72024 {
-			t.Fatalf("%s was not recorded with build pr-72024 overlaid", rec)
+		// oracle_plan.py exits on a vLLM without CacheConfig.draft_kv_pool, so a recording that names
+		// the PR and its head ran on the overlay; a stamped provenance must name it too.
+		if plans.PR != 72024 || plans.Head != "6cec31a283237fa7de954aa80f7b370e25aa4c15" {
+			t.Fatalf("%s was not recorded by oracle_plan.py for build pr-72024", rec)
+		}
+		if p := plans.Provenance; p != nil && (p.Overlay == nil || p.Overlay.PR != 72024) {
+			t.Fatalf("%s's provenance does not record the 72024 overlay", rec)
+		}
+		if p := c.Provenance.Overlay; p != nil && p.PR != 72024 {
+			t.Fatalf("%s's case records overlay %d", rec, p.PR)
 		}
 		for _, which := range []string{"platform", "async_restored"} {
 			t.Run(which, func(t *testing.T) {

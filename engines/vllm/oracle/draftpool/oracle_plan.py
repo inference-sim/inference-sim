@@ -122,7 +122,11 @@ def main() -> None:
                 cases.append(run_case(vllm_root, path))
     if not cases:
         sys.exit("no kv_plan case under oracle/scenarios/overlay-72024")
-    print(json.dumps({"pr": PR, "head": HEAD, "replacements": REPLACEMENTS, "cases": cases}, indent=1, sort_keys=True))
+    # A top-level provenance, which oracle/overlay/overlay.py stamp marks with the overlay (it stamps a
+    # recording's top-level "provenance" only): the run's vLLM, as the first case's provenance states it.
+    prov = {k: v for k, v in cases[0]["provenance"].items() if k not in ("scenario_sha256", "oracle_inputs")}
+    print(json.dumps({"pr": PR, "head": HEAD, "provenance": prov, "replacements": REPLACEMENTS, "cases": cases},
+                     indent=1, sort_keys=True))
 
 
 if __name__ == "__main__":
