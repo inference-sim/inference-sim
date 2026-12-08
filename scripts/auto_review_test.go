@@ -2190,7 +2190,7 @@ func TestAutoReview_ApprovalIsOneReviewWithTheFindings(t *testing.T) {
 	}
 	body := rs[0]["body"].(string)
 	for _, w := range []string{"**Result:** no open findings; 1 finding on this PR, all closed.", "Checked `h1`: #1 is fixed.",
-		"**Findings in this review** (1)", "- #1 **high** t (`a.go:3`) — fixed"} {
+		"**Findings on this PR** (1)", "- #1 **high** t (`a.go:3`) — fixed"} {
 		if !strings.Contains(body, w) {
 			t.Errorf("the approval lacks %q:\n%s", w, body)
 		}
@@ -2202,7 +2202,7 @@ func TestAutoReview_ApprovalIsOneReviewWithTheFindings(t *testing.T) {
 		t.Errorf("findings_said_head = %v, want h1", st["findings_said_head"])
 	}
 	_, inputs, _, _ = arPost(t, st0, fixed, map[string]any{"parts": false}, nil, ciPending)
-	if strings.Contains(inputs, "Findings in this review") || strings.Contains(inputs, `"APPROVE"`) {
+	if strings.Contains(inputs, "Findings on this PR") || strings.Contains(inputs, `"APPROVE"`) {
 		t.Errorf("a fix-only re-check that does not approve lists the findings:\n%s", inputs)
 	}
 	// A part with files still unread never approves, however clean.
@@ -2229,7 +2229,7 @@ func TestAutoReview_RefusedApprovalPostsAComment(t *testing.T) {
 		t.Fatalf("want APPROVE then COMMENT, got:\n%s", inputs)
 	}
 	body := rs[1]["body"].(string)
-	if !strings.Contains(body, "**Findings in this review** (1)") ||
+	if !strings.Contains(body, "**Findings on this PR** (1)") ||
 		!strings.Contains(body, "**Approval:** could not approve: the repository does not let GitHub Actions approve pull requests.") {
 		t.Errorf("the comment lacks the findings or the refusal:\n%s", body)
 	}
@@ -2275,6 +2275,12 @@ func TestAutoReview_OneReviewPerHead(t *testing.T) {
 	}
 	if calls, _, _, _ = arPost(t, failSt, same, map[string]any{"parts": false}, nil, ciFail); posts(calls) != 0 {
 		t.Errorf("an unchanged approval line posted again:\n%s", calls)
+	}
+	// With nothing else to say, a changed approval line still posts.
+	silent := map[string]any{"summary": "", "findings": same["findings"]}
+	calls, inputs, _, _ := arPost(t, st, silent, map[string]any{"parts": false}, nil, ciFail)
+	if posts(calls) != 1 || !strings.Contains(inputs, "CI fails") {
+		t.Errorf("a changed approval line with an empty summary did not post:\n%s", inputs)
 	}
 	fixed := map[string]any{"summary": "Checked `h1`: #1 is fixed.", "findings": []any{
 		map[string]any{"id": 1, "status": "fixed", "severity": "high", "note": "the test passes"}}}

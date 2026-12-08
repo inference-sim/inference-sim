@@ -16,8 +16,8 @@ harness runs triage again, which finds a part unread (state.decide). Until the l
 posts only its blocking findings and holds the rest in `unsaid`; the last part posts them in its
 review body. Every failure is recorded in the status comment and fails the run (R1).
 
-Each posted review opens with a Result line written from the findings, and ends with the approval
-line. A review that approves is one APPROVE review carrying the whole body and the list of findings;
+Each posted review opens with a Result line written from the findings and, unless it approves,
+ends with the approval line. A review that approves is one APPROVE review carrying the whole body and the list of findings;
 when GitHub refuses the approval, the same body posts as a comment that says so. A head carries one
 review unless a round has something new to say. A review of a commit the PR has since moved on from
 is still posted, while that commit is in the PR, and says so; the next round reviews the delta.
@@ -268,12 +268,15 @@ class Poster:
                    and (old[f["id"]].get("status") != f["status"] or f.get("was"))]
         news = bool([f for f in clean["findings"] if f["new"]] or said or clean["replies"] or changed
                     or self.plan["mode"] == "start")
+        # A changed approval line is said even with nothing else to say (CI went from running to
+        # failed), except by a part before the last, which speaks only for a blocking finding.
+        note_changed = (note or "") != (self.st.get("last_note") or "") and not quiet
         if (self.st.get("posted_head") == self.a.reviewed_head and not news and not closing
-                and not approving and (note or "") == (self.st.get("last_note") or "")):
+                and not approving and not note_changed):
             print(f"quiet: head {self.a.reviewed_head[:7]} already carries a review; nothing new", file=sys.stderr)
             body = ""
         threads: dict[int, int] = {}
-        if body.strip() or inline or confirmed or closing:
+        if body.strip() or inline or confirmed or closing or note_changed:
             parts = [result_line(clean["findings"], {u["id"] for u in self.st["unsaid"]}, people)]
             if superseded:
                 parts.append(f"**Superseded:** the head moved to `{superseded['by'][:7]}` while this round ran. "
@@ -488,7 +491,7 @@ def result_line(findings: list[dict[str, Any]], held_back: set[int], people: lis
 def findings_list(findings: list[dict[str, Any]], people: list[str]) -> str:
     """Every finding on the PR, open first, then fixed, then dropped: the close of a review."""
     order = {"open": 0, "fixed": 1, "dropped": 2}
-    lines = [f"**Findings in this review** ({len(findings)})", ""]
+    lines = [f"**Findings on this PR** ({len(findings)})", ""]
     for f in sorted(findings, key=lambda f: (order.get(f.get("status") or "open", 3), f["id"])):
         title = short_title(f)
         where = (f" (`{f['path']}:{f['line']}`)" if f.get("path") and f.get("line")

@@ -207,4 +207,4 @@ Could you return on any 4xx?
 
 **Say that a head is clean, once.** A round that finds nothing blocking still writes a `summary`: one line naming the head. The approval line `post.py` appends already says where the approval stands and why, so do not restate the decision yourself: say what you found, and let that line speak. Never repeat this for a head that already carries it, and never on a part before the last: such a part speaks only for a critical or high finding.
 
-Don't write the approval decision or its reasons. `post.py` decides it from the findings, CI and the merge state (`LOOP.md`), and ends every posted review with an approval line that gives it and every reason it is not given.
+Don't write the approval decision or its reasons. `post.py` decides it from the findings, CI and the merge state (`LOOP.md`), and ends every posted review that does not approve with an approval line that gives every reason it is not given.

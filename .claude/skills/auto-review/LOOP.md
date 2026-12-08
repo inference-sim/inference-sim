@@ -68,7 +68,7 @@ Write `$AR/result.json`, and nothing else in `$AR`:
 
 - Posts new findings, inline where `line` allows, and every status change in the finding's thread.
 - Opens every posted review with a **Result** line from the findings: the open ones, at most two by name, highest severity first.
-- Ends every posted review with an approval line: where approval stands and every reason it is not given. It approves only when no blocking finding is open, CI passes, the branch merges cleanly, the head is the reviewed one and no part is unread.
+- Ends every posted review that does not approve with an approval line: where approval stands and every reason it is not given. It approves only when no blocking finding is open, CI passes, the branch merges cleanly, the head is the reviewed one and no part is unread.
 - When it approves, the review itself is the approval, and it lists every finding on the PR. The last part of a review in parts lists them too. If GitHub refuses the approval, the same review posts as a comment that says why.
 - Posts one review per head: a later round at the same head posts only for a new finding, a reply, a changed status, an approval, or a changed approval line.
 - For a PR reviewed in parts, a part before the last posts only its critical and high findings. It holds the rest, and drops its summary when it has none. The last part posts the held findings that are still open in its review body, never inline.
