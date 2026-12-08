@@ -1052,6 +1052,17 @@ func TestAutoReview_ApprovalNamesTheReviewedCommit(t *testing.T) {
 	if len(rs) != 2 || rs[1]["event"] != "COMMENT" || !strings.Contains(rs[1]["body"].(string), "**Approval:** could not approve:") {
 		t.Errorf("a refused check-round approval did not post a comment saying why: %v", rs)
 	}
+	// That comment is the head's review: a later round at the head with nothing new stays quiet.
+	refuse := []string{ciPass, "FAKE_REFUSE_APPROVE=GitHub Actions is not permitted to approve pull requests."}
+	calls, _, st, _ := arPost(t, activeState("h1", finding(1, "fixed")), nil, nil, map[string]any{"mode": "check"}, refuse...)
+	// Two posts: the refused approval, then the comment.
+	if strings.Count(calls, "-X POST repos/o/r/pulls/1/reviews") != 2 || st["posted_head"] != "h1" {
+		t.Fatalf("the refused check round did not record its comment (posted_head %v):\n%s", st["posted_head"], calls)
+	}
+	quiet := map[string]any{"summary": "", "findings": []any{map[string]any{"id": 1, "status": "fixed"}}}
+	if calls, _, _, _ = arPost(t, st, quiet, map[string]any{"parts": false}, nil, refuse...); strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews") {
+		t.Errorf("a quiet round after a refused check-round approval posted again:\n%s", calls)
+	}
 }
 
 // Posted text mentions (and so notifies) only people on the PR; any other @login, and every

@@ -416,18 +416,22 @@ class Poster:
             listed = bool(findings) and self.st.get("findings_said_head") != self.st["head"]
             if listed:
                 parts.append(findings_list(findings, people))
+            posted = True
             try:
                 # Bound to the reviewed commit: if the PR moved since, the approval lands on the old
                 # commit, which GitHub then treats as stale, never on code nobody reviewed.
                 _, refused = self.post_review("\n\n".join(parts), [], "APPROVE", commit=self.st["head"])
             except ghio.GhError as e:
                 print(f"::warning::could not approve: {e}")
-                refused = short_reason(str(e))
+                refused, posted = short_reason(str(e)), False
             if refused:
                 self.st["approve_blocked"] = {"head": lv["head"], "reason": refused}
-            else:
+            if posted:
+                # The approval, or the comment saying why it was refused, is this head's review: record
+                # the line the next round computes, so an unchanged head does not post again to say it.
                 self.st["posted_head"] = self.st["head"]
-                self.st["last_note"] = stands_note(self.st, lv, people, self.plan.get("others"))
+                self.st["last_note"] = (state.approval_note(self.st, lv, people, self.plan.get("others")) if refused
+                                        else stands_note(self.st, lv, people, self.plan.get("others")))
                 if listed:
                     self.st["findings_said_head"] = self.st["head"]
         elif action == "withdraw":
