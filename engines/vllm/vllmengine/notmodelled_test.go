@@ -122,6 +122,7 @@ var engineKeys = map[string][]string{
 	"dcp_kv_cache_interleave_size":              {"dcp_kv_cache_interleave_size"},
 	"disable_flashinfer_q_quantization":         {"attention_config.disable_flashinfer_q_quantization"},
 	"attention_backend":                         {"attention_backend"},
+	"attention_config_backend":                  {"attention_config.backend"},
 	"override_generation_config.max_new_tokens": {"override_generation_config"},
 	"enable_auto_tool_choice":                   {"enable_auto_tool_choice"},
 	"tool_call_parser":                          {"tool_call_parser"},
