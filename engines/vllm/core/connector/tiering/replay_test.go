@@ -57,7 +57,8 @@ func eventsJSON(ev []tiering.Event) []any {
 		if e.Locality != "" {
 			loc = string(e.Locality)
 		}
-		// metadata_only is set only by the CPU tier's failed allocations (vllm/v1/kv_offload/cpu/manager.py:408),
+		// metadata_only is set only by the CPU tier, on a failed store or a deferred write release
+		// (vllm/v1/kv_offload/cpu/manager.py:555@3b3ffc97, vllm/v1/kv_offload/tiering/manager.py:340@3b3ffc97),
 		// whose events are not compared (withoutCPUEvents): a secondary tier's event never sets it.
 		out = append(out, map[string]any{"keys": hexKeys(e.Keys), "medium": string(e.Medium), "removed": e.Removed, "locality": loc,
 			"metadata_only": false})

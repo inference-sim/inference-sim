@@ -30,7 +30,7 @@ type Child struct {
 	Producer bool
 }
 
-// Meta is MultiKVConnectorMetadata (multi_connector.py:49-52): each child's build_connector_meta
+// Meta is MultiKVConnectorMetadata (multi_connector.py:51-53@3b3ffc97): each child's build_connector_meta
 // result, in child order. Step.KVConnectorMetadata carries it.
 type Meta []any
 
@@ -42,7 +42,7 @@ func (m Meta) At(i int) any {
 	return m[i]
 }
 
-// WorkerMeta is MultiKVConnectorWorkerMetadata (multi_connector.py:55-72): each child's worker
+// WorkerMeta is MultiKVConnectorWorkerMetadata (multi_connector.py:57-73@3b3ffc97): each child's worker
 // metadata (kv_connector_worker_meta) in child order, nil for a child whose worker reported none.
 // TransferOutcome.WorkerMeta carries it.
 type WorkerMeta []any
@@ -98,7 +98,7 @@ func (c *Connector) ConnectorModels() sched.Capabilities { return c.caps }
 
 // LoadedGroups implements sched.GroupLoader: the groups the chosen child's load restores
 // (MultiConnector.get_loaded_kv_cache_group_ids, multi_connector.py:523-525@3b3ffc97). A child that
-// states none restores the prefix-cacheable groups (base.py:505-515), which no bounded-replay window
+// states none restores the prefix-cacheable groups (kv_connector/v1/base.py:597-605@3b3ffc97), which no bounded-replay window
 // is, so it restores none of the groups the scheduler asks about (sched.GroupLoader's only use).
 func (c *Connector) LoadedGroups(r *sched.Request, all []int) []int {
 	i, ok := c.chosen[r.ID]
@@ -227,12 +227,12 @@ func (c *Connector) FinishedAllGroups(r *sched.Request, blockIDs [][]int) bool {
 	return c.finished(r, func(ch Child) bool { return ch.Conn.(sched.SupportsHMA).FinishedAllGroups(r, blockIDs) })
 }
 
-// finished is _aggregate_request_finished (:542-571): every child is called, the blocks are held
+// finished is _aggregate_request_finished (multi_connector.py:654-684@3b3ffc97): every child is called, the blocks are held
 // if any child holds them, and the request's chosen child is forgotten. vLLM also counts the
 // children that hold them (async_saves) and, above one, makes the worker report the request's
 // finished_sending once per holder (_extra_async_saves). That is not modelled: it needs two
 // children that both hold a finished request's blocks, and of the children modelled only NIXL does
-// (the offloading connector never does, offloading/scheduler.py:2005-2044).
+// (the offloading connector never does, offloading/scheduler.py:1907-1956@3b3ffc97).
 func (c *Connector) finished(r *sched.Request, one func(Child) bool) bool {
 	hold := false
 	for _, ch := range c.children {

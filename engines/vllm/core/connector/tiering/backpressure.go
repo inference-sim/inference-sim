@@ -74,7 +74,7 @@ func (p *throttledDrop) shouldStore(d *EMADetector) bool {
 
 func (p *throttledDrop) reset() { p.dropAccounting.reset(); p.acc = 0 }
 
-// EMADetector is EMABackpressureDetector (backpressure.py:189-451): an EMA of store latency
+// EMADetector is EMABackpressureDetector (backpressure.py:189-451@3b3ffc97): an EMA of store latency
 // in seconds per MiB, with warmup, idle decay, a cooldown after pressure clears, and a
 // failure streak that puts a storage tier under pressure. Its clock is the virtual time
 // (time.monotonic() on the simulator's clock), the same clock that stamps a job's submit time.
@@ -236,7 +236,7 @@ func (d *EMADetector) ConsecutiveFailures() int { return d.consecFailures }
 func (d *EMADetector) PopStoresDropped() (stores, blocks int) { return d.policy.popStoresDropped() }
 
 // NewBackpressure is the factory's detector for one tier (tiering/factory.py:73-90@3b3ffc97, with the merge of
-// tiering/spec.py:329-351 already applied to cfg): backpressure_cls and policy_cls by short
+// tiering/spec.py:391-413@3b3ffc97 already applied to cfg): backpressure_cls and policy_cls by short
 // name, EMABackpressureDetector.default_config's water marks for the tier type and locality
 // (backpressure.py:259-273@3b3ffc97) under the stated keys, and the constructor's checks (:275-323).
 // clock is the virtual time. A dotted class name loads code vLLM does not ship and is refused

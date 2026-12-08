@@ -24,7 +24,7 @@ const (
 	probeMiss
 )
 
-// inboundLoad is _InboundLoadState (client.py:45-67@3b3ffc97).
+// inboundLoad is _InboundLoadState (session/client.py:45-65@3b3ffc97).
 type inboundLoad struct {
 	jobID       int
 	submittedAt float64
@@ -42,7 +42,7 @@ type inboundLoad struct {
 	pendingFetch int
 }
 
-// clientReq is _ClientRequestState (client.py:70-109@3b3ffc97).
+// clientReq is _ClientRequestState (session/client.py:68-107@3b3ffc97).
 type clientReq struct {
 	probes omap[Key, probe]
 	unsent []Key
@@ -54,7 +54,7 @@ type clientReq struct {
 	loads          omap[int, *inboundLoad]
 }
 
-// loadResult is LoadResult (client.py:112-122@3b3ffc97).
+// loadResult is LoadResult (session/client.py:110-119@3b3ffc97).
 type loadResult struct {
 	jobID           int
 	kvID            string
@@ -63,7 +63,7 @@ type loadResult struct {
 	requestFinished bool
 }
 
-// p2pClient is ClientRole (client.py:140-720@3b3ffc97): the loads this instance fetches from one peer,
+// p2pClient is ClientRole (session/client.py:138-710@3b3ffc97): the loads this instance fetches from one peer,
 // and its symmetric probes.
 type p2pClient struct {
 	peer string
@@ -71,7 +71,7 @@ type p2pClient struct {
 	now  func() float64
 
 	requests omap[string, *clientReq]
-	// flushPending and activeLoads are sets of ids (client.py:150-161), iterated in insertion order.
+	// flushPending and activeLoads are sets of ids (session/client.py:158-163@3b3ffc97), iterated in insertion order.
 	flushPending    strSet
 	activeLoads     strSet
 	completedLoads  []loadResult
@@ -94,7 +94,7 @@ func (c *p2pClient) getOrCreate(id string) *clientReq {
 	return st
 }
 
-// maybePrune is _maybe_prune (client.py:177-197).
+// maybePrune is _maybe_prune (session/client.py:186-203@3b3ffc97).
 func (c *p2pClient) maybePrune(id string) {
 	if st, ok := c.requests.get(id); ok && st.loads.len() == 0 && st.probes.len() == 0 && len(st.unsent) == 0 &&
 		len(st.knownMisses) == 0 {
@@ -102,7 +102,7 @@ func (c *p2pClient) maybePrune(id string) {
 	}
 }
 
-// onLoadTerminal is _on_load_terminal (session/client.py:199-204@3b3ffc97).
+// onLoadTerminal is _on_load_terminal (session/client.py:205-210@3b3ffc97).
 func (c *p2pClient) onLoadTerminal(id string, st *clientReq) {
 	if st.loads.len() > 0 {
 		return
@@ -111,7 +111,7 @@ func (c *p2pClient) onLoadTerminal(id string, st *clientReq) {
 	c.maybePrune(id)
 }
 
-// abortLoad is _abort_load (session/client.py:206-227@3b3ffc97): AbortFetch, and the load reported failed now with
+// abortLoad is _abort_load (session/client.py:212-234@3b3ffc97): AbortFetch, and the load reported failed now with
 // its blocks' release deferred.
 func (c *p2pClient) abortLoad(id string, round int, ld *inboundLoad) {
 	c.send(P2PMsg{Type: p2pAbortFetch, KVRequestID: id, RoundSeq: round})
@@ -121,7 +121,7 @@ func (c *p2pClient) abortLoad(id string, round int, ld *inboundLoad) {
 		requestFinished: ld.requestFinished})
 }
 
-// abortLoads is abort_loads (session/client.py:229-240@3b3ffc97), for a cache reset.
+// abortLoads is abort_loads (session/client.py:236-247@3b3ffc97), for a cache reset.
 func (c *p2pClient) abortLoads() {
 	for _, id := range c.activeLoads.keys() {
 		st, _ := c.requests.get(id)
@@ -133,12 +133,12 @@ func (c *p2pClient) abortLoads() {
 	}
 }
 
-// hasActiveLoads is has_active_loads (client.py:242-245).
+// hasActiveLoads is has_active_loads (session/client.py:249-252@3b3ffc97).
 func (c *p2pClient) hasActiveLoads() bool {
 	return c.activeLoads.len() > 0 || c.pendingAbortAcks.len() > 0
 }
 
-// expiredLookup is get_expired_lookup (session/client.py:247-253@3b3ffc97).
+// expiredLookup is get_expired_lookup (session/client.py:254-260@3b3ffc97).
 func (c *p2pClient) expiredLookup() (string, bool) {
 	now := c.now()
 	for _, id := range c.lookupDeadlines.keys() {
@@ -149,7 +149,7 @@ func (c *p2pClient) expiredLookup() (string, bool) {
 	return "", false
 }
 
-// requestBlocks is request_blocks (client.py:261-320@3b3ffc97): the FetchMsg that closes the current
+// requestBlocks is request_blocks (session/client.py:271-324@3b3ffc97): the FetchMsg that closes the current
 // round. The fetch waits in the session's queue until the handshake, and is marked sent there.
 func (c *p2pClient) requestBlocks(jobID int, id string, keys []Key, blockIDs []int) {
 	st := c.getOrCreate(id)
@@ -190,7 +190,7 @@ func (c *p2pClient) requestBlocks(jobID int, id string, keys []Key, blockIDs []i
 	c.lookupDeadlines.pop(id)
 }
 
-// markFetchSent is mark_fetch_sent (session/client.py:322-334@3b3ffc97): a retired, cancelled or expired fetch is not
+// markFetchSent is mark_fetch_sent (session/client.py:326-338@3b3ffc97): a retired, cancelled or expired fetch is not
 // handed to the transport.
 func (c *p2pClient) markFetchSent(m P2PMsg) bool {
 	st, ok := c.requests.get(m.KVRequestID)
@@ -205,7 +205,7 @@ func (c *p2pClient) markFetchSent(m P2PMsg) bool {
 	return true
 }
 
-// canSendTerminalFetch is can_send_terminal_fetch (session/client.py:336-345@3b3ffc97): a terminal fetch must not close
+// canSendTerminalFetch is can_send_terminal_fetch (session/client.py:340-349@3b3ffc97): a terminal fetch must not close
 // a newer live round on the peer.
 func (c *p2pClient) canSendTerminalFetch(id string) bool {
 	st, ok := c.requests.get(id)
@@ -224,7 +224,7 @@ func (c *p2pClient) canSendTerminalFetch(id string) bool {
 	return true
 }
 
-// finish is finish (client.py:347-405@3b3ffc97). notifyPeer also sends the terminal fetch for a P/D
+// finish is finish (session/client.py:351-405@3b3ffc97). notifyPeer also sends the terminal fetch for a P/D
 // consumer that never fetched.
 func (c *p2pClient) finish(id string, notifyPeer bool) {
 	for i := range c.completedLoads {
@@ -263,7 +263,7 @@ func (c *p2pClient) finish(id string, notifyPeer bool) {
 	c.maybePrune(id)
 }
 
-// onTransferDone is on_transfer_done (client.py:407-438@3b3ffc97). A message for no load in flight is
+// onTransferDone is on_transfer_done (session/client.py:407-442@3b3ffc97). A message for no load in flight is
 // dropped (vLLM logs it).
 func (c *p2pClient) onTransferDone(id string, ok bool, round int) {
 	st, found := c.requests.get(id)
@@ -285,7 +285,7 @@ func (c *p2pClient) onTransferDone(id string, ok bool, round int) {
 	c.onLoadTerminal(id, st)
 }
 
-// onAbortAck is on_abort_ack (client.py:440-470@3b3ffc97): the ack only releases an aborted load's
+// onAbortAck is on_abort_ack (session/client.py:444-470@3b3ffc97): the ack only releases an aborted load's
 // blocks. An ack for no aborting load is a protocol violation.
 func (c *p2pClient) onAbortAck(id string, round int) error {
 	if _, ok := c.pendingAbortAcks.pop(abortKey{id, round}); ok {
@@ -308,7 +308,7 @@ func (c *p2pClient) onAbortAck(id string, round int) error {
 	return nil
 }
 
-// registerLookup is register_lookup (client.py:476-509@3b3ffc97).
+// registerLookup is register_lookup (session/client.py:476-511@3b3ffc97).
 func (c *p2pClient) registerLookup(id string, k Key) probe {
 	st := c.getOrCreate(id)
 	st.probed = true
@@ -324,7 +324,7 @@ func (c *p2pClient) registerLookup(id string, k Key) probe {
 	return probePending
 }
 
-// flushPendingLookups is flush_pending_lookups (session/client.py:511-553@3b3ffc97).
+// flushPendingLookups is flush_pending_lookups (session/client.py:513-556@3b3ffc97).
 func (c *p2pClient) flushPendingLookups(ready bool) {
 	if !ready {
 		return
@@ -342,7 +342,7 @@ func (c *p2pClient) flushPendingLookups(ready bool) {
 	c.flushPending.clear()
 }
 
-// onLookupResp is on_lookup_resp (session/client.py:555-591@3b3ffc97).
+// onLookupResp is on_lookup_resp (session/client.py:558-592@3b3ffc97).
 func (c *p2pClient) onLookupResp(id string, keys []Key, hits []bool) {
 	st, ok := c.requests.get(id)
 	if !ok {
@@ -373,7 +373,7 @@ func (c *p2pClient) onLookupResp(id string, keys []Key, hits []bool) {
 	}
 }
 
-// collectResults is collect_results (client.py:593-688@3b3ffc97): a load past its timeout sends
+// collectResults is collect_results (session/client.py:594-679@3b3ffc97): a load past its timeout sends
 // AbortFetch and fails at once; a fetch never handed to the transport fails locally, with one
 // terminal fetch for its id; an abort unanswered past the abort-ack timeout is recorded for the
 // session to fault the peer.
@@ -438,7 +438,7 @@ func (c *p2pClient) collectResults() []loadResult {
 	return out
 }
 
-// close is close (client.py:690-720@3b3ffc97): the loads in flight not yet reported, the results never
+// close is close (session/client.py:681-710@3b3ffc97): the loads in flight not yet reported, the results never
 // collected, and the requests a dead peer leaves waiting; every deferred release is set.
 func (c *p2pClient) close() (failedJobs []int, failedIDs []string) {
 	for _, r := range c.completedLoads {

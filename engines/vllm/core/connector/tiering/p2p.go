@@ -26,7 +26,7 @@ const (
 )
 
 // P2PConfig is a secondary tier of type "p2p": its keys in secondary_tiers
-// (P2PSecondaryTierManager.__init__, p2p/manager.py:232-402), what the spec hands it, and the
+// (P2PSecondaryTierManager.__init__, p2p/manager.py:249-441@3b3ffc97), what the spec hands it, and the
 // VLLM_P2P_* environment it reads.
 type P2PConfig struct {
 	// Now is time.monotonic: the virtual time, which every p2p deadline runs on.
@@ -51,13 +51,13 @@ type P2PConfig struct {
 	StallCheckOff         bool
 }
 
-// srcInfo is P2PSourceInfo (:130-136): this request fetches from a peer.
+// srcInfo is P2PSourceInfo (p2p/manager.py:150-156@3b3ffc97): this request fetches from a peer.
 type srcInfo struct {
 	kvID, peer string
 	probe      bool // remote_kv_source (symmetric); false for remote_prefiller (P/D)
 }
 
-// dstInfo is P2PDestInfo (:139-148): a peer fetches this request's blocks. kvID "" is a
+// dstInfo is P2PDestInfo (p2p/manager.py:159-168@3b3ffc97): a peer fetches this request's blocks. kvID "" is a
 // remote_decoder block without an id, which still marks the request remote-decode.
 type dstInfo struct{ kvID string }
 
@@ -99,7 +99,7 @@ func truthyStr(v any) string {
 	return ""
 }
 
-// parseSource is _parse_source (:151-169). vLLM parses kv_transfer_params once in on_new_request
+// parseSource is _parse_source (p2p/manager.py:171-189@3b3ffc97). vLLM parses kv_transfer_params once in on_new_request
 // and caches the result on the request context (_annotate_req_context); the parse depends only on
 // the params, so the port parses them where it reads them.
 func parseSource(params map[string]any) *srcInfo {
@@ -120,7 +120,7 @@ func parseSource(params map[string]any) *srcInfo {
 	return &srcInfo{kvID: id, peer: host + ":" + port, probe: probe}
 }
 
-// parseDest is _parse_dest (:172-178).
+// parseDest is _parse_dest (p2p/manager.py:192-198@3b3ffc97).
 func parseDest(params map[string]any) *dstInfo {
 	role, ok := roleParams(params, "remote_decoder")
 	if !ok {
@@ -129,7 +129,7 @@ func parseDest(params map[string]any) *dstInfo {
 	return &dstInfo{kvID: truthyStr(role["kv_request_id"])}
 }
 
-// unboundBatch is _UnboundStoreBatch (:196-209): a store parked until a fetch binds its id.
+// unboundBatch is _UnboundStoreBatch (p2p/manager.py:210-223@3b3ffc97): a store parked until a fetch binds its id.
 type unboundBatch struct {
 	job         int
 	keys        []Key
@@ -146,7 +146,7 @@ type fetchingReq struct {
 	pdFetchSubmitted bool
 }
 
-// P2PTier is P2PSecondaryTierManager (p2p/manager.py:212-1127@3b3ffc97): KV shared between instances. Each
+// P2PTier is P2PSecondaryTierManager (p2p/manager.py:226-1381@3b3ffc97): KV shared between instances. Each
 // remote peer has one session carrying both directions. A P/D decoder's lookups HIT at once and
 // its promotion fetches from the prefiller, whose stores are parked until that fetch binds them; a
 // symmetric consumer probes the peer, which answers from its own tiers through the parent.
@@ -338,7 +338,7 @@ func (t *P2PTier) OnRequestFinished(c *ReqContext) {
 	}
 }
 
-// SubmitStore is submit_store (:502-575): a store for no remote decoder succeeds at once; one for
+// SubmitStore is submit_store (p2p/manager.py:581-659@3b3ffc97): a store for no remote decoder succeeds at once; one for
 // a reaped id fails; one whose id a fetch has bound goes to that session; the rest are parked.
 func (t *P2PTier) SubmitStore(j *TransferJob) {
 	if len(j.Keys) != len(j.ChunkIDs) {
@@ -365,7 +365,7 @@ func (t *P2PTier) SubmitStore(j *TransferJob) {
 	t.unboundStores.set(dst.kvID, append(b, unboundBatch{job: j.ID, keys: keys, blockIDs: ids, submittedAt: t.now()}))
 }
 
-// SubmitLoad is submit_load (:577-634).
+// SubmitLoad is submit_load (p2p/manager.py:661-730@3b3ffc97).
 func (t *P2PTier) SubmitLoad(j *TransferJob) {
 	if !j.Materialize() {
 		// The promotion could not claim its chunks (p2p/manager.py:664-672@3b3ffc97).
@@ -393,7 +393,7 @@ func (t *P2PTier) SubmitLoad(j *TransferJob) {
 	}
 }
 
-// FinishedJobs is get_finished_jobs (:636-645): one polling sweep, then what has accumulated.
+// FinishedJobs is get_finished_jobs (p2p/manager.py:732-741@3b3ffc97): one polling sweep, then what has accumulated.
 func (t *P2PTier) FinishedJobs() []JobResult {
 	t.pollOnce(false)
 	out := t.finished
@@ -401,7 +401,7 @@ func (t *P2PTier) FinishedJobs() []JobResult {
 	return out
 }
 
-// DrainJobs is drain_jobs (p2p/manager.py:755-797@3b3ffc97). Every parked store fails at once
+// DrainJobs is drain_jobs (p2p/manager.py:754-797@3b3ffc97). Every parked store fails at once
 // (_reap_unbound_stores(force=True), :777), no id stays bound to a session (:778), and each
 // session withdraws its queued stores (:780) and aborts its inbound loads (:781). Then it polls,
 // draining, until nothing is retained and no session has a load or WRITE outstanding (:783-797).
@@ -446,8 +446,8 @@ func (t *P2PTier) drainSessionStores(s *p2pSession, ids []string) {
 	}
 }
 
-// ServeExternal is serve_external_requests (:681-698): the synthetic requests a reaped session
-// ReportDemand is report_demand (p2p/manager.py:830-833@3b3ffc97): each reaped and live session's
+// ServeExternal is serve_external_requests (p2p/manager.py:811-827@3b3ffc97): the synthetic requests a reaped session
+// ReportDemand is report_demand (p2p/manager.py:829-833@3b3ffc97): each reaped and live session's
 // server reports the keys its peers demanded.
 func (t *P2PTier) ReportDemand(p Parent) {
 	for _, s := range append(t.reaped, t.sessions.values()...) {
@@ -469,7 +469,7 @@ func (t *P2PTier) ServeExternal(p Parent) {
 	}
 }
 
-// OnScheduleEnd is on_schedule_end (:700-706): each session sends the step's probes.
+// OnScheduleEnd is on_schedule_end (p2p/manager.py:835-841@3b3ffc97): each session sends the step's probes.
 func (t *P2PTier) OnScheduleEnd(ScheduleEnd) {
 	for _, s := range t.sessions.values() {
 		s.flushPendingLookups()
@@ -484,7 +484,7 @@ func (t *P2PTier) newSession(peer string, conn P2PConn) *p2pSession {
 	return newP2PSession(peer, t.cfg.LocalID, t.data, t.cfg.HashSeed, float64(t.cfg.HandshakeTimeoutS), stallS, t.now, conn)
 }
 
-// getOrCreateSession is _get_or_create_session (:717-770): nil is no session (a reconnect backoff,
+// getOrCreateSession is _get_or_create_session (p2p/manager.py:853-906@3b3ffc97): nil is no session (a reconnect backoff,
 // the peer limit, or a failed connect).
 func (t *P2PTier) getOrCreateSession(peer string) *p2pSession {
 	if s, ok := t.sessions.get(peer); ok {
@@ -505,7 +505,7 @@ func (t *P2PTier) getOrCreateSession(peer string) *p2pSession {
 	return s
 }
 
-// acceptNewPeers is _accept_new_peers (:772-825).
+// acceptNewPeers is _accept_new_peers (p2p/manager.py:908-972@3b3ffc97).
 func (t *P2PTier) acceptNewPeers(conns []P2PConn) {
 	for _, conn := range conns {
 		if t.sessions.len() >= t.cfg.MaxPeers {
@@ -532,7 +532,7 @@ func (t *P2PTier) acceptNewPeers(conns []P2PConn) {
 	}
 }
 
-// teardown is the reap common to _reap_dead_sessions and _reap_idle_sessions (:840-863, :980-993).
+// teardown is the reap common to _reap_dead_sessions and _reap_idle_sessions (p2p/manager.py:974-1027, 1168-1215@3b3ffc97).
 func (t *P2PTier) teardown(peer string) *p2pSession {
 	s, _ := t.sessions.pop(peer)
 	// Its queued demands are reported yet (_reaped_sessions, p2p/manager.py:989@3b3ffc97).
@@ -558,7 +558,7 @@ func (t *P2PTier) teardown(peer string) *p2pSession {
 	return s
 }
 
-// reapDeadSessions is _reap_dead_sessions (:827-878): a data-plane fault also schedules a
+// reapDeadSessions is _reap_dead_sessions (p2p/manager.py:974-1027@3b3ffc97): a data-plane fault also schedules a
 // reconnect backoff.
 func (t *P2PTier) reapDeadSessions() {
 	var dead []string
@@ -653,7 +653,7 @@ func (t *P2PTier) retainedPeer(peer string) bool {
 	return false
 }
 
-// scheduleReconnectBackoff is _schedule_reconnect_backoff (:880-898): 0 for a first fault, then
+// scheduleReconnectBackoff is _schedule_reconnect_backoff (p2p/manager.py:1093-1111@3b3ffc97): 0 for a first fault, then
 // doubling from 1 s to 60 s while each fault follows the previous wait's end by at most 60 s.
 func (t *P2PTier) scheduleReconnectBackoff(peer string) float64 {
 	now := t.now()
@@ -670,7 +670,7 @@ func (t *P2PTier) scheduleReconnectBackoff(peer string) float64 {
 	return wait
 }
 
-// reconnectWait is _reconnect_wait (:900-902).
+// reconnectWait is _reconnect_wait (p2p/manager.py:1113-1115@3b3ffc97).
 func (t *P2PTier) reconnectWait(peer string) float64 {
 	b, ok := t.reconnectBackoff.get(peer)
 	if !ok {
@@ -711,7 +711,7 @@ func (t *P2PTier) reapUnboundStores(force bool) {
 	}
 }
 
-// reapIdleSessions is _reap_idle_sessions (:954-999): idle sessions are evicted only once the
+// reapIdleSessions is _reap_idle_sessions (p2p/manager.py:1168-1215@3b3ffc97): idle sessions are evicted only once the
 // free peer slots are down to the headroom.
 func (t *P2PTier) reapIdleSessions() {
 	if t.cfg.IdleReapOff || t.cfg.IdleTimeoutS <= 0 {
@@ -733,7 +733,7 @@ func (t *P2PTier) reapIdleSessions() {
 	}
 }
 
-// pollOnce is _poll_once (:1005-1068): accept new peers, poll every session, bind each fetched id
+// pollOnce is _poll_once (p2p/manager.py:1221-1310@3b3ffc97): accept new peers, poll every session, bind each fetched id
 // to its session (replaying its parked stores), then the reaps. Draining (drain_jobs), a fetched id
 // is not bound: the session's queued stores for it are withdrawn instead
 // (p2p/manager.py:1265-1268@3b3ffc97).

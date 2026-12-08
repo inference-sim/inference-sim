@@ -22,13 +22,13 @@ func makeKey(hash []byte, group int) Key {
 	return Key(b)
 }
 
-// group is get_offload_group_idx (base.py:39-41).
+// group is get_offload_group_idx (vllm/v1/kv_offload/base.py:49-51@3b3ffc97).
 func (k Key) group() int {
 	n := len(k)
 	return int(k[n-4])<<24 | int(k[n-3])<<16 | int(k[n-2])<<8 | int(k[n-1])
 }
 
-// lookup is LookupResult (base.py:120-126) for a CPU tier, which never defers: MISS, HIT or
+// lookup is LookupResult (vllm/v1/kv_offload/base.py:168-174@3b3ffc97) for a CPU tier, which never defers: MISS, HIT or
 // HIT_PENDING (a chunk whose store is still in flight).
 type lookup int
 
@@ -167,7 +167,7 @@ func ConfigInfo(numChunks, blocksPerChunk int, bytesPerChunk int64, maxModelLen 
 }
 
 // cpuManager is CPUOffloadingManager (vllm/v1/kv_offload/cpu/manager.py:63-712@3b3ffc97) with the
-// LRU cache policy (cpu/policies/lru.py:137-319), store_threshold below 2 (no admission filter)
+// LRU cache policy (cpu/policies/lru.py:137-319@3b3ffc97), store_threshold below 2 (no admission filter)
 // and no events. Each method named after an OffloadingManager method (vllm/v1/kv_offload/base.py)
 // is that method, and fid5_test.go replays vLLM's recorded and directly driven calls at the
 // interface against them.
@@ -247,7 +247,7 @@ func newCacheAccess() *cacheAccess {
 		reused: map[Key]bool{}, storeMisses: map[Key]bool{}}
 }
 
-// access is _get_request_cache_access (manager.py:180-192): a request with none, including one
+// access is _get_request_cache_access (cpu/manager.py:180-192@3b3ffc97): a request with none, including one
 // that finished (vLLM logs it), starts afresh.
 func (m *cpuManager) access(a *reqAccess) *cacheAccess {
 	st := m.accesses[a.id]
@@ -377,7 +377,7 @@ func (m *cpuManager) onDemand(keys []Key) {
 	}
 }
 
-// lookup is lookup (manager.py:259-266).
+// lookup is lookup (cpu/manager.py:260-266@3b3ffc97).
 func (m *cpuManager) lookup(k Key) lookup {
 	c := m.lru.chunks.get(k)
 	switch {
@@ -597,7 +597,7 @@ type transfer struct {
 	success bool
 }
 
-// onStepEnd is on_step_end (cpu/manager.py:631-642, 2@3b3ffc97bb7eba339 #70192): each completed transfer is
+// onStepEnd is on_step_end (cpu/manager.py:631-642@3b3ffc97, 2bb7eba339 #70192): each completed transfer is
 // complete_load or complete_store in order, then the step's stats. A CPU tier publishes no events
 // here and has no pending work.
 func (m *cpuManager) onStepEnd(ts []transfer) cpuStats {
@@ -734,7 +734,7 @@ func newLRU() *lruPolicy {
 	return &lruPolicy{chunks: chunkSet{m: map[Key]*chunk{}}, requestRanks: map[string]int{}}
 }
 
-// get is get (lru.py:203-205).
+// get is get (policies/lru.py:204-205@3b3ffc97).
 func (p *lruPolicy) get(k Key) *chunk { return p.chunks.get(k) }
 
 // unindex is _unindex (policies/lru.py:174-177@3b3ffc97): the chunk leaves its class's index.
@@ -747,7 +747,7 @@ func (p *lruPolicy) unindex(c *chunk) {
 // heapLen is the evictable chunks indexed in both classes.
 func (p *lruPolicy) heapLen() int { return p.heaps[0].Len() + p.heaps[1].Len() }
 
-// remove is remove (lru.py:221-225), after a failed store.
+// remove is remove (policies/lru.py:222-225@3b3ffc97), after a failed store.
 func (p *lruPolicy) remove(k Key) {
 	if c := p.chunks.get(k); c != nil {
 		if c.evictable {
@@ -759,7 +759,7 @@ func (p *lruPolicy) remove(k Key) {
 	p.chunks.del(k)
 }
 
-// clear is clear (lru.py:262-270).
+// clear is clear (policies/lru.py:263-270@3b3ffc97).
 func (p *lruPolicy) clear() {
 	p.chunks.reset()
 	p.numEvictable, p.next = 0, 0
@@ -834,7 +834,7 @@ func (p *lruPolicy) onRequestFinished(groups [][]Key, a *reqAccess) {
 	p.updateRecency(rev)
 }
 
-// insert is insert (lru.py:207-219): a key the request positions takes the request's shared
+// insert is insert (policies/lru.py:208-220@3b3ffc97): a key the request positions takes the request's shared
 // rank at minus its position; any other the next rank.
 func (p *lruPolicy) insert(k Key, c *chunk, a *reqAccess) {
 	// A key already cached keeps its evictable flag, as the policy's flag was the key's, not the chunk's.
@@ -915,7 +915,7 @@ type eviction struct {
 	chunk *chunk
 }
 
-// evict is evict (lru.py:272-298): the n evictable, unprotected chunks, unretained before retained
+// evict is evict (policies/lru.py:273-298@3b3ffc97): the n evictable, unprotected chunks, unretained before retained
 // and within a class of lowest (rank, key), least recent first, or nil (and nothing changed) if
 // there are fewer. Protected chunks met on the way are put back.
 func (p *lruPolicy) evict(n int, protected map[Key]bool) []eviction {

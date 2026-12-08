@@ -8,9 +8,9 @@
 
 // Package offloading is the scheduler side of vLLM's OffloadingConnector
 // (vllm/distributed/kv_transfer/kv_connector/v1/offloading_connector.py:56@3b3ffc97) over the CPU
-// tier: OffloadingConnectorScheduler (offloading/scheduler.py:563-2101) with
-// CPUOffloadingManager and its LRU policy (vllm/v1/kv_offload/cpu/manager.py:64@3b3ffc97,
-// cpu/policies/lru.py:16). It decides which prompt chunks a request finds offloaded (a hit
+// tier: OffloadingConnectorScheduler (offloading/scheduler.py:325-2075@3b3ffc97) with
+// CPUOffloadingManager and its LRU policy (vllm/v1/kv_offload/cpu/manager.py:63@3b3ffc97,
+// cpu/policies/lru.py:137@3b3ffc97). It decides which prompt chunks a request finds offloaded (a hit
 // loaded asynchronously into the request's blocks), which computed chunks are stored to the CPU
 // tier each step, which CPU chunks are evicted for them, and which in-flight jobs the worker
 // must flush first; it keeps the engine stepping while jobs are in flight. The worker, which
@@ -47,7 +47,7 @@ const (
 )
 
 // Group is one KV cache group as the connector sees it (GroupOffloadConfig,
-// offloading/scheduler.py:88-126): its block size, and for a sliding window the window and its
+// offloading/state.py:34-73@3b3ffc97): its block size, and for a sliding window the window and its
 // extra retained tokens.
 type Group struct {
 	BlockSize     int
@@ -62,17 +62,17 @@ type Group struct {
 }
 
 // Config is the connector's configuration (SchedulerOffloadConfig.from_spec,
-// offloading/scheduler.py:176-344, over CPUOffloadingSpec).
+// offloading/state.py:129-256@3b3ffc97, over CPUOffloadingSpec).
 type Config struct {
 	// Groups are the offloaded KV cache groups, in the order the connector keeps them.
 	Groups []Group
 	// KVGroups is the engine's KV cache group id of each offloaded group, so Groups[i] is group
 	// KVGroups[i] of the blocks the scheduler passes. vLLM offloads only the prefix-cacheable groups
-	// (get_offloading_group_ids, vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:38-45
-	// @3b3ffc97), so a model with a ring or a bounded-replay window (DeepSeek V4.1) offloads some of
+	// (get_offloading_group_ids, offloading/config.py:38-45@3b3ffc97),
+	// so a model with a ring or a bounded-replay window (DeepSeek V4.1) offloads some of
 	// its groups. nil is every group, in order.
 	KVGroups []int
-	// BlocksPerChunk is blocks_per_chunk (offloading/config.py:98-134); 0 means 1.
+	// BlocksPerChunk is blocks_per_chunk (offloading/config.py:107-145@3b3ffc97); 0 means 1.
 	BlocksPerChunk int
 	// TokensPerHash is the scheduler's hash block size.
 	TokensPerHash int
@@ -83,8 +83,9 @@ type Config struct {
 	// PrefixCaching is enable_prefix_caching: with it, a chunk being loaded is tracked so a
 	// second request does not load it again (offloading/scheduler.py:413-415@3b3ffc97).
 	PrefixCaching bool
-	// Workers is num_workers, the engine's world size (scheduler.py:335); 0 means 1. A job is
-	// pending on every worker until each reports it (TransferJobStatus.pending_count, :76-78).
+	// Workers is num_workers, the engine's world size (offloading/state.py:234@3b3ffc97); 0 means 1. A job is
+	// pending on every worker until each reports it (TransferJobStatus.pending_count,
+	// offloading/common.py:74-76@3b3ffc97).
 	Workers int
 	// RetentionInterval is prefix_cache_retention_interval: nil is dense retention, 0 vLLM's default
 	// for a model with Mamba groups. Only the shared-prefix junction reads it here; New refuses a
@@ -120,7 +121,7 @@ type groupCfg struct {
 
 func (g groupCfg) sliding() bool { return g.Window > 0 || g.Mamba }
 
-// loadWindowChunks is load_window_size_in_chunks (scheduler.py:109-126).
+// loadWindowChunks is load_window_size_in_chunks (offloading/state.py:55-73@3b3ffc97).
 func (g groupCfg) loadWindowChunks(numTokens int) int {
 	if !g.sliding() {
 		return 0
@@ -133,7 +134,7 @@ func (g groupCfg) loadWindowChunks(numTokens int) int {
 	return max(g.windowChunks, cdiv(g.Window-1+g.ExtraRetained+right, g.tokensPerChunk))
 }
 
-// Job is a TransferJob (offloading/common.py:53-63): one load or store between the GPU blocks
+// Job is a TransferJob (offloading/common.py:54-67@3b3ffc97): one load or store between the GPU blocks
 // and the CPU chunks.
 type Job struct {
 	ID    int
@@ -147,14 +148,14 @@ type Job struct {
 	GPU, GroupSizes, BlockIndices []int
 }
 
-// Meta is OffloadingConnectorMetadata (offloading/common.py:66-72): the step's jobs, each
+// Meta is OffloadingConnectorMetadata (offloading/common.py:93-100@3b3ffc97): the step's jobs, each
 // ordered by job id, and the in-flight jobs the worker must wait for before the step runs.
 type Meta struct {
 	Loads, Stores []Job
 	Flush         []int
 }
 
-// jobStatus is TransferJobStatus (scheduler.py:71-85).
+// jobStatus is TransferJobStatus (offloading/common.py:70-90@3b3ffc97).
 type jobStatus struct {
 	req      string
 	pending  int
@@ -166,14 +167,14 @@ type jobStatus struct {
 	failed bool
 }
 
-// groupState is RequestGroupState (scheduler.py:347-355).
+// groupState is RequestGroupState (offloading/state.py:305-315@3b3ffc97).
 type groupState struct {
 	keys       []Key
 	blockIDs   []int
 	nextStored int
 }
 
-// reqState is RequestOffloadState (offloading/scheduler.py:358-501@3b3ffc97).
+// reqState is RequestOffloadState (offloading/state.py:317-452@3b3ffc97).
 type reqState struct {
 	req      *sched.Request
 	access   *Access
@@ -421,7 +422,7 @@ func New(cfg Config) (*Scheduler, error) {
 	for _, g := range cfg.Groups {
 		// Groups of several block sizes are accepted. The paths the earlier refusal named, the
 		// partial-tail hand-off and the Mamba alignment, are reached only through a Mamba group in
-		// align mode (supports_partial_tail needs has_partial_recurrent_group, offloading/state.py:186-208
+		// align mode (supports_partial_tail needs has_partial_recurrent_group, offloading/state.py:186-208@3b3ffc97
 		// and resolve_mamba_align_size, state.py:76-95@3b3ffc97), and this port has neither. A connector
 		// whose groups are attention and sliding-window groups of their own block sizes (DeepSeek V4,
 		// MiniMax-M3.1-Flash) runs the same code each group already runs alone: tokens_per_chunk,
@@ -451,14 +452,14 @@ func New(cfg Config) (*Scheduler, error) {
 				return nil, errors.New("offloading: a Mamba group states no window")
 			}
 		} else if g.Window > 0 {
-			// get_sliding_window_size_in_chunks (scheduler.py:129-140).
+			// get_sliding_window_size_in_chunks (offloading/config.py:48-61@3b3ffc97).
 			gc.windowChunks = max(cdiv(g.Window, gc.tokensPerChunk), cdiv(g.Window-1+g.ExtraRetained, gc.tokensPerChunk))
 		} else {
 			fullChunk[gc.tokensPerChunk] = true
 		}
 		s.groups = append(s.groups, gc)
 	}
-	// alignment_tokens (scheduler.py:194-222).
+	// alignment_tokens (offloading/state.py:140-160@3b3ffc97).
 	if len(fullChunk) == 1 {
 		for t := range fullChunk {
 			s.alignment = t
@@ -468,7 +469,7 @@ func New(cfg Config) (*Scheduler, error) {
 			s.alignment = max(s.alignment, g.tokensPerChunk)
 		}
 	}
-	// resolve_mamba_align_size (scheduler.py:138-156): the Mamba groups agree on one chunk size,
+	// resolve_mamba_align_size (offloading/state.py:76-95@3b3ffc97): the Mamba groups agree on one chunk size,
 	// which the hit window is rounded down to.
 	if len(mambaChunks) > 1 {
 		return nil, fmt.Errorf("offloading: Mamba groups of several chunk sizes (%v) are not modelled: vLLM asserts they agree "+
@@ -493,12 +494,12 @@ func New(cfg Config) (*Scheduler, error) {
 type Options struct {
 	// SpecName is spec_name (vllm/v1/kv_offload/factory.py:31@3b3ffc97, default CPUOffloadingSpec).
 	SpecName string
-	// SecondaryTiers is len(secondary_tiers) (vllm/v1/kv_offload/tiering/spec.py:285).
+	// SecondaryTiers is len(secondary_tiers) (vllm/v1/kv_offload/tiering/spec.py:367@3b3ffc97).
 	SecondaryTiers int
 	// Manager is whether the caller supplies Config.Manager, the TieringOffloadingManager that
 	// builds the secondary tiers; the caller builds or refuses each by its type.
 	Manager bool
-	// EvictionPolicy is eviction_policy (cpu/spec.py:131, default lru).
+	// EvictionPolicy is eviction_policy (cpu/spec.py:238@3b3ffc97, default lru).
 	EvictionPolicy string
 	// StoreThreshold is store_threshold (cpu/spec.py:139@3b3ffc97, default 0).
 	StoreThreshold int
@@ -524,16 +525,16 @@ func Check(o Options) error {
 		return fmt.Errorf("offloading: TieringOffloadingSpec with %d secondary tier(s) is not modelled, only its CPU "+
 			"primary tier (https://github.com/inference-sim/inference-sim/issues/2621)", o.SecondaryTiers)
 	case o.EvictionPolicy != "" && o.EvictionPolicy != "lru":
-		// ARC (cpu/policies/arc.py:16) is https://github.com/inference-sim/inference-sim/issues/2481.
+		// ARC (cpu/policies/arc.py:26@3b3ffc97) is https://github.com/inference-sim/inference-sim/issues/2481.
 		return fmt.Errorf("offloading: eviction_policy %q is not modelled, only lru "+
 			"(https://github.com/inference-sim/inference-sim/issues/2481)", o.EvictionPolicy)
 	case o.StoreThreshold >= 2:
-		// The admission tracker (cpu/manager.py:123-142, 272-281); TieringOffloadingSpec refuses
-		// it itself (tiering/spec.py:340-343).
+		// The admission tracker (cpu/manager.py:152-178, 363-372@3b3ffc97); TieringOffloadingSpec
+		// refuses it itself (tiering/spec.py:441-444@3b3ffc97).
 		return fmt.Errorf("offloading: store_threshold %d is not modelled (%s)", o.StoreThreshold, Issue)
 	case o.RetentionInterval != nil:
-		// Sparse retention (reachable_block_mask with retention_interval, single_type_kv_cache_manager.
-		// py:1093-1131; scheduler.py:1608-1612) is https://github.com/inference-sim/inference-sim/issues/2597.
+		// Sparse retention (reachable_block_mask with retention_interval, single_type_kv_cache_manager.py:1269-1309@3b3ffc97;
+		// store_triggers/candidates.py:77-84@3b3ffc97) is https://github.com/inference-sim/inference-sim/issues/2597.
 		return fmt.Errorf("offloading: prefix_cache_retention_interval %d is not modelled, only dense retention "+
 			"(https://github.com/inference-sim/inference-sim/issues/2597)", *o.RetentionInterval)
 	}
@@ -541,7 +542,7 @@ func Check(o Options) error {
 }
 
 // ConnectorModels states what the connector is diff-tested beside (sched.Capabilities): several
-// KV cache groups (it is SupportsHMA, offloading_connector.py:53), the batch queue and drafters
+// KV cache groups (it is SupportsHMA, offloading_connector.py:56@3b3ffc97), the batch queue and drafters
 // (oracle/run_offloading.py run_queued; fuzz seeds 60000+).
 func (s *Scheduler) ConnectorModels() sched.Capabilities {
 	return sched.Capabilities{HybridGroups: true, ConcurrentBatches: true, Drafters: true, PackedGroups: true,
@@ -570,7 +571,7 @@ func (s *Scheduler) LoadedGroups(_ *sched.Request, all []int) []int {
 	return append([]int(nil), s.cfg.KVGroups...)
 }
 
-// RequiresKVDelivery is requires_kv_delivery (offloading_connector.py:72-76): a best-effort
+// RequiresKVDelivery is requires_kv_delivery (offloading_connector.py:76-80@3b3ffc97): a best-effort
 // cache, false.
 func (s *Scheduler) RequiresKVDelivery() bool { return false }
 
@@ -580,7 +581,8 @@ func (s *Scheduler) newJob() int {
 	return id
 }
 
-// updateKeys is update_offload_keys (scheduler.py:420-437): each group's keys for every whole
+// updateKeys is RequestGroupState.offload_keys, which vLLM derives lazily from the request's hashes
+// (_ChunkKeys, offloading/state.py:257-302, 353-368@3b3ffc97): each group's keys for every whole
 // chunk of the request's hashes, with the key's end position.
 func (s *Scheduler) updateKeys(st *reqState) {
 	hs := st.req.BlockHashes()
@@ -648,7 +650,7 @@ func (s *Scheduler) MatchedTokens(r *sched.Request, local int) (int, bool) {
 	return n, async
 }
 
-// MatchedTokensOrDefer is get_num_new_matched_tokens (scheduler.py:1039-1097): the offloaded
+// MatchedTokensOrDefer is get_num_new_matched_tokens (offloading/scheduler.py:1034-1113@3b3ffc97): the offloaded
 // tokens beyond the local hit, loaded asynchronously; deferred while the request has jobs in
 // flight or a hit chunk is still being loaded for another request.
 func (s *Scheduler) MatchedTokensOrDefer(r *sched.Request, local int) (int, bool, bool) {
@@ -770,8 +772,9 @@ func (s *Scheduler) windowLookup(keys []Key, window, initial int, a *Access) (in
 	return run, pending || retry
 }
 
-// lookupComplete is _lookup_complete_chunks (scheduler.py:752-952) without an external bound
-// (max_num_new_tokens); max_load_tokens bounds the hit (:866-871, 915-920). With the CPU tier as
+// lookupComplete is _lookup_complete_chunks (offloading/scheduler.py:625-828@3b3ffc97) without an
+// external bound (max_num_new_tokens); max_load_tokens bounds the hit (offloading/scheduler.py:653-657,
+// 696-699@3b3ffc97). With the CPU tier as
 // the manager, whose lookups read only its chunks, an answer is reused while its inputs are
 // unchanged (lookupMemo). Any other manager is asked every time, since its lookups can start work.
 func (s *Scheduler) lookupComplete(st *reqState) (hit int, deferred bool, faBoundary int) {
@@ -1014,10 +1017,11 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 		numGPU := cdiv(cached, g.BlockSize)
 		first := cdiv(local, g.BlockSize)
 		start := numGPU
-		// The first block past the local hit that is neither null nor cached (:1186-1194). The
-		// local hit is block-aligned (:1196), so every block from first on is one allocate_slots
-		// took fresh off the free queue, which drops a cached hash (get_new_blocks,
-		// block_pool.py:666-700), or a sliding window's null slot.
+		// The first block past the local hit that is neither null nor cached, for an async load (a
+		// sync load matches by position; offloading/scheduler.py:1348-1357@3b3ffc97). The local hit
+		// is block-aligned (offloading/scheduler.py:1359@3b3ffc97), so every block from first on is
+		// one allocate_slots took fresh off the free queue, which drops a cached hash (get_new_blocks,
+		// v1/core/block_pool.py:673-714@3b3ffc97), or a sliding window's null slot.
 		for i := first; i < numGPU; i++ {
 			if gb[i] != 0 {
 				start = i
@@ -1067,7 +1071,7 @@ func (s *Scheduler) Finished(r *sched.Request, _ []int) bool { return s.finished
 // FinishedAllGroups is request_finished_all_groups (offloading_connector.py:236-243@3b3ffc97).
 func (s *Scheduler) FinishedAllGroups(r *sched.Request, _ [][]int) bool { return s.finished(r) }
 
-// finished is request_finished (scheduler.py:2005-2044): the blocks are never held; the
+// finished is request_finished (offloading/scheduler.py:1907-1956@3b3ffc97): the blocks are never held; the
 // request's last chunks are stored at the next step, and the blocks its in-flight stores read
 // are watched for reuse from now on.
 func (s *Scheduler) finished(r *sched.Request) bool {
@@ -1165,7 +1169,8 @@ func (s *Scheduler) sortedReqIDs() []string {
 	return out
 }
 
-// offloadable is _calc_num_offloadable_tokens (scheduler.py:663-672).
+// offloadable is RequestOffloadState.num_offloadable_tokens (offloading/state.py:423-438@3b3ffc97),
+// without its cap at the hashed tokens (len(block_hashes) * tokens_per_hash).
 func (s *Scheduler) offloadable(r *sched.Request, computed int) int {
 	n := min(computed, r.NumTokens())
 	if st := s.reqs[r.ID]; st != nil && st.maxOffload >= 0 {
@@ -1177,7 +1182,7 @@ func (s *Scheduler) offloadable(r *sched.Request, computed int) int {
 	return n
 }
 
-// storable is storable_chunks (scheduler.py:450-481).
+// storable is storable_chunks (offloading/state.py:408-420@3b3ffc97).
 func (s *Scheduler) storable(g groupCfg, gs *groupState, tokens int) int {
 	n := tokens / g.tokensPerChunk
 	return min(n, len(gs.blockIDs)/s.cfg.BlocksPerChunk, len(gs.keys))
@@ -1190,11 +1195,11 @@ func (s *Scheduler) advanceStored(st *reqState, tokens int) {
 	}
 }
 
-// reachable is _reachable_store_block_mask (scheduler.py:1517-1554) over the managers'
+// reachable is _reachable_store_block_mask (store_triggers/candidates.py:208-246@3b3ffc97) over the managers'
 // reachable_block_mask with dense retention (retention_interval None): nil (every block) for full
-// attention (single_type_kv_cache_manager.py:535-560); for a sliding window, each alignment
-// segment's last blocks a hit can need, plus the final segment's tail
-// (SlidingWindowManager.reachable_block_mask, :1053-1133).
+// attention (single_type_kv_cache_manager.py:680-704@3b3ffc97); for a sliding window, each
+// alignment segment's last blocks a hit can need, plus the final segment's tail
+// (SlidingWindowManager.reachable_block_mask, single_type_kv_cache_manager.py:1239-1309@3b3ffc97).
 func (s *Scheduler) reachable(g groupCfg, start, end, finalEnd int) []bool {
 	if !g.sliding() || s.alignment == 0 || s.alignment%g.BlockSize != 0 {
 		return nil
@@ -1228,7 +1233,9 @@ func (s *Scheduler) reachable(g groupCfg, start, end, finalEnd int) []bool {
 // storeRange is one group's [start, end) chunk range of a store.
 type storeRange struct{ start, end int }
 
-// buildStores is _build_store_jobs (scheduler.py:1570-1844) with dense retention.
+// buildStores is OnComputeStoreHandler.build_store_jobs
+// (store_triggers/on_compute.py:125-268@3b3ffc97) over select_store_candidates (store_triggers/candidates.py:37-206@3b3ffc97), with
+// dense retention.
 func (s *Scheduler) buildStores(step sched.StepOutput) []Job {
 	bpc := s.cfg.BlocksPerChunk
 	var out []Job
@@ -1356,8 +1363,8 @@ func (s *Scheduler) buildStores(step sched.StepOutput) []Job {
 					continue
 				}
 				// Null pages inside the chunk stay in the job as placeholders, so later blocks keep their
-				// offsets in the CPU chunk; a null page is not fenced (store_triggers/on_compute.py:212-238
-				// @3b3ffc97). The group's first block index is its first stored chunk's.
+				// offsets in the CPU chunk; a null page is not fenced
+				// (store_triggers/on_compute.py:212-238@3b3ffc97). The group's first block index is its first stored chunk's.
 				if first < 0 {
 					first = k * bpc
 				}
@@ -1444,8 +1451,8 @@ func (s *Scheduler) BuildMeta(step sched.StepOutput) any {
 			s.flush[j] = true
 		}
 	}
-	// _build_partial_tail_store_jobs first, then _build_store_jobs (scheduler.py:2341-2342): the
-	// hand-offs' jobs take the lower ids.
+	// The hand-off store handler runs before the on-compute one (offloading/scheduler.py:446-453,
+	// 1673-1675@3b3ffc97): the hand-offs' jobs take the lower ids.
 	stores := s.buildBoundaryStores(step)
 	m := Meta{Loads: s.loadJobs, Stores: append(stores, s.buildStores(step)...)}
 	for j := range s.flush {
@@ -1690,8 +1697,8 @@ func cdiv(a, b int) int { return (a + b - 1) / b }
 
 func mod(a, b int) int { return ((a % b) + b) % b }
 
-// buildBoundaryStores is _build_aligned_boundary_store_jobs (store_triggers/on_handoff.py:73-134,
-// reached through build_store_jobs :59-71@3b3ffc97): each Mamba boundary state the KV cache manager
+// buildBoundaryStores is _build_aligned_boundary_store_jobs (store_triggers/on_handoff.py:73-134@3b3ffc97,
+// reached through build_store_jobs, store_triggers/on_handoff.py:59-71@3b3ffc97): each Mamba boundary state the KV cache manager
 // handed off at a chunk boundary the request may offload is offered to the manager as one chunk and
 // stored from its exact block. The partial-tail jobs that follow in vLLM are not modelled (New).
 func (s *Scheduler) buildBoundaryStores(step sched.StepOutput) []Job {

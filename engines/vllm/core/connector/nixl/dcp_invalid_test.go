@@ -10,7 +10,7 @@ import (
 // scheduler recovers from a failed KV load by that scheduler block size
 // (_update_requests_with_invalid_blocks, vllm/v1/core/sched/scheduler.py:4177-4203@3b3ffc97:
 // self.block_size, which resolve_kv_cache_block_sizes sets to cache_config.block_size x dcp for a
-// single group, kv_cache_utils.py:815-833). A NIXL decoder whose pull reports one block invalid
+// single group, kv_cache_utils.py:882-903@3b3ffc97). A NIXL decoder whose pull reports one block invalid
 // must therefore resume computing at the first span of the invalid block, a multiple of the
 // scaled block size, with every earlier block still counted as loaded. Stepped by the unscaled
 // engine block size, the recovery marks the wrong block and cuts the computed tokens off any

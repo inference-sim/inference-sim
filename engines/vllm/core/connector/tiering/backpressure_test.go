@@ -33,7 +33,7 @@ func store(d *EMADetector, c *vclock, took float64) {
 }
 
 // Slow stores put the tier under pressure once the warmup is over, and DropStorePolicy then
-// drops every store (backpressure.py:55-59, 341-366).
+// drops every store (backpressure.py:55-59, 398-423@3b3ffc97).
 func TestSlowStoresPutTheTierUnderPressureAndDropStores(t *testing.T) {
 	d, c := detector(t, map[string]any{"policy_cls": "DropStorePolicy", "warmup_completions": 2}, "fs")
 	store(d, c, 0.001)
@@ -99,7 +99,7 @@ func TestConsecutiveFailuresPutAStorageTierUnderPressure(t *testing.T) {
 	}
 }
 
-// The factory refuses what vLLM would raise on (factory.py:73-90; backpressure.py:275-323).
+// The factory refuses what vLLM would raise on (tiering/factory.py:73-90@3b3ffc97; backpressure.py:275-323@3b3ffc97).
 func TestTheFactoryRefusesWhatVLLMRaisesOn(t *testing.T) {
 	for _, tc := range []struct {
 		cfg  map[string]any

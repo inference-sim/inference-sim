@@ -19,7 +19,7 @@ type StoreResult struct {
 }
 
 // Primary is the CPU primary tier as the tiering manager calls it: CPUPrimaryTierOffloadingManager
-// (tiering/manager.py:250-375@3b3ffc97), a CPUOffloadingManager with read/write aliases for the
+// (tiering/manager.py:251-376@3b3ffc97), a CPUOffloadingManager with read/write aliases for the
 // secondary tiers' side. The connector package supplies it (offloading.CPUPrimary).
 type Primary interface {
 	NumChunks() int
@@ -61,7 +61,7 @@ type pendingPromotion struct {
 	keys []Key
 }
 
-// reqState is RequestState (manager.py:102-143).
+// reqState is RequestState (tiering/manager.py:102-139@3b3ffc97).
 type reqState struct {
 	req                  *ReqContext
 	pendingPrimaryStores int
@@ -112,7 +112,7 @@ func (st *reqState) clearPlan() {
 	st.planOrder = nil
 }
 
-// onInitiatePromotion is on_initiate_promotion (kv_offload/tiering/manager.py:124-134@3b3ffc97): whether the request's
+// onInitiatePromotion is on_initiate_promotion (kv_offload/tiering/manager.py:127-135@3b3ffc97): whether the request's
 // promotion demand this step stays within the primary tier's availability.
 func (st *reqState) onInitiatePromotion(p Primary) bool {
 	if !st.budgetSet {
@@ -122,7 +122,7 @@ func (st *reqState) onInitiatePromotion(p Primary) bool {
 	return st.budget-len(st.evictablePrimary) >= 0
 }
 
-// resetPromotionBudget is reset_promotion_budget (kv_offload/tiering/manager.py:136-138@3b3ffc97).
+// resetPromotionBudget is reset_promotion_budget (kv_offload/tiering/manager.py:137-139@3b3ffc97).
 func (st *reqState) resetPromotionBudget() {
 	st.budgetSet = false
 	clear(st.evictablePrimary)
@@ -133,7 +133,7 @@ type jobMeta struct {
 	tier int
 }
 
-// deferredRelease is _DeferredRelease (manager.py:257-261).
+// deferredRelease is _DeferredRelease (tiering/manager.py:244-248@3b3ffc97).
 type deferredRelease struct {
 	ev         *Release
 	tier       int
@@ -172,7 +172,7 @@ type Manager struct {
 	promotionFailed map[string]bool
 }
 
-// New is TieringOffloadingManager.__init__ (kv_offload/tiering/manager.py:434-516@3b3ffc97). clock is time.monotonic on the
+// New is TieringOffloadingManager.__init__ (kv_offload/tiering/manager.py:434-520@3b3ffc97). clock is time.monotonic on the
 // virtual clock; it stamps each job's submit time and each deferred release.
 func New(primary Primary, tiers []Tier, clock func() float64) *Manager {
 	if clock == nil {
@@ -203,7 +203,7 @@ func New(primary Primary, tiers []Tier, clock func() float64) *Manager {
 // Tiers are the secondary tiers, in configuration order.
 func (m *Manager) Tiers() []Tier { return m.tiers }
 
-// PollTiers is poll_tiers (manager.py:599-631): one round of the tier-poll thread, for the tiers
+// PollTiers is poll_tiers (tiering/manager.py:641-672@3b3ffc97): one round of the tier-poll thread, for the tiers
 // that set tolerates_off_thread_polling.
 func (m *Manager) PollTiers() {
 	gate := m.processedThis
@@ -221,7 +221,7 @@ func (m *Manager) nextJobID() int {
 	return id
 }
 
-// registerJob is _register_job (manager.py:643-649).
+// registerJob is _register_job (tiering/manager.py:684-690@3b3ffc97).
 func (m *Manager) registerJob(j *TransferJob, tier int) {
 	jm := jobMeta{job: j, tier: tier}
 	m.jobs[j.ID] = jm
@@ -231,7 +231,7 @@ func (m *Manager) registerJob(j *TransferJob, tier int) {
 	m.metrics.onJobRegistered(jm)
 }
 
-// popJob is _pop_job (manager.py:651-657).
+// popJob is _pop_job (tiering/manager.py:692-698@3b3ffc97).
 func (m *Manager) popJob(id int) (jobMeta, bool) {
 	jm, ok := m.jobs[id]
 	if !ok {
@@ -246,7 +246,7 @@ func (m *Manager) popJob(id int) (jobMeta, bool) {
 	return jm, true
 }
 
-// maybeProcessFinished is _maybe_process_finished_jobs (manager.py:659-669).
+// maybeProcessFinished is _maybe_process_finished_jobs (tiering/manager.py:700-710@3b3ffc97).
 func (m *Manager) maybeProcessFinished() {
 	if m.processedThis {
 		return
@@ -255,7 +255,7 @@ func (m *Manager) maybeProcessFinished() {
 	m.processFinished(nil)
 }
 
-// maybeUpdatePlanSources is _maybe_update_plan_sources (manager.py:671-681).
+// maybeUpdatePlanSources is _maybe_update_plan_sources (tiering/manager.py:712-722@3b3ffc97).
 func (m *Manager) maybeUpdatePlanSources(jm jobMeta, failed []Key) {
 	st := m.reqs[jm.job.Req.ReqID]
 	if st == nil {
@@ -269,7 +269,7 @@ func (m *Manager) maybeUpdatePlanSources(jm jobMeta, failed []Key) {
 	}
 }
 
-// completePromotion is _complete_promotion (kv_offload/tiering/manager.py:683-746@3b3ffc97).
+// completePromotion is _complete_promotion (kv_offload/tiering/manager.py:724-784@3b3ffc97).
 func (m *Manager) completePromotion(jm jobMeta, r JobResult) {
 	j := jm.job
 	if j.Cancelled() {
@@ -349,7 +349,7 @@ func (m *Manager) completePromotion(jm jobMeta, r JobResult) {
 	}
 }
 
-// processFinished is _process_finished_jobs (kv_offload/tiering/manager.py:748-807@3b3ffc97); tiers nil is every tier.
+// processFinished is _process_finished_jobs (kv_offload/tiering/manager.py:786-841@3b3ffc97); tiers nil is every tier.
 func (m *Manager) processFinished(tiers []int) {
 	if tiers == nil {
 		tiers = make([]int, len(m.tiers))
@@ -386,7 +386,7 @@ func (m *Manager) processFinished(tiers []int) {
 	}
 }
 
-// completeDeferredReleases is _complete_deferred_releases (manager.py:809-821).
+// completeDeferredReleases is _complete_deferred_releases (tiering/manager.py:843-855@3b3ffc97).
 func (m *Manager) completeDeferredReleases(tier int) {
 	now := m.clock()
 	kept := m.deferredOrder[:0:0]
@@ -403,13 +403,13 @@ func (m *Manager) completeDeferredReleases(tier int) {
 	m.deferredOrder = kept
 }
 
-// shouldStore is _should_store_to_tier (manager.py:823-834). Every port tier is readwrite.
+// shouldStore is _should_store_to_tier (tiering/manager.py:857-868@3b3ffc97). Every port tier is readwrite.
 func shouldStore(t Tier, n int) bool {
 	d := t.Backpressure()
 	return d == nil || d.ShouldStore(n)
 }
 
-// updateBackpressure is _update_backpressure (kv_offload/tiering/manager.py:836-866@3b3ffc97), without its log line. The
+// updateBackpressure is _update_backpressure (kv_offload/tiering/manager.py:870-898@3b3ffc97), without its log line. The
 // line's is_under_pressure calls stay: each applies the idle decay and may clear the pressure.
 func (m *Manager) updateBackpressure(t Tier, jm jobMeta, r JobResult) {
 	d := t.Backpressure()
@@ -431,7 +431,7 @@ func (m *Manager) updateBackpressure(t Tier, jm jobMeta, r JobResult) {
 	}
 }
 
-// Lookup is lookup (manager.py:900-987).
+// Lookup is lookup (tiering/manager.py:900-991@3b3ffc97).
 func (m *Manager) Lookup(k Key, c *ReqContext) Lookup { return m.lookup(k, c, -1) }
 
 func (m *Manager) lookup(k Key, c *ReqContext, exclude int) Lookup {
@@ -487,7 +487,7 @@ func dedup(keys []Key) []Key {
 	return out
 }
 
-// CommitHits is commit_hits (kv_offload/tiering/manager.py:989-1050@3b3ffc97, cc5f57ab40 #70759, 025fef082a #71363): the keys
+// CommitHits is commit_hits (kv_offload/tiering/manager.py:993-1057@3b3ffc97, cc5f57ab40 #70759, 025fef082a #71363): the keys
 // the load will read are committed, each with the CacheHitSource member's name of the tier it came
 // from, and the readable ones are pinned until the load; ok false (None) when one is gone or keys is
 // empty, which releases the request's plan.
@@ -540,7 +540,7 @@ func (m *Manager) CommitHits(keys []Key, c *ReqContext) (map[Key]string, bool) {
 	return out, true
 }
 
-// pinReadable is _pin_readable (kv_offload/tiering/manager.py:1052-1065@3b3ffc97).
+// pinReadable is _pin_readable (kv_offload/tiering/manager.py:1059-1072@3b3ffc97).
 func (m *Manager) pinReadable(st *reqState, keys []Key) {
 	var pin []Key
 	for _, k := range dedup(keys) {
@@ -557,7 +557,7 @@ func (m *Manager) pinReadable(st *reqState, keys []Key) {
 	}
 }
 
-// unpin is _unpin (kv_offload/tiering/manager.py:1067-1076@3b3ffc97).
+// unpin is _unpin (kv_offload/tiering/manager.py:1074-1082@3b3ffc97).
 func (m *Manager) unpin(st *reqState, keys []Key) {
 	var rel []Key
 	for _, k := range dedup(keys) {
@@ -585,7 +585,7 @@ func pinned(st *reqState) []Key {
 	return out
 }
 
-// releasePlan is _release_plan (kv_offload/tiering/manager.py:1078-1083@3b3ffc97).
+// releasePlan is _release_plan (kv_offload/tiering/manager.py:1084-1089@3b3ffc97).
 func (m *Manager) releasePlan(id string) {
 	if st := m.reqs[id]; st != nil {
 		m.unpin(st, pinned(st))
@@ -593,7 +593,7 @@ func (m *Manager) releasePlan(id string) {
 	}
 }
 
-// promotionAllocation is _promotion_allocation (kv_offload/tiering/manager.py:1085-1104@3b3ffc97): a promotion's primary chunks,
+// promotionAllocation is _promotion_allocation (kv_offload/tiering/manager.py:1091-1111@3b3ffc97): a promotion's primary chunks,
 // claimed when it materializes.
 func (m *Manager) promotionAllocation(tier int, keys []Key, c *ReqContext) ([]Key, []int, bool) {
 	r, ok := m.primary.PrepareWrite(keys, c)
@@ -605,7 +605,7 @@ func (m *Manager) promotionAllocation(tier int, keys []Key, c *ReqContext) ([]Ke
 	return r.Stored, r.ChunkIDs, true
 }
 
-// initiatePromotion is _initiate_promotion (kv_offload/tiering/manager.py:1106-1159@3b3ffc97): the chunk is queued for a
+// initiatePromotion is _initiate_promotion (kv_offload/tiering/manager.py:1113-1164@3b3ffc97): the chunk is queued for a
 // promotion; no primary chunk is claimed until the job materializes.
 func (m *Manager) initiatePromotion(tier int, k Key, c *ReqContext) bool {
 	if m.inflight[k] {
@@ -636,7 +636,7 @@ func (m *Manager) initiatePromotion(tier int, k Key, c *ReqContext) bool {
 	return true
 }
 
-// plansContaining is _plans_containing (kv_offload/tiering/manager.py:1161-1172@3b3ffc97).
+// plansContaining is _plans_containing (kv_offload/tiering/manager.py:1166-1177@3b3ffc97).
 func (m *Manager) plansContaining(keys []Key) []struct {
 	st   *reqState
 	keys []Key
@@ -666,17 +666,17 @@ func (m *Manager) plansContaining(keys []Key) []struct {
 	return out
 }
 
-// planHasPendingKey is _plan_has_pending_key (kv_offload/tiering/manager.py:1174-1182@3b3ffc97).
+// planHasPendingKey is _plan_has_pending_key (kv_offload/tiering/manager.py:1179-1187@3b3ffc97).
 func planHasPendingKey(st *reqState) bool { return len(st.planSources) > len(st.commitPins) }
 
-// pinForPlans is _pin_for_plans (manager.py:1184-1187).
+// pinForPlans is _pin_for_plans (tiering/manager.py:1189-1192@3b3ffc97).
 func (m *Manager) pinForPlans(keys []Key) {
 	for _, p := range m.plansContaining(keys) {
 		m.pinReadable(p.st, p.keys)
 	}
 }
 
-// findSecondaryCopy is _find_secondary_copy (kv_offload/tiering/manager.py:1189-1212@3b3ffc97): the first allowed tier holding
+// findSecondaryCopy is _find_secondary_copy (kv_offload/tiering/manager.py:1194-1217@3b3ffc97): the first allowed tier holding
 // the key (found), or retry when none has converged.
 func (m *Manager) findSecondaryCopy(k Key, c *ReqContext, exclude int) (tier int, retry, found bool) {
 	anyRetry := false
@@ -694,7 +694,7 @@ func (m *Manager) findSecondaryCopy(k Key, c *ReqContext, exclude int) (tier int
 	return -1, anyRetry, false
 }
 
-// locate is _locate (kv_offload/tiering/manager.py:1214-1235@3b3ffc97): where the key is now, and the tier to promote it from
+// locate is _locate (kv_offload/tiering/manager.py:1219-1240@3b3ffc97): where the key is now, and the tier to promote it from
 // (-1: none) when it is not resident.
 func (m *Manager) locate(k Key, c *ReqContext, exclude int, promote bool) (Lookup, int) {
 	r := m.primary.Lookup(k, c)
@@ -714,7 +714,7 @@ func (m *Manager) locate(k Key, c *ReqContext, exclude int, promote bool) (Looku
 	return Miss, -1
 }
 
-// flushPendingPromotions is _flush_pending_promotions (kv_offload/tiering/manager.py:1237-1262@3b3ffc97): one promotion job per
+// flushPendingPromotions is _flush_pending_promotions (kv_offload/tiering/manager.py:1242-1266@3b3ffc97): one promotion job per
 // (tier, request), its chunks claimed when the tier materializes it.
 func (m *Manager) flushPendingPromotions() {
 	if len(m.pendingTierOrder) == 0 {
@@ -740,7 +740,7 @@ func (m *Manager) clearPending() {
 	m.pendingReqOrder = map[int][]string{}
 }
 
-// PrepareLoad is prepare_load (kv_offload/tiering/manager.py:1264-1289@3b3ffc97): the load pins its own chunks, so the plan's
+// PrepareLoad is prepare_load (kv_offload/tiering/manager.py:1268-1293@3b3ffc97): the load pins its own chunks, so the plan's
 // pins go.
 func (m *Manager) PrepareLoad(keys []Key, c *ReqContext) []int {
 	if st := m.reqs[c.ReqID]; st != nil {
@@ -750,10 +750,10 @@ func (m *Manager) PrepareLoad(keys []Key, c *ReqContext) []int {
 	return m.primary.PrepareLoad(keys, c)
 }
 
-// CompleteLoad is complete_load (kv_offload/tiering/manager.py:1291-1303@3b3ffc97).
+// CompleteLoad is complete_load (kv_offload/tiering/manager.py:1295-1306@3b3ffc97).
 func (m *Manager) CompleteLoad(keys []Key, c *ReqContext) { m.primary.CompleteLoad(keys, c) }
 
-// PrepareStore is prepare_store (kv_offload/tiering/manager.py:1305-1383@3b3ffc97).
+// PrepareStore is prepare_store (kv_offload/tiering/manager.py:1308-1380@3b3ffc97).
 func (m *Manager) PrepareStore(keys []Key, c *ReqContext) (StoreResult, bool) {
 	m.processedThis = true
 	m.processFinished(nil)
@@ -797,7 +797,7 @@ func sortedTiers(set map[int]bool) []int {
 	return out
 }
 
-// cascadeExisting is _cascade_existing_chunks_to_request_level_tiers (kv_offload/tiering/manager.py:1385-1423@3b3ffc97).
+// cascadeExisting is _cascade_existing_chunks_to_request_level_tiers (kv_offload/tiering/manager.py:1382-1423@3b3ffc97).
 func (m *Manager) cascadeExisting(keys []Key, c *ReqContext, tiers map[int]bool) {
 	st := m.reqs[c.ReqID]
 	var ready []Key
@@ -847,7 +847,7 @@ func (m *Manager) flushPendingCascades() {
 	}
 }
 
-// CompleteStore is complete_store (kv_offload/tiering/manager.py:1441-1493@3b3ffc97): the GPU → primary store ended, and on
+// CompleteStore is complete_store (kv_offload/tiering/manager.py:1441-1494@3b3ffc97): the GPU → primary store ended, and on
 // success every secondary tier that receives the request's stores gets its own cascade.
 func (m *Manager) CompleteStore(keys []Key, c *ReqContext, success bool) {
 	m.primary.CompleteStore(keys, c, success)
@@ -879,7 +879,7 @@ func (m *Manager) CompleteStore(keys []Key, c *ReqContext, success bool) {
 	m.maybeFinalize(c.ReqID, -1)
 }
 
-// claim is _claim (kv_offload/tiering/manager.py:1495-1549@3b3ffc97): the resident keys are pinned in one cascade job for the
+// claim is _claim (kv_offload/tiering/manager.py:1496-1550@3b3ffc97): the resident keys are pinned in one cascade job for the
 // tier; with promote, a key only another tier holds is queued for promotion and reported pending,
 // or rejected over the request's budget.
 func (m *Manager) claim(keys []Key, c *ReqContext, tier int, promote bool) ClaimResult {
@@ -923,7 +923,7 @@ func (m *Manager) claim(keys []Key, c *ReqContext, tier int, promote bool) Claim
 	return out
 }
 
-// OnNewRequest is on_new_request (kv_offload/tiering/manager.py:1551-1585@3b3ffc97).
+// OnNewRequest is on_new_request (kv_offload/tiering/manager.py:1552-1586@3b3ffc97).
 func (m *Manager) OnNewRequest(c *ReqContext) Policy { return m.onNewRequest(c, -1) }
 
 func (m *Manager) onNewRequest(c *ReqContext, exclude int) Policy {
@@ -958,7 +958,7 @@ func (m *Manager) onNewRequest(c *ReqContext, exclude int) Policy {
 	return ChunkLevel
 }
 
-// OnRequestFinished is on_request_finished (kv_offload/tiering/manager.py:1587-1600@3b3ffc97).
+// OnRequestFinished is on_request_finished (kv_offload/tiering/manager.py:1588-1601@3b3ffc97).
 func (m *Manager) OnRequestFinished(c *ReqContext) { m.onRequestFinished(c, -1) }
 
 func (m *Manager) onRequestFinished(c *ReqContext, exclude int) {
@@ -973,7 +973,7 @@ func (m *Manager) onRequestFinished(c *ReqContext, exclude int) {
 	m.maybeFinalize(c.ReqID, exclude)
 }
 
-// maybeCancelPromotion is _maybe_cancel_promotion (kv_offload/tiering/manager.py:1602-1611@3b3ffc97).
+// maybeCancelPromotion is _maybe_cancel_promotion (kv_offload/tiering/manager.py:1603-1612@3b3ffc97).
 func (m *Manager) maybeCancelPromotion(id int) {
 	jm := m.jobs[id]
 	j := jm.job
@@ -985,7 +985,7 @@ func (m *Manager) maybeCancelPromotion(id int) {
 	}
 }
 
-// cancelRequestPromotions is _cancel_request_promotions (kv_offload/tiering/manager.py:1613-1635@3b3ffc97): a finished request's
+// cancelRequestPromotions is _cancel_request_promotions (kv_offload/tiering/manager.py:1614-1634@3b3ffc97): a finished request's
 // queued promotions are dropped and its unmaterialized ones cancelled.
 func (m *Manager) cancelRequestPromotions(id string) {
 	for _, tier := range append([]int(nil), m.pendingTierOrder...) {
@@ -1025,7 +1025,7 @@ func (m *Manager) cancelRequestPromotions(id string) {
 	}
 }
 
-// maybeFinalize is _maybe_finalize_request (kv_offload/tiering/manager.py:1637-1662@3b3ffc97).
+// maybeFinalize is _maybe_finalize_request (kv_offload/tiering/manager.py:1636-1660@3b3ffc97).
 func (m *Manager) maybeFinalize(id string, exclude int) {
 	st := m.reqs[id]
 	if !st.finished || st.pendingPrimaryStores != 0 || len(st.pendingCascadeKeys) > 0 {
@@ -1068,7 +1068,7 @@ type StepResult struct {
 	Stats *Stats
 }
 
-// OnStepEnd is on_step_end (kv_offload/tiering/manager.py:1664-1679, 2@3b3ffc97bb7eba339 #70192): each completed transfer is
+// OnStepEnd is on_step_end (kv_offload/tiering/manager.py:1662-1678@3b3ffc97, 2bb7eba339 #70192): each completed transfer is
 // complete_load or complete_store in order, then the pending work, events and stats.
 func (m *Manager) OnStepEnd(ts []Transfer) StepResult {
 	for _, t := range ts {
@@ -1081,7 +1081,7 @@ func (m *Manager) OnStepEnd(ts []Transfer) StepResult {
 	return StepResult{Pending: m.HasPendingWork(), Events: m.TakeEvents(), Stats: m.Stats()}
 }
 
-// OnScheduleEnd is on_schedule_end (kv_offload/tiering/manager.py:1681-1740@3b3ffc97), the last manager call of a step; it
+// OnScheduleEnd is on_schedule_end (kv_offload/tiering/manager.py:1680-1736@3b3ffc97), the last manager call of a step; it
 // answers has_pending_work.
 func (m *Manager) OnScheduleEnd(e ScheduleEnd) bool {
 	m.maybeProcessFinished()
@@ -1120,7 +1120,7 @@ func (m *Manager) OnScheduleEnd(e ScheduleEnd) bool {
 	return m.HasPendingWork()
 }
 
-// HasPendingWork is has_pending_work (kv_offload/tiering/manager.py:1742-1761@3b3ffc97). With a tier that tolerates off-thread
+// HasPendingWork is has_pending_work (kv_offload/tiering/manager.py:1738-1756@3b3ffc97). With a tier that tolerates off-thread
 // polling there is no tier-poll thread here (tier_poll_interval_s 0), so only a step makes progress.
 func (m *Manager) HasPendingWork() bool {
 	if len(m.polled) > 0 {
@@ -1142,7 +1142,7 @@ func (m *Manager) HasPendingWork() bool {
 	return false
 }
 
-// TakeEvents is take_events (kv_offload/tiering/manager.py:1763-1773@3b3ffc97).
+// TakeEvents is take_events (kv_offload/tiering/manager.py:1758-1767@3b3ffc97).
 func (m *Manager) TakeEvents() []Event {
 	ev := m.primary.TakeEvents()
 	for _, t := range m.tiers {
@@ -1151,7 +1151,7 @@ func (m *Manager) TakeEvents() []Event {
 	return ev
 }
 
-// ResetCache is reset_cache (kv_offload/tiering/manager.py:1775-1855@3b3ffc97). Each tier's DrainJobs ends its in-flight jobs
+// ResetCache is reset_cache (kv_offload/tiering/manager.py:1769-1842@3b3ffc97). Each tier's DrainJobs ends its in-flight jobs
 // first, as the host's transport decides.
 func (m *Manager) ResetCache() {
 	for _, t := range m.tiers {
@@ -1211,13 +1211,13 @@ func (m *Manager) ResetCache() {
 	m.promotionsHeld = len(m.tiers) > 0
 }
 
-// OnResetFlushed is on_reset_flushed (manager.py:1857-1859).
+// OnResetFlushed is on_reset_flushed (tiering/manager.py:1844-1846@3b3ffc97).
 func (m *Manager) OnResetFlushed() { m.promotionsHeld = false }
 
 // InFlight is the number of jobs between the primary and the secondary tiers.
 func (m *Manager) InFlight() int { return len(m.jobs) }
 
-// tierParent is _SecondaryTierFacingParent (kv_offload/tiering/manager.py:378-416@3b3ffc97).
+// tierParent is _SecondaryTierFacingParent (kv_offload/tiering/manager.py:379-416@3b3ffc97).
 type tierParent struct {
 	m      *Manager
 	origin int
@@ -1226,7 +1226,7 @@ type tierParent struct {
 func (p *tierParent) OnNewRequest(c *ReqContext) Policy  { return p.m.onNewRequest(c, p.origin) }
 func (p *tierParent) Lookup(k Key, c *ReqContext) Lookup { return p.m.lookup(k, c, p.origin) }
 
-// ClaimHits is claim_hits (kv_offload/tiering/manager.py:399-409@3b3ffc97): finished jobs are settled first, as lookup does.
+// ClaimHits is claim_hits (kv_offload/tiering/manager.py:399-408@3b3ffc97): finished jobs are settled first, as lookup does.
 func (p *tierParent) ClaimHits(keys []Key, c *ReqContext, promote bool) ClaimResult {
 	p.m.maybeProcessFinished()
 	return p.m.claim(keys, c, p.origin, promote)

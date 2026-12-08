@@ -24,12 +24,12 @@ import (
 
 // Config is the connector's slice of KVTransferConfig.kv_connector_extra_config.
 type Config struct {
-	// RecomputeThreshold is kv_recompute_threshold (base_scheduler.py:160-167, default 64):
+	// RecomputeThreshold is kv_recompute_threshold (base_scheduler.py:174-179@3b3ffc97, default 64):
 	// a bidirectional pull of fewer remote tokens is skipped and recomputed.
 	RecomputeThreshold int
-	// Bidirectional is bidirectional_kv_xfer (base_scheduler.py:169-175, default false).
+	// Bidirectional is bidirectional_kv_xfer (base_scheduler.py:192-196@3b3ffc97, default false).
 	Bidirectional bool
-	// PrefillBackoff is _prefill_backoff (base_scheduler.py:379-394): trailing prompt
+	// PrefillBackoff is _prefill_backoff (base_scheduler.py:459-474@3b3ffc97): trailing prompt
 	// tokens the prefiller does not compute and the decoder recomputes. It is
 	// max(1 if the model has mamba layers or a replay window else 0,
 	// num_prefill_lookahead_tokens - 1); 0 for a full-attention model without a
@@ -40,7 +40,7 @@ type Config struct {
 	// (truncateForPrefill). HashBlockSize must be set when PrefillBackoff is above 0.
 	HashBlockSize, HashLookahead int
 	// Groups are the KV cache groups the connector moves, in group order, as block clipping reads
-	// them (blocks_per_sw, base_scheduler.py:143-153). Empty is one full-attention group.
+	// them (blocks_per_sw, base_scheduler.py:152-163@3b3ffc97). Empty is one full-attention group.
 	Groups []Group
 }
 
@@ -54,15 +54,17 @@ type Group struct {
 	SpecBlocks        int
 }
 
-// Default is the defaults kv_connector_extra_config leaves (base_scheduler.py:160-175).
+// Default is the defaults kv_connector_extra_config leaves (base_scheduler.py:174-196@3b3ffc97).
 func Default() Config { return Config{RecomputeThreshold: 64} }
 
-// Backoff is _prefill_backoff (base_scheduler.py:379-394): max(1 if the model has Mamba layers or
-// a bounded-replay group else 0, num_prefill_lookahead_tokens - 1). A multi-module MTP drafter's
-// lookahead window stays off the prefiller, which would otherwise embed unverified drafts in the
-// MTP layers' KV (:391-394); DeepSeek V4.1's bounded-replay window is not replayed after a P/D
-// load, so it is laid out for the one token the decoder recomputes. A Mamba model's decoder derives
-// h(N) from h(N-1), so the prefiller stops one token short (:379-394).
+// Backoff is _prefill_backoff (base_scheduler.py:459-474@3b3ffc97): max(1 if the model has Mamba layers or
+// a bounded-replay group else 0, num_reprefillable_tokens), num_reprefillable_tokens being
+// max(0, num_prefill_lookahead_tokens - 1) (vllm/config/vllm.py:750-755@3b3ffc97). A multi-module
+// MTP drafter's lookahead window stays off the prefiller, which would otherwise embed unverified
+// drafts in the MTP layers' KV (base_scheduler.py:471-474@3b3ffc97); DeepSeek V4.1's bounded-replay
+// window is not replayed after a P/D load, so it is laid out for the one token the decoder
+// recomputes. A Mamba model's decoder derives h(N) from h(N-1), so the prefiller stops one token
+// short (base_scheduler.py:459-474@3b3ffc97).
 func Backoff(spec sched.Spec, hasMamba, boundedReplay bool) int {
 	floor := 0
 	if hasMamba || boundedReplay {
@@ -71,7 +73,7 @@ func Backoff(spec sched.Spec, hasMamba, boundedReplay bool) int {
 	return max(floor, spec.PrefillLookahead-1)
 }
 
-// blocksPerWindow is blocks_per_sw for group g (base_scheduler.py:143-153): the blocks of a
+// blocksPerWindow is blocks_per_sw for group g (base_scheduler.py:152-163@3b3ffc97): the blocks of a
 // sliding window the exchange keeps, cdiv(window, block size) + 1, the one block conservatively
 // covering a window that is not aligned to blocks; 0 for a group that is not a sliding window.
 func (c Config) blocksPerWindow(g int) int {
@@ -85,7 +87,7 @@ func (c Config) blocksPerWindow(g int) int {
 // full-attention group's blocks, the last blocksPerWindow blocks of each sliding window (the
 // manager allocates a block for the whole sequence and frees the out-of-window ones only after the
 // request_finished hook), and a Mamba group's one state-bearing block (clip_ssm_state_blocks,
-// kv_connector/utils.py:89-96). With neither it is the identity.
+// kv_connector/utils.py:94-101@3b3ffc97). With neither it is the identity.
 func (c Config) ClipBlocks(ids [][]int) [][]int {
 	out := make([][]int, len(ids))
 	for g, blocks := range ids {
@@ -198,10 +200,10 @@ type Scheduler struct {
 	notProcessed map[string]bool
 	// pull is each request's blocks the worker is asked to read, per KV cache group: the
 	// unhashed blocks the decoder allocated for the load, clipped (update_state_after_alloc,
-	// pull_scheduler.py:149-155).
+	// pull_scheduler.py:151-157@3b3ffc97).
 	pull map[string][]int
 	// sent is each finished prefill's blocks it advertises to the decoder, per KV cache group,
-	// clipped (request_finished, pull_scheduler.py:262-270).
+	// clipped (request_finished, pull_scheduler.py:273-277@3b3ffc97).
 	sent map[string][]int
 }
 
@@ -211,7 +213,8 @@ func New(cfg Config) *Scheduler {
 		notProcessed: map[string]bool{}, pull: map[string][]int{}, sent: map[string][]int{}}
 }
 
-// remoteTokenCount is _get_remote_prefill_token_count (base_scheduler.py:396-403).
+// remoteTokenCount is _get_remote_prefill_token_count (base_scheduler.py:502-552@3b3ffc97) with
+// mamba_checkpoint_backoff off: the prompt less the backoff, which P's remote_num_tokens equals.
 func (s *Scheduler) remoteTokenCount(promptTokens int) int {
 	if b := s.cfg.PrefillBackoff; b > 0 && promptTokens > b {
 		return promptTokens - b
@@ -219,7 +222,7 @@ func (s *Scheduler) remoteTokenCount(promptTokens int) int {
 	return promptTokens
 }
 
-// OnNewRequest is on_new_request (base_scheduler.py:199-238): a remote-decode request has its
+// OnNewRequest is on_new_request (base_scheduler.py:261-306@3b3ffc97): a remote-decode request has its
 // prompt truncated by the backoff (_truncate_request_for_prefill, :554-589@3b3ffc97); heartbeats
 // are worker-side bookkeeping.
 func (s *Scheduler) OnNewRequest(r *sched.Request) {
@@ -286,7 +289,7 @@ func (s *Scheduler) Sent(id string) ([]int, bool) { counts, ok := s.sent[id]; re
 // Forget drops what Pulled holds for request id, once its pull has ended.
 func (s *Scheduler) Forget(id string) { delete(s.pull, id) }
 
-// MatchedTokens is get_num_new_matched_tokens (pull_scheduler.py:34-106).
+// MatchedTokens is get_num_new_matched_tokens (pull_scheduler.py:37-108@3b3ffc97).
 func (s *Scheduler) MatchedTokens(r *sched.Request, localComputed int) (int, bool) {
 	p := r.Transfer
 	if p == nil {
@@ -312,7 +315,7 @@ func (s *Scheduler) MatchedTokens(r *sched.Request, localComputed int) (int, boo
 	return 0, false
 }
 
-// AfterAlloc is update_state_after_alloc (pull_scheduler.py:108-189).
+// AfterAlloc is update_state_after_alloc (pull_scheduler.py:110-194@3b3ffc97).
 func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, external int) {
 	p := r.Transfer
 	if p == nil {
@@ -326,7 +329,7 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 			s.recv[r.ID] = true
 			// The blocks to pull are the unhashed ones the load fills, clipped to what the
 			// prefiller keeps; a full local hit (no external tokens) pulls none, and only
-			// notifies the prefiller to free its blocks (pull_scheduler.py:136-149).
+			// notifies the prefiller to free its blocks (pull_scheduler.py:138-158@3b3ffc97).
 			counts := []int{}
 			if external > 0 {
 				for _, b := range s.cfg.ClipBlocks(blocks.Unhashed) {
@@ -341,15 +344,15 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 	}
 }
 
-// Finished is request_finished (pull_scheduler.py:191-292) as the scheduler calls it for one
+// Finished is request_finished (pull_scheduler.py:196-300@3b3ffc97) as the scheduler calls it for one
 // KV cache group (NixlBaseConnector.request_finished, nixl/connector.py:262-269@3b3ffc97).
 func (s *Scheduler) Finished(r *sched.Request, computedBlockIDs []int) bool {
 	return s.FinishedAllGroups(r, [][]int{computedBlockIDs})
 }
 
-// FinishedAllGroups is request_finished_all_groups (nixl/connector.py:212-218): NIXL is
-// SupportsHMA (:78), so with several KV cache groups it gets every group's block ids, and the
-// request's blocks outlive it if any group holds one (pull_scheduler.py:248).
+// FinishedAllGroups is request_finished_all_groups (nixl/connector.py:265-271@3b3ffc97): NIXL is
+// SupportsHMA (nixl/connector.py:79@3b3ffc97), so with several KV cache groups it gets every group's block ids, and the
+// request's blocks outlive it if any group holds one (pull_scheduler.py:253@3b3ffc97).
 func (s *Scheduler) FinishedAllGroups(r *sched.Request, blockIDs [][]int) bool {
 	p := r.Transfer
 	if p == nil {
@@ -376,7 +379,7 @@ func (s *Scheduler) FinishedAllGroups(r *sched.Request, blockIDs [][]int) bool {
 	}
 	if delay {
 		s.send[r.ID] = true
-		// The blocks sent are the clipped lists (pull_scheduler.py:262-270).
+		// The blocks sent are the clipped lists (pull_scheduler.py:273-277@3b3ffc97).
 		var counts []int
 		for _, b := range s.cfg.ClipBlocks(blockIDs) {
 			counts = append(counts, len(b))
@@ -396,7 +399,7 @@ func (s *Scheduler) AfterOutput(o sched.TransferOutcome) {
 	}
 }
 
-// BuildMeta is build_connector_meta (base_scheduler.py:474-520) as far as a scheduler
+// BuildMeta is build_connector_meta (base_scheduler.py:628-686@3b3ffc97) as far as a scheduler
 // decision depends on it: it clears the per-step sets the worker is handed.
 func (s *Scheduler) BuildMeta() {
 	s.recv = map[string]bool{}

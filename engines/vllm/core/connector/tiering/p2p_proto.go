@@ -20,7 +20,7 @@ const (
 	p2pAbortAck     = "abort_ack"
 )
 
-// P2PMsg is one control message of the p2p session protocol (protocol.py:116-341): a msgpack dict
+// P2PMsg is one control message of the p2p session protocol (session/protocol.py:116-341@3b3ffc97): a msgpack dict
 // on vLLM's wire, a value here. Type names the message; the other fields are those its type
 // carries. A message is built by its sender and is never changed after Send, so the host may hand
 // the same value to the receiver.
@@ -75,13 +75,13 @@ type P2PControl interface {
 	Close()
 }
 
-// P2PPollResult is PollResult (data/base.py:111-125). PeerFault "" is None.
+// P2PPollResult is PollResult (p2p/data/base.py:119-133@3b3ffc97). PeerFault "" is None.
 type P2PPollResult struct {
 	Done, Failed []int
 	PeerFault    string
 }
 
-// P2PRegistration is the Future add_remote_peer_async returns (data/base.py:213-258): a peer
+// P2PRegistration is the Future add_remote_peer_async returns (p2p/data/base.py:221-266@3b3ffc97): a peer
 // registration that resolves later.
 type P2PRegistration interface {
 	Done() bool
@@ -90,7 +90,7 @@ type P2PRegistration interface {
 	Cancel()
 }
 
-// P2PData is DataTransport (data/base.py:128-351), one per instance: block WRITEs from the local
+// P2PData is DataTransport (p2p/data/base.py:136-376@3b3ffc97), one per instance: block WRITEs from the local
 // primary region to registered peers. It moves bytes; the tier only decides which.
 type P2PData interface {
 	AgentMetadata() []byte
@@ -99,7 +99,7 @@ type P2PData interface {
 	BlockLen() int64
 	Fingerprint() string
 	AddRemotePeerAsync(peer string, metadata []byte, baseAddr int64, numBlocks int, blockLen int64) P2PRegistration
-	// RemoveRemotePeer is remove_remote_peer (data/base.py:269-276@3b3ffc97): the peer's
+	// RemoveRemotePeer is remove_remote_peer (p2p/data/base.py:268-276@3b3ffc97): the peer's
 	// transfers still in flight are retired, not released, and leave every Poll from then on.
 	RemoveRemotePeer(peer string)
 	// WriteBlocks submits one WRITE of local blocks to the peer's blocks; ok false is None (the peer
@@ -113,10 +113,10 @@ type P2PData interface {
 	// SetDraining marks the span of drain_jobs, inside which a transfer's state check blocks until
 	// the transfer ends (the oracle's NIXL agent finishes every transfer there).
 	SetDraining(on bool)
-	// PollRetired is poll_retired (data/base.py:278-284@3b3ffc97): it releases the retired
+	// PollRetired is poll_retired (p2p/data/base.py:278-284@3b3ffc97): it releases the retired
 	// transfers that have stopped and returns their ids.
 	PollRetired() []int
-	// ForceReleaseRetired is force_release_retired (data/base.py:286-291@3b3ffc97): it releases
+	// ForceReleaseRetired is force_release_retired (p2p/data/base.py:286-291@3b3ffc97): it releases
 	// retired transfers that have not stopped, at the hold cap.
 	ForceReleaseRetired(ids []int)
 	Close()
