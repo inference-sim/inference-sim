@@ -77,9 +77,20 @@ func draftPool(c Config, groups []kv.Group, in draftPoolInput) (draftPoolPlan, e
 			shared.KVLayers = append(shared.KVLayers, r)
 		}
 	}
-	if c.KVAvailableBytes <= 0 || c.KVPageBytes <= 0 {
-		// The block's num_gpu_blocks is then the shared pool's as stated, and the drafter pool is
-		// planned on top of it, as num_gpu_blocks_override sizes the shared pool alone.
+	switch {
+	case c.KVAvailableBytes > 0 && c.KVPageBytes > 0:
+	case c.KVPageBytes > 0:
+		return draftPoolPlan{}, fmt.Errorf("vllm: --draft-kv-pool: kv_page_bytes is stated without kv_available_bytes, " +
+			"so the shared pool cannot be planned in the memory the drafter pool leaves")
+	case c.KVAvailableBytes > 0:
+		// The caller sized num_gpu_blocks from memory over every layer, drafter included, but did not
+		// say the page it cut them from: planning the drafter pool on top would count its memory twice.
+		return draftPoolPlan{}, fmt.Errorf("vllm: --draft-kv-pool: num_gpu_blocks was sized from kv_available_bytes " +
+			"without kv_page_bytes, so the drafter pool's memory would be counted twice; the caller states both " +
+			"(get_kv_cache_configs, vllm/v1/core/kv_cache_planning.py:1584-1590@6cec31a2)")
+	default:
+		// A stated num_gpu_blocks with no memory: the shared pool's, as num_gpu_blocks_override sizes
+		// it, and the drafter pool beside it.
 		return draftPoolPlan{groups: placed, draftBlocks: draftBlocks, shared: shared}, nil
 	}
 	disable := e.DisableHybridKVCacheManager != nil && *e.DisableHybridKVCacheManager

@@ -3,6 +3,7 @@
 package vllm
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
@@ -66,5 +67,22 @@ func TestDraftKVPoolPlansTheSharedPoolInTheMemoryLeft(t *testing.T) {
 	}
 	if s, err = resolve(cfg); err != nil || s.sched.DraftPoolBlocks != 0 || s.sched.NumBlocks != 1000 {
 		t.Fatalf("without draft_kv_pool: %v, pool %d, blocks %d", err, s.sched.DraftPoolBlocks, s.sched.NumBlocks)
+	}
+}
+
+// kv_available_bytes without kv_page_bytes beside --draft-kv-pool is a caller's error: planning the
+// drafter pool on top of a pool sized from every layer's memory would count it twice, so it is
+// refused rather than run.
+func TestDraftKVPoolRefusesMemoryWithoutItsPage(t *testing.T) {
+	const layers = "kv_layers:\n" +
+		"- {count: 1, spec: full, num_kv_heads: 1, head_size: 64}\n" +
+		"- {count: 1, spec: sliding_window, sliding_window: 2048, num_kv_heads: 1, head_size: 64, draft: true}\n"
+	cfg, err := decodeConfig(block(t, layers+"block_size: 16\nnum_gpu_blocks: 1000\nkv_available_bytes: 67108864\n"+
+		"speculative_config: {method: dspark, num_speculative_tokens: 4}\nvllm_build: pr-72024\ndraft_kv_pool: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolve(cfg); err == nil || !strings.Contains(err.Error(), "counted twice") {
+		t.Fatalf("resolve = %v, want the double count refused", err)
 	}
 }

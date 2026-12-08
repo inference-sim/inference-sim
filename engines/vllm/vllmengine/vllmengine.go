@@ -689,12 +689,11 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 	setIfAbsent(&block, "max_num_batched_tokens", fmt.Sprint(p.resolved.MaxNumBatchedTokens))
 	_, statedBlocks := mapGet(&block, "num_gpu_blocks")
 	setIfAbsent(&block, "num_gpu_blocks", fmt.Sprint(p.blocks))
-	if !statedBlocks && p.kvBytes > 0 && p.kvPage > 0 {
-		if v, ok := mapGet(&block, "draft_kv_pool"); ok && v.Value == "true" {
-			// --draft-kv-pool (build pr-72024) re-plans the shared pool in the memory the drafter's
-			// pool leaves (core/vllm draftPool), from the same page the blocks above were cut from.
-			setIfAbsent(&block, "kv_page_bytes", fmt.Sprint(p.kvPage))
-		}
+	if !statedBlocks && p.kvBytes > 0 && p.kvPage > 0 && p.resolved.DraftKVPool {
+		// --draft-kv-pool (build pr-72024), as the block decodes (any spelling YAML reads as true):
+		// the shared pool is re-planned in the memory the drafter's pool leaves (core/vllm
+		// draftPool), from the same page the blocks above were cut from.
+		setIfAbsent(&block, "kv_page_bytes", fmt.Sprint(p.kvPage))
 	}
 	if p.maxModelLen > 0 {
 		// An unstated window is the model's own: vLLM derives it from the model configuration
@@ -702,8 +701,10 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 		// window. A stated count, and a stated auto, are never replaced.
 		setIfAbsent(&block, "max_model_len", fmt.Sprint(p.maxModelLen))
 	}
-	if p.kvBytes > 0 {
-		// The memory the pool's blocks were sized from, for vLLM's start-up check's message.
+	if p.kvBytes > 0 && !(statedBlocks && p.resolved.DraftKVPool) {
+		// The memory the pool's blocks were sized from, for vLLM's start-up check's message. A
+		// caller's own num_gpu_blocks beside --draft-kv-pool is the shared pool's as stated
+		// (num_gpu_blocks_override), which no memory figure re-plans (core/vllm draftPool).
 		setIfAbsent(&block, "kv_available_bytes", fmt.Sprint(p.kvBytes))
 	}
 	if p.model != nil {

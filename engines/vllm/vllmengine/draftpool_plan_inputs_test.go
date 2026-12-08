@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
@@ -74,5 +75,39 @@ func TestErgoDraftKVPoolPlanInputs(t *testing.T) {
 	}
 	if got.KVPageBytes <= 0 {
 		t.Error("the engine did not state kv_page_bytes, so the shared pool would not be re-planned")
+	}
+}
+
+// The engine reads draft_kv_pool as YAML decodes it: `True` (a YAML 1.1 spelling the strict decoder
+// takes as true) re-plans the shared pool as `true` does, so kv_page_bytes is stated.
+func TestDraftKVPoolIsReadAsDecoded(t *testing.T) {
+	Register()
+	src := filepath.Join("..", "..", "..", "testdata", "scenarios", "ergo")
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(src)); err != nil {
+		t.Fatal(err)
+	}
+	f := filepath.Join(dir, "ergo-gb200-dep2-tp4-dspark-pr72024.yaml")
+	raw, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spelled := strings.Replace(string(raw), "draft_kv_pool: true", "draft_kv_pool: True", 1)
+	if spelled == string(raw) {
+		t.Fatal("the scenario states no draft_kv_pool: true")
+	}
+	if err := os.WriteFile(f, []byte(spelled), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := open(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: map[string]string{RootScenario: f}}, nil)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if !p.resolved.DraftKVPool {
+		t.Fatal("draft_kv_pool: True did not decode true")
+	}
+	block := p.complete(yaml.Node{})
+	if v, ok := mapGet(&block, "kv_page_bytes"); !ok || v.Value == "" || v.Value == "0" {
+		t.Error("draft_kv_pool: True did not state kv_page_bytes, so the shared pool keeps the drafter's memory")
 	}
 }
