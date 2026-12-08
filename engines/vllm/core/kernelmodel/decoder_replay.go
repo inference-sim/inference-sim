@@ -71,9 +71,8 @@ import (
 // batch when num_padded is below its own tokens. The rank priced is the busiest one, as the
 // kernel prices a PCP step (pcpLocalRows); its own kept rows and the pad make up num_padded.
 // vLLM refuses a window under 2 x pcp at startup (model_state.py:265-269@3b3ffc97).
-// The lowering still refuses PCP on DeepSeek V4/V4.1 (core/lowering refuseV4Layouts), where the pin
-// serves it on the FlashMLA sparse-SWA backend (nvidia/flashmla.py:57-60@3b3ffc97), so no pool
-// reaches this branch yet.
+// The lowering admits V4.1 PCP where the pin does (core/lowering refuseV4PCP); a pool with prefix
+// caching and bounded replay off is refused here, as vLLM refuses it (model.py:874-885@3b3ffc97).
 
 const (
 	// decoderReplayTrimThreshold is CompilationConfig.decoder_replay_trim_threshold's default
@@ -119,6 +118,11 @@ func (m *Model) decoderReplayOf(release string, rl sequenceParallelRules, pl poo
 	}
 	e := m.engine
 	hit := m.PrefixHit(nil)
+	if pl.pcp > 1 && (e.EnablePrefixCaching == nil || *e.EnablePrefixCaching) && hit.BoundedReplay != nil && !*hit.BoundedReplay {
+		return nil, "", fmt.Errorf("kernelmodel: prefill context parallelism %d with prefix caching and SWA bounded replay off (%s): "+
+			"\"Prefix caching requires SWA bounded replay\" under DeepSeek-V4.1 PCP (vllm/models/deepseek_v41/nvidia/model.py:874-885@3b3ffc97)",
+			pl.pcp, hit.BoundedReplayFrom)
+	}
 	switch {
 	case hit.BoundedReplay == nil || !*hit.BoundedReplay:
 		return nil, "SWA bounded replay is off (" + hit.BoundedReplayFrom + ")", nil

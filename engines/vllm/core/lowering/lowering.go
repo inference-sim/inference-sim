@@ -1295,6 +1295,62 @@ func dispatchKernel(backend string) plan.KernelImpl {
 //     support DBO or microbatching", vllm/config/vllm.py:1609-1622@3b3ffc97).
 //   - V4.1 refuses MTP drafting: its drafter is DSpark (the rules pack's
 //     deepseek-v41-refuses-mtp).
+//
+// refuseV4PCP refuses prefill-context parallelism where vLLM 3b3ffc97 refuses it on DeepSeek V4 and
+// V4.1 (vLLM fa75d3456d added V4.1's):
+//   - V4's sparse attention backends declare no PCP support, so the engine's assertion stops it
+//     (check_attention_cp_compatibility, vllm/v1/worker/cp_utils.py:31-36@3b3ffc97;
+//     vllm/models/deepseek_v4/nvidia/flashmla.py:46-52@3b3ffc97, no supports_pcp).
+//   - V4.1 on SM80 runs its own kernels and takes no PCP
+//     (vllm/models/deepseek_v41/nvidia/model.py:237-245@3b3ffc97).
+//   - V4.1 under PCP runs the FlashMLA sparse layer, whose backends support PCP
+//     (model.py:249-259@3b3ffc97; sparse_mla.py:271-273, nvidia/flashmla.py:57-60@3b3ffc97), and
+//     refuses any other stated attention backend.
+//   - V4.1 PCP needs dcp 1, no micro-batching, no KV transfer, no MegaMoE backend, and a drafter,
+//     if any, of fixed-length DSpark at pp 1 (model.py:862-885@3b3ffc97). Its last condition, prefix
+//     caching with SWA bounded replay, is kernelmodel's (decoderReplayOf), which reads the replay.
+func refuseV4PCP(in Input, eng vllmsettings.Settings, family int) error {
+	arch := in.Model.Global.Architecture
+	pool := in.Deployment.Pools[in.PoolIndex]
+	pcp := pool.Parallel.PCP
+	if arch != enginefacts.ArchDeepseekV41 {
+		return fmt.Errorf("prefill-context parallelism (pcp %d) on %s: its sparse attention "+
+			"backends do not support PCP, and vLLM refuses it at startup (vllm/v1/worker/cp_utils.py:31-36@3b3ffc97)",
+			pcp, arch)
+	}
+	if family == 8 {
+		return fmt.Errorf("prefill-context parallelism (pcp %d) on %s on SM80: \"DeepSeek-V4.1 on SM80 runs its own "+
+			"sparse-MLA kernels: it takes no attention backend choice and no prefill context parallelism\" "+
+			"(vllm/models/deepseek_v41/nvidia/model.py:237-245@3b3ffc97)", pcp, arch)
+	}
+	switch strings.ToUpper(eng.AttentionBackend) {
+	case "", "FLASHMLA_SPARSE", "FLASHMLA_SPARSE_DSV4", "FLASHMLA_SPARSE_DSV41":
+	default:
+		return fmt.Errorf("prefill-context parallelism (pcp %d) on %s with attention_backend %s: \"DeepSeek-V4.1 PCP "+
+			"requires FlashMLA sparse attention\" (vllm/models/deepseek_v41/nvidia/model.py:249-257@3b3ffc97)",
+			pcp, arch, eng.AttentionBackend)
+	}
+	sp := eng.Speculative
+	var why string
+	switch {
+	case pool.Parallel.DCP > 1:
+		why = fmt.Sprintf("dcp %d", pool.Parallel.DCP)
+	case eng.DBO != nil && eng.DBO.Enabled:
+		why = "micro-batching"
+	case in.Deployment.PoolPDTransfer(in.PoolIndex) != nil || in.Deployment.PoolOffload(in.PoolIndex) != nil:
+		why = "a KV transfer connector"
+	case in.Rules.MegaMoEBackend(eng.MoEBackend):
+		why = "moe_backend " + eng.MoEBackend
+	case sp != nil && sp.NumSpecTokens > 0 && (pool.Parallel.PP > 1 || sp.Method != "dspark" || sp.EnableAdaptiveVerification):
+		why = "speculative decoding other than fixed-length DSpark at pp 1"
+	default:
+		return nil
+	}
+	return fmt.Errorf("prefill-context parallelism (pcp %d) on %s with %s: \"DeepSeek-V4.1 PCP currently requires DCP=1, "+
+		"with no microbatching, KV transfer, or MegaMoE. Speculative decoding requires fixed-length DSpark with PP=1\" "+
+		"(vllm/models/deepseek_v41/nvidia/model.py:862-885@3b3ffc97)", pcp, arch, why)
+}
+
 func refuseV4Layouts(in Input, grafted []model.LayerKind, eng vllmsettings.Settings, cacheDType string) error {
 	arch := in.Model.Global.Architecture
 	if arch != enginefacts.ArchDeepseekV4 && arch != enginefacts.ArchDeepseekV41 {
@@ -1313,14 +1369,12 @@ func refuseV4Layouts(in Input, grafted []model.LayerKind, eng vllmsettings.Setti
 				eng.MoEBackend, in.Chip.Name)
 		}
 	}
-	// The family's sparse attention backends declare no implementation class, so PCP support
-	// reads as no and the engine's assertion stops it (vllm/v1/worker/cp_utils.py:31-36@3b3ffc97). Nor
-	// does the family's attention implement decode-context sharding.
 	if pool.Parallel.PCP > 1 {
-		return fmt.Errorf("prefill-context parallelism (pcp %d) on %s: its sparse attention "+
-			"backends do not support PCP, and vLLM refuses it at startup",
-			pool.Parallel.PCP, arch)
+		if err := refuseV4PCP(in, eng, family); err != nil {
+			return err
+		}
 	}
+	// Nor does the family's attention implement decode-context sharding.
 	if pool.Parallel.DCP > 1 {
 		return fmt.Errorf("decode-context parallelism (dcp %d) on %s: its attention "+
 			"implements no DCP sharding, and its window cache asserts dcp_world_size == 1",
