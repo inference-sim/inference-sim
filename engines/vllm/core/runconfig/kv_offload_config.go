@@ -93,12 +93,12 @@ type KVOffloadConfig struct {
 	// Supplied at run time and never serialized.
 	CPUStoreTime func(bytes int64) int64 `yaml:"-" json:"-"`
 
-	// CPUCopies is how many workers' copies of each block the CPU tier holds: vLLM sizes the
-	// tier as cpu_bytes_to_use // (worker bytes per block x num_copies), num_copies = 1 under
-	// the replicated layout (an MLA cache that every TP rank holds alike) and world_size =
-	// PP x TP x PCP otherwise (vllm/v1/kv_offload/cpu/spec.py:185-196, 272-273@3b3ffc97; under the
-	// replicated layout vLLM also divides the budget by the engine's hosts, :188-190, which is 1
-	// for the one-node engines BLIS gives that layout;
+	// CPUCopies is how many copies of each block the CPU tier holds: vLLM sizes the tier as
+	// cpu_bytes_to_use // (worker bytes per block x num_copies), num_copies = world_size =
+	// PP x TP x PCP, or, under the replicated layout (an MLA cache that every TP rank holds alike),
+	// num_copies 1 with the budget divided by the engine's hosts, region_copies
+	// (vllm/v1/kv_offload/cpu/spec.py:184-196, 272-273@3b3ffc97; d619466567), so CPUCopies is the
+	// hosts there (kernelmodel OffloadCopies);
 	// offloading/config.py:158-171; the Simple connector divides the same way,
 	// simple_cpu_offload_connector.py:85-137). 0 is 1. Set from the engine layout; never
 	// serialized (it is derived).

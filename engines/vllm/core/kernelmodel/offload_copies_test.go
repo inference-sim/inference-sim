@@ -65,3 +65,28 @@ func TestOffloadLayoutFollowsVLLMsUseMLA(t *testing.T) {
 		}
 	}
 }
+
+// Under the replicated latent layout the CPU tier holds one copy a host, world_size //
+// local_world_size (region_copies, vllm/v1/kv_offload/cpu/spec.py:184-190@3b3ffc97), also when the
+// TP group spans nodes (d619466567, vLLM PR 69677); a host of one worker, a world wider than the TP
+// group, or a non-latent cache keeps a copy a worker.
+func TestOffloadCopiesAreOneAHostUnderTheReplicatedLayout(t *testing.T) {
+	for _, c := range []struct {
+		name               string
+		latent             bool
+		world, tp, perNode int
+		want               int64
+	}{
+		{"one node of eight", true, 8, 8, 8, 1},
+		{"tp16 over two nodes", true, 16, 16, 8, 2},
+		{"tp32 over four nodes", true, 32, 32, 8, 4},
+		{"one GPU a node", true, 8, 8, 1, 8},
+		{"pipeline parallel", true, 16, 8, 8, 16},
+		{"not latent", false, 16, 16, 8, 16},
+		{"one GPU", true, 1, 1, 8, 1},
+	} {
+		if got := offloadCopies(c.latent, c.world, c.tp, c.perNode); got != c.want {
+			t.Errorf("%s: %d copies, want %d", c.name, got, c.want)
+		}
+	}
+}

@@ -399,3 +399,68 @@ func TestAPoolWithLoRADoesNotReplay(t *testing.T) {
 }
 
 func kernelBatch(reqs ...ReqShape) kernel.Batch { return kernel.Batch{Reqs: reqs} }
+
+// The PCP replay batch follows the global rule (model_state.py:561-578,610-636@3b3ffc97): a trimmed
+// request keeps its last window of the whole query, with no far-chunk rule, the busiest rank runs
+// num_padded rows (its kernel share of the kept rows plus the pad), and an eager step builds no
+// batch when num_padded is not below the rank's own tokens.
+func TestThePCPReplayBatchIsVLLMs(t *testing.T) {
+	d := &decoderReplay{from: 20, window: 128, tailRemain: 768, pcp: 2, dcp: 1, otherMode: "NONE"}
+	far := kernel.Batch{DecodeThreshold: 6, Reqs: []ReqShape{{Scheduled: 8192, PromptLen: 100_000}}}
+	got := d.tail(far)
+	if got.TailFrom != 20 || got.Reqs[0].TailRows != 128 || got.TailPadTokens != 64 {
+		t.Errorf("an 8192-token far chunk at pcp 2: TailFrom %d, TailRows %d, pad %d; want 20, 128 (no far-chunk rule), 64",
+			got.TailFrom, got.Reqs[0].TailRows, got.TailPadTokens)
+	}
+	// 200 tokens put 100 on each rank; the 128 kept rows are not fewer, so no replay batch.
+	small := kernel.Batch{DecodeThreshold: 6, Reqs: []ReqShape{{Scheduled: 200, PromptLen: 200}}}
+	if got := d.tail(small); got.TailFrom != 0 {
+		t.Errorf("a 200-token chunk at pcp 2 builds a replay batch (TailFrom %d); num_padded 128 is not below the rank's 100", got.TailFrom)
+	}
+	// A decode beside the chunk is not split and keeps its rows; it joins num_padded.
+	mixed := kernel.Batch{DecodeThreshold: 6, Reqs: []ReqShape{{Scheduled: 8192, PromptLen: 8192}, {Scheduled: 6, Computed: 9000, PromptLen: 8000}}}
+	if got := d.tail(mixed); got.Reqs[1].TailRows != 0 || got.TailPadTokens != 128+6-(64+6) {
+		t.Errorf("a chunk and a decode at pcp 2: decode TailRows %d, pad %d; want 0, %d", got.Reqs[1].TailRows, got.TailPadTokens, 128+6-(64+6))
+	}
+	if pcpReplayWindow(128, 64) != nil || pcpReplayWindow(128, 65) == nil {
+		t.Error("vLLM refuses a window under 2 x pcp and accepts 2 x pcp")
+	}
+}
+
+// openReplayPCP opens the replay pool at tensor parallel tp and prefill context parallel pcp.
+func openReplayPCP(t testing.TB, tp, pcp int, extra string) (*Model, error) {
+	t.Helper()
+	dir := t.TempDir()
+	body := strings.Replace(fmt.Sprintf(replayScenario, tp, 1, extra), "      dp: 1\n", fmt.Sprintf("      dp: 1\n      pcp: %d\n", pcp), 1)
+	if err := os.WriteFile(filepath.Join(dir, "replay.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := repos()
+	r.Scenarios = dir
+	return OpenPool("replay.yaml", r, 0)
+}
+
+// DeepSeek-V4.1 serves prefill context parallelism at the pin (vLLM fa75d3456d;
+// nvidia/model.py:249-259@3b3ffc97), and runs the decoder replay there: a long chunk on a pcp 2
+// pool prices less with the replay on. With prefix caching on, bounded replay off is refused
+// (model.py:874-885@3b3ffc97).
+func TestAPrefillContextParallelPoolPricesTheReplay(t *testing.T) {
+	on, err := openReplayPCP(t, 4, 2, "")
+	if err != nil {
+		t.Fatalf("a V4.1 pool at pcp 2 does not open: %v", err)
+	}
+	if got := strings.Join(on.EngineAssumptions(), "\n"); !strings.Contains(got, "decoder_replay = on") {
+		t.Fatalf("a pcp 2 pool does not run the replay: %s", got)
+	}
+	if _, err := openReplayPCP(t, 4, 2, replayOff); err == nil || !strings.Contains(err.Error(), "requires SWA bounded replay") {
+		t.Fatalf("bounded replay off with prefix caching at pcp 2: %v, want vLLM's refusal", err)
+	}
+	step := []ReqShape{replayChunk(8192, 0)}
+	d := *on.replay
+	on.replay = nil
+	untrimmed := on.StepTimeOfShapes(step)
+	on.replay = &d
+	if a := on.StepTimeOfShapes(step); a >= untrimmed {
+		t.Errorf("an 8192-token chunk at pcp 2 prices %d us with the replay and %d us without", a, untrimmed)
+	}
+}

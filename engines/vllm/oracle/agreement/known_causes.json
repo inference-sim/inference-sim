@@ -2,13 +2,13 @@
  "causes": [
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: No available memory for the cache blocks. Try increasing `gpu_memory_utilization` when initializing the engine (no room for KV: a 48.0 GiB device at utilization 0.92 gives a 44.2 GiB budget against 47.7 GiB of fixed occupancy per rank)",
+   "cause": "kernelmodel: No available memory for the cache blocks. The extensible KV cache already takes all device memory left after the model, its activations, CUDA graphs and warmup within `gpu_memory_utilization`=<x>; decrease `max_model_len` or `max_num_seqs` (a 48.0 GiB device against 47.7 GiB of fixed o",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: No available memory for the cache blocks. Try increasing `gpu_memory_utilization` when initializing the engine (no room for KV: a 79.2 GiB device at utilization 0.92 gives a 72.9 GiB budget against 77.3 GiB of fixed occupancy per rank)",
+   "cause": "kernelmodel: No available memory for the cache blocks. The extensible KV cache already takes all device memory left after the model, its activations, CUDA graphs and warmup within `gpu_memory_utilization`=<x>; decrease `max_model_len` or `max_num_seqs` (a 79.2 GiB device against 77.3 GiB of fixed o",
    "cases": 1,
    "pr_cases": 1
   },
@@ -278,39 +278,117 @@
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "vllm: kv: To serve at least one request with the model's max seq len (1048576), (14.66 GiB KV cache is needed, which is larger than the available KV cache memory (12.04 GiB). Based on the available memory, the estimated maximum model length is 860928. Try increasing ",
+   "cause": "vllm: kv: To serve at least one request with the model's max seq len (1048576), (14.66 GiB KV cache is needed, which is larger than the available KV cache memory (12.46 GiB). Based on the available memory, the estimated maximum model length is 891264. Try increasing ",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "vllm: kv: To serve at least one request with the model's max seq len (262144), (8.13 GiB KV cache is needed, which is larger than the available KV cache memory (2.05 GiB). Based on the available memory, the estimated maximum model length is 57024. Try increasing `gpu",
+   "cause": "vllm: kv: To serve at least one request with the model's max seq len (262144), (8.04 GiB KV cache is needed, which is larger than the available KV cache memory (2.21 GiB). Based on the available memory, the estimated maximum model length is 63360. Try increasing `gpu",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "kernelmodel: the colocated pool's engine block: yaml: unmarshal errors:\\n  field attention_backend not found in type engineconfig.Engine",
-   "cases": 3724,
-   "pr_cases": 40
+   "cause": "pools[0].parallel: Number of experts in the model must be greater than 0 when expert parallelism is enabled. Engine 0.35.0+3b3ffc977c2a refuses it at startup",
+   "cases": 212,
+   "pr_cases": 2
   },
   {
    "class": "cause_differs",
    "cause": "Ergo's TP-sharded experts need DP=1 without sequence parallelism; enable expert parallelism instead. (vllm/models/ergo/nvidia/moe.py:172-177@3b3ffc97)",
-   "cases": 136,
+   "cases": 138,
    "pr_cases": 15
   },
   {
    "class": "cause_differs",
    "cause": "no sparse-MLA backend in vLLM v0.31.0 runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so the engine refuses a DSA model on this part at startup",
-   "cases": 107,
+   "cases": 121,
    "pr_cases": 36
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"auto_awq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 68,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inkling2\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 66,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"auto_gptq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 65,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 64,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inc\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 62,
+   "pr_cases": 2
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 62,
+   "pr_cases": 2
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"torchao\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 61,
+   "pr_cases": 2
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mixed\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 56,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"quark\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 56,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"moe_wna16\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 51,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"online\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 51,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"turboquant_k3v4_nc\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 46,
+   "pr_cases": 1
   },
   {
    "class": "cause_differs",
    "cause": "the deployment drafts with \"pangu_ultra_moe_mtp\" and the model graph states a \"dspark\" speculator; a pangu_ultra_moe_mtp drafter is not described by this graph, so it cannot be priced",
    "cases": 44,
    "pr_cases": 4
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"ultraquant_4bit\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 43,
+   "pr_cases": 1
   },
   {
    "class": "cause_differs",
@@ -347,6 +425,18 @@
    "cause": "the deployment drafts with \"nemotron_h_mtp\" and the model graph states a \"dspark\" speculator; a nemotron_h_mtp drafter is not described by this graph, so it cannot be priced",
    "cases": 43,
    "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"int4_per_token_head\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 42,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"octave_k3v3_compact\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 42,
+   "pr_cases": 0
   },
   {
    "class": "cause_differs",
@@ -452,6 +542,18 @@
   },
   {
    "class": "cause_differs",
+   "cause": "cache_dtype \"mxfp4_mla\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 40,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"octave_k3v4\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 40,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
    "cause": "the deployment drafts with \"dflash\" and the model graph states a \"dspark\" speculator; a dflash drafter is not described by this graph, so it cannot be priced",
    "cases": 40,
    "pr_cases": 3
@@ -506,9 +608,21 @@
   },
   {
    "class": "cause_differs",
+   "cause": "cache_dtype fp8_inc is served by no CUDA attention backend in vLLM",
+   "cases": 39,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
    "cause": "the deployment drafts with \"longcat_flash_mtp\" and the model graph states a \"dspark\" speculator; a longcat_flash_mtp drafter is not described by this graph, so it cannot be priced",
    "cases": 39,
    "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"turboquant_4bit_nc\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 38,
+   "pr_cases": 0
   },
   {
    "class": "cause_differs",
@@ -521,6 +635,102 @@
    "cause": "the deployment drafts with \"kimi_k3_mtp\" and the model graph states a \"dspark\" speculator; a kimi_k3_mtp drafter is not described by this graph, so it cannot be priced",
    "cases": 38,
    "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"fp8_per_token_head\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 37,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"octave_k3v3\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 37,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"turboquant_k8v4\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 37,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_tensor\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 37,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"w4afp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 36,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"auto_gptq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 35,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"nvfp4_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 35,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"int8_per_token_head\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 34,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"turboquant_3bit_nc\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 34,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_block\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 32,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"nvfp4_per_token\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 32,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"experts_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 31,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"int8_per_channel_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 31,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 4, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
+   "cases": 30,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mixed\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 30,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"quark\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 30,
+   "pr_cases": 0
   },
   {
    "class": "cause_differs",
@@ -542,20 +752,188 @@
   },
   {
    "class": "cause_differs",
-   "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 4, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
-   "cases": 25,
+   "cause": "pools[0].parallel: Total number of attention heads (24) must be divisible by tensor parallel size (16). Engine 0.35.0+3b3ffc977c2a refuses it at startup",
+   "cases": 29,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
+   "cause": "quantization \"auto_awq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 29,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"experts_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 29,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_channel\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 29,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 29,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"nvfp4_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 29,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"fp8_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes gqa",
+   "cases": 28,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 28,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
    "cause": "colocated pool: Muse-Spark on h200 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 2, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
-   "cases": 25,
+   "cases": 27,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"int8_per_channel_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 27,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"lut_b_moe\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 27,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"nvfp4_per_token\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 27,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"nvfp4_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes gqa",
+   "cases": 26,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inkling2\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 26,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
    "cause": "colocated pool: Muse-Spark on h200 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 4, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
+   "cases": 25,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_channel\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 25,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 25,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 25,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 25,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"online\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 25,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"torchao\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 25,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_block\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
    "cases": 24,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inc\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 24,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"lut_b_moe\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 24,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"nvfp4\" on a latent-attention model: vLLM refuses plain nvfp4 with MLA (vllm/config/vllm.py:3874-3890@3b3ffc97)",
+   "cases": 23,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"moe_wna16\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 23,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4_hadamard32\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 23,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 2, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
+   "cases": 22,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4_hadamard32\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 22,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 22,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"w4afp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 22,
    "pr_cases": 0
   },
   {
@@ -566,7 +944,7 @@
   },
   {
    "class": "cause_differs",
-   "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 2, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
+   "cause": "quantization \"fp8_per_tensor\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
    "cases": 21,
    "pr_cases": 0
   },
@@ -575,6 +953,18 @@
    "cause": "the deployment drafts with \"extract_hidden_states\" and the model graph states a \"eagle3\" speculator; a extract_hidden_states drafter is not described by this graph, so it cannot be priced",
    "cases": 19,
    "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"nvfp4_4over6\" on a latent-attention model: vLLM refuses plain nvfp4 with MLA (vllm/config/vllm.py:3874-3890@3b3ffc97)",
+   "cases": 16,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "pools[0].parallel: Total number of attention heads (40) must be divisible by tensor parallel size (16). Engine 0.35.0+3b3ffc977c2a refuses it at startup",
+   "cases": 12,
+   "pr_cases": 0
   },
   {
    "class": "cause_differs",
@@ -598,6 +988,18 @@
    "class": "cause_differs",
    "cause": "the deployment drafts with \"nemotron_h_mtp\" and the model graph states a \"dflash\" speculator; a nemotron_h_mtp drafter is not described by this graph, so it cannot be priced",
    "cases": 10,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "block_size 16 on a DSA sparse-MLA model: its indexer runs on 64-token kernel blocks, so a stated size must be a multiple of 64, and the engine refuses this layout at startup (see dsaBlockSize)",
+   "cases": 9,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 9,
    "pr_cases": 1
   },
   {
@@ -692,9 +1094,21 @@
   },
   {
    "class": "cause_differs",
-   "cause": "pools[0].parallel: Number of experts in the model must be greater than 0 when expert parallelism is enabled. Engine 0.35.0+3b3ffc977c2a refuses it at startup",
+   "cause": "pools[0].parallel: Total number of attention heads (72) must be divisible by tensor parallel size (16). Engine 0.35.0+3b3ffc977c2a refuses it at startup",
    "cases": 8,
    "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 8,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "resolving the model graph for rtx6000pro-server: the graph describes compute-capability families [9] as its base and [10] by override, not 12",
+   "cases": 8,
+   "pr_cases": 0
   },
   {
    "class": "cause_differs",
@@ -794,13 +1208,85 @@
   },
   {
    "class": "cause_differs",
+   "cause": "cache_dtype \"fp8_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes mla",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 4) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"online\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "resolving the model graph for a100-80: the graph describes compute-capability families [9] as its base and [10] by override, not 8",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "resolving the model graph for a100-sxm: the graph describes compute-capability families [9] as its base and [10] by override, not 8",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"auto_awq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "resolving the model graph for l40s: the graph describes compute-capability families [9] as its base and [10] by override, not 8",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
    "cause": "the deployment drafts with \"suffix\" and the model graph states a \"dspark\" speculator; a suffix drafter is not described by this graph, so it cannot be priced",
    "cases": 6,
    "pr_cases": 1
   },
   {
    "class": "cause_differs",
-   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 4) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
+   "cause": "TORCH_SDPA is only supported for multi-modal encoder attention and cannot be used as a decoder attention backend.",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"nvfp4_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes mla",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: quantization \"compressed-tensors\" is refused: vLLM raises, ModelConfig._verify_quantization (vllm/config/model.py:1558-1566@3b3ffc97): Quantization method specified in the model config (mxfp8) does not match the quantization method specified in the `quantization` argument (compressed",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"auto_gptq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 5,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"experts_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"lut_b_moe\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
    "cases": 5,
    "pr_cases": 0
   },
@@ -812,8 +1298,140 @@
   },
   {
    "class": "cause_differs",
-   "cause": "cache_dtype \"turboquant_4bit_nc\" is a vLLM v0.31.0 format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cause": "all2all_backend \"flashinfer_all2allv\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
    "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "all2all_backend \"mori\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "draft_passes_unstated: the engine states no DraftFirstPassRows for the model graph's own speculator, so the drafter's passes would be priced by guess; the pool's plan must state it (per_request or scheduled)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 2) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_block\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_channel\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 4,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_tensor\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and laguna-xs-2.1-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inc\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"int8_per_channel_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mixed\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mixed\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"moe_wna16\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and deepseek-v3 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4_hadamard32\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"nvfp4_per_token\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "all2all_backend \"mooncake_ep\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "all2all_backend \"nixl_ep\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "block_size 64 on a DeepSeek-V4-family model: its sparse attention and indexer run 256-token kernel blocks on this part, so a stated size must be a multiple of it, and the engine refuses this layout at startup",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"fp8_e5m2\" on DeepseekV41ForCausalLM: its packed attention serves only fp8 caches, as fp8_ds_mla or nvfp4_ds_mla, and vLLM refuses any other",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: quantization \"modelopt_mxfp8\" is refused: vLLM raises, ModelConfig._verify_quantization (vllm/config/model.py:1558-1566@3b3ffc97): Quantization method specified in the model config (mxfp8) does not match the quantization method specified in the `quantization` argument (modelopt_mxfp8",
+   "cases": 3,
    "pr_cases": 0
   },
   {
@@ -824,13 +1442,67 @@
   },
   {
    "class": "cause_differs",
-   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 2) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
+   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "pools[0].parallel: Total number of attention heads (24) must be divisible by tensor parallel size (16). Engine 0.35.0+3b3ffc977c2a refuses it at startup",
+   "cause": "quantization \"inc\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inc\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inkling2\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"nvfp4_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"w4afp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"w4afp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
    "cases": 3,
    "pr_cases": 0
   },
@@ -842,19 +1514,55 @@
   },
   {
    "class": "cause_differs",
-   "cause": "cache_dtype \"int4_per_token_head\" is a vLLM v0.31.0 format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cause": "all2all_backend \"flashinfer_nvlink_two_sided\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "cache_dtype \"int8_per_token_head\" is a vLLM v0.31.0 format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cause": "all2all_backend \"mooncake_ep\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "draft_passes_unstated: the engine states no DraftFirstPassRows for the model graph's own speculator, so the drafter's passes would be priced by guess; the pool's plan must state it (per_request or scheduled)",
+   "cause": "all2all_backend \"mori\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "all2all_backend \"nixl_ep\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "block_size 128 on a DeepSeek-V4-family model: its sparse attention and indexer run 256-token kernel blocks on this part, so a stated size must be a multiple of it, and the engine refuses this layout at startup",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "block_size 16 on a DeepSeek-V4-family model: its sparse attention and indexer run 256-token kernel blocks on this part, so a stated size must be a multiple of it, and the engine refuses this layout at startup",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: quantization \"deepseek_v4_fp8\" is refused: vLLM raises, ModelConfig._verify_quantization (vllm/config/model.py:1558-1566@3b3ffc97): Quantization method specified in the model config (mxfp8) does not match the quantization method specified in the `quantization` argument (deepseek_v4_f",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: quantization \"modelopt_mixed\" is refused: vLLM raises, ModelConfig._verify_quantization (vllm/config/model.py:1558-1566@3b3ffc97): Quantization method specified in the model config (mxfp8) does not match the quantization method specified in the `quantization` argument (modelopt_mixed",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: quantization \"nvfp4_per_token\" is refused: vLLM raises, ModelConfig._verify_quantization (vllm/config/model.py:1558-1566@3b3ffc97): Quantization method specified in the model config (mxfp8) does not match the quantization method specified in the `quantization` argument (nvfp4_per_tok",
    "cases": 2,
    "pr_cases": 0
   },
@@ -866,49 +1574,439 @@
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"auto_gptq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "moe_backend \"flashinfer_moe_ep_cutedsl\" on DeepseekV4ForCausalLM needs expert parallelism: vLLM refuses mega-MoE without it",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"inkling2\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "no sparse-MLA backend in vLLM v0.31.0 serves a \"fp8_e5m2\" cache with dcp 0, pcp 0 on this part (candidates FLASHINFER_MLA_SPARSE, FLASHMLA_SPARSE): the engine refuses this layout at startup",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"moe_wna16\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "pools[0].parallel: Total number of attention heads (14) must be divisible by tensor parallel size (4). Engine 0.35.0+3b3ffc977c2a refuses it at startup",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "cache_dtype \"mxfp4_mla\" is not a vLLM v0.31.0 cache dtype (vllm/config/cache.py:39-58); the engine refuses it",
+   "cause": "pools[0].parallel: Total number of attention heads (56) must be divisible by tensor parallel size (16). Engine 0.35.0+3b3ffc977c2a refuses it at startup",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"auto_awq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"experts_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_block\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_block\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_channel\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"fp8_per_tensor\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" is the GPT-OSS checkpoints' method, and ergo is a ErgoForCausalLM: vLLM accepts it only for model_type gpt_oss (GptOssMxfp4Config.override_quantization_method, vllm/model_executor/layers/quantization/mxfp4.py:136-154@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" is the GPT-OSS checkpoints' method, and glm-5.3-mxfp4 is a GlmMoeDsaForCausalLM: vLLM accepts it only for model_type gpt_oss (GptOssMxfp4Config.override_quantization_method, vllm/model_executor/layers/quantization/mxfp4.py:136-154@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and deepseek-r1-0528 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and gemma-4-26b-a4b-it-fp8-dynamic stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5.1-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and hy3-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and kimi-k2.6 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and llama-2-7b-hf stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and minimax-m2.5 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and qwen3.5-397b-a17b-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inc\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inkling2\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inkling2\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"inkling2\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"int8_per_channel_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"lut_b_moe\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mixed\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mixed\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"moe_wna16\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"moe_wna16\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and deepseek-r1-0528 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and gemma-4-26b-a4b-it stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5.1-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5.2-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5.2-nvfp4-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and inkling-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and kimi-k2.6 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and longcat-flash-lite-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and qwen3.6-35b-a3b stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and qwen3.8-27b-int4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4_hadamard32\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"nvfp4_per_token\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"nvfp4_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"online\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"quark\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"quark\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"torchao\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"w4afp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"dflash\" and the model graph states a \"mtp\" speculator; a dflash drafter is not described by this graph, so it cannot be priced",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "Selected backend AttentionBackendEnum.FLASHINFER is not valid for this configuration. Reason: ['head_size not supported', 'MLA not supported']",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "cache_dtype \"nvfp4\" on a latent-attention model: vLLM v0.31.0 refuses plain nvfp4 with MLA (vllm/config/vllm.py:3414-3430)",
+   "cause": "a hy_v3_mtp drafter's KV layers beside these KV cache specs are not mapped: the graph states no speculator to read them from",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "cache_dtype \"nvfp4_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes gqa",
+   "cause": "a kimi_k3_mtp drafter's KV layers beside these KV cache specs are not mapped: the graph states no speculator to read them from",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "cache_dtype \"turboquant_3bit_nc\" is a vLLM v0.31.0 format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cause": "all2all_backend \"alltoall_batched\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "cache_dtype \"turboquant_k8v4\" is a vLLM v0.31.0 format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cause": "all2all_backend \"alltoall_batched\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "all2all_backend \"deepep_high_throughput\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "all2all_backend \"deepep_high_throughput\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "all2all_backend \"deepep_low_latency\" beside moe_backend \"flashinfer_moe_ep_cutedsl\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "all2all_backend \"moonep\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "all2all_backend \"mori_high_throughput\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "all2all_backend \"mori_low_latency\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "attention_backend FLASH_ATTN for the target's sparse_attn_dense layers: vLLM's answer for this layer (head size 128, 8 query and 1 KV heads a rank, cache nvfp4_4over6, block size 256, compute capability 10.0) is not in the table the attention-backend oracle recorded (core/lowering/attention_backends",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "attention_backend TRITON_ATTN for the target's attn_dense layers: vLLM's answer for this layer (head size 128, 4 query and 1 KV heads a rank, cache nvfp4_4over6, block size 128, compute capability 10.3) is not in the table the attention-backend oracle recorded (core/lowering/attention_backends.json.",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"float16\" on DeepseekV41ForCausalLM: its packed attention serves only fp8 caches, as fp8_ds_mla or nvfp4_ds_mla, and vLLM refuses any other",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"fp8_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes swa",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"fp8_e4m3\" on DeepseekV41ForCausalLM: its packed attention serves only fp8 caches, as fp8_ds_mla or nvfp4_ds_mla, and vLLM refuses any other",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "cache_dtype \"nvfp4_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes swa",
    "cases": 1,
    "pr_cases": 0
   },
@@ -920,7 +2018,37 @@
   },
   {
    "class": "cause_differs",
-   "cause": "colocated pool: quantization \"experts_int8\" is refused: vLLM v0.32.0 raises, ModelConfig._verify_quantization (vllm/config/model.py:1558-1566@3b3ffc97): Quantization method specified in the model config (mxfp8) does not match the quantization method specified in the `quantization` argument (experts_",
+   "cause": "colocated pool: quantization \"fp8_per_channel\" is refused: vLLM raises, ModelConfig._verify_quantization (vllm/config/model.py:1558-1566@3b3ffc97): Quantization method specified in the model config (mxfp8) does not match the quantization method specified in the `quantization` argument (fp8_per_chann",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: quantization \"fp8_per_tensor\" is refused: vLLM raises, ModelConfig._verify_quantization (vllm/config/model.py:1558-1566@3b3ffc97): Quantization method specified in the model config (mxfp8) does not match the quantization method specified in the `quantization` argument (fp8_per_tensor",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: quantization \"humming\" resolves to \"humming\" in vLLM, not the checkpoint's own \"mxfp8\"; this engine model states no served layout for it, so the kernel cannot price it",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: quantization \"int8_per_channel_weight_only\" is refused: vLLM raises, ModelConfig._verify_quantization (vllm/config/model.py:1558-1566@3b3ffc97): Quantization method specified in the model config (mxfp8) does not match the quantization method specified in the `quantization` argument (",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: quantization \"mxfp4_hadamard32\" is refused: vLLM raises, ModelConfig._verify_quantization (vllm/config/model.py:1558-1566@3b3ffc97): Quantization method specified in the model config (mxfp8) does not match the quantization method specified in the `quantization` argument (mxfp4_hadama",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "colocated pool: quantization \"nvfp4_weight_only\" is refused: vLLM raises, ModelConfig._verify_quantization (vllm/config/model.py:1558-1566@3b3ffc97): Quantization method specified in the model config (mxfp8) does not match the quantization method specified in the `quantization` argument (nvfp4_weigh",
    "cases": 1,
    "pr_cases": 0
   },
@@ -956,13 +2084,43 @@
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"auto_awq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "moe_backend \"deep_gemm_mega_moe\" on DeepseekV4ForCausalLM needs expert parallelism: vLLM refuses mega-MoE without it",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"auto_awq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cause": "moe_backend \"flashinfer_moe_ep_cutedsl\" on DeepseekV41ForCausalLM needs expert parallelism: vLLM refuses mega-MoE without it",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "moe_backend \"flashinfer_moe_ep_cutedsl\" on l40s needs an SM100 part: \"DeepGEMM MegaMoE requires SM100 GPUs\" (vllm/models/deepseek_v4/nvidia/model.py:366-369)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "moe_backend \"flashinfer_moe_ep_mega_deep_gemm\" on l40s needs an SM100 part: \"DeepGEMM MegaMoE requires SM100 GPUs\" (vllm/models/deepseek_v4/nvidia/model.py:366-369)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "pools[0].parallel: Total number of attention heads (14) must be divisible by tensor parallel size (8). Engine 0.35.0+3b3ffc977c2a refuses it at startup",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"auto_awq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"auto_awq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
    "cases": 1,
    "pr_cases": 0
   },
@@ -974,91 +2132,271 @@
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"auto_gptq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cause": "quantization \"auto_gptq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"experts_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"experts_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"fp8_per_block\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cause": "quantization \"fp8_per_channel\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cause": "quantization \"fp8_per_channel\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"inc\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cause": "quantization \"fp8_per_tensor\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"inc\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cause": "quantization \"fp8_per_tensor\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"int8_per_channel_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"gpt_oss_mxfp4\" is the GPT-OSS checkpoints' method, and kimi-k3 is a KimiK3ForConditionalGeneration: vLLM accepts it only for model_type gpt_oss (GptOssMxfp4Config.override_quantization_method, vllm/model_executor/layers/quantization/mxfp4.py:136-154@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"lut_b_moe\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cause": "quantization \"gpt_oss_mxfp4\" is the GPT-OSS checkpoints' method, and kimi-k3.1 is a KimiK31ForConditionalGeneration: vLLM accepts it only for model_type gpt_oss (GptOssMxfp4Config.override_quantization_method, vllm/model_executor/layers/quantization/mxfp4.py:136-154@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"modelopt_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and deepseek-r1-0528-nvfp4-v2 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and deepseek-v3 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"modelopt_mixed\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and ergo-mxfp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"modelopt_mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"modelopt_mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5.2 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"moe_wna16\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5.2-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5.2-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5.2-nvfp4-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5.3 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5.3-flash stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and inkling-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and kimi-k2.5 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and laguna-s-2.1-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and llama-2-70b-hf stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and llama-4-scout-17b-16e-instruct-fp8-dynamic stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and longcat-flash-lite-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and minimax-m2.7 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and minimax-m3.1-flash stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and mixtral-8x22b-v0.1 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-super-120b-a12b-bf16 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-super-120b-a12b-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-super-120b-a12b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-ultra-550b-a55b-bf16 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-ultra-550b-a55b-fp8-block stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-ultra-550b-a55b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and qwen3.5-397b-a17b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and qwen3.6-35b-a3b stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"int8_per_channel_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"int8_per_channel_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"lut_b_moe\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"lut_b_moe\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"modelopt_mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"moe_wna16\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and ergo-bf16 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -1070,55 +2408,289 @@
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"mxfp4_hadamard32\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and gemma-4-26b-a4b-it-fp8-dynamic stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-4.6 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"nvfp4_per_token\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5.1-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"nvfp4_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5.2-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"nvfp4_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5.3 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"nvfp4_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5.3-flash stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"online\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5.3-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"quark\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and hy3-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "quantization \"torchao\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and kimi-k2.5 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and laguna-s-2.1-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and laguna-xs-2.1-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and llama-2-70b-hf stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and llama-4-scout-17b-16e-instruct-fp8-dynamic stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and minimax-m2.5 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and minimax-m2.7 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and minimax-m3 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and minimax-m3.1-flash stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and mixtral-8x22b-v0.1 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and muse-spark-open-816b-a42b stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-ultra-550b-a55b-bf16 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-ultra-550b-a55b-fp8-block stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-ultra-550b-a55b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3.5-lightning-30b-a3b-bf16 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and qwen3.5-397b-a17b-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and qwen3.5-397b-a17b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and qwen3.5-397b-a17b-nvfp4-v2 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp4_hadamard32\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"nvfp4_per_token\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"nvfp4_per_token\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"nvfp4_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"nvfp4_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"online\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"online\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"quark\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"quark\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"torchao\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"torchao\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"torchao\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to nvfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "quantization \"w4afp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "speculative method \"deepseek_mtp\" on DeepseekV41ForCausalLM: its drafter is DSpark, and vLLM refuses MTP for it (the rules pack's deepseek-v41-refuses-mtp)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "speculative method \"hy_v3_mtp\" on DeepseekV41ForCausalLM: its drafter is DSpark, and vLLM refuses MTP for it (the rules pack's deepseek-v41-refuses-mtp)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "speculative method \"nemotron3_5_transcribe_mtp\" on DeepseekV41ForCausalLM: its drafter is DSpark, and vLLM refuses MTP for it (the rules pack's deepseek-v41-refuses-mtp)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "speculative method \"pangu_ultra_moe_mtp\" on DeepseekV41ForCausalLM: its drafter is DSpark, and vLLM refuses MTP for it (the rules pack's deepseek-v41-refuses-mtp)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "speculative method \"qwen3_5_mtp\" on DeepseekV41ForCausalLM: its drafter is DSpark, and vLLM refuses MTP for it (the rules pack's deepseek-v41-refuses-mtp)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "speculative method \"step3p5_mtp\" on DeepseekV41ForCausalLM: its drafter is DSpark, and vLLM refuses MTP for it (the rules pack's deepseek-v41-refuses-mtp)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "states dp 2 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"dfly\" and the model graph states a \"mtp\" speculator; a dfly drafter is not described by this graph, so it cannot be priced",
    "cases": 1,
    "pr_cases": 0
   },
@@ -1141,10 +2713,460 @@
    "pr_cases": 0
   },
   {
-   "class": "coverage_gap",
-   "cause": "kernelmodel: the colocated pool's engine block: yaml: unmarshal errors:\\n  field attention_backend not found in type engineconfig.Engine",
-   "cases": 1386,
-   "pr_cases": 11
+   "class": "cause_differs",
+   "cause": "the deployment drafts with \"suffix\" and the model graph states a \"mtp\" speculator; a suffix drafter is not described by this graph, so it cannot be priced",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 9,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"float16\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 9,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend CUTLASS_MSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 8,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASH_ATTN_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 8,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_AITER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 8,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"nvfp4_ds_mla\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 8,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"turboquant_k3v4_nc\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 8,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_SM120 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASH_ATTN_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_RDNA_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend TRITON_MSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"fp8_inc\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"fp8_per_token_head\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"octave_k3v3\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"turboquant_3bit_nc\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"turboquant_4bit_nc\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend CPU_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend CUSTOM is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_SM90 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 6,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend KIMI_K3_KV_BALANCED_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"fp8_ds_mla\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"ultraquant_4bit\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASH_ATTN_MLA_SPARSE_FA4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLEX_ATTENTION is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend HPC_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend MINIMAX_M3_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend NEMOTRON_SHORTCUT_SDSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_AITER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend TURBOQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"fp8_e5m2\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 5,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"int8_per_token_head\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"mxfp4_mla\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"nvfp4_4over6\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"octave_k3v4\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"turboquant_k8v4\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend AMX_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend B12X is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend CAKE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend CPU_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHINFER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHINFER_TS is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHMLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHMLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_AITER_FA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_OCTAVE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_SEGMENTED_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend TRITON_ATTN_DIFFKV is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend TRITON_FLASH_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"int4_per_token_head\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype nvfp4: the QSA layer takes an NVFP4 KV cache only for Qwen4MoeForConditionalGeneration (qsa.py:745-757@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend CUTLASS_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHMLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHMLA_MEGA_ATTN_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend NO_ATTENTION is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_AITER_TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend TOKENSPEED_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend TRITON_FLASHINFER is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend XPU_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"octave_k3v3_compact\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_AITER_UNIFIED_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend STEP5_DSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ULTRAQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHINFER for the target's csa128_hash_first_moe layers: a sparse attention layer's backend is chosen by the model's own attention code, which is not modelled here (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHINFER for the target's dsa_moe layers: a sparse attention layer's backend is chosen by the model's own attention code, which is not modelled here (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASH_ATTN for the target's csa128_hash_first_moe layers: a sparse attention layer's backend is chosen by the model's own attention code, which is not modelled here (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASH_ATTN for the target's mla_moe layers: a sparse attention layer's backend is chosen by the model's own attention code, which is not modelled here (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASH_ATTN_DIFFKV is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend TRITON_ATTN for the target's attn_dense layers: a sparse attention layer's backend is chosen by the model's own attention code, which is not modelled here (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
@@ -1155,8 +3177,14 @@
   {
    "class": "coverage_gap",
    "cause": "pipeline parallelism (pp 2) with data parallelism (dp 4) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
-   "cases": 119,
+   "cases": 120,
    "pr_cases": 11
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "no sparse-MLA backend in vLLM v0.31.0 runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so the engine refuses a DSA model on this part at startup",
+   "cases": 58,
+   "pr_cases": 12
   },
   {
    "class": "coverage_gap",
@@ -1166,9 +3194,75 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "no sparse-MLA backend in vLLM v0.31.0 runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so the engine refuses a DSA model on this part at startup",
-   "cases": 55,
-   "pr_cases": 12
+   "cause": "quantization \"lut_b_moe\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 53,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"int8_per_channel_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 51,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4_hadamard32\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 51,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"experts_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 49,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 49,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 48,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 47,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"fp8_per_channel\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 42,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"nvfp4_per_token\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 42,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"nvfp4_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 42,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"fp8_per_block\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 40,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"w4afp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 39,
+   "pr_cases": 1
   },
   {
    "class": "coverage_gap",
@@ -1193,6 +3287,12 @@
    "cause": "kernelmodel: deployment block_size is not stated, and a speculative drafter adds attention layers whose backends join the selection, which the oracle does not run (https://github.com/inference-sim/inference-sim/issues/2425)",
    "cases": 35,
    "pr_cases": 5
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"fp8_per_tensor\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 34,
+   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
@@ -1406,15 +3506,183 @@
   },
   {
    "class": "coverage_gap",
+   "cause": "cache_dtype \"ultraquant_4bit\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 29,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"int4_per_token_head\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 26,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"turboquant_4bit_nc\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 26,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"fp8_per_token_head\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 24,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"quark\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 23,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"auto_gptq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 22,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"mxfp4_mla\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 21,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"int8_per_token_head\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 20,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"octave_k3v3_compact\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 20,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype fp8_inc is served by no CUDA attention backend in vLLM",
+   "cases": 20,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"octave_k3v3\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 19,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"turboquant_3bit_nc\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 19,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"turboquant_k8v4\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 19,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"moe_wna16\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 19,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
    "cause": "the deployment drafts with \"extract_hidden_states\" and the model graph states a \"dspark\" speculator; a extract_hidden_states drafter is not described by this graph, so it cannot be priced",
    "cases": 19,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
+   "cause": "cache_dtype \"turboquant_k3v4_nc\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 18,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"online\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 18,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 17,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"modelopt_mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 17,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"octave_k3v4\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
+   "cases": 16,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"modelopt_mixed\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 16,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 15,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"modelopt_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 15,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"torchao\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 15,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
    "cause": "Ergo's TP-sharded experts need DP=1 without sequence parallelism; enable expert parallelism instead. (vllm/models/ergo/nvidia/moe.py:172-177@3b3ffc97)",
-   "cases": 12,
+   "cases": 13,
    "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"auto_awq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 13,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"inkling2\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 13,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"inc\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cases": 12,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"fp8_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes gqa",
+   "cases": 11,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Muse-Spark on h200 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 4, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
+   "cases": 11,
+   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
@@ -1427,6 +3695,18 @@
    "cause": "the deployment drafts with \"suffix\" and the model graph states a \"dflash\" speculator; a suffix drafter is not described by this graph, so it cannot be priced",
    "cases": 9,
    "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "block_size 64 on a DeepSeek-V4-family model: its sparse attention and indexer run 256-token kernel blocks on this part, so a stated size must be a multiple of it, and the engine refuses this layout at startup",
+   "cases": 8,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 4, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
+   "cases": 8,
+   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
@@ -1454,8 +3734,38 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "colocated pool: Muse-Spark on h200 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 4, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype nvfp4: the QSA layer takes an NVFP4 KV cache only for Qwen4MoeForConditionalGeneration (qsa.py:745-757@3b3ffc97) (inference-sim/inference-sim#2650)",
    "cases": 7,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_SM90 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend XPU_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "block_size 128 on a DeepSeek-V4-family model: its sparse attention and indexer run 256-token kernel blocks on this part, so a stated size must be a multiple of it, and the engine refuses this layout at startup",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "block_size 16 on a DeepSeek-V4-family model: its sparse attention and indexer run 256-token kernel blocks on this part, so a stated size must be a multiple of it, and the engine refuses this layout at startup",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"nvfp4_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes gqa",
+   "cases": 6,
    "pr_cases": 0
   },
   {
@@ -1466,7 +3776,37 @@
   },
   {
    "class": "coverage_gap",
+   "cause": "attention_backend TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 2, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"mxfp4_mla\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"nvfp4_ds_mla\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
    "cause": "kernelmodel: deployment block_size is not stated, and vLLM v0.35.0+3b3ffc977c2a resolves it from the attention backends of the model's layers, which are not resolved for deepseek-v4.1-flash: DeepSeek-V4.1 layers use their own sparse MLA and indexer backends (vllm/models/deepseek_v41), which the orac",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
    "cases": 5,
    "pr_cases": 0
   },
@@ -1484,26 +3824,278 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 2, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
+   "cause": "attention_backend FLASH_ATTN_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 4, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
+   "cause": "attention_backend ROCM_AITER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"nvfp4_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend TRITON_FLASHINFER is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ULTRAQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "block_size 16 on a DSA sparse-MLA model: its indexer runs on 64-token kernel blocks, so a stated size must be a multiple of 64, and the engine refuses this layout at startup (see dsaBlockSize)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"int4_per_token_head\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"int8_per_token_head\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"octave_k3v3\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "no sparse-MLA backend in vLLM v0.31.0 serves a \"fp8_e5m2\" cache with dcp 0, pcp 0 on this part (candidates FLASHINFER_MLA_SPARSE, FLASHMLA_SPARSE): the engine refuses this layout at startup",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "pools[0].parallel: Total number of attention heads (72) must be divisible by tensor parallel size (16). Engine 0.35.0+3b3ffc977c2a refuses it at startup",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"nvfp4_per_token\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend CPU_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend FLASHINFER_TS is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend FLASH_ATTN_DIFFKV is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend FLEX_ATTENTION is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend NEMOTRON_SHORTCUT_SDSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend TOKENSPEED_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"nvfp4_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes mla",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"fp8_e5m2\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 3,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"nvfp4_4over6\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"octave_k3v3_compact\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and inkling-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and muse-spark-open-816b-a42b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and deepseek-r1-0528-nvfp4-v2 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and inkling stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 3,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4_hadamard32\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "resolving the model graph for a100-80: the graph describes compute-capability families [9] as its base and [10] by override, not 8",
+   "cases": 3,
+   "pr_cases": 1
   },
   {
    "class": "coverage_gap",
    "cause": "states dp 4 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
    "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend CPU_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend CUSTOM is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend CUTLASS_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend FLASHINFER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_SM120 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend FLASH_ATTN_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend HPC_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend MINIMAX_M3_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_AITER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_AITER_TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend TRITON_FLASH_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend TURBOQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
    "pr_cases": 0
   },
   {
@@ -1514,7 +4106,13 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"fp8_per_token_head\": the QSA layer requires a BF16 or FP8-e4m3 main KV cache (qsa.py:361-368) (inference-sim/inference-sim#2650)",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"fp8_per_token_head\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"octave_k3v4\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
    "cases": 2,
    "pr_cases": 0
   },
@@ -1832,31 +4430,109 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "pools[0].parallel: Total number of attention heads (72) must be divisible by tensor parallel size (16). Engine 0.35.0+3b3ffc977c2a refuses it at startup",
+   "cause": "quantization \"fp8_per_block\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"deepseek_v4_fp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and gemma-4-31b-it stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"lut_b_moe\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5.1-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"moe_wna16\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5.3-flash-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"nvfp4_per_token\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and kimi-k2.6-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3.5-lightning-30b-a3b-bf16 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and qwen3.8-27b stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to mxfp4",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and deepseek-v2-lite stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5.1-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5.2 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5.3-flash-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and kimi-k2.6-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and mistral-nemo-instruct-2407 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and mixtral-8x22b-v0.1 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-ultra-550b-a55b-bf16 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-ultra-550b-a55b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 2,
    "pr_cases": 0
   },
@@ -1868,25 +4544,109 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "block_size 64 on a DeepSeek-V4-family model: its sparse attention and indexer run 256-token kernel blocks on this part, so a stated size must be a multiple of it, and the engine refuses this layout at startup",
+   "cause": "a hy_v3_mtp drafter's KV layers beside these KV cache specs are not mapped: the graph states no speculator to read them from",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "cache_dtype \"octave_k3v3\" is not a vLLM v0.31.0 cache dtype (vllm/config/cache.py:39-58); the engine refuses it",
+   "cause": "attention_backend B12X is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "cache_dtype \"octave_k3v3_compact\" is not a vLLM v0.31.0 cache dtype (vllm/config/cache.py:39-58); the engine refuses it",
+   "cause": "attention_backend CAKE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"int4_per_token_head\": the QSA layer requires a BF16 or FP8-e4m3 main KV cache (qsa.py:361-368) (inference-sim/inference-sim#2650)",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend FLASHMLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend FLASH_ATTN_MLA_SPARSE_FA4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend KIMI_K3_KV_BALANCED_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_OCTAVE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_RDNA_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_SEGMENTED_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend TRITON_ATTN_DIFFKV is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend TRITON_MSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "cache_dtype \"fp8_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes mla",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"fp8_ds_mla\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"fp8_inc\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "colocated pool: quantization \"humming\" resolves to \"humming\" in vLLM, not the checkpoint's own \"modelopt_mixed\"; this engine model states no served layout for it, so the kernel cannot price it",
    "cases": 1,
    "pr_cases": 0
   },
@@ -2666,31 +5426,199 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"auto_awq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "moe_backend \"deep_gemm_mega_moe\" on DeepseekV4ForCausalLM needs expert parallelism: vLLM refuses mega-MoE without it",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"experts_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"experts_int8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5.3-flash-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cause": "quantization \"fp8_per_channel\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and deepseek-r1-0528-fp4-v2 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"int8_per_channel_weight_only\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and deepseek-r1-0528-nvfp4-v2 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and deepseek-v2-lite stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and ergo-bf16 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and gemma-4-26b-a4b-it stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-4.6 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and glm-5.3-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and inkling stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and kimi-k2.5-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and llama-3.1-70b-instruct stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and llama-3.1-8b-instruct stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and minimax-m2.5-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and minimax-m3 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and mistral-nemo-instruct-2407 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and mixtral-8x7b-v0.1 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and muse-spark-open-816b-a42b stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-super-120b-a12b-bf16 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-super-120b-a12b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-ultra-550b-a55b-bf16 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-ultra-550b-a55b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3.5-lightning-30b-a3b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and qwen3-30b-a3b stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and qwen3-vl-32b-instruct stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and qwen3.5-397b-a17b stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and qwen3.5-397b-a17b-nvfp4-v2 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"gpt_oss_mxfp4\" quantizes the routed experts as MXFP4, and qwen3.6-35b-a3b stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"humming\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"lut_b_moe\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and codellama-34b-instruct-hf stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -2702,27 +5630,123 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"mxfp4_hadamard32\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and glm-5.2-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"quark\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and kimi-k2.5-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization \"w4afp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to bf16",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and llama-2-7b-hf stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "resolving the model graph for a100-80: the graph describes compute-capability families [9] as its base and [10] by override, not 8",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and llama-3.3-70b-instruct-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
    "cases": 1,
-   "pr_cases": 1
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and minimax-m2.5-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and minimax-m3 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and mixtral-8x7b-v0.1 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and muse-spark-open-816b-a42b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-super-120b-a12b-bf16 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-super-120b-a12b-fp8 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3-super-120b-a12b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and nemotron-3.5-lightning-30b-a3b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and qwen3-30b-a3b stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and qwen3-vl-32b-instruct stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and qwen3.5-397b-a17b stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and qwen3.5-397b-a17b-nvfp4 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and qwen3.5-397b-a17b-nvfp4-v2 stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and qwen3.8-flash-next-nvfp4-radixark stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp4\" quantizes the routed experts as MXFP4, and yi-34b stores no routed experts in MXFP4, so vLLM cannot load it with this method (vllm/model_executor/layers/quantization/mxfp4.py:99-157@3b3ffc97)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization \"mxfp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
+   "cases": 1,
+   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
@@ -2745,6 +5769,12 @@
   {
    "class": "coverage_gap",
    "cause": "states dp 2 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"suffix\" and the model graph states a \"mtp\" speculator; a suffix drafter is not described by this graph, so it cannot be priced",
    "cases": 1,
    "pr_cases": 0
   }

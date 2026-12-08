@@ -189,6 +189,24 @@ It needs vLLM's `requirements/common.txt` and `torch`; it does not need a GPU. A
 release, re-read each model's attention layer (the `LAYERS` table cites the line that builds it)
 and rerun it.
 
+## Attention-backend oracle
+
+`oracle/attnbackend/oracle.py` answers what vLLM does with a stated `attention_backend` (or
+`speculative_config.attention_backend`) for one attention layer: it runs vLLM's own
+`CudaPlatform.get_attn_backend_cls` on a CPU, with the block-size oracle's replacements
+(`oracle/blocksize/stubs.py`), and records the backend vLLM builds the layer with or its `ValueError`,
+verbatim. The layers are every attention layer shape of the catalog (`oracle/attnbackend/domain.json`, written
+by core/lowering's `TestAttentionBackendTableCoversTheCatalog`), crossed with each chip's compute capability,
+the tensor-parallel widths, cache dtypes and stated block sizes the domain lists, and FLASHINFER, FLASH_ATTN,
+TRITON_ATTN or none. Each query runs under every setting of `fa3_available`, `fa4_available` and
+`trtllm_usable`; an answer that differs by one rests on the assumptions `ASSUMED` states per compute
+capability, with their evidence, and the row names them. The table is `core/lowering/attention_backends.json.gz`:
+
+```sh
+go test ./engines/vllm/core/lowering -run TestAttentionBackendTableCoversTheCatalog -update-attention-domain
+python -I oracle/attnbackend/oracle.py <vllm checkout> oracle/attnbackend/domain.json write core/lowering/attention_backends.json.gz
+```
+
 ## Quantization oracle
 
 `oracle/quantization/oracle.py` runs vLLM's own `ModelConfig` (`vllm/config/model.py:1370-1449`, with the

@@ -3,7 +3,6 @@
 package lowering
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
@@ -88,38 +87,6 @@ func TestErgoPrefillStatesTheTRTLLMKernelPerLayer(t *testing.T) {
 		}
 		if _, ok := noted(l, "trtllm_prefill_kernel"); ok != (c.bf16+c.fp8 > 0) {
 			t.Errorf("%s: trtllm_prefill_kernel noted %t", c.name, ok)
-		}
-	}
-}
-
-// attention_backend is accepted where it names the backend vLLM's priority list puts first for the
-// part (vllm/platforms/cuda.py:154-179@3b3ffc97): FLASHINFER on SM100, FLASH_ATTN on SM90; another
-// is refused. The draft's backend may be FLASH_ATTN (the non-causal choice) or, on SM100, FLASHINFER.
-func TestAStatedAttentionBackendIsTheDefaultSelection(t *testing.T) {
-	gb200 := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
-	h200 := where{"ergo", "h200", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
-	for _, c := range []struct {
-		name string
-		at   where
-		s    vllmsettings.Settings
-		ok   bool
-	}{
-		{"FLASHINFER on gb200", gb200, vllmsettings.Settings{AttentionBackend: "FLASHINFER"}, true},
-		{"FLASH_ATTN on gb200", gb200, vllmsettings.Settings{AttentionBackend: "FLASH_ATTN"}, false},
-		{"FLASH_ATTN on h200", h200, vllmsettings.Settings{AttentionBackend: "FLASH_ATTN"}, true},
-		{"FLASHINFER on h200", h200, vllmsettings.Settings{AttentionBackend: "FLASHINFER"}, false},
-		{"TRITON_ATTN on gb200", gb200, vllmsettings.Settings{AttentionBackend: "TRITON_ATTN"}, false},
-		{"draft FLASH_ATTN on gb200", gb200, vllmsettings.Settings{Speculative: &vllmsettings.Speculative{
-			Method: "dspark", NumSpecTokens: 8, AttentionBackend: "FLASH_ATTN"}}, true},
-		{"draft TRITON_ATTN on gb200", gb200, vllmsettings.Settings{Speculative: &vllmsettings.Speculative{
-			Method: "dspark", NumSpecTokens: 8, AttentionBackend: "TRITON_ATTN"}}, false},
-	} {
-		_, err := tryLower(t, c.at, c.s)
-		if c.ok && err != nil {
-			t.Errorf("%s: %v", c.name, err)
-		}
-		if !c.ok && (err == nil || !strings.Contains(err.Error(), "attention_backend")) {
-			t.Errorf("%s: %v, want a refusal naming attention_backend", c.name, err)
 		}
 	}
 }

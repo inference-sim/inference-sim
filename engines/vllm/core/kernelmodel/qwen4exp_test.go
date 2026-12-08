@@ -41,6 +41,9 @@ func TestQwen4ExpRefusalsAreTheBackends(t *testing.T) {
 		{"bfloat16 cache", func(s *qsaSettings) { s.CacheDType = "bfloat16" }, ""},
 		{"hc-sp at pp 2", func(s *qsaSettings) { s.EnableHCSP, s.PP = true, 2 }, "enable-hc-sp"},
 		{"hc-sp at pp 1", func(s *qsaSettings) { s.EnableHCSP = true }, ""},
+		// verify_with_parallel_config reads hc-sp only at tensor parallel above 1
+		// (vllm/config/model.py:1683-1690@3b3ffc97).
+		{"hc-sp at pp 2 and tp 1", func(s *qsaSettings) { s.EnableHCSP, s.PP, s.TP = true, 2, 1 }, ""},
 	} {
 		s := ok
 		c.edit(&s)

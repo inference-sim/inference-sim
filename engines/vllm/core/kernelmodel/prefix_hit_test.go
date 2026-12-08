@@ -150,7 +150,7 @@ func mustDecode(t testing.TB, pool deployment.Pool) engineconfig.Engine {
 
 // No drafter drops the last block of a prefix hit at vLLM 3b3ffc97, with or without a KV
 // connector: EAGLE block dropping is removed and every block's hash covers the tokens a drafter
-// reads past it (7fb48d1567, #66234; _resolve_num_hash_lookahead_tokens,
+// reads past it (7fb48d1567, vLLM PR 66234; _resolve_num_hash_lookahead_tokens,
 // vllm/config/vllm.py:757-766@3b3ffc97). glm-5 is MLA only: one full-attention group kind.
 func TestPrefixHit_MTPDropsNoBlock(t *testing.T) {
 	r := repos()

@@ -251,7 +251,8 @@ func (m *Model) Engine() (engineconfig.Engine, error) {
 }
 
 // BlockSizeAsRecorded is the block size an unstated block_size resolves to on the vLLM releases
-// whose default was 16, as the oracle recorded it at v0.33.0 (core/vllm.ResolveBlockSizeAsRecorded).
+// whose default was 16, as the oracle recorded it at core/vllm.recordedRunsCommit
+// (core/vllm.ResolveBlockSizeAsRecorded).
 // It returns zero when the pool states a block_size (nothing is resolved), when the model has
 // recurrent layers (their alignment is not re-derived for that release), or when the recorded
 // table does not resolve the combination; the error then says why, and is nil for a stated one.

@@ -378,35 +378,42 @@ func TestEPLBReplicasAreCountedOnce(t *testing.T) {
 	}
 }
 
-// A HYBRID MODEL'S RECURRENT STATE IS CACHED WHEN PREFIX CACHING IS ON. At 3b3ffc97 vLLM has no
-// mamba_cache_mode (vLLM 9a4930a797 removed it): a hybrid model's state is cached at block
-// boundaries when prefix caching is on, which it is by default (vllm/config/cache.py:271@3b3ffc97),
-// with mamba_block_size at block_size, and otherwise only the latest state is kept, the block at
-// max_model_len (MambaModelConfig, vllm/model_executor/models/config.py:1361-1368@3b3ffc97). A
-// stated mode does not start (the release's rule pack refuses it). So on Nemotron-3-Ultra prefix
-// caching on must hold more state a sequence than prefix caching off.
-func TestARecurrentStateIsCachedWhenPrefixCachingIsOn(t *testing.T) {
-	build := func(prefixCaching *bool) int64 {
+// THE RECURRENT CACHE FOLLOWS PREFIX CACHING. vLLM 3b3ffc97 has no mamba_cache_mode (9a4930a797):
+// a hybrid model's recurrent state is kept at each block boundary when prefix caching is on, which
+// it is by default, and only the latest state when it is off (MambaModelConfig,
+// vllm/model_executor/models/config.py:1361-1368@3b3ffc97; enable_prefix_caching,
+// vllm/config/cache.py:271@3b3ffc97). So on Nemotron-3-Ultra prefix caching on holds more per
+// sequence than prefix caching off, and a stated mode, whatever its value, is refused.
+func TestTheRecurrentCacheFollowsPrefixCaching(t *testing.T) {
+	build := func(mode string, prefixCaching *bool) (int64, error) {
 		t.Helper()
 		in := fixtureInputs(t, "nemotron3-ultra-h100-agg.yaml")
 		e := mustDecode(t, in.Deployment.Pools[0])
-		e.MambaCacheMode, e.EnablePrefixCaching = "", prefixCaching
+		e.MambaCacheMode, e.EnablePrefixCaching = mode, prefixCaching
 		setEngine(t, &in.Deployment.Pools[0], e)
 		k, err := newKernel(in)
 		if err != nil {
-			t.Fatal(err)
+			return 0, err
 		}
-		return k.SequenceFixedBytes()
+		return k.SequenceFixedBytes(), nil
 	}
-	on, off := true, false
-	unstated, cached, latest := build(nil), build(&on), build(&off)
-	if cached <= latest {
-		t.Errorf("prefix caching on holds %d bytes a sequence against %d off; the cached states "+
-			"must cost more than the latest alone", cached, latest)
+	off := false
+	on, err := build("", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if unstated != cached {
-		t.Errorf("an unstated prefix caching holds %d bytes a sequence, want prefix caching on's %d",
-			unstated, cached)
+	without, err := build("", &off)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if on <= without {
+		t.Errorf("prefix caching on holds %d bytes per sequence against %d with it off; the block-boundary "+
+			"states should hold more", on, without)
+	}
+	for _, mode := range []string{"none", "align"} {
+		if _, err := build(mode, nil); err == nil || !strings.Contains(err.Error(), "has no mamba_cache_mode") {
+			t.Errorf("a stated mamba_cache_mode %q: %v, want the refusal naming it", mode, err)
+		}
 	}
 }
 

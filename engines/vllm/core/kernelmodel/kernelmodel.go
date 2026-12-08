@@ -559,6 +559,15 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	if quant != nil {
 		m.substitutions = append(m.substitutions, *quant)
 	}
+	// A stated attention backend priced from the automatic selection's pairs (core/lowering).
+	stated := engine.AttentionBackend
+	if engine.Speculative != nil && engine.Speculative.AttentionBackend != "" {
+		stated += " (speculative_config.attention_backend " + engine.Speculative.AttentionBackend + ")"
+	}
+	if s := attentionBackendSubstitution(low, stated); s != nil {
+		m.substitutions = append(m.substitutions, *s)
+	}
+	m.assumed = append(m.assumed, attentionBackendAssumptions(low)...)
 	m.indexerRules, _ = in.Rules.(indexerKVDTypeRules)
 	m.pagingRules, _ = in.Rules.(pagingRules)
 	if in.Rules != nil {
@@ -653,18 +662,28 @@ func (m *Model) EngineAssumptions() []string { return append([]string(nil), m.as
 // Role is the role of the pool this model prices.
 func (m *Model) Role() deployment.Role { return m.id.role }
 
-// OffloadCopies is how many workers' copies of a block vLLM's CPU offload tier holds for
-// this pool: 1 when vLLM uses MLA (UsesMLA), every KV-holding attention layer is latent, and
-// the engine runs one node's TP group (the replicated layout, offloading/config.py:187-198@3b3ffc97),
-// else the engine's world size, PP x TP x PCP (_num_kv_copies, vllm/v1/kv_offload/cpu/spec.py:191,
-// 272-273@3b3ffc97). The pin also replicates a TP group that spans nodes, one copy per host
-// (region_copies, spec.py:184-190@3b3ffc97; d619466567, vLLM PR 69677); that layout is not
-// modelled here (core/vllm accepts only 1 or world-size copies), so such a pool keeps world-size copies.
+// OffloadCopies is how many copies of a block vLLM's CPU offload tier holds across this pool's
+// engine. Under the replicated layout -- vLLM uses MLA (UsesMLA), every KV-holding attention layer
+// is latent, the world is the TP group, and a host runs more than one of its workers
+// (local_world_size > 1, offloading/config.py:187-198@3b3ffc97) -- the workers of a host share one
+// copy, so the tier holds one a host: world_size // local_world_size (region_copies,
+// vllm/v1/kv_offload/cpu/spec.py:184-190@3b3ffc97; d619466567, vLLM PR 69677, which let the layout
+// span nodes). Otherwise every worker keeps its own, the engine's world size, PP x TP x PCP
+// (_num_kv_copies, spec.py:272-273@3b3ffc97). The hosts are the nodes the engine's workers fill,
+// gpus_per_node each.
 func (m *Model) OffloadCopies() int64 {
-	if m.id.latentKV && m.id.rankGPUs == m.id.tpRanks && m.id.rankGPUs <= max(1, m.id.gpusPerNode) {
-		return 1
+	return offloadCopies(m.id.latentKV, m.id.rankGPUs, m.id.tpRanks, m.id.gpusPerNode)
+}
+
+// offloadCopies is OffloadCopies for a layout: world workers, a TP group of tp, perNode GPUs a node.
+func offloadCopies(latent bool, world, tp, perNode int) int64 {
+	if latent && world == tp {
+		hosts := (world + max(perNode, 1) - 1) / max(perNode, 1)
+		if world/hosts > 1 {
+			return int64(hosts)
+		}
 	}
-	return int64(m.id.rankGPUs)
+	return int64(world)
 }
 
 // WorldSize is one engine's parallel world size, pp x tp x pcp (ParallelConfig.world_size): the

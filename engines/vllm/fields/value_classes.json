@@ -1464,11 +1464,13 @@
     "type": "enumerated",
     "values": [
      "FLASHINFER",
-     "FLASH_ATTN"
+     "FLASH_ATTN",
+     "TRITON_ATTN"
     ],
     "covered": [
      "FLASHINFER",
-     "FLASH_ATTN"
+     "FLASH_ATTN",
+     "TRITON_ATTN"
     ]
    },
    "basis": {
@@ -1680,12 +1682,13 @@
      {
       "values": [
        "FLASHINFER",
-       "FLASH_ATTN"
+       "FLASH_ATTN",
+       "TRITON_ATTN"
       ],
       "uncompared": true,
       "compared_at": [],
       "covered_by": [
-       "core/lowering/trtllm_attention_test.go"
+       "core/lowering/attention_backend_test.go"
       ]
      },
      {
@@ -1718,7 +1721,8 @@
     ],
     "enumeration": [
      "FLASHINFER",
-     "FLASH_ATTN"
+     "FLASH_ATTN",
+     "TRITON_ATTN"
     ],
     "relations": [
      {
@@ -2121,12 +2125,17 @@
     "stated": [
      {
       "value": "FLASHINFER",
-      "trace": "core/lowering/trtllm_attention_test.go",
+      "trace": "core/lowering/attention_backend_test.go",
       "reviewed": true
      },
      {
       "value": "FLASH_ATTN",
-      "trace": "core/lowering/trtllm_attention_test.go",
+      "trace": "core/lowering/attention_backend_test.go",
+      "reviewed": true
+     },
+     {
+      "value": "TRITON_ATTN",
+      "trace": "core/lowering/attention_backend_test.go",
       "reviewed": true
      }
     ],
@@ -17147,7 +17156,9 @@
    "value_classes": {
     "type": "enumerated",
     "values": [
-     "FLASH_ATTN"
+     "FLASHINFER",
+     "FLASH_ATTN",
+     "TRITON_ATTN"
     ],
     "covered": [
      "FLASH_ATTN"
@@ -17158,12 +17169,14 @@
     "classes": [
      {
       "values": [
-       "FLASH_ATTN"
+       "FLASHINFER",
+       "FLASH_ATTN",
+       "TRITON_ATTN"
       ],
       "uncompared": true,
       "compared_at": [],
       "covered_by": [
-       "core/lowering/trtllm_attention_test.go"
+       "core/lowering/attention_backend_test.go"
       ]
      },
      {
@@ -17175,7 +17188,9 @@
      }
     ],
     "enumeration": [
-     "FLASH_ATTN"
+     "FLASHINFER",
+     "FLASH_ATTN",
+     "TRITON_ATTN"
     ],
     "relations": [],
     "sites": [
@@ -17199,7 +17214,7 @@
     "stated": [
      {
       "value": "FLASH_ATTN",
-      "trace": "core/lowering/trtllm_attention_test.go",
+      "trace": "core/lowering/attention_backend_test.go",
       "reviewed": true
      }
     ],

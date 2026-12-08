@@ -1,0 +1,246 @@
+// Original to blis-vllm.
+
+package lowering
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
+	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
+	blisschemas "github.com/inference-sim/inference-sim/substrate/contracts"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
+)
+
+// vLLM parses a stated backend name as AttentionBackendEnum[value.upper()], "auto" (any case) being
+// automatic selection (vllm/config/attention.py:306-318@3b3ffc97); an unknown name raises the enum
+// metaclass's message (registry.py:18-31), and TORCH_SDPA is refused for a decoder (attention.py:257-264).
+func TestAStatedAttentionBackendIsParsedAsVLLMParsesIt(t *testing.T) {
+	for _, c := range []struct {
+		stated, want, err string
+	}{
+		{"", "", ""},
+		{"auto", "", ""},
+		{"AUTO", "", ""},
+		{"flashinfer", "FLASHINFER", ""},
+		{"FLASH_ATTN", "FLASH_ATTN", ""},
+		{"BOGUS", "", "Unknown attention backend: 'BOGUS'. Valid options are: FLASH_ATTN, FLASH_ATTN_DIFFKV,"},
+		{"torch_sdpa", "", "TORCH_SDPA is only supported for multi-modal encoder attention"},
+	} {
+		got, err := parseAttentionBackend(c.stated)
+		if got != c.want || (c.err == "") != (err == nil) || (err != nil && !strings.HasPrefix(err.Error(), c.err)) {
+			t.Errorf("parse %q = %q, %v; want %q, %q", c.stated, got, err, c.want, c.err)
+		}
+	}
+}
+
+// The draft model's backend, by method (dspark/utils.py:15-32, dflash/utils.py:24-33,
+// SpeculativeConfig.apply_draft_overrides speculative.py:1940-1951@3b3ffc97).
+func TestTheDraftModelsBackendIsVLLMsByMethod(t *testing.T) {
+	for _, c := range []struct {
+		method, draft, target string
+		v4                    bool
+		want                  string
+	}{
+		{"dspark", "FLASH_ATTN", "FLASHINFER", false, "FLASH_ATTN"},
+		{"dspark", "", "FLASHINFER", false, ""},
+		{"dspark", "", "FLASHINFER", true, "FLASHINFER"},
+		{"dflash", "", "FLASHINFER", false, ""},
+		{"dflash", "TRITON_ATTN", "FLASHINFER", false, "TRITON_ATTN"},
+		{"eagle3", "", "FLASHINFER", false, "FLASHINFER"},
+		{"mtp", "", "FLASH_ATTN", false, "FLASH_ATTN"},
+		{"mtp", "TRITON_ATTN", "FLASH_ATTN", false, "TRITON_ATTN"},
+	} {
+		if got := draftAttentionBackend(c.method, c.draft, c.target, c.v4); got != c.want {
+			t.Errorf("%s draft %q target %q v4 %t: %q, want %q", c.method, c.draft, c.target, c.v4, got, c.want)
+		}
+	}
+}
+
+// tryLowerEngine lowers the deployment with an engine block stating engine (YAML flow keys), so the
+// lowering sees what the deployment states, as well as the settings s.
+func tryLowerEngine(t *testing.T, at where, engine string, s vllmsettings.Settings, graph ...*model.Graph) (*plan.Lowered, error) {
+	t.Helper()
+	chip, err := data.Chip(at.chip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	perNode := ""
+	if chip.GPUsPerNode == 0 {
+		perNode = "  gpus_per_node: 8\n"
+	}
+	body := fmt.Sprintf("kind: Scenario\nname: l\nmodel: %s\ncoefficients: [cost-model-primitives]\n"+
+		"engine: {kind: vllm}\ncluster:\n  hardware: %s\n  fabric: ib-400g\n  nodes: 1\n%s---\n"+
+		"kind: Deployment\nname: d\npools:\n  - role: colocated\n    nodes: 1\n    parallel: {%s}\n    engine: {%s}\n",
+		at.model, at.chip, perNode, at.parallel, engine)
+	path := filepath.Join(t.TempDir(), "s.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sc, dep, err := blisschemas.LoadBundle(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := data.Model(at.model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(graph) > 0 && graph[0] != nil {
+		g = graph[0]
+	}
+	return Lower(Input{Scenario: sc, Deployment: dep, Model: g, Draft: draftOf(graph), Chip: chip,
+		Rules: vllmrules.Lookup(rulesVersion), Settings: s})
+}
+
+// A stated backend is built for each layer where vLLM's own selection accepts it, and refused with
+// vLLM's own message where it does not (CudaPlatform.get_attn_backend_cls, platforms/cuda.py:462-491@3b3ffc97,
+// as attention_backends.json.gz records it). A backend that is vLLM's automatic choice for every layer is
+// priced as before; one that is not is priced from the automatic choice's pairs and says so, and then needs
+// a stated block size. A backend this build does not model, or a sparse layer, is refused by name.
+func TestAStatedAttentionBackendIsVLLMsSelection(t *testing.T) {
+	gb200 := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 1, enable_expert_parallel: true"}
+	h200 := where{"llama-3.1-70b-instruct", "h200", "tp: 4, pp: 1, dp: 1"}
+	l40s := where{"llama-3.1-70b-instruct", "l40s", "tp: 4, pp: 1, dp: 1"}
+	mla := where{"deepseek-v3", "h200", "tp: 8, pp: 1, dp: 1"}
+	block := "block_size: 64"
+	fp8 := vllmsettings.Settings{CacheDType: "fp8", BlockSize: 64}
+	for _, c := range []struct {
+		name     string
+		at       where
+		engine   string
+		s        vllmsettings.Settings
+		runs     string // the attention_backend note's value, "" when refused
+		pricedAs bool   // whether the attention_backend_priced_as note is recorded
+		refusal  string // a substring of the refusal
+	}{
+		{"FLASHINFER on SM100 is the automatic choice", gb200, block,
+			vllmsettings.Settings{AttentionBackend: "FLASHINFER", BlockSize: 64},
+			"target swa_dense: FLASHINFER", false, ""},
+		{"FLASH_ATTN on SM100 runs, priced as FlashInfer", gb200, block,
+			vllmsettings.Settings{AttentionBackend: "FLASH_ATTN", BlockSize: 64},
+			"target swa_dense: FLASH_ATTN", true, ""},
+		{"FLASH_ATTN on SM100 with no stated block size", gb200, "",
+			vllmsettings.Settings{AttentionBackend: "FLASH_ATTN", BlockSize: 64},
+			"", false, "block_size is not stated"},
+		{"FLASH_ATTN on SM90 is the automatic choice", h200, block,
+			vllmsettings.Settings{AttentionBackend: "flash_attn", BlockSize: 64},
+			"target dense: FLASH_ATTN", false, ""},
+		{"TRITON_ATTN on SM90 runs, priced as FlashAttention", h200, block,
+			vllmsettings.Settings{AttentionBackend: "TRITON_ATTN", BlockSize: 64},
+			"target dense: TRITON_ATTN", true, ""},
+		{"FLASH_ATTN with an fp8 cache on SM89 is refused as vLLM refuses it", l40s, block,
+			vllmsettings.Settings{AttentionBackend: "FLASH_ATTN", CacheDType: "fp8", BlockSize: 64},
+			"", false, "Selected backend AttentionBackendEnum.FLASH_ATTN is not valid for this configuration. Reason: ['kv_cache_dtype not supported'"},
+		{"FLASHINFER for a latent layer is refused as vLLM refuses it", mla, block,
+			vllmsettings.Settings{AttentionBackend: "FLASHINFER", BlockSize: 64},
+			"", false, "Selected backend AttentionBackendEnum.FLASHINFER is not valid for this configuration. Reason: ['head_size not supported', 'MLA not supported']"},
+		{"FLASHINFER at a block size it has no kernel for", h200, "block_size: 8",
+			vllmsettings.Settings{AttentionBackend: "FLASHINFER", BlockSize: 8},
+			"", false, "is not in the table"},
+		{"an unmodelled backend", gb200, block, vllmsettings.Settings{AttentionBackend: "CUTLASS_MLA", BlockSize: 64},
+			"", false, "attention_backend CUTLASS_MLA is not modelled"},
+		{"FLASHINFER with fp8 on SM100", gb200, block,
+			vllmsettings.Settings{AttentionBackend: "FLASHINFER", CacheDType: "fp8", BlockSize: 64,
+				KVCacheDTypeSkipLayers: []string{"sliding_window"}},
+			"target swa_dense: FLASHINFER", false, ""},
+		{"no backend stated changes nothing", gb200, block, fp8, "", false, ""},
+	} {
+		l, err := tryLowerEngine(t, c.at, c.engine, c.s)
+		if c.refusal != "" {
+			if err == nil || !strings.Contains(err.Error(), c.refusal) {
+				t.Errorf("%s: %v, want a refusal containing %q", c.name, err, c.refusal)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		v, ok := noted(l, "attention_backend")
+		if c.runs == "" {
+			if ok {
+				t.Errorf("%s: attention_backend noted %q with no backend stated", c.name, v)
+			}
+		} else if !strings.Contains(v, c.runs) {
+			t.Errorf("%s: attention_backend noted %q, want it to contain %q", c.name, v, c.runs)
+		}
+		if _, ok := noted(l, "attention_backend_priced_as"); ok != c.pricedAs {
+			t.Errorf("%s: attention_backend_priced_as noted %t, want %t", c.name, ok, c.pricedAs)
+		}
+	}
+}
+
+// The Ergo GB200 recipe states --attention-backend FLASHINFER for the target and FLASH_ATTN for the
+// DSpark drafter (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97). vLLM builds the target's sliding-window
+// and global layers with FlashInfer and the drafter's with FlashAttention (FA4 on SM100); the draft
+// layers' backend is its own and is not the target's. Left unstated, the DSpark drafter's backend is
+// vLLM's automatic choice, not the target's (dspark/utils.py:15-32@3b3ffc97), so nothing is noted for it.
+func TestErgoRecipeBackendsPerLayerKind(t *testing.T) {
+	gb200 := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 1, enable_expert_parallel: true"}
+	target, err := data.Model("ergo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := data.Model("ergo-dspark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := vllmsettings.Settings{CacheDType: "fp8", KVCacheDTypeSkipLayers: []string{"sliding_window"}, BlockSize: 64,
+		AttentionBackend: "FLASHINFER"}
+	recipe := base
+	recipe.Speculative = &vllmsettings.Speculative{Method: "dspark", NumSpecTokens: 8, DraftModel: "ergo-dspark",
+		AttentionBackend: "FLASH_ATTN"}
+	l, err := tryLowerEngine(t, gb200, "block_size: 64", recipe, target, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, _ := noted(l, "attention_backend")
+	for _, want := range []string{"target swa_dense: FLASHINFER", "target full_moe: FLASHINFER", "drafter dspark_layer: FLASH_ATTN"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("attention_backend noted %q, want %q", v, want)
+		}
+	}
+	if strings.Contains(v, "target full_moe: FLASH_ATTN") || strings.Contains(v, "drafter dspark_layer: FLASHINFER") {
+		t.Errorf("attention_backend noted %q: the drafter's backend leaked to the target or back", v)
+	}
+	if p, ok := noted(l, "attention_backend_priced_as"); !ok || !strings.Contains(p, "drafter dspark_layer layers run FLASH_ATTN") {
+		t.Errorf("attention_backend_priced_as %q, %t: the drafter's FLASH_ATTN is not the automatic FLASHINFER, so it is priced as it", p, ok)
+	}
+	unstated := base
+	unstated.Speculative = &vllmsettings.Speculative{Method: "dspark", NumSpecTokens: 8, DraftModel: "ergo-dspark"}
+	l, err = tryLowerEngine(t, gb200, "block_size: 64", unstated, target, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := noted(l, "attention_backend"); strings.Contains(v, "drafter") {
+		t.Errorf("attention_backend noted %q: a DSpark drafter with no backend of its own selects automatically", v)
+	}
+}
+
+// A layer a stated attention_backend builds with another backend runs no FlashInfer trtllm-gen prefill,
+// so its prefill kernel is not stated.
+func TestAStatedNonFlashInferBackendStatesNoTRTLLMPrefill(t *testing.T) {
+	gb200 := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 1, enable_expert_parallel: true"}
+	on := true
+	for _, c := range []struct {
+		backend string
+		want    bool
+	}{{"FLASHINFER", true}, {"FLASH_ATTN", false}} {
+		l, err := tryLowerEngine(t, gb200, "block_size: 64", vllmsettings.Settings{BlockSize: 64, UseTRTLLMAttention: &on,
+			AttentionBackend: c.backend})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := false
+		for _, ll := range l.Plan.Layers {
+			got = got || ll.KernelImpl.Variant == trtllmPrefillKernel
+		}
+		if got != c.want {
+			t.Errorf("%s: a trtllm-gen prefill kernel stated %t, want %t", c.backend, got, c.want)
+		}
+	}
+}

@@ -404,10 +404,10 @@ func deepseekV4Family(g *model.Graph) bool {
 
 // v4BlockSize is the one kernel block a DeepSeek-V4-family model's sparse backends accept.
 // DeepSeek-V4.1's run 64 on SM90 and 128 elsewhere (vllm/models/deepseek_v41/
-// sparse_mla.py:89-90, vllm/v1/attention/backends/mla/indexer.py:277-278 at v0.31.0);
-// DeepSeek-V4's run 256 on every part, its indexer pages holding 64 rows of a 4:1 stream
-// (vllm/models/deepseek_v4/sparse_mla.py:59-61, indexer.py:259-262). hopper is consulted
-// only for V4.1.
+// sparse_mla.py:115-117@3b3ffc97, vllm/v1/attention/backends/mla/indexer.py:319-325@3b3ffc97;
+// the SM12x branch there names no part of the catalog); DeepSeek-V4's run 256 on every part,
+// its indexer pages holding 64 rows of a 4:1 stream (vllm/models/deepseek_v4/
+// sparse_mla.py:59-61@3b3ffc97, indexer.py:308-311@3b3ffc97). hopper is consulted only for V4.1.
 func v4BlockSize(architecture string, hopper func() bool) int {
 	if architecture != "DeepseekV41ForCausalLM" {
 		return 256
@@ -418,90 +418,125 @@ func v4BlockSize(architecture string, hopper func() bool) int {
 	return 128
 }
 
-// The sparse-MLA backends v0.31.0 ships for SM90 and SM100, by AttentionBackendEnum name.
+// The sparse-MLA backends vLLM 3b3ffc97 lists for SM90 and SM100, by AttentionBackendEnum name
+// (vllm/v1/attention/backends/registry.py:132-138@3b3ffc97 and the backend classes).
 const (
-	backendFlashAttnMLASparse  = "FLASH_ATTN_MLA_SPARSE"
-	backendFlashMLASparse      = "FLASHMLA_SPARSE"
-	backendFlashInferMLASparse = "FLASHINFER_MLA_SPARSE"
-	backendFlashInferSM90      = "FLASHINFER_MLA_SPARSE_SM90"
+	backendFlashAttnMLASparse    = "FLASH_ATTN_MLA_SPARSE"
+	backendFlashAttnMLASparseFA4 = "FLASH_ATTN_MLA_SPARSE_FA4"
+	backendFlashMLASparse        = "FLASHMLA_SPARSE"
+	backendFlashInferMLASparse   = "FLASHINFER_MLA_SPARSE"
+	backendFlashInferSM90        = "FLASHINFER_MLA_SPARSE_SM90"
 )
 
 // sparseMLABackendRequest is what backend selection reads.
 type sparseMLABackendRequest struct {
 	cache        string // the stated cache dtype; "" is "auto"
 	headsPerRank int    // query heads per tensor-parallel rank
-	// headSize is the MLA layer's head_size as vLLM hands it to the selector, kv_lora_rank +
-	// qk_rope_head_dim (mla_attention.py:479 at v0.31.0, :480 at v0.33.0); 0 states none, and
-	// the SM90 order is then the default one.
-	headSize     int
+	// kvLoRARank and qkRopeHeadDim are the MLA layer's latent dimensions. vLLM hands the
+	// selector head_size = kv_lora_rank + qk_rope_head_dim (MLAAttention, get_attn_backend,
+	// vllm/model_executor/layers/attention/mla_attention.py:543-551@3b3ffc97), and the
+	// backends read both from the model's config.
+	kvLoRARank, qkRopeHeadDim int
+	// indexTopK is the indexer's top-k (index_topk); 0 states none.
+	indexTopK    int
 	sm100        bool
 	preHopper    bool // a part below compute capability 9.0 (see Kernel.preHopper)
 	tp, dcp, pcp int
-	dcpComm      string // the resolved DCP combine backend
 }
 
-// sparseMLABackend returns the backend v0.31.0 runs a DSA layer on and the cache layout that
-// backend allocates, or an error naming why the engine would not start.
+// fa4SparseHeads are the gathered query-head counts FA4 sparse MLA runs: 8 to 64 under DCP, and
+// 128 too without it (FlashAttnMLASparseFA4Backend.supports_combination,
+// vllm/v1/attention/backends/mla/flashattn_mla_sparse.py:336-347@3b3ffc97).
+func fa4SparseHeads(gathered, dcp int) bool {
+	switch gathered {
+	case 8, 16, 32, 64:
+		return true
+	case 128:
+		return dcp <= 1
+	}
+	return false
+}
+
+// sparseMLABackend returns the backend vLLM 3b3ffc97 runs a sparse-MLA layer on and the cache
+// layout that backend allocates, or an error naming why the engine would not start.
 //
 // SELECTION is the platform's priority list, each candidate filtered by its own checks
-// (CudaPlatform.get_valid_backends and validate_configuration; the lists at
-// vllm/platforms/cuda.py:95-153). For a DSA head the lists are:
+// (CudaPlatform.get_valid_backends, vllm/platforms/cuda.py:419-459@3b3ffc97, and
+// AttentionBackend.validate_configuration, vllm/v1/attention/backend.py:296-389@3b3ffc97: the
+// kv-cache dtype, the head size, the compute capability, DCP and PCP support, then the
+// backend's supports_combination). For a sparse-MLA layer the lists are
+// (_get_backend_priorities, cuda.py:94-153@3b3ffc97; the dense MLA backends ahead of them reject
+// a sparse layer):
 //
-//   - SM100: FlashInfer then FlashMLA-sparse for a quantized cache, and for a 16-bit one
-//     when a rank holds at most 16 heads; FlashMLA-sparse first otherwise.
-//   - SM90: FlashAttention's sparse MLA, FlashMLA-sparse, FlashInfer's SM90 sparse MLA; with a
-//     head size of 512 (a NoPE latent, GLM-5.3-Flash: kv_lora_rank 512, qk_rope_head_dim 0)
-//     FlashInfer's SM90 backend is tried first (_get_backend_priorities, cuda.py:137-145 at
-//     v0.31.0 and :139-147 at v0.33.0: `if head_size == 512: sparse_tail.insert(0, ...)`).
+//   - SM100: FlashInfer then FlashMLA-sparse for a quantized cache (is_quantized_kv_cache); for a
+//     16-bit one, FA4 sparse, FlashInfer then FlashMLA-sparse when a rank holds at most 16 heads,
+//     and FlashMLA-sparse then FlashInfer otherwise (:95-131).
+//   - SM90 (and the SM8x parts, where no sparse backend passes its capability check):
+//     FlashAttention's sparse MLA, FlashMLA-sparse, FlashInfer's SM90 sparse MLA; with a head size
+//     of 512 (a NoPE latent, GLM-5.3-Flash: kv_lora_rank 512, qk_rope_head_dim 0) FlashInfer's
+//     SM90 backend is tried first (:137-153).
 //
-// and a candidate is skipped where it does not list the cache dtype, or the layout uses a
-// context parallelism it does not support:
+// Each candidate is skipped where it does not take the layout:
 //
-//   - FlashAttention sparse: auto, float16, bfloat16 (flashattn_mla_sparse.py:36-40); no DCP
-//     (:99-100).
-//   - FlashMLA-sparse: auto, bfloat16, fp8_ds_mla, "fp8" as an alias for it, nvfp4_ds_mla
-//     (flashmla_sparse.py:133-139), the last on SM100 only (:218-222); supports DCP (:680).
-//   - FlashInfer (SM100): auto, float16, bfloat16, fp8, fp8_e4m3, and not fp8_ds_mla
-//     (flashinfer_mla_sparse.py:76-82, :126-129); not PCP with DCP (:117-125).
-//   - FlashInfer SM90: auto, bfloat16, fp8, fp8_e4m3 (flashinfer_mla_sparse_sm90.py:141-146);
-//     no DCP (its implementation inherits supports_dcp = False,
-//     vllm/v1/attention/backend.py:845, checked at :345-346).
+//   - FlashAttention sparse (SM90): auto, float16, bfloat16; no DCP (its implementation keeps
+//     supports_dcp False, and supports_combination refuses DCP); the model states index_topk
+//     (flashattn_mla_sparse.py:43-47, :86-121@3b3ffc97).
+//   - FA4 sparse (SM100): auto, bfloat16; head size 576; index_topk a multiple of 128;
+//     (kv_lora_rank, qk_rope_head_dim) == (512, 64); a gathered head count fa4SparseHeads takes;
+//     and every check of FlashInfer's below (flashattn_mla_sparse.py:281-348@3b3ffc97).
+//   - FlashMLA-sparse (SM90, SM100): auto, bfloat16, fp8_ds_mla, "fp8" as an alias for it,
+//     nvfp4_ds_mla, the last on SM100 only; head size 576 or 512, and 512 only on SM90 for a NoPE
+//     model with an auto, 16-bit or fp8_ds_mla cache; supports DCP (flashmla_sparse.py:184-296,
+//     :803@3b3ffc97).
+//   - FlashInfer (SM100): auto, float16, bfloat16, fp8, fp8_e4m3, nvfp4_ds_mla; head size 512 or
+//     576; not PCP with DCP; a NoPE model only at kv_lora_rank 512; the model states index_topk
+//     (flashinfer_mla_sparse.py:57-189@3b3ffc97); supports DCP (:794).
+//   - FlashInfer SM90: auto, bfloat16, fp8, fp8_e4m3; head size 512 or 576; no DCP (its
+//     implementation inherits supports_dcp False, vllm/v1/attention/backend.py:835@3b3ffc97);
+//     kv_lora_rank 512 and qk_rope_head_dim 0 or 64 (flashinfer_mla_sparse_sm90.py:154-236@3b3ffc97).
+//
+// No candidate left is vLLM's ValueError "No valid attention backend found for <device> with
+// <config>" (CudaPlatform.get_attn_backend_cls, cuda.py:513-517@3b3ffc97).
 //
 // LAYOUT. FlashMLA-sparse serves any quantized cache other than nvfp4_ds_mla as fp8_ds_mla
-// (_canonicalize_sparse_mla_kv_cache_dtype, mla_attention.py:358-375), which is a 656-byte
-// cell rather than the 576 bytes "fp8" would hold.
+// (_canonicalize_sparse_mla_kv_cache_dtype, mla_attention.py:380-397@3b3ffc97), which is a
+// 656-byte cell rather than the 576 bytes "fp8" would hold.
 //
-// FLASHMLA-SPARSE'S OWN DCP CHECKS run after it is chosen, so they refuse the layout rather
-// than pass it to another backend. They are those of vLLM v0.34.0+0fda86a35419's metadata builder
-// (FlashMLASparseMetadataBuilder.__init__, flashmla_sparse.py:372-496), read from the source (no oracle
-// runs the builder: it allocates device tensors), and bind only where the cache is quantized,
-// since the 16-bit kernel returns the log-sum-exp for every token and pads the gathered heads
-// itself (:462-464); v0.31.0 refused a 16-bit cache and a combine other than ag_rs, which the
-// head no longer does (nothing in the file reads dcp_comm_backend). Three remain:
+// THE CHOSEN BACKEND'S OWN CHECKS run after it is chosen, so they refuse the layout rather than
+// pass it to another backend:
 //
-//   - PCP with DCP on a cache that is not fp8_ds_mla, the format its gather upconverts (:457-461);
-//   - DCP without PCP at 32 or more heads a rank (MIN_HEADS_FOR_BF16_PREFILL, :75), on a
-//     quantized cache, where the mixed-batch path that returns a log-sum-exp for every row is
-//     not taken (:465-475);
-//   - a quantized cache whose local and DCP-gathered head counts pad to different fp8 decode
-//     sizes, 64 up to 64 heads and 128 above (:476-496, :733-736). Without PCP the gathered count is
-//     heads x dcp; with PCP it is heads x tp where dcp exceeds pcp, else heads.
+//   - FlashInfer runs an nvfp4_ds_mla cache on FlashInfer's prims_ts kernel only, which needs
+//     (kv_lora_rank, qk_rope_head_dim) == (512, 64) (use_prims_ts and
+//     _prims_ts_unsupported_reason, flashinfer_mla_sparse.py:507-565@3b3ffc97, called from
+//     FlashInferMLASparseImpl.__init__, :863).
+//   - FlashMLA-sparse's metadata builder (FlashMLASparseMetadataBuilder.__init__,
+//     flashmla_sparse.py:434-525@3b3ffc97) refuses PCP with DCP on a cache that is not fp8_ds_mla,
+//     and, under DCP on a quantized cache (QUANTIZED_DS_MLA_CACHE_FORMATS, :165-167), DCP without
+//     PCP at 32 or more heads a rank (MIN_HEADS_FOR_BF16_PREFILL, :76; use_fp8_mixed_batch,
+//     :97-104), and more than 128 gathered query heads (FP8_SPARSE_DECODE_MAX_HEADS, :94): heads x
+//     dcp without PCP, heads x tp under PCP where dcp exceeds pcp, else heads. The 16-bit kernel
+//     returns the log-sum-exp for every token and pads the gathered heads itself, so a 16-bit
+//     cache meets none of these. The combine backend is not read.
 //
-// COVERAGE LIMITS: an "auto" cache is taken as 16-bit, which it is unless the checkpoint
-// states a KV quantization -- a ModelOpt checkpoint's kv_cache_quant_algo turns "auto" into
-// fp8_e4m3 or nvfp4 before any backend is chosen (MODELOPT_TO_VLLM_KV_CACHE_DTYPE_MAP and
-// resolve_kv_cache_dtype_string, vllm/utils/torch_utils.py:67-70, :448-521, called from
-// vllm/engine/arg_utils.py:2199-2202), and the graph does not record it; FlashInfer's SM90
-// backend needs FlashInfer 0.6.18 or later (flashinfer_mla_sparse_sm90.py:194-199), which
-// this assumes is installed; FlashInfer (SM100) checks the model's qk_nope_head_dim, which
-// the DSA family satisfies (128 and 192, within its [128, 192]) and
-// the graph does not state; and the SM120 parts' backend, which repacks "auto" too, has no
-// part in the catalog.
+// COVERAGE LIMITS: an "auto" cache is taken as 16-bit, which it is unless the checkpoint states
+// a KV quantization -- a ModelOpt checkpoint's kv_cache_quant_algo turns "auto" into fp8_e4m3 or
+// nvfp4 before any backend is chosen (MODELOPT_TO_VLLM_KV_CACHE_DTYPE_MAP and
+// resolve_kv_cache_dtype_string, vllm/utils/torch_utils.py), and the graph does not record it.
+// The installed kernels are assumed present: FlashAttention's MLA build for both FlashAttention
+// backends (flash_attn_supports_mla, _fa4_cute_mla_available), FlashInfer for FA4 and both
+// FlashInfer backends, FlashInfer 0.6.18 or later for the SM90 one (has_flashinfer_sm90_nope_mla),
+// and FlashInfer's prims_ts decode for an nvfp4_ds_mla cache (has_flashinfer_prims_ts_sparse_mla,
+// vllm/utils/flashinfer.py:509-528@3b3ffc97; inferred present from vLLM's pinned
+// flashinfer-python 0.7.6.post1, requirements/cuda.txt@3b3ffc97, past the 0.7.3 the probe
+// names). FlashInfer checks qk_nope_head_dim (128 or 192 with RoPE, 256 for a NoPE model), which
+// the graph does not state: the catalog's DSA family (192) and GLM-5.3-Flash (256) satisfy it.
+// HiSparse and micro-batching are off. The SM120 parts' backend has no part in the catalog.
 func sparseMLABackend(r sparseMLABackendRequest) (backend, layout string, err error) {
 	if r.preHopper {
-		return "", "", fmt.Errorf("no sparse-MLA backend in vLLM v0.31.0 runs below compute " +
-			"capability 9.0 -- each requires SM90, SM100 or SM120 -- so the engine refuses a " +
-			"DSA model on this part at startup")
+		return "", "", fmt.Errorf("no sparse-MLA backend runs below compute capability 9.0 -- " +
+			"each requires SM90, SM100 or SM120 -- so vLLM finds none for a sparse-MLA layer " +
+			"on this part and refuses it at startup (\"No valid attention backend found\", " +
+			"CudaPlatform.get_attn_backend_cls, vllm/platforms/cuda.py:513-517@3b3ffc97)")
 	}
 	cache := r.cache
 	if cache == "" {
@@ -517,22 +552,42 @@ func sparseMLABackend(r sparseMLABackendRequest) (backend, layout string, err er
 		}
 		return false
 	}
+	headSize := r.kvLoRARank + r.qkRopeHeadDim
+	nope := r.qkRopeHeadDim == 0
+	headSizeIn := func(sizes ...int) bool {
+		for _, s := range sizes {
+			if s == headSize {
+				return true
+			}
+		}
+		return false
+	}
+	pcpWithDCP := r.pcp > 1 && r.dcp > 1
+	flashInfer := r.sm100 && lists("auto", "float16", "bfloat16", "fp8", "fp8_e4m3", "nvfp4_ds_mla") &&
+		headSizeIn(512, 576) && !pcpWithDCP && (!nope || r.kvLoRARank == 512) && r.indexTopK > 0
 	accepts := map[string]bool{
-		backendFlashAttnMLASparse: r.dcp <= 1 && lists("auto", "float16", "bfloat16"),
-		backendFlashMLASparse: lists("auto", "bfloat16", "fp8_ds_mla", "fp8") ||
-			(r.sm100 && lists("nvfp4_ds_mla")),
-		backendFlashInferMLASparse: (r.pcp <= 1 || r.dcp <= 1) &&
-			lists("auto", "float16", "bfloat16", "fp8", "fp8_e4m3"),
-		backendFlashInferSM90: r.dcp <= 1 && lists("auto", "bfloat16", "fp8", "fp8_e4m3"),
+		backendFlashAttnMLASparse: !r.sm100 && r.dcp <= 1 && lists("auto", "float16", "bfloat16") &&
+			r.indexTopK > 0,
+		backendFlashAttnMLASparseFA4: flashInfer && lists("auto", "bfloat16") && headSize == 576 &&
+			r.indexTopK%128 == 0 && r.kvLoRARank == 512 && r.qkRopeHeadDim == 64 &&
+			fa4SparseHeads(r.headsPerRank*max(r.dcp, 1), r.dcp),
+		backendFlashMLASparse: lists("auto", "bfloat16", "fp8_ds_mla", "fp8") && headSizeIn(512, 576) &&
+			(headSize != 512 || !r.sm100 && nope && cache != "fp8") ||
+			r.sm100 && cache == "nvfp4_ds_mla" && headSize == 576,
+		backendFlashInferMLASparse: flashInfer,
+		backendFlashInferSM90: !r.sm100 && r.dcp <= 1 && lists("auto", "bfloat16", "fp8", "fp8_e4m3") &&
+			headSizeIn(512, 576) && r.kvLoRARank == 512 && (r.qkRopeHeadDim == 0 || r.qkRopeHeadDim == 64),
 	}
 	var order []string
 	switch {
-	case !r.sm100 && r.headSize == 512:
+	case !r.sm100 && headSize == 512:
 		order = []string{backendFlashInferSM90, backendFlashAttnMLASparse, backendFlashMLASparse}
 	case !r.sm100:
 		order = []string{backendFlashAttnMLASparse, backendFlashMLASparse, backendFlashInferSM90}
-	case quantized || r.headsPerRank <= 16:
+	case quantized:
 		order = []string{backendFlashInferMLASparse, backendFlashMLASparse}
+	case r.headsPerRank <= 16:
+		order = []string{backendFlashAttnMLASparseFA4, backendFlashInferMLASparse, backendFlashMLASparse}
 	default:
 		order = []string{backendFlashMLASparse, backendFlashInferMLASparse}
 	}
@@ -543,21 +598,21 @@ func sparseMLABackend(r sparseMLABackendRequest) (backend, layout string, err er
 		}
 	}
 	if backend == "" {
-		return "", "", fmt.Errorf("no sparse-MLA backend in vLLM v0.31.0 serves a %q cache "+
-			"with dcp %d, pcp %d on this part (candidates %s): the engine refuses this "+
-			"layout at startup", cache, r.dcp, r.pcp, strings.Join(order, ", "))
+		return "", "", fmt.Errorf("no sparse-MLA backend takes a %q cache at head size %d with "+
+			"dcp %d, pcp %d on this part (candidates %s), so vLLM refuses this layout at startup "+
+			"(\"No valid attention backend found\", CudaPlatform.get_attn_backend_cls, "+
+			"vllm/platforms/cuda.py:513-517@3b3ffc97)", cache, headSize, r.dcp, r.pcp, strings.Join(order, ", "))
 	}
 	layout = cache
+	if backend == backendFlashInferMLASparse && cache == "nvfp4_ds_mla" && (r.kvLoRARank != 512 || r.qkRopeHeadDim != 64) {
+		return "", "", fmt.Errorf("FLASHINFER_MLA_SPARSE cannot run the prims_ts kernel: (kv_lora_rank, "+
+			"qk_rope_head_dim) (%d, %d) (needs (512, 64)), which vLLM raises at startup "+
+			"(use_prims_ts, flashinfer_mla_sparse.py:507-565@3b3ffc97)", r.kvLoRARank, r.qkRopeHeadDim)
+	}
 	if backend == backendFlashMLASparse && quantized && cache != "nvfp4_ds_mla" {
 		layout = "fp8_ds_mla"
 	}
 	if backend == backendFlashMLASparse && r.dcp > 1 {
-		padded := func(heads int) int {
-			if heads <= 64 {
-				return 64
-			}
-			return 128
-		}
 		gathered := r.headsPerRank * r.dcp
 		if r.pcp > 1 {
 			gathered = r.headsPerRank
@@ -565,22 +620,24 @@ func sparseMLABackend(r sparseMLABackendRequest) (backend, layout string, err er
 				gathered = r.headsPerRank * r.tp
 			}
 		}
-		// QUANTIZED_DS_MLA_CACHE_FORMATS (flashmla_sparse.py:135-137): what the builder calls an fp8 cache.
+		// QUANTIZED_DS_MLA_CACHE_FORMATS (flashmla_sparse.py:165-167@3b3ffc97): what the builder
+		// calls an fp8 cache.
 		fp8 := layout == "fp8_ds_mla" || layout == "nvfp4_ds_mla"
 		switch {
 		case r.pcp > 1 && layout != "fp8_ds_mla":
-			return "", "", fmt.Errorf("%s runs prefill- with decode-context parallelism "+
-				"only on an fp8_ds_mla cache, and this one is %q: the engine refuses this "+
-				"layout at startup", backend, layout)
+			return "", "", fmt.Errorf("%s: PCP+DCP sparse prefill gathers the KV through the "+
+				"fp8_ds_mla upconvert; got a %s cache, which vLLM raises at startup "+
+				"(FlashMLASparseMetadataBuilder, flashmla_sparse.py:490-494@3b3ffc97)", backend, layout)
 		case fp8 && r.pcp <= 1 && r.headsPerRank >= 32:
-			return "", "", fmt.Errorf("%s runs decode-context parallelism on a quantized cache only with fewer "+
-				"than 32 heads a rank, and this layout puts %d on each: the engine refuses "+
-				"this layout at startup", backend, r.headsPerRank)
-		case fp8 && padded(r.headsPerRank) != padded(gathered):
-			return "", "", fmt.Errorf("%s runs decode-context parallelism only where the "+
-				"local and gathered head counts pad alike, and %d heads a rank pad to %d "+
-				"while the %d gathered pad to %d: the engine refuses this layout at startup",
-				backend, r.headsPerRank, padded(r.headsPerRank), gathered, padded(gathered))
+			return "", "", fmt.Errorf("%s: DCP for FlashMLA sparse is only supported on the "+
+				"mixed-batch fp8 path (num_heads < 32), and this layout puts %d heads on a rank, "+
+				"which vLLM raises at startup (FlashMLASparseMetadataBuilder, "+
+				"flashmla_sparse.py:497-505@3b3ffc97)", backend, r.headsPerRank)
+		case fp8 && gathered > 128:
+			return "", "", fmt.Errorf("%s: DCP for FlashMLA sparse gathers %d query heads (%d per "+
+				"rank); the fp8 sparse decode kernel runs at most 128, which vLLM raises at "+
+				"startup (FlashMLASparseMetadataBuilder, flashmla_sparse.py:519-525@3b3ffc97)",
+				backend, gathered, r.headsPerRank)
 		}
 	}
 	return backend, layout, nil

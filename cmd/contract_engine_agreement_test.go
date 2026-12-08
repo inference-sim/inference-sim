@@ -118,8 +118,11 @@ const (
 )
 
 // beyondDepth are BLIS refusals of a rule the engines check only while building the model's layers,
-// or of device memory: the start-up oracle does not run either.
+// or of device memory: the start-up oracle does not run either. vLLM checks a stated attention backend
+// against each attention layer as the layer is built (get_attn_backend, "Selected backend ... is not valid
+// for this configuration", vllm/platforms/cuda.py:462-491@3b3ffc97).
 var beyondDepth = regexp.MustCompile(`does not divide the \d+ KV heads|is not divisible by tensor_parallel_size|` +
+	`is not valid for this configuration\. Reason: |` +
 	`does not divide the \d+ heads of the|does not fit [\d.]+ GiB devices|No available memory for the cache blocks|` +
 	`loaded weights leave no GPU memory for the KV cache|larger than the available KV c|per-rank fixed occupancy`)
 
