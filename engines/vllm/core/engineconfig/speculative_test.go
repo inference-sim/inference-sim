@@ -48,6 +48,10 @@ func TestSpeculativeKnobs(t *testing.T) {
 			}
 		})
 	}
+	// The FLy refusal cites the issue that tracks what this build refuses.
+	if p := spec(Speculative{RejectionSampleMethod: "fly"}).Validate(); !strings.Contains(p.Error(), NotInVLLMIssue) {
+		t.Errorf("the FLy refusal cites no issue:\n%s", p.Error())
+	}
 	// An absent draft_model is today's document: the target graph's own speculator.
 	var s Speculative
 	if err := yaml.Unmarshal([]byte("method: dspark\nnum_spec_tokens: 5\n"), &s); err != nil || s.DraftModel != "" {

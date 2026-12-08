@@ -113,7 +113,7 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 			// vLLM accepts fly (c1dc2e9cf9; speculative.py:122, 2037-2050@3b3ffc97), FLy rejection
 			// sampling over a window of draft positions, whose acceptance this engine does not price.
 			p.Field(at+".engine.speculative_config.rejection_sample_method", "%q (FLy rejection sampling) is accepted by vLLM "+
-				"but not modelled here: its acceptance over a draft window is not priced; use standard, synthetic or block", m)
+				"but not modelled here: its acceptance over a draft window is not priced; use standard, synthetic or block (%s)", m, NotInVLLMIssue)
 		} else if m != "" && !rejectionSampleMethods[m] {
 			p.Field(at+".engine.speculative_config.rejection_sample_method", "%q is not standard, synthetic, block or fly", m)
 		}
