@@ -59,7 +59,10 @@ type Pack struct {
 	// AutoAll2AllBackend is the backend an unstated or "auto" all2all_backend runs when the
 	// default is "auto" (vllm/config/parallel.py _resolve_all2all_backend). Empty where the
 	// default is a concrete backend.
-	AutoAll2AllBackend    string
+	AutoAll2AllBackend string
+	// OneSidedAll2All is the release's rule for when "auto" runs flashinfer_nvlink_one_sided
+	// (ResolveAll2AllBackend); nil where "auto" always runs AutoAll2AllBackend.
+	OneSidedAll2All       *OneSidedAll2All
 	All2AllBackendRenames map[string]string
 	// SelfCommunicatingMoEBackends are the MoE backends that dispatch and combine tokens inside
 	// their own kernels (the FlashInfer MoE-EP megakernels), which the engine binds to

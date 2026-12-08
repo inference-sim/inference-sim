@@ -360,6 +360,16 @@ func Pack() *pack.Pack {
 		// back to 'allgather_reducescatter'").
 		DefaultAll2AllBackend: "auto",
 		AutoAll2AllBackend:    "allgather_reducescatter",
+		// "auto" runs flashinfer_nvlink_one_sided on GB200/GB300/VR200 and a single HGX B200/B300
+		// node with expert parallelism and a supported model (vLLM cf0a516f95, vLLM PR 54268):
+		// _is_gb200_gb300_or_vr200 and _is_hgx_b200_or_b300 (vllm/config/parallel.py:75-102@3b3ffc97),
+		// _ONE_SIDED_SUPPORTED_TOP_K (vllm/config/vllm.py:404@3b3ffc97); ResolveAll2AllBackend.
+		OneSidedAll2All: &pack.OneSidedAll2All{
+			Backend:             "flashinfer_nvlink_one_sided",
+			RackCapabilityMajor: 10,
+			HGXCapabilities:     []string{"10.0", "10.3"},
+			SupportedTopK:       set(1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 22),
+		},
 		All2AllBackendRenames: map[string]string{
 			"pplx": "allgather_reducescatter", "naive": "allgather_reducescatter",
 			// A deprecated alias: the CUDA communicator runs it as flashinfer_nvlink_two_sided

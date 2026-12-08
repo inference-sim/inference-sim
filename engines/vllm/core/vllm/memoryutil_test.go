@@ -58,7 +58,7 @@ func TestDefaultMemoryUtilizationFollowsTheSizingMode(t *testing.T) {
 	if d, ok := DefaultMemoryUtilization(upstream.Version, false); !ok || d.Value != 0.92 {
 		t.Errorf("estimate sizing: %v %v, want 0.92", d, ok)
 	}
-	if _, ok := DefaultMemoryUtilization("0.31.0", true); ok {
+	if _, ok := DefaultMemoryUtilization("not-a-release", true); ok {
 		t.Error("a release the engine does not model has a default")
 	}
 }

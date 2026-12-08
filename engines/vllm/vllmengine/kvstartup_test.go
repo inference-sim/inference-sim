@@ -88,9 +88,9 @@ func kvStartupEngine(t *testing.T, scenario string, pinGiB float64) engine.Engin
 	if pinGiB > 0 {
 		body = body[:loc[1]-len(indent)] + fmt.Sprintf("%skv_cache_memory_bytes: %d\n", indent, int64(math.Round(pinGiB*(1<<30)))) + body[loc[1]-len(indent):]
 	} else {
-		// Every recorded run is of a vLLM before v0.34.0, which sized the KV cache from the
-		// profiling estimate: the extensible KV cache, the pin's default, came with vLLM
-		// 860da3dafd (v0.34.0). The run is restated in its own sizing mode.
+		// Every recorded run is of a vLLM that predates the extensible KV cache (vLLM 860da3dafd,
+		// the pin's default) and sized the KV cache from the profiling estimate. The run is
+		// restated in its own sizing mode.
 		body = body[:loc[1]-len(indent)] + indent + "enable_extensible_kv_cache: false\n" + body[loc[1]-len(indent):]
 	}
 	path := filepath.Join(t.TempDir(), scenario)
