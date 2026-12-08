@@ -95,11 +95,11 @@ func (m *Model) PipelineStages() int { return max(m.k.Deployment().Parallel.PP, 
 
 // KVLayersOfStage is KVLayers for one pipeline stage's rank: only the layers vLLM places on
 // stage pp of the pool's pipeline_parallel_size (get_pp_indices,
-// vllm/distributed/utils.py:126-169@5df63a72), and on the last stage the drafter's, which
+// vllm/distributed/utils.py:211-265@3b3ffc97), and on the last stage the drafter's, which
 // registers after the target's (dspark.py, start_layer_id = num_hidden_layers,
-// vllm/models/muse_spark/common/dspark.py@0f6b2619). Each worker sizes its pool from its own
+// vllm/models/muse_spark/nvidia/dspark.py:470-478@3b3ffc97). Each worker sizes its pool from its own
 // layers and free memory, and the engine keeps the smallest (get_kv_cache_configs,
-// vllm/v1/core/kv_cache_utils.py:2530-2660@5df63a72). At pp 1 it is KVLayers.
+// vllm/v1/core/kv_cache_planning.py:1355-1499, 1468-1482@3b3ffc97). At pp 1 it is KVLayers.
 func (m *Model) KVLayersOfStage(stage int) ([]KVLayerRun, error) {
 	pool := m.k.Deployment()
 	pp := max(pool.Parallel.PP, 1)
@@ -128,8 +128,8 @@ func (m *Model) KVLayersOfStage(stage int) ([]KVLayerRun, error) {
 	return kvLayersOf(&g, pool, e, m.serving(runner))
 }
 
-// ppIndices is get_pp_indices (vllm/distributed/utils.py:126-169@5df63a72) without
-// VLLM_PP_LAYER_PARTITION: stage's [start, end) of layers over pp stages.
+// ppIndices is get_pp_indices and get_default_pp_partition (vllm/distributed/utils.py:211-265@3b3ffc97)
+// without VLLM_PP_LAYER_PARTITION: stage's [start, end) of layers over pp stages.
 func ppIndices(layers, pp, stage int) (int, int) {
 	parts := make([]int, pp)
 	for i := range parts {
