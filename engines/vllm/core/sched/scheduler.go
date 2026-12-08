@@ -569,6 +569,10 @@ func (s *Scheduler) BlockSize() int { return s.KV.BlockSize() }
 // PrefixCaching reports whether prefix-cache lookups run (enable_prefix_caching).
 func (s *Scheduler) PrefixCaching() bool { return s.cfg.EnablePrefixCaching }
 
+// DefersBlockFree is defer_block_free (vllm/v1/core/sched/scheduler.py:208-216@3b3ffc97): a finished
+// request's blocks return to the pool only once every step that scheduled it has been processed.
+func (s *Scheduler) DefersBlockFree() bool { return s.deferBlockFree }
+
 func (s *Scheduler) maxScheduled() int {
 	if s.cfg.MaxNumScheduledTokens > 0 {
 		return s.cfg.MaxNumScheduledTokens

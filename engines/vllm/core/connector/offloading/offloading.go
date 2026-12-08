@@ -183,8 +183,6 @@ type reqState struct {
 	signaled bool
 	// policy is offloading_context.policy, the manager's answer to on_new_request.
 	policy Policy
-	// scheduled is whether a step has scheduled the request, so the next is not its first.
-	scheduled bool
 	// maxLoad and maxOffload are the request's max_load_tokens and max_offload_tokens
 	// (kv_transfer_params, offloading/state.py:371-395@3b3ffc97); -1 is unstated.
 	maxLoad, maxOffload int
@@ -1115,10 +1113,13 @@ func (s *Scheduler) updateReqStates(step sched.StepOutput, full map[string]bool)
 		if rq.NewBlocks == nil {
 			continue
 		}
-		// A full table (a new or resumed request) skips its local prefix, which the core may have
-		// shortened after the lookup (:1462-1472@3b3ffc97).
+		// A full table (a new or resumed request) replaces the one held and skips its local prefix,
+		// which the core may have shortened after the lookup (:1453-1472@3b3ffc97).
 		local := 0
 		if full[rq.ID] {
+			for _, gs := range st.groups {
+				gs.blockIDs = gs.blockIDs[:0]
+			}
 			local = min(st.localHit, st.req.NumComputed)
 		}
 		s.recordAllocations(rq.NewBlocks, local)
@@ -1424,9 +1425,9 @@ func (s *Scheduler) BuildMeta(step sched.StepOutput) any {
 	end := ScheduleEnd{PreemptedReqIDs: step.Preempted}
 	full := map[string]bool{}
 	for _, rq := range step.Reqs {
-		// scheduled_new_reqs: a request's first schedule.
-		if st := s.reqs[rq.ID]; st != nil && !st.scheduled {
-			st.scheduled = true
+		// scheduled_new_reqs, new and resumed requests alike (yield_req_data's is_full_table,
+		// kv_connector/utils.py:395-412; new_req_ids, offloading/scheduler.py:1631@3b3ffc97).
+		if rq.Full {
 			full[rq.ID] = true
 			end.NewReqIDs = append(end.NewReqIDs, rq.ID)
 		}
