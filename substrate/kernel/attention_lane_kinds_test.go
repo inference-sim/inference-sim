@@ -89,3 +89,52 @@ func TestEachAttentionKindIsPricedFromTheLanePairOfItsOwnCache(t *testing.T) {
 		t.Error("the swa layers read a bf16 and an fp8 cache, and the lane was priced")
 	}
 }
+
+// Under kv_cache_dtype fp8 with kv_cache_dtype_skip_layers [sliding_window] and
+// disable_flashinfer_q_quantization, vLLM runs trtllm-gen for the prefill of the sliding-window
+// layers only: their cache is "auto", the full layers' is fp8 with an unquantized query, so
+// use_trtllm_attention auto-detects false for them and they run FlashInfer's native prefill
+// (vllm/utils/flashinfer.py:999-1003; v1/attention/backends/flashinfer.py:1917-1932@3b3ffc97). A
+// plan that states the trtllm-gen prefill for the sliding-window layers alone prices only that
+// kind on the lane; the full attention kind keeps the pooled pair.
+func TestALanePrefillStatedForOneKindLeavesTheOtherKindOnThePooledPair(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := laneCase(t, d, "b300")
+	in := withPrefill(keyLaneEntries(raw, map[string]plan.KernelImpl{"bf16": laneBF16, "fp8": laneFP8}), laneBF16)
+	stack := in.Model.Stack.Expand()
+	kinds := map[string]model.LayerKind{}
+	for _, lk := range in.Model.LayerKinds {
+		kinds[lk.ID] = lk
+	}
+	other := model.AttentionKind("")
+	in = withPlan(in, func(l *plan.Lowered) {
+		l.Plan.Layers = nil
+		for i, id := range stack {
+			node, ok := attentionNodeOf(kinds[id], false)
+			if !ok || latentAttention(node.AttentionKind) {
+				continue
+			}
+			if node.AttentionKind != model.AttentionSWA {
+				other = node.AttentionKind
+				continue
+			}
+			l.Plan.Layers = append(l.Plan.Layers, plan.LoweredLayer{Layer: i, Primitive: plan.PrimAttentionPrefill,
+				KernelImpl: laneBF16, Shape: plan.PrimitiveShape{Dtype: plan.Dtype(model.DTypeBF16)}})
+		}
+	})
+	if other == "" || len(in.Lowered.Plan.Layers) == 0 {
+		t.Fatalf("the model needs sliding-window and other non-latent layers")
+	}
+	k := mustKernel(t, in)
+	pooled := prefillPair{k.attentionPrefillFloor, k.attentionPrefillScale}
+	if got := k.prefillFor(model.AttentionSWA); got == pooled {
+		t.Errorf("the sliding-window prefill is priced from the pooled pair %v, want the bf16 lane pair", got)
+	}
+	if got := k.prefillFor(other); got != pooled {
+		t.Errorf("the %s prefill, which the plan does not state on trtllm-gen, is priced from %v, want the pooled pair %v",
+			other, got, pooled)
+	}
+}
