@@ -45,9 +45,8 @@ func TestDraftKVPool_Validate(t *testing.T) {
 			"--draft-kv-pool needs a DFlash or DSpark drafter."},
 		{"the hybrid manager off", Engine{VLLMBuild: BuildDraftKVPool, DraftKVPool: true, Speculative: dspark,
 			DisableHybridKVCacheManager: &yes}, "--draft-kv-pool needs the hybrid KV cache manager"},
-		// What vLLM runs, BLIS does not model yet: the private block pool.
-		{"a DSpark drafter", Engine{VLLMBuild: BuildDraftKVPool, DraftKVPool: true, Speculative: dspark},
-			"draft_kv_pool: true is not modelled"},
+		// What vLLM runs: the drafter's private block pool (core/kv, core/sched, core/vllm draftPool).
+		{"a DSpark drafter", Engine{VLLMBuild: BuildDraftKVPool, DraftKVPool: true, Speculative: dspark}, ""},
 	} {
 		p := engineOnly(c.e).Validate()
 		switch {

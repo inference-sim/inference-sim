@@ -135,6 +135,9 @@ type pool struct {
 	resolved engineconfig.Engine
 	blocks   int64
 	kvBytes  int64
+	// kvPage is the kernel's bytes for one block of every KV layer the pool was sized from
+	// (stagePools.page), 0 for a pool sized without kv_layers.
+	kvPage int64
 	// maxModelLen is the window the pool serves as the kernel resolves it: the stated count, else
 	// the model graph's context window (Settings.MaxModelLen), 0 when neither exists.
 	maxModelLen int
@@ -228,7 +231,7 @@ func open(s engine.Spec, given *load.Data) (pool, error) {
 	if err := refuseDenseLocalCadence(filepath.Base(path), m.Deployment().MoE, par.DP, resolvedInterval(node)); err != nil {
 		return pool{}, err
 	}
-	blocks, kvBytes, err := poolBlocks(m, st)
+	blocks, kvBytes, kvPage, err := poolBlocks(m, st)
 	if err != nil {
 		return pool{}, fmt.Errorf("vllmengine: %s: %w", filepath.Base(path), err)
 	}
@@ -254,7 +257,7 @@ func open(s engine.Spec, given *load.Data) (pool, error) {
 	if err != nil {
 		return pool{}, fmt.Errorf("vllmengine: %s: %w", filepath.Base(path), err)
 	}
-	return pool{model: m, resolved: resolved, blocks: blocks, kvBytes: kvBytes, maxModelLen: st.MaxModelLen, engine: node, pp: max(par.PP, 1), dp: max(par.DP, 1), dcp: max(par.DCP, 1),
+	return pool{model: m, resolved: resolved, blocks: blocks, kvBytes: kvBytes, kvPage: kvPage, maxModelLen: st.MaxModelLen, engine: node, pp: max(par.PP, 1), dp: max(par.DP, 1), dcp: max(par.DCP, 1),
 		externalLB: max(par.DP, 1) > 1 && m.ResolveDPLoadBalancing(par) == deployment.DPLBExternal,
 		role:       m.Role(), connector: poolConnector, offload: off}, nil
 }
@@ -591,16 +594,16 @@ func stagePoolsOf(m *kernelmodel.Model, runs []kernelmodel.KVLayerRun) (stagePoo
 // Under pipeline parallelism each stage's rank sizes its own pool from its own memory over the
 // model's groups projected onto its layers, and the engine keeps the smallest (stagePoolsOf);
 // the memory returned is the binding rank's.
-func poolBlocks(m *kernelmodel.Model, st kernelmodel.Settings) (int64, int64, error) {
+func poolBlocks(m *kernelmodel.Model, st kernelmodel.Settings) (int64, int64, int64, error) {
 	runs, err := m.KVLayers()
 	if err != nil || len(runs) == 0 {
-		return st.KVBlocks, 0, err
+		return st.KVBlocks, 0, 0, err
 	}
 	p, err := stagePoolsOf(m, runs)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
-	return p.blocks, p.avail[p.binding], nil
+	return p.blocks, p.avail[p.binding], p.page, nil
 }
 
 // kvElems is the KV elements one token of these layers holds: what scales a block's bytes
@@ -684,7 +687,15 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 	setIfAbsent(&block, "block_size", fmt.Sprint(p.resolved.BlockSize))
 	setIfAbsent(&block, "max_num_seqs", fmt.Sprint(p.resolved.MaxNumSeqs))
 	setIfAbsent(&block, "max_num_batched_tokens", fmt.Sprint(p.resolved.MaxNumBatchedTokens))
+	_, statedBlocks := mapGet(&block, "num_gpu_blocks")
 	setIfAbsent(&block, "num_gpu_blocks", fmt.Sprint(p.blocks))
+	if !statedBlocks && p.kvBytes > 0 && p.kvPage > 0 {
+		if v, ok := mapGet(&block, "draft_kv_pool"); ok && v.Value == "true" {
+			// --draft-kv-pool (build pr-72024) re-plans the shared pool in the memory the drafter's
+			// pool leaves (core/vllm draftPool), from the same page the blocks above were cut from.
+			setIfAbsent(&block, "kv_page_bytes", fmt.Sprint(p.kvPage))
+		}
+	}
 	if p.maxModelLen > 0 {
 		// An unstated window is the model's own: vLLM derives it from the model configuration
 		// (vllm/config/model.py _get_and_verify_max_len), which the graph states as its context
