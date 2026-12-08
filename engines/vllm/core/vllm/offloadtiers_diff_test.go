@@ -23,7 +23,7 @@ import (
 
 // The fs tier through the engine against vLLM: each scenario under oracle/scenarios/offloading-tiering
 // is driven through engine.Engine (Add, Schedule, Complete) and compared, step by step, with the trace
-// vLLM v0.33.0's own Scheduler, OffloadingConnector and TieringOffloadingManager with an fs tier
+// the pinned vLLM's own Scheduler, OffloadingConnector and TieringOffloadingManager with an fs tier
 // produced for it (oracle/run_offloading.py, run_tiered; core/connector/tiering/testdata/golden-engine).
 //
 // The oracle's worker mock completes a CPU<->GPU job a stated number of steps after it submits it, and

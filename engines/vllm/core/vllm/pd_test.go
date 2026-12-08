@@ -334,8 +334,9 @@ func TestPDRefusals(t *testing.T) {
 			t.Errorf("%s: built, want refused", c.name)
 		}
 	}
-	// vLLM refuses a decoder at pp 2 by testing kv_role == "kv_consumer" alone (base_worker.py:886@4ba787ec),
-	// so a kv_both pool at pp 2 starts.
+	// vLLM refuses a push decoder at pp 2 by testing kv_role == "kv_consumer" alone
+	// (base_worker.py:865-873@3b3ffc97), and the engine refuses a consumer whose transfer mode it
+	// cannot rule on (nixl.CheckWorker), so a kv_both pool at pp 2 starts.
 	if _, err := build(t, both+"pipeline_parallel_size: 2\nasync_scheduling: true\n")(); err != nil {
 		t.Errorf("kv_both at pp 2 refused, which vLLM starts: %v", err)
 	}

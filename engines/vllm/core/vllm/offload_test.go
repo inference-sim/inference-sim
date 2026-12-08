@@ -214,8 +214,9 @@ func TestOffloadRefusals(t *testing.T) {
 	}
 }
 
-// The offloading connector runs beside an MTP drafter: vLLM marks the group that holds the drafter's layer, and
-// the connector treats its trailing chunk as volatile (offloading/scheduler.py:208-232@4ba787ec). Before it was
+// The offloading connector runs beside an MTP drafter: its block hashes cover the drafter's lookahead
+// (num_hash_lookahead_tokens, offloading/scheduler.py:366, 443@3b3ffc97; 7fb48d1567 removed the EAGLE
+// group marking it read before). Before it was
 // refused for want of a diff test; the offloading-mtp* scenarios replay against vLLM's own scheduler
 // (core/connector/offloading, TestOffloadingAgainstVLLM). A request runs and its prompt is stored.
 func TestOffloadRunsBesideAnMTPDrafter(t *testing.T) {
