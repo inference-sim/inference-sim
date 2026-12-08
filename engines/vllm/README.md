@@ -19,8 +19,8 @@ the cost model, a hardware fact, a coefficient or a router; those are the substr
   also pins). That commit is a main-branch commit 438 commits past the `v0.35.0rc0` tag, not a release tag: no `v0.35.0`
   tag exists, and the `v0.35.0rc1` and `v0.35.0rc2` tags carry 12 and 20 release-branch cherry-picks it does not. It
   carries `Inkling2ForConditionalGeneration` and its DSpark drafter beside `MistralLarge4ForCausalLM`. The release
-  models that commit, one upstream per release. The committed oracle recordings were taken at v0.33.0 and are evidence of that
-  release until a maintainer re-records them (`oracle/README.md`). Every statement about vLLM cites
+  models that commit, one upstream per release. The committed oracle recordings are all taken at that commit (`OracleCommit` equals
+  `Commit`; `oracle/list_recordings.py` lists them), so they are evidence of the release the build models (`oracle/README.md`). Every statement about vLLM cites
   `vllm/<path>:<lines>@<commit8>` at that release. A ported file records its source and keeps
   vLLM's licence.
 - **Time is a value.** Nothing reads a clock or starts a goroutine. The simulator passes the

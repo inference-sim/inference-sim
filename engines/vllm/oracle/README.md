@@ -1,10 +1,13 @@
 # Oracle
 
-vLLM v0.33.0's own classes, driven through a scenario on CPU, with only the GPU replaced. See
+vLLM's own classes at the pinned commit (`OracleCommit` in `engines/vllm/internal/upstream`, `3b3ffc97`), driven through a scenario on CPU, with only the GPU replaced. See
 [README.md](../README.md).
 
 ```sh
-# A vLLM checkout at the pinned tag (for its test helpers) and a Python with vLLM 0.33.0:
+# A vLLM checkout at OracleCommit (for its test helpers) and a Python with oracle/requirements.lock
+# installed (vLLM's wheel of that commit, 0.35.0rc1.dev438+g3b3ffc977):
+git -C <vllm-checkout> fetch --depth 1 origin "$(sed -n 's/^\tOracleCommit *= *"\([0-9a-f]\{40\}\)"$/\1/p' internal/upstream/upstream.go)" \
+  && git -C <vllm-checkout> checkout FETCH_HEAD
 python -I oracle/check_mocks.py oracle/mocks.json
 ORACLE_MODEL=<local snapshot of facebook/opt-125m@27dcfa74, config files only> \
 ORACLE_MODEL_REVISION=27dcfa74d334bc871f3234de431e71c6eeba5dd6 HF_HUB_OFFLINE=1 VLLM_ALLOW_LONG_MAX_MODEL_LEN=1 \
@@ -163,10 +166,10 @@ The default block size is part of the answer: `CacheConfig.DEFAULT_BLOCK_SIZE` i
 (`vllm/config/cache.py:185`) and 16 at v0.33.0 (`cache.py:71`), and the preferred size starts from it.
 The runs this repository holds logs for (vLLM 0.18 to 0.22) predate that change, so they cannot be
 compared with the pin's table. `core/vllm/blocksize_table_recorded.json` is the same oracle run over the
-v0.33.0 checkout (`OracleCommit` in `engines/vllm/internal/upstream`, default 16), read by
+v0.33.0 checkout (`recordedRunsCommit` in `core/vllm/blocksize.go`, default 16; not `OracleCommit`, which is the pin), read by
 `vllm.ResolveBlockSizeAsRecorded`; the recorded-run tests of `core/kernelmodel` compare it with the
 logged "Setting kv cache block size" lines (no mismatch is allowed). CI does not rebuild this second
-table (it checks out only the pin); regenerate it with `json` over a v0.33.0 checkout:
+table (it checks out only the pin); regenerate it with `json` over a checkout of `recordedRunsCommit`:
 
 ```sh
 python -I oracle/blocksize/oracle.py <vllm v0.33.0 checkout> json > core/vllm/blocksize_table_recorded.json
