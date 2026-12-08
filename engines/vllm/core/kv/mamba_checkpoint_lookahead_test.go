@@ -9,9 +9,9 @@ import "testing"
 // The Mamba manager's prompt checkpoint leaves the block pool's hash lookahead uncomputed
 // (get_reusable_prefix_length, vllm/v1/kv_cache_interface.py:709-719@3b3ffc97, read with
 // block_pool.num_hash_lookahead_tokens in _select_prefill_checkpoint,
-// single_type_kv_cache_manager.py:2225-2232@3b3ffc97). v0.32.0 left one token whatever the
-// lookahead, so 98 tokens at block 16 checkpointed at 96. Since 7fb48d1567 there is no EAGLE
-// block drop to leave tokens instead.
+// single_type_kv_cache_manager.py:2225-2232@3b3ffc97). Before vLLM 7fb48d1567 the checkpoint left
+// one token whatever the lookahead, so 98 tokens at block 16 checkpointed at 96; 7fb48d1567 added
+// get_reusable_prefix_length and removed EAGLE block dropping.
 func TestMambaCheckpointLeavesTheHashLookahead(t *testing.T) {
 	for _, c := range []struct{ n, hbs, lookahead, want int }{
 		{98, 16, 3, 80}, // (98 - 3) // 16 * 16
@@ -21,39 +21,6 @@ func TestMambaCheckpointLeavesTheHashLookahead(t *testing.T) {
 	} {
 		if got := reusablePrefixLength(c.n, c.lookahead, c.hbs); got != c.want {
 			t.Errorf("position(%d, %d, lookahead %d) = %d, want %d", c.n, c.hbs, c.lookahead, got, c.want)
-		}
-	}
-}
-
-// A drafter whose layers fall in two groups flags both (vllm/v1/core/kv_cache_planning.py:
-// 1650-1656@4ba787ec): here a full-attention and a sliding-window draft layer after the
-// target's. v0.32.0 flagged only the group of the model's last layer, and only for MTP and
-// DeepSeek V4 drafters (_annotate_eagle_groups, vllm/v1/core/kv_cache_utils.py:2029-2083@5df63a72).
-func TestEveryGroupHoldingADraftLayerIsTheDrafters(t *testing.T) {
-	var layers []Layer
-	for range 4 {
-		layers = append(layers, Layer{Spec: LayerFull, KVHeads: 8, HeadSize: 128},
-			Layer{Spec: LayerSlidingWindow, Window: 64, KVHeads: 8, HeadSize: 128})
-	}
-	layers = append(layers, Layer{Spec: LayerFull, KVHeads: 8, HeadSize: 128, Draft: true},
-		Layer{Spec: LayerSlidingWindow, Window: 64, KVHeads: 8, HeadSize: 128, Draft: true})
-	groups, err := GroupLayers(layers, GroupOptions{TagDraftGroups: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(groups) != 2 {
-		t.Fatalf("groups %v, want a full and a sliding-window group", groups)
-	}
-	for i, g := range groups {
-		if !g.Eagle {
-			t.Errorf("group %d (%v) is not flagged, though it holds a draft layer", i, g)
-		}
-	}
-	// Without the tag (a drafter that drops no block) no group is flagged.
-	groups, _ = GroupLayers(layers, GroupOptions{})
-	for i, g := range groups {
-		if g.Eagle {
-			t.Errorf("untagged: group %d flagged", i)
 		}
 	}
 }

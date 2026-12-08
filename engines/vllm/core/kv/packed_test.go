@@ -206,29 +206,3 @@ func TestApproximateGCD(t *testing.T) {
 		}
 	}
 }
-
-// The groups holding a layer marked draft are the drafter's (vllm/v1/core/kv_cache_planning.py:
-// 1650-1656@4ba787ec). With each probe's last layer marked, deepseek-v4-pro's second window group
-// is flagged and deepseek-v4.1-flash's third, the groups v0.32.0 found by position.
-func TestPackedGroupsFlagTheDrafterGroup(t *testing.T) {
-	for _, c := range []struct {
-		name   string
-		layers []Layer
-		eagle  int
-	}{
-		{"deepseek-v4-pro mtp", deepseekV4ProLayers(256, deepseekV4ProRatios(), true), 1},
-		{"deepseek-v4.1-flash 128 dspark", deepseekV41FlashLayers(128, 2, false), 2},
-		{"deepseek-v4.1-flash 64 dspark", deepseekV41FlashLayers(64, 2, false), 2},
-	} {
-		c.layers[len(c.layers)-1].Draft = true
-		got, err := GroupLayers(c.layers, GroupOptions{TagDraftGroups: true})
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-		for i, g := range got {
-			if g.Eagle != (i == c.eagle) {
-				t.Errorf("%s: group %d Eagle %t, want only group %d", c.name, i, g.Eagle, c.eagle)
-			}
-		}
-	}
-}

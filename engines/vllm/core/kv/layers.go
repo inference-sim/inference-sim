@@ -135,14 +135,6 @@ func GroupsOfLayers(layers []Layer, disableHybrid bool) ([]Group, error) {
 type GroupOptions struct {
 	// DisableHybrid is disable_hybrid_kv_cache_manager.
 	DisableHybrid bool
-	// TagDraftGroups is speculative_config.use_eagle_block_drop(): get_kv_cache_groups then
-	// flags as is_eagle_group each group that holds a draft layer (Layer.Draft), and only those
-	// drop the EAGLE block (vllm/v1/core/kv_cache_planning.py:1650-1656@4ba787ec). With none
-	// flagged the coordinator flags every group (kv_cache_coordinator.py:129-135). v0.32.0 found
-	// the drafter's group by position instead, the group of the model's last layer, for MTP and
-	// DeepSeek V4 drafters only (_uses_trailing_mtp_layers and _annotate_eagle_groups,
-	// vllm/v1/core/kv_cache_utils.py:1997-2109@5df63a72).
-	TagDraftGroups bool
 	// BlockSize is the engine's block size, in tokens: the one a layer that states none has.
 	// Layers whose pages are compared or packed in bytes (a Mamba layer beside attention, packed
 	// groups) read it; 0 is unknown, and a comparison that needs it is then skipped or refused.
@@ -181,16 +173,11 @@ func blockOutermostLayers(layers []Layer) bool {
 	return slices.ContainsFunc(layers, func(l Layer) bool { return l.BlockOutermost })
 }
 
-// GroupLayers is GroupsOfLayers with the drafter's position.
+// GroupLayers is GroupsOfLayers with every option. No group is the drafter's: vLLM 7fb48d1567
+// removed EAGLE block dropping, and with it KVCacheGroupSpec.is_eagle_group.
 func GroupLayers(layers []Layer, o GroupOptions) ([]Group, error) {
-	groups, members, err := groupLayers(layers, o)
-	if err != nil || !o.TagDraftGroups {
-		return groups, err
-	}
-	for i, m := range members {
-		groups[i].Eagle = slices.ContainsFunc(m, func(l int) bool { return layers[l].Draft })
-	}
-	return groups, nil
+	groups, _, err := groupLayers(layers, o)
+	return groups, err
 }
 
 // groupLayers is GroupLayers with each group's layers, by index: vLLM's KVCacheGroupSpec
