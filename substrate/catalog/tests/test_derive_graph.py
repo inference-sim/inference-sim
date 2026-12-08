@@ -9860,7 +9860,7 @@ def test_every_catalog_model_with_a_vision_config_states_its_tower_or_why_not():
         for o in enc.get("omitted", []):
             assert re.fullmatch(r"[\w.-]+/[\w.-]+#\d+", o["issue"]), (d.name, o)
 
-# ---- Resident widths and splits vLLM v0.33.0 builds (inference-sim/inference-sim#2406, #2461)
+# ---- Resident widths and splits vLLM 3b3ffc97 builds (inference-sim/inference-sim#2406, #2461)
 
 def _derived_edited(tmp_path, name: str, edit=None) -> dict:
     """The graph derive() gives for a committed config, edited by `edit` first where given."""
