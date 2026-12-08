@@ -20,7 +20,11 @@ func TestGLM53FlashRefusesPCPWithDCPInVLLMsWords(t *testing.T) {
 		withModel(t, &in, "glm-5.3-flash")
 		pool := &in.Deployment.Pools[0]
 		pool.Parallel.TP, pool.Parallel.PCP, pool.Parallel.DCP = 4, pcp, dcp
-		editPoolEngine(t, pool, func(e *engineconfig.Engine) { e.DCPCommBackend = "ag_rs" })
+		// An fp8_ds_mla cache, which FlashMLA-sparse takes on Hopper beside PCP and DCP, so
+		// the backend choice does not refuse first.
+		editPoolEngine(t, pool, func(e *engineconfig.Engine) {
+			e.DCPCommBackend, e.CacheDType = "ag_rs", "fp8_ds_mla"
+		})
 		_, err := newKernel(in)
 		return err
 	}
