@@ -588,6 +588,12 @@ func deepseekKVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 	for _, lk := range g.LayerKinds {
 		kinds[lk.ID] = lk
 	}
+	// V4.1's window and indexer specs state block-stride alignments (pack.V41Strides), which the
+	// block-outermost pool rounds its block to; V4 states none of its own here.
+	windowStride, indexerStride := 0, 0
+	if v41 {
+		windowStride, indexerStride, _ = pack.V41Strides(g, ds.family, ds.cacheDType, pool.Parallel.DCP, pool.Parallel.PCP)
+	}
 	var runs []KVLayerRun
 	// inDrafter is whether the layers being added are the drafter's: each of their caches is
 	// marked (KVLayerRun.Draft).
@@ -662,7 +668,8 @@ func deepseekKVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 			// state per compress_ratio tokens (deepseek_v4/attention.py:849-888@3b3ffc97,
 			// deepseek_v41/attention.py:1338-1410@3b3ffc97).
 			add(KVLayerRun{Spec: "mla", NumKVHeads: 1, HeadSize: index.BytesPerEntry,
-				BlockSize: e.BlockSize, TokensPerState: index.EntryTokens(), Alignment: index.PageAlignment})
+				BlockSize: e.BlockSize, TokensPerState: index.EntryTokens(), Alignment: index.PageAlignment,
+				StrideAlignment: indexerStride})
 		}
 		if indexState != nil {
 			if v41 {
@@ -672,7 +679,7 @@ func deepseekKVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 		}
 		add(KVLayerRun{Spec: "sliding_window_mla", SlidingWindow: swa.Window, NumKVHeads: 1, HeadSize: 512,
 			BlockSize: swa.BlockSize, StateBytes: swa.EntryBytes(ds.cacheDType), Alignment: swa.PageAlignment,
-			BoundedReplay: replay})
+			StrideAlignment: windowStride, BoundedReplay: replay})
 		if draft || compressed == nil {
 			return nil
 		}

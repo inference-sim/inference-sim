@@ -49,7 +49,9 @@ pools:
 	if sm90 != 29933568 {
 		t.Errorf("SM90 holds %d B for 16,384 tokens, want 29,933,568 (unchanged)", sm90)
 	}
-	if sm100 != 17301504 {
-		t.Errorf("SM100 holds %d B for 16,384 tokens, want the 128-token pages' 17,301,504", sm100)
+	// 128 blocks of 152,064 B: the 135,168 B page sum rounded to the specs' block-stride
+	// alignment (TestV41KVBlockRoundsToItsSpecsStrideAlignment); 17,301,504 before it.
+	if sm100 != 19464192 {
+		t.Errorf("SM100 holds %d B for 16,384 tokens, want the 128-token pages' 19,464,192", sm100)
 	}
 }
