@@ -6,8 +6,22 @@ name: oracle-traces-vllm
 # oracle/refresh_provenance.py then copies each fresh trace's provenance block into its golden,
 # after checking that every decision is identical, which check_goldens.py accepts without a
 # reviewer's trailer (oracle/README.md, "Golden traces").
+#
+# The input overlay (empty by default) names a vLLM PR with a committed overlay (oracle/overlay):
+# the run is then the pin's wheel with that PR's changed .py files copied over it, it records only
+# the scenarios that need that PR's code, and every recording's provenance carries an `overlay`
+# block (PR, head, files and their sha256). Those scenarios live in a directory overlay-<PR> of a
+# runner's scenario directory (oracle/scenarios, oracle/scenarios-t3, oracle/scenarios-dp); the
+# runners read only the *.json directly in the directory they are given, so a run without an
+# overlay never reads them, and runs and records as before.
 on:
   workflow_dispatch:
+    inputs:
+      overlay:
+        description: "vLLM PR to overlay on the pin's wheel (72024 or 71223); empty for none"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -28,6 +42,8 @@ jobs:
       - uses: ./.github/actions/go-toolchain
       - id: env
         uses: ./.github/actions/oracle-env-vllm
+        with:
+          overlay: ${{ inputs.overlay }}
       - name: the mocks replace no decision code
         run: python -I oracle/check_mocks.py oracle/mocks.json
       # On this x86 runner vLLM's CPU platform needs HAS_TRITON (oracle/cpu_build.py); its test
@@ -35,6 +51,7 @@ jobs:
       - name: vLLM counts triton-cpu as its CPU build does
         run: python -I oracle/test_cpu_build.py
       - name: run every scenario that has a golden trace
+        if: inputs.overlay == ''
         env:
           ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
           ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
@@ -97,6 +114,7 @@ jobs:
       # FID-5: the offload interface traces, recorded (the offloading and multi-connector scenarios) and
       # direct (oracle/scenarios-fid5), for core/connector/offloading/testdata/golden-fid5.
       - name: record the offload interface traces
+        if: inputs.overlay == ''
         env:
           ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
           ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
@@ -107,13 +125,44 @@ jobs:
           mkdir -p oracle/out/fid5
           python -I oracle/run_kv_interfaces.py vllm-source oracle/out/fid5 oracle/scenarios/offloading oracle/scenarios/multiconnector
           python -I oracle/drive_kv_interfaces.py vllm-source oracle/scenarios-fid5 oracle/out/fid5
+      # With an overlay, only the scenarios that need the PR's code: each runner's overlay-<PR>
+      # directory, recorded into oracle/out/<scenario dir>-overlay-<PR>. A run with none fails.
+      - name: run the scenarios that need the overlay
+        if: inputs.overlay != ''
+        env:
+          OVERLAY: ${{ inputs.overlay }}
+          ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
+          ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
+          ORACLE_MODEL_REVISION: 27dcfa74d334bc871f3234de431e71c6eeba5dd6
+          HF_HUB_OFFLINE: "1"
+          VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+        run: |
+          set -euo pipefail
+          ran=0
+          for pair in scenarios:run_scheduler.py scenarios-t3:run_enginecore.py scenarios-dp:run_dp.py; do
+            dir="${pair%%:*}"; runner="${pair##*:}"
+            src="oracle/$dir/overlay-$OVERLAY"
+            [ -d "$src" ] || continue
+            out="oracle/out/$dir-overlay-$OVERLAY"
+            mkdir -p "$out"
+            python -I "oracle/$runner" vllm-source "$src" "$out"
+            ran=$((ran + 1))
+          done
+          if [ "$ran" -eq 0 ]; then echo "no scenario directory overlay-$OVERLAY"; exit 1; fi
+      # Runs whatever the recording steps did, so no uploaded recording made with an overlay lacks it.
+      - name: record the overlay in every recording's provenance
+        if: always() && inputs.overlay != '' && steps.env.outcome == 'success'
+        run: |
+          set -euo pipefail
+          python -I oracle/overlay/overlay.py stamp oracle-overlay.json oracle/out
+          cp oracle-overlay.json oracle/out/overlay.json
       - name: record the Go side's provenance
         run: go run ./cmd/provenance > oracle/out/provenance.json
       # Uploaded whatever the steps did, so a failing run still shows the traces it wrote.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: oracle-traces
+          name: oracle-traces${{ inputs.overlay != '' && format('-overlay-{0}', inputs.overlay) || '' }}
           path: |
             engines/vllm/oracle/out/
             engines/vllm/oracle-env.lock
