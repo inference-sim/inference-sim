@@ -1986,7 +1986,7 @@
             "Name": "max_cudagraph_capture_size",
             "Primitive": "",
             "Running": "",
-            "Scope": "8192: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the SM100 split defaults: a prefill token grid up to 8192 and a decode request grid up to max_num_seqs (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
+            "Scope": "8192: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2587-3003@3b3ffc97), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the SM100 split defaults: a prefill token grid up to 8192 and a decode request grid up to max_num_seqs (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
             "Set": "blis-latency-kernel"
           },
           {
@@ -2068,7 +2068,7 @@
           "compute_rate_fp32 = bf16: an fp32 router gate above 32 tokens runs bf16x3 on a Hopper or Blackwell part (gate_linear.py:361-376@3b3ffc97): three BF16 GEMMs, a third of the BF16 peak, on the BF16 ramp",
           "cudagraph_mode = FULL_AND_PIECEWISE: vLLM's default (vllm/config/vllm.py:366, 387@3b3ffc97); the engine downgrades it where an attention backend does not support full graphs, which the kernel cannot see",
           "gemm_eps_max_nvfp4_grouped = nvfp4: no efficiency ramp for the nvfp4_grouped kernel on b200, so it is priced on the nvfp4 ramp at the peak it computes at",
-          "max_cudagraph_capture_size = 8192: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the SM100 split defaults: a prefill token grid up to 8192 and a decode request grid up to max_num_seqs (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
+          "max_cudagraph_capture_size = 8192: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2587-3003@3b3ffc97), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the SM100 split defaults: a prefill token grid up to 8192 and a decode request grid up to max_num_seqs (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
           "moe_a2a_flashinfer_nvlink_one_sided = generic routed all-to-all: the registry measures no flashinfer_nvlink_one_sided dispatch kernel, so it is priced as NCCL's all-to-all over top_k bytes",
           "nontorch_in_budget_bytes_2rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:784-823@3b3ffc97), so none is charged and the KV budget is overstated by it",
           "qk_norm_allreduce_fusion = fused at most 2048 tokens: at most 2048 tokens a step, vLLM runs the QK norm's variance all-reduce and the norm in one fused kernel; the plan prices the reduction and the graph's norm node apart, so such a step is priced as the unfused path vLLM takes above 2048 tokens",
