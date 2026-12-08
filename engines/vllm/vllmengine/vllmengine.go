@@ -524,11 +524,12 @@ func stagePoolsOf(m *kernelmodel.Model, runs []kernelmodel.KVLayerRun) (stagePoo
 		return stagePools{}, err
 	}
 	// Every stage's span of the model's layers, in model order. The kernel's page bytes are the
-	// binding rank's; every layer is at one cache dtype, so its bytes over that rank's elements
-	// is the bytes an element, which sizes the whole model's block of every layer.
+	// binding rank's; they size the whole model's block of every layer (vllm.KVModelPageBytes),
+	// the layers stating their own dtype at their own width.
 	spans := make([][2]int, pp)
 	avail := make([]int64, pp)
-	at, bindElems := 0, int64(0)
+	at, bind := 0, -1
+	stageRuns := make([][]kernelmodel.KVLayerRun, pp)
 	for s := range pp {
 		stage, err := m.KVLayersOfStage(s)
 		if err != nil {
@@ -538,21 +539,28 @@ func stagePoolsOf(m *kernelmodel.Model, runs []kernelmodel.KVLayerRun) (stagePoo
 		for _, r := range stage {
 			n += r.Count
 		}
-		spans[s] = [2]int{at, at + n}
+		spans[s], stageRuns[s] = [2]int{at, at + n}, stage
 		at += n
 		avail[s] = budgets[s].AllocatableBytes
-		if budgets[s].PageBytes == page && bindElems == 0 {
-			bindElems = kvElems(stage)
+		if budgets[s].PageBytes == page && bind < 0 && kvElems(stage) > 0 {
+			bind = s
 		}
 	}
 	whole := 0
 	for _, r := range runs {
 		whole += r.Count
 	}
-	if at != whole || bindElems == 0 {
+	if at != whole || bind < 0 {
 		return stagePools{}, fmt.Errorf("vllmengine: the pipeline stages hold %d KV layers of the model's %d", at, whole)
 	}
-	modelPage := page * kvElems(runs) / bindElems
+	// With every layer at one cache dtype, the binding rank's bytes over its elements is the bytes
+	// an element; a layer stating its own dtype is counted at its own width.
+	modelPage := page * kvElems(runs) / kvElems(stageRuns[bind])
+	if vllm.StatesElemBytes(vllmRuns(runs)) {
+		if modelPage, err = vllm.KVModelPageBytes(vllmRuns(runs), spans[bind], e.BlockSize, page); err != nil {
+			return stagePools{}, err
+		}
+	}
 	per, err := vllm.KVStagePoolBytesPerBlock(vllmRuns(runs), spans, disable, e.BlockSize, modelPage)
 	if err != nil {
 		return stagePools{}, err
