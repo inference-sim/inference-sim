@@ -1031,13 +1031,11 @@
   },
   "metric_family:vllm:kv_offload_tiering_deferred_release_chunks": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
-   "why": "a family added after v0.33.0; engines/vllm does not emit it"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
   },
   "metric_family:vllm:kv_offload_tiering_deferred_release_hold_seconds": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
-   "why": "a family added after v0.33.0; engines/vllm does not emit it"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
   },
   "metric_family:vllm:kv_offload_tiering_lookup_async_delay_seconds": {
    "status": "refused",
